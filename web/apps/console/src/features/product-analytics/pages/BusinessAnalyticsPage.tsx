@@ -2,7 +2,7 @@ import { DocumentLink } from '@/shared/ui/DocumentLink'
 import { useDebouncedCallback } from '@mantine/hooks'
 import { Button, Loader, SegmentedControl } from '@mantine/core'
 import { IconAdjustmentsHorizontal, IconBuildingWarehouse, IconCategory, IconChartLine, IconChartPie, IconCoins, IconFileInvoice, IconReceiptRefund, IconRefresh, IconReportMoney, IconWallet } from '@tabler/icons-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
 import { useApiQuery } from '@/shared/api/useApiQuery'
@@ -104,26 +104,24 @@ export function BusinessAnalyticsPage() {
   const [metric, setMetric] = useState<'net' | 'profit'>('net')
   const [showDocs, setShowDocs] = useState(false)
   const [docPage, setDocPage] = useState(1)
-  const reportTabs = useRef<HTMLDivElement>(null)
   const { can } = usePermissions()
   const rawTab = params.get('tab') ?? 'overview'
   const tab = rawTab === 'turnover-forecast' ? 'forecast' : rawTab
-  useEffect(() => {
-    const nav = reportTabs.current
-    if (!nav) return
-    function revealActive() {
-      const active = nav?.querySelector('label[data-active]')
-      if (!nav || !active) return
-      const strip = nav.getBoundingClientRect()
-      const item = active.getBoundingClientRect()
-      if (item.left < strip.left + 5) nav.scrollLeft += item.left - strip.left - 5
-      else if (item.right > strip.right - 5) nav.scrollLeft += item.right - strip.right + 5
-    }
-    revealActive()
-    const observer = new ResizeObserver(revealActive)
-    observer.observe(nav)
-    return () => observer.disconnect()
-  }, [tab])
+  const canViewAccounting = can(PermissionKeys.Accounting.View)
+  const tabItems = [
+    { value: 'overview', label: 'Оборот і прибуток' },
+    ...(canViewAccounting ? [{ value: 'invoices', label: 'Звірка накладних' }] : []),
+    ...(canViewAccounting ? [{ value: 'markets', label: 'Контрагенти й карта' }] : []),
+    ...(canViewAccounting
+      ? [
+          { value: 'winter', label: 'Зимові продажі' },
+          { value: 'offers', label: 'Пропозиції' },
+        ]
+      : []),
+    { value: 'assortment', label: 'Товари й сезонність' },
+    { value: 'forecast', label: 'Прогноз обороту' },
+    { value: 'demand', label: 'Попит і закупівлі' },
+  ]
   const usesReport = !['invoices', 'forecast', 'markets', 'winter', 'offers'].includes(tab)
   const period = new URLSearchParams(params)
   for (const name of ['tab', 'kind', 'page', 'year', 'horizon']) period.delete(name)
@@ -211,23 +209,19 @@ export function BusinessAnalyticsPage() {
       )} />
       <div className="pa-page ba-page" data-report-content={usesReport || undefined} data-assortment={assortment || undefined}>
         <div className="pa-report">
-          <div className="ba-report-tabs" ref={reportTabs}>
-            <SegmentedControl
-              aria-label="Розділ аналітики"
-              className="page-mode-switch"
-              value={tab}
-              onChange={(value) => update({ tab: value, horizon: '' })}
-              data={[
-                { value: 'overview', label: 'Оборот і прибуток' },
-                ...(can(PermissionKeys.Accounting.View) ? [{ value: 'invoices', label: 'Звірка накладних' }] : []),
-                ...(can(PermissionKeys.Accounting.View) ? [{ value: 'markets', label: 'Контрагенти й карта' }] : []),
-                ...(can(PermissionKeys.Accounting.View) ? [{ value: 'winter', label: 'Зимові продажі' },
-                  { value: 'offers', label: 'Пропозиції' }] : []),
-                { value: 'assortment', label: 'Товари й сезонність' },
-                { value: 'forecast', label: 'Прогноз обороту' },
-                { value: 'demand', label: 'Попит і закупівлі' },
-              ]}
-            />
+          <div className="ba-report-tabs" role="tablist" aria-label="Розділ аналітики">
+            {tabItems.map((item) => (
+              <button
+                key={item.value}
+                type="button"
+                role="tab"
+                className="ba-report-tab"
+                aria-selected={tab === item.value}
+                onClick={() => update({ tab: item.value, horizon: '' })}
+              >
+                {item.label}
+              </button>
+            ))}
           </div>
           {tab === 'invoices' && (can(PermissionKeys.Accounting.View)
             ? <AnnualInvoices /> : <p>Для звірки потрібен доступ до реєстру накладних.</p>)}

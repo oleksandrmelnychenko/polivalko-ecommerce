@@ -13,12 +13,12 @@ export const ordersColumns: DataTableColumn<OrderRow>[] = [
   {
     id: 'number',
     header: 'Номер',
-    width: 160,
+    width: 118,
     // A click on the number copies it; the bag icon and the rest of the row open the order.
     cell: (row) => (
       <span className="orders-number app-cell-code">
         <Link to={orderHref(row.number)} aria-label={`Відкрити замовлення ${row.number}`}>
-          <IconShoppingBag size={16} stroke={1.7} aria-hidden="true" />
+          <IconShoppingBag size={15} stroke={1.7} aria-hidden="true" />
         </Link>
         <CopyText value={row.number} />
       </span>
@@ -30,29 +30,21 @@ export const ordersColumns: DataTableColumn<OrderRow>[] = [
     accessor: (row) => row.createdAt,
     enableSorting: true,
     sortDescFirst: true,
-    width: 170,
+    width: 118,
     cell: (row) => <span className="app-number">{formatDateTime(row.createdAt)}</span>,
   },
   {
     id: 'customer',
     header: 'Покупець',
     fill: true,
-    width: 200,
-    minWidth: 160,
+    width: 132,
+    minWidth: 120,
     cell: (row) => (
       <div className="orders-customer">
-        <span className="app-cell-title">{row.customerName}</span>
+        <span className="app-cell-title" title={row.customerName}>{row.customerName}</span>
         <span className="app-number">{row.phone}</span>
       </div>
     ),
-  },
-  {
-    id: 'itemsCount',
-    header: 'Позицій',
-    align: 'right',
-    numeric: true,
-    width: 90,
-    cell: (row) => <NumberValue value={row.itemsCount} />,
   },
   {
     id: SORT_COLUMN.total,
@@ -62,10 +54,23 @@ export const ordersColumns: DataTableColumn<OrderRow>[] = [
     sortDescFirst: true,
     align: 'right',
     numeric: true,
-    width: 120,
-    cell: (row) => <Money value={row.total} />,
+    width: 98,
+    cell: (row) => (
+      <div className="orders-total">
+        <Money value={row.total} />
+        <span className="orders-total-count"><NumberValue value={row.itemsCount} /> поз.</span>
+      </div>
+    ),
   },
-  { id: 'status', header: 'Статус', width: 180, cell: (row) => <OrderStatusChip status={row.status} /> },
-  { id: 'paymentStatus', header: 'Оплата', width: 200, cell: (row) => <PaymentStatusChip status={row.paymentStatus} /> },
-  { id: 'delivery', header: 'Отримання', width: 170, cell: (row) => deliveryMethodLabel[row.deliveryMethod] ?? row.deliveryMethod },
+  { id: 'status', header: 'Статус', width: 128, cell: (row) => <OrderStatusChip status={row.status} /> },
+  { id: 'paymentStatus', header: 'Оплата', width: 134, cell: (row) => <PaymentStatusChip status={row.paymentStatus} /> },
+  {
+    id: 'delivery',
+    header: 'Отримання',
+    width: 96,
+    cell: (row) => {
+      const label = deliveryMethodLabel[row.deliveryMethod] ?? row.deliveryMethod
+      return <span className="orders-delivery" title={label}>{label}</span>
+    },
+  },
 ]

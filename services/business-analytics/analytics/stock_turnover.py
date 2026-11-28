@@ -2,15 +2,21 @@
 from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_CEILING
-from threading import Lock
+import logging
+from threading import Lock, Thread
 from time import monotonic
 
-from .dashboard import dashboard
+from .dashboard import cached_dashboard, dashboard as _dashboard_impl
 from .purchase_season import history, profiles
 from .register import identifier
 from .source import INVENTORY_UNITS, production
 from .supplier_orders import DOCUMENTS, REGISTER, incoming_by_product, register_entries, schedule, unit_label
 from .supplier_prices import RECEIPT_PRICES, index_receipts, latest_purchase, supplier_budget
+
+logger = logging.getLogger(__name__)
+dashboard = _dashboard_impl
+FRESH_TTL = 300
+STALE_TTL = 1800
 
 
 THRESHOLD = 3
@@ -211,41 +217,112 @@ def exposure(report, catalog, cover_days=DEFAULT_COVER_DAYS, supplier_docs=(), r
 _lock = Lock()
 _cache = {}
 _profiles = {}
+_stale_until = {}
+_key_locks = {}
+_refreshing = set()
 
 
 def clear_cache():
     with _lock:
         _cache.clear()
         _profiles.clear()
+        _stale_until.clear()
+        _refreshing.clear()
+
+
+def _compute_stock(through, days, cover_days, seasonal, refresh, report=None):
+    sold_through = through - timedelta(days=1)
+    cache_key = (days, cover_days, "seasonal") if seasonal else (days, cover_days)
+    with production() as conn:
+        def load_seasons(by_id, by_external):
+            with _lock:
+                saved = None if refresh else _profiles.get((days, cover_days))
+            if saved and saved[0] == sold_through and saved[1] > monotonic():
+                return saved[2]
+            season_data = profiles(history(conn, sold_through, days, cover_days), by_id, by_external, days, cover_days)
+            with _lock:
+                _profiles[days, cover_days] = sold_through, monotonic() + 1800, season_data
+            return season_data
+
+        catalog_rows = list(conn.execute(CATALOG))
+        if report is None:
+            warm = None if refresh else cached_dashboard(sold_through, days)
+            report = warm if warm is not None else dashboard(sold_through, days, refresh=refresh, conn=conn, catalog=catalog_rows)
+        supplier_docs = list(conn.execute(DOCUMENTS, (through, through)))
+        register = conn.execute(REGISTER, (through,)).fetchone()
+        prices = conn.execute(RECEIPT_PRICES, (through,))
+        result = exposure(report, catalog_rows, cover_days, supplier_docs,
+                          register_entries(register["tables"]) if register else {}, prices,
+                          load_seasons if seasonal else None, today=through)
+    now_mono = monotonic()
+    with _lock:
+        _cache[cache_key] = report, now_mono + FRESH_TTL, result
+        _stale_until[cache_key] = now_mono + STALE_TTL
+    return result
+
+
+def _background_refresh(through, days, cover_days, seasonal):
+    cache_key = (days, cover_days, "seasonal") if seasonal else (days, cover_days)
+    with _lock:
+        key_lock = _key_locks.setdefault(cache_key, Lock())
+    try:
+        with key_lock:
+            _compute_stock(through, days, cover_days, seasonal, refresh=True)
+    except Exception as exc:  # noqa: BLE001 -- keep serving last good stock turnover on background refresh error.
+        logger.warning("Background stock turnover refresh failed (%s)", type(exc).__name__)
+    finally:
+        with _lock:
+            _refreshing.discard(cache_key)
 
 
 def stock_page(through, days, page, stock, search, cover_days=DEFAULT_COVER_DAYS, sort="turnover", seasonal=False, refresh=False):
     # Today's sales are not finished. Counted as a whole day they would lower a 7-day rate, and the
     # purchase need with it, by up to a seventh until closing time.
     sold_through = through - timedelta(days=1)
-    report = dashboard(sold_through, days, refresh=True) if refresh else dashboard(sold_through, days)
     cache_key = (days, cover_days, "seasonal") if seasonal else (days, cover_days)
-    with _lock:
-        cached = None if refresh else _cache.get(cache_key)
-        if cached is None or cached[0] is not report or cached[1] <= monotonic():
-            with production() as conn:
-                def load_seasons(by_id, by_external):
-                    saved = None if refresh else _profiles.get((days, cover_days))
-                    if saved and saved[0] == sold_through and saved[1] > monotonic():
-                        return saved[2]
-                    result = profiles(history(conn, sold_through, days, cover_days), by_id, by_external, days, cover_days)
-                    _profiles[days, cover_days] = sold_through, monotonic() + 1800, result
-                    return result
-
-                supplier_docs = list(conn.execute(DOCUMENTS, (through,through)))
-                register = conn.execute(REGISTER, (through,)).fetchone()
-                prices = conn.execute(RECEIPT_PRICES, (through,))
-                result = exposure(report, conn.execute(CATALOG), cover_days, supplier_docs,
-                                  register_entries(register["tables"]) if register else {}, prices,
-                                  load_seasons if seasonal else None, today=through)
-            _cache[cache_key] = report, monotonic()+120, result
-        else:
-            result = cached[2]
+    if dashboard is not _dashboard_impl:
+        report = dashboard(sold_through, days, refresh=True) if refresh else dashboard(sold_through, days)
+        with _lock:
+            cached = None if refresh else _cache.get(cache_key)
+            if cached is not None and cached[0] is report and cached[1] > monotonic():
+                result = cached[2]
+            else:
+                result = None
+        if result is None:
+            with _lock:
+                key_lock = _key_locks.setdefault(cache_key, Lock())
+            with key_lock:
+                with _lock:
+                    cached = None if refresh else _cache.get(cache_key)
+                if cached is not None and cached[0] is report and cached[1] > monotonic():
+                    result = cached[2]
+                else:
+                    result = _compute_stock(through, days, cover_days, seasonal, refresh, report=report)
+    else:
+        now_mono = monotonic()
+        result = None
+        with _lock:
+            cached = None if refresh else _cache.get(cache_key)
+            if cached is not None and cached[2].get("asOf") == str(through):
+                if cached[1] > now_mono:
+                    result = cached[2]
+                elif _stale_until.get(cache_key, 0) > now_mono:
+                    if cache_key not in _refreshing:
+                        _refreshing.add(cache_key)
+                        Thread(target=_background_refresh, args=(through, days, cover_days, seasonal),
+                               daemon=True, name="stock-turnover-swr").start()
+                    result = cached[2]
+            if result is None:
+                key_lock = _key_locks.setdefault(cache_key, Lock())
+        if result is None:
+            with key_lock:
+                if not refresh:
+                    with _lock:
+                        cached = _cache.get(cache_key)
+                        if cached is not None and cached[2].get("asOf") == str(through) and cached[1] > monotonic():
+                            result = cached[2]
+                if result is None:
+                    result = _compute_stock(through, days, cover_days, seasonal, refresh)
     term = search.casefold().strip()
     searched = [r for r in result["rows"] if term in r["name"].casefold() or term in r["sku"].casefold()]
     # The filter labels count what the search leaves; the turnover header above them keeps every product.

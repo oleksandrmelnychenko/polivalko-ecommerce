@@ -86,6 +86,8 @@ class Service:
 
     def start(self):
         if hosted():
+            if os.environ.get("VERCEL_ENV") == "production" and os.environ.get("PGHOST_UNPOOLED"):
+                Thread(target=self._prewarm_hosted, daemon=True, name="business-hosted-warmup").start()
             return
         from hashlib import sha256
 
@@ -106,6 +108,32 @@ class Service:
             self.snapshot = snapshot
             self.status["updated"] = snapshot["updated"]
         Thread(target=self.worker, daemon=True, name="business-report-publisher").start()
+
+    def _prewarm_hosted(self):
+        today = now().date()
+
+        def warm_dashboard():
+            try:
+                dashboard(today, 30)
+            except Exception as exc:  # noqa: BLE001 -- best-effort startup warmup.
+                logger.warning("Dashboard startup warmup skipped (%s)", type(exc).__name__)
+
+        def warm_stock():
+            try:
+                stock_page(today, 30, 1, "all", "")
+            except Exception as exc:  # noqa: BLE001 -- best-effort startup warmup.
+                logger.warning("Stock turnover startup warmup skipped (%s)", type(exc).__name__)
+
+        t1 = Thread(target=warm_dashboard, daemon=True, name="warmup-dashboard")
+        t2 = Thread(target=warm_stock, daemon=True, name="warmup-stock")
+        t1.start()
+        t2.start()
+        t1.join()
+        t2.join()
+        try:
+            self.current()
+        except Exception as exc:  # noqa: BLE001 -- best-effort startup warmup.
+            logger.warning("Business register startup warmup skipped (%s)", type(exc).__name__)
 
     def current(self, models=False, force=False):
         if not hosted():

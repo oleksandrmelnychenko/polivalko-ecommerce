@@ -201,7 +201,7 @@ export function OrdersPage() {
           getRowId={getRowId}
           isLoading={orders.isLoading}
           isFetching={orders.isFetching}
-          minWidth={1120}
+          minWidth={860}
           height="100%"
           manualSorting
           sorting={sorting}

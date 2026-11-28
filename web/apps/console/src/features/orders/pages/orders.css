@@ -1,5 +1,5 @@
-.orders-number { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
-.orders-number svg { box-sizing: content-box; flex: none; padding: 7px; background: var(--app-ground); border-radius: 50%; }
+.orders-number { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.orders-number svg { box-sizing: content-box; flex: none; padding: 5px; background: var(--app-ground); border-radius: 50%; }
 .orders-number a { display: inline-flex; color: inherit; border-radius: 50%; }
 .orders-number a:hover svg { background: var(--app-line); }
 .orders-carts.app-editor-modal .mantine-Modal-body { padding: 0; }
@@ -11,11 +11,11 @@
 .orders-cart-product { padding: 10px 12px; border-radius: 10px; background: var(--app-ground); overflow-wrap: anywhere; }
 .orders-status-options {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
-  overflow-x: auto;
   width: fit-content;
   max-width: 100%;
-  border-radius: 999px;
+  border-radius: 18px;
   padding: 3px;
   background: white;
   border: 1px solid var(--app-line);
@@ -47,8 +47,15 @@
 .orders-list-page .app-filter-bar:not([data-expanded]) .app-filter-more { display: none; }
 .orders-list-page .app-filter-bar[data-expanded] .app-filter-more { display: flex; flex: 1 1 100%; flex-wrap: wrap; gap: 8px; }
 .orders-list-page .app-filter-bar .mantine-Input-input { border-radius: 999px; }
-.orders-customer { display: grid; gap: 2px; }
+.orders-customer { display: grid; gap: 2px; min-width: 0; }
+.orders-customer .app-cell-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .orders-customer .app-number { color: var(--mantine-color-gray-7); font-size: 12px; }
+.orders-total { display: grid; gap: 2px; justify-items: end; }
+.orders-total-count { color: var(--mantine-color-gray-7); font-size: 11.5px; line-height: 1.2; }
+.orders-delivery { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.orders-list-page .data-table-th,
+.orders-list-page .data-table-cell { padding-inline: 7px; }
+.orders-list-page .app-table-chip { max-width: 100%; }
 
 .orders-bulk-bar {
   align-items: center;
