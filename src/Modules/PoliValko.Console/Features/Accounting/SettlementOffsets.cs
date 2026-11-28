@@ -75,7 +75,7 @@ internal static class SettlementOffsets
         var receivables = await db.Database.SqlQuery<OffsetTargetItem>($"""
             SELECT i.id, 'document' AS target_type, i.org_id, o.title AS organization, i.day,
                 'Видаткова № ' || coalesce(nullif(d.number, ''), d.source_id) AS label,
-                i.total::text, i.due::text
+                i.total::numeric(14,2)::text AS total, i.due::numeric(14,2)::text AS due
             FROM accounting.invoice_operations i
             JOIN accounting.documents d ON d.id = i.id
             JOIN accounting.references o ON o.id = i.org_id
@@ -83,7 +83,7 @@ internal static class SettlementOffsets
             UNION ALL
             SELECT po.id, 'opening' AS target_type, po.org_id, o.title AS organization, po.day,
                 'Початковий борг (рядок ' || po.position::text || ')' AS label,
-                po.amount::text AS total, po.due::text
+                po.amount::numeric(14,2)::text AS total, po.due::numeric(14,2)::text AS due
             FROM accounting.partner_opening_balances po
             JOIN accounting.references o ON o.id = po.org_id
             WHERE po.partner_id = {id} AND po.direction = 'receivable' AND po.due > 0
@@ -94,7 +94,7 @@ internal static class SettlementOffsets
             SELECT i.id, 'document' AS target_type, i.org_id, o.title AS organization, i.day,
                 (CASE WHEN i.kind = 'customerReturn' THEN 'Повернення № ' ELSE 'Прибуткова № ' END)
                     || coalesce(nullif(d.number, ''), d.source_id) AS label,
-                i.total::text, i.due::text
+                i.total::numeric(14,2)::text AS total, i.due::numeric(14,2)::text AS due
             FROM accounting.invoice_operations i
             JOIN accounting.documents d ON d.id = i.id
             JOIN accounting.references o ON o.id = i.org_id
@@ -102,7 +102,7 @@ internal static class SettlementOffsets
             UNION ALL
             SELECT po.id, 'opening' AS target_type, po.org_id, o.title AS organization, po.day,
                 'Початковий борг (рядок ' || po.position::text || ')' AS label,
-                po.amount::text AS total, po.due::text
+                po.amount::numeric(14,2)::text AS total, po.due::numeric(14,2)::text AS due
             FROM accounting.partner_opening_balances po
             JOIN accounting.references o ON o.id = po.org_id
             WHERE po.partner_id = {id} AND po.direction = 'payable' AND po.due > 0
