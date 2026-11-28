@@ -7,7 +7,7 @@ internal static class OrderTransitions
     public static IReadOnlyList<OrderStatus> Allowed(Order order) => order.Status switch
     {
         OrderStatus.New or OrderStatus.AwaitingConfirmation => [OrderStatus.Confirmed, OrderStatus.Cancelled],
-        OrderStatus.Confirmed when order.PaymentMethod == PaymentMethod.Card => [OrderStatus.AwaitingPayment, OrderStatus.Cancelled],
+        OrderStatus.Confirmed when order.PaymentMethod is PaymentMethod.Card or PaymentMethod.BankTransfer => [OrderStatus.AwaitingPayment, OrderStatus.Cancelled],
         OrderStatus.Confirmed => [Fulfilment(order), OrderStatus.Cancelled],
         OrderStatus.AwaitingPayment => [OrderStatus.Cancelled],
         // All the money went back: the goods must not be written off as sold, only the order closed.

@@ -31,6 +31,6 @@ internal static class GetPaymentSettings
             lastReconcileAt,
             receipts.Provider,
             receipts.Mode,
-            new ReceiptIssueDto(receipts.Card, receipts.CashOnDelivery, receipts.Pickup)));
+            new ReceiptIssueDto(receipts.Card, receipts.CashOnDelivery, receipts.Pickup, receipts.BankTransfer)));
     }
 }

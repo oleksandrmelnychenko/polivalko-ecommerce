@@ -28,8 +28,9 @@ const RECEIPT_MOMENTS: Record<string, string> = {
   none: 'Не видається автоматично',
 }
 
-export const PAYMENT_METHODS: { key: 'card' | 'cashOnDelivery' | 'pickup'; label: string; hint: string }[] = [
+export const PAYMENT_METHODS: { key: 'card' | 'cashOnDelivery' | 'pickup' | 'bankTransfer'; label: string; hint: string }[] = [
   { key: 'card', label: 'Онлайн на сайті', hint: 'monobank, ПриватБанк, Apple Pay, Google Pay' },
+  { key: 'bankTransfer', label: 'За реквізитами (IBAN)', hint: 'Переказ на розрахунковий рахунок ФОП / ТОВ' },
   { key: 'cashOnDelivery', label: 'Післяплата', hint: 'Оплата на Новій пошті під час отримання' },
   { key: 'pickup', label: 'У магазині під час самовивозу', hint: 'Оплата на касі магазину' },
 ]

@@ -24,6 +24,7 @@ internal sealed class NotifyManagerOnOrderPlaced(PoliValkoDbContext db, IManager
         {
             PaymentMethod.Card => "онлайн карткою",
             PaymentMethod.CashOnDelivery => "післяплата",
+            PaymentMethod.BankTransfer => "за реквізитами (IBAN)",
             _ => "під час самовивозу",
         };
         var noCallback = order.NoCallback ? "\nПросить не передзвонювати." : string.Empty;

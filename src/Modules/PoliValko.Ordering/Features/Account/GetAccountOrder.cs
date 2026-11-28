@@ -4,6 +4,7 @@ using PoliValko.Customers.Contracts;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Ordering.Contracts;
 using PoliValko.Ordering.Features.Checkout;
+using PoliValko.Ordering.Features.Shop;
 using PoliValko.Ordering.Persistence;
 
 namespace PoliValko.Ordering.Features.Account;
@@ -28,6 +29,14 @@ internal static class GetAccountOrder
             return OrderProblems.NotFound();
         }
 
-        return TypedResults.Ok(OrderMapping.ToDto(order));
+        BankTransferDetailsDto? bankTransfer = null;
+        if (order.PaymentMethod == PaymentMethod.BankTransfer
+            && order.Status != OrderStatus.Cancelled
+            && order.PaymentStatus is PaymentStatus.Pending or PaymentStatus.Failed)
+        {
+            bankTransfer = BankTransferSettingsStore.BuildDetails(await BankTransferSettingsStore.LoadAsync(db, ct), order.Number);
+        }
+
+        return TypedResults.Ok(OrderMapping.ToDto(order, bankTransfer));
     }
 }

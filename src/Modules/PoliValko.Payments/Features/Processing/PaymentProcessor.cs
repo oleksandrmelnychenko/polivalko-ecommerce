@@ -5,11 +5,13 @@ using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Sync;
 using PoliValko.Ordering.Contracts;
 using PoliValko.Payments.Domain;
+using PoliValko.Payments.Features.Settings;
 using PoliValko.Payments.Integrations.Providers;
+using PoliValko.SharedKernel;
 
 namespace PoliValko.Payments.Features.Processing;
 
-internal sealed class PaymentProcessor(PoliValkoDbContext db, IOrderPayments orders, IOutbox outbox, TimeProvider time, ILogger<PaymentProcessor> logger)
+internal sealed class PaymentProcessor(PoliValkoDbContext db, IOrderPayments orders, PaymentGateways gateways, IOutbox outbox, TimeProvider time, ILogger<PaymentProcessor> logger)
 {
     /// <summary>Note on a successful payment of an order another invoice had already paid.</summary>
     public const string ExtraPaymentNote = "Зайва оплата: замовлення вже оплачено іншим рахунком. Поверніть кошти в кабінеті провайдера.";
@@ -86,6 +88,9 @@ internal sealed class PaymentProcessor(PoliValkoDbContext db, IOrderPayments ord
                     {
                         outbox.Enqueue(new OrderPaidAfterCancel(order.Id));
                     }
+
+                    await RecordMoneyLedgerAsync(order.Id, order.Number, payment.Id, null, payment.Amount, "order_payment",
+                        "Онлайн-оплата замовлення", PaymentProviderNames.Display(provider), now, ct);
                 }
                 else
                 {
@@ -179,6 +184,8 @@ internal sealed class PaymentProcessor(PoliValkoDbContext db, IOrderPayments ord
 
         if (await orders.RecordOutsideRefundAsync(order.Id, unaccounted, provider, now, ct) is { } refundId)
         {
+            await RecordMoneyLedgerAsync(order.Id, order.Number, null, refundId, -unaccounted, "order_refund",
+                "Повернення онлайн-оплати", $"Поза сайтом · {provider}", now, ct);
             outbox.Enqueue(new FiscalReceiptRequested(order.Id, FiscalTrigger.Refund, refundId));
             outbox.Enqueue(new IntegrationAlert(
                 $"Кошти за {order.Number} повернуто поза сайтом",
@@ -191,5 +198,47 @@ internal sealed class PaymentProcessor(PoliValkoDbContext db, IOrderPayments ord
             $"Часткове повернення за {order.Number} поза сайтом",
             $"Провайдер {provider} повернув {unaccounted:0.00} ₴ за рахунком {payment.ProviderPaymentId} поза сайтом. Сайт не знає, за які позиції, "
             + "тому замовлення не змінено. Звірте повернення в кабінеті провайдера й оформіть чек повернення вручну."));
+    }
+
+    private async Task RecordMoneyLedgerAsync(
+        Guid orderId,
+        string orderNumber,
+        Guid? orderPaymentId,
+        Guid? orderRefundId,
+        decimal signedAmount,
+        string kind,
+        string category,
+        string note,
+        DateTimeOffset now,
+        CancellationToken ct)
+    {
+        var accountId = (await gateways.LoadAsync(ct)).SettlementAccountId;
+        if (accountId is not Guid accId) return;
+
+        var day = DateOnly.FromDateTime(KyivTime.ToLocal(now).DateTime);
+        var validAcc = await db.Database.SqlQuery<int>($"""
+            SELECT 1 AS "Value" FROM accounting.money_accounts
+            WHERE id = {accId} AND NOT is_archived AND opening_day <= {day}
+            """).AnyAsync(ct);
+        if (!validAcc) return;
+
+        var txId = Guid.CreateVersion7(now);
+        var reference = $"Замовлення {orderNumber}";
+        if (orderPaymentId.HasValue)
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO accounting.money_transactions(id, account_id, day, kind, amount, category, reference, note, order_id, order_payment_id, created_by, created_at)
+                VALUES ({txId}, {accId}, {day}, {kind}, {signedAmount}, {category}, {reference}, {note}, {orderId}, {orderPaymentId}, 'Онлайн-оплата', {now})
+                ON CONFLICT (order_payment_id) WHERE order_payment_id IS NOT NULL DO NOTHING
+                """, ct);
+        }
+        else if (orderRefundId.HasValue)
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO accounting.money_transactions(id, account_id, day, kind, amount, category, reference, note, order_id, order_refund_id, created_by, created_at)
+                VALUES ({txId}, {accId}, {day}, {kind}, {signedAmount}, {category}, {reference}, {note}, {orderId}, {orderRefundId}, 'Онлайн-оплата', {now})
+                ON CONFLICT (order_refund_id) WHERE order_refund_id IS NOT NULL DO NOTHING
+                """, ct);
+        }
     }
 }

@@ -7,6 +7,7 @@ import { PaymentPending, PayButton } from "@/features/payment";
 import { formatMoney } from "@polivalko/shared/lib/format";
 import { getOrderAndReceipts } from "../api/server";
 import { isOrderPaid, orderHeading, orderWhere } from "../lib/order-view";
+import { OrderBankTransfer, type BankTransferDetails } from "./order-bank-transfer";
 import { OrderFacts } from "./order-facts";
 import { OrderHead } from "./order-head";
 import { OrderItems } from "./order-items";
@@ -58,6 +59,12 @@ export async function OrderScreen({ params, searchParams, mailDelivers, getPicku
       <div className="order-body">
         <div className="order-body__main">
           {order.canPay && (returnedFromPayment && order.paymentStatus === "pending" ? <PaymentPending>{payButton}</PaymentPending> : payButton)}
+          {(order as typeof order & { bankTransfer?: BankTransferDetails | null }).bankTransfer && (
+            <OrderBankTransfer
+              details={(order as typeof order & { bankTransfer?: BankTransferDetails | null }).bankTransfer!}
+              total={order.total}
+            />
+          )}
           <OrderItems order={order} />
 
           {receipts && receipts.length > 0 && <OrderReceipts receipts={receipts} />}

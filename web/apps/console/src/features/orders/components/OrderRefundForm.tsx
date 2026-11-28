@@ -1,13 +1,19 @@
-import { Alert, Button, Checkbox, Text, Textarea } from '@mantine/core'
+import { Alert, Button, Checkbox, Select, Text, Textarea } from '@mantine/core'
 import { IconAlertTriangle, IconInfoCircle, IconMinus, IconPlus, IconReceiptRefund } from '@tabler/icons-react'
 import { formatMoney } from '@polivalko/shared/lib/format'
+import { usePermissions } from '@/features/auth'
+import { useRegister, type MoneyAccountRow } from '@/shared/api/accounting'
+import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import type { ConsoleOrder } from '../api/orderDetailApi'
 import type { OrderRefundState } from '../lib/useRefund'
 
 const uah = (value: number) => formatMoney({ value: value.toFixed(2), currency: 'UAH' })
 
 export function OrderRefundForm({ order, refund, onCancel }: { order: ConsoleOrder; refund: OrderRefundState; onCancel: () => void }) {
-  const { quantities, setQuantity, reason, setReason, returnToStock, setReturnToStock, busy, error, refundable, amount, canSubmit, submit } = refund
+  const { can } = usePermissions()
+  const { quantities, setQuantity, reason, setReason, returnToStock, setReturnToStock, accountId, setAccountId, busy, error, refundable, amount, canSubmit, submit } = refund
+  const accountsQuery = useRegister<MoneyAccountRow[]>('accounts', order.refundMethod === 'manual' && can(PermissionKeys.Accounting.View))
+  const activeAccounts = (accountsQuery.data ?? []).filter((a) => !a.isArchived)
   const lines = order.items.filter((item) => refundable.has(item.productId))
   const allPicked = lines.every((item) => (quantities[item.productId] ?? 0) === refundable.get(item.productId))
 
@@ -98,6 +104,22 @@ export function OrderRefundForm({ order, refund, onCancel }: { order: ConsoleOrd
             ? 'Товар ще не відвантажено: резерв за поверненими позиціями зніметься автоматично після підтвердження повернення платіжною системою.'
             : 'Товар ще не відвантажено: резерв за поверненими позиціями зніметься автоматично.'}
         </Text>
+      )}
+
+      {order.refundMethod === 'manual' && activeAccounts.length > 0 && (
+        <Select
+          label="Списати повернення з каси або рахунку (необов’язково)"
+          placeholder="Не проводити в «Касах і рахунках»"
+          clearable
+          searchable
+          disabled={busy}
+          value={accountId}
+          onChange={setAccountId}
+          data={activeAccounts.map((a) => ({
+            value: a.id,
+            label: `${a.title} (${a.organization}) · ${uah(Number(a.balance))}`,
+          }))}
+        />
       )}
 
       {error ? (

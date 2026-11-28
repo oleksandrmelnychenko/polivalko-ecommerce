@@ -9,6 +9,7 @@ type PaymentOption = Quote["deliveryMethods"][number]["paymentMethods"][number];
 
 const PAYMENT: Record<string, { icon: ReactNode; note: string }> = {
   card: { icon: <WalletIcon />, note: "Одразу після оформлення" },
+  bank_transfer: { icon: <WalletIcon />, note: "Переказ на рахунок IBAN після оформлення" },
   cash_on_delivery: { icon: <TruckIcon />, note: "Під час отримання посилки" },
   pay_on_pickup: { icon: <StoreIcon />, note: "Коли забираєте замовлення" },
 };

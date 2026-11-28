@@ -2,7 +2,9 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using PoliValko.Catalog.Contracts;
 using PoliValko.Delivery.Contracts;
+using PoliValko.Infrastructure.Persistence;
 using PoliValko.Ordering.Contracts;
+using PoliValko.Ordering.Features.Shop;
 using PoliValko.SharedKernel;
 
 namespace PoliValko.Ordering.Features.Checkout;
@@ -15,6 +17,7 @@ internal static class QuoteCheckout
         ICatalogFreshness freshness,
         IDeliveryAvailability delivery,
         ICardPayments cards,
+        PoliValkoDbContext db,
         CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
@@ -25,12 +28,13 @@ internal static class QuoteCheckout
         }
 
         var (lines, subtotal) = await calculator.PriceAsync(request.Items!, ct);
+        var bankTransferReady = BankTransferSettingsStore.IsReady(await BankTransferSettingsStore.LoadAsync(db, ct));
         return TypedResults.Ok(new QuoteDto(
             lines.Select(CheckoutCalculator.ToDto).ToList(),
             MoneyDto.Hryvnia(subtotal),
             MoneyDto.Hryvnia(subtotal),
             "Доставку оплачуєте за тарифами перевізника",
-            CheckoutCalculator.DeliveryOptions(await cards.GetOptionsAsync(ct), await delivery.GetAsync(ct)),
+            CheckoutCalculator.DeliveryOptions(await cards.GetOptionsAsync(ct), await delivery.GetAsync(ct), bankTransferReady),
             await freshness.IsFreshAsync(ct)));
     }
 }

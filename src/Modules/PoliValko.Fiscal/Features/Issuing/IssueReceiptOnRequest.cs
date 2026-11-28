@@ -105,7 +105,7 @@ internal sealed class IssueReceiptOnRequest(
 
         var saleExpected = moment switch
         {
-            ReceiptMoment.Payment => order.PaymentMethod == PaymentMethod.Card,
+            ReceiptMoment.Payment => order.PaymentMethod is PaymentMethod.Card or PaymentMethod.BankTransfer,
             ReceiptMoment.Completion => order.Status == OrderStatus.Completed,
             _ => false,
         };

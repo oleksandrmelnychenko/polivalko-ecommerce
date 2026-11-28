@@ -29,7 +29,7 @@ internal sealed class PaymentGateways(PoliValkoDbContext db, IDataProtectionProv
 
     internal sealed record WalletsStored(bool Enabled, string? Provider);
 
-    internal sealed record Stored(Guid Revision, MonoStored Mono, LiqPayStored LiqPay, WalletsStored Wallets);
+    internal sealed record Stored(Guid Revision, MonoStored Mono, LiqPayStored LiqPay, WalletsStored Wallets, Guid? SettlementAccountId = null);
 
     internal sealed record Effective(
         bool SandboxEnabled,
@@ -42,7 +42,8 @@ internal sealed class PaymentGateways(PoliValkoDbContext db, IDataProtectionProv
         bool WalletsEnabled,
         string WalletsProvider,
         string Source,
-        bool AllowTestKeys)
+        bool AllowTestKeys,
+        Guid? SettlementAccountId = null)
     {
         public bool MonoReady => MonoEnabled && !string.IsNullOrWhiteSpace(MonoToken);
 
@@ -89,7 +90,8 @@ internal sealed class PaymentGateways(PoliValkoDbContext db, IDataProtectionProv
                 stored.Wallets.Enabled,
                 stored.Wallets.Provider ?? PaymentProviderNames.Mono,
                 "console",
-                server.AllowSandbox);
+                server.AllowSandbox,
+                stored.SettlementAccountId);
         return _loaded;
     }
 

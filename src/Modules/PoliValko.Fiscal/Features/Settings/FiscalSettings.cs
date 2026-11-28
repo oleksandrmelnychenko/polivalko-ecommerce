@@ -15,7 +15,7 @@ internal sealed class FiscalSettings(FiscalGateway gateway) : IFiscalSettings
             FiscalGateway.Stub => "Stub",
             _ => "Disabled",
         };
-        return new(value.Provider, mode, Moment(PaymentMethod.Card), Moment(PaymentMethod.CashOnDelivery), Moment(PaymentMethod.PayOnPickup));
+        return new(value.Provider, mode, Moment(PaymentMethod.Card), Moment(PaymentMethod.CashOnDelivery), Moment(PaymentMethod.PayOnPickup), Moment(PaymentMethod.BankTransfer));
 
         string Moment(PaymentMethod method) =>
             value.Provider == FiscalGateway.Disabled ? "none" : MomentCode(value.IssueOn.GetValueOrDefault(method, ReceiptMoment.None));

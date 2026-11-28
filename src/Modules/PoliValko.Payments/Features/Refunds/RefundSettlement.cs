@@ -6,7 +6,9 @@ using PoliValko.Infrastructure.Sync;
 using PoliValko.Ordering.Contracts;
 using PoliValko.Payments.Domain;
 using PoliValko.Payments.Features.Processing;
+using PoliValko.Payments.Features.Settings;
 using PoliValko.Payments.Integrations.Providers;
+using PoliValko.SharedKernel;
 
 namespace PoliValko.Payments.Features.Refunds;
 
@@ -18,6 +20,7 @@ internal sealed class RefundSettlement(
     PoliValkoDbContext db,
     IOrderPayments orders,
     IPaymentProviders providers,
+    PaymentGateways gateways,
     IOutbox outbox,
     TimeProvider time,
     ILogger<RefundSettlement> logger)
@@ -110,10 +113,30 @@ internal sealed class RefundSettlement(
             case ProviderRefundState.Succeeded:
                 await using (var tx = await db.Database.BeginTransactionAsync(ct))
                 {
+                    var now = time.GetUtcNow();
                     await orders.LoadForPaymentUpdateAsync(refund.OrderId, ct);
-                    if (!await orders.CompleteRefundAsync(refund.OrderId, refund.RefundId, time.GetUtcNow(), ct))
+                    if (!await orders.CompleteRefundAsync(refund.OrderId, refund.RefundId, now, ct))
                     {
                         return false;
+                    }
+
+                    if ((await gateways.LoadAsync(ct)).SettlementAccountId is Guid accId)
+                    {
+                        var day = DateOnly.FromDateTime(KyivTime.ToLocal(now).DateTime);
+                        var validAcc = await db.Database.SqlQuery<int>($"""
+                            SELECT 1 AS "Value" FROM accounting.money_accounts
+                            WHERE id = {accId} AND NOT is_archived AND opening_day <= {day}
+                            """).AnyAsync(ct);
+                        if (validAcc)
+                        {
+                            var txId = Guid.CreateVersion7(now);
+                            var refText = $"Повернення за замовленням {refund.OrderNumber}";
+                            await db.Database.ExecuteSqlAsync($"""
+                                INSERT INTO accounting.money_transactions(id, account_id, day, kind, amount, category, reference, note, order_id, order_refund_id, created_by, created_at)
+                                VALUES ({txId}, {accId}, {day}, 'order_refund', {-refund.Amount}, 'Повернення онлайн-оплати', {refText}, 'Повернення на картку', {refund.OrderId}, {refund.RefundId}, 'Онлайн-оплата', {now})
+                                ON CONFLICT (order_refund_id) WHERE order_refund_id IS NOT NULL DO NOTHING
+                                """, ct);
+                        }
                     }
 
                     outbox.Enqueue(new FiscalReceiptRequested(refund.OrderId, FiscalTrigger.Refund, refund.RefundId));

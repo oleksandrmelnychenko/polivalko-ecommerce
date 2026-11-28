@@ -3,7 +3,7 @@
 import Link from "next/link";
 import type { PickupPoint } from "@polivalko/shared/api/types";
 import { useParams, useSearchParams } from "next/navigation";
-import { OrderFacts, OrderItems, OrderProgress, OrderReceipts, orderHeading, orderWhere } from "@/features/order";
+import { OrderBankTransfer, OrderFacts, OrderItems, OrderProgress, OrderReceipts, orderHeading, orderWhere, type BankTransferDetails } from "@/features/order";
 import { formatDateTime } from "@polivalko/shared/lib/format";
 import { getOrder } from "../api/client";
 import { useAccountData } from "../hooks/use-account-data";
@@ -54,6 +54,12 @@ export function OrderDetail({ pickupPoints }: { pickupPoints: PickupPoint[] }) {
       <div className="order-body account-order">
         <div className="order-body__main">
           <OrderPayment owner={owner} order={order} returned={returned} reload={reload} />
+          {(order as typeof order & { bankTransfer?: BankTransferDetails | null }).bankTransfer && (
+            <OrderBankTransfer
+              details={(order as typeof order & { bankTransfer?: BankTransferDetails | null }).bankTransfer!}
+              total={order.total}
+            />
+          )}
           <OrderItems order={order} />
           {receipts.length > 0 && <OrderReceipts receipts={receipts} />}
         </div>

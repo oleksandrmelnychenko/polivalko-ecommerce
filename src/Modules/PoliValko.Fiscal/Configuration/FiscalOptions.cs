@@ -12,6 +12,7 @@ public sealed class FiscalOptions
         [PaymentMethod.Card] = ReceiptMoment.Payment,
         [PaymentMethod.CashOnDelivery] = ReceiptMoment.Completion,
         [PaymentMethod.PayOnPickup] = ReceiptMoment.None,
+        [PaymentMethod.BankTransfer] = ReceiptMoment.None,
     };
 
     public Dictionary<PaymentMethod, string> PaymentTypes { get; set; } = new()
@@ -19,6 +20,7 @@ public sealed class FiscalOptions
         [PaymentMethod.Card] = "CASHLESS",
         [PaymentMethod.CashOnDelivery] = "CASHLESS",
         [PaymentMethod.PayOnPickup] = "CASH",
+        [PaymentMethod.BankTransfer] = "CASHLESS",
     };
 
     public CheckboxOptions Checkbox { get; set; } = new();

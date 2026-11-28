@@ -33,7 +33,8 @@ public sealed record PaymentGatewaysDto(
     MonoGatewayDto Mono,
     LiqPayGatewayDto LiqPay,
     WalletsGatewayDto Wallets,
-    IReadOnlyList<PaymentOptionDto> Options);
+    IReadOnlyList<PaymentOptionDto> Options,
+    Guid? SettlementAccountId = null);
 
 /// <summary>Empty key fields keep the saved key; <c>Clear…</c> removes it (only with that bank switched off).</summary>
 public sealed record SavePaymentGatewaysRequest(
@@ -46,7 +47,8 @@ public sealed record SavePaymentGatewaysRequest(
     string? LiqPayPrivateKey,
     bool ClearLiqPayKeys,
     bool WalletsEnabled,
-    string? WalletsProvider);
+    string? WalletsProvider,
+    Guid? SettlementAccountId = null);
 
 /// <summary>Checks typed keys without saving them; empty fields check the saved ones.</summary>
 public sealed record CheckPaymentGatewayRequest(string? Provider, string? MonoToken, string? LiqPayPublicKey, string? LiqPayPrivateKey);
@@ -98,7 +100,8 @@ internal static class PaymentGatewayEndpoints
             new MonoGatewayDto(value.MonoEnabled, !string.IsNullOrWhiteSpace(value.MonoToken), stored?.Mono.VerifiedAt),
             new LiqPayGatewayDto(value.LiqPayEnabled, value.LiqPayPublicKey, !string.IsNullOrWhiteSpace(value.LiqPayPrivateKey), value.LiqPaySignature, stored?.LiqPay.VerifiedAt),
             new WalletsGatewayDto(value.WalletsEnabled, value.WalletsProvider),
-            options);
+            options,
+            value.SettlementAccountId);
     }
 
     private static async Task<IResult> GetAsync(PaymentGateways gateways, CancellationToken ct) => Results.Ok(await DtoAsync(gateways, ct));
@@ -206,6 +209,16 @@ internal static class PaymentGatewayEndpoints
             return ConnectionError(PaymentProviderNames.LiqPay, ex);
         }
 
+        if (request.SettlementAccountId is Guid accId)
+        {
+            var validAcc = await db.Database.SqlQuery<int>($"""
+                SELECT 1 AS "Value" FROM accounting.money_accounts
+                WHERE id = {accId} AND kind = 'bank' AND NOT is_archived
+                """).AnyAsync(ct);
+            if (!validAcc)
+                return Invalid("settlementAccountId", "Оберіть активний банківський рахунок із розділу «Каси й рахунки».");
+        }
+
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         // Two managers saving at once: the second one waits here and then sees the first one's revision.
         await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({PaymentGateways.Key}, 0))", ct);
@@ -221,7 +234,8 @@ internal static class PaymentGatewayEndpoints
                 string.IsNullOrWhiteSpace(privateKey) ? null : gateways.Protect(privateKey),
                 signature,
                 liqPayVerified),
-            new PaymentGateways.WalletsStored(request.WalletsEnabled, walletsProvider));
+            new PaymentGateways.WalletsStored(request.WalletsEnabled, walletsProvider),
+            request.SettlementAccountId);
         if (row is null)
         {
             row = new PlatformSetting { Key = PaymentGateways.Key, Value = "", UpdatedBy = context.User.StaffName() };

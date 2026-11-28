@@ -55,9 +55,9 @@ public sealed class Order
 
     public string? SellerTaxId { get; init; }
 
-    public decimal Subtotal { get; init; }
+    public decimal Subtotal { get; set; }
 
-    public decimal Total { get; init; }
+    public decimal Total { get; set; }
 
     public decimal RefundedAmount { get; private set; }
 
@@ -104,7 +104,39 @@ public sealed class Order
     }
 
     public void InitPaymentStatus() =>
-        PaymentStatus = PaymentMethod == PaymentMethod.Card ? PaymentStatus.Pending : PaymentStatus.NotRequired;
+        PaymentStatus = PaymentMethod is PaymentMethod.Card or PaymentMethod.BankTransfer ? PaymentStatus.Pending : PaymentStatus.NotRequired;
+
+    public void ReplaceItems(List<OrderItem> nextItems, decimal subtotal, DateTimeOffset at, string by, string reason)
+    {
+        Items.Clear();
+        Items.AddRange(nextItems);
+        Subtotal = subtotal;
+        Total = subtotal;
+        History.Add(new OrderStatusChange
+        {
+            Id = Guid.CreateVersion7(at),
+            OrderId = Id,
+            From = Status,
+            To = Status,
+            At = at,
+            By = by,
+            Reason = reason,
+        });
+    }
+
+    public bool RevertManualPaymentIfUnpaid(decimal paidTotal, DateTimeOffset at, string by)
+    {
+        if (paidTotal >= Total || RefundedAmount > 0m) return false;
+        var targetPayment = PaymentMethod == PaymentMethod.BankTransfer ? PaymentStatus.Pending : PaymentStatus.NotRequired;
+        var changed = PaymentStatus != targetPayment;
+        PaymentStatus = targetPayment;
+        if (Status == OrderStatus.Paid)
+        {
+            RecordStatus(OrderStatus.AwaitingPayment, at, by, "Сторновано ручну оплату");
+            changed = true;
+        }
+        return changed;
+    }
 
     public void ChangeStatus(OrderStatus to, DateTimeOffset at, string by, string? reason = null)
     {
@@ -196,7 +228,7 @@ public sealed class Order
         refund.CompletedAt = at;
         refund.Error = null;
         RefundedAmount += refund.Amount;
-        if (PaymentMethod == PaymentMethod.Card)
+        if (PaymentMethod == PaymentMethod.Card || PaymentStatus is PaymentStatus.Succeeded or PaymentStatus.PartiallyRefunded)
         {
             PaymentStatus = RefundedAmount >= Total ? PaymentStatus.Refunded : PaymentStatus.PartiallyRefunded;
         }

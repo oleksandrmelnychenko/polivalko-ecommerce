@@ -85,6 +85,7 @@ internal static class OrderCsv
         PaymentMethod.Card => "Карткою онлайн",
         PaymentMethod.CashOnDelivery => "Післяплата",
         PaymentMethod.PayOnPickup => "У магазині",
+        PaymentMethod.BankTransfer => "За реквізитами (IBAN)",
         _ => method.ToString(),
     };
 

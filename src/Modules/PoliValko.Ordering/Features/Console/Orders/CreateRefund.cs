@@ -102,6 +102,19 @@ internal static class CreateRefund
         }
         else
         {
+            if (request.AccountId is Guid accountId)
+            {
+                var accValid = await db.Database.SqlQuery<int>($"""
+                    SELECT 1 AS "Value" FROM accounting.money_accounts
+                    WHERE id = {accountId} AND NOT is_archived
+                    """).AnyAsync(ct);
+                if (!accValid)
+                {
+                    return Problems.Create(StatusCodes.Status409Conflict, "ordering.invalid_account",
+                        "Обрану касу або рахунок не знайдено", "Оберіть активну касу чи банківський рахунок.");
+                }
+            }
+
             order.ApplySucceededRefund(refund, now);
             outbox.Enqueue(new FiscalReceiptRequested(order.Id, FiscalTrigger.Refund, refund.Id));
             await reservations.ApplyRefundAsync(
@@ -109,6 +122,17 @@ internal static class CreateRefund
                 lines.ToDictionary(l => l.ProductId, l => l.Quantity),
                 request.ReturnToStock,
                 ct);
+            if (request.AccountId is Guid accId)
+            {
+                var refundDay = DateOnly.FromDateTime(PoliValko.SharedKernel.KyivTime.ToLocal(now).DateTime);
+                var txId = Guid.CreateVersion7(now);
+                var refText = $"Повернення за замовленням {order.Number}";
+                await db.Database.ExecuteSqlAsync($"""
+                    INSERT INTO accounting.money_transactions(id, account_id, day, kind, amount, category, reference, note, order_id, order_refund_id, created_by)
+                    VALUES ({txId}, {accId}, {refundDay}, 'order_refund', {-refund.Amount}, 'Повернення покупцю', {refText}, {reason}, {order.Id}, {refund.Id}, {user.StaffName()})
+                    ON CONFLICT (order_refund_id) WHERE order_refund_id IS NOT NULL DO NOTHING
+                    """, ct);
+            }
         }
 
         audit.Record("order.refund_created", "Order", order.Number, new { refund.Id, method, amount = refund.Amount, reason, lines = lines.Count, returnToStock = request.ReturnToStock });

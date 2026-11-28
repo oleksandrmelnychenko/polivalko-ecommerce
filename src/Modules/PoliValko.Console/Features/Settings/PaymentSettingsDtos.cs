@@ -1,6 +1,6 @@
 namespace PoliValko.Console.Features.Settings;
 
-public sealed record ReceiptIssueDto(string Card, string CashOnDelivery, string Pickup);
+public sealed record ReceiptIssueDto(string Card, string CashOnDelivery, string Pickup, string BankTransfer = "none");
 
 public sealed record PaymentSettingsDto(
     string Provider,

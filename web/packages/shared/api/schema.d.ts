@@ -2291,6 +2291,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/console/settings/payments/bank-transfer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ConsoleGetBankTransferSettings"];
+        put: operations["ConsoleSaveBankTransferSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/console/orders/open-carts": {
         parameters: {
             query?: never;
@@ -2335,7 +2351,8 @@ export interface paths {
         /** Замовлення: пошук за номером, телефоном або іменем покупця, фільтри за статусом, оплатою, способом отримання й датами */
         get: operations["ConsoleListOrders"];
         put?: never;
-        post?: never;
+        /** Створення замовлення вручну менеджером у консолі з резервуванням залишків */
+        post: operations["ConsoleCreateOrder"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2388,6 +2405,58 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/orders/{number}/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Редагування товарного складу неоплаченого й невідвантаженого замовлення з атомарним перерахунком резервів */
+        put: operations["ConsoleUpdateOrderItems"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/orders/{number}/manual-payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Зафіксовані ручні оплати (післяплата, готівка, IBAN) за замовленням */
+        get: operations["ConsoleListOrderManualPayments"];
+        put?: never;
+        /** Фіксація ручної оплати (післяплата, готівка, IBAN) із проводкою у касу або банківський рахунок */
+        post: operations["ConsoleRecordOrderManualPayment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/orders/{number}/manual-payments/{paymentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Сторнування ручної оплати замовлення */
+        delete: operations["ConsoleDeleteOrderManualPayment"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4312,6 +4381,21 @@ export interface components {
             /** Format: uuid */
             previous: null | string;
         };
+        BankTransferDetailsDto: {
+            recipientName: string;
+            taxId: null | string;
+            iban: string;
+            bankName: null | string;
+            purpose: string;
+        };
+        BankTransferSettingsDto: {
+            enabled: boolean;
+            recipientName: null | string;
+            taxId: null | string;
+            iban: null | string;
+            bankName: null | string;
+            purposeTemplate: null | string;
+        };
         BannerDto: {
             /** Format: uuid */
             id: string;
@@ -4619,6 +4703,19 @@ export interface components {
             isVisible: boolean;
             products: components["schemas"]["ConsoleProductListItemDto"][];
         };
+        ConsoleCreateOrderRequest: {
+            items: null | components["schemas"]["CartLineRequest"][];
+            customerName: null | string;
+            customerPhone: null | string;
+            customerEmail: null | string;
+            delivery: null | components["schemas"]["DeliveryRequest"];
+            paymentMethod: null | string;
+            comment?: null | string;
+            internalNote?: null | string;
+            recipient?: null | components["schemas"]["RecipientRequest"];
+            /** @default false */
+            noCallback: boolean;
+        };
         ConsoleCustomerDto: {
             phone: string;
             name: string;
@@ -4709,6 +4806,8 @@ export interface components {
             recipientPhone?: null | string;
             /** @default false */
             noCallback: boolean;
+            /** @default false */
+            canEditItems: boolean;
         };
         ConsoleOrderHistoryDto: {
             from: null | components["schemas"]["OrderStatus"];
@@ -5108,6 +5207,8 @@ export interface components {
             reason: null | string;
             /** @default true */
             returnToStock: boolean;
+            /** Format: uuid */
+            accountId?: null | string;
         };
         CreateServiceRequest: {
             name: null | string;
@@ -6000,6 +6101,7 @@ export interface components {
             canPay: boolean;
             refundedAmount: components["schemas"]["MoneyDto"];
             sellerName: string;
+            bankTransfer?: null | components["schemas"]["BankTransferDetailsDto"];
         };
         OrderHistoryEntryDto: {
             status: components["schemas"]["OrderStatus"];
@@ -6017,6 +6119,21 @@ export interface components {
             /** Format: int32 */
             quantity: number;
             lineTotal: components["schemas"]["MoneyDto"];
+        };
+        OrderManualPaymentDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            day: string;
+            amount: string;
+            method: string;
+            /** Format: uuid */
+            accountId: null | string;
+            accountTitle: string;
+            reference: string;
+            recordedBy: string;
+            /** Format: date-time */
+            createdAt: string;
         };
         /** @enum {unknown} */
         OrderStatus: "new" | "awaitingConfirmation" | "confirmed" | "awaitingPayment" | "paid" | "shipped" | "readyForPickup" | "completed" | "cancelled";
@@ -6243,6 +6360,8 @@ export interface components {
             liqPay: components["schemas"]["LiqPayGatewayDto"];
             wallets: components["schemas"]["WalletsGatewayDto"];
             options: components["schemas"]["PaymentOptionDto"][];
+            /** Format: uuid */
+            settlementAccountId?: null | string;
         };
         PaymentMethodOptionDto: {
             code: string;
@@ -6618,6 +6737,8 @@ export interface components {
             card: string;
             cashOnDelivery: string;
             pickup: string;
+            /** @default none */
+            bankTransfer: string;
         };
         /** @enum {unknown} */
         ReceiptKind: "sell" | "return";
@@ -6625,6 +6746,8 @@ export interface components {
             card: string;
             cashOnDelivery: string;
             pickup: string;
+            /** @default none */
+            bankTransfer: string;
         };
         /** @enum {unknown} */
         ReceiptStatus: "pending" | "issued" | "failed";
@@ -6658,6 +6781,19 @@ export interface components {
             reference: string;
             /** Format: uuid */
             accountId?: null | string;
+        };
+        RecordOrderManualPaymentRequest: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            day: string;
+            /** Format: double */
+            amount: number | string;
+            method: string;
+            /** Format: uuid */
+            accountId: null | string;
+            accountTitle: null | string;
+            reference: string;
         };
         RecordShopActivityRequest: {
             kind: string;
@@ -6784,6 +6920,14 @@ export interface components {
             sortOrder: number;
             aliases: null | string[];
         };
+        SaveBankTransferSettingsRequest: {
+            enabled: boolean;
+            recipientName: null | string;
+            taxId: null | string;
+            iban: null | string;
+            bankName: null | string;
+            purposeTemplate: null | string;
+        };
         SaveBannerRequest: {
             title: null | string;
             text: null | string;
@@ -6909,6 +7053,8 @@ export interface components {
             clearLiqPayKeys: boolean;
             walletsEnabled: boolean;
             walletsProvider: null | string;
+            /** Format: uuid */
+            settlementAccountId?: null | string;
         };
         SaveServiceDirectionRequest: {
             description: null | string;
@@ -7309,6 +7455,10 @@ export interface components {
             title: string;
             iban: null | string;
             isArchived: boolean;
+        };
+        UpdateOrderItemsRequest: {
+            items: null | components["schemas"]["CartLineRequest"][];
+            reason?: null | string;
         };
         UpdateOrderNoteRequest: {
             note: null | string;
@@ -13431,6 +13581,86 @@ export interface operations {
             };
         };
     };
+    ConsoleGetBankTransferSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankTransferSettingsDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleSaveBankTransferSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveBankTransferSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankTransferSettingsDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     ConsoleListOpenCarts: {
         parameters: {
             query?: {
@@ -13562,6 +13792,69 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleCreateOrder: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Унікальний ключ операції (UUID). Повторюйте той самий ключ під час повторних спроб. */
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsoleCreateOrderRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsoleOrderDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13719,6 +14012,247 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleUpdateOrderItems: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                number: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateOrderItemsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsoleOrderDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleListOrderManualPayments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                number: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderManualPaymentDto"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleRecordOrderManualPayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                number: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordOrderManualPaymentRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsoleOrderDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleDeleteOrderManualPayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                number: string;
+                paymentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsoleOrderDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

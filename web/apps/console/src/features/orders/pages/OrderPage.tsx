@@ -86,10 +86,10 @@ function OrderDetail({ number }: { number: string }) {
       <OrderHero order={data} printedAt={printedAt} />
       <div className="order-layout">
         <div className="order-col">
-          <OrderItemsCard order={data} />
+          <OrderItemsCard order={data} onChange={order.setData} />
           <OrderHistoryCard order={data} />
           <OrderRefundsCard order={data} onChange={order.setData} />
-          <OrderPaymentsCard number={data.number} version={version} />
+          <OrderPaymentsCard order={data} version={version} onOrderChange={order.setData} />
           <OrderReceiptsCard number={data.number} version={version} />
         </div>
         <div className="order-col order-col-side">

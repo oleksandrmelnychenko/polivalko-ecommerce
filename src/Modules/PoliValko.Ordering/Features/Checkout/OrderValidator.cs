@@ -12,7 +12,8 @@ internal static class OrderValidator
         IDeliveryDirectory directory,
         DeliveryAvailability availability,
         bool card,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool bankTransfer = false)
     {
         var errors = new Dictionary<string, string[]>();
         CheckoutCalculator.ValidateItems(request.Items, errors);
@@ -63,7 +64,7 @@ internal static class OrderValidator
         {
             errors["delivery.method"] = ["Оберіть спосіб отримання."];
         }
-        else if (!CheckoutCalculator.IsOffered(availability, card, delivery.Value))
+        else if (!CheckoutCalculator.IsOffered(availability, card, delivery.Value, bankTransfer))
         {
             errors["delivery.method"] = ["Цей спосіб отримання зараз недоступний. Оберіть інший."];
         }
@@ -97,7 +98,7 @@ internal static class OrderValidator
         {
             errors["payment.method"] = ["Оберіть спосіб оплати."];
         }
-        else if (delivery is { } d && CheckoutCalculator.IsOffered(availability, card, d) && !CheckoutCalculator.IsAllowed(availability, card, d, payment.Value))
+        else if (delivery is { } d && CheckoutCalculator.IsOffered(availability, card, d, bankTransfer) && !CheckoutCalculator.IsAllowed(availability, card, d, payment.Value, bankTransfer))
         {
             errors["payment.method"] = ["Цей спосіб оплати недоступний для обраного способу отримання."];
         }

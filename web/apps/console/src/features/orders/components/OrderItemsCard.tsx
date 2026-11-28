@@ -1,24 +1,39 @@
-import { IconPackage } from '@tabler/icons-react'
-import { Table } from '@mantine/core'
+import { IconPackage, IconPencil } from '@tabler/icons-react'
+import { Button, Table } from '@mantine/core'
+import { useState } from 'react'
 import { formatMoney } from '@polivalko/shared/lib/format'
 import { thumb } from '@polivalko/shared/lib/images'
+import { usePermissions } from '@/features/auth'
+import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { siteUrl } from '@/shared/lib/siteUrl'
 import type { ConsoleOrder } from '../api/orderDetailApi'
+import { EditOrderItemsModal } from './EditOrderItemsModal'
 import { OrderCard } from './OrderCard'
 
-export function OrderItemsCard({ order }: { order: ConsoleOrder }) {
+export function OrderItemsCard({ order, onChange }: { order: ConsoleOrder; onChange?: (order: ConsoleOrder) => void }) {
+  const { can } = usePermissions()
+  const [editing, setEditing] = useState(false)
   const pieces = order.items.reduce((sum, item) => sum + item.quantity, 0)
   const refunded = Number(order.refundedAmount.value) > 0
+  const canEdit = Boolean(onChange && order.canEditItems && can(PermissionKeys.Orders.ChangeStatus))
 
   return (
+    <>
     <OrderCard
       icon={IconPackage}
       className="order-area-items"
       title="Склад"
       aside={
-        <span className="order-card-meta">
-          {pieces} шт. · {order.items.length} поз.
-        </span>
+        <>
+          <span className="order-card-meta">
+            {pieces} шт. · {order.items.length} поз.
+          </span>
+          {canEdit && (
+            <Button size="compact-xs" variant="default" leftSection={<IconPencil size={13} />} onClick={() => setEditing(true)}>
+              Редагувати склад
+            </Button>
+          )}
+        </>
       }
     >
       <Table className="order-table order-items-table" verticalSpacing={8} horizontalSpacing={14}>
@@ -80,5 +95,16 @@ export function OrderItemsCard({ order }: { order: ConsoleOrder }) {
         </Table.Tfoot>
       </Table>
     </OrderCard>
+    {editing && onChange && (
+      <EditOrderItemsModal
+        order={order}
+        close={() => setEditing(false)}
+        onSaved={(next) => {
+          onChange(next)
+          setEditing(false)
+        }}
+      />
+    )}
+    </>
   )
 }

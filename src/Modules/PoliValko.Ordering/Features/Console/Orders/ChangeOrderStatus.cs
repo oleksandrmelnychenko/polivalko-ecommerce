@@ -59,7 +59,7 @@ internal static class ChangeOrderStatus
         var reason = string.IsNullOrWhiteSpace(request.Reason) ? null : request.Reason.Trim();
         order.ChangeStatus(target, time.GetUtcNow(), user.StaffName(), reason);
 
-        if (target == OrderStatus.Completed && (order.PaymentMethod != PaymentMethod.Card || order.PaymentStatus is PaymentStatus.Succeeded or PaymentStatus.PartiallyRefunded))
+        if (target == OrderStatus.Completed && (order.PaymentMethod is not (PaymentMethod.Card or PaymentMethod.BankTransfer) || order.PaymentStatus is PaymentStatus.Succeeded or PaymentStatus.PartiallyRefunded))
         {
             outbox.Enqueue(new FiscalReceiptRequested(order.Id, FiscalTrigger.Completion));
         }

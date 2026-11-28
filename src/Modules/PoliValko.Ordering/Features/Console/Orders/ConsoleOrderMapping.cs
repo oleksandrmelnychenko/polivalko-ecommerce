@@ -12,9 +12,16 @@ internal static class ConsoleOrderMapping
     public static RefundMethod? RefundMethodFor(Order order) => order switch
     {
         { PaymentMethod: PaymentMethod.Card, PaymentStatus: PaymentStatus.Succeeded or PaymentStatus.PartiallyRefunded } => RefundMethod.Provider,
+        { PaymentMethod: PaymentMethod.BankTransfer, PaymentStatus: PaymentStatus.Succeeded or PaymentStatus.PartiallyRefunded } => RefundMethod.Manual,
         { PaymentMethod: not PaymentMethod.Card, Status: OrderStatus.Completed } => RefundMethod.Manual,
         _ => null,
     };
+
+    public static bool CanEditItems(Order order) =>
+        order.Status is OrderStatus.New or OrderStatus.AwaitingConfirmation or OrderStatus.Confirmed or OrderStatus.AwaitingPayment
+        && order.PaymentStatus is PaymentStatus.NotRequired or PaymentStatus.Pending or PaymentStatus.Failed
+        && order.Refunds.Count == 0
+        && order.NavkoloShippedAt is null;
 
     public static IEnumerable<RefundableItemDto> Refundable(Order order)
     {
@@ -76,7 +83,7 @@ internal static class ConsoleOrderMapping
             method,
             method is null ? [] : Refundable(order).ToList(),
             order.InternalNote,
-            order.CustomerId, order.NavkoloCancellationRequestedAt, order.NavkoloCancellationSynchronizedAt, order.NavkoloShippedAt, order.NavkoloCancelledAt, order.RecipientName, order.RecipientPhone, order.NoCallback);
+            order.CustomerId, order.NavkoloCancellationRequestedAt, order.NavkoloCancellationSynchronizedAt, order.NavkoloShippedAt, order.NavkoloCancelledAt, order.RecipientName, order.RecipientPhone, order.NoCallback, CanEditItems(order));
     }
 
     public static ProblemHttpResult NotFound(string number) =>

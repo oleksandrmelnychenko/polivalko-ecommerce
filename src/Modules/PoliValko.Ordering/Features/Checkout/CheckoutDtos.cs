@@ -1,4 +1,5 @@
 using PoliValko.Ordering.Contracts;
+using PoliValko.Ordering.Features.Shop;
 using PoliValko.SharedKernel;
 
 namespace PoliValko.Ordering.Features.Checkout;
@@ -104,7 +105,8 @@ public sealed record OrderDto(
     IReadOnlyList<OrderHistoryEntryDto> History,
     bool CanPay,
     MoneyDto RefundedAmount,
-    string SellerName);
+    string SellerName,
+    BankTransferDetailsDto? BankTransfer = null);
 
 public sealed record SellerDto(string Name, string? TaxId, string? Address, string? Iban = null, string? Email = null, string? Phone = null);
 

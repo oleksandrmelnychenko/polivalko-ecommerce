@@ -5,4 +5,5 @@ public enum PaymentMethod
     Card,
     CashOnDelivery,
     PayOnPickup,
+    BankTransfer,
 }

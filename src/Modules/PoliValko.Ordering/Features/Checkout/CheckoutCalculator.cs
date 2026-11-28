@@ -10,18 +10,18 @@ internal sealed class CheckoutCalculator(ICatalogPricing pricing)
     public const int MaxLines = 50;
     public const int MaxQuantity = 999_999_999;
 
-    public static IReadOnlyList<DeliveryMethodOptionDto> DeliveryOptions(IReadOnlyList<CardPaymentOption> cards, DeliveryAvailability availability) =>
-        DeliveryOptions(availability, cards.Count > 0, cards);
+    public static IReadOnlyList<DeliveryMethodOptionDto> DeliveryOptions(IReadOnlyList<CardPaymentOption> cards, DeliveryAvailability availability, bool bankTransfer = false) =>
+        DeliveryOptions(availability, cards.Count > 0, cards, bankTransfer);
 
-    public static IReadOnlyList<DeliveryMethodOptionDto> DeliveryOptions(DeliveryAvailability availability, bool card, IReadOnlyList<CardPaymentOption>? cardOptions = null)
+    public static IReadOnlyList<DeliveryMethodOptionDto> DeliveryOptions(DeliveryAvailability availability, bool card, IReadOnlyList<CardPaymentOption>? cardOptions = null, bool bankTransfer = false)
     {
         var options = new List<DeliveryMethodOptionDto>(3);
-        if (availability.NovaPoshta && Payments(availability, card, cardOptions, "Післяплата у відділенні") is { Count: > 0 } branch)
+        if (availability.NovaPoshta && Payments(availability, card, cardOptions, bankTransfer, "Післяплата у відділенні") is { Count: > 0 } branch)
         {
             options.Add(new(DeliveryCodes.NovaPoshta, "Нова пошта: відділення або поштомат", branch));
         }
 
-        if (availability.Courier && Payments(availability, card, cardOptions, "Післяплата кур'єру") is { Count: > 0 } courier)
+        if (availability.Courier && Payments(availability, card, cardOptions, bankTransfer, "Післяплата кур'єру") is { Count: > 0 } courier)
         {
             options.Add(new(
                 DeliveryCodes.NovaPoshtaCourier,
@@ -33,12 +33,11 @@ internal sealed class CheckoutCalculator(ICatalogPricing pricing)
 
         if (availability.Pickup is not null)
         {
-            options.Add(new(
-                DeliveryCodes.Pickup,
-                "Самовивіз",
-                card
-                    ? [CardOption(cardOptions), new(PaymentCodes.PayOnPickup, "Під час самовивозу")]
-                    : [new(PaymentCodes.PayOnPickup, "Під час самовивозу")]));
+            var pickupPayments = new List<PaymentMethodOptionDto>(3);
+            if (card) pickupPayments.Add(CardOption(cardOptions));
+            if (bankTransfer) pickupPayments.Add(new(PaymentCodes.BankTransfer, "За реквізитами (IBAN)"));
+            pickupPayments.Add(new(PaymentCodes.PayOnPickup, "Під час самовивозу"));
+            options.Add(new(DeliveryCodes.Pickup, "Самовивіз", pickupPayments));
         }
 
         return options;
@@ -70,11 +69,11 @@ internal sealed class CheckoutCalculator(ICatalogPricing pricing)
         return (lines, lines.Sum(l => l.LineTotal));
     }
 
-    public static bool IsOffered(DeliveryAvailability availability, bool card, DeliveryMethod delivery) =>
-        DeliveryOptions(availability, card).Any(o => o.Code == DeliveryCodes.From(delivery));
+    public static bool IsOffered(DeliveryAvailability availability, bool card, DeliveryMethod delivery, bool bankTransfer = false) =>
+        DeliveryOptions(availability, card, null, bankTransfer).Any(o => o.Code == DeliveryCodes.From(delivery));
 
-    public static bool IsAllowed(DeliveryAvailability availability, bool card, DeliveryMethod delivery, PaymentMethod payment) =>
-        DeliveryOptions(availability, card)
+    public static bool IsAllowed(DeliveryAvailability availability, bool card, DeliveryMethod delivery, PaymentMethod payment, bool bankTransfer = false) =>
+        DeliveryOptions(availability, card, null, bankTransfer)
             .Where(o => o.Code == DeliveryCodes.From(delivery))
             .SelectMany(o => o.PaymentMethods)
             .Any(p => p.Code == PaymentCodes.From(payment));
@@ -121,12 +120,17 @@ internal sealed class CheckoutCalculator(ICatalogPricing pricing)
         options?.Any(o => o.Code == "wallet") == true ? "Онлайн: картка, Apple Pay, Google Pay" : "Онлайн карткою",
         options?.Select(o => new CardPaymentOptionDto(o.Code, o.Name, o.Hint)).ToList());
 
-    private static List<PaymentMethodOptionDto> Payments(DeliveryAvailability availability, bool card, IReadOnlyList<CardPaymentOption>? cardOptions, string cashOnDelivery)
+    private static List<PaymentMethodOptionDto> Payments(DeliveryAvailability availability, bool card, IReadOnlyList<CardPaymentOption>? cardOptions, bool bankTransfer, string cashOnDelivery)
     {
-        var methods = new List<PaymentMethodOptionDto>(2);
+        var methods = new List<PaymentMethodOptionDto>(3);
         if (card)
         {
             methods.Add(CardOption(cardOptions));
+        }
+
+        if (bankTransfer)
+        {
+            methods.Add(new(PaymentCodes.BankTransfer, "За реквізитами (IBAN)"));
         }
 
         if (availability.CashOnDelivery)

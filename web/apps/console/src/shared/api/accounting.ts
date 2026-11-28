@@ -7,6 +7,20 @@ import { useApiQuery, type ApiResult } from '@/shared/api/useApiQuery'
 export type Page<T> = { total: number; items: T[] }
 type S = components['schemas']
 export type Partner = S['PartnerRow']
+export type MoneyAccountRow = {
+  id: string
+  orgId: string
+  organization: string
+  title: string
+  kind: string
+  currency: string
+  iban: string | null
+  openingBalance: string
+  openingDay: string
+  balance: string
+  isArchived: boolean
+  transactionCount: number
+}
 
 export async function read<T>(path: string, init?: RequestInit): Promise<ApiResult<T>> {
   const response = await apiFetch('/api/v1/console/accounting/' + path, init)

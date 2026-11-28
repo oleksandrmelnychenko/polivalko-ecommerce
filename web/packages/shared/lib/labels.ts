@@ -25,6 +25,7 @@ export const paymentMethodLabel: Record<string, string> = {
   card: "Карткою онлайн",
   cash_on_delivery: "Післяплата",
   pay_on_pickup: "У магазині під час самовивозу",
+  bank_transfer: "За реквізитами (IBAN)",
 };
 
 export const deliveryMethodLabel: Record<string, string> = {

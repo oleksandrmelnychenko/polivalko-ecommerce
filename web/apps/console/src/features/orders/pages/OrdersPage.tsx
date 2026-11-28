@@ -1,5 +1,5 @@
 import { Button, Stack, Text } from '@mantine/core'
-import { IconDownload, IconShoppingBag, IconShoppingCart } from '@tabler/icons-react'
+import { IconDownload, IconPlus, IconShoppingBag, IconShoppingCart } from '@tabler/icons-react'
 import { useCallback, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { OrderStatus } from '@polivalko/shared/api/types'
@@ -19,6 +19,7 @@ import { notifyError, notifySuccess } from '@/shared/ui/notify'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { changeOrderStatus, exportOrders, getOrderCounts, getOrders, type OrderRow } from '../api/ordersApi'
+import { CreateOrderModal } from '../components/CreateOrderModal'
 import { OrdersBulkBar } from '../components/OrdersBulkBar'
 import { OpenCarts } from '../components/OpenCarts'
 import { useSalesRefresh } from '../lib/useSalesRefresh'
@@ -57,8 +58,9 @@ export function OrdersPage() {
   const [busy, setBusy] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [showCarts, setShowCarts] = useState(false)
+  const [creatingOrder, setCreatingOrder] = useState(false)
   useSalesRefresh(() => {
-    if (!orders.isFetching && !counts.isFetching && !busy && !confirming && !showCarts) {
+    if (!orders.isFetching && !counts.isFetching && !busy && !confirming && !showCarts && !creatingOrder) {
       orders.reload()
       counts.reload()
     }
@@ -143,9 +145,24 @@ export function OrdersPage() {
     <ListPage className="sales-list-page orders-list-page">
       <PageHeader title="Замовлення" />
       {showCarts && <OpenCarts onClose={() => setShowCarts(false)} />}
+      {creatingOrder && (
+        <CreateOrderModal
+          close={() => setCreatingOrder(false)}
+          onCreated={(created) => {
+            setCreatingOrder(false)
+            reloadAll()
+            navigate(orderHref(created.number))
+          }}
+        />
+      )}
       <OrdersStatusTabs status={state.status} counts={counts.status === 'ready' ? counts.data : undefined} onChange={(status) => update({ status })} />
       <SalesRegister title="Замовлення" icon={IconShoppingBag} actions={<>
-          <Button size="xs" radius="xl" leftSection={<IconShoppingCart size={16} />} onClick={() => setShowCarts(true)}>
+          <Can permission={PermissionKeys.Orders.ChangeStatus}>
+            <Button size="xs" radius="xl" leftSection={<IconPlus size={16} />} onClick={() => setCreatingOrder(true)}>
+              Нове замовлення
+            </Button>
+          </Can>
+          <Button size="xs" variant="default" radius="xl" leftSection={<IconShoppingCart size={16} />} onClick={() => setShowCarts(true)}>
             Відкриті кошики
           </Button>
           <Can permission={PermissionKeys.Orders.Export}>

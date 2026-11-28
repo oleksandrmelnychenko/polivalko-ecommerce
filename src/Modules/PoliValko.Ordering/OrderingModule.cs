@@ -57,8 +57,11 @@ public static class OrderingModule
     public static IEndpointRouteBuilder MapCheckoutEndpoints(this IEndpointRouteBuilder api) =>
         CheckoutEndpoints.Map(api);
 
-    public static RouteGroupBuilder MapConsoleOrderEndpoints(this RouteGroupBuilder console) =>
-        ConsoleOrderEndpoints.Map(console);
+    public static RouteGroupBuilder MapConsoleOrderEndpoints(this RouteGroupBuilder console)
+    {
+        BankTransferSettingsStore.Map(console);
+        return ConsoleOrderEndpoints.Map(console);
+    }
 
     public static RouteGroupBuilder MapConsoleCustomerEndpoints(this RouteGroupBuilder console) =>
         ConsoleCustomerEndpoints.Map(console);

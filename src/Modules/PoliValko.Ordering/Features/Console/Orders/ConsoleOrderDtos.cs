@@ -70,7 +70,8 @@ public sealed record ConsoleOrderDto(
     DateTimeOffset? NavkoloCancelledAt = null,
     string? RecipientName = null,
     string? RecipientPhone = null,
-    bool NoCallback = false);
+    bool NoCallback = false,
+    bool CanEditItems = false);
 
 public sealed record ChangeOrderStatusRequest(OrderStatus? Status, string? Reason, bool ReturnToStock = true);
 
@@ -78,7 +79,7 @@ public sealed record UpdateOrderNoteRequest(string? Note);
 
 public sealed record RefundLineRequest(Guid ProductId, int Quantity);
 
-public sealed record CreateRefundRequest(IReadOnlyList<RefundLineRequest>? Lines, string? Reason, bool ReturnToStock = true);
+public sealed record CreateRefundRequest(IReadOnlyList<RefundLineRequest>? Lines, string? Reason, bool ReturnToStock = true, Guid? AccountId = null);
 
 public sealed record ConsoleOrderQuery(
     [FromQuery(Name = "q")] string? Q,

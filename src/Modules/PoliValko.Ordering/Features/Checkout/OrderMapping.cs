@@ -1,5 +1,6 @@
 using PoliValko.Ordering.Contracts;
 using PoliValko.Ordering.Domain;
+using PoliValko.Ordering.Features.Shop;
 using PoliValko.SharedKernel;
 
 namespace PoliValko.Ordering.Features.Checkout;
@@ -23,7 +24,7 @@ internal static class OrderMapping
         i.Quantity,
         MoneyDto.Hryvnia(i.LineTotal));
 
-    public static OrderDto ToDto(Order order) => new(
+    public static OrderDto ToDto(Order order, BankTransferDetailsDto? bankTransfer = null) => new(
         order.Number,
         order.CreatedAt,
         order.Status,
@@ -38,7 +39,8 @@ internal static class OrderMapping
         order.History.Where(h => h.IsStatusChange).OrderBy(h => h.At).Select(h => new OrderHistoryEntryDto(h.To, h.At)).ToList(),
         CanPay(order),
         MoneyDto.Hryvnia(order.RefundedAmount),
-        order.SellerName);
+        order.SellerName,
+        bankTransfer);
 
     public static string? MaskEmail(string? email)
     {

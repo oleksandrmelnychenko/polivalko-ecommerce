@@ -33,6 +33,78 @@ internal sealed class CatalogReservations(PoliValkoDbContext db, TimeProvider ti
         outbox.Enqueue(new StockAvailabilityChanged { OrdersOnly = true });
     }
 
+    public async Task AdjustReservationAsync(Guid orderId, IReadOnlyDictionary<Guid, int> newQuantities, CancellationToken ct)
+    {
+        var existingRows = await db.Set<StockReservation>()
+            .Where(r => r.OrderId == orderId)
+            .ToListAsync(ct);
+        var byProduct = existingRows.ToDictionary(r => r.ProductId);
+        var allIds = byProduct.Keys.Union(newQuantities.Keys).Distinct().OrderBy(id => id).ToArray();
+        if (allIds.Length == 0) return;
+
+        var sources = await db.Set<ProductStock>()
+            .Where(s => allIds.Contains(s.ProductId))
+            .Select(s => new { s.ProductId, s.WarehouseOrgId, s.WarehouseStoreId })
+            .ToDictionaryAsync(s => s.ProductId, ct);
+
+        var changedAny = false;
+        foreach (var productId in allIds)
+        {
+            var hasExisting = byProduct.TryGetValue(productId, out var row);
+            if (hasExisting && row!.Consumed)
+            {
+                throw new InvalidOperationException("Не можна змінювати резерв після відвантаження товару.");
+            }
+
+            var oldQty = hasExisting && !row!.Released ? row.Quantity : 0;
+            var targetQty = newQuantities.TryGetValue(productId, out var q) && q > 0 ? q : 0;
+            var delta = targetQty - oldQty;
+            if (delta == 0) continue;
+
+            changedAny = true;
+            if (delta > 0)
+            {
+                var updated = await db.Set<ProductStock>()
+                    .Where(s => s.ProductId == productId && s.Quantity - s.ReservedQuantity >= delta)
+                    .ExecuteUpdateAsync(s => s.SetProperty(p => p.ReservedQuantity, p => p.ReservedQuantity + delta), ct);
+                if (updated != 1) throw new StockShortageException("Недостатньо вільного залишку для збільшення кількості товару.");
+
+                if (hasExisting)
+                {
+                    row!.Quantity = targetQty;
+                    row.Released = false;
+                }
+                else
+                {
+                    var src = sources[productId];
+                    db.Add(new StockReservation
+                    {
+                        OrderId = orderId,
+                        ProductId = productId,
+                        Quantity = targetQty,
+                        CreatedAt = time.GetUtcNow(),
+                        WarehouseOrgId = src.WarehouseOrgId,
+                        WarehouseStoreId = src.WarehouseStoreId,
+                    });
+                }
+            }
+            else
+            {
+                var release = -delta;
+                await db.Set<ProductStock>()
+                    .Where(s => s.ProductId == productId)
+                    .ExecuteUpdateAsync(s => s.SetProperty(p => p.ReservedQuantity, p => p.ReservedQuantity >= release ? p.ReservedQuantity - release : 0m), ct);
+                if (hasExisting)
+                {
+                    row!.Quantity = targetQty;
+                    if (targetQty == 0) row.Released = true;
+                }
+            }
+        }
+
+        if (changedAny) outbox.Enqueue(new StockAvailabilityChanged { OrdersOnly = true });
+    }
+
     public async Task ReleaseAsync(Guid orderId, CancellationToken ct)
     {
         var rows = await db.Set<StockReservation>().Where(r => r.OrderId == orderId && !r.Released && !r.Consumed).ToListAsync(ct);

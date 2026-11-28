@@ -19,7 +19,7 @@ using PoliValko.Ordering.Contracts;
 namespace PoliValko.Fiscal.Features.Settings;
 
 /// <param name="Card">When the site issues the sale receipt: <c>payment</c>, <c>completion</c> or <c>none</c>.</param>
-public sealed record ReceiptMomentsDto(string Card, string CashOnDelivery, string Pickup);
+public sealed record ReceiptMomentsDto(string Card, string CashOnDelivery, string Pickup, string BankTransfer = "none");
 
 /// <param name="Provider"><c>Checkbox</c>, <c>Stub</c> (test servers only) or <c>Disabled</c>.</param>
 /// <param name="Source"><c>console</c> once saved here; <c>environment</c> while the server configuration still decides.</param>
@@ -102,7 +102,8 @@ internal static class FiscalSettingsEndpoints
             new ReceiptMomentsDto(
                 FiscalSettings.MomentCode(value.IssueOn.GetValueOrDefault(PaymentMethod.Card, ReceiptMoment.None)),
                 FiscalSettings.MomentCode(value.IssueOn.GetValueOrDefault(PaymentMethod.CashOnDelivery, ReceiptMoment.None)),
-                FiscalSettings.MomentCode(value.IssueOn.GetValueOrDefault(PaymentMethod.PayOnPickup, ReceiptMoment.None))));
+                FiscalSettings.MomentCode(value.IssueOn.GetValueOrDefault(PaymentMethod.PayOnPickup, ReceiptMoment.None)),
+                FiscalSettings.MomentCode(value.IssueOn.GetValueOrDefault(PaymentMethod.BankTransfer, ReceiptMoment.None))));
     }
 
     private static async Task<IResult> GetAsync(FiscalGateway gateway, CancellationToken ct) => Results.Ok(await DtoAsync(gateway, ct));
@@ -208,8 +209,15 @@ internal static class FiscalSettingsEndpoints
         var card = Parse(dto.Card);
         var cod = Parse(dto.CashOnDelivery);
         var pickup = Parse(dto.Pickup);
-        if (card is null || cod is null or ReceiptMoment.Payment || pickup is null or ReceiptMoment.Payment) return null;
-        return new() { [PaymentMethod.Card] = card.Value, [PaymentMethod.CashOnDelivery] = cod.Value, [PaymentMethod.PayOnPickup] = pickup.Value };
+        var bankTransfer = string.IsNullOrWhiteSpace(dto.BankTransfer) ? ReceiptMoment.None : Parse(dto.BankTransfer);
+        if (card is null || cod is null or ReceiptMoment.Payment || pickup is null or ReceiptMoment.Payment || bankTransfer is null) return null;
+        return new()
+        {
+            [PaymentMethod.Card] = card.Value,
+            [PaymentMethod.CashOnDelivery] = cod.Value,
+            [PaymentMethod.PayOnPickup] = pickup.Value,
+            [PaymentMethod.BankTransfer] = bankTransfer.Value,
+        };
 
         static ReceiptMoment? Parse(string? code) => code?.Trim().ToLowerInvariant() switch
         {

@@ -49,7 +49,8 @@ internal sealed class OrderWriter(
         }
 
         var availability = await delivery.GetAsync(ct);
-        var (errors, valid) = await OrderValidator.ValidateAsync(request, directory, availability, (await cards.GetOptionsAsync(ct)).Count > 0, ct);
+        var bankTransferReady = BankTransferSettingsStore.IsReady(await BankTransferSettingsStore.LoadAsync(db, ct));
+        var (errors, valid) = await OrderValidator.ValidateAsync(request, directory, availability, (await cards.GetOptionsAsync(ct)).Count > 0, ct, bankTransferReady);
         if (valid is null)
         {
             return TypedResults.ValidationProblem(errors);
@@ -79,8 +80,8 @@ internal sealed class OrderWriter(
         }
 
         var fresh = await freshness.IsFreshAsync(ct);
-        var isCard = valid.Payment == PaymentMethod.Card;
-        var status = !fresh ? OrderStatus.AwaitingConfirmation : isCard ? OrderStatus.AwaitingPayment : OrderStatus.New;
+        var awaitsPayment = valid.Payment is PaymentMethod.Card or PaymentMethod.BankTransfer;
+        var status = !fresh ? OrderStatus.AwaitingConfirmation : awaitsPayment ? OrderStatus.AwaitingPayment : OrderStatus.New;
         var now = time.GetUtcNow();
         var number = await db.Database
             .SqlQuery<long>($"SELECT nextval('ordering.order_number_seq') AS \"Value\"")

@@ -1,11 +1,14 @@
 import { Alert, Button, Checkbox, SegmentedControl, Select, Stack, Switch, TextInput } from '@mantine/core'
-import { IconBrandApple, IconBuildingBank, IconClockHour4, IconCreditCard, IconDeviceFloppy, IconReceipt, IconRefresh } from '@tabler/icons-react'
+import { IconBrandApple, IconBuildingBank, IconClockHour4, IconCreditCard, IconDeviceFloppy, IconReceipt, IconRefresh, IconWallet } from '@tabler/icons-react'
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { formatDateTime } from '@polivalko/shared/lib/format'
+import { usePermissions } from '@/features/auth'
+import { useRegister, type MoneyAccountRow } from '@/shared/api/accounting'
 import { withCsrf } from '@/shared/api/csrf'
 import { fieldErrors, problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
+import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { ListPage, ListPageBody } from '@/shared/ui/ListPage'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
@@ -13,11 +16,14 @@ import { TableChip } from '@/shared/ui/TableChip'
 import {
   checkFiscal,
   checkPaymentGateway,
+  getBankTransferSettings,
   getFiscalSettings,
   getPaymentGateways,
   getPaymentSettings,
+  saveBankTransferSettings,
   saveFiscalSettings,
   savePaymentGateways,
+  type BankTransferSettings,
   type FiscalGateway,
   type PaymentGateways,
   type PaymentSettings,
@@ -27,9 +33,9 @@ import { SettingsCard, SettingsHero, SettingsSectionList, useSettingsSection, ty
 import { modeChip, PAYMENT_METHODS, providerLabel, receiptMomentLabel, receiptMomentTone } from '../lib/paymentLabels'
 import './settings.css'
 
-type PaymentSectionKey = 'mono' | 'liqpay' | 'wallets' | 'card' | 'fiscal' | 'moments'
+type PaymentSectionKey = 'mono' | 'liqpay' | 'wallets' | 'iban' | 'settlement' | 'card' | 'fiscal' | 'moments'
 
-const EDIT_KEYS: readonly PaymentSectionKey[] = ['mono', 'liqpay', 'wallets', 'fiscal', 'moments']
+const EDIT_KEYS: readonly PaymentSectionKey[] = ['mono', 'liqpay', 'wallets', 'iban', 'settlement', 'fiscal', 'moments']
 const VIEW_KEYS: readonly PaymentSectionKey[] = ['card', 'fiscal', 'moments']
 
 const FORM_ID = 'settings-payments-form'
@@ -41,25 +47,27 @@ const MOMENT_OPTIONS = [
 ]
 
 function momentsChanged(a: ReceiptMoments, b: ReceiptMoments): boolean {
-  return a.card !== b.card || a.cashOnDelivery !== b.cashOnDelivery || a.pickup !== b.pickup
+  return a.card !== b.card || a.cashOnDelivery !== b.cashOnDelivery || a.pickup !== b.pickup || (a.bankTransfer ?? 'none') !== (b.bankTransfer ?? 'none')
 }
 
 function momentsSummary(value: ReceiptMoments): string {
-  const automatic = [value.card, value.cashOnDelivery, value.pickup].filter((moment) => moment !== 'none').length
-  return automatic ? `Автоматично: ${automatic} з 3` : 'Не видається'
+  const automatic = [value.card, value.cashOnDelivery, value.pickup, value.bankTransfer ?? 'none'].filter((moment) => moment !== 'none').length
+  return automatic ? `Автоматично: ${automatic} з 4` : 'Не видається'
 }
 
 export function PaymentSettingsPage() {
   const payments = useApiQuery('settings-payments', () => getPaymentSettings())
   const gateways = useApiQuery('settings-payment-gateways', () => getPaymentGateways())
   const fiscal = useApiQuery('settings-fiscal', () => getFiscalSettings())
-  const editable = gateways.status === 'ready' && gateways.data && fiscal.status === 'ready' && fiscal.data
+  const bankTransfer = useApiQuery('settings-bank-transfer', () => getBankTransferSettings())
+  const editable = gateways.status === 'ready' && gateways.data && fiscal.status === 'ready' && fiscal.data && bankTransfer.status === 'ready' && bankTransfer.data
   const settled = payments.data && (gateways.status === 'ready' || gateways.status === 'forbidden' || gateways.status === 'error')
 
   function reload() {
     payments.reload()
     gateways.reload()
     fiscal.reload()
+    bankTransfer.reload()
   }
 
   if (settled && editable) {
@@ -68,6 +76,11 @@ export function PaymentSettingsPage() {
         value={payments.data!}
         initial={gateways.data!}
         fiscal={fiscal.data!}
+        bankTransfer={bankTransfer.data!}
+        onBankTransferSaved={(saved) => {
+          bankTransfer.setData(saved)
+          payments.reload()
+        }}
         onFiscalSaved={(saved) => {
           fiscal.setData(saved)
           payments.reload()
@@ -77,7 +90,7 @@ export function PaymentSettingsPage() {
           payments.reload()
         }}
         onReload={reload}
-        busyReload={payments.isFetching || gateways.isFetching || fiscal.isFetching}
+        busyReload={payments.isFetching || gateways.isFetching || fiscal.isFetching || bankTransfer.isFetching}
       />
     )
   }
@@ -160,20 +173,26 @@ function GatewaysForm({
   value,
   initial,
   fiscal,
+  bankTransfer,
   onSaved,
   onFiscalSaved,
+  onBankTransferSaved,
   onReload,
   busyReload,
 }: {
   value: PaymentSettings
   initial: PaymentGateways
   fiscal: FiscalGateway
+  bankTransfer: BankTransferSettings
   onSaved: (value: PaymentGateways) => void
   onFiscalSaved: (value: FiscalGateway) => void
+  onBankTransferSaved: (value: BankTransferSettings) => void
   onReload: () => void
   busyReload: boolean
 }) {
+  const { can } = usePermissions()
   const [active, select] = useSettingsSection(EDIT_KEYS)
+  const bankAccounts = useRegister<MoneyAccountRow[]>('accounts?kind=bank', can(PermissionKeys.Accounting.View))
   const [monoEnabled, setMonoEnabled] = useState(initial.mono.enabled)
   const [monoToken, setMonoToken] = useState('')
   const [clearMono, setClearMono] = useState(false)
@@ -183,6 +202,13 @@ function GatewaysForm({
   const [clearLiqPay, setClearLiqPay] = useState(false)
   const [walletsEnabled, setWalletsEnabled] = useState(initial.wallets.enabled)
   const [walletsProvider, setWalletsProvider] = useState(initial.wallets.provider || 'mono')
+  const [settlementAccountId, setSettlementAccountId] = useState<string | null>(initial.settlementAccountId ?? null)
+  const [ibanEnabled, setIbanEnabled] = useState(bankTransfer.enabled)
+  const [ibanRecipient, setIbanRecipient] = useState(bankTransfer.recipientName ?? '')
+  const [ibanTaxId, setIbanTaxId] = useState(bankTransfer.taxId ?? '')
+  const [ibanCode, setIbanCode] = useState(bankTransfer.iban ?? '')
+  const [ibanBank, setIbanBank] = useState(bankTransfer.bankName ?? '')
+  const [ibanPurpose, setIbanPurpose] = useState(bankTransfer.purposeTemplate ?? 'Оплата замовлення №{number}')
   const [cashEnabled, setCashEnabled] = useState(fiscal.enabled)
   const [license, setLicense] = useState('')
   const [cashierLogin, setCashierLogin] = useState('')
@@ -200,9 +226,38 @@ function GatewaysForm({
   const banksDirty =
     monoEnabled !== initial.mono.enabled || !!monoToken || clearMono || liqPayEnabled !== initial.liqPay.enabled || !!publicKey || !!privateKey || clearLiqPay
     || walletsEnabled !== initial.wallets.enabled || walletsProvider !== (initial.wallets.provider || 'mono')
+    || (settlementAccountId ?? null) !== (initial.settlementAccountId ?? null)
+  const ibanDirty =
+    ibanEnabled !== bankTransfer.enabled
+    || ibanRecipient !== (bankTransfer.recipientName ?? '')
+    || ibanTaxId !== (bankTransfer.taxId ?? '')
+    || ibanCode !== (bankTransfer.iban ?? '')
+    || ibanBank !== (bankTransfer.bankName ?? '')
+    || ibanPurpose !== (bankTransfer.purposeTemplate ?? 'Оплата замовлення №{number}')
   const cashDirty =
     cashEnabled !== fiscal.enabled || !!license || !!cashierLogin || !!cashierPassword || clearCash
-    || moments.card !== fiscal.issueOn.card || moments.cashOnDelivery !== fiscal.issueOn.cashOnDelivery || moments.pickup !== fiscal.issueOn.pickup
+    || momentsChanged(moments, fiscal.issueOn)
+
+  async function saveIban(): Promise<string | null> {
+    const result = await withCsrf((headers) =>
+      saveBankTransferSettings(headers, {
+        enabled: ibanEnabled,
+        recipientName: ibanRecipient.trim() || null,
+        taxId: ibanTaxId.trim() || null,
+        iban: ibanCode.trim() || null,
+        bankName: ibanBank.trim() || null,
+        purposeTemplate: ibanPurpose.trim() || null,
+      }),
+    )
+    if (!result.data) return Object.values(fieldErrors(result.error)).join(' ') || problemMessage(result.error, 'Реквізити IBAN не збережено.')
+    onBankTransferSaved(result.data)
+    setIbanRecipient(result.data.recipientName ?? '')
+    setIbanTaxId(result.data.taxId ?? '')
+    setIbanCode(result.data.iban ?? '')
+    setIbanBank(result.data.bankName ?? '')
+    setIbanPurpose(result.data.purposeTemplate ?? 'Оплата замовлення №{number}')
+    return null
+  }
 
   async function saveCash(): Promise<string | null> {
     const result = await withCsrf((headers) =>
@@ -213,7 +268,7 @@ function GatewaysForm({
         cashierLogin: cashierLogin || null,
         cashierPassword: cashierPassword || null,
         clearKeys: clearCash,
-        issueOn: moments,
+        issueOn: { ...moments, bankTransfer: moments.bankTransfer ?? 'none' },
       }),
     )
     if (!result.data) return Object.values(fieldErrors(result.error)).join(' ') || problemMessage(result.error, 'Налаштування каси не збережено.')
@@ -245,8 +300,20 @@ function GatewaysForm({
       }
 
       if (action === 'save' && !banksDirty) {
-        const error = cashDirty ? await saveCash() : null
-        setMessage(error ? { error: true, text: error } : { error: false, text: cashDirty ? 'Збережено налаштування каси й чеків.' : 'Змін немає.' })
+        if (!cashDirty && !ibanDirty) {
+          setMessage({ error: false, text: 'Змін немає.' })
+          return
+        }
+        const errs: string[] = []
+        if (ibanDirty) {
+          const e = await saveIban()
+          if (e) errs.push(e)
+        }
+        if (cashDirty) {
+          const e = await saveCash()
+          if (e) errs.push(e)
+        }
+        setMessage(errs.length ? { error: true, text: errs.join(' ') } : { error: false, text: 'Налаштування збережено.' })
         return
       }
 
@@ -280,6 +347,7 @@ function GatewaysForm({
           clearLiqPayKeys: clearLiqPay,
           walletsEnabled,
           walletsProvider,
+          settlementAccountId,
         }),
       )
       if (!result.data) {
@@ -294,8 +362,16 @@ function GatewaysForm({
       setClearLiqPay(false)
       const names = result.data.options.map((option) => option.name).join(', ')
       const banks = names ? `Збережено. Покупець бачить: ${names}.` : 'Збережено. Онлайн-оплату вимкнено.'
-      const cashError = cashDirty ? await saveCash() : null
-      setMessage(cashError ? { error: true, text: `${banks} Але каса: ${cashError}` } : { error: false, text: banks })
+      const extraErrors: string[] = []
+      if (ibanDirty) {
+        const e = await saveIban()
+        if (e) extraErrors.push(`IBAN: ${e}`)
+      }
+      if (cashDirty) {
+        const e = await saveCash()
+        if (e) extraErrors.push(`Каса: ${e}`)
+      }
+      setMessage(extraErrors.length ? { error: true, text: `${banks} Але ${extraErrors.join(' ')}` } : { error: false, text: banks })
     } catch {
       setMessage({ error: true, text: 'Сервер не відповідає. Перевірте з’єднання й повторіть спробу.' })
     } finally {
@@ -322,6 +398,30 @@ function GatewaysForm({
         walletBankOn ? <TableChip dot tone="success" value="Увімкнено" /> : <TableChip dot tone="warning" value="Банк вимкнено" />
       ) : (
         <TableChip dot tone="neutral" value="Вимкнено" />
+      ),
+    },
+    {
+      key: 'iban',
+      name: 'За реквізитами (IBAN)',
+      hint: ibanCode ? ibanCode : 'Прямий переказ на розрахунковий рахунок',
+      icon: IconBuildingBank,
+      state: ibanDirty ? (
+        <TableChip dot tone="warning" value="Не збережено" />
+      ) : ibanEnabled ? (
+        <TableChip dot tone="success" value="Увімкнено" />
+      ) : (
+        <TableChip dot tone="neutral" value="Вимкнено" />
+      ),
+    },
+    {
+      key: 'settlement',
+      name: 'Зарахування в облік',
+      hint: 'Автопроводка онлайн-оплат у «Каси й рахунки»',
+      icon: IconWallet,
+      state: settlementAccountId ? (
+        <TableChip dot tone="success" value="Підключено" />
+      ) : (
+        <TableChip dot tone="neutral" value="Не обрано" />
       ),
     },
     {
@@ -535,6 +635,91 @@ function GatewaysForm({
               </>
             ) : null}
 
+            {active === 'iban' ? (
+              <>
+                <SettingsHero section={section} kicker="Безготівкова оплата" />
+                <SettingsCard title="Реквізити для покупця">
+                  <Stack gap="md">
+                    <Switch
+                      label="Показувати «За реквізитами (IBAN)» при оформленні замовлення"
+                      checked={ibanEnabled}
+                      disabled={!!busy}
+                      onChange={(e) => setIbanEnabled(e.currentTarget.checked)}
+                    />
+                    <TextInput
+                      label="Отримувач (ФОП або ТОВ)"
+                      placeholder="ФОП Мельниченко Олександр…"
+                      required={ibanEnabled}
+                      maxLength={200}
+                      disabled={!!busy}
+                      value={ibanRecipient}
+                      onChange={(e) => setIbanRecipient(e.currentTarget.value)}
+                    />
+                    <TextInput
+                      label="ЄДРПОУ / ІПН"
+                      maxLength={30}
+                      disabled={!!busy}
+                      value={ibanTaxId}
+                      onChange={(e) => setIbanTaxId(e.currentTarget.value)}
+                    />
+                    <TextInput
+                      label="Рахунок IBAN"
+                      placeholder="UA000000000000000000000000000"
+                      required={ibanEnabled}
+                      maxLength={40}
+                      disabled={!!busy}
+                      value={ibanCode}
+                      onChange={(e) => setIbanCode(e.currentTarget.value)}
+                    />
+                    <TextInput
+                      label="Назва банку (необов’язково)"
+                      placeholder="АТ КБ «ПриватБанк» / АТ «Універсал Банк»"
+                      maxLength={200}
+                      disabled={!!busy}
+                      value={ibanBank}
+                      onChange={(e) => setIbanBank(e.currentTarget.value)}
+                    />
+                    <TextInput
+                      label="Шаблон призначення платежу"
+                      description="Плейсхолдер {number} автоматично замінюється на номер замовлення."
+                      maxLength={200}
+                      disabled={!!busy}
+                      value={ibanPurpose}
+                      onChange={(e) => setIbanPurpose(e.currentTarget.value)}
+                    />
+                  </Stack>
+                </SettingsCard>
+              </>
+            ) : null}
+
+            {active === 'settlement' ? (
+              <>
+                <SettingsHero section={section} kicker="Фінансовий облік" />
+                <SettingsCard title="Рахунок для онлайн-оплат">
+                  <Stack gap="md">
+                    <Select
+                      label="Банківський рахунок для автозарахування"
+                      description="Підтверджені онлайн-оплати (monobank / LiqPay) і повернення автоматично створюватимуть проводку в розділі «Каси й рахунки»."
+                      placeholder="Не зараховувати автоматично"
+                      clearable
+                      searchable
+                      disabled={!!busy}
+                      value={settlementAccountId}
+                      onChange={setSettlementAccountId}
+                      data={(bankAccounts.data ?? [])
+                        .filter((a) => !a.isArchived && a.kind === 'bank')
+                        .map((a) => ({ value: a.id, label: `${a.title} (${a.organization})` }))}
+                    />
+                    {(bankAccounts.data ?? []).filter((a) => !a.isArchived && a.kind === 'bank').length === 0 && (
+                      <p className="settings-note">
+                        Щоб увімкнути автозарахування, спершу створіть банківський рахунок у розділі <Link to="/finance/accounts">Розрахунки → Каси й рахунки</Link>.
+                      </p>
+                    )}
+                  </Stack>
+                </SettingsCard>
+              </>
+            ) : null}
+
             {active === 'fiscal' ? (
               <>
                 <SettingsHero
@@ -626,8 +811,8 @@ function GatewaysForm({
                         description={method.hint}
                         allowDeselect={false}
                         disabled={!!busy}
-                        value={moments[method.key]}
-                        data={method.key === 'card' ? MOMENT_OPTIONS : MOMENT_OPTIONS.filter((option) => option.value !== 'payment')}
+                        value={moments[method.key] ?? 'none'}
+                        data={method.key === 'card' || method.key === 'bankTransfer' ? MOMENT_OPTIONS : MOMENT_OPTIONS.filter((option) => option.value !== 'payment')}
                         onChange={(next) => next && setMoments((current) => ({ ...current, [method.key]: next }))}
                       />
                     ))}

@@ -1,7 +1,9 @@
 import type { components, paths } from '@polivalko/shared/api/schema'
-import { api } from '@/shared/api/client'
+import { api, apiFetch } from '@/shared/api/client'
 import type { CsrfHeaders } from '@/shared/api/csrf'
 import { downloadFile } from '@/shared/api/download'
+import type { ApiResult } from '@/shared/api/useApiQuery'
+import type { ConsoleOrder } from './orderDetailApi'
 
 export type OrdersQuery = NonNullable<paths['/api/v1/console/orders']['get']['parameters']['query']>
 export type OrderCountsQuery = NonNullable<paths['/api/v1/console/orders/counts']['get']['parameters']['query']>
@@ -30,4 +32,36 @@ export function changeOrderStatus(headers: CsrfHeaders, number: string, body: Ch
 export function exportOrders(search: URLSearchParams) {
   const suffix = search.size ? `?${search}` : ''
   return downloadFile(`/api/v1/console/orders/export${suffix}`, 'polivalko-orders.csv')
+}
+
+export type ConsoleCreateOrderRequest = {
+  items: { productId: string; quantity: number }[]
+  customerName: string
+  customerPhone: string
+  customerEmail?: string | null
+  delivery: {
+    method: string
+    settlementRef?: string | null
+    warehouseRef?: string | null
+    address?: { street?: string | null; house?: string | null; apartment?: string | null } | null
+  }
+  paymentMethod: string
+  comment?: string | null
+  internalNote?: string | null
+  noCallback?: boolean
+}
+
+export async function createConsoleOrder(
+  headers: CsrfHeaders,
+  idempotencyKey: string,
+  body: ConsoleCreateOrderRequest,
+): Promise<ApiResult<ConsoleOrder>> {
+  const response = await apiFetch('/api/v1/console/orders', {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
+    body: JSON.stringify(body),
+  })
+  return response.ok
+    ? { response, data: (await response.json()) as ConsoleOrder }
+    : { response, error: await response.json().catch(() => undefined) }
 }

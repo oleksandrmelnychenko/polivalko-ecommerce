@@ -44,10 +44,46 @@ internal static class ConsoleOrderEndpoints
             .Produces<string>(StatusCodes.Status200OK, "text/csv")
             .WithSummary("Вивантаження замовлень у CSV для Excel (UTF-8 з BOM, роздільник «;», до 5000 рядків)");
 
+        group.MapPost(string.Empty, ConsoleCreateOrder.HandleAsync)
+            .RequirePermission(PermissionKeys.OrdersStatusChange)
+            .RequireIdempotency<ConsoleCreateOrderRequest>()
+            .WithName("ConsoleCreateOrder")
+            .WithSummary("Створення замовлення вручну менеджером у консолі з резервуванням залишків")
+            .Produces<ConsoleOrderDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
         group.MapGet("/{number}", GetConsoleOrder.HandleAsync)
             .WithName("ConsoleGetOrder")
             .WithSummary("Картка замовлення з історією обробки, поверненнями й передачею в Navkolo")
             .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPut("/{number}/items", UpdateOrderItems.HandleAsync)
+            .RequirePermission(PermissionKeys.OrdersStatusChange)
+            .WithName("ConsoleUpdateOrderItems")
+            .WithSummary("Редагування товарного складу неоплаченого й невідвантаженого замовлення з атомарним перерахунком резервів")
+            .Produces<ConsoleOrderDto>()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        group.MapGet("/{number}/manual-payments", OrderManualPayments.ListAsync)
+            .WithName("ConsoleListOrderManualPayments")
+            .WithSummary("Зафіксовані ручні оплати (післяплата, готівка, IBAN) за замовленням")
+            .Produces<List<OrderManualPaymentDto>>()
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPost("/{number}/manual-payments", OrderManualPayments.RecordAsync)
+            .WithName("ConsoleRecordOrderManualPayment")
+            .WithSummary("Фіксація ручної оплати (післяплата, готівка, IBAN) із проводкою у касу або банківський рахунок")
+            .Produces<ConsoleOrderDto>()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        group.MapDelete("/{number}/manual-payments/{paymentId:guid}", OrderManualPayments.DeleteAsync)
+            .WithName("ConsoleDeleteOrderManualPayment")
+            .WithSummary("Сторнування ручної оплати замовлення")
+            .Produces<ConsoleOrderDto>()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
 
         group.MapPost("/{number}/status", ChangeOrderStatus.HandleAsync)
             .RequirePermission(PermissionKeys.OrdersStatusChange)
