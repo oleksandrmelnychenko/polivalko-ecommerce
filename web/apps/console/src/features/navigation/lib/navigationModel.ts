@@ -4,6 +4,7 @@ import {
   IconArchive,
   IconArrowsExchange,
   IconBell,
+  IconBuildingBank,
   IconBuildingStore,
   IconBuildingWarehouse,
   IconCategory,
@@ -137,6 +138,7 @@ export const NAV_SECTIONS: readonly NavSection[] = [
     prefix: '/finance',
     items: [
       { id: 'payments', label: 'Оплати й борги', path: '/finance/payments', permissionKey: PermissionKeys.Accounting.View, icon: IconWallet },
+      { id: 'accounts', label: 'Каси й рахунки', path: '/finance/accounts', permissionKey: PermissionKeys.Accounting.View, icon: IconBuildingBank },
       { id: 'partners', label: 'Контрагенти', path: '/finance/partners', permissionKey: PermissionKeys.Accounting.View, icon: IconUsers },
       { id: 'balances', label: 'Взаєморозрахунки', path: '/finance/balances', permissionKey: PermissionKeys.Accounting.View, icon: IconCreditCard },
       { id: 'documents', label: 'Усі документи', path: '/finance/documents', permissionKey: PermissionKeys.Accounting.View, icon: IconFiles },

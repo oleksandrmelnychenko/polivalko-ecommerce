@@ -294,6 +294,7 @@ export function PartnerOpeningList({ partnerId, refresh, onDialogChange }: {
         <PaymentForm
           due={query.data?.find((o) => o.id === pay.id)?.due ?? pay.due}
           minDay={pay.day}
+          orgId={(pay as Opening & { orgId?: string }).orgId}
           purchase={pay.direction === 'payable'}
           busy={busy}
           close={() => {

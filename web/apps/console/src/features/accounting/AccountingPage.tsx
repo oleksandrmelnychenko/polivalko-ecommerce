@@ -19,6 +19,7 @@ import { Grid } from './RegisterTable'
 import { InventoryPage, Workplace, WarehouseBalances } from './Workplace'
 import { DOCUMENTS_PATH, OverlayRouteContext } from '@/shared/ui/DocumentLink'
 import { InvoiceActions } from './InvoiceActions'
+import { MoneyAccountsPage } from './MoneyAccounts'
 import { StockOperationActions, StockOperationRegister } from './StockOperations'
 import { PartnersDirectory } from './Partners'
 import {
@@ -275,6 +276,7 @@ export default function AccountingPage() {
   const section = pathname.split('/')[2]
   if (section === 'documents' && paramId) return <Document key={paramId} id={paramId} />
   if (section === 'partners') return <PartnersDirectory id={paramId} />
+  if (section === 'accounts') return <div className="accounting-register"><MoneyAccountsPage /></div>
   if (section === 'payments' || section === 'stock' || section === 'inventory')
     return <div className="accounting-register">{section === 'payments' ? <Workplace /> : section === 'stock' ? <WarehouseBalances /> : <InventoryPage />}</div>
   if (section === 'income' || section === 'write-offs' || section === 'transfers') {

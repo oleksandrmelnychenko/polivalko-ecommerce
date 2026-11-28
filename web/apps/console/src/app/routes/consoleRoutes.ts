@@ -25,6 +25,7 @@ export const consoleRoutes: readonly ConsoleRoute[] = [
     ['/warehouse/transfers', 'Переміщення'],
     ['/warehouse/inventory', 'Інвентаризація'], ['/warehouse/product-history', 'Історія товару'],
     ['/finance/payments', 'Оплати й борги'],
+    ['/finance/accounts', 'Каси й рахунки'],
     ['/finance/partners', 'Контрагенти'], ['/finance/partners/:id', 'Документи контрагента'],
     ['/finance/balances', 'Взаєморозрахунки'],
     ['/finance/documents', 'Усі документи'], ['/finance/documents/:id', 'Картка документа'],

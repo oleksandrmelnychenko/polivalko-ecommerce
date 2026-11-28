@@ -1792,6 +1792,118 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/console/accounting/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ConsoleListMoneyAccounts"];
+        put?: never;
+        post: operations["ConsoleCreateMoneyAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/accounting/accounts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["ConsoleUpdateMoneyAccount"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/accounting/money-transactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ConsoleListMoneyTransactions"];
+        put?: never;
+        post: operations["ConsoleCreateMoneyTransaction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/accounting/money-transfers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ConsoleCreateMoneyTransfer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/accounting/money-transactions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["ConsoleDeleteMoneyTransaction"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/accounting/partners/{id}/offsets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ConsolePartnerSettlementOffsets"];
+        put?: never;
+        post: operations["ConsoleCreateSettlementOffset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/accounting/offsets/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["ConsoleDeleteSettlementOffset"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/console/accounting/offers": {
         parameters: {
             query?: never;
@@ -4934,6 +5046,47 @@ export interface components {
             /** Format: uuid */
             categoryId: string;
         };
+        CreateMoneyAccountRequest: {
+            /** Format: uuid */
+            orgId: string;
+            title: string;
+            kind: string;
+            iban: null | string;
+            /** Format: double */
+            openingBalance: number | string;
+            /** Format: date */
+            openingDay: string;
+            /** Format: uuid */
+            id?: null | string;
+        };
+        CreateMoneyTransactionRequest: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            accountId: string;
+            /** Format: date */
+            day: string;
+            kind: string;
+            /** Format: double */
+            amount: number | string;
+            category: null | string;
+            reference: string;
+            note: null | string;
+        };
+        CreateMoneyTransferRequest: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            fromAccountId: string;
+            /** Format: uuid */
+            toAccountId: string;
+            /** Format: date */
+            day: string;
+            /** Format: double */
+            amount: number | string;
+            reference: string;
+            note: null | string;
+        };
         CreateOrderRequest: {
             items: null | components["schemas"]["CartLineRequest"][];
             expectedTotal: null | string;
@@ -4962,6 +5115,23 @@ export interface components {
             direction: null | string;
             comment: null | string;
             additionalDirections?: null | string[];
+        };
+        CreateSettlementOffsetRequest: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            orgId: string;
+            /** Format: date */
+            day: string;
+            /** Format: double */
+            amount: number | string;
+            receivableType: string;
+            /** Format: uuid */
+            receivableId: string;
+            payableType: string;
+            /** Format: uuid */
+            payableId: string;
+            note: null | string;
         };
         CreateStaffUserRequest: {
             email: null | string;
@@ -5468,6 +5638,8 @@ export interface components {
             method: string;
             accountTitle: string;
             reference: string;
+            /** Format: uuid */
+            accountId?: null | string;
         };
         InvoiceState: {
             status: string;
@@ -5483,6 +5655,8 @@ export interface components {
             stock: components["schemas"]["StockImpact"][];
             payments: components["schemas"]["RecordedPayment"][];
             offerReservation: null | components["schemas"]["InvoiceOfferReservation"];
+            /** @default 0.00 */
+            offsetTotal: string;
         };
         IssuedOffer: {
             /** Format: uuid */
@@ -5568,9 +5742,55 @@ export interface components {
             /** Format: uuid */
             intoId: null | string;
         };
+        MoneyAccountRow: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            orgId: string;
+            organization: string;
+            title: string;
+            kind: string;
+            currency: string;
+            iban: null | string;
+            openingBalance: string;
+            /** Format: date */
+            openingDay: string;
+            balance: string;
+            isArchived: boolean;
+            /** Format: int32 */
+            transactionCount: number;
+        };
         MoneyDto: {
             value: string;
             currency: string;
+        };
+        MoneyTransactionRow: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            accountId: string;
+            accountTitle: string;
+            accountKind: string;
+            /** Format: uuid */
+            orgId: string;
+            organization: string;
+            /** Format: date */
+            day: string;
+            kind: string;
+            amount: string;
+            category: null | string;
+            reference: string;
+            note: null | string;
+            /** Format: uuid */
+            transferPairId: null | string;
+            /** Format: uuid */
+            invoicePaymentId: null | string;
+            /** Format: uuid */
+            orderId: null | string;
+            createdBy: string;
+            /** Format: date-time */
+            createdAt: string;
+            canDelete: boolean;
         };
         MonoGatewayDto: {
             enabled: boolean;
@@ -5728,6 +5948,19 @@ export interface components {
             /** Format: double */
             shipped: number;
             invoiceNumbers: null | string;
+        };
+        OffsetTargetItem: {
+            /** Format: uuid */
+            id: string;
+            targetType: string;
+            /** Format: uuid */
+            orgId: string;
+            organization: string;
+            /** Format: date */
+            day: string;
+            label: string;
+            total: string;
+            due: string;
         };
         OrderCreatedDto: {
             number: string;
@@ -5957,6 +6190,11 @@ export interface components {
         PartnerNameChanges: {
             changes: components["schemas"]["PartnerNameChange"][];
         };
+        PartnerOffsetsState: {
+            receivables: components["schemas"]["OffsetTargetItem"][];
+            payables: components["schemas"]["OffsetTargetItem"][];
+            offsets: components["schemas"]["SettlementOffsetRow"][];
+        };
         PartnerOpening: {
             /** Format: uuid */
             id: string;
@@ -5972,6 +6210,8 @@ export interface components {
             direction: string;
             amount: string;
             due: string;
+            /** Format: uuid */
+            orgId: string;
         };
         PartnerPosition: {
             organization: string;
@@ -6416,6 +6656,8 @@ export interface components {
             method: string;
             accountTitle: string;
             reference: string;
+            /** Format: uuid */
+            accountId?: null | string;
         };
         RecordShopActivityRequest: {
             kind: string;
@@ -6462,6 +6704,11 @@ export interface components {
         };
         RegisterPageOfDocumentRow: {
             items: components["schemas"]["DocumentRow"][];
+            /** Format: int32 */
+            total: number;
+        };
+        RegisterPageOfMoneyTransactionRow: {
+            items: components["schemas"]["MoneyTransactionRow"][];
             /** Format: int32 */
             total: number;
         };
@@ -6778,6 +7025,22 @@ export interface components {
             name: string;
             area: string;
         };
+        SettlementOffsetRow: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            orgId: string;
+            organization: string;
+            /** Format: date */
+            day: string;
+            amount: string;
+            receivableLabel: string;
+            payableLabel: string;
+            note: null | string;
+            createdBy: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
         ShopSellerDto: {
             name: string;
             taxId: null | string;
@@ -7041,6 +7304,11 @@ export interface components {
             enabled: boolean;
             /** Format: int32 */
             recoveryCodesLeft: number;
+        };
+        UpdateMoneyAccountRequest: {
+            title: string;
+            iban: null | string;
+            isArchived: boolean;
         };
         UpdateOrderNoteRequest: {
             note: null | string;
@@ -11851,6 +12119,428 @@ export interface operations {
                 };
                 content: {
                     "application/json": number;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleListMoneyAccounts: {
+        parameters: {
+            query?: {
+                org?: string;
+                kind?: string;
+                includeArchived?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoneyAccountRow"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleCreateMoneyAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateMoneyAccountRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoneyAccountRow"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleUpdateMoneyAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateMoneyAccountRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoneyAccountRow"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleListMoneyTransactions: {
+        parameters: {
+            query?: {
+                accountId?: string;
+                org?: string;
+                kind?: string;
+                from?: string;
+                to?: string;
+                q?: string;
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegisterPageOfMoneyTransactionRow"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleCreateMoneyTransaction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateMoneyTransactionRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleCreateMoneyTransfer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateMoneyTransferRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleDeleteMoneyTransaction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsolePartnerSettlementOffsets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerOffsetsState"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleCreateSettlementOffset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateSettlementOffsetRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleDeleteSettlementOffset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
                 };
             };
             /** @description Unauthorized */

@@ -13,7 +13,7 @@ public sealed record ConfirmOpening(long Position, Guid PartnerId, Guid OrgId, s
 public sealed record CurrentPartnerBalance(Guid PartnerId, string Partner, Guid OrgId, string Organization,
     string Currency, string Receivable, string Payable);
 public sealed record PartnerOpening(Guid Id, Guid ReportId, long Position, string SourceId, string Account,
-    string Organization, DateOnly Day, string Direction, string Amount, string Due);
+    string Organization, DateOnly Day, string Direction, string Amount, string Due, Guid OrgId);
 internal sealed record OpeningSource(long HeadingPosition, string SourceAccount, DateOnly Day, decimal Amount, Guid PartnerId);
 
 internal static class PartnerOpenings
@@ -51,7 +51,7 @@ internal static class PartnerOpenings
     private static Task<List<PartnerOpening>> List(Guid id, PoliValkoDbContext db, CancellationToken ct) =>
         db.Database.SqlQuery<PartnerOpening>($"""
             SELECT o.id,o.report_id,o.position,r.source_id,r.details#>>ARRAY['tables','0',(o.position-1)::text,'cells','0','value'] AS account,
-                org.title AS organization,o.day,o.direction,o.amount::text,o.due::text
+                org.title AS organization,o.day,o.direction,o.amount::text,o.due::text,o.org_id
             FROM accounting.partner_opening_balances o JOIN accounting.balance_reports r ON r.id=o.report_id
             JOIN accounting.references org ON org.id=o.org_id WHERE o.partner_id={id}
             ORDER BY o.day,org.title,o.report_id,o.position
@@ -59,7 +59,7 @@ internal static class PartnerOpenings
 
     private static Task<List<RecordedPayment>> Payments(Guid id, PoliValkoDbContext db, CancellationToken ct) =>
         db.Database.SqlQuery<RecordedPayment>($"""
-            SELECT id,day,amount::text,method,account_title,reference FROM accounting.invoice_payments
+            SELECT id,day,amount::text,method,account_title,reference,account_id FROM accounting.invoice_payments
             WHERE opening_id={id} ORDER BY day,created_at,id
             """).ToListAsync(ct);
 

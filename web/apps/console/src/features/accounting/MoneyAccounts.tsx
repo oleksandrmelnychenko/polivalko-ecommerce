@@ -1,0 +1,793 @@
+import { Alert, Badge, Button, Group, Modal, SegmentedControl, Select, Stack, Switch, Table, Text, TextInput, Textarea } from '@mantine/core'
+import {
+  IconArrowDownLeft,
+  IconArrowUpRight,
+  IconArrowsLeftRight,
+  IconBuildingBank,
+  IconCash,
+  IconPencil,
+  IconPlus,
+  IconRotateClockwise,
+  IconSearch,
+} from '@tabler/icons-react'
+import { useMemo, useState, type FormEvent } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { usePermissions } from '@/features/auth'
+import { PermissionKeys } from '@/shared/auth/permissionKeys'
+import { problemMessage } from '@/shared/api/problem'
+import { AppEditorModal } from '@/shared/ui/AppEditorModal'
+import { FilterBar } from '@/shared/ui/FilterBar'
+import { MetricLabel } from '@/shared/ui/MetricCard'
+import { notifySuccess } from '@/shared/ui/notify'
+import { PageHeader } from '@/shared/ui/PageHeader'
+import { PageState } from '@/shared/ui/PageState'
+import { Paginator } from '@/shared/ui/paginator/Paginator'
+import { TableChip } from '@/shared/ui/TableChip'
+import { Grid } from './RegisterTable'
+import { money, remove, save, useRegister, type Page, type Ref } from './api'
+
+export type MoneyAccountRow = {
+  id: string
+  orgId: string
+  organization: string
+  title: string
+  kind: string
+  currency: string
+  iban: string | null
+  openingBalance: string
+  openingDay: string
+  balance: string
+  isArchived: boolean
+  transactionCount: number
+}
+
+export type MoneyTransactionRow = {
+  id: string
+  accountId: string
+  accountTitle: string
+  accountKind: string
+  orgId: string
+  organization: string
+  day: string
+  kind: string
+  amount: string
+  category: string | null
+  reference: string
+  note: string | null
+  transferPairId: string | null
+  invoicePaymentId: string | null
+  orderId: string | null
+  createdBy: string
+  createdAt: string
+  canDelete: boolean
+}
+
+const txKindLabels: Record<string, string> = {
+  income: 'Внесення',
+  expense: 'Витрата',
+  transfer_in: 'Переказ (вхідний)',
+  transfer_out: 'Переказ (вихідний)',
+  invoice_payment: 'Оплата документа',
+  order_payment: 'Оплата замовлення',
+  order_refund: 'Повернення замовлення',
+}
+
+function todayKyiv() {
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date())
+}
+
+function sumMoney(values: string[]) {
+  const total = values.reduce((acc, v) => acc + (Number(v) || 0), 0)
+  return total.toFixed(2)
+}
+
+export function MoneyAccountsPage() {
+  const { can } = usePermissions()
+  const [params, setParams] = useSearchParams()
+  const [showArchived, setShowArchived] = useState(false)
+  const [creatingAccount, setCreatingAccount] = useState(false)
+  const [editingAccount, setEditingAccount] = useState<MoneyAccountRow | null>(null)
+  const [creatingTx, setCreatingTx] = useState(false)
+  const [creatingTransfer, setCreatingTransfer] = useState(false)
+  const [deletingTx, setDeletingTx] = useState<MoneyTransactionRow | null>(null)
+  const [busyDelete, setBusyDelete] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
+
+  const accountsQuery = useRegister<MoneyAccountRow[]>('accounts?includeArchived=' + (showArchived ? 'true' : 'false'))
+  const accounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data])
+  const activeAccounts = useMemo(() => accounts.filter((a) => !a.isArchived), [accounts])
+
+  const page = Math.max(1, Number(params.get('page')) || 1)
+  const txFilter = new URLSearchParams()
+  for (const key of ['accountId', 'kind', 'from', 'to', 'q']) {
+    const val = params.get(key)
+    if (val) txFilter.set(key, val)
+  }
+  txFilter.set('page', String(page))
+  const txQuery = useRegister<Page<MoneyTransactionRow>>('money-transactions?' + txFilter)
+
+  const cashTotal = useMemo(() => sumMoney(activeAccounts.filter((a) => a.kind === 'cash').map((a) => a.balance)), [activeAccounts])
+  const bankTotal = useMemo(() => sumMoney(activeAccounts.filter((a) => a.kind === 'bank').map((a) => a.balance)), [activeAccounts])
+  const grandTotal = useMemo(() => sumMoney(activeAccounts.map((a) => a.balance)), [activeAccounts])
+
+  function reloadAll() {
+    accountsQuery.reload()
+    txQuery.reload()
+  }
+
+  function updateFilter(key: string, value: string) {
+    const next = new URLSearchParams(params)
+    next.delete('page')
+    if (value) next.set(key, value)
+    else next.delete(key)
+    setParams(next, { replace: true })
+  }
+
+  async function confirmDeleteTx() {
+    if (!deletingTx || busyDelete) return
+    setBusyDelete(true)
+    setDeleteError('')
+    try {
+      const result = await remove('money-transactions/' + deletingTx.id)
+      if (!result.response.ok) {
+        setDeleteError(problemMessage(result.error, 'Не вдалося сторнувати операцію.'))
+        return
+      }
+      notifySuccess(deletingTx.transferPairId ? 'Переказ (обидві проводки) сторновано.' : 'Операцію сторновано.')
+      setDeletingTx(null)
+      reloadAll()
+    } catch {
+      setDeleteError('Немає зв’язку із сервером.')
+    } finally {
+      setBusyDelete(false)
+    }
+  }
+
+  const canEdit = can(PermissionKeys.Accounting.Edit)
+  const canPay = can(PermissionKeys.Accounting.Pay)
+  const canPost = can(PermissionKeys.Accounting.Post)
+
+  return (
+    <Stack gap="sm" className="ledger-workspace doc-register">
+      <PageHeader
+        title="Каси й рахунки"
+        actions={
+          <Group gap="xs" wrap="wrap">
+            {canPay && activeAccounts.length >= 2 && (
+              <Button radius="xl" variant="default" leftSection={<IconArrowsLeftRight size={16} />} onClick={() => setCreatingTransfer(true)}>
+                Переказ / інкасація
+              </Button>
+            )}
+            {canPay && activeAccounts.length > 0 && (
+              <Button radius="xl" variant="default" leftSection={<IconArrowDownLeft size={16} />} onClick={() => setCreatingTx(true)}>
+                Внесення / витрата
+              </Button>
+            )}
+            {canEdit && (
+              <Button radius="xl" leftSection={<IconPlus size={16} />} onClick={() => setCreatingAccount(true)}>
+                Додати касу / рахунок
+              </Button>
+            )}
+          </Group>
+        }
+      />
+
+      <div className="work-queues" role="region" aria-label="Залишки грошових коштів">
+        <div className="metric-tile">
+          <MetricLabel icon={IconBuildingBank}>На банківських рахунках</MetricLabel>
+          <strong>{money(bankTotal, 'UAH')}</strong>
+        </div>
+        <div className="metric-tile">
+          <MetricLabel icon={IconCash}>У касах (готівка)</MetricLabel>
+          <strong>{money(cashTotal, 'UAH')}</strong>
+        </div>
+        <div className="metric-tile">
+          <MetricLabel icon={IconArrowsLeftRight}>Усього коштів</MetricLabel>
+          <strong>{money(grandTotal, 'UAH')}</strong>
+        </div>
+      </div>
+
+      <section className="ledger-card">
+        <header className="ledger-card-head">
+          <h2>
+            <MetricLabel icon={IconBuildingBank}>Активні каси та рахунки</MetricLabel>
+          </h2>
+          <Switch
+            size="xs"
+            label="Показувати архівні"
+            checked={showArchived}
+            onChange={(e) => setShowArchived(e.currentTarget.checked)}
+          />
+        </header>
+        {accountsQuery.status !== 'ready' ? (
+          <PageState kind={accountsQuery.status} onRetry={accountsQuery.reload} />
+        ) : accounts.length === 0 ? (
+          <PageState
+            kind="empty"
+            title="Ще не створено жодної каси чи банківського рахунку"
+            description="Додайте основну касу або рахунок ФОП, щоб оплати накладних і замовлень автоматично змінювали баланс коштів."
+            action={
+              canEdit ? (
+                <Button leftSection={<IconPlus size={15} />} onClick={() => setCreatingAccount(true)}>
+                  Додати касу / рахунок
+                </Button>
+              ) : undefined
+            }
+          />
+        ) : (
+          <Grid columns={['Назва', 'Тип', 'Організація', 'IBAN', 'Початковий залишок', 'Поточний баланс', ...(canEdit ? ['Дії'] : [])]}>
+            {accounts.map((acc) => (
+              <Table.Tr key={acc.id} style={acc.isArchived ? { opacity: 0.6 } : undefined}>
+                <Table.Td>
+                  <Group gap="xs">
+                    <Text fw={600} size="sm">{acc.title}</Text>
+                    {acc.isArchived && <Badge size="xs" color="gray" variant="light">Архів</Badge>}
+                  </Group>
+                  <Text size="xs" c="dimmed">Операцій · {acc.transactionCount}</Text>
+                </Table.Td>
+                <Table.Td data-label="Тип">
+                  <TableChip tone={acc.kind === 'bank' ? 'document' : 'neutral'} value={acc.kind === 'bank' ? 'Банк' : 'Каса'} />
+                </Table.Td>
+                <Table.Td data-label="Організація">{acc.organization}</Table.Td>
+                <Table.Td data-label="IBAN" className="doc-code">{acc.iban || '—'}</Table.Td>
+                <Table.Td data-label="Початковий залишок" className="register-money">
+                  {money(acc.openingBalance, acc.currency)}
+                  <Text size="xs" c="dimmed">на {acc.openingDay}</Text>
+                </Table.Td>
+                <Table.Td data-label="Поточний баланс" className="register-money">
+                  <Text fw={700} c={Number(acc.balance) < 0 ? 'red' : undefined}>
+                    {money(acc.balance, acc.currency)}
+                  </Text>
+                </Table.Td>
+                {canEdit && (
+                  <Table.Td data-label="Дії">
+                    <Button size="compact-xs" variant="default" leftSection={<IconPencil size={13} />} onClick={() => setEditingAccount(acc)}>
+                      Редагувати
+                    </Button>
+                  </Table.Td>
+                )}
+              </Table.Tr>
+            ))}
+          </Grid>
+        )}
+      </section>
+
+      <section className="ledger-card">
+        <header className="ledger-card-head">
+          <h2>
+            <MetricLabel icon={IconArrowUpRight}>Журнал руху коштів</MetricLabel>
+          </h2>
+          {txQuery.data && <span className="ledger-count">Операцій · {txQuery.data.total.toLocaleString('uk-UA')}</span>}
+        </header>
+        <FilterBar
+          label="Фільтри операцій"
+          activeCount={['accountId', 'kind', 'from', 'to'].filter((k) => params.has(k)).length}
+          actions={
+            <Paginator
+              page={page}
+              pageSize={50}
+              totalPages={txQuery.data && Math.ceil(txQuery.data.total / 50)}
+              isLoading={txQuery.isFetching}
+              onPageChange={(p) => {
+                const next = new URLSearchParams(params)
+                next.set('page', String(p))
+                setParams(next, { replace: true })
+              }}
+              onRefresh={reloadAll}
+            />
+          }
+          search={
+            <TextInput
+              className="app-filter-wide"
+              aria-label="Пошук операцій"
+              maxLength={160}
+              leftSection={<IconSearch size={16} />}
+              placeholder="Підстава, категорія, рахунок, коментар"
+              value={params.get('q') ?? ''}
+              onChange={(e) => updateFilter('q', e.currentTarget.value)}
+            />
+          }
+        >
+          <Select
+            label="Каса або рахунок"
+            clearable
+            searchable
+            placeholder="Усі"
+            value={params.get('accountId')}
+            onChange={(v) => updateFilter('accountId', v ?? '')}
+            data={accounts.map((a) => ({ value: a.id, label: `${a.title} (${a.organization})` }))}
+          />
+          <Select
+            label="Тип операції"
+            clearable
+            placeholder="Усі"
+            value={params.get('kind')}
+            onChange={(v) => updateFilter('kind', v ?? '')}
+            data={Object.entries(txKindLabels).map(([value, label]) => ({ value, label }))}
+          />
+          <TextInput
+            type="date"
+            label="З дати"
+            value={params.get('from') ?? ''}
+            max={params.get('to') ?? undefined}
+            onChange={(e) => updateFilter('from', e.currentTarget.value)}
+          />
+          <TextInput
+            type="date"
+            label="До дати"
+            value={params.get('to') ?? ''}
+            min={params.get('from') ?? undefined}
+            onChange={(e) => updateFilter('to', e.currentTarget.value)}
+          />
+        </FilterBar>
+        {txQuery.status !== 'ready' ? (
+          <PageState kind={txQuery.status} onRetry={txQuery.reload} />
+        ) : !txQuery.data?.items.length ? (
+          <PageState kind="empty" title="Операцій за обраними фільтрами немає" />
+        ) : (
+          <Grid columns={['Дата', 'Каса / рахунок', 'Тип', 'Категорія й підстава', 'Сума', 'Автор', ...(canPost ? ['Дії'] : [])]}>
+            {txQuery.data.items.map((tx) => {
+              const inflow = Number(tx.amount) >= 0
+              return (
+                <Table.Tr key={tx.id}>
+                  <Table.Td data-label="Дата">{tx.day}</Table.Td>
+                  <Table.Td data-label="Каса / рахунок">
+                    <Text size="sm" fw={500}>{tx.accountTitle}</Text>
+                    <Text size="xs" c="dimmed">{tx.organization}</Text>
+                  </Table.Td>
+                  <Table.Td data-label="Тип">
+                    <TableChip tone={inflow ? 'success' : 'neutral'} value={txKindLabels[tx.kind] ?? tx.kind} />
+                  </Table.Td>
+                  <Table.Td data-label="Категорія й підстава">
+                    <Text size="sm">{tx.reference}</Text>
+                    {(tx.category || tx.note) && (
+                      <Text size="xs" c="dimmed">{[tx.category, tx.note].filter(Boolean).join(' · ')}</Text>
+                    )}
+                  </Table.Td>
+                  <Table.Td data-label="Сума" className="register-money">
+                    <Text fw={600} c={inflow ? 'teal' : 'red'}>
+                      {inflow ? '+' : ''}{money(tx.amount, 'UAH')}
+                    </Text>
+                  </Table.Td>
+                  <Table.Td data-label="Автор"><Text size="xs">{tx.createdBy}</Text></Table.Td>
+                  {canPost && (
+                    <Table.Td data-label="Дії">
+                      {tx.canDelete ? (
+                        <Button
+                          size="compact-xs"
+                          variant="subtle"
+                          color="red"
+                          leftSection={<IconRotateClockwise size={13} />}
+                          onClick={() => {
+                            setDeleteError('')
+                            setDeletingTx(tx)
+                          }}
+                        >
+                          Сторнувати
+                        </Button>
+                      ) : (
+                        <Text size="xs" c="dimmed">Через документ</Text>
+                      )}
+                    </Table.Td>
+                  )}
+                </Table.Tr>
+              )
+            })}
+          </Grid>
+        )}
+      </section>
+
+      {creatingAccount && (
+        <AccountEditorModal
+          close={() => setCreatingAccount(false)}
+          saved={() => {
+            setCreatingAccount(false)
+            reloadAll()
+          }}
+        />
+      )}
+      {editingAccount && (
+        <AccountEditorModal
+          initial={editingAccount}
+          close={() => setEditingAccount(null)}
+          saved={() => {
+            setEditingAccount(null)
+            reloadAll()
+          }}
+        />
+      )}
+      {creatingTx && (
+        <ManualTxModal
+          accounts={activeAccounts}
+          close={() => setCreatingTx(false)}
+          saved={() => {
+            setCreatingTx(false)
+            reloadAll()
+          }}
+        />
+      )}
+      {creatingTransfer && (
+        <TransferModal
+          accounts={activeAccounts}
+          close={() => setCreatingTransfer(false)}
+          saved={() => {
+            setCreatingTransfer(false)
+            reloadAll()
+          }}
+        />
+      )}
+      <Modal
+        opened={deletingTx !== null}
+        onClose={() => { if (!busyDelete) setDeletingTx(null) }}
+        title="Сторнувати операцію?"
+        size="sm"
+      >
+        <Stack>
+          {deletingTx && (
+            <Text size="sm">
+              Сторнувати операцію «{deletingTx.reference}» на суму <b>{money(deletingTx.amount, 'UAH')}</b> від {deletingTx.day}?
+              {deletingTx.transferPairId && ' Буде видалено обидві проводки переказу.'}
+            </Text>
+          )}
+          {deleteError && <Alert color="red">{deleteError}</Alert>}
+          <Group justify="end">
+            <Button variant="default" disabled={busyDelete} onClick={() => setDeletingTx(null)}>Скасувати</Button>
+            <Button color="red" loading={busyDelete} onClick={confirmDeleteTx}>Сторнувати</Button>
+          </Group>
+        </Stack>
+      </Modal>
+    </Stack>
+  )
+}
+
+function AccountEditorModal({ initial, close, saved }: { initial?: MoneyAccountRow; close: () => void; saved: () => void }) {
+  const [opened, setOpened] = useState(true)
+  const [done, setDone] = useState(false)
+  const refs = useRegister<{ organizations: Ref[] }>('references', !initial)
+  const [orgId, setOrgId] = useState<string | null>(initial?.orgId ?? null)
+  const [kind, setKind] = useState<string>(initial?.kind ?? 'bank')
+  const [title, setTitle] = useState(initial?.title ?? '')
+  const [iban, setIban] = useState(initial?.iban ?? '')
+  const [openingBalance, setOpeningBalance] = useState(initial?.openingBalance ?? '0.00')
+  const [openingDay, setOpeningDay] = useState(initial?.openingDay ?? todayKyiv())
+  const [isArchived, setIsArchived] = useState(initial?.isArchived ?? false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const orgs = refs.data?.organizations ?? []
+  const effectiveOrg = orgId ?? (orgs.length === 1 ? orgs[0].id : null)
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault()
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const result = initial
+        ? await save('accounts/' + initial.id, { title, iban: kind === 'bank' ? iban || null : null, isArchived }, 'PUT')
+        : await save('accounts', { orgId: effectiveOrg, title, kind, iban: kind === 'bank' ? iban || null : null, openingBalance, openingDay }, 'POST')
+      if (!result.response.ok) {
+        setError(problemMessage(result.error, 'Не вдалося зберегти рахунок або касу.'))
+        return
+      }
+      notifySuccess(initial ? 'Реквізити рахунку оновлено.' : 'Касу / рахунок створено.')
+      setDone(true)
+      setOpened(false)
+    } catch {
+      setError('Немає зв’язку із сервером.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <AppEditorModal
+      opened={opened}
+      onClose={() => { if (!busy) setOpened(false) }}
+      onExitTransitionEnd={done ? saved : close}
+      size="standard"
+      className="ledger-editor"
+      title={<MetricLabel icon={IconBuildingBank}>{initial ? 'Редагувати касу / рахунок' : 'Нова каса або рахунок'}</MetricLabel>}
+    >
+      <form onSubmit={onSubmit}>
+        <Stack gap="sm">
+          {!initial && (
+            <>
+              <Select
+                label="Організація"
+                placeholder="Оберіть організацію"
+                required
+                searchable
+                value={effectiveOrg}
+                onChange={setOrgId}
+                data={orgs.map((o) => ({ value: o.id, label: o.title }))}
+              />
+              <SegmentedControl
+                value={kind}
+                onChange={setKind}
+                data={[
+                  { value: 'bank', label: 'Банківський рахунок' },
+                  { value: 'cash', label: 'Готівкова каса' },
+                ]}
+              />
+            </>
+          )}
+          <TextInput
+            label="Назва"
+            placeholder={kind === 'bank' ? 'Наприклад, ФОП ПриватБанк (основний)' : 'Наприклад, Каса магазину (Буча)'}
+            required
+            maxLength={150}
+            value={title}
+            onChange={(e) => setTitle(e.currentTarget.value)}
+          />
+          {kind === 'bank' && (
+            <TextInput
+              label="IBAN (необов’язково)"
+              placeholder="UA000000000000000000000000000"
+              maxLength={40}
+              value={iban}
+              onChange={(e) => setIban(e.currentTarget.value)}
+            />
+          )}
+          {!initial && (
+            <Group grow>
+              <TextInput
+                label="Початковий залишок, грн"
+                type="number"
+                step="0.01"
+                required
+                value={openingBalance}
+                onChange={(e) => setOpeningBalance(e.currentTarget.value)}
+              />
+              <TextInput
+                label="Дата початкового залишку"
+                type="date"
+                required
+                value={openingDay}
+                onChange={(e) => setOpeningDay(e.currentTarget.value)}
+              />
+            </Group>
+          )}
+          {initial && (
+            <Switch
+              label="Перенести до архіву (нові операції будуть заблоковані)"
+              checked={isArchived}
+              onChange={(e) => setIsArchived(e.currentTarget.checked)}
+            />
+          )}
+          {error && <Alert color="red">{error}</Alert>}
+          <Group justify="end">
+            <Button variant="default" disabled={busy} onClick={() => setOpened(false)}>Скасувати</Button>
+            <Button type="submit" loading={busy} disabled={!initial && !effectiveOrg}>Зберегти</Button>
+          </Group>
+        </Stack>
+      </form>
+    </AppEditorModal>
+  )
+}
+
+function ManualTxModal({ accounts, close, saved }: { accounts: MoneyAccountRow[]; close: () => void; saved: () => void }) {
+  const [id] = useState(() => crypto.randomUUID())
+  const [kind, setKind] = useState<'income' | 'expense'>('expense')
+  const [accountId, setAccountId] = useState<string | null>(accounts[0]?.id ?? null)
+  const [day, setDay] = useState(todayKyiv)
+  const [amount, setAmount] = useState('')
+  const [category, setCategory] = useState('')
+  const [reference, setReference] = useState('')
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const selected = accounts.find((a) => a.id === accountId)
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault()
+    if (busy || !accountId) return
+    setBusy(true)
+    setError('')
+    try {
+      const result = await save('money-transactions', {
+        id,
+        accountId,
+        day,
+        kind,
+        amount,
+        category: category.trim() || null,
+        reference,
+        note: note.trim() || null,
+      })
+      if (!result.response.ok) {
+        setError(problemMessage(result.error, 'Не вдалося зареєструвати операцію.'))
+        return
+      }
+      notifySuccess(kind === 'income' ? 'Внесення коштів проведено.' : 'Витрату коштів проведено.')
+      saved()
+    } catch {
+      setError('Немає зв’язку із сервером.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal opened onClose={() => { if (!busy) close() }} title="Внесення або витрата коштів" size="md">
+      <form onSubmit={onSubmit}>
+        <Stack gap="sm">
+          <SegmentedControl
+            value={kind}
+            onChange={(v) => setKind(v as 'income' | 'expense')}
+            data={[
+              { value: 'expense', label: 'Витрата (−)' },
+              { value: 'income', label: 'Внесення (+)' },
+            ]}
+          />
+          <Select
+            label="Каса або рахунок"
+            required
+            searchable
+            value={accountId}
+            onChange={setAccountId}
+            data={accounts.map((a) => ({ value: a.id, label: `${a.title} · ${money(a.balance, 'UAH')}` }))}
+          />
+          <Group grow>
+            <TextInput
+              label="Сума, грн"
+              type="number"
+              required
+              min="0.01"
+              step="0.01"
+              value={amount}
+              onChange={(e) => setAmount(e.currentTarget.value)}
+            />
+            <TextInput
+              label="Дата"
+              type="date"
+              required
+              min={selected?.openingDay}
+              value={day}
+              onChange={(e) => setDay(e.currentTarget.value)}
+            />
+          </Group>
+          <TextInput
+            label="Категорія (необов’язково)"
+            placeholder={kind === 'expense' ? 'Оренда, доставка, зарплата, податки…' : 'Внесення власника, повернення авансу…'}
+            maxLength={80}
+            value={category}
+            onChange={(e) => setCategory(e.currentTarget.value)}
+          />
+          <TextInput
+            label="Підстава / документ"
+            placeholder="Номер квитанції або короткий опис"
+            required
+            maxLength={150}
+            value={reference}
+            onChange={(e) => setReference(e.currentTarget.value)}
+          />
+          <Textarea
+            label="Коментар (необов’язково)"
+            maxLength={300}
+            autosize
+            minRows={2}
+            value={note}
+            onChange={(e) => setNote(e.currentTarget.value)}
+          />
+          {error && <Alert color="red">{error}</Alert>}
+          <Group justify="end">
+            <Button variant="default" disabled={busy} onClick={close}>Скасувати</Button>
+            <Button type="submit" loading={busy} disabled={!accountId}>Провести</Button>
+          </Group>
+        </Stack>
+      </form>
+    </Modal>
+  )
+}
+
+function TransferModal({ accounts, close, saved }: { accounts: MoneyAccountRow[]; close: () => void; saved: () => void }) {
+  const [id] = useState(() => crypto.randomUUID())
+  const [fromAccountId, setFrom] = useState<string | null>(accounts[0]?.id ?? null)
+  const [toAccountId, setTo] = useState<string | null>(accounts[1]?.id ?? null)
+  const [day, setDay] = useState(todayKyiv)
+  const [amount, setAmount] = useState('')
+  const [reference, setReference] = useState('Інкасація / переказ між рахунками')
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const fromAcc = accounts.find((a) => a.id === fromAccountId)
+  const toAcc = accounts.find((a) => a.id === toAccountId)
+  const minDay = [fromAcc?.openingDay, toAcc?.openingDay].filter(Boolean).sort().at(-1)
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault()
+    if (busy || !fromAccountId || !toAccountId || fromAccountId === toAccountId) return
+    setBusy(true)
+    setError('')
+    try {
+      const result = await save('money-transfers', {
+        id,
+        fromAccountId,
+        toAccountId,
+        day,
+        amount,
+        reference,
+        note: note.trim() || null,
+      })
+      if (!result.response.ok) {
+        setError(problemMessage(result.error, 'Не вдалося провести переказ.'))
+        return
+      }
+      notifySuccess('Переказ між рахунками проведено.')
+      saved()
+    } catch {
+      setError('Немає зв’язку із сервером.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal opened onClose={() => { if (!busy) close() }} title="Переказ / інкасація між рахунками" size="md">
+      <form onSubmit={onSubmit}>
+        <Stack gap="sm">
+          <Select
+            label="Звідки списати"
+            required
+            searchable
+            value={fromAccountId}
+            onChange={setFrom}
+            data={accounts.map((a) => ({ value: a.id, label: `${a.title} · ${money(a.balance, 'UAH')}` }))}
+          />
+          <Select
+            label="Куди зарахувати"
+            required
+            searchable
+            value={toAccountId}
+            onChange={setTo}
+            data={accounts.filter((a) => a.id !== fromAccountId).map((a) => ({ value: a.id, label: `${a.title} · ${money(a.balance, 'UAH')}` }))}
+          />
+          <Group grow>
+            <TextInput
+              label="Сума, грн"
+              type="number"
+              required
+              min="0.01"
+              step="0.01"
+              value={amount}
+              onChange={(e) => setAmount(e.currentTarget.value)}
+            />
+            <TextInput
+              label="Дата"
+              type="date"
+              required
+              min={minDay}
+              value={day}
+              onChange={(e) => setDay(e.currentTarget.value)}
+            />
+          </Group>
+          <TextInput
+            label="Підстава"
+            required
+            maxLength={150}
+            value={reference}
+            onChange={(e) => setReference(e.currentTarget.value)}
+          />
+          <Textarea
+            label="Коментар (необов’язково)"
+            maxLength={300}
+            autosize
+            minRows={2}
+            value={note}
+            onChange={(e) => setNote(e.currentTarget.value)}
+          />
+          {error && <Alert color="red">{error}</Alert>}
+          <Group justify="end">
+            <Button variant="default" disabled={busy} onClick={close}>Скасувати</Button>
+            <Button type="submit" loading={busy} disabled={!fromAccountId || !toAccountId || fromAccountId === toAccountId}>
+              Провести переказ
+            </Button>
+          </Group>
+        </Stack>
+      </form>
+    </Modal>
+  )
+}

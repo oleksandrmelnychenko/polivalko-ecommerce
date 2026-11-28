@@ -33,6 +33,7 @@ import { duplicateKey, partnerRole, roleOptions } from './lib/partnerNames'
 import { namesToClean, PARTNER_NAMES_CHANGED, PartnerNameCleanup, PartnerNameEditor } from './PartnerNames'
 import { PartnerDocuments } from './PartnerDocuments'
 import { PartnerMergeDialog, unmergePartner } from './PartnerMerges'
+import { PartnerOffsets } from './PartnerOffsets'
 import { PartnerOpeningList } from './PartnerOpenings'
 import { Grid } from './RegisterTable'
 import { currencyLabel, money, read, save, useRegister, type Page, type Partner, type PartnerCard } from './api'
@@ -349,6 +350,7 @@ function PartnerProfile({ id, overlayState }: { id: string; overlayState?: unkno
   const [merging, setMerging] = useState(false)
   const [unmerging, setUnmerging] = useState<string | null>(null)
   const [mergeError, setMergeError] = useState('')
+  const [balanceTick, setBalanceTick] = useState(0)
   const dialog = operationOpen || renaming || merging
   const [params] = useSearchParams()
   async function undoDistinct(other: string) {
@@ -513,7 +515,26 @@ function PartnerProfile({ id, overlayState }: { id: string; overlayState?: unkno
               )}
             </section>
             <section className="ledger-card partner-block">
-              <PartnerOpeningList partnerId={id} refresh={positions.reload} onDialogChange={setOperationOpen} />
+              <PartnerOffsets
+                key={'offsets-' + balanceTick}
+                partnerId={id}
+                refresh={() => {
+                  positions.reload()
+                  setBalanceTick((n) => n + 1)
+                }}
+                onDialogChange={setOperationOpen}
+              />
+            </section>
+            <section className="ledger-card partner-block">
+              <PartnerOpeningList
+                key={'openings-' + balanceTick}
+                partnerId={id}
+                refresh={() => {
+                  positions.reload()
+                  setBalanceTick((n) => n + 1)
+                }}
+                onDialogChange={setOperationOpen}
+              />
             </section>
           </>}
           {active === 'agreements' && (

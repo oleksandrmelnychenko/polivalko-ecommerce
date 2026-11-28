@@ -114,6 +114,7 @@ internal static class PartnerMerges
                 o AS (UPDATE accounting.partner_openings SET partner_id={id} WHERE partner_id={duplicate} RETURNING id),
                 so AS (UPDATE accounting.sales_offers SET partner_id={id} WHERE partner_id={duplicate} RETURNING id),
                 ro AS (UPDATE accounting.recommendation_offers SET partner_id={id} WHERE partner_id={duplicate} RETURNING id),
+                off AS (UPDATE accounting.settlement_offsets SET partner_id={id} WHERE partner_id={duplicate} RETURNING id),
                 p AS (UPDATE accounting.partners SET merged_into={id} WHERE id={duplicate} RETURNING id)
                 INSERT INTO accounting.partner_merges(duplicate_id,main_id,moved)
                 SELECT p.id,{id},jsonb_build_object(
@@ -122,7 +123,8 @@ internal static class PartnerMerges
                     'rowLinks',(SELECT coalesce(jsonb_agg(jsonb_build_array(report_id,position)),'[]') FROM rl),
                     'openings',(SELECT coalesce(jsonb_agg(id),'[]') FROM o),
                     'salesOffers',(SELECT coalesce(jsonb_agg(id),'[]') FROM so),
-                    'recommendationOffers',(SELECT coalesce(jsonb_agg(id),'[]') FROM ro))
+                    'recommendationOffers',(SELECT coalesce(jsonb_agg(id),'[]') FROM ro),
+                    'settlementOffsets',(SELECT coalesce(jsonb_agg(id),'[]') FROM off))
                 FROM p
                 """, ct);
             audit.Record("accounting.partner_merged", "Partner", duplicate.ToString(), new { MainId = id });
@@ -152,6 +154,20 @@ internal static class PartnerMerges
             """).AnyAsync(ct);
         if (confirmedSince)
             return Problem("Після об’єднання за рядком цієї картки у звірці підтверджено борг на основній картці. Скасувати вже не можна.");
+        var offsetSince = await db.Database.SqlQuery<int>($"""
+            WITH m AS (SELECT moved FROM accounting.partner_merges WHERE duplicate_id={id}),
+            logged_docs AS (SELECT (jsonb_array_elements_text(coalesce(moved->'documents','[]'::jsonb)))::uuid AS id FROM m),
+            logged_openings AS (SELECT (jsonb_array_elements_text(coalesce(moved->'openings','[]'::jsonb)))::uuid AS id FROM m),
+            logged_offsets AS (SELECT (jsonb_array_elements_text(coalesce(moved->'settlementOffsets','[]'::jsonb)))::uuid AS id FROM m)
+            SELECT 1 AS "Value" FROM accounting.settlement_offsets s
+            WHERE s.partner_id={mainId} AND s.id NOT IN (SELECT id FROM logged_offsets)
+              AND (s.receivable_document_id IN (SELECT id FROM logged_docs)
+                   OR s.payable_document_id IN (SELECT id FROM logged_docs)
+                   OR s.receivable_opening_id IN (SELECT id FROM logged_openings)
+                   OR s.payable_opening_id IN (SELECT id FROM logged_openings))
+            """).AnyAsync(ct);
+        if (offsetSince)
+            return Problem("Після об’єднання проведено взаємозалік за документами цієї картки. Спочатку сторнуйте цей взаємозалік.");
         await db.Database.ExecuteSqlAsync($"""
             WITH m AS (SELECT moved FROM accounting.partner_merges WHERE duplicate_id={id}),
             logged_openings AS (SELECT (jsonb_array_elements_text(moved->'openings'))::uuid AS id FROM m),
@@ -167,6 +183,8 @@ internal static class PartnerMerges
                 AND id IN (SELECT (jsonb_array_elements_text(moved->'salesOffers'))::uuid FROM m)),
             ro AS (UPDATE accounting.recommendation_offers SET partner_id={id} WHERE partner_id={mainId}
                 AND id IN (SELECT (jsonb_array_elements_text(moved->'recommendationOffers'))::uuid FROM m)),
+            off AS (UPDATE accounting.settlement_offsets SET partner_id={id} WHERE partner_id={mainId}
+                AND id IN (SELECT (jsonb_array_elements_text(coalesce(moved->'settlementOffsets','[]'::jsonb)))::uuid FROM m)),
             p AS (UPDATE accounting.partners SET merged_into=NULL WHERE id={id})
             DELETE FROM accounting.partner_merges WHERE duplicate_id={id}
             """, ct);

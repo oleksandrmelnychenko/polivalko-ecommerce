@@ -546,4 +546,115 @@ public sealed class AccountingRegisterTests(ApiFactory api)
             await admin.PutAsJsonAsync(Root + "/warehouse/default-shop-source", new SetDefaultWarehouseRequest(null, null), Ct);
         }
     }
+
+    [Fact]
+    public async Task Money_accounts_ledger_invoice_payments_and_settlement_offsets_work_end_to_end()
+    {
+        using var admin = await Staff.AdminAsync(api);
+        var suffix = Guid.NewGuid().ToString("N")[..8];
+        var org = await (await admin.PostAsJsonAsync(Root + "/references/organizations",
+            new ReferenceRequest("ФОП Каса " + suffix), Ct)).ReadAsync<RegisterReference>();
+        var store = await (await admin.PostAsJsonAsync(Root + "/references/stores",
+            new ReferenceRequest("Склад Каса " + suffix), Ct)).ReadAsync<RegisterReference>();
+        var orgId = Guid.Parse(org.Id);
+        var storeId = Guid.Parse(store.Id);
+        var partner = new NewPartner(Guid.NewGuid(), "Контрагент Каса " + suffix, "juridical");
+        (await admin.PostAsJsonAsync(Root + "/partners", partner, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        var prod = await api.AddProductAsync("ruchnyi-instrument", "Товар Каса " + suffix, 150m, stock: 20);
+        var day = new DateOnly(2026, 11, 20);
+
+        // 1. Create bank account (1000.00) and cashbox (500.00).
+        var bank = await (await admin.PostAsJsonAsync(Root + "/accounts",
+            new CreateMoneyAccountRequest(orgId, "ПриватБанк " + suffix, "bank", "UA213223130000026007233566001", 1000.00m, day), Ct))
+            .ReadAsync<MoneyAccountRow>();
+        var cash = await (await admin.PostAsJsonAsync(Root + "/accounts",
+            new CreateMoneyAccountRequest(orgId, "Каса " + suffix, "cash", null, 500.00m, day), Ct))
+            .ReadAsync<MoneyAccountRow>();
+        bank.Balance.ShouldBe("1000.00");
+        cash.Balance.ShouldBe("500.00");
+
+        // 2. Manual expense from cashbox (-150.00) and transfer cash -> bank (200.00).
+        var expenseId = Guid.NewGuid();
+        (await admin.PostAsJsonAsync(Root + "/money-transactions",
+            new CreateMoneyTransactionRequest(expenseId, cash.Id, day.AddDays(1), "expense", 150.00m, "Доставка", "КВ-1", "Тест"), Ct))
+            .StatusCode.ShouldBe(HttpStatusCode.OK);
+        var transferId = Guid.NewGuid();
+        (await admin.PostAsJsonAsync(Root + "/money-transfers",
+            new CreateMoneyTransferRequest(transferId, cash.Id, bank.Id, day.AddDays(1), 200.00m, "ІНК-1", null), Ct))
+            .StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        var accountsAfterOps = await admin.ReadAsync<List<MoneyAccountRow>>(Root + "/accounts?org=" + orgId);
+        accountsAfterOps.Single(a => a.Id == bank.Id).Balance.ShouldBe("1200.00");
+        accountsAfterOps.Single(a => a.Id == cash.Id).Balance.ShouldBe("150.00");
+
+        // 3. Post incoming invoice (300.00) and outgoing invoice (450.00) for the same partner & org.
+        var inDraft = new NewDraft(Guid.NewGuid(), partner.Id, "in", "IN-M-" + suffix, day.AddDays(1), org.Id, store.Id, [new(prod.Id, 10m, 30m)]);
+        (await admin.PostAsJsonAsync(Root + "/drafts", inDraft, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        var inState = await admin.ReadAsync<InvoiceState>(Root + "/documents/" + inDraft.Id + "/operations");
+        (await admin.PostAsJsonAsync(Root + "/documents/" + inDraft.Id + "/post", new PostInvoice(inState.Revision), Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        var outDraft = new NewDraft(Guid.NewGuid(), partner.Id, "out", "OUT-M-" + suffix, day.AddDays(2), org.Id, store.Id, [new(prod.Id, 3m, 150m)]);
+        (await admin.PostAsJsonAsync(Root + "/drafts", outDraft, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        var outState = await admin.ReadAsync<InvoiceState>(Root + "/documents/" + outDraft.Id + "/operations");
+        (await admin.PostAsJsonAsync(Root + "/documents/" + outDraft.Id + "/post", new PostInvoice(outState.Revision), Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        // 4. Pay outgoing invoice (250.00) into bank account -> bank becomes 1450.00.
+        var payId = Guid.NewGuid();
+        (await admin.PostAsJsonAsync(Root + "/documents/" + outDraft.Id + "/payments",
+            new InvoicePayment(payId, day.AddDays(2), 250.00m, "bank", "", "ПП-1", bank.Id), Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        var accountsAfterPay = await admin.ReadAsync<List<MoneyAccountRow>>(Root + "/accounts?org=" + orgId);
+        accountsAfterPay.Single(a => a.Id == bank.Id).Balance.ShouldBe("1450.00");
+
+        // Direct deletion of invoice-linked money transaction is blocked (409).
+        var txPage = await admin.ReadAsync<RegisterPage<MoneyTransactionRow>>(Root + "/money-transactions?accountId=" + bank.Id);
+        var linkedTx = txPage.Items.Single(t => t.InvoicePaymentId == payId);
+        linkedTx.CanDelete.ShouldBeFalse();
+        (await admin.DeleteAsync(Root + "/money-transactions/" + linkedTx.Id, Ct)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+
+        // Reversing the invoice payment cascades deletion to money_transactions -> bank reverts to 1200.00.
+        (await admin.DeleteAsync(Root + "/payments/" + payId, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await admin.ReadAsync<List<MoneyAccountRow>>(Root + "/accounts?org=" + orgId))
+            .Single(a => a.Id == bank.Id).Balance.ShouldBe("1200.00");
+
+        // Re-record partial payment 150.00 into bank -> out due = 300.00, bank = 1350.00.
+        var pay2Id = Guid.NewGuid();
+        (await admin.PostAsJsonAsync(Root + "/documents/" + outDraft.Id + "/payments",
+            new InvoicePayment(pay2Id, day.AddDays(2), 150.00m, "bank", bank.Title, "ПП-2", bank.Id), Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        // 5. Settlement offset: offset 200.00 between out (due 300) and in (due 300).
+        var offsetsBefore = await admin.ReadAsync<PartnerOffsetsState>(Root + "/partners/" + partner.Id + "/offsets");
+        offsetsBefore.Receivables.ShouldContain(r => r.Id == outDraft.Id && r.Due == "300.00");
+        offsetsBefore.Payables.ShouldContain(p => p.Id == inDraft.Id && p.Due == "300.00");
+
+        var offsetId = Guid.NewGuid();
+        (await admin.PostAsJsonAsync(Root + "/partners/" + partner.Id + "/offsets",
+            new CreateSettlementOffsetRequest(offsetId, orgId, day.AddDays(3), 200.00m, "document", outDraft.Id, "document", inDraft.Id, "Акт звірки"), Ct))
+            .StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        var outAfterOffset = await admin.ReadAsync<InvoiceState>(Root + "/documents/" + outDraft.Id + "/operations");
+        outAfterOffset.Paid.ShouldBe("350.00");
+        outAfterOffset.Due.ShouldBe("100.00");
+        outAfterOffset.OffsetTotal.ShouldBe("200.00");
+
+        var inAfterOffset = await admin.ReadAsync<InvoiceState>(Root + "/documents/" + inDraft.Id + "/operations");
+        inAfterOffset.Paid.ShouldBe("200.00");
+        inAfterOffset.Due.ShouldBe("100.00");
+
+        // Unpost is blocked while settlement offset exists.
+        (await admin.PostAsync(Root + "/documents/" + inDraft.Id + "/unpost", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+
+        // Reverse offset -> balances restore cleanly.
+        (await admin.DeleteAsync(Root + "/offsets/" + offsetId, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        var inAfterUndo = await admin.ReadAsync<InvoiceState>(Root + "/documents/" + inDraft.Id + "/operations");
+        inAfterUndo.Due.ShouldBe("300.00");
+
+        // 6. Reverse transfer leg -> removes both legs, restoring cash (+200) and bank (-200).
+        var transferTx = (await admin.ReadAsync<RegisterPage<MoneyTransactionRow>>(Root + "/money-transactions?accountId=" + cash.Id))
+            .Items.Single(t => t.TransferPairId == transferId);
+        (await admin.DeleteAsync(Root + "/money-transactions/" + transferTx.Id, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        var finalAccounts = await admin.ReadAsync<List<MoneyAccountRow>>(Root + "/accounts?org=" + orgId);
+        finalAccounts.Single(a => a.Id == bank.Id).Balance.ShouldBe("1150.00");
+        finalAccounts.Single(a => a.Id == cash.Id).Balance.ShouldBe("350.00");
+    }
 }

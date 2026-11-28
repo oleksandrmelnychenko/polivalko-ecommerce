@@ -1,6 +1,7 @@
 import { Alert, Button, Checkbox, Group, Modal, Select, Stack, Table, Text, TextInput, Title } from '@mantine/core'
 import { IconRotateClockwise, IconTrash } from '@tabler/icons-react'
-import { useState, type FormEvent } from 'react'
+import { useMemo, useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import type { components } from '@polivalko/shared/api/schema'
 import { usePermissions } from '@/features/auth'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
@@ -10,6 +11,7 @@ import { PageState } from '@/shared/ui/PageState'
 import { Grid } from './RegisterTable'
 import { money, remove, save, useRegister, type Doc, type Card } from './api'
 import { EditRegister } from './EditRegister'
+import type { MoneyAccountRow } from './MoneyAccounts'
 
 const amount = (value: string) => money(value, 'UAH')
 const qtyFmt = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 3 })
@@ -18,7 +20,7 @@ type ImpactLine = components['schemas']['InvoiceState']['stock'][number] & {
   firstMovement?: boolean
   unlinkedFromShop?: boolean
 }
-type State = Omit<components['schemas']['InvoiceState'], 'stock'> & { stock: ImpactLine[] }
+type State = Omit<components['schemas']['InvoiceState'], 'stock'> & { stock: ImpactLine[]; offsetTotal?: string }
 type PaymentItem = State['payments'][number]
 
 export function InvoiceActions({
@@ -238,6 +240,9 @@ export function InvoiceActions({
         <div>
           <span>{isReturn ? 'Повернуто клієнту' : purchase ? 'Сплачено постачальнику' : 'Отримано від клієнта'}</span>
           <strong>{draft ? '—' : amount(state.paid)}</strong>
+          {!draft && Number(state.offsetTotal ?? 0) > 0 && (
+            <Text size="xs" c="dimmed">У т.ч. взаємозалік · {amount(state.offsetTotal!)}</Text>
+          )}
         </div>
         <div>
           <span>{isReturn ? 'До повернення клієнту' : purchase ? 'До сплати' : 'До отримання'}</span>
@@ -342,9 +347,9 @@ export function InvoiceActions({
           <Text size="sm">
             Проведення документа № {doc.number || doc.sourceId} буде скасовано, а складські залишки — відкочені на протилежну кількість.
           </Text>
-          {state.payments.length > 0 && (
+          {(state.payments.length > 0 || Number(state.offsetTotal ?? 0) > 0) && (
             <Alert color="orange">
-              У документа є зареєстровані оплати ({state.payments.length}). Спочатку сторнуйте їх, інакше документ не можна буде розпровести.
+              У документа є зареєстровані оплати або взаємозаліки. Спочатку сторнуйте їх, інакше документ не можна буде розпровести.
             </Alert>
           )}
           {error && <Alert color="red">{error}</Alert>}
@@ -380,6 +385,7 @@ export function InvoiceActions({
         <PaymentForm
           due={state.due ?? '0.00'}
           minDay={doc.day ?? ''}
+          orgId={state.orgId}
           purchase={purchase || isReturn}
           titleOverride={isReturn ? 'Повернення коштів клієнту' : undefined}
           submitLabel={isReturn ? 'Зареєструвати повернення коштів' : undefined}
@@ -450,6 +456,7 @@ function Impact({ state }: { state: State }) {
 export function PaymentForm({
   due,
   minDay,
+  orgId,
   purchase,
   titleOverride,
   submitLabel,
@@ -461,6 +468,7 @@ export function PaymentForm({
 }: {
   due: string
   minDay: string
+  orgId?: string
   purchase: boolean
   titleOverride?: string
   submitLabel?: string
@@ -476,10 +484,35 @@ export function PaymentForm({
     () => [minDay, new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date())].sort()[1],
   )
   const [method, setMethod] = useState('bank')
+  const [accountId, setAccountId] = useState<string | null>(null)
+  const [manualAccount, setManualAccount] = useState(false)
   const [accountTitle, setAccount] = useState('')
   const [reference, setReference] = useState('')
+
+  const accountsQuery = useRegister<MoneyAccountRow[]>('accounts' + (orgId ? '?org=' + encodeURIComponent(orgId) : ''))
+  const matchingAccounts = useMemo(
+    () => (accountsQuery.data ?? []).filter((a) => !a.isArchived && a.kind === method && (!orgId || a.orgId === orgId)),
+    [accountsQuery.data, method, orgId],
+  )
+  const selectedAccount = useMemo(
+    () => matchingAccounts.find((a) => a.id === accountId) ?? (!manualAccount && matchingAccounts.length === 1 ? matchingAccounts[0] : null),
+    [matchingAccounts, accountId, manualAccount],
+  )
+
   function onSubmit(e: FormEvent) {
     e.preventDefault()
+    if (selectedAccount && !manualAccount) {
+      void submit({
+        id,
+        day,
+        amount: value,
+        method,
+        accountId: selectedAccount.id,
+        accountTitle: selectedAccount.title,
+        reference,
+      })
+      return
+    }
     void submit({ id, day, amount: value, method, accountTitle, reference })
   }
   return (
@@ -512,19 +545,55 @@ export function PaymentForm({
           <Select
             label="Спосіб"
             value={method}
-            onChange={(v) => v && setMethod(v)}
+            onChange={(v) => {
+              if (!v) return
+              setMethod(v)
+              setAccountId(null)
+              setManualAccount(false)
+            }}
             data={[
               { value: 'bank', label: 'Банк' },
               { value: 'cash', label: 'Готівка' },
             ]}
           />
-          <TextInput
-            label={method === 'bank' ? 'Рахунок' : 'Каса'}
-            required
-            maxLength={150}
-            value={accountTitle}
-            onChange={(e) => setAccount(e.currentTarget.value)}
-          />
+          {matchingAccounts.length > 0 && !manualAccount ? (
+            <Stack gap={4}>
+              <Select
+                label={method === 'bank' ? 'Банківський рахунок' : 'Каса'}
+                placeholder="Оберіть рахунок або касу"
+                required
+                searchable
+                value={selectedAccount?.id ?? null}
+                onChange={(v) => setAccountId(v)}
+                data={matchingAccounts.map((a) => ({
+                  value: a.id,
+                  label: `${a.title} · залишок ${money(a.balance, a.currency)}`,
+                }))}
+              />
+              <Button size="compact-xs" variant="subtle" style={{ alignSelf: 'flex-start' }} onClick={() => setManualAccount(true)}>
+                Вказати назву вручну без списання з каси
+              </Button>
+            </Stack>
+          ) : (
+            <Stack gap={4}>
+              <TextInput
+                label={method === 'bank' ? 'Рахунок' : 'Каса'}
+                required
+                maxLength={150}
+                value={accountTitle}
+                onChange={(e) => setAccount(e.currentTarget.value)}
+              />
+              {matchingAccounts.length > 0 ? (
+                <Button size="compact-xs" variant="subtle" style={{ alignSelf: 'flex-start' }} onClick={() => setManualAccount(false)}>
+                  Обрати зі списку кас і рахунків
+                </Button>
+              ) : (
+                <Text size="xs" c="dimmed">
+                  Створіть рахунок у розділі <Link to="/finance/accounts">«Каси й рахунки»</Link>, щоб баланс коштів оновлювався автоматично.
+                </Text>
+              )}
+            </Stack>
+          )}
           <TextInput
             label="Номер платіжного документа"
             required
@@ -533,7 +602,7 @@ export function PaymentForm({
             onChange={(e) => setReference(e.currentTarget.value)}
           />
           {error && <Alert color="red">{error}</Alert>}
-          <Button type="submit" loading={busy}>
+          <Button type="submit" loading={busy} disabled={matchingAccounts.length > 0 && !manualAccount && !selectedAccount}>
             {submitLabel ?? `Зареєструвати ${purchase ? 'виплату' : 'оплату'}`}
           </Button>
         </Stack>

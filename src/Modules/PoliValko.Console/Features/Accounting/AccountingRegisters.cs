@@ -77,6 +77,8 @@ public static class AccountingRegisters
         PartnerOpenings.Map(group);
         StockOperations.Map(group);
         PartnerMerges.Map(group);
+        MoneyAccounts.Map(group);
+        SettlementOffsets.Map(group);
     }
 
     private static IQueryable<DocumentRow> AllDocuments(PoliValkoDbContext db) =>

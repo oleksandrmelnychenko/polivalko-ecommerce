@@ -17,11 +17,11 @@ public sealed record StockImpact(Guid ProductId, string Title, decimal Before, d
     decimal? ReservedQuantity = null, bool FirstMovement = false, bool UnlinkedFromShop = false);
 public sealed record InvoicePayment(Guid Id, DateOnly Day,
     [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] decimal Amount,
-    string Method, string AccountTitle, string Reference);
-public sealed record RecordedPayment(Guid Id, DateOnly Day, string Amount, string Method, string AccountTitle, string Reference);
+    string Method, string AccountTitle, string Reference, Guid? AccountId = null);
+public sealed record RecordedPayment(Guid Id, DateOnly Day, string Amount, string Method, string AccountTitle, string Reference, Guid? AccountId = null);
 public sealed record InvoiceOfferReservation(decimal Quantity, string Unit);
 public sealed record InvoiceState(string Status, Guid OrgId, Guid StoreId, string Store, string Revision, string Total, string Paid, string? Due,
-    List<StockImpact> Stock, List<RecordedPayment> Payments, InvoiceOfferReservation? OfferReservation);
+    List<StockImpact> Stock, List<RecordedPayment> Payments, InvoiceOfferReservation? OfferReservation, string OffsetTotal = "0.00");
 public sealed record WorkCounts(int Drafts, int Receivable, int Payable, int Settled);
 public sealed record PostInvoice(string Revision, bool LinkUnlinkedToShop = false);
 public sealed record WarehouseBalance(Guid OrgId, Guid StoreId, string Organization, string Store, Guid ProductId, string Product, string Sku, decimal Quantity, decimal Opening,
@@ -29,8 +29,10 @@ public sealed record WarehouseBalance(Guid OrgId, Guid StoreId, string Organizat
 public sealed record StockOpening(Guid Id, Guid OrgId, Guid StoreId, Guid ProductId, decimal Quantity, DateOnly Day, string Reference);
 public sealed record PartnerPosition(string Organization, string Currency, string Receivable, string Payable);
 internal sealed record NativeInvoice(Guid Id, string Status, string Kind, DateOnly Day, decimal Total, Guid OrgId, Guid StoreId);
+internal sealed record NativeInvoiceState(Guid Id, string Status, string Kind, DateOnly Day, decimal Total, Guid OrgId, Guid StoreId, decimal Paid, decimal? Due);
+internal sealed record OpeningLockInfo(DateOnly Day, Guid OrgId, string Direction);
 internal sealed record PaymentTarget(Guid Id, Guid? DocumentId, Guid? OpeningId, DateOnly Day, decimal Amount,
-    string Method, string AccountTitle, string Reference);
+    string Method, string AccountTitle, string Reference, Guid? AccountId);
 
 internal static class InvoiceWorkflow
 {
@@ -203,23 +205,25 @@ internal static class InvoiceWorkflow
     private static async Task<IResult> State(Guid id, PoliValkoDbContext db, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
-        var invoice = await db.Database.SqlQuery<NativeInvoice>($"""
-            SELECT id,status,kind,day,total,org_id,store_id FROM accounting.invoice_operations WHERE id={id}
+        var invoice = await db.Database.SqlQuery<NativeInvoiceState>($"""
+            SELECT id,status,kind,day,total,org_id,store_id,paid,due FROM accounting.invoice_operations WHERE id={id}
             """).SingleOrDefaultAsync(ct);
         if (invoice is null) return Results.NotFound();
         var store = await db.Database.SqlQuery<string>($"SELECT title AS \"Value\" FROM accounting.references WHERE id={invoice.StoreId}").SingleAsync(ct);
         var payments = await db.Database.SqlQuery<InvoicePayment>($"""
-            SELECT id,day,amount,method,account_title,reference FROM accounting.invoice_payments
+            SELECT id,day,amount,method,account_title,reference,account_id FROM accounting.invoice_payments
             WHERE document_id={id} ORDER BY day,created_at,id
             """).ToListAsync(ct);
-        var paid = payments.Sum(p => p.Amount);
+        var paidByPayments = payments.Sum(p => p.Amount);
+        var offsetTotal = Math.Max(0m, invoice.Paid - paidByPayments);
         var revision = await db.Database.SqlQuery<string>($"SELECT md5((details->'request')::text) AS \"Value\" FROM accounting.documents WHERE id={id}").SingleAsync(ct);
         static string Money(decimal value) => value.ToString("F2", CultureInfo.InvariantCulture);
         var offer = await RecommendationOfferWorkflow.ForInvoice(id, db, ct);
-        return Results.Ok(new InvoiceState(invoice.Status, invoice.OrgId, invoice.StoreId, store, revision, Money(invoice.Total), Money(paid),
-            invoice.Status == "posted" ? Money(invoice.Total - paid) : null, await Impact(id, db, ct),
-            payments.Select(p => new RecordedPayment(p.Id, p.Day, Money(p.Amount), p.Method, p.AccountTitle, p.Reference)).ToList(),
-            offer == null ? null : new InvoiceOfferReservation(offer.Quantity, offer.Unit)));
+        return Results.Ok(new InvoiceState(invoice.Status, invoice.OrgId, invoice.StoreId, store, revision, Money(invoice.Total), Money(invoice.Paid),
+            invoice.Due is { } dueValue ? Money(dueValue) : null, await Impact(id, db, ct),
+            payments.Select(p => new RecordedPayment(p.Id, p.Day, Money(p.Amount), p.Method, p.AccountTitle, p.Reference, p.AccountId)).ToList(),
+            offer == null ? null : new InvoiceOfferReservation(offer.Quantity, offer.Unit),
+            Money(offsetTotal)));
     }
 
     private static async Task<NativeInvoice?> Lock(Guid id, PoliValkoDbContext db, CancellationToken ct) =>
@@ -353,6 +357,10 @@ internal static class InvoiceWorkflow
             SELECT 1 AS "Value" FROM accounting.invoice_payments WHERE document_id={id}
             """).AnyAsync(ct);
         if (hasPayments) return Conflict("Спочатку видаліть оплати за цим документом.");
+        var hasOffsets = await db.Database.SqlQuery<int>($"""
+            SELECT 1 AS "Value" FROM accounting.settlement_offsets WHERE receivable_document_id={id} OR payable_document_id={id}
+            """).AnyAsync(ct);
+        if (hasOffsets) return Conflict("Спочатку сторнуйте взаємозаліки за цим документом.");
         var offer = await RecommendationOfferWorkflow.ForInvoice(id, db, ct);
         var movements = await StockPosting.PostedMovementsAsync(db, id, ct);
         var synced = 0;
@@ -389,37 +397,62 @@ internal static class InvoiceWorkflow
         return Results.Ok(id);
     }
 
-    private static Task<IResult> Pay(Guid id, InvoicePayment payment, PoliValkoDbContext db, IAuditLog audit, CancellationToken ct) =>
-        RecordPayment(id, false, payment, db, audit, ct);
+    private static Task<IResult> Pay(Guid id, InvoicePayment payment, HttpContext http, PoliValkoDbContext db, IAuditLog audit, CancellationToken ct) =>
+        RecordPayment(id, false, payment, http, db, audit, ct);
 
-    internal static Task<IResult> PayOpening(Guid id, InvoicePayment payment, PoliValkoDbContext db, IAuditLog audit, CancellationToken ct) =>
-        RecordPayment(id, true, payment, db, audit, ct);
+    internal static Task<IResult> PayOpening(Guid id, InvoicePayment payment, HttpContext http, PoliValkoDbContext db, IAuditLog audit, CancellationToken ct) =>
+        RecordPayment(id, true, payment, http, db, audit, ct);
 
-    private static async Task<IResult> RecordPayment(Guid id, bool opening, InvoicePayment payment, PoliValkoDbContext db, IAuditLog audit, CancellationToken ct)
+    private static async Task<IResult> RecordPayment(Guid id, bool opening, InvoicePayment payment, HttpContext http, PoliValkoDbContext db, IAuditLog audit, CancellationToken ct)
     {
         if (payment.Id == Guid.Empty || payment.Amount <= 0 || decimal.Round(payment.Amount, 2) != payment.Amount ||
-            payment.Method is not ("bank" or "cash") || string.IsNullOrWhiteSpace(payment.AccountTitle) ||
-            payment.AccountTitle.Length > 150 || string.IsNullOrWhiteSpace(payment.Reference) || payment.Reference.Length > 150)
+            payment.Method is not ("bank" or "cash") ||
+            (payment.AccountId is null && string.IsNullOrWhiteSpace(payment.AccountTitle)) ||
+            payment.AccountTitle is { Length: > 150 } || string.IsNullOrWhiteSpace(payment.Reference) || payment.Reference.Length > 150)
             return Results.BadRequest(new { title = "Вкажіть рахунок або касу, номер документа і суму в гривнях до копійки." });
-        payment = payment with { AccountTitle = payment.AccountTitle.Trim(), Reference = payment.Reference.Trim() };
+        var accountTitle = payment.AccountTitle?.Trim() ?? "";
+        var reference = payment.Reference.Trim();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         Guid? openingId = opening ? id : null, documentId = opening ? null : id;
+        Guid targetOrgId;
+        bool isInflow;
+        string category;
         if (opening)
         {
-            var days = await db.Database.SqlQuery<DateOnly>($"""
-                SELECT day AS "Value" FROM accounting.partner_openings WHERE id={id} FOR UPDATE
-                """).ToListAsync(ct);
-            if (days.Count == 0) return Results.NotFound();
-            if (payment.Day < days[0]) return Conflict("Дата оплати передує початковому боргу.");
+            var openInfo = (await db.Database.SqlQuery<OpeningLockInfo>($"""
+                SELECT day,org_id,direction FROM accounting.partner_openings WHERE id={id} FOR UPDATE
+                """).ToListAsync(ct)).SingleOrDefault();
+            if (openInfo is null) return Results.NotFound();
+            if (payment.Day < openInfo.Day) return Conflict("Дата оплати передує початковому боргу.");
+            targetOrgId = openInfo.OrgId;
+            isInflow = openInfo.Direction == "receivable";
+            category = isInflow ? "Оплата початкового боргу (від клієнта)" : "Оплата початкового боргу (постачальнику)";
         }
         else
         {
             var invoice = await Lock(id, db, ct);
             if (invoice is null) return Results.NotFound();
             if (invoice.Status != "posted" || payment.Day < invoice.Day) return Conflict("Оплата має стосуватися проведеної накладної та бути датована не раніше за неї.");
+            targetOrgId = invoice.OrgId;
+            isInflow = invoice.Kind == "out";
+            category = invoice.Kind == "out" ? "Оплата від клієнта"
+                : invoice.Kind == "customerReturn" ? "Повернення коштів клієнту"
+                : "Виплата постачальнику";
         }
+        if (payment.AccountId is Guid accountId)
+        {
+            var account = await MoneyAccounts.LoadAccountAsync(db, accountId, forUpdate: false, ct);
+            if (account is null) return Conflict("Обрану касу або банківський рахунок не знайдено.");
+            if (account.IsArchived) return Conflict("Обрану касу або банківський рахунок перенесено до архіву.");
+            if (account.Kind != payment.Method) return Conflict("Тип обраної каси/рахунку не відповідає способу оплати.");
+            if (account.OrgId != targetOrgId) return Conflict("Обрана каса або рахунок належить іншій організації.");
+            if (payment.Day < account.OpeningDay)
+                return Conflict($"Дата оплати передує даті відкриття рахунку ({account.OpeningDay:yyyy-MM-dd}).");
+            if (string.IsNullOrWhiteSpace(accountTitle)) accountTitle = account.Title;
+        }
+        payment = payment with { AccountTitle = accountTitle, Reference = reference };
         var existing = await db.Database.SqlQuery<InvoicePayment>($"""
-            SELECT id,day,amount,method,account_title,reference FROM accounting.invoice_payments WHERE id={payment.Id}
+            SELECT id,day,amount,method,account_title,reference,account_id FROM accounting.invoice_payments WHERE id={payment.Id}
                 AND (document_id={documentId}::uuid OR opening_id={openingId}::uuid)
             """).SingleOrDefaultAsync(ct);
         if (existing != null) return payment == existing ? Results.Ok(payment.Id) : Conflict("Оплату з цим кодом уже зареєстровано з іншими реквізитами.");
@@ -429,11 +462,20 @@ internal static class InvoiceWorkflow
             """).SingleAsync(ct);
         if (payment.Amount > due) return Conflict($"Сума перевищує залишок боргу ({due} грн).");
         var inserted = await db.Database.ExecuteSqlAsync($"""
-            INSERT INTO accounting.invoice_payments(id,document_id,opening_id,day,amount,method,account_title,reference)
-            VALUES({payment.Id},{documentId},{openingId},{payment.Day},{payment.Amount},{payment.Method},{payment.AccountTitle},{payment.Reference})
+            INSERT INTO accounting.invoice_payments(id,document_id,opening_id,day,amount,method,account_title,reference,account_id)
+            VALUES({payment.Id},{documentId},{openingId},{payment.Day},{payment.Amount},{payment.Method},{payment.AccountTitle},{payment.Reference},{payment.AccountId})
             ON CONFLICT(id) DO NOTHING
             """, ct);
         if (inserted == 0) return Conflict("Ідентифікатор оплати вже використано.");
+        if (payment.AccountId is Guid linkedAccountId)
+        {
+            var signedAmount = isInflow ? payment.Amount : -payment.Amount;
+            var txId = Guid.CreateVersion7();
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO accounting.money_transactions(id,account_id,day,kind,amount,category,reference,invoice_payment_id,created_by)
+                VALUES({txId},{linkedAccountId},{payment.Day},'invoice_payment',{signedAmount},{category},{payment.Reference},{payment.Id},{http.User.StaffName()})
+                """, ct);
+        }
         audit.Record("accounting.payment_recorded", opening ? "PartnerOpening" : "AccountingDocument", id.ToString(), payment);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
@@ -444,7 +486,7 @@ internal static class InvoiceWorkflow
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var target = await db.Database.SqlQuery<PaymentTarget>($"""
-            SELECT id,document_id,opening_id,day,amount,method,account_title,reference
+            SELECT id,document_id,opening_id,day,amount,method,account_title,reference,account_id
             FROM accounting.invoice_payments WHERE id={id}
             """).SingleOrDefaultAsync(ct);
         if (target is null) return Results.NotFound();
