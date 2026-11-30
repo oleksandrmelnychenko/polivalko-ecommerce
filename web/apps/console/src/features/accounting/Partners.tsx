@@ -177,12 +177,12 @@ function DirectoryList() {
           {can(PermissionKeys.Accounting.Edit) && (
             <Group gap="xs">
               {unclean.size > 0 && (
-                <Button size="sm" radius="xl" variant="default" leftSection={<IconSparkles size={15} />} onClick={() => setCleaning(true)}>
-                  Чистка назв · {unclean.size}
+                <Button size="sm" radius="xl" variant="default" aria-label={`Чистка назв · ${unclean.size}`} leftSection={<IconSparkles size={15} />} onClick={() => setCleaning(true)}>
+                  <span className="partner-action-detail">Чистка назв · </span>{unclean.size}
                 </Button>
               )}
-              <Button size="sm" radius="xl" leftSection={<IconPlus size={15} />} onClick={() => setAdding(true)}>
-                Додати контрагента
+              <Button size="sm" radius="xl" aria-label="Додати контрагента" leftSection={<IconPlus size={15} />} onClick={() => setAdding(true)}>
+                <span>Додати<span className="partner-action-detail"> контрагента</span></span>
               </Button>
             </Group>
           )}

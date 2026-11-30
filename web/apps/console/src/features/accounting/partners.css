@@ -1,23 +1,13 @@
 [data-section='partners'] .console-frame:has(.partners-workspace) { overflow-y: auto; }
 .partners-workspace, .partners-page { display: grid; align-content: start; min-width: 0; gap: 12px; }
-.partner-directory {
-  --directory-inset: 16px;
-  padding: 12px;
-}
-.partner-directory .ledger-card-head {
-  padding: 12px var(--directory-inset) 6px;
-}
-.partner-directory .app-filter-bar {
-  padding: 6px var(--directory-inset) 12px;
-}
 .partners-workspace .app-filter-bar input { border-radius: 999px; }
 .partners-workspace .app-filter-summary, .partner-code, .partner-id code { font-family: var(--font-mono); }
 .partner-return { width: fit-content; }
 .partner-table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .partner-table :is(th, td) { padding: 9px 12px; text-align: start; }
 @media (min-width: 701px) {
-  .partner-table :is(th, td):first-child { padding-inline-start: var(--directory-inset); }
-  .partner-table :is(th, td):last-child { padding-inline-end: var(--directory-inset); }
+  .partner-table :is(th, td):first-child { padding-inline-start: var(--app-card-inset-inline); }
+  .partner-table :is(th, td):last-child { padding-inline-end: var(--app-card-inset-inline); }
 }
 .partner-table th { color: var(--mantine-color-gray-7); background: var(--app-ground); font-size: 12px; font-weight: 600; }
 .partner-table tr + tr td { border-top: 1px solid var(--app-line); }
@@ -71,7 +61,8 @@
 .partner-doc-name small { color: var(--mantine-color-gray-7); font-size: 12px; }
 
 @media (max-width: 700px) {
-  .partner-directory { --directory-inset: 12px; padding: 8px; }
+  .partner-list .partner-action-detail { display: none; }
+  .partner-list > .ledger-card-head .mantine-Button-root { padding-inline: 10px; }
   .partner-table, .partner-table tbody, :is(.partner-block,.partner-payments) .register-scroll :is(table,tbody) { display: block; }
   .partner-table thead, :is(.partner-block,.partner-payments) .register-scroll thead {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
@@ -79,7 +70,7 @@
   .partner-table tbody tr, :is(.partner-block,.partner-payments) .register-scroll tbody tr {
     display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px 12px; padding: 12px;
   }
-  .partner-table tbody tr { padding-inline: var(--directory-inset); }
+  .partner-table tbody tr { padding-inline: var(--app-card-inset-inline); }
   .partner-table tr + tr, :is(.partner-block,.partner-payments) .register-scroll tr + tr { border-top: 1px dashed var(--app-line); }
   .partner-table tbody tr td, :is(.partner-block,.partner-payments) .register-scroll tr td {
     display: block; min-width: 0; border: 0; padding: 0; text-align: start; overflow-wrap: anywhere; white-space: normal;
@@ -93,6 +84,9 @@
 }
 
 @media (max-width: 360px) {
+  .partner-list .ledger-card-head .mantine-Button-root { padding-inline: 0; width: var(--app-filter-control-height); }
+  .partner-list .ledger-card-head .mantine-Button-section { margin: 0; }
+  .partner-list .ledger-card-head .mantine-Button-label { display: none; }
   .partner-directory .app-paginator-divider,
   .partner-directory .app-paginator-divider + .app-paginator-label { display: none; }
 }

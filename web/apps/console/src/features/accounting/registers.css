@@ -48,7 +48,7 @@
 }
 
 .console-frame:has(.ledger-workspace) { background: transparent; border: 0; box-shadow: none; border-radius: 0; }
-.accounting-register:has(> .ledger-workspace) { padding: 2px 1px 10px; }
+.accounting-register:has(> .ledger-workspace), .partner-directory { padding: 0 0 10px; }
 .console-content:has(.ledger-workspace) .console-page-title-row {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
 }
@@ -72,8 +72,8 @@
 .work-queues .is-active .metric-track { background-color: rgb(255 255 255 / 9%); }
 .work-queues strong { font: 500 clamp(24px, 2.2vw, 36px)/1.1 var(--font-mono); letter-spacing: -.04em; }
 .ledger-card { overflow: hidden; }
-.ledger-card-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 12px 16px; }
-.ledger-card-head h2, .ledger-form-block h3 { margin: 0; }
+.ledger-card-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: var(--app-card-heading-top) var(--app-card-inset-inline) 12px; }
+.ledger-card-head :is(h2, h3), .ledger-form-block h3 { margin: 0; }
 .ledger-workspace .mantine-Button-root { border-radius: 999px; }
 .ledger-card .register-scroll { border: 0; border-radius: 0; scrollbar-width: thin; }
 .ledger-card .register-scroll table { width: 100%; font-size: 13px; }
@@ -98,7 +98,6 @@
 .ledger-document .invoice-totals strong { font-family: var(--font-mono); }
 @media (max-width: 700px) {
   .work-queues { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .ledger-card-head { padding: 10px 12px; }
 }
 @media (max-width: 480px) {
   .work-queues .metric-label { font-size: 12px; gap: 6px; }
@@ -107,8 +106,8 @@
 }
 
 .doc-register .app-filter-fields > .app-filter-toggle { display: inline-flex; flex: none; }
-:is(.document-register-list, .warehouse-page .warehouse-list) > .ledger-card-head { padding-bottom: 6px; }
-:is(.document-register-list, .warehouse-page .warehouse-list) > .app-filter-bar { padding-top: 6px; }
+.ledger-card-head:has(+ .app-filter-bar) { padding-bottom: 6px; }
+.ledger-card-head + .app-filter-bar { padding: 6px var(--app-card-inset-inline) 12px; }
 .doc-register .app-filter-bar:not([data-expanded]) .app-filter-more { display: none; }
 .doc-register .app-filter-bar[data-expanded] .app-filter-more { display: flex; flex-wrap: wrap; flex: 1 1 100%; gap: 10px; }
 .doc-register .app-filter-bar input { border-radius: 999px; }

@@ -11,7 +11,7 @@
   display: grid;
   grid-template-columns: minmax(248px, .78fr) minmax(0, 1.55fr);
   gap: var(--home-gap);
-  padding: 2px 2px 14px;
+  padding: 0 0 14px;
 }
 .home-form-error { grid-column: 1 / -1; }
 .home-block-list, .home-workspace :is(.app-split-hero, .app-split-card) {

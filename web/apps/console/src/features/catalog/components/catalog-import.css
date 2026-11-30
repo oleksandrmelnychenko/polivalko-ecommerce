@@ -2,7 +2,7 @@
   --import-gap: clamp(10px, 1.2vw, 18px);
   display: grid;
   gap: var(--import-gap);
-  padding: 2px 2px 12px;
+  padding-bottom: 12px;
 }
 
 .import-page .catalog-import-grid {

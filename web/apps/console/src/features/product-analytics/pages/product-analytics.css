@@ -202,7 +202,7 @@
 .pa-card-header {
   align-items: flex-start;
   border-bottom: 1px solid #edf0eb;
-  padding: 14px;
+  padding: var(--app-card-heading-top) var(--app-card-inset-inline) 14px;
 }
 
 .pa-card-actions {
@@ -495,7 +495,7 @@
 
 .console-content:has(.pa-product-workspace) .console-page-toolbar { padding-top: 8px; }
 .console-frame:has(> .pa-product-workspace) { background: transparent; border: 0; border-radius: 0; box-shadow: none; }
-.pa-product-workspace { background: transparent; padding: 2px 1px 8px; }
+.pa-product-workspace { background: transparent; padding: 0 0 8px; }
 .pa-product-workspace :is(.pa-report, .pa-header) { max-width: none; }
 .pa-product-workspace :is(.pa-card, .pa-metric, .pa-filters, .pa-selection, .pa-methods, .pa-coverage) {
   box-shadow: var(--app-card-shadow);
@@ -515,7 +515,7 @@
 .pa-product-workspace .pa-coverage:not([data-attention]) { background: white; }
 .pa-product-workspace .pa-coverage > svg { background: var(--app-ground); border-radius: 50%; box-sizing: content-box; padding: 7px; }
 .pa-product-workspace .pa-coverage[data-attention] { border-color: #f1e0bd; }
-.pa-product-workspace .pa-metric { display: flex; flex-direction: column; padding: clamp(12px, 1.4vw, 22px); gap: 7px; }
+.pa-product-workspace .pa-metric { display: flex; flex-direction: column; padding: var(--app-metric-inset); gap: 7px; }
 .pa-product-workspace .pa-metric::after {
   content: '';
   display: block;

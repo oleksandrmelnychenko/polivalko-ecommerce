@@ -1209,6 +1209,11 @@ details.catalog-run[open] > .catalog-run-summary .catalog-run-chevron {
   overflow: hidden;
 }
 
+[data-section='catalog'] .console-list-page > .app-filter-bar {
+  padding-block-start: var(--app-card-heading-top);
+  padding-inline: var(--app-card-inset-inline);
+}
+
 [data-section='catalog'] .app-split-detail {
   background: transparent;
   padding: 0 2px 4px;
@@ -1246,6 +1251,7 @@ details.catalog-run[open] > .catalog-run-summary .catalog-run-chevron {
   gap: clamp(8px, 1vw, 16px);
   grid-template-columns: repeat(var(--catalog-tile-count, 5), minmax(145px, 1fr));
   align-items: stretch;
+  padding: 0;
 }
 
 :is(.catalog-products-page, .catalog-brands-page, .catalog-labels-page, .catalog-collections-page) .app-screen-tab {
@@ -1258,9 +1264,13 @@ details.catalog-run[open] > .catalog-run-summary .catalog-run-chevron {
   gap: 14px;
   height: auto;
   justify-content: flex-start;
-  padding: clamp(12px, 1.4vw, 22px);
+  padding: var(--app-metric-inset);
   text-align: start;
   white-space: normal;
+}
+
+:is(.catalog-products-page, .catalog-brands-page, .catalog-labels-page, .catalog-collections-page) .app-screen-tab:focus-visible {
+  outline-offset: -2px;
 }
 
 :is(.catalog-products-page, .catalog-brands-page, .catalog-labels-page, .catalog-collections-page) .app-screen-tab.is-active,

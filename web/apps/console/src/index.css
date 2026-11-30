@@ -18,6 +18,9 @@
   --brand-ink: #19191b;
   --app-line: #e4e4e7;
   --app-panel-radius: 20px;
+  --app-card-heading-top: 20px;
+  --app-card-inset-inline: 16px;
+  --app-metric-inset: var(--app-card-heading-top) var(--app-card-inset-inline);
   --app-ground: #f6f6f7;
   --app-card-shadow: 0 4px 16px -10px rgb(25 25 32 / 15%);
   --app-focus-border: rgba(var(--brand-accent-rgb), 0.6);
@@ -30,6 +33,17 @@
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+@media (max-width: 700px) {
+  :root {
+    --app-card-heading-top: 18px;
+    --app-card-inset-inline: 12px;
+  }
+}
+
+:is(.ledger-card-head, .sales-register-head, .pa-card-header) > :is(h2, h3, div:first-child) {
+  align-self: flex-start;
 }
 
 html,

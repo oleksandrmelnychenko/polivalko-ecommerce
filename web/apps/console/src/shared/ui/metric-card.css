@@ -8,7 +8,7 @@
   flex-direction: column;
   gap: 14px;
   min-width: 0;
-  padding: var(--dash-pad, clamp(14px, 1.4vw, 22px));
+  padding: var(--app-metric-inset);
 }
 
 .metric-label {
@@ -22,6 +22,7 @@
 }
 
 .metric-label svg {
+  align-self: flex-start;
   background: var(--app-ground);
   border-radius: 50%;
   box-sizing: content-box;
