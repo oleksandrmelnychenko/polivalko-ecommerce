@@ -287,11 +287,17 @@
 
 .console-section-tabs {
   align-items: center;
+  background: white;
+  border: 1px solid rgb(25 25 32 / 9%);
+  border-radius: 999px;
+  box-shadow: 0 1px 3px rgb(25 25 32 / 4%);
   display: flex;
-  gap: 3px;
+  gap: 2px;
+  max-width: 100%;
   min-width: 0;
   overflow-x: auto;
-  scrollbar-width: thin;
+  padding: 4px;
+  scrollbar-width: none;
 }
 
 .console-section-tabs::-webkit-scrollbar {
@@ -299,7 +305,7 @@
 }
 
 .console-section-tab {
-  --tab-inline: 12px;
+  --tab-inline: clamp(12px, 1.2vw, 19px);
   align-items: center;
   color: var(--mantine-color-gray-7);
   display: inline-flex;
@@ -308,7 +314,7 @@
   font-weight: 500;
   gap: 6px;
   border-radius: 999px;
-  min-height: 34px;
+  min-height: 36px;
   padding: 4px var(--tab-inline);
   position: relative;
   text-decoration: none;
@@ -316,19 +322,18 @@
 }
 
 .console-section-tab:hover {
+  background: rgb(25 25 32 / 5%);
   color: var(--brand-ink);
 }
 
 .console-section-tab:focus-visible {
-  border-radius: 8px;
   outline: 2px solid var(--brand-accent);
-  outline-offset: -6px;
+  outline-offset: -3px;
 }
 
 .console-section-tab.is-active {
-  background: white;
-  box-shadow: inset 0 0 0 1px var(--app-line);
-  color: var(--brand-ink);
+  background: var(--brand-ink);
+  color: white;
 }
 
 
@@ -468,8 +473,10 @@
   flex: none;
   flex-wrap: wrap;
   gap: 8px;
-  padding-bottom: 10px;
+  padding-bottom: 12px;
 }
+.console-page-toolbar > .console-section-tabs { align-self: flex-end; }
+.console-page-toolbar:has(> .console-section-tabs) + .console-frame { margin-inline: 1px; }
 .console-page-toolbar:has(> .console-header-page-actions:only-child:empty) { display: none; }
 .visually-hidden + .console-page-toolbar { padding-top: 8px; }
 @media (max-width: 52em) {
@@ -499,7 +506,6 @@
   }
 
   .console-section-tab {
-    --tab-inline: 9px;
     font-size: 13px;
   }
 
@@ -525,43 +531,8 @@
   }
 }
 
-:is([data-section='catalog'], [data-section='sales'], [data-section='accounting'], [data-section='settings'], [data-section='system'], [data-site-workspace]) .console-section-tabs {
-  background: white;
-  border: 1px solid rgb(25 25 32 / 9%);
-  border-radius: 999px;
-  box-shadow: 0 1px 3px rgb(25 25 32 / 4%);
-  gap: 2px;
-  max-width: 100%;
-  padding: 4px;
-  scrollbar-width: none;
-}
-
-:is([data-section='catalog'], [data-section='sales'], [data-section='accounting'], [data-section='settings'], [data-section='system'], [data-site-workspace]) .console-section-tab {
-  --tab-inline: clamp(12px, 1.2vw, 19px);
-  min-height: 36px;
-}
-
-:is([data-section='catalog'], [data-section='sales'], [data-section='accounting'], [data-section='settings'], [data-section='system'], [data-site-workspace]) .console-section-tab:hover {
-  background: rgb(25 25 32 / 5%);
-}
-
-:is([data-section='catalog'], [data-section='sales'], [data-section='accounting'], [data-section='settings'], [data-section='system'], [data-site-workspace]) .console-section-tab.is-active {
-  background: var(--brand-ink);
-  box-shadow: none;
-  color: white;
-}
-
-:is([data-section='catalog'], [data-section='sales'], [data-section='accounting'], [data-section='settings'], [data-section='system'], [data-site-workspace]) .console-section-tab:focus-visible {
-  border-radius: 999px;
-  outline-offset: -3px;
-}
-
 @media (max-width: 40em) {
-  :is([data-section='catalog'], [data-section='sales'], [data-section='accounting'], [data-section='settings'], [data-section='system'], [data-site-workspace]) .console-page-toolbar {
-    flex-wrap: wrap;
-  }
-
-  :is([data-section='catalog'], [data-section='sales'], [data-section='accounting'], [data-section='settings'], [data-section='system'], [data-site-workspace]) .console-section-tab {
+  .console-section-tab {
     min-height: 40px;
   }
 }

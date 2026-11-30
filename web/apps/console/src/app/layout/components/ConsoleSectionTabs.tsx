@@ -10,7 +10,6 @@ export function ConsoleSectionTabs() {
   const activeLink = useRef<HTMLAnchorElement>(null)
 
   useEffect(() => {
-    if (!activeSection || !['catalog', 'site', 'sales', 'settings', 'system'].includes(activeSection.id)) return
     const link = activeLink.current
     const nav = link?.parentElement
     if (!link || !nav) return
