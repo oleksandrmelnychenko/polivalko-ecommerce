@@ -18,6 +18,39 @@ public sealed class OrderE2eConsoleTests(ApiFactory api)
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
+    public async Task Captured_card_payment_without_a_default_account_can_be_allocated_once_and_refunded()
+    {
+        const string root = "/api/v1/console/accounting";
+        using var admin = await Staff.AdminAsync(api);
+        using var client = api.CreateClient();
+        var org = await (await admin.PostAsJsonAsync(root+"/references/organizations",
+            new ReferenceRequest("Звірка картки " + Guid.NewGuid()),Ct)).ReadAsync<RegisterReference>();
+        var bank = await (await admin.PostAsJsonAsync(root+"/accounts",
+            new CreateMoneyAccountRequest(Guid.Parse(org.Id),"Банк","bank",null,0,new DateOnly(2025,1,1)),Ct)).ReadAsync<MoneyAccountRow>();
+        var product = await api.AddProductAsync("ruchnyi-instrument","Тест рознесення картки",75m,stock:3);
+        var created = await (await new CheckoutApiTests(api).PostOrderAsync(
+            CheckoutApiTests.Order(product.Id,1,"75.00",CheckoutApiTests.UniquePhone()) with {Payment=new PaymentRequest(PaymentCodes.Card)},
+            Guid.NewGuid().ToString())).ReadAsync<OrderCreatedDto>(HttpStatusCode.Created);
+        var start = await (await client.PostWithKeyAsync($"/api/v1/orders/{created.Number}/payments",
+            new StartPaymentRequest(created.AccessToken))).ReadAsync<StartPaymentDto>();
+        var invoice = start.PageUrl.Split('/')[^1];
+        (await client.PostAsJsonAsync($"/api/v1/payments/sandbox/{invoice}/complete",new CompleteSandboxPaymentRequest("success",null),Ct)).EnsureSuccessStatusCode();
+        var payment = (await admin.ReadAsync<UnallocatedMoneyPage>(root+"/unallocated-money")).Items.Single(x=>x.Document==created.Number);
+        payment.Kind.ShouldBe("card_payment");
+        var request = new CreateRefundRequest([new RefundLineRequest(product.Id,1)],"Тест звірки");
+        (await admin.PostWithKeyAsync($"/api/v1/console/orders/{created.Number}/refunds",request)).EnsureSuccessStatusCode();
+        await api.ProcessOutboxAsync();
+        var refund = (await admin.ReadAsync<UnallocatedMoneyPage>(root+"/unallocated-money")).Items.Single(x=>x.Document==created.Number && x.Kind=="card_refund");
+        var refundUrl = root+"/unallocated-money/card_refund/"+refund.Id+"/allocate";
+        (await admin.PostAsJsonAsync(refundUrl,new AllocateMoneyRequest(bank.Id),Ct)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        foreach (var row in new[]{payment,payment,refund,refund})
+            (await admin.PostAsJsonAsync(root+"/unallocated-money/"+row.Kind+"/"+row.Id+"/allocate",new AllocateMoneyRequest(bank.Id),Ct)).EnsureSuccessStatusCode();
+        var txs = await admin.ReadAsync<RegisterPage<MoneyTransactionRow>>(root+"/money-transactions?accountId="+bank.Id);
+        txs.Total.ShouldBe(2);
+        (await admin.ReadAsync<List<MoneyAccountRow>>(root+"/accounts?org="+org.Id)).Single().Balance.ShouldBe("0.00");
+    }
+
+    [Fact]
     public async Task Bank_transfer_iban_checkout_manual_payment_ledger_and_storno_work_end_to_end()
     {
         using var admin = await Staff.AdminAsync(api);
@@ -39,6 +72,13 @@ public sealed class OrderE2eConsoleTests(ApiFactory api)
                 new SaveBankTransferSettingsRequest(true, "ФОП Тест", "1234567890", "UA213223130000026007233566001", "ПриватБанк", "Оплата №{number}"), Ct))
                 .StatusCode.ShouldBe(HttpStatusCode.OK);
 
+            var invalid = await admin.PutAsJsonAsync("/api/v1/console/settings/payments/bank-transfer",
+                new SaveBankTransferSettingsRequest(true, "ФОП Тест", null, "UA223223130000026007233566001", null, null), Ct);
+            invalid.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+            (await invalid.Content.ReadFromJsonAsync<ProblemBody>(Ct))!.Errors!.Keys.ShouldContain("iban");
+            (await admin.ReadAsync<BankTransferSettingsDto>("/api/v1/console/settings/payments/bank-transfer"))
+                .Iban.ShouldBe("UA213223130000026007233566001");
+
             // 2. Storefront checkout delivery methods now include bank_transfer.
             var methods = await client.ReadAsync<List<DeliveryMethodOptionDto>>("/api/v1/checkout/delivery-methods");
             methods.ShouldContain(m => m.PaymentMethods.Any(p => p.Code == PaymentCodes.BankTransfer));
@@ -59,11 +99,16 @@ public sealed class OrderE2eConsoleTests(ApiFactory api)
 
             // 5. Record manual payment into bank account -> marks order Paid + credits bank balance (+500.00 -> 600.00).
             var payId = Guid.NewGuid();
+            var paymentRequest = new RecordOrderManualPaymentRequest(payId, day.AddDays(1), 500.00m,
+                "bank", bank.Id, null, "Виписка №7", orgId);
+            (await admin.PostAsJsonAsync($"/api/v1/console/orders/{created.Number}/manual-payments",
+                paymentRequest with { OrgId = Guid.NewGuid() }, Ct)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
             var afterPay = await (await admin.PostAsJsonAsync($"/api/v1/console/orders/{created.Number}/manual-payments",
-                new RecordOrderManualPaymentRequest(payId, day.AddDays(1), 500.00m, "bank", bank.Id, null, "Виписка №7"), Ct))
+                paymentRequest, Ct))
                 .ReadAsync<ConsoleOrderDto>();
             afterPay.Status.ShouldBe(OrderStatus.Paid);
             afterPay.PaymentStatus.ShouldBe(PaymentStatus.Succeeded);
+            afterPay.RefundLimit!.Value.ShouldBe("500.00");
 
             var bankAfterPay = (await admin.ReadAsync<List<MoneyAccountRow>>("/api/v1/console/accounting/accounts?org=" + orgId))
                 .Single(a => a.Id == bank.Id);
@@ -78,6 +123,9 @@ public sealed class OrderE2eConsoleTests(ApiFactory api)
                 .ReadAsync<ConsoleOrderDto>();
             afterUndo.Status.ShouldBe(OrderStatus.AwaitingPayment);
             afterUndo.PaymentStatus.ShouldBe(PaymentStatus.Pending);
+            afterUndo.RefundLimit!.Value.ShouldBe("0.00");
+            afterUndo.RefundMethod.ShouldBeNull();
+            afterUndo.Refundable.ShouldBeEmpty();
             (await admin.ReadAsync<List<MoneyAccountRow>>("/api/v1/console/accounting/accounts?org=" + orgId))
                 .Single(a => a.Id == bank.Id).Balance.ShouldBe("100.00");
         }
@@ -147,9 +195,12 @@ public sealed class OrderE2eConsoleTests(ApiFactory api)
         (await api.WithDbAsync(db => db.Set<ProductStock>().AsNoTracking().SingleAsync(s => s.ProductId == prodB.Id, Ct)))
             .ReservedQuantity.ShouldBe(1m);
 
-        // 4. Record partial manual payment -> item editing is now blocked (409).
+        // A text label cannot book cash. A linked advance blocks item editing.
         (await admin.PostAsJsonAsync($"/api/v1/console/orders/{created.Number}/manual-payments",
-            new RecordOrderManualPaymentRequest(Guid.NewGuid(), new DateOnly(2026, 11, 25), 100.00m, "cash", null, "Каса", "Аванс"), Ct))
+            new RecordOrderManualPaymentRequest(Guid.NewGuid(), new DateOnly(2026, 11, 25), 100m, "cash", null, "Каса", "Аванс"), Ct))
+            .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await admin.PostAsJsonAsync($"/api/v1/console/orders/{created.Number}/manual-payments",
+            new RecordOrderManualPaymentRequest(Guid.NewGuid(), new DateOnly(2026, 11, 25), 100.00m, "cash", await TestMoneyAccounts.CreateAsync(admin), "Каса", "Аванс"), Ct))
             .StatusCode.ShouldBe(HttpStatusCode.OK);
         (await admin.PutAsJsonAsync($"/api/v1/console/orders/{created.Number}/items",
             new UpdateOrderItemsRequest([new CartLineRequest(prodA.Id, 1)], "Спроба після оплати"), Ct))
@@ -157,7 +208,7 @@ public sealed class OrderE2eConsoleTests(ApiFactory api)
     }
 
     [Fact]
-    public async Task Online_card_payment_and_refund_auto_post_to_configured_settlement_account()
+    public async Task Online_card_payment_and_refund_affect_bank_on_their_statement_dates()
     {
         using var admin = await Staff.AdminAsync(api);
         using var client = api.CreateClient();
@@ -195,11 +246,37 @@ public sealed class OrderE2eConsoleTests(ApiFactory api)
             (await client.PostAsJsonAsync($"/api/v1/payments/sandbox/{invoiceId}/complete",
                 new CompleteSandboxPaymentRequest("success", null), Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
 
-            // Bank account balance increased by +300.00!
-            (await admin.ReadAsync<List<MoneyAccountRow>>("/api/v1/console/accounting/accounts?org=" + orgId))
-                .Single(a => a.Id == bank.Id).Balance.ShouldBe("300.00");
+            const string root = "/api/v1/console/accounting";
+            async Task<MoneyAccountRow> Account(string filter = "") =>
+                (await admin.ReadAsync<List<MoneyAccountRow>>(root + "/accounts?org=" + orgId + filter)).Single();
+            var pending = await Account();
+            pending.Balance.ShouldBe("0.00");
+            pending.InTransit.ShouldBe("300.00");
+            var payment = (await admin.ReadAsync<RegisterPage<MoneyTransactionRow>>(
+                root + "/money-transactions?accountId=" + bank.Id)).Items.Single();
+            payment.ValueDay.ShouldBeNull();
+            var nextMonth = new DateOnly(payment.Day.Year, payment.Day.Month, 1).AddMonths(1);
+            var settlementDay = nextMonth.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            var csv = $"""
+                payout_id;date;kind;order_number;source_id;amount
+                S;{settlementDay};payout;;;294
+                S;{settlementDay};payment;{created.Number};{start.PaymentId};300
+                S;{settlementDay};fee;;;-6
+                """;
+            var url = $"{root}/accounts/{bank.Id}/payout-statements";
+            foreach (var replay in new[] { false, true })
+            {
+                var result = await (await admin.PostAsJsonAsync(url, new ImportPayoutCsv(csv), Ct)).ReadAsync<List<PayoutResult>>();
+                result.Single().PreviouslyImported.ShouldBe(replay);
+            }
+            var prior = await Account($"&asOf={nextMonth.AddDays(-1):yyyy-MM-dd}");
+            prior.Balance.ShouldBe("0.00");
+            prior.InTransit.ShouldBe("300.00");
+            var settled = await Account("&asOf=" + settlementDay);
+            settled.Balance.ShouldBe("294.00");
+            settled.InTransit.ShouldBe("0.00");
 
-            // Full card refund auto-posts -300.00 back to the settlement bank account -> balance returns to 0.00!
+            // An unsettled refund is owed to the acquirer until the bank records it.
             var refundReq = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/console/orders/{created.Number}/refunds")
             {
                 Content = JsonContent.Create(new CreateRefundRequest([new RefundLineRequest(prod.Id, 1)], "Тест авто-повернення")),
@@ -208,8 +285,9 @@ public sealed class OrderE2eConsoleTests(ApiFactory api)
             (await admin.SendAsync(refundReq, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
             await api.ProcessOutboxAsync();
 
-            (await admin.ReadAsync<List<MoneyAccountRow>>("/api/v1/console/accounting/accounts?org=" + orgId))
-                .Single(a => a.Id == bank.Id).Balance.ShouldBe("0.00");
+            var refunded = await Account();
+            refunded.Balance.ShouldBe("294.00");
+            refunded.InTransit.ShouldBe("-300.00");
         }
         finally
         {

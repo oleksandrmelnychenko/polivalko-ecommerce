@@ -11,6 +11,16 @@ export function currencyLabel(currency: string | null | undefined) {
   return currency ? ({ '980': 'грн', UAH: 'грн', '840': 'USD', '978': 'EUR' }[currency] ?? currency) : ''
 }
 
+export const txKindLabels: Record<string, string> = {
+  income: 'Внесення',
+  expense: 'Витрата',
+  transfer_in: 'Переказ (вхідний)',
+  transfer_out: 'Переказ (вихідний)',
+  invoice_payment: 'Оплата документа',
+  order_payment: 'Оплата замовлення',
+  order_refund: 'Повернення замовлення',
+}
+
 export function money(value: string | null, currency?: string | null) {
   if (value === null) return '—'
   const trimmed = value.trim()
@@ -22,6 +32,13 @@ export function money(value: string | null, currency?: string | null) {
   const significant = fractionRaw.replace(/0+$/, '')
   const fraction = significant.length <= 2 ? significant.padEnd(2, '0') : significant
   return sign + whole + ',' + fraction + (currency ? ' ' + currencyLabel(currency) : '')
+}
+
+export function formatKopecks(kopecks: bigint | null) {
+  if (kopecks === null) return '—'
+  const sign = kopecks < 0n ? '-' : ''
+  const digits = (kopecks < 0n ? -kopecks : kopecks).toString().padStart(3, '0')
+  return money(sign + digits.slice(0, -2) + '.' + digits.slice(-2), 'UAH')
 }
 
 export function quantityText(value: string | null) {
@@ -52,6 +69,7 @@ export const writeOffReasons: Record<string, string> = {
 }
 
 export function kindName(d: { entityType: string | null; kind: string | null }) {
+  if (d.entityType === 'supplierReturn' || d.kind === 'back_from_provider') return 'Повернення постачальнику'
   if (d.entityType === 'stockOperation') return stockOperationNames[d.kind ?? ''] ?? 'Складська операція'
   if (d.entityType === 'invoice')
     return (

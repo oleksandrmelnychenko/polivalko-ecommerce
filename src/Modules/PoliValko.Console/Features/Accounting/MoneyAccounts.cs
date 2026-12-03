@@ -21,6 +21,7 @@ public sealed record MoneyAccountRow(
     string OpeningBalance,
     DateOnly OpeningDay,
     string Balance,
+    string InTransit,
     bool IsArchived,
     int TransactionCount);
 
@@ -34,6 +35,10 @@ public sealed record CreateMoneyAccountRequest(
     Guid? Id = null);
 
 public sealed record UpdateMoneyAccountRequest(string Title, string? Iban, bool IsArchived);
+public sealed record UnallocatedMoneyRow(Guid Id, DateOnly Day, string Kind, string Document, string? AccountTitle, string Reference, decimal Amount, string? AccountKind, Guid? OrgId, Guid? OrderId);
+public sealed record AllocateMoneyRequest(Guid AccountId);
+public sealed record UnallocatedMoneyTotals(int Count, decimal Incoming, decimal Outgoing);
+public sealed record UnallocatedMoneyPage(UnallocatedMoneyTotals Totals, List<UnallocatedMoneyRow> Items);
 
 public sealed record MoneyTransactionRow(
     Guid Id,
@@ -43,6 +48,7 @@ public sealed record MoneyTransactionRow(
     Guid OrgId,
     string Organization,
     DateOnly Day,
+    DateOnly? ValueDay,
     string Kind,
     string Amount,
     string? Category,
@@ -84,6 +90,9 @@ internal static class MoneyAccounts
     internal static void Map(RouteGroupBuilder group)
     {
         group.MapGet("/accounts", ListAccounts).WithName("ConsoleListMoneyAccounts").Produces<List<MoneyAccountRow>>();
+        group.MapGet("/unallocated-money", UnallocatedMoney).WithName("ConsoleUnallocatedMoney").Produces<UnallocatedMoneyPage>();
+        group.MapPost("/unallocated-money/{kind}/{id:guid}/allocate", AllocateMoney).WithName("ConsoleAllocateMoney")
+            .RequirePermission(PermissionKeys.AccountingPay).Produces<Guid>().ProducesProblem(StatusCodes.Status409Conflict);
         group.MapPost("/accounts", CreateAccount).WithName("ConsoleCreateMoneyAccount")
             .RequirePermission(PermissionKeys.AccountingEdit).Produces<MoneyAccountRow>();
         group.MapPut("/accounts/{id:guid}", UpdateAccount).WithName("ConsoleUpdateMoneyAccount")
@@ -98,6 +107,90 @@ internal static class MoneyAccounts
             .RequirePermission(PermissionKeys.AccountingPost).Produces<Guid>();
     }
 
+    private static async Task<IResult> UnallocatedMoney(PoliValkoDbContext db, CancellationToken ct, int page = 1)
+    {
+        if (page is < 1 or > 1_000_000) return Results.BadRequest();
+        await using var snapshot = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
+        var totals = await db.Database.SqlQuery<UnallocatedMoneyTotals>($"""
+            SELECT count(*)::int AS count,coalesce(sum(amount) FILTER (WHERE amount>0),0) AS incoming,
+                   coalesce(-sum(amount) FILTER (WHERE amount<0),0) AS outgoing FROM accounting.unallocated_money
+            """).SingleAsync(ct);
+        var items = await db.Database.SqlQuery<UnallocatedMoneyRow>($"""
+            SELECT id,day,kind,document,account_title,reference,amount,account_kind,org_id,order_id FROM accounting.unallocated_money
+            ORDER BY day DESC,kind,id LIMIT 50 OFFSET {(page-1)*50}
+            """).ToListAsync(ct);
+        await snapshot.CommitAsync(ct);
+        return Results.Ok(new UnallocatedMoneyPage(totals,items));
+    }
+
+    private static async Task<IResult> AllocateMoney(string kind, Guid id, AllocateMoneyRequest request, HttpContext http,
+        PoliValkoDbContext db, IAuditLog audit, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var result = await AllocateInTransaction(kind, id, request, http, db, audit, ct);
+        if (result is IStatusCodeHttpResult { StatusCode: 200 })
+            await tx.CommitAsync(ct);
+        return result;
+    }
+
+    internal static async Task<IResult> AllocateInTransaction(string kind, Guid id, AllocateMoneyRequest request, HttpContext http,
+        PoliValkoDbContext db, IAuditLog audit, CancellationToken ct)
+    {
+        if (request.AccountId == Guid.Empty || kind is not ("order_payment" or "order_refund" or "card_payment" or "card_refund" or "invoice_payment" or "opening_payment"))
+            return Results.BadRequest();
+        var orderPayment = kind is "order_payment" or "card_payment";
+        var orderRefund = kind is "order_refund" or "card_refund";
+        var opening = kind == "opening_payment";
+        var sources = kind switch
+        {
+            "card_payment" => db.Database.SqlQuery<Guid>($"SELECT payment_id AS \"Value\" FROM accounting.card_payment_sources WHERE payment_id={id} FOR UPDATE"),
+            "order_payment" => db.Database.SqlQuery<Guid>($"SELECT id AS \"Value\" FROM ordering.order_manual_payments WHERE id={id} FOR UPDATE"),
+            "order_refund" or "card_refund" => db.Database.SqlQuery<Guid>($"SELECT id AS \"Value\" FROM ordering.order_refunds WHERE id={id} AND method={(kind == "card_refund" ? "Provider" : "Manual")} AND status='Succeeded' FOR UPDATE"),
+            _ => db.Database.SqlQuery<Guid>($"SELECT id AS \"Value\" FROM accounting.invoice_payments WHERE id={id} AND (opening_id IS NOT NULL)={opening} FOR UPDATE"),
+        };
+        var found = await sources.ToListAsync(ct);
+        if (found.Count == 0) return Results.NotFound();
+        Guid? orderPaymentId = orderPayment ? id : null;
+        Guid? orderRefundId = orderRefund ? id : null;
+        Guid? invoicePaymentId = !orderPayment && !orderRefund ? id : null;
+        var linked = await db.Database.SqlQuery<Guid>($"""
+            SELECT account_id AS "Value" FROM accounting.money_transactions
+            WHERE invoice_payment_id={invoicePaymentId}::uuid OR order_payment_id={orderPaymentId}::uuid OR order_refund_id={orderRefundId}::uuid
+            """).ToListAsync(ct);
+        if (linked.Count != 0)
+            return linked.Single() == request.AccountId ? Results.Ok(id) : Conflict("Операцію вже віднесено до іншого рахунку.");
+
+        var item = await db.Database.SqlQuery<UnallocatedMoneyRow>($"""
+            SELECT id,day,kind,document,account_title,reference,amount,account_kind,org_id,order_id
+            FROM accounting.unallocated_money WHERE id={id} AND kind={kind}
+            """).SingleOrDefaultAsync(ct);
+        if (item is null) return Results.NotFound();
+        if (kind == "card_refund" && !item.OrgId.HasValue)
+            return Conflict("Спочатку рознесіть карткову оплату й перевірте її одержувача.");
+        var account = await LoadAccountAsync(db, request.AccountId, forUpdate: true, ct);
+        if (account is null || account.IsArchived || account.OpeningDay > item.Day ||
+            (item.OrgId.HasValue && item.OrgId != account.OrgId) || (item.AccountKind is not null && item.AccountKind != account.Kind))
+            return Conflict("Оберіть активний рахунок відповідного типу та організації, відкритий на дату операції.");
+
+        var entry = Guid.CreateVersion7();
+        var ledgerKind = orderPayment ? "order_payment" : orderRefund ? "order_refund" : "invoice_payment";
+        var category = kind is "card_payment" or "card_refund" ? "Рознесення карткової операції" : "Рознесення історичної операції";
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO accounting.money_transactions(id,account_id,day,kind,amount,category,reference,note,
+                invoice_payment_id,order_id,order_payment_id,order_refund_id,created_by)
+            VALUES({entry},{account.Id},{item.Day},{ledgerKind},{item.Amount},{category},
+                {item.Document},{item.Reference},{invoicePaymentId},{item.OrderId},{orderPaymentId},{orderRefundId},{http.User.StaffName()})
+            """, ct);
+        if (kind == "order_payment")
+            await db.Database.ExecuteSqlAsync($"UPDATE ordering.order_manual_payments SET account_id={account.Id} WHERE id={id}", ct);
+        else if (invoicePaymentId.HasValue)
+            await db.Database.ExecuteSqlAsync($"UPDATE accounting.invoice_payments SET account_id={account.Id} WHERE id={id}", ct);
+        audit.Record("accounting.money_allocated", "MoneyTransaction", entry.ToString(),
+            new { kind, sourceId = id, accountId = account.Id, originalAccountTitle = item.AccountTitle, item.Amount });
+        await db.SaveChangesAsync(ct);
+        return Results.Ok(id);
+    }
+
     internal static async Task<AccountLockInfo?> LoadAccountAsync(PoliValkoDbContext db, Guid id, bool forUpdate, CancellationToken ct) =>
         forUpdate
             ? (await db.Database.SqlQuery<AccountLockInfo>($"""
@@ -110,28 +203,35 @@ internal static class MoneyAccounts
                 """).ToListAsync(ct)).SingleOrDefault();
 
     private static async Task<IResult> ListAccounts(
-        PoliValkoDbContext db, Guid? org, string? kind, bool includeArchived = false, CancellationToken ct = default)
+        PoliValkoDbContext db, Guid? org, string? kind, DateOnly? asOf, bool includeArchived = false, CancellationToken ct = default)
     {
         if (kind is not (null or "cash" or "bank")) return Results.BadRequest();
-        var rows = await db.Database.SqlQuery<MoneyAccountRow>($"""
+        var rows = AccountRows(db, asOf);
+        if (org.HasValue) rows = rows.Where(a => a.OrgId == org);
+        if (kind is not null) rows = rows.Where(a => a.Kind == kind);
+        if (!includeArchived) rows = rows.Where(a => !a.IsArchived);
+        return Results.Ok(await rows.OrderBy(a => a.IsArchived).ThenBy(a => a.Organization)
+            .ThenBy(a => a.Kind).ThenBy(a => a.Title).ThenBy(a => a.Id).ToListAsync(ct));
+    }
+
+    private static IQueryable<MoneyAccountRow> AccountRows(PoliValkoDbContext db, DateOnly? asOf) =>
+        db.Database.SqlQuery<MoneyAccountRow>($"""
             SELECT a.id, a.org_id, o.title AS organization, a.title, a.kind, a.currency, a.iban,
                 a.opening_balance::text, a.opening_day,
-                (a.opening_balance + coalesce(t.delta, 0))::numeric(14,2)::text AS balance,
+                round(a.opening_balance + coalesce(t.delta, 0),2)::text AS balance,
+                round(coalesce(t.pending, 0),2)::text AS in_transit,
                 a.is_archived, coalesce(t.cnt, 0)::int AS transaction_count
             FROM accounting.money_accounts a
             JOIN accounting.references o ON o.id = a.org_id
             LEFT JOIN LATERAL (
-                SELECT sum(amount) AS delta, count(*) AS cnt
-                FROM accounting.money_transactions
-                WHERE account_id = a.id
+                SELECT sum(amount) FILTER (WHERE value_day IS NOT NULL AND ({asOf}::date IS NULL OR value_day <= {asOf})) AS delta,
+                    sum(amount) FILTER (WHERE value_day IS NULL OR value_day > {asOf}::date) AS pending,
+                    count(*) AS cnt
+                FROM accounting.money_value_dates
+                WHERE account_id = a.id AND ({asOf}::date IS NULL OR day <= {asOf})
             ) t ON true
-            WHERE ({org}::uuid IS NULL OR a.org_id = {org}::uuid)
-              AND ({kind}::text IS NULL OR a.kind = {kind}::text)
-              AND ({includeArchived} OR NOT a.is_archived)
-            ORDER BY a.is_archived, o.title, a.kind, a.title, a.id
-            """).ToListAsync(ct);
-        return Results.Ok(rows);
-    }
+            WHERE ({asOf}::date IS NULL OR a.opening_day <= {asOf})
+            """);
 
     private static async Task<IResult> CreateAccount(
         CreateMoneyAccountRequest request, PoliValkoDbContext db, IAuditLog audit, CancellationToken ct)
@@ -209,20 +309,7 @@ internal static class MoneyAccounts
     }
 
     private static Task<MoneyAccountRow> ReadSingleAccountAsync(PoliValkoDbContext db, Guid id, CancellationToken ct) =>
-        db.Database.SqlQuery<MoneyAccountRow>($"""
-            SELECT a.id, a.org_id, o.title AS organization, a.title, a.kind, a.currency, a.iban,
-                a.opening_balance::text, a.opening_day,
-                (a.opening_balance + coalesce(t.delta, 0))::numeric(14,2)::text AS balance,
-                a.is_archived, coalesce(t.cnt, 0)::int AS transaction_count
-            FROM accounting.money_accounts a
-            JOIN accounting.references o ON o.id = a.org_id
-            LEFT JOIN LATERAL (
-                SELECT sum(amount) AS delta, count(*) AS cnt
-                FROM accounting.money_transactions
-                WHERE account_id = a.id
-            ) t ON true
-            WHERE a.id = {id}
-            """).SingleAsync(ct);
+        AccountRows(db, null).SingleAsync(a => a.Id == id, ct);
 
     private static async Task<IResult> ListTransactions(
         PoliValkoDbContext db,
@@ -242,11 +329,12 @@ internal static class MoneyAccounts
         var term = q?.Trim().ToLowerInvariant() ?? "";
         var query = db.Database.SqlQuery<MoneyTransactionRow>($"""
             SELECT t.id, t.account_id, a.title AS account_title, a.kind AS account_kind,
-                a.org_id, o.title AS organization, t.day, t.kind, t.amount::text,
+                a.org_id, o.title AS organization, t.day, t.value_day, t.kind, t.amount::text,
                 t.category, t.reference, t.note, t.transfer_pair_id, t.invoice_payment_id, t.order_id,
                 t.created_by, t.created_at,
-                (t.invoice_payment_id IS NULL AND t.order_id IS NULL AND t.order_payment_id IS NULL AND t.order_refund_id IS NULL) AS can_delete
-            FROM accounting.money_transactions t
+                   (t.invoice_payment_id IS NULL AND t.order_id IS NULL AND t.order_payment_id IS NULL AND t.order_refund_id IS NULL
+                     AND NOT EXISTS (SELECT FROM accounting.payout_lines l WHERE l.transaction_id=t.id)) AS can_delete
+            FROM accounting.money_value_dates t
             JOIN accounting.money_accounts a ON a.id = t.account_id
             JOIN accounting.references o ON o.id = a.org_id
             WHERE ({accountId}::uuid IS NULL OR t.account_id = {accountId}::uuid)
@@ -329,6 +417,7 @@ internal static class MoneyAccounts
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         Guid[] pairIds = [request.FromAccountId, request.ToAccountId];
+        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({request.Id.ToString()},0))", ct);
         var locked = await db.Database.SqlQuery<AccountLockInfo>($"""
             SELECT id, org_id, title, kind, currency, opening_day, is_archived
             FROM accounting.money_accounts
@@ -339,6 +428,21 @@ internal static class MoneyAccounts
         var fromAccount = locked.SingleOrDefault(a => a.Id == request.FromAccountId);
         var toAccount = locked.SingleOrDefault(a => a.Id == request.ToAccountId);
         if (fromAccount is null || toAccount is null) return Results.NotFound();
+        if (fromAccount.OrgId != toAccount.OrgId)
+            return Results.Problem(title: "Рахунки належать різним організаціям",
+                detail: "Для переказу оберіть два рахунки однієї організації.", statusCode: StatusCodes.Status409Conflict);
+
+        var memo = note ?? "";
+        var existing = await db.Database.SqlQuery<int>($"""
+            SELECT CASE WHEN count(*)=2 AND
+                count(*) FILTER (WHERE kind='transfer_out' AND account_id={request.FromAccountId} AND amount={-request.Amount})=1 AND
+                count(*) FILTER (WHERE kind='transfer_in' AND account_id={request.ToAccountId} AND amount={request.Amount})=1 AND
+                bool_and(day={request.Day} AND reference={reference} AND transfer_memo IS NOT DISTINCT FROM {memo}) THEN 1
+                WHEN count(*)=0 THEN 0 ELSE -1 END AS "Value"
+            FROM accounting.money_transactions WHERE transfer_pair_id={request.Id}
+            """).SingleAsync(ct);
+        if (existing != 0)
+            return existing == 1 ? Results.Ok(request.Id) : Conflict("Переказ із цим кодом уже зареєстровано з іншими реквізитами.");
         if (fromAccount.IsArchived || toAccount.IsArchived)
             return Conflict("Не можна виконати переказ із архівною касою або рахунком.");
         if (fromAccount.Currency != toAccount.Currency)
@@ -347,10 +451,8 @@ internal static class MoneyAccounts
         if (request.Day < minDay)
             return Conflict($"Дата переказу не може передувати даті відкриття рахунку ({minDay:yyyy-MM-dd}).");
 
-        var existingCount = await db.Database.SqlQuery<int>($"""
-            SELECT count(*)::int AS "Value" FROM accounting.money_transactions WHERE transfer_pair_id={request.Id}
-            """).SingleAsync(ct);
-        if (existingCount > 0) return Results.Ok(request.Id);
+        if (!await SettlementOperationKeys.ReserveAsync(db, "transfer", request.Id, ct))
+            return Conflict("Цей переказ уже сторновано. Для нового переказу відкрийте нову форму.");
 
         var outId = Guid.CreateVersion7();
         var inId = Guid.CreateVersion7();
@@ -359,10 +461,10 @@ internal static class MoneyAccounts
         var inNote = string.IsNullOrEmpty(note) ? $"З: {fromAccount.Title}" : $"З: {fromAccount.Title} · {note}";
 
         await db.Database.ExecuteSqlAsync($"""
-            INSERT INTO accounting.money_transactions(id, account_id, day, kind, amount, category, reference, note, transfer_pair_id, created_by)
+            INSERT INTO accounting.money_transactions(id, account_id, day, kind, amount, category, reference, note, transfer_pair_id, created_by, transfer_memo)
             VALUES
-                ({outId}, {fromAccount.Id}, {request.Day}, 'transfer_out', {-request.Amount}, 'Переказ / інкасація', {reference}, {outNote}, {request.Id}, {staff}),
-                ({inId}, {toAccount.Id}, {request.Day}, 'transfer_in', {request.Amount}, 'Переказ / інкасація', {reference}, {inNote}, {request.Id}, {staff})
+                ({outId}, {fromAccount.Id}, {request.Day}, 'transfer_out', {-request.Amount}, 'Переказ / інкасація', {reference}, {outNote}, {request.Id}, {staff}, {memo}),
+                ({inId}, {toAccount.Id}, {request.Day}, 'transfer_in', {request.Amount}, 'Переказ / інкасація', {reference}, {inNote}, {request.Id}, {staff}, {memo})
             """, ct);
 
         audit.Record("accounting.money_transfer_created", "MoneyTransfer", request.Id.ToString(),
@@ -379,7 +481,7 @@ internal static class MoneyAccounts
         var item = (await db.Database.SqlQuery<DeletableTx>($"""
             SELECT id, account_id, day, kind, amount, transfer_pair_id,
                 invoice_payment_id, order_id, order_payment_id, order_refund_id, reference
-            FROM accounting.money_transactions WHERE id={id} FOR UPDATE
+            FROM accounting.money_transactions WHERE id={id}
             """).ToListAsync(ct)).SingleOrDefault();
         if (item is null) return Results.NotFound();
         if (item.InvoicePaymentId.HasValue)
@@ -387,19 +489,28 @@ internal static class MoneyAccounts
         if (item.OrderId.HasValue || item.OrderPaymentId.HasValue || item.OrderRefundId.HasValue)
             return Conflict("Цю операцію пов’язано із замовленням. Сторнуйте оплату в картці замовлення.");
 
+        int deleted;
         if (item.TransferPairId is Guid pairId)
         {
-            await db.Database.ExecuteSqlAsync($"""
+            // Serialize posting and reversal of either leg before locking individual movements.
+            await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({pairId.ToString()},0))", ct);
+            deleted = await db.Database.ExecuteSqlAsync($"""
                 DELETE FROM accounting.money_transactions WHERE transfer_pair_id={pairId}
                 """, ct);
         }
         else
         {
-            await db.Database.ExecuteSqlAsync($"""
-                DELETE FROM accounting.money_transactions WHERE id={id}
-                """, ct);
+            try
+            {
+                deleted = await db.Database.ExecuteSqlAsync($"DELETE FROM accounting.money_transactions WHERE id={id}", ct);
+            }
+            catch (Npgsql.PostgresException e) when (e.ConstraintName == "fk_payout_line_transaction")
+            {
+                return Conflict("Операцію звірено з випискою еквайра.");
+            }
         }
 
+        if (deleted == 0) return Results.NotFound();
         audit.Record("accounting.money_transaction_deleted", "MoneyTransaction", id.ToString(), item);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);

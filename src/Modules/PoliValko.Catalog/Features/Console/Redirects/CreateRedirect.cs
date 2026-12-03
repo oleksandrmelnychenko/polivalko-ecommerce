@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using PoliValko.Catalog.Domain;
 using PoliValko.Infrastructure.Audit;
 using PoliValko.Infrastructure.Persistence;
+using PoliValko.Infrastructure.Storefront;
 
 namespace PoliValko.Catalog.Features.Console.Redirects;
 
@@ -13,15 +14,16 @@ internal static class CreateRedirect
         CreateRedirectRequest request,
         PoliValkoDbContext db,
         IAuditLog audit,
+        IStorefrontCache storefront,
         TimeProvider time,
         CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
         var from = RedirectWriter.NormalizePath(request.FromPath);
-        var to = RedirectWriter.NormalizePath(request.ToPath);
-        if (from is null)
+        var to = RedirectWriter.NormalizePath(request.ToPath, allowRoot: true);
+        if (from is null || from.Contains('#'))
         {
-            errors["fromPath"] = ["Вкажіть шлях без домену, що починається з /, напр. /product/stara-adresa."];
+            errors["fromPath"] = ["Вкажіть старий шлях без домену й фрагмента (#), що починається з /."];
         }
 
         if (to is null)
@@ -47,6 +49,7 @@ internal static class CreateRedirect
         db.Add(redirect);
         audit.Record("catalog.redirect_created", "Redirect", from, new { to });
         await db.SaveChangesAsync(ct);
+        await storefront.InvalidateAsync([StorefrontTags.Redirects], ct);
         return TypedResults.Created($"/api/v1/console/catalog/redirects/{redirect.Id}", new ConsoleRedirectDto(redirect.Id, redirect.FromPath, redirect.ToPath, false, redirect.CreatedAt));
     }
 }

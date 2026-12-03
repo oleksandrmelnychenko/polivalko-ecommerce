@@ -1,20 +1,23 @@
-import { Alert, Button, Checkbox, Select, Text, Textarea } from '@mantine/core'
+import { Alert, Button, Checkbox, Select, Text, Textarea, TextInput } from '@mantine/core'
 import { IconAlertTriangle, IconInfoCircle, IconMinus, IconPlus, IconReceiptRefund } from '@tabler/icons-react'
 import { formatMoney } from '@polivalko/shared/lib/format'
-import { usePermissions } from '@/features/auth'
-import { useRegister, type MoneyAccountRow } from '@/shared/api/accounting'
-import { PermissionKeys } from '@/shared/auth/permissionKeys'
-import type { ConsoleOrder } from '../api/orderDetailApi'
+import { useApiQuery } from '@/shared/api/useApiQuery'
+import { getOrderPaymentAccounts, type ConsoleOrder } from '../api/orderDetailApi'
 import type { OrderRefundState } from '../lib/useRefund'
 
 const uah = (value: number) => formatMoney({ value: value.toFixed(2), currency: 'UAH' })
 
 export function OrderRefundForm({ order, refund, onCancel }: { order: ConsoleOrder; refund: OrderRefundState; onCancel: () => void }) {
-  const { can } = usePermissions()
   const { quantities, setQuantity, reason, setReason, returnToStock, setReturnToStock, accountId, setAccountId, busy, error, refundable, amount, canSubmit, submit } = refund
-  const accountsQuery = useRegister<MoneyAccountRow[]>('accounts', order.refundMethod === 'manual' && can(PermissionKeys.Accounting.View))
-  const activeAccounts = (accountsQuery.data ?? []).filter((a) => !a.isArchived)
-  const lines = order.items.filter((item) => refundable.has(item.productId))
+  const locked = busy || refund.awaitingConfirmation
+  const method = refund.awaitingConfirmation ? (accountId ? 'manual' : 'provider') : order.refundMethod
+  const accountsQuery = useApiQuery('order-payment-accounts', getOrderPaymentAccounts, { enabled: method === 'manual' })
+  const activeAccounts = accountsQuery.data ?? []
+  const accountOptions = activeAccounts.map((a) => ({ value: a.id, label: `${a.title} (${a.organization})` }))
+  if (refund.awaitingConfirmation && accountId && !activeAccounts.some((a) => a.id === accountId)) {
+    accountOptions.push({ value: accountId, label: `Рахунок ${accountId}` })
+  }
+  const lines = order.items.filter((item) => refund.awaitingConfirmation ? quantities[item.productId] > 0 : refundable.has(item.productId))
   const allPicked = lines.every((item) => (quantities[item.productId] ?? 0) === refundable.get(item.productId))
 
   function pickAll() {
@@ -25,7 +28,7 @@ export function OrderRefundForm({ order, refund, onCancel }: { order: ConsoleOrd
     <form className="order-refund-form" onSubmit={(event) => void submit(event)} noValidate>
       <p className="order-refund-hint">
         <IconInfoCircle size={16} stroke={1.8} aria-hidden="true" />
-        {order.refundMethod === 'provider'
+        {method === 'provider'
           ? 'Платіжна система поверне кошти на картку покупця. Чек повернення сайт видасть автоматично.'
           : 'Повернення готівкою чи переказом поза сайтом. Сайт зафіксує його й видасть чек повернення, якщо продаж фіскалізував сайт.'}
       </p>
@@ -33,7 +36,7 @@ export function OrderRefundForm({ order, refund, onCancel }: { order: ConsoleOrd
       <div className="order-refund-pick">
         <div className="order-refund-pick-head">
           <span>Що повертаємо</span>
-          <Button variant="subtle" size="compact-xs" onClick={pickAll} disabled={busy}>
+          <Button variant="subtle" size="compact-xs" onClick={pickAll} disabled={locked}>
             {allPicked ? 'Очистити' : 'Усі товари'}
           </Button>
         </div>
@@ -47,22 +50,22 @@ export function OrderRefundForm({ order, refund, onCancel }: { order: ConsoleOrd
                 <span className="order-refund-pick-text">
                   <span className="order-refund-pick-name">{item.name}</span>
                   <span className="order-refund-pick-sub">
-                    <span className="money">{formatMoney(item.unitPrice)}</span> за шт. · можна до {max} шт.
+                    <span className="money">{formatMoney(item.unitPrice)}</span> за шт. · {refund.awaitingConfirmation ? `у запиті ${qty}` : `можна до ${max}`} шт.
                   </span>
                 </span>
                 <span className="order-qty" role="group" aria-label={`Скільки повернути: ${item.name}`}>
-                  <button type="button" aria-label="Менше" disabled={busy || qty <= 0} onClick={() => setQuantity(item.productId, qty - 1)}>
+                  <button type="button" aria-label="Менше" disabled={locked || qty <= 0} onClick={() => setQuantity(item.productId, qty - 1)}>
                     <IconMinus size={14} stroke={2} />
                   </button>
                   <input
                     inputMode="numeric"
                     aria-label={`Кількість: ${item.name}`}
                     value={qty}
-                    disabled={busy}
+                    disabled={locked}
                     onFocus={(event) => event.currentTarget.select()}
                     onChange={(event) => setQuantity(item.productId, Number(event.currentTarget.value.replace(/\D/g, '')))}
                   />
-                  <button type="button" aria-label="Більше" disabled={busy || qty >= max} onClick={() => setQuantity(item.productId, qty + 1)}>
+                  <button type="button" aria-label="Більше" disabled={locked || qty >= max} onClick={() => setQuantity(item.productId, qty + 1)}>
                     <IconPlus size={14} stroke={2} />
                   </button>
                 </span>
@@ -82,7 +85,7 @@ export function OrderRefundForm({ order, refund, onCancel }: { order: ConsoleOrd
         autosize
         minRows={2}
         maxRows={5}
-        disabled={busy}
+        disabled={locked}
         onChange={(event) => setReason(event.currentTarget.value)}
       />
 
@@ -90,37 +93,43 @@ export function OrderRefundForm({ order, refund, onCancel }: { order: ConsoleOrd
         <Checkbox
           label="Повернути товар на склад"
           description={
-            order.refundMethod === 'provider'
+            method === 'provider'
               ? 'Відновить залишок повернених позицій на складі та вітрині після підтвердження повернення платіжною системою.'
               : 'Відновить залишок повернених позицій на складі та вітрині.'
           }
           checked={returnToStock}
-          disabled={busy}
+          disabled={locked}
           onChange={(event) => setReturnToStock(event.currentTarget.checked)}
         />
       ) : (
         <Text size="xs" c="dimmed">
-          {order.refundMethod === 'provider'
+          {method === 'provider'
             ? 'Товар ще не відвантажено: резерв за поверненими позиціями зніметься автоматично після підтвердження повернення платіжною системою.'
             : 'Товар ще не відвантажено: резерв за поверненими позиціями зніметься автоматично.'}
         </Text>
       )}
 
-      {order.refundMethod === 'manual' && activeAccounts.length > 0 && (
+      {method === 'manual' && (
+        <TextInput label="Дата виплати" type="date" required disabled={locked} value={refund.paymentDay}
+          onChange={(e) => refund.setPaymentDay(e.currentTarget.value)} />
+      )}
+      {method === 'manual' && (
         <Select
-          label="Списати повернення з каси або рахунку (необов’язково)"
-          placeholder="Не проводити в «Касах і рахунках»"
-          clearable
+          label="Списати повернення з каси або рахунку"
+          placeholder="Оберіть активну касу або рахунок"
+          required
           searchable
-          disabled={busy}
+          disabled={locked}
           value={accountId}
           onChange={setAccountId}
-          data={activeAccounts.map((a) => ({
-            value: a.id,
-            label: `${a.title} (${a.organization}) · ${uah(Number(a.balance))}`,
-          }))}
+          data={accountOptions}
         />
       )}
+      {method === 'manual' && accountsQuery.status === 'ready' && activeAccounts.length === 0 &&
+        <Text size="sm">Додайте активний рахунок у розділі «Каси й рахунки».</Text>}
+      {method === 'manual' && accountsQuery.status === 'error' &&
+        <Button variant="subtle" onClick={accountsQuery.reload}>Повторити завантаження рахунків</Button>}
+      {order.refundLimit && <Text size="sm">Доступно до повернення · {formatMoney(order.refundLimit)}</Text>}
 
       {error ? (
         <Alert color="red" variant="light" icon={<IconAlertTriangle size={16} />} role="alert">
@@ -132,11 +141,11 @@ export function OrderRefundForm({ order, refund, onCancel }: { order: ConsoleOrd
         <span className="order-refund-total">
           До повернення <strong className="money">{uah(amount)}</strong>
         </span>
-        <Button variant="default" onClick={onCancel} disabled={busy}>
+        <Button variant="default" onClick={onCancel} disabled={locked}>
           Скасувати
         </Button>
         <Button type="submit" leftSection={<IconReceiptRefund size={16} stroke={1.8} />} disabled={!canSubmit} loading={busy}>
-          Повернути
+          {refund.reviewExpired ? 'Звірити замовлення' : refund.awaitingConfirmation ? 'Повторити запит' : 'Повернути'}
         </Button>
       </div>
     </form>

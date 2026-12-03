@@ -6,7 +6,6 @@ export function OfferScreen() {
     <InfoPage
       slug="offer"
       title="Публічна оферта"
-      lead="На яких умовах ви купуєте товари?"
       layout="offer"
     >
       <SellerDetails />

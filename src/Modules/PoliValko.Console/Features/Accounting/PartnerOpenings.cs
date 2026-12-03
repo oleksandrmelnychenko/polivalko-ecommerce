@@ -59,8 +59,9 @@ internal static class PartnerOpenings
 
     private static Task<List<RecordedPayment>> Payments(Guid id, PoliValkoDbContext db, CancellationToken ct) =>
         db.Database.SqlQuery<RecordedPayment>($"""
-            SELECT id,day,amount::text,method,account_title,reference,account_id FROM accounting.invoice_payments
-            WHERE opening_id={id} ORDER BY day,created_at,id
+            SELECT p.id,p.day,p.amount::text,p.method,coalesce(a.title,p.account_title) AS account_title,p.reference,p.account_id
+            FROM accounting.invoice_payments p LEFT JOIN accounting.money_accounts a ON a.id=p.account_id
+            WHERE p.opening_id={id} ORDER BY p.day,p.created_at,p.id
             """).ToListAsync(ct);
 
     private static async Task<IResult> Confirm(Guid id, ConfirmOpening input, PoliValkoDbContext db, IAuditLog audit, CancellationToken ct)

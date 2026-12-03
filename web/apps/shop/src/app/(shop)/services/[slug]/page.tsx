@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { redirectMissingPath } from "@/features/seo/server";
 import { seoMetadata } from "@/features/seo";
 import { getServiceDirectionPage, ServicePageScreen } from "@/features/services/server";
 
@@ -24,6 +24,6 @@ export const instant = false;
 export default async function ServicePage({ params }: PageProps<"/services/[slug]">) {
   const { slug } = await params;
   const page = await getServiceDirectionPage(slug);
-  if (!page) notFound();
+  if (!page) return redirectMissingPath(`/services/${slug}`);
   return <ServicePageScreen page={page} />;
 }

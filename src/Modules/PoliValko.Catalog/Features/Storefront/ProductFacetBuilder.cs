@@ -26,19 +26,25 @@ internal static class ProductFacetBuilder
             .Where(f => f.Values.Count > 0)
             .ToList();
 
-        // One pass over the scope, grouped by brand (products without one form a group of their own), gives both the
-        // brand counts and the price range: one round trip instead of two.
+        // Use the same grouping as the product list. The uncorrelated count is evaluated in the brand query.
+        var availableCards = scope.Where(ProductListing.Purchasable)
+            .Select(p => new
+            {
+                Pack = p.VariantLabel != null ? p.VariantGroup : null,
+                Single = p.VariantLabel != null && p.VariantGroup != null ? (Guid?)null : p.Id,
+            })
+            .Distinct();
         var groups = await scope
-            .Select(p => new { p.Brand, p.Price.Amount, InStock = (p.Stock.Quantity - p.Stock.ReservedQuantity) >= 1 && p.Price.Amount > 0 })
+            .Select(p => new { p.Brand, p.Price.Amount })
             .GroupBy(p => p.Brand)
             .Select(g => new
             {
                 Name = g.Key,
                 Count = g.Count(),
+                Available = availableCards.Count(),
                 // The range covers real prices: "price on request" (0) would pull its lower end down to nothing.
                 Min = g.Where(x => x.Amount > 0).Min(x => (decimal?)x.Amount),
                 Max = g.Max(x => x.Amount),
-                InStock = g.Count(x => x.InStock),
             })
             // Sorted by the database, so brand names keep its collation.
             .OrderByDescending(g => g.Count)
@@ -50,12 +56,11 @@ internal static class ProductFacetBuilder
             .Select(g => new BrandFacet(g.Name!, g.Count))
             .ToList();
         var any = groups.Count > 0;
-
         return new ProductFacets(
             brands,
             any ? MoneyDto.Hryvnia(groups.Min(g => g.Min) ?? 0m) : null,
             any ? MoneyDto.Hryvnia(groups.Max(g => g.Max)) : null,
-            groups.Sum(g => g.InStock),
+            any ? groups[0].Available : 0,
             attributes);
     }
 

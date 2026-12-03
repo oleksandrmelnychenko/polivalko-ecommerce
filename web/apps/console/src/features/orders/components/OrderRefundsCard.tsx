@@ -1,22 +1,35 @@
-import { Button } from '@mantine/core'
+import { Alert, Button } from '@mantine/core'
 import { IconReceiptRefund } from '@tabler/icons-react'
 import { useState } from 'react'
 import { formatDateTime, formatMoney } from '@polivalko/shared/lib/format'
 import { refundStatusLabel } from '@polivalko/shared/lib/labels'
-import { usePermissions } from '@/features/auth'
+import { useAuth, usePermissions } from '@/features/auth'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { TableChip } from '@/shared/ui/TableChip'
 import type { ConsoleOrder, OrderRefund } from '../api/orderDetailApi'
 import { outcomeTone } from '../lib/orderDetail'
 import { useRefund } from '../lib/useRefund'
+import { loadRefundAttempt, refundAttemptScope } from '../lib/refundAttempt'
 import { OrderCard, OrderCardBody, OrderCardNote } from './OrderCard'
 import { OrderRefundForm } from './OrderRefundForm'
 
-export function OrderRefundsCard({ order, onChange }: { order: ConsoleOrder; onChange: (order: ConsoleOrder) => void }) {
+type Props = { order: ConsoleOrder; onChange: (order: ConsoleOrder) => void }
+
+export function OrderRefundsCard(props: Props) {
+  const { me } = useAuth()
+  if (!me) return null
+  const scope = refundAttemptScope(me.email, props.order.number)
+  return <StaffOrderRefunds key={scope} scope={scope} {...props} />
+}
+
+function StaffOrderRefunds({ scope, order, onChange }: Props & { scope: string }) {
   const { can } = usePermissions()
-  const [open, setOpen] = useState(false)
+  const [restored] = useState(() => loadRefundAttempt(scope))
+  const [open, setOpen] = useState(restored !== null)
   const refund = useRefund(
     order,
+    scope,
+    restored,
     (next) => {
       onChange(next)
       setOpen(false)
@@ -24,7 +37,7 @@ export function OrderRefundsCard({ order, onChange }: { order: ConsoleOrder; onC
     onChange,
   )
   const canRefund = can(PermissionKeys.Orders.CreateRefund)
-  const formAvailable = canRefund && Boolean(order.refundMethod) && order.refundable.length > 0
+  const formAvailable = canRefund && (refund.awaitingConfirmation || (Boolean(order.refundMethod) && order.refundable.length > 0))
   const hasRefunds = order.refunds.length > 0
 
   if (!hasRefunds && !canRefund) return null
@@ -63,11 +76,19 @@ export function OrderRefundsCard({ order, onChange }: { order: ConsoleOrder; onC
         </OrderCardBody>
       ) : null}
 
+      {open && !formAvailable && refund.error ? (
+        <OrderCardBody>
+          <Alert color="red" role="alert">{refund.error}</Alert>
+        </OrderCardBody>
+      ) : null}
+
       {!hasRefunds && !open ? (
         <OrderCardNote>
           {formAvailable
             ? 'Повернень ще не було.'
-            : 'Повернути можна оплачене онлайн замовлення або виконане замовлення з оплатою під час отримання.'}
+            : order.paymentMethod === 'bank_transfer'
+              ? 'Доступна сума залежить від отриманих оплат за IBAN та вже оформлених повернень.'
+              : 'Повернення доступне після оплати карткою або видачі замовлення з оплатою при отриманні.'}
         </OrderCardNote>
       ) : null}
     </OrderCard>

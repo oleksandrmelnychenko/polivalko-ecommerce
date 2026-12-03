@@ -35,9 +35,13 @@ export function useCheckout(formRef: RefObject<HTMLFormElement | null>, phone: s
     }
   }, [recoveredOrder]);
 
-  function applyAddress(address: CustomerAddress) {
+  function applyAddress(address: CustomerAddress | null) {
+    setCourier((c) => ({ key: c.key + 1, values: address?.address ?? null }));
+    if (!address) {
+      void point.chooseSettlement(null);
+      return;
+    }
     setDelivery(address.method);
-    setCourier((c) => ({ key: c.key + 1, values: address.address }));
     void point.applyPoint(address);
   }
 

@@ -39,7 +39,7 @@ type SearchHit = {
   sku: string
   name: string
   price: number
-  stock: number
+  available: number
 }
 
 type DeliveryRef = { ref: string; label: string }
@@ -99,7 +99,7 @@ export function CreateOrderModal({
               sku: p.sku,
               name: p.name,
               price: Number(p.price?.value ?? 0),
-              stock: Number(p.stock ?? 0),
+              available: Math.floor(p.availableQuantity),
             })),
           )
         })
@@ -322,7 +322,8 @@ export function CreateOrderModal({
               nothingFoundMessage={productQuery.trim().length < 2 ? 'Введіть назву або артикул' : 'Нічого не знайдено'}
               data={selectableHits.map((h) => ({
                 value: h.id,
-                label: `${h.name} (${h.sku}) · ${uah(h.price)} · зал. ${h.stock}`,
+                label: `${h.name} (${h.sku}) · ${uah(h.price)} · доступно ${h.available}`,
+                disabled: h.available < 1,
               }))}
             />
             <Button variant="default" leftSection={<IconPlus size={15} />} disabled={!pickedProduct || busy} onClick={addProduct}>

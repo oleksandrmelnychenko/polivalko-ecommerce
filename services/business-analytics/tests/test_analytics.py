@@ -214,6 +214,87 @@ class RegisterTests(unittest.TestCase):
         apply_inventory_cost(facts, events)
         self.assertEqual([r["cost"] for r in facts], [None, 20, 10])
 
+    def test_intraday_mixed_purchases_reprice_only_subsequent_sales(self):
+        def entry(doc, stamp, qty, balance, value=None):
+            return dict(org="o", store="s", product="p", day=date(2026,12,3), doc=doc,
+                        recorded_at=stamp, delta=D(qty), balance=D(balance), purchase=value)
+
+        early = entry("early", 2, -2, 4)
+        mixed = entry("mixed", 4, -5, 5)
+        receipt = entry("pending", 3, 6, 10, D(240))
+        # The database need not return events with the same document day in posting order.
+        events = [mixed, receipt, entry("paper", 1, 6, 6, D(120)), early]
+        def sale_costs():
+            facts = [dict(doc=e["doc"], org="o", store="s", product="p", unit="шт",
+                          refund=False, cost=None, qty=-e["delta"]) for e in [early,mixed]]
+            apply_inventory_cost(facts, events)
+            return [r["cost"] for r in facts]
+
+        self.assertEqual(sale_costs(), [40,160])
+        receipt["purchase"] = D(270)
+        self.assertEqual(sale_costs(), [40,175])
+        for stamp in (None, early["recorded_at"]):
+            with self.subTest(stamp=stamp):
+                receipt["recorded_at"] = stamp
+                self.assertEqual(sale_costs(), [None,None])
+        receipt["recorded_at"] = 3
+        receipt["balance"] = D(11)
+        self.assertEqual(sale_costs(), [None,None])
+
+    def test_same_day_transfer_preserves_both_warehouse_sequences(self):
+        def event(store, doc, kind, stamp, delta, balance, purchase=None):
+            return dict(org="o", store=store, product="p", day=1, doc=doc, kind=kind,
+                        recorded_at=stamp, delta=D(delta), balance=D(balance), purchase=purchase)
+        movements = [event("b","transfer","transfer",3,4,4),event("b","sale","order",5,-2,2),
+                     event("a","initial","in",1,6,6,D(120)),event("a","second","in",2,4,10,D(180)),
+                     event("a","transfer","transfer",4,-4,6)]
+        sale = dict(doc="sale",org="o",store="b",product="p",unit="шт",qty=D(2),refund=False,cost=None)
+        apply_inventory_cost([sale],movements)
+        self.assertEqual(sale["cost"],D(60))
+
+    def test_web_refunds_only_recover_cost_when_goods_are_returned(self):
+        sale = dict(order_id="sale", number="N", upstream=None, day=DAY, product="p",
+                    name="Насос", sku="A", quantity=3, total=D(225), org="o", store="s",
+                    id="sale", refund=False)
+        refund = dict(sale, refund=True, quantity=1, total=D(75))
+        facts = reconcile([], [sale, dict(refund, id="cash", return_to_stock=False),
+                               dict(refund, id="stock", return_to_stock=True)],
+                          [PRODUCT], REFS, DAY)["facts"]
+        events = [dict(day=DAY, store="s", org="o", product="p", doc="invoice", kind="in",
+                       recorded_at=1, delta=D(4), balance=D(4), purchase=D(100)),
+                  dict(day=DAY, store="s", org="o", product="p", doc="sale", kind="order",
+                       recorded_at=2, delta=D(-3), balance=D(1), purchase=None)]
+        apply_inventory_cost(facts, events)
+        self.assertEqual({f["doc"]:f["cost"] for f in facts}, {"sale":75, "cash":0, "stock":25})
+
+    def test_web_restock_uses_original_shipment_cost_across_days(self):
+        def movement(day, kind, doc, qty, balance, purchase=None, store="a"):
+            return dict(day=day, kind=kind, doc=doc, org="org", product="p", store=store,
+                        delta=D(qty), balance=D(balance), purchase=purchase)
+        def sale(doc, qty):
+            return dict(doc=doc, org="org", store="a", product="p", unit="шт",
+                        qty=D(qty), cost=None, refund=False)
+
+        # Return all three units in two separate refunds, after buying at a new price.
+        events = [movement(1,"in","original-bill",3,3,D(60)), movement(2,"order","first",-3,0),
+                  movement(3,"in","new-bill",2,2,D(100)), movement(4,"orderReturn","first",1,3),
+                  movement(5,"order","second",-1,2), movement(6,"orderReturn","first",2,4),
+                  movement(7,"order","third",-4,0)]
+        facts = [sale("first",3),sale("second",1),sale("third",4)]
+        apply_inventory_cost(facts, events)
+        self.assertEqual([f["cost"] for f in facts], [60,40,120])
+
+        for return_doc, store in [("absent","a"),("first","a"),("first","b")]:
+            with self.subTest(return_doc=return_doc, store=store):
+                # An over-return, missing shipment or unrelated warehouse has no evidenced cost.
+                qty = 4 if return_doc == "first" and store == "a" else 1
+                events = [movement(1,"in","bill",3,3,D(60)),movement(2,"order","first",-3,0),
+                          movement(3,"orderReturn",return_doc,qty,qty,store=store),
+                          movement(4,"order","resale",-1,qty-1,store=store)]
+                fact = dict(sale("resale",1), store=store)
+                apply_inventory_cost([fact], events)
+                self.assertIsNone(fact["cost"])
+
     def test_moving_average_carries_cost_across_warehouse_transfers(self):
         def event(day, store, doc, delta, balance, kind="in", purchase=None):
             return {

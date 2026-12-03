@@ -18,6 +18,8 @@ import { PageState } from '@/shared/ui/PageState'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { DocumentStatus, documentIcon } from './DocumentTable'
 import { Grid } from './RegisterTable'
+import { EditRegister } from './EditRegister'
+import { conflictsWithShopReservation } from './lib/stockImpact'
 import { money, remove, save, stockOperationNames, useRegister, writeOffReasons, type Doc, type Page, type Ref } from './api'
 
 type S = components['schemas']
@@ -78,6 +80,7 @@ const copy: Record<StockKind, { title: string; heading: string; create: string; 
 export function StockOperationRegister({ kind, switcher }: { kind: StockKind; switcher?: React.ReactNode }) {
   const [params, setParams] = useSearchParams()
   const [create, setCreate] = useState(false)
+  const [purchase, setPurchase] = useState(false)
   const { can } = usePermissions()
   const text = copy[kind]
   const filter = new URLSearchParams({ register: kind, page: params.get('page') ?? '1' })
@@ -98,6 +101,8 @@ export function StockOperationRegister({ kind, switcher }: { kind: StockKind; sw
       <PageHeader title={text.title} actions={
         <Group gap="xs">
           {switcher}
+          {kind === 'income' && can(PermissionKeys.Accounting.Edit) && <Button variant="light"
+            onClick={() => setPurchase(true)}>Прийняти закупівлю без накладної</Button>}
           {(draftsOnly || !!drafts.data?.total) && (
             <Button radius="xl" variant={draftsOnly ? 'filled' : 'default'} leftSection={<IconFilePencil size={16} />}
               aria-pressed={draftsOnly} onClick={() => change('status', draftsOnly ? '' : 'draft')}>
@@ -137,6 +142,7 @@ export function StockOperationRegister({ kind, switcher }: { kind: StockKind; sw
       </section>
       {create && <StockOperationForm kind={kind} onClose={() => setCreate(false)}
         onSaved={() => { setCreate(false); query.reload(); drafts.reload() }} />}
+      {purchase && <EditRegister kind="in" provisional onClose={() => setPurchase(false)} onSaved={() => setPurchase(false)} />}
     </Stack>
   )
 }
@@ -293,13 +299,18 @@ export function StockOperationActions({
 }) {
   const url = 'stock-operations/' + doc.id
   const query = useRegister<State>(url)
-  const [action, updateAction] = useState<'post' | 'edit' | 'delete' | 'unpost' | null>(null)
+  const [action, updateAction] = useState<'post' | 'edit' | 'delete' | 'unpost' | 'identify' | null>(null)
+  const [partnerSearch, setPartnerSearch] = useState('')
+  const [supplierId, setSupplierId] = useState<string | null>(null)
+  const partners = useRegister<Page<Ref>>('partners?q=' + encodeURIComponent(partnerSearch), action === 'identify')
+  const [deleteRevision, setDeleteRevision] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const { can } = usePermissions()
   const canLinkShop = can(PermissionKeys.Catalog.RunImport)
   const [linkUnlinkedToShop, setLinkUnlinkedToShop] = useState(true)
   function setAction(next: typeof action) {
+    if (next === 'delete' && query.data) setDeleteRevision(query.data.revision)
     updateAction(next)
     onDialogChange(next !== null)
     if (!next) setError('')
@@ -311,7 +322,7 @@ export function StockOperationActions({
   const posted = state.status === 'posted'
   const storeHeading = kind === 'transfer' && state.targetStore ? `${state.store} → ${state.targetStore}` : state.store
   const negative = state.lines.some((l) => l.after < 0)
-  const reservedConflicts = state.lines.filter((l) => l.reservedQuantity != null && l.after < l.reservedQuantity)
+  const reservedConflicts = state.lines.filter(conflictsWithShopReservation)
   const reservedConflict = reservedConflicts.length > 0
   // Only receipts, write-offs, and transfers need the opening first; a recount itself states the quantity on the shelf.
   const unopened = kind === 'recount' ? [] : state.lines.filter((l) => l.firstMovement)
@@ -363,7 +374,7 @@ export function StockOperationActions({
     setBusy(true)
     setError('')
     try {
-      const result = await remove(url)
+      const result = await remove(url + '?expectedRevision=' + encodeURIComponent(deleteRevision))
       if (!result.response.ok) {
         setError(problemMessage(result.error, 'Не вдалося видалити чернетку.'))
         query.reload()
@@ -424,6 +435,8 @@ export function StockOperationActions({
             </>
           )}
           {draft && can(PermissionKeys.Accounting.Post) && <Button onClick={() => setAction('post')}>Перевірити й провести</Button>}
+          {posted && kind === 'income' && can(PermissionKeys.Accounting.Post) && <Button variant="light"
+            onClick={() => setAction('identify')}>Вказати постачальника закупівлі</Button>}
           {posted && can(PermissionKeys.Accounting.Post) && (
             <Button variant="light" color="orange" leftSection={<IconRotateClockwise size={15} />} onClick={() => setAction('unpost')}>
               Сторнувати проведення
@@ -431,6 +444,22 @@ export function StockOperationActions({
           )}
         </Group>
       </Group>
+      {action === 'identify' && <Modal opened title="Постачальник прийнятого товару" onClose={() => { if (!busy) setAction(null) }}>
+        <Stack>
+          <Text size="sm">Після підтвердження сума приймання увійде до боргу перед обраним постачальником.</Text>
+          <Select label="Постачальник" searchable searchValue={partnerSearch} onSearchChange={setPartnerSearch}
+            value={supplierId} onChange={setSupplierId} data={(partners.data?.items ?? []).map(r => ({ value:r.id, label:r.title }))} />
+          {error && <Alert color="red">{error}</Alert>}
+          <Button loading={busy} disabled={!supplierId} onClick={async () => {
+            setBusy(true); setError('')
+            try {
+              const result = await save(url + '/identify-purchase', { partnerId:supplierId, revision:state.revision })
+              if (!result.response.ok) { setError(problemMessage(result.error, 'Не вдалося вказати постачальника.')); return }
+              setAction(null); refresh()
+            } catch { setError('Перевірте зв’язок і повторіть дію.') } finally { setBusy(false) }
+          }}>Підтвердити закупівлю</Button>
+        </Stack>
+      </Modal>}
       {(state.reason || state.comment) && <Text size="sm">
         {state.reason && <>Причина · <b>{writeOffReasons[state.reason] ?? state.reason}</b>{state.comment && ' · '}</>}
         {state.comment}
@@ -479,10 +508,10 @@ export function StockOperationActions({
       <Modal opened={action === 'delete'} onClose={() => { if (!busy) setAction(null) }} title="Видалити чернетку?" size="sm">
         <Stack>
           <Text size="sm">Чернетку № {state.number} буде видалено без можливості відновлення.</Text>
-          {error && <Alert color="red">{error}</Alert>}
+          {(error || deleteRevision !== state.revision) && <Alert color="red">{error || 'Чернетку змінили. Закрийте підтвердження й перегляньте актуальні позиції.'}</Alert>}
           <Group justify="end">
             <Button variant="default" onClick={() => setAction(null)} disabled={busy}>Скасувати</Button>
-            <Button color="red" loading={busy} onClick={deleteDraft}>Видалити чернетку</Button>
+            <Button color="red" loading={busy} disabled={deleteRevision !== state.revision} onClick={deleteDraft}>Видалити чернетку</Button>
           </Group>
         </Stack>
       </Modal>
@@ -516,7 +545,7 @@ function Movement({ state }: { state: State }) {
   return (
     <Grid columns={['Товар', ...(recount ? ['Облік', 'Факт'] : ['Кількість']), ...(income ? ['Ціна'] : []), 'Було', 'Рух', state.status === 'draft' ? 'Стане' : 'Стало', ...(showReserved ? ['У резерві'] : [])]}>
       {state.lines.map((l) => {
-        const belowReserve = l.reservedQuantity != null && l.after < l.reservedQuantity
+        const belowReserve = conflictsWithShopReservation(l)
         return (
           <Table.Tr key={l.productId}>
             <Table.Td>{l.title}<Text size="xs" c="dimmed">{l.sku}</Text></Table.Td>

@@ -16,6 +16,32 @@ public sealed class ConsoleProductLifecycleTests(ApiFactory api)
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
+    public async Task Concurrent_storefront_edits_merge_independent_fields_and_reject_a_stale_overwrite()
+    {
+        const string path = "/api/v1/console/catalog/products";
+        var admin = await Staff.AdminAsync(api);
+        var category = (await admin.ReadAsync<List<ConsoleCategoryDto>>("/api/v1/console/catalog/categories")).First();
+        var id = await (await admin.PostAsJsonAsync(path, new CreateCatalogProductRequest("Товар", $"qa-{Guid.NewGuid():N}", category.Id), Ct))
+            .ReadAsync<Guid>(HttpStatusCode.Created);
+        var url = $"{path}/{id}";
+        var original = await admin.ReadAsync<ConsoleProductDto>(url);
+        var expected = new ProductStorefrontSnapshot(original.DisplayName, original.Slug, original.CategoryId, original.Brand,
+            original.DescriptionHtml, original.IsVisible, original.SeoTitle, original.SeoDescription, original.Attributes, original.LabelIds);
+        var edit = new UpdateProductRequest(expected.DisplayName, expected.Slug, expected.CategoryId, expected.Brand, expected.DescriptionHtml,
+            expected.IsVisible, expected.SeoTitle, expected.SeoDescription, expected.Attributes, expected.LabelIds, ExpectedStorefront: expected);
+
+        var responses = await Task.WhenAll(
+            admin.PutAsJsonAsync(url, edit with { DisplayName = "Нова назва" }, Ct),
+            admin.PutAsJsonAsync(url, edit with { SeoTitle = "Новий SEO" }, Ct));
+        foreach (var response in responses) response.EnsureSuccessStatusCode();
+        var stale = await admin.PutAsJsonAsync(url, edit with { DisplayName = "Застаріла правка" }, Ct);
+        stale.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var final = await admin.ReadAsync<ConsoleProductDto>(url);
+        final.DisplayName.ShouldBe("Нова назва");
+        final.SeoTitle.ShouldBe("Новий SEO");
+    }
+
+    [Fact]
     public async Task Created_product_can_be_archived_and_restored_without_changing_identity()
     {
         const string path = "/api/v1/console/catalog/products";

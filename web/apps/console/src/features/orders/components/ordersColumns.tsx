@@ -13,7 +13,6 @@ export const ordersColumns: DataTableColumn<OrderRow>[] = [
   {
     id: 'number',
     header: 'Номер',
-    width: 118,
     // A click on the number copies it; the bag icon and the rest of the row open the order.
     cell: (row) => (
       <span className="orders-number app-cell-code">
@@ -30,15 +29,11 @@ export const ordersColumns: DataTableColumn<OrderRow>[] = [
     accessor: (row) => row.createdAt,
     enableSorting: true,
     sortDescFirst: true,
-    width: 118,
-    cell: (row) => <span className="app-number">{formatDateTime(row.createdAt)}</span>,
+    cell: (row) => <time className="orders-date" dateTime={row.createdAt}>{formatDateTime(row.createdAt)}</time>,
   },
   {
     id: 'customer',
     header: 'Покупець',
-    fill: true,
-    width: 132,
-    minWidth: 120,
     cell: (row) => (
       <div className="orders-customer">
         <span className="app-cell-title" title={row.customerName}>{row.customerName}</span>
@@ -54,7 +49,6 @@ export const ordersColumns: DataTableColumn<OrderRow>[] = [
     sortDescFirst: true,
     align: 'right',
     numeric: true,
-    width: 98,
     cell: (row) => (
       <div className="orders-total">
         <Money value={row.total} />
@@ -62,12 +56,11 @@ export const ordersColumns: DataTableColumn<OrderRow>[] = [
       </div>
     ),
   },
-  { id: 'status', header: 'Статус', width: 128, cell: (row) => <OrderStatusChip status={row.status} /> },
-  { id: 'paymentStatus', header: 'Оплата', width: 134, cell: (row) => <PaymentStatusChip status={row.paymentStatus} /> },
+  { id: 'status', header: 'Статус', cell: (row) => <OrderStatusChip status={row.status} /> },
+  { id: 'paymentStatus', header: 'Оплата', cell: (row) => <PaymentStatusChip status={row.paymentStatus} /> },
   {
     id: 'delivery',
     header: 'Отримання',
-    width: 96,
     cell: (row) => {
       const label = deliveryMethodLabel[row.deliveryMethod] ?? row.deliveryMethod
       return <span className="orders-delivery" title={label}>{label}</span>

@@ -9,7 +9,7 @@ const SKELETON_ROW_COUNT = 10
 const SKELETON_LINE_WIDTHS = ['78%', '62%', '46%', '70%', '54%', '84%', '58%', '38%'] as const
 
 type DataTableBodyProps<TData extends RowData> = {
-  columnWidths: ReadonlyMap<string, number>
+  columnWidths?: ReadonlyMap<string, number>
   fillerColumnWidth: number
   fillColumnId?: string
   isLoading: boolean
@@ -20,7 +20,7 @@ type DataTableBodyProps<TData extends RowData> = {
 }
 
 type DataTableBodyRowProps<TData extends RowData> = {
-  columnWidths: ReadonlyMap<string, number>
+  columnWidths?: ReadonlyMap<string, number>
   fillerColumnWidth: number
   fillColumnId?: string
   isSelected: boolean
@@ -35,12 +35,12 @@ function cellClassName(meta?: DataTableColumnMeta): string {
     .join(' ')
 }
 
-function cellStyle<TData extends RowData>(column: Column<DataTableFeatures, TData, unknown>, width: number, fillColumnId?: string): CSSProperties {
+function cellStyle<TData extends RowData>(column: Column<DataTableFeatures, TData, unknown>, width?: number, fillColumnId?: string): CSSProperties {
   const meta = column.columnDef.meta as DataTableColumnMeta | undefined
   return {
     width,
-    minWidth: column.columnDef.minSize,
-    maxWidth: column.id === fillColumnId ? undefined : column.columnDef.maxSize,
+    minWidth: width === undefined ? undefined : column.columnDef.minSize,
+    maxWidth: width === undefined || column.id === fillColumnId ? undefined : column.columnDef.maxSize,
     textAlign: meta?.align ?? 'left',
   }
 }
@@ -49,7 +49,7 @@ function DataTableBodyRowInner<TData extends RowData>({ columnWidths, fillerColu
   function renderCell(cell: Cell<DataTableFeatures, TData, unknown>) {
     const meta = cell.column.columnDef.meta as DataTableColumnMeta | undefined
     return (
-      <Table.Td key={cell.id} className={cellClassName(meta)} style={cellStyle(cell.column, columnWidths.get(cell.column.id) ?? cell.column.getSize(), fillColumnId)}>
+      <Table.Td key={cell.id} className={cellClassName(meta)} style={cellStyle(cell.column, columnWidths?.get(cell.column.id), fillColumnId)}>
         {flexRender(cell.column.columnDef.cell, cell.getContext())}
       </Table.Td>
     )
@@ -94,7 +94,7 @@ export function DataTableBody<TData extends RowData>({ columnWidths, fillerColum
                 <Table.Td
                   key={column.id}
                   className={`${cellClassName(meta)} data-table-skeleton-cell data-table-skeleton-cell-align-${align}`}
-                  style={cellStyle(column, columnWidths.get(column.id) ?? column.getSize(), fillColumnId)}
+                  style={cellStyle(column, columnWidths?.get(column.id), fillColumnId)}
                 >
                   <span
                     className={`data-table-skeleton-line${meta?.select ? ' data-table-skeleton-line-icon' : columnIndex === 0 ? ' data-table-skeleton-line-primary' : ''}`}

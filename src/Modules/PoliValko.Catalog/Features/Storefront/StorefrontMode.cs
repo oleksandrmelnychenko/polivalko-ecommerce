@@ -84,6 +84,7 @@ internal static class StorefrontMode
         // A name or an article looks one product up; the pins belong to the catalog as a whole.
         var term = string.IsNullOrWhiteSpace(q) ? null : q.Trim();
         var listed = term is null ? products : ProductSearchText.Matching(products, term, ProductSearchText.Words(term));
+        listed = await PackGroups.OneCardEachAsync(listed, ct);
         var ranked = await merchandising.SortAsync(listed, categories, term, db, today, ct, mode,
             pinned: term is null ? pinned : null, seasonDate: seasonDate);
         var rows = await ProductListing.ListItems(ranked.Take(PreviewSize)).ToListAsync(ct);

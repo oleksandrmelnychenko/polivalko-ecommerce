@@ -250,7 +250,6 @@ public sealed class RefundSafetyTests(ApiFactory api)
         services.GetRequiredService<PoliValkoDbContext>(),
         services.GetRequiredService<IOrderPayments>(),
         provider,
-        services.GetRequiredService<PoliValko.Payments.Features.Settings.PaymentGateways>(),
         services.GetRequiredService<IOutbox>(),
         TimeProvider.System,
         NullLogger<RefundSettlement>.Instance);

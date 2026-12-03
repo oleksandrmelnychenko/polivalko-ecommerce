@@ -1552,6 +1552,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/console/accounting/stock-operations/{id}/identify-purchase": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ConsoleIdentifyStockPurchase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/accounting/documents/{id}/supplier-invoice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ConsoleConfirmSupplierInvoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/accounting/documents/{receiptId}/supplier-returns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ConsoleSupplierReturnSource"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/console/accounting/inventory-reports": {
         parameters: {
             query?: never;
@@ -1808,6 +1856,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/console/accounting/unallocated-money": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ConsoleUnallocatedMoney"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/accounting/unallocated-money/{kind}/{id}/allocate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ConsoleAllocateMoney"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/console/accounting/accounts/{id}": {
         parameters: {
             query?: never;
@@ -1872,6 +1952,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/console/accounting/accounts/{id}/payout-statements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ConsolePayoutHistory"];
+        put?: never;
+        post: operations["ConsoleImportPayoutStatements"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/console/accounting/partners/{id}/offsets": {
         parameters: {
             query?: never;
@@ -1899,6 +1995,70 @@ export interface paths {
         put?: never;
         post?: never;
         delete: operations["ConsoleDeleteSettlementOffset"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/accounting/supplier-returns/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ConsoleSupplierReturnState"];
+        put: operations["ConsoleEditSupplierReturn"];
+        post?: never;
+        delete: operations["ConsoleDeleteSupplierReturn"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/accounting/supplier-returns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ConsoleCreateSupplierReturn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/accounting/supplier-returns/{id}/post": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ConsolePostSupplierReturn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/accounting/supplier-returns/{id}/unpost": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ConsoleUnpostSupplierReturn"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2106,6 +2266,102 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["ConsoleLinkInactiveInventoryProduct"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/accounting/organizations/{orgId}/tax-profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ConsoleOrganizationTaxProfiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/accounting/organizations/{orgId}/tax-profiles/cash-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ConsoleOrganizationMonthlyCashReview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/accounting/organizations/{orgId}/tax-profiles/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["ConsoleSaveOrganizationTaxProfile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/accounting/organizations/{orgId}/tax-income": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ConsoleTaxIncomeRegister"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/accounting/organizations/{orgId}/tax-income/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ConsoleCloseTaxMonth"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/accounting/organizations/{orgId}/tax-income/{id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["ConsoleReviewTaxIncome"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2420,6 +2676,23 @@ export interface paths {
         get?: never;
         /** Редагування товарного складу неоплаченого й невідвантаженого замовлення з атомарним перерахунком резервів */
         put: operations["ConsoleUpdateOrderItems"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/orders/payment-accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Активні каси та рахунки для оплати або повернення замовлення */
+        get: operations["ConsoleOrderPaymentAccounts"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -4260,6 +4533,10 @@ export interface components {
             title: null | string;
             currency: null | string;
         };
+        AllocateMoneyRequest: {
+            /** Format: uuid */
+            accountId: string;
+        };
         AnonymousTypeOfListOfRegisterReferenceAndListOfRegisterReference: {
             organizations: null | components["schemas"]["RegisterReference"][];
             stores: null | components["schemas"]["RegisterReference"][];
@@ -4808,6 +5085,7 @@ export interface components {
             noCallback: boolean;
             /** @default false */
             canEditItems: boolean;
+            refundLimit?: null | components["schemas"]["MoneyDto"];
         };
         ConsoleOrderHistoryDto: {
             from: null | components["schemas"]["OrderStatus"];
@@ -5209,6 +5487,8 @@ export interface components {
             returnToStock: boolean;
             /** Format: uuid */
             accountId?: null | string;
+            /** Format: date */
+            paymentDay?: null | string;
         };
         CreateServiceRequest: {
             name: null | string;
@@ -5591,6 +5871,11 @@ export interface components {
                 [key: string]: string[];
             };
         };
+        IdentifyStockPurchase: {
+            /** Format: uuid */
+            partnerId: string;
+            revision: string;
+        };
         /** Format: binary */
         IFormFile: string;
         ImportCategoriesRequest: {
@@ -5609,6 +5894,9 @@ export interface components {
             slug: string;
             parentSlug: null | string;
             navkoloRef: string;
+        };
+        ImportPayoutCsv: {
+            csv: string;
         };
         ImportRunDto: {
             /** Format: uuid */
@@ -5758,6 +6046,13 @@ export interface components {
             offerReservation: null | components["schemas"]["InvoiceOfferReservation"];
             /** @default 0.00 */
             offsetTotal: string;
+            /** @default 0.00 */
+            automaticOffsetTotal: string;
+            /** @default false */
+            provisionalPurchase: boolean;
+            supplierInvoiceNumber?: null | string;
+            /** Format: date */
+            supplierInvoiceDay?: null | string;
         };
         IssuedOffer: {
             /** Format: uuid */
@@ -5857,6 +6152,7 @@ export interface components {
             /** Format: date */
             openingDay: string;
             balance: string;
+            inTransit: string;
             isArchived: boolean;
             /** Format: int32 */
             transactionCount: number;
@@ -5877,6 +6173,8 @@ export interface components {
             organization: string;
             /** Format: date */
             day: string;
+            /** Format: date */
+            valueDay: null | string;
             kind: string;
             amount: string;
             category: null | string;
@@ -5898,6 +6196,16 @@ export interface components {
             hasToken: boolean;
             /** Format: date-time */
             verifiedAt: null | string;
+        };
+        MonthlyCashReviewRow: {
+            currency: string;
+            /** Format: int32 */
+            accounts: number;
+            kind: null | string;
+            /** Format: int32 */
+            operations: number;
+            incoming: string;
+            outgoing: string;
         };
         MyPermissionsDto: {
             roleId: string;
@@ -5959,6 +6267,8 @@ export interface components {
             organizationId: string;
             storeId: string;
             lines: null | components["schemas"]["NewLine"][];
+            /** @default false */
+            awaitingSupplierInvoice: boolean;
         };
         NewLine: {
             /** Format: uuid */
@@ -6134,6 +6444,16 @@ export interface components {
             recordedBy: string;
             /** Format: date-time */
             createdAt: string;
+            organization?: null | string;
+        };
+        OrderPaymentAccount: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            orgId: string;
+            title: string;
+            organization: string;
+            kind: string;
         };
         /** @enum {unknown} */
         OrderStatus: "new" | "awaitingConfirmation" | "confirmed" | "awaitingPayment" | "paid" | "shipped" | "readyForPickup" | "completed" | "cancelled";
@@ -6150,6 +6470,18 @@ export interface components {
         OrderWaybillsDto: {
             status: string;
             waybills: null | components["schemas"]["OrderWaybillDto"][];
+        };
+        OrganizationTaxProfile: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            effectiveFrom: string;
+            country: string;
+            legalForm: string;
+            taxRegime: string;
+            vatStatus: string;
+            /** Format: uuid */
+            revision: string;
         };
         OutboxMessageDto: {
             /** Format: uuid */
@@ -6387,6 +6719,28 @@ export interface components {
         };
         /** @enum {unknown} */
         PaymentStatus: "notRequired" | "pending" | "succeeded" | "failed" | "partiallyRefunded" | "refunded";
+        PayoutHistoryRow: {
+            /** Format: uuid */
+            id: string;
+            reference: string;
+            /** Format: date */
+            day: string;
+            /** Format: double */
+            net: number;
+            /** Format: double */
+            fees: number;
+            /** Format: int32 */
+            lines: number;
+            orders: string;
+        };
+        PayoutResult: {
+            reference: string;
+            /** Format: double */
+            net: number;
+            /** Format: int32 */
+            lines: number;
+            previouslyImported: boolean;
+        };
         PermissionCatalogDto: {
             version: string;
             permissions: components["schemas"]["PermissionDefinitionDto"][];
@@ -6420,6 +6774,7 @@ export interface components {
             revision: string;
             /** @default false */
             linkUnlinkedToShop: boolean;
+            reviewedDuplicateToken?: null | string;
         };
         PostStockOperation: {
             revision: string;
@@ -6685,6 +7040,19 @@ export interface components {
             facets: components["schemas"]["ProductFacets"];
             approximate: boolean;
         };
+        ProductStorefrontSnapshot: {
+            displayName: null | string;
+            slug: string;
+            /** Format: uuid */
+            categoryId: string;
+            brand: null | string;
+            descriptionHtml: null | string;
+            isVisible: boolean;
+            seoTitle: null | string;
+            seoDescription: null | string;
+            attributes: components["schemas"]["ProductAttributeDto"][];
+            labelIds: string[];
+        };
         ProductVariantDto: {
             slug: string;
             label: string;
@@ -6794,6 +7162,8 @@ export interface components {
             accountId: null | string;
             accountTitle: null | string;
             reference: string;
+            /** Format: uuid */
+            orgId?: null | string;
         };
         RecordShopActivityRequest: {
             kind: string;
@@ -6853,6 +7223,11 @@ export interface components {
             /** Format: int32 */
             total: number;
         };
+        RegisterPageOfPayoutHistoryRow: {
+            items: components["schemas"]["PayoutHistoryRow"][];
+            /** Format: int32 */
+            total: number;
+        };
         RegisterPageOfProductMovement: {
             items: components["schemas"]["ProductMovement"][];
             /** Format: int32 */
@@ -6887,6 +7262,12 @@ export interface components {
         };
         ResetStaffTwoFactorRequest: {
             twoFactorCode: null | string;
+        };
+        ReviewTaxIncome: {
+            treatment: string;
+            proof: string;
+            /** Format: uuid */
+            expectedRevision: null | string;
         };
         RolePermissionsDto: {
             roleId: string;
@@ -7033,6 +7414,16 @@ export interface components {
             telegramChatIds: null | string[];
             emails: null | string[];
             events: null | components["schemas"]["NotificationEventsDto"];
+        };
+        SaveOrganizationTaxProfile: {
+            /** Format: date */
+            effectiveFrom: string;
+            country: string;
+            legalForm: string;
+            taxRegime: string;
+            vatStatus: string;
+            /** Format: uuid */
+            expectedRevision: null | string;
         };
         SavePageRequest: {
             title: null | string;
@@ -7186,6 +7577,7 @@ export interface components {
             createdBy: string;
             /** Format: date-time */
             createdAt: string;
+            isAutomatic: boolean;
         };
         ShopSellerDto: {
             name: string;
@@ -7417,6 +7809,124 @@ export interface components {
             house: null | string;
             apartment: null | string;
         };
+        SupplierPaper: {
+            number: string;
+            /** Format: date */
+            day: string;
+            revision: string;
+            lines: null | components["schemas"]["NewLine"][];
+        };
+        SupplierReturnChange: {
+            revision: string;
+            draft: components["schemas"]["SupplierReturnDraft"];
+        };
+        SupplierReturnConfirmation: {
+            revision: string;
+        };
+        SupplierReturnDraft: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            receiptId: string;
+            /** Format: date */
+            day: string;
+            reason: string;
+            lines: components["schemas"]["SupplierReturnSelection"][];
+        };
+        SupplierReturnLine: {
+            /** Format: int32 */
+            position: number;
+            /** Format: double */
+            quantity: number;
+            /** Format: double */
+            amount: number | string;
+        };
+        SupplierReturnSelection: {
+            /** Format: int32 */
+            position: number;
+            /** Format: double */
+            quantity: number;
+        };
+        SupplierReturnSource: {
+            /** Format: uuid */
+            receiptId: string;
+            number: string;
+            /** Format: date */
+            day: string;
+            status: string;
+            /** Format: uuid */
+            partnerId: string;
+            partner: string;
+            /** Format: uuid */
+            orgId: string;
+            organization: string;
+            /** Format: uuid */
+            storeId: string;
+            store: string;
+            lines: components["schemas"]["SupplierReturnSourceLine"][];
+            returns: components["schemas"]["SupplierReturnSummary"][];
+        };
+        SupplierReturnSourceLine: {
+            /** Format: int32 */
+            position: number;
+            /** Format: uuid */
+            productId: string;
+            title: string;
+            sku: null | string;
+            /** Format: double */
+            quantity: number;
+            /** Format: double */
+            price: number | string;
+            /** Format: double */
+            total: number | string;
+            /** Format: double */
+            returnedQuantity: number;
+            /** Format: double */
+            returnedAmount: number | string;
+            /** Format: double */
+            remainingQuantity: number;
+            /** Format: double */
+            warehouseQuantity: number;
+            /** Format: double */
+            reservedQuantity: number;
+            archived: boolean;
+        };
+        SupplierReturnState: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            receiptId: string;
+            receiptNumber: string;
+            number: string;
+            /** Format: date */
+            day: string;
+            status: string;
+            reason: string;
+            revision: string;
+            /** Format: double */
+            total: number | string;
+            lines: components["schemas"]["SupplierReturnLine"][];
+            createdBy: string;
+            /** Format: date-time */
+            createdAt: string;
+            postedBy: null | string;
+            /** Format: date-time */
+            postedAt: null | string;
+            cancelledBy: null | string;
+            /** Format: date-time */
+            cancelledAt: null | string;
+        };
+        SupplierReturnSummary: {
+            /** Format: uuid */
+            id: string;
+            number: string;
+            /** Format: date */
+            day: string;
+            status: string;
+            /** Format: double */
+            total: number | string;
+            reason: string;
+        };
         SyncError: {
             item: null | string;
             message: string;
@@ -7436,6 +7946,46 @@ export interface components {
         };
         /** @enum {unknown} */
         SyncRunStatus: "running" | "succeeded" | "partiallySucceeded" | "failed";
+        TaxIncomeLine: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            day: string;
+            kind: string;
+            account: string;
+            currency: string;
+            amount: string;
+            reference: string;
+            /** Format: uuid */
+            sourceId: string;
+            orderNumber: null | string;
+            /** Format: uuid */
+            documentId: null | string;
+            rule: string;
+            treatment: string;
+            proof: null | string;
+            /** Format: uuid */
+            revision: null | string;
+        };
+        TaxIncomeMonth: {
+            totals: components["schemas"]["TaxIncomeTotals"];
+            lines: components["schemas"]["TaxIncomeLine"][];
+            closure: null | components["schemas"]["TaxMonthClosure"];
+        };
+        TaxIncomeTotals: {
+            receipts: string;
+            refunds: string;
+            net: string;
+            /** Format: int32 */
+            pending: number;
+            /** Format: int32 */
+            total: number;
+        };
+        TaxMonthClosure: {
+            /** Format: date-time */
+            closedAt: string;
+            closedBy: string;
+        };
         TwoFactorCodeRequest: {
             code: null | string;
         };
@@ -7451,6 +8001,35 @@ export interface components {
             /** Format: int32 */
             recoveryCodesLeft: number;
         };
+        UnallocatedMoneyPage: {
+            totals: components["schemas"]["UnallocatedMoneyTotals"];
+            items: components["schemas"]["UnallocatedMoneyRow"][];
+        };
+        UnallocatedMoneyRow: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            day: string;
+            kind: string;
+            document: string;
+            accountTitle: null | string;
+            reference: string;
+            /** Format: double */
+            amount: number;
+            accountKind: null | string;
+            /** Format: uuid */
+            orgId: null | string;
+            /** Format: uuid */
+            orderId: null | string;
+        };
+        UnallocatedMoneyTotals: {
+            /** Format: int32 */
+            count: number;
+            /** Format: double */
+            incoming: number;
+            /** Format: double */
+            outgoing: number;
+        };
         UpdateMoneyAccountRequest: {
             title: string;
             iban: null | string;
@@ -7462,6 +8041,7 @@ export interface components {
         };
         UpdateOrderNoteRequest: {
             note: null | string;
+            expectedNote?: null | string;
         };
         UpdatePickupPointRequest: {
             name: null | string;
@@ -7487,6 +8067,7 @@ export interface components {
             attributes: null | components["schemas"]["ProductAttributeDto"][];
             labelIds?: null | string[];
             accounting?: null | components["schemas"]["ProductAccountingEdit"];
+            expectedStorefront?: null | components["schemas"]["ProductStorefrontSnapshot"];
         };
         UpdateProfileRequest: {
             name: null | string;
@@ -10796,7 +11377,9 @@ export interface operations {
     };
     ConsoleDeleteInvoiceDraft: {
         parameters: {
-            query?: never;
+            query?: {
+                expectedRevision?: string;
+            };
             header?: never;
             path: {
                 id: string;
@@ -11496,6 +12079,134 @@ export interface operations {
             };
         };
     };
+    ConsoleIdentifyStockPurchase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IdentifyStockPurchase"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleConfirmSupplierInvoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SupplierPaper"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleSupplierReturnSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                receiptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupplierReturnSource"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     ConsoleInventoryReports: {
         parameters: {
             query?: never;
@@ -11963,7 +12674,9 @@ export interface operations {
     };
     ConsoleDeleteStockOperation: {
         parameters: {
-            query?: never;
+            query?: {
+                expectedRevision?: string;
+            };
             header?: never;
             path: {
                 id: string;
@@ -12296,6 +13009,7 @@ export interface operations {
             query?: {
                 org?: string;
                 kind?: string;
+                asOf?: string;
                 includeArchived?: boolean;
             };
             header?: never;
@@ -12366,6 +13080,100 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleUnallocatedMoney: {
+        parameters: {
+            query?: {
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnallocatedMoneyPage"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleAllocateMoney: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AllocateMoneyRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12589,6 +13397,92 @@ export interface operations {
             };
         };
     };
+    ConsolePayoutHistory: {
+        parameters: {
+            query?: {
+                page?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegisterPageOfPayoutHistoryRow"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleImportPayoutStatements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportPayoutCsv"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayoutResult"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     ConsolePartnerSettlementOffsets: {
         parameters: {
             query?: never;
@@ -12674,6 +13568,258 @@ export interface operations {
         };
     };
     ConsoleDeleteSettlementOffset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleSupplierReturnState: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupplierReturnState"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleEditSupplierReturn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SupplierReturnChange"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleDeleteSupplierReturn: {
+        parameters: {
+            query?: {
+                expectedRevision?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleCreateSupplierReturn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SupplierReturnDraft"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsolePostSupplierReturn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SupplierReturnConfirmation"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleUnpostSupplierReturn: {
         parameters: {
             query?: never;
             header?: never;
@@ -13156,6 +14302,274 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["LinkInactiveProduct"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleOrganizationTaxProfiles: {
+        parameters: {
+            query?: {
+                asOf?: string;
+            };
+            header?: never;
+            path: {
+                orgId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationTaxProfile"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleOrganizationMonthlyCashReview: {
+        parameters: {
+            query: {
+                month: string;
+            };
+            header?: never;
+            path: {
+                orgId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonthlyCashReviewRow"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleSaveOrganizationTaxProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveOrganizationTaxProfile"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationTaxProfile"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleTaxIncomeRegister: {
+        parameters: {
+            query: {
+                month: string;
+                page?: number;
+            };
+            header?: never;
+            path: {
+                orgId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaxIncomeMonth"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleCloseTaxMonth: {
+        parameters: {
+            query: {
+                month: string;
+            };
+            header?: never;
+            path: {
+                orgId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaxMonthClosure"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleReviewTaxIncome: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewTaxIncome"];
             };
         };
         responses: {
@@ -14083,6 +15497,44 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleOrderPaymentAccounts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderPaymentAccount"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -20159,7 +21611,9 @@ export interface operations {
     };
     AccountCreateAddress: {
         parameters: {
-            query?: never;
+            query?: {
+                reuseExisting?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -20170,6 +21624,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerAddressDto"];
+                };
+            };
             /** @description Created */
             201: {
                 headers: {

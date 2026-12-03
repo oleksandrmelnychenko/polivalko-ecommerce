@@ -6,5 +6,5 @@ export function generateMetadata(): Promise<Metadata> {
 }
 
 export default function PrivacyPage() {
-  return <InfoPage slug="privacy" title="Політика приватності" lead="Як ми використовуємо ваші дані?" layout="privacy" />;
+  return <InfoPage slug="privacy" title="Політика приватності" layout="privacy" />;
 }

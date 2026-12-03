@@ -61,6 +61,12 @@ public sealed class DeliverySettingsApiTests(ApiFactory api)
             var lastPoint = await admin.PutAsJsonAsync($"/api/v1/console/delivery/pickup-points/{StoreCode}", await StoreAsync() with { IsActive = false }, TestJson.Options, Ct);
             lastPoint.StatusCode.ShouldBe(HttpStatusCode.OK);
 
+            var onlyPickup = new DeliverySettingsDto(new(false, false), new(false, null, null), new(true));
+            var empty = await admin.PutAsJsonAsync(Settings, onlyPickup, TestJson.Options, Ct);
+            empty.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+            (await empty.Content.ReadFromJsonAsync<ProblemBody>(Ct))!.Code.ShouldBe("delivery.no_methods");
+            (await admin.ReadAsync<DeliverySettingsDto>(Settings)).ShouldBe(saved);
+
             var audit = await admin.ReadAsync<PagedResponse<AuditEntryDto>>("/api/v1/console/audit?entityType=DeliverySettings");
             audit.Items.ShouldContain(e => e.Action == "delivery.settings_updated");
         }
@@ -143,7 +149,6 @@ public sealed class DeliverySettingsApiTests(ApiFactory api)
             await services.GetRequiredService<PoliValko.Infrastructure.Persistence.PoliValkoDbContext>().Set<PickupLocation>()
                 .Where(p => p.Code == StoreCode)
                 .ExecuteUpdateAsync(s => s.SetProperty(p => p.IsActive, active), Ct);
-            services.GetRequiredService<PickupPointStore>().Invalidate();
             return true;
         });
 }

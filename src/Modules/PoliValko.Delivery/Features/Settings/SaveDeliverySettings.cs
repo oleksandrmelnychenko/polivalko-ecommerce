@@ -1,6 +1,9 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.EntityFrameworkCore;
+using PoliValko.Delivery.Contracts;
 using PoliValko.Infrastructure.Audit;
+using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Security;
 using PoliValko.Infrastructure.Settings;
 using PoliValko.Infrastructure.Storefront;
@@ -15,6 +18,9 @@ internal static class SaveDeliverySettings
     public static async Task<Results<Ok<DeliverySettingsDto>, ValidationProblem, ProblemHttpResult>> HandleAsync(
         DeliverySettingsDto request,
         ISettingsStore settings,
+        PoliValkoDbContext db,
+        DeliveryAvailabilityReader availability,
+        IDeliveryCheckout checkout,
         IAuditLog audit,
         IStorefrontCache storefront,
         HttpContext http,
@@ -31,22 +37,25 @@ internal static class SaveDeliverySettings
             return TypedResults.ValidationProblem(errors);
         }
 
-        if (!novaPoshta.Enabled && !courier.Enabled && !pickup.Enabled)
+        var value = new DeliverySettingsDto(
+            new NovaPoshtaSettingsDto(novaPoshta.Enabled, novaPoshta.CashOnDelivery),
+            new CourierSettingsDto(courier.Enabled, area, priceNote),
+            new PickupSettingsDto(pickup.Enabled));
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await DeliverySettingsStore.LockChangesAsync(db, ct);
+        if (!await checkout.HasMethodAsync(await availability.ForSettingsAsync(value, ct), ct))
         {
             return Problems.Create(
                 StatusCodes.Status400BadRequest,
                 "delivery.no_methods",
                 "Увімкніть хоча б один спосіб доставки",
-                "Коли всі способи вимкнені, покупець не зможе оформити замовлення.");
+                "Для самовивозу потрібна активна точка. Для Нової пошти потрібні доступний довідник та спосіб оплати.");
         }
 
-        var value = new DeliverySettingsDto(
-            new NovaPoshtaSettingsDto(novaPoshta.Enabled, novaPoshta.CashOnDelivery),
-            new CourierSettingsDto(courier.Enabled, area, priceNote),
-            new PickupSettingsDto(pickup.Enabled));
         var before = await DeliverySettingsStore.LoadAsync(settings, ct);
         audit.Record("delivery.settings_updated", "DeliverySettings", null, new { before, after = value });
         await settings.SaveAsync(DeliverySettingsStore.SettingsKey, value, http.User.StaffName(), ct);
+        await tx.CommitAsync(ct);
         await storefront.InvalidateAsync([StorefrontTags.Delivery], ct);
         return TypedResults.Ok(value);
     }

@@ -141,6 +141,6 @@ internal static class UpdateOrderItems
             return Problems.Create(StatusCodes.Status409Conflict, "ordering.concurrent_update", "Замовлення щойно змінилося", "Оновіть картку замовлення.");
         }
 
-        return TypedResults.Ok(ConsoleOrderMapping.ToDto(order));
+        return TypedResults.Ok(await ConsoleOrderMapping.ToDtoAsync(db, order, ct));
     }
 }

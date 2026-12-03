@@ -31,7 +31,8 @@ public sealed record SettlementOffsetRow(
     string PayableLabel,
     string? Note,
     string CreatedBy,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    bool IsAutomatic);
 
 public sealed record PartnerOffsetsState(
     List<OffsetTargetItem> Receivables,
@@ -49,9 +50,9 @@ public sealed record CreateSettlementOffsetRequest(
     Guid PayableId,
     string? Note);
 
-internal sealed record OffsetTargetLock(Guid Id, Guid PartnerId, Guid OrgId, DateOnly Day, string Currency, string Direction, decimal Due);
+internal sealed record OffsetTargetLock(Guid Id, Guid PartnerId, Guid OrgId, DateOnly Day, string Currency, string Direction, decimal? Due, string Status);
 internal sealed record ExistingOffset(Guid Id, Guid OrgId, Guid PartnerId, DateOnly Day, decimal Amount,
-    Guid? ReceivableDocumentId, Guid? ReceivableOpeningId, Guid? PayableDocumentId, Guid? PayableOpeningId);
+    Guid? ReceivableDocumentId, Guid? ReceivableOpeningId, Guid? PayableDocumentId, Guid? PayableOpeningId, string? Note, bool IsAutomatic);
 
 internal static class SettlementOffsets
 {
@@ -74,16 +75,17 @@ internal static class SettlementOffsets
 
         var receivables = await db.Database.SqlQuery<OffsetTargetItem>($"""
             SELECT i.id, 'document' AS target_type, i.org_id, o.title AS organization, i.day,
-                'Видаткова № ' || coalesce(nullif(d.number, ''), d.source_id) AS label,
-                i.total::numeric(14,2)::text AS total, i.due::numeric(14,2)::text AS due
+                (CASE WHEN i.kind='supplierReturn' THEN 'Повернення постачальнику № ' ELSE 'Видаткова № ' END)
+                    || coalesce(nullif(d.number, ''), d.source_id) AS label,
+                round(i.total,2)::text AS total, round(i.due,2)::text AS due
             FROM accounting.invoice_operations i
             JOIN accounting.documents d ON d.id = i.id
             JOIN accounting.references o ON o.id = i.org_id
-            WHERE i.partner_id = {id} AND i.status = 'posted' AND i.kind = 'out' AND i.currency = 'UAH' AND i.due > 0
+            WHERE i.partner_id = {id} AND i.status = 'posted' AND i.kind IN ('out','supplierReturn') AND i.currency = 'UAH' AND i.due > 0
             UNION ALL
             SELECT po.id, 'opening' AS target_type, po.org_id, o.title AS organization, po.day,
                 'Початковий борг (рядок ' || po.position::text || ')' AS label,
-                po.amount::numeric(14,2)::text AS total, po.due::numeric(14,2)::text AS due
+                round(po.amount,2)::text AS total, round(po.due,2)::text AS due
             FROM accounting.partner_opening_balances po
             JOIN accounting.references o ON o.id = po.org_id
             WHERE po.partner_id = {id} AND po.direction = 'receivable' AND po.due > 0
@@ -94,7 +96,7 @@ internal static class SettlementOffsets
             SELECT i.id, 'document' AS target_type, i.org_id, o.title AS organization, i.day,
                 (CASE WHEN i.kind = 'customerReturn' THEN 'Повернення № ' ELSE 'Прибуткова № ' END)
                     || coalesce(nullif(d.number, ''), d.source_id) AS label,
-                i.total::numeric(14,2)::text AS total, i.due::numeric(14,2)::text AS due
+                round(i.total,2)::text AS total, round(i.due,2)::text AS due
             FROM accounting.invoice_operations i
             JOIN accounting.documents d ON d.id = i.id
             JOIN accounting.references o ON o.id = i.org_id
@@ -102,7 +104,7 @@ internal static class SettlementOffsets
             UNION ALL
             SELECT po.id, 'opening' AS target_type, po.org_id, o.title AS organization, po.day,
                 'Початковий борг (рядок ' || po.position::text || ')' AS label,
-                po.amount::numeric(14,2)::text AS total, po.due::numeric(14,2)::text AS due
+                round(po.amount,2)::text AS total, round(po.due,2)::text AS due
             FROM accounting.partner_opening_balances po
             JOIN accounting.references o ON o.id = po.org_id
             WHERE po.partner_id = {id} AND po.direction = 'payable' AND po.due > 0
@@ -112,7 +114,9 @@ internal static class SettlementOffsets
         var offsets = await db.Database.SqlQuery<SettlementOffsetRow>($"""
             SELECT s.id, s.org_id, o.title AS organization, s.day, s.amount::text,
                 CASE
-                    WHEN s.receivable_document_id IS NOT NULL THEN 'Видаткова № ' || coalesce(nullif(rd.number, ''), rd.source_id)
+                    WHEN s.receivable_document_id IS NOT NULL THEN
+                        (CASE WHEN rd.kind='supplierReturn' THEN 'Повернення постачальнику № ' ELSE 'Видаткова № ' END)
+                        || coalesce(nullif(rd.number, ''), rd.source_id)
                     ELSE 'Початковий борг від ' || ro.day::text || ' (рядок ' || ro.position::text || ')'
                 END AS receivable_label,
                 CASE
@@ -121,7 +125,7 @@ internal static class SettlementOffsets
                         || coalesce(nullif(pd.number, ''), pd.source_id)
                     ELSE 'Початковий борг від ' || po.day::text || ' (рядок ' || po.position::text || ')'
                 END AS payable_label,
-                s.note, s.created_by, s.created_at
+                s.note, s.created_by, s.created_at,s.is_automatic
             FROM accounting.settlement_offsets s
             JOIN accounting.references o ON o.id = s.org_id
             LEFT JOIN accounting.documents rd ON rd.id = s.receivable_document_id
@@ -182,18 +186,22 @@ internal static class SettlementOffsets
         }
 
         var existing = await db.Database.SqlQuery<ExistingOffset>($"""
-            SELECT id, org_id, partner_id, day, amount,
+            SELECT id, org_id, partner_id, day, amount, note, is_automatic,
                 receivable_document_id, receivable_opening_id, payable_document_id, payable_opening_id
             FROM accounting.settlement_offsets WHERE id={request.Id}
             """).SingleOrDefaultAsync(ct);
         if (existing is not null)
         {
+            if (existing.IsAutomatic) return Conflict("Цей взаємозалік створено проведенням повернення постачальнику.");
             var same = existing.PartnerId == id && existing.OrgId == request.OrgId && existing.Day == request.Day &&
-                       existing.Amount == request.Amount &&
+                       existing.Amount == request.Amount && existing.Note == note &&
                        existing.ReceivableDocumentId == recDocId && existing.ReceivableOpeningId == recOpenId &&
                        existing.PayableDocumentId == payDocId && existing.PayableOpeningId == payOpenId;
             return same ? Results.Ok(request.Id) : Conflict("Взаємозалік із цим кодом уже зареєстровано з іншими реквізитами.");
         }
+
+        if (!await SettlementOperationKeys.ReserveAsync(db, "offset", request.Id, ct))
+            return Conflict("Взаємозалік із цим кодом вже зареєстровано або сторновано. Для нового взаємозаліку відкрийте нову форму.");
 
         var rec = await LoadTargetAsync(db, request.ReceivableType, request.ReceivableId, ct);
         var pay = await LoadTargetAsync(db, request.PayableType, request.PayableId, ct);
@@ -202,6 +210,10 @@ internal static class SettlementOffsets
             return Conflict("Обидва документи мають належати одному контрагенту.");
         if (rec.OrgId != request.OrgId || pay.OrgId != request.OrgId)
             return Conflict("Взаємозалік можливий лише в межах однієї організації.");
+        if (rec.Status == "cancelled") return Conflict("Документ «До отримання» вже сторновано. Взаємозалік не проведено.");
+        if (pay.Status == "cancelled") return Conflict("Документ «До сплати» вже сторновано. Взаємозалік не проведено.");
+        if (rec.Due is not decimal receivableDue || pay.Due is not decimal payableDue)
+            return Conflict("Для взаємозаліку оберіть проведені документи.");
         if (rec.Currency != "UAH" || pay.Currency != "UAH")
             return Conflict("Взаємозалік підтримується лише для документів у гривні (UAH).");
         if (rec.Direction != "receivable" || pay.Direction != "payable")
@@ -211,7 +223,7 @@ internal static class SettlementOffsets
         if (request.Day < minDay)
             return Conflict($"Дата взаємозаліку не може передувати датам документів ({minDay:yyyy-MM-dd}).");
 
-        var maxAllowed = Math.Min(rec.Due, pay.Due);
+        var maxAllowed = Math.Min(receivableDue, payableDue);
         if (maxAllowed <= 0)
             return Conflict("Один із обраних документів уже повністю закрито.");
         if (request.Amount > maxAllowed)
@@ -241,11 +253,12 @@ internal static class SettlementOffsets
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var existing = await db.Database.SqlQuery<ExistingOffset>($"""
-            SELECT id, org_id, partner_id, day, amount,
+            SELECT id, org_id, partner_id, day, amount, note, is_automatic,
                 receivable_document_id, receivable_opening_id, payable_document_id, payable_opening_id
             FROM accounting.settlement_offsets WHERE id={id} FOR UPDATE
             """).SingleOrDefaultAsync(ct);
         if (existing is null) return Results.NotFound();
+        if (existing.IsAutomatic) return Conflict("Цей взаємозалік створено автоматично. Сторнуйте документ повернення постачальнику.");
 
         Guid[] docIds = new[] { existing.ReceivableDocumentId, existing.PayableDocumentId }
             .Where(x => x.HasValue).Select(x => x!.Value).Distinct().Order().ToArray();
@@ -278,15 +291,15 @@ internal static class SettlementOffsets
         {
             return (await db.Database.SqlQuery<OffsetTargetLock>($"""
                 SELECT id, partner_id, org_id, day, currency,
-                    CASE WHEN kind = 'out' THEN 'receivable' ELSE 'payable' END AS direction,
-                    coalesce(due, 0) AS due
+                    CASE WHEN kind IN ('out','supplierReturn') THEN 'receivable' ELSE 'payable' END AS direction,
+                    due, status
                 FROM accounting.invoice_operations
-                WHERE id = {id} AND status = 'posted'
+                WHERE id = {id}
                 """).ToListAsync(ct)).SingleOrDefault();
         }
 
         return (await db.Database.SqlQuery<OffsetTargetLock>($"""
-            SELECT id, partner_id, org_id, day, 'UAH' AS currency, direction, due
+            SELECT id, partner_id, org_id, day, 'UAH' AS currency, direction, due, 'posted' AS status
             FROM accounting.partner_opening_balances
             WHERE id = {id}
             """).ToListAsync(ct)).SingleOrDefault();

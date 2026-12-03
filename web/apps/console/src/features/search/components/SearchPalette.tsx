@@ -1,4 +1,4 @@
-import { Kbd, Modal } from '@mantine/core'
+import { Button, Kbd, Modal } from '@mantine/core'
 import { IconSearch } from '@tabler/icons-react'
 import { useEffect, useEffectEvent, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -16,6 +16,7 @@ export function SearchPalette() {
   const [q, setQ] = useState('')
   const [result, setResult] = useState<{ q: string; data: SearchResult | null } | null>(null)
   const [active, setActive] = useState(0)
+  const [attempt, setAttempt] = useState(0)
 
   const open = useEffectEvent(() => {
     if (opened) return
@@ -50,6 +51,7 @@ export function SearchPalette() {
     const timer = window.setTimeout(() => {
       searchConsole(term, controller.signal)
         .then(({ data }) => {
+          if (controller.signal.aborted) return
           setResult({ q: term, data: data ?? null })
           setActive(0)
         })
@@ -61,12 +63,13 @@ export function SearchPalette() {
       controller.abort()
       window.clearTimeout(timer)
     }
-  }, [opened, term])
+  }, [opened, term, attempt])
 
   const current = result && result.q === term ? result.data : null
   const groups = paletteGroups(term, sections, current)
   const items = groups.flatMap((group) => group.items)
   const searching = term.length >= MIN_TERM_LENGTH && result?.q !== term
+  const failed = term.length >= MIN_TERM_LENGTH && result?.q === term && result.data === null
   const offsets = groups.map((_, index) => groups.slice(0, index).reduce((sum, group) => sum + group.items.length, 0))
 
   function go(item: PaletteItem | undefined) {
@@ -153,9 +156,18 @@ export function SearchPalette() {
             })}
           </div>
         ))}
-        {searching ? <p className="palette-empty">Шукаємо…</p> : null}
-        {term.length >= MIN_TERM_LENGTH && !searching && items.length === 0 ? <p className="palette-empty">Нічого не знайдено за «{term}».</p> : null}
       </div>
+      {searching ? <p className="palette-empty">Шукаємо…</p> : null}
+      {failed ? (
+        <div className="palette-empty" role="alert">
+          Не вдалося завантажити результати пошуку.{' '}
+          <Button size="compact-sm" variant="subtle" onClick={() => {
+            setResult(null)
+            setAttempt(value => value + 1)
+          }}>Повторити</Button>
+        </div>
+      ) : null}
+      {term.length >= MIN_TERM_LENGTH && !searching && !failed && items.length === 0 ? <p className="palette-empty">Нічого не знайдено за «{term}».</p> : null}
       <div className="palette-foot" aria-hidden="true">
         <span>
           <Kbd size="xs">↑</Kbd> <Kbd size="xs">↓</Kbd> вибрати

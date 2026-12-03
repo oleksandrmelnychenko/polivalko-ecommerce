@@ -30,7 +30,8 @@ public sealed record StockOperationState(Guid Id, string Kind, string Status, st
     List<StockOperationLineState> Lines, Guid? TargetStoreId = null, string? TargetStore = null);
 internal sealed record StockOperationRow(Guid Id, string Kind, string Status, string Number, DateOnly Day,
     Guid OrgId, Guid StoreId, string Store, Guid? TargetStoreId, string? TargetStore, string Details, string Revision, decimal? Total);
-internal sealed record StoredLine(StoredProduct Product, decimal Quantity, decimal? Price, decimal? Book);
+internal sealed record StoredLine(StoredProduct Product, decimal Quantity, decimal? Price, decimal? Book, Guid? RecountRevision = null);
+internal sealed record RecountBalance(Guid ProductId, decimal Quantity, Guid? RecountRevision);
 internal sealed record StoredProduct(Guid Id, string Title, string Sku);
 internal sealed record PostedLine(Guid ProductId, decimal Before, decimal Change, decimal After);
 internal sealed record StoredOperation(string? Reason, string? Comment, List<StoredLine> Products, List<PostedLine>? Posted, bool? Unposted = null);
@@ -125,14 +126,16 @@ internal static class StockOperations
         }
         // A recount remembers the recorded quantity it was compared with, so later sales do not change its difference.
         // Editing the draft keeps that quantity for lines already counted on the same warehouse; only new lines take today's.
-        Dictionary<Guid, decimal> book = [];
+        Dictionary<Guid, RecountBalance> book = [];
         if (input.Kind == "recount")
         {
             if (revision != null && await Find(input.Id, false, db, ct) is { } saved && saved.OrgId == input.OrgId && saved.StoreId == input.StoreId)
                 foreach (var line in JsonSerializer.Deserialize<StoredOperation>(saved.Details, Json)!.Products)
-                    if (line.Book is { } counted && ids.Contains(line.Product.Id)) book[line.Product.Id] = counted;
+                    if (line.Book is { } counted && ids.Contains(line.Product.Id))
+                        book[line.Product.Id] = new(line.Product.Id, counted, line.RecountRevision);
             var fresh = ids.Where(id => !book.ContainsKey(id)).ToArray();
-            foreach (var (id, quantity) in await StockPosting.QuantitiesAsync(db, input.OrgId, input.StoreId, fresh, ct)) book[id] = quantity;
+            if (fresh.Length > 0)
+                foreach (var (id, balance) in await RecountBalances(db, input.OrgId, input.StoreId, fresh, ct)) book[id] = balance;
         }
         var positions = lines.Select(l => new
         {
@@ -142,7 +145,8 @@ internal static class StockOperations
             quantity = l.Quantity,
             price = l.Price,
             total = l.Price is { } p ? decimal.Round(l.Quantity * p, 2, MidpointRounding.AwayFromZero) : (decimal?)null,
-            book = input.Kind == "recount" ? book.GetValueOrDefault(l.ProductId) : (decimal?)null,
+            book = input.Kind == "recount" ? book.GetValueOrDefault(l.ProductId)?.Quantity ?? 0m : (decimal?)null,
+            recountRevision = book.GetValueOrDefault(l.ProductId)?.RecountRevision,
         }).ToList();
         decimal? total = input.Kind == "income" ? positions.Sum(p => p.total!.Value) : null;
         string[] storeIds = targetStore != null ? [store.Id, targetStore.Id] : [store.Id];
@@ -207,12 +211,14 @@ internal static class StockOperations
         return Results.Ok(input.Id);
     }
 
-    private static async Task<IResult> Delete(Guid id, PoliValkoDbContext db, IAuditLog audit, CancellationToken ct)
+    private static async Task<IResult> Delete(Guid id, string? expectedRevision, PoliValkoDbContext db, IAuditLog audit, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var row = await Find(id, true, db, ct);
         if (row == null) return Results.NotFound();
         if (row.Status != "draft") return Conflict("Видалити можна лише чернетку.");
+        if (expectedRevision != null && expectedRevision != row.Revision)
+            return Conflict("Чернетку змінили. Закрийте підтвердження й перегляньте актуальні позиції перед видаленням.");
         await db.Database.ExecuteSqlAsync($"DELETE FROM accounting.product_document_lines WHERE document_id={id}", ct);
         await db.Database.ExecuteSqlAsync($"DELETE FROM accounting.documents WHERE id={id}", ct);
         audit.Record("accounting.stock_operation_deleted", "AccountingDocument", id.ToString(), new { row.Kind, row.Number });
@@ -244,6 +250,18 @@ internal static class StockOperations
                 """);
         return (await rows.ToListAsync(ct)).SingleOrDefault();
     }
+
+    private static Task<Dictionary<Guid, RecountBalance>> RecountBalances(PoliValkoDbContext db, Guid org, Guid store, Guid[] ids, CancellationToken ct) =>
+        db.Database.SqlQuery<RecountBalance>($"""
+            SELECT product_id,quantity,recount_revision FROM accounting.warehouse_stock
+            WHERE org_id={org} AND store_id={store} AND product_id=ANY({ids})
+            """).ToDictionaryAsync(row => row.ProductId, ct);
+
+    private static Task AdvanceRecountRevision(PoliValkoDbContext db, Guid org, Guid store, Guid[] productIds, CancellationToken ct) =>
+        db.Database.ExecuteSqlAsync($"""
+            UPDATE accounting.warehouse_stock SET recount_revision={Guid.NewGuid()}
+            WHERE org_id={org} AND store_id={store} AND product_id=ANY({productIds})
+            """, ct);
 
     private static decimal Delta(string kind, StoredLine line) => kind switch
     {
@@ -292,7 +310,20 @@ internal static class StockOperations
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var row = await Find(id, true, db, ct);
         if (row == null) return Results.NotFound();
-        if (row.Status == "posted") return Results.Ok(id);
+        if (row.Status == "posted")
+        {
+            if (row.Revision != confirmation.Revision)
+            {
+                // A retry can carry the exact draft revision from before the posting metadata was added.
+                var postedDraftRevision = await db.Database.SqlQuery<string>($"""
+                    SELECT md5((details - 'posted' - 'linkUnlinkedToShop')::text) AS "Value" FROM accounting.documents WHERE id={id}
+                    """).SingleAsync(ct);
+                if (postedDraftRevision != confirmation.Revision) return Conflict("Операцію вже проведено з іншими позиціями. Оновіть картку.");
+            }
+            if (row.Kind == "income" && !await StockPosting.ReceiptLinkChoiceMatches(db, id, confirmation.LinkUnlinkedToShop, ct))
+                return Conflict(StockPosting.ShopLinkChoiceConflict);
+            return Results.Ok(id);
+        }
         if (row.Status != "draft") return Conflict("Провести можна лише чернетку.");
         if (confirmation.Revision != row.Revision) return Conflict("Чернетку змінили. Перегляньте актуальні позиції перед проведенням.");
         var stored = JsonSerializer.Deserialize<StoredOperation>(row.Details, Json)!;
@@ -310,7 +341,16 @@ internal static class StockOperations
             : await StockPosting.LockAsync(db, reservations, row.OrgId, row.StoreId, ids, row.Day,
                 "Дата операції передує початковому залишку на цьому складі.", ct);
         if (lockConflict != null) return Conflict(lockConflict);
-        var current = await StockPosting.QuantitiesAsync(db, row.OrgId, row.StoreId, ids, ct);
+        Dictionary<Guid, decimal> current;
+        if (row.Kind == "recount")
+        {
+            var balances = await RecountBalances(db, row.OrgId, row.StoreId, ids, ct);
+            var stale = stored.Products.FirstOrDefault(p => p.RecountRevision != balances[p.Product.Id].RecountRevision);
+            if (stale != null)
+                return Conflict($"Після створення чернетки товар «{stale.Product.Title}» вже перерахували або сторнували інший перерахунок. Перевірте фактичну кількість і створіть нову чернетку.");
+            current = balances.ToDictionary(b => b.Key, b => b.Value.Quantity);
+        }
+        else current = await StockPosting.QuantitiesAsync(db, row.OrgId, row.StoreId, ids, ct);
         var moves = stored.Products.Select(p =>
         {
             var before = current.GetValueOrDefault(p.Product.Id);
@@ -325,6 +365,8 @@ internal static class StockOperations
         var changedDeltas = changed.Select(m => m.Line.Change).ToArray();
         var (applied, synced) = await StockPosting.ApplyAsync(db, id, row.OrgId, row.StoreId, changedIds, changedDeltas, ct);
         if (!applied) return Conflict(StockPosting.ShopConflict);
+        // A confirmed count also establishes a new observation when the physical quantity matches the book.
+        if (row.Kind == "recount") await AdvanceRecountRevision(db, row.OrgId, row.StoreId, ids, ct);
         var linkedToShop = 0;
         if (confirmation.LinkUnlinkedToShop && row.Kind == "income")
         {
@@ -342,7 +384,9 @@ internal static class StockOperations
         if (synced > 0) outbox.Enqueue(new StockAvailabilityChanged());
         var posted = JsonSerializer.Serialize(moves.Select(m => m.Line), Json);
         await db.Database.ExecuteSqlAsync($"""
-            UPDATE accounting.documents SET status='posted',details=details||jsonb_build_object('posted',{posted}::jsonb) WHERE id={id}
+            UPDATE accounting.documents SET status='posted',details=details||jsonb_build_object('posted',{posted}::jsonb)
+                ||CASE WHEN kind='income' THEN jsonb_build_object('linkUnlinkedToShop',{confirmation.LinkUnlinkedToShop}) ELSE jsonb_build_object() END
+                WHERE id={id}
             """, ct);
         audit.Record("accounting.stock_operation_posted", "AccountingDocument", id.ToString(),
             new { row.Kind, row.StoreId, row.TargetStoreId, Lines = changed.Count, linkedToShop });
@@ -363,14 +407,16 @@ internal static class StockOperations
         if (row.Status != "posted") return Conflict("Сторнувати можна лише проведену операцію.");
         var movements = await StockPosting.PostedMovementsAsync(db, id, ct);
         var synced = 0;
-        if (movements.Count > 0)
+        var recount = row.Kind == "recount";
+        if (movements.Count > 0 || recount)
         {
-            var stores = movements.Select(m => m.StoreId).Distinct().ToArray();
-            var productIds = movements.Select(m => m.ProductId).Distinct().ToArray();
+            Guid[] stores = recount ? [row.StoreId] : movements.Select(m => m.StoreId).Distinct().ToArray();
+            var productIds = recount ? stored.Products.Select(p => p.Product.Id).ToArray() : movements.Select(m => m.ProductId).Distinct().ToArray();
             var lockConflict = await StockPosting.LockStoresAsync(db, reservations, row.OrgId, stores, productIds, null, "", ct);
             if (lockConflict != null) return Conflict(lockConflict);
             var (conflict, reversedSynced) = await StockPosting.ReverseAsync(db, id, row.OrgId, movements, ct);
             if (conflict != null) return Conflict(conflict);
+            if (recount) await AdvanceRecountRevision(db, row.OrgId, row.StoreId, productIds, ct);
             synced = reversedSynced;
         }
         if (synced > 0) outbox.Enqueue(new StockAvailabilityChanged());

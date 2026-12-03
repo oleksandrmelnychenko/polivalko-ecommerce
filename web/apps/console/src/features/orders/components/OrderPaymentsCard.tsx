@@ -4,7 +4,6 @@ import { useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { formatDateTime, formatMoney } from '@polivalko/shared/lib/format'
 import { usePermissions } from '@/features/auth'
-import { useRegister, type MoneyAccountRow } from '@/shared/api/accounting'
 import { withCsrf } from '@/shared/api/csrf'
 import { problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
@@ -14,6 +13,7 @@ import { TableChip } from '@/shared/ui/TableChip'
 import {
   deleteOrderManualPayment,
   getOrderManualPayments,
+  getOrderPaymentAccounts,
   getOrderPayments,
   recordOrderManualPayment,
   type ConsoleOrder,
@@ -184,7 +184,8 @@ function ManualPaymentsCard({
                     <Table.Td className="is-nowrap">{row.day}</Table.Td>
                     <Table.Td>{row.method === 'bank' ? 'Банк' : 'Готівка'}</Table.Td>
                     <Table.Td>
-                      <span>{row.accountTitle}</span>
+                      <span>{row.organization ? row.organization + ' · ' : ''}{row.accountTitle}</span>
+                      {!row.accountId && <Text size="xs" c="orange">Нерознесена оплата</Text>}
                       <Text size="xs" c="dimmed">{row.recordedBy}</Text>
                     </Table.Td>
                     <Table.Td>{row.reference}</Table.Td>
@@ -260,14 +261,12 @@ function RecordManualPaymentModal({
   close: () => void
   onRecorded: (next: ConsoleOrder) => void
 }) {
-  const { can } = usePermissions()
   const [id] = useState(() => crypto.randomUUID())
   const [day, setDay] = useState(todayKyiv)
   const [amount, setAmount] = useState(remaining.toFixed(2))
   const [method, setMethod] = useState(order.paymentMethod === 'pay_on_pickup' ? 'cash' : 'bank')
+  const [orgId, setOrgId] = useState<string | null>(null)
   const [accountId, setAccountId] = useState<string | null>(null)
-  const [manualAccount, setManualAccount] = useState(false)
-  const [accountTitle, setAccountTitle] = useState('')
   const [reference, setReference] = useState(
     order.paymentMethod === 'bank_transfer'
       ? `Оплата IBAN за №${order.number}`
@@ -278,19 +277,23 @@ function RecordManualPaymentModal({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
-  const accountsQuery = useRegister<MoneyAccountRow[]>('accounts', can(PermissionKeys.Accounting.View))
+  const accountsQuery = useApiQuery('order-payment-accounts', getOrderPaymentAccounts)
+  const organizations = useMemo(() => Array.from(
+    new Map((accountsQuery.data ?? []).map((a) => [a.orgId, a.organization])),
+    ([value, label]) => ({ value, label }),
+  ), [accountsQuery.data])
   const matchingAccounts = useMemo(
-    () => (accountsQuery.data ?? []).filter((a) => !a.isArchived && a.kind === method),
-    [accountsQuery.data, method],
+    () => (accountsQuery.data ?? []).filter((a) => a.orgId === orgId && a.kind === method),
+    [accountsQuery.data, orgId, method],
   )
   const selectedAccount = useMemo(
-    () => matchingAccounts.find((a) => a.id === accountId) ?? (!manualAccount && matchingAccounts.length === 1 ? matchingAccounts[0] : null),
-    [matchingAccounts, accountId, manualAccount],
+    () => matchingAccounts.find((a) => a.id === accountId) ?? (matchingAccounts.length === 1 ? matchingAccounts[0] : null),
+    [matchingAccounts, accountId],
   )
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
-    if (busy) return
+    if (busy || !selectedAccount) return
     setBusy(true)
     setError('')
     try {
@@ -300,8 +303,9 @@ function RecordManualPaymentModal({
           day,
           amount,
           method,
-          accountId: selectedAccount && !manualAccount ? selectedAccount.id : null,
-          accountTitle: selectedAccount && !manualAccount ? selectedAccount.title : accountTitle,
+          orgId: selectedAccount.orgId,
+          accountId: selectedAccount.id,
+          accountTitle: selectedAccount.title,
           reference,
         }),
       )
@@ -344,6 +348,8 @@ function RecordManualPaymentModal({
               onChange={(e) => setDay(e.currentTarget.value)}
             />
           </Group>
+          <Select required searchable label="Одержувач коштів" placeholder="Оберіть ФОП або організацію"
+            data={organizations} value={orgId} onChange={(value) => { setOrgId(value); setAccountId(null) }} />
           <Select
             label="Спосіб зарахування"
             value={method}
@@ -351,51 +357,29 @@ function RecordManualPaymentModal({
               if (!v) return
               setMethod(v)
               setAccountId(null)
-              setManualAccount(false)
             }}
             data={[
               { value: 'bank', label: 'Банківський рахунок' },
               { value: 'cash', label: 'Готівкова каса' },
             ]}
           />
-          {matchingAccounts.length > 0 && !manualAccount ? (
-            <Stack gap={4}>
-              <Select
-                label={method === 'bank' ? 'Рахунок із розділу «Каси й рахунки»' : 'Каса із розділу «Каси й рахунки»'}
-                placeholder="Оберіть рахунок або касу"
-                required
-                searchable
-                value={selectedAccount?.id ?? null}
-                onChange={setAccountId}
-                data={matchingAccounts.map((a) => ({
-                  value: a.id,
-                  label: `${a.title} (${a.organization}) · ${uah(Number(a.balance))}`,
-                }))}
-              />
-              <Button size="compact-xs" variant="subtle" style={{ alignSelf: 'flex-start' }} onClick={() => setManualAccount(true)}>
-                Вказати назву вручну без проводки в касу
-              </Button>
-            </Stack>
-          ) : (
-            <Stack gap={4}>
-              <TextInput
-                label={method === 'bank' ? 'Рахунок' : 'Каса'}
-                required
-                maxLength={150}
-                value={accountTitle}
-                onChange={(e) => setAccountTitle(e.currentTarget.value)}
-              />
-              {matchingAccounts.length > 0 ? (
-                <Button size="compact-xs" variant="subtle" style={{ alignSelf: 'flex-start' }} onClick={() => setManualAccount(false)}>
-                  Обрати зі списку кас і рахунків
-                </Button>
-              ) : (
-                <Text size="xs" c="dimmed">
-                  Створіть рахунок у <Link to="/finance/accounts">«Каси й рахунки»</Link>, щоб баланс оновлювався автоматично.
-                </Text>
-              )}
-            </Stack>
-          )}
+          <Select
+            label={method === 'bank' ? 'Рахунок із розділу «Каси й рахунки»' : 'Каса із розділу «Каси й рахунки»'}
+            placeholder="Оберіть рахунок або касу"
+            disabled={!orgId}
+            required
+            searchable
+            value={selectedAccount?.id ?? null}
+            onChange={setAccountId}
+            data={matchingAccounts.map((a) => ({
+              value: a.id,
+              label: `${a.title} (${a.organization})`,
+            }))}
+          />
+          {accountsQuery.status === 'ready' && (organizations.length === 0 || (orgId && matchingAccounts.length === 0)) &&
+            <Text size="sm">Додайте рахунок потрібного типу в <Link to="/finance/accounts">«Касах і рахунках»</Link>.</Text>}
+          {accountsQuery.status === 'error' &&
+            <Button variant="subtle" onClick={accountsQuery.reload}>Повторити завантаження рахунків</Button>}
           <TextInput
             label="Підстава / номер платежу"
             required
@@ -406,7 +390,7 @@ function RecordManualPaymentModal({
           {error && <Alert color="red">{error}</Alert>}
           <Group justify="end">
             <Button variant="default" disabled={busy} onClick={close}>Скасувати</Button>
-            <Button type="submit" loading={busy} disabled={matchingAccounts.length > 0 && !manualAccount && !selectedAccount}>
+            <Button type="submit" loading={busy} disabled={!selectedAccount}>
               Зафіксувати оплату
             </Button>
           </Group>

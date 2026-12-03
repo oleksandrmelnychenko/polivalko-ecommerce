@@ -119,21 +119,22 @@ public sealed class OrderStockTests(ApiFactory api)
         (await StockAsync(product.Id)).ShouldBe((7m, 0m));
 
         using var admin = await Staff.AdminAsync(api);
+        var cashAccount = await TestMoneyAccounts.CreateAsync(admin);
         await (await admin.PostWithKeyAsync(
                 $"/api/v1/console/orders/{order.Number}/refunds",
-                new CreateRefundRequest([new RefundLineRequest(product.Id, 1)], "Повернули неушкоджений", ReturnToStock: true)))
+                new CreateRefundRequest([new RefundLineRequest(product.Id, 1)], "Повернули неушкоджений", ReturnToStock: true, AccountId: cashAccount)))
             .ReadAsync<ConsoleOrderDto>();
         (await StockAsync(product.Id)).ShouldBe((8m, 0m));
 
         await (await admin.PostWithKeyAsync(
                 $"/api/v1/console/orders/{order.Number}/refunds",
-                new CreateRefundRequest([new RefundLineRequest(product.Id, 1)], "Брак, не повертати", ReturnToStock: false)))
+                new CreateRefundRequest([new RefundLineRequest(product.Id, 1)], "Брак, не повертати", ReturnToStock: false, AccountId: cashAccount)))
             .ReadAsync<ConsoleOrderDto>();
         (await StockAsync(product.Id)).ShouldBe((8m, 0m));
 
         await (await admin.PostWithKeyAsync(
                 $"/api/v1/console/orders/{order.Number}/refunds",
-                new CreateRefundRequest([new RefundLineRequest(product.Id, 1)], "Повернули останній", ReturnToStock: true)))
+                new CreateRefundRequest([new RefundLineRequest(product.Id, 1)], "Повернули останній", ReturnToStock: true, AccountId: cashAccount)))
             .ReadAsync<ConsoleOrderDto>();
         (await StockAsync(product.Id)).ShouldBe((9m, 0m));
     }
@@ -249,7 +250,7 @@ public sealed class OrderStockTests(ApiFactory api)
         using var admin = await Staff.AdminAsync(api);
         await (await admin.PostWithKeyAsync(
                 $"/api/v1/console/orders/{order.Number}/refunds",
-                new CreateRefundRequest([new RefundLineRequest(product.Id, 2)], "Повернення старого замовлення", ReturnToStock: true)))
+                new CreateRefundRequest([new RefundLineRequest(product.Id, 2)], "Повернення старого замовлення", ReturnToStock: true, AccountId: await TestMoneyAccounts.CreateAsync(admin))))
             .ReadAsync<ConsoleOrderDto>();
 
         var warehouseQty = await api.WithDbAsync(db => db.Database.SqlQuery<decimal>($"""

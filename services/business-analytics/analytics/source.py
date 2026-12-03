@@ -180,7 +180,7 @@ WEB = """
 SELECT o.id::text AS order_id, o.number AS number, o.navkolo_order_ref AS upstream,
        (o.created_at AT TIME ZONE 'Europe/Kyiv')::date AS day, i.product_id::text AS product,
        i.name, i.sku, i.quantity, i.line_total AS total, sh.org_id::text AS org, sh.store_id::text AS store,
-       o.id::text AS id, false AS refund
+       o.id::text AS id, false AS refund, NULL::boolean AS return_to_stock
 FROM ordering.orders o JOIN ordering.order_items i ON i.order_id=o.id
 LEFT JOIN accounting.order_shipments sh ON sh.order_id=o.id AND sh.product_id=i.product_id
 WHERE (o.status IN ('Confirmed','Paid','Shipped','ReadyForPickup','Completed')
@@ -190,7 +190,8 @@ WHERE (o.status IN ('Confirmed','Paid','Shipped','ReadyForPickup','Completed')
   AND o.created_at < ((%s::date + 1)::timestamp AT TIME ZONE 'Europe/Kyiv')
 UNION ALL
 SELECT o.id::text, o.number, o.navkolo_order_ref,(r.completed_at AT TIME ZONE 'Europe/Kyiv')::date,
-       i.product_id::text,i.name,i.sku,l.quantity,l.amount,sh.org_id::text,sh.store_id::text,r.id::text,true
+       i.product_id::text,i.name,i.sku,l.quantity,l.amount,sh.org_id::text,sh.store_id::text,r.id::text,true,
+       r.return_to_stock
 FROM ordering.order_refunds r JOIN ordering.orders o ON o.id=r.order_id
 JOIN ordering.order_refund_lines l ON l.refund_id=r.id JOIN ordering.order_items i ON i.id=l.order_item_id
 LEFT JOIN accounting.order_shipments sh ON sh.order_id=o.id AND sh.product_id=i.product_id
@@ -202,16 +203,17 @@ SELECT d.native_org_id::text AS org,COALESCE(m.store_id,d.native_store_id)::text
        CASE WHEN d.kind IN ('in','income') AND lower(d.currency) IN ('uah','980') THEN
         (SELECT sum((x->>'total')::numeric) FROM jsonb_array_elements(
           CASE WHEN jsonb_typeof(d.details->'products')='array' THEN d.details->'products' ELSE '[]'::jsonb END) x
-         WHERE x#>>'{product,id}'=m.product_id::text) END AS purchase
+         WHERE x#>>'{product,id}'=m.product_id::text) END AS purchase,
+       extract(epoch FROM m.recorded_at) AS recorded_at
 FROM accounting.stock_movements m JOIN accounting.documents d ON d.id=m.document_id
 WHERE d.status='posted' AND NOT m.is_reversal AND d.day<=%s
 UNION ALL
 SELECT org_id::text,store_id::text,product_id::text,(posted_at AT TIME ZONE 'Europe/Kyiv')::date,
-       order_id::text,'order',-quantity,balance,NULL::numeric FROM accounting.order_shipments
+       order_id::text,'order',-quantity,balance,NULL::numeric,extract(epoch FROM posted_at) FROM accounting.order_shipments
 WHERE (posted_at AT TIME ZONE 'Europe/Kyiv')::date<=%s
 UNION ALL
 SELECT org_id::text,store_id::text,product_id::text,(posted_at AT TIME ZONE 'Europe/Kyiv')::date,
-       order_id::text,'orderReturn',quantity,balance,NULL::numeric FROM accounting.order_returns
+       order_id::text,'orderReturn',quantity,balance,NULL::numeric,extract(epoch FROM posted_at) FROM accounting.order_returns
 WHERE (posted_at AT TIME ZONE 'Europe/Kyiv')::date<=%s
 ORDER BY org,store,product,day
 """

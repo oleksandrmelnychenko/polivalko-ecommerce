@@ -148,10 +148,11 @@ public sealed class ConsoleDashboardApiTests(ApiFactory api)
             }
         }
 
+        var cashAccount = await TestMoneyAccounts.CreateAsync(admin);
         await (await admin.PostWithKeyAsync($"/api/v1/console/orders/{first.Number}/refunds",
-            new CreateRefundRequest([new RefundLineRequest(kept.Id, 2)], "Повернули два з трьох"))).ReadAsync<ConsoleOrderDto>();
+            new CreateRefundRequest([new RefundLineRequest(kept.Id, 2)], "Повернули два з трьох", AccountId: cashAccount))).ReadAsync<ConsoleOrderDto>();
         await (await admin.PostWithKeyAsync($"/api/v1/console/orders/{second.Number}/refunds",
-            new CreateRefundRequest([new RefundLineRequest(returned.Id, 1)], "Повернули єдиний"))).ReadAsync<ConsoleOrderDto>();
+            new CreateRefundRequest([new RefundLineRequest(returned.Id, 1)], "Повернули єдиний", AccountId: cashAccount))).ReadAsync<ConsoleOrderDto>();
 
         // The card shows five products, and other tests sell in the same period: read the whole ranking it is cut from.
         var top = await api.WithScopeAsync(services => services.GetRequiredService<IOrderReporting>().TopProductsAsync(

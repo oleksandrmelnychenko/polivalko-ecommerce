@@ -296,6 +296,7 @@ export function PartnerOpeningList({ partnerId, refresh, onDialogChange }: {
           minDay={pay.day}
           orgId={(pay as Opening & { orgId?: string }).orgId}
           purchase={pay.direction === 'payable'}
+          titleOverride={pay.direction === 'payable' ? 'Виплата контрагенту за початковим боргом' : 'Надходження від контрагента за початковим боргом'}
           busy={busy}
           close={() => {
             if (!busy) setPay(null)

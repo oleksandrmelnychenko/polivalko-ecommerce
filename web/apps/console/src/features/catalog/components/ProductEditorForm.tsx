@@ -91,6 +91,7 @@ function editorSnapshot(fields: Fields, description: string, attributes: Attribu
 export function ProductEditorForm({ gallery, formId, product, categories, brands, labels, readOnly, disabled, onBusy, onDirty, onSaved }: ProductEditorFormProps) {
   const { can } = usePermissions()
   const [start] = useState(() => ({
+    product,
     accounting: accountingFields(product),
     fields: initialFields(product, brands),
     description: product.descriptionHtml ?? '',
@@ -131,12 +132,19 @@ export function ProductEditorForm({ gallery, formId, product, categories, brands
     onBusy(true)
     setFormError(null)
     try {
-      const body: UpdateProductRequest = {
+      const initial = start.product
+      const body = {
+        expectedStorefront: {
+          displayName: initial.displayName, slug: initial.slug, categoryId: initial.categoryId,
+          brand: initial.brand, descriptionHtml: initial.descriptionHtml, isVisible: initial.isVisible,
+          seoTitle: initial.seoTitle, seoDescription: initial.seoDescription,
+          attributes: initial.attributes, labelIds: initial.labelIds,
+        },
         accounting: accountChanged ? { expected: start.accounting, value: account } : undefined,
         displayName: orNull(fields.displayName),
         slug: orNull(fields.slug),
         categoryId: orNull(fields.categoryId),
-        brand: orNull(fields.brand),
+        brand: fields.brand === start.fields.brand ? initial.brand : orNull(fields.brand),
         descriptionHtml: orNull(description),
         isVisible: fields.isVisible,
         seoTitle: orNull(fields.seoTitle),

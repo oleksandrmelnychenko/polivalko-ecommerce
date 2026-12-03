@@ -202,6 +202,7 @@ export function OrdersPage() {
           isLoading={orders.isLoading}
           isFetching={orders.isFetching}
           minWidth={860}
+          intrinsicColumns
           height="100%"
           manualSorting
           sorting={sorting}

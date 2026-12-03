@@ -3,6 +3,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using PoliValko.Catalog.Contracts;
 using PoliValko.Customers.Contracts;
+using PoliValko.Delivery.Contracts;
 using PoliValko.Infrastructure;
 using PoliValko.Ordering.Configuration;
 using PoliValko.Ordering.Contracts;
@@ -31,6 +32,7 @@ public static class OrderingModule
             .AddSingleton<Features.Activity.ShopActivityHub>()
             .AddModelConfigurator<OrderingModelConfigurator>()
             .AddScoped<CheckoutCalculator>()
+            .AddScoped<IDeliveryCheckout, DeliveryCheckout>()
             .AddScoped<IOrderPayments, OrderPayments>()
             .AddScoped<IOrderReceiptSource, OrderReceiptSource>()
             .AddScoped<IOrderExportSource, OrderExportSource>()

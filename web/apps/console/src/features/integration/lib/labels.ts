@@ -15,6 +15,7 @@ export function waitsForWorker(job: SyncJob): boolean {
 }
 
 export const novaPoshtaModeLabel: Record<string, string> = {
+  unavailable: 'недоступно: ключ API не налаштовано, доставка Новою поштою вимкнена у вітрині',
   demo: 'демо: ключ API не налаштовано, вітрина показує демонстраційні відділення',
   api: 'API Нової пошти: вітрина бачить локальну копію довідника',
 }

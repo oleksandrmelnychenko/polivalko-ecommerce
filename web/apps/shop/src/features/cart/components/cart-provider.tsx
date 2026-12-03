@@ -59,7 +59,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     () => ({
       ...state,
       error: state.error ?? (sessionFailed ? "Немає зв'язку з сервером. Кошик завантажиться, щойно зв'язок відновиться." : null),
-      refresh: () => (sessionFailed ? refreshSession().then(() => undefined) : refreshCart()),
+      refresh: () => (sessionFailed ? refreshSession().then(() => undefined) : refreshCart(true)),
       settled: settledCart,
       lines,
       count: lines.reduce((n, l) => n + l.quantity, 0),

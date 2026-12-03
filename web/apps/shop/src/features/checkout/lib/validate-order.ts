@@ -3,7 +3,10 @@ import type { CreateOrderRequest } from "@polivalko/shared/api/types";
 export function validateOrder(request: CreateOrderRequest) {
   const errors: Record<string, string> = {};
   const nameValid = (value: string | null | undefined) => Boolean(value && value.trim().length >= 2 && value.trim().length <= 100 && !/[\u0000-\u001f]/.test(value));
-  const phoneValid = (value: string | null | undefined) => /^(?:\+?38)?0\d{9}$/.test((value ?? "").replace(/[\s()\-]/g, ""));
+  const phoneValid = (value: string | null | undefined) => {
+    const input = value?.trim() ?? "";
+    return /^[\d+ ()-]+$/.test(input) && /^(?:380|0)?[1-9]\d{8}$/.test(input.replace(/\D/g, ""));
+  };
   if (!nameValid(request.customer?.name)) errors["customer.name"] = "Вкажіть ім’я та прізвище (від 2 до 100 символів).";
   if (!phoneValid(request.customer?.phone)) errors["customer.phone"] = "Вкажіть український номер телефону.";
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(request.customer?.email ?? "")) errors["customer.email"] = "Вкажіть коректний email.";

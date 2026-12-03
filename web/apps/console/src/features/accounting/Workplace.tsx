@@ -33,7 +33,7 @@ import { useRegister, type Doc, type Page, type Ref } from './api'
 
 type S = components['schemas']
 const queues = [
-  { id: 'receivable', icon: IconArrowDownLeft, title: 'До отримання', empty: 'Усі проведені продажі оплачені' },
+  { id: 'receivable', icon: IconArrowDownLeft, title: 'До отримання', empty: 'Немає відкритих сум до отримання за продажами чи поверненнями постачальникам' },
   { id: 'payable', icon: IconWallet, title: 'До сплати', empty: 'Немає відкритих оплат постачальникам або повернень покупцям' },
   { id: 'settled', icon: IconChecklist, title: 'Закриті', empty: 'Повністю оплачених накладних ще немає' },
 ] as const
@@ -90,7 +90,7 @@ export function Workplace() {
         )}
         {docs.data ? (
           docs.data.total ? (
-            <DocTable rows={docs.data.items} direction={queue.id === 'receivable' ? 'out' : null}
+            <DocTable rows={docs.data.items} separateNumber={queue.id === 'receivable'}
               balanceLabel={queue.id === 'receivable' ? 'До отримання' : queue.id === 'payable' ? 'До сплати' : 'Залишок до оплати'} />
           ) : (
             <PageState

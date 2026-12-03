@@ -23,7 +23,7 @@ type SearchHit = {
   sku: string
   name: string
   price: number
-  stock: number
+  available: number
 }
 
 const uah = (value: number) => formatMoney({ value: value.toFixed(2), currency: 'UAH' })
@@ -69,7 +69,7 @@ export function EditOrderItemsModal({
               sku: p.sku,
               name: p.name,
               price: Number(p.price?.value ?? 0),
-              stock: Number(p.stock ?? 0),
+              available: Math.floor(p.availableQuantity) + (order.items.find((item) => item.productId === p.id)?.quantity ?? 0),
             })),
           )
         })
@@ -79,7 +79,7 @@ export function EditOrderItemsModal({
       active = false
       window.clearTimeout(timer)
     }
-  }, [search])
+  }, [search, order.items])
 
   const existingIds = useMemo(() => new Set(lines.map((l) => l.productId)), [lines])
   const selectableHits = useMemo(
@@ -149,7 +149,8 @@ export function EditOrderItemsModal({
               nothingFoundMessage={search.trim().length < 2 ? 'Введіть назву або артикул' : 'Нічого не знайдено'}
               data={selectableHits.map((h) => ({
                 value: h.id,
-                label: `${h.name} (${h.sku}) · ${uah(h.price)} · зал. ${h.stock}`,
+                label: `${h.name} (${h.sku}) · ${uah(h.price)} · доступно ${h.available}`,
+                disabled: h.available < 1,
               }))}
             />
             <Button variant="default" leftSection={<IconPlus size={15} />} disabled={!pickedId || busy} onClick={addPicked}>

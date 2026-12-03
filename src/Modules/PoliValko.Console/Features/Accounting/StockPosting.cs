@@ -7,6 +7,20 @@ namespace PoliValko.Console.Features.Accounting;
 // The warehouse ledger steps that invoices, stock operations, transfers, and reversals share.
 internal static class StockPosting
 {
+    internal const string ShopLinkChoiceConflict = "Документ уже проведено з іншим вибором прив’язки до вітрини. Оновіть картку та перевірте склад вітрини.";
+
+    // For an older receipt, zero links may also mean that links were skipped due to reservations.
+    internal static Task<bool> ReceiptLinkChoiceMatches(PoliValkoDbContext db, Guid id, bool requested, CancellationToken ct) =>
+        db.Database.SqlQuery<bool>($"""
+            SELECT COALESCE((d.details->>'linkUnlinkedToShop')::boolean,
+                CASE WHEN EXISTS (
+                    SELECT 1 FROM integration.audit_log a WHERE a.entity_id={id.ToString()}
+                    AND a.action IN ('accounting.invoice_posted','accounting.stock_operation_posted')
+                    AND (a.details->>'linkedToShop')::int > 0) THEN true END,
+                {requested}) = {requested} AS "Value"
+            FROM accounting.documents d WHERE d.id={id}
+            """).SingleAsync(ct);
+
     // Creates missing stock keys and locks them in a stable order across concurrent multi-product postings.
     // Returns a conflict message, or null once every key is locked.
     internal static Task<string?> LockAsync(PoliValkoDbContext db, ICatalogReservations reservations, Guid org, Guid store,

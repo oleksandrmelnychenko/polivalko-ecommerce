@@ -193,6 +193,13 @@
   .nav-link { padding-inline: 10px; }
   .search-field { width: 180px; }
 }
+/* At 1280px the search field and the extra "Акції" link used to push the last nav link ("Контакти") under the search. */
+@media (min-width: 70rem) and (max-width: 86rem) {
+  .site-nav { margin-left: 4px; }
+  .site-nav__list { gap: 2px; }
+  .nav-link { padding-inline: 10px; }
+  .search-field { width: clamp(175px, 16vw, 220px); }
+}
 @media (max-width: 64rem) {
   :root { --gutter: 24px; }
   .hero { height: 540px; }

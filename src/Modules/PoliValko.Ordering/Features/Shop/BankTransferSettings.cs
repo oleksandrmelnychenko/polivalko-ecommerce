@@ -61,11 +61,12 @@ internal static class BankTransferSettingsStore
     public static bool IsReady(BankTransferSettingsDto settings) =>
         settings.Enabled
         && !string.IsNullOrWhiteSpace(settings.RecipientName)
-        && !string.IsNullOrWhiteSpace(settings.Iban);
+        && UkrainianIban.IsValid(UkrainianIban.Normalize(settings.Iban));
 
     public static BankTransferDetailsDto? BuildDetails(BankTransferSettingsDto settings, string orderNumber)
     {
-        if (string.IsNullOrWhiteSpace(settings.RecipientName) || string.IsNullOrWhiteSpace(settings.Iban))
+        var iban = UkrainianIban.Normalize(settings.Iban);
+        if (string.IsNullOrWhiteSpace(settings.RecipientName) || !UkrainianIban.IsValid(iban))
         {
             return null;
         }
@@ -77,7 +78,7 @@ internal static class BankTransferSettingsStore
         return new BankTransferDetailsDto(
             settings.RecipientName.Trim(),
             string.IsNullOrWhiteSpace(settings.TaxId) ? null : settings.TaxId.Trim(),
-            settings.Iban.Trim(),
+            iban!,
             string.IsNullOrWhiteSpace(settings.BankName) ? null : settings.BankName.Trim(),
             purpose);
     }
@@ -113,20 +114,20 @@ internal static class BankTransferSettingsStore
     {
         var recipient = string.IsNullOrWhiteSpace(request.RecipientName) ? null : request.RecipientName.Trim();
         var taxId = string.IsNullOrWhiteSpace(request.TaxId) ? null : request.TaxId.Trim();
-        var iban = string.IsNullOrWhiteSpace(request.Iban) ? null : request.Iban.Trim().Replace(" ", "").ToUpperInvariant();
+        var iban = UkrainianIban.Normalize(request.Iban);
         var bankName = string.IsNullOrWhiteSpace(request.BankName) ? null : request.BankName.Trim();
         var purpose = string.IsNullOrWhiteSpace(request.PurposeTemplate) ? DefaultPurposeTemplate : request.PurposeTemplate.Trim();
 
         var errors = new Dictionary<string, string[]>();
         if (recipient is { Length: > 200 }) errors["recipientName"] = ["Не більше 200 символів."];
         if (taxId is { Length: > 30 }) errors["taxId"] = ["Не більше 30 символів."];
-        if (iban is { Length: > 40 }) errors["iban"] = ["Не більше 40 символів."];
+        if ((request.Enabled || iban is not null) && !UkrainianIban.IsValid(iban))
+            errors["iban"] = ["Вкажіть український IBAN з коректними контрольними цифрами (UA та 27 цифр)."];
         if (bankName is { Length: > 200 }) errors["bankName"] = ["Не більше 200 символів."];
         if (purpose.Length > 200) errors["purposeTemplate"] = ["Не більше 200 символів."];
         if (request.Enabled)
         {
             if (string.IsNullOrWhiteSpace(recipient)) errors["recipientName"] = ["Вкажіть отримувача (ФОП / ТОВ)."];
-            if (string.IsNullOrWhiteSpace(iban) || iban.Length < 15) errors["iban"] = ["Вкажіть коректний IBAN."];
         }
         if (errors.Count > 0) return Results.ValidationProblem(errors);
 

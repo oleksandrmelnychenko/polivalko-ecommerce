@@ -270,7 +270,7 @@ internal static class ConsoleCreateOrder
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
 
-        return TypedResults.Created($"/api/v1/console/orders/{order.Number}", ConsoleOrderMapping.ToDto(order));
+        return TypedResults.Created($"/api/v1/console/orders/{order.Number}", await ConsoleOrderMapping.ToDtoAsync(db, order, ct));
     }
 
     private static string Clip(string value, int max) => value.Length > max ? value[..max] : value;

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { notFound, permanentRedirect } from "next/navigation";
+import { permanentRedirect } from "next/navigation";
+import { redirectMissingPath } from "@/features/seo/server";
 import {
   categoryBrandSeoMeta,
   categoryPhotoUrl,
@@ -85,7 +86,7 @@ export default async function CategoryBrandPage({ params, searchParams }: Catego
     summarizeProducts({ category: slug }).catch(() => null),
   ]);
 
-  if (!category || !brandPage) notFound();
+  if (!category || !brandPage) return redirectMissingPath(`/catalog/${slug}/${brand}`);
 
   // Only link to brands that actually have products inside THIS category (prevents dead/thin internal links)
   const brandByLowerName = new Map(allBrands.map((b) => [b.name.trim().toLowerCase(), b]));

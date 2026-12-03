@@ -16,6 +16,7 @@ export type OrderManualPayment = {
   method: string
   accountId: string | null
   accountTitle: string
+  organization?: string | null
   reference: string
   recordedBy: string
   createdAt: string
@@ -25,6 +26,7 @@ export type RecordOrderManualPaymentRequest = {
   day: string
   amount: string
   method: string
+  orgId?: string | null
   accountId?: string | null
   accountTitle?: string | null
   reference: string
@@ -32,6 +34,10 @@ export type RecordOrderManualPaymentRequest = {
 
 export function getOrder(number: string) {
   return api.GET('/api/v1/console/orders/{number}', { params: { path: { number } } })
+}
+
+export async function getOrderPaymentAccounts() {
+  return api.GET('/api/v1/console/orders/payment-accounts')
 }
 
 export function getOrderWaybills(number: string, refresh: boolean) {
@@ -56,8 +62,9 @@ export function getOrderReceipts(number: string) {
   return api.GET('/api/v1/console/orders/{number}/receipts', { params: { path: { number } } })
 }
 
-export function saveOrderNote(headers: CsrfHeaders, number: string, note: string) {
-  return api.PUT('/api/v1/console/orders/{number}/note', { params: { path: { number } }, headers, body: { note: note || null } })
+export function saveOrderNote(headers: CsrfHeaders, number: string, note: string, expectedNote: string) {
+  const body = { note: note || null, expectedNote }
+  return api.PUT('/api/v1/console/orders/{number}/note', { params: { path: { number } }, headers, body })
 }
 
 export async function getOrderManualPayments(number: string): Promise<ApiResult<OrderManualPayment[]>> {

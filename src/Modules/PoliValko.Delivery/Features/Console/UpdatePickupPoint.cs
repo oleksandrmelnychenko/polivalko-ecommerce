@@ -2,7 +2,6 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using PoliValko.Delivery.Domain;
-using PoliValko.Delivery.Features.Directory;
 using PoliValko.Delivery.Features.Settings;
 using PoliValko.Infrastructure.Audit;
 using PoliValko.Infrastructure.Persistence;
@@ -21,7 +20,6 @@ internal static class UpdatePickupPoint
         UpdatePickupPointRequest request,
         PoliValkoDbContext db,
         IAuditLog audit,
-        PickupPointStore store,
         IStorefrontCache storefront,
         ISettingsStore settings,
         CancellationToken ct)
@@ -32,6 +30,8 @@ internal static class UpdatePickupPoint
             return TypedResults.ValidationProblem(errors);
         }
 
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await DeliverySettingsStore.LockChangesAsync(db, ct);
         var point = await db.Set<PickupLocation>().FirstOrDefaultAsync(p => p.Code == code, ct);
         if (point is null)
         {
@@ -64,7 +64,7 @@ internal static class UpdatePickupPoint
 
         audit.Record(PickupPointUpdatedAction, "PickupPoint", point.Code, new { before, after = values });
         await db.SaveChangesAsync(ct);
-        store.Invalidate();
+        await tx.CommitAsync(ct);
         await storefront.InvalidateAsync([StorefrontTags.Delivery], ct);
 
         return TypedResults.Ok(ConsolePickupPointMapping.ToDto(point));

@@ -26,13 +26,14 @@ public static class DeliveryModule
         services.AddModelConfigurator<DeliveryModelConfigurator>();
 
         services.AddScoped<PickupPointStore>();
-        services.AddScoped<IDeliveryAvailability, DeliveryAvailabilityReader>();
+        services.AddScoped<DeliveryAvailabilityReader>();
+        services.AddScoped<IDeliveryAvailability>(provider => provider.GetRequiredService<DeliveryAvailabilityReader>());
         services.AddScoped<DemoNovaPoshtaDirectory>();
         services.AddScoped<NovaPoshtaDbDirectory>();
 
         services.AddScoped<IDeliveryDirectory>(provider =>
-            NovaPoshtaDirectoryChoices.For(provider.GetRequiredService<IOptions<NovaPoshtaOptions>>().Value.IsConfigured,
-                provider.GetRequiredService<IHostEnvironment>().EnvironmentName) switch
+            NovaPoshtaDirectoryChoices.For(provider.GetRequiredService<IOptions<NovaPoshtaOptions>>(),
+                provider.GetRequiredService<IHostEnvironment>()) switch
             {
                 NovaPoshtaDirectoryChoice.Api => provider.GetRequiredService<NovaPoshtaDbDirectory>(),
                 NovaPoshtaDirectoryChoice.Demo => provider.GetRequiredService<DemoNovaPoshtaDirectory>(),

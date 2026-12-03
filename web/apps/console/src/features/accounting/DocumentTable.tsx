@@ -18,7 +18,7 @@ export function DocumentStatus({ doc }: { doc: Doc }) {
 }
 
 export function documentIcon(doc: Doc) {
-  if (doc.entityType === 'customerReturn') return IconArrowBackUp
+  if (doc.entityType === 'customerReturn' || doc.entityType === 'supplierReturn') return IconArrowBackUp
   if (doc.entityType === 'receipt') return IconReceipt
   if (doc.entityType === 'invoice' && doc.kind === 'out') return IconPackageExport
   if (doc.entityType === 'invoice' && doc.kind === 'in') return IconPackageImport

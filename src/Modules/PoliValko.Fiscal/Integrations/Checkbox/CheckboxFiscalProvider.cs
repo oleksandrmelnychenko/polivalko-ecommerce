@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -9,7 +10,7 @@ using PoliValko.Fiscal.Integrations.Providers;
 
 namespace PoliValko.Fiscal.Integrations.Checkbox;
 
-internal sealed class CheckboxFiscalProvider(HttpClient http, IOptions<FiscalOptions> options, ICheckboxCredentials credentials) : IFiscalProvider
+internal sealed class CheckboxFiscalProvider(HttpClient http, IOptions<FiscalOptions> options, ICheckboxCredentials credentials, TimeProvider? time = null) : IFiscalProvider
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -17,11 +18,25 @@ internal sealed class CheckboxFiscalProvider(HttpClient http, IOptions<FiscalOpt
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
+    // Checkbox closes a shift by itself after 24 hours, and a receipt cannot be issued in an expired shift.
+    // A shift that is about to expire is closed here and a fresh one is opened.
+    private static readonly TimeSpan MaxShiftAge = TimeSpan.FromHours(23) + TimeSpan.FromMinutes(50);
+
+    private const int PollAttempts = 10;
+
+    private static readonly HttpStatusCode[] NotFoundOnly = [HttpStatusCode.NotFound];
+
+    private static readonly HttpStatusCode[] ConflictOnly = [HttpStatusCode.Conflict];
+
+    private static readonly HttpStatusCode[] ConflictOrNotFound = [HttpStatusCode.Conflict, HttpStatusCode.NotFound];
+
+    private readonly TimeProvider _clock = time ?? TimeProvider.System;
+
     internal sealed record SignIn(string Login, string Password);
 
     internal sealed record Token(string AccessToken);
 
-    internal sealed record Shift(Guid Id, string Status);
+    internal sealed record Shift(Guid Id, string Status, DateTimeOffset? OpenedAt = null);
 
     internal sealed record Good(string Code, string Name, long Price);
 
@@ -32,6 +47,9 @@ internal sealed class CheckboxFiscalProvider(HttpClient http, IOptions<FiscalOpt
     internal sealed record SellBody(Guid Id, IReadOnlyList<GoodLine> Goods, IReadOnlyList<PaymentLine> Payments, string? Header);
 
     internal sealed record ReceiptState(Guid Id, string Status, string? FiscalCode);
+
+    /// <summary>Pause between status polls. Tests replace it so they do not wait.</summary>
+    internal Func<TimeSpan, CancellationToken, Task> Pause { get; init; } = (delay, ct) => Task.Delay(delay, ct);
 
     public string Name => "checkbox";
 
@@ -46,11 +64,13 @@ internal sealed class CheckboxFiscalProvider(HttpClient http, IOptions<FiscalOpt
             [new PaymentLine(draft.PaymentType, Kopecks(draft.Amount), draft.PaymentType == "CASHLESS" ? "Картка" : null)],
             $"Замовлення {draft.OrderNumber}");
 
-        using (var response = await SendAsync(HttpMethod.Post, "/api/v1/receipts/sell", token, body, ct, allowConflict: true))
+        // 409: this receipt id is already known to Checkbox (a retry), so only its state is read below.
+        // Any other refusal, 400 included, carries Checkbox's own reason and is reported as it is.
+        using (var response = await SendAsync(HttpMethod.Post, "/api/v1/receipts/sell", token, body, ct, ConflictOnly))
         {
         }
 
-        for (var attempt = 0; attempt < 10; attempt++)
+        for (var attempt = 0; attempt < PollAttempts; attempt++)
         {
             using var response = await SendAsync(HttpMethod.Get, $"/api/v1/receipts/{draft.Id}", token, null, ct);
             var state = await response.Content.ReadFromJsonAsync<ReceiptState>(Json, ct);
@@ -64,7 +84,7 @@ internal sealed class CheckboxFiscalProvider(HttpClient http, IOptions<FiscalOpt
                 throw new InvalidOperationException("Checkbox не зміг фіскалізувати чек.");
             }
 
-            await Task.Delay(TimeSpan.FromSeconds(2), ct);
+            await Pause(TimeSpan.FromSeconds(2), ct);
         }
 
         throw new TimeoutException("Checkbox ще не повернув фіскальний код; спробуємо пізніше.");
@@ -93,28 +113,84 @@ internal sealed class CheckboxFiscalProvider(HttpClient http, IOptions<FiscalOpt
         return token?.AccessToken ?? throw new InvalidOperationException("Checkbox не повернув токен касира.");
     }
 
+    private bool IsFresh(Shift shift) =>
+        shift.OpenedAt is not { } opened || _clock.GetUtcNow() - opened < MaxShiftAge;
+
     private async Task EnsureShiftAsync(string token, CancellationToken ct)
     {
-        using (var current = await SendAsync(HttpMethod.Get, "/api/v1/cashier/shift", token, null, ct, allowConflict: true))
+        var shift = await CurrentShiftAsync(token, ct);
+        if (shift is { Status: "OPENING" or "CREATED" })
         {
-            if (current.IsSuccessStatusCode && current.Content.Headers.ContentLength != 0
-                && await current.Content.ReadFromJsonAsync<Shift?>(Json, ct) is { Status: "OPENED" })
+            shift = await WaitForShiftAsync(token, shift, "OPENED", ct);
+        }
+
+        if (shift is { Status: "OPENED" })
+        {
+            if (IsFresh(shift))
             {
                 return;
             }
+
+            using (await SendAsync(HttpMethod.Post, "/api/v1/shifts/close", token, new { }, ct, ConflictOrNotFound))
+            {
+            }
+
+            await WaitForShiftAsync(token, shift, "CLOSED", ct);
+        }
+        else if (shift is { Status: "CLOSING" })
+        {
+            await WaitForShiftAsync(token, shift, "CLOSED", ct);
         }
 
-        using var opened = await SendAsync(HttpMethod.Post, "/api/v1/shifts", token, new { }, ct, allowConflict: true);
-        var shift = opened.IsSuccessStatusCode ? await opened.Content.ReadFromJsonAsync<Shift>(Json, ct) : null;
-        for (var attempt = 0; shift is not null && shift.Status != "OPENED" && attempt < 10; attempt++)
+        await OpenShiftAsync(token, ct);
+    }
+
+    /// <summary>The cashier's shift, or null when none is open (Checkbox answers 404).</summary>
+    private async Task<Shift?> CurrentShiftAsync(string token, CancellationToken ct)
+    {
+        using var response = await SendAsync(HttpMethod.Get, "/api/v1/cashier/shift", token, null, ct, NotFoundOnly);
+        return response.IsSuccessStatusCode && response.Content.Headers.ContentLength != 0
+            ? await response.Content.ReadFromJsonAsync<Shift?>(Json, ct)
+            : null;
+    }
+
+    private async Task OpenShiftAsync(string token, CancellationToken ct)
+    {
+        Shift? opened;
+        using (var response = await SendAsync(HttpMethod.Post, "/api/v1/shifts", token, new { }, ct, ConflictOnly))
         {
-            await Task.Delay(TimeSpan.FromSeconds(2), ct);
-            using var check = await SendAsync(HttpMethod.Get, $"/api/v1/shifts/{shift.Id}", token, null, ct);
-            shift = await check.Content.ReadFromJsonAsync<Shift>(Json, ct);
+            opened = response.IsSuccessStatusCode && response.Content.Headers.ContentLength != 0
+                ? await response.Content.ReadFromJsonAsync<Shift?>(Json, ct)
+                : null;
+        }
+
+        // 409: a shift is already open or opening; the current one is used.
+        opened ??= await CurrentShiftAsync(token, ct);
+        if (opened is not null && opened.Status != "OPENED")
+        {
+            await WaitForShiftAsync(token, opened, "OPENED", ct);
         }
     }
 
-    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, string? token, object? body, CancellationToken ct, bool allowConflict = false)
+    private async Task<Shift> WaitForShiftAsync(string token, Shift shift, string wanted, CancellationToken ct)
+    {
+        for (var attempt = 0; attempt < PollAttempts; attempt++)
+        {
+            using var response = await SendAsync(HttpMethod.Get, $"/api/v1/shifts/{shift.Id}", token, null, ct);
+            shift = await response.Content.ReadFromJsonAsync<Shift>(Json, ct)
+                ?? throw new InvalidOperationException("Checkbox не повернув стан зміни.");
+            if (shift.Status == wanted)
+            {
+                return shift;
+            }
+
+            await Pause(TimeSpan.FromSeconds(2), ct);
+        }
+
+        throw new TimeoutException($"Checkbox ще не перевів зміну в стан {wanted}; спробуємо пізніше.");
+    }
+
+    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, string? token, object? body, CancellationToken ct, HttpStatusCode[]? allowed = null)
     {
         var keys = await KeysAsync(ct);
         using var request = new HttpRequestMessage(method, $"{options.Value.Checkbox.BaseUrl.TrimEnd('/')}{path}");
@@ -133,7 +209,7 @@ internal sealed class CheckboxFiscalProvider(HttpClient http, IOptions<FiscalOpt
         }
 
         var response = await http.SendAsync(request, ct);
-        if (!response.IsSuccessStatusCode && !(allowConflict && (int)response.StatusCode is 400 or 404 or 409))
+        if (!response.IsSuccessStatusCode && allowed?.Contains(response.StatusCode) != true)
         {
             var text = await response.Content.ReadAsStringAsync(ct);
             response.Dispose();

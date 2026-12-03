@@ -2,9 +2,11 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Hosting;
 using PoliValko.Delivery.Configuration;
 using PoliValko.Delivery.Contracts;
 using PoliValko.Delivery.Domain;
+using PoliValko.Delivery.Features.Directory;
 using PoliValko.Delivery.Jobs;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Sync;
@@ -19,6 +21,7 @@ internal static class GetNovaPoshtaStatus
     public static async Task<Ok<NovaPoshtaStatusDto>> HandleAsync(
         PoliValkoDbContext db,
         IOptions<NovaPoshtaOptions> options,
+        IHostEnvironment environment,
         CancellationToken ct)
     {
         var settlements = await db.Set<NpSettlement>().CountAsync(s => s.IsActive, ct);
@@ -27,7 +30,11 @@ internal static class GetNovaPoshtaStatus
         var state = await db.Set<SyncState>().AsNoTracking().FirstOrDefaultAsync(s => s.Job == NovaPoshtaSyncJob.JobName, ct);
 
         return TypedResults.Ok(new NovaPoshtaStatusDto(
-            options.Value.IsConfigured ? ApiMode : DemoMode,
+            NovaPoshtaDirectoryChoices.For(options, environment) switch {
+                NovaPoshtaDirectoryChoice.Api => ApiMode,
+                NovaPoshtaDirectoryChoice.Demo => DemoMode,
+                _ => "unavailable",
+            },
             settlements,
             warehouses,
             postomats,

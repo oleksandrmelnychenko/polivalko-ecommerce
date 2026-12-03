@@ -2,17 +2,72 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import ts from "typescript";
+class CartWriteUnavailable extends Error {}
 
 function load(api) {
   const source = readFileSync(new URL("../src/features/cart/lib/cart-store.ts", import.meta.url), "utf8");
   const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const loaded = { exports: {} };
-  const require = (name) => name.includes("quantity") ? { MAX_QUANTITY: 999_999_999 } : name.includes("customer") ? {} : api;
+  const require = (name) => name.includes("quantity") ? { MAX_QUANTITY: 999_999_999 } : name.includes("customer") ? {} : { ...api, CartWriteUnavailable };
   new Function("exports", "module", "require", js)(loaded.exports, loaded, require);
   return loaded.exports;
 }
 const empty = (id = "cart") => ({ id, revision: 0, items: [], lastOrder: null });
 const line = (quantity) => ({ productId: "p", quantity, name: "Product", slug: "product", sku: "P", unitPrice: { value: "100.00", currency: "UAH" } });
+
+test("retry saves the failed absolute quantity, skips an acknowledged write and preserves a newer cart", async () => {
+  for (const mode of ["unsaved", "applied", "changed"]) {
+    let server = { ...empty(), items: [line(1)] };
+    let puts = 0;
+    const store = load({
+      openCart: async () => server,
+      saveCart: async (_cart, items) => {
+        puts++;
+        if (puts > 1 || mode === "applied") server = { ...server, revision: server.revision + 1, items: [line(items[0].quantity)] };
+        if (puts === 1) throw new CartWriteUnavailable("Temporary failure");
+        return server;
+      },
+    });
+    store.connect("guest"); await store.settledCart();
+    store.setQuantity("p", 2);
+    await assert.rejects(store.settledCart());
+    if (mode === "changed") server = { ...server, revision: 1, items: [line(5)] };
+    await store.refreshCart(true);
+    assert.equal(store.getSnapshot().error, null);
+    assert.equal(puts, mode === "unsaved" ? 2 : 1);
+    assert.equal(server.items[0].quantity, mode === "changed" ? 5 : 2);
+  }
+});
+
+test("reload replays an unsent quantity only for the same owner, cart and revision", async (t) => {
+  const entries = new Map();
+  const original = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+  Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: {
+    getItem: key => entries.get(key) ?? null,
+    setItem: (key, value) => entries.set(key, value),
+    removeItem: key => entries.delete(key),
+  } });
+  t.after(() => { if (original) Object.defineProperty(globalThis, "sessionStorage", original); else delete globalThis.sessionStorage; });
+  let server = { ...empty(), items: [line(2)] };
+  const api = {
+    openCart: async () => server,
+    saveCart: async (cart, items) => server = { ...cart, revision: cart.revision + 1, items: [line(items[0].quantity)] },
+  };
+  const tab = load(api);
+  tab.connect("guest"); await tab.settledCart();
+  tab.setQuantity("p", 3);
+  const draft = new Map(entries);
+  assert.equal(draft.size, 1);
+  await tab.settledCart();
+  for (const [owner, revision, expected] of [["guest", 0, 3], ["guest", 7, 2], ["another", 0, 2]]) {
+    for (const [k, v] of draft) entries.set(k, v);
+    server = { ...empty(), revision, items: [line(2)] };
+    const reloaded = load(api);
+    reloaded.connect(owner);
+    assert.equal((await reloaded.settledCart()).items[0].quantity, expected);
+    assert.equal(entries.size, 0);
+  }
+});
 
 test("reload reads server cart without browser storage, and repeated initialization opens once", async () => {
   let opens = 0;

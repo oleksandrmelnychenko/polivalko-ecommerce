@@ -16,11 +16,17 @@ export function SupplierOrders({ supply, unit }: { supply: SupplierSupply; unit:
   // already received do not belong in the headline.
   const own = supply.orders.filter(order => order.timing !== 'other-store')
   const totals = new Map<string, number>()
-  for (const order of own) totals.set(order.unit, (totals.get(order.unit) ?? 0) + (order.remaining ?? order.ordered))
+  for (const order of own) {
+    if (order.remaining != null) totals.set(order.unit, (totals.get(order.unit) ?? 0) + order.remaining)
+  }
   const pending = [...totals].map(([u, qty]) => numberFormat.format(qty) + ' ' + u).join(', ')
+  const incomplete = own.some(order => order.remaining == null)
+  const quantity = !pending ? 'Кількість до отримання потрібно уточнити'
+    : incomplete ? `Відомий залишок за замовленнями · ${pending}. Решту потрібно уточнити`
+    : `Ще очікуємо за замовленнями · ${pending}`
   const next = own.find(o => o.timing === 'within' || o.timing === 'later')
   return <details className="app-cell-sub">
-    <summary>{own.length ? `Ще очікуємо за замовленнями · ${pending}. ${next?.eta ? 'Очікуємо ' + dateLabel(next.eta) : 'Дату надходження слід уточнити'}`
+    <summary>{own.length ? `${quantity}. ${next?.eta ? 'Очікуємо ' + dateLabel(next.eta) : 'Дату надходження слід уточнити'}`
       : 'Є замовлення лише для іншого складу або організації'}</summary>
     <div>Підтверджено до отримання · {numberFormat.format(supply.confirmed)} {unit} · з них відправлено {numberFormat.format(supply.inTransit)} {unit}</div>
     {supply.orders.map((o, index) => <div key={o.id + '-' + index}>

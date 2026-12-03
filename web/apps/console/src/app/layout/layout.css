@@ -177,10 +177,6 @@
   text-align: left;
 }
 
-.console-search-icon {
-  display: inline-flex;
-}
-
 .console-account-trigger {
   align-items: center;
   background: transparent;
@@ -483,8 +479,9 @@
   :is([data-section='settings'], [data-section='system']) .console-page-toolbar { flex-wrap: wrap; }
 }
 @media (width < 64em) {
-  .console-burger, .console-search-icon { display: inline-flex; flex-shrink: 0; }
-  .console-sidebar, .console-search-button { display: none; }
+  .console-burger { display: inline-flex; flex-shrink: 0; }
+  .console-sidebar, .console-search-button-label, .console-search-button-kbd { display: none; }
+  .console-search-button { width: 36px; min-width: 36px; padding: 0; justify-content: center; }
   .console-content { padding: 0 8px 8px; }
 }
 @media (width < 48em) {

@@ -66,6 +66,7 @@ public sealed class StockOperationTests(ApiFactory api)
         (await admin.ReadAsync<RegisterPage<DocumentRow>>(Root+"/documents?register=income")).Items.ShouldContain(d=>d.Id==income.Id);
 
         var writeOff=await Create(Draft("writeOff",10m,reason:"defect"));
+        var obsoleteWriteOff=writeOff;
         (await Post(writeOff)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
         var smaller=new StockOperationChange(writeOff.Revision,Draft("writeOff",2m,reason:"defect") with {Id=writeOff.Id});
         (await admin.PutAsJsonAsync(Root+"/stock-operations/"+writeOff.Id,smaller,Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -74,10 +75,14 @@ public sealed class StockOperationTests(ApiFactory api)
         writeOff.Reason.ShouldBe("defect");
         writeOff.Total.ShouldBeNull();
         (await Post(writeOff)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await Post(obsoleteWriteOff)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await Post(writeOff)).StatusCode.ShouldBe(HttpStatusCode.OK);
         (await Stock()).ShouldBe(6m);
 
         // Counted 4 while the book said 6; one more is written off before the recount is posted.
         var recount=await Create(Draft("recount",4m));
+        var overlapping=await Create(Draft("recount",4m));
+        var staleUnchanged=await Create(Draft("recount",6m));
         recount.Lines.Single().Book.ShouldBe(6m);
         recount.Number.ShouldStartWith("ПР-");
         var later=await Create(Draft("writeOff",1m,reason:"other",comment:"Подарунок клієнту"));
@@ -89,13 +94,18 @@ public sealed class StockOperationTests(ApiFactory api)
         recount=await admin.ReadAsync<StockOperationState>(Root+"/stock-operations/"+recount.Id);
         recount.Lines.Single().Book.ShouldBe(6m);
         recount.Comment.ShouldBe("Рахував склад");
-        (await Post(recount)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        var competing = await Task.WhenAll(Post(recount), Post(overlapping));
+        competing.Select(r => r.StatusCode).Order().ShouldBe([HttpStatusCode.OK, HttpStatusCode.Conflict]);
+        var winner = competing[0].StatusCode == HttpStatusCode.OK ? recount : overlapping;
+        (await Post(staleUnchanged)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
         (await Stock()).ShouldBe(3m);
-        var counted=(await admin.ReadAsync<StockOperationState>(Root+"/stock-operations/"+recount.Id)).Lines.Single();
+        var counted=(await admin.ReadAsync<StockOperationState>(Root+"/stock-operations/"+winner.Id)).Lines.Single();
         counted.ShouldSatisfyAllConditions(l=>l.Book.ShouldBe(6m),l=>l.Before.ShouldBe(5m),l=>l.Change.ShouldBe(-2m),l=>l.After.ShouldBe(3m));
 
         var unchanged=await Create(Draft("recount",3m));
+        var beforeConfirmation=await Create(Draft("recount",2m));
         (await Post(unchanged)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await Post(beforeConfirmation)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
         (await admin.ReadAsync<StockOperationState>(Root+"/stock-operations/"+unchanged.Id)).Status.ShouldBe("posted");
         var moves=await admin.ReadAsync<RegisterPage<WarehouseMovement>>(Root+"/warehouse/"+product.Id+"/movements?org="+org+"&store="+store);
         // All on one day: newest first in posting order, so each balance follows from the row below it.
@@ -144,11 +154,18 @@ public sealed class StockOperationTests(ApiFactory api)
         var withPrice = noTarget with { Id = Guid.NewGuid(), TargetStoreId = storeBId, Lines = [new(product.Id, 3m, 10m)] };
         (await admin.PostAsJsonAsync(Root + "/stock-operations", withPrice, Ct)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
 
-        // Draft delete works on draft and returns 404 after deletion.
+        // The delete confirmation must refer to the revision the warehouse operator reviewed.
         var disposable = new StockOperationDraft(Guid.NewGuid(), "transfer", day, orgId, storeAId, null, "Тимчасова", [new(product.Id, 2m, null)], storeBId);
         (await admin.PostAsJsonAsync(Root + "/stock-operations", disposable, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await admin.DeleteAsync(Root + "/stock-operations/" + disposable.Id, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await admin.GetAsync(Root + "/stock-operations/" + disposable.Id, Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        var disposablePath = Root + "/stock-operations/" + disposable.Id;
+        var oldRevision = (await admin.ReadAsync<StockOperationState>(disposablePath)).Revision;
+        var correction = new StockOperationChange(oldRevision, disposable with { Lines = [new(product.Id, 3.125m, null)] });
+        (await admin.PutAsJsonAsync(disposablePath, correction, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await admin.DeleteAsync(disposablePath + "?expectedRevision=" + oldRevision, Ct)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var corrected = await admin.ReadAsync<StockOperationState>(disposablePath);
+        corrected.Lines.Single().Quantity.ShouldBe(3.125m);
+        (await admin.DeleteAsync(disposablePath + "?expectedRevision=" + corrected.Revision, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await admin.GetAsync(disposablePath, Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
 
         // Create and post transfer from Store A -> Store B.
         var transferDraft = new StockOperationDraft(Guid.NewGuid(), "transfer", day, orgId, storeAId, null, "На філію", [new(product.Id, 4m, null)], storeBId);

@@ -47,6 +47,7 @@ export type DataTableProps<TData> = {
   isFetching?: boolean
   minWidth?: number
   fillAvailableWidth?: boolean
+  intrinsicColumns?: boolean
   height?: string | number
   maxHeight?: string | number
   density?: DataTableDensity

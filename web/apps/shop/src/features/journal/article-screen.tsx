@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { redirectMissingPath } from "@/features/seo/server";
 import { articleJsonLd, breadcrumbJsonLd, JsonLd, seoMetadata } from "@/features/seo";
 import { ArrowRightIcon } from "@polivalko/shared/ui/icons";
 import { Breadcrumbs } from "@/shared/ui/breadcrumbs";
@@ -16,7 +17,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   if (!JOURNAL_ENABLED) notFound();
   const { slug } = await params;
   const article = articles.find((item) => item.slug === slug);
-  if (!article) notFound();
+  if (!article) return redirectMissingPath(`/blog/${slug}`);
   return seoMetadata({
     title: article.seoTitle,
     description: article.seoDescription,
@@ -41,7 +42,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
   if (!JOURNAL_ENABLED) notFound();
   const { slug } = await params;
   const article = articles.find((item) => item.slug === slug);
-  if (!article) notFound();
+  if (!article) return redirectMissingPath(`/blog/${slug}`);
 
   const path = `/blog/${slug}`;
   const parents = [{ name: "Блог", path: "/blog" }];

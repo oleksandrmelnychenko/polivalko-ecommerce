@@ -71,6 +71,8 @@ public static class AccountingRegisters
         group.MapDelete("/drafts/{id:guid}", AccountingEntry.DeleteDraft).WithName("ConsoleDeleteInvoiceDraft")
             .RequirePermission(PermissionKeys.AccountingEdit).Produces<Guid>();
         InvoiceWorkflow.Map(group);
+        LateSupplierInvoices.Map(group);
+        SupplierReturns.Map(group);
         SalesOffers.Map(group);
         RecommendationOfferWorkflow.Map(group);
         InventoryReview.Map(group);
@@ -78,6 +80,9 @@ public static class AccountingRegisters
         StockOperations.Map(group);
         PartnerMerges.Map(group);
         MoneyAccounts.Map(group);
+        AcquiringStatements.Map(group);
+        OrganizationTaxProfiles.Map(group);
+        TaxIncomeRegister.Map(group);
         SettlementOffsets.Map(group);
     }
 
@@ -154,15 +159,16 @@ public static class AccountingRegisters
     private static async Task<IResult> Documents(PoliValkoDbContext db, string? register, Guid? partnerId,
         string? q, string? status, DateOnly? from, DateOnly? to, string? queue, int page = 1, CancellationToken ct = default)
     {
-        if (InvalidPage(page, q) || from > to || register is not (null or "in" or "out" or "customerReturn" or "income" or "writeOff" or "recount" or "transfer")) return Invalid();
+        if (InvalidPage(page, q) || from > to || register is not (null or "in" or "out" or "customerReturn" or "supplierReturn" or "income" or "writeOff" or "recount" or "transfer")) return Invalid();
         var rows = AllDocuments(db);
         if (queue != null)
         {
-            rows = rows.Where(d => d.SourceAccount=="polivalko-native" && (d.EntityType=="invoice" || d.EntityType=="customerReturn"));
+            rows = rows.Where(d => d.SourceAccount=="polivalko-native" && (d.EntityType=="invoice" || d.EntityType=="customerReturn" || d.EntityType=="supplierReturn"));
             rows = queue switch
             {
                 "drafts" => rows.Where(d => d.Status=="draft"),
-                "receivable" => rows.Where(d => d.Kind=="out" && (d.PaymentStatus=="partial" || d.PaymentStatus=="unpaid")),
+                "postedPurchases" => rows.Where(d => d.EntityType=="invoice" && d.Kind=="in" && d.Status=="posted"),
+                "receivable" => rows.Where(d => (d.Kind=="out" || d.Kind=="supplierReturn") && (d.PaymentStatus=="partial" || d.PaymentStatus=="unpaid")),
                 "payable" => rows.Where(d => (d.Kind=="in" || d.Kind=="customerReturn") && (d.PaymentStatus=="partial" || d.PaymentStatus=="unpaid")),
                 "settled" => rows.Where(d => d.PaymentStatus=="settled"),
                 _ => null
@@ -170,6 +176,7 @@ public static class AccountingRegisters
             if (rows==null) return Invalid();
         }
         if (register == "customerReturn") rows = rows.Where(d => d.EntityType == "customerReturn");
+        else if (register == "supplierReturn") rows = rows.Where(d => d.EntityType == "supplierReturn");
         else if (register is "in" or "out") rows = rows.Where(d => d.EntityType == "invoice" && d.Kind == register);
         else if (register != null) rows = rows.Where(d => d.EntityType == "stockOperation" && d.Kind == register);
         if (partnerId != null) rows = rows.Where(d => d.PartnerId == partnerId);
@@ -179,7 +186,11 @@ public static class AccountingRegisters
         if (!string.IsNullOrWhiteSpace(q))
         {
             var term = q.Trim().ToLowerInvariant();
-            rows = rows.Where(d => d.SourceId.ToLower().Contains(term) ||
+            var paperMatches = db.Database.SqlQuery<Guid>($"""
+                SELECT id AS "Value" FROM accounting.documents WHERE details ? 'supplierInvoice'
+                    AND strpos(lower(details->'supplierInvoice'->>'number'),{term})>0
+                """);
+            rows = rows.Where(d => paperMatches.Contains(d.Id) || d.SourceId.ToLower().Contains(term) ||
                 (d.Number != null && d.Number.ToLower().Contains(term)) ||
                 (d.PartnerTitle != null && d.PartnerTitle.ToLower().Contains(term)) ||
                 (d.Organization != null && d.Organization.ToLower().Contains(term)));

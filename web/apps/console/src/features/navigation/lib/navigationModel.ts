@@ -101,7 +101,7 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         badge: (summary) => summary.newServiceRequests,
         badgeTone: 'hot',
       },
-      { id: 'returns', label: 'Повернення', path: '/sales/returns', permissionKey: PermissionKeys.Orders.View, icon: IconReceiptRefund },
+      { id: 'returns', label: 'Повернення', path: '/sales/returns', permissionKey: PermissionKeys.Orders.View, alsoAllowedBy: [PermissionKeys.Accounting.View], icon: IconReceiptRefund },
       { id: 'customers', label: 'Покупці', path: '/sales/customers', permissionKey: PermissionKeys.Customers.View, icon: IconUsers },
       { id: 'outgoing', label: 'Видаткові накладні', path: '/sales/outgoing', permissionKey: PermissionKeys.Accounting.View, icon: IconPackageExport },
     ],
@@ -126,6 +126,7 @@ export const NAV_SECTIONS: readonly NavSection[] = [
     items: [
       { id: 'stock', label: 'Залишки', path: '/warehouse/stock', permissionKey: PermissionKeys.Accounting.View, icon: IconBuildingWarehouse },
       { id: 'incoming', label: 'Прибуткові накладні', path: '/warehouse/incoming', permissionKey: PermissionKeys.Accounting.View, icon: IconPackageImport },
+      { id: 'supplier-returns', label: 'Повернення постачальникам', path: '/warehouse/supplier-returns', permissionKey: PermissionKeys.Accounting.View, icon: IconReceiptRefund },
       { id: 'income', label: 'Оприбуткування', path: '/warehouse/income', permissionKey: PermissionKeys.Accounting.View, icon: IconTransferIn },
       { id: 'write-offs', label: 'Списання', path: '/warehouse/write-offs', permissionKey: PermissionKeys.Accounting.View, icon: IconTrashX },
       { id: 'transfers', label: 'Переміщення', path: '/warehouse/transfers', permissionKey: PermissionKeys.Accounting.View, icon: IconArrowsExchange },
@@ -139,6 +140,8 @@ export const NAV_SECTIONS: readonly NavSection[] = [
     items: [
       { id: 'payments', label: 'Оплати й борги', path: '/finance/payments', permissionKey: PermissionKeys.Accounting.View, icon: IconWallet },
       { id: 'accounts', label: 'Каси й рахунки', path: '/finance/accounts', permissionKey: PermissionKeys.Accounting.View, icon: IconBuildingBank },
+      { id: 'tax-profiles', label: 'Податкові профілі', path: '/finance/tax-profiles', permissionKey: PermissionKeys.Accounting.View, icon: IconFiles },
+      { id: 'tax-income', label: 'Реєстр податкових доходів', path: '/finance/tax-income', permissionKey: PermissionKeys.Accounting.View, icon: IconFiles },
       { id: 'partners', label: 'Контрагенти', path: '/finance/partners', permissionKey: PermissionKeys.Accounting.View, icon: IconUsers },
       { id: 'balances', label: 'Взаєморозрахунки', path: '/finance/balances', permissionKey: PermissionKeys.Accounting.View, icon: IconCreditCard },
       { id: 'documents', label: 'Усі документи', path: '/finance/documents', permissionKey: PermissionKeys.Accounting.View, icon: IconFiles },

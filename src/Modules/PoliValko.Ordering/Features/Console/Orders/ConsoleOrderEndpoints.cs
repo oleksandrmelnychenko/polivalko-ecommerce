@@ -65,6 +65,10 @@ internal static class ConsoleOrderEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
 
+        group.MapGet("/payment-accounts", OrderManualPayments.AccountsAsync)
+            .WithName("ConsoleOrderPaymentAccounts").Produces<List<OrderPaymentAccount>>()
+            .WithSummary("Активні каси та рахунки для оплати або повернення замовлення");
+
         group.MapGet("/{number}/manual-payments", OrderManualPayments.ListAsync)
             .WithName("ConsoleListOrderManualPayments")
             .WithSummary("Зафіксовані ручні оплати (післяплата, готівка, IBAN) за замовленням")

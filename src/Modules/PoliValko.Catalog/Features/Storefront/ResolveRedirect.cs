@@ -20,7 +20,7 @@ internal static class ResolveRedirect
                 .Where(r => r.FromPath == from || r.FromPath == legacyFrom)
                 .OrderByDescending(r => r.FromPath == from)
                 .FirstOrDefaultAsync(ct);
-        var target = RedirectWriter.NormalizePath(redirect?.ToPath);
+        var target = RedirectWriter.NormalizePath(redirect?.ToPath, allowRoot: true);
         return redirect is null || target is null
             ? Problems.NotFound("catalog.redirect_not_found", "Перенаправлення немає")
             : TypedResults.Ok(new RedirectDto(redirect.FromPath, target));

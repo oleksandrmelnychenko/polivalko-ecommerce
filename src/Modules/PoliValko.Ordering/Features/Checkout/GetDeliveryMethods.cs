@@ -16,3 +16,10 @@ internal static class GetDeliveryMethods
             await delivery.GetAsync(ct),
             BankTransferSettingsStore.IsReady(await BankTransferSettingsStore.LoadAsync(db, ct))));
 }
+
+internal sealed class DeliveryCheckout(ICardPayments cards, PoliValkoDbContext db) : IDeliveryCheckout
+{
+    public async Task<bool> HasMethodAsync(DeliveryAvailability availability, CancellationToken ct) =>
+        CheckoutCalculator.DeliveryOptions(await cards.GetOptionsAsync(ct), availability,
+            BankTransferSettingsStore.IsReady(await BankTransferSettingsStore.LoadAsync(db, ct))).Count > 0;
+}

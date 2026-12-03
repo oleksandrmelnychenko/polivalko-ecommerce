@@ -128,12 +128,7 @@ export async function getMerchantFeed() {
   return data;
 }
 
-export async function resolveRedirect(path: string) {
-  "use cache";
-  cacheLife("minutes");
-  cacheTag("redirects");
-  return loaded(await api.GET("/api/v1/redirects/resolve", { params: { query: { path } } }), "перенаправлення")?.to ?? null;
-}
+export { resolveRedirect } from "@/features/seo/server";
 
 export async function getBestsellers(take: number) {
   "use cache";

@@ -21,6 +21,7 @@ export function OrderNoteCard({ order, onSaved }: OrderNoteCardProps) {
   const canEdit = can(PermissionKeys.Orders.ChangeStatus)
   const note = order.internalNote ?? ''
   const [draft, setDraft] = useState<string | null>(null)
+  const [original, setOriginal] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const editing = draft !== null
@@ -33,7 +34,7 @@ export function OrderNoteCard({ order, onSaved }: OrderNoteCardProps) {
     setBusy(true)
     setError(null)
     try {
-      const result = await withCsrf((headers) => saveOrderNote(headers, order.number, value))
+      const result = await withCsrf((headers) => saveOrderNote(headers, order.number, value, original))
       if (result.response.ok) {
         onSaved(result.data ?? { ...order, internalNote: value || null })
         setDraft(null)
@@ -55,7 +56,7 @@ export function OrderNoteCard({ order, onSaved }: OrderNoteCardProps) {
       title="Нотатка для працівників"
       aside={
         canEdit && !editing ? (
-          <Button variant="subtle" size="compact-sm" leftSection={<IconPencil size={14} stroke={1.8} />} onClick={() => setDraft(note)}>
+          <Button variant="subtle" size="compact-sm" leftSection={<IconPencil size={14} stroke={1.8} />} onClick={() => { setOriginal(note); setDraft(note) }}>
             {note ? 'Змінити' : 'Додати'}
           </Button>
         ) : null

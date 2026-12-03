@@ -11,7 +11,7 @@ import { OrderCard, OrderCardBody } from './OrderCard'
 
 const ACTION_LABEL: Partial<Record<OrderStatus, string>> = {
   confirmed: 'Підтвердити замовлення',
-  awaitingPayment: 'Передати на оплату карткою',
+  awaitingPayment: 'Передати на оплату',
   shipped: 'Позначити відправленим',
   readyForPickup: 'Позначити готовим до видачі',
   completed: 'Позначити виконаним',
@@ -27,7 +27,7 @@ const ACTION_HINT: Partial<Record<OrderStatus, string>> = {
 
 function orderRoute(order: ConsoleOrder): OrderStatus[] {
   const start: OrderStatus = order.status === 'awaitingConfirmation' ? 'awaitingConfirmation' : 'new'
-  const payment: OrderStatus[] = order.paymentMethod === 'card' ? ['awaitingPayment', 'paid'] : []
+  const payment: OrderStatus[] = ['card', 'bank_transfer'].includes(order.paymentMethod) ? ['awaitingPayment', 'paid'] : []
   const fulfilment: OrderStatus = order.deliveryMethod === 'pickup' && !order.navkoloShippedAt
     ? 'readyForPickup' : 'shipped'
   return [start, 'confirmed', ...payment, fulfilment, 'completed']
@@ -97,12 +97,6 @@ export function OrderStatusPanel({ order, status }: { order: ConsoleOrder; statu
           </ol>
         )}
 
-        {order.status === 'awaitingPayment' ? (
-          <Text size="xs" c="dimmed" mt="sm">
-            Чекаємо, поки покупець оплатить замовлення. Статус зміниться сам, щойно платіжний провайдер підтвердить оплату.
-          </Text>
-        ) : null}
-
         {nextSteps.length > 0 ? (
           <div className="order-status-next">
             <Textarea
@@ -146,7 +140,9 @@ export function OrderStatusPanel({ order, status }: { order: ConsoleOrder; statu
         ) : null}
 
         <Text size="xs" c="dimmed" mt="sm">
-          Статус оплати змінює лише підтвердження платіжного провайдера.
+          {order.paymentMethod === 'card'
+            ? 'Статус карткової оплати оновлюється після підтвердження банку.'
+            : 'Після отримання коштів зафіксуйте оплату на касу або рахунок у картці замовлення. Повна оплата оновить статус.'}
         </Text>
 
         {error && !cancelShown ? (

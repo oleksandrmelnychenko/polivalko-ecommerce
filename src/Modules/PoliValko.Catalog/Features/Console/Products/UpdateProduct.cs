@@ -23,12 +23,13 @@ internal static class UpdateProduct
         TimeProvider time,
         CancellationToken ct)
     {
-        await using var transaction = request.Accounting is null ? null : await db.Database.BeginTransactionAsync(ct);
-        if (transaction is not null)
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (request.Accounting is not null)
         {
             // Share the manual create path's lock so two edits cannot claim the same SKU.
             await db.Database.ExecuteSqlRawAsync("LOCK TABLE catalog.products IN SHARE ROW EXCLUSIVE MODE", ct);
         }
+        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM catalog.products WHERE id = {id} FOR UPDATE", ct);
         var product = await ConsoleProductQueries.LoadProductAsync(db, id, tracking: true, ct);
         if (product is null)
         {
@@ -41,6 +42,17 @@ internal static class UpdateProduct
         }
 
         var errors = new Dictionary<string, string[]>();
+        if (request.ExpectedStorefront is { } expected)
+        {
+            if (expected.Attributes is null || expected.LabelIds is null)
+                return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["expectedStorefront"] = ["Вкажіть вихідні характеристики та мітки товару."] });
+
+            var labels = await db.Set<ProductLabelLink>().Where(link => link.ProductId == id).Select(link => link.LabelId).ToListAsync(ct);
+            var merged = StorefrontChanges.Merge(request, expected, product, labels);
+            if (merged is null)
+                return TypedResults.Problem(statusCode: 409, detail: "Інший працівник змінив ті самі поля товару. Оновіть картку та перевірте актуальні значення.");
+            request = merged;
+        }
         var original = new ProductAccountingFields(product.Sku, product.Name, product.NavkoloGroupRef, product.VariantGroup, product.VariantLabel);
         if (request.Accounting is { } edit)
         {
@@ -137,7 +149,7 @@ internal static class UpdateProduct
             labelIds,
         });
         await db.SaveChangesAsync(ct);
-        if (transaction is not null) await transaction.CommitAsync(ct);
+        await transaction.CommitAsync(ct);
         var tags = oldSlug == slug ? ConsoleProductQueries.ProductTags : [.. ConsoleProductQueries.ProductTags, StorefrontTags.Redirects];
         await storefront.InvalidateAsync(tags, ct);
 

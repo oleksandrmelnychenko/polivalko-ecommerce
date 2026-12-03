@@ -162,9 +162,10 @@ internal sealed class OrderPayments(PoliValkoDbContext db, ICatalogReservations 
             .AsSplitQuery()
             .SingleAsync(o => o.Id == orderId, ct);
         var items = order.Items.ToDictionary(i => i.ProductId);
-        var remaining = ConsoleOrderMapping.Refundable(order).Select(r => (Item: items[r.ProductId], r.Quantity)).ToList();
+        var available = await ConsoleOrderMapping.RefundLimitAsync(db, order, ct);
+        var remaining = ConsoleOrderMapping.Refundable(order, available).Select(r => (Item: items[r.ProductId], r.Quantity)).ToList();
         var value = remaining.Sum(r => r.Item.UnitPrice * r.Quantity);
-        if (remaining.Count == 0 || amount < value)
+        if (remaining.Count == 0 || amount < value || value > available)
         {
             return null;
         }

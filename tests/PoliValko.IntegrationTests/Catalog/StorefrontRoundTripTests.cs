@@ -3,8 +3,13 @@ using PoliValko.Catalog.Domain;
 
 namespace PoliValko.IntegrationTests;
 
+// Both SQL budgets and preview comparisons read the shared catalog twice and require it to stay unchanged.
+[CollectionDefinition(nameof(StableStorefrontCatalog), DisableParallelization = true)]
+public sealed class StableStorefrontCatalog { }
+
 // A storefront page that misses its cache asks the API, and every SQL command the API sends then is a round trip to
 // a database a network hop away. The ceilings keep those round trips from creeping back one by one.
+[Collection(nameof(StableStorefrontCatalog))]
 public sealed class StorefrontRoundTripTests(ApiFactory api)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;

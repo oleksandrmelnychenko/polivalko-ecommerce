@@ -6,7 +6,7 @@ from statistics import mean, median
 from .learning import lag_regression
 from .register import unit_label
 
-VERSION = "weekly-5"
+VERSION = "weekly-8"
 WEEKS = 156
 YEAR = 52
 # A product that was out of stock is forecast from its sales before the gap, but no further back than this.

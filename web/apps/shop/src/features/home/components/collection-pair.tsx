@@ -15,23 +15,24 @@ function flattenCategories(categories: CategoryNode[]): CategoryNode[] {
 
 export async function CollectionPairs() {
   await connection();
-  const [bestsellers, categories, result] = await Promise.all([
+  const [bestsellers, categories, result, collections] = await Promise.all([
     getBestsellers(5).catch(() => null),
     getCategoryTree().catch(() => []),
     searchProducts({ inStock: true, pageSize: 48 }).catch(() => null),
+    getCollections().catch(() => []),
   ]);
   const popular = bestsellers?.items.map(item => item.product) ?? [];
   const ranked = result?.items ?? [];
   const recommended = ranked.filter(product => product.inStock).slice(0, 5);
-  if (recommended.length < 5) {
-    const collections = await getCollections().catch(() => []);
-    for (const product of [...collections.flatMap(collection => collection.items), ...popular]) {
+  const curated = collections.filter(collection => collection.items.length > 0);
+  if (!curated.length && recommended.length < 5) {
+    for (const product of popular) {
       if (product.inStock && !recommended.some(item => item.id === product.id)) recommended.push(product);
       if (recommended.length === 5) break;
     }
   }
   const byId = new Map(flattenCategories(categories).map(category => [category.id, category]));
-  const shown = new Set(recommended.map(product => product.id));
+  const shown = new Set((curated.length ? curated.flatMap(collection => collection.items) : recommended).map(product => product.id));
   const remaining = ranked.filter(product => !shown.has(product.id));
   const sections = [...new Set(remaining.map(product => product.categoryId))].flatMap(id => {
     const category = byId.get(id);
@@ -41,7 +42,12 @@ export async function CollectionPairs() {
 
   return <>
     {popular.length > 0 && <section className="mobile-bestsellers container" aria-labelledby="mobile-bestsellers-title"><header><h2 id="mobile-bestsellers-title">Топ продажів</h2><Link href="/catalog">Усі ›</Link></header><ul>{popular.slice(0, 5).map((product) => <li key={product.id}><Link href={`/product/${product.slug}`}>{product.imageUrl ? <img src={thumb(product.imageUrl, 250)} alt={product.name} width={150} height={150} loading="lazy" decoding="async" /> : <small className="mobile-bestsellers__no-photo">Фото відсутнє</small>}<span>{product.name}</span><strong>{hasPrice(product.price) ? formatMoney(product.price) : PRICE_ON_REQUEST}</strong></Link></li>)}</ul></section>}
-    {recommended.length > 0 && <HomeSection id="collection-title" title="Рекомендуємо зараз" className="home-recommendations" more={{ href: "/catalog", label: "Увесь каталог" }}>
+    {curated.map(collection => (
+      <HomeSection key={collection.code} id={`collection-${collection.code}`} title={collection.title} className="home-recommendations home-curated" more={{ href: "/catalog", label: "Увесь каталог" }}>
+        <ProductTiles products={collection.items} />
+      </HomeSection>
+    ))}
+    {!curated.length && recommended.length > 0 && <HomeSection id="collection-title" title="Рекомендуємо зараз" className="home-recommendations" more={{ href: "/catalog", label: "Увесь каталог" }}>
       <ProductTiles products={recommended} />
     </HomeSection>}
     {sections.map(({ category, items }, i) => <CategoryFeature key={category.id} category={category} products={items} reverse={i % 2 === 1} />)}

@@ -9,7 +9,8 @@ namespace PoliValko.Console.Features.Accounting;
 public sealed record NewPartner(Guid Id, string Title, string Kind);
 public sealed record NewLine(Guid ProductId, decimal Quantity, decimal Price);
 public sealed record NewDraft(Guid Id, Guid PartnerId, string Kind, string Number, DateOnly Day,
-    string OrganizationId, string StoreId, List<NewLine>? Lines);
+    string OrganizationId, string StoreId, List<NewLine>? Lines,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool AwaitingSupplierInvoice = false);
 public sealed record DraftChange(string Revision, NewDraft Draft);
 internal sealed record ProductReference(Guid Id, string Name, string Sku);
 public sealed record RegisterReference(string Id, string Title);
@@ -278,11 +279,13 @@ internal static class AccountingEntry
             ? Task.FromResult(Invalid("Невідома версія чернетки."))
             : SaveDraft(change.Draft, change.Revision, db, audit, ct);
 
-    internal static async Task<IResult> DeleteDraft(Guid id, PoliValkoDbContext db, IAuditLog audit, CancellationToken ct)
+    private sealed record DraftForDeletion(string Status, string Kind, decimal Total, string? Revision);
+
+    internal static async Task<IResult> DeleteDraft(Guid id, string? expectedRevision, PoliValkoDbContext db, IAuditLog audit, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var invoice = (await db.Database.SqlQuery<NativeInvoice>($"""
-            SELECT id,status,kind,day,total,native_org_id AS org_id,native_store_id AS store_id
+        var invoice = (await db.Database.SqlQuery<DraftForDeletion>($"""
+            SELECT status,kind,total,md5((details->'request')::text) AS revision
             FROM accounting.documents
             WHERE id={id} AND source_account='polivalko-native' AND native_partner_id IS NOT NULL
               AND ((entity_type='invoice' AND kind IN ('in','out')) OR (entity_type='customerReturn' AND kind='customerReturn'))
@@ -291,6 +294,9 @@ internal static class AccountingEntry
         if (invoice is null) return Results.NotFound();
         if (invoice.Status != "draft")
             return Results.Problem(detail: "Видалити можна лише чернетку.", statusCode: StatusCodes.Status409Conflict);
+        if (expectedRevision != null && expectedRevision != invoice.Revision)
+            return Results.Problem(detail: "Чернетку змінили. Закрийте підтвердження й перегляньте актуальні позиції перед видаленням.",
+                statusCode: StatusCodes.Status409Conflict);
         var hasOffer = await db.Database.SqlQuery<int>($"""
             SELECT 1 AS "Value" FROM accounting.recommendation_offers WHERE invoice_id={id}
             """).AnyAsync(ct);
@@ -315,7 +321,7 @@ internal static class AccountingEntry
 
     internal static async Task<IResult> SaveDraftInTransaction(NewDraft input, string? revision, PoliValkoDbContext db, IAuditLog audit, CancellationToken ct)
     {
-        if (input.Id == Guid.Empty || input.Kind is not ("in" or "out" or "customerReturn") || string.IsNullOrWhiteSpace(input.Number) ||
+        if (input.Id == Guid.Empty || (input.AwaitingSupplierInvoice && input.Kind != "in") || input.Kind is not ("in" or "out" or "customerReturn") || string.IsNullOrWhiteSpace(input.Number) ||
             input.Number.Length > 80 || input.Day == default || input.Lines is not { Count: > 0 and <= 250 } lines ||
             lines.Any(l => l == null || l.Quantity is <= 0 or > 1000000 || decimal.Round(l.Quantity, 3) != l.Quantity ||
                 l.Price is < 0 or > 100000000 || decimal.Round(l.Price, 2) != l.Price))

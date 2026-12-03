@@ -37,13 +37,14 @@ internal static class CreateRefund
             return ConsoleOrderMapping.NotFound(number);
         }
 
-        if (ConsoleOrderMapping.RefundMethodFor(order) is not { } method)
+        var available = await ConsoleOrderMapping.RefundLimitAsync(db, order, ct);
+        if (ConsoleOrderMapping.RefundMethodFor(order, available) is not { } method)
         {
             return Problems.Create(
                 StatusCodes.Status409Conflict,
                 "ordering.refund_not_available",
                 "Повернення недоступне",
-                "Повернути можна оплачене онлайн замовлення або виконане замовлення з оплатою під час отримання.");
+                "Перевірте підтверджену оплату та залишок доступних до повернення коштів.");
         }
 
         var errors = new Dictionary<string, string[]>();
@@ -53,7 +54,7 @@ internal static class CreateRefund
             errors["reason"] = ["Вкажіть причину повернення (до 500 символів)."];
         }
 
-        var refundable = ConsoleOrderMapping.Refundable(order).ToDictionary(r => r.ProductId, r => r.Quantity);
+        var refundable = ConsoleOrderMapping.Refundable(order, available).ToDictionary(r => r.ProductId, r => r.Quantity);
         var requested = request.Lines ?? [];
         var lines = requested.Where(l => l is not null && l.Quantity != 0).ToList();
         if (lines.Count == 0)
@@ -79,13 +80,18 @@ internal static class CreateRefund
             var item = order.Items.Single(i => i.ProductId == l.ProductId);
             return new OrderRefundLine { Id = Guid.CreateVersion7(now), RefundId = refundId, OrderItemId = item.Id, Quantity = l.Quantity, Amount = item.UnitPrice * l.Quantity };
         }).ToList();
+        var amount = refundLines.Sum(l => l.Amount);
+        if (amount > available)
+            return Problems.Create(StatusCodes.Status409Conflict, "ordering.refund_limit", "Сума перевищує доступний залишок",
+                "Перевірте суму підтверджених оплат і попередніх повернень.");
+
         var refund = new OrderRefund
         {
             Id = refundId,
             OrderId = order.Id,
             Method = method,
             Status = RefundStatus.Pending,
-            Amount = refundLines.Sum(l => l.Amount),
+            Amount = amount,
             Reason = reason!,
             RequestedBy = user.StaffName(),
             ReturnToStock = request.ReturnToStock,
@@ -102,19 +108,42 @@ internal static class CreateRefund
         }
         else
         {
-            if (request.AccountId is Guid accountId)
+            if (request.AccountId is not Guid accountId)
+                return TypedResults.ValidationProblem(new Dictionary<string,string[]> { ["accountId"] = ["Оберіть касу або рахунок для повернення."] });
+            var refundDay = request.PaymentDay ?? DateOnly.FromDateTime(PoliValko.SharedKernel.KyivTime.ToLocal(now).DateTime);
+            var owners = await db.Database.SqlQuery<Guid>($"""
+                SELECT org_id AS "Value" FROM accounting.money_accounts
+                WHERE id = {accountId} AND NOT is_archived AND opening_day <= {refundDay} FOR SHARE
+                """).ToListAsync(ct);
+            if (owners.Count == 0)
             {
-                var accValid = await db.Database.SqlQuery<int>($"""
-                    SELECT 1 AS "Value" FROM accounting.money_accounts
-                    WHERE id = {accountId} AND NOT is_archived
-                    """).AnyAsync(ct);
-                if (!accValid)
-                {
-                    return Problems.Create(StatusCodes.Status409Conflict, "ordering.invalid_account",
-                        "Обрану касу або рахунок не знайдено", "Оберіть активну касу чи банківський рахунок.");
-                }
+                return Problems.Create(StatusCodes.Status409Conflict, "ordering.invalid_account",
+                    "Обрану касу або рахунок не знайдено", "Оберіть активну касу чи банківський рахунок.");
             }
 
+            // An order can have receipts for several owners. A backdated payout must
+            // leave enough of this owner's receipts to cover any later booked refunds.
+            if (await db.Database.SqlQuery<int>($"""
+                SELECT 1 AS "Value" FROM ordering.order_manual_payments WHERE order_id={order.Id}
+                """).AnyAsync(ct))
+            {
+                var orgId = owners.Single();
+                var capacity = await db.Database.SqlQuery<decimal>($"""
+                    WITH daily AS (
+                        SELECT greatest(t.day,{refundDay}) AS day,sum(t.amount) AS change
+                        FROM accounting.money_transactions t JOIN accounting.money_accounts a ON a.id=t.account_id
+                        WHERE t.order_id={order.Id} AND a.org_id={orgId} AND t.kind IN ('order_payment','order_refund')
+                        GROUP BY 1
+                    ), balances AS (
+                        SELECT sum(coalesce(d.change,0)) OVER (ORDER BY dates.day) AS available
+                        FROM (SELECT {refundDay}::date AS day UNION SELECT day FROM daily) dates
+                        LEFT JOIN daily d ON d.day=dates.day
+                    ) SELECT min(available) AS "Value" FROM balances
+                    """).SingleAsync(ct);
+                if (amount > capacity)
+                    return Problems.Create(StatusCodes.Status409Conflict, "ordering.refund_owner_balance",
+                        "Недостатньо оплат цього одержувача", "Звірте ФОП, дату виплати й оплати за цим замовленням.");
+            }
             order.ApplySucceededRefund(refund, now);
             outbox.Enqueue(new FiscalReceiptRequested(order.Id, FiscalTrigger.Refund, refund.Id));
             await reservations.ApplyRefundAsync(
@@ -122,17 +151,13 @@ internal static class CreateRefund
                 lines.ToDictionary(l => l.ProductId, l => l.Quantity),
                 request.ReturnToStock,
                 ct);
-            if (request.AccountId is Guid accId)
-            {
-                var refundDay = DateOnly.FromDateTime(PoliValko.SharedKernel.KyivTime.ToLocal(now).DateTime);
-                var txId = Guid.CreateVersion7(now);
-                var refText = $"Повернення за замовленням {order.Number}";
-                await db.Database.ExecuteSqlAsync($"""
-                    INSERT INTO accounting.money_transactions(id, account_id, day, kind, amount, category, reference, note, order_id, order_refund_id, created_by)
-                    VALUES ({txId}, {accId}, {refundDay}, 'order_refund', {-refund.Amount}, 'Повернення покупцю', {refText}, {reason}, {order.Id}, {refund.Id}, {user.StaffName()})
-                    ON CONFLICT (order_refund_id) WHERE order_refund_id IS NOT NULL DO NOTHING
-                    """, ct);
-            }
+            var txId = Guid.CreateVersion7(now);
+            var refText = $"Повернення за замовленням {order.Number}";
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO accounting.money_transactions(id, account_id, day, kind, amount, category, reference, note, order_id, order_refund_id, created_by)
+                VALUES ({txId}, {accountId}, {refundDay}, 'order_refund', {-refund.Amount}, 'Повернення покупцю', {refText}, {reason}, {order.Id}, {refund.Id}, {user.StaffName()})
+                ON CONFLICT (order_refund_id) WHERE order_refund_id IS NOT NULL DO NOTHING
+                """, ct);
         }
 
         audit.Record("order.refund_created", "Order", order.Number, new { refund.Id, method, amount = refund.Amount, reason, lines = lines.Count, returnToStock = request.ReturnToStock });
@@ -146,6 +171,6 @@ internal static class CreateRefund
             return Problems.Create(StatusCodes.Status409Conflict, "ordering.concurrent_update", "Замовлення щойно змінилося", "Оновіть картку замовлення.");
         }
 
-        return TypedResults.Ok(ConsoleOrderMapping.ToDto(order));
+        return TypedResults.Ok(await ConsoleOrderMapping.ToDtoAsync(db, order, ct));
     }
 }

@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.EntityFrameworkCore;
+using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Web;
 using PoliValko.Ordering.Contracts;
 using PoliValko.Ordering.Domain;
@@ -9,11 +11,24 @@ namespace PoliValko.Ordering.Features.Console.Orders;
 
 internal static class ConsoleOrderMapping
 {
-    public static RefundMethod? RefundMethodFor(Order order) => order switch
+    public static async Task<decimal> RefundLimitAsync(PoliValkoDbContext db, Order order, CancellationToken ct)
+    {
+        var received = order.PaymentMethod == PaymentMethod.BankTransfer
+            ? await db.Database.SqlQuery<decimal>($"""
+                SELECT coalesce(sum(amount),0) AS "Value" FROM ordering.order_manual_payments WHERE order_id={order.Id}
+                """).SingleAsync(ct)
+            : order.Total;
+        var completed = Math.Max(order.RefundedAmount, order.Refunds.Where(r => r.Status == RefundStatus.Succeeded).Sum(r => r.Amount));
+        var pending = order.Refunds.Where(r => r.Status == RefundStatus.Pending).Sum(r => r.Amount);
+        return Math.Max(0m, Math.Min(order.Total, received) - completed - pending);
+    }
+
+    public static RefundMethod? RefundMethodFor(Order order, decimal available) => available <= 0 ? null : order switch
     {
         { PaymentMethod: PaymentMethod.Card, PaymentStatus: PaymentStatus.Succeeded or PaymentStatus.PartiallyRefunded } => RefundMethod.Provider,
-        { PaymentMethod: PaymentMethod.BankTransfer, PaymentStatus: PaymentStatus.Succeeded or PaymentStatus.PartiallyRefunded } => RefundMethod.Manual,
-        { PaymentMethod: not PaymentMethod.Card, Status: OrderStatus.Completed } => RefundMethod.Manual,
+        // For IBAN orders, available is the amount actually received less previous refunds.
+        { PaymentMethod: PaymentMethod.BankTransfer } => RefundMethod.Manual,
+        { PaymentMethod: PaymentMethod.BankTransfer or PaymentMethod.CashOnDelivery or PaymentMethod.PayOnPickup, Status: OrderStatus.Completed } => RefundMethod.Manual,
         _ => null,
     };
 
@@ -23,7 +38,7 @@ internal static class ConsoleOrderMapping
         && order.Refunds.Count == 0
         && order.NavkoloShippedAt is null;
 
-    public static IEnumerable<RefundableItemDto> Refundable(Order order)
+    public static IEnumerable<RefundableItemDto> Refundable(Order order, decimal available)
     {
         var returned = order.Refunds
             .Where(r => r.Status != RefundStatus.Failed)
@@ -31,14 +46,16 @@ internal static class ConsoleOrderMapping
             .GroupBy(l => l.OrderItemId)
             .ToDictionary(g => g.Key, g => g.Sum(l => l.Quantity));
         return order.Items
-            .Select(i => new RefundableItemDto(i.ProductId, i.Quantity - returned.GetValueOrDefault(i.Id)))
+            .Select(i => new RefundableItemDto(i.ProductId, (int)Math.Min(i.Quantity - returned.GetValueOrDefault(i.Id),
+                i.UnitPrice > 0 ? decimal.Floor(available / i.UnitPrice) : i.Quantity)))
             .Where(r => r.Quantity > 0);
     }
 
-    public static ConsoleOrderDto ToDto(Order order)
+    public static async Task<ConsoleOrderDto> ToDtoAsync(PoliValkoDbContext db, Order order, CancellationToken ct)
     {
         var items = order.Items.ToDictionary(i => i.Id);
-        var method = RefundMethodFor(order);
+        var available = await RefundLimitAsync(db, order, ct);
+        var method = RefundMethodFor(order, available);
         return new ConsoleOrderDto(
             order.Number,
             order.CreatedAt,
@@ -81,9 +98,9 @@ internal static class ConsoleOrderMapping
                     l.Quantity,
                     MoneyDto.Hryvnia(l.Amount))).ToList())).ToList(),
             method,
-            method is null ? [] : Refundable(order).ToList(),
+            method is null ? [] : Refundable(order, available).ToList(),
             order.InternalNote,
-            order.CustomerId, order.NavkoloCancellationRequestedAt, order.NavkoloCancellationSynchronizedAt, order.NavkoloShippedAt, order.NavkoloCancelledAt, order.RecipientName, order.RecipientPhone, order.NoCallback, CanEditItems(order));
+            order.CustomerId, order.NavkoloCancellationRequestedAt, order.NavkoloCancellationSynchronizedAt, order.NavkoloShippedAt, order.NavkoloCancelledAt, order.RecipientName, order.RecipientPhone, order.NoCallback, CanEditItems(order), MoneyDto.Hryvnia(method is null ? 0 : available));
     }
 
     public static ProblemHttpResult NotFound(string number) =>

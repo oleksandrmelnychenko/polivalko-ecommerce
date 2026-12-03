@@ -207,6 +207,7 @@ function GatewaysForm({
   const [ibanRecipient, setIbanRecipient] = useState(bankTransfer.recipientName ?? '')
   const [ibanTaxId, setIbanTaxId] = useState(bankTransfer.taxId ?? '')
   const [ibanCode, setIbanCode] = useState(bankTransfer.iban ?? '')
+  const [ibanError, setIbanError] = useState<string>()
   const [ibanBank, setIbanBank] = useState(bankTransfer.bankName ?? '')
   const [ibanPurpose, setIbanPurpose] = useState(bankTransfer.purposeTemplate ?? 'Оплата замовлення №{number}')
   const [cashEnabled, setCashEnabled] = useState(fiscal.enabled)
@@ -249,7 +250,12 @@ function GatewaysForm({
         purposeTemplate: ibanPurpose.trim() || null,
       }),
     )
-    if (!result.data) return Object.values(fieldErrors(result.error)).join(' ') || problemMessage(result.error, 'Реквізити IBAN не збережено.')
+    if (!result.data) {
+      const errors = fieldErrors(result.error)
+      setIbanError(errors.iban)
+      return Object.values(errors).join(' ') || problemMessage(result.error, 'Реквізити IBAN не збережено.')
+    }
+    setIbanError(undefined)
     onBankTransferSaved(result.data)
     setIbanRecipient(result.data.recipientName ?? '')
     setIbanTaxId(result.data.taxId ?? '')
@@ -664,12 +670,13 @@ function GatewaysForm({
                     />
                     <TextInput
                       label="Рахунок IBAN"
+                      error={ibanError}
                       placeholder="UA000000000000000000000000000"
                       required={ibanEnabled}
                       maxLength={40}
                       disabled={!!busy}
                       value={ibanCode}
-                      onChange={(e) => setIbanCode(e.currentTarget.value)}
+                      onChange={(e) => { setIbanCode(e.currentTarget.value); setIbanError(undefined) }}
                     />
                     <TextInput
                       label="Назва банку (необов’язково)"

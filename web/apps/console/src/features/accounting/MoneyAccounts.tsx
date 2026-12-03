@@ -18,13 +18,15 @@ import { problemMessage } from '@/shared/api/problem'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { FilterBar } from '@/shared/ui/FilterBar'
 import { MetricLabel } from '@/shared/ui/MetricCard'
-import { notifySuccess } from '@/shared/ui/notify'
+import { notifyInfo, notifySuccess } from '@/shared/ui/notify'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { TableChip } from '@/shared/ui/TableChip'
 import { Grid } from './RegisterTable'
-import { money, remove, save, useRegister, type Page, type Ref } from './api'
+import { UnallocatedMoney } from './UnallocatedMoney'
+import { PayoutStatements } from './PayoutStatements'
+import { money, remove, save, txKindLabels, useRegister, type Page, type Ref } from './api'
 
 export type MoneyAccountRow = {
   id: string
@@ -37,6 +39,7 @@ export type MoneyAccountRow = {
   openingBalance: string
   openingDay: string
   balance: string
+  inTransit: string
   isArchived: boolean
   transactionCount: number
 }
@@ -49,6 +52,7 @@ export type MoneyTransactionRow = {
   orgId: string
   organization: string
   day: string
+  valueDay: string | null
   kind: string
   amount: string
   category: string | null
@@ -60,16 +64,6 @@ export type MoneyTransactionRow = {
   createdBy: string
   createdAt: string
   canDelete: boolean
-}
-
-const txKindLabels: Record<string, string> = {
-  income: 'Внесення',
-  expense: 'Витрата',
-  transfer_in: 'Переказ (вхідний)',
-  transfer_out: 'Переказ (вихідний)',
-  invoice_payment: 'Оплата документа',
-  order_payment: 'Оплата замовлення',
-  order_refund: 'Повернення замовлення',
 }
 
 function todayKyiv() {
@@ -93,9 +87,24 @@ export function MoneyAccountsPage() {
   const [busyDelete, setBusyDelete] = useState(false)
   const [deleteError, setDeleteError] = useState('')
 
-  const accountsQuery = useRegister<MoneyAccountRow[]>('accounts?includeArchived=' + (showArchived ? 'true' : 'false'))
+  const accountsQuery = useRegister<MoneyAccountRow[]>('accounts?includeArchived=true')
+  const balanceDay = params.get('asOf') ?? ''
+  const historical = useRegister<MoneyAccountRow[]>('accounts?includeArchived=true&asOf=' + balanceDay, Boolean(balanceDay))
+  const balances = balanceDay ? historical : accountsQuery
+  const balanceAccounts = useMemo(() => balances.data ?? [], [balances.data])
   const accounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data])
   const activeAccounts = useMemo(() => accounts.filter((a) => !a.isArchived), [accounts])
+  const transferAccounts = useMemo(() => {
+    const groups = new Map<string, MoneyAccountRow[]>()
+    for (const account of activeAccounts) {
+      const key = account.orgId + '/' + account.currency
+      const group = groups.get(key)
+      if (group) group.push(account)
+      else groups.set(key, [account])
+    }
+    return Array.from(groups.values()).filter((group) => group.length > 1).flat()
+  }, [activeAccounts])
+  const displayedAccounts = showArchived ? balanceAccounts : balanceAccounts.filter(a => !a.isArchived)
 
   const page = Math.max(1, Number(params.get('page')) || 1)
   const txFilter = new URLSearchParams()
@@ -106,17 +115,20 @@ export function MoneyAccountsPage() {
   txFilter.set('page', String(page))
   const txQuery = useRegister<Page<MoneyTransactionRow>>('money-transactions?' + txFilter)
 
-  const cashTotal = useMemo(() => sumMoney(activeAccounts.filter((a) => a.kind === 'cash').map((a) => a.balance)), [activeAccounts])
-  const bankTotal = useMemo(() => sumMoney(activeAccounts.filter((a) => a.kind === 'bank').map((a) => a.balance)), [activeAccounts])
-  const grandTotal = useMemo(() => sumMoney(activeAccounts.map((a) => a.balance)), [activeAccounts])
+  const cashTotal = useMemo(() => sumMoney(balanceAccounts.filter((a) => a.kind === 'cash').map((a) => a.balance)), [balanceAccounts])
+  const bankTotal = useMemo(() => sumMoney(balanceAccounts.filter((a) => a.kind === 'bank').map((a) => a.balance)), [balanceAccounts])
+  const grandTotal = useMemo(() => sumMoney(balanceAccounts.flatMap((a) => [a.balance, a.inTransit])), [balanceAccounts])
+  const inTransit = useMemo(() => sumMoney(balanceAccounts.map(a => a.inTransit)), [balanceAccounts])
+  const balanceText = (amount: string) => balances.status === 'ready' ? money(amount, 'UAH') : balances.status === 'loading' ? 'Завантаження…' : 'Недоступно'
 
   function reloadAll() {
     accountsQuery.reload()
+    if (balanceDay) historical.reload()
     txQuery.reload()
   }
 
   function updateFilter(key: string, value: string) {
-    const next = new URLSearchParams(params)
+    const next = new URLSearchParams(window.location.search)
     next.delete('page')
     if (value) next.set(key, value)
     else next.delete(key)
@@ -130,6 +142,12 @@ export function MoneyAccountsPage() {
     try {
       const result = await remove('money-transactions/' + deletingTx.id)
       if (!result.response.ok) {
+        if (result.response.status === 404) {
+          notifyInfo('Операцію вже прибрано з журналу. Залишки оновлено.')
+          setDeletingTx(null)
+          reloadAll()
+          return
+        }
         setDeleteError(problemMessage(result.error, 'Не вдалося сторнувати операцію.'))
         return
       }
@@ -153,7 +171,9 @@ export function MoneyAccountsPage() {
         title="Каси й рахунки"
         actions={
           <Group gap="xs" wrap="wrap">
-            {canPay && activeAccounts.length >= 2 && (
+            {accounts.some(a => a.kind === 'bank' && a.currency === 'UAH') &&
+              <PayoutStatements accounts={accounts} canImport={canPay} onImported={reloadAll} />}
+            {canPay && transferAccounts.length > 0 && (
               <Button radius="xl" variant="default" leftSection={<IconArrowsLeftRight size={16} />} onClick={() => setCreatingTransfer(true)}>
                 Переказ / інкасація
               </Button>
@@ -172,25 +192,31 @@ export function MoneyAccountsPage() {
         }
       />
 
+      <TextInput type="date" label="Залишки на кінець дня" w={210} value={balanceDay}
+        onChange={(e) => updateFilter('asOf', e.currentTarget.value)} />
       <div className="work-queues" role="region" aria-label="Залишки грошових коштів">
         <div className="metric-tile">
           <MetricLabel icon={IconBuildingBank}>На банківських рахунках</MetricLabel>
-          <strong>{money(bankTotal, 'UAH')}</strong>
+          <strong>{balanceText(bankTotal)}</strong>
         </div>
         <div className="metric-tile">
           <MetricLabel icon={IconCash}>У касах (готівка)</MetricLabel>
-          <strong>{money(cashTotal, 'UAH')}</strong>
+          <strong>{balanceText(cashTotal)}</strong>
+        </div>
+        <div className="metric-tile">
+          <MetricLabel icon={IconArrowsLeftRight}>У дорозі в еквайра</MetricLabel>
+          <strong>{balanceText(inTransit)}</strong>
         </div>
         <div className="metric-tile">
           <MetricLabel icon={IconArrowsLeftRight}>Усього коштів</MetricLabel>
-          <strong>{money(grandTotal, 'UAH')}</strong>
+          <strong>{balanceText(grandTotal)}</strong>
         </div>
       </div>
 
       <section className="ledger-card">
         <header className="ledger-card-head">
           <h2>
-            <MetricLabel icon={IconBuildingBank}>Активні каси та рахунки</MetricLabel>
+            <MetricLabel icon={IconBuildingBank}>{showArchived ? 'Каси та рахунки' : 'Активні каси та рахунки'}</MetricLabel>
           </h2>
           <Switch
             size="xs"
@@ -199,12 +225,12 @@ export function MoneyAccountsPage() {
             onChange={(e) => setShowArchived(e.currentTarget.checked)}
           />
         </header>
-        {accountsQuery.status !== 'ready' ? (
-          <PageState kind={accountsQuery.status} onRetry={accountsQuery.reload} />
-        ) : accounts.length === 0 ? (
+        {balances.status !== 'ready' ? (
+          <PageState kind={balances.status} onRetry={balances.reload} />
+        ) : displayedAccounts.length === 0 ? (
           <PageState
             kind="empty"
-            title="Ще не створено жодної каси чи банківського рахунку"
+            title={accounts.length ? 'Активних кас і рахунків немає' : 'Ще не створено жодної каси чи банківського рахунку'}
             description="Додайте основну касу або рахунок ФОП, щоб оплати накладних і замовлень автоматично змінювали баланс коштів."
             action={
               canEdit ? (
@@ -215,8 +241,8 @@ export function MoneyAccountsPage() {
             }
           />
         ) : (
-          <Grid columns={['Назва', 'Тип', 'Організація', 'IBAN', 'Початковий залишок', 'Поточний баланс', ...(canEdit ? ['Дії'] : [])]}>
-            {accounts.map((acc) => (
+          <Grid columns={['Назва', 'Тип', 'Організація', 'IBAN', 'Початковий залишок', 'Залишок', 'У дорозі', ...(canEdit ? ['Дії'] : [])]}>
+            {displayedAccounts.map((acc) => (
               <Table.Tr key={acc.id} style={acc.isArchived ? { opacity: 0.6 } : undefined}>
                 <Table.Td>
                   <Group gap="xs">
@@ -234,11 +260,12 @@ export function MoneyAccountsPage() {
                   {money(acc.openingBalance, acc.currency)}
                   <Text size="xs" c="dimmed">на {acc.openingDay}</Text>
                 </Table.Td>
-                <Table.Td data-label="Поточний баланс" className="register-money">
+                <Table.Td data-label="Залишок" className="register-money">
                   <Text fw={700} c={Number(acc.balance) < 0 ? 'red' : undefined}>
                     {money(acc.balance, acc.currency)}
                   </Text>
                 </Table.Td>
+                <Table.Td data-label="У дорозі" className="register-money">{money(acc.inTransit, acc.currency)}</Table.Td>
                 {canEdit && (
                   <Table.Td data-label="Дії">
                     <Button size="compact-xs" variant="default" leftSection={<IconPencil size={13} />} onClick={() => setEditingAccount(acc)}>
@@ -251,6 +278,8 @@ export function MoneyAccountsPage() {
           </Grid>
         )}
       </section>
+
+      <UnallocatedMoney accounts={activeAccounts} onAllocated={reloadAll} />
 
       <section className="ledger-card">
         <header className="ledger-card-head">
@@ -269,7 +298,7 @@ export function MoneyAccountsPage() {
               totalPages={txQuery.data && Math.ceil(txQuery.data.total / 50)}
               isLoading={txQuery.isFetching}
               onPageChange={(p) => {
-                const next = new URLSearchParams(params)
+                const next = new URLSearchParams(window.location.search)
                 next.set('page', String(p))
                 setParams(next, { replace: true })
               }}
@@ -330,7 +359,9 @@ export function MoneyAccountsPage() {
               const inflow = Number(tx.amount) >= 0
               return (
                 <Table.Tr key={tx.id}>
-                  <Table.Td data-label="Дата">{tx.day}</Table.Td>
+                  <Table.Td data-label="Дата">{tx.day}
+                    {tx.valueDay !== tx.day && <Text size="xs" c="dimmed">{tx.valueDay ? `За випискою ${tx.valueDay}` : 'У дорозі в еквайра'}</Text>}
+                  </Table.Td>
                   <Table.Td data-label="Каса / рахунок">
                     <Text size="sm" fw={500}>{tx.accountTitle}</Text>
                     <Text size="xs" c="dimmed">{tx.organization}</Text>
@@ -408,7 +439,7 @@ export function MoneyAccountsPage() {
       )}
       {creatingTransfer && (
         <TransferModal
-          accounts={activeAccounts}
+          accounts={transferAccounts}
           close={() => setCreatingTransfer(false)}
           saved={() => {
             setCreatingTransfer(false)
@@ -694,19 +725,20 @@ function TransferModal({ accounts, close, saved }: { accounts: MoneyAccountRow[]
   const [error, setError] = useState('')
 
   const fromAcc = accounts.find((a) => a.id === fromAccountId)
-  const toAcc = accounts.find((a) => a.id === toAccountId)
+  const destinations = accounts.filter((a) => a.orgId === fromAcc?.orgId && a.currency === fromAcc.currency && a.id !== fromAcc.id)
+  const toAcc = destinations.find((a) => a.id === toAccountId)
   const minDay = [fromAcc?.openingDay, toAcc?.openingDay].filter(Boolean).sort().at(-1)
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
-    if (busy || !fromAccountId || !toAccountId || fromAccountId === toAccountId) return
+    if (busy || !fromAcc || !toAcc) return
     setBusy(true)
     setError('')
     try {
       const result = await save('money-transfers', {
         id,
-        fromAccountId,
-        toAccountId,
+        fromAccountId: fromAcc.id,
+        toAccountId: toAcc.id,
         day,
         amount,
         reference,
@@ -734,16 +766,19 @@ function TransferModal({ accounts, close, saved }: { accounts: MoneyAccountRow[]
             required
             searchable
             value={fromAccountId}
-            onChange={setFrom}
-            data={accounts.map((a) => ({ value: a.id, label: `${a.title} · ${money(a.balance, 'UAH')}` }))}
+            onChange={(id) => {
+              setFrom(id)
+              setTo(null)
+            }}
+            data={accounts.map((a) => ({ value: a.id, label: `${a.title} · ${a.organization} · ${money(a.balance, a.currency)}` }))}
           />
           <Select
             label="Куди зарахувати"
             required
             searchable
-            value={toAccountId}
+            value={toAcc?.id ?? null}
             onChange={setTo}
-            data={accounts.filter((a) => a.id !== fromAccountId).map((a) => ({ value: a.id, label: `${a.title} · ${money(a.balance, 'UAH')}` }))}
+            data={destinations.map((a) => ({ value: a.id, label: `${a.title} · ${money(a.balance, a.currency)}` }))}
           />
           <Group grow>
             <TextInput
@@ -782,7 +817,7 @@ function TransferModal({ accounts, close, saved }: { accounts: MoneyAccountRow[]
           {error && <Alert color="red">{error}</Alert>}
           <Group justify="end">
             <Button variant="default" disabled={busy} onClick={close}>Скасувати</Button>
-            <Button type="submit" loading={busy} disabled={!fromAccountId || !toAccountId || fromAccountId === toAccountId}>
+            <Button type="submit" loading={busy} disabled={!fromAcc || !toAcc}>
               Провести переказ
             </Button>
           </Group>

@@ -66,10 +66,10 @@ internal static partial class SaveShopSettings
             errors["seller.address"] = [$"Адреса має бути не довшою за {AddressLength} символів."];
         }
 
-        var iban = Clean(Whitespace().Replace(request?.Iban ?? string.Empty, string.Empty).ToUpperInvariant());
-        if (iban is not null && !Iban().IsMatch(iban))
+        var iban = UkrainianIban.Normalize(request?.Iban);
+        if (iban is not null && !UkrainianIban.IsValid(iban))
         {
-            errors["seller.iban"] = ["IBAN має складатися з літер UA і 27 цифр."];
+            errors["seller.iban"] = ["Вкажіть український IBAN з коректними контрольними цифрами (UA та 27 цифр)."];
         }
 
         var email = Clean(request?.Email);
@@ -135,6 +135,4 @@ internal static partial class SaveShopSettings
     [GeneratedRegex(@"^(\d{8}|\d{10})$")]
     private static partial Regex TaxId();
 
-    [GeneratedRegex(@"^UA\d{27}$")]
-    private static partial Regex Iban();
 }

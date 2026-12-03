@@ -23,7 +23,8 @@ public sealed record OrderManualPaymentDto(
     string AccountTitle,
     string Reference,
     string RecordedBy,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    string? Organization = null);
 
 public sealed record RecordOrderManualPaymentRequest(
     Guid Id,
@@ -32,13 +33,26 @@ public sealed record RecordOrderManualPaymentRequest(
     string Method,
     Guid? AccountId,
     string? AccountTitle,
-    string Reference);
+    string Reference,
+    Guid? OrgId = null);
 
-internal sealed record OrderAccountInfo(Guid Id, string Title, string Kind, DateOnly OpeningDay, bool IsArchived);
+internal sealed record OrderAccountInfo(Guid Id, Guid OrgId, string Title, string Kind, DateOnly OpeningDay, bool IsArchived);
 internal sealed record ExistingManualPayment(Guid Id, DateOnly Day, decimal Amount, string Method, Guid? AccountId, string AccountTitle, string Reference);
+public sealed record OrderPaymentAccount(Guid Id, Guid OrgId, string Title, string Organization, string Kind);
 
 internal static class OrderManualPayments
 {
+    public static async Task<IResult> AccountsAsync(HttpContext http, IStaffAccessResolver accessResolver, PoliValkoDbContext db, CancellationToken ct)
+    {
+        var access = await accessResolver.GetStaffAccessAsync(http.User, http.Items, ct);
+        if (access is null || !access.HasAny([PermissionKeys.AccountingPay, PermissionKeys.OrdersStatusChange, PermissionKeys.OrdersRefundCreate]))
+            return Results.Forbid();
+        return Results.Ok(await db.Database.SqlQuery<OrderPaymentAccount>($"""
+            SELECT a.id,a.org_id,a.title,o.title AS organization,a.kind FROM accounting.money_accounts a
+            JOIN accounting.references o ON o.id=a.org_id WHERE NOT a.is_archived ORDER BY o.title,a.title,a.id
+            """).ToListAsync(ct));
+    }
+
     public static async Task<IResult> ListAsync(string number, PoliValkoDbContext db, CancellationToken ct)
     {
         var orderId = await db.Set<Order>().AsNoTracking()
@@ -48,10 +62,12 @@ internal static class OrderManualPayments
         if (orderId is null) return ConsoleOrderMapping.NotFound(number);
 
         var items = await db.Database.SqlQuery<OrderManualPaymentDto>($"""
-            SELECT id, day, amount::numeric(12,2)::text AS amount, method, account_id, account_title, reference, recorded_by, created_at
-            FROM ordering.order_manual_payments
-            WHERE order_id = {orderId.Value}
-            ORDER BY day, created_at, id
+            SELECT p.id,p.day,p.amount::numeric(12,2)::text AS amount,p.method,p.account_id,
+                   coalesce(a.title,p.account_title) AS account_title,p.reference,p.recorded_by,p.created_at,o.title AS organization
+            FROM ordering.order_manual_payments p LEFT JOIN accounting.money_accounts a ON a.id=p.account_id
+            LEFT JOIN accounting.references o ON o.id=a.org_id
+            WHERE p.order_id = {orderId.Value}
+            ORDER BY p.day,p.created_at,p.id
             """).ToListAsync(ct);
         return Results.Ok(items);
     }
@@ -93,16 +109,18 @@ internal static class OrderManualPayments
         if (request.AccountId is Guid accId)
         {
             var account = (await db.Database.SqlQuery<OrderAccountInfo>($"""
-                SELECT id, title, kind, opening_day, is_archived
+                SELECT id, org_id, title, kind, opening_day, is_archived
                 FROM accounting.money_accounts
-                WHERE id = {accId}
+                WHERE id = {accId} FOR SHARE
                 """).ToListAsync(ct)).SingleOrDefault();
             if (account is null) return Conflict("Обрану касу або банківський рахунок не знайдено.");
+            if (request.OrgId is Guid orgId && orgId != account.OrgId)
+                return Conflict("Обрана каса або банківський рахунок належить іншій організації.");
             if (account.IsArchived) return Conflict("Обрану касу або банківський рахунок перенесено до архіву.");
             if (account.Kind != request.Method) return Conflict("Тип обраної каси/рахунку не відповідає способу оплати.");
             if (request.Day < account.OpeningDay)
                 return Conflict($"Дата оплати передує даті відкриття рахунку ({account.OpeningDay:yyyy-MM-dd}).");
-            if (string.IsNullOrWhiteSpace(accountTitle)) accountTitle = account.Title;
+            accountTitle = account.Title;
         }
 
         var existing = (await db.Database.SqlQuery<ExistingManualPayment>($"""
@@ -114,9 +132,12 @@ internal static class OrderManualPayments
         {
             var same = existing.Day == request.Day && existing.Amount == request.Amount &&
                        existing.Method == request.Method && existing.AccountId == request.AccountId &&
-                       existing.AccountTitle == accountTitle && existing.Reference == reference;
-            return same ? Results.Ok(ConsoleOrderMapping.ToDto(order)) : Conflict("Оплату з цим кодом уже зареєстровано з іншими реквізитами.");
+                       (request.AccountId.HasValue || existing.AccountTitle == accountTitle) && existing.Reference == reference;
+            return same ? Results.Ok(await ConsoleOrderMapping.ToDtoAsync(db, order, ct)) : Conflict("Оплату з цим кодом уже зареєстровано з іншими реквізитами.");
         }
+
+        if (request.AccountId is not Guid linkedAccountId)
+            return Results.BadRequest(new { title = "Оберіть активну касу або банківський рахунок для оплати." });
 
         var alreadyPaid = await db.Database.SqlQuery<decimal>($"""
             SELECT coalesce(sum(amount), 0) AS "Value"
@@ -136,23 +157,20 @@ internal static class OrderManualPayments
             """, ct);
         if (inserted == 0) return Conflict("Код оплати вже використано.");
 
-        if (request.AccountId is Guid linkedAccountId)
+        var category = order.PaymentMethod switch
         {
-            var category = order.PaymentMethod switch
-            {
-                PaymentMethod.BankTransfer => "Оплата замовлення (IBAN)",
-                PaymentMethod.CashOnDelivery => "Післяплата за замовлення",
-                _ => "Оплата замовлення (самовивіз)",
-            };
-            var ledgerRef = $"Замовлення {order.Number} · {reference}";
-            if (ledgerRef.Length > 150) ledgerRef = ledgerRef[..150];
-            var txId = Guid.CreateVersion7(now);
-            await db.Database.ExecuteSqlAsync($"""
-                INSERT INTO accounting.money_transactions(id, account_id, day, kind, amount, category, reference, note, order_id, order_payment_id, created_by, created_at)
-                VALUES ({txId}, {linkedAccountId}, {request.Day}, 'order_payment', {request.Amount}, {category}, {ledgerRef}, {order.CustomerName}, {order.Id}, {request.Id}, {staff}, {now})
-                ON CONFLICT (order_payment_id) WHERE order_payment_id IS NOT NULL DO NOTHING
-                """, ct);
-        }
+            PaymentMethod.BankTransfer => "Оплата замовлення (IBAN)",
+            PaymentMethod.CashOnDelivery => "Післяплата за замовлення",
+            _ => "Оплата замовлення (самовивіз)",
+        };
+        var ledgerRef = $"Замовлення {order.Number} · {reference}";
+        if (ledgerRef.Length > 150) ledgerRef = ledgerRef[..150];
+        var txId = Guid.CreateVersion7(now);
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO accounting.money_transactions(id, account_id, day, kind, amount, category, reference, note, order_id, order_payment_id, created_by, created_at)
+            VALUES ({txId}, {linkedAccountId}, {request.Day}, 'order_payment', {request.Amount}, {category}, {ledgerRef}, {order.CustomerName}, {order.Id}, {request.Id}, {staff}, {now})
+            ON CONFLICT (order_payment_id) WHERE order_payment_id IS NOT NULL DO NOTHING
+            """, ct);
 
         var newPaidTotal = alreadyPaid + request.Amount;
         if (newPaidTotal >= order.Total)
@@ -169,7 +187,7 @@ internal static class OrderManualPayments
             new { request.Id, request.Day, request.Amount, request.Method, request.AccountId, accountTitle, reference, newPaidTotal });
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        return Results.Ok(ConsoleOrderMapping.ToDto(order));
+        return Results.Ok(await ConsoleOrderMapping.ToDtoAsync(db, order, ct));
     }
 
     public static async Task<IResult> DeleteAsync(
@@ -215,7 +233,7 @@ internal static class OrderManualPayments
         audit.Record("order.manual_payment_deleted", "Order", order.Number, new { paymentId, remainingPaid });
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        return Results.Ok(ConsoleOrderMapping.ToDto(order));
+        return Results.Ok(await ConsoleOrderMapping.ToDtoAsync(db, order, ct));
     }
 
     private static IResult Conflict(string detail) =>

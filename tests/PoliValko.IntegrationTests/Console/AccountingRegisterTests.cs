@@ -72,7 +72,7 @@ public sealed class AccountingRegisterTests(ApiFactory api)
         posts.ShouldAllBe(p=>p.StatusCode==HttpStatusCode.OK);
         (await admin.ReadAsync<InvoiceState>(purchaseUrl+"/operations")).Stock.Single().After.ShouldBe(3m);
         (await (await admin.PostAsJsonAsync(draftUrl+"/post",confirmation,Ct)).ReadAsync<Guid>()).ShouldBe(draft.Id);
-        var payment=new InvoicePayment(Guid.NewGuid(),draft.Day,10m,"cash","Каса","137-1");
+        var payment=new InvoicePayment(Guid.NewGuid(),draft.Day,10m,"cash","Каса","137-1",await TestMoneyAccounts.CreateAsync(admin,"cash",draft.OrganizationId));
         var pays=await Task.WhenAll(admin.PostAsJsonAsync(draftUrl+"/payments",payment,Ct),admin.PostAsJsonAsync(draftUrl+"/payments",payment,Ct));
         pays.ShouldAllBe(p=>p.StatusCode==HttpStatusCode.OK);
         var state=await admin.ReadAsync<InvoiceState>(draftUrl+"/operations");
@@ -85,7 +85,7 @@ public sealed class AccountingRegisterTests(ApiFactory api)
         var position=await admin.ReadAsync<List<PartnerPosition>>(Root+"/partners/"+newPartner.Id+"/positions");
         position.Single().Receivable.ShouldBe("8.77");
         decimal.Parse(position.Single().Payable,System.Globalization.CultureInfo.InvariantCulture).ShouldBe(30m);
-        var closingPayment = new { id=Guid.NewGuid(),day=draft.Day,amount="8.77",method="bank",accountTitle="Рахунок",reference="137-2" };
+        var closingPayment = new { id=Guid.NewGuid(),day=draft.Day,amount="8.77",method="bank",accountTitle="Рахунок",accountId=await TestMoneyAccounts.CreateAsync(admin,"bank",draft.OrganizationId),reference="137-2" };
         (await admin.PostAsJsonAsync(draftUrl+"/payments",closingPayment,Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
         var settled=await admin.ReadAsync<RegisterPage<DocumentRow>>(Root+"/documents?queue=settled&partnerId="+newPartner.Id);
         settled.Items.Single().Id.ShouldBe(draft.Id);
@@ -309,11 +309,15 @@ public sealed class AccountingRegisterTests(ApiFactory api)
         var partnerUrl=Root+"/partners/"+link.PartnerId;
         (await admin.ReadAsync<List<PartnerOpening>>(partnerUrl+"/openings")).Single().Amount.ShouldBe("123.45");
         var payUrl=Root+"/openings/"+opening+"/payments";
-        var pay=new InvoicePayment(Guid.NewGuid(),new(2026,11,20),23.46m,"bank","Test bank","Legacy 1");
+        var pay=new InvoicePayment(Guid.NewGuid(),new(2026,11,20),23.46m,"bank","Test bank","Legacy 1",await TestMoneyAccounts.CreateAsync(admin,"bank",org.Id));
         (await admin.PostAsJsonAsync(payUrl,pay with {Day=new(2026,11,19)},Ct)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
         var payments=await Task.WhenAll(admin.PostAsJsonAsync(payUrl,pay,Ct),admin.PostAsJsonAsync(payUrl,pay,Ct));
         payments.ShouldAllBe(p=>p.StatusCode==HttpStatusCode.OK);
         (await admin.ReadAsync<List<RecordedPayment>>(payUrl)).Single().Amount.ShouldBe("23.46");
+        var ledger = (await admin.ReadAsync<RegisterPage<MoneyTransactionRow>>(Root+"/money-transactions?accountId="+pay.AccountId))
+            .Items.Single(t => t.InvoicePaymentId == pay.Id);
+        ledger.Amount.ShouldBe("-23.46");
+        ledger.Category.ShouldBe("Виплата за початковим боргом");
         (await admin.ReadAsync<List<PartnerPosition>>(partnerUrl+"/positions")).Single().Payable.ShouldBe("99.99");
         (await admin.PostAsJsonAsync(payUrl,pay with {Id=Guid.NewGuid(),Amount=100m},Ct)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
         var otherPartner=new NewPartner(Guid.NewGuid(),"Another "+account,"individual");
@@ -368,6 +372,13 @@ public sealed class AccountingRegisterTests(ApiFactory api)
             org.Id, store.Id, [new(product.Id, 1m, 200m)]);
         (await admin.PostAsJsonAsync(Root + "/drafts", disposable, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
         (await viewer.DeleteAsync(Root + "/drafts/" + disposable.Id, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        var disposableState = Root + "/documents/" + disposable.Id + "/operations";
+        var previousRevision = (await admin.ReadAsync<InvoiceState>(disposableState)).Revision;
+        var correction = new DraftChange(previousRevision, disposable with { Lines = [new(product.Id, 2.5m, 4m)] });
+        (await admin.PutAsJsonAsync(Root + "/drafts/" + disposable.Id, correction, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await admin.DeleteAsync(Root + "/drafts/" + disposable.Id + "?expectedRevision=" + previousRevision, Ct))
+            .StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await admin.ReadAsync<InvoiceState>(disposableState)).Total.ShouldBe("10.00");
         (await admin.DeleteAsync(Root + "/drafts/" + disposable.Id, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
         (await admin.GetAsync(Root + "/documents/" + disposable.Id, Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
 
@@ -391,7 +402,7 @@ public sealed class AccountingRegisterTests(ApiFactory api)
             .Items.Single(w => w.ProductId == product.Id).Quantity.ShouldBe(2m);
 
         // Record payout to customer, verify due drops, verify unpost is blocked while payment exists
-        var payment = new InvoicePayment(Guid.NewGuid(), day, 150m, "cash", "Каса", "PAY-" + suffix);
+        var payment = new InvoicePayment(Guid.NewGuid(), day, 150m, "cash", "Каса", "PAY-" + suffix, await TestMoneyAccounts.CreateAsync(admin,"cash",org.Id));
         (await admin.PostAsJsonAsync(retUrl + "/payments", payment, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
         (await admin.ReadAsync<InvoiceState>(retUrl + "/operations")).ShouldSatisfyAllConditions(
             s => s.Paid.ShouldBe("150.00"),
@@ -516,6 +527,8 @@ public sealed class AccountingRegisterTests(ApiFactory api)
                 .StatusCode.ShouldBe(HttpStatusCode.OK);
             var linkedAfterInvoice = await api.WithDbAsync(db => db.Set<ProductStock>().AsNoTracking().SingleAsync(s => s.ProductId == unlinkedInvoiceProd.Id, Ct));
             (linkedAfterInvoice.WarehouseOrgId, linkedAfterInvoice.WarehouseStoreId, linkedAfterInvoice.Quantity).ShouldBe((orgId, storeId, 4m));
+            (await admin.PostAsJsonAsync(Root + "/documents/" + inDraft.Id + "/post", new PostInvoice(inState.Revision, true), Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+            (await admin.PostAsJsonAsync(Root + "/documents/" + inDraft.Id + "/post", new PostInvoice(inState.Revision, false), Ct)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
 
             var unlinkedOpProd = await api.AddProductAsync("ruchnyi-instrument", "Непідключений ОП " + suffix, 150m, stock: 0);
             var opDraft = new StockOperationDraft(Guid.NewGuid(), "income", day, orgId, storeId, null, null, [new(unlinkedOpProd.Id, 5m, 90m)]);
@@ -526,6 +539,8 @@ public sealed class AccountingRegisterTests(ApiFactory api)
                 .StatusCode.ShouldBe(HttpStatusCode.OK);
             var linkedAfterOp = await api.WithDbAsync(db => db.Set<ProductStock>().AsNoTracking().SingleAsync(s => s.ProductId == unlinkedOpProd.Id, Ct));
             (linkedAfterOp.WarehouseOrgId, linkedAfterOp.WarehouseStoreId, linkedAfterOp.Quantity).ShouldBe((orgId, storeId, 5m));
+            (await admin.PostAsJsonAsync(Root + "/stock-operations/" + opDraft.Id + "/post", new PostStockOperation(opState.Revision, true), Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+            (await admin.PostAsJsonAsync(Root + "/stock-operations/" + opDraft.Id + "/post", new PostStockOperation(opState.Revision, false), Ct)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
 
             // 3. Initialize warehouse from catalog migrates unlinked positive stock into openings + links to storefront.
             var catalogOnly = await api.AddProductAsync("ruchnyi-instrument", "Залишок каталогу " + suffix, 200m, stock: 7);
@@ -579,9 +594,16 @@ public sealed class AccountingRegisterTests(ApiFactory api)
             new CreateMoneyTransactionRequest(expenseId, cash.Id, day.AddDays(1), "expense", 150.00m, "Доставка", "КВ-1", "Тест"), Ct))
             .StatusCode.ShouldBe(HttpStatusCode.OK);
         var transferId = Guid.NewGuid();
-        (await admin.PostAsJsonAsync(Root + "/money-transfers",
-            new CreateMoneyTransferRequest(transferId, cash.Id, bank.Id, day.AddDays(1), 200.00m, "ІНК-1", null), Ct))
+        var transfer = new CreateMoneyTransferRequest(transferId, cash.Id, bank.Id, day.AddDays(1), 200.00m, "ІНК-1", "Запечатано");
+        var otherOrgAccount = await TestMoneyAccounts.CreateAsync(admin);
+        (await admin.PostAsJsonAsync(Root + "/money-transfers", transfer with { ToAccountId = otherOrgAccount }, Ct))
+            .StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await admin.PostAsJsonAsync(Root + "/money-transfers", transfer, Ct))
             .StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await admin.PostAsJsonAsync(Root + "/money-transfers", transfer, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        foreach (var revised in new[] { transfer with { Amount = 201 }, transfer with { Reference = "ІНК-2" },
+            transfer with { Note = null }, transfer with { Day = day }, transfer with { FromAccountId = bank.Id, ToAccountId = cash.Id } })
+            (await admin.PostAsJsonAsync(Root + "/money-transfers", revised, Ct)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
 
         var accountsAfterOps = await admin.ReadAsync<List<MoneyAccountRow>>(Root + "/accounts?org=" + orgId);
         accountsAfterOps.Single(a => a.Id == bank.Id).Balance.ShouldBe("1200.00");
@@ -600,8 +622,9 @@ public sealed class AccountingRegisterTests(ApiFactory api)
 
         // 4. Pay outgoing invoice (250.00) into bank account -> bank becomes 1450.00.
         var payId = Guid.NewGuid();
-        (await admin.PostAsJsonAsync(Root + "/documents/" + outDraft.Id + "/payments",
-            new InvoicePayment(payId, day.AddDays(2), 250.00m, "bank", "", "ПП-1", bank.Id), Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        var originalPayment = new InvoicePayment(payId, day.AddDays(2), 250.00m, "bank", "", "ПП-1", bank.Id);
+        var paymentUrl = Root + "/documents/" + outDraft.Id + "/payments";
+        (await admin.PostAsJsonAsync(paymentUrl, originalPayment, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
 
         var accountsAfterPay = await admin.ReadAsync<List<MoneyAccountRow>>(Root + "/accounts?org=" + orgId);
         accountsAfterPay.Single(a => a.Id == bank.Id).Balance.ShouldBe("1450.00");
@@ -614,6 +637,7 @@ public sealed class AccountingRegisterTests(ApiFactory api)
 
         // Reversing the invoice payment cascades deletion to money_transactions -> bank reverts to 1200.00.
         (await admin.DeleteAsync(Root + "/payments/" + payId, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await admin.PostAsJsonAsync(paymentUrl, originalPayment, Ct)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
         (await admin.ReadAsync<List<MoneyAccountRow>>(Root + "/accounts?org=" + orgId))
             .Single(a => a.Id == bank.Id).Balance.ShouldBe("1200.00");
 
@@ -628,9 +652,11 @@ public sealed class AccountingRegisterTests(ApiFactory api)
         offsetsBefore.Payables.ShouldContain(p => p.Id == inDraft.Id && p.Due == "300.00");
 
         var offsetId = Guid.NewGuid();
-        (await admin.PostAsJsonAsync(Root + "/partners/" + partner.Id + "/offsets",
-            new CreateSettlementOffsetRequest(offsetId, orgId, day.AddDays(3), 200.00m, "document", outDraft.Id, "document", inDraft.Id, "Акт звірки"), Ct))
-            .StatusCode.ShouldBe(HttpStatusCode.OK);
+        var offset = new CreateSettlementOffsetRequest(offsetId, orgId, day.AddDays(3), 200.00m, "document", outDraft.Id, "document", inDraft.Id, "Акт звірки");
+        var offsetUrl = Root + "/partners/" + partner.Id + "/offsets";
+        (await admin.PostAsJsonAsync(offsetUrl, offset, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await admin.PostAsJsonAsync(offsetUrl, offset, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await admin.PostAsJsonAsync(offsetUrl, offset with { Note = "Інший акт" }, Ct)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
 
         var outAfterOffset = await admin.ReadAsync<InvoiceState>(Root + "/documents/" + outDraft.Id + "/operations");
         outAfterOffset.Paid.ShouldBe("350.00");
@@ -646,6 +672,7 @@ public sealed class AccountingRegisterTests(ApiFactory api)
 
         // Reverse offset -> balances restore cleanly.
         (await admin.DeleteAsync(Root + "/offsets/" + offsetId, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await admin.PostAsJsonAsync(offsetUrl, offset, Ct)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
         var inAfterUndo = await admin.ReadAsync<InvoiceState>(Root + "/documents/" + inDraft.Id + "/operations");
         inAfterUndo.Due.ShouldBe("300.00");
 
@@ -653,6 +680,7 @@ public sealed class AccountingRegisterTests(ApiFactory api)
         var transferTx = (await admin.ReadAsync<RegisterPage<MoneyTransactionRow>>(Root + "/money-transactions?accountId=" + cash.Id))
             .Items.Single(t => t.TransferPairId == transferId);
         (await admin.DeleteAsync(Root + "/money-transactions/" + transferTx.Id, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await admin.PostAsJsonAsync(Root + "/money-transfers", transfer, Ct)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
         var finalAccounts = await admin.ReadAsync<List<MoneyAccountRow>>(Root + "/accounts?org=" + orgId);
         finalAccounts.Single(a => a.Id == bank.Id).Balance.ShouldBe("1150.00");
         finalAccounts.Single(a => a.Id == cash.Id).Balance.ShouldBe("350.00");

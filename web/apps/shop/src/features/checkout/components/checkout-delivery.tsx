@@ -100,7 +100,7 @@ export function CheckoutDelivery({
           fieldError={fieldError}
         />
       ) : delivery !== "pickup" ? (
-        <div className="fields-2">
+        <div className="fields-2" key={courier?.key}>
           <SettlementPicker value={settlement} onChange={chooseSettlement} error={errors["delivery.settlementRef"]} />
           <CheckoutWarehouseSelect
             settlement={settlement}

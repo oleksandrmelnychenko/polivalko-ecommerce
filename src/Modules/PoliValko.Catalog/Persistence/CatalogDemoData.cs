@@ -40,6 +40,9 @@ internal static class CatalogDemoData
             return;
         }
 
+        // The initial catalog job imports the same Navkolo IDs and uses this transaction lock.
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({"navkolo.inventory-sync"}, 0))", ct);
         var categories = await db.Set<Category>().ToDictionaryAsync(c => c.Slug, ct);
         foreach (var (slug, filters) in DemoFilters)
         {
@@ -150,6 +153,7 @@ internal static class CatalogDemoData
 
         await db.SaveChangesAsync(ct);
         await SeedCollectionAsync(db, ct);
+        await tx.CommitAsync(ct);
     }
 
     private static async Task SeedCollectionAsync(PoliValkoDbContext db, CancellationToken ct)

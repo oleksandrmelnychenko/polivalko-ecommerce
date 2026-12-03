@@ -149,7 +149,7 @@ internal static class SearchProducts
         products = await PackGroups.OneCardEachAsync(products, ct);
 
         var page = PageRequest.From(query.Page, query.PageSize);
-        var total = await products.CountAsync(ct);
+        var filteredCards = products;
 
         products = sort switch
         {
@@ -165,8 +165,13 @@ internal static class SearchProducts
             _ => products.OrderBy(p => p.DisplayName ?? p.Name).ThenBy(p => p.Id),
         };
 
-        var rows = await ProductListing.ListItems(products.Skip(page.Skip).Take(page.PageSize)).ToListAsync(ct);
-        var items = await ProductListing.ToListItemsAsync(db, visibleProducts, rows, time, ct);
+        var rows = await ProductListing.ListItems(products.Skip(page.Skip).Take(page.PageSize))
+            .Select(item => new { Item = item, Total = filteredCards.Count() })
+            .ToListAsync(ct);
+        var total = rows.Count > 0 ? rows[0].Total : 0;
+        if (rows.Count == 0 && page.Skip > 0)
+            total = await filteredCards.CountAsync(ct);
+        var items = await ProductListing.ToListItemsAsync(db, visibleProducts, rows.Select(row => row.Item).ToList(), time, ct);
 
         var totalPages = total == 0 ? 0 : (int)Math.Ceiling(total / (double)page.PageSize);
         return TypedResults.Ok(new ProductSearchResponse(items, page.Page, page.PageSize, total, totalPages, facets, approximate && total > 0));

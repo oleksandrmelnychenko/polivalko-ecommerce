@@ -154,6 +154,17 @@ internal static class PartnerMerges
             """).AnyAsync(ct);
         if (confirmedSince)
             return Problem("Після об’єднання за рядком цієї картки у звірці підтверджено борг на основній картці. Скасувати вже не можна.");
+        var wouldSplitReturn = await db.Database.SqlQuery<int>($"""
+            WITH moved AS (
+                SELECT jsonb_array_elements_text(moved->'documents')::uuid AS id
+                FROM accounting.partner_merges WHERE duplicate_id={id}
+            )
+            SELECT 1 AS "Value" FROM accounting.supplier_returns r JOIN accounting.documents d ON d.id=r.document_id
+            WHERE d.native_partner_id={mainId} AND d.status IN ('draft','posted')
+              AND ((r.document_id IN (SELECT id FROM moved)) <> (r.receipt_id IN (SELECT id FROM moved)))
+            """).AnyAsync(ct);
+        if (wouldSplitReturn)
+            return Problem("Скасування об’єднання розділить закупівлю й повернення між постачальниками. Спочатку скасуйте або сторнуйте повернення.");
         var offsetSince = await db.Database.SqlQuery<int>($"""
             WITH m AS (SELECT moved FROM accounting.partner_merges WHERE duplicate_id={id}),
             logged_docs AS (SELECT (jsonb_array_elements_text(coalesce(moved->'documents','[]'::jsonb)))::uuid AS id FROM m),

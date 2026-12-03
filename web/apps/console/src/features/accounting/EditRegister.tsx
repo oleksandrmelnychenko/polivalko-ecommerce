@@ -1,4 +1,4 @@
-import { ActionIcon, Alert, Button, Group, Select, Stack, Text, TextInput } from '@mantine/core'
+import { ActionIcon, Alert, Button, Checkbox, Group, Select, Stack, Text, TextInput } from '@mantine/core'
 import { useState, type FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { getProducts } from '@/features/catalog/api/catalogApi'
@@ -7,11 +7,12 @@ import { useApiQuery } from '@/shared/api/useApiQuery'
 import { IconArrowBackUp, IconFileInvoice, IconPackage, IconPackageExport, IconSearch, IconTrash, IconUser } from '@tabler/icons-react'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { MetricLabel } from '@/shared/ui/MetricCard'
-import { money, save, useRegister, type Page, type Partner, type Ref } from './api'
+import { formatKopecks, save, useRegister, type Page, type Partner, type Ref } from './api'
 
 type LineInput = { productId: string; title: string; quantity: string; price: string }
 export type EditableDraft = {
   agreed?: boolean
+  provisional?: boolean
   id: string
   revision: string
   number: string
@@ -21,7 +22,7 @@ export type EditableDraft = {
   partner: Ref
   lines: LineInput[]
 }
-type Props = { kind: 'partner' | string; initial?: EditableDraft; onClose: () => void; onSaved: () => void }
+type Props = { kind: 'partner' | string; initial?: EditableDraft; provisional?: boolean; onClose: () => void; onSaved: () => void }
 const option = (r: Ref) => ({ value: r.id, label: r.title })
 
 // The register rounds each line to kopecks before adding up the invoice.
@@ -36,12 +37,7 @@ function lineKopecks({ quantity, price }: LineInput) {
   return (BigInt(thousandths) * BigInt(kopecks) + 500n) / 1000n
 }
 
-function draftAmount(kopecks: bigint | null) {
-  if (kopecks === null) return '—'
-  return money(String(kopecks / 100n) + '.' + String(kopecks % 100n).padStart(2, '0'), 'UAH')
-}
-
-export function EditRegister({ kind, initial, onClose, onSaved }: Props) {
+export function EditRegister({ kind, initial, provisional = false, onClose, onSaved }: Props) {
   const navigate = useNavigate()
   const location = useLocation()
   const person = kind === 'partner'
@@ -49,6 +45,7 @@ export function EditRegister({ kind, initial, onClose, onSaved }: Props) {
   const customerReturn = kind === 'customerReturn'
   const [id] = useState(() => initial?.id ?? crypto.randomUUID())
   const [title, setTitle] = useState(initial?.number ?? '')
+  const [awaiting, setAwaiting] = useState(initial?.provisional ?? provisional)
   const [category, setCategory] = useState('juridical')
   const [day, setDay] = useState(
     () => initial?.day ?? new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date()),
@@ -88,7 +85,8 @@ export function EditRegister({ kind, initial, onClose, onSaved }: Props) {
         : {
             id,
             partnerId: partner?.id,
-            number: title,
+            number: title.trim() || (awaiting ? 'АКТ-' + id : ''),
+            awaitingSupplierInvoice: awaiting,
             kind,
             day,
             organizationId: org,
@@ -141,11 +139,11 @@ export function EditRegister({ kind, initial, onClose, onSaved }: Props) {
                 : customerReturn
                   ? 'Нове повернення від покупця'
                   : kind === 'in'
-                    ? 'Нова прибуткова накладна'
+                    ? awaiting ? 'Приймання закупівлі без накладної' : 'Нова прибуткова накладна'
                     : 'Нова видаткова накладна'}
       </MetricLabel>}
       footer={<>
-        {!person && <div className="draft-total"><span>{customerReturn ? 'Сума повернення' : outgoing ? 'Сума відвантаження' : 'Сума накладної'}</span><strong>{draftAmount(total)}</strong></div>}
+        {!person && <div className="draft-total"><span>{customerReturn ? 'Сума повернення' : outgoing ? 'Сума відвантаження' : 'Сума накладної'}</span><strong>{formatKopecks(total)}</strong></div>}
         <Group gap="xs">
         <Button variant="default" onClick={() => setOpened(false)} disabled={busy}>Скасувати</Button>
         <Button type="submit" form={'register-' + id} loading={busy}>{person ? 'Зберегти' : 'Зберегти чернетку'}</Button>
@@ -155,9 +153,12 @@ export function EditRegister({ kind, initial, onClose, onSaved }: Props) {
         <Stack gap="sm">
           <section className={person ? 'ledger-form-block' : 'ledger-form-block draft-details'}>
             {!person && <h3><MetricLabel icon={customerReturn ? IconArrowBackUp : IconFileInvoice}>{customerReturn ? 'Реквізити повернення' : 'Реквізити накладної'}</MetricLabel></h3>}
+            {kind === 'in' && <Checkbox label="Накладну постачальник надасть пізніше" checked={awaiting}
+              onChange={e => setAwaiting(e.currentTarget.checked)} />}
             <TextInput
-              required
-              label={person ? 'Назва контрагента' : customerReturn ? 'Номер документа повернення' : 'Номер накладної'}
+              required={!awaiting}
+              placeholder={awaiting ? 'Автоматично, якщо залишити порожнім' : undefined}
+              label={person ? 'Назва контрагента' : customerReturn ? 'Номер документа повернення' : awaiting ? 'Номер акта приймання' : 'Номер накладної'}
               value={title}
               maxLength={person ? 300 : 80}
               onChange={(e) => setTitle(e.currentTarget.value)}
@@ -252,7 +253,7 @@ export function EditRegister({ kind, initial, onClose, onSaved }: Props) {
                     <TextInput label="Ціна, грн" aria-label={'Ціна ' + line.title} type="number" required
                       readOnly={initial?.agreed} min="0" max="100000000" step="0.01" value={line.price}
                       onChange={(e) => updateLine(index, 'price', e.currentTarget.value)} />
-                    <div className="draft-line-sum"><span>Сума</span><strong>{draftAmount(amounts[index])}</strong></div>
+                    <div className="draft-line-sum"><span>Сума</span><strong>{formatKopecks(amounts[index])}</strong></div>
                     <ActionIcon className="draft-remove" disabled={initial?.agreed} variant="subtle" color="gray" aria-label={'Прибрати ' + line.title}
                       onClick={() => setLines((old) => old.filter((_, i) => i !== index))}>
                       <IconTrash size={16} />

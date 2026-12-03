@@ -102,6 +102,16 @@ public sealed class AccountAddressApiTests(ApiFactory api)
     private static SaveCustomerAddressRequest Branch(string? label, bool isDefault) =>
         new(label, DeliveryCodes.NovaPoshta, "demo-bucha", "demo-bucha-b1", null, isDefault);
 
+    [Fact]
+    public async Task Checkout_reuses_a_named_address_without_changing_its_label_or_default()
+    {
+        var (client, _) = await Accounts.RegisterAsync(api);
+        var saved = await (await client.PostJsonAsync(Url, Branch("Дім", false))).ReadAsync<CustomerAddressDto>(HttpStatusCode.Created);
+        var reused = await (await client.PostJsonAsync($"{Url}?reuseExisting=true", Branch(null, false))).ReadAsync<CustomerAddressDto>();
+        reused.ShouldBe(saved);
+        (await client.ReadAsync<List<CustomerAddressDto>>(Url)).ShouldHaveSingleItem();
+    }
+
     private static SaveCustomerAddressRequest Courier(bool isDefault) =>
         new(null, DeliveryCodes.NovaPoshtaCourier, "demo-kyiv", null, new StreetAddressRequest("вул. Хрещатик", "22", "5"), isDefault);
 

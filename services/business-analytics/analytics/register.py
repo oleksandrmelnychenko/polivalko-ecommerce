@@ -1,5 +1,6 @@
 from collections import Counter, defaultdict
 from decimal import Decimal, InvalidOperation
+from graphlib import CycleError, TopologicalSorter
 from itertools import groupby
 from zoneinfo import ZoneInfo
 
@@ -111,14 +112,62 @@ def number(value):
         return None
 
 
+def _ordered_store_events(batch):
+    if len(batch) == 1:
+        return batch
+    times = {e.get("recorded_at") for e in batch}
+    if None in times or len(times) != len(batch):
+        return [None]
+    ordered = sorted(batch, key=lambda e: e["recorded_at"])
+    if any(left["balance"] != right["balance"] - right["delta"] for left, right in zip(ordered, ordered[1:])):
+        return [None]
+    return ordered
+
+
+def _day_movements(by_store):
+    sequences = {store: _ordered_store_events(batch) for store, batch in by_store.items()}
+    if len(sequences) == 1:
+        store, events = next(iter(sequences.items()))
+        for event in events:
+            yield store, event
+        return
+
+    # Preserve each warehouse's posting order. The two legs of a transfer
+    # may be inserted in either order, but its value comes from the sender.
+    graph = TopologicalSorter()
+    events = {}
+    senders = {}
+    for store, sequence in sequences.items():
+        for i, event in enumerate(sequence):
+            node = (store, i)
+            events[node] = event
+            graph.add(node)
+            if i:
+                graph.add(node, (store, i - 1))
+            if event and event.get("kind") == "transfer" and event["delta"] < 0:
+                senders[event["doc"]] = node
+    for node, event in events.items():
+        if event and event.get("kind") == "transfer" and event["delta"] > 0 and event["doc"] in senders:
+            graph.add(node, senders[event["doc"]])
+    try:
+        graph.prepare()
+    except CycleError:
+        pass  # Independent movements can still be valued.
+    while graph.is_active():
+        ready = graph.get_ready()
+        for node in ready:
+            yield node[0], events.pop(node)
+        graph.done(*ready)
+    for store in {node[0] for node in events}:
+        yield store, None
+
+
 def apply_inventory_cost(facts, events):
     """Historical moving average only from an evidenced empty opening balance.
 
     Movements are evaluated per (org, product) chronologically by day. Transfer outflows
-    are processed before transfer inflows on the same day so a transfer carries the source
-    warehouse's moving-average unit cost into the destination warehouse. Multiple movements
-    for the same warehouse on one day without a provable intraday order invalidate that
-    warehouse's valuation.
+    precede their own inflows. Same-day postings use their recorded time and must
+    form a continuous quantity chain.
     """
     by_line = defaultdict(list)
     for r in facts:
@@ -135,35 +184,40 @@ def apply_inventory_cost(facts, events):
             by_day[e["day"]][e["store"]].append(e)
 
         state = {}
+        # Customer returns refer to the original website shipment, even across days.
+        returned_orders = {e["doc"] for e in product_events if e.get("kind") == "orderReturn"}
+        shipments = {}
         for day in sorted(by_day):
             transfer_costs = {}
-            day_stores = sorted(
-                by_day[day].items(),
-                key=lambda item: (
-                    1 if len(item[1]) == 1 and item[1][0].get("kind") == "transfer" and item[1][0]["delta"] > 0 else 0,
-                    item[0],
-                ),
-            )
-            for store, batch in day_stores:
-                balance, value = state.get(store, (None, None))
-                if len(batch) != 1:
+            for store, e in _day_movements(by_day[day]):
+                if e is None:
                     state[store] = (None, None)
                     continue
-                e = batch[0]
+                balance, value = state.get(store, (None, None))
                 before = e["balance"] - e["delta"]
                 if before == 0:
                     value = Decimal(0)
                 elif balance != before:
                     value = None
                 balance = e["balance"]
+                inflow_cost = e["purchase"]
+                if e.get("kind") == "orderReturn":
+                    key = (store, e["doc"])
+                    unit_cost, remaining = shipments.get(key, (None, 0))
+                    inflow_cost = None
+                    if unit_cost is not None:
+                        if e["delta"] <= remaining:
+                            inflow_cost = unit_cost * e["delta"]
+                        shipments[key] = (unit_cost, max(0, remaining - e["delta"]))
                 if value is not None:
                     if e["delta"] > 0:
-                        inflow_cost = e["purchase"]
                         if inflow_cost is None and e.get("kind") == "transfer":
                             inflow_cost = transfer_costs.get(e["doc"])
                         value = value + inflow_cost if inflow_cost is not None else None
                     elif before > 0:
                         cost = value / before
+                        if e.get("kind") == "order" and e["doc"] in returned_orders:
+                            shipments[store, e["doc"]] = (cost, -e["delta"])
                         if e.get("kind") == "transfer":
                             transfer_costs[e["doc"]] = -e["delta"] * cost
                         matched = by_line[e["doc"], org, store, product]
@@ -419,7 +473,8 @@ def reconcile(documents, website, catalog, refs, as_of):
                 "qty": qty - overlap,
                 "original": w["order_id"] if w["refund"] else None,
                 "amount": w["total"] * (qty - overlap) / qty,
-                "cost": None,
+                # A money-only refund reverses revenue without recovering inventory cost.
+                "cost": Decimal(0) if w["refund"] and w.get("return_to_stock") is False else None,
                 "refund": w["refund"],
             }
         )

@@ -1,6 +1,5 @@
 import "server-only";
-import { notFound, permanentRedirect } from "next/navigation";
-import { resolveRedirect } from "@/features/catalog/server";
+import { redirectMissingPath } from "@/features/seo/server";
 import { getProduct } from "./server";
 
 /**
@@ -10,7 +9,5 @@ import { getProduct } from "./server";
 export async function requireProduct(slug: string) {
   const product = await getProduct(slug);
   if (product) return product;
-  const target = await resolveRedirect(`/product/${slug}`);
-  if (target) permanentRedirect(target);
-  notFound();
+  return redirectMissingPath(`/product/${slug}`);
 }

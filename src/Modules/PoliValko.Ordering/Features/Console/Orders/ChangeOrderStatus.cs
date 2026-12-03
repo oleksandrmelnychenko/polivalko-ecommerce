@@ -47,11 +47,14 @@ internal static class ChangeOrderStatus
             return ConsoleOrderMapping.NotFound(number);
         }
 
-        if (!OrderTransitions.Allowed(order).Contains(target))
+        var allowed = OrderTransitions.Allowed(order);
+        if (!allowed.Contains(target))
         {
             var detail = target == OrderStatus.Cancelled && !OrderTransitions.CanCancel(order)
                 ? "Замовлення оплачене онлайн: спочатку оформіть повне повернення коштів."
-                : $"Із поточного статусу дозволено: {string.Join(", ", OrderTransitions.Allowed(order))}.";
+                : allowed.Count == 0
+                    ? "Замовлення в кінцевому статусі. Подальші переходи недоступні."
+                    : $"Із поточного статусу дозволено: {string.Join(", ", allowed)}.";
             return Problems.Create(StatusCodes.Status409Conflict, "ordering.invalid_transition", "Такий перехід статусу недоступний", detail);
         }
 
@@ -107,6 +110,6 @@ internal static class ChangeOrderStatus
             return Problems.Create(StatusCodes.Status409Conflict, "ordering.concurrent_update", "Замовлення щойно змінилося", "Оновіть картку замовлення.");
         }
 
-        return TypedResults.Ok(ConsoleOrderMapping.ToDto(order));
+        return TypedResults.Ok(await ConsoleOrderMapping.ToDtoAsync(db, order, ct));
     }
 }

@@ -12,12 +12,12 @@ internal sealed class SettingsStore(PoliValkoDbContext db, SettingsCache cache, 
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
     };
 
-    public async Task<T?> GetAsync<T>(string key, CancellationToken ct)
+    public async Task<T?> GetAsync<T>(string key, CancellationToken ct, bool useCache = true)
     {
-        if (!cache.TryGet(key, out var json))
+        if (!useCache || !cache.TryGet(key, out var json))
         {
             json = await db.Set<PlatformSetting>().AsNoTracking().Where(s => s.Key == key).Select(s => s.Value).FirstOrDefaultAsync(ct);
-            cache.Set(key, json);
+            if (useCache) cache.Set(key, json);
         }
 
         return json is null ? default : JsonSerializer.Deserialize<T>(json, Json);

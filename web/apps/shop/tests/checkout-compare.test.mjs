@@ -48,6 +48,13 @@ test("unchecked recipient ignores retained hidden fields", () => {
   assert.equal(request.recipient, null);
   assert.deepEqual(validateOrder(request), {});
 });
+test("checkout accepts national and international Ukrainian numbers and rejects a zero national prefix", () => {
+  const data = form();
+  for (const [phone, valid] of [["+38 (067) 123-45-67", true], ["0671234567", true], ["671234567", true], ["+380000001262", false], ["06A1234567", false]]) {
+    data.set("phone", phone);
+    assert.equal(!validateOrder(orderRequest(data, context))["customer.phone"], valid, phone);
+  }
+});
 test("recipient and delivery errors block checkout before API submission", () => {
   const data = form(); data.set("otherRecipient", "on"); data.set("recipientName", ""); data.set("recipientPhone", "123");
   const errors = validateOrder(orderRequest(data, { ...context, delivery: "nova_poshta_courier" }));

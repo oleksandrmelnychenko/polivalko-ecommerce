@@ -106,6 +106,8 @@ services:
           create_host_path: false
       - media:/data/media
     depends_on:
+      postgres:
+        condition: service_healthy
       migrate:
         condition: service_completed_successfully
     networks: [default, analytics]
@@ -140,6 +142,8 @@ services:
         bind:
           create_host_path: false
     depends_on:
+      postgres:
+        condition: service_healthy
       migrate:
         condition: service_completed_successfully
     logging: *logging

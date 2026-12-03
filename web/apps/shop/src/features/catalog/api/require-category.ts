@@ -1,6 +1,6 @@
 import "server-only";
-import { notFound, permanentRedirect } from "next/navigation";
-import { getCategory, resolveRedirect } from "./server";
+import { getCategory } from "./server";
+import { redirectMissingPath } from "@/features/seo/server";
 
 /**
  * Resolves the category or ends the request with a real 308 or 404.
@@ -9,7 +9,5 @@ import { getCategory, resolveRedirect } from "./server";
 export async function requireCategory(slug: string) {
   const category = await getCategory(slug);
   if (category) return category;
-  const target = await resolveRedirect(`/catalog/${slug}`);
-  if (target) permanentRedirect(target);
-  notFound();
+  return redirectMissingPath(`/catalog/${slug}`);
 }

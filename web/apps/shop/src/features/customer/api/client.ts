@@ -25,6 +25,6 @@ export function getAddresses() {
   return browserApi.GET("/api/v1/account/addresses", { cache: "no-store" });
 }
 
-export function postAddress(headers: CsrfHeaders, body: SaveAddressRequest) {
-  return browserApi.POST("/api/v1/account/addresses", { headers, body });
+export function postAddress(headers: CsrfHeaders, body: SaveAddressRequest, reuseExisting = false) {
+  return browserApi.POST("/api/v1/account/addresses", { headers, body, params: { query: { reuseExisting } } });
 }

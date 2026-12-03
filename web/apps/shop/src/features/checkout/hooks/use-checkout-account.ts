@@ -11,7 +11,7 @@ function fillEmpty(form: HTMLFormElement, name: string, value: string | null) {
   if (value && input instanceof HTMLInputElement && !input.value) input.value = value;
 }
 
-export function useCheckoutAccount(formRef: RefObject<HTMLFormElement | null>, hasForm: boolean, apply: (address: CustomerAddress) => void) {
+export function useCheckoutAccount(formRef: RefObject<HTMLFormElement | null>, hasForm: boolean, apply: (address: CustomerAddress | null) => void) {
   const customer = useCustomer();
   const [addresses, setAddresses] = useState<CustomerAddress[] | null>(null);
   const [chosen, setChosen] = useState("new");
@@ -51,8 +51,7 @@ export function useCheckoutAccount(formRef: RefObject<HTMLFormElement | null>, h
   function choose(id: string) {
     interacted.current = true;
     setChosen(id);
-    const address = addresses?.find((a) => a.id === id);
-    if (address) apply(address);
+    apply(addresses?.find((a) => a.id === id) ?? null);
   }
 
   function release() {
@@ -71,7 +70,7 @@ export function useCheckoutAccount(formRef: RefObject<HTMLFormElement | null>, h
           warehouseRef: delivery.warehouseRef,
           address: delivery.address ?? null,
           isDefault: !addresses?.length,
-        }),
+        }, true),
         owner,
       );
     } catch {}

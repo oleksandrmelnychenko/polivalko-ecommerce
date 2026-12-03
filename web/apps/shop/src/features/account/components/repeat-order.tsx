@@ -6,11 +6,11 @@ import { withActiveSession } from "@/features/customer";
 import type { Order } from "@polivalko/shared/api/types";
 import { postQuote } from "../api/client";
 import { offline, type Status } from "../lib/form-status";
-import { repeatStatus } from "../lib/repeat-result";
+import { repeatQuantity, repeatStatus } from "../lib/repeat-result";
 import { FormStatus } from "./form-status";
 
 export function RepeatOrder({ owner, order }: { owner: string; order: Order }) {
-  const { add } = useCart();
+  const { add, settled } = useCart();
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<Status>(null);
 
@@ -23,8 +23,12 @@ export function RepeatOrder({ owner, order }: { owner: string; order: Order }) {
         assertActive();
         const { data } = result;
         if (!data) throw new Error("quote");
+        const cart = await settled();
+        assertActive();
+        const quantities = new Map(cart.items.map(item => [item.productId, item.quantity]));
         const missing: string[] = [];
         const reduced: string[] = [];
+        const inCart: string[] = [];
         let added = 0;
         for (const line of data.items) {
           const name = order.items.find((i) => i.productId === line.productId)?.name ?? line.name;
@@ -32,12 +36,18 @@ export function RepeatOrder({ owner, order }: { owner: string; order: Order }) {
             missing.push(name);
             continue;
           }
-          const quantity = Math.min(line.quantity, line.availableQuantity);
+          const quantity = repeatQuantity(line.quantity, line.availableQuantity, quantities.get(line.productId) ?? 0);
+          if (quantity === 0) {
+            inCart.push(name);
+            continue;
+          }
           if (quantity < line.quantity) reduced.push(name);
           add({ productId: line.productId, name: line.name, slug: line.slug, sku: line.sku, price: line.unitPrice.value, imageUrl: line.imageUrl }, quantity);
           added += 1;
         }
-        setStatus(repeatStatus(added, data.items.length, missing, reduced));
+        if (added) await settled();
+        assertActive();
+        setStatus(repeatStatus(added, data.items.length, missing, reduced, inCart));
         return result;
       }, owner);
     } catch {

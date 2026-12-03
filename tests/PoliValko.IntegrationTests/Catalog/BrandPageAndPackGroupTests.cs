@@ -113,6 +113,7 @@ public sealed class BrandPageAndPackGroupTests(ApiFactory api)
 
         // The cheapest size is sold out, so the card is the cheapest one in stock.
         page!.TotalItems.ShouldBe(1);
+        page.Facets.InStockCount.ShouldBe(1);
         var card = page.Items.ShouldHaveSingleItem();
         card.Id.ShouldBe(group[1].Id);
         card.PackSizes.ShouldBe(3);

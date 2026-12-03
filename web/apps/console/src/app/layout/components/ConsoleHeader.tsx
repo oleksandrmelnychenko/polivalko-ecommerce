@@ -1,6 +1,7 @@
 import { AppShell, Burger } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
 import { Can } from '@/features/auth'
+import { SearchButton } from '@/features/search'
 import { StorefrontModeControl } from '@/features/storefront-mode'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { PageHeaderActionsSlot } from '@/shared/ui/page-header-actions/PageHeaderActions'
@@ -23,6 +24,7 @@ export function ConsoleHeader({ dashboard }: { dashboard: boolean }) {
         <ConsoleAccountMenu />
         {dashboard && <PageHeaderActionsSlot className="console-period-slot" />}
         <div className="console-header-tools">
+          <SearchButton />
           <Can permission={PermissionKeys.Catalog.ManageCollections}><StorefrontModeControl /></Can>
         </div>
       </div>

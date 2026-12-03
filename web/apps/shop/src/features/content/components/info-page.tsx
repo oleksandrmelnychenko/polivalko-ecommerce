@@ -10,26 +10,24 @@ import { PageHead } from "./page-head";
 
 const TOC_MIN_SECTIONS = 7;
 
-type InfoPageProps = { slug: string; title: string; lead?: string; children?: ReactNode; layout?: "document" | "privacy" | "returns" | "offer" };
+type InfoPageProps = { slug: string; title: string; children?: ReactNode; layout?: "document" | "privacy" | "returns" | "offer" };
 
 function DocumentHeaderAction({ layout }: Pick<InfoPageProps, "layout">) {
   if (layout === "returns") return <Link href="/contacts" className="btn btn--graphite"><PhoneIcon /> Зв’язатися з магазином</Link>;
   return null;
 }
 
-export function InfoPage({ slug, title, lead, children, layout = "document" }: InfoPageProps) {
+export function InfoPage({ slug, title, children, layout = "document" }: InfoPageProps) {
   return (
     <div className={`container doc-page doc-page--${layout}`}>
-      <PageHead path={`/${slug}`} title={title} lead={lead} actions={<DocumentHeaderAction layout={layout} />}>
-        <Suspense fallback={<div className="doc__loading" role="status">Завантажуємо текст сторінки…</div>}>
-          <InfoContent slug={slug} layout={layout}>{children}</InfoContent>
-        </Suspense>
-      </PageHead>
+      <Suspense fallback={<div className="doc__loading" role="status">Завантажуємо текст сторінки…</div>}>
+        <InfoContent slug={slug} title={title} layout={layout}>{children}</InfoContent>
+      </Suspense>
     </div>
   );
 }
 
-async function InfoContent({ slug, children, layout }: Omit<InfoPageProps, "title" | "lead">) {
+async function InfoContent({ slug, title, children, layout }: InfoPageProps) {
   await connection();
   const page = await getPage(slug);
   if (!page) notFound();
@@ -40,6 +38,7 @@ async function InfoContent({ slug, children, layout }: Omit<InfoPageProps, "titl
   const toc = !leafSeparated && sections.length >= TOC_MIN_SECTIONS;
 
   return (
+    <PageHead path={`/${slug}`} title={page.title || title} lead={page.lead} actions={<DocumentHeaderAction layout={layout} />}>
     <div className={toc ? "doc" : "doc doc--single"}>
         {toc && (
           <nav className="doc__toc" aria-label="Зміст сторінки">
@@ -89,5 +88,6 @@ async function InfoContent({ slug, children, layout }: Omit<InfoPageProps, "titl
           )}
         </div>
       </div>
+    </PageHead>
   );
 }

@@ -32,6 +32,7 @@ export function DataTable<TData extends RowData>({
   isFetching = false,
   minWidth = 720,
   fillAvailableWidth = true,
+  intrinsicColumns = false,
   height,
   maxHeight,
   density = 'normal',
@@ -81,10 +82,11 @@ export function DataTable<TData extends RowData>({
   const tableWidth = Math.ceil(Math.max(minWidth, baseWidth, viewportWidth))
   const renderedWidth = fillAvailableWidth ? tableWidth : baseWidth
   const { columnWidths, fillColumnId } = useMemo(() => {
+    if (intrinsicColumns) return {}
     const fillId = fillAvailableWidth ? getFillColumnId(visibleColumns, renderedWidth, baseWidth) : undefined
     return { columnWidths: createRenderedColumnWidths(visibleColumns, fillId, renderedWidth - baseWidth), fillColumnId: fillId }
-  }, [baseWidth, fillAvailableWidth, renderedWidth, visibleColumns])
-  const renderedColumnsWidth = Array.from(columnWidths.values()).reduce((sum, width) => sum + width, 0)
+  }, [baseWidth, fillAvailableWidth, intrinsicColumns, renderedWidth, visibleColumns])
+  const renderedColumnsWidth = columnWidths ? Array.from(columnWidths.values()).reduce((sum, width) => sum + width, 0) : tableWidth
   const fillerColumnWidth = fillAvailableWidth ? Math.max(0, tableWidth - renderedColumnsWidth) : 0
   const isEmpty = !isLoading && table.getRowModel().rows.length === 0
   const scrollStyle: CSSProperties = {
@@ -100,22 +102,22 @@ export function DataTable<TData extends RowData>({
           aria-label={ariaLabel}
           className="data-table-table"
           highlightOnHover={false}
-          style={{ minWidth, width: fillAvailableWidth ? tableWidth : baseWidth }}
+          style={intrinsicColumns ? { minWidth, width: '100%', tableLayout: 'auto' } : { minWidth, width: fillAvailableWidth ? tableWidth : baseWidth }}
           withTableBorder={false}
         >
-          <colgroup>
+          {columnWidths && <colgroup>
             {visibleColumns.map((column) => (
               <col key={column.id} style={{ width: columnWidths.get(column.id) ?? column.getSize() }} />
             ))}
             {fillerColumnWidth > 0 ? <col style={{ width: fillerColumnWidth }} /> : null}
-          </colgroup>
+          </colgroup>}
           <Table.Thead>
             {table.getHeaderGroups().map((headerGroup) => (
               <Table.Tr key={headerGroup.id}>
                 {headerGroup.headers.map((header) => (
                   <DataTableHeaderCell
                     key={header.id}
-                    columnWidth={columnWidths.get(header.column.id) ?? header.getSize()}
+                    columnWidth={columnWidths?.get(header.column.id)}
                     header={header}
                     isFillColumn={header.column.id === fillColumnId}
                     labels={labels}

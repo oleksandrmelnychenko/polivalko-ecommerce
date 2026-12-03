@@ -71,15 +71,17 @@ public sealed record ConsoleOrderDto(
     string? RecipientName = null,
     string? RecipientPhone = null,
     bool NoCallback = false,
-    bool CanEditItems = false);
+    bool CanEditItems = false,
+    MoneyDto? RefundLimit = null);
 
 public sealed record ChangeOrderStatusRequest(OrderStatus? Status, string? Reason, bool ReturnToStock = true);
 
-public sealed record UpdateOrderNoteRequest(string? Note);
+public sealed record UpdateOrderNoteRequest(string? Note, string? ExpectedNote = null);
 
 public sealed record RefundLineRequest(Guid ProductId, int Quantity);
 
-public sealed record CreateRefundRequest(IReadOnlyList<RefundLineRequest>? Lines, string? Reason, bool ReturnToStock = true, Guid? AccountId = null);
+public sealed record CreateRefundRequest(IReadOnlyList<RefundLineRequest>? Lines, string? Reason, bool ReturnToStock = true,
+    Guid? AccountId = null, DateOnly? PaymentDay = null);
 
 public sealed record ConsoleOrderQuery(
     [FromQuery(Name = "q")] string? Q,

@@ -6,7 +6,7 @@ import type { DataTableFeatures } from './dataTableFeatures'
 import type { DataTableColumnMeta, DataTableLabels } from './types'
 
 type DataTableHeaderCellProps<TData extends RowData> = {
-  columnWidth: number
+  columnWidth?: number
   header: Header<DataTableFeatures, TData, unknown>
   isFillColumn: boolean
   labels: DataTableLabels
@@ -29,8 +29,8 @@ function DataTableHeaderCellInner<TData extends RowData>({ columnWidth, header, 
       scope="col"
       style={{
         width: columnWidth,
-        minWidth: header.column.columnDef.minSize,
-        maxWidth: isFillColumn ? undefined : header.column.columnDef.maxSize,
+        minWidth: columnWidth === undefined ? undefined : header.column.columnDef.minSize,
+        maxWidth: columnWidth === undefined || isFillColumn ? undefined : header.column.columnDef.maxSize,
         textAlign: align,
       }}
     >

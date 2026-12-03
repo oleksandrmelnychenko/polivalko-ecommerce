@@ -10,6 +10,7 @@ using PoliValko.SharedKernel;
 
 namespace PoliValko.IntegrationTests;
 
+[Collection(nameof(StableStorefrontCatalog))]
 public sealed class StorefrontModeTests(ApiFactory api)
 {
     private const string Editor = "/api/v1/console/catalog/storefront-mode";
@@ -362,6 +363,28 @@ public sealed class StorefrontModeTests(ApiFactory api)
             await api.WithDbAsync(db => db.Set<Category>().Where(c => c.Id == pool.Id)
                 .ExecuteUpdateAsync(set => set.SetProperty(c => c.IsVisible, false), Ct));
         }
+    }
+
+    [Fact]
+    public async Task Preview_shows_one_buyable_pack_card_and_keeps_a_lookup_for_one_size()
+    {
+        using var manager = await Staff.ManagerAsync(api);
+        using var shop = api.CreateClient();
+        var marker = Guid.NewGuid().ToString("N");
+        var small = await api.AddProductAsync("novyi-rik", $"Фасування {marker} мале", 10, stock: 0);
+        var large = await api.AddProductAsync("novyi-rik", $"Фасування {marker} велике", 20, stock: 4);
+        await api.WithDbAsync(db => db.Set<Product>().Where(p => p.Id == small.Id || p.Id == large.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.VariantGroup, marker)
+                .SetProperty(p => p.VariantLabel, p => p.Id == small.Id ? "1 г" : "5 г"), Ct));
+
+        var url = Editor + "/preview?mode=seasonal";
+        var preview = await PreviewAsync(manager, $"{url}&pinned={small.Id}&pinned={large.Id}");
+        preview[0].ShouldBe(large.Id);
+        preview.ShouldNotContain(small.Id);
+        var listing = await shop.ReadAsync<ProductSearchResponse>($"/api/v1/products?q={marker}");
+        listing.Items.ShouldHaveSingleItem().Id.ShouldBe(large.Id);
+        (await PreviewAsync(manager, $"{url}&q={marker}")).ShouldBe(new[] { large.Id });
+        (await PreviewAsync(manager, $"{url}&q={small.Sku}")).ShouldBe(new[] { small.Id });
     }
 
     private static async Task<Guid[]> PreviewAsync(HttpClient manager, string url) =>

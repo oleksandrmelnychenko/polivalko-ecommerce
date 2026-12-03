@@ -19,7 +19,9 @@ import { Grid } from './RegisterTable'
 import { InventoryPage, Workplace, WarehouseBalances } from './Workplace'
 import { DOCUMENTS_PATH, OverlayRouteContext } from '@/shared/ui/DocumentLink'
 import { InvoiceActions } from './InvoiceActions'
+import { SupplierReceiptPicker, SupplierReturnEditor } from './SupplierReturnEditor'
 import { MoneyAccountsPage } from './MoneyAccounts'
+import { TaxProfilesPage } from './TaxProfilesPage'
 import { StockOperationActions, StockOperationRegister } from './StockOperations'
 import { PartnersDirectory } from './Partners'
 import {
@@ -67,9 +69,9 @@ function Document({ id, overlayState }: { id: string; overlayState?: unknown }) 
 
 function DocumentDetails({ card, reload, onDeleted, onDialogChange }: { card: Card; reload: () => void; onDeleted: () => void; onDialogChange: (opened: boolean) => void }) {
   const { document: d, lines, parents, related } = card
-  const partnerLabel = d.entityType === 'invoice' && d.kind === 'in' ? 'Постачальник'
+  const partnerLabel = (d.entityType === 'invoice' && d.kind === 'in') || d.entityType === 'supplierReturn' ? 'Постачальник'
     : (d.entityType === 'invoice' && d.kind === 'out') || d.entityType === 'customerReturn' ? 'Покупець' : 'Контрагент'
-  const isNativeInvoice = d.sourceAccount === 'polivalko-native' && (d.entityType === 'invoice' || d.entityType === 'customerReturn')
+  const isNativeInvoice = d.sourceAccount === 'polivalko-native' && ['invoice', 'customerReturn', 'supplierReturn'].includes(d.entityType ?? '')
   return (
     <Stack gap="sm" className="ledger-workspace ledger-document">
       <section className="ledger-card doc-summary">
@@ -156,14 +158,17 @@ function DocumentDetails({ card, reload, onDeleted, onDialogChange }: { card: Ca
 function Register({ section, sourceSwitch }: { section: string; sourceSwitch?: React.ReactNode }) {
   const [params, setParams] = useSearchParams()
   const [edit, setEdit] = useState(false)
+  const [receiptId, setReceiptId] = useState<string | null>(null)
   const { can } = usePermissions()
   const direction = section === 'incoming' ? 'in' : section === 'outgoing' ? 'out' : null
   const returns = section === 'returns'
-  const editableKind = returns ? 'customerReturn' : direction
-  const title = returns ? 'Повернення' : direction === 'in' ? 'Прибуткові накладні' : direction === 'out' ? 'Видаткові накладні' : 'Документи'
+  const supplier = section === 'supplier-returns'
+  const editableKind = supplier ? 'supplierReturn' : returns ? 'customerReturn' : direction
+  const title = supplier ? 'Повернення постачальникам' : returns ? 'Повернення' : direction === 'in' ? 'Прибуткові накладні' : direction === 'out' ? 'Видаткові накладні' : 'Документи'
   const filter = new URLSearchParams(params)
   filter.delete('source')
-  if (returns) filter.set('register', 'customerReturn')
+  if (supplier) filter.set('register', 'supplierReturn')
+  else if (returns) filter.set('register', 'customerReturn')
   else if (direction) filter.set('register', direction)
   else filter.delete('register')
   const query = useRegister<Page<Doc>>('documents?' + filter)
@@ -179,7 +184,7 @@ function Register({ section, sourceSwitch }: { section: string; sourceSwitch?: R
     else next.delete(key)
     setParams(next, { replace: true })
   }
-  const createLabel = returns ? 'Оформити повернення' : direction === 'in' ? 'Прийняти товар' : 'Оформити продаж'
+  const createLabel = supplier ? 'Оформити повернення постачальнику' : returns ? 'Оформити повернення' : direction === 'in' ? 'Прийняти товар' : 'Оформити продаж'
   return (
     <Stack gap="sm" className="ledger-workspace doc-register" data-invoice={direction ?? undefined}>
       <PageHeader title={title} actions={(sourceSwitch || editableKind) ? (
@@ -199,7 +204,7 @@ function Register({ section, sourceSwitch }: { section: string; sourceSwitch?: R
         </Group>
       ) : undefined} />
       <section className={section === 'documents' ? 'ledger-card document-register-list' : 'ledger-card'}>
-        <header className="ledger-card-head"><h2><MetricLabel icon={returns ? IconArrowBackUp : direction === 'out' ? IconPackageExport : direction === 'in' ? IconPackageImport : IconFiles}>{returns ? 'Повернення від покупців' : direction === 'in' ? 'Надходження від постачальників' : direction ? 'Відвантаження покупцям' : 'Реєстр документів'}</MetricLabel></h2>
+        <header className="ledger-card-head"><h2><MetricLabel icon={returns || supplier ? IconArrowBackUp : direction === 'out' ? IconPackageExport : direction === 'in' ? IconPackageImport : IconFiles}>{supplier ? 'Документи повернення постачальникам' : returns ? 'Повернення від покупців' : direction === 'in' ? 'Надходження від постачальників' : direction ? 'Відвантаження покупцям' : 'Реєстр документів'}</MetricLabel></h2>
           {query.data && <span className="ledger-count">Записів · {query.data.total.toLocaleString('uk-UA')}</span>}
         </header>
         <FilterBar label="Фільтри документів" activeCount={['from', 'to', 'status'].filter((key) => params.has(key)).length}
@@ -211,7 +216,7 @@ function Register({ section, sourceSwitch }: { section: string; sourceSwitch?: R
               maxLength={160}
               className="app-filter-wide"
               leftSection={<IconSearch size={16} />}
-              placeholder={direction === 'in' ? 'Номер, постачальник, організація' : direction === 'out' ? 'Номер, покупець, організація' : 'Номер, контрагент, організація'}
+              placeholder={direction === 'in' || supplier ? 'Номер, постачальник, організація' : direction === 'out' ? 'Номер, покупець, організація' : 'Номер, контрагент, організація'}
               value={params.get('q') ?? ''}
               onChange={(e) => change('q', e.currentTarget.value)}
             />
@@ -242,13 +247,16 @@ function Register({ section, sourceSwitch }: { section: string; sourceSwitch?: R
         </FilterBar>
         {query.data ? (
           query.data.total
-            ? <DocTable rows={query.data.items} direction={direction} separateNumber />
+            ? <DocTable rows={query.data.items} direction={supplier ? 'in' : direction} balanceLabel={supplier ? 'До отримання' : undefined} separateNumber />
             : <PageState kind="empty" title="Записів за цими умовами немає" />
         ) : (
           <PageState kind={query.status === 'ready' ? 'empty' : query.status} onRetry={query.reload} />
         )}
       </section>
-      {edit && editableKind && (
+      {supplier && edit && !receiptId && <SupplierReceiptPicker onPick={setReceiptId} onClose={() => setEdit(false)} />}
+      {supplier && edit && receiptId && <SupplierReturnEditor receiptId={receiptId}
+        onClose={() => { setReceiptId(null); setEdit(false) }} onSaved={() => { setReceiptId(null); setEdit(false); query.reload(); drafts.reload() }} />}
+      {edit && editableKind && !supplier && (
         <EditRegister
           kind={editableKind}
           onClose={() => setEdit(false)}
@@ -263,8 +271,8 @@ function Register({ section, sourceSwitch }: { section: string; sourceSwitch?: R
   )
 }
 
-export function AccountingReturnsPage({ sourceSwitch }: { sourceSwitch?: React.ReactNode }) {
-  return <div className="accounting-register"><Register section="returns" sourceSwitch={sourceSwitch} /></div>
+export function AccountingReturnsPage({ sourceSwitch, supplier = false }: { sourceSwitch?: React.ReactNode; supplier?: boolean }) {
+  return <div className="accounting-register"><Register section={supplier ? 'supplier-returns' : 'returns'} sourceSwitch={sourceSwitch} /></div>
 }
 
 export default function AccountingPage() {
@@ -277,6 +285,8 @@ export default function AccountingPage() {
   if (section === 'documents' && paramId) return <Document key={paramId} id={paramId} />
   if (section === 'partners') return <PartnersDirectory id={paramId} />
   if (section === 'accounts') return <div className="accounting-register"><MoneyAccountsPage /></div>
+  if (section === 'tax-profiles' || section === 'tax-income')
+    return <div className="accounting-register"><TaxProfilesPage income={section === 'tax-income'} /></div>
   if (section === 'payments' || section === 'stock' || section === 'inventory')
     return <div className="accounting-register">{section === 'payments' ? <Workplace /> : section === 'stock' ? <WarehouseBalances /> : <InventoryPage />}</div>
   if (section === 'income' || section === 'write-offs' || section === 'transfers') {

@@ -29,7 +29,7 @@ public sealed class ConsoleRefundAndNoteApiTests(ApiFactory api)
 
         await (await admin.PostWithKeyAsync(
                 $"/api/v1/console/orders/{created.Number}/refunds",
-                new CreateRefundRequest([new RefundLineRequest(product.Id, 1)], "Покупець повернув таз")))
+                new CreateRefundRequest([new RefundLineRequest(product.Id, 1)], "Покупець повернув таз", AccountId: await TestMoneyAccounts.CreateAsync(admin))))
             .ReadAsync<ConsoleOrderDto>();
 
         var manager = await Staff.ManagerAsync(api);
@@ -92,6 +92,11 @@ public sealed class ConsoleRefundAndNoteApiTests(ApiFactory api)
                 Ct))
             .ReadAsync<ConsoleOrderDto>();
         same.History.Count.ShouldBe(noted.History.Count);
+
+        var stale = await manager.PutAsJsonAsync($"/api/v1/console/orders/{created.Number}/note",
+            new UpdateOrderNoteRequest("Текст з іншого відкритого редактора", ExpectedNote: ""), TestJson.Options, Ct);
+        stale.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await manager.ReadAsync<ConsoleOrderDto>($"/api/v1/console/orders/{created.Number}")).InternalNote.ShouldBe(noted.InternalNote);
 
         var guestView = await api.CreateClient().GetFromJsonAsync<OrderDto>(
             $"/api/v1/orders/{created.Number}?token={Uri.EscapeDataString(created.AccessToken)}", TestJson.Options, Ct);

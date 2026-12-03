@@ -1,6 +1,6 @@
 import { refreshChangedSession, refreshSession, SESSION_SIGNAL } from "@/features/customer";
 import { MAX_QUANTITY } from "@/shared/lib/quantity";
-import { openCart, saveCart, type ServerCart } from "../api/server-cart";
+import { CartWriteUnavailable, openCart, saveCart, type ServerCart } from "../api/server-cart";
 
 export type CartLine = {
   productId: string; quantity: number; name: string; slug: string; sku: string; price: string; imageUrl: string | null;
@@ -16,6 +16,10 @@ let queue: Promise<void> = Promise.resolve();
 let early: Change[] = [];
 let timer: ReturnType<typeof setTimeout> | null = null;
 const desired = new Map<string, number>();
+let sending: Map<string, number> | null = null;
+type WriteAttempt = { cartId: string; revision: number; sent: CartLine[]; wanted: CartLine[] };
+let failedWrite: WriteAttempt | null = null;
+const DRAFT_KEY = "pv-cart-quantities-v1";
 const listeners = new Set<() => void>();
 const SIGNAL = "pv-cart-sync-v2";
 export const CART_HINT_COOKIE = "pv_cart_hint";
@@ -58,13 +62,63 @@ function withDesired(lines: CartLine[]) {
   return desired.size === 0 ? lines : lines.map((l) => ({ ...l, quantity: desired.get(l.productId) ?? l.quantity }));
 }
 function dropPending() { if (timer) clearTimeout(timer); timer = null; desired.clear(); }
+function rememberQuantities() {
+  try {
+    if (failedWrite && !desired.size) return;
+    const cart = snapshot.cart;
+    if (!cart || !desired.size) {
+      sessionStorage.removeItem(DRAFT_KEY);
+      return;
+    }
+    sessionStorage.setItem(DRAFT_KEY, JSON.stringify({
+      owner: snapshot.owner, cartId: cart.id, revision: cart.revision,
+      quantities: Object.fromEntries(desired), sending: sending && Object.fromEntries(sending),
+    }));
+  } catch { /* Browsers may disable storage. The active tab can still save normally. */ }
+}
+
+function restoreQuantities(cart: ServerCart) {
+  try {
+    const raw = sessionStorage.getItem(DRAFT_KEY);
+    if (!raw) return;
+    const draft = JSON.parse(raw);
+    if (draft.owner !== snapshot.owner || draft.cartId !== cart.id) return;
+    const sameRevision = draft.revision === cart.revision;
+    // A request from the closing page may already have committed. Only replay its subsequent edits
+    // if that one write accounts for the new revision and the saved lines still match it.
+    const previousWriteCommitted = cart.revision === draft.revision + 1 && draft.sending &&
+      Object.entries(draft.sending).every(([id, quantity]) => cart.items.some(item => item.productId === id && item.quantity === quantity));
+    if (!sameRevision && !previousWriteCommitted) return;
+    for (const item of cart.items) {
+      const quantity = draft.quantities[item.productId];
+      if (Number.isSafeInteger(quantity) && quantity === clamp(quantity) && quantity !== item.quantity) {
+        desired.set(item.productId, quantity);
+      }
+    }
+  } catch { /* Ignore obsolete or malformed drafts. */ }
+}
+function sameQuantities(items: ServerCart["items"], lines: CartLine[]) {
+  return items.length === lines.length && lines.every(line =>
+    items.some(item => item.productId === line.productId && item.quantity === line.quantity));
+}
 function accept(cart: ServerCart) {
+  if (failedWrite && (cart.id !== failedWrite.cartId || cart.revision !== failedWrite.revision)) {
+    // A lost response may hide a committed PUT. Only a matching write permits retrying later local edits.
+    if (cart.id === failedWrite.cartId && cart.revision === failedWrite.revision + 1 &&
+        sameQuantities(cart.items, failedWrite.sent) && !sameQuantities(cart.items, failedWrite.wanted)) {
+      failedWrite.revision = cart.revision;
+    } else failedWrite = null;
+  }
+  const opening = !snapshot.cart;
+  if (opening) restoreQuantities(cart);
   for (const id of [...desired.keys()]) if (!cart.items.some((i) => i.productId === id)) desired.delete(id);
   writeCartHint(cart.items.length > 0);
-  publish({ ...snapshot, ready: true, saving: desired.size > 0, error: null, cart, lines: withDesired(cart.items.map((i) => ({
+  publish({ ...snapshot, ready: true, saving: desired.size > 0, error: failedWrite ? snapshot.error : null, cart, lines: withDesired(cart.items.map((i) => ({
     productId: i.productId, quantity: i.quantity, name: i.name, slug: i.slug, sku: i.sku,
     price: i.unitPrice.value, imageUrl: i.imageUrl ?? null,
   }))) });
+  rememberQuantities();
+  if (opening && desired.size > 0) flushQuantities();
 }
 export const getSnapshot = () => snapshot;
 export function subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; }
@@ -73,6 +127,8 @@ export function connect(nextOwner: string) {
   if (snapshot.owner === nextOwner) return;
   const current = ++generation;
   dropPending();
+  sending = null;
+  failedWrite = null;
   const changes = early;
   early = [];
   if (nextOwner === "guest" && changes.length === 0 && canSkipGuestCartBootstrap()) {
@@ -88,14 +144,20 @@ export function connect(nextOwner: string) {
   });
   changes.forEach(update);
 }
-export function refreshCart() {
+export function refreshCart(retryWrite = false) {
   const current = generation;
   queue = queue.then(async () => {
     if (current !== generation || !snapshot.owner) return;
-    try { const cart = await openCart(snapshot.owner === "guest" ? null : snapshot.owner); if (current === generation) accept(cart); }
+    try {
+      const cart = await openCart(snapshot.owner === "guest" ? null : snapshot.owner);
+      if (current !== generation) return;
+      accept(cart);
+      const retry = failedWrite;
+      if (retryWrite && retry) run(() => retry.wanted, retry);
+    }
     catch { if (current === generation) publish({ ...snapshot, error: "Не вдалося оновити кошик. Перевірте з’єднання." }); }
   });
-  return queue;
+  return retryWrite ? queue.then(() => queue) : queue;
 }
 export async function settledCart() {
   const current = generation;
@@ -126,9 +188,10 @@ export function watchCart() {
   window.addEventListener("focus", focus);
   return () => { window.removeEventListener("storage", storage); window.removeEventListener("focus", focus); };
 }
-function run(change: Change | null) {
+function run(change: Change | null, retry?: WriteAttempt) {
   const current = generation;
   const owner = snapshot.owner === "guest" ? null : snapshot.owner;
+  let attempt: WriteAttempt | null = null;
   queue = queue.then(async () => {
     if (current !== generation) return;
     if (!change && desired.size === 0) return;
@@ -139,18 +202,29 @@ function run(change: Change | null) {
     }
     const cart = snapshot.cart;
     if (!cart) throw new Error("Кошик недоступний.");
+    if (retry && (cart.id !== retry.cartId || cart.revision !== retry.revision || failedWrite !== retry)) return;
+    failedWrite = null;
     const sent = new Map(desired);
-    const items = (change ? change(snapshot.lines) : snapshot.lines).map(({ productId, quantity }) => ({ productId, quantity }));
+    const lines = change ? change(snapshot.lines) : snapshot.lines;
+    attempt = { cartId: cart.id, revision: cart.revision, sent: lines, wanted: lines };
+    const items = lines.map(({ productId, quantity }) => ({ productId, quantity }));
+    sending = sent.size ? sent : null;
+    rememberQuantities();
     publish({ ...snapshot, saving: true, error: null });
     const saved = await saveCart(cart, items, owner);
     if (current !== generation) return;
+    sending = null;
     sent.forEach((quantity, id) => { if (desired.get(id) === quantity) desired.delete(id); });
     accept(saved);
     signal();
     if (desired.size > 0 && !timer) timer = setTimeout(flushQuantities, QUANTITY_DELAY);
   }).catch(async (error: unknown) => {
     if (current !== generation) return;
+    if (error instanceof CartWriteUnavailable && attempt)
+      failedWrite = { ...attempt, wanted: withDesired(attempt.wanted) };
     dropPending();
+    sending = null;
+    rememberQuantities();
     try { const fresh = await openCart(owner); if (current === generation) accept(fresh); } catch {}
     if (current === generation) publish({ ...snapshot, saving: false, error: error instanceof Error ? error.message : "Не вдалося зберегти кошик." });
   });
@@ -162,6 +236,7 @@ export function update(change: Change) {
 export function setQuantity(productId: string, quantity: number) {
   if (!snapshot.lines.some((l) => l.productId === productId)) return;
   desired.set(productId, clamp(quantity));
+  rememberQuantities();
   publish({ ...snapshot, saving: true, error: null, lines: withDesired(snapshot.lines) });
   if (timer) clearTimeout(timer);
   timer = setTimeout(flushQuantities, QUANTITY_DELAY);

@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using PoliValko.Console.Features.Accounting;
 using PoliValko.Fiscal.Domain;
 using PoliValko.Fiscal.Features.Receipts;
 using PoliValko.Infrastructure.Outbox;
@@ -21,6 +22,39 @@ public sealed class PaymentsApiTests(ApiFactory api)
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private readonly HttpClient _client = api.CreateClient();
+
+    [Fact]
+    public async Task Acquiring_csv_rolls_back_mismatches_and_posts_sandbox_receipt_and_fee_once()
+    {
+        using var admin = await Staff.AdminAsync(api);
+        var bank = await TestMoneyAccounts.CreateAsync(admin, "bank");
+        var order = await CreateCardOrderAsync(100m);
+        var payment = await StartAsync(order);
+        await CompleteAsync(payment, "success");
+        await api.ProcessOutboxAsync();
+        var date = DateTime.UtcNow.AddDays(1).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var path = $"/api/v1/console/accounting/accounts/{bank}/payout-statements";
+        var csv = $"""
+            payout_id;date;kind;order_number;source_id;amount
+            B1;{date};payout;;;98.00
+            B1;{date};payment;{order.Number};{payment.PaymentId};100.00
+            B1;{date};fee;;;-2.00
+            """;
+        var wrong = csv.Replace(order.Number, "PV-incorrect");
+        (await admin.PostAsJsonAsync(path,new ImportPayoutCsv(wrong),Ct)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await admin.ReadAsync<RegisterPage<PayoutHistoryRow>>(path)).Total.ShouldBe(0);
+        var ledger = $"/api/v1/console/accounting/money-transactions?accountId={bank}";
+        (await admin.ReadAsync<RegisterPage<MoneyTransactionRow>>(ledger)).Total.ShouldBe(0);
+        var attempts = await Task.WhenAll(Enumerable.Range(0,2).Select(_ => admin.PostAsJsonAsync(path,new ImportPayoutCsv(csv),Ct)));
+        var results = await Task.WhenAll(attempts.Select(r=>r.ReadAsync<List<PayoutResult>>()));
+        results.Count(r=>r.Single().PreviouslyImported).ShouldBe(1);
+        var entries = await admin.ReadAsync<RegisterPage<MoneyTransactionRow>>(ledger);
+        entries.Total.ShouldBe(2);
+        entries.Items.ShouldContain(t=>t.Kind=="expense" && t.Amount=="-2.00" && !t.CanDelete);
+        (await admin.ReadAsync<RegisterPage<PayoutHistoryRow>>(path)).Items.Single().Net.ShouldBe(98m);
+        (await admin.PostAsJsonAsync(path,new ImportPayoutCsv(csv.Replace("B1;", "B2;")),Ct)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await admin.ReadAsync<RegisterPage<MoneyTransactionRow>>(ledger)).Total.ShouldBe(2);
+    }
 
     [Fact]
     public async Task Failed_payment_can_be_reopened_and_success_is_applied_once()
@@ -187,7 +221,7 @@ public sealed class PaymentsApiTests(ApiFactory api)
 
         var refund = await (await admin.PostWithKeyAsync(
                 $"/api/v1/console/orders/{created.Number}/refunds",
-                new CreateRefundRequest([new RefundLineRequest(product.Id, 1)], "Повернення в магазині")))
+                new CreateRefundRequest([new RefundLineRequest(product.Id, 1)], "Повернення в магазині", AccountId: await TestMoneyAccounts.CreateAsync(admin))))
             .ReadAsync<ConsoleOrderDto>();
         refund.Refunds.ShouldHaveSingleItem().Method.ShouldBe(RefundMethod.Manual);
         refund.Refunds[0].Status.ShouldBe(RefundStatus.Succeeded);
