@@ -1,11 +1,11 @@
 import { Alert, Button, Group, PasswordInput, Stack, Text, TextInput } from '@mantine/core'
-import { IconShieldLock } from '@tabler/icons-react'
+import { IconCopy, IconKey, IconShieldLock } from '@tabler/icons-react'
 import { useState, type FormEvent } from 'react'
 import { TwoFactorCodeInput, TwoFactorModal, useTwoFactorStatus } from '@/features/auth'
 import { withCsrf } from '@/shared/api/csrf'
 import type { StaffRole } from '@/shared/auth/permissionsApi'
 import { AppModal, AppModalFooter } from '@/shared/ui/AppModal'
-import { notifySuccess } from '@/shared/ui/notify'
+import { notifyError, notifySuccess } from '@/shared/ui/notify'
 import { createStaffUser, updateStaffUser, type StaffUser } from '../api/staffApi'
 import { extraFieldMessages, NETWORK_FAILURE, PASSWORD_HELP, toFailure, type Failure } from '../lib/problems'
 import { defaultRoleId } from '../lib/roleText'
@@ -15,6 +15,43 @@ import { RoleSelect } from './RoleSelect'
 const CREATE_FIELDS = ['email', 'displayName', 'roleId', 'password', 'twoFactorCode'] as const
 const EDIT_FIELDS = ['displayName', 'roleId', 'twoFactorCode'] as const
 const CODE_PROBLEMS = new Set(['staff.two_factor_required', 'staff.two_factor_invalid'])
+
+const PASSWORD_UPPER = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
+const PASSWORD_LOWER = 'abcdefghijkmnopqrstuvwxyz'
+const PASSWORD_DIGITS = '23456789'
+const PASSWORD_SPECIAL = '!@#$%&*'
+const PASSWORD_ALL = PASSWORD_UPPER + PASSWORD_LOWER + PASSWORD_DIGITS + PASSWORD_SPECIAL
+const GENERATED_PASSWORD_LENGTH = 14
+
+function secureRandomIndex(max: number): number {
+  const limit = Math.floor(0x1_0000_0000 / max) * max
+  const buffer = new Uint32Array(1)
+  let value = 0
+  do {
+    crypto.getRandomValues(buffer)
+    value = buffer[0]
+  } while (value >= limit)
+  return value % max
+}
+
+function generateStrongPassword(): string {
+  const chars = [
+    PASSWORD_UPPER[secureRandomIndex(PASSWORD_UPPER.length)],
+    PASSWORD_LOWER[secureRandomIndex(PASSWORD_LOWER.length)],
+    PASSWORD_DIGITS[secureRandomIndex(PASSWORD_DIGITS.length)],
+    PASSWORD_SPECIAL[secureRandomIndex(PASSWORD_SPECIAL.length)],
+  ]
+  while (chars.length < GENERATED_PASSWORD_LENGTH) {
+    chars.push(PASSWORD_ALL[secureRandomIndex(PASSWORD_ALL.length)])
+  }
+  for (let i = chars.length - 1; i > 0; i -= 1) {
+    const j = secureRandomIndex(i + 1)
+    const tmp = chars[i]
+    chars[i] = chars[j]
+    chars[j] = tmp
+  }
+  return chars.join('')
+}
 
 type StaffUserModalProps = {
   user: StaffUser | null
@@ -31,6 +68,7 @@ export function StaffUserModal({ user, roles, rolesLoading, canGrantSuperuser, o
   const [displayName, setDisplayName] = useState(user?.displayName ?? '')
   const [chosenRole, setChosenRole] = useState<string | null>(user?.roleId ?? null)
   const [password, setPassword] = useState('')
+  const [passwordVisible, setPasswordVisible] = useState(false)
   const [twoFactorCode, setTwoFactorCode] = useState('')
   const [twoFactorOpened, setTwoFactorOpened] = useState(false)
   const [failure, setFailure] = useState<Failure | null>(null)
@@ -47,6 +85,23 @@ export function StaffUserModal({ user, roles, rolesLoading, canGrantSuperuser, o
 
   function close() {
     if (!busy) onClose()
+  }
+
+  function handleGeneratePassword() {
+    setPassword(generateStrongPassword())
+    setPasswordVisible(true)
+    clearField('password')
+  }
+
+  async function handleCopyCredentials() {
+    const login = email.trim()
+    if (!login || !password) return
+    try {
+      await navigator.clipboard.writeText(`Email: ${login}\nПароль: ${password}`)
+      notifySuccess('Доступи скопійовано в буфер обміну.')
+    } catch {
+      notifyError('Не вдалося скопіювати доступи.')
+    }
   }
 
   async function submit(event: FormEvent) {
@@ -140,17 +195,43 @@ export function StaffUserModal({ user, roles, rolesLoading, canGrantSuperuser, o
             }}
           />
           {user ? null : (
-            <PasswordInput
-              label="Початковий пароль"
-              description={PASSWORD_HELP}
-              autoComplete="new-password"
-              value={password}
-              error={errors.password || undefined}
-              onChange={(event) => {
-                setPassword(event.currentTarget.value)
-                clearField('password')
-              }}
-            />
+            <Stack gap={6}>
+              <PasswordInput
+                label="Початковий пароль"
+                description={PASSWORD_HELP}
+                autoComplete="new-password"
+                visible={passwordVisible}
+                onVisibilityChange={setPasswordVisible}
+                value={password}
+                error={errors.password || undefined}
+                onChange={(event) => {
+                  setPassword(event.currentTarget.value)
+                  clearField('password')
+                }}
+              />
+              <Group gap="xs" wrap="wrap">
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="default"
+                  leftSection={<IconKey size={14} />}
+                  disabled={busy}
+                  onClick={handleGeneratePassword}
+                >
+                  Згенерувати пароль
+                </Button>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="light"
+                  leftSection={<IconCopy size={14} />}
+                  disabled={busy || !email.trim() || !password}
+                  onClick={() => void handleCopyCredentials()}
+                >
+                  Копіювати доступи
+                </Button>
+              </Group>
+            </Stack>
           )}
           {grantsSuperuser ? (
             needsSetup ? (

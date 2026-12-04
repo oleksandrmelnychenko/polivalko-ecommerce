@@ -367,7 +367,7 @@ export function ProductEditorForm({ gallery, formId, product, categories, brands
                 disabled={!barcodeCode}
                 onClick={() => setLabelsOpen(true)}
               >
-                Друк етикеток
+                Друк цінників
               </Button>
             </Group>
           </section>
@@ -376,14 +376,20 @@ export function ProductEditorForm({ gallery, formId, product, categories, brands
         {labelsOpen ? (
           <LabelPrintModal
             opened
-            title={`Етикетки · ${fields.displayName.trim() || account.name}`}
+            title={`Цінники · ${fields.displayName.trim() || account.name}`}
             items={[
               {
                 id: product.id,
                 name: fields.displayName.trim() || cleanProductName(account.name),
                 sku: account.sku,
                 barcode: currentBarcode || null,
-                price: typeof product.navkolo.price === 'number' ? product.navkolo.price : Number(product.navkolo.price ?? 0),
+                price: Number.isFinite(Number(String(product.navkolo.price.value).replace(',', '.')))
+                  ? Number(String(product.navkolo.price.value).replace(',', '.'))
+                  : null,
+                oldPrice:
+                  product.navkolo.oldPrice && Number.isFinite(Number(String(product.navkolo.oldPrice.value).replace(',', '.')))
+                    ? Number(String(product.navkolo.oldPrice.value).replace(',', '.'))
+                    : null,
                 unit: currentUnit,
                 quantity: 1,
               },

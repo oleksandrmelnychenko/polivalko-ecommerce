@@ -26,8 +26,7 @@
 .storefront-mode-options .mantine-SegmentedControl-control::before { display: none; }
 .storefront-preview-tools { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 16px; background: var(--app-ground); border-radius: 12px; padding: 10px 12px; margin-block: 12px; }
 .storefront-preview-tools > * { min-width: 0; flex: 2 1 280px; }
-.storefront-preview-tools > .mantine-NativeSelect-root { flex: 1 1 220px; }
-.storefront-preview-tools select { border-radius: 999px; }
+.storefront-preview-tools > .mantine-Select-root { flex: 1 1 220px; }
 .storefront-mode-products { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; list-style: none; padding: 0; margin: 12px 0 0; }
 .storefront-mode-products li { display: grid; grid-template-columns: 24px 52px minmax(0,1fr); align-content: start; align-items: center; gap: 6px 10px; border: 1px solid var(--app-line); border-radius: 14px; padding: 12px; }
 .storefront-product-image { width: 100%; aspect-ratio: 1; display: grid; place-items: center; background: var(--app-ground); color: var(--brand-ink); overflow: hidden; border-radius: 10px; }

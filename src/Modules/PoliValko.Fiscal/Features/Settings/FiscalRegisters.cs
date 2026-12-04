@@ -84,7 +84,7 @@ internal static class FiscalRegistersEndpoints
 
     public static RouteGroupBuilder Map(RouteGroupBuilder console)
     {
-        var group = console.MapGroup("/settings/fiscal/registers").WithTags("Console").RequireStaff(PermissionKeys.SettingsPaymentsManage);
+        var group = console.MapGroup("/settings/fiscal/registers").WithTags("Console").RequireStaff();
         group.AddEndpointFilter(async (context, next) =>
         {
             context.HttpContext.Response.Headers.CacheControl = "no-store";
@@ -94,11 +94,13 @@ internal static class FiscalRegistersEndpoints
         group.MapGet(string.Empty, ListAsync)
             .WithName("ConsoleGetFiscalRegisters")
             .WithSummary("Список усіх підключених ПРРО Checkbox по ФОПах, включно з e-commerce та активними на касі (POS).")
+            .RequirePermission(PermissionKeys.FiscalRegistersSwitch, PermissionKeys.SettingsPaymentsManage)
             .Produces<FiscalRegistersDto>();
 
         group.MapPost("/check", CheckAsync)
             .WithName("ConsoleCheckFiscalRegister")
             .WithSummary("Перевірити ключі ПРРО в Checkbox без збереження; порожні поля підставляються зі збереженого ПРРО.")
+            .RequirePermission(PermissionKeys.SettingsPaymentsManage)
             .Produces<CheckFiscalDto>()
             .ProducesProblem(StatusCodes.Status502BadGateway)
             .RequireRateLimiting(RateLimitPolicies.Forms);
@@ -106,6 +108,7 @@ internal static class FiscalRegistersEndpoints
         group.MapPut("/{id:guid}", SaveAsync)
             .WithName("ConsoleSaveFiscalRegister")
             .WithSummary("Створити або оновити ПРРО Checkbox для ФОПа. Ключі ввімкненого ПРРО перевіряються в Checkbox і шифруються.")
+            .RequirePermission(PermissionKeys.SettingsPaymentsManage)
             .Produces<FiscalRegistersDto>()
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status502BadGateway)
@@ -114,6 +117,7 @@ internal static class FiscalRegistersEndpoints
         group.MapPut("/active", SetActivePosAsync)
             .WithName("ConsoleSetActivePosFiscalRegisters")
             .WithSummary("Перемкнути активні ПРРО на касі (POS). E-commerce ПРРО залишається активним для сайту.")
+            .RequirePermission(PermissionKeys.FiscalRegistersSwitch, PermissionKeys.SettingsPaymentsManage)
             .Produces<FiscalRegistersDto>()
             .ProducesProblem(StatusCodes.Status409Conflict)
             .RequireRateLimiting(RateLimitPolicies.Forms);
@@ -121,6 +125,7 @@ internal static class FiscalRegistersEndpoints
         group.MapDelete("/{id:guid}", DeleteAsync)
             .WithName("ConsoleDeleteFiscalRegister")
             .WithSummary("Видалити неактивний не-ecommerce ПРРО зі списку.")
+            .RequirePermission(PermissionKeys.SettingsPaymentsManage)
             .Produces<FiscalRegistersDto>()
             .ProducesProblem(StatusCodes.Status409Conflict)
             .RequireRateLimiting(RateLimitPolicies.Forms);

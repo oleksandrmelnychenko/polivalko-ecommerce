@@ -1,7 +1,20 @@
-export const PERMISSION_CATALOG_VERSION = '2026-11-26.1'
+export const PERMISSION_CATALOG_VERSION = '2026-12-04.1'
 
 export const PermissionKeys = {
-  Accounting: { View: 'accounting.registers.view', Edit: 'accounting.registers.edit', Post: 'accounting.invoices.post', Pay: 'accounting.payments.record', Opening: 'accounting.stock.open', BalanceOpening: 'accounting.settlements.open' },
+  Accounting: {
+    View: 'accounting.registers.view',
+    Edit: 'accounting.registers.edit',
+    Post: 'accounting.invoices.post',
+    Pay: 'accounting.payments.record',
+    Opening: 'accounting.stock.open',
+    BalanceOpening: 'accounting.settlements.open',
+    ManageOrganizations: 'accounting.organizations.manage',
+  },
+  Finance: {
+    ViewAccounts: 'finance.accounts.view',
+    ViewExpenses: 'finance.expenses.view',
+    ManageExpenses: 'finance.expenses.manage',
+  },
   Dashboard: {
     View: 'dashboard.page.view',
   },
@@ -46,6 +59,7 @@ export const PermissionKeys = {
     ManageNavkolo: 'settings.navkolo.manage',
     ManageNotifications: 'settings.notifications.manage',
     ManagePayments: 'settings.payments.manage',
+    SwitchFiscalRegisters: 'fiscal.registers.switch',
   },
   Integration: {
     ViewStatus: 'integration.status.view',
@@ -79,6 +93,10 @@ export const PERMISSION_LABELS: Record<PermissionKey, string> = {
   'accounting.payments.record': 'Реєстрація оплат',
   'accounting.stock.open': 'Введення початкових залишків',
   'accounting.settlements.open': 'Підтвердження початкових боргів',
+  'accounting.organizations.manage': 'Організації (ФОП): редагування реквізитів',
+  'finance.accounts.view': 'Каси й рахунки: перегляд залишків',
+  'finance.expenses.view': 'Витрати: перегляд звіту',
+  'finance.expenses.manage': 'Витрати: внесення, статті й плани',
   'dashboard.page.view': 'Огляд: перегляд показників',
   'analytics.products.view': 'Аналітика товарів: перегляд',
   'orders.page.view': 'Замовлення: список і картка',
@@ -105,6 +123,7 @@ export const PERMISSION_LABELS: Record<PermissionKey, string> = {
   'settings.navkolo.manage': 'Навколо: підключення',
   'settings.notifications.manage': 'Сповіщення',
   'settings.payments.manage': 'Оплата й каса: банки, Checkbox, ключі',
+  'fiscal.registers.switch': 'ПРРО (Checkbox): перемикання на касі',
   'delivery.pickup.manage': 'Доставка й самовивіз',
   'integration.status.view': 'Стан синхронізацій',
   'integration.jobs.run': 'Запуск синхронізацій вручну',

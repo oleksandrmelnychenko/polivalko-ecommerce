@@ -238,9 +238,11 @@ export function ExpensesPage() {
   const [deleteTxError, setDeleteTxError] = useState('')
   const [assigningTxId, setAssigningTxId] = useState<string | null>(null)
 
-  const canEdit = can(PermissionKeys.Accounting.Edit)
+  const canViewAccounts = can(PermissionKeys.Finance.ViewAccounts)
+  const canManage = can(PermissionKeys.Finance.ManageExpenses)
   const canPay = can(PermissionKeys.Accounting.Pay)
   const canPost = can(PermissionKeys.Accounting.Post)
+  const canSpendFromAccount = canViewAccounts && canPay
 
   const reportFilter = new URLSearchParams({ from, to })
   if (org) reportFilter.set('org', org)
@@ -249,10 +251,11 @@ export function ExpensesPage() {
 
   const reportQuery = useRegister<ExpenseReport>('expenses/report?' + reportFilter)
   const categoriesQuery = useRegister<ExpenseCategoryRow[]>('expense-categories?includeArchived=true')
-  const accountsQuery = useRegister<MoneyAccountRow[]>('accounts?includeArchived=false')
+  const accountsQuery = useRegister<MoneyAccountRow[]>('accounts?includeArchived=false', canViewAccounts)
   const refsQuery = useRegister<{ organizations: Ref[] }>('references')
 
   const accounts = useMemo(() => (accountsQuery.data ?? []).filter((a) => !a.isArchived), [accountsQuery.data])
+  const spendAccounts = useMemo(() => (canSpendFromAccount ? accounts : []), [canSpendFromAccount, accounts])
   const categories = useMemo(() => categoriesQuery.data ?? [], [categoriesQuery.data])
   const activeCategories = useMemo(() => categories.filter((c) => !c.isArchived), [categories])
   const organizations = useMemo(() => refsQuery.data?.organizations ?? [], [refsQuery.data])
@@ -382,7 +385,7 @@ export function ExpensesPage() {
                   </Button>
                 </Menu.Target>
                 <Menu.Dropdown>
-                  {canEdit && report.month && (
+                  {canManage && report.month && (
                     <Menu.Item leftSection={<IconTarget size={15} />} onClick={() => setPlanModalOpen(true)}>
                       План і В.П. за місяць
                     </Menu.Item>
@@ -396,12 +399,12 @@ export function ExpensesPage() {
                 </Menu.Dropdown>
               </Menu>
             )}
-            {mode === 'builder' && canEdit && (
+            {mode === 'builder' && canManage && (
               <Button radius="xl" leftSection={<IconPlus size={16} />} onClick={() => setEditingCategory('new')}>
                 Нова стаття
               </Button>
             )}
-            {mode === 'report' && canPay && (
+            {mode === 'report' && canManage && (
               <Button radius="xl" leftSection={<IconPlus size={16} />} onClick={() => setAddingExpense({})}>
                 Витрата
               </Button>
@@ -415,7 +418,7 @@ export function ExpensesPage() {
           categories={categories}
           showArchived={showArchivedCats}
           onToggleArchived={setShowArchivedCats}
-          canEdit={canEdit}
+          canEdit={canManage}
           loading={categoriesQuery.status !== 'ready'}
           status={categoriesQuery.status}
           onRetry={categoriesQuery.reload}
@@ -564,7 +567,7 @@ export function ExpensesPage() {
                       : 'Вкажіть В.П. місяця для розрахунку чистого залишку'}
                   </span>
                 )}
-                {canEdit && report.month && (
+                {canManage && report.month && (
                   <Button
                     size="compact-xs"
                     variant="subtle"
@@ -578,10 +581,10 @@ export function ExpensesPage() {
             </div>
           )}
 
-          {canPay && activeCategories.length > 0 && (
+          {canManage && activeCategories.length > 0 && (
             <QuickExpenseStrip
               categories={activeCategories}
-              accounts={accounts}
+              accounts={spendAccounts}
               defaultDay={to < todayKyiv() ? to : todayKyiv()}
               onSaved={reloadAll}
             />
@@ -616,7 +619,7 @@ export function ExpensesPage() {
                             {planVal > 0 && ` · План ${money(row.monthlyPlan, 'UAH')}`}
                           </small>
                         </div>
-                        {canPay && (
+                        {canManage && (
                           <Button
                             size="compact-xs"
                             variant={paid ? 'default' : 'filled'}
@@ -624,7 +627,7 @@ export function ExpensesPage() {
                             onClick={() =>
                               setAddingExpense({
                                 categoryId: row.categoryId ?? undefined,
-                                accountId: row.defaultAccountId ?? DIRECT_CASH,
+                                accountId: canSpendFromAccount ? (row.defaultAccountId ?? DIRECT_CASH) : DIRECT_CASH,
                                 amount: remaining > 0 ? remaining.toFixed(2) : '',
                                 reference: row.title,
                               })
@@ -739,7 +742,7 @@ export function ExpensesPage() {
                                           </Text>
                                         </div>
                                         <div className="exp-tx-actions">
-                                          {canPay && tx.source !== 'stock_writeoff' && activeCategories.length > 0 && (
+                                          {canManage && tx.source !== 'stock_writeoff' && activeCategories.length > 0 && (
                                             <Select
                                               size="xs"
                                               w={190}
@@ -753,7 +756,7 @@ export function ExpensesPage() {
                                           <Text fw={600} size="sm" c="red">
                                             {money(tx.amount, 'UAH')}
                                           </Text>
-                                          {canPost && tx.canDelete && (
+                                          {canManage && tx.canDelete && (tx.source === 'direct_cash' || canPost) && (
                                             <Tooltip label="Сторнувати витрату">
                                               <ActionIcon
                                                 size="sm"
@@ -859,7 +862,7 @@ export function ExpensesPage() {
                                             <Text fw={600} size="sm" c="red">
                                               {money(tx.amount, 'UAH')}
                                             </Text>
-                                            {canPost && tx.canDelete && (
+                                            {canManage && tx.canDelete && (tx.source === 'direct_cash' || canPost) && (
                                               <ActionIcon
                                                 size="sm"
                                                 variant="subtle"
@@ -934,10 +937,10 @@ export function ExpensesPage() {
       {addingExpense && (
         <ExpenseEntryModal
           categories={activeCategories}
-          accounts={accounts}
+          accounts={spendAccounts}
           initial={addingExpense}
           defaultDay={to < todayKyiv() ? to : todayKyiv()}
-          canCreateCategory={canEdit}
+          canCreateCategory={canManage}
           groupSuggestions={groupSuggestions}
           onCategoryCreated={() => categoriesQuery.reload()}
           close={() => setAddingExpense(null)}

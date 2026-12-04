@@ -1,6 +1,6 @@
 import { AppShell, Burger } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
-import { Can } from '@/features/auth'
+import { Can, usePermissions } from '@/features/auth'
 import { FiscalRegistersControl } from '@/features/fiscal-registers'
 import { SearchButton } from '@/features/search'
 import { StorefrontModeControl } from '@/features/storefront-mode'
@@ -13,6 +13,8 @@ import { ConsoleMobileNav } from './ConsoleMobileNav'
 
 export function ConsoleHeader({ dashboard }: { dashboard: boolean }) {
   const [menuOpened, menu] = useDisclosure(false)
+  const { canAny } = usePermissions()
+  const canSwitchFiscalRegisters = canAny([PermissionKeys.Settings.SwitchFiscalRegisters, PermissionKeys.Settings.ManagePayments])
 
   return (
     <AppShell.Header className="console-header">
@@ -26,7 +28,7 @@ export function ConsoleHeader({ dashboard }: { dashboard: boolean }) {
         {dashboard && <PageHeaderActionsSlot className="console-period-slot" />}
         <div className="console-header-tools">
           <SearchButton />
-          <Can permission={PermissionKeys.Settings.ManagePayments}><FiscalRegistersControl /></Can>
+          {canSwitchFiscalRegisters ? <FiscalRegistersControl /> : null}
           <Can permission={PermissionKeys.Catalog.ManageCollections}><StorefrontModeControl /></Can>
         </div>
       </div>

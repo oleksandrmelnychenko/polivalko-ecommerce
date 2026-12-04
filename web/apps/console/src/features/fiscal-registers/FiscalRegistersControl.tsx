@@ -2,6 +2,7 @@ import { Alert, Button, Popover, Switch, Text } from '@mantine/core'
 import { IconArrowRight, IconChevronDown, IconLock, IconReceipt } from '@tabler/icons-react'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { usePermissions } from '@/features/auth'
 import {
   FISCAL_REGISTERS_CHANGED_EVENT,
   getFiscalRegisters,
@@ -12,6 +13,7 @@ import {
 import { withCsrf } from '@/shared/api/csrf'
 import { fieldErrors, problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
+import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { TableChip } from '@/shared/ui/TableChip'
 import { notifySuccess } from '@/shared/ui/notify'
 import './fiscal-registers.css'
@@ -62,6 +64,8 @@ function computeSummary(registers: FiscalRegister[]) {
 }
 
 export function FiscalRegistersControl() {
+  const { can } = usePermissions()
+  const canOpenSettings = can(PermissionKeys.Integration.ViewStatus)
   const query = useApiQuery('fiscal-registers-header', () => getFiscalRegisters())
   const [opened, setOpened] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -253,16 +257,18 @@ export function FiscalRegistersControl() {
             <IconLock size={12} aria-hidden="true" />
             E-commerce не вимикається
           </Text>
-          <Button
-            component={Link}
-            to="/settings/payments?section=fiscal"
-            size="compact-xs"
-            variant="light"
-            rightSection={<IconArrowRight size={13} />}
-            onClick={() => setOpened(false)}
-          >
-            Налаштувати ПРРО
-          </Button>
+          {canOpenSettings ? (
+            <Button
+              component={Link}
+              to="/settings/payments?section=fiscal"
+              size="compact-xs"
+              variant="light"
+              rightSection={<IconArrowRight size={13} />}
+              onClick={() => setOpened(false)}
+            >
+              Налаштувати ПРРО
+            </Button>
+          ) : null}
         </div>
       </Popover.Dropdown>
     </Popover>

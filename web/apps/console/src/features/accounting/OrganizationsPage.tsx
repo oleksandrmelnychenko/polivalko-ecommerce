@@ -28,7 +28,8 @@ export type OrganizationRequisitesRow = {
 
 export function OrganizationsPage() {
   const { can } = usePermissions()
-  const editable = can(PermissionKeys.Accounting.Edit)
+  const editable = can(PermissionKeys.Accounting.ManageOrganizations)
+  const canManageReferences = editable && can(PermissionKeys.Accounting.Edit)
   const query = useRegister<OrganizationRequisitesRow[]>('organizations/requisites')
   const [params, setParams] = useSearchParams()
   const [refsOpen, setRefsOpen] = useState(false)
@@ -41,7 +42,7 @@ export function OrganizationsPage() {
       <PageHeader
         title="Організації (ФОП)"
         actions={
-          editable ? (
+          canManageReferences ? (
             <Button
               radius="xl"
               variant="default"

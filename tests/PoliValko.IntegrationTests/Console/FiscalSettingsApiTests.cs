@@ -30,9 +30,64 @@ public sealed class FiscalSettingsApiTests(ApiFactory api)
     [Fact]
     public async Task Keys_need_the_payments_permission()
     {
+        using var admin = await Staff.AdminAsync(api);
         using var manager = await Staff.ManagerAsync(api);
+        using var noFiscal = await TestRoles.LoginWithPermissionsAsync(api, admin, PoliValko.Infrastructure.Security.Permissions.PermissionKeys.OrdersView);
+
+        // Legacy settings & register key mutations remain strictly SettingsPaymentsManage.
         (await manager.GetAsync(Path, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await manager.PostAsJsonAsync(Path + "/check", new CheckFiscalRequest(License, "cashier", Password), Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await manager.PostAsJsonAsync(Path + "/registers/check", new CheckFiscalRegisterRequest(null, License, "cashier", Password), Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await manager.PutAsJsonAsync($"{Path}/registers/{Guid.NewGuid()}", new SaveFiscalRegisterRequest(null, null, "Спроба", false, false, false, null, null, null, false), Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await manager.DeleteAsync($"{Path}/registers/{Guid.NewGuid()}", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+
+        // Staff without FiscalRegistersSwitch or SettingsPaymentsManage cannot list or switch registers.
+        (await noFiscal.GetAsync(Path + "/registers", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await noFiscal.PutAsJsonAsync(Path + "/registers/active", new SetActivePosRegistersRequest(null, []), Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task Fiscal_registers_switch_allows_listing_and_toggling_active_pos_without_exposing_secrets()
+    {
+        var checkbox = new FakeCheckbox();
+        await using var host = api.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+        {
+            services.AddHttpClient(FiscalSettingsEndpoints.CheckClient).ConfigurePrimaryHttpMessageHandler(() => checkbox);
+            services.AddHttpClient<CheckboxFiscalProvider>().ConfigurePrimaryHttpMessageHandler(() => checkbox);
+        }));
+        using var admin = host.CreateClient();
+        (await admin.PostAsJsonAsync("/api/v1/console/auth/login", new { email = ApiFactory.AdminEmail, password = ApiFactory.TestPassword }, Ct)).EnsureSuccessStatusCode();
+        var adminCsrf = await admin.GetFromJsonAsync<PoliValko.Infrastructure.Security.CsrfTokenDto>("/api/v1/console/auth/csrf", Ct);
+        admin.DefaultRequestHeaders.Add(PoliValko.Infrastructure.Security.CsrfHeaders.Token, adminCsrf!.Token);
+
+        using var switcher = host.CreateClient();
+        (await switcher.PostAsJsonAsync("/api/v1/console/auth/login", new { email = ApiFactory.ManagerEmail, password = ApiFactory.TestPassword }, Ct)).EnsureSuccessStatusCode();
+        var switcherCsrf = await switcher.GetFromJsonAsync<PoliValko.Infrastructure.Security.CsrfTokenDto>("/api/v1/console/auth/csrf", Ct);
+        switcher.DefaultRequestHeaders.Add(PoliValko.Infrastructure.Security.CsrfHeaders.Token, switcherCsrf!.Token);
+
+        const string registersPath = Path + "/registers";
+        try
+        {
+            var regId = Guid.NewGuid();
+            var saved = await (await admin.PutAsJsonAsync($"{registersPath}/{regId}", new SaveFiscalRegisterRequest(
+                null, null, "Каса ФОП 1", IsEcommerce: false, ActiveInPos: false, Enabled: true,
+                License, "cashier1", Password, ClearKeys: false), Ct)).ReadAsync<FiscalRegistersDto>();
+
+            var listRes = await switcher.GetAsync(registersPath, Ct);
+            listRes.StatusCode.ShouldBe(HttpStatusCode.OK);
+            var listRaw = await listRes.Content.ReadAsStringAsync(Ct);
+            listRaw.ShouldNotContain(License);
+            listRaw.ShouldNotContain(Password);
+
+            var toggleRes = await switcher.PutAsJsonAsync($"{registersPath}/active", new SetActivePosRegistersRequest(saved.Revision, [regId]), Ct);
+            toggleRes.StatusCode.ShouldBe(HttpStatusCode.OK);
+            var toggled = await toggleRes.ReadAsync<FiscalRegistersDto>();
+            toggled.Registers.Single(r => r.Id == regId).ActiveInPos.ShouldBeTrue();
+        }
+        finally
+        {
+            await api.WithDbAsync(db => db.Set<PlatformSetting>().Where(s => s.Key == "fiscal.checkbox.v1" || s.Key == "fiscal.registers.v1").ExecuteDeleteAsync(Ct));
+        }
     }
 
     [Fact]

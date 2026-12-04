@@ -32,8 +32,32 @@ internal static class IdentitySeeder
         var logger = provider.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(IdentitySeeder));
 
         await EnsureSystemRoleAsync(roles, StaffRoles.Admin, "Адміністратор", "Усі права, зокрема на працівників, ролі й налаштування. Роль не можна змінити.", superuser: true);
-        var manager = await EnsureSystemRoleAsync(roles, StaffRoles.Manager, "Менеджер", "Замовлення, покупці, заявки й товари.", superuser: false);
+        var manager = await EnsureSystemRoleAsync(roles, StaffRoles.Manager, "Менеджер", "Замовлення, покупці, заявки, товари, облік, каси, витрати, аналітика й перемикання ПРРО.", superuser: false);
         await ReconcileDefaultsAsync(db, manager, PermissionCatalog.ManagerDefaults, ct);
+
+        var cashier = await EnsureDefaultRoleAsync(
+            roles,
+            db,
+            "Cashier",
+            "Продавець / Касир",
+            "Продажі, замовлення, повернення, заявки, друк документів та перемикання ПРРО — без перегляду кас, витрат і налаштувань.",
+            ct);
+        if (cashier is not null)
+        {
+            await ReconcileDefaultsAsync(db, cashier, PermissionCatalog.CashierDefaults, ct);
+        }
+
+        var warehouse = await EnsureDefaultRoleAsync(
+            roles,
+            db,
+            "Warehouse",
+            "Комірник / Контент",
+            "Прибуткові накладні, оприбуткування, переоблік, списання, штрих-коди й картки товарів — без доступу до кас і фінансів.",
+            ct);
+        if (warehouse is not null)
+        {
+            await ReconcileDefaultsAsync(db, warehouse, PermissionCatalog.WarehouseDefaults, ct);
+        }
 
         var seed = provider.GetRequiredService<IConfiguration>().GetSection("Seed:Users").Get<List<SeedUser>>() ?? [];
         foreach (var entry in seed)
@@ -103,6 +127,31 @@ internal static class IdentitySeeder
         }
 
         Ensure(await roles.UpdateAsync(role), $"роль {name}");
+        return role;
+    }
+
+    private static async Task<StaffRole?> EnsureDefaultRoleAsync(
+        RoleManager<StaffRole> roles,
+        PoliValkoDbContext db,
+        string name,
+        string displayName,
+        string description,
+        CancellationToken ct)
+    {
+        var role = await roles.FindByNameAsync(name);
+        if (role is not null)
+        {
+            return role;
+        }
+
+        var lowered = displayName.ToLowerInvariant();
+        if (await db.Roles.AnyAsync(r => r.DisplayName.ToLower() == lowered, ct))
+        {
+            return null;
+        }
+
+        role = new StaffRole(name, displayName) { Description = description, IsSystem = false, IsSuperuser = false };
+        Ensure(await roles.CreateAsync(role), $"роль {name}");
         return role;
     }
 

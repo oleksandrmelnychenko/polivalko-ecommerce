@@ -11,6 +11,7 @@ import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { DataTable } from '@/shared/ui/data-table/DataTable'
 import { usePageSelection } from '@/shared/ui/data-table/usePageSelection'
 import { ListPage, ListPageBody } from '@/shared/ui/ListPage'
+import { LabelPrintModal, type LabelPrintItem } from '@/shared/ui/LabelPrintModal'
 import { notifyError, notifyInfo, notifySuccess } from '@/shared/ui/notify'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
@@ -96,19 +97,39 @@ export function ProductsPage() {
   const [bulkBusy, setBulkBusy] = useState(false)
   const [bulkError, setBulkError] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
+  const [labelsOpen, setLabelsOpen] = useState(false)
 
   const onRowClick = useCallback((row: ProductRow) => navigate({ pathname: productHref(row.id), search }, { state: { fromProductList: true } }), [navigate, search])
   const rowLabels = useMemo(() => new Map(rows.map((row) => [row.id, productName(row)])), [rows])
+  const canSelect = !state.archived
   const tableSelection = useMemo(
     () =>
-      canEdit
+      canSelect
         ? {
             selected,
             onChange: select,
             rowLabel: (id: string) => `Вибрати «${rowLabels.get(id) ?? id}»`,
           }
         : undefined,
-    [canEdit, rowLabels, selected, select],
+    [canSelect, rowLabels, selected, select],
+  )
+  const selectedLabelItems = useMemo<LabelPrintItem[]>(
+    () =>
+      rows
+        .filter((row) => selected.has(row.id))
+        .map((row) => {
+          const parsed = Number(String(row.price.value).replace(',', '.'))
+          return {
+            id: row.id,
+            name: productName(row),
+            sku: row.sku,
+            barcode: null,
+            price: Number.isFinite(parsed) ? parsed : null,
+            unit: 'шт',
+            quantity: 1,
+          }
+        }),
+    [rows, selected],
   )
 
   function reloadAll() {
@@ -249,11 +270,22 @@ export function ProductsPage() {
         <ProductsBulkBar
           count={selected.size}
           pending={pending}
+          canEdit={canEdit}
           canBrand={brandOptions !== null}
           canLabels={manualLabels !== null}
+          onPrintLabels={() => setLabelsOpen(true)}
           onVisible={(visible) => void setVisible(visible)}
           onAction={openBulk}
           onClear={clearSelection}
+        />
+      ) : null}
+
+      {labelsOpen && selectedLabelItems.length > 0 ? (
+        <LabelPrintModal
+          opened
+          title={`Друк цінників · ${selectedLabelItems.length} поз.`}
+          items={selectedLabelItems}
+          onClose={() => setLabelsOpen(false)}
         />
       ) : null}
 

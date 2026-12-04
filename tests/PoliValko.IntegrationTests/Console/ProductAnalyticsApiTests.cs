@@ -47,11 +47,11 @@ public sealed class ProductAnalyticsApiTests(ApiFactory api)
     public async Task Only_authorized_staff_see_product_sales_and_itemized_returns()
     {
         using var guest = api.CreateClient();
-        using var manager = await Staff.ManagerAsync(api);
         using var admin = await Staff.AdminAsync(api);
+        using var ordersOnly = await TestRoles.LoginWithPermissionsAsync(api, admin, PermissionKeys.OrdersView);
         using var analyst = await TestRoles.LoginWithPermissionsAsync(api, admin, PermissionKeys.ProductAnalyticsView);
         (await guest.GetAsync(Url, Ct)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
-        (await manager.GetAsync(Url, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await ordersOnly.GetAsync(Url, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         var invalid = await analyst.GetAsync($"{Url}?days=5&source=all", Ct);
         invalid.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await invalid.Content.ReadFromJsonAsync<ProblemBody>(Ct))!.Errors!.Keys.ShouldBe(["source", "days"], ignoreOrder: true);

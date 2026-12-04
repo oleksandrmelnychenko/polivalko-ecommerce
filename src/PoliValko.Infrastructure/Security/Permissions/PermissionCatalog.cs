@@ -2,16 +2,20 @@ namespace PoliValko.Infrastructure.Security.Permissions;
 
 public static class PermissionCatalog
 {
-    public const string Version = "2026-11-26.1";
+    public const string Version = "2026-12-04.1";
 
     public static readonly IReadOnlyList<PermissionDefinition> Permissions =
     [
-        new(PermissionKeys.AccountingView, "Облік: перегляд реєстрів", "Контрагенти, накладні, суми і взаєморозрахунки.", "accounting", "Облік", PermissionRisk.High),
-        new(PermissionKeys.AccountingEdit, "Облік: створення записів", "Створення контрагентів і чернеток накладних.", "accounting", "Облік", PermissionRisk.High),
-        new(PermissionKeys.AccountingPost, "Проведення накладних", "Оприбуткування та відвантаження зі складу, визнання боргу за накладною.", "accounting", "Облік", PermissionRisk.High),
-        new(PermissionKeys.AccountingPay, "Реєстрація оплат", "Зарахування отриманих і сплачених коштів за проведеними накладними.", "accounting", "Облік", PermissionRisk.High),
+        new(PermissionKeys.AccountingView, "Облік: перегляд реєстрів", "Контрагенти, накладні, залишки складу, списання, взаєморозрахунки й перегляд реквізитів організацій (ФОП) для друку.", "accounting", "Облік", PermissionRisk.High),
+        new(PermissionKeys.AccountingEdit, "Облік: створення записів", "Створення контрагентів, чернеток накладних, списань, кас і довідників організацій (ФОП) та складів.", "accounting", "Облік", PermissionRisk.High),
+        new(PermissionKeys.AccountingPost, "Проведення накладних", "Оприбуткування, списання та відвантаження зі складу, визнання боргу за накладною і сторнування операцій по касах.", "accounting", "Облік", PermissionRisk.High),
+        new(PermissionKeys.AccountingPay, "Реєстрація оплат", "Зарахування отриманих і сплачених коштів за проведеними накладними, перекази між касами та витрати з кас.", "accounting", "Облік", PermissionRisk.High),
         new(PermissionKeys.AccountingOpening, "Введення початкових залишків", "Звірена кількість товару за організацією і складом до першого проведення.", "accounting", "Облік", PermissionRisk.High),
         new(PermissionKeys.AccountingBalanceOpening, "Підтвердження початкових боргів", "Вибір звіту переходу й зарахування звіреного боргу контрагенту.", "accounting", "Облік", PermissionRisk.High),
+        new(PermissionKeys.FinanceAccountsView, "Каси й рахунки: перегляд залишків", "Перегляд залишків по касах, банківських рахунках організацій (ФОП), руху коштів і нерознесених оплат.", "accounting", "Облік", PermissionRisk.High),
+        new(PermissionKeys.FinanceExpensesView, "Витрати: перегляд звіту", "Перегляд звіту по витратах, планів місяця, валового прибутку, статей витрат і списань на власні потреби.", "accounting", "Облік", PermissionRisk.High),
+        new(PermissionKeys.FinanceExpensesManage, "Витрати: внесення, статті й плани", "Створення й редагування статей витрат, внесення та видалення витрат поза касами, призначення статей і зміна плану місяця.", "accounting", "Облік", PermissionRisk.High),
+        new(PermissionKeys.AccountingOrganizationsManage, "Організації (ФОП): редагування реквізитів", "Редагування реквізитів організацій (ФОП) — ЄДРПОУ/ІПН, IBAN, банк, адреса, підписант — для друку документів.", "accounting", "Облік", PermissionRisk.High),
         new(PermissionKeys.DashboardView, "Огляд: перегляд показників", "Виручка, замовлення, статуси й топ товарів за період.", "dashboard", "Огляд", PermissionRisk.Low),
         new(PermissionKeys.ProductAnalyticsView, "Аналітика товарів: перегляд", "Попит, виручка, повернення, прогнози й залишки за товарами з сайту й архіву продажів.", "analytics", "Аналітика", PermissionRisk.Medium),
 
@@ -47,7 +51,8 @@ public static class PermissionCatalog
         new(PermissionKeys.PickupManage, "Доставка й самовивіз", "Способи доставки, точки самовивозу: адреса, графік, інструкція, видимість.", "settings", "Налаштування", PermissionRisk.Medium),
         new(PermissionKeys.SettingsNavkoloManage, "Навколо: підключення", "Ключ API, склад і ввімкнення синхронізації.", "settings", "Налаштування", PermissionRisk.High),
         new(PermissionKeys.SettingsNotificationsManage, "Сповіщення", "Куди й про які події надсилати сповіщення працівникам.", "settings", "Налаштування", PermissionRisk.Medium),
-        new(PermissionKeys.SettingsPaymentsManage, "Оплата й каса: банки, Checkbox, ключі", "Які банки приймають оплату на сайті (monobank, ПриватБанк), Apple Pay і Google Pay, каса Checkbox, коли видається чек, і їхні ключі.", "settings", "Налаштування", PermissionRisk.High),
+        new(PermissionKeys.SettingsPaymentsManage, "Оплата й каса: банки, Checkbox, ключі", "Які банки приймають оплату на сайті (monobank, ПриватБанк), Apple Pay і Google Pay, налаштування ПРРО Checkbox, коли видається чек, і секретні ключі.", "settings", "Налаштування", PermissionRisk.High),
+        new(PermissionKeys.FiscalRegistersSwitch, "ПРРО (Checkbox): перемикання на касі", "Перегляд підключених ПРРО по ФОПах і перемикання активних кас у верхній панелі без доступу до ключів і паролів Checkbox.", "settings", "Налаштування", PermissionRisk.Medium),
 
         new(PermissionKeys.IntegrationStatusView, "Стан синхронізацій", "Останні запуски, помилки, стан Нової пошти, оплати й чеків.", "integration", "Інтеграції", PermissionRisk.Low),
         new(PermissionKeys.IntegrationJobsRun, "Запуск синхронізацій вручну", "Позаплановий запуск фонових завдань.", "integration", "Інтеграції", PermissionRisk.Medium),
@@ -61,6 +66,7 @@ public static class PermissionCatalog
     public static readonly IReadOnlyList<string> ManagerDefaults =
     [
         PermissionKeys.DashboardView,
+        PermissionKeys.ProductAnalyticsView,
         PermissionKeys.OrdersView,
         PermissionKeys.OrdersStatusChange,
         PermissionKeys.OrdersRefundCreate,
@@ -72,7 +78,42 @@ public static class PermissionCatalog
         PermissionKeys.ProductsEdit,
         PermissionKeys.CollectionsManage,
         PermissionKeys.LabelsManage,
+        PermissionKeys.AccountingView,
+        PermissionKeys.AccountingEdit,
+        PermissionKeys.AccountingPost,
+        PermissionKeys.AccountingPay,
+        PermissionKeys.FinanceAccountsView,
+        PermissionKeys.FinanceExpensesView,
+        PermissionKeys.FinanceExpensesManage,
+        PermissionKeys.FiscalRegistersSwitch,
         PermissionKeys.IntegrationStatusView,
+    ];
+
+    public static readonly IReadOnlyList<string> CashierDefaults =
+    [
+        PermissionKeys.DashboardView,
+        PermissionKeys.OrdersView,
+        PermissionKeys.OrdersStatusChange,
+        PermissionKeys.RequestsView,
+        PermissionKeys.RequestsStatusChange,
+        PermissionKeys.CustomersView,
+        PermissionKeys.ProductsView,
+        PermissionKeys.AccountingView,
+        PermissionKeys.AccountingEdit,
+        PermissionKeys.AccountingPost,
+        PermissionKeys.AccountingPay,
+        PermissionKeys.FiscalRegistersSwitch,
+    ];
+
+    public static readonly IReadOnlyList<string> WarehouseDefaults =
+    [
+        PermissionKeys.ProductsView,
+        PermissionKeys.ProductsEdit,
+        PermissionKeys.BrandsManage,
+        PermissionKeys.LabelsManage,
+        PermissionKeys.AccountingView,
+        PermissionKeys.AccountingEdit,
+        PermissionKeys.AccountingPost,
     ];
 
     private static readonly HashSet<string> Keys = Permissions.Select(p => p.Key).ToHashSet(StringComparer.Ordinal);

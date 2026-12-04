@@ -8,7 +8,6 @@ import {
   IconChevronDown,
   IconCreditCard,
   IconDots,
-  IconFileSpreadsheet,
   IconPencil,
   IconPlus,
   IconRotateClockwise,
@@ -29,7 +28,6 @@ import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { TableChip } from '@/shared/ui/TableChip'
 import { Grid } from './RegisterTable'
 import { UnallocatedMoney } from './UnallocatedMoney'
-import { PayoutStatements } from './PayoutStatements'
 import type { ExpenseCategoryRow } from './ExpensesPage'
 import { money, remove, save, txKindLabels, useRegister, type Page, type Ref } from './api'
 
@@ -88,7 +86,6 @@ export function MoneyAccountsPage() {
   const [editingAccount, setEditingAccount] = useState<MoneyAccountRow | null>(null)
   const [creatingTx, setCreatingTx] = useState(false)
   const [creatingTransfer, setCreatingTransfer] = useState(false)
-  const [payoutsOpen, setPayoutsOpen] = useState(false)
   const [deletingTx, setDeletingTx] = useState<MoneyTransactionRow | null>(null)
   const [busyDelete, setBusyDelete] = useState(false)
   const [deleteError, setDeleteError] = useState('')
@@ -123,8 +120,13 @@ export function MoneyAccountsPage() {
 
   const cashTotal = useMemo(() => sumMoney(balanceAccounts.filter((a) => a.kind === 'cash').map((a) => a.balance)), [balanceAccounts])
   const bankTotal = useMemo(() => sumMoney(balanceAccounts.filter((a) => a.kind === 'bank').map((a) => a.balance)), [balanceAccounts])
-  const grandTotal = useMemo(() => sumMoney(balanceAccounts.flatMap((a) => [a.balance, a.inTransit])), [balanceAccounts])
   const inTransit = useMemo(() => sumMoney(balanceAccounts.map(a => a.inTransit)), [balanceAccounts])
+  const hasInTransit = Number(inTransit) !== 0
+  const grandTotal = useMemo(
+    () => sumMoney(balanceAccounts.flatMap((a) => (hasInTransit ? [a.balance, a.inTransit] : [a.balance]))),
+    [balanceAccounts, hasInTransit],
+  )
+  const showInTransitCol = useMemo(() => displayedAccounts.some((a) => Number(a.inTransit) !== 0), [displayedAccounts])
   const balanceText = (amount: string) => balances.status === 'ready' ? money(amount, 'UAH') : balances.status === 'loading' ? 'Завантаження…' : 'Недоступно'
 
   function reloadAll() {
@@ -171,12 +173,10 @@ export function MoneyAccountsPage() {
   const canPay = can(PermissionKeys.Accounting.Pay)
   const canPost = can(PermissionKeys.Accounting.Post)
   const canPayments = can(PermissionKeys.Integration.ViewStatus)
-  const hasUahBank = accounts.some((a) => a.kind === 'bank' && a.currency === 'UAH')
   const primaryIsTx = canPay && activeAccounts.length > 0
   const hasMoreMenu =
     (canPay && transferAccounts.length > 0) ||
     (canEdit && primaryIsTx) ||
-    hasUahBank ||
     canPayments
 
   return (
@@ -203,13 +203,8 @@ export function MoneyAccountsPage() {
                       Додати касу / рахунок
                     </Menu.Item>
                   )}
-                  {((canPay && transferAccounts.length > 0) || (canEdit && primaryIsTx)) && (hasUahBank || canPayments) && (
+                  {((canPay && transferAccounts.length > 0) || (canEdit && primaryIsTx)) && canPayments && (
                     <Menu.Divider />
-                  )}
-                  {hasUahBank && (
-                    <Menu.Item leftSection={<IconFileSpreadsheet size={15} />} onClick={() => setPayoutsOpen(true)}>
-                      Виписки еквайра
-                    </Menu.Item>
                   )}
                   {canPayments && (
                     <Menu.Item component={Link} to="/settings/payments" leftSection={<IconCreditCard size={15} />}>
@@ -243,10 +238,12 @@ export function MoneyAccountsPage() {
           <MetricLabel icon={IconCash}>У касах (готівка)</MetricLabel>
           <strong>{balanceText(cashTotal)}</strong>
         </div>
-        <div className="metric-tile">
-          <MetricLabel icon={IconArrowsLeftRight}>У дорозі в еквайра</MetricLabel>
-          <strong>{balanceText(inTransit)}</strong>
-        </div>
+        {hasInTransit && (
+          <div className="metric-tile">
+            <MetricLabel icon={IconArrowsLeftRight}>У дорозі</MetricLabel>
+            <strong>{balanceText(inTransit)}</strong>
+          </div>
+        )}
         <div className="metric-tile">
           <MetricLabel icon={IconArrowsLeftRight}>Усього коштів</MetricLabel>
           <strong>{balanceText(grandTotal)}</strong>
@@ -281,7 +278,7 @@ export function MoneyAccountsPage() {
             }
           />
         ) : (
-          <Grid columns={['Назва', 'Тип', 'Організація', 'IBAN', 'Початковий залишок', 'Залишок', 'У дорозі', ...(canEdit ? ['Дії'] : [])]}>
+          <Grid columns={['Назва', 'Тип', 'Організація', 'IBAN', 'Початковий залишок', 'Залишок', ...(showInTransitCol ? ['У дорозі'] : []), ...(canEdit ? ['Дії'] : [])]}>
             {displayedAccounts.map((acc) => (
               <Table.Tr key={acc.id} style={acc.isArchived ? { opacity: 0.6 } : undefined}>
                 <Table.Td>
@@ -305,7 +302,9 @@ export function MoneyAccountsPage() {
                     {money(acc.balance, acc.currency)}
                   </Text>
                 </Table.Td>
-                <Table.Td data-label="У дорозі" className="register-money">{money(acc.inTransit, acc.currency)}</Table.Td>
+                {showInTransitCol && (
+                  <Table.Td data-label="У дорозі" className="register-money">{money(acc.inTransit, acc.currency)}</Table.Td>
+                )}
                 {canEdit && (
                   <Table.Td data-label="Дії">
                     <Button size="compact-xs" variant="default" leftSection={<IconPencil size={13} />} onClick={() => setEditingAccount(acc)}>
@@ -400,7 +399,7 @@ export function MoneyAccountsPage() {
               return (
                 <Table.Tr key={tx.id}>
                   <Table.Td data-label="Дата">{tx.day}
-                    {tx.valueDay !== tx.day && <Text size="xs" c="dimmed">{tx.valueDay ? `За випискою ${tx.valueDay}` : 'У дорозі в еквайра'}</Text>}
+                    {tx.valueDay && tx.valueDay !== tx.day && <Text size="xs" c="dimmed">За випискою {tx.valueDay}</Text>}
                   </Table.Td>
                   <Table.Td data-label="Каса / рахунок">
                     <Text size="sm" fw={500}>{tx.accountTitle}</Text>
@@ -448,15 +447,6 @@ export function MoneyAccountsPage() {
         )}
       </section>
 
-      {hasUahBank && (
-        <PayoutStatements
-          accounts={accounts}
-          canImport={canPay}
-          opened={payoutsOpen}
-          onClose={() => setPayoutsOpen(false)}
-          onImported={reloadAll}
-        />
-      )}
       {creatingAccount && (
         <AccountEditorModal
           close={() => setCreatingAccount(false)}
@@ -659,7 +649,9 @@ function ManualTxModal({ accounts, close, saved }: { accounts: MoneyAccountRow[]
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
-  const categoriesQuery = useRegister<ExpenseCategoryRow[]>('expense-categories', kind === 'expense')
+  const { can } = usePermissions()
+  const canViewExpenses = can(PermissionKeys.Finance.ViewExpenses)
+  const categoriesQuery = useRegister<ExpenseCategoryRow[]>('expense-categories', kind === 'expense' && canViewExpenses)
   const expenseCategories = categoriesQuery.data ?? []
   const selectedCat = expenseCategories.find((c) => c.id === expenseCategoryId)
   const selected = accounts.find((a) => a.id === accountId)
