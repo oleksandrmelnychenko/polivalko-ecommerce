@@ -1,3 +1,4 @@
+.listing-page { padding-bottom: clamp(40px, 5vw, 72px); }
 .catalog-page .crumbs + .page-head { padding-block: 0 12px; row-gap: 12px; }
 .listing-page .page-head h1 { margin: 0; font-size: clamp(1.75rem, 3vw, 2.5rem); line-height: 1.1; }
 .listing-page .catalog { grid-template-columns: clamp(244px, 21vw, 308px) minmax(0, 1fr); gap: 16px; }

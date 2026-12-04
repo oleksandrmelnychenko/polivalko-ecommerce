@@ -60,6 +60,15 @@ async function ServicePageContent({ page }: { page: ServiceDirectionPage }) {
           ) : (
             <p>Докладний опис послуги готуємо. Залиште заявку, і ми зателефонуємо, щоб обговорити вашу ділянку.</p>
           )}
+          <div className="service-page__cta" data-group={group.key}>
+            <div className="service-page__cta-copy">
+              <h2>Замовити послугу або консультацію</h2>
+              <p>Залиште заявку — передзвонимо, підкажемо рішення й узгодимо деталі по вашій ділянці.</p>
+            </div>
+            <Link href={serviceRequestHref(page.code)} className="btn btn--graphite">
+              Залишити заявку <ArrowRightIcon />
+            </Link>
+          </div>
         </div>
         <nav className="service-page__related" aria-labelledby="service-related-title">
           <h2 id="service-related-title">Інші послуги</h2>

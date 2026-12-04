@@ -56,6 +56,7 @@
 @container (min-width: 36rem) {
   .specs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+.product-page { padding-bottom: clamp(40px, 5vw, 72px); }
 .related { padding-top: clamp(20px, 2vw, 28px); }
 .related h2 { margin-bottom: var(--space-xl); }
 .variants { display: flex; flex-wrap: wrap; gap: var(--space-xs); margin: 0; padding: 0; list-style: none; }

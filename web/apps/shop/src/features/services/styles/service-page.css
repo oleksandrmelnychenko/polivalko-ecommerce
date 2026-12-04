@@ -133,6 +133,51 @@
 .service-page__icon { display: grid; flex: none; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: var(--color-paper-2); }
 .service-page__related .service-page__all { width: fit-content; min-height: 36px; margin-top: 8px; }
 
+.service-page__cta {
+  --service-paper: #eef1e5;
+  --service-ink: #253d2f;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px 24px;
+  margin-top: clamp(28px, 3.5vw, 44px);
+  padding: clamp(20px, 2.6vw, 32px);
+  border-radius: 16px;
+  background: var(--service-paper);
+  color: var(--service-ink);
+}
+.service-page__cta[data-group="irrigation"] {
+  --service-paper: #e6efed;
+  --service-ink: #193c39;
+}
+.service-page__cta[data-group="care"] {
+  --service-paper: #f1eddf;
+  --service-ink: #3c3824;
+}
+.service-page__cta-copy {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  max-width: 44ch;
+}
+.service-page__cta-copy h2 {
+  margin: 0;
+  color: inherit;
+  font-size: clamp(1.2rem, 1.5vw, 1.45rem);
+  line-height: 1.2;
+}
+.service-page__cta-copy p {
+  margin: 0;
+  color: inherit;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  opacity: 0.9;
+}
+.service-page__cta .btn {
+  flex: none;
+}
+
 @media (max-width: 48rem) {
   .service-page__head, .service-page__details { grid-template-columns: minmax(0, 1fr); }
   .service-page__intro { padding: 24px; }
