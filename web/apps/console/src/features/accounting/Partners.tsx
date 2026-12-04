@@ -29,7 +29,7 @@ import { TableChip } from '@/shared/ui/TableChip'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { normalizePageSize } from '@/shared/ui/paginator/pageSize'
 import { EditRegister } from './EditRegister'
-import { duplicateKey, partnerRole, roleOptions } from './lib/partnerNames'
+import { duplicateKey, partnerRole } from './lib/partnerNames'
 import { namesToClean, PARTNER_NAMES_CHANGED, PartnerNameCleanup, PartnerNameEditor } from './PartnerNames'
 import { PartnerDocuments } from './PartnerDocuments'
 import { PartnerMergeDialog, unmergePartner } from './PartnerMerges'
@@ -141,6 +141,27 @@ function DirectoryList({ sourceSwitch }: { sourceSwitch?: React.ReactNode }) {
     a.localeCompare(b, 'uk'),
   )
   const kinds = [...new Set(rows.flatMap((row) => (row.kind ? [row.kind] : [])))]
+  const roleCounts = useMemo(() => {
+    let supplier = 0
+    let client = 0
+    let other = 0
+    for (const row of rows) {
+      const value = partnerRole(row.category)
+      if (value === 'supplier') supplier++
+      else if (value === 'client') client++
+      else other++
+    }
+    return { all: rows.length, supplier, client, other }
+  }, [rows])
+  const formatTab = (label: string, count: number) =>
+    query.data ? `${label} (${count.toLocaleString('uk-UA')})` : label
+  const roleTabs = [
+    { value: 'all', label: formatTab('Усі', roleCounts.all) },
+    { value: 'supplier', label: formatTab('Постачальники', roleCounts.supplier) },
+    { value: 'client', label: formatTab('Клієнти', roleCounts.client) },
+    ...(role === 'other' ? [{ value: 'other', label: formatTab('Інші', roleCounts.other) }] : []),
+  ]
+  const activeRoleTab = role === 'supplier' || role === 'client' || role === 'other' ? role : 'all'
   const term = normalize(search)
   const filtered = rows.filter(
     (row) =>
@@ -187,27 +208,34 @@ function DirectoryList({ sourceSwitch }: { sourceSwitch?: React.ReactNode }) {
             </Group>
           )}
         </header>
+        <div className="partner-role-tabs">
+          <SegmentedControl
+            aria-label="Роль контрагента"
+            className="partner-role-switch"
+            size="sm"
+            radius="xl"
+            value={activeRoleTab}
+            data={roleTabs}
+            onChange={(value) =>
+              update({
+                role: value === 'all' ? '' : value,
+                ...(category && value !== 'all' && partnerRole(category) !== value ? { category: '' } : {}),
+              })
+            }
+          />
+        </div>
       <FilterBar
         activeCount={[kind, category, check].filter(Boolean).length}
         search={
-          <>
-            <TextInput
-              className="app-filter-wide"
-              type="search"
-              aria-label="Пошук контрагента"
-              placeholder="Назва, опис або код…"
-              value={search}
-              leftSection={<IconSearch size={16} stroke={1.7} />}
-              onChange={(e) => update({ q: e.currentTarget.value })}
-            />
-            <SegmentedControl
-              aria-label="Роль контрагента"
-              className="partner-role-switch"
-              value={role || 'all'}
-              data={[{ value: 'all', label: 'Усі' }, ...roleOptions]}
-              onChange={(value) => update({ role: value === 'all' ? '' : value })}
-            />
-          </>
+          <TextInput
+            className="app-filter-wide"
+            type="search"
+            aria-label="Пошук контрагента"
+            placeholder="Назва, опис або код…"
+            value={search}
+            leftSection={<IconSearch size={16} stroke={1.7} />}
+            onChange={(e) => update({ q: e.currentTarget.value })}
+          />
         }
         actions={
           <>

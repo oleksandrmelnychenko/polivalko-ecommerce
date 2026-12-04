@@ -1,4 +1,4 @@
-import { ActionIcon, Alert, Button, Checkbox, Group, Select, Stack, Text, TextInput } from '@mantine/core'
+import { ActionIcon, Alert, Button, Checkbox, Group, SegmentedControl, Select, Stack, Text, TextInput } from '@mantine/core'
 import { useState, type FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { getProducts } from '@/features/catalog/api/catalogApi'
@@ -37,6 +37,18 @@ function lineKopecks({ quantity, price }: LineInput) {
   return (BigInt(thousandths) * BigInt(kopecks) + 500n) / 1000n
 }
 
+type PartnerRoleOption = 'supplier' | 'client' | 'other'
+const PARTNER_ROLE_CATEGORY: Record<PartnerRoleOption, string | null> = {
+  supplier: 'Постачальники',
+  client: 'Покупці',
+  other: null,
+}
+function initialPartnerRole(search: string): PartnerRoleOption {
+  const role = new URLSearchParams(search).get('role')
+  if (role === 'supplier' || role === 'client') return role
+  return 'other'
+}
+
 export function EditRegister({ kind, initial, provisional = false, onClose, onSaved }: Props) {
   const navigate = useNavigate()
   const location = useLocation()
@@ -46,7 +58,8 @@ export function EditRegister({ kind, initial, provisional = false, onClose, onSa
   const [id] = useState(() => initial?.id ?? crypto.randomUUID())
   const [title, setTitle] = useState(initial?.number ?? '')
   const [awaiting, setAwaiting] = useState(initial?.provisional ?? provisional)
-  const [category, setCategory] = useState('juridical')
+  const [partnerKind, setPartnerKind] = useState('juridical')
+  const [partnerRole, setPartnerRole] = useState<PartnerRoleOption>(() => initialPartnerRole(location.search))
   const [day, setDay] = useState(
     () => initial?.day ?? new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date()),
   )
@@ -85,7 +98,7 @@ export function EditRegister({ kind, initial, provisional = false, onClose, onSa
     setError('')
     try {
       const body = person
-        ? { id, title, kind: category }
+        ? { id, title, kind: partnerKind, category: PARTNER_ROLE_CATEGORY[partnerRole] }
         : {
             id,
             partnerId: partner?.id,
@@ -168,16 +181,33 @@ export function EditRegister({ kind, initial, provisional = false, onClose, onSa
               onChange={(e) => setTitle(e.currentTarget.value)}
             />
             {person ? (
-              <Select
-                required
-                label="Вид"
-                value={category}
-                onChange={(v) => v && setCategory(v)}
-                data={[
-                  { value: 'juridical', label: 'Юридична особа' },
-                  { value: 'individual', label: 'Фізична особа' },
-                ]}
-              />
+              <>
+                <Stack gap={4}>
+                  <Text component="label" size="sm" fw={500}>Роль контрагента</Text>
+                  <SegmentedControl
+                    aria-label="Роль контрагента"
+                    fullWidth
+                    radius="xl"
+                    value={partnerRole}
+                    onChange={(v) => setPartnerRole(v as PartnerRoleOption)}
+                    data={[
+                      { value: 'supplier', label: 'Постачальник' },
+                      { value: 'client', label: 'Клієнт' },
+                      { value: 'other', label: 'Інше' },
+                    ]}
+                  />
+                </Stack>
+                <Select
+                  required
+                  label="Вид"
+                  value={partnerKind}
+                  onChange={(v) => v && setPartnerKind(v)}
+                  data={[
+                    { value: 'juridical', label: 'Юридична особа' },
+                    { value: 'individual', label: 'Фізична особа' },
+                  ]}
+                />
+              </>
             ) : (
               <>
                   <TextInput

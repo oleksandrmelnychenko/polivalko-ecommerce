@@ -77,6 +77,7 @@ test('groups likely duplicates', () => {
 
 test('maps categories to roles', () => {
   assert.equal(partnerRole('Постачальники'), 'supplier')
+  assert.equal(partnerRole('Покупці'), 'client')
   assert.equal(partnerRole('Постійні клієнти'), 'client')
   assert.equal(partnerRole('VIP клієнти'), 'client')
   assert.equal(partnerRole('Клієнти'), 'client')

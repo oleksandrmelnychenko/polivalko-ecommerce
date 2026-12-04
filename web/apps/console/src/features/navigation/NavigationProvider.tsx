@@ -11,7 +11,7 @@ const SUMMARY_REFRESH_MS = 60_000
 
 export function NavigationProvider({ children }: PropsWithChildren) {
   const { hasPermission, isAuthenticated } = useAuth()
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
   const summaryQuery = useApiQuery('console-summary', () => getSummary(), { enabled: isAuthenticated })
   const reloadSummary = summaryQuery.reload
 
@@ -37,7 +37,7 @@ export function NavigationProvider({ children }: PropsWithChildren) {
   const badgeOf = useCallback((item: NavItem) => (summary && item.badge ? Math.max(0, item.badge(summary)) : 0), [summary])
 
   const value = useMemo<NavigationContextValue>(() => {
-    const active = findActive(NAV_SECTIONS, pathname)
+    const active = findActive(NAV_SECTIONS, pathname, search)
     const visibleSection = active ? sections.find((section) => section.id === active.section.id) ?? null : null
     return {
       sections,
@@ -49,7 +49,7 @@ export function NavigationProvider({ children }: PropsWithChildren) {
       badgeOf,
       reloadSummary,
     }
-  }, [badgeOf, pathname, reloadSummary, sections, summary])
+  }, [badgeOf, pathname, reloadSummary, search, sections, summary])
 
   return <NavigationContext value={value}>{children}</NavigationContext>
 }

@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+import { runInThisContext } from 'node:vm'
+import ts from 'typescript'
+
+const source = readFileSync(new URL('./navigationModel.ts', import.meta.url), 'utf8')
+const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+const model = {}
+const iconStub = new Proxy({}, { get: (_, prop) => String(prop) })
+const permissionStub = {
+  PermissionKeys: new Proxy({}, { get: (_, section) => new Proxy({}, { get: (_, key) => `${String(section)}.${String(key)}` }) }),
+}
+const fakeRequire = (id) => {
+  if (id === '@tabler/icons-react') return iconStub
+  if (id === '@/shared/auth/permissionKeys') return permissionStub
+  throw new Error(`Unexpected require: ${id}`)
+}
+runInThisContext(`(exports, require) => { ${js}\n }`)(model, fakeRequire)
+
+const { NAV_SECTIONS, findActive, matchesPath } = model
+
+test('places partners section between warehouse and finance and renames warehouse suppliers to Закупівлі', () => {
+  const ids = NAV_SECTIONS.map((s) => s.id)
+  const warehouseIdx = ids.indexOf('warehouse')
+  const partnersIdx = ids.indexOf('partners')
+  const financeIdx = ids.indexOf('finance')
+  assert.ok(warehouseIdx >= 0)
+  assert.equal(partnersIdx, warehouseIdx + 1)
+  assert.equal(financeIdx, partnersIdx + 1)
+
+  const warehouse = NAV_SECTIONS[warehouseIdx]
+  const purchases = warehouse.items.find((i) => i.path === '/warehouse/suppliers')
+  assert.equal(purchases?.label, 'Закупівлі')
+
+  const finance = NAV_SECTIONS[financeIdx]
+  assert.equal(finance.items.some((i) => i.path === '/finance/partners'), false)
+})
+
+test('matches query-scoped partner nav items accurately', () => {
+  assert.equal(matchesPath('/finance/partners?role=supplier', '/finance/partners', '?role=supplier'), true)
+  assert.equal(matchesPath('/finance/partners?role=supplier', '/finance/partners', '?role=supplier&q=test'), true)
+  assert.equal(matchesPath('/finance/partners?role=supplier', '/finance/partners', '?role=client'), false)
+  assert.equal(matchesPath('/finance/partners?role=supplier', '/finance/partners', ''), false)
+
+  const supplier = findActive(NAV_SECTIONS, '/finance/partners', '?role=supplier')
+  assert.equal(supplier?.section.id, 'partners')
+  assert.equal(supplier?.item?.id, 'partners-suppliers')
+
+  const client = findActive(NAV_SECTIONS, '/finance/partners', '?role=client&q=abc')
+  assert.equal(client?.section.id, 'partners')
+  assert.equal(client?.item?.id, 'partners-clients')
+
+  const all = findActive(NAV_SECTIONS, '/finance/partners', '')
+  assert.equal(all?.section.id, 'partners')
+  assert.equal(all?.item?.id, 'partners-all')
+
+  const detail = findActive(NAV_SECTIONS, '/finance/partners/550e8400-e29b-41d4-a716-446655440000', '?section=balances')
+  assert.equal(detail?.section.id, 'partners')
+  assert.equal(detail?.item?.id, 'partners-all')
+
+  const docs = findActive(NAV_SECTIONS, '/finance/documents', '')
+  assert.equal(docs?.section.id, 'partners')
+  assert.equal(docs?.item?.id, 'partners-documents')
+
+  const accounts = findActive(NAV_SECTIONS, '/finance/accounts', '')
+  assert.equal(accounts?.section.id, 'finance')
+  assert.equal(accounts?.item?.id, 'accounts')
+})

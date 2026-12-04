@@ -3,6 +3,7 @@ import {
   IconAdjustmentsHorizontal,
   IconArchive,
   IconBell,
+  IconBuilding,
   IconBuildingBank,
   IconBuildingStore,
   IconBuildingWarehouse,
@@ -32,6 +33,7 @@ import {
   IconTags,
   IconTool,
   IconTruckDelivery,
+  IconUser,
   IconUserCog,
   IconUsers,
   IconWallet,
@@ -133,7 +135,7 @@ export const NAV_SECTIONS: readonly NavSection[] = [
       { id: 'stock', label: 'Залишки', path: '/warehouse/stock', permissionKey: PermissionKeys.Accounting.View, icon: IconBuildingWarehouse },
       {
         id: 'suppliers',
-        label: 'Постачальники',
+        label: 'Закупівлі',
         path: '/warehouse/suppliers',
         permissionKey: PermissionKeys.Analytics.ViewProducts,
         requiredPermissions: [PermissionKeys.Accounting.View, PermissionKeys.Catalog.ViewProducts],
@@ -155,6 +157,16 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         permissionKey: PermissionKeys.Accounting.View,
         icon: IconListCheck,
       },
+    ],
+  },
+  {
+    id: 'partners',
+    label: 'Контрагенти',
+    items: [
+      { id: 'partners-suppliers', label: 'Постачальники', path: '/finance/partners?role=supplier', permissionKey: PermissionKeys.Accounting.View, icon: IconUsers },
+      { id: 'partners-clients', label: 'Клієнти', path: '/finance/partners?role=client', permissionKey: PermissionKeys.Accounting.View, icon: IconUser },
+      { id: 'partners-all', label: 'Усі контрагенти', path: '/finance/partners', permissionKey: PermissionKeys.Accounting.View, icon: IconBuilding },
+      { id: 'partners-documents', label: 'Усі документи', path: '/finance/documents', permissionKey: PermissionKeys.Accounting.View, icon: IconFiles },
     ],
   },
   {
@@ -193,14 +205,6 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         matchPaths: ['/finance/tax-profiles', '/finance/tax-income'],
         permissionKey: PermissionKeys.Accounting.View,
         icon: IconFiles,
-      },
-      {
-        id: 'partners',
-        label: 'Контрагенти й документи',
-        path: '/finance/partners',
-        matchPaths: ['/finance/documents'],
-        permissionKey: PermissionKeys.Accounting.View,
-        icon: IconUsers,
       },
     ],
   },
@@ -277,25 +281,49 @@ export function isNavItemAllowed(item: NavItem, has: (key: PermissionKey) => boo
   return (item.requiredPermissions?.every(has) ?? true) && (has(item.permissionKey) || (item.alsoAllowedBy?.some(has) ?? false))
 }
 
-export function matchesPath(itemPath: string, pathname: string): boolean {
-  if (itemPath === '/') return pathname === '/'
-  return pathname === itemPath || pathname.startsWith(`${itemPath}/`)
+function splitPath(itemPath: string): { basePath: string; params: URLSearchParams | null; queryCount: number } {
+  const qIndex = itemPath.indexOf('?')
+  if (qIndex === -1) return { basePath: itemPath, params: null, queryCount: 0 }
+  const params = new URLSearchParams(itemPath.slice(qIndex + 1))
+  return { basePath: itemPath.slice(0, qIndex), params, queryCount: [...params.keys()].length }
 }
 
-export function findActive(sections: readonly NavSection[], pathname: string): { section: NavSection; item: NavItem | null } | null {
-  let best: { section: NavSection; item: NavItem; len: number } | null = null
+export function matchesPath(itemPath: string, pathname: string, search = ''): boolean {
+  const { basePath, params } = splitPath(itemPath)
+  const pathMatches = basePath === '/' ? pathname === '/' : pathname === basePath || pathname.startsWith(`${basePath}/`)
+  if (!pathMatches) return false
+  if (!params) return true
+  const actual = new URLSearchParams(search)
+  for (const [key, value] of params.entries()) {
+    if (actual.get(key) !== value) return false
+  }
+  return true
+}
+
+export function findActive(
+  sections: readonly NavSection[],
+  pathname: string,
+  search = '',
+): { section: NavSection; item: NavItem | null } | null {
+  let best: { section: NavSection; item: NavItem; baseLen: number; queryCount: number } | null = null
   for (const section of sections) {
     for (const item of section.items) {
       const candidates = item.matchPaths ? [item.path, ...item.matchPaths] : [item.path]
       for (const candidate of candidates) {
-        if (matchesPath(candidate, pathname) && (!best || candidate.length > best.len)) {
-          best = { section, item, len: candidate.length }
+        if (!matchesPath(candidate, pathname, search)) continue
+        const { basePath, queryCount } = splitPath(candidate)
+        if (
+          !best ||
+          basePath.length > best.baseLen ||
+          (basePath.length === best.baseLen && queryCount > best.queryCount)
+        ) {
+          best = { section, item, baseLen: basePath.length, queryCount }
         }
       }
     }
   }
   if (best) return { section: best.section, item: best.item }
-  const section = sections.find((candidate) => candidate.prefix && matchesPath(candidate.prefix, pathname))
+  const section = sections.find((candidate) => candidate.prefix && matchesPath(candidate.prefix, pathname, search))
   return section ? { section, item: null } : null
 }
 

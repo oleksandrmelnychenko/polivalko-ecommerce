@@ -6,7 +6,7 @@ using PoliValko.Infrastructure.Persistence;
 
 namespace PoliValko.Console.Features.Accounting;
 
-public sealed record NewPartner(Guid Id, string Title, string Kind);
+public sealed record NewPartner(Guid Id, string Title, string Kind, string? Category = null);
 public sealed record NewLine(Guid ProductId, decimal Quantity, decimal Price);
 public sealed record NewDraft(Guid Id, Guid PartnerId, string Kind, string Number, DateOnly Day,
     string OrganizationId, string StoreId, List<NewLine>? Lines,
@@ -170,20 +170,29 @@ internal static class AccountingEntry
 
     internal static async Task<IResult> CreatePartner(NewPartner input, PoliValkoDbContext db, IAuditLog audit, CancellationToken ct)
     {
+        var category = string.IsNullOrWhiteSpace(input.Category) ? null : input.Category.Trim();
         if (input.Id == Guid.Empty || string.IsNullOrWhiteSpace(input.Title) || input.Title.Length > 300 ||
-            input.Kind is not ("juridical" or "individual")) return Invalid("Перевірте назву та вид контрагента.");
+            input.Kind is not ("juridical" or "individual") || category is { Length: > 120 })
+            return Invalid("Перевірте назву та вид контрагента.");
         var title = input.Title.Trim();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var inserted = await db.Database.ExecuteSqlAsync($"""
-            INSERT INTO accounting.partners(id,source_account,source_id,title,kind,details)
-            VALUES ({input.Id},'polivalko-native',{input.Id.ToString()},{title},{input.Kind},jsonb_build_object('origin','console'))
-            ON CONFLICT (id) DO NOTHING
-            """, ct);
+        var inserted = category == null
+            ? await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO accounting.partners(id,source_account,source_id,title,kind,details)
+                VALUES ({input.Id},'polivalko-native',{input.Id.ToString()},{title},{input.Kind},jsonb_build_object('origin','console'))
+                ON CONFLICT (id) DO NOTHING
+                """, ct)
+            : await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO accounting.partners(id,source_account,source_id,title,kind,details)
+                VALUES ({input.Id},'polivalko-native',{input.Id.ToString()},{title},{input.Kind},
+                    jsonb_build_object('origin','console','category',jsonb_build_object('title',{category})))
+                ON CONFLICT (id) DO NOTHING
+                """, ct);
         if (inserted == 0)
         {
             var matches = await db.Database.SqlQuery<int>($"""
                 SELECT 1 AS "Value" FROM accounting.partners WHERE id={input.Id} AND source_account='polivalko-native'
-                AND title={title} AND kind={input.Kind}
+                AND title={title} AND kind={input.Kind} AND details->'category'->>'title' IS NOT DISTINCT FROM {category}
                 """).AnyAsync(ct);
             return matches ? Results.Ok(input.Id) : Results.Conflict();
         }
