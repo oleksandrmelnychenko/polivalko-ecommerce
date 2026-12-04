@@ -173,11 +173,6 @@ const PRINT_STYLES = `
   .sig-title { font-weight: 700; color: #1f2937; }
   .sig-line { margin-top: 24px; border-bottom: 0.7pt solid #374151; height: 1px; }
   .sig-hint { font-size: 7.5pt; color: #6b7280; margin-top: 3px; display: flex; justify-content: space-between; }
-  .doc-footer {
-    margin-top: 22px; padding-top: 7px; border-top: 0.6pt solid #e5e7eb;
-    display: flex; justify-content: space-between; gap: 12px;
-    font-size: 7.6pt; color: #6b7280;
-  }
 `
 
 export function resolveDefaultPrintKind(doc: Doc): DocumentPrintKind {
@@ -363,7 +358,6 @@ export async function printAccountingDocument(
           ? { title: 'Затвердив(ла) керівник:', name: orgTitle }
           : { title: 'Отримав(ла):', name: doc.partnerTitle || '' }
 
-  const printedNow = new Intl.DateTimeFormat('uk-UA', { dateStyle: 'short', timeStyle: 'short' }).format(new Date())
 
   const html = `<!doctype html>
 <html lang="uk">
@@ -408,11 +402,6 @@ export async function printAccountingDocument(
       <div class="sig-hint"><span>підпис / М.П.</span><span>${esc(rightSig.name)}</span></div>
     </div>` : ''}
   </div>
-
-  <footer class="doc-footer">
-    <span>Poli-Valko · Системи автоматичного поливу та садовий центр</span>
-    <span>Сформовано ${esc(printedNow)}</span>
-  </footer>
 </body>
 </html>`
 
@@ -435,7 +424,6 @@ export function printPartnerReconciliationAct(params: {
   }
   const closing = openingBalance + totalDebit - totalCredit
   const orgTitle = org?.fullName || org?.title || 'Poli-Valko'
-  const printedNow = new Intl.DateTimeFormat('uk-UA', { dateStyle: 'short', timeStyle: 'short' }).format(new Date())
 
   const html = `<!doctype html>
 <html lang="uk">
@@ -499,11 +487,6 @@ export function printPartnerReconciliationAct(params: {
       <div class="sig-hint"><span>підпис / М.П.</span><span>${esc(partnerTitle)}</span></div>
     </div>
   </div>
-
-  <footer class="doc-footer">
-    <span>Poli-Valko · Системи автоматичного поливу та садовий центр</span>
-    <span>Сформовано ${esc(printedNow)}</span>
-  </footer>
 </body>
 </html>`
 
