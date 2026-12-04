@@ -691,7 +691,113 @@ function buildLabelHtml(
   }
 
   const isSmall = fmt.heightMm <= 25
-  const barcodeHeight = fmt.heightMm <= 20 ? 22 : fmt.heightMm <= 27 ? 28 : 36
+
+  if (fmt.kind === 'thermal') {
+    const is58x40 = formatKey === '58x40'
+    const thermalBarcodeHeight = fmt.heightMm <= 20 ? 22 : fmt.heightMm <= 25 ? 28 : fmt.heightMm <= 30 ? 34 : 44
+    const thermalCards = expanded
+      .map((item) => {
+        const code = (item.barcode?.trim() || item.sku.trim()).trim()
+        const svg = code ? renderBarcodeSvg(code, { height: thermalBarcodeHeight, showText: false }) : ''
+        const formattedPrice =
+          options.showPrice && item.price !== null && Number.isFinite(item.price)
+            ? formatClassicPriceNumber(item.price)
+            : null
+        const priceSize =
+          fmt.heightMm <= 20
+            ? '9.5pt'
+            : isSmall
+              ? '11pt'
+              : is58x40
+                ? formattedPrice && formattedPrice.digits >= 5
+                  ? '12.5pt'
+                  : '14.5pt'
+                : '12.5pt'
+        return `<article class="t-label">
+          ${options.showShopName && !isSmall ? '<div class="t-shop">POLI-VALKO</div>' : ''}
+          <div class="t-name">${escapeHtml(item.name)}</div>
+          <div class="t-barcode-block">
+            ${svg ? `<div class="t-bars">${svg}</div>` : ''}
+            ${options.showSku && code ? `<div class="t-code">${escapeHtml(code)}</div>` : ''}
+          </div>
+          ${formattedPrice ? `<div class="t-price" style="font-size:${priceSize}">${escapeHtml(formattedPrice.text)} грн.</div>` : ''}
+        </article>`
+      })
+      .join('')
+
+    return `<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8" />
+<title>Друк етикеток ${fmt.widthMm}×${fmt.heightMm}</title>
+<style>
+  @page { size: ${fmt.widthMm}mm ${fmt.heightMm}mm; margin: 0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; font-family: 'Onest', Arial, sans-serif; color: #000; background: #fff; }
+  .t-label {
+    width: ${fmt.widthMm}mm;
+    height: ${fmt.heightMm}mm;
+    padding: ${isSmall ? '1mm 1.5mm' : '1.6mm 2.2mm'};
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: center;
+    text-align: center;
+    overflow: hidden;
+    page-break-after: always;
+    break-after: page;
+  }
+  .t-label:last-child { page-break-after: auto; break-after: auto; }
+  .t-shop { font-size: 6pt; font-weight: 700; letter-spacing: 0.05em; color: #333; line-height: 1; }
+  .t-name {
+    width: 100%;
+    font-size: ${fmt.heightMm <= 20 ? '6.5pt' : isSmall ? '7.5pt' : is58x40 ? '8.8pt' : '8pt'};
+    font-weight: 800;
+    line-height: 1.12;
+    text-align: center;
+    display: -webkit-box;
+    -webkit-line-clamp: ${is58x40 ? 3 : 2};
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    word-break: break-word;
+  }
+  .t-barcode-block {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.35mm;
+  }
+  .t-bars {
+    width: 100%;
+    height: ${fmt.heightMm <= 20 ? '7.5mm' : isSmall ? '9.5mm' : is58x40 ? '13.5mm' : '11mm'};
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .t-bars svg { width: 100%; height: 100%; }
+  .t-code {
+    font-size: ${isSmall ? '6.5pt' : '8pt'};
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: 0.03em;
+    text-align: center;
+  }
+  .t-price {
+    width: 100%;
+    font-weight: 900;
+    line-height: 1;
+    letter-spacing: -0.02em;
+    text-align: center;
+    white-space: nowrap;
+  }
+</style>
+</head>
+<body>${thermalCards}</body>
+</html>`
+  }
+
+  const barcodeHeight = fmt.heightMm <= 27 ? 28 : 36
 
   const renderCard = (item: LabelPrintItem) => {
     const code = (item.barcode?.trim() || item.sku.trim()).trim()
@@ -724,50 +830,6 @@ function buildLabelHtml(
       ${priceStr ? `<div class="price">${escapeHtml(priceStr)}${unitStr ? `<span class="unit">${unitStr}</span>` : ''}</div>` : ''}
       <div class="barcode">${svg}</div>
     </article>`
-  }
-
-  if (fmt.kind === 'thermal') {
-    return `<!doctype html>
-<html lang="uk">
-<head>
-<meta charset="utf-8" />
-<title>Друк етикеток ${fmt.widthMm}×${fmt.heightMm}</title>
-<style>
-  @page { size: ${fmt.widthMm}mm ${fmt.heightMm}mm; margin: 0; }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; padding: 0; font-family: 'Onest', Arial, sans-serif; color: #000; background: #fff; }
-  .label {
-    width: ${fmt.widthMm}mm;
-    height: ${fmt.heightMm}mm;
-    padding: ${isSmall ? '1.2mm 1.5mm' : '1.8mm 2.2mm'};
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    overflow: hidden;
-    page-break-after: always;
-    break-after: page;
-  }
-  .label:last-child { page-break-after: auto; break-after: auto; }
-  .top-row { display: flex; justify-content: space-between; align-items: center; font-size: ${isSmall ? '6pt' : '7pt'}; color: #333; line-height: 1.1; }
-  .shop { font-weight: 700; letter-spacing: 0.04em; }
-  .sku { font-family: ui-monospace, monospace; }
-  .name {
-    font-size: ${fmt.heightMm <= 20 ? '6.5pt' : isSmall ? '7.5pt' : '8.5pt'};
-    font-weight: 600;
-    line-height: 1.15;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-  }
-  .price { font-size: ${isSmall ? '9.5pt' : '12pt'}; font-weight: 800; line-height: 1.05; text-align: right; }
-  .price .unit { font-size: 7pt; font-weight: 500; }
-  .barcode { width: 100%; height: ${fmt.heightMm <= 20 ? '9mm' : isSmall ? '11mm' : '15mm'}; display: flex; align-items: center; justify-content: center; }
-  .barcode svg { width: 100%; height: 100%; }
-</style>
-</head>
-<body>${expanded.map(renderCard).join('')}</body>
-</html>`
   }
 
   return `<!doctype html>
@@ -1159,6 +1221,87 @@ function LabelPreview({
     )
   }
 
+  if (format === '58x40' || format === '58x30' || format === '40x25' || format === '30x20') {
+    const is58x40 = format === '58x40'
+    const isSmall = format === '40x25' || format === '30x20'
+    const code = (item.barcode?.trim() || item.sku.trim()).trim()
+    const formatted = item.price !== null && Number.isFinite(item.price) ? formatClassicPriceNumber(item.price) : null
+    const dims =
+      format === '58x40'
+        ? { w: 260, h: 180 }
+        : format === '58x30'
+          ? { w: 260, h: 138 }
+          : format === '40x25'
+            ? { w: 224, h: 140 }
+            : { w: 196, h: 132 }
+
+    return (
+      <div
+        style={{
+          width: dims.w,
+          height: dims.h,
+          padding: isSmall ? '7px 10px' : '9px 12px',
+          borderRadius: 6,
+          background: '#fff',
+          color: '#000',
+          border: '1px solid #bbb',
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          textAlign: 'center',
+          fontFamily: "'Onest', Arial, sans-serif",
+        }}
+      >
+        {showShopName && !isSmall ? (
+          <div style={{ fontSize: 9, fontWeight: 700, letterSpacing: '0.05em', color: '#444', lineHeight: 1 }}>
+            POLI-VALKO
+          </div>
+        ) : null}
+        <div
+          style={{
+            width: '100%',
+            fontSize: format === '30x20' ? 10 : isSmall ? 11 : is58x40 ? 12.5 : 11.5,
+            fontWeight: 800,
+            lineHeight: 1.12,
+            display: '-webkit-box',
+            WebkitLineClamp: is58x40 ? 3 : 2,
+            WebkitBoxOrient: 'vertical',
+            overflow: 'hidden',
+            wordBreak: 'break-word',
+          }}
+        >
+          {item.name}
+        </div>
+        <div style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
+          {barcodeNoTextSvg ? (
+            <div style={{ width: '100%', height: is58x40 ? 52 : isSmall ? 36 : 42 }} dangerouslySetInnerHTML={{ __html: barcodeNoTextSvg }} />
+          ) : (
+            <Text size="xs" c="dimmed" ta="center">Немає штрихкоду / артикулу</Text>
+          )}
+          {showSku && code ? (
+            <div style={{ fontSize: isSmall ? 10 : 12, fontWeight: 700, lineHeight: 1, letterSpacing: '0.03em' }}>
+              {code}
+            </div>
+          ) : null}
+        </div>
+        {showPrice && formatted ? (
+          <div
+            style={{
+              fontSize: format === '30x20' ? 14 : isSmall ? 16 : is58x40 ? 22 : 18,
+              fontWeight: 900,
+              lineHeight: 1,
+              letterSpacing: '-0.02em',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {formatted.text} грн.
+          </div>
+        ) : null}
+      </div>
+    )
+  }
+
   return (
     <div
       style={{
@@ -1205,7 +1348,7 @@ export function LabelPrintModal({
   const [format, setFormat] = useState<LabelFormatKey>(loadInitialFormat)
   const [showPrice, setShowPrice] = useState(true)
   const [showSku, setShowSku] = useState(true)
-  const [showShopName, setShowShopName] = useState(true)
+  const [showShopName, setShowShopName] = useState(false)
   const [counts, setCounts] = useState<Record<string, number>>(() =>
     Object.fromEntries(items.map((item) => [item.id, Math.max(1, Math.round(item.quantity || 1))])),
   )
