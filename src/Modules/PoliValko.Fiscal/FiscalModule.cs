@@ -45,8 +45,12 @@ public static class FiscalModule
     public static RouteGroupBuilder MapConsoleReceiptEndpoints(this RouteGroupBuilder console) =>
         ReceiptEndpoints.MapConsole(console);
 
-    public static RouteGroupBuilder MapConsoleFiscalSettingsEndpoints(this RouteGroupBuilder console) =>
+    public static RouteGroupBuilder MapConsoleFiscalSettingsEndpoints(this RouteGroupBuilder console)
+    {
         FiscalSettingsEndpoints.Map(console);
+        FiscalRegistersEndpoints.Map(console);
+        return console;
+    }
 
     public static IEndpointRouteBuilder MapAccountReceiptEndpoints(this IEndpointRouteBuilder api) =>
         ReceiptEndpoints.MapAccount(api);

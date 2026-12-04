@@ -116,5 +116,5 @@ internal sealed class FiscalGateway(PoliValkoDbContext db, IDataProtectionProvid
         _ => Disabled,
     };
 
-    private string Unprotect(string value) => protection.CreateProtector(Purpose).Unprotect(value);
+    internal string Unprotect(string value) => protection.CreateProtector(Purpose).Unprotect(value);
 }

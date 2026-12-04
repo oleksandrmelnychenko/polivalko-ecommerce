@@ -1,0 +1,233 @@
+.fiscal-header-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--app-line);
+  border-radius: 999px;
+  padding: 6px 10px;
+  background: white;
+  color: var(--brand-ink);
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.fiscal-header-trigger:hover {
+  background: var(--mantine-color-gray-0);
+}
+
+.fiscal-header-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  background: var(--mantine-color-gray-4);
+}
+
+.fiscal-header-dot[data-tone="success"] {
+  background: var(--mantine-color-teal-6);
+}
+
+.fiscal-header-dot[data-tone="warning"] {
+  background: var(--mantine-color-yellow-6);
+}
+
+.fiscal-header-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--mantine-color-teal-0);
+  color: var(--mantine-color-teal-8);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.fiscal-popover {
+  padding: 14px;
+}
+
+.fiscal-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.fiscal-popover-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--brand-ink);
+}
+
+.fiscal-ecom-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--mantine-color-teal-2);
+  background: var(--mantine-color-teal-0);
+  margin-bottom: 10px;
+}
+
+.fiscal-ecom-meta {
+  min-width: 0;
+}
+
+.fiscal-ecom-meta strong {
+  display: block;
+  font-size: 12.5px;
+  color: var(--brand-ink);
+  line-height: 1.3;
+}
+
+.fiscal-ecom-meta small {
+  display: block;
+  font-size: 11.5px;
+  color: var(--mantine-color-dimmed);
+}
+
+.fiscal-pos-hint {
+  margin: 0 0 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--mantine-color-dimmed);
+}
+
+.fiscal-pos-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fiscal-pos-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--app-line);
+  background: white;
+}
+
+.fiscal-pos-row[data-active="true"] {
+  border-color: var(--mantine-color-teal-4);
+  background: #f8fdfb;
+}
+
+.fiscal-pos-info {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.fiscal-pos-info strong {
+  display: block;
+  font-size: 13px;
+  color: var(--brand-ink);
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fiscal-pos-info small {
+  display: block;
+  font-size: 11.5px;
+  color: var(--mantine-color-dimmed);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fiscal-pos-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.fiscal-popover-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--app-line);
+}
+
+/* Multi-PRRO cards inside Settings -> PaymentSettingsPage */
+.fiscal-register-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.fiscal-register-card {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--app-line);
+  border-radius: 12px;
+  background: white;
+}
+
+.fiscal-register-card[data-active="true"] {
+  border-color: var(--mantine-color-teal-4);
+}
+
+.fiscal-register-main {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.fiscal-register-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.fiscal-register-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--brand-ink);
+}
+
+.fiscal-register-meta {
+  font-size: 12.5px;
+  color: var(--mantine-color-dimmed);
+  line-height: 1.45;
+}
+
+.fiscal-register-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+@media (max-width: 64em) {
+  .fiscal-header-trigger > span.fiscal-header-label,
+  .fiscal-header-trigger > svg:last-child {
+    display: none;
+  }
+
+  .fiscal-header-trigger {
+    padding: 8px;
+  }
+}

@@ -1,6 +1,6 @@
 import { Alert, Button, Checkbox, SegmentedControl, Select, Stack, Switch, TextInput } from '@mantine/core'
 import { IconBrandApple, IconBuildingBank, IconClockHour4, IconCreditCard, IconDeviceFloppy, IconReceipt, IconRefresh, IconWallet } from '@tabler/icons-react'
-import { useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { formatDateTime } from '@polivalko/shared/lib/format'
 import { usePermissions } from '@/features/auth'
@@ -14,9 +14,10 @@ import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
 import { TableChip } from '@/shared/ui/TableChip'
 import {
-  checkFiscal,
+  FISCAL_REGISTERS_CHANGED_EVENT,
   checkPaymentGateway,
   getBankTransferSettings,
+  getFiscalRegisters,
   getFiscalSettings,
   getPaymentGateways,
   getPaymentSettings,
@@ -25,10 +26,12 @@ import {
   savePaymentGateways,
   type BankTransferSettings,
   type FiscalGateway,
+  type FiscalRegistersResponse,
   type PaymentGateways,
   type PaymentSettings,
   type ReceiptMoments,
 } from '../api/settingsApi'
+import { FiscalRegistersSection } from '../components/FiscalRegistersSection'
 import { SettingsCard, SettingsHero, SettingsSectionList, useSettingsSection, type SettingsSection } from '../components/SettingsSplit'
 import { modeChip, PAYMENT_METHODS, providerLabel, receiptMomentLabel, receiptMomentTone } from '../lib/paymentLabels'
 import './settings.css'
@@ -59,14 +62,33 @@ export function PaymentSettingsPage() {
   const payments = useApiQuery('settings-payments', () => getPaymentSettings())
   const gateways = useApiQuery('settings-payment-gateways', () => getPaymentGateways())
   const fiscal = useApiQuery('settings-fiscal', () => getFiscalSettings())
+  const fiscalRegisters = useApiQuery('settings-fiscal-registers', () => getFiscalRegisters())
   const bankTransfer = useApiQuery('settings-bank-transfer', () => getBankTransferSettings())
-  const editable = gateways.status === 'ready' && gateways.data && fiscal.status === 'ready' && fiscal.data && bankTransfer.status === 'ready' && bankTransfer.data
+  const editable =
+    gateways.status === 'ready' && gateways.data &&
+    fiscal.status === 'ready' && fiscal.data &&
+    fiscalRegisters.status === 'ready' && fiscalRegisters.data &&
+    bankTransfer.status === 'ready' && bankTransfer.data
   const settled = payments.data && (gateways.status === 'ready' || gateways.status === 'forbidden' || gateways.status === 'error')
+
+  const reloadRegisters = fiscalRegisters.reload
+  const reloadFiscal = fiscal.reload
+  const reloadPayments = payments.reload
+  useEffect(() => {
+    const onChanged = () => {
+      reloadRegisters()
+      reloadFiscal()
+      reloadPayments()
+    }
+    window.addEventListener(FISCAL_REGISTERS_CHANGED_EVENT, onChanged)
+    return () => window.removeEventListener(FISCAL_REGISTERS_CHANGED_EVENT, onChanged)
+  }, [reloadRegisters, reloadFiscal, reloadPayments])
 
   function reload() {
     payments.reload()
     gateways.reload()
     fiscal.reload()
+    fiscalRegisters.reload()
     bankTransfer.reload()
   }
 
@@ -76,6 +98,7 @@ export function PaymentSettingsPage() {
         value={payments.data!}
         initial={gateways.data!}
         fiscal={fiscal.data!}
+        fiscalRegisters={fiscalRegisters.data!}
         bankTransfer={bankTransfer.data!}
         onBankTransferSaved={(saved) => {
           bankTransfer.setData(saved)
@@ -85,12 +108,17 @@ export function PaymentSettingsPage() {
           fiscal.setData(saved)
           payments.reload()
         }}
+        onFiscalRegistersSaved={(saved) => {
+          fiscalRegisters.setData(saved)
+          fiscal.reload()
+          payments.reload()
+        }}
         onSaved={(saved) => {
           gateways.setData(saved)
           payments.reload()
         }}
         onReload={reload}
-        busyReload={payments.isFetching || gateways.isFetching || fiscal.isFetching || bankTransfer.isFetching}
+        busyReload={payments.isFetching || gateways.isFetching || fiscal.isFetching || fiscalRegisters.isFetching || bankTransfer.isFetching}
       />
     )
   }
@@ -173,9 +201,11 @@ function GatewaysForm({
   value,
   initial,
   fiscal,
+  fiscalRegisters,
   bankTransfer,
   onSaved,
   onFiscalSaved,
+  onFiscalRegistersSaved,
   onBankTransferSaved,
   onReload,
   busyReload,
@@ -183,9 +213,11 @@ function GatewaysForm({
   value: PaymentSettings
   initial: PaymentGateways
   fiscal: FiscalGateway
+  fiscalRegisters: FiscalRegistersResponse
   bankTransfer: BankTransferSettings
   onSaved: (value: PaymentGateways) => void
   onFiscalSaved: (value: FiscalGateway) => void
+  onFiscalRegistersSaved: (value: FiscalRegistersResponse) => void
   onBankTransferSaved: (value: BankTransferSettings) => void
   onReload: () => void
   busyReload: boolean
@@ -210,20 +242,14 @@ function GatewaysForm({
   const [ibanError, setIbanError] = useState<string>()
   const [ibanBank, setIbanBank] = useState(bankTransfer.bankName ?? '')
   const [ibanPurpose, setIbanPurpose] = useState(bankTransfer.purposeTemplate ?? 'Оплата замовлення №{number}')
-  const [cashEnabled, setCashEnabled] = useState(fiscal.enabled)
-  const [license, setLicense] = useState('')
-  const [cashierLogin, setCashierLogin] = useState('')
-  const [cashierPassword, setCashierPassword] = useState('')
-  const [clearCash, setClearCash] = useState(false)
   const [moments, setMoments] = useState<ReceiptMoments>(fiscal.issueOn)
-  const [busy, setBusy] = useState<'check-mono' | 'check-liqpay' | 'check-cash' | 'save' | null>(null)
+  const [busy, setBusy] = useState<'check-mono' | 'check-liqpay' | 'save' | null>(null)
   const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null)
   const guard = useRef(false)
 
   const monoHasKey = initial.mono.hasToken && !clearMono
   const liqPayHasKeys = !!initial.liqPay.publicKey && initial.liqPay.hasPrivateKey && !clearLiqPay
   const walletBankOn = walletsProvider === 'liqpay' ? liqPayEnabled : monoEnabled
-  const cashHasKeys = fiscal.hasLicenseKey && fiscal.hasPassword && !!fiscal.cashierLogin && !clearCash
   const banksDirty =
     monoEnabled !== initial.mono.enabled || !!monoToken || clearMono || liqPayEnabled !== initial.liqPay.enabled || !!publicKey || !!privateKey || clearLiqPay
     || walletsEnabled !== initial.wallets.enabled || walletsProvider !== (initial.wallets.provider || 'mono')
@@ -235,9 +261,7 @@ function GatewaysForm({
     || ibanCode !== (bankTransfer.iban ?? '')
     || ibanBank !== (bankTransfer.bankName ?? '')
     || ibanPurpose !== (bankTransfer.purposeTemplate ?? 'Оплата замовлення №{number}')
-  const cashDirty =
-    cashEnabled !== fiscal.enabled || !!license || !!cashierLogin || !!cashierPassword || clearCash
-    || momentsChanged(moments, fiscal.issueOn)
+  const cashDirty = momentsChanged(moments, fiscal.issueOn)
 
   async function saveIban(): Promise<string | null> {
     const result = await withCsrf((headers) =>
@@ -269,42 +293,26 @@ function GatewaysForm({
     const result = await withCsrf((headers) =>
       saveFiscalSettings(headers, {
         revision: fiscal.revision ?? null,
-        enabled: cashEnabled,
-        licenseKey: license || null,
-        cashierLogin: cashierLogin || null,
-        cashierPassword: cashierPassword || null,
-        clearKeys: clearCash,
+        enabled: fiscal.enabled,
+        licenseKey: null,
+        cashierLogin: null,
+        cashierPassword: null,
+        clearKeys: false,
         issueOn: { ...moments, bankTransfer: moments.bankTransfer ?? 'none' },
       }),
     )
-    if (!result.data) return Object.values(fieldErrors(result.error)).join(' ') || problemMessage(result.error, 'Налаштування каси не збережено.')
+    if (!result.data) return Object.values(fieldErrors(result.error)).join(' ') || problemMessage(result.error, 'Налаштування чеків не збережено.')
     onFiscalSaved(result.data)
-    setLicense('')
-    setCashierLogin('')
-    setCashierPassword('')
-    setClearCash(false)
     setMoments(result.data.issueOn)
     return null
   }
 
-  async function run(action: 'check-mono' | 'check-liqpay' | 'check-cash' | 'save') {
+  async function run(action: 'check-mono' | 'check-liqpay' | 'save') {
     if (guard.current) return
     guard.current = true
     setBusy(action)
     setMessage(null)
     try {
-      if (action === 'check-cash') {
-        const result = await withCsrf((headers) =>
-          checkFiscal(headers, { licenseKey: license || null, cashierLogin: cashierLogin || null, cashierPassword: cashierPassword || null }),
-        )
-        setMessage(
-          result.data
-            ? { error: false, text: `${result.data.message} Щоб сайт видавав чеки, увімкніть касу й збережіть.` }
-            : { error: true, text: Object.values(fieldErrors(result.error)).join(' ') || problemMessage(result.error, 'Не вдалося перевірити ключі каси.') },
-        )
-        return
-      }
-
       if (action === 'save' && !banksDirty) {
         if (!cashDirty && !ibanDirty) {
           setMessage({ error: false, text: 'Змін немає.' })
@@ -432,18 +440,25 @@ function GatewaysForm({
     },
     {
       key: 'fiscal',
-      name: 'Каса Checkbox',
-      hint: fiscal.fiscalNumber ? `ПРРО ${fiscal.fiscalNumber}` : 'Фіскальні чеки через програмну касу',
+      name: 'Каси Checkbox (ПРРО)',
+      hint: (() => {
+        const enabledRegs = fiscalRegisters.registers.filter((r) => r.enabled)
+        return enabledRegs.length > 0
+          ? `Підключено: ${enabledRegs.map((r) => r.label).join(', ')}`
+          : 'Фіскальні чеки через програмні каси ФОПів'
+      })(),
       icon: IconReceipt,
-      state: license || cashierLogin || cashierPassword ? (
-        <TableChip dot tone="warning" value="Не збережено" />
-      ) : cashEnabled && cashHasKeys ? (
-        <TableChip dot tone="success" value="Увімкнено" />
-      ) : fiscal.provider === 'Stub' ? (
-        <TableChip dot tone="warning" value="Тестова заглушка" />
-      ) : (
-        <TableChip dot tone="neutral" value={cashHasKeys ? 'Вимкнено' : 'Не підключено'} />
-      ),
+      state: (() => {
+        const enabledRegs = fiscalRegisters.registers.filter((r) => r.enabled)
+        const total = fiscalRegisters.registers.length
+        if (enabledRegs.length > 0) {
+          return <TableChip dot tone="success" value={`Увімкнено: ${enabledRegs.length}${total > enabledRegs.length ? ` з ${total}` : ''}`} />
+        }
+        if (fiscal.provider === 'Stub') {
+          return <TableChip dot tone="warning" value="Тестова заглушка" />
+        }
+        return <TableChip dot tone="neutral" value={total > 0 ? `Налаштовано: 0 з ${total}` : 'Не підключено'} />
+      })(),
     },
     {
       key: 'moments',
@@ -731,78 +746,13 @@ function GatewaysForm({
               <>
                 <SettingsHero
                   section={section}
-                  kicker="Чеки"
+                  kicker="Чеки · ПРРО"
                 />
-                <SettingsCard title="Підключення каси">
-                  <Stack gap="md">
-                    <Switch
-                      label="Видавати фіскальні чеки через Checkbox"
-                      checked={cashEnabled}
-                      disabled={!!busy || clearCash}
-                      onChange={(e) => setCashEnabled(e.currentTarget.checked)}
-                    />
-                    {fiscal.stubAvailable && !cashEnabled ? (
-                      <p className="settings-muted">На цьому сервері, доки касу вимкнено, працює тестова заглушка: чеки з номером TEST-…</p>
-                    ) : null}
-                    <TextInput
-                      label="Ключ ліцензії каси"
-                      type="password"
-                      autoComplete="new-password"
-                      value={license}
-                      disabled={!!busy || clearCash}
-                      placeholder={fiscal.hasLicenseKey && !clearCash ? 'Новий ключ для заміни збереженого' : 'Кабінет Checkbox → Каси → ключ ліцензії'}
-                      onChange={(e) => setLicense(e.currentTarget.value.trim())}
-                    />
-                    <TextInput
-                      label="Логін касира"
-                      autoComplete="off"
-                      value={cashierLogin}
-                      disabled={!!busy || clearCash}
-                      placeholder={fiscal.cashierLogin && !clearCash ? fiscal.cashierLogin : 'Логін касира в Checkbox'}
-                      description={fiscal.cashierLogin && !clearCash ? 'Залиште порожнім, щоб лишити збережений.' : undefined}
-                      onChange={(e) => setCashierLogin(e.currentTarget.value.trim())}
-                    />
-                    <TextInput
-                      label="Пароль касира"
-                      type="password"
-                      autoComplete="new-password"
-                      value={cashierPassword}
-                      disabled={!!busy || clearCash}
-                      placeholder={fiscal.hasPassword && !clearCash ? 'Новий пароль для заміни збереженого' : 'Пароль касира'}
-                      description="Ключ ліцензії й пароль зберігаються зашифрованими й не показуються після збереження."
-                      onChange={(e) => setCashierPassword(e.currentTarget.value)}
-                    />
-                    <div>
-                      <Button
-                        variant="default"
-                        loading={busy === 'check-cash'}
-                        disabled={!!busy || clearCash || !(license || fiscal.hasLicenseKey) || !(cashierLogin || fiscal.cashierLogin) || !(cashierPassword || fiscal.hasPassword)}
-                        onClick={() => void run('check-cash')}
-                      >
-                        Перевірити касу
-                      </Button>
-                    </div>
-                    <p className="settings-muted">
-                      {fiscal.verifiedAt ? `Checkbox прийняв ключі ${formatDateTime(fiscal.verifiedAt)}${fiscal.fiscalNumber ? `, каса ${fiscal.fiscalNumber}` : ''}.` : 'Ключі перевіряються в Checkbox під час збереження.'}
-                    </p>
-                    {fiscal.hasLicenseKey || fiscal.hasPassword ? (
-                      <Checkbox
-                        label="Видалити збережені ключі каси"
-                        checked={clearCash}
-                        disabled={!!busy}
-                        onChange={(e) => {
-                          const checked = e.currentTarget.checked
-                          setClearCash(checked)
-                          if (checked) {
-                            setCashEnabled(false)
-                            setLicense('')
-                            setCashierPassword('')
-                          }
-                        }}
-                      />
-                    ) : null}
-                  </Stack>
-                </SettingsCard>
+                <FiscalRegistersSection
+                  data={fiscalRegisters}
+                  stubAvailable={fiscal.stubAvailable}
+                  onSaved={onFiscalRegistersSaved}
+                />
               </>
             ) : null}
 
@@ -823,7 +773,7 @@ function GatewaysForm({
                         onChange={(next) => next && setMoments((current) => ({ ...current, [method.key]: next }))}
                       />
                     ))}
-                    {fiscal.provider === 'Disabled' && !cashEnabled ? <Alert color="yellow">Каса вимкнена, тож чеки зараз не видаються взагалі.</Alert> : null}
+                    {fiscal.provider === 'Disabled' && !fiscal.enabled ? <Alert color="yellow">E-commerce каса вимкнена, тож сайт зараз не видає чеки автоматично.</Alert> : null}
                   </Stack>
                 </SettingsCard>
               </>

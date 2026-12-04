@@ -164,6 +164,7 @@ internal static class FiscalSettingsEndpoints
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         // Two managers saving at once: the second one waits here and then sees the first one's revision.
         await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({FiscalGateway.Key}, 0))", ct);
+        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({FiscalRegistersEndpoints.Key}, 0))", ct);
         if ((await gateway.ReadAsync(ct))?.Revision != request.Revision) return Conflict();
 
         var login = request.ClearKeys ? null : Blank(request.CashierLogin) ? current.CashierLogin : request.CashierLogin!.Trim();
@@ -188,6 +189,7 @@ internal static class FiscalSettingsEndpoints
         row.Value = JsonSerializer.Serialize(value);
         row.UpdatedAt = time.GetUtcNow();
         row.UpdatedBy = context.User.StaffName();
+        await FiscalRegistersEndpoints.SyncEcommerceFromLegacyAsync(db, value, row.UpdatedBy, row.UpdatedAt, ct);
         audit.Record("settings.fiscal_updated", "FiscalSettings", null, new
         {
             enabled = request.Enabled,

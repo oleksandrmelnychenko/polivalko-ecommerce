@@ -94,7 +94,90 @@ public sealed class FiscalSettingsApiTests(ApiFactory api)
         }
         finally
         {
-            await api.WithDbAsync(db => db.Set<PlatformSetting>().Where(s => s.Key == "fiscal.checkbox.v1").ExecuteDeleteAsync(Ct));
+            await api.WithDbAsync(db => db.Set<PlatformSetting>().Where(s => s.Key == "fiscal.checkbox.v1" || s.Key == "fiscal.registers.v1").ExecuteDeleteAsync(Ct));
+        }
+    }
+
+    [Fact]
+    public async Task Multiple_fop_registers_bootstrap_from_legacy_and_toggle_active_pos_without_disabling_ecommerce()
+    {
+        var checkbox = new FakeCheckbox();
+        await using var host = api.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+        {
+            services.AddHttpClient(FiscalSettingsEndpoints.CheckClient).ConfigurePrimaryHttpMessageHandler(() => checkbox);
+            services.AddHttpClient<CheckboxFiscalProvider>().ConfigurePrimaryHttpMessageHandler(() => checkbox);
+        }));
+        using var admin = host.CreateClient();
+        (await admin.PostAsJsonAsync("/api/v1/console/auth/login", new { email = ApiFactory.AdminEmail, password = ApiFactory.TestPassword }, Ct)).EnsureSuccessStatusCode();
+        var csrf = await admin.GetFromJsonAsync<PoliValko.Infrastructure.Security.CsrfTokenDto>("/api/v1/console/auth/csrf", Ct);
+        admin.DefaultRequestHeaders.Add(PoliValko.Infrastructure.Security.CsrfHeaders.Token, csrf!.Token);
+        const string registersPath = Path + "/registers";
+        try
+        {
+            // Seed legacy single register (simulating existing Anatolii production config).
+            var original = await admin.ReadAsync<FiscalGatewayDto>(Path);
+            (await admin.PutAsJsonAsync(Path, new SaveFiscalSettingsRequest(original.Revision, true, License, "anvalko", Password, false,
+                new ReceiptMomentsDto("payment", "completion", "none")), Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+            // Bootstrapped multi-PRRO list sees Anatolii automatically as e-commerce + active in POS.
+            var bootstrapped = await admin.ReadAsync<FiscalRegistersDto>(registersPath);
+            bootstrapped.Revision.ShouldBeNull();
+            var primary = bootstrapped.Registers.ShouldHaveSingleItem();
+            primary.IsEcommerce.ShouldBeTrue();
+            primary.ActiveInPos.ShouldBeTrue();
+            primary.Enabled.ShouldBeTrue();
+            primary.CashierLogin.ShouldBe("anvalko");
+            primary.FiscalNumber.ShouldBe("4000123456");
+
+            // Add 2nd FOP PRRO (Vitalii) with verified keys and 3rd FOP PRRO (Anna) without keys yet.
+            var vitaliiId = Guid.NewGuid();
+            var afterVitaliiRes = await admin.PutAsJsonAsync($"{registersPath}/{vitaliiId}", new SaveFiscalRegisterRequest(
+                bootstrapped.Revision, null, "Валко Віталій", IsEcommerce: false, ActiveInPos: false, Enabled: true,
+                License, "vvalko", Password, ClearKeys: false), Ct);
+            var rawText = await afterVitaliiRes.Content.ReadAsStringAsync(Ct);
+            rawText.ShouldNotContain(License);
+            rawText.ShouldNotContain(Password);
+            var afterVitalii = await afterVitaliiRes.ReadAsync<FiscalRegistersDto>();
+            afterVitalii.Registers.Count.ShouldBe(2);
+
+            var annaId = Guid.NewGuid();
+            var afterAnna = await (await admin.PutAsJsonAsync($"{registersPath}/{annaId}", new SaveFiscalRegisterRequest(
+                afterVitalii.Revision, null, "Корнута Анна", IsEcommerce: false, ActiveInPos: false, Enabled: false,
+                null, null, null, ClearKeys: false), Ct)).ReadAsync<FiscalRegistersDto>();
+            afterAnna.Registers.Count.ShouldBe(3);
+
+            // Trying to activate unconfigured Anna in POS fails validation.
+            (await admin.PutAsJsonAsync($"{registersPath}/active", new SetActivePosRegistersRequest(afterAnna.Revision, [annaId]), Ct))
+                .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+
+            // Switch POS to Vitalii only: Vitalii becomes activeInPos, Anatolii remains e-commerce (enabled), total 2 active.
+            var posVitalii = await (await admin.PutAsJsonAsync($"{registersPath}/active", new SetActivePosRegistersRequest(afterAnna.Revision, [vitaliiId]), Ct))
+                .ReadAsync<FiscalRegistersDto>();
+            posVitalii.Registers.Single(r => r.Id == primary.Id).IsEcommerce.ShouldBeTrue();
+            posVitalii.Registers.Single(r => r.Id == primary.Id).Enabled.ShouldBeTrue();
+            posVitalii.Registers.Single(r => r.Id == primary.Id).ActiveInPos.ShouldBeFalse();
+            posVitalii.Registers.Single(r => r.Id == vitaliiId).ActiveInPos.ShouldBeTrue();
+
+            // Activate 2 POS registers simultaneously (Anatolii + Vitalii).
+            var posBoth = await (await admin.PutAsJsonAsync($"{registersPath}/active", new SetActivePosRegistersRequest(posVitalii.Revision, [primary.Id, vitaliiId]), Ct))
+                .ReadAsync<FiscalRegistersDto>();
+            posBoth.Registers.Count(r => r.ActiveInPos).ShouldBe(2);
+
+            // E-commerce legacy endpoint still sees Anatolii live & unchanged.
+            var legacyCheck = await admin.ReadAsync<FiscalGatewayDto>(Path);
+            legacyCheck.Enabled.ShouldBeTrue();
+            legacyCheck.CashierLogin.ShouldBe("anvalko");
+
+            // Cannot delete active e-commerce register; can delete unconfigured Anna.
+            (await admin.DeleteAsync($"{registersPath}/{primary.Id}?revision={posBoth.Revision}", Ct))
+                .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+            var afterDelete = await (await admin.DeleteAsync($"{registersPath}/{annaId}?revision={posBoth.Revision}", Ct))
+                .ReadAsync<FiscalRegistersDto>();
+            afterDelete.Registers.Count.ShouldBe(2);
+        }
+        finally
+        {
+            await api.WithDbAsync(db => db.Set<PlatformSetting>().Where(s => s.Key == "fiscal.checkbox.v1" || s.Key == "fiscal.registers.v1").ExecuteDeleteAsync(Ct));
         }
     }
 
@@ -161,7 +244,7 @@ public sealed class FiscalSettingsApiTests(ApiFactory api)
         }
         finally
         {
-            await api.WithDbAsync(db => db.Set<PlatformSetting>().Where(s => s.Key == "fiscal.checkbox.v1").ExecuteDeleteAsync(Ct));
+            await api.WithDbAsync(db => db.Set<PlatformSetting>().Where(s => s.Key == "fiscal.checkbox.v1" || s.Key == "fiscal.registers.v1").ExecuteDeleteAsync(Ct));
         }
     }
 

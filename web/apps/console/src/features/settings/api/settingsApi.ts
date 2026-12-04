@@ -110,3 +110,107 @@ export function checkFiscal(headers: CsrfHeaders, body: S['CheckFiscalRequest'])
 export function saveFiscalSettings(headers: CsrfHeaders, body: Omit<S['SaveFiscalSettingsRequest'], 'issueOn'> & { issueOn: ReceiptMoments }) {
   return api.PUT('/api/v1/console/settings/fiscal', { headers, body: body as S['SaveFiscalSettingsRequest'] })
 }
+
+export type FiscalRegister = {
+  id: string
+  orgId: string | null
+  organization: string | null
+  label: string
+  isEcommerce: boolean
+  activeInPos: boolean
+  enabled: boolean
+  hasLicenseKey: boolean
+  cashierLogin: string | null
+  hasPassword: boolean
+  verifiedAt: string | null
+  fiscalNumber: string | null
+}
+
+export type FiscalRegistersResponse = {
+  revision: string | null
+  registers: FiscalRegister[]
+}
+
+export type SaveFiscalRegisterBody = {
+  revision: string | null
+  orgId: string | null
+  label: string
+  isEcommerce: boolean
+  activeInPos: boolean
+  enabled: boolean
+  licenseKey: string | null
+  cashierLogin: string | null
+  cashierPassword: string | null
+  clearKeys: boolean
+}
+
+export type CheckFiscalRegisterBody = {
+  registerId: string | null
+  licenseKey: string | null
+  cashierLogin: string | null
+  cashierPassword: string | null
+}
+
+export const FISCAL_REGISTERS_CHANGED_EVENT = 'polivalko:fiscal-registers-changed'
+
+export function notifyFiscalRegistersChanged() {
+  window.dispatchEvent(new CustomEvent(FISCAL_REGISTERS_CHANGED_EVENT))
+}
+
+export async function getFiscalRegisters(): Promise<ApiResult<FiscalRegistersResponse>> {
+  const response = await apiFetch('/api/v1/console/settings/fiscal/registers', { cache: 'no-store' })
+  return response.ok
+    ? { response, data: (await response.json()) as FiscalRegistersResponse }
+    : { response, error: await response.json().catch(() => undefined) }
+}
+
+export async function checkFiscalRegister(headers: CsrfHeaders, body: CheckFiscalRegisterBody): Promise<ApiResult<{ fiscalNumber: string; message: string }>> {
+  const response = await apiFetch('/api/v1/console/settings/fiscal/registers/check', {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  return response.ok
+    ? { response, data: (await response.json()) as { fiscalNumber: string; message: string } }
+    : { response, error: await response.json().catch(() => undefined) }
+}
+
+export async function saveFiscalRegister(headers: CsrfHeaders, id: string, body: SaveFiscalRegisterBody): Promise<ApiResult<FiscalRegistersResponse>> {
+  const response = await apiFetch(`/api/v1/console/settings/fiscal/registers/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  return response.ok
+    ? { response, data: (await response.json()) as FiscalRegistersResponse }
+    : { response, error: await response.json().catch(() => undefined) }
+}
+
+export async function setActivePosFiscalRegisters(
+  headers: CsrfHeaders,
+  body: { revision: string | null; activePosRegisterIds: string[] },
+): Promise<ApiResult<FiscalRegistersResponse>> {
+  const response = await apiFetch('/api/v1/console/settings/fiscal/registers/active', {
+    method: 'PUT',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  return response.ok
+    ? { response, data: (await response.json()) as FiscalRegistersResponse }
+    : { response, error: await response.json().catch(() => undefined) }
+}
+
+export async function deleteFiscalRegister(
+  headers: CsrfHeaders,
+  id: string,
+  revision: string | null,
+): Promise<ApiResult<FiscalRegistersResponse>> {
+  const qs = revision ? `?revision=${encodeURIComponent(revision)}` : ''
+  const response = await apiFetch(`/api/v1/console/settings/fiscal/registers/${encodeURIComponent(id)}${qs}`, {
+    method: 'DELETE',
+    headers,
+  })
+  return response.ok
+    ? { response, data: (await response.json()) as FiscalRegistersResponse }
+    : { response, error: await response.json().catch(() => undefined) }
+}

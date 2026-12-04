@@ -3018,6 +3018,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/console/settings/fiscal/registers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Список усіх підключених ПРРО Checkbox по ФОПах, включно з e-commerce та активними на касі (POS). */
+        get: operations["ConsoleGetFiscalRegisters"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/settings/fiscal/registers/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Перевірити ключі ПРРО в Checkbox без збереження; порожні поля підставляються зі збереженого ПРРО. */
+        post: operations["ConsoleCheckFiscalRegister"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/settings/fiscal/registers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Створити або оновити ПРРО Checkbox для ФОПа. Ключі ввімкненого ПРРО перевіряються в Checkbox і шифруються. */
+        put: operations["ConsoleSaveFiscalRegister"];
+        post?: never;
+        /** Видалити неактивний не-ecommerce ПРРО зі списку. */
+        delete: operations["ConsoleDeleteFiscalRegister"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/settings/fiscal/registers/active": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Перемкнути активні ПРРО на касі (POS). E-commerce ПРРО залишається активним для сайту. */
+        put: operations["ConsoleSetActivePosFiscalRegisters"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/console/orders/{number}/receipts": {
         parameters: {
             query?: never;
@@ -4970,6 +5039,13 @@ export interface components {
             fiscalNumber: string;
             message: string;
         };
+        CheckFiscalRegisterRequest: {
+            /** Format: uuid */
+            registerId: null | string;
+            licenseKey: null | string;
+            cashierLogin: null | string;
+            cashierPassword: null | string;
+        };
         CheckFiscalRequest: {
             licenseKey: null | string;
             cashierLogin: null | string;
@@ -6036,6 +6112,28 @@ export interface components {
             verifiedAt: null | string;
             fiscalNumber: null | string;
             issueOn: components["schemas"]["ReceiptMomentsDto"];
+        };
+        FiscalRegisterDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            orgId: null | string;
+            organization: null | string;
+            label: string;
+            isEcommerce: boolean;
+            activeInPos: boolean;
+            enabled: boolean;
+            hasLicenseKey: boolean;
+            cashierLogin: null | string;
+            hasPassword: boolean;
+            /** Format: date-time */
+            verifiedAt: null | string;
+            fiscalNumber: null | string;
+        };
+        FiscalRegistersDto: {
+            /** Format: uuid */
+            revision: null | string;
+            registers: components["schemas"]["FiscalRegisterDto"][];
         };
         ForgotPasswordRequest: {
             email: null | string;
@@ -7599,6 +7697,20 @@ export interface components {
             sourceRecordId: null | string;
             data: components["schemas"]["DnTradeWorkFormData"];
         };
+        SaveFiscalRegisterRequest: {
+            /** Format: uuid */
+            revision: null | string;
+            /** Format: uuid */
+            orgId: null | string;
+            label: string;
+            isEcommerce: boolean;
+            activeInPos: boolean;
+            enabled: boolean;
+            licenseKey: null | string;
+            cashierLogin: null | string;
+            cashierPassword: null | string;
+            clearKeys: boolean;
+        };
         SaveFiscalSettingsRequest: {
             /** Format: uuid */
             revision: null | string;
@@ -7758,6 +7870,11 @@ export interface components {
         ServiceRequestStatus: "new" | "inProgress" | "done";
         SetAccountLockRequest: {
             locked: null | boolean;
+        };
+        SetActivePosRegistersRequest: {
+            /** Format: uuid */
+            revision: null | string;
+            activePosRegisterIds: string[];
         };
         SetDefaultWarehouseRequest: {
             /** Format: uuid */
@@ -16977,6 +17094,259 @@ export interface operations {
             };
             /** @description Bad Gateway */
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleGetFiscalRegisters: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FiscalRegistersDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleCheckFiscalRegister: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckFiscalRegisterRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckFiscalDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleSaveFiscalRegister: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveFiscalRegisterRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FiscalRegistersDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleDeleteFiscalRegister: {
+        parameters: {
+            query?: {
+                revision?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FiscalRegistersDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleSetActivePosFiscalRegisters: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetActivePosRegistersRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FiscalRegistersDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -11419,6 +11419,319 @@
         }
       }
     },
+    "/api/v1/console/settings/fiscal/registers": {
+      "get": {
+        "tags": [
+          "Console"
+        ],
+        "summary": "Список усіх підключених ПРРО Checkbox по ФОПах, включно з e-commerce та активними на касі (POS).",
+        "operationId": "ConsoleGetFiscalRegisters",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FiscalRegistersDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/console/settings/fiscal/registers/check": {
+      "post": {
+        "tags": [
+          "Console"
+        ],
+        "summary": "Перевірити ключі ПРРО в Checkbox без збереження; порожні поля підставляються зі збереженого ПРРО.",
+        "operationId": "ConsoleCheckFiscalRegister",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckFiscalRegisterRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckFiscalDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/console/settings/fiscal/registers/{id}": {
+      "put": {
+        "tags": [
+          "Console"
+        ],
+        "summary": "Створити або оновити ПРРО Checkbox для ФОПа. Ключі ввімкненого ПРРО перевіряються в Checkbox і шифруються.",
+        "operationId": "ConsoleSaveFiscalRegister",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveFiscalRegisterRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FiscalRegistersDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Console"
+        ],
+        "summary": "Видалити неактивний не-ecommerce ПРРО зі списку.",
+        "operationId": "ConsoleDeleteFiscalRegister",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "revision",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FiscalRegistersDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/console/settings/fiscal/registers/active": {
+      "put": {
+        "tags": [
+          "Console"
+        ],
+        "summary": "Перемкнути активні ПРРО на касі (POS). E-commerce ПРРО залишається активним для сайту.",
+        "operationId": "ConsoleSetActivePosFiscalRegisters",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetActivePosRegistersRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FiscalRegistersDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/console/orders/{number}/receipts": {
       "get": {
         "tags": [
@@ -20188,6 +20501,42 @@
           }
         }
       },
+      "CheckFiscalRegisterRequest": {
+        "required": [
+          "registerId",
+          "licenseKey",
+          "cashierLogin",
+          "cashierPassword"
+        ],
+        "type": "object",
+        "properties": {
+          "registerId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "licenseKey": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cashierLogin": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cashierPassword": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "CheckFiscalRequest": {
         "required": [
           "licenseKey",
@@ -24536,6 +24885,101 @@
           },
           "issueOn": {
             "$ref": "#/components/schemas/ReceiptMomentsDto"
+          }
+        }
+      },
+      "FiscalRegisterDto": {
+        "required": [
+          "id",
+          "orgId",
+          "organization",
+          "label",
+          "isEcommerce",
+          "activeInPos",
+          "enabled",
+          "hasLicenseKey",
+          "cashierLogin",
+          "hasPassword",
+          "verifiedAt",
+          "fiscalNumber"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "orgId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "organization": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "isEcommerce": {
+            "type": "boolean"
+          },
+          "activeInPos": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "hasLicenseKey": {
+            "type": "boolean"
+          },
+          "cashierLogin": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hasPassword": {
+            "type": "boolean"
+          },
+          "verifiedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "fiscalNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "FiscalRegistersDto": {
+        "required": [
+          "revision",
+          "registers"
+        ],
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "registers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FiscalRegisterDto"
+            }
           }
         }
       },
@@ -30613,6 +31057,70 @@
           }
         }
       },
+      "SaveFiscalRegisterRequest": {
+        "required": [
+          "revision",
+          "orgId",
+          "label",
+          "isEcommerce",
+          "activeInPos",
+          "enabled",
+          "licenseKey",
+          "cashierLogin",
+          "cashierPassword",
+          "clearKeys"
+        ],
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "orgId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "label": {
+            "type": "string"
+          },
+          "isEcommerce": {
+            "type": "boolean"
+          },
+          "activeInPos": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "licenseKey": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cashierLogin": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cashierPassword": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "clearKeys": {
+            "type": "boolean"
+          }
+        }
+      },
       "SaveFiscalSettingsRequest": {
         "required": [
           "revision",
@@ -31347,6 +31855,29 @@
               "null",
               "boolean"
             ]
+          }
+        }
+      },
+      "SetActivePosRegistersRequest": {
+        "required": [
+          "revision",
+          "activePosRegisterIds"
+        ],
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "activePosRegisterIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         }
       },
