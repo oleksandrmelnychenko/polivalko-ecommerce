@@ -133,41 +133,43 @@ internal static class ExpenseConstructor
     {
         group.MapGet("/expense-categories", ListCategories)
             .WithName("ConsoleListExpenseCategories")
+            .RequirePermission(PermissionKeys.FinanceExpensesView)
             .Produces<List<ExpenseCategoryRow>>();
         group.MapPost("/expense-categories", CreateCategory)
             .WithName("ConsoleCreateExpenseCategory")
-            .RequirePermission(PermissionKeys.AccountingEdit)
+            .RequirePermission(PermissionKeys.FinanceExpensesManage)
             .Produces<ExpenseCategoryRow>();
         group.MapPut("/expense-categories/{id:guid}", UpdateCategory)
             .WithName("ConsoleUpdateExpenseCategory")
-            .RequirePermission(PermissionKeys.AccountingEdit)
+            .RequirePermission(PermissionKeys.FinanceExpensesManage)
             .Produces<ExpenseCategoryRow>();
         group.MapDelete("/expense-categories/{id:guid}", DeleteCategory)
             .WithName("ConsoleDeleteExpenseCategory")
-            .RequirePermission(PermissionKeys.AccountingEdit)
+            .RequirePermission(PermissionKeys.FinanceExpensesManage)
             .Produces<Guid>();
         group.MapPut("/money-transactions/{id:guid}/expense-category", AssignTransactionCategory)
             .WithName("ConsoleAssignExpenseCategory")
-            .RequirePermission(PermissionKeys.AccountingPay)
+            .RequirePermission(PermissionKeys.FinanceExpensesManage)
             .Produces<Guid>();
         group.MapPost("/expenses/direct", CreateDirectExpense)
             .WithName("ConsoleCreateDirectExpense")
-            .RequirePermission(PermissionKeys.AccountingPay)
+            .RequirePermission(PermissionKeys.FinanceExpensesManage)
             .Produces<Guid>();
         group.MapDelete("/expenses/direct/{id:guid}", DeleteDirectExpense)
             .WithName("ConsoleDeleteDirectExpense")
-            .RequirePermission(PermissionKeys.AccountingPost)
+            .RequirePermission(PermissionKeys.FinanceExpensesManage)
             .Produces<Guid>();
         group.MapPut("/expenses/direct/{id:guid}/expense-category", AssignDirectExpenseCategory)
             .WithName("ConsoleAssignDirectExpenseCategory")
-            .RequirePermission(PermissionKeys.AccountingPay)
+            .RequirePermission(PermissionKeys.FinanceExpensesManage)
             .Produces<Guid>();
         group.MapGet("/expenses/report", GetReport)
             .WithName("ConsoleExpenseReport")
+            .RequirePermission(PermissionKeys.FinanceExpensesView)
             .Produces<ExpenseReportDto>();
         group.MapPut("/expenses/month-plan/{month}", UpsertMonthPlan)
             .WithName("ConsoleUpsertExpenseMonthPlan")
-            .RequirePermission(PermissionKeys.AccountingEdit)
+            .RequirePermission(PermissionKeys.FinanceExpensesManage)
             .Produces<string>();
     }
 

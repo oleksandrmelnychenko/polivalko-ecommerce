@@ -155,8 +155,22 @@ export const NAV_SECTIONS: readonly NavSection[] = [
     label: 'Розрахунки',
     prefix: '/finance',
     items: [
-      { id: 'accounts', label: 'Каси й рахунки', path: '/finance/accounts', permissionKey: PermissionKeys.Accounting.View, icon: IconBuildingBank },
-      { id: 'expenses', label: 'Витрати', path: '/finance/expenses', permissionKey: PermissionKeys.Accounting.View, icon: IconReceipt },
+      {
+        id: 'accounts',
+        label: 'Каси й рахунки',
+        path: '/finance/accounts',
+        permissionKey: PermissionKeys.Finance.ViewAccounts,
+        requiredPermissions: [PermissionKeys.Accounting.View],
+        icon: IconBuildingBank,
+      },
+      {
+        id: 'expenses',
+        label: 'Витрати',
+        path: '/finance/expenses',
+        permissionKey: PermissionKeys.Finance.ViewExpenses,
+        requiredPermissions: [PermissionKeys.Accounting.View],
+        icon: IconReceipt,
+      },
       {
         id: 'payments',
         label: 'Оплати й борги',

@@ -9,6 +9,10 @@ public static class PermissionKeys
     public const string AccountingPay = "accounting.payments.record";
     public const string AccountingOpening = "accounting.stock.open";
     public const string AccountingBalanceOpening = "accounting.settlements.open";
+    public const string FinanceAccountsView = "finance.accounts.view";
+    public const string FinanceExpensesView = "finance.expenses.view";
+    public const string FinanceExpensesManage = "finance.expenses.manage";
+    public const string AccountingOrganizationsManage = "accounting.organizations.manage";
 
     public const string ProductAnalyticsView = "analytics.products.view";
 
@@ -64,6 +68,8 @@ public static class PermissionKeys
     public const string SettingsNotificationsManage = "settings.notifications.manage";
 
     public const string SettingsPaymentsManage = "settings.payments.manage";
+
+    public const string FiscalRegistersSwitch = "fiscal.registers.switch";
 
     public const string IntegrationStatusView = "integration.status.view";
 

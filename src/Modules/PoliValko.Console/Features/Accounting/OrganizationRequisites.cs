@@ -60,7 +60,7 @@ internal static class OrganizationRequisites
 
         group.MapPut("/organizations/{orgId:guid}/requisites", SaveAsync)
             .WithName("ConsoleSaveOrganizationRequisites")
-            .RequirePermission(PermissionKeys.AccountingEdit)
+            .RequirePermission(PermissionKeys.AccountingOrganizationsManage)
             .Produces<OrganizationRequisitesDto>();
     }
 

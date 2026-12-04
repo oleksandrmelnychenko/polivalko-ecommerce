@@ -156,4 +156,65 @@ public sealed class RoleApiTests(ApiFactory api)
         promote.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await promote.ProblemCodeAsync()).ShouldBe("staff.escalation");
     }
+
+    [Fact]
+    public async Task Seeded_cashier_and_warehouse_roles_restrict_finances_and_allow_operational_work()
+    {
+        var admin = await Staff.AdminAsync(api);
+        var roles = await admin.ReadAsync<List<StaffRoleDto>>("/api/v1/console/roles");
+
+        var cashierRole = roles.Single(r => r.Name == "Продавець / Касир");
+        cashierRole.IsSystem.ShouldBeFalse();
+        cashierRole.IsSuperuser.ShouldBeFalse();
+        var cashierPerms = await admin.ReadAsync<RolePermissionsDto>($"/api/v1/console/roles/{cashierRole.Id}/permissions");
+        cashierPerms.PermissionKeys.ShouldBe(PermissionCatalog.Order(PermissionCatalog.CashierDefaults));
+
+        var warehouseRole = roles.Single(r => r.Name == "Комірник / Контент");
+        warehouseRole.IsSystem.ShouldBeFalse();
+        warehouseRole.IsSuperuser.ShouldBeFalse();
+        var warehousePerms = await admin.ReadAsync<RolePermissionsDto>($"/api/v1/console/roles/{warehouseRole.Id}/permissions");
+        warehousePerms.PermissionKeys.ShouldBe(PermissionCatalog.Order(PermissionCatalog.WarehouseDefaults));
+
+        var cashierEmail = $"cashier-{Guid.NewGuid():N}@tests.polivalko.local";
+        await (await admin.PostAsJsonAsync("/api/v1/console/users",
+            new CreateStaffUserRequest(cashierEmail, $"Касир {Guid.NewGuid():N}"[..16], cashierRole.Id, ApiFactory.TestPassword), Ct))
+            .ReadAsync<StaffUserDto>(HttpStatusCode.Created);
+        using var cashier = await Staff.LoginAsync(api, cashierEmail);
+
+        var warehouseEmail = $"warehouse-{Guid.NewGuid():N}@tests.polivalko.local";
+        await (await admin.PostAsJsonAsync("/api/v1/console/users",
+            new CreateStaffUserRequest(warehouseEmail, $"Комірник {Guid.NewGuid():N}"[..18], warehouseRole.Id, ApiFactory.TestPassword), Ct))
+            .ReadAsync<StaffUserDto>(HttpStatusCode.Created);
+        using var warehouse = await Staff.LoginAsync(api, warehouseEmail);
+
+        using var manager = await Staff.ManagerAsync(api);
+        var orgId = Guid.NewGuid();
+        var fakeReq = new PoliValko.Console.Features.Accounting.SaveOrganizationRequisitesRequest(
+            "ФОП Тест", "1234567890", null, null, null, null, null, null, null);
+
+        // Cashier: operational sales + invoice requisites read + PRRO list, NO cashboxes/expenses/requisites edit/PRRO secrets
+        (await cashier.GetAsync("/api/v1/console/accounting/organizations/requisites", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await cashier.GetAsync("/api/v1/console/settings/fiscal/registers", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await cashier.GetAsync("/api/v1/console/accounting/accounts", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await cashier.GetAsync("/api/v1/console/accounting/money-transactions", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await cashier.GetAsync("/api/v1/console/accounting/unallocated-money", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await cashier.GetAsync("/api/v1/console/accounting/expense-categories", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await cashier.GetAsync("/api/v1/console/accounting/expenses/report", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await cashier.PutAsJsonAsync($"/api/v1/console/accounting/organizations/{orgId}/requisites", fakeReq, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await cashier.GetAsync("/api/v1/console/settings/fiscal", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+
+        // Warehouse: catalog + stock/accounting read, NO PRRO/cashboxes/expenses/requisites edit
+        (await warehouse.GetAsync("/api/v1/console/catalog/products", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await warehouse.GetAsync("/api/v1/console/accounting/organizations/requisites", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await warehouse.GetAsync("/api/v1/console/settings/fiscal/registers", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await warehouse.GetAsync("/api/v1/console/accounting/accounts", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await warehouse.GetAsync("/api/v1/console/accounting/expenses/report", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await warehouse.PutAsJsonAsync($"/api/v1/console/accounting/organizations/{orgId}/requisites", fakeReq, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+
+        // Manager: operational finance + PRRO switch + analytics, NO org requisites edit or PRRO key secrets
+        (await manager.GetAsync("/api/v1/console/accounting/accounts", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await manager.GetAsync("/api/v1/console/accounting/expenses/report", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await manager.GetAsync("/api/v1/console/settings/fiscal/registers", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await manager.PutAsJsonAsync($"/api/v1/console/accounting/organizations/{orgId}/requisites", fakeReq, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+    }
 }

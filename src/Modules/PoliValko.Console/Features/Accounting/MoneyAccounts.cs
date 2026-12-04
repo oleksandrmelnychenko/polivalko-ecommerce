@@ -90,8 +90,10 @@ internal static class MoneyAccounts
 {
     internal static void Map(RouteGroupBuilder group)
     {
-        group.MapGet("/accounts", ListAccounts).WithName("ConsoleListMoneyAccounts").Produces<List<MoneyAccountRow>>();
-        group.MapGet("/unallocated-money", UnallocatedMoney).WithName("ConsoleUnallocatedMoney").Produces<UnallocatedMoneyPage>();
+        group.MapGet("/accounts", ListAccounts).WithName("ConsoleListMoneyAccounts")
+            .RequirePermission(PermissionKeys.FinanceAccountsView).Produces<List<MoneyAccountRow>>();
+        group.MapGet("/unallocated-money", UnallocatedMoney).WithName("ConsoleUnallocatedMoney")
+            .RequirePermission(PermissionKeys.FinanceAccountsView).Produces<UnallocatedMoneyPage>();
         group.MapPost("/unallocated-money/{kind}/{id:guid}/allocate", AllocateMoney).WithName("ConsoleAllocateMoney")
             .RequirePermission(PermissionKeys.AccountingPay).Produces<Guid>().ProducesProblem(StatusCodes.Status409Conflict);
         group.MapPost("/accounts", CreateAccount).WithName("ConsoleCreateMoneyAccount")
@@ -99,7 +101,7 @@ internal static class MoneyAccounts
         group.MapPut("/accounts/{id:guid}", UpdateAccount).WithName("ConsoleUpdateMoneyAccount")
             .RequirePermission(PermissionKeys.AccountingEdit).Produces<MoneyAccountRow>();
         group.MapGet("/money-transactions", ListTransactions).WithName("ConsoleListMoneyTransactions")
-            .Produces<RegisterPage<MoneyTransactionRow>>();
+            .RequirePermission(PermissionKeys.FinanceAccountsView).Produces<RegisterPage<MoneyTransactionRow>>();
         group.MapPost("/money-transactions", CreateTransaction).WithName("ConsoleCreateMoneyTransaction")
             .RequirePermission(PermissionKeys.AccountingPay).Produces<Guid>();
         group.MapPost("/money-transfers", CreateTransfer).WithName("ConsoleCreateMoneyTransfer")

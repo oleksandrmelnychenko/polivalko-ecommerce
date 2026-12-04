@@ -16,8 +16,8 @@ public sealed class AccountingRegisterTests(ApiFactory api)
     public async Task Registers_link_imported_documents_and_preserve_exact_native_drafts_on_retry()
     {
         using var admin = await Staff.AdminAsync(api);
-        using var manager = await Staff.ManagerAsync(api);
-        (await manager.GetAsync(Root + "/partners", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        using var ordersOnly = await TestRoles.LoginWithPermissionsAsync(api, admin, PoliValko.Infrastructure.Security.Permissions.PermissionKeys.OrdersView);
+        (await ordersOnly.GetAsync(Root + "/partners", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         var account = "register-" + Guid.NewGuid().ToString("N");
         var source = """
             {"schemaVersion":1,"source":"dntrade","entityType":"invoice","sourceId":"INV","documentType":"in","sourceDate":"2026-11-20","organizationId":"org","total":"12.51","currency":"980","raw":{"partner":{"external_id":"PART","title":"Example"},"organization":{"title":"Register org"},"number":"register-137","products":[{"product":{"title":"Item"},"price":"12.51","quantity":"1","total":"12.51"}]}}
