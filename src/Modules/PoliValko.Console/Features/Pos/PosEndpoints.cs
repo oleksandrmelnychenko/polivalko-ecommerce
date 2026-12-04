@@ -14,6 +14,7 @@ using PoliValko.Infrastructure.Outbox;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Security;
 using PoliValko.Infrastructure.Security.Permissions;
+using PoliValko.Infrastructure.Settings;
 using PoliValko.Infrastructure.Web;
 
 namespace PoliValko.Console.Features.Pos;
@@ -31,9 +32,68 @@ public sealed record PosRegisterContextDto(
     Guid? CashAccountId,
     string? CashAccountTitle,
     Guid? BankAccountId,
-    string? BankAccountTitle);
+    string? BankAccountTitle,
+    string? OrganizationTaxId = null);
 
 public sealed record PosStoreOptionDto(Guid Id, string Title);
+
+public sealed record PosReturnLineDto(
+    Guid ProductId,
+    string Name,
+    string Sku,
+    decimal Quantity,
+    decimal Price,
+    decimal Total);
+
+public sealed record PosRecentSaleLineDto(
+    Guid ProductId,
+    string Name,
+    string Sku,
+    decimal Quantity,
+    decimal ReturnedQuantity,
+    decimal RemainingQuantity,
+    decimal Price,
+    decimal ListPrice,
+    decimal Total);
+
+public sealed record PosRecentReturnDto(
+    Guid DocumentId,
+    string Number,
+    DateOnly Day,
+    DateTimeOffset? CreatedAt,
+    decimal Total,
+    decimal CashAmount,
+    decimal CardAmount,
+    string? Reason,
+    bool IssueFiscalReceipt,
+    PosFiscalReceiptDto? FiscalReceipt,
+    string? FiscalError,
+    List<PosReturnLineDto> Lines);
+
+public sealed record PosRecentSaleDto(
+    Guid DocumentId,
+    string Number,
+    DateOnly Day,
+    DateTimeOffset? CreatedAt,
+    decimal Subtotal,
+    decimal DiscountPercent,
+    decimal DiscountAmount,
+    decimal Total,
+    decimal CashAmount,
+    decimal CardAmount,
+    Guid OrgId,
+    string Organization,
+    string? OrganizationTaxId,
+    Guid StoreId,
+    string Store,
+    string PartnerTitle,
+    Guid? RegisterId,
+    bool IssueFiscalReceipt,
+    string? OrderNumber,
+    PosFiscalReceiptDto? FiscalReceipt,
+    string? FiscalError,
+    List<PosRecentSaleLineDto> Lines,
+    List<PosRecentReturnDto> Returns);
 
 public sealed record PosContextDto(
     List<PosRegisterContextDto> Registers,
@@ -42,7 +102,8 @@ public sealed record PosContextDto(
     string? DefaultStoreTitle,
     Guid? DefaultStockOrgId,
     Guid? WalkInPartnerId,
-    string WalkInPartnerTitle);
+    string WalkInPartnerTitle,
+    List<PosRecentSaleDto> RecentSales);
 
 public sealed record PosLookupItemDto(
     Guid Id,
@@ -72,7 +133,9 @@ public sealed record CreatePosSaleRequest(
     Guid? OrgId = null,
     Guid? CashAccountId = null,
     Guid? BankAccountId = null,
-    string? Comment = null);
+    string? Comment = null,
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] decimal DiscountPercent = 0m,
+    string? OrderNumber = null);
 
 public sealed record PosFiscalReceiptDto(
     string ProviderReceiptId,
@@ -98,6 +161,49 @@ public sealed record PosSaleResultDto(
     Guid? RegisterId,
     bool IssueFiscalReceipt,
     PosFiscalReceiptDto? FiscalReceipt,
+    string? FiscalError,
+    decimal Subtotal = 0m,
+    decimal DiscountPercent = 0m,
+    decimal DiscountAmount = 0m,
+    string? OrganizationTaxId = null,
+    string? OrderNumber = null,
+    DateTimeOffset? CreatedAt = null,
+    List<PosReturnLineDto>? Lines = null);
+
+public sealed record PosReturnLineRequest(
+    Guid ProductId,
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] decimal Quantity);
+
+public sealed record CreatePosReturnRequest(
+    Guid Id,
+    List<PosReturnLineRequest> Lines,
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] decimal CashAmount,
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] decimal CardAmount,
+    bool IssueFiscalReceipt = true,
+    string? Reason = null);
+
+public sealed record PosReturnResultDto(
+    Guid DocumentId,
+    Guid SaleDocumentId,
+    string SaleNumber,
+    string Number,
+    DateOnly Day,
+    decimal Total,
+    decimal CashAmount,
+    decimal CardAmount,
+    Guid OrgId,
+    string Organization,
+    string? OrganizationTaxId,
+    Guid StoreId,
+    string Store,
+    Guid PartnerId,
+    string PartnerTitle,
+    Guid? RegisterId,
+    bool IssueFiscalReceipt,
+    string? Reason,
+    DateTimeOffset? CreatedAt,
+    List<PosReturnLineDto> Lines,
+    PosFiscalReceiptDto? FiscalReceipt,
     string? FiscalError);
 
 public static class PosEndpoints
@@ -119,13 +225,57 @@ public static class PosEndpoints
         Guid Id,
         string Number,
         DateOnly Day,
+        string Status,
         decimal Total,
         Guid OrgId,
         string Organization,
         Guid StoreId,
         Guid PartnerId,
         string PartnerTitle,
+        string PartnerRef,
+        string? ParentRef,
         string Details);
+
+    private sealed record RecentPosDocRow(
+        Guid Id,
+        string Number,
+        DateOnly Day,
+        decimal Total,
+        Guid OrgId,
+        string Organization,
+        Guid StoreId,
+        string StoreTitle,
+        string PartnerTitle,
+        string? ParentRef,
+        string Details);
+
+    private sealed record PickupOrderRow(
+        Guid Id,
+        string Number,
+        string Status,
+        string PaymentStatus,
+        string DeliveryMethod,
+        string CustomerName,
+        string CustomerPhone);
+
+    private sealed record SalePaymentAccountRow(string Method, Guid? AccountId);
+
+    private sealed record ComputedSaleLine(
+        Guid ProductId,
+        decimal Quantity,
+        decimal ListPrice,
+        decimal NetPrice,
+        decimal GrossTotal,
+        decimal LineTotal);
+
+    private sealed record ParsedProductLine(
+        Guid ProductId,
+        string Name,
+        string Sku,
+        decimal Quantity,
+        decimal Price,
+        decimal ListPrice,
+        decimal Total);
 
     private sealed record LookupSqlRow(
         Guid Id,
@@ -152,7 +302,7 @@ public static class PosEndpoints
 
         group.MapGet("/context", GetContextAsync)
             .WithName("ConsolePosContext")
-            .WithSummary("Контекст робочого місця касира: ПРРО з касами/рахунками ФОПів, склад за замовчуванням і кінцевий споживач.")
+            .WithSummary("Контекст робочого місця касира: ПРРО з касами/рахунками ФОПів, склад за замовчуванням, кінцевий споживач та останні касові продажі.")
             .Produces<PosContextDto>();
 
         group.MapGet("/lookup", LookupAsync)
@@ -162,7 +312,7 @@ public static class PosEndpoints
 
         group.MapPost("/sales", CreateSaleAsync)
             .WithName("ConsolePosCreateSale")
-            .WithSummary("Провести роздрібний продаж: видаткова накладна, атомарне списання складу, зарахування коштів у касу/банк ФОПа та чек Checkbox.")
+            .WithSummary("Провести роздрібний продаж: видаткова накладна, знижка, атомарне списання складу, зарахування коштів у касу/банк ФОПа та чек Checkbox.")
             .RequirePermission(PermissionKeys.AccountingEdit)
             .RequirePermission(PermissionKeys.AccountingPost)
             .RequirePermission(PermissionKeys.AccountingPay)
@@ -177,6 +327,27 @@ public static class PosEndpoints
             .RequirePermission(PermissionKeys.AccountingPost)
             .RequirePermission(PermissionKeys.AccountingPay)
             .Produces<PosSaleResultDto>()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        group.MapPost("/sales/{id:guid}/return", CreateReturnAsync)
+            .WithName("ConsolePosReturnSale")
+            .WithSummary("Провести повне або часткове повернення касового продажу: відновлення залишків, повернення коштів із каси/рахунку ФОПа та чек повернення Checkbox.")
+            .RequirePermission(PermissionKeys.AccountingEdit)
+            .RequirePermission(PermissionKeys.AccountingPost)
+            .RequirePermission(PermissionKeys.AccountingPay)
+            .Produces<PosReturnResultDto>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        group.MapPost("/returns/{id:guid}/fiscalize", RetryReturnFiscalizeAsync)
+            .WithName("ConsolePosRetryReturnFiscalize")
+            .WithSummary("Повторити фіскалізацію чека повернення Checkbox для вже проведеного касового повернення.")
+            .RequirePermission(PermissionKeys.AccountingEdit)
+            .RequirePermission(PermissionKeys.AccountingPost)
+            .RequirePermission(PermissionKeys.AccountingPay)
+            .Produces<PosReturnResultDto>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
 
@@ -224,14 +395,21 @@ public static class PosEndpoints
             .GroupBy(a => a.OrgId)
             .ToDictionary(g => g.Key, g => g.ToList());
 
+        var orgTaxIds = await LoadOrgTaxIdsAsync(db, ct);
+
         var registerDtos = registers.Select(r =>
         {
             OrgAccountRow? cash = null;
             OrgAccountRow? bank = null;
-            if (r.OrgId is { } oid && accountsByOrg.TryGetValue(oid, out var orgAccounts))
+            string? taxId = null;
+            if (r.OrgId is { } oid)
             {
-                cash = orgAccounts.FirstOrDefault(a => a.Kind == "cash");
-                bank = orgAccounts.FirstOrDefault(a => a.Kind == "bank");
+                orgTaxIds.TryGetValue(oid, out taxId);
+                if (accountsByOrg.TryGetValue(oid, out var orgAccounts))
+                {
+                    cash = orgAccounts.FirstOrDefault(a => a.Kind == "cash");
+                    bank = orgAccounts.FirstOrDefault(a => a.Kind == "bank");
+                }
             }
 
             return new PosRegisterContextDto(
@@ -247,7 +425,8 @@ public static class PosEndpoints
                 cash?.Id,
                 cash?.Title,
                 bank?.Id,
-                bank?.Title);
+                bank?.Title,
+                taxId);
         }).ToList();
 
         var stores = await db.Database.SqlQuery<StoreRow>($"""
@@ -276,6 +455,8 @@ public static class PosEndpoints
             LIMIT 1
             """).SingleOrDefaultAsync(ct);
 
+        var recentSales = await LoadRecentSalesAsync(db, orgTaxIds, ct);
+
         return Results.Ok(new PosContextDto(
             registerDtos,
             stores.Select(s => new PosStoreOptionDto(s.Id, s.Title)).ToList(),
@@ -283,7 +464,8 @@ public static class PosEndpoints
             defaultStoreTitle,
             defaultStockOrgId,
             walkIn?.Id,
-            walkIn?.Title ?? WalkInPartnerName));
+            walkIn?.Title ?? WalkInPartnerName,
+            recentSales));
     }
 
     private static async Task<IResult> LookupAsync(
@@ -426,6 +608,8 @@ public static class PosEndpoints
             || l.Price is <= 0 or > 100_000_000
             || decimal.Round(l.Price, 2) != l.Price))
             return ValidationError("lines", "Додайте від 1 до 250 товарів із коректною кількістю та ціною (більшою за 0).");
+        if (req.DiscountPercent is < 0m or > 50m || decimal.Round(req.DiscountPercent, 2) != req.DiscountPercent)
+            return ValidationError("discountPercent", "Знижка має бути в межах від 0% до 50% (до 2 знаків після коми).");
         if (req.CashAmount < 0 || decimal.Round(req.CashAmount, 2) != req.CashAmount)
             return ValidationError("cashAmount", "Сума готівки має бути невід’ємною, до копійки.");
         if (req.CardAmount < 0 || decimal.Round(req.CardAmount, 2) != req.CardAmount)
@@ -433,8 +617,28 @@ public static class PosEndpoints
         if (req.Comment is { Length: > 500 })
             return ValidationError("comment", "Коментар має бути до 500 символів.");
 
-        var total = req.Lines.Sum(l => decimal.Round(l.Quantity * l.Price, 2, MidpointRounding.AwayFromZero));
-        if (total <= 0)
+        var orderRef = string.IsNullOrWhiteSpace(req.OrderNumber) ? null : req.OrderNumber.Trim();
+        if (orderRef is { Length: > 64 })
+            return ValidationError("orderNumber", "Некоректний номер замовлення.");
+
+        var computedLines = new List<ComputedSaleLine>(req.Lines.Count);
+        foreach (var l in req.Lines)
+        {
+            var netPrice = req.DiscountPercent > 0m
+                ? decimal.Round(l.Price * (100m - req.DiscountPercent) / 100m, 2, MidpointRounding.AwayFromZero)
+                : l.Price;
+            if (netPrice <= 0m)
+                return ValidationError("discountPercent", "Ціна позиції після знижки має бути більшою за 0,01 грн.");
+
+            var grossTotal = decimal.Round(l.Quantity * l.Price, 2, MidpointRounding.AwayFromZero);
+            var lineTotal = decimal.Round(l.Quantity * netPrice, 2, MidpointRounding.AwayFromZero);
+            computedLines.Add(new ComputedSaleLine(l.ProductId, l.Quantity, l.Price, netPrice, grossTotal, lineTotal));
+        }
+
+        var subtotal = computedLines.Sum(l => l.GrossTotal);
+        var total = computedLines.Sum(l => l.LineTotal);
+        var discountAmount = Math.Max(0m, subtotal - total);
+        if (total <= 0m)
             return ValidationError("lines", "Сума продажу має бути більшою за 0.");
         if (req.CashAmount + req.CardAmount != total)
             return ValidationError("payment", $"Сума оплати ({req.CashAmount + req.CardAmount:F2} грн) має дорівнювати сумі чека ({total:F2} грн).");
@@ -459,6 +663,8 @@ public static class PosEndpoints
         if (sellingOrgId is not { } orgId || orgId == Guid.Empty)
             return ValidationError("orgId", "Для обраного ПРРО не вказано організацію (ФОП). Прив’яжіть ФОП у налаштуваннях ПРРО.");
 
+        var orgTaxIds = await LoadOrgTaxIdsAsync(db, ct);
+        var now = time.GetUtcNow();
         var today = KyivToday(time);
         var number = $"POS-{today:yyyyMMdd}-{req.Id.ToString("N")[..6].ToUpperInvariant()}";
         var trimmedComment = string.IsNullOrWhiteSpace(req.Comment) ? null : req.Comment.Trim();
@@ -468,14 +674,19 @@ public static class PosEndpoints
 
         await using (var tx = await db.Database.BeginTransactionAsync(ct))
         {
-            var existing = await LoadExistingPosSaleAsync(db, req.Id, ct);
+            var existing = await LoadExistingPosSaleAsync(db, req.Id, forUpdate: true, ct);
             if (existing is not null)
             {
                 var storeTitleExisting = await db.Database.SqlQuery<string>(
                     $"SELECT title AS \"Value\" FROM accounting.references WHERE id = {existing.StoreId}").SingleAsync(ct);
-                var existingResult = ToSaleResult(existing, storeTitleExisting);
+                var existingResult = ToSaleResult(existing, storeTitleExisting, orgTaxIds.GetValueOrDefault(existing.OrgId));
                 var existingLines = ExtractLineTuplesFromDetails(existing.Details);
-                var requestedLines = req.Lines.Select(l => (l.ProductId, l.Quantity, l.Price)).ToList();
+                var requestedLines = computedLines.Select(l => (l.ProductId, l.Quantity, l.NetPrice)).ToList();
+                var existingOrderId = ExtractPosString(existing.Details, "orderId");
+                var orderMatches = orderRef is null
+                    ? existingResult.OrderNumber is null
+                    : string.Equals(existingResult.OrderNumber, orderRef, StringComparison.OrdinalIgnoreCase)
+                      || string.Equals(existingOrderId, orderRef, StringComparison.OrdinalIgnoreCase);
 
                 if (existing.Total != total
                     || existing.OrgId != orgId
@@ -484,6 +695,8 @@ public static class PosEndpoints
                     || existingResult.CardAmount != req.CardAmount
                     || existingResult.RegisterId != register?.Id
                     || existingResult.IssueFiscalReceipt != req.IssueFiscalReceipt
+                    || existingResult.DiscountPercent != req.DiscountPercent
+                    || !orderMatches
                     || !existingLines.SequenceEqual(requestedLines))
                 {
                     return Conflict("Продаж із таким ідентифікатором уже проведено з іншими реквізитами.");
@@ -505,6 +718,59 @@ public static class PosEndpoints
             if (storeTitle is null)
                 return ValidationError("storeId", "Склад не знайдено.");
 
+            PickupOrderRow? pickupOrder = null;
+            Guid[] reservedOrderProductIds = [];
+            if (orderRef is not null)
+            {
+                Guid? parsedOrderGuid = Guid.TryParse(orderRef, out var g) ? g : null;
+                pickupOrder = (await db.Database.SqlQuery<PickupOrderRow>($"""
+                    SELECT id, number, status, payment_status, delivery_method, customer_name, customer_phone
+                    FROM ordering.orders
+                    WHERE number = {orderRef} OR ({parsedOrderGuid}::uuid IS NOT NULL AND id = {parsedOrderGuid}::uuid)
+                    FOR UPDATE
+                    """).ToListAsync(ct)).SingleOrDefault();
+
+                if (pickupOrder is null)
+                    return ValidationError("orderNumber", $"Замовлення «{orderRef}» не знайдено.");
+                if (pickupOrder.Status == "Cancelled")
+                    return Conflict($"Замовлення {pickupOrder.Number} скасовано і не може бути видане через касу.");
+                if (pickupOrder.Status == "Completed")
+                    return Conflict($"Замовлення {pickupOrder.Number} уже завершено.");
+                if (pickupOrder.Status == "Shipped")
+                    return Conflict($"Замовлення {pickupOrder.Number} уже відвантажено зі складу — завершіть його у картці замовлення.");
+                if (pickupOrder.PaymentStatus is "Succeeded" or "PartiallyRefunded" or "Refunded")
+                    return Conflict($"Замовлення {pickupOrder.Number} уже оплачене — завершіть видачу у картці замовлення, щоб уникнути подвійної оплати.");
+
+                var alreadyConsumed = await db.Database.SqlQuery<int>($"""
+                    SELECT 1 AS "Value"
+                    FROM catalog.stock_reservations
+                    WHERE order_id = {pickupOrder.Id} AND consumed AND quantity > 0
+                    LIMIT 1
+                    """).AnyAsync(ct);
+                if (alreadyConsumed)
+                    return Conflict($"Залишки за замовленням {pickupOrder.Number} уже списано зі складу — завершіть видачу у картці замовлення.");
+
+                var existingPosForOrder = await db.Database.SqlQuery<string>($"""
+                    SELECT number AS "Value"
+                    FROM accounting.documents
+                    WHERE source_account = 'polivalko-native'
+                      AND entity_type = 'invoice'
+                      AND kind = 'out'
+                      AND status = 'posted'
+                      AND details->>'origin' = 'pos'
+                      AND details->'pos'->>'orderId' = {pickupOrder.Id.ToString()}
+                    LIMIT 1
+                    """).SingleOrDefaultAsync(ct);
+                if (existingPosForOrder is not null)
+                    return Conflict($"Замовлення {pickupOrder.Number} уже видано чеком {existingPosForOrder}.");
+
+                reservedOrderProductIds = await db.Database.SqlQuery<Guid>($"""
+                    SELECT DISTINCT product_id AS "Value"
+                    FROM catalog.stock_reservations
+                    WHERE order_id = {pickupOrder.Id} AND NOT released AND NOT consumed
+                    """).ToArrayAsync(ct);
+            }
+
             AccountLockInfo? cashAccount = null;
             if (req.CashAmount > 0)
             {
@@ -525,7 +791,7 @@ public static class PosEndpoints
             if (partner is null)
                 return ValidationError("partnerId", "Обраного контрагента не знайдено.");
 
-            var distinctProductIds = req.Lines.Select(l => l.ProductId).Distinct().ToArray();
+            var distinctProductIds = computedLines.Select(l => l.ProductId).Distinct().ToArray();
             var products = await db.Database.SqlQuery<ProductCatalogRow>($"""
                 SELECT id, coalesce(nullif(display_name, ''), name) AS name, sku
                 FROM catalog.products
@@ -542,8 +808,29 @@ public static class PosEndpoints
                     : "Один із товарів не знайдено в каталозі.");
             }
 
+            // Acquire all product_stock locks upfront in deterministic global order to prevent AB-BA deadlocks across orgs and pickup orders.
+            var allLockProductIds = distinctProductIds
+                .Concat(reservedOrderProductIds)
+                .Distinct()
+                .OrderBy(x => x)
+                .ToArray();
+            await reservations.LockAsync(allLockProductIds, ct);
+
+            // If fulfilling an online pickup order, release its active stock reservations BEFORE checking/deducting stock
+            // so stock is deducted ONCE by this POS sale and can never be double-deducted later.
+            if (pickupOrder is not null)
+            {
+                await reservations.ReleaseAsync(pickupOrder.Id, ct);
+                await db.SaveChangesAsync(ct);
+                await db.Database.ExecuteSqlAsync($"""
+                    UPDATE catalog.stock_reservations
+                    SET consumed = true, released = true
+                    WHERE order_id = {pickupOrder.Id}
+                    """, ct);
+            }
+
             // Aggregate needed quantity per product and determine stock owner org on the selected store.
-            var neededByProduct = req.Lines
+            var neededByProduct = computedLines
                 .GroupBy(l => l.ProductId)
                 .ToDictionary(g => g.Key, g => g.Sum(x => x.Quantity));
 
@@ -634,13 +921,14 @@ public static class PosEndpoints
             }
 
             // Build document payload compatible with AccountingEntry / InvoiceWorkflow / printDocuments.
-            var positions = req.Lines.Select(l => new
+            var positions = computedLines.Select(l => new
             {
                 product = new { id = l.ProductId, title = products[l.ProductId].Name, sku = products[l.ProductId].Sku },
                 store = new { external_id = req.StoreId.ToString(), title = storeTitle },
                 quantity = l.Quantity,
-                price = l.Price,
-                total = decimal.Round(l.Quantity * l.Price, 2, MidpointRounding.AwayFromZero),
+                price = l.NetPrice,
+                listPrice = l.ListPrice,
+                total = l.LineTotal,
             }).ToList();
 
             var draftRequest = new NewDraft(
@@ -651,7 +939,7 @@ public static class PosEndpoints
                 today,
                 orgId.ToString(),
                 req.StoreId.ToString(),
-                req.Lines.Select(l => new NewLine(l.ProductId, l.Quantity, l.Price)).ToList());
+                computedLines.Select(l => new NewLine(l.ProductId, l.Quantity, l.NetPrice)).ToList());
 
             var stockOrgsMap = warehouseAssignments
                 .SelectMany(kv => kv.Value.Select(item => new KeyValuePair<string, Guid>(item.ProductId.ToString(), kv.Key)))
@@ -671,8 +959,16 @@ public static class PosEndpoints
                     fiscalNumber = register?.FiscalNumber,
                     cashAmount = req.CashAmount,
                     cardAmount = req.CardAmount,
+                    cashAccountId = cashAccount?.Id,
+                    bankAccountId = bankAccount?.Id,
+                    subtotal,
+                    discountPercent = req.DiscountPercent,
+                    discountAmount,
                     issueFiscalReceipt = req.IssueFiscalReceipt,
                     comment = trimmedComment,
+                    orderId = pickupOrder?.Id,
+                    orderNumber = pickupOrder?.Number,
+                    createdAt = now,
                     stockOrgs = stockOrgsMap.Count > 0 ? stockOrgsMap : null,
                     unlinkedDeductions = unlinkedDeductionsMap.Count > 0 ? unlinkedDeductionsMap : null,
                 },
@@ -692,9 +988,6 @@ public static class PosEndpoints
 
             if (insertedDoc == 0)
                 return Conflict("Продаж із таким ідентифікатором уже існує.");
-
-            // Acquire all product_stock locks upfront in deterministic global order to prevent AB-BA deadlocks across orgs.
-            await reservations.LockAsync(distinctProductIds.OrderBy(x => x).ToArray(), ct);
 
             // Deduct warehouse stock atomically in deterministic order.
             var totalSynced = 0;
@@ -747,17 +1040,50 @@ public static class PosEndpoints
             var staffName = http.User.StaffName();
             if (req.CashAmount > 0 && cashAccount is not null)
             {
-                await RecordPosPaymentAsync(db, req.Id, today, req.CashAmount, "cash", cashAccount, $"{number} (Готівка)", staffName, ct);
+                await RecordPosMoneyMovementAsync(
+                    db, req.Id, today, req.CashAmount, isInflow: true, "cash", cashAccount,
+                    "Оплата від клієнта", $"{number} (Готівка)", staffName, ct);
             }
 
             if (req.CardAmount > 0 && bankAccount is not null)
             {
-                await RecordPosPaymentAsync(db, req.Id, today, req.CardAmount, "bank", bankAccount, $"{number} (Картка)", staffName, ct);
+                await RecordPosMoneyMovementAsync(
+                    db, req.Id, today, req.CardAmount, isInflow: true, "bank", bankAccount,
+                    "Оплата від клієнта", $"{number} (Картка)", staffName, ct);
+            }
+
+            // Mark linked online pickup order as Completed + Paid without re-triggering stock consumption or duplicate fiscal receipt.
+            if (pickupOrder is not null)
+            {
+                var pickupReason = $"Видано через касу (POS · {number})";
+                await db.Database.ExecuteSqlAsync($"""
+                    UPDATE ordering.orders
+                    SET status = 'Completed', payment_status = 'Succeeded'
+                    WHERE id = {pickupOrder.Id}
+                    """, ct);
+
+                var changeId = Guid.CreateVersion7(now);
+                await db.Database.ExecuteSqlAsync($"""
+                    INSERT INTO ordering.order_status_changes(id, order_id, "from", "to", at, by, reason)
+                    VALUES ({changeId}, {pickupOrder.Id}, {pickupOrder.Status}, 'Completed', {now}, {staffName}, {pickupReason})
+                    """, ct);
+
+                audit.Record("order.status_changed", "Order", pickupOrder.Number, new
+                {
+                    from = pickupOrder.Status,
+                    to = "Completed",
+                    reason = pickupReason,
+                    posDocumentId = req.Id,
+                    posNumber = number,
+                });
             }
 
             audit.Record("pos.sale_completed", "AccountingDocument", req.Id.ToString(), new
             {
                 number,
+                subtotal,
+                discountPercent = req.DiscountPercent,
+                discountAmount,
                 total,
                 req.CashAmount,
                 req.CardAmount,
@@ -765,16 +1091,25 @@ public static class PosEndpoints
                 req.StoreId,
                 registerId = register?.Id,
                 req.IssueFiscalReceipt,
+                orderNumber = pickupOrder?.Number,
             });
 
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
 
-            receiptGoods = req.Lines.Select(l => new PosReceiptGood(
+            receiptGoods = computedLines.Select(l => new PosReceiptGood(
                 string.IsNullOrWhiteSpace(products[l.ProductId].Sku) ? l.ProductId.ToString("N")[..8] : products[l.ProductId].Sku,
                 products[l.ProductId].Name,
                 l.Quantity,
-                l.Price)).ToList();
+                l.NetPrice)).ToList();
+
+            var resultLines = computedLines.Select(l => new PosReturnLineDto(
+                l.ProductId,
+                products[l.ProductId].Name,
+                products[l.ProductId].Sku,
+                l.Quantity,
+                l.NetPrice,
+                l.LineTotal)).ToList();
 
             committedResult = new PosSaleResultDto(
                 req.Id,
@@ -792,7 +1127,14 @@ public static class PosEndpoints
                 register?.Id,
                 req.IssueFiscalReceipt,
                 FiscalReceipt: null,
-                FiscalError: null);
+                FiscalError: null,
+                Subtotal: subtotal,
+                DiscountPercent: req.DiscountPercent,
+                DiscountAmount: discountAmount,
+                OrganizationTaxId: orgTaxIds.GetValueOrDefault(orgId),
+                OrderNumber: pickupOrder?.Number,
+                CreatedAt: now,
+                Lines: resultLines);
         }
 
         if (!req.IssueFiscalReceipt || register is null)
@@ -801,7 +1143,7 @@ public static class PosEndpoints
         }
 
         var (fiscalReceipt, fiscalError) = await TryIssueAndPersistFiscalReceiptAsync(
-            db, fiscalPos, audit, req.Id, number, register, receiptGoods, req.CashAmount, req.CardAmount, ct);
+            db, fiscalPos, audit, req.Id, number, register, receiptGoods, req.CashAmount, req.CardAmount, isReturn: false, ct);
 
         return Results.Ok(committedResult with
         {
@@ -817,13 +1159,14 @@ public static class PosEndpoints
         IAuditLog audit,
         CancellationToken ct)
     {
-        var existing = await LoadExistingPosSaleAsync(db, id, ct);
+        var existing = await LoadExistingPosSaleAsync(db, id, forUpdate: false, ct);
         if (existing is null) return Results.NotFound();
 
         var storeTitle = await db.Database.SqlQuery<string>(
             $"SELECT title AS \"Value\" FROM accounting.references WHERE id = {existing.StoreId}").SingleAsync(ct);
+        var orgTaxIds = await LoadOrgTaxIdsAsync(db, ct);
 
-        var current = ToSaleResult(existing, storeTitle);
+        var current = ToSaleResult(existing, storeTitle, orgTaxIds.GetValueOrDefault(existing.OrgId));
         if (current.FiscalReceipt is { FiscalCode: not null })
         {
             return Results.Ok(current);
@@ -844,7 +1187,464 @@ public static class PosEndpoints
             return Conflict("У документі відсутні товарні позиції для фіскалізації.");
 
         var (fiscalReceipt, fiscalError) = await TryIssueAndPersistFiscalReceiptAsync(
-            db, fiscalPos, audit, id, existing.Number, register, goods, current.CashAmount, current.CardAmount, ct);
+            db, fiscalPos, audit, id, existing.Number, register, goods, current.CashAmount, current.CardAmount, isReturn: false, ct);
+
+        return Results.Ok(current with
+        {
+            FiscalReceipt = fiscalReceipt,
+            FiscalError = fiscalError,
+        });
+    }
+
+    private static async Task<IResult> CreateReturnAsync(
+        Guid id,
+        CreatePosReturnRequest req,
+        HttpContext http,
+        PoliValkoDbContext db,
+        IFiscalPosService fiscalPos,
+        ICatalogReservations reservations,
+        IOutbox outbox,
+        IAuditLog audit,
+        TimeProvider time,
+        CancellationToken ct)
+    {
+        if (id == Guid.Empty)
+            return ValidationError("saleId", "Некоректний ідентифікатор продажу.");
+        if (req.Id == Guid.Empty)
+            return ValidationError("id", "Некоректний ідентифікатор повернення.");
+        if (req.Lines is not { Count: > 0 and <= 250 } || req.Lines.Any(l =>
+            l is null || l.ProductId == Guid.Empty || l.Quantity is <= 0 or > 1_000_000
+            || decimal.Round(l.Quantity, 3) != l.Quantity))
+            return ValidationError("lines", "Вкажіть від 1 до 250 позицій повернення з коректною кількістю.");
+        if (req.Lines.Select(l => l.ProductId).Distinct().Count() != req.Lines.Count)
+            return ValidationError("lines", "Кожен товар може бути вказаний у поверненні лише один раз.");
+        if (req.CashAmount < 0 || decimal.Round(req.CashAmount, 2) != req.CashAmount)
+            return ValidationError("cashAmount", "Сума готівки має бути невід’ємною, до копійки.");
+        if (req.CardAmount < 0 || decimal.Round(req.CardAmount, 2) != req.CardAmount)
+            return ValidationError("cardAmount", "Сума карткою має бути невід’ємною, до копійки.");
+        if (req.Reason is { Length: > 500 })
+            return ValidationError("reason", "Причина повернення має бути до 500 символів.");
+
+        var trimmedReason = string.IsNullOrWhiteSpace(req.Reason) ? null : req.Reason.Trim();
+        var registers = await fiscalPos.ListPosRegistersAsync(ct);
+        var orgTaxIds = await LoadOrgTaxIdsAsync(db, ct);
+        var now = time.GetUtcNow();
+        var today = KyivToday(time);
+        var returnNumber = $"RET-{today:yyyyMMdd}-{req.Id.ToString("N")[..6].ToUpperInvariant()}";
+
+        PosReturnResultDto committedResult;
+        PosRegisterInfo? chosenRegister;
+        List<PosReceiptGood> receiptGoods;
+
+        await using (var tx = await db.Database.BeginTransactionAsync(ct))
+        {
+            // Lock original POS sale document FIRST to serialize all concurrent partial returns against the same sale.
+            var sale = await LoadExistingPosSaleAsync(db, id, forUpdate: true, ct);
+            if (sale is null) return Results.NotFound();
+
+            var storeTitle = await db.Database.SqlQuery<string>(
+                $"SELECT title AS \"Value\" FROM accounting.references WHERE id = {sale.StoreId}").SingleAsync(ct);
+            var orgTaxId = orgTaxIds.GetValueOrDefault(sale.OrgId);
+
+            // Check idempotent retry for req.Id before checking remaining qty.
+            var existingReturn = await LoadExistingPosReturnAsync(db, req.Id, forUpdate: true, ct);
+            if (existingReturn is not null)
+            {
+                var existingResult = ToReturnResult(existingReturn, sale.Number, storeTitle, orgTaxId);
+                var existingPairs = existingResult.Lines
+                    .OrderBy(l => l.ProductId)
+                    .Select(l => (l.ProductId, l.Quantity))
+                    .ToList();
+                var requestedPairs = req.Lines
+                    .OrderBy(l => l.ProductId)
+                    .Select(l => (l.ProductId, l.Quantity))
+                    .ToList();
+
+                if (existingResult.SaleDocumentId != id
+                    || existingResult.CashAmount != req.CashAmount
+                    || existingResult.CardAmount != req.CardAmount
+                    || existingResult.IssueFiscalReceipt != req.IssueFiscalReceipt
+                    || !existingPairs.SequenceEqual(requestedPairs))
+                {
+                    return Conflict("Повернення з таким ідентифікатором уже проведено з іншими реквізитами.");
+                }
+
+                await tx.CommitAsync(ct);
+                return Results.Ok(existingResult);
+            }
+
+            if (sale.Status != "posted")
+                return Conflict("Повернення можливе лише для проведеного касового продажу.");
+
+            var saleLines = ParseProductLines(sale.Details)
+                .GroupBy(l => l.ProductId)
+                .ToDictionary(
+                    g => g.Key,
+                    g =>
+                    {
+                        var first = g.First();
+                        var totalQty = g.Sum(x => x.Quantity);
+                        var totalSum = g.Sum(x => x.Total);
+                        var avgPrice = g.Select(x => x.Price).Distinct().Count() == 1
+                            ? first.Price
+                            : decimal.Round(totalSum / totalQty, 2, MidpointRounding.AwayFromZero);
+                        return new ParsedProductLine(first.ProductId, first.Name, first.Sku, totalQty, avgPrice, first.ListPrice, totalSum);
+                    });
+
+            var priorReturnDetails = await db.Database.SqlQuery<string>($"""
+                SELECT details::text AS "Value"
+                FROM accounting.documents
+                WHERE source_account = 'polivalko-native'
+                  AND lower(parent_ref) = lower({id.ToString()})
+                  AND parent_kind = 'invoice'
+                  AND entity_type = 'customerReturn'
+                  AND kind = 'customerReturn'
+                  AND status = 'posted'
+                """).ToListAsync(ct);
+
+            var returnedSoFar = new Dictionary<Guid, decimal>();
+            foreach (var det in priorReturnDetails)
+            {
+                foreach (var pl in ParseProductLines(det))
+                {
+                    returnedSoFar[pl.ProductId] = returnedSoFar.GetValueOrDefault(pl.ProductId) + pl.Quantity;
+                }
+            }
+
+            var returnLines = new List<PosReturnLineDto>(req.Lines.Count);
+            foreach (var reqLine in req.Lines)
+            {
+                if (!saleLines.TryGetValue(reqLine.ProductId, out var sold))
+                    return ValidationError("lines", "Один із товарів не входить до складу вихідного продажу.");
+
+                var remaining = sold.Quantity - returnedSoFar.GetValueOrDefault(reqLine.ProductId);
+                if (reqLine.Quantity > remaining)
+                {
+                    return Conflict(
+                        $"Кількість повернення для «{sold.Name}» ({reqLine.Quantity.ToString("0.###", CultureInfo.InvariantCulture)}) перевищує залишок до повернення ({Math.Max(0m, remaining).ToString("0.###", CultureInfo.InvariantCulture)}).");
+                }
+
+                var lineTotal = decimal.Round(reqLine.Quantity * sold.Price, 2, MidpointRounding.AwayFromZero);
+                returnLines.Add(new PosReturnLineDto(sold.ProductId, sold.Name, sold.Sku, reqLine.Quantity, sold.Price, lineTotal));
+            }
+
+            var returnTotal = returnLines.Sum(l => l.Total);
+            if (returnTotal <= 0m)
+                return ValidationError("lines", "Сума повернення має бути більшою за 0.");
+            if (req.CashAmount + req.CardAmount != returnTotal)
+                return ValidationError("payment", $"Сума повернення коштів ({req.CashAmount + req.CardAmount:F2} грн) має дорівнювати сумі позицій ({returnTotal:F2} грн).");
+
+            var saleRegisterId = ExtractPosGuid(sale.Details, "registerId");
+            chosenRegister = saleRegisterId is { } srid
+                ? registers.SingleOrDefault(r => r.Id == srid)
+                : registers.FirstOrDefault(r => r.OrgId == sale.OrgId && r.ActiveInPos && r.Enabled)
+                  ?? registers.FirstOrDefault(r => r.OrgId == sale.OrgId && r.Enabled);
+
+            if (req.IssueFiscalReceipt)
+            {
+                if (chosenRegister is null)
+                    return ValidationError("registerId", "Не знайдено ПРРО для видачі фіскального чека повернення.");
+                if (!chosenRegister.Enabled)
+                    return ValidationError("registerId", $"ПРРО «{chosenRegister.Label}» вимкнено. Увімкніть його або зніміть прапорець фіскального чека.");
+            }
+
+            // Prefer the exact cashbox/bank accounts used in the original POS sale on the SAME FOP.
+            var origCashAccId = ExtractPosGuid(sale.Details, "cashAccountId");
+            var origBankAccId = ExtractPosGuid(sale.Details, "bankAccountId");
+            if (origCashAccId is null || origBankAccId is null)
+            {
+                var origPayments = await db.Database.SqlQuery<SalePaymentAccountRow>($"""
+                    SELECT method, account_id
+                    FROM accounting.invoice_payments
+                    WHERE document_id = {id} AND account_id IS NOT NULL
+                    """).ToListAsync(ct);
+                origCashAccId ??= origPayments.FirstOrDefault(p => p.Method == "cash")?.AccountId;
+                origBankAccId ??= origPayments.FirstOrDefault(p => p.Method == "bank")?.AccountId;
+            }
+
+            AccountLockInfo? cashAccount = null;
+            if (req.CashAmount > 0)
+            {
+                cashAccount = origCashAccId.HasValue
+                    ? await ResolveMoneyAccountAsync(db, sale.OrgId, "cash", origCashAccId, today, ct)
+                      ?? await ResolveMoneyAccountAsync(db, sale.OrgId, "cash", null, today, ct)
+                    : await ResolveMoneyAccountAsync(db, sale.OrgId, "cash", null, today, ct);
+                if (cashAccount is null)
+                    return Conflict($"У організації «{sale.Organization}» не знайдено активної готівкової каси на дату {today:yyyy-MM-dd}.");
+            }
+
+            AccountLockInfo? bankAccount = null;
+            if (req.CardAmount > 0)
+            {
+                bankAccount = origBankAccId.HasValue
+                    ? await ResolveMoneyAccountAsync(db, sale.OrgId, "bank", origBankAccId, today, ct)
+                      ?? await ResolveMoneyAccountAsync(db, sale.OrgId, "bank", null, today, ct)
+                    : await ResolveMoneyAccountAsync(db, sale.OrgId, "bank", null, today, ct);
+                if (bankAccount is null)
+                    return Conflict($"У організації «{sale.Organization}» не знайдено активного банківського рахунку на дату {today:yyyy-MM-dd}.");
+            }
+
+            // Determine exact stock restoration targets from original sale's details->'pos'.
+            var (saleStockOrgs, saleUnlinked) = ParsePosStockMetadata(sale.Details);
+            var warehouseRestores = new Dictionary<Guid, List<(Guid ProductId, decimal Qty)>>();
+            var unlinkedRestores = new List<(Guid ProductId, decimal Qty)>();
+
+            var allReturnProductIds = returnLines.Select(l => l.ProductId).Distinct().OrderBy(x => x).ToArray();
+            await reservations.LockAsync(allReturnProductIds, ct);
+
+            var currentCatStocks = await db.Database.SqlQuery<CatalogStockRow>($"""
+                SELECT product_id, quantity, reserved_quantity, warehouse_org_id, warehouse_store_id
+                FROM catalog.product_stock
+                WHERE product_id = ANY({allReturnProductIds})
+                """).ToDictionaryAsync(s => s.ProductId, ct);
+
+            var returnStockOrgsMap = new Dictionary<string, Guid>();
+
+            foreach (var line in returnLines)
+            {
+                if (saleUnlinked.ContainsKey(line.ProductId) && !saleStockOrgs.ContainsKey(line.ProductId))
+                {
+                    if (currentCatStocks.TryGetValue(line.ProductId, out var cs) && cs.WarehouseOrgId is { } linkedOrg && cs.WarehouseStoreId is { } linkedStore && linkedStore == sale.StoreId)
+                    {
+                        if (!warehouseRestores.TryGetValue(linkedOrg, out var list))
+                        {
+                            list = [];
+                            warehouseRestores[linkedOrg] = list;
+                        }
+                        list.Add((line.ProductId, line.Quantity));
+                        returnStockOrgsMap[line.ProductId.ToString()] = linkedOrg;
+                    }
+                    else
+                    {
+                        unlinkedRestores.Add((line.ProductId, line.Quantity));
+                    }
+                }
+                else
+                {
+                    var targetOrg = saleStockOrgs.GetValueOrDefault(line.ProductId, sale.OrgId);
+                    if (!warehouseRestores.TryGetValue(targetOrg, out var list))
+                    {
+                        list = [];
+                        warehouseRestores[targetOrg] = list;
+                    }
+                    list.Add((line.ProductId, line.Quantity));
+                    returnStockOrgsMap[line.ProductId.ToString()] = targetOrg;
+                }
+            }
+
+            var positions = returnLines.Select(l => new
+            {
+                product = new { id = l.ProductId, title = l.Name, sku = l.Sku },
+                store = new { external_id = sale.StoreId.ToString(), title = storeTitle },
+                quantity = l.Quantity,
+                price = l.Price,
+                total = l.Total,
+            }).ToList();
+
+            var draftRequest = new NewDraft(
+                req.Id,
+                sale.PartnerId,
+                "customerReturn",
+                returnNumber,
+                today,
+                sale.OrgId.ToString(),
+                sale.StoreId.ToString(),
+                returnLines.Select(l => new NewLine(l.ProductId, l.Quantity, l.Price)).ToList());
+
+            var detailsJson = JsonSerializer.Serialize(new
+            {
+                origin = "pos",
+                request = draftRequest,
+                products = positions,
+                pos = new
+                {
+                    saleDocumentId = id,
+                    saleNumber = sale.Number,
+                    registerId = chosenRegister?.Id,
+                    registerLabel = chosenRegister?.Label,
+                    fiscalNumber = chosenRegister?.FiscalNumber,
+                    cashAmount = req.CashAmount,
+                    cardAmount = req.CardAmount,
+                    cashAccountId = cashAccount?.Id,
+                    bankAccountId = bankAccount?.Id,
+                    issueFiscalReceipt = req.IssueFiscalReceipt,
+                    reason = trimmedReason,
+                    createdAt = now,
+                    stockOrgs = returnStockOrgsMap.Count > 0 ? returnStockOrgsMap : null,
+                },
+            });
+
+            var insertedDoc = await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO accounting.documents(
+                    id, source_account, source_id, entity_type, kind, number, day, status,
+                    organization_id, organization, store_ids, partner_ref, partner_title,
+                    parent_ref, parent_kind, currency, total, details,
+                    native_partner_id, native_org_id, native_store_id)
+                VALUES(
+                    {req.Id}, 'polivalko-native', {req.Id.ToString()}, 'customerReturn', 'customerReturn', {returnNumber}, {today}, 'posted',
+                    {sale.OrgId.ToString()}, {sale.Organization}, ARRAY[{sale.StoreId.ToString()}], {sale.PartnerRef}, {sale.PartnerTitle},
+                    {id.ToString()}, 'invoice', 'UAH', {returnTotal}, {detailsJson}::jsonb,
+                    {sale.PartnerId}, {sale.OrgId}, {sale.StoreId})
+                ON CONFLICT (id) DO NOTHING
+                """, ct);
+
+            if (insertedDoc == 0)
+                return Conflict("Повернення з таким ідентифікатором уже існує.");
+
+            // Restore warehouse stock atomically in deterministic order.
+            var totalSynced = 0;
+            foreach (var stockOrg in warehouseRestores.Keys.OrderBy(k => k))
+            {
+                var items = warehouseRestores[stockOrg].OrderBy(x => x.ProductId).ToList();
+                var ids = items.Select(x => x.ProductId).ToArray();
+                var lockConflict = await StockPosting.LockAsync(db, reservations, stockOrg, sale.StoreId, ids, today,
+                    "Дата повернення передує початковому залишку на цьому складі.", ct);
+                if (lockConflict is not null) return Conflict(lockConflict);
+
+                var deltas = items.Select(x => x.Qty).ToArray();
+                var (applied, synced) = await StockPosting.ApplyAsync(db, req.Id, stockOrg, sale.StoreId, ids, deltas, ct);
+                if (!applied) return Conflict(StockPosting.ShopConflict);
+                totalSynced += synced;
+            }
+
+            if (unlinkedRestores.Count > 0)
+            {
+                foreach (var (productId, qty) in unlinkedRestores.OrderBy(x => x.ProductId))
+                {
+                    var updated = await db.Database.ExecuteSqlAsync($"""
+                        UPDATE catalog.product_stock
+                        SET quantity = quantity + {qty}, updated_at = now()
+                        WHERE product_id = {productId}
+                          AND warehouse_store_id IS NULL
+                          AND quantity + {qty} <= 999999999.999
+                        """, ct);
+                    if (updated != 1)
+                        return Conflict("Не вдалося відновити залишок товару в каталозі (перевищено ліміт або змінено прив’язку складу).");
+                    totalSynced++;
+                }
+            }
+
+            if (totalSynced > 0)
+            {
+                outbox.Enqueue(new StockAvailabilityChanged());
+            }
+
+            // Record outgoing refund payments in invoice_payments + money_transactions on the SAME FOP accounts.
+            var staffName = http.User.StaffName();
+            if (req.CashAmount > 0 && cashAccount is not null)
+            {
+                await RecordPosMoneyMovementAsync(
+                    db, req.Id, today, req.CashAmount, isInflow: false, "cash", cashAccount,
+                    "Повернення коштів клієнту", $"{returnNumber} (Готівка · {sale.Number})", staffName, ct);
+            }
+
+            if (req.CardAmount > 0 && bankAccount is not null)
+            {
+                await RecordPosMoneyMovementAsync(
+                    db, req.Id, today, req.CardAmount, isInflow: false, "bank", bankAccount,
+                    "Повернення коштів клієнту", $"{returnNumber} (Картка · {sale.Number})", staffName, ct);
+            }
+
+            audit.Record("pos.return_completed", "AccountingDocument", req.Id.ToString(), new
+            {
+                saleDocumentId = id,
+                saleNumber = sale.Number,
+                number = returnNumber,
+                total = returnTotal,
+                req.CashAmount,
+                req.CardAmount,
+                orgId = sale.OrgId,
+                storeId = sale.StoreId,
+                registerId = chosenRegister?.Id,
+                req.IssueFiscalReceipt,
+                reason = trimmedReason,
+            });
+
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+
+            receiptGoods = returnLines.Select(l => new PosReceiptGood(
+                string.IsNullOrWhiteSpace(l.Sku) ? l.ProductId.ToString("N")[..8] : l.Sku,
+                l.Name,
+                l.Quantity,
+                l.Price)).ToList();
+
+            committedResult = new PosReturnResultDto(
+                req.Id,
+                id,
+                sale.Number,
+                returnNumber,
+                today,
+                returnTotal,
+                req.CashAmount,
+                req.CardAmount,
+                sale.OrgId,
+                sale.Organization,
+                orgTaxId,
+                sale.StoreId,
+                storeTitle,
+                sale.PartnerId,
+                sale.PartnerTitle,
+                chosenRegister?.Id,
+                req.IssueFiscalReceipt,
+                trimmedReason,
+                now,
+                returnLines,
+                FiscalReceipt: null,
+                FiscalError: null);
+        }
+
+        if (!req.IssueFiscalReceipt || chosenRegister is null)
+        {
+            return Results.Ok(committedResult);
+        }
+
+        var (fiscalReceipt, fiscalError) = await TryIssueAndPersistFiscalReceiptAsync(
+            db, fiscalPos, audit, req.Id, returnNumber, chosenRegister, receiptGoods, req.CashAmount, req.CardAmount, isReturn: true, ct);
+
+        return Results.Ok(committedResult with
+        {
+            FiscalReceipt = fiscalReceipt,
+            FiscalError = fiscalError,
+        });
+    }
+
+    private static async Task<IResult> RetryReturnFiscalizeAsync(
+        Guid id,
+        PoliValkoDbContext db,
+        IFiscalPosService fiscalPos,
+        IAuditLog audit,
+        CancellationToken ct)
+    {
+        var existing = await LoadExistingPosReturnAsync(db, id, forUpdate: false, ct);
+        if (existing is null) return Results.NotFound();
+
+        var storeTitle = await db.Database.SqlQuery<string>(
+            $"SELECT title AS \"Value\" FROM accounting.references WHERE id = {existing.StoreId}").SingleAsync(ct);
+        var orgTaxIds = await LoadOrgTaxIdsAsync(db, ct);
+        var saleNumber = ExtractPosString(existing.Details, "saleNumber") ?? "";
+
+        var current = ToReturnResult(existing, saleNumber, storeTitle, orgTaxIds.GetValueOrDefault(existing.OrgId));
+        if (current.FiscalReceipt is { FiscalCode: not null })
+        {
+            return Results.Ok(current);
+        }
+
+        var registers = await fiscalPos.ListPosRegistersAsync(ct);
+        PosRegisterInfo? register = current.RegisterId is { } rid && rid != Guid.Empty
+            ? registers.SingleOrDefault(r => r.Id == rid)
+            : registers.FirstOrDefault(r => r.OrgId == existing.OrgId && r.ActiveInPos && r.Enabled)
+              ?? registers.FirstOrDefault(r => r.OrgId == existing.OrgId && r.Enabled);
+
+        if (register is null)
+            return Conflict("ПРРО для фіскалізації цього повернення не знайдено.");
+
+        var goods = ExtractGoodsFromDetails(existing.Details);
+        if (goods.Count == 0)
+            return Conflict("У документі повернення відсутні товарні позиції для фіскалізації.");
+
+        var (fiscalReceipt, fiscalError) = await TryIssueAndPersistFiscalReceiptAsync(
+            db, fiscalPos, audit, id, existing.Number, register, goods, current.CashAmount, current.CardAmount, isReturn: true, ct);
 
         return Results.Ok(current with
         {
@@ -927,18 +1727,24 @@ public static class PosEndpoints
         IReadOnlyList<PosReceiptGood> goods,
         decimal cashAmount,
         decimal cardAmount,
+        bool isReturn,
         CancellationToken ct)
     {
         var payments = new List<PosReceiptPayment>(2);
         if (cashAmount > 0) payments.Add(new PosReceiptPayment("CASH", cashAmount, "Готівка"));
         if (cardAmount > 0) payments.Add(new PosReceiptPayment("CASHLESS", cardAmount, "Картка"));
 
+        var request = new PosReceiptRequest(
+            documentId,
+            isReturn ? $"Повернення {number}" : $"Чек {number}",
+            goods,
+            payments);
+
         try
         {
-            var issued = await fiscalPos.IssuePosReceiptAsync(
-                register.Id,
-                new PosReceiptRequest(documentId, $"Чек {number}", goods, payments),
-                ct);
+            var issued = isReturn
+                ? await fiscalPos.IssueReturnReceiptAsync(register.Id, request, ct)
+                : await fiscalPos.IssuePosReceiptAsync(register.Id, request, ct);
 
             var receiptDto = new PosFiscalReceiptDto(
                 issued.ProviderReceiptId,
@@ -955,14 +1761,19 @@ public static class PosEndpoints
                 WHERE id = {documentId}
                 """, ct);
 
-            audit.Record("pos.receipt_fiscalized", "AccountingDocument", documentId.ToString(), new
-            {
-                register.Id,
-                register.Label,
-                issued.ProviderReceiptId,
-                issued.FiscalCode,
-                issued.IsStub,
-            });
+            audit.Record(
+                isReturn ? "pos.return_receipt_fiscalized" : "pos.receipt_fiscalized",
+                "AccountingDocument",
+                documentId.ToString(),
+                new
+                {
+                    register.Id,
+                    register.Label,
+                    issued.ProviderReceiptId,
+                    issued.FiscalCode,
+                    issued.IsStub,
+                    isReturn,
+                });
             await db.SaveChangesAsync(ct);
 
             return (receiptDto, null);
@@ -970,7 +1781,9 @@ public static class PosEndpoints
         catch (Exception ex) when (IsProviderFailure(ex, ct))
         {
             var message = string.IsNullOrWhiteSpace(ex.Message)
-                ? "Checkbox не відповів. Продаж збережено — натисніть «Повторити чек»."
+                ? isReturn
+                    ? "Checkbox не відповів. Повернення збережено — натисніть «Повторити чек»."
+                    : "Checkbox не відповів. Продаж збережено — натисніть «Повторити чек»."
                 : ex.Message;
 
             try
@@ -989,6 +1802,164 @@ public static class PosEndpoints
 
             return (null, message);
         }
+    }
+
+    private static async Task<Dictionary<Guid, string?>> LoadOrgTaxIdsAsync(PoliValkoDbContext db, CancellationToken ct)
+    {
+        var json = await db.Set<PlatformSetting>().AsNoTracking()
+            .Where(s => s.Key == OrganizationRequisites.Key)
+            .Select(s => s.Value)
+            .SingleOrDefaultAsync(ct);
+        if (string.IsNullOrWhiteSpace(json)) return [];
+
+        try
+        {
+            var map = JsonSerializer.Deserialize<Dictionary<Guid, StoredOrgRequisites>>(json);
+            if (map is null) return [];
+            return map.ToDictionary(kv => kv.Key, kv => kv.Value?.TaxId);
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+
+    private static async Task<List<PosRecentSaleDto>> LoadRecentSalesAsync(
+        PoliValkoDbContext db,
+        Dictionary<Guid, string?> orgTaxIds,
+        CancellationToken ct)
+    {
+        var sales = await db.Database.SqlQuery<RecentPosDocRow>($"""
+            SELECT d.id, d.number, d.day, d.total,
+                   d.native_org_id AS org_id, d.organization,
+                   d.native_store_id AS store_id, coalesce(s.title, '') AS store_title,
+                   d.partner_title, d.parent_ref, d.details::text AS details
+            FROM accounting.documents d
+            LEFT JOIN accounting.references s ON s.id = d.native_store_id
+            WHERE d.source_account = 'polivalko-native'
+              AND d.entity_type = 'invoice'
+              AND d.kind = 'out'
+              AND d.status = 'posted'
+              AND d.details->>'origin' = 'pos'
+            ORDER BY (d.details->'pos'->>'createdAt') DESC NULLS LAST, d.day DESC, d.id DESC
+            LIMIT 30
+            """).ToListAsync(ct);
+
+        if (sales.Count == 0) return [];
+
+        var saleIdRefs = sales.Select(s => s.Id.ToString().ToLowerInvariant()).ToArray();
+        var returns = await db.Database.SqlQuery<RecentPosDocRow>($"""
+            SELECT d.id, d.number, d.day, d.total,
+                   d.native_org_id AS org_id, d.organization,
+                   d.native_store_id AS store_id, coalesce(s.title, '') AS store_title,
+                   d.partner_title, d.parent_ref, d.details::text AS details
+            FROM accounting.documents d
+            LEFT JOIN accounting.references s ON s.id = d.native_store_id
+            WHERE d.source_account = 'polivalko-native'
+              AND d.parent_kind = 'invoice'
+              AND lower(d.parent_ref) = ANY({saleIdRefs})
+              AND d.entity_type = 'customerReturn'
+              AND d.kind = 'customerReturn'
+              AND d.status = 'posted'
+              AND d.details->>'origin' = 'pos'
+            ORDER BY (d.details->'pos'->>'createdAt') DESC NULLS LAST, d.day DESC, d.id DESC
+            """).ToListAsync(ct);
+
+        var returnsBySale = returns
+            .Where(r => r.ParentRef is not null && Guid.TryParse(r.ParentRef, out _))
+            .GroupBy(r => Guid.Parse(r.ParentRef!))
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        var result = new List<PosRecentSaleDto>(sales.Count);
+        foreach (var sale in sales)
+        {
+            var saleReturnsRaw = returnsBySale.GetValueOrDefault(sale.Id, []);
+            var returnedByProduct = new Dictionary<Guid, decimal>();
+            var returnDtos = new List<PosRecentReturnDto>(saleReturnsRaw.Count);
+
+            foreach (var ret in saleReturnsRaw)
+            {
+                var retLines = ParseProductLines(ret.Details)
+                    .Select(pl => new PosReturnLineDto(pl.ProductId, pl.Name, pl.Sku, pl.Quantity, pl.Price, pl.Total))
+                    .ToList();
+                foreach (var rl in retLines)
+                {
+                    returnedByProduct[rl.ProductId] = returnedByProduct.GetValueOrDefault(rl.ProductId) + rl.Quantity;
+                }
+
+                var retMeta = ParsePosMetadata(ret.Details);
+                returnDtos.Add(new PosRecentReturnDto(
+                    ret.Id,
+                    ret.Number,
+                    ret.Day,
+                    retMeta.CreatedAt,
+                    ret.Total,
+                    retMeta.CashAmount,
+                    retMeta.CardAmount,
+                    retMeta.Reason,
+                    retMeta.IssueFiscalReceipt,
+                    retMeta.FiscalReceipt,
+                    retMeta.FiscalError,
+                    retLines));
+            }
+
+            var saleMeta = ParsePosMetadata(sale.Details);
+            var parsedSaleLines = ParseProductLines(sale.Details);
+            var remainingReturnedTracker = new Dictionary<Guid, decimal>(returnedByProduct);
+            var saleLineDtos = new List<PosRecentSaleLineDto>(parsedSaleLines.Count);
+
+            foreach (var pl in parsedSaleLines)
+            {
+                var alreadyRet = remainingReturnedTracker.GetValueOrDefault(pl.ProductId);
+                var appliedRet = Math.Min(pl.Quantity, alreadyRet);
+                remainingReturnedTracker[pl.ProductId] = Math.Max(0m, alreadyRet - appliedRet);
+                var remaining = Math.Max(0m, pl.Quantity - appliedRet);
+                saleLineDtos.Add(new PosRecentSaleLineDto(
+                    pl.ProductId,
+                    pl.Name,
+                    pl.Sku,
+                    pl.Quantity,
+                    appliedRet,
+                    remaining,
+                    pl.Price,
+                    pl.ListPrice,
+                    pl.Total));
+            }
+
+            var computedSubtotal = saleMeta.Subtotal > 0m
+                ? saleMeta.Subtotal
+                : saleLineDtos.Sum(l => decimal.Round(l.Quantity * l.ListPrice, 2, MidpointRounding.AwayFromZero));
+            var computedDiscountAmount = saleMeta.DiscountAmount > 0m
+                ? saleMeta.DiscountAmount
+                : Math.Max(0m, computedSubtotal - sale.Total);
+
+            result.Add(new PosRecentSaleDto(
+                sale.Id,
+                sale.Number,
+                sale.Day,
+                saleMeta.CreatedAt,
+                computedSubtotal,
+                saleMeta.DiscountPercent,
+                computedDiscountAmount,
+                sale.Total,
+                saleMeta.CashAmount,
+                saleMeta.CardAmount,
+                sale.OrgId,
+                sale.Organization,
+                orgTaxIds.GetValueOrDefault(sale.OrgId),
+                sale.StoreId,
+                sale.StoreTitle,
+                sale.PartnerTitle,
+                saleMeta.RegisterId,
+                saleMeta.IssueFiscalReceipt,
+                saleMeta.OrderNumber,
+                saleMeta.FiscalReceipt,
+                saleMeta.FiscalError,
+                saleLineDtos,
+                returnDtos));
+        }
+
+        return result;
     }
 
     private static async Task<AccountLockInfo?> ResolveMoneyAccountAsync(
@@ -1061,13 +2032,15 @@ public static class PosEndpoints
         return new PartnerInfoRow(newId, WalkInPartnerName, newId.ToString());
     }
 
-    private static async Task RecordPosPaymentAsync(
+    private static async Task RecordPosMoneyMovementAsync(
         PoliValkoDbContext db,
         Guid documentId,
         DateOnly day,
         decimal amount,
+        bool isInflow,
         string method,
         AccountLockInfo account,
+        string category,
         string reference,
         string staffName,
         CancellationToken ct)
@@ -1075,49 +2048,121 @@ public static class PosEndpoints
         var paymentId = Guid.CreateVersion7();
         await SettlementOperationKeys.ReserveAsync(db, "payment", paymentId, ct);
 
+        var trimmedRef = reference.Length > 150 ? reference[..150] : reference;
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO accounting.invoice_payments(id, document_id, opening_id, day, amount, method, account_title, reference, account_id)
-            VALUES({paymentId}, {documentId}, NULL, {day}, {amount}, {method}, {account.Title}, {reference}, {account.Id})
+            VALUES({paymentId}, {documentId}, NULL, {day}, {amount}, {method}, {account.Title}, {trimmedRef}, {account.Id})
             """, ct);
 
+        var signedAmount = isInflow ? amount : -amount;
         var txId = Guid.CreateVersion7();
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO accounting.money_transactions(id, account_id, day, kind, amount, category, reference, invoice_payment_id, created_by)
-            VALUES({txId}, {account.Id}, {day}, 'invoice_payment', {amount}, 'Оплата від клієнта', {reference}, {paymentId}, {staffName})
+            VALUES({txId}, {account.Id}, {day}, 'invoice_payment', {signedAmount}, {category}, {trimmedRef}, {paymentId}, {staffName})
             """, ct);
     }
 
-    private static Task<ExistingPosDocRow?> LoadExistingPosSaleAsync(PoliValkoDbContext db, Guid id, CancellationToken ct) =>
-        db.Database.SqlQuery<ExistingPosDocRow>($"""
-            SELECT id, number, day, total, native_org_id AS org_id, organization,
-                   native_store_id AS store_id, native_partner_id AS partner_id, partner_title, details::text AS details
-            FROM accounting.documents
-            WHERE id = {id}
-              AND source_account = 'polivalko-native'
-              AND entity_type = 'invoice'
-              AND kind = 'out'
-              AND details->>'origin' = 'pos'
-            """).SingleOrDefaultAsync(ct);
+    private static Task<ExistingPosDocRow?> LoadExistingPosSaleAsync(PoliValkoDbContext db, Guid id, bool forUpdate, CancellationToken ct) =>
+        forUpdate
+            ? db.Database.SqlQuery<ExistingPosDocRow>($"""
+                SELECT id, number, day, status, total, native_org_id AS org_id, organization,
+                       native_store_id AS store_id, native_partner_id AS partner_id, partner_title,
+                       partner_ref, parent_ref, details::text AS details
+                FROM accounting.documents
+                WHERE id = {id}
+                  AND source_account = 'polivalko-native'
+                  AND entity_type = 'invoice'
+                  AND kind = 'out'
+                  AND details->>'origin' = 'pos'
+                FOR UPDATE
+                """).SingleOrDefaultAsync(ct)
+            : db.Database.SqlQuery<ExistingPosDocRow>($"""
+                SELECT id, number, day, status, total, native_org_id AS org_id, organization,
+                       native_store_id AS store_id, native_partner_id AS partner_id, partner_title,
+                       partner_ref, parent_ref, details::text AS details
+                FROM accounting.documents
+                WHERE id = {id}
+                  AND source_account = 'polivalko-native'
+                  AND entity_type = 'invoice'
+                  AND kind = 'out'
+                  AND details->>'origin' = 'pos'
+                """).SingleOrDefaultAsync(ct);
 
-    private static PosSaleResultDto ToSaleResult(ExistingPosDocRow doc, string storeTitle)
+    private static Task<ExistingPosDocRow?> LoadExistingPosReturnAsync(PoliValkoDbContext db, Guid id, bool forUpdate, CancellationToken ct) =>
+        forUpdate
+            ? db.Database.SqlQuery<ExistingPosDocRow>($"""
+                SELECT id, number, day, status, total, native_org_id AS org_id, organization,
+                       native_store_id AS store_id, native_partner_id AS partner_id, partner_title,
+                       partner_ref, parent_ref, details::text AS details
+                FROM accounting.documents
+                WHERE id = {id}
+                  AND source_account = 'polivalko-native'
+                  AND entity_type = 'customerReturn'
+                  AND kind = 'customerReturn'
+                  AND details->>'origin' = 'pos'
+                FOR UPDATE
+                """).SingleOrDefaultAsync(ct)
+            : db.Database.SqlQuery<ExistingPosDocRow>($"""
+                SELECT id, number, day, status, total, native_org_id AS org_id, organization,
+                       native_store_id AS store_id, native_partner_id AS partner_id, partner_title,
+                       partner_ref, parent_ref, details::text AS details
+                FROM accounting.documents
+                WHERE id = {id}
+                  AND source_account = 'polivalko-native'
+                  AND entity_type = 'customerReturn'
+                  AND kind = 'customerReturn'
+                  AND details->>'origin' = 'pos'
+                """).SingleOrDefaultAsync(ct);
+
+    private sealed record ParsedPosMetadata(
+        decimal CashAmount,
+        decimal CardAmount,
+        decimal Subtotal,
+        decimal DiscountPercent,
+        decimal DiscountAmount,
+        Guid? RegisterId,
+        bool IssueFiscalReceipt,
+        string? OrderNumber,
+        string? Reason,
+        DateTimeOffset? CreatedAt,
+        PosFiscalReceiptDto? FiscalReceipt,
+        string? FiscalError);
+
+    private static ParsedPosMetadata ParsePosMetadata(string detailsJson)
     {
         decimal cashAmount = 0;
         decimal cardAmount = 0;
+        decimal subtotal = 0;
+        decimal discountPercent = 0;
+        decimal discountAmount = 0;
         Guid? registerId = null;
         var issueFiscalReceipt = false;
+        string? orderNumber = null;
+        string? reason = null;
+        DateTimeOffset? createdAt = null;
         PosFiscalReceiptDto? fiscalReceipt = null;
         string? fiscalError = null;
 
-        using var parsed = JsonDocument.Parse(doc.Details);
+        using var parsed = JsonDocument.Parse(detailsJson);
         var root = parsed.RootElement;
         if (root.TryGetProperty("pos", out var posEl) && posEl.ValueKind == JsonValueKind.Object)
         {
             if (posEl.TryGetProperty("cashAmount", out var ca) && ca.TryGetDecimal(out var cashVal)) cashAmount = cashVal;
             if (posEl.TryGetProperty("cardAmount", out var cd) && cd.TryGetDecimal(out var cardVal)) cardAmount = cardVal;
+            if (posEl.TryGetProperty("subtotal", out var sub) && sub.TryGetDecimal(out var subVal)) subtotal = subVal;
+            if (posEl.TryGetProperty("discountPercent", out var dp) && dp.TryGetDecimal(out var dpVal)) discountPercent = dpVal;
+            if (posEl.TryGetProperty("discountAmount", out var da) && da.TryGetDecimal(out var daVal)) discountAmount = daVal;
             if (posEl.TryGetProperty("registerId", out var reg) && reg.ValueKind == JsonValueKind.String && Guid.TryParse(reg.GetString(), out var rid))
                 registerId = rid;
             if (posEl.TryGetProperty("issueFiscalReceipt", out var ifr) && ifr.ValueKind is JsonValueKind.True or JsonValueKind.False)
                 issueFiscalReceipt = ifr.GetBoolean();
+            if (posEl.TryGetProperty("orderNumber", out var on) && on.ValueKind == JsonValueKind.String)
+                orderNumber = on.GetString();
+            if (posEl.TryGetProperty("reason", out var rs) && rs.ValueKind == JsonValueKind.String)
+                reason = rs.GetString();
+            if (posEl.TryGetProperty("createdAt", out var cr) && cr.ValueKind == JsonValueKind.String
+                && DateTimeOffset.TryParse(cr.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dto))
+                createdAt = dto;
         }
 
         if (root.TryGetProperty("fiscalReceipt", out var frEl) && frEl.ValueKind == JsonValueKind.Object)
@@ -1130,28 +2175,144 @@ public static class PosEndpoints
             fiscalError = errEl.GetString();
         }
 
+        return new ParsedPosMetadata(
+            cashAmount,
+            cardAmount,
+            subtotal,
+            discountPercent,
+            discountAmount,
+            registerId,
+            issueFiscalReceipt,
+            orderNumber,
+            reason,
+            createdAt,
+            fiscalReceipt,
+            fiscalError);
+    }
+
+    private static PosSaleResultDto ToSaleResult(ExistingPosDocRow doc, string storeTitle, string? orgTaxId)
+    {
+        var meta = ParsePosMetadata(doc.Details);
+        var lines = ParseProductLines(doc.Details)
+            .Select(l => new PosReturnLineDto(l.ProductId, l.Name, l.Sku, l.Quantity, l.Price, l.Total))
+            .ToList();
+        var subtotal = meta.Subtotal > 0m ? meta.Subtotal : doc.Total;
+
         return new PosSaleResultDto(
             doc.Id,
             doc.Number,
             doc.Day,
             doc.Total,
-            cashAmount,
-            cardAmount,
+            meta.CashAmount,
+            meta.CardAmount,
             doc.OrgId,
             doc.Organization,
             doc.StoreId,
             storeTitle,
             doc.PartnerId,
             doc.PartnerTitle,
-            registerId,
-            issueFiscalReceipt,
-            fiscalReceipt,
-            fiscalError);
+            meta.RegisterId,
+            meta.IssueFiscalReceipt,
+            meta.FiscalReceipt,
+            meta.FiscalError,
+            Subtotal: subtotal,
+            DiscountPercent: meta.DiscountPercent,
+            DiscountAmount: meta.DiscountAmount,
+            OrganizationTaxId: orgTaxId,
+            OrderNumber: meta.OrderNumber,
+            CreatedAt: meta.CreatedAt,
+            Lines: lines);
     }
 
-    private static List<(Guid ProductId, decimal Quantity, decimal Price)> ExtractLineTuplesFromDetails(string detailsJson)
+    private static PosReturnResultDto ToReturnResult(ExistingPosDocRow doc, string saleNumber, string storeTitle, string? orgTaxId)
     {
-        var result = new List<(Guid, decimal, decimal)>();
+        var meta = ParsePosMetadata(doc.Details);
+        var saleDocId = Guid.TryParse(doc.ParentRef, out var parentGuid)
+            ? parentGuid
+            : ExtractPosGuid(doc.Details, "saleDocumentId") ?? Guid.Empty;
+        var resolvedSaleNumber = string.IsNullOrWhiteSpace(saleNumber)
+            ? ExtractPosString(doc.Details, "saleNumber") ?? ""
+            : saleNumber;
+        var lines = ParseProductLines(doc.Details)
+            .Select(l => new PosReturnLineDto(l.ProductId, l.Name, l.Sku, l.Quantity, l.Price, l.Total))
+            .ToList();
+
+        return new PosReturnResultDto(
+            doc.Id,
+            saleDocId,
+            resolvedSaleNumber,
+            doc.Number,
+            doc.Day,
+            doc.Total,
+            meta.CashAmount,
+            meta.CardAmount,
+            doc.OrgId,
+            doc.Organization,
+            orgTaxId,
+            doc.StoreId,
+            storeTitle,
+            doc.PartnerId,
+            doc.PartnerTitle,
+            meta.RegisterId,
+            meta.IssueFiscalReceipt,
+            meta.Reason,
+            meta.CreatedAt,
+            lines,
+            meta.FiscalReceipt,
+            meta.FiscalError);
+    }
+
+    private static string? ExtractPosString(string detailsJson, string propertyName)
+    {
+        using var parsed = JsonDocument.Parse(detailsJson);
+        if (parsed.RootElement.TryGetProperty("pos", out var posEl)
+            && posEl.ValueKind == JsonValueKind.Object
+            && posEl.TryGetProperty(propertyName, out var prop)
+            && prop.ValueKind == JsonValueKind.String)
+        {
+            return prop.GetString();
+        }
+        return null;
+    }
+
+    private static Guid? ExtractPosGuid(string detailsJson, string propertyName)
+    {
+        var raw = ExtractPosString(detailsJson, propertyName);
+        return Guid.TryParse(raw, out var g) ? g : null;
+    }
+
+    private static (Dictionary<Guid, Guid> StockOrgs, Dictionary<Guid, decimal> UnlinkedDeductions) ParsePosStockMetadata(string detailsJson)
+    {
+        var stockOrgs = new Dictionary<Guid, Guid>();
+        var unlinked = new Dictionary<Guid, decimal>();
+        using var parsed = JsonDocument.Parse(detailsJson);
+        if (!parsed.RootElement.TryGetProperty("pos", out var posEl) || posEl.ValueKind != JsonValueKind.Object)
+            return (stockOrgs, unlinked);
+
+        if (posEl.TryGetProperty("stockOrgs", out var soEl) && soEl.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var prop in soEl.EnumerateObject())
+            {
+                if (Guid.TryParse(prop.Name, out var pid) && prop.Value.ValueKind == JsonValueKind.String && Guid.TryParse(prop.Value.GetString(), out var oid))
+                    stockOrgs[pid] = oid;
+            }
+        }
+
+        if (posEl.TryGetProperty("unlinkedDeductions", out var unEl) && unEl.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var prop in unEl.EnumerateObject())
+            {
+                if (Guid.TryParse(prop.Name, out var pid) && prop.Value.TryGetDecimal(out var qty) && qty > 0)
+                    unlinked[pid] = qty;
+            }
+        }
+
+        return (stockOrgs, unlinked);
+    }
+
+    private static List<ParsedProductLine> ParseProductLines(string detailsJson)
+    {
+        var result = new List<ParsedProductLine>();
         using var parsed = JsonDocument.Parse(detailsJson);
         if (!parsed.RootElement.TryGetProperty("products", out var productsEl) || productsEl.ValueKind != JsonValueKind.Array)
             return result;
@@ -1161,39 +2322,32 @@ public static class PosEndpoints
             if (!item.TryGetProperty("product", out var prodEl)) continue;
             if (!prodEl.TryGetProperty("id", out var idEl) || idEl.ValueKind != JsonValueKind.String || !Guid.TryParse(idEl.GetString(), out var pid))
                 continue;
+            var title = prodEl.TryGetProperty("title", out var titleEl) ? titleEl.GetString() ?? "Товар" : "Товар";
+            var sku = prodEl.TryGetProperty("sku", out var skuEl) ? skuEl.GetString() ?? "" : "";
             var qty = item.TryGetProperty("quantity", out var qtyEl) && qtyEl.TryGetDecimal(out var qv) ? qv : 0m;
             var price = item.TryGetProperty("price", out var priceEl) && priceEl.TryGetDecimal(out var pv) ? pv : 0m;
-            result.Add((pid, qty, price));
+            var listPrice = item.TryGetProperty("listPrice", out var lpEl) && lpEl.TryGetDecimal(out var lpv) && lpv > 0m ? lpv : price;
+            var lineTotal = item.TryGetProperty("total", out var tEl) && tEl.TryGetDecimal(out var tv)
+                ? tv
+                : decimal.Round(qty * price, 2, MidpointRounding.AwayFromZero);
+            result.Add(new ParsedProductLine(pid, title, sku, qty, price, listPrice, lineTotal));
         }
 
         return result;
     }
 
-    private static List<PosReceiptGood> ExtractGoodsFromDetails(string detailsJson)
-    {
-        var result = new List<PosReceiptGood>();
-        using var parsed = JsonDocument.Parse(detailsJson);
-        if (!parsed.RootElement.TryGetProperty("products", out var productsEl) || productsEl.ValueKind != JsonValueKind.Array)
-            return result;
+    private static List<(Guid ProductId, decimal Quantity, decimal Price)> ExtractLineTuplesFromDetails(string detailsJson) =>
+        ParseProductLines(detailsJson).Select(l => (l.ProductId, l.Quantity, l.Price)).ToList();
 
-        foreach (var item in productsEl.EnumerateArray())
-        {
-            if (!item.TryGetProperty("product", out var prodEl)) continue;
-            var sku = prodEl.TryGetProperty("sku", out var skuEl) ? skuEl.GetString() : null;
-            var id = prodEl.TryGetProperty("id", out var idEl) ? idEl.GetString() : null;
-            var title = prodEl.TryGetProperty("title", out var titleEl) ? titleEl.GetString() : "Товар";
-            var qty = item.TryGetProperty("quantity", out var qtyEl) && qtyEl.TryGetDecimal(out var qv) ? qv : 0m;
-            var price = item.TryGetProperty("price", out var priceEl) && priceEl.TryGetDecimal(out var pv) ? pv : 0m;
-            if (qty <= 0) continue;
-            result.Add(new PosReceiptGood(
-                string.IsNullOrWhiteSpace(sku) ? (id?[..Math.Min(8, id.Length)] ?? "POS") : sku,
-                title ?? "Товар",
-                qty,
-                price));
-        }
-
-        return result;
-    }
+    private static List<PosReceiptGood> ExtractGoodsFromDetails(string detailsJson) =>
+        ParseProductLines(detailsJson)
+            .Where(l => l.Quantity > 0)
+            .Select(l => new PosReceiptGood(
+                string.IsNullOrWhiteSpace(l.Sku) ? l.ProductId.ToString("N")[..8] : l.Sku,
+                l.Name,
+                l.Quantity,
+                l.Price))
+            .ToList();
 
     private static DateOnly KyivToday(TimeProvider time)
     {
