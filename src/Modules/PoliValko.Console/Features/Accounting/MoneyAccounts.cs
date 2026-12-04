@@ -25,6 +25,16 @@ public sealed record MoneyAccountRow(
     bool IsArchived,
     int TransactionCount);
 
+public sealed record MoneyAccountOptionRow(
+    Guid Id,
+    Guid OrgId,
+    string Organization,
+    string Title,
+    string Kind,
+    string Currency,
+    DateOnly OpeningDay,
+    bool IsArchived);
+
 public sealed record CreateMoneyAccountRequest(
     Guid OrgId,
     string Title,
@@ -92,6 +102,9 @@ internal static class MoneyAccounts
     {
         group.MapGet("/accounts", ListAccounts).WithName("ConsoleListMoneyAccounts")
             .RequirePermission(PermissionKeys.FinanceAccountsView).Produces<List<MoneyAccountRow>>();
+        group.MapGet("/accounts/options", ListAccountOptions).WithName("ConsoleListMoneyAccountOptions")
+            .RequirePermission(PermissionKeys.AccountingPay, PermissionKeys.FinanceAccountsView)
+            .Produces<List<MoneyAccountOptionRow>>();
         group.MapGet("/unallocated-money", UnallocatedMoney).WithName("ConsoleUnallocatedMoney")
             .RequirePermission(PermissionKeys.FinanceAccountsView).Produces<UnallocatedMoneyPage>();
         group.MapPost("/unallocated-money/{kind}/{id:guid}/allocate", AllocateMoney).WithName("ConsoleAllocateMoney")
@@ -214,6 +227,22 @@ internal static class MoneyAccounts
         if (kind is not null) rows = rows.Where(a => a.Kind == kind);
         if (!includeArchived) rows = rows.Where(a => !a.IsArchived);
         return Results.Ok(await rows.OrderBy(a => a.IsArchived).ThenBy(a => a.Organization)
+            .ThenBy(a => a.Kind).ThenBy(a => a.Title).ThenBy(a => a.Id).ToListAsync(ct));
+    }
+
+    private static async Task<IResult> ListAccountOptions(
+        PoliValkoDbContext db, Guid? org, string? kind, CancellationToken ct = default)
+    {
+        if (kind is not (null or "cash" or "bank")) return Results.BadRequest();
+        var rows = db.Database.SqlQuery<MoneyAccountOptionRow>($"""
+            SELECT a.id, a.org_id, o.title AS organization, a.title, a.kind, a.currency, a.opening_day, a.is_archived
+            FROM accounting.money_accounts a
+            JOIN accounting.references o ON o.id = a.org_id
+            WHERE NOT a.is_archived
+            """);
+        if (org.HasValue) rows = rows.Where(a => a.OrgId == org);
+        if (kind is not null) rows = rows.Where(a => a.Kind == kind);
+        return Results.Ok(await rows.OrderBy(a => a.Organization)
             .ThenBy(a => a.Kind).ThenBy(a => a.Title).ThenBy(a => a.Id).ToListAsync(ct));
     }
 

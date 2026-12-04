@@ -659,7 +659,9 @@ function ManualTxModal({ accounts, close, saved }: { accounts: MoneyAccountRow[]
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
-  const categoriesQuery = useRegister<ExpenseCategoryRow[]>('expense-categories', kind === 'expense')
+  const { can } = usePermissions()
+  const canViewExpenses = can(PermissionKeys.Finance.ViewExpenses)
+  const categoriesQuery = useRegister<ExpenseCategoryRow[]>('expense-categories', kind === 'expense' && canViewExpenses)
   const expenseCategories = categoriesQuery.data ?? []
   const selectedCat = expenseCategories.find((c) => c.id === expenseCategoryId)
   const selected = accounts.find((a) => a.id === accountId)

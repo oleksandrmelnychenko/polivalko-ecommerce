@@ -621,6 +621,8 @@ export function PaymentForm({
   submit: (body: unknown) => Promise<void>
   balanceLabel?: string
 }) {
+  const { can } = usePermissions()
+  const canViewAccounts = can(PermissionKeys.Finance.ViewAccounts)
   const [id] = useState(() => crypto.randomUUID())
   const [value, setValue] = useState(due)
   const [day, setDay] = useState(
@@ -630,7 +632,11 @@ export function PaymentForm({
   const [accountId, setAccountId] = useState<string | null>(null)
   const [reference, setReference] = useState('')
 
-  const accountsQuery = useRegister<MoneyAccountRow[]>('accounts' + (orgId ? '?org=' + encodeURIComponent(orgId) : ''))
+  type AccountOption = Pick<MoneyAccountRow, 'id' | 'orgId' | 'organization' | 'title' | 'kind' | 'currency' | 'openingDay' | 'isArchived'> & {
+    balance?: string
+  }
+  const accountsPath = (canViewAccounts ? 'accounts' : 'accounts/options') + (orgId ? '?org=' + encodeURIComponent(orgId) : '')
+  const accountsQuery = useRegister<AccountOption[]>(accountsPath)
   const matchingAccounts = useMemo(
     () => (accountsQuery.data ?? []).filter((a) => !a.isArchived && a.kind === method && (!orgId || a.orgId === orgId)),
     [accountsQuery.data, method, orgId],
@@ -716,11 +722,14 @@ export function PaymentForm({
             onChange={(v) => setAccountId(v)}
             data={matchingAccounts.map((a) => ({
               value: a.id,
-              label: `${a.title} · залишок ${money(a.balance, a.currency)}`,
+              label: canViewAccounts && a.balance != null ? `${a.title} · залишок ${money(a.balance, a.currency)}` : a.title,
             }))}
           />
-          {accountsQuery.status === 'ready' && matchingAccounts.length === 0 &&
-            <Text size="sm">Додайте рахунок потрібного типу й організації в <Link to="/finance/accounts">«Касах і рахунках»</Link>.</Text>}
+          {accountsQuery.status === 'ready' && matchingAccounts.length === 0 && (
+            canViewAccounts
+              ? <Text size="sm">Додайте рахунок потрібного типу й організації в <Link to="/finance/accounts">«Касах і рахунках»</Link>.</Text>
+              : <Text size="sm">Немає активного рахунку потрібного типу й організації. Зверніться до менеджера або адміністратора.</Text>
+          )}
           {accountsQuery.status === 'error' &&
             <Button variant="subtle" onClick={accountsQuery.reload}>Повторити завантаження рахунків</Button>}
           <TextInput

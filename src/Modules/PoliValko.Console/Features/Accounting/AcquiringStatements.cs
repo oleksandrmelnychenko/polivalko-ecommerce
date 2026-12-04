@@ -32,6 +32,7 @@ internal static class AcquiringStatements
         group.MapPost("/accounts/{id:guid}/payout-statements", Import).WithName("ConsoleImportPayoutStatements")
             .RequirePermission(PermissionKeys.AccountingPay).Produces<List<PayoutResult>>();
         group.MapGet("/accounts/{id:guid}/payout-statements", History).WithName("ConsolePayoutHistory")
+            .RequirePermission(PermissionKeys.FinanceAccountsView)
             .Produces<RegisterPage<PayoutHistoryRow>>();
     }
 

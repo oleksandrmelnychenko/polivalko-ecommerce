@@ -188,14 +188,24 @@ public sealed class RoleApiTests(ApiFactory api)
         using var warehouse = await Staff.LoginAsync(api, warehouseEmail);
 
         using var manager = await Staff.ManagerAsync(api);
+        var accountId = await TestMoneyAccounts.CreateAsync(admin, "bank");
         var orgId = Guid.NewGuid();
         var fakeReq = new PoliValko.Console.Features.Accounting.SaveOrganizationRequisitesRequest(
             "ФОП Тест", "1234567890", null, null, null, null, null, null, null);
 
-        // Cashier: operational sales + invoice requisites read + PRRO list, NO cashboxes/expenses/requisites edit/PRRO secrets
+        // Cashier: operational sales + invoice requisites read + PRRO list + balance-free account options, NO cashboxes/payouts/expenses/requisites edit/PRRO secrets
         (await cashier.GetAsync("/api/v1/console/accounting/organizations/requisites", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
         (await cashier.GetAsync("/api/v1/console/settings/fiscal/registers", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        var cashierOptionsRes = await cashier.GetAsync("/api/v1/console/accounting/accounts/options", Ct);
+        cashierOptionsRes.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var cashierOptionsRaw = await cashierOptionsRes.Content.ReadAsStringAsync(Ct);
+        cashierOptionsRaw.ShouldContain(accountId.ToString());
+        cashierOptionsRaw.ShouldNotContain("\"balance\"");
+        cashierOptionsRaw.ShouldNotContain("\"openingBalance\"");
+        cashierOptionsRaw.ShouldNotContain("\"inTransit\"");
+        cashierOptionsRaw.ShouldNotContain("\"iban\"");
         (await cashier.GetAsync("/api/v1/console/accounting/accounts", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await cashier.GetAsync($"/api/v1/console/accounting/accounts/{accountId}/payout-statements", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await cashier.GetAsync("/api/v1/console/accounting/money-transactions", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await cashier.GetAsync("/api/v1/console/accounting/unallocated-money", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await cashier.GetAsync("/api/v1/console/accounting/expense-categories", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
@@ -203,16 +213,20 @@ public sealed class RoleApiTests(ApiFactory api)
         (await cashier.PutAsJsonAsync($"/api/v1/console/accounting/organizations/{orgId}/requisites", fakeReq, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await cashier.GetAsync("/api/v1/console/settings/fiscal", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
-        // Warehouse: catalog + stock/accounting read, NO PRRO/cashboxes/expenses/requisites edit
+        // Warehouse: catalog + stock/accounting read, NO PRRO/cashboxes/account options/payouts/expenses/requisites edit
         (await warehouse.GetAsync("/api/v1/console/catalog/products", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
         (await warehouse.GetAsync("/api/v1/console/accounting/organizations/requisites", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
         (await warehouse.GetAsync("/api/v1/console/settings/fiscal/registers", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await warehouse.GetAsync("/api/v1/console/accounting/accounts/options", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await warehouse.GetAsync("/api/v1/console/accounting/accounts", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await warehouse.GetAsync($"/api/v1/console/accounting/accounts/{accountId}/payout-statements", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await warehouse.GetAsync("/api/v1/console/accounting/expenses/report", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await warehouse.PutAsJsonAsync($"/api/v1/console/accounting/organizations/{orgId}/requisites", fakeReq, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
         // Manager: operational finance + PRRO switch + analytics, NO org requisites edit or PRRO key secrets
         (await manager.GetAsync("/api/v1/console/accounting/accounts", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await manager.GetAsync("/api/v1/console/accounting/accounts/options", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await manager.GetAsync($"/api/v1/console/accounting/accounts/{accountId}/payout-statements", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
         (await manager.GetAsync("/api/v1/console/accounting/expenses/report", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
         (await manager.GetAsync("/api/v1/console/settings/fiscal/registers", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
         (await manager.PutAsJsonAsync($"/api/v1/console/accounting/organizations/{orgId}/requisites", fakeReq, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
