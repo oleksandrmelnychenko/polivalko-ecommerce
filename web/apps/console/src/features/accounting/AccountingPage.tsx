@@ -21,6 +21,7 @@ import { DOCUMENTS_PATH, OverlayRouteContext } from '@/shared/ui/DocumentLink'
 import { InvoiceActions } from './InvoiceActions'
 import { SupplierReceiptPicker, SupplierReturnEditor } from './SupplierReturnEditor'
 import { MoneyAccountsPage } from './MoneyAccounts'
+import { ExpensesPage } from './ExpensesPage'
 import { TaxProfilesPage } from './TaxProfilesPage'
 import { StockOperationActions, StockOperationRegister } from './StockOperations'
 import { PartnersDirectory } from './Partners'
@@ -348,6 +349,7 @@ export default function AccountingPage() {
 
   if (section === 'partners') return <PartnersDirectory sourceSwitch={directorySwitch} />
   if (section === 'accounts') return <div className="accounting-register"><MoneyAccountsPage /></div>
+  if (section === 'expenses') return <div className="accounting-register"><ExpensesPage /></div>
   if (section === 'tax-profiles' || section === 'tax-income')
     return <div className="accounting-register"><TaxProfilesPage income={section === 'tax-income'} /></div>
   if (section === 'payments') return <div className="accounting-register"><Workplace sourceSwitch={debtSwitch} /></div>

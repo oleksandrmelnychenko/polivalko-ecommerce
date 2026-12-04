@@ -80,6 +80,7 @@ public static class AccountingRegisters
         StockOperations.Map(group);
         PartnerMerges.Map(group);
         MoneyAccounts.Map(group);
+        ExpenseConstructor.Map(group);
         AcquiringStatements.Map(group);
         OrganizationTaxProfiles.Map(group);
         TaxIncomeRegister.Map(group);

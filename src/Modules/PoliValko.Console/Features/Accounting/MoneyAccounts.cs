@@ -69,7 +69,8 @@ public sealed record CreateMoneyTransactionRequest(
     [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] decimal Amount,
     string? Category,
     string Reference,
-    string? Note);
+    string? Note,
+    Guid? ExpenseCategoryId = null);
 
 public sealed record CreateMoneyTransferRequest(
     Guid Id,
@@ -362,9 +363,35 @@ internal static class MoneyAccounts
     private static async Task<IResult> CreateTransaction(
         CreateMoneyTransactionRequest request, HttpContext http, PoliValkoDbContext db, IAuditLog audit, CancellationToken ct)
     {
-        var reference = request.Reference?.Trim() ?? "";
         var category = string.IsNullOrWhiteSpace(request.Category) ? null : request.Category.Trim();
         var note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
+        Guid? expenseCategoryId = request.Kind == "expense" ? request.ExpenseCategoryId : null;
+
+        if (expenseCategoryId is { } requestedCatId)
+        {
+            var cat = await db.Database.SqlQuery<CategoryMeta>(
+                $"SELECT id, title, is_archived FROM accounting.expense_categories WHERE id = {requestedCatId}")
+                .SingleOrDefaultAsync(ct);
+            if (cat is null) return Results.NotFound(new { title = "Статтю витрат не знайдено." });
+            if (cat.IsArchived) return Conflict("Цю статтю витрат перенесено до архіву.");
+            category = cat.Title;
+        }
+        else if (request.Kind == "expense" && category is not null)
+        {
+            var matched = await db.Database.SqlQuery<CategoryMeta>(
+                $"SELECT id, title, is_archived FROM accounting.expense_categories WHERE lower(title) = lower({category}) LIMIT 1")
+                .SingleOrDefaultAsync(ct);
+            if (matched is not null)
+            {
+                expenseCategoryId = matched.Id;
+                category = matched.Title;
+            }
+        }
+
+        var reference = string.IsNullOrWhiteSpace(request.Reference)
+            ? (request.Kind == "expense" ? category ?? "" : "")
+            : request.Reference.Trim();
+
         if (request.Id == Guid.Empty || request.AccountId == Guid.Empty || request.Day == default ||
             request.Kind is not ("income" or "expense") ||
             request.Amount <= 0 || decimal.Round(request.Amount, 2) != request.Amount ||
@@ -393,12 +420,12 @@ internal static class MoneyAccounts
         }
 
         await db.Database.ExecuteSqlAsync($"""
-            INSERT INTO accounting.money_transactions(id, account_id, day, kind, amount, category, reference, note, created_by)
-            VALUES({request.Id}, {request.AccountId}, {request.Day}, {request.Kind}, {signedAmount}, {category}, {reference}, {note}, {http.User.StaffName()})
+            INSERT INTO accounting.money_transactions(id, account_id, day, kind, amount, category, expense_category_id, reference, note, created_by)
+            VALUES({request.Id}, {request.AccountId}, {request.Day}, {request.Kind}, {signedAmount}, {category}, {expenseCategoryId}, {reference}, {note}, {http.User.StaffName()})
             """, ct);
 
         audit.Record("accounting.money_transaction_created", "MoneyTransaction", request.Id.ToString(),
-            new { request.AccountId, request.Day, request.Kind, amount = signedAmount, category, reference });
+            new { request.AccountId, request.Day, request.Kind, amount = signedAmount, category, expenseCategoryId, reference });
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return Results.Ok(request.Id);

@@ -1,0 +1,296 @@
+.exp-page {
+  min-width: 0;
+}
+
+.exp-period-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 12px 16px;
+}
+
+.exp-period-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.exp-period-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.exp-kpis .metric-tile {
+  display: grid;
+  gap: 6px;
+}
+
+.exp-kpi-sub {
+  color: var(--mantine-color-gray-7);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.exp-kpi-sub[data-tone='good'] {
+  color: #22643c;
+}
+
+.exp-kpi-sub[data-tone='bad'] {
+  color: #b42318;
+}
+
+.exp-kpi-action {
+  justify-self: start;
+  margin-top: 2px;
+}
+
+.exp-quick-form {
+  display: grid;
+  grid-template-columns: minmax(200px, 1.4fr) minmax(115px, 0.7fr) minmax(190px, 1.2fr) 142px minmax(150px, 1fr) auto;
+  gap: 8px;
+  align-items: end;
+  padding: 12px 16px;
+}
+
+.exp-checklist-card {
+  padding: 0;
+}
+
+.exp-checklist-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 16px;
+}
+
+.exp-checklist-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px;
+  padding: 0 16px 14px;
+}
+
+.exp-check-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border: 1px solid var(--app-line);
+  border-radius: 12px;
+  background: var(--app-ground);
+}
+
+.exp-check-item[data-paid] {
+  background: #f2faf5;
+  border-color: #cbe7d5;
+}
+
+.exp-check-info {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.exp-check-info strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.exp-check-info small {
+  color: var(--mantine-color-gray-7);
+  font-size: 12px;
+}
+
+.exp-report-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.exp-report-table th,
+.exp-report-table td {
+  padding: 10px 14px;
+  border-top: 1px solid var(--app-line);
+  vertical-align: middle;
+}
+
+.exp-report-table thead th {
+  border-top: 0;
+  color: var(--mantine-color-gray-7);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.exp-report-table th.exp-num,
+.exp-report-table td.exp-num {
+  text-align: right;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.exp-cat-row {
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.exp-cat-row:hover {
+  background: var(--app-ground);
+}
+
+.exp-cat-row[data-empty] {
+  opacity: 0.72;
+}
+
+.exp-cat-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.exp-cat-title {
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+
+.exp-cat-group {
+  color: var(--mantine-color-gray-6);
+  font-size: 12px;
+  margin-top: 1px;
+}
+
+.exp-tx-row td {
+  background: var(--app-ground);
+  padding: 8px 14px 12px 42px;
+}
+
+.exp-tx-list {
+  display: grid;
+  gap: 6px;
+}
+
+.exp-tx-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: white;
+  border: 1px solid var(--app-line);
+  font-size: 13px;
+}
+
+.exp-tx-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  min-width: 0;
+}
+
+.exp-tx-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.exp-subtotal-row td {
+  font-weight: 700;
+  background: var(--app-ground);
+  border-top: 1.5px solid var(--app-line);
+}
+
+.exp-grand-card {
+  display: grid;
+  gap: 8px;
+  padding: 14px 18px;
+}
+
+.exp-grand-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+  font-size: 14px;
+}
+
+.exp-grand-line strong {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 16px;
+}
+
+.exp-grand-line[data-emphasis] {
+  border-top: 1px dashed var(--app-line);
+  padding-top: 8px;
+  font-weight: 600;
+}
+
+.exp-grand-line[data-emphasis] strong {
+  font-size: 18px;
+}
+
+.exp-print-header {
+  display: none;
+}
+
+@media (max-width: 1120px) {
+  .exp-quick-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .exp-quick-form {
+    grid-template-columns: 1fr;
+  }
+  .exp-tx-row td {
+    padding-inline-start: 14px;
+  }
+}
+
+@media print {
+  .exp-no-print,
+  .console-sidebar,
+  .console-header,
+  .console-mobile-bar {
+    display: none !important;
+  }
+  .exp-print-header {
+    display: block;
+    margin-bottom: 12px;
+  }
+  .exp-print-header h1 {
+    font-size: 18px;
+    margin: 0 0 4px;
+  }
+  .exp-print-header p {
+    font-size: 12px;
+    margin: 0;
+    color: #444;
+  }
+  .ledger-card {
+    box-shadow: none !important;
+    border: 1px solid #999 !important;
+    break-inside: avoid;
+  }
+  .exp-report-table th,
+  .exp-report-table td {
+    padding: 5px 8px;
+    font-size: 12px;
+  }
+}

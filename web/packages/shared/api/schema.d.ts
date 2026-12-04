@@ -1952,6 +1952,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/console/accounting/expense-categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ConsoleListExpenseCategories"];
+        put?: never;
+        post: operations["ConsoleCreateExpenseCategory"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/accounting/expense-categories/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["ConsoleUpdateExpenseCategory"];
+        post?: never;
+        delete: operations["ConsoleDeleteExpenseCategory"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/accounting/money-transactions/{id}/expense-category": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["ConsoleAssignExpenseCategory"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/accounting/expenses/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ConsoleExpenseReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/accounting/expenses/month-plan/{month}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["ConsoleUpsertExpenseMonthPlan"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/console/accounting/accounts/{id}/payout-statements": {
         parameters: {
             query?: never;
@@ -4541,6 +4621,10 @@ export interface components {
             organizations: null | components["schemas"]["RegisterReference"][];
             stores: null | components["schemas"]["RegisterReference"][];
         };
+        AssignExpenseCategoryRequest: {
+            /** Format: uuid */
+            expenseCategoryId: null | string;
+        };
         AttributeDefinitionDto: {
             /** Format: uuid */
             id: string;
@@ -5449,6 +5533,8 @@ export interface components {
             category: null | string;
             reference: string;
             note: null | string;
+            /** Format: uuid */
+            expenseCategoryId?: null | string;
         };
         CreateMoneyTransferRequest: {
             /** Format: uuid */
@@ -5802,6 +5888,74 @@ export interface components {
         DraftChange: {
             revision: string;
             draft: components["schemas"]["NewDraft"];
+        };
+        ExpenseCategoryRow: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            groupName: string;
+            isOwnerDraw: boolean;
+            isRecurring: boolean;
+            monthlyPlan: string;
+            /** Format: uuid */
+            defaultAccountId: null | string;
+            defaultAccountTitle: null | string;
+            /** Format: int32 */
+            sortOrder: number;
+            isArchived: boolean;
+            /** Format: int32 */
+            transactionCount: number;
+        };
+        ExpenseReportCategoryRow: {
+            /** Format: uuid */
+            categoryId: null | string;
+            title: string;
+            groupName: string;
+            isOwnerDraw: boolean;
+            isRecurring: boolean;
+            monthlyPlan: string;
+            /** Format: uuid */
+            defaultAccountId: null | string;
+            defaultAccountTitle: null | string;
+            isArchived: boolean;
+            actual: string;
+            /** Format: int32 */
+            transactionCount: number;
+            sharePercent: string;
+            transactions: components["schemas"]["ExpenseReportTransactionRow"][];
+        };
+        ExpenseReportDto: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            month: null | string;
+            operatingTotal: string;
+            ownerDrawTotal: string;
+            grandTotal: string;
+            categoryPlanTotal: string;
+            monthPlanTarget: null | string;
+            effectivePlan: string;
+            grossProfitManual: null | string;
+            salesRevenue: string;
+            planNote: null | string;
+            rows: components["schemas"]["ExpenseReportCategoryRow"][];
+        };
+        ExpenseReportTransactionRow: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            day: string;
+            /** Format: uuid */
+            accountId: string;
+            accountTitle: string;
+            organization: string;
+            amount: string;
+            reference: string;
+            note: null | string;
+            categoryText: null | string;
+            createdBy: string;
+            canDelete: boolean;
         };
         FiscalGatewayDto: {
             /** Format: uuid */
@@ -8085,6 +8239,29 @@ export interface components {
         };
         UploadedImageDto: {
             url: string;
+        };
+        UpsertExpenseCategoryRequest: {
+            title: string;
+            groupName: null | string;
+            isOwnerDraw: boolean;
+            isRecurring: boolean;
+            /** Format: double */
+            monthlyPlan: number | string;
+            /** Format: uuid */
+            defaultAccountId: null | string;
+            /** Format: int32 */
+            sortOrder: null | number;
+            /** @default false */
+            isArchived: boolean;
+            /** Format: uuid */
+            id?: null | string;
+        };
+        UpsertExpenseMonthPlanRequest: {
+            /** Format: double */
+            targetAmount: null | number | string;
+            /** Format: double */
+            grossProfitManual: null | number | string;
+            note: null | string;
         };
         WalletsGatewayDto: {
             enabled: boolean;
@@ -13367,6 +13544,303 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleListExpenseCategories: {
+        parameters: {
+            query?: {
+                includeArchived?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExpenseCategoryRow"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleCreateExpenseCategory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpsertExpenseCategoryRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExpenseCategoryRow"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleUpdateExpenseCategory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpsertExpenseCategoryRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExpenseCategoryRow"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleDeleteExpenseCategory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleAssignExpenseCategory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignExpenseCategoryRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleExpenseReport: {
+        parameters: {
+            query?: {
+                from?: string;
+                to?: string;
+                org?: string;
+                accountId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExpenseReportDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleUpsertExpenseMonthPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpsertExpenseMonthPlanRequest"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {

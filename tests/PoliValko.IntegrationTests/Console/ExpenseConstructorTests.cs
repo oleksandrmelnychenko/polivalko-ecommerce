@@ -1,0 +1,92 @@
+using System.Net;
+using System.Net.Http.Json;
+using PoliValko.Console.Features.Accounting;
+
+namespace PoliValko.IntegrationTests;
+
+public sealed class ExpenseConstructorTests(ApiFactory api)
+{
+    private const string Root = "/api/v1/console/accounting";
+
+    [Fact]
+    public async Task Expense_constructor_separates_operating_and_owner_draw_and_tracks_month_plan()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var admin = await Staff.AdminAsync(api);
+        var suffix = Guid.NewGuid().ToString("N")[..8];
+        var org = await (await admin.PostAsJsonAsync(Root + "/references/organizations",
+            new ReferenceRequest("Витрати " + suffix), ct)).ReadAsync<RegisterReference>();
+        var day = new DateOnly(2028, 10, 1);
+        var account = await (await admin.PostAsJsonAsync(Root + "/accounts",
+            new CreateMoneyAccountRequest(Guid.Parse(org.Id), "Каса " + suffix, "cash", null, 500_000m, day), ct))
+            .ReadAsync<MoneyAccountRow>();
+
+        var rentCat = await (await admin.PostAsJsonAsync(Root + "/expense-categories",
+            new UpsertExpenseCategoryRequest("Оренда тест " + suffix, "Приміщення", false, true, 75_000m, account.Id, 10), ct))
+            .ReadAsync<ExpenseCategoryRow>();
+        rentCat.DefaultAccountId.ShouldBe(account.Id);
+        rentCat.IsRecurring.ShouldBeTrue();
+
+        // Duplicate name rejected
+        (await admin.PostAsJsonAsync(Root + "/expense-categories",
+            new UpsertExpenseCategoryRequest("оренда тест " + suffix, "Приміщення", false, false, 0m, null, null), ct))
+            .StatusCode.ShouldBe(HttpStatusCode.Conflict);
+
+        var ownerCat = await (await admin.PostAsJsonAsync(Root + "/expense-categories",
+            new UpsertExpenseCategoryRequest("Особисте тест " + suffix, "Власні потреби", true, false, 0m, account.Id, 200), ct))
+            .ReadAsync<ExpenseCategoryRow>();
+
+        var emptyCat = await (await admin.PostAsJsonAsync(Root + "/expense-categories",
+            new UpsertExpenseCategoryRequest("Тимчасова " + suffix, "Інше", false, false, 0m, null, 999), ct))
+            .ReadAsync<ExpenseCategoryRow>();
+
+        // Post operating expense, owner draw, and an uncategorized expense
+        var rentTxId = Guid.NewGuid();
+        (await admin.PostAsJsonAsync(Root + "/money-transactions",
+            new CreateMoneyTransactionRequest(rentTxId, account.Id, new DateOnly(2028, 10, 5), "expense", 73_781m, null, "", "За жовтень", rentCat.Id), ct))
+            .EnsureSuccessStatusCode();
+
+        (await admin.PostAsJsonAsync(Root + "/money-transactions",
+            new CreateMoneyTransactionRequest(Guid.NewGuid(), account.Id, new DateOnly(2028, 10, 10), "expense", 2_336.24m, null, "", null, ownerCat.Id), ct))
+            .EnsureSuccessStatusCode();
+
+        var uncatTxId = Guid.NewGuid();
+        (await admin.PostAsJsonAsync(Root + "/money-transactions",
+            new CreateMoneyTransactionRequest(uncatTxId, account.Id, new DateOnly(2028, 10, 12), "expense", 500m, null, "Різне", null), ct))
+            .EnsureSuccessStatusCode();
+
+        // Set monthly plan & gross profit
+        (await admin.PutAsJsonAsync(Root + "/expenses/month-plan/2028-10",
+            new UpsertExpenseMonthPlanRequest(260_000m, 316_942.18m, "Жовтневий план"), ct))
+            .EnsureSuccessStatusCode();
+
+        var report = await admin.ReadAsync<ExpenseReportDto>($"{Root}/expenses/report?from=2028-10-01&to=2028-10-31&org={org.Id}");
+        report.Month.ShouldBe("2028-10");
+        report.OperatingTotal.ShouldBe("74281.00");
+        report.OwnerDrawTotal.ShouldBe("2336.24");
+        report.GrandTotal.ShouldBe("76617.24");
+        report.MonthPlanTarget.ShouldBe("260000.00");
+        report.EffectivePlan.ShouldBe("260000.00");
+        report.GrossProfitManual.ShouldBe("316942.18");
+        report.Rows.Single(r => r.CategoryId == rentCat.Id).Actual.ShouldBe("73781.00");
+        report.Rows.Single(r => r.CategoryId == ownerCat.Id).Actual.ShouldBe("2336.24");
+        report.Rows.Single(r => r.CategoryId is null).Actual.ShouldBe("500.00");
+
+        // Re-categorize uncategorized tx into rentCat and verify rename propagates
+        (await admin.PutAsJsonAsync($"{Root}/money-transactions/{uncatTxId}/expense-category",
+            new AssignExpenseCategoryRequest(rentCat.Id), ct)).EnsureSuccessStatusCode();
+
+        var renamed = await (await admin.PutAsJsonAsync($"{Root}/expense-categories/{rentCat.Id}",
+            new UpsertExpenseCategoryRequest("Оренда оновлена " + suffix, "Приміщення", false, true, 75_000m, account.Id, 10), ct))
+            .ReadAsync<ExpenseCategoryRow>();
+        renamed.Title.ShouldBe("Оренда оновлена " + suffix);
+
+        var updatedReport = await admin.ReadAsync<ExpenseReportDto>($"{Root}/expenses/report?from=2028-10-01&to=2028-10-31&org={org.Id}");
+        updatedReport.Rows.Any(r => r.CategoryId is null).ShouldBeFalse();
+        updatedReport.Rows.Single(r => r.CategoryId == rentCat.Id).Actual.ShouldBe("74281.00");
+
+        // Used category cannot be deleted, empty category can
+        (await admin.DeleteAsync($"{Root}/expense-categories/{rentCat.Id}", ct)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await admin.DeleteAsync($"{Root}/expense-categories/{emptyCat.Id}", ct)).EnsureSuccessStatusCode();
+    }
+}

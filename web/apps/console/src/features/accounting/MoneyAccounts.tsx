@@ -30,6 +30,7 @@ import { TableChip } from '@/shared/ui/TableChip'
 import { Grid } from './RegisterTable'
 import { UnallocatedMoney } from './UnallocatedMoney'
 import { PayoutStatements } from './PayoutStatements'
+import type { ExpenseCategoryRow } from './ExpensesPage'
 import { money, remove, save, txKindLabels, useRegister, type Page, type Ref } from './api'
 
 export type MoneyAccountRow = {
@@ -651,12 +652,16 @@ function ManualTxModal({ accounts, close, saved }: { accounts: MoneyAccountRow[]
   const [accountId, setAccountId] = useState<string | null>(accounts[0]?.id ?? null)
   const [day, setDay] = useState(todayKyiv)
   const [amount, setAmount] = useState('')
+  const [expenseCategoryId, setExpenseCategoryId] = useState<string | null>(null)
   const [category, setCategory] = useState('')
   const [reference, setReference] = useState('')
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
+  const categoriesQuery = useRegister<ExpenseCategoryRow[]>('expense-categories', kind === 'expense')
+  const expenseCategories = categoriesQuery.data ?? []
+  const selectedCat = expenseCategories.find((c) => c.id === expenseCategoryId)
   const selected = accounts.find((a) => a.id === accountId)
 
   async function onSubmit(e: FormEvent) {
@@ -665,14 +670,17 @@ function ManualTxModal({ accounts, close, saved }: { accounts: MoneyAccountRow[]
     setBusy(true)
     setError('')
     try {
+      const effectiveCategory = kind === 'expense' ? selectedCat?.title ?? null : category.trim() || null
+      const effectiveRef = reference.trim() || (kind === 'expense' ? effectiveCategory ?? '' : '')
       const result = await save('money-transactions', {
         id,
         accountId,
         day,
         kind,
         amount,
-        category: category.trim() || null,
-        reference,
+        category: effectiveCategory,
+        expenseCategoryId: kind === 'expense' ? expenseCategoryId : null,
+        reference: effectiveRef,
         note: note.trim() || null,
       })
       if (!result.response.ok) {
@@ -700,6 +708,34 @@ function ManualTxModal({ accounts, close, saved }: { accounts: MoneyAccountRow[]
               { value: 'income', label: 'Внесення (+)' },
             ]}
           />
+          {kind === 'expense' ? (
+            <Select
+              label="Стаття витрат"
+              placeholder="Оберіть статтю з конструктора"
+              clearable
+              searchable
+              value={expenseCategoryId}
+              onChange={(val) => {
+                setExpenseCategoryId(val)
+                const cat = expenseCategories.find((c) => c.id === val)
+                if (cat?.defaultAccountId && accounts.some((a) => a.id === cat.defaultAccountId)) {
+                  setAccountId(cat.defaultAccountId)
+                }
+              }}
+              data={expenseCategories.map((c) => ({
+                value: c.id,
+                label: c.isOwnerDraw ? `${c.title} (власні потреби)` : c.title,
+              }))}
+            />
+          ) : (
+            <TextInput
+              label="Категорія (необов’язково)"
+              placeholder="Внесення власника, повернення авансу…"
+              maxLength={80}
+              value={category}
+              onChange={(e) => setCategory(e.currentTarget.value)}
+            />
+          )}
           <Select
             label="Каса або рахунок"
             required
@@ -728,16 +764,9 @@ function ManualTxModal({ accounts, close, saved }: { accounts: MoneyAccountRow[]
             />
           </Group>
           <TextInput
-            label="Категорія (необов’язково)"
-            placeholder={kind === 'expense' ? 'Оренда, доставка, зарплата, податки…' : 'Внесення власника, повернення авансу…'}
-            maxLength={80}
-            value={category}
-            onChange={(e) => setCategory(e.currentTarget.value)}
-          />
-          <TextInput
-            label="Підстава / документ"
-            placeholder="Номер квитанції або короткий опис"
-            required
+            label={kind === 'expense' && selectedCat ? 'Підстава / документ (необов’язково)' : 'Підстава / документ'}
+            placeholder={kind === 'expense' && selectedCat ? selectedCat.title : 'Номер квитанції або короткий опис'}
+            required={kind !== 'expense' || !selectedCat}
             maxLength={150}
             value={reference}
             onChange={(e) => setReference(e.currentTarget.value)}

@@ -1,0 +1,589 @@
+using System.Globalization;
+using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using PoliValko.Infrastructure.Audit;
+using PoliValko.Infrastructure.Persistence;
+using PoliValko.Infrastructure.Security;
+using PoliValko.Infrastructure.Security.Permissions;
+
+namespace PoliValko.Console.Features.Accounting;
+
+public sealed record ExpenseCategoryRow(
+    Guid Id,
+    string Title,
+    string GroupName,
+    bool IsOwnerDraw,
+    bool IsRecurring,
+    string MonthlyPlan,
+    Guid? DefaultAccountId,
+    string? DefaultAccountTitle,
+    int SortOrder,
+    bool IsArchived,
+    int TransactionCount);
+
+public sealed record UpsertExpenseCategoryRequest(
+    string Title,
+    string? GroupName,
+    bool IsOwnerDraw,
+    bool IsRecurring,
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] decimal MonthlyPlan,
+    Guid? DefaultAccountId,
+    int? SortOrder,
+    bool IsArchived = false,
+    Guid? Id = null);
+
+public sealed record AssignExpenseCategoryRequest(Guid? ExpenseCategoryId);
+
+public sealed record UpsertExpenseMonthPlanRequest(
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] decimal? TargetAmount,
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] decimal? GrossProfitManual,
+    string? Note);
+
+public sealed record ExpenseReportTransactionRow(
+    Guid Id,
+    DateOnly Day,
+    Guid AccountId,
+    string AccountTitle,
+    string Organization,
+    string Amount,
+    string Reference,
+    string? Note,
+    string? CategoryText,
+    string CreatedBy,
+    bool CanDelete);
+
+public sealed record ExpenseReportCategoryRow(
+    Guid? CategoryId,
+    string Title,
+    string GroupName,
+    bool IsOwnerDraw,
+    bool IsRecurring,
+    string MonthlyPlan,
+    Guid? DefaultAccountId,
+    string? DefaultAccountTitle,
+    bool IsArchived,
+    string Actual,
+    int TransactionCount,
+    string SharePercent,
+    List<ExpenseReportTransactionRow> Transactions);
+
+public sealed record ExpenseReportDto(
+    DateOnly From,
+    DateOnly To,
+    string? Month,
+    string OperatingTotal,
+    string OwnerDrawTotal,
+    string GrandTotal,
+    string CategoryPlanTotal,
+    string? MonthPlanTarget,
+    string EffectivePlan,
+    string? GrossProfitManual,
+    string SalesRevenue,
+    string? PlanNote,
+    List<ExpenseReportCategoryRow> Rows);
+
+internal sealed record ExpenseRawTx(
+    Guid Id,
+    DateOnly Day,
+    Guid AccountId,
+    string AccountTitle,
+    string Organization,
+    decimal Amount,
+    string Reference,
+    string? Note,
+    string? Category,
+    Guid? ExpenseCategoryId,
+    string CreatedBy,
+    bool CanDelete);
+
+internal sealed record ExpenseMonthPlanRow(string Month, decimal? TargetAmount, decimal? GrossProfitManual, string? Note);
+internal sealed record CategoryMeta(Guid Id, string Title, bool IsArchived);
+
+internal static class ExpenseConstructor
+{
+    internal static void Map(RouteGroupBuilder group)
+    {
+        group.MapGet("/expense-categories", ListCategories)
+            .WithName("ConsoleListExpenseCategories")
+            .Produces<List<ExpenseCategoryRow>>();
+        group.MapPost("/expense-categories", CreateCategory)
+            .WithName("ConsoleCreateExpenseCategory")
+            .RequirePermission(PermissionKeys.AccountingEdit)
+            .Produces<ExpenseCategoryRow>();
+        group.MapPut("/expense-categories/{id:guid}", UpdateCategory)
+            .WithName("ConsoleUpdateExpenseCategory")
+            .RequirePermission(PermissionKeys.AccountingEdit)
+            .Produces<ExpenseCategoryRow>();
+        group.MapDelete("/expense-categories/{id:guid}", DeleteCategory)
+            .WithName("ConsoleDeleteExpenseCategory")
+            .RequirePermission(PermissionKeys.AccountingEdit)
+            .Produces<Guid>();
+        group.MapPut("/money-transactions/{id:guid}/expense-category", AssignTransactionCategory)
+            .WithName("ConsoleAssignExpenseCategory")
+            .RequirePermission(PermissionKeys.AccountingPay)
+            .Produces<Guid>();
+        group.MapGet("/expenses/report", GetReport)
+            .WithName("ConsoleExpenseReport")
+            .Produces<ExpenseReportDto>();
+        group.MapPut("/expenses/month-plan/{month}", UpsertMonthPlan)
+            .WithName("ConsoleUpsertExpenseMonthPlan")
+            .RequirePermission(PermissionKeys.AccountingEdit)
+            .Produces<string>();
+    }
+
+    private static DateOnly TodayKyiv()
+    {
+        try
+        {
+            var tz = TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv");
+            return DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, tz));
+        }
+        catch (TimeZoneNotFoundException)
+        {
+            return DateOnly.FromDateTime(DateTime.UtcNow);
+        }
+    }
+
+    private static string Money(decimal value) => value.ToString("0.00", CultureInfo.InvariantCulture);
+
+    private static IQueryable<ExpenseCategoryRow> CategoryRows(PoliValkoDbContext db) =>
+        db.Database.SqlQuery<ExpenseCategoryRow>($"""
+            SELECT c.id, c.title, c.group_name, c.is_owner_draw, c.is_recurring,
+                c.monthly_plan::text AS monthly_plan,
+                c.default_account_id, a.title AS default_account_title,
+                c.sort_order, c.is_archived,
+                (
+                    SELECT count(*)::int FROM accounting.money_transactions t
+                    WHERE t.kind = 'expense'
+                      AND (t.expense_category_id = c.id
+                           OR (t.expense_category_id IS NULL AND lower(coalesce(t.category, '')) = lower(c.title)))
+                ) AS transaction_count
+            FROM accounting.expense_categories c
+            LEFT JOIN accounting.money_accounts a ON a.id = c.default_account_id
+            """);
+
+    private static async Task<IResult> ListCategories(PoliValkoDbContext db, bool includeArchived = false, CancellationToken ct = default)
+    {
+        var query = CategoryRows(db);
+        if (!includeArchived) query = query.Where(c => !c.IsArchived);
+        var items = await query
+            .OrderBy(c => c.IsOwnerDraw)
+            .ThenBy(c => c.SortOrder)
+            .ThenBy(c => c.Title)
+            .ToListAsync(ct);
+        return Results.Ok(items);
+    }
+
+    private static async Task<IResult> CreateCategory(
+        UpsertExpenseCategoryRequest request, HttpContext http, PoliValkoDbContext db, IAuditLog audit, CancellationToken ct)
+    {
+        var title = request.Title?.Trim() ?? "";
+        var groupName = string.IsNullOrWhiteSpace(request.GroupName)
+            ? (request.IsOwnerDraw ? "Власні потреби" : "Операційні")
+            : request.GroupName.Trim();
+        if (title.Length is 0 or > 80 || groupName.Length > 60 ||
+            request.MonthlyPlan < 0 || request.MonthlyPlan > 100_000_000m ||
+            decimal.Round(request.MonthlyPlan, 2) != request.MonthlyPlan)
+        {
+            return Results.BadRequest(new { title = "Вкажіть назву статті (до 80 символів), групу і коректний місячний план." });
+        }
+
+        if (request.DefaultAccountId is { } accountId)
+        {
+            var exists = await db.Database.SqlQuery<int>($"SELECT 1 AS \"Value\" FROM accounting.money_accounts WHERE id = {accountId}").AnyAsync(ct);
+            if (!exists) return Results.BadRequest(new { title = "Обрану касу або рахунок не знайдено." });
+        }
+
+        var id = request.Id is { } requested && requested != Guid.Empty ? requested : Guid.CreateVersion7();
+        var sortOrder = request.SortOrder ?? await db.Database.SqlQuery<int>(
+            $"SELECT coalesce(max(sort_order), 0) + 10 AS \"Value\" FROM accounting.expense_categories WHERE is_owner_draw = {request.IsOwnerDraw}").SingleAsync(ct);
+        var actor = http.User.StaffName();
+
+        try
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO accounting.expense_categories
+                    (id, title, group_name, is_owner_draw, is_recurring, monthly_plan, default_account_id, sort_order, is_archived, created_by, updated_by)
+                VALUES
+                    ({id}, {title}, {groupName}, {request.IsOwnerDraw}, {request.IsRecurring}, {request.MonthlyPlan}, {request.DefaultAccountId}, {sortOrder}, false, {actor}, {actor})
+                """, ct);
+        }
+        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UniqueViolation)
+        {
+            return Results.Problem(title: "Стаття витрат із такою назвою вже існує.", statusCode: StatusCodes.Status409Conflict);
+        }
+
+        audit.Record("accounting.expense_category_created", "ExpenseCategory", id.ToString(),
+            new { title, groupName, request.IsOwnerDraw, request.IsRecurring, request.MonthlyPlan, request.DefaultAccountId });
+        await db.SaveChangesAsync(ct);
+        var row = await CategoryRows(db).SingleAsync(c => c.Id == id, ct);
+        return Results.Ok(row);
+    }
+
+    private static async Task<IResult> UpdateCategory(
+        Guid id, UpsertExpenseCategoryRequest request, HttpContext http, PoliValkoDbContext db, IAuditLog audit, CancellationToken ct)
+    {
+        var title = request.Title?.Trim() ?? "";
+        var groupName = string.IsNullOrWhiteSpace(request.GroupName)
+            ? (request.IsOwnerDraw ? "Власні потреби" : "Операційні")
+            : request.GroupName.Trim();
+        if (title.Length is 0 or > 80 || groupName.Length > 60 ||
+            request.MonthlyPlan < 0 || request.MonthlyPlan > 100_000_000m ||
+            decimal.Round(request.MonthlyPlan, 2) != request.MonthlyPlan)
+        {
+            return Results.BadRequest(new { title = "Вкажіть назву статті (до 80 символів), групу і коректний місячний план." });
+        }
+
+        if (request.DefaultAccountId is { } accountId)
+        {
+            var exists = await db.Database.SqlQuery<int>($"SELECT 1 AS \"Value\" FROM accounting.money_accounts WHERE id = {accountId}").AnyAsync(ct);
+            if (!exists) return Results.BadRequest(new { title = "Обрану касу або рахунок не знайдено." });
+        }
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var existing = await db.Database.SqlQuery<CategoryMeta>(
+            $"SELECT id, title, is_archived FROM accounting.expense_categories WHERE id = {id} FOR UPDATE")
+            .SingleOrDefaultAsync(ct);
+        if (existing is null) return Results.NotFound();
+
+        var actor = http.User.StaffName();
+        try
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                UPDATE accounting.expense_categories
+                SET title = {title},
+                    group_name = {groupName},
+                    is_owner_draw = {request.IsOwnerDraw},
+                    is_recurring = {request.IsRecurring},
+                    monthly_plan = {request.MonthlyPlan},
+                    default_account_id = {request.DefaultAccountId},
+                    sort_order = coalesce({request.SortOrder}, sort_order),
+                    is_archived = {request.IsArchived},
+                    updated_at = now(),
+                    updated_by = {actor}
+                WHERE id = {id}
+                """, ct);
+        }
+        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UniqueViolation)
+        {
+            return Results.Problem(title: "Стаття витрат із такою назвою вже існує.", statusCode: StatusCodes.Status409Conflict);
+        }
+
+        if (!string.Equals(existing.Title, title, StringComparison.Ordinal))
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                UPDATE accounting.money_transactions
+                SET category = {title}, expense_category_id = {id}
+                WHERE kind = 'expense'
+                  AND (expense_category_id = {id}
+                       OR (expense_category_id IS NULL AND lower(coalesce(category, '')) = lower({existing.Title})))
+                """, ct);
+        }
+
+        audit.Record("accounting.expense_category_updated", "ExpenseCategory", id.ToString(),
+            new { title, groupName, request.IsOwnerDraw, request.IsRecurring, request.MonthlyPlan, request.DefaultAccountId, request.IsArchived });
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        var row = await CategoryRows(db).SingleAsync(c => c.Id == id, ct);
+        return Results.Ok(row);
+    }
+
+    private static async Task<IResult> DeleteCategory(
+        Guid id, HttpContext http, PoliValkoDbContext db, IAuditLog audit, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var existing = await db.Database.SqlQuery<CategoryMeta>(
+            $"SELECT id, title, is_archived FROM accounting.expense_categories WHERE id = {id} FOR UPDATE")
+            .SingleOrDefaultAsync(ct);
+        if (existing is null) return Results.NotFound();
+
+        var linkedCount = await db.Database.SqlQuery<int>($"""
+            SELECT count(*)::int AS "Value"
+            FROM accounting.money_transactions
+            WHERE kind = 'expense'
+              AND (expense_category_id = {id}
+                   OR (expense_category_id IS NULL AND lower(coalesce(category, '')) = lower({existing.Title})))
+            """).SingleAsync(ct);
+        if (linkedCount > 0)
+        {
+            return Results.Problem(
+                title: "Стаття вже має проведені витрати — перенесіть її в архів замість видалення.",
+                statusCode: StatusCodes.Status409Conflict);
+        }
+
+        await db.Database.ExecuteSqlAsync($"DELETE FROM accounting.expense_categories WHERE id = {id}", ct);
+        audit.Record("accounting.expense_category_deleted", "ExpenseCategory", id.ToString(), new { existing.Title });
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return Results.Ok(id);
+    }
+
+    private static async Task<IResult> AssignTransactionCategory(
+        Guid id, AssignExpenseCategoryRequest request, HttpContext http, PoliValkoDbContext db, IAuditLog audit, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var exists = await db.Database.SqlQuery<int>(
+            $"SELECT 1 AS \"Value\" FROM accounting.money_transactions WHERE id = {id} AND kind = 'expense' FOR UPDATE")
+            .AnyAsync(ct);
+        if (!exists) return Results.NotFound();
+
+        string? categoryTitle = null;
+        if (request.ExpenseCategoryId is { } catId)
+        {
+            var cat = await db.Database.SqlQuery<CategoryMeta>(
+                $"SELECT id, title, is_archived FROM accounting.expense_categories WHERE id = {catId}")
+                .SingleOrDefaultAsync(ct);
+            if (cat is null) return Results.BadRequest(new { title = "Обрану статтю витрат не знайдено." });
+            categoryTitle = cat.Title;
+        }
+
+        await db.Database.ExecuteSqlAsync($"""
+            UPDATE accounting.money_transactions
+            SET expense_category_id = {request.ExpenseCategoryId},
+                category = {categoryTitle}
+            WHERE id = {id}
+            """, ct);
+
+        audit.Record("accounting.money_transaction_categorized", "MoneyTransaction", id.ToString(),
+            new { request.ExpenseCategoryId, categoryTitle });
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return Results.Ok(id);
+    }
+
+    private static async Task<IResult> UpsertMonthPlan(
+        string month, UpsertExpenseMonthPlanRequest request, HttpContext http, PoliValkoDbContext db, IAuditLog audit, CancellationToken ct)
+    {
+        if (month.Length != 7 || month[4] != '-' ||
+            !int.TryParse(month[..4], NumberStyles.None, CultureInfo.InvariantCulture, out var year) ||
+            !int.TryParse(month[5..], NumberStyles.None, CultureInfo.InvariantCulture, out var m) ||
+            year is < 2000 or > 2100 || m is < 1 or > 12)
+        {
+            return Results.BadRequest(new { title = "Некоректний формат місяця (очікується YYYY-MM)." });
+        }
+
+        if ((request.TargetAmount is { } target && (target < 0 || target > 100_000_000m || decimal.Round(target, 2) != target)) ||
+            (request.GrossProfitManual is { } gp && (gp < 0 || gp > 100_000_000m || decimal.Round(gp, 2) != gp)))
+        {
+            return Results.BadRequest(new { title = "Перевірте суму плану та валового прибутку (до копійки, не менше нуля)." });
+        }
+
+        var note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
+        if (note is { Length: > 300 }) return Results.BadRequest(new { title = "Коментар до 300 символів." });
+
+        var actor = http.User.StaffName();
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO accounting.expense_month_plans (month, target_amount, gross_profit_manual, note, updated_at, updated_by)
+            VALUES ({month}, {request.TargetAmount}, {request.GrossProfitManual}, {note}, now(), {actor})
+            ON CONFLICT (month) DO UPDATE
+            SET target_amount = EXCLUDED.target_amount,
+                gross_profit_manual = EXCLUDED.gross_profit_manual,
+                note = EXCLUDED.note,
+                updated_at = now(),
+                updated_by = EXCLUDED.updated_by
+            """, ct);
+
+        audit.Record("accounting.expense_month_plan_saved", "ExpenseMonthPlan", month,
+            new { request.TargetAmount, request.GrossProfitManual, note });
+        await db.SaveChangesAsync(ct);
+        return Results.Ok(month);
+    }
+
+    private static async Task<IResult> GetReport(
+        PoliValkoDbContext db,
+        DateOnly? from = null,
+        DateOnly? to = null,
+        Guid? org = null,
+        Guid? accountId = null,
+        CancellationToken ct = default)
+    {
+        var today = TodayKyiv();
+        var start = from ?? new DateOnly(today.Year, today.Month, 1);
+        var end = to ?? new DateOnly(today.Year, today.Month, DateTime.DaysInMonth(today.Year, today.Month));
+        if (end < start) return Results.BadRequest(new { title = "Дата завершення не може бути меншою за дату початку." });
+
+        string? singleMonth = start.Day == 1 &&
+                              start.Year == end.Year &&
+                              start.Month == end.Month &&
+                              end.Day == DateTime.DaysInMonth(start.Year, start.Month)
+            ? $"{start.Year:D4}-{start.Month:D2}"
+            : null;
+
+        var categories = await CategoryRows(db)
+            .OrderBy(c => c.IsOwnerDraw)
+            .ThenBy(c => c.SortOrder)
+            .ThenBy(c => c.Title)
+            .ToListAsync(ct);
+
+        var txs = await db.Database.SqlQuery<ExpenseRawTx>($"""
+            SELECT t.id, t.day, t.account_id, a.title AS account_title, o.title AS organization,
+                abs(t.amount) AS amount, t.reference, t.note, t.category, t.expense_category_id, t.created_by,
+                (t.invoice_payment_id IS NULL AND t.order_id IS NULL AND t.order_payment_id IS NULL AND t.order_refund_id IS NULL
+                 AND NOT EXISTS (SELECT FROM accounting.payout_lines l WHERE l.transaction_id = t.id)) AS can_delete
+            FROM accounting.money_transactions t
+            JOIN accounting.money_accounts a ON a.id = t.account_id
+            JOIN accounting.references o ON o.id = a.org_id
+            WHERE t.kind = 'expense'
+              AND t.day >= {start}
+              AND t.day <= {end}
+              AND ({org}::uuid IS NULL OR a.org_id = {org}::uuid)
+              AND ({accountId}::uuid IS NULL OR t.account_id = {accountId}::uuid)
+            ORDER BY t.day DESC, t.created_at DESC, t.id DESC
+            """).ToListAsync(ct);
+
+        var salesRevenue = await db.Database.SqlQuery<decimal>($"""
+            SELECT coalesce(sum(CASE WHEN d.kind = 'customerReturn' THEN -d.total ELSE d.total END), 0) AS "Value"
+            FROM accounting.documents d
+            WHERE d.status = 'posted'
+              AND ((d.entity_type = 'invoice' AND d.kind = 'out') OR (d.entity_type = 'customerReturn' AND d.kind = 'customerReturn'))
+              AND d.day >= {start}
+              AND d.day <= {end}
+              AND ({org}::uuid IS NULL OR d.native_org_id = {org}::uuid)
+            """).SingleAsync(ct);
+
+        ExpenseMonthPlanRow? monthPlan = null;
+        if (singleMonth is not null)
+        {
+            monthPlan = await db.Database.SqlQuery<ExpenseMonthPlanRow>($"""
+                SELECT month, target_amount, gross_profit_manual, note
+                FROM accounting.expense_month_plans
+                WHERE month = {singleMonth}
+                """).SingleOrDefaultAsync(ct);
+        }
+
+        var byId = categories.ToDictionary(c => c.Id);
+        var byLowerTitle = categories
+            .GroupBy(c => c.Title.Trim().ToLowerInvariant())
+            .ToDictionary(g => g.Key, g => g.First());
+
+        var buckets = new Dictionary<Guid, List<ExpenseRawTx>>();
+        var uncategorized = new List<ExpenseRawTx>();
+
+        foreach (var t in txs)
+        {
+            Guid? matchedId = null;
+            if (t.ExpenseCategoryId is { } cid && byId.ContainsKey(cid))
+            {
+                matchedId = cid;
+            }
+            else if (!string.IsNullOrWhiteSpace(t.Category) && byLowerTitle.TryGetValue(t.Category.Trim().ToLowerInvariant(), out var byTitle))
+            {
+                matchedId = byTitle.Id;
+            }
+
+            if (matchedId is { } id)
+            {
+                if (!buckets.TryGetValue(id, out var list)) buckets[id] = list = [];
+                list.Add(t);
+            }
+            else
+            {
+                uncategorized.Add(t);
+            }
+        }
+
+        decimal operatingTotal = 0m;
+        decimal ownerDrawTotal = 0m;
+        decimal categoryPlanTotal = 0m;
+
+        var preRows = new List<(ExpenseCategoryRow? Category, decimal Actual, List<ExpenseRawTx> Items)>();
+        foreach (var c in categories)
+        {
+            buckets.TryGetValue(c.Id, out var items);
+            items ??= [];
+            var actual = items.Sum(x => x.Amount);
+            if (c.IsArchived && items.Count == 0) continue;
+
+            if (c.IsOwnerDraw) ownerDrawTotal += actual;
+            else
+            {
+                operatingTotal += actual;
+                if (!c.IsArchived && decimal.TryParse(c.MonthlyPlan, NumberStyles.Number, CultureInfo.InvariantCulture, out var plan))
+                    categoryPlanTotal += plan;
+            }
+
+            preRows.Add((c, actual, items));
+        }
+
+        if (uncategorized.Count > 0)
+        {
+            var actual = uncategorized.Sum(x => x.Amount);
+            operatingTotal += actual;
+            preRows.Add((null, actual, uncategorized));
+        }
+
+        var rows = new List<ExpenseReportCategoryRow>(preRows.Count);
+        foreach (var (c, actual, items) in preRows)
+        {
+            var baseTotal = c?.IsOwnerDraw == true ? ownerDrawTotal : operatingTotal;
+            var share = baseTotal > 0 ? Math.Round(actual / baseTotal * 100m, 1) : 0m;
+            var txRows = items.Select(x => new ExpenseReportTransactionRow(
+                x.Id,
+                x.Day,
+                x.AccountId,
+                x.AccountTitle,
+                x.Organization,
+                Money(x.Amount),
+                x.Reference,
+                x.Note,
+                x.Category,
+                x.CreatedBy,
+                x.CanDelete)).ToList();
+
+            if (c is not null)
+            {
+                rows.Add(new ExpenseReportCategoryRow(
+                    c.Id,
+                    c.Title,
+                    c.GroupName,
+                    c.IsOwnerDraw,
+                    c.IsRecurring,
+                    c.MonthlyPlan,
+                    c.DefaultAccountId,
+                    c.DefaultAccountTitle,
+                    c.IsArchived,
+                    Money(actual),
+                    txRows.Count,
+                    share.ToString("0.0", CultureInfo.InvariantCulture),
+                    txRows));
+            }
+            else
+            {
+                rows.Add(new ExpenseReportCategoryRow(
+                    null,
+                    "Без статті витрат",
+                    "Інше",
+                    false,
+                    false,
+                    "0.00",
+                    null,
+                    null,
+                    false,
+                    Money(actual),
+                    txRows.Count,
+                    share.ToString("0.0", CultureInfo.InvariantCulture),
+                    txRows));
+            }
+        }
+
+        var effectivePlan = monthPlan?.TargetAmount ?? categoryPlanTotal;
+        return Results.Ok(new ExpenseReportDto(
+            start,
+            end,
+            singleMonth,
+            Money(operatingTotal),
+            Money(ownerDrawTotal),
+            Money(operatingTotal + ownerDrawTotal),
+            Money(categoryPlanTotal),
+            monthPlan?.TargetAmount is { } targetVal ? Money(targetVal) : null,
+            Money(effectivePlan),
+            monthPlan?.GrossProfitManual is { } gpVal ? Money(gpVal) : null,
+            Money(salesRevenue),
+            monthPlan?.Note,
+            rows));
+    }
+}

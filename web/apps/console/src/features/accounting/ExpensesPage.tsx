@@ -1,0 +1,1730 @@
+import {
+  ActionIcon,
+  Alert,
+  Autocomplete,
+  Badge,
+  Button,
+  Group,
+  Menu,
+  Modal,
+  Progress,
+  SegmentedControl,
+  Select,
+  Stack,
+  Switch,
+  Table,
+  Text,
+  TextInput,
+  Textarea,
+  Tooltip,
+} from '@mantine/core'
+import {
+  IconArrowDown,
+  IconArrowUp,
+  IconCalendarRepeat,
+  IconCheck,
+  IconChevronDown,
+  IconChevronRight,
+  IconDots,
+  IconDownload,
+  IconPencil,
+  IconPlus,
+  IconPrinter,
+  IconReceipt,
+  IconRotateClockwise,
+  IconTarget,
+  IconTrash,
+  IconTrendingUp,
+  IconUserDollar,
+} from '@tabler/icons-react'
+import { Fragment, useMemo, useState, type FormEvent } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { usePermissions } from '@/features/auth'
+import { problemMessage } from '@/shared/api/problem'
+import { PermissionKeys } from '@/shared/auth/permissionKeys'
+import { AppEditorModal } from '@/shared/ui/AppEditorModal'
+import { MetricLabel } from '@/shared/ui/MetricCard'
+import { notifyInfo, notifySuccess } from '@/shared/ui/notify'
+import { PageHeader } from '@/shared/ui/PageHeader'
+import { PageState } from '@/shared/ui/PageState'
+import { TableChip } from '@/shared/ui/TableChip'
+import type { MoneyAccountRow } from './MoneyAccounts'
+import { Grid } from './RegisterTable'
+import { money, remove, save, useRegister, type Ref } from './api'
+import './expenses.css'
+
+export type ExpenseCategoryRow = {
+  id: string
+  title: string
+  groupName: string
+  isOwnerDraw: boolean
+  isRecurring: boolean
+  monthlyPlan: string
+  defaultAccountId: string | null
+  defaultAccountTitle: string | null
+  sortOrder: number
+  isArchived: boolean
+  transactionCount: number
+}
+
+type ExpenseReportTx = {
+  id: string
+  day: string
+  accountId: string
+  accountTitle: string
+  organization: string
+  amount: string
+  reference: string
+  note: string | null
+  categoryText: string | null
+  createdBy: string
+  canDelete: boolean
+}
+
+type ExpenseReportRow = {
+  categoryId: string | null
+  title: string
+  groupName: string
+  isOwnerDraw: boolean
+  isRecurring: boolean
+  monthlyPlan: string
+  defaultAccountId: string | null
+  defaultAccountTitle: string | null
+  isArchived: boolean
+  actual: string
+  transactionCount: number
+  sharePercent: string
+  transactions: ExpenseReportTx[]
+}
+
+type ExpenseReport = {
+  from: string
+  to: string
+  month: string | null
+  operatingTotal: string
+  ownerDrawTotal: string
+  grandTotal: string
+  categoryPlanTotal: string
+  monthPlanTarget: string | null
+  effectivePlan: string
+  grossProfitManual: string | null
+  salesRevenue: string
+  planNote: string | null
+  rows: ExpenseReportRow[]
+}
+
+const DEFAULT_GROUPS = [
+  'Приміщення',
+  'Зарплати',
+  'Податки',
+  'Магазин і доставки',
+  'Сервіси й банк',
+  'Операційні',
+  'Власні потреби',
+]
+
+function todayKyiv() {
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date())
+}
+
+function monthRange(year: number, monthIndex: number) {
+  const from = `${year}-${String(monthIndex + 1).padStart(2, '0')}-01`
+  const lastDay = new Date(year, monthIndex + 1, 0).getDate()
+  const to = `${year}-${String(monthIndex + 1).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`
+  return { from, to }
+}
+
+function currentMonthRange() {
+  const [y, m] = todayKyiv().split('-').map(Number)
+  return monthRange(y, m - 1)
+}
+
+function prevMonthRange() {
+  const [y, m] = todayKyiv().split('-').map(Number)
+  return m === 1 ? monthRange(y - 1, 11) : monthRange(y, m - 2)
+}
+
+function currentQuarterRange() {
+  const [y, m] = todayKyiv().split('-').map(Number)
+  const qStart = Math.floor((m - 1) / 3) * 3
+  const qEnd = qStart + 2
+  const lastDay = new Date(y, qEnd + 1, 0).getDate()
+  return {
+    from: `${y}-${String(qStart + 1).padStart(2, '0')}-01`,
+    to: `${y}-${String(qEnd + 1).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`,
+  }
+}
+
+function currentYearRange() {
+  const [y] = todayKyiv().split('-').map(Number)
+  return { from: `${y}-01-01`, to: `${y}-12-31` }
+}
+
+function formatDayUk(iso: string) {
+  const [y, m, d] = iso.split('-')
+  return y && m && d ? `${d}.${m}.${y}` : iso
+}
+
+function exportReportCsv(report: ExpenseReport) {
+  const escape = (value: string) => `"${value.replace(/"/g, '""')}"`
+  const header = ['Розділ', 'Група', 'Стаття витрат', 'Операцій', 'План, грн', 'Факт, грн', 'Частка %']
+  const lines = [header.map(escape).join(';')]
+  for (const row of report.rows) {
+    if (Number(row.actual) === 0 && Number(row.monthlyPlan) === 0) continue
+    lines.push(
+      [
+        row.isOwnerDraw ? 'Власні потреби' : 'Операційні витрати',
+        row.groupName,
+        row.title,
+        String(row.transactionCount),
+        row.monthlyPlan,
+        row.actual,
+        row.sharePercent,
+      ]
+        .map(escape)
+        .join(';'),
+    )
+  }
+  lines.push(['', '', 'Всього операційні витрати', '', report.effectivePlan, report.operatingTotal, '100.0'].map(escape).join(';'))
+  if (Number(report.ownerDrawTotal) > 0) {
+    lines.push(['', '', 'Всього власні потреби', '', '', report.ownerDrawTotal, ''].map(escape).join(';'))
+    lines.push(['', '', 'Усього витрат (разом)', '', '', report.grandTotal, ''].map(escape).join(';'))
+  }
+  if (report.grossProfitManual) {
+    const net = (Number(report.grossProfitManual) - Number(report.operatingTotal)).toFixed(2)
+    lines.push(['', '', 'Валовий прибуток (В.П.)', '', '', report.grossProfitManual, ''].map(escape).join(';'))
+    lines.push(['', '', 'Чистий залишок (В.П. − Операційні)', '', '', net, ''].map(escape).join(';'))
+  }
+  const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `vytraty-${report.from}_${report.to}.csv`
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
+export function ExpensesPage() {
+  const { can } = usePermissions()
+  const [params, setParams] = useSearchParams()
+  const mode = params.get('tab') === 'builder' ? 'builder' : 'report'
+  const defRange = useMemo(() => currentMonthRange(), [])
+  const from = params.get('from') || defRange.from
+  const to = params.get('to') || defRange.to
+  const org = params.get('org') || ''
+  const accountId = params.get('accountId') || ''
+
+  const [showZero, setShowZero] = useState(false)
+  const [showArchivedCats, setShowArchivedCats] = useState(false)
+  const [checklistOpen, setChecklistOpen] = useState(false)
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({})
+  const [addingExpense, setAddingExpense] = useState<{
+    categoryId?: string
+    accountId?: string
+    amount?: string
+    reference?: string
+  } | null>(null)
+  const [editingCategory, setEditingCategory] = useState<ExpenseCategoryRow | 'new' | null>(null)
+  const [planModalOpen, setPlanModalOpen] = useState(false)
+  const [deletingTx, setDeletingTx] = useState<ExpenseReportTx | null>(null)
+  const [busyDeleteTx, setBusyDeleteTx] = useState(false)
+  const [deleteTxError, setDeleteTxError] = useState('')
+  const [assigningTxId, setAssigningTxId] = useState<string | null>(null)
+
+  const canEdit = can(PermissionKeys.Accounting.Edit)
+  const canPay = can(PermissionKeys.Accounting.Pay)
+  const canPost = can(PermissionKeys.Accounting.Post)
+
+  const reportFilter = new URLSearchParams({ from, to })
+  if (org) reportFilter.set('org', org)
+  if (accountId) reportFilter.set('accountId', accountId)
+
+  const reportQuery = useRegister<ExpenseReport>('expenses/report?' + reportFilter)
+  const categoriesQuery = useRegister<ExpenseCategoryRow[]>('expense-categories?includeArchived=true')
+  const accountsQuery = useRegister<MoneyAccountRow[]>('accounts?includeArchived=false')
+  const refsQuery = useRegister<{ organizations: Ref[] }>('references')
+
+  const accounts = useMemo(() => (accountsQuery.data ?? []).filter((a) => !a.isArchived), [accountsQuery.data])
+  const categories = useMemo(() => categoriesQuery.data ?? [], [categoriesQuery.data])
+  const activeCategories = useMemo(() => categories.filter((c) => !c.isArchived), [categories])
+  const organizations = useMemo(() => refsQuery.data?.organizations ?? [], [refsQuery.data])
+
+  const groupSuggestions = useMemo(() => {
+    const set = new Set(DEFAULT_GROUPS)
+    for (const c of categories) if (c.groupName.trim()) set.add(c.groupName.trim())
+    return Array.from(set)
+  }, [categories])
+
+  function updateParams(patch: Record<string, string | null>) {
+    const next = new URLSearchParams(params)
+    for (const [key, value] of Object.entries(patch)) {
+      if (value) next.set(key, value)
+      else next.delete(key)
+    }
+    setParams(next, { replace: true })
+  }
+
+  function reloadAll() {
+    reportQuery.reload()
+    categoriesQuery.reload()
+    accountsQuery.reload()
+  }
+
+  async function confirmDeleteTx() {
+    if (!deletingTx || busyDeleteTx) return
+    setBusyDeleteTx(true)
+    setDeleteTxError('')
+    try {
+      const result = await remove('money-transactions/' + deletingTx.id)
+      if (!result.response.ok) {
+        if (result.response.status === 404) {
+          notifyInfo('Витрату вже прибрано з журналу.')
+          setDeletingTx(null)
+          reloadAll()
+          return
+        }
+        setDeleteTxError(problemMessage(result.error, 'Не вдалося сторнувати витрату.'))
+        return
+      }
+      notifySuccess('Витрату сторновано, залишок рахунку оновлено.')
+      setDeletingTx(null)
+      reloadAll()
+    } catch {
+      setDeleteTxError('Немає зв’язку із сервером.')
+    } finally {
+      setBusyDeleteTx(false)
+    }
+  }
+
+  async function assignCategory(txId: string, expenseCategoryId: string | null) {
+    setAssigningTxId(txId)
+    try {
+      const result = await save('money-transactions/' + txId + '/expense-category', { expenseCategoryId }, 'PUT')
+      if (result.response.ok) {
+        notifySuccess('Статтю витрати оновлено.')
+        reloadAll()
+      }
+    } finally {
+      setAssigningTxId(null)
+    }
+  }
+
+  const report = reportQuery.data
+  const operatingRows = useMemo(() => (report?.rows ?? []).filter((r) => !r.isOwnerDraw), [report])
+  const ownerDrawRows = useMemo(() => (report?.rows ?? []).filter((r) => r.isOwnerDraw), [report])
+  const hasAnyExpenses = Number(report?.grandTotal ?? 0) > 0
+  const effectiveShowZero = showZero || !hasAnyExpenses
+
+  const visibleOperating = useMemo(
+    () => operatingRows.filter((r) => effectiveShowZero || Number(r.actual) > 0 || Number(r.monthlyPlan) > 0),
+    [operatingRows, effectiveShowZero],
+  )
+  const visibleOwnerDraw = useMemo(
+    () => ownerDrawRows.filter((r) => effectiveShowZero || Number(r.actual) > 0),
+    [ownerDrawRows, effectiveShowZero],
+  )
+
+  const recurringRows = useMemo(() => operatingRows.filter((r) => r.isRecurring && !r.isArchived), [operatingRows])
+  const recurringPaidCount = useMemo(() => recurringRows.filter((r) => Number(r.actual) > 0).length, [recurringRows])
+
+  const operatingNum = Number(report?.operatingTotal ?? 0)
+  const planNum = Number(report?.effectivePlan ?? 0)
+  const ownerDrawNum = Number(report?.ownerDrawTotal ?? 0)
+  const gpNum = report?.grossProfitManual != null ? Number(report.grossProfitManual) : null
+  const netResult = gpNum != null ? gpNum - operatingNum : null
+  const planDiff = planNum > 0 ? planNum - operatingNum : null
+  const planPercent = planNum > 0 ? Math.min(100, Math.round((operatingNum / planNum) * 100)) : 0
+
+  const thisMonth = currentMonthRange()
+  const prevMonth = prevMonthRange()
+  const quarter = currentQuarterRange()
+  const year = currentYearRange()
+
+  return (
+    <Stack gap="sm" className="ledger-workspace doc-register exp-page">
+      <PageHeader
+        title="Витрати"
+        actions={
+          <Group gap="xs" wrap="wrap">
+            <SegmentedControl
+              className="page-mode-switch"
+              aria-label="Режим витрат"
+              value={mode}
+              data={[
+                { value: 'report', label: 'Звіт і внесення' },
+                { value: 'builder', label: 'Конструктор статей' },
+              ]}
+              onChange={(value) => updateParams({ tab: value === 'builder' ? 'builder' : null })}
+            />
+            {mode === 'report' && report && (
+              <Menu position="bottom-end" shadow="md">
+                <Menu.Target>
+                  <Button radius="xl" variant="default" leftSection={<IconDots size={16} />} rightSection={<IconChevronDown size={15} />}>
+                    Ще
+                  </Button>
+                </Menu.Target>
+                <Menu.Dropdown>
+                  {canEdit && report.month && (
+                    <Menu.Item leftSection={<IconTarget size={15} />} onClick={() => setPlanModalOpen(true)}>
+                      План і В.П. за місяць
+                    </Menu.Item>
+                  )}
+                  <Menu.Item leftSection={<IconPrinter size={15} />} onClick={() => window.print()}>
+                    Друкувати звіт (А4)
+                  </Menu.Item>
+                  <Menu.Item leftSection={<IconDownload size={15} />} onClick={() => exportReportCsv(report)}>
+                    Експорт CSV
+                  </Menu.Item>
+                </Menu.Dropdown>
+              </Menu>
+            )}
+            {mode === 'builder' && canEdit && (
+              <Button radius="xl" leftSection={<IconPlus size={16} />} onClick={() => setEditingCategory('new')}>
+                Нова стаття
+              </Button>
+            )}
+            {mode === 'report' && canPay && accounts.length > 0 && (
+              <Button radius="xl" leftSection={<IconPlus size={16} />} onClick={() => setAddingExpense({})}>
+                Витрата
+              </Button>
+            )}
+          </Group>
+        }
+      />
+
+      {mode === 'builder' ? (
+        <CategoryBuilderSection
+          categories={categories}
+          showArchived={showArchivedCats}
+          onToggleArchived={setShowArchivedCats}
+          canEdit={canEdit}
+          loading={categoriesQuery.status !== 'ready'}
+          status={categoriesQuery.status}
+          onRetry={categoriesQuery.reload}
+          onCreate={() => setEditingCategory('new')}
+          onEdit={(cat) => setEditingCategory(cat)}
+          onChanged={reloadAll}
+        />
+      ) : (
+        <>
+          {report && (
+            <div className="exp-print-header">
+              <h1>Звіт по витратах · {formatDayUk(report.from)} — {formatDayUk(report.to)}</h1>
+              <p>Poli Valko · Сформовано {formatDayUk(todayKyiv())}</p>
+            </div>
+          )}
+
+          <section className="ledger-card exp-period-bar exp-no-print">
+            <div className="exp-period-presets">
+              {[
+                { label: 'Цей місяць', range: thisMonth },
+                { label: 'Минулий місяць', range: prevMonth },
+                { label: 'Квартал', range: quarter },
+                { label: 'Рік', range: year },
+              ].map((preset) => {
+                const active = from === preset.range.from && to === preset.range.to
+                return (
+                  <Button
+                    key={preset.label}
+                    size="xs"
+                    radius="xl"
+                    variant={active ? 'filled' : 'default'}
+                    onClick={() => updateParams({ from: preset.range.from, to: preset.range.to })}
+                  >
+                    {preset.label}
+                  </Button>
+                )
+              })}
+            </div>
+            <div className="exp-period-filters">
+              <TextInput
+                size="xs"
+                type="date"
+                label="З дати"
+                value={from}
+                max={to}
+                onChange={(e) => updateParams({ from: e.currentTarget.value || null })}
+              />
+              <TextInput
+                size="xs"
+                type="date"
+                label="До дати"
+                value={to}
+                min={from}
+                onChange={(e) => updateParams({ to: e.currentTarget.value || null })}
+              />
+              {organizations.length > 1 && (
+                <Select
+                  size="xs"
+                  label="ФОП"
+                  placeholder="Усі ФОПи"
+                  clearable
+                  searchable
+                  w={200}
+                  value={org || null}
+                  data={organizations.map((o) => ({ value: o.id, label: o.title }))}
+                  onChange={(v) => updateParams({ org: v })}
+                />
+              )}
+              {accounts.length > 1 && (
+                <Select
+                  size="xs"
+                  label="Каса / рахунок"
+                  placeholder="Усі"
+                  clearable
+                  searchable
+                  w={200}
+                  value={accountId || null}
+                  data={accounts.map((a) => ({ value: a.id, label: a.title }))}
+                  onChange={(v) => updateParams({ accountId: v })}
+                />
+              )}
+            </div>
+          </section>
+
+          {report && (
+            <div className="work-queues exp-kpis" role="region" aria-label="Підсумки витрат">
+              <div className="metric-tile">
+                <MetricLabel icon={IconReceipt}>Операційні витрати</MetricLabel>
+                <strong>{money(report.operatingTotal, 'UAH')}</strong>
+                <span className="exp-kpi-sub">
+                  {ownerDrawNum > 0
+                    ? `Разом із власними: ${money(report.grandTotal, 'UAH')}`
+                    : `Період ${formatDayUk(report.from)} — ${formatDayUk(report.to)}`}
+                </span>
+              </div>
+
+              <div className="metric-tile">
+                <MetricLabel icon={IconTarget}>План витрат</MetricLabel>
+                <strong>{planNum > 0 ? money(report.effectivePlan, 'UAH') : 'Не задано'}</strong>
+                {planNum > 0 ? (
+                  <>
+                    <Progress
+                      size="xs"
+                      radius="xl"
+                      value={planPercent}
+                      color={planDiff != null && planDiff < 0 ? 'red' : 'teal'}
+                    />
+                    <span className="exp-kpi-sub" data-tone={planDiff != null && planDiff < 0 ? 'bad' : 'good'}>
+                      {planDiff != null && planDiff < 0
+                        ? `Перевитрата на ${money(Math.abs(planDiff).toFixed(2), 'UAH')}`
+                        : `Залишок бюджету ${money((planDiff ?? 0).toFixed(2), 'UAH')} (${planPercent}%)`}
+                    </span>
+                  </>
+                ) : (
+                  <span className="exp-kpi-sub">Задайте план місяця або по статтях</span>
+                )}
+              </div>
+
+              <div className="metric-tile">
+                <MetricLabel icon={IconUserDollar}>Власні потреби</MetricLabel>
+                <strong>{money(report.ownerDrawTotal, 'UAH')}</strong>
+                <span className="exp-kpi-sub">Окремо від операційних витрат магазину</span>
+              </div>
+
+              <div className="metric-tile">
+                <MetricLabel icon={IconTrendingUp}>
+                  {netResult != null ? 'Чистий залишок (В.П. − витрати)' : 'Валовий прибуток (В.П.)'}
+                </MetricLabel>
+                <strong style={netResult != null && netResult < 0 ? { color: '#b42318' } : undefined}>
+                  {netResult != null ? money(netResult.toFixed(2), 'UAH') : 'Не вказано'}
+                </strong>
+                {gpNum != null ? (
+                  <span className="exp-kpi-sub">
+                    В.П. {money(gpNum.toFixed(2), 'UAH')}
+                    {Number(report.salesRevenue) > 0 && ` · Продажі ${money(report.salesRevenue, 'UAH')}`}
+                  </span>
+                ) : (
+                  <span className="exp-kpi-sub">
+                    {Number(report.salesRevenue) > 0
+                      ? `Продажі за накладними: ${money(report.salesRevenue, 'UAH')}`
+                      : 'Вкажіть В.П. місяця для розрахунку чистого залишку'}
+                  </span>
+                )}
+                {canEdit && report.month && (
+                  <Button
+                    size="compact-xs"
+                    variant="subtle"
+                    className="exp-kpi-action exp-no-print"
+                    onClick={() => setPlanModalOpen(true)}
+                  >
+                    {gpNum != null || report.monthPlanTarget != null ? 'Змінити план / В.П.' : 'Задати план і В.П.'}
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {canPay && accounts.length === 0 && accountsQuery.status === 'ready' && (
+            <Alert color="blue" variant="light" className="exp-no-print">
+              <Group justify="space-between" align="center" wrap="wrap" gap="xs">
+                <Text size="sm">
+                  Щоб проводити витрати, спочатку додайте хоча б одну касу або банківський рахунок ФОП.
+                </Text>
+                <Button component={Link} to="/finance/accounts" size="compact-xs" variant="default">
+                  Перейти до кас і рахунків
+                </Button>
+              </Group>
+            </Alert>
+          )}
+
+          {canPay && accounts.length > 0 && activeCategories.length > 0 && (
+            <QuickExpenseStrip
+              categories={activeCategories}
+              accounts={accounts}
+              defaultDay={to < todayKyiv() ? to : todayKyiv()}
+              onSaved={reloadAll}
+            />
+          )}
+
+          {report?.month && recurringRows.length > 0 && (
+            <section className="ledger-card exp-checklist-card exp-no-print">
+              <div className="exp-checklist-head">
+                <Group gap="xs">
+                  <MetricLabel icon={IconCalendarRepeat}>Регулярні витрати місяця</MetricLabel>
+                  <TableChip
+                    tone={recurringPaidCount === recurringRows.length ? 'success' : 'neutral'}
+                    value={`Оплачено ${recurringPaidCount} з ${recurringRows.length}`}
+                  />
+                </Group>
+                <Button size="compact-xs" variant="subtle" onClick={() => setChecklistOpen((v) => !v)}>
+                  {checklistOpen ? 'Згорнути' : 'Відкрити чеклист'}
+                </Button>
+              </div>
+              {checklistOpen && (
+                <div className="exp-checklist-grid">
+                  {recurringRows.map((row) => {
+                    const paid = Number(row.actual) > 0
+                    const planVal = Number(row.monthlyPlan)
+                    const remaining = Math.max(0, planVal - Number(row.actual))
+                    return (
+                      <div key={row.categoryId ?? row.title} className="exp-check-item" data-paid={paid || undefined}>
+                        <div className="exp-check-info">
+                          <strong>{row.title}</strong>
+                          <small>
+                            {paid ? `Проведено: ${money(row.actual, 'UAH')}` : 'Ще не проведено'}
+                            {planVal > 0 && ` · План ${money(row.monthlyPlan, 'UAH')}`}
+                          </small>
+                        </div>
+                        {canPay && accounts.length > 0 && (
+                          <Button
+                            size="compact-xs"
+                            variant={paid ? 'default' : 'filled'}
+                            leftSection={paid ? <IconCheck size={13} /> : <IconPlus size={13} />}
+                            onClick={() =>
+                              setAddingExpense({
+                                categoryId: row.categoryId ?? undefined,
+                                accountId: row.defaultAccountId ?? undefined,
+                                amount: remaining > 0 ? remaining.toFixed(2) : '',
+                                reference: row.title,
+                              })
+                            }
+                          >
+                            {paid ? 'Ще' : 'Провести'}
+                          </Button>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </section>
+          )}
+
+          {reportQuery.status !== 'ready' || !report ? (
+            <PageState kind={reportQuery.status === 'ready' ? 'empty' : reportQuery.status} onRetry={reportQuery.reload} />
+          ) : (
+            <>
+              <section className="ledger-card">
+                <header className="ledger-card-head">
+                  <h2>
+                    <MetricLabel icon={IconReceipt}>Операційні витрати</MetricLabel>
+                  </h2>
+                  <Group gap="sm" className="exp-no-print">
+                    {hasAnyExpenses && (
+                      <Switch
+                        size="xs"
+                        label="Показувати нульові"
+                        checked={showZero}
+                        onChange={(e) => setShowZero(e.currentTarget.checked)}
+                      />
+                    )}
+                    <span className="ledger-count">Статей · {visibleOperating.length}</span>
+                  </Group>
+                </header>
+                <div className="register-scroll">
+                  <table className="exp-report-table">
+                    <thead>
+                      <tr>
+                        <th>Стаття витрат</th>
+                        <th className="exp-num">Операцій</th>
+                        <th className="exp-num">План</th>
+                        <th className="exp-num">Факт</th>
+                        <th className="exp-num">%</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visibleOperating.map((row) => {
+                        const rowKey = row.categoryId ?? '__uncategorized__'
+                        const isOpen = Boolean(expanded[rowKey])
+                        const hasTxs = row.transactions.length > 0
+                        return (
+                          <Fragment key={rowKey}>
+                            <tr
+                              className="exp-cat-row"
+                              data-empty={!hasTxs || undefined}
+                              onClick={() => hasTxs && setExpanded((prev) => ({ ...prev, [rowKey]: !prev[rowKey] }))}
+                            >
+                              <td>
+                                <div className="exp-cat-cell">
+                                  {hasTxs ? (
+                                    isOpen ? <IconChevronDown size={15} /> : <IconChevronRight size={15} />
+                                  ) : (
+                                    <span style={{ width: 15, display: 'inline-block' }} />
+                                  )}
+                                  <div>
+                                    <div className="exp-cat-title">
+                                      {row.title}
+                                      {row.isArchived && (
+                                        <Badge size="xs" color="gray" variant="light" ml={6}>
+                                          Архів
+                                        </Badge>
+                                      )}
+                                      {row.categoryId === null && (
+                                        <Badge size="xs" color="orange" variant="light" ml={6}>
+                                          Призначте статтю
+                                        </Badge>
+                                      )}
+                                    </div>
+                                    <div className="exp-cat-group">
+                                      {row.groupName}
+                                      {row.defaultAccountTitle ? ` · ${row.defaultAccountTitle}` : ''}
+                                    </div>
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="exp-num">{row.transactionCount || '—'}</td>
+                              <td className="exp-num">{Number(row.monthlyPlan) > 0 ? money(row.monthlyPlan, 'UAH') : '—'}</td>
+                              <td className="exp-num">
+                                <strong>{money(row.actual, 'UAH')}</strong>
+                              </td>
+                              <td className="exp-num">{Number(row.actual) > 0 ? `${row.sharePercent}%` : '—'}</td>
+                            </tr>
+                            {isOpen && hasTxs && (
+                              <tr className="exp-tx-row exp-no-print">
+                                <td colSpan={5}>
+                                  <div className="exp-tx-list">
+                                    {row.transactions.map((tx) => (
+                                      <div key={tx.id} className="exp-tx-item">
+                                        <div className="exp-tx-meta">
+                                          <Text size="xs" fw={600}>{formatDayUk(tx.day)}</Text>
+                                          <Text size="xs" c="dimmed">{tx.accountTitle}</Text>
+                                          <Text size="sm">
+                                            {tx.reference}
+                                            {tx.note ? ` · ${tx.note}` : ''}
+                                          </Text>
+                                        </div>
+                                        <div className="exp-tx-actions">
+                                          {canPay && activeCategories.length > 0 && (
+                                            <Select
+                                              size="xs"
+                                              w={190}
+                                              placeholder="Змінити статтю"
+                                              disabled={assigningTxId === tx.id}
+                                              value={row.categoryId}
+                                              data={activeCategories.map((c) => ({ value: c.id, label: c.title }))}
+                                              onChange={(val) => val && val !== row.categoryId && assignCategory(tx.id, val)}
+                                            />
+                                          )}
+                                          <Text fw={600} size="sm" c="red">
+                                            {money(tx.amount, 'UAH')}
+                                          </Text>
+                                          {canPost && tx.canDelete && (
+                                            <Tooltip label="Сторнувати витрату">
+                                              <ActionIcon
+                                                size="sm"
+                                                variant="subtle"
+                                                color="red"
+                                                aria-label="Сторнувати витрату"
+                                                onClick={() => {
+                                                  setDeleteTxError('')
+                                                  setDeletingTx(tx)
+                                                }}
+                                              >
+                                                <IconRotateClockwise size={14} />
+                                              </ActionIcon>
+                                            </Tooltip>
+                                          )}
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                          </Fragment>
+                        )
+                      })}
+                      <tr className="exp-subtotal-row">
+                        <td>Всього операційних витрат</td>
+                        <td className="exp-num">{operatingRows.reduce((s, r) => s + r.transactionCount, 0)}</td>
+                        <td className="exp-num">{planNum > 0 ? money(report.effectivePlan, 'UAH') : '—'}</td>
+                        <td className="exp-num">{money(report.operatingTotal, 'UAH')}</td>
+                        <td className="exp-num">{operatingNum > 0 ? '100%' : '—'}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+
+              {visibleOwnerDraw.length > 0 && (
+                <section className="ledger-card">
+                  <header className="ledger-card-head">
+                    <h2>
+                      <MetricLabel icon={IconUserDollar}>Власні потреби власника (окремо від операційних)</MetricLabel>
+                    </h2>
+                    <span className="ledger-count">{money(report.ownerDrawTotal, 'UAH')}</span>
+                  </header>
+                  <div className="register-scroll">
+                    <table className="exp-report-table">
+                      <thead>
+                        <tr>
+                          <th>Стаття</th>
+                          <th className="exp-num">Операцій</th>
+                          <th className="exp-num">Факт</th>
+                          <th className="exp-num">%</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {visibleOwnerDraw.map((row) => {
+                          const rowKey = 'owner:' + (row.categoryId ?? row.title)
+                          const isOpen = Boolean(expanded[rowKey])
+                          const hasTxs = row.transactions.length > 0
+                          return (
+                            <Fragment key={rowKey}>
+                              <tr
+                                className="exp-cat-row"
+                                data-empty={!hasTxs || undefined}
+                                onClick={() => hasTxs && setExpanded((prev) => ({ ...prev, [rowKey]: !prev[rowKey] }))}
+                              >
+                                <td>
+                                  <div className="exp-cat-cell">
+                                    {hasTxs ? (
+                                      isOpen ? <IconChevronDown size={15} /> : <IconChevronRight size={15} />
+                                    ) : (
+                                      <span style={{ width: 15, display: 'inline-block' }} />
+                                    )}
+                                    <span className="exp-cat-title">{row.title}</span>
+                                  </div>
+                                </td>
+                                <td className="exp-num">{row.transactionCount || '—'}</td>
+                                <td className="exp-num">
+                                  <strong>{money(row.actual, 'UAH')}</strong>
+                                </td>
+                                <td className="exp-num">{Number(row.actual) > 0 ? `${row.sharePercent}%` : '—'}</td>
+                              </tr>
+                              {isOpen && hasTxs && (
+                                <tr className="exp-tx-row exp-no-print">
+                                  <td colSpan={4}>
+                                    <div className="exp-tx-list">
+                                      {row.transactions.map((tx) => (
+                                        <div key={tx.id} className="exp-tx-item">
+                                          <div className="exp-tx-meta">
+                                            <Text size="xs" fw={600}>{formatDayUk(tx.day)}</Text>
+                                            <Text size="xs" c="dimmed">{tx.accountTitle}</Text>
+                                            <Text size="sm">
+                                              {tx.reference}
+                                              {tx.note ? ` · ${tx.note}` : ''}
+                                            </Text>
+                                          </div>
+                                          <div className="exp-tx-actions">
+                                            <Text fw={600} size="sm" c="red">
+                                              {money(tx.amount, 'UAH')}
+                                            </Text>
+                                            {canPost && tx.canDelete && (
+                                              <ActionIcon
+                                                size="sm"
+                                                variant="subtle"
+                                                color="red"
+                                                aria-label="Сторнувати"
+                                                onClick={() => {
+                                                  setDeleteTxError('')
+                                                  setDeletingTx(tx)
+                                                }}
+                                              >
+                                                <IconRotateClockwise size={14} />
+                                              </ActionIcon>
+                                            )}
+                                          </div>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </td>
+                                </tr>
+                              )}
+                            </Fragment>
+                          )
+                        })}
+                        <tr className="exp-subtotal-row">
+                          <td>Всього власні потреби</td>
+                          <td className="exp-num">{ownerDrawRows.reduce((s, r) => s + r.transactionCount, 0)}</td>
+                          <td className="exp-num">{money(report.ownerDrawTotal, 'UAH')}</td>
+                          <td className="exp-num">{ownerDrawNum > 0 ? '100%' : '—'}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              )}
+
+              <section className="ledger-card exp-grand-card">
+                <div className="exp-grand-line">
+                  <span>Усього витрачено за період (операційні + власні потреби)</span>
+                  <strong>{money(report.grandTotal, 'UAH')}</strong>
+                </div>
+                {planNum > 0 && (
+                  <div className="exp-grand-line">
+                    <span>План операційних витрат</span>
+                    <strong>{money(report.effectivePlan, 'UAH')}</strong>
+                  </div>
+                )}
+                {gpNum != null && (
+                  <>
+                    <div className="exp-grand-line">
+                      <span>Валовий прибуток (В.П.)</span>
+                      <strong>{money(gpNum.toFixed(2), 'UAH')}</strong>
+                    </div>
+                    <div className="exp-grand-line" data-emphasis>
+                      <span>Чистий залишок (В.П. − операційні витрати)</span>
+                      <strong style={{ color: (netResult ?? 0) >= 0 ? '#22643c' : '#b42318' }}>
+                        {money((netResult ?? 0).toFixed(2), 'UAH')}
+                      </strong>
+                    </div>
+                  </>
+                )}
+                {report.planNote && (
+                  <Text size="xs" c="dimmed">
+                    Нотатка: {report.planNote}
+                  </Text>
+                )}
+              </section>
+            </>
+          )}
+        </>
+      )}
+
+      {addingExpense && (
+        <ExpenseEntryModal
+          categories={activeCategories}
+          accounts={accounts}
+          initial={addingExpense}
+          defaultDay={to < todayKyiv() ? to : todayKyiv()}
+          canCreateCategory={canEdit}
+          groupSuggestions={groupSuggestions}
+          onCategoryCreated={() => categoriesQuery.reload()}
+          close={() => setAddingExpense(null)}
+          saved={() => {
+            setAddingExpense(null)
+            reloadAll()
+          }}
+        />
+      )}
+
+      {editingCategory && (
+        <CategoryEditorModal
+          initial={editingCategory === 'new' ? undefined : editingCategory}
+          accounts={accounts}
+          groupSuggestions={groupSuggestions}
+          close={() => setEditingCategory(null)}
+          saved={() => {
+            setEditingCategory(null)
+            reloadAll()
+          }}
+        />
+      )}
+
+      {planModalOpen && report?.month && (
+        <MonthPlanModal
+          month={report.month}
+          initialTarget={report.monthPlanTarget ?? ''}
+          initialGrossProfit={report.grossProfitManual ?? ''}
+          initialNote={report.planNote ?? ''}
+          categoryPlanTotal={report.categoryPlanTotal}
+          close={() => setPlanModalOpen(false)}
+          saved={() => {
+            setPlanModalOpen(false)
+            reportQuery.reload()
+          }}
+        />
+      )}
+
+      <Modal
+        opened={deletingTx !== null}
+        onClose={() => { if (!busyDeleteTx) setDeletingTx(null) }}
+        title="Сторнувати витрату?"
+        size="sm"
+      >
+        <Stack>
+          {deletingTx && (
+            <Text size="sm">
+              Сторнувати витрату «{deletingTx.reference}» на суму <b>{money(deletingTx.amount, 'UAH')}</b> від {formatDayUk(deletingTx.day)}?
+              Кошти повернуться на рахунок «{deletingTx.accountTitle}».
+            </Text>
+          )}
+          {deleteTxError && <Alert color="red">{deleteTxError}</Alert>}
+          <Group justify="end">
+            <Button variant="default" disabled={busyDeleteTx} onClick={() => setDeletingTx(null)}>
+              Скасувати
+            </Button>
+            <Button color="red" loading={busyDeleteTx} onClick={confirmDeleteTx}>
+              Сторнувати
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
+    </Stack>
+  )
+}
+
+function QuickExpenseStrip({
+  categories,
+  accounts,
+  defaultDay,
+  onSaved,
+}: {
+  categories: ExpenseCategoryRow[]
+  accounts: MoneyAccountRow[]
+  defaultDay: string
+  onSaved: () => void
+}) {
+  const [categoryId, setCategoryId] = useState<string | null>(null)
+  const [accountId, setAccountId] = useState<string | null>(accounts.length === 1 ? accounts[0].id : null)
+  const [amount, setAmount] = useState('')
+  const [day, setDay] = useState(defaultDay)
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const selectedCat = categories.find((c) => c.id === categoryId)
+  const effectiveAccountId = accountId ?? selectedCat?.defaultAccountId ?? accounts[0]?.id ?? null
+  const selectedAccount = accounts.find((a) => a.id === effectiveAccountId)
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault()
+    if (busy || !selectedCat || !effectiveAccountId || !amount) return
+    setBusy(true)
+    setError('')
+    try {
+      const result = await save('money-transactions', {
+        id: crypto.randomUUID(),
+        accountId: effectiveAccountId,
+        day,
+        kind: 'expense',
+        amount,
+        category: selectedCat.title,
+        expenseCategoryId: selectedCat.id,
+        reference: selectedCat.title,
+        note: note.trim() || null,
+      })
+      if (!result.response.ok) {
+        setError(problemMessage(result.error, 'Не вдалося провести витрату.'))
+        return
+      }
+      notifySuccess(`Витрату «${selectedCat.title}» проведено.`)
+      setAmount('')
+      setNote('')
+      onSaved()
+    } catch {
+      setError('Немає зв’язку із сервером.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="ledger-card exp-no-print">
+      <form onSubmit={onSubmit}>
+        <div className="exp-quick-form">
+          <Select
+            label="Швидка витрата · Стаття"
+            placeholder="Оберіть статтю"
+            searchable
+            required
+            value={categoryId}
+            onChange={(val) => {
+              setCategoryId(val)
+              const cat = categories.find((c) => c.id === val)
+              if (cat?.defaultAccountId && accounts.some((a) => a.id === cat.defaultAccountId)) {
+                setAccountId(cat.defaultAccountId)
+              }
+            }}
+            data={categories.map((c) => ({
+              value: c.id,
+              label: c.isOwnerDraw ? `${c.title} (власні потреби)` : c.title,
+            }))}
+          />
+          <TextInput
+            label="Сума, грн"
+            type="number"
+            min="0.01"
+            step="0.01"
+            required
+            placeholder={selectedCat && Number(selectedCat.monthlyPlan) > 0 ? selectedCat.monthlyPlan : '0.00'}
+            value={amount}
+            onChange={(e) => setAmount(e.currentTarget.value)}
+          />
+          <Select
+            label="Каса / рахунок"
+            placeholder="Оберіть рахунок"
+            searchable
+            required
+            value={effectiveAccountId}
+            onChange={setAccountId}
+            data={accounts.map((a) => ({ value: a.id, label: `${a.title} · ${money(a.balance, a.currency)}` }))}
+          />
+          <TextInput
+            label="Дата"
+            type="date"
+            required
+            min={selectedAccount?.openingDay}
+            value={day}
+            onChange={(e) => setDay(e.currentTarget.value)}
+          />
+          <TextInput
+            label="Коментар"
+            placeholder="Необов’язково"
+            maxLength={300}
+            value={note}
+            onChange={(e) => setNote(e.currentTarget.value)}
+          />
+          <Button type="submit" radius="xl" loading={busy} disabled={!selectedCat || !effectiveAccountId || !amount}>
+            Провести
+          </Button>
+        </div>
+        {error && (
+          <Alert color="red" mx="md" mb="sm">
+            {error}
+          </Alert>
+        )}
+      </form>
+    </section>
+  )
+}
+
+function CategoryBuilderSection({
+  categories,
+  showArchived,
+  onToggleArchived,
+  canEdit,
+  loading,
+  status,
+  onRetry,
+  onCreate,
+  onEdit,
+  onChanged,
+}: {
+  categories: ExpenseCategoryRow[]
+  showArchived: boolean
+  onToggleArchived: (v: boolean) => void
+  canEdit: boolean
+  loading: boolean
+  status: 'loading' | 'ready' | 'error' | 'forbidden'
+  onRetry: () => void
+  onCreate: () => void
+  onEdit: (c: ExpenseCategoryRow) => void
+  onChanged: () => void
+}) {
+  const [busyId, setBusyId] = useState<string | null>(null)
+  const [error, setError] = useState('')
+
+  const displayed = showArchived ? categories : categories.filter((c) => !c.isArchived)
+  const operating = displayed.filter((c) => !c.isOwnerDraw)
+  const ownerDraw = displayed.filter((c) => c.isOwnerDraw)
+
+  async function moveOrder(list: ExpenseCategoryRow[], index: number, delta: -1 | 1) {
+    const targetIndex = index + delta
+    if (targetIndex < 0 || targetIndex >= list.length) return
+    const current = list[index]
+    const neighbor = list[targetIndex]
+    setBusyId(current.id)
+    setError('')
+    try {
+      const aOrder = neighbor.sortOrder
+      const bOrder = current.sortOrder === neighbor.sortOrder ? current.sortOrder + delta : current.sortOrder
+      await Promise.all([
+        save(
+          'expense-categories/' + current.id,
+          {
+            title: current.title,
+            groupName: current.groupName,
+            isOwnerDraw: current.isOwnerDraw,
+            isRecurring: current.isRecurring,
+            monthlyPlan: current.monthlyPlan,
+            defaultAccountId: current.defaultAccountId,
+            sortOrder: aOrder,
+            isArchived: current.isArchived,
+          },
+          'PUT',
+        ),
+        save(
+          'expense-categories/' + neighbor.id,
+          {
+            title: neighbor.title,
+            groupName: neighbor.groupName,
+            isOwnerDraw: neighbor.isOwnerDraw,
+            isRecurring: neighbor.isRecurring,
+            monthlyPlan: neighbor.monthlyPlan,
+            defaultAccountId: neighbor.defaultAccountId,
+            sortOrder: bOrder,
+            isArchived: neighbor.isArchived,
+          },
+          'PUT',
+        ),
+      ])
+      onChanged()
+    } catch {
+      setError('Не вдалося змінити порядок статей.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function deleteCat(cat: ExpenseCategoryRow) {
+    setBusyId(cat.id)
+    setError('')
+    try {
+      const result = await remove('expense-categories/' + cat.id)
+      if (!result.response.ok) {
+        setError(problemMessage(result.error, 'Не вдалося видалити статтю.'))
+        return
+      }
+      notifySuccess(`Статтю «${cat.title}» видалено.`)
+      onChanged()
+    } catch {
+      setError('Немає зв’язку із сервером.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  if (loading) return <PageState kind={status === 'ready' ? 'empty' : status} onRetry={onRetry} />
+
+  const renderTable = (list: ExpenseCategoryRow[], emptyTitle: string) =>
+    list.length === 0 ? (
+      <PageState
+        kind="empty"
+        title={emptyTitle}
+        action={canEdit ? <Button leftSection={<IconPlus size={15} />} onClick={onCreate}>Додати статтю</Button> : undefined}
+      />
+    ) : (
+      <Grid columns={['Стаття', 'Група', 'Типовий рахунок', 'Місячний план', 'Операцій', ...(canEdit ? ['Дії'] : [])]}>
+        {list.map((cat, idx) => (
+          <Table.Tr key={cat.id} style={cat.isArchived ? { opacity: 0.6 } : undefined}>
+            <Table.Td>
+              <Group gap={6} wrap="wrap">
+                <Text fw={600} size="sm">{cat.title}</Text>
+                {cat.isRecurring && <TableChip tone="document" value="Щомісячна" />}
+                {cat.isArchived && <Badge size="xs" color="gray" variant="light">Архів</Badge>}
+              </Group>
+            </Table.Td>
+            <Table.Td data-label="Група">{cat.groupName}</Table.Td>
+            <Table.Td data-label="Типовий рахунок">{cat.defaultAccountTitle || '—'}</Table.Td>
+            <Table.Td data-label="Місячний план" className="register-money">
+              {Number(cat.monthlyPlan) > 0 ? money(cat.monthlyPlan, 'UAH') : '—'}
+            </Table.Td>
+            <Table.Td data-label="Операцій" className="ledger-number">{cat.transactionCount}</Table.Td>
+            {canEdit && (
+              <Table.Td data-label="Дії">
+                <Group gap={4} wrap="nowrap">
+                  <ActionIcon
+                    size="sm"
+                    variant="subtle"
+                    color="gray"
+                    disabled={idx === 0 || busyId !== null}
+                    aria-label="Вище"
+                    onClick={() => moveOrder(list, idx, -1)}
+                  >
+                    <IconArrowUp size={14} />
+                  </ActionIcon>
+                  <ActionIcon
+                    size="sm"
+                    variant="subtle"
+                    color="gray"
+                    disabled={idx === list.length - 1 || busyId !== null}
+                    aria-label="Нижче"
+                    onClick={() => moveOrder(list, idx, 1)}
+                  >
+                    <IconArrowDown size={14} />
+                  </ActionIcon>
+                  <Button size="compact-xs" variant="default" leftSection={<IconPencil size={13} />} onClick={() => onEdit(cat)}>
+                    Редагувати
+                  </Button>
+                  {cat.transactionCount === 0 && (
+                    <Tooltip label="Видалити порожню статтю">
+                      <ActionIcon
+                        size="sm"
+                        variant="subtle"
+                        color="red"
+                        loading={busyId === cat.id}
+                        aria-label={'Видалити ' + cat.title}
+                        onClick={() => deleteCat(cat)}
+                      >
+                        <IconTrash size={14} />
+                      </ActionIcon>
+                    </Tooltip>
+                  )}
+                </Group>
+              </Table.Td>
+            )}
+          </Table.Tr>
+        ))}
+      </Grid>
+    )
+
+  return (
+    <Stack gap="sm">
+      {error && <Alert color="red">{error}</Alert>}
+      <section className="ledger-card">
+        <header className="ledger-card-head">
+          <h2>
+            <MetricLabel icon={IconReceipt}>Операційні статті витрат</MetricLabel>
+          </h2>
+          <Switch
+            size="xs"
+            label="Показувати архівні"
+            checked={showArchived}
+            onChange={(e) => onToggleArchived(e.currentTarget.checked)}
+          />
+        </header>
+        {renderTable(operating, 'Операційних статей ще немає')}
+      </section>
+      <section className="ledger-card">
+        <header className="ledger-card-head">
+          <h2>
+            <MetricLabel icon={IconUserDollar}>Власні потреби власника</MetricLabel>
+          </h2>
+        </header>
+        {renderTable(ownerDraw, 'Статей власних потреб ще немає')}
+      </section>
+    </Stack>
+  )
+}
+
+function CategoryEditorModal({
+  initial,
+  accounts,
+  groupSuggestions,
+  close,
+  saved,
+}: {
+  initial?: ExpenseCategoryRow
+  accounts: MoneyAccountRow[]
+  groupSuggestions: string[]
+  close: () => void
+  saved: () => void
+}) {
+  const [opened, setOpened] = useState(true)
+  const [done, setDone] = useState(false)
+  const [title, setTitle] = useState(initial?.title ?? '')
+  const [groupName, setGroupName] = useState(initial?.groupName ?? 'Операційні')
+  const [isOwnerDraw, setIsOwnerDraw] = useState(initial?.isOwnerDraw ?? false)
+  const [isRecurring, setIsRecurring] = useState(initial?.isRecurring ?? false)
+  const [monthlyPlan, setMonthlyPlan] = useState(initial?.monthlyPlan ?? '0.00')
+  const [defaultAccountId, setDefaultAccountId] = useState<string | null>(initial?.defaultAccountId ?? null)
+  const [isArchived, setIsArchived] = useState(initial?.isArchived ?? false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault()
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const payload = {
+        title,
+        groupName,
+        isOwnerDraw,
+        isRecurring: isOwnerDraw ? false : isRecurring,
+        monthlyPlan: monthlyPlan.trim() === '' ? '0.00' : monthlyPlan,
+        defaultAccountId,
+        isArchived,
+      }
+      const result = initial
+        ? await save('expense-categories/' + initial.id, payload, 'PUT')
+        : await save('expense-categories', payload, 'POST')
+      if (!result.response.ok) {
+        setError(problemMessage(result.error, 'Не вдалося зберегти статтю витрат.'))
+        return
+      }
+      notifySuccess(initial ? 'Статтю витрат оновлено.' : 'Статтю витрат створено.')
+      setDone(true)
+      setOpened(false)
+    } catch {
+      setError('Немає зв’язку із сервером.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <AppEditorModal
+      opened={opened}
+      onClose={() => { if (!busy) setOpened(false) }}
+      onExitTransitionEnd={done ? saved : close}
+      size="compact"
+      className="ledger-editor"
+      title={<MetricLabel icon={IconReceipt}>{initial ? 'Редагувати статтю витрат' : 'Нова стаття витрат'}</MetricLabel>}
+    >
+      <form onSubmit={onSubmit}>
+        <Stack gap="sm">
+          <TextInput
+            label="Назва статті"
+            placeholder="Наприклад, Оренда приміщення або Зарплата Анна"
+            required
+            maxLength={80}
+            value={title}
+            onChange={(e) => setTitle(e.currentTarget.value)}
+          />
+          <Autocomplete
+            label="Група"
+            placeholder="Оберіть або введіть нову групу"
+            data={groupSuggestions}
+            maxLength={60}
+            value={groupName}
+            onChange={setGroupName}
+          />
+          <Select
+            label="Типова каса або рахунок (підставляється автоматично)"
+            placeholder="Обирати щоразу вручну"
+            clearable
+            searchable
+            value={defaultAccountId}
+            onChange={setDefaultAccountId}
+            data={accounts.map((a) => ({ value: a.id, label: `${a.title} · ${a.organization}` }))}
+          />
+          {!isOwnerDraw && (
+            <TextInput
+              label="Місячний план, грн (необов’язково)"
+              type="number"
+              min="0"
+              step="0.01"
+              value={monthlyPlan}
+              onChange={(e) => setMonthlyPlan(e.currentTarget.value)}
+            />
+          )}
+          <Switch
+            label="Власні потреби (виведення власника)"
+            description="У звіті показується окремо під операційними витратами магазину."
+            checked={isOwnerDraw}
+            onChange={(e) => {
+              const checked = e.currentTarget.checked
+              setIsOwnerDraw(checked)
+              if (checked && groupName === 'Операційні') setGroupName('Власні потреби')
+            }}
+          />
+          {!isOwnerDraw && (
+            <Switch
+              label="Регулярна щомісячна витрата"
+              description="Додається до чеклисту місяця (оренда, зарплати, податки, сервіси)."
+              checked={isRecurring}
+              onChange={(e) => setIsRecurring(e.currentTarget.checked)}
+            />
+          )}
+          {initial && (
+            <Switch
+              label="Перенести до архіву (історія залишиться, нові витрати приховані)"
+              checked={isArchived}
+              onChange={(e) => setIsArchived(e.currentTarget.checked)}
+            />
+          )}
+          {error && <Alert color="red">{error}</Alert>}
+          <Group justify="end">
+            <Button variant="default" disabled={busy} onClick={() => setOpened(false)}>
+              Скасувати
+            </Button>
+            <Button type="submit" loading={busy}>
+              Зберегти
+            </Button>
+          </Group>
+        </Stack>
+      </form>
+    </AppEditorModal>
+  )
+}
+
+function ExpenseEntryModal({
+  categories,
+  accounts,
+  initial,
+  defaultDay,
+  canCreateCategory,
+  groupSuggestions,
+  onCategoryCreated,
+  close,
+  saved,
+}: {
+  categories: ExpenseCategoryRow[]
+  accounts: MoneyAccountRow[]
+  initial: { categoryId?: string; accountId?: string; amount?: string; reference?: string }
+  defaultDay: string
+  canCreateCategory: boolean
+  groupSuggestions: string[]
+  onCategoryCreated: () => void
+  close: () => void
+  saved: () => void
+}) {
+  const [id] = useState(() => crypto.randomUUID())
+  const [categoryId, setCategoryId] = useState<string | null>(initial.categoryId ?? null)
+  const initialCat = categories.find((c) => c.id === initial.categoryId)
+  const [accountId, setAccountId] = useState<string | null>(
+    initial.accountId ?? initialCat?.defaultAccountId ?? accounts[0]?.id ?? null,
+  )
+  const [amount, setAmount] = useState(initial.amount ?? '')
+  const [day, setDay] = useState(defaultDay)
+  const [reference, setReference] = useState(initial.reference ?? '')
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [creatingCat, setCreatingCat] = useState(false)
+
+  const selectedCat = categories.find((c) => c.id === categoryId)
+  const selectedAccount = accounts.find((a) => a.id === accountId)
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault()
+    if (busy || !selectedCat || !accountId) return
+    setBusy(true)
+    setError('')
+    try {
+      const result = await save('money-transactions', {
+        id,
+        accountId,
+        day,
+        kind: 'expense',
+        amount,
+        category: selectedCat.title,
+        expenseCategoryId: selectedCat.id,
+        reference: reference.trim() || selectedCat.title,
+        note: note.trim() || null,
+      })
+      if (!result.response.ok) {
+        setError(problemMessage(result.error, 'Не вдалося провести витрату.'))
+        return
+      }
+      notifySuccess(`Витрату «${selectedCat.title}» проведено.`)
+      saved()
+    } catch {
+      setError('Немає зв’язку із сервером.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <>
+      <Modal opened onClose={() => { if (!busy) close() }} title="Нова витрата" size="md">
+        <form onSubmit={onSubmit}>
+          <Stack gap="sm">
+            <Group align="end" gap="xs" wrap="nowrap">
+              <Select
+                style={{ flex: 1 }}
+                label="Стаття витрат"
+                placeholder="Оберіть статтю"
+                required
+                searchable
+                value={categoryId}
+                onChange={(val) => {
+                  setCategoryId(val)
+                  const cat = categories.find((c) => c.id === val)
+                  if (cat?.defaultAccountId && accounts.some((a) => a.id === cat.defaultAccountId)) {
+                    setAccountId(cat.defaultAccountId)
+                  }
+                }}
+                data={categories.map((c) => ({
+                  value: c.id,
+                  label: c.isOwnerDraw ? `${c.title} (власні потреби)` : c.title,
+                }))}
+              />
+              {canCreateCategory && (
+                <Tooltip label="Додати нову статтю в конструктор">
+                  <ActionIcon
+                    size={36}
+                    variant="default"
+                    aria-label="Нова стаття витрат"
+                    onClick={() => setCreatingCat(true)}
+                  >
+                    <IconPlus size={16} />
+                  </ActionIcon>
+                </Tooltip>
+              )}
+            </Group>
+            <Select
+              label="З якої каси або рахунку"
+              required
+              searchable
+              value={accountId}
+              onChange={setAccountId}
+              data={accounts.map((a) => ({ value: a.id, label: `${a.title} · ${money(a.balance, a.currency)}` }))}
+            />
+            <Group grow>
+              <TextInput
+                label="Сума, грн"
+                type="number"
+                required
+                min="0.01"
+                step="0.01"
+                value={amount}
+                onChange={(e) => setAmount(e.currentTarget.value)}
+              />
+              <TextInput
+                label="Дата"
+                type="date"
+                required
+                min={selectedAccount?.openingDay}
+                value={day}
+                onChange={(e) => setDay(e.currentTarget.value)}
+              />
+            </Group>
+            <TextInput
+              label="Підстава (необов’язково)"
+              placeholder={selectedCat ? selectedCat.title : 'Автоматично з назви статті'}
+              maxLength={150}
+              value={reference}
+              onChange={(e) => setReference(e.currentTarget.value)}
+            />
+            <Textarea
+              label="Коментар (необов’язково)"
+              maxLength={300}
+              autosize
+              minRows={2}
+              value={note}
+              onChange={(e) => setNote(e.currentTarget.value)}
+            />
+            {error && <Alert color="red">{error}</Alert>}
+            <Group justify="end">
+              <Button variant="default" disabled={busy} onClick={close}>
+                Скасувати
+              </Button>
+              <Button type="submit" loading={busy} disabled={!selectedCat || !accountId}>
+                Провести витрату
+              </Button>
+            </Group>
+          </Stack>
+        </form>
+      </Modal>
+      {creatingCat && (
+        <CategoryEditorModal
+          accounts={accounts}
+          groupSuggestions={groupSuggestions}
+          close={() => setCreatingCat(false)}
+          saved={() => {
+            setCreatingCat(false)
+            onCategoryCreated()
+          }}
+        />
+      )}
+    </>
+  )
+}
+
+function MonthPlanModal({
+  month,
+  initialTarget,
+  initialGrossProfit,
+  initialNote,
+  categoryPlanTotal,
+  close,
+  saved,
+}: {
+  month: string
+  initialTarget: string
+  initialGrossProfit: string
+  initialNote: string
+  categoryPlanTotal: string
+  close: () => void
+  saved: () => void
+}) {
+  const [targetAmount, setTargetAmount] = useState(initialTarget)
+  const [grossProfitManual, setGrossProfitManual] = useState(initialGrossProfit)
+  const [note, setNote] = useState(initialNote)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault()
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const result = await save(
+        'expenses/month-plan/' + month,
+        {
+          targetAmount: targetAmount.trim() === '' ? null : targetAmount,
+          grossProfitManual: grossProfitManual.trim() === '' ? null : grossProfitManual,
+          note: note.trim() || null,
+        },
+        'PUT',
+      )
+      if (!result.response.ok) {
+        setError(problemMessage(result.error, 'Не вдалося зберегти план місяця.'))
+        return
+      }
+      notifySuccess(`План і В.П. за ${month} збережено.`)
+      saved()
+    } catch {
+      setError('Немає зв’язку із сервером.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal opened onClose={() => { if (!busy) close() }} title={`План і валовий прибуток · ${month}`} size="md">
+      <form onSubmit={onSubmit}>
+        <Stack gap="sm">
+          <TextInput
+            label="Загальний план витрат на місяць, грн"
+            description={
+              Number(categoryPlanTotal) > 0
+                ? `Якщо залишити порожнім, береться сума планів статей: ${money(categoryPlanTotal, 'UAH')}`
+                : 'Наприклад, 260000'
+            }
+            type="number"
+            min="0"
+            step="0.01"
+            value={targetAmount}
+            onChange={(e) => setTargetAmount(e.currentTarget.value)}
+          />
+          <TextInput
+            label="Валовий прибуток (В.П.) за місяць, грн"
+            description="Використовується для розрахунку чистого залишку (В.П. − операційні витрати)."
+            type="number"
+            min="0"
+            step="0.01"
+            placeholder="Наприклад, 316942.18"
+            value={grossProfitManual}
+            onChange={(e) => setGrossProfitManual(e.currentTarget.value)}
+          />
+          <Textarea
+            label="Нотатка (необов’язково)"
+            maxLength={300}
+            autosize
+            minRows={2}
+            value={note}
+            onChange={(e) => setNote(e.currentTarget.value)}
+          />
+          {error && <Alert color="red">{error}</Alert>}
+          <Group justify="end">
+            <Button variant="default" disabled={busy} onClick={close}>
+              Скасувати
+            </Button>
+            <Button type="submit" loading={busy}>
+              Зберегти
+            </Button>
+          </Group>
+        </Stack>
+      </form>
+    </Modal>
+  )
+}

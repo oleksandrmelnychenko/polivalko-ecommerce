@@ -27,6 +27,7 @@ export const consoleRoutes: readonly ConsoleRoute[] = [
     ['/warehouse/inventory', 'Інвентаризація'], ['/warehouse/product-history', 'Історія товару'],
     ['/finance/payments', 'Оплати й борги'],
     ['/finance/accounts', 'Каси й рахунки'],
+    ['/finance/expenses', 'Витрати'],
     ['/finance/tax-profiles', 'Податкові профілі'],
     ['/finance/tax-income', 'Реєстр податкових доходів'],
     ['/finance/partners', 'Контрагенти'], ['/finance/partners/:id', 'Документи контрагента'],

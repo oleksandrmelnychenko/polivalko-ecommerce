@@ -23,6 +23,7 @@ import {
   IconPackageImport,
   IconPhoto,
   IconPlugConnected,
+  IconReceipt,
   IconReceiptRefund,
   IconSeo,
   IconShieldLock,
@@ -155,6 +156,7 @@ export const NAV_SECTIONS: readonly NavSection[] = [
     prefix: '/finance',
     items: [
       { id: 'accounts', label: 'Каси й рахунки', path: '/finance/accounts', permissionKey: PermissionKeys.Accounting.View, icon: IconBuildingBank },
+      { id: 'expenses', label: 'Витрати', path: '/finance/expenses', permissionKey: PermissionKeys.Accounting.View, icon: IconReceipt },
       {
         id: 'payments',
         label: 'Оплати й борги',
