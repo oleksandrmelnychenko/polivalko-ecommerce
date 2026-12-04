@@ -13,6 +13,7 @@ using PoliValko.Fiscal.Contracts;
 using PoliValko.Fiscal.Features.Settings;
 using PoliValko.Fiscal.Integrations.Checkbox;
 using PoliValko.Infrastructure.Security;
+using PoliValko.Infrastructure.Security.Permissions;
 using PoliValko.Infrastructure.Settings;
 
 namespace PoliValko.IntegrationTests;
@@ -31,9 +32,18 @@ public sealed class PosCheckoutTests(ApiFactory api)
     [Fact]
     public async Task Pos_endpoints_require_accounting_permissions()
     {
-        using var manager = await Staff.ManagerAsync(api);
-        (await manager.GetAsync($"{PosRoot}/context", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await manager.GetAsync($"{PosRoot}/lookup?q=test", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        using var admin = await Staff.AdminAsync(api);
+        using var ordersOnly = await TestRoles.LoginWithPermissionsAsync(api, admin, PermissionKeys.OrdersView);
+        (await ordersOnly.GetAsync($"{PosRoot}/context", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await ordersOnly.GetAsync($"{PosRoot}/lookup?q=test", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+
+        using var viewOnly = await TestRoles.LoginWithPermissionsAsync(api, admin, PermissionKeys.AccountingView);
+        (await viewOnly.GetAsync($"{PosRoot}/context", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        var dummySale = new CreatePosSaleRequest(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), [new PosSaleLineRequest(Guid.NewGuid(), 1m, 10m)], 10m, 0m);
+        (await viewOnly.PostAsJsonAsync($"{PosRoot}/sales", dummySale, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        var dummyRegisterId = Guid.NewGuid();
+        (await viewOnly.PostAsync($"{PosRoot}/shifts/{dummyRegisterId}/open", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await viewOnly.PostAsync($"{PosRoot}/shifts/{dummyRegisterId}/close", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
 
     [Fact]
@@ -162,10 +172,25 @@ public sealed class PosCheckoutTests(ApiFactory api)
             cashResult.FiscalReceipt.FiscalCode.ShouldStartWith("FC-");
             cashResult.FiscalReceipt.ReceiptUrl.ShouldBe($"https://check.checkbox.ua/{cashSaleId}");
 
-            // Idempotent retry returns the same result without duplicating stock or money movements.
+            // Zero-price line is rejected (Checkbox rejects 0.00 UAH lines).
+            var zeroPriceReq = new CreatePosSaleRequest(
+                Guid.NewGuid(),
+                reg1Id,
+                storeId,
+                [new PosSaleLineRequest(product.Id, 1m, 0m)],
+                CashAmount: 0m,
+                CardAmount: 0m,
+                IssueFiscalReceipt: true);
+            (await admin.PostAsJsonAsync($"{PosRoot}/sales", zeroPriceReq, Ct)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+
+            // Idempotent retry returns the same result without duplicating stock or money movements; mismatched retry gets 409 Conflict.
             var cashRetry = await (await admin.PostAsJsonAsync($"{PosRoot}/sales", cashReq, Ct)).ReadAsync<PosSaleResultDto>();
             cashRetry.DocumentId.ShouldBe(cashSaleId);
+            cashRetry.IssueFiscalReceipt.ShouldBeTrue();
             cashRetry.FiscalReceipt!.FiscalCode.ShouldBe(cashResult.FiscalReceipt.FiscalCode);
+
+            var mismatchedRetry = cashReq with { CashAmount = 400m, CardAmount = 100m };
+            (await admin.PostAsJsonAsync($"{PosRoot}/sales", mismatchedRetry, Ct)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
 
             // Verify native document card & invoice operations state.
             var invoiceState = await admin.ReadAsync<InvoiceState>($"{AccountingRoot}/documents/{cashSaleId}/operations");
@@ -219,6 +244,11 @@ public sealed class PosCheckoutTests(ApiFactory api)
             accountsAfter.Single(a => a.Id == fop2Cash.Id).Balance.ShouldBe("200.00");
             accountsAfter.Single(a => a.Id == fop2Bank.Id).Balance.ShouldBe("300.00");
 
+            // Verify FOP 1's shared-warehouse movement history includes FOP 2's sale.
+            var sharedMovements = await admin.ReadAsync<RegisterPage<WarehouseMovement>>(
+                $"{AccountingRoot}/warehouse/{product.Id}/movements?org={fop1OrgId}&store={storeId}");
+            sharedMovements.Items.ShouldContain(m => m.Id == mixedSaleId && m.Change == -2m);
+
             // 10. Graceful Checkbox failure: sale STILL commits, then /fiscalize succeeds once Checkbox recovers.
             checkbox.FailNextSell = true;
             var retrySaleId = Guid.NewGuid();
@@ -233,6 +263,7 @@ public sealed class PosCheckoutTests(ApiFactory api)
 
             var failedFiscalResult = await (await admin.PostAsJsonAsync($"{PosRoot}/sales", retryReq, Ct)).ReadAsync<PosSaleResultDto>();
             failedFiscalResult.DocumentId.ShouldBe(retrySaleId);
+            failedFiscalResult.IssueFiscalReceipt.ShouldBeTrue();
             failedFiscalResult.FiscalReceipt.ShouldBeNull();
             failedFiscalResult.FiscalError.ShouldNotBeNullOrWhiteSpace();
 
@@ -241,6 +272,22 @@ public sealed class PosCheckoutTests(ApiFactory api)
             recoveredResult.FiscalError.ShouldBeNull();
             recoveredResult.FiscalReceipt.ShouldNotBeNull();
             recoveredResult.FiscalReceipt!.FiscalCode.ShouldStartWith("FC-");
+
+            // 11. Deleting payments + unposting FOP 2's shared-warehouse sale restores FOP 1 stock & catalog stock with ZERO phantom stock on FOP 2.
+            var mixedOps = await admin.ReadAsync<InvoiceState>($"{AccountingRoot}/documents/{mixedSaleId}/operations");
+            mixedOps.Payments.Count.ShouldBe(2);
+            foreach (var payment in mixedOps.Payments)
+            {
+                (await admin.DeleteAsync($"{AccountingRoot}/payments/{payment.Id}", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+            }
+
+            (await admin.PostAsync($"{AccountingRoot}/documents/{mixedSaleId}/unpost", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+            var warehouseAfterUnpost = (await admin.ReadAsync<RegisterPage<WarehouseBalance>>($"{AccountingRoot}/warehouse?store={storeId}")).Items
+                .Where(w => w.ProductId == product.Id)
+                .ToList();
+            warehouseAfterUnpost.ShouldHaveSingleItem().OrgId.ShouldBe(fop1OrgId);
+            warehouseAfterUnpost.Single().Quantity.ShouldBe(7m);
+            warehouseAfterUnpost.Single().ShopQuantity.ShouldBe(7m);
 
             // Close shift (Z-report).
             var shiftClosed = await (await admin.PostAsync($"{PosRoot}/shifts/{reg1Id}/close", null, Ct)).ReadAsync<PosShiftStatus>();

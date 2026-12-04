@@ -96,6 +96,7 @@ public sealed record PosSaleResultDto(
     Guid PartnerId,
     string PartnerTitle,
     Guid? RegisterId,
+    bool IssueFiscalReceipt,
     PosFiscalReceiptDto? FiscalReceipt,
     string? FiscalError);
 
@@ -422,9 +423,9 @@ public static class PosEndpoints
         if (req.Lines is not { Count: > 0 and <= 250 } || req.Lines.Any(l =>
             l is null || l.ProductId == Guid.Empty || l.Quantity is <= 0 or > 1_000_000
             || decimal.Round(l.Quantity, 3) != l.Quantity
-            || l.Price is < 0 or > 100_000_000
+            || l.Price is <= 0 or > 100_000_000
             || decimal.Round(l.Price, 2) != l.Price))
-            return ValidationError("lines", "Додайте від 1 до 250 товарів із коректною кількістю та ціною.");
+            return ValidationError("lines", "Додайте від 1 до 250 товарів із коректною кількістю та ціною (більшою за 0).");
         if (req.CashAmount < 0 || decimal.Round(req.CashAmount, 2) != req.CashAmount)
             return ValidationError("cashAmount", "Сума готівки має бути невід’ємною, до копійки.");
         if (req.CardAmount < 0 || decimal.Round(req.CardAmount, 2) != req.CardAmount)
@@ -470,12 +471,26 @@ public static class PosEndpoints
             var existing = await LoadExistingPosSaleAsync(db, req.Id, ct);
             if (existing is not null)
             {
-                if (existing.Total != total || existing.OrgId != orgId || existing.StoreId != req.StoreId)
-                    return Conflict("Продаж із таким ідентифікатором уже проведено з іншими реквізитами.");
                 var storeTitleExisting = await db.Database.SqlQuery<string>(
                     $"SELECT title AS \"Value\" FROM accounting.references WHERE id = {existing.StoreId}").SingleAsync(ct);
+                var existingResult = ToSaleResult(existing, storeTitleExisting);
+                var existingLines = ExtractLineTuplesFromDetails(existing.Details);
+                var requestedLines = req.Lines.Select(l => (l.ProductId, l.Quantity, l.Price)).ToList();
+
+                if (existing.Total != total
+                    || existing.OrgId != orgId
+                    || existing.StoreId != req.StoreId
+                    || existingResult.CashAmount != req.CashAmount
+                    || existingResult.CardAmount != req.CardAmount
+                    || existingResult.RegisterId != register?.Id
+                    || existingResult.IssueFiscalReceipt != req.IssueFiscalReceipt
+                    || !existingLines.SequenceEqual(requestedLines))
+                {
+                    return Conflict("Продаж із таким ідентифікатором уже проведено з іншими реквізитами.");
+                }
+
                 await tx.CommitAsync(ct);
-                return Results.Ok(ToSaleResult(existing, storeTitleExisting));
+                return Results.Ok(existingResult);
             }
 
             var orgTitle = await db.Database.SqlQuery<string>($"""
@@ -638,6 +653,12 @@ public static class PosEndpoints
                 req.StoreId.ToString(),
                 req.Lines.Select(l => new NewLine(l.ProductId, l.Quantity, l.Price)).ToList());
 
+            var stockOrgsMap = warehouseAssignments
+                .SelectMany(kv => kv.Value.Select(item => new KeyValuePair<string, Guid>(item.ProductId.ToString(), kv.Key)))
+                .ToDictionary(kv => kv.Key, kv => kv.Value);
+            var unlinkedDeductionsMap = unlinkedDeductions
+                .ToDictionary(item => item.ProductId.ToString(), item => item.Qty);
+
             var detailsJson = JsonSerializer.Serialize(new
             {
                 origin = "pos",
@@ -652,6 +673,8 @@ public static class PosEndpoints
                     cardAmount = req.CardAmount,
                     issueFiscalReceipt = req.IssueFiscalReceipt,
                     comment = trimmedComment,
+                    stockOrgs = stockOrgsMap.Count > 0 ? stockOrgsMap : null,
+                    unlinkedDeductions = unlinkedDeductionsMap.Count > 0 ? unlinkedDeductionsMap : null,
                 },
             });
 
@@ -669,6 +692,9 @@ public static class PosEndpoints
 
             if (insertedDoc == 0)
                 return Conflict("Продаж із таким ідентифікатором уже існує.");
+
+            // Acquire all product_stock locks upfront in deterministic global order to prevent AB-BA deadlocks across orgs.
+            await reservations.LockAsync(distinctProductIds.OrderBy(x => x).ToArray(), ct);
 
             // Deduct warehouse stock atomically in deterministic order.
             var totalSynced = 0;
@@ -697,9 +723,7 @@ public static class PosEndpoints
 
             if (unlinkedDeductions.Count > 0)
             {
-                var unlinkedIds = unlinkedDeductions.Select(x => x.ProductId).OrderBy(x => x).ToArray();
-                await reservations.LockAsync(unlinkedIds, ct);
-                foreach (var (productId, qty) in unlinkedDeductions)
+                foreach (var (productId, qty) in unlinkedDeductions.OrderBy(x => x.ProductId))
                 {
                     var updated = await db.Database.ExecuteSqlAsync($"""
                         UPDATE catalog.product_stock
@@ -766,6 +790,7 @@ public static class PosEndpoints
                 partner.Id,
                 partner.Title,
                 register?.Id,
+                req.IssueFiscalReceipt,
                 FiscalReceipt: null,
                 FiscalError: null);
         }
@@ -1079,6 +1104,7 @@ public static class PosEndpoints
         decimal cashAmount = 0;
         decimal cardAmount = 0;
         Guid? registerId = null;
+        var issueFiscalReceipt = false;
         PosFiscalReceiptDto? fiscalReceipt = null;
         string? fiscalError = null;
 
@@ -1090,6 +1116,8 @@ public static class PosEndpoints
             if (posEl.TryGetProperty("cardAmount", out var cd) && cd.TryGetDecimal(out var cardVal)) cardAmount = cardVal;
             if (posEl.TryGetProperty("registerId", out var reg) && reg.ValueKind == JsonValueKind.String && Guid.TryParse(reg.GetString(), out var rid))
                 registerId = rid;
+            if (posEl.TryGetProperty("issueFiscalReceipt", out var ifr) && ifr.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                issueFiscalReceipt = ifr.GetBoolean();
         }
 
         if (root.TryGetProperty("fiscalReceipt", out var frEl) && frEl.ValueKind == JsonValueKind.Object)
@@ -1116,8 +1144,29 @@ public static class PosEndpoints
             doc.PartnerId,
             doc.PartnerTitle,
             registerId,
+            issueFiscalReceipt,
             fiscalReceipt,
             fiscalError);
+    }
+
+    private static List<(Guid ProductId, decimal Quantity, decimal Price)> ExtractLineTuplesFromDetails(string detailsJson)
+    {
+        var result = new List<(Guid, decimal, decimal)>();
+        using var parsed = JsonDocument.Parse(detailsJson);
+        if (!parsed.RootElement.TryGetProperty("products", out var productsEl) || productsEl.ValueKind != JsonValueKind.Array)
+            return result;
+
+        foreach (var item in productsEl.EnumerateArray())
+        {
+            if (!item.TryGetProperty("product", out var prodEl)) continue;
+            if (!prodEl.TryGetProperty("id", out var idEl) || idEl.ValueKind != JsonValueKind.String || !Guid.TryParse(idEl.GetString(), out var pid))
+                continue;
+            var qty = item.TryGetProperty("quantity", out var qtyEl) && qtyEl.TryGetDecimal(out var qv) ? qv : 0m;
+            var price = item.TryGetProperty("price", out var priceEl) && priceEl.TryGetDecimal(out var pv) ? pv : 0m;
+            result.Add((pid, qty, price));
+        }
+
+        return result;
     }
 
     private static List<PosReceiptGood> ExtractGoodsFromDetails(string detailsJson)

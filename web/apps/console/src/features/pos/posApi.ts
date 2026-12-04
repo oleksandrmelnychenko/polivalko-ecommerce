@@ -90,6 +90,7 @@ export type PosSaleResult = {
   partnerId: string
   partnerTitle: string
   registerId: string | null
+  issueFiscalReceipt: boolean
   fiscalReceipt: PosFiscalReceipt | null
   fiscalError: string | null
 }

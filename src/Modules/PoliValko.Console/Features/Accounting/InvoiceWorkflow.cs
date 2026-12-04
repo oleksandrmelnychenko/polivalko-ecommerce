@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -398,16 +399,51 @@ internal static class InvoiceWorkflow
         if (hasOffsets) return Conflict("Спочатку сторнуйте взаємозаліки за цим документом.");
         var offer = await RecommendationOfferWorkflow.ForInvoice(id, db, ct);
         var movements = await StockPosting.PostedMovementsAsync(db, id, ct);
+        var posDetailsJson = await db.Database.SqlQuery<string?>(
+            $"SELECT (details->'pos')::text AS \"Value\" FROM accounting.documents WHERE id={id}").SingleOrDefaultAsync(ct);
+        var (posStockOrgs, posUnlinked) = ParsePosReversalMetadata(posDetailsJson);
         var synced = 0;
+
+        var allReversalProducts = movements.Select(m => m.ProductId)
+            .Concat(posUnlinked.Keys)
+            .Distinct()
+            .OrderBy(x => x)
+            .ToArray();
+        if (allReversalProducts.Length > 0)
+        {
+            await reservations.LockAsync(allReversalProducts, ct);
+        }
+
         if (movements.Count > 0)
         {
-            var stores = movements.Select(m => m.StoreId).Distinct().ToArray();
-            var productIds = movements.Select(m => m.ProductId).Distinct().ToArray();
-            var lockConflict = await StockPosting.LockStoresAsync(db, reservations, invoice.OrgId, stores, productIds, null, "", ct);
-            if (lockConflict != null) return Conflict(lockConflict);
-            var (conflict, reversedSynced) = await StockPosting.ReverseAsync(db, id, invoice.OrgId, movements, ct);
-            if (conflict != null) return Conflict(conflict);
-            synced = reversedSynced;
+            var byStockOrg = movements
+                .GroupBy(m => posStockOrgs.GetValueOrDefault(m.ProductId, invoice.OrgId))
+                .OrderBy(g => g.Key)
+                .ToList();
+            foreach (var orgGroup in byStockOrg)
+            {
+                var stores = orgGroup.Select(m => m.StoreId).Distinct().ToArray();
+                var productIds = orgGroup.Select(m => m.ProductId).Distinct().ToArray();
+                var lockConflict = await StockPosting.LockStoresAsync(db, reservations, orgGroup.Key, stores, productIds, null, "", ct);
+                if (lockConflict != null) return Conflict(lockConflict);
+                var (conflict, reversedSynced) = await StockPosting.ReverseAsync(db, id, orgGroup.Key, orgGroup.ToList(), ct);
+                if (conflict != null) return Conflict(conflict);
+                synced += reversedSynced;
+            }
+        }
+        if (posUnlinked.Count > 0)
+        {
+            foreach (var (productId, qty) in posUnlinked.OrderBy(kv => kv.Key))
+            {
+                var restored = await db.Database.ExecuteSqlAsync($"""
+                    UPDATE catalog.product_stock SET quantity=quantity+{qty},updated_at=now()
+                    WHERE product_id={productId} AND warehouse_store_id IS NULL
+                      AND quantity+{qty}<=999999999.999
+                    """, ct);
+                if (restored == 0)
+                    return Conflict("Товар уже прив’язано до складу після проведення касового продажу. Відв’яжіть склад або відкоригуйте залишок вручну.");
+                synced += restored;
+            }
         }
         if (offer != null && offer.Status == "fulfilled")
         {
@@ -546,6 +582,32 @@ internal static class InvoiceWorkflow
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return Results.Ok(id);
+    }
+
+    private static (Dictionary<Guid, Guid> StockOrgs, Dictionary<Guid, decimal> UnlinkedDeductions) ParsePosReversalMetadata(string? posJson)
+    {
+        var stockOrgs = new Dictionary<Guid, Guid>();
+        var unlinked = new Dictionary<Guid, decimal>();
+        if (string.IsNullOrWhiteSpace(posJson)) return (stockOrgs, unlinked);
+        using var doc = JsonDocument.Parse(posJson);
+        var root = doc.RootElement;
+        if (root.TryGetProperty("stockOrgs", out var soEl) && soEl.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var prop in soEl.EnumerateObject())
+            {
+                if (Guid.TryParse(prop.Name, out var pid) && prop.Value.ValueKind == JsonValueKind.String && Guid.TryParse(prop.Value.GetString(), out var oid))
+                    stockOrgs[pid] = oid;
+            }
+        }
+        if (root.TryGetProperty("unlinkedDeductions", out var unEl) && unEl.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var prop in unEl.EnumerateObject())
+            {
+                if (Guid.TryParse(prop.Name, out var pid) && prop.Value.TryGetDecimal(out var qty) && qty > 0)
+                    unlinked[pid] = qty;
+            }
+        }
+        return (stockOrgs, unlinked);
     }
 
     private static IResult Conflict(string detail) => Results.Problem(detail: detail, statusCode: StatusCodes.Status409Conflict);

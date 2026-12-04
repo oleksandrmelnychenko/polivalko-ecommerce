@@ -26,7 +26,7 @@ internal static class ShopStockSource
             UNION ALL SELECT d.id,d.day,CASE WHEN m.is_reversal THEN 'storno' ELSE d.kind END AS kind,d.number,m.delta,m.resulting_quantity,m.recorded_at
             FROM accounting.stock_movements m
             JOIN accounting.documents d ON d.id=m.document_id
-            WHERE d.native_org_id={org} AND m.store_id={store} AND m.product_id={id}
+            WHERE COALESCE((d.details->'pos'->'stockOrgs'->>m.product_id::text)::uuid, d.native_org_id)={org} AND m.store_id={store} AND m.product_id={id}
             UNION ALL SELECT s.order_id,(s.posted_at AT TIME ZONE 'Europe/Kyiv')::date,'order',o.number,-s.quantity,s.balance,s.posted_at
             FROM accounting.order_shipments s LEFT JOIN ordering.orders o ON o.id=s.order_id
             WHERE s.org_id={org} AND s.store_id={store} AND s.product_id={id}

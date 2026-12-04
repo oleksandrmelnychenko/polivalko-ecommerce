@@ -75,6 +75,10 @@ function roundMoney(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100
 }
 
+function roundQty(value: number): number {
+  return Math.round((value + Number.EPSILON) * 1000) / 1000
+}
+
 function formatMoney(value: number): string {
   return new Intl.NumberFormat('uk-UA', {
     minimumFractionDigits: 2,
@@ -272,7 +276,7 @@ export function PosPage() {
       const idx = prev.findIndex((c) => c.productId === item.id)
       if (idx >= 0) {
         const next = [...prev]
-        next[idx] = { ...next[idx], quantity: roundMoney(next[idx].quantity + 1), stock: item.stock }
+        next[idx] = { ...next[idx], quantity: roundQty(next[idx].quantity + 1), stock: item.stock }
         return next
       }
       return [
@@ -338,7 +342,7 @@ export function PosPage() {
   const updateCartQty = (productId: string, nextQty: number) => {
     if (!Number.isFinite(nextQty) || nextQty <= 0) return
     setCart((prev) =>
-      prev.map((item) => (item.productId === productId ? { ...item, quantity: Math.round(nextQty * 1000) / 1000 } : item)),
+      prev.map((item) => (item.productId === productId ? { ...item, quantity: roundQty(nextQty) } : item)),
     )
   }
 
@@ -379,6 +383,7 @@ export function PosPage() {
   const canCheckout =
     canSell &&
     cart.length > 0 &&
+    cart.every((item) => item.price > 0 && item.quantity > 0) &&
     grandTotal > 0 &&
     !!effectiveStoreId &&
     (!issueFiscalReceipt || !!effectiveRegister) &&
@@ -743,7 +748,7 @@ export function PosPage() {
                               onClick={() =>
                                 item.quantity <= 1
                                   ? removeCartItem(item.productId)
-                                  : updateCartQty(item.productId, roundMoney(item.quantity - 1))
+                                  : updateCartQty(item.productId, roundQty(item.quantity - 1))
                               }
                             >
                               <IconMinus size={13} />
@@ -764,7 +769,7 @@ export function PosPage() {
                               size="sm"
                               variant="default"
                               aria-label={`Збільшити кількість ${item.name}`}
-                              onClick={() => updateCartQty(item.productId, roundMoney(item.quantity + 1))}
+                              onClick={() => updateCartQty(item.productId, roundQty(item.quantity + 1))}
                             >
                               <IconPlus size={13} />
                             </ActionIcon>
@@ -773,7 +778,7 @@ export function PosPage() {
                           <NumberInput
                             size="xs"
                             hideControls
-                            min={0}
+                            min={0.01}
                             decimalScale={2}
                             fixedDecimalScale
                             suffix=" ₴"
@@ -1005,7 +1010,8 @@ export function PosPage() {
                       suffix=" ₴"
                       value={cashAmount}
                       onChange={(val) => {
-                        if (typeof val === 'number') setMixedCash(Math.min(grandTotal, Math.max(0, roundMoney(val))))
+                        const num = val === '' ? 0 : typeof val === 'number' ? val : null
+                        if (num !== null) setMixedCash(Math.min(grandTotal, Math.max(0, roundMoney(num))))
                       }}
                     />
                     <NumberInput
@@ -1017,8 +1023,9 @@ export function PosPage() {
                       suffix=" ₴"
                       value={cardAmount}
                       onChange={(val) => {
-                        if (typeof val === 'number') {
-                          const nextCard = Math.min(grandTotal, Math.max(0, roundMoney(val)))
+                        const num = val === '' ? 0 : typeof val === 'number' ? val : null
+                        if (num !== null) {
+                          const nextCard = Math.min(grandTotal, Math.max(0, roundMoney(num)))
                           setMixedCash(roundMoney(Math.max(0, grandTotal - nextCard)))
                         }
                       }}
@@ -1154,10 +1161,12 @@ export function PosPage() {
                   ) : null}
                 </Group>
               </div>
-            ) : completedSale.result.fiscalError ? (
+            ) : completedSale.result.issueFiscalReceipt || completedSale.result.fiscalError ? (
               <Alert color="orange" variant="light" title="Чек Checkbox ще не видано">
                 <Stack gap="xs">
-                  <Text size="xs">{completedSale.result.fiscalError}</Text>
+                  <Text size="xs">
+                    {completedSale.result.fiscalError || 'Фіскальний чек ще не підтверджено в Checkbox. Натисніть «Повторити чек».'}
+                  </Text>
                   <Text size="xs" c="dimmed">
                     Накладна, списання зі складу та оплата в касі вже збережені.
                   </Text>
