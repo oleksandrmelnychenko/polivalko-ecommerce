@@ -1856,6 +1856,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/console/accounting/accounts/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ConsoleListMoneyAccountOptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/console/accounting/unallocated-money": {
         parameters: {
             query?: never;
@@ -2522,6 +2538,125 @@ export interface paths {
         get?: never;
         put: operations["ConsoleReviewTaxIncome"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/pos/context": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Контекст робочого місця касира: ПРРО з касами/рахунками ФОПів, склад за замовчуванням і кінцевий споживач. */
+        get: operations["ConsolePosContext"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/pos/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Швидкий пошук товарів для каси за точним штрихкодом, артикулом або назвою (до 15 позицій). */
+        get: operations["ConsolePosLookup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/pos/sales": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Провести роздрібний продаж: видаткова накладна, атомарне списання складу, зарахування коштів у касу/банк ФОПа та чек Checkbox. */
+        post: operations["ConsolePosCreateSale"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/pos/sales/{id}/fiscalize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Повторити фіскалізацію чека Checkbox для вже проведеного касового продажу. */
+        post: operations["ConsolePosRetryFiscalize"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/pos/shifts/{registerId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Отримати поточний стан касової зміни Checkbox для вибраного ПРРО. */
+        get: operations["ConsolePosGetShift"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/pos/shifts/{registerId}/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Відкрити касову зміну Checkbox для вибраного ПРРО. */
+        post: operations["ConsolePosOpenShift"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/pos/shifts/{registerId}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Закрити касову зміну Checkbox (Z-звіт) для вибраного ПРРО. */
+        post: operations["ConsolePosCloseShift"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5732,6 +5867,30 @@ export interface components {
             /** @default false */
             noCallback: boolean;
         };
+        CreatePosSaleRequest: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            registerId: null | string;
+            /** Format: uuid */
+            storeId: string;
+            lines: components["schemas"]["PosSaleLineRequest"][];
+            /** Format: double */
+            cashAmount: number | string;
+            /** Format: double */
+            cardAmount: number | string;
+            /** @default true */
+            issueFiscalReceipt: boolean;
+            /** Format: uuid */
+            partnerId?: null | string;
+            /** Format: uuid */
+            orgId?: null | string;
+            /** Format: uuid */
+            cashAccountId?: null | string;
+            /** Format: uuid */
+            bankAccountId?: null | string;
+            comment?: null | string;
+        };
         CreateRedirectRequest: {
             fromPath: null | string;
             toPath: null | string;
@@ -6490,6 +6649,19 @@ export interface components {
             /** Format: uuid */
             intoId: null | string;
         };
+        MoneyAccountOptionRow: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            orgId: string;
+            organization: string;
+            title: string;
+            kind: string;
+            currency: string;
+            /** Format: date */
+            openingDay: string;
+            isArchived: boolean;
+        };
         MoneyAccountRow: {
             /** Format: uuid */
             id: string;
@@ -6635,6 +6807,7 @@ export interface components {
             id: string;
             title: string;
             kind: string;
+            category?: null | string;
         };
         NotificationEventsDto: {
             newOrder: boolean;
@@ -7135,6 +7308,109 @@ export interface components {
         };
         PickupSettingsDto: {
             enabled: boolean;
+        };
+        PosContextDto: {
+            registers: components["schemas"]["PosRegisterContextDto"][];
+            stores: components["schemas"]["PosStoreOptionDto"][];
+            /** Format: uuid */
+            defaultStoreId: null | string;
+            defaultStoreTitle: null | string;
+            /** Format: uuid */
+            defaultStockOrgId: null | string;
+            /** Format: uuid */
+            walkInPartnerId: null | string;
+            walkInPartnerTitle: string;
+        };
+        PosFiscalReceiptDto: {
+            providerReceiptId: string;
+            fiscalCode: null | string;
+            receiptUrl: null | string;
+            registerLabel: null | string;
+            fiscalNumber: null | string;
+            isStub: boolean;
+        };
+        PosLookupItemDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            sku: string;
+            barcode: null | string;
+            unit: string;
+            /** Format: double */
+            price: number;
+            /** Format: double */
+            stock: number;
+            imageUrl: null | string;
+            exactMatch: boolean;
+        };
+        PosRegisterContextDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            orgId: null | string;
+            organization: null | string;
+            label: string;
+            isEcommerce: boolean;
+            activeInPos: boolean;
+            enabled: boolean;
+            hasKeys: boolean;
+            fiscalNumber: null | string;
+            /** Format: uuid */
+            cashAccountId: null | string;
+            cashAccountTitle: null | string;
+            /** Format: uuid */
+            bankAccountId: null | string;
+            bankAccountTitle: null | string;
+        };
+        PosSaleLineRequest: {
+            /** Format: uuid */
+            productId: string;
+            /** Format: double */
+            quantity: number | string;
+            /** Format: double */
+            price: number | string;
+        };
+        PosSaleResultDto: {
+            /** Format: uuid */
+            documentId: string;
+            number: string;
+            /** Format: date */
+            day: string;
+            /** Format: double */
+            total: number;
+            /** Format: double */
+            cashAmount: number;
+            /** Format: double */
+            cardAmount: number;
+            /** Format: uuid */
+            orgId: string;
+            organization: string;
+            /** Format: uuid */
+            storeId: string;
+            store: string;
+            /** Format: uuid */
+            partnerId: string;
+            partnerTitle: string;
+            /** Format: uuid */
+            registerId: null | string;
+            issueFiscalReceipt: boolean;
+            fiscalReceipt: null | components["schemas"]["PosFiscalReceiptDto"];
+            fiscalError: null | string;
+        };
+        PosShiftStatus: {
+            /** Format: uuid */
+            registerId: string;
+            status: string;
+            /** Format: uuid */
+            shiftId: null | string;
+            /** Format: date-time */
+            openedAt: null | string;
+            isStub: boolean;
+        };
+        PosStoreOptionDto: {
+            /** Format: uuid */
+            id: string;
+            title: string;
         };
         PostInvoice: {
             revision: string;
@@ -13508,6 +13784,47 @@ export interface operations {
             };
         };
     };
+    ConsoleListMoneyAccountOptions: {
+        parameters: {
+            query?: {
+                org?: string;
+                kind?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoneyAccountOptionRow"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     ConsoleUnallocatedMoney: {
         parameters: {
             query?: {
@@ -15518,6 +15835,378 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsolePosContext: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PosContextDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsolePosLookup: {
+        parameters: {
+            query?: {
+                q?: string;
+                storeId?: string;
+                orgId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PosLookupItemDto"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsolePosCreateSale: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePosSaleRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PosSaleResultDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsolePosRetryFiscalize: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PosSaleResultDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsolePosGetShift: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                registerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PosShiftStatus"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsolePosOpenShift: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                registerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PosShiftStatus"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsolePosCloseShift: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                registerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PosShiftStatus"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };
