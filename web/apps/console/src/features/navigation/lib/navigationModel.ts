@@ -76,6 +76,13 @@ export const NAV_SECTIONS: readonly NavSection[] = [
     prefix: '/sales',
     items: [
       {
+        id: 'pos',
+        label: 'Каса (POS)',
+        path: '/sales/pos',
+        permissionKey: PermissionKeys.Accounting.View,
+        icon: IconReceipt,
+      },
+      {
         id: 'orders',
         label: 'Замовлення',
         path: '/sales/orders',

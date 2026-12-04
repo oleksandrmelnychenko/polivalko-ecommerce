@@ -8,6 +8,7 @@ using PoliValko.Console.Features.Dashboard;
 using PoliValko.Console.Features.Accounting;
 using PoliValko.Console.Features.Integration;
 using PoliValko.Console.Features.Media;
+using PoliValko.Console.Features.Pos;
 using PoliValko.Console.Features.Search;
 using PoliValko.Console.Features.Settings;
 using PoliValko.Console.Features.Summary;
@@ -18,8 +19,11 @@ namespace PoliValko.Console;
 
 public static class ConsoleModule
 {
-    public static void MapConsoleAccountingEndpoints(this RouteGroupBuilder console) =>
+    public static void MapConsoleAccountingEndpoints(this RouteGroupBuilder console)
+    {
         AccountingRegisters.MapAccountingRegisters(console);
+        PosEndpoints.Map(console);
+    }
 
     public static IServiceCollection AddConsoleModule(this IServiceCollection services, IConfiguration configuration)
     {

@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
 using PoliValko.Fiscal.Configuration;
+using PoliValko.Fiscal.Contracts;
 using PoliValko.Fiscal.Features.Settings;
 using PoliValko.Fiscal.Integrations.Providers;
 
@@ -40,13 +41,15 @@ internal sealed class CheckboxFiscalProvider(HttpClient http, IOptions<FiscalOpt
 
     internal sealed record Good(string Code, string Name, long Price);
 
-    internal sealed record GoodLine(Good Good, int Quantity, bool? IsReturn);
+    internal sealed record GoodLine(Good Good, long Quantity, bool? IsReturn);
 
     internal sealed record PaymentLine(string Type, long Value, string? Label);
 
     internal sealed record SellBody(Guid Id, IReadOnlyList<GoodLine> Goods, IReadOnlyList<PaymentLine> Payments, string? Header);
 
     internal sealed record ReceiptState(Guid Id, string Status, string? FiscalCode);
+
+    internal sealed record ShiftStatusResult(string Status, Guid? ShiftId, DateTimeOffset? OpenedAt);
 
     /// <summary>Pause between status polls. Tests replace it so they do not wait.</summary>
     internal Func<TimeSpan, CancellationToken, Task> Pause { get; init; } = (delay, ct) => Task.Delay(delay, ct);
@@ -60,10 +63,89 @@ internal sealed class CheckboxFiscalProvider(HttpClient http, IOptions<FiscalOpt
 
         var body = new SellBody(
             draft.Id,
-            draft.Goods.Select(g => new GoodLine(new Good(g.Code, g.Name, Kopecks(g.UnitPrice)), g.Quantity * 1000, draft.IsReturn ? true : null)).ToList(),
+            draft.Goods.Select(g => new GoodLine(new Good(g.Code, g.Name, Kopecks(g.UnitPrice)), g.Quantity * 1000L, draft.IsReturn ? true : null)).ToList(),
             [new PaymentLine(draft.PaymentType, Kopecks(draft.Amount), draft.PaymentType == "CASHLESS" ? "Картка" : null)],
             $"Замовлення {draft.OrderNumber}");
 
+        return await SendAndPollSellAsync(token, draft.Id, body, ct);
+    }
+
+    public async Task<IssuedReceipt> IssuePosAsync(PosReceiptRequest request, CancellationToken ct)
+    {
+        if (request.Goods.Count == 0)
+            throw new InvalidOperationException("Чек має містити щонайменше одну позицію.");
+        if (request.Payments.Count is 0 or > 2)
+            throw new InvalidOperationException("Чек має містити 1 або 2 рядки оплати.");
+
+        var token = await SignInAsync(ct);
+        await EnsureShiftAsync(token, ct);
+
+        var goods = request.Goods
+            .Select(g => new GoodLine(
+                new Good(g.Code, g.Name, Kopecks(g.UnitPrice)),
+                (long)decimal.Round(g.Quantity * 1000m, 0, MidpointRounding.AwayFromZero),
+                null))
+            .ToList();
+
+        var payments = request.Payments
+            .Select(p => new PaymentLine(
+                p.Type,
+                Kopecks(p.Amount),
+                p.Label ?? (p.Type == "CASHLESS" ? "Картка" : null)))
+            .ToList();
+
+        var body = new SellBody(request.ReceiptId, goods, payments, request.Header);
+        return await SendAndPollSellAsync(token, request.ReceiptId, body, ct);
+    }
+
+    public async Task<ShiftStatusResult> GetShiftStatusAsync(CancellationToken ct)
+    {
+        var token = await SignInAsync(ct);
+        var shift = await CurrentShiftAsync(token, ct);
+        return shift is null
+            ? new ShiftStatusResult("CLOSED", null, null)
+            : new ShiftStatusResult(shift.Status, shift.Id, shift.OpenedAt);
+    }
+
+    public async Task<ShiftStatusResult> OpenShiftAsync(CancellationToken ct)
+    {
+        var token = await SignInAsync(ct);
+        var shift = await EnsureShiftAsync(token, ct);
+        return new ShiftStatusResult(shift?.Status ?? "OPENED", shift?.Id, shift?.OpenedAt);
+    }
+
+    public async Task<ShiftStatusResult> CloseShiftAsync(CancellationToken ct)
+    {
+        var token = await SignInAsync(ct);
+        var shift = await CurrentShiftAsync(token, ct);
+        if (shift is null || shift.Status == "CLOSED")
+        {
+            return new ShiftStatusResult("CLOSED", shift?.Id, shift?.OpenedAt);
+        }
+
+        if (shift.Status is "OPENING" or "CREATED")
+        {
+            shift = await WaitForShiftAsync(token, shift, "OPENED", ct);
+        }
+
+        if (shift.Status == "OPENED")
+        {
+            using (await SendAsync(HttpMethod.Post, "/api/v1/shifts/close", token, new { }, ct, ConflictOrNotFound))
+            {
+            }
+
+            shift = await WaitForShiftAsync(token, shift, "CLOSED", ct);
+        }
+        else if (shift.Status == "CLOSING")
+        {
+            shift = await WaitForShiftAsync(token, shift, "CLOSED", ct);
+        }
+
+        return new ShiftStatusResult(shift.Status, shift.Id, shift.OpenedAt);
+    }
+
+    private async Task<IssuedReceipt> SendAndPollSellAsync(string token, Guid receiptId, SellBody body, CancellationToken ct)
+    {
         // 409: this receipt id is already known to Checkbox (a retry), so only its state is read below.
         // Any other refusal, 400 included, carries Checkbox's own reason and is reported as it is.
         using (var response = await SendAsync(HttpMethod.Post, "/api/v1/receipts/sell", token, body, ct, ConflictOnly))
@@ -72,7 +154,7 @@ internal sealed class CheckboxFiscalProvider(HttpClient http, IOptions<FiscalOpt
 
         for (var attempt = 0; attempt < PollAttempts; attempt++)
         {
-            using var response = await SendAsync(HttpMethod.Get, $"/api/v1/receipts/{draft.Id}", token, null, ct);
+            using var response = await SendAsync(HttpMethod.Get, $"/api/v1/receipts/{receiptId}", token, null, ct);
             var state = await response.Content.ReadFromJsonAsync<ReceiptState>(Json, ct);
             if (state is { Status: "DONE" })
             {
@@ -116,7 +198,7 @@ internal sealed class CheckboxFiscalProvider(HttpClient http, IOptions<FiscalOpt
     private bool IsFresh(Shift shift) =>
         shift.OpenedAt is not { } opened || _clock.GetUtcNow() - opened < MaxShiftAge;
 
-    private async Task EnsureShiftAsync(string token, CancellationToken ct)
+    private async Task<Shift?> EnsureShiftAsync(string token, CancellationToken ct)
     {
         var shift = await CurrentShiftAsync(token, ct);
         if (shift is { Status: "OPENING" or "CREATED" })
@@ -128,7 +210,7 @@ internal sealed class CheckboxFiscalProvider(HttpClient http, IOptions<FiscalOpt
         {
             if (IsFresh(shift))
             {
-                return;
+                return shift;
             }
 
             using (await SendAsync(HttpMethod.Post, "/api/v1/shifts/close", token, new { }, ct, ConflictOrNotFound))
@@ -142,7 +224,7 @@ internal sealed class CheckboxFiscalProvider(HttpClient http, IOptions<FiscalOpt
             await WaitForShiftAsync(token, shift, "CLOSED", ct);
         }
 
-        await OpenShiftAsync(token, ct);
+        return await OpenShiftInternalAsync(token, ct);
     }
 
     /// <summary>The cashier's shift, or null when none is open (Checkbox answers 404).</summary>
@@ -154,7 +236,7 @@ internal sealed class CheckboxFiscalProvider(HttpClient http, IOptions<FiscalOpt
             : null;
     }
 
-    private async Task OpenShiftAsync(string token, CancellationToken ct)
+    private async Task<Shift?> OpenShiftInternalAsync(string token, CancellationToken ct)
     {
         Shift? opened;
         using (var response = await SendAsync(HttpMethod.Post, "/api/v1/shifts", token, new { }, ct, ConflictOnly))
@@ -168,8 +250,10 @@ internal sealed class CheckboxFiscalProvider(HttpClient http, IOptions<FiscalOpt
         opened ??= await CurrentShiftAsync(token, ct);
         if (opened is not null && opened.Status != "OPENED")
         {
-            await WaitForShiftAsync(token, opened, "OPENED", ct);
+            opened = await WaitForShiftAsync(token, opened, "OPENED", ct);
         }
+
+        return opened;
     }
 
     private async Task<Shift> WaitForShiftAsync(string token, Shift shift, string wanted, CancellationToken ct)
