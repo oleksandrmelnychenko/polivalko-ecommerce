@@ -1,5 +1,5 @@
 import { Button, Select } from '@mantine/core'
-import { IconFileImport, IconRefresh } from '@tabler/icons-react'
+import { IconFileImport, IconPlugConnected, IconRefresh } from '@tabler/icons-react'
 import { useCallback, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Can, usePermissions } from '@/features/auth'
@@ -143,6 +143,11 @@ export function IntegrationPage() {
         title="Інтеграції"
         actions={
           <>
+            <Can permission={PermissionKeys.Settings.ManageNavkolo}>
+              <Button component={Link} to="/settings/navkolo" variant="subtle" leftSection={<IconPlugConnected size={16} stroke={1.8} />}>
+                Навколо
+              </Button>
+            </Can>
             <Button variant="default" leftSection={<IconRefresh size={16} stroke={1.8} />} loading={refreshing} onClick={refresh}>
               Оновити
             </Button>
