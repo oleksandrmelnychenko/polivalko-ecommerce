@@ -102,7 +102,7 @@ export function duplicateKey(title: string) {
 
 export function partnerRole(category: string | null | undefined): PartnerRole {
   if (category === 'Постачальники') return 'supplier'
-  return category && /клієнт/iu.test(category) ? 'client' : 'other'
+  return category && /клієнт|покупц/iu.test(category) ? 'client' : 'other'
 }
 
 export const roleOptions: { value: PartnerRole; label: string }[] = [

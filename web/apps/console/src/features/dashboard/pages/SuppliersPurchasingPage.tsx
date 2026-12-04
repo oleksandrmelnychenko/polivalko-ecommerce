@@ -8,6 +8,7 @@ import {
   IconShoppingCart,
   IconSparkles,
   IconTruckDelivery,
+  IconUsers,
 } from '@tabler/icons-react'
 import { useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -148,6 +149,16 @@ function SuppliersWorkspace({ account }: { account: string }) {
         title="Постачальники й закупівлі"
         actions={
           <Group gap="xs" wrap="wrap" className="sup-header-actions">
+            <Button
+              component={Link}
+              to="/finance/partners?role=supplier"
+              size="xs"
+              radius="xl"
+              variant="default"
+              leftSection={<IconUsers size={15} stroke={1.7} />}
+            >
+              Довідник постачальників
+            </Button>
             <SegmentedControl
               size="xs"
               aria-label="Період продажів"
