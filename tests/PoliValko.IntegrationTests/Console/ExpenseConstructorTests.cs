@@ -55,6 +55,12 @@ public sealed class ExpenseConstructorTests(ApiFactory api)
             new CreateMoneyTransactionRequest(uncatTxId, account.Id, new DateOnly(2028, 10, 12), "expense", 500m, null, "Різне", null), ct))
             .EnsureSuccessStatusCode();
 
+        // Post direct off-account cash expense (non-working-capital cash)
+        var directCashId = Guid.NewGuid();
+        (await admin.PostAsJsonAsync(Root + "/expenses/direct",
+            new CreateDirectExpenseRequest(directCashId, new DateOnly(2028, 10, 14), 1_200m, rentCat.Id, Guid.Parse(org.Id), null, "Готівкою власника"), ct))
+            .EnsureSuccessStatusCode();
+
         // Set monthly plan & gross profit
         (await admin.PutAsJsonAsync(Root + "/expenses/month-plan/2028-10",
             new UpsertExpenseMonthPlanRequest(260_000m, 316_942.18m, "Жовтневий план"), ct))
@@ -62,13 +68,15 @@ public sealed class ExpenseConstructorTests(ApiFactory api)
 
         var report = await admin.ReadAsync<ExpenseReportDto>($"{Root}/expenses/report?from=2028-10-01&to=2028-10-31&org={org.Id}");
         report.Month.ShouldBe("2028-10");
-        report.OperatingTotal.ShouldBe("74281.00");
+        report.OperatingTotal.ShouldBe("75481.00");
         report.OwnerDrawTotal.ShouldBe("2336.24");
-        report.GrandTotal.ShouldBe("76617.24");
+        report.GrandTotal.ShouldBe("77817.24");
+        report.AccountExpensesTotal.ShouldBe("76617.24");
+        report.DirectCashTotal.ShouldBe("1200.00");
         report.MonthPlanTarget.ShouldBe("260000.00");
         report.EffectivePlan.ShouldBe("260000.00");
         report.GrossProfitManual.ShouldBe("316942.18");
-        report.Rows.Single(r => r.CategoryId == rentCat.Id).Actual.ShouldBe("73781.00");
+        report.Rows.Single(r => r.CategoryId == rentCat.Id).Actual.ShouldBe("74981.00");
         report.Rows.Single(r => r.CategoryId == ownerCat.Id).Actual.ShouldBe("2336.24");
         report.Rows.Single(r => r.CategoryId is null).Actual.ShouldBe("500.00");
 
@@ -83,7 +91,13 @@ public sealed class ExpenseConstructorTests(ApiFactory api)
 
         var updatedReport = await admin.ReadAsync<ExpenseReportDto>($"{Root}/expenses/report?from=2028-10-01&to=2028-10-31&org={org.Id}");
         updatedReport.Rows.Any(r => r.CategoryId is null).ShouldBeFalse();
-        updatedReport.Rows.Single(r => r.CategoryId == rentCat.Id).Actual.ShouldBe("74281.00");
+        updatedReport.Rows.Single(r => r.CategoryId == rentCat.Id).Actual.ShouldBe("75481.00");
+
+        // Delete direct cash expense cleanly
+        (await admin.DeleteAsync($"{Root}/expenses/direct/{directCashId}", ct)).EnsureSuccessStatusCode();
+        var afterDelete = await admin.ReadAsync<ExpenseReportDto>($"{Root}/expenses/report?from=2028-10-01&to=2028-10-31&org={org.Id}");
+        afterDelete.DirectCashTotal.ShouldBe("0.00");
+        afterDelete.OperatingTotal.ShouldBe("74281.00");
 
         // Used category cannot be deleted, empty category can
         (await admin.DeleteAsync($"{Root}/expense-categories/{rentCat.Id}", ct)).StatusCode.ShouldBe(HttpStatusCode.Conflict);

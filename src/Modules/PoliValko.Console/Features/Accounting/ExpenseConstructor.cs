@@ -38,6 +38,15 @@ public sealed record UpsertExpenseCategoryRequest(
 
 public sealed record AssignExpenseCategoryRequest(Guid? ExpenseCategoryId);
 
+public sealed record CreateDirectExpenseRequest(
+    Guid Id,
+    DateOnly Day,
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] decimal Amount,
+    Guid ExpenseCategoryId,
+    Guid? OrgId,
+    string? Reference,
+    string? Note);
+
 public sealed record UpsertExpenseMonthPlanRequest(
     [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] decimal? TargetAmount,
     [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] decimal? GrossProfitManual,
@@ -46,7 +55,8 @@ public sealed record UpsertExpenseMonthPlanRequest(
 public sealed record ExpenseReportTransactionRow(
     Guid Id,
     DateOnly Day,
-    Guid AccountId,
+    string Source,
+    Guid? AccountId,
     string AccountTitle,
     string Organization,
     string Amount,
@@ -78,6 +88,8 @@ public sealed record ExpenseReportDto(
     string OperatingTotal,
     string OwnerDrawTotal,
     string GrandTotal,
+    string AccountExpensesTotal,
+    string DirectCashTotal,
     string CategoryPlanTotal,
     string? MonthPlanTarget,
     string EffectivePlan,
@@ -89,7 +101,8 @@ public sealed record ExpenseReportDto(
 internal sealed record ExpenseRawTx(
     Guid Id,
     DateOnly Day,
-    Guid AccountId,
+    string Source,
+    Guid? AccountId,
     string AccountTitle,
     string Organization,
     decimal Amount,
@@ -100,11 +113,22 @@ internal sealed record ExpenseRawTx(
     string CreatedBy,
     bool CanDelete);
 
+internal sealed record ExistingDirectExpense(
+    Guid Id,
+    DateOnly Day,
+    decimal Amount,
+    Guid? ExpenseCategoryId,
+    Guid? OrgId,
+    string Reference,
+    string? Note);
+
 internal sealed record ExpenseMonthPlanRow(string Month, decimal? TargetAmount, decimal? GrossProfitManual, string? Note);
 internal sealed record CategoryMeta(Guid Id, string Title, bool IsArchived);
 
 internal static class ExpenseConstructor
 {
+    private const string DirectCashLabel = "Необоротні кошти (поза касами)";
+
     internal static void Map(RouteGroupBuilder group)
     {
         group.MapGet("/expense-categories", ListCategories)
@@ -124,6 +148,18 @@ internal static class ExpenseConstructor
             .Produces<Guid>();
         group.MapPut("/money-transactions/{id:guid}/expense-category", AssignTransactionCategory)
             .WithName("ConsoleAssignExpenseCategory")
+            .RequirePermission(PermissionKeys.AccountingPay)
+            .Produces<Guid>();
+        group.MapPost("/expenses/direct", CreateDirectExpense)
+            .WithName("ConsoleCreateDirectExpense")
+            .RequirePermission(PermissionKeys.AccountingPay)
+            .Produces<Guid>();
+        group.MapDelete("/expenses/direct/{id:guid}", DeleteDirectExpense)
+            .WithName("ConsoleDeleteDirectExpense")
+            .RequirePermission(PermissionKeys.AccountingPost)
+            .Produces<Guid>();
+        group.MapPut("/expenses/direct/{id:guid}/expense-category", AssignDirectExpenseCategory)
+            .WithName("ConsoleAssignDirectExpenseCategory")
             .RequirePermission(PermissionKeys.AccountingPay)
             .Produces<Guid>();
         group.MapGet("/expenses/report", GetReport)
@@ -157,10 +193,14 @@ internal static class ExpenseConstructor
                 c.default_account_id, a.title AS default_account_title,
                 c.sort_order, c.is_archived,
                 (
-                    SELECT count(*)::int FROM accounting.money_transactions t
-                    WHERE t.kind = 'expense'
-                      AND (t.expense_category_id = c.id
-                           OR (t.expense_category_id IS NULL AND lower(coalesce(t.category, '')) = lower(c.title)))
+                    (SELECT count(*)::int FROM accounting.money_transactions t
+                     WHERE t.kind = 'expense'
+                       AND (t.expense_category_id = c.id
+                            OR (t.expense_category_id IS NULL AND lower(coalesce(t.category, '')) = lower(c.title))))
+                    +
+                    (SELECT count(*)::int FROM accounting.direct_expenses d
+                     WHERE d.expense_category_id = c.id
+                        OR (d.expense_category_id IS NULL AND lower(coalesce(d.category, '')) = lower(c.title)))
                 ) AS transaction_count
             FROM accounting.expense_categories c
             LEFT JOIN accounting.money_accounts a ON a.id = c.default_account_id
@@ -282,6 +322,12 @@ internal static class ExpenseConstructor
                   AND (expense_category_id = {id}
                        OR (expense_category_id IS NULL AND lower(coalesce(category, '')) = lower({existing.Title})))
                 """, ct);
+            await db.Database.ExecuteSqlAsync($"""
+                UPDATE accounting.direct_expenses
+                SET category = {title}, expense_category_id = {id}
+                WHERE expense_category_id = {id}
+                   OR (expense_category_id IS NULL AND lower(coalesce(category, '')) = lower({existing.Title}))
+                """, ct);
         }
 
         audit.Record("accounting.expense_category_updated", "ExpenseCategory", id.ToString(),
@@ -302,11 +348,16 @@ internal static class ExpenseConstructor
         if (existing is null) return Results.NotFound();
 
         var linkedCount = await db.Database.SqlQuery<int>($"""
-            SELECT count(*)::int AS "Value"
-            FROM accounting.money_transactions
-            WHERE kind = 'expense'
-              AND (expense_category_id = {id}
-                   OR (expense_category_id IS NULL AND lower(coalesce(category, '')) = lower({existing.Title})))
+            SELECT (
+                (SELECT count(*)::int FROM accounting.money_transactions
+                 WHERE kind = 'expense'
+                   AND (expense_category_id = {id}
+                        OR (expense_category_id IS NULL AND lower(coalesce(category, '')) = lower({existing.Title}))))
+                +
+                (SELECT count(*)::int FROM accounting.direct_expenses
+                 WHERE expense_category_id = {id}
+                    OR (expense_category_id IS NULL AND lower(coalesce(category, '')) = lower({existing.Title})))
+            ) AS "Value"
             """).SingleAsync(ct);
         if (linkedCount > 0)
         {
@@ -350,6 +401,109 @@ internal static class ExpenseConstructor
 
         audit.Record("accounting.money_transaction_categorized", "MoneyTransaction", id.ToString(),
             new { request.ExpenseCategoryId, categoryTitle });
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return Results.Ok(id);
+    }
+
+    private static async Task<IResult> CreateDirectExpense(
+        CreateDirectExpenseRequest request, HttpContext http, PoliValkoDbContext db, IAuditLog audit, CancellationToken ct)
+    {
+        var note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
+        if (request.Id == Guid.Empty || request.Day == default || request.ExpenseCategoryId == Guid.Empty ||
+            request.Amount <= 0 || request.Amount > 100_000_000m || decimal.Round(request.Amount, 2) != request.Amount ||
+            note is { Length: > 300 })
+        {
+            return Results.BadRequest(new { title = "Вкажіть статтю витрат, дату і коректну суму до копійки." });
+        }
+
+        var cat = await db.Database.SqlQuery<CategoryMeta>(
+            $"SELECT id, title, is_archived FROM accounting.expense_categories WHERE id = {request.ExpenseCategoryId}")
+            .SingleOrDefaultAsync(ct);
+        if (cat is null) return Results.NotFound(new { title = "Статтю витрат не знайдено." });
+        if (cat.IsArchived)
+            return Results.Problem(title: "Цю статтю витрат перенесено до архіву.", statusCode: StatusCodes.Status409Conflict);
+
+        if (request.OrgId is { } orgId)
+        {
+            var orgExists = await db.Database.SqlQuery<int>(
+                $"SELECT 1 AS \"Value\" FROM accounting.references WHERE id = {orgId} AND kind = 'organization'")
+                .AnyAsync(ct);
+            if (!orgExists) return Results.BadRequest(new { title = "Обрану організацію (ФОП) не знайдено." });
+        }
+
+        var reference = string.IsNullOrWhiteSpace(request.Reference) ? cat.Title : request.Reference.Trim();
+        if (reference.Length > 150)
+            return Results.BadRequest(new { title = "Підстава не може перевищувати 150 символів." });
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var existing = await db.Database.SqlQuery<ExistingDirectExpense>($"""
+            SELECT id, day, amount, expense_category_id, org_id, reference, note
+            FROM accounting.direct_expenses WHERE id = {request.Id}
+            """).SingleOrDefaultAsync(ct);
+        if (existing is not null)
+        {
+            var same = existing.Day == request.Day && existing.Amount == request.Amount &&
+                       existing.ExpenseCategoryId == request.ExpenseCategoryId &&
+                       existing.OrgId == request.OrgId && existing.Reference == reference && existing.Note == note;
+            return same
+                ? Results.Ok(request.Id)
+                : Results.Problem(title: "Витрату з цим кодом уже зареєстровано з іншими реквізитами.", statusCode: StatusCodes.Status409Conflict);
+        }
+
+        var actor = http.User.StaffName();
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO accounting.direct_expenses
+                (id, day, amount, expense_category_id, category, org_id, payment_source, reference, note, created_by)
+            VALUES
+                ({request.Id}, {request.Day}, {request.Amount}, {cat.Id}, {cat.Title}, {request.OrgId}, 'cash_direct', {reference}, {note}, {actor})
+            """, ct);
+
+        audit.Record("accounting.direct_expense_created", "DirectExpense", request.Id.ToString(),
+            new { request.Day, request.Amount, categoryId = cat.Id, category = cat.Title, request.OrgId, reference });
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return Results.Ok(request.Id);
+    }
+
+    private static async Task<IResult> DeleteDirectExpense(
+        Guid id, HttpContext http, PoliValkoDbContext db, IAuditLog audit, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var deleted = await db.Database.ExecuteSqlAsync($"DELETE FROM accounting.direct_expenses WHERE id = {id}", ct);
+        if (deleted == 0) return Results.NotFound();
+
+        audit.Record("accounting.direct_expense_deleted", "DirectExpense", id.ToString(), new { actor = http.User.StaffName() });
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return Results.Ok(id);
+    }
+
+    private static async Task<IResult> AssignDirectExpenseCategory(
+        Guid id, AssignExpenseCategoryRequest request, HttpContext http, PoliValkoDbContext db, IAuditLog audit, CancellationToken ct)
+    {
+        if (request.ExpenseCategoryId is not { } catId)
+            return Results.BadRequest(new { title = "Оберіть статтю витрат." });
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var exists = await db.Database.SqlQuery<int>(
+            $"SELECT 1 AS \"Value\" FROM accounting.direct_expenses WHERE id = {id} FOR UPDATE")
+            .AnyAsync(ct);
+        if (!exists) return Results.NotFound();
+
+        var cat = await db.Database.SqlQuery<CategoryMeta>(
+            $"SELECT id, title, is_archived FROM accounting.expense_categories WHERE id = {catId}")
+            .SingleOrDefaultAsync(ct);
+        if (cat is null) return Results.BadRequest(new { title = "Обрану статтю витрат не знайдено." });
+
+        await db.Database.ExecuteSqlAsync($"""
+            UPDATE accounting.direct_expenses
+            SET expense_category_id = {cat.Id}, category = {cat.Title}
+            WHERE id = {id}
+            """, ct);
+
+        audit.Record("accounting.direct_expense_categorized", "DirectExpense", id.ToString(),
+            new { expenseCategoryId = cat.Id, categoryTitle = cat.Title });
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return Results.Ok(id);
@@ -399,12 +553,15 @@ internal static class ExpenseConstructor
         DateOnly? to = null,
         Guid? org = null,
         Guid? accountId = null,
+        string? source = null,
         CancellationToken ct = default)
     {
         var today = TodayKyiv();
         var start = from ?? new DateOnly(today.Year, today.Month, 1);
         var end = to ?? new DateOnly(today.Year, today.Month, DateTime.DaysInMonth(today.Year, today.Month));
         if (end < start) return Results.BadRequest(new { title = "Дата завершення не може бути меншою за дату початку." });
+        if (source is not (null or "" or "account" or "direct_cash"))
+            return Results.BadRequest(new { title = "Некоректний фільтр джерела витрат." });
 
         string? singleMonth = start.Day == 1 &&
                               start.Year == end.Year &&
@@ -419,21 +576,49 @@ internal static class ExpenseConstructor
             .ThenBy(c => c.Title)
             .ToListAsync(ct);
 
-        var txs = await db.Database.SqlQuery<ExpenseRawTx>($"""
-            SELECT t.id, t.day, t.account_id, a.title AS account_title, o.title AS organization,
-                abs(t.amount) AS amount, t.reference, t.note, t.category, t.expense_category_id, t.created_by,
-                (t.invoice_payment_id IS NULL AND t.order_id IS NULL AND t.order_payment_id IS NULL AND t.order_refund_id IS NULL
-                 AND NOT EXISTS (SELECT FROM accounting.payout_lines l WHERE l.transaction_id = t.id)) AS can_delete
-            FROM accounting.money_transactions t
-            JOIN accounting.money_accounts a ON a.id = t.account_id
-            JOIN accounting.references o ON o.id = a.org_id
-            WHERE t.kind = 'expense'
-              AND t.day >= {start}
-              AND t.day <= {end}
-              AND ({org}::uuid IS NULL OR a.org_id = {org}::uuid)
-              AND ({accountId}::uuid IS NULL OR t.account_id = {accountId}::uuid)
-            ORDER BY t.day DESC, t.created_at DESC, t.id DESC
-            """).ToListAsync(ct);
+        var includeAccounts = source != "direct_cash";
+        var includeDirect = source != "account" && accountId is null;
+
+        var txs = new List<ExpenseRawTx>();
+        if (includeAccounts)
+        {
+            var accountTxs = await db.Database.SqlQuery<ExpenseRawTx>($"""
+                SELECT t.id, t.day, 'account'::text AS source, t.account_id, a.title AS account_title, o.title AS organization,
+                    abs(t.amount) AS amount, t.reference, t.note, t.category, t.expense_category_id, t.created_by,
+                    (t.invoice_payment_id IS NULL AND t.order_id IS NULL AND t.order_payment_id IS NULL AND t.order_refund_id IS NULL
+                     AND NOT EXISTS (SELECT FROM accounting.payout_lines l WHERE l.transaction_id = t.id)) AS can_delete
+                FROM accounting.money_transactions t
+                JOIN accounting.money_accounts a ON a.id = t.account_id
+                JOIN accounting.references o ON o.id = a.org_id
+                WHERE t.kind = 'expense'
+                  AND t.day >= {start}
+                  AND t.day <= {end}
+                  AND ({org}::uuid IS NULL OR a.org_id = {org}::uuid)
+                  AND ({accountId}::uuid IS NULL OR t.account_id = {accountId}::uuid)
+                ORDER BY t.day DESC, t.created_at DESC, t.id DESC
+                """).ToListAsync(ct);
+            txs.AddRange(accountTxs);
+        }
+
+        if (includeDirect)
+        {
+            var directTxs = await db.Database.SqlQuery<ExpenseRawTx>($"""
+                SELECT d.id, d.day, 'direct_cash'::text AS source, NULL::uuid AS account_id,
+                    {DirectCashLabel}::text AS account_title,
+                    coalesce(o.title, '')::text AS organization,
+                    d.amount, d.reference, d.note, d.category, d.expense_category_id, d.created_by,
+                    true AS can_delete
+                FROM accounting.direct_expenses d
+                LEFT JOIN accounting.references o ON o.id = d.org_id
+                WHERE d.day >= {start}
+                  AND d.day <= {end}
+                  AND ({org}::uuid IS NULL OR d.org_id = {org}::uuid)
+                ORDER BY d.day DESC, d.created_at DESC, d.id DESC
+                """).ToListAsync(ct);
+            txs.AddRange(directTxs);
+        }
+
+        txs.Sort((a, b) => b.Day.CompareTo(a.Day));
 
         var salesRevenue = await db.Database.SqlQuery<decimal>($"""
             SELECT coalesce(sum(CASE WHEN d.kind = 'customerReturn' THEN -d.total ELSE d.total END), 0) AS "Value"
@@ -463,8 +648,14 @@ internal static class ExpenseConstructor
         var buckets = new Dictionary<Guid, List<ExpenseRawTx>>();
         var uncategorized = new List<ExpenseRawTx>();
 
+        decimal accountExpensesTotal = 0m;
+        decimal directCashTotal = 0m;
+
         foreach (var t in txs)
         {
+            if (t.Source == "direct_cash") directCashTotal += t.Amount;
+            else accountExpensesTotal += t.Amount;
+
             Guid? matchedId = null;
             if (t.ExpenseCategoryId is { } cid && byId.ContainsKey(cid))
             {
@@ -524,6 +715,7 @@ internal static class ExpenseConstructor
             var txRows = items.Select(x => new ExpenseReportTransactionRow(
                 x.Id,
                 x.Day,
+                x.Source,
                 x.AccountId,
                 x.AccountTitle,
                 x.Organization,
@@ -578,6 +770,8 @@ internal static class ExpenseConstructor
             Money(operatingTotal),
             Money(ownerDrawTotal),
             Money(operatingTotal + ownerDrawTotal),
+            Money(accountExpensesTotal),
+            Money(directCashTotal),
             Money(categoryPlanTotal),
             monthPlan?.TargetAmount is { } targetVal ? Money(targetVal) : null,
             Money(effectivePlan),

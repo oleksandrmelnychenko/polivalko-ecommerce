@@ -38,7 +38,7 @@ import {
   IconUserDollar,
 } from '@tabler/icons-react'
 import { Fragment, useMemo, useState, type FormEvent } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
 import { problemMessage } from '@/shared/api/problem'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
@@ -70,7 +70,8 @@ export type ExpenseCategoryRow = {
 type ExpenseReportTx = {
   id: string
   day: string
-  accountId: string
+  source: 'account' | 'direct_cash' | string
+  accountId: string | null
   accountTitle: string
   organization: string
   amount: string
@@ -104,6 +105,8 @@ type ExpenseReport = {
   operatingTotal: string
   ownerDrawTotal: string
   grandTotal: string
+  accountExpensesTotal: string
+  directCashTotal: string
   categoryPlanTotal: string
   monthPlanTarget: string | null
   effectivePlan: string
@@ -112,6 +115,9 @@ type ExpenseReport = {
   planNote: string | null
   rows: ExpenseReportRow[]
 }
+
+const DIRECT_CASH = '__direct_cash__'
+const DIRECT_CASH_LABEL = 'Необоротні кошти (поза касами)'
 
 const DEFAULT_GROUPS = [
   'Приміщення',
@@ -212,7 +218,7 @@ export function ExpensesPage() {
   const from = params.get('from') || defRange.from
   const to = params.get('to') || defRange.to
   const org = params.get('org') || ''
-  const accountId = params.get('accountId') || ''
+  const sourceFilter = params.get('sourceFilter') || ''
 
   const [showZero, setShowZero] = useState(false)
   const [showArchivedCats, setShowArchivedCats] = useState(false)
@@ -237,7 +243,8 @@ export function ExpensesPage() {
 
   const reportFilter = new URLSearchParams({ from, to })
   if (org) reportFilter.set('org', org)
-  if (accountId) reportFilter.set('accountId', accountId)
+  if (sourceFilter === DIRECT_CASH) reportFilter.set('source', 'direct_cash')
+  else if (sourceFilter) reportFilter.set('accountId', sourceFilter)
 
   const reportQuery = useRegister<ExpenseReport>('expenses/report?' + reportFilter)
   const categoriesQuery = useRegister<ExpenseCategoryRow[]>('expense-categories?includeArchived=true')
@@ -275,7 +282,10 @@ export function ExpensesPage() {
     setBusyDeleteTx(true)
     setDeleteTxError('')
     try {
-      const result = await remove('money-transactions/' + deletingTx.id)
+      const endpoint = deletingTx.source === 'direct_cash'
+        ? 'expenses/direct/' + deletingTx.id
+        : 'money-transactions/' + deletingTx.id
+      const result = await remove(endpoint)
       if (!result.response.ok) {
         if (result.response.status === 404) {
           notifyInfo('Витрату вже прибрано з журналу.')
@@ -286,7 +296,11 @@ export function ExpensesPage() {
         setDeleteTxError(problemMessage(result.error, 'Не вдалося сторнувати витрату.'))
         return
       }
-      notifySuccess('Витрату сторновано, залишок рахунку оновлено.')
+      notifySuccess(
+        deletingTx.source === 'direct_cash'
+          ? 'Необоротну витрату видалено.'
+          : 'Витрату сторновано, залишок рахунку оновлено.',
+      )
       setDeletingTx(null)
       reloadAll()
     } catch {
@@ -296,10 +310,13 @@ export function ExpensesPage() {
     }
   }
 
-  async function assignCategory(txId: string, expenseCategoryId: string | null) {
-    setAssigningTxId(txId)
+  async function assignCategory(tx: ExpenseReportTx, expenseCategoryId: string | null) {
+    setAssigningTxId(tx.id)
     try {
-      const result = await save('money-transactions/' + txId + '/expense-category', { expenseCategoryId }, 'PUT')
+      const endpoint = tx.source === 'direct_cash'
+        ? 'expenses/direct/' + tx.id + '/expense-category'
+        : 'money-transactions/' + tx.id + '/expense-category'
+      const result = await save(endpoint, { expenseCategoryId }, 'PUT')
       if (result.response.ok) {
         notifySuccess('Статтю витрати оновлено.')
         reloadAll()
@@ -383,7 +400,7 @@ export function ExpensesPage() {
                 Нова стаття
               </Button>
             )}
-            {mode === 'report' && canPay && accounts.length > 0 && (
+            {mode === 'report' && canPay && (
               <Button radius="xl" leftSection={<IconPlus size={16} />} onClick={() => setAddingExpense({})}>
                 Витрата
               </Button>
@@ -466,19 +483,20 @@ export function ExpensesPage() {
                   onChange={(v) => updateParams({ org: v })}
                 />
               )}
-              {accounts.length > 1 && (
-                <Select
-                  size="xs"
-                  label="Каса / рахунок"
-                  placeholder="Усі"
-                  clearable
-                  searchable
-                  w={200}
-                  value={accountId || null}
-                  data={accounts.map((a) => ({ value: a.id, label: a.title }))}
-                  onChange={(v) => updateParams({ accountId: v })}
-                />
-              )}
+              <Select
+                size="xs"
+                label="Джерело оплати"
+                placeholder="Усі (каси, рахунки й необоротні)"
+                clearable
+                searchable
+                w={240}
+                value={sourceFilter || null}
+                data={[
+                  { value: DIRECT_CASH, label: DIRECT_CASH_LABEL },
+                  ...accounts.map((a) => ({ value: a.id, label: a.title })),
+                ]}
+                onChange={(v) => updateParams({ sourceFilter: v })}
+              />
             </div>
           </section>
 
@@ -488,9 +506,13 @@ export function ExpensesPage() {
                 <MetricLabel icon={IconReceipt}>Операційні витрати</MetricLabel>
                 <strong>{money(report.operatingTotal, 'UAH')}</strong>
                 <span className="exp-kpi-sub">
-                  {ownerDrawNum > 0
-                    ? `Разом із власними: ${money(report.grandTotal, 'UAH')}`
-                    : `Період ${formatDayUk(report.from)} — ${formatDayUk(report.to)}`}
+                  {Number(report.directCashTotal) > 0 && Number(report.accountExpensesTotal) > 0
+                    ? `Оборотні: ${money(report.accountExpensesTotal, 'UAH')} · Необоротні: ${money(report.directCashTotal, 'UAH')}`
+                    : Number(report.directCashTotal) > 0
+                      ? 'Усе з необоротних коштів (поза касами)'
+                      : ownerDrawNum > 0
+                        ? `Разом із власними: ${money(report.grandTotal, 'UAH')}`
+                        : `Період ${formatDayUk(report.from)} — ${formatDayUk(report.to)}`}
                 </span>
               </div>
 
@@ -555,20 +577,7 @@ export function ExpensesPage() {
             </div>
           )}
 
-          {canPay && accounts.length === 0 && accountsQuery.status === 'ready' && (
-            <Alert color="blue" variant="light" className="exp-no-print">
-              <Group justify="space-between" align="center" wrap="wrap" gap="xs">
-                <Text size="sm">
-                  Щоб проводити витрати, спочатку додайте хоча б одну касу або банківський рахунок ФОП.
-                </Text>
-                <Button component={Link} to="/finance/accounts" size="compact-xs" variant="default">
-                  Перейти до кас і рахунків
-                </Button>
-              </Group>
-            </Alert>
-          )}
-
-          {canPay && accounts.length > 0 && activeCategories.length > 0 && (
+          {canPay && activeCategories.length > 0 && (
             <QuickExpenseStrip
               categories={activeCategories}
               accounts={accounts}
@@ -606,7 +615,7 @@ export function ExpensesPage() {
                             {planVal > 0 && ` · План ${money(row.monthlyPlan, 'UAH')}`}
                           </small>
                         </div>
-                        {canPay && accounts.length > 0 && (
+                        {canPay && (
                           <Button
                             size="compact-xs"
                             variant={paid ? 'default' : 'filled'}
@@ -614,7 +623,7 @@ export function ExpensesPage() {
                             onClick={() =>
                               setAddingExpense({
                                 categoryId: row.categoryId ?? undefined,
-                                accountId: row.defaultAccountId ?? undefined,
+                                accountId: row.defaultAccountId ?? DIRECT_CASH,
                                 amount: remaining > 0 ? remaining.toFixed(2) : '',
                                 reference: row.title,
                               })
@@ -733,7 +742,7 @@ export function ExpensesPage() {
                                               disabled={assigningTxId === tx.id}
                                               value={row.categoryId}
                                               data={activeCategories.map((c) => ({ value: c.id, label: c.title }))}
-                                              onChange={(val) => val && val !== row.categoryId && assignCategory(tx.id, val)}
+                                              onChange={(val) => val && val !== row.categoryId && assignCategory(tx, val)}
                                             />
                                           )}
                                           <Text fw={600} size="sm" c="red">
@@ -961,14 +970,15 @@ export function ExpensesPage() {
       <Modal
         opened={deletingTx !== null}
         onClose={() => { if (!busyDeleteTx) setDeletingTx(null) }}
-        title="Сторнувати витрату?"
+        title={deletingTx?.source === 'direct_cash' ? 'Видалити необоротну витрату?' : 'Сторнувати витрату?'}
         size="sm"
       >
         <Stack>
           {deletingTx && (
             <Text size="sm">
-              Сторнувати витрату «{deletingTx.reference}» на суму <b>{money(deletingTx.amount, 'UAH')}</b> від {formatDayUk(deletingTx.day)}?
-              Кошти повернуться на рахунок «{deletingTx.accountTitle}».
+              {deletingTx.source === 'direct_cash'
+                ? <>Видалити витрату «{deletingTx.reference}» на суму <b>{money(deletingTx.amount, 'UAH')}</b> від {formatDayUk(deletingTx.day)}?</>
+                : <>Сторнувати витрату «{deletingTx.reference}» на суму <b>{money(deletingTx.amount, 'UAH')}</b> від {formatDayUk(deletingTx.day)}? Кошти повернуться на рахунок «{deletingTx.accountTitle}».</>}
             </Text>
           )}
           {deleteTxError && <Alert color="red">{deleteTxError}</Alert>}
@@ -977,7 +987,7 @@ export function ExpensesPage() {
               Скасувати
             </Button>
             <Button color="red" loading={busyDeleteTx} onClick={confirmDeleteTx}>
-              Сторнувати
+              {deletingTx?.source === 'direct_cash' ? 'Видалити' : 'Сторнувати'}
             </Button>
           </Group>
         </Stack>
@@ -998,7 +1008,7 @@ function QuickExpenseStrip({
   onSaved: () => void
 }) {
   const [categoryId, setCategoryId] = useState<string | null>(null)
-  const [accountId, setAccountId] = useState<string | null>(accounts.length === 1 ? accounts[0].id : null)
+  const [accountId, setAccountId] = useState<string | null>(DIRECT_CASH)
   const [amount, setAmount] = useState('')
   const [day, setDay] = useState(defaultDay)
   const [note, setNote] = useState('')
@@ -1006,26 +1016,37 @@ function QuickExpenseStrip({
   const [error, setError] = useState('')
 
   const selectedCat = categories.find((c) => c.id === categoryId)
-  const effectiveAccountId = accountId ?? selectedCat?.defaultAccountId ?? accounts[0]?.id ?? null
-  const selectedAccount = accounts.find((a) => a.id === effectiveAccountId)
+  const effectiveSource = accountId ?? selectedCat?.defaultAccountId ?? DIRECT_CASH
+  const isDirectCash = effectiveSource === DIRECT_CASH
+  const selectedAccount = isDirectCash ? undefined : accounts.find((a) => a.id === effectiveSource)
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
-    if (busy || !selectedCat || !effectiveAccountId || !amount) return
+    if (busy || !selectedCat || !effectiveSource || !amount) return
     setBusy(true)
     setError('')
     try {
-      const result = await save('money-transactions', {
-        id: crypto.randomUUID(),
-        accountId: effectiveAccountId,
-        day,
-        kind: 'expense',
-        amount,
-        category: selectedCat.title,
-        expenseCategoryId: selectedCat.id,
-        reference: selectedCat.title,
-        note: note.trim() || null,
-      })
+      const result = isDirectCash
+        ? await save('expenses/direct', {
+            id: crypto.randomUUID(),
+            day,
+            amount,
+            expenseCategoryId: selectedCat.id,
+            orgId: null,
+            reference: selectedCat.title,
+            note: note.trim() || null,
+          })
+        : await save('money-transactions', {
+            id: crypto.randomUUID(),
+            accountId: effectiveSource,
+            day,
+            kind: 'expense',
+            amount,
+            category: selectedCat.title,
+            expenseCategoryId: selectedCat.id,
+            reference: selectedCat.title,
+            note: note.trim() || null,
+          })
       if (!result.response.ok) {
         setError(problemMessage(result.error, 'Не вдалося провести витрату.'))
         return
@@ -1074,13 +1095,17 @@ function QuickExpenseStrip({
             onChange={(e) => setAmount(e.currentTarget.value)}
           />
           <Select
-            label="Каса / рахунок"
-            placeholder="Оберіть рахунок"
+            label="Джерело оплати"
+            placeholder="Оберіть джерело"
             searchable
             required
-            value={effectiveAccountId}
+            allowDeselect={false}
+            value={effectiveSource}
             onChange={setAccountId}
-            data={accounts.map((a) => ({ value: a.id, label: `${a.title} · ${money(a.balance, a.currency)}` }))}
+            data={[
+              { value: DIRECT_CASH, label: DIRECT_CASH_LABEL },
+              ...accounts.map((a) => ({ value: a.id, label: `${a.title} · ${money(a.balance, a.currency)}` })),
+            ]}
           />
           <TextInput
             label="Дата"
@@ -1097,7 +1122,7 @@ function QuickExpenseStrip({
             value={note}
             onChange={(e) => setNote(e.currentTarget.value)}
           />
-          <Button type="submit" radius="xl" loading={busy} disabled={!selectedCat || !effectiveAccountId || !amount}>
+          <Button type="submit" radius="xl" loading={busy} disabled={!selectedCat || !effectiveSource || !amount}>
             Провести
           </Button>
         </div>
@@ -1478,7 +1503,7 @@ function ExpenseEntryModal({
   const [categoryId, setCategoryId] = useState<string | null>(initial.categoryId ?? null)
   const initialCat = categories.find((c) => c.id === initial.categoryId)
   const [accountId, setAccountId] = useState<string | null>(
-    initial.accountId ?? initialCat?.defaultAccountId ?? accounts[0]?.id ?? null,
+    initial.accountId ?? initialCat?.defaultAccountId ?? DIRECT_CASH,
   )
   const [amount, setAmount] = useState(initial.amount ?? '')
   const [day, setDay] = useState(defaultDay)
@@ -1489,25 +1514,36 @@ function ExpenseEntryModal({
   const [creatingCat, setCreatingCat] = useState(false)
 
   const selectedCat = categories.find((c) => c.id === categoryId)
-  const selectedAccount = accounts.find((a) => a.id === accountId)
+  const isDirectCash = !accountId || accountId === DIRECT_CASH
+  const selectedAccount = isDirectCash ? undefined : accounts.find((a) => a.id === accountId)
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
-    if (busy || !selectedCat || !accountId) return
+    if (busy || !selectedCat) return
     setBusy(true)
     setError('')
     try {
-      const result = await save('money-transactions', {
-        id,
-        accountId,
-        day,
-        kind: 'expense',
-        amount,
-        category: selectedCat.title,
-        expenseCategoryId: selectedCat.id,
-        reference: reference.trim() || selectedCat.title,
-        note: note.trim() || null,
-      })
+      const result = isDirectCash
+        ? await save('expenses/direct', {
+            id,
+            day,
+            amount,
+            expenseCategoryId: selectedCat.id,
+            orgId: null,
+            reference: reference.trim() || selectedCat.title,
+            note: note.trim() || null,
+          })
+        : await save('money-transactions', {
+            id,
+            accountId,
+            day,
+            kind: 'expense',
+            amount,
+            category: selectedCat.title,
+            expenseCategoryId: selectedCat.id,
+            reference: reference.trim() || selectedCat.title,
+            note: note.trim() || null,
+          })
       if (!result.response.ok) {
         setError(problemMessage(result.error, 'Не вдалося провести витрату.'))
         return
@@ -1560,12 +1596,16 @@ function ExpenseEntryModal({
               )}
             </Group>
             <Select
-              label="З якої каси або рахунку"
+              label="Джерело оплати (каса, рахунок або необоротні)"
               required
               searchable
-              value={accountId}
+              allowDeselect={false}
+              value={accountId ?? DIRECT_CASH}
               onChange={setAccountId}
-              data={accounts.map((a) => ({ value: a.id, label: `${a.title} · ${money(a.balance, a.currency)}` }))}
+              data={[
+                { value: DIRECT_CASH, label: DIRECT_CASH_LABEL },
+                ...accounts.map((a) => ({ value: a.id, label: `${a.title} · ${money(a.balance, a.currency)}` })),
+              ]}
             />
             <Group grow>
               <TextInput
@@ -1606,7 +1646,7 @@ function ExpenseEntryModal({
               <Button variant="default" disabled={busy} onClick={close}>
                 Скасувати
               </Button>
-              <Button type="submit" loading={busy} disabled={!selectedCat || !accountId}>
+              <Button type="submit" loading={busy} disabled={!selectedCat}>
                 Провести витрату
               </Button>
             </Group>
