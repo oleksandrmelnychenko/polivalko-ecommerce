@@ -18,6 +18,8 @@ export type LabelPrintItem = {
 
 type LabelFormatKey =
   | 'blister-25x38'
+  | 'shelf-50x46'
+  | 'shelf-90x50'
   | 'showcase-a6-lg'
   | 'showcase-a6-md'
   | 'a4-3x8'
@@ -31,7 +33,7 @@ type LabelFormatDef = {
   value: LabelFormatKey
   label: string
   group: 'Цінники Poli-Valko (A4)' | 'Поличні A4' | 'Термоетикетки (Xprinter)'
-  kind: 'classic-blister' | 'classic-a6' | 'a4' | 'thermal'
+  kind: 'classic-blister' | 'classic-shelf' | 'classic-a6' | 'a4' | 'thermal'
   widthMm: number
   heightMm: number
   cols?: number
@@ -51,6 +53,26 @@ const FORMAT_OPTIONS: readonly LabelFormatDef[] = [
     heightMm: 38,
     cols: 7,
     rows: 7,
+  },
+  {
+    value: 'shelf-50x46',
+    label: 'Поличний 50×46 мм (A4 · 4×6 = 24 шт)',
+    group: 'Цінники Poli-Valko (A4)',
+    kind: 'classic-shelf',
+    widthMm: 50,
+    heightMm: 46,
+    cols: 4,
+    rows: 6,
+  },
+  {
+    value: 'shelf-90x50',
+    label: 'Широкий поличний 90×50 мм (A4 · 2×5 = 10 шт)',
+    group: 'Цінники Poli-Valko (A4)',
+    kind: 'classic-shelf',
+    widthMm: 90,
+    heightMm: 50,
+    cols: 2,
+    rows: 5,
   },
   {
     value: 'showcase-a6-lg',
@@ -158,7 +180,13 @@ function saveFormat(format: LabelFormatKey) {
 }
 
 function isClassicFormat(formatKey: LabelFormatKey): boolean {
-  return formatKey === 'blister-25x38' || formatKey === 'showcase-a6-lg' || formatKey === 'showcase-a6-md'
+  return (
+    formatKey === 'blister-25x38' ||
+    formatKey === 'shelf-50x46' ||
+    formatKey === 'shelf-90x50' ||
+    formatKey === 'showcase-a6-lg' ||
+    formatKey === 'showcase-a6-md'
+  )
 }
 
 function escapeHtml(value: string): string {
@@ -299,6 +327,182 @@ function buildBlisterHtml(
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+</style>
+</head>
+<body><div class="sheet">${cards}</div></body>
+</html>`
+}
+
+function buildShelfClassicHtml(
+  expanded: LabelPrintItem[],
+  variant: 'shelf-50x46' | 'shelf-90x50',
+  options: { showPrice: boolean; showSku: boolean },
+): string {
+  const is50 = variant === 'shelf-50x46'
+  const pageMargin = is50 ? '4mm' : '5mm'
+  const cols = is50 ? 4 : 2
+  const widthMm = is50 ? 50 : 90
+  const heightMm = is50 ? 46 : 50
+  const sheetWidthMm = cols * widthMm
+  const leftMm = is50 ? 34 : 70
+  const rightMm = is50 ? 16 : 20
+  const nameRowMm = is50 ? 9 : 9.5
+  const priceRowMm = is50 ? 15.5 : 16.5
+  const footRowMm = is50 ? 21.5 : 24
+  const barcodeHeightPx = is50 ? 55 : 60
+  const barcodeHeightMm = is50 ? 18.5 : 20
+
+  const cards = expanded
+    .map((item) => {
+      const code = (item.barcode?.trim() || item.sku.trim()).trim()
+      const svg = code ? renderBarcodeSvg(code, { height: barcodeHeightPx, showText: false }) : ''
+      const nameSize = is50
+        ? item.name.length > 42
+          ? '7.2pt'
+          : '8.2pt'
+        : item.name.length > 65
+          ? '8.5pt'
+          : '9.5pt'
+
+      let priceHtml = ''
+      if (options.showPrice && item.price !== null && Number.isFinite(item.price)) {
+        const formatted = formatClassicPriceNumber(item.price)
+        const numSize = is50
+          ? formatted.digits >= 5
+            ? '13pt'
+            : '15pt'
+          : formatted.digits >= 5
+            ? '14pt'
+            : '16.5pt'
+        const oldHtml = hasValidOldPrice(item)
+          ? `<div class="sh-old">${escapeHtml(formatClassicPriceNumber(item.oldPrice!).text)} грн.</div>`
+          : ''
+        const prefixHtml = is50 ? '<span class="sh-prefix">Ціна: </span>' : ''
+        priceHtml = `${oldHtml}<div class="sh-price-line">${prefixHtml}<span class="sh-num" style="font-size:${numSize}">${escapeHtml(formatted.text)} грн.</span></div>`
+      }
+
+      const skuHtml = options.showSku && item.sku.trim() ? `<div class="sh-sku-text">Код:${escapeHtml(item.sku.trim())}</div>` : ''
+
+      return `<table class="shelf-card" cellspacing="0" cellpadding="0">
+        <colgroup><col style="width:${leftMm}mm" /><col style="width:${rightMm}mm" /></colgroup>
+        <tbody>
+          <tr class="sh-name"><td colspan="2"><div class="sh-name-text" style="font-size:${nameSize}">${escapeHtml(item.name)}</div></td></tr>
+          <tr class="sh-price"><td colspan="2">${priceHtml}</td></tr>
+          <tr class="sh-foot">
+            <td class="sh-barcode"><div class="sh-barcode-wrap">${svg}</div></td>
+            <td class="sh-sku">${skuHtml}</td>
+          </tr>
+        </tbody>
+      </table>`
+    })
+    .join('')
+
+  return `<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8" />
+<title>Цінники Poli-Valko · Поличний ${widthMm}×${heightMm} мм</title>
+<style>
+  @page { size: A4 portrait; margin: ${pageMargin}; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; font-family: 'Onest', Arial, sans-serif; color: #000; background: #fff; }
+  .sheet {
+    display: grid;
+    grid-template-columns: repeat(${cols}, ${widthMm}mm);
+    gap: 0;
+    width: ${sheetWidthMm}mm;
+    margin: 0 auto;
+  }
+  .shelf-card {
+    width: ${widthMm}mm;
+    height: ${heightMm}mm;
+    border-collapse: collapse;
+    table-layout: fixed;
+    border: 0.3mm solid #000;
+    border-radius: 0;
+    background: #fff;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .sh-name td {
+    height: ${nameRowMm}mm;
+    padding: ${is50 ? '0.8mm 1.5mm' : '1mm 2mm'};
+    text-align: center;
+    vertical-align: middle;
+    border-bottom: 0.3mm solid #000;
+    overflow: hidden;
+  }
+  .sh-name-text {
+    font-weight: 700;
+    line-height: ${is50 ? '1.08' : '1.1'};
+    text-align: center;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    word-break: break-word;
+  }
+  .sh-price td {
+    height: ${priceRowMm}mm;
+    padding: ${is50 ? '0.5mm 1.5mm' : '0.5mm 2mm'};
+    text-align: center;
+    vertical-align: middle;
+    border-bottom: 0.3mm solid #000;
+    overflow: hidden;
+  }
+  .sh-old {
+    font-size: ${is50 ? '7.2pt' : '8.2pt'};
+    font-weight: 600;
+    line-height: 1;
+    text-decoration: line-through;
+    color: #333;
+    margin-bottom: 0.6mm;
+  }
+  .sh-price-line {
+    line-height: 1.05;
+    white-space: nowrap;
+  }
+  .sh-prefix {
+    font-size: 8pt;
+    font-weight: 700;
+  }
+  .sh-num {
+    font-weight: 900;
+    letter-spacing: -0.02em;
+  }
+  .sh-foot td {
+    height: ${footRowMm}mm;
+    vertical-align: middle;
+    overflow: hidden;
+  }
+  .sh-barcode {
+    width: ${leftMm}mm;
+    padding: ${is50 ? '1mm 1.5mm' : '1.5mm 4mm'};
+    border-right: 0.3mm solid #000;
+    text-align: center;
+  }
+  .sh-barcode-wrap {
+    height: ${barcodeHeightMm}mm;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .sh-barcode-wrap svg {
+    width: 100%;
+    height: 100%;
+  }
+  .sh-sku {
+    width: ${rightMm}mm;
+    padding: ${is50 ? '0 1mm' : '0 1.5mm'};
+    text-align: center;
+  }
+  .sh-sku-text {
+    font-size: ${is50 ? '8pt' : '8.5pt'};
+    font-weight: 700;
+    line-height: 1.15;
+    word-break: break-word;
   }
 </style>
 </head>
@@ -476,6 +680,10 @@ function buildLabelHtml(
 
   if (formatKey === 'blister-25x38') {
     return buildBlisterHtml(expanded, options)
+  }
+
+  if (formatKey === 'shelf-50x46' || formatKey === 'shelf-90x50') {
+    return buildShelfClassicHtml(expanded, formatKey, options)
   }
 
   if (formatKey === 'showcase-a6-lg' || formatKey === 'showcase-a6-md') {
@@ -712,6 +920,123 @@ function LabelPreview({
           }}
         >
           {showSku && item.sku ? `Код: ${item.sku}` : ''}
+        </div>
+      </div>
+    )
+  }
+
+  if (format === 'shelf-50x46' || format === 'shelf-90x50') {
+    const is50 = format === 'shelf-50x46'
+    const formatted = item.price !== null && Number.isFinite(item.price) ? formatClassicPriceNumber(item.price) : null
+    const showOld = hasValidOldPrice(item)
+    const numFontSize = formatted
+      ? is50
+        ? formatted.digits >= 5
+          ? 18
+          : 21
+        : formatted.digits >= 5
+          ? 20
+          : 23
+      : 20
+
+    return (
+      <div
+        style={{
+          width: is50 ? 200 : 306,
+          height: is50 ? 184 : 170,
+          background: '#fff',
+          color: '#000',
+          border: '1.5px solid #000',
+          display: 'grid',
+          gridTemplateRows: is50 ? '36px 62px 86px' : '32px 56px 82px',
+          fontFamily: "'Onest', Arial, sans-serif",
+        }}
+      >
+        <div
+          style={{
+            borderBottom: '1.5px solid #000',
+            padding: is50 ? '3px 6px' : '4px 8px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            textAlign: 'center',
+            fontSize: is50 ? (item.name.length > 42 ? 10 : 11.5) : item.name.length > 65 ? 11.5 : 13,
+            fontWeight: 700,
+            lineHeight: 1.08,
+            overflow: 'hidden',
+          }}
+        >
+          <span
+            style={{
+              display: '-webkit-box',
+              WebkitLineClamp: 2,
+              WebkitBoxOrient: 'vertical',
+              overflow: 'hidden',
+              wordBreak: 'break-word',
+            }}
+          >
+            {item.name}
+          </span>
+        </div>
+        <div
+          style={{
+            borderBottom: '1.5px solid #000',
+            padding: '2px 6px',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            lineHeight: 1.05,
+          }}
+        >
+          {showPrice && formatted ? (
+            <>
+              {showOld ? (
+                <span style={{ fontSize: is50 ? 10 : 11, fontWeight: 600, textDecoration: 'line-through', color: '#444', marginBottom: 2 }}>
+                  {formatClassicPriceNumber(item.oldPrice!).text} грн.
+                </span>
+              ) : null}
+              <span style={{ whiteSpace: 'nowrap' }}>
+                {is50 ? <span style={{ fontSize: 11.5, fontWeight: 700 }}>Ціна: </span> : null}
+                <strong style={{ fontSize: numFontSize, fontWeight: 900, letterSpacing: '-0.02em' }}>
+                  {formatted.text} грн.
+                </strong>
+              </span>
+            </>
+          ) : null}
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: is50 ? '68% 32%' : '78% 22%', height: '100%' }}>
+          <div
+            style={{
+              borderRight: '1.5px solid #000',
+              padding: is50 ? '4px 6px' : '5px 12px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              overflow: 'hidden',
+            }}
+          >
+            {barcodeNoTextSvg ? (
+              <div style={{ width: '100%', height: is50 ? 68 : 66 }} dangerouslySetInnerHTML={{ __html: barcodeNoTextSvg }} />
+            ) : (
+              <Text size="xs" c="dimmed" ta="center">Штрихкод</Text>
+            )}
+          </div>
+          <div
+            style={{
+              padding: '0 4px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              textAlign: 'center',
+              fontSize: is50 ? 11 : 11.5,
+              fontWeight: 700,
+              lineHeight: 1.15,
+              wordBreak: 'break-word',
+            }}
+          >
+            {showSku && item.sku ? `Код:${item.sku}` : ''}
+          </div>
         </div>
       </div>
     )
