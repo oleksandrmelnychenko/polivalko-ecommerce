@@ -17,11 +17,83 @@ export type PosRegisterContext = {
   cashAccountTitle: string | null
   bankAccountId: string | null
   bankAccountTitle: string | null
+  organizationTaxId: string | null
 }
 
 export type PosStoreOption = {
   id: string
   title: string
+}
+
+export type PosFiscalReceipt = {
+  providerReceiptId: string
+  fiscalCode: string | null
+  receiptUrl: string | null
+  registerLabel: string | null
+  fiscalNumber: string | null
+  isStub: boolean
+}
+
+export type PosReturnLine = {
+  productId: string
+  name: string
+  sku: string
+  quantity: number
+  price: number
+  total: number
+}
+
+export type PosRecentSaleLine = {
+  productId: string
+  name: string
+  sku: string
+  quantity: number
+  returnedQuantity: number
+  remainingQuantity: number
+  price: number
+  listPrice: number
+  total: number
+}
+
+export type PosRecentReturn = {
+  documentId: string
+  number: string
+  day: string
+  createdAt: string | null
+  total: number
+  cashAmount: number
+  cardAmount: number
+  reason: string | null
+  issueFiscalReceipt: boolean
+  fiscalReceipt: PosFiscalReceipt | null
+  fiscalError: string | null
+  lines: PosReturnLine[]
+}
+
+export type PosRecentSale = {
+  documentId: string
+  number: string
+  day: string
+  createdAt: string | null
+  subtotal: number
+  discountPercent: number
+  discountAmount: number
+  total: number
+  cashAmount: number
+  cardAmount: number
+  orgId: string
+  organization: string
+  organizationTaxId: string | null
+  storeId: string
+  store: string
+  partnerTitle: string
+  registerId: string | null
+  issueFiscalReceipt: boolean
+  orderNumber: string | null
+  fiscalReceipt: PosFiscalReceipt | null
+  fiscalError: string | null
+  lines: PosRecentSaleLine[]
+  returns: PosRecentReturn[]
 }
 
 export type PosContext = {
@@ -32,6 +104,7 @@ export type PosContext = {
   defaultStockOrgId: string | null
   walkInPartnerId: string | null
   walkInPartnerTitle: string
+  recentSales: PosRecentSale[]
 }
 
 export type PosLookupItem = {
@@ -65,15 +138,8 @@ export type CreatePosSaleRequest = {
   cashAccountId?: string | null
   bankAccountId?: string | null
   comment?: string | null
-}
-
-export type PosFiscalReceipt = {
-  providerReceiptId: string
-  fiscalCode: string | null
-  receiptUrl: string | null
-  registerLabel: string | null
-  fiscalNumber: string | null
-  isStub: boolean
+  discountPercent?: number
+  orderNumber?: string | null
 }
 
 export type PosSaleResult = {
@@ -93,6 +159,52 @@ export type PosSaleResult = {
   issueFiscalReceipt: boolean
   fiscalReceipt: PosFiscalReceipt | null
   fiscalError: string | null
+  subtotal: number
+  discountPercent: number
+  discountAmount: number
+  organizationTaxId: string | null
+  orderNumber: string | null
+  createdAt: string | null
+  lines: PosReturnLine[] | null
+}
+
+export type PosReturnLineRequest = {
+  productId: string
+  quantity: number
+}
+
+export type CreatePosReturnRequest = {
+  id: string
+  lines: PosReturnLineRequest[]
+  cashAmount: number
+  cardAmount: number
+  issueFiscalReceipt: boolean
+  reason?: string | null
+}
+
+export type PosReturnResult = {
+  documentId: string
+  saleDocumentId: string
+  saleNumber: string
+  number: string
+  day: string
+  total: number
+  cashAmount: number
+  cardAmount: number
+  orgId: string
+  organization: string
+  organizationTaxId: string | null
+  storeId: string
+  store: string
+  partnerId: string
+  partnerTitle: string
+  registerId: string | null
+  issueFiscalReceipt: boolean
+  reason: string | null
+  createdAt: string | null
+  lines: PosReturnLine[]
+  fiscalReceipt: PosFiscalReceipt | null
+  fiscalError: string | null
 }
 
 export type PosShiftStatus = {
@@ -101,6 +213,29 @@ export type PosShiftStatus = {
   shiftId: string | null
   openedAt: string | null
   isStub: boolean
+}
+
+export type PosPickupOrderItem = {
+  productId: string
+  sku: string
+  name: string
+  imageUrl: string | null
+  unitPrice: { value: string; currency: string }
+  quantity: number
+  lineTotal: { value: string; currency: string }
+}
+
+export type PosPickupOrder = {
+  number: string
+  status: string
+  paymentMethod: string
+  paymentStatus: string
+  deliveryMethod: string
+  pickupAddress: string | null
+  customerName: string
+  phone: string
+  total: { value: string; currency: string }
+  items: PosPickupOrderItem[]
 }
 
 type ApiResult<T> = {
@@ -158,6 +293,44 @@ export async function retryPosFiscalize(
   })
   return response.ok
     ? { response, data: (await response.json()) as PosSaleResult }
+    : { response, error: await response.json().catch(() => undefined) }
+}
+
+export async function createPosReturn(
+  headers: CsrfHeaders,
+  saleDocumentId: string,
+  body: CreatePosReturnRequest,
+): Promise<ApiResult<PosReturnResult>> {
+  const response = await apiFetch(`/api/v1/console/pos/sales/${encodeURIComponent(saleDocumentId)}/return`, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  return response.ok
+    ? { response, data: (await response.json()) as PosReturnResult }
+    : { response, error: await response.json().catch(() => undefined) }
+}
+
+export async function retryPosReturnFiscalize(
+  headers: CsrfHeaders,
+  returnDocumentId: string,
+): Promise<ApiResult<PosReturnResult>> {
+  const response = await apiFetch(`/api/v1/console/pos/returns/${encodeURIComponent(returnDocumentId)}/fiscalize`, {
+    method: 'POST',
+    headers: { ...headers },
+  })
+  return response.ok
+    ? { response, data: (await response.json()) as PosReturnResult }
+    : { response, error: await response.json().catch(() => undefined) }
+}
+
+export async function getPosPickupOrder(orderNumber: string, signal?: AbortSignal): Promise<ApiResult<PosPickupOrder>> {
+  const response = await apiFetch(`/api/v1/console/orders/${encodeURIComponent(orderNumber)}`, {
+    cache: 'no-store',
+    signal,
+  })
+  return response.ok
+    ? { response, data: (await response.json()) as PosPickupOrder }
     : { response, error: await response.json().catch(() => undefined) }
 }
 

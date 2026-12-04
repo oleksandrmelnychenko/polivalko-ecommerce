@@ -52,7 +52,7 @@ internal sealed class FiscalPosService(
 
     public async Task<PosReceiptResult> IssuePosReceiptAsync(Guid registerId, PosReceiptRequest request, CancellationToken ct)
     {
-        var (register, keys, useStub) = await ResolveAsync(registerId, ct);
+        var (_, keys, useStub) = await ResolveAsync(registerId, ct);
         if (useStub)
         {
             var suffix = request.ReceiptId.ToString("N")[..10].ToUpperInvariant();
@@ -60,6 +60,19 @@ internal sealed class FiscalPosService(
         }
 
         var issued = await CreateProvider(keys!).IssuePosAsync(request, ct);
+        return new PosReceiptResult(issued.ProviderReceiptId, issued.FiscalCode, issued.Url, IsStub: false);
+    }
+
+    public async Task<PosReceiptResult> IssueReturnReceiptAsync(Guid registerId, PosReceiptRequest request, CancellationToken ct)
+    {
+        var (_, keys, useStub) = await ResolveAsync(registerId, ct);
+        if (useStub)
+        {
+            var suffix = request.ReceiptId.ToString("N")[..10].ToUpperInvariant();
+            return new PosReceiptResult($"stub-ret-{request.ReceiptId:N}", $"TEST-RET-{suffix}", null, IsStub: true);
+        }
+
+        var issued = await CreateProvider(keys!).IssuePosReturnAsync(request, ct);
         return new PosReceiptResult(issued.ProviderReceiptId, issued.FiscalCode, issued.Url, IsStub: false);
     }
 

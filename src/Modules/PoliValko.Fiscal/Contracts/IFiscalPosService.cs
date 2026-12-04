@@ -47,6 +47,8 @@ public interface IFiscalPosService
 
     Task<PosReceiptResult> IssuePosReceiptAsync(Guid registerId, PosReceiptRequest request, CancellationToken ct);
 
+    Task<PosReceiptResult> IssueReturnReceiptAsync(Guid registerId, PosReceiptRequest request, CancellationToken ct);
+
     Task<PosShiftStatus> GetShiftStatusAsync(Guid registerId, CancellationToken ct);
 
     Task<PosShiftStatus> OpenShiftAsync(Guid registerId, CancellationToken ct);

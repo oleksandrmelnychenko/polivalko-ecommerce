@@ -70,7 +70,13 @@ internal sealed class CheckboxFiscalProvider(HttpClient http, IOptions<FiscalOpt
         return await SendAndPollSellAsync(token, draft.Id, body, ct);
     }
 
-    public async Task<IssuedReceipt> IssuePosAsync(PosReceiptRequest request, CancellationToken ct)
+    public Task<IssuedReceipt> IssuePosAsync(PosReceiptRequest request, CancellationToken ct) =>
+        IssuePosCoreAsync(request, isReturn: false, ct);
+
+    public Task<IssuedReceipt> IssuePosReturnAsync(PosReceiptRequest request, CancellationToken ct) =>
+        IssuePosCoreAsync(request, isReturn: true, ct);
+
+    private async Task<IssuedReceipt> IssuePosCoreAsync(PosReceiptRequest request, bool isReturn, CancellationToken ct)
     {
         if (request.Goods.Count == 0)
             throw new InvalidOperationException("Чек має містити щонайменше одну позицію.");
@@ -84,7 +90,7 @@ internal sealed class CheckboxFiscalProvider(HttpClient http, IOptions<FiscalOpt
             .Select(g => new GoodLine(
                 new Good(g.Code, g.Name, Kopecks(g.UnitPrice)),
                 (long)decimal.Round(g.Quantity * 1000m, 0, MidpointRounding.AwayFromZero),
-                null))
+                isReturn ? true : null))
             .ToList();
 
         var payments = request.Payments
