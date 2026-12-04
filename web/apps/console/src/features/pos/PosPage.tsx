@@ -477,6 +477,11 @@ export function PosPage() {
   const [pickupError, setPickupError] = useState('')
   const [pickupLoading, setPickupLoading] = useState(false)
   const loadedOrderRef = useRef<string>('')
+  const activePickupControllerRef = useRef<AbortController | null>(null)
+  const pickupLookupContextRef = useRef<{ storeId: string | null; orgId: string | null }>({
+    storeId: null,
+    orgId: null,
+  })
 
   const [completedSale, setCompletedSale] = useState<{ result: PosSaleResult; changeDue: number } | null>(null)
   const [retryingFiscal, setRetryingFiscal] = useState(false)
@@ -562,13 +567,20 @@ export function PosPage() {
     }
   }, [activeShiftRegisterId, shiftReloadNonce])
 
+  useEffect(() => {
+    pickupLookupContextRef.current = {
+      storeId: effectiveStoreId,
+      orgId: effectiveRegister?.orgId ?? null,
+    }
+  }, [effectiveStoreId, effectiveRegister?.orgId])
+
   // Load online pickup order when ?orderId= is present.
   useEffect(() => {
     if (!orderIdParam || contextQuery.status !== 'ready') return
     if (loadedOrderRef.current === orderIdParam) return
-    loadedOrderRef.current = orderIdParam
 
     const controller = new AbortController()
+    activePickupControllerRef.current = controller
     let cancelled = false
 
     const loadPickup = async () => {
@@ -577,6 +589,7 @@ export function PosPage() {
       try {
         const res = await getPosPickupOrder(orderIdParam, controller.signal)
         if (cancelled) return
+        loadedOrderRef.current = orderIdParam
         if (!res.data) {
           const msg =
             res.response.status === 403
@@ -613,16 +626,12 @@ export function PosPage() {
         setCart(baseItems)
 
         // Enrich barcode/unit/live stock in background without overwriting order price/quantity.
+        const { storeId: lookupStoreId, orgId: lookupOrgId } = pickupLookupContextRef.current
         const enrichedEntries = await Promise.all(
           order.items.map(async (item) => {
             if (!item.sku) return null
             try {
-              const lookup = await lookupPosProducts(
-                item.sku,
-                effectiveStoreId,
-                effectiveRegister?.orgId ?? null,
-                controller.signal,
-              )
+              const lookup = await lookupPosProducts(item.sku, lookupStoreId, lookupOrgId, controller.signal)
               const match = lookup.data?.find((x) => x.id === item.productId)
               return match ? ([item.productId, match] as const) : null
             } catch {
@@ -655,7 +664,10 @@ export function PosPage() {
           setPickupError(`Не вдалося завантажити замовлення #${orderIdParam}.`)
         }
       } finally {
-        if (!cancelled) setPickupLoading(false)
+        if (activePickupControllerRef.current === controller) {
+          activePickupControllerRef.current = null
+          setPickupLoading(false)
+        }
       }
     }
 
@@ -664,11 +676,14 @@ export function PosPage() {
       cancelled = true
       controller.abort()
     }
-  }, [orderIdParam, contextQuery.status, effectiveStoreId, effectiveRegister?.orgId])
+  }, [orderIdParam, contextQuery.status])
 
   const clearPickupOrder = useCallback(
     (clearCartToo = false) => {
+      activePickupControllerRef.current?.abort()
+      activePickupControllerRef.current = null
       loadedOrderRef.current = ''
+      setPickupLoading(false)
       setPickupOrder(null)
       setPickupError('')
       if (clearCartToo) setCart([])
@@ -1352,7 +1367,7 @@ export function PosPage() {
         <div className="pos-workspace">
           {/* Left column: Pickup Banner + Scanner + Cart + Recent Sales */}
           <div className="pos-left-col">
-            {pickupLoading ? (
+            {pickupLoading && orderIdParam ? (
               <Alert color="blue" variant="light" p="xs">
                 <Text size="xs">Завантаження замовлення #{orderIdParam} для самовивозу…</Text>
               </Alert>
