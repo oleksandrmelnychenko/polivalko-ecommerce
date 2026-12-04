@@ -67,3 +67,22 @@ test('matches query-scoped partner nav items accurately', () => {
   assert.equal(accounts?.section.id, 'finance')
   assert.equal(accounts?.item?.id, 'accounts')
 })
+
+test('renames storefront customers to Покупці сайту and removes legacy navkolo from settings sidebar', () => {
+  const sales = NAV_SECTIONS.find((s) => s.id === 'sales')
+  assert.ok(sales)
+  const customers = sales.items.find((i) => i.path === '/sales/customers')
+  assert.equal(customers?.label, 'Покупці сайту')
+
+  const settings = NAV_SECTIONS.find((s) => s.id === 'settings')
+  assert.ok(settings)
+  assert.equal(settings.items.some((i) => i.id === 'navkolo' || i.path === '/settings/navkolo'), false)
+  assert.deepEqual(
+    settings.items.map((i) => i.id),
+    ['shop', 'delivery', 'payments', 'notifications'],
+  )
+
+  const directNavkolo = findActive(NAV_SECTIONS, '/settings/navkolo', '')
+  assert.equal(directNavkolo?.section.id, 'settings')
+  assert.equal(directNavkolo?.item, null)
+})

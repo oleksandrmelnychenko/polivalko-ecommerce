@@ -10,9 +10,13 @@
 
   html:has(.order-page) .mantine-AppShell-header,
   html:has(.order-page) .console-sidebar,
+  html:has(.order-page) .console-page-title-row,
   html:has(.order-page) .console-page-toolbar,
   html:has(.order-page) .mantine-Notifications-root,
-  html:has(.order-page) .order-no-print {
+  html:has(.order-page) .order-no-print,
+  .order-page .order-card-aside .mantine-Button-root,
+  .order-page .order-buyer-copy,
+  .order-page .order-buyer-account {
     display: none !important;
   }
 

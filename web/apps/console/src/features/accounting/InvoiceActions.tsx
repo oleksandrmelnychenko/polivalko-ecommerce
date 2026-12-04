@@ -1,5 +1,5 @@
 import { Alert, Button, Checkbox, Group, Modal, Select, Stack, Table, Text, TextInput, Title } from '@mantine/core'
-import { IconRotateClockwise, IconTrash } from '@tabler/icons-react'
+import { IconPackageImport, IconRotateClockwise, IconTrash } from '@tabler/icons-react'
 import { useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import type { components } from '@polivalko/shared/api/schema'
@@ -20,6 +20,12 @@ import { SupplierPaperForm } from './SupplierPaperForm'
 
 const amount = (value: string) => money(value, 'UAH')
 const qtyFmt = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 3 })
+const STOCK_SHORTAGE_RE = /недостатньо|бракує|залишк/iu
+const OPENING_BALANCE_RE = /початковому залишку/iu
+const isStockShortageError = (status: number, message: string) =>
+  (status === 409 || /недостатньо/iu.test(message))
+  && STOCK_SHORTAGE_RE.test(message)
+  && !OPENING_BALANCE_RE.test(message)
 type ImpactLine = components['schemas']['InvoiceState']['stock'][number] & {
   reservedQuantity?: number | null
   firstMovement?: boolean
@@ -71,15 +77,19 @@ export function InvoiceActions({
     updateAction(next)
     onDialogChange(next !== null || reversingPayment !== null)
     setError('')
+    setStockShortageError(false)
   }
   function openReversePayment(payment: PaymentItem | null) {
     setReversingPayment(payment)
     onDialogChange(action !== null || payment !== null)
     setError('')
+    setStockShortageError(false)
   }
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [stockShortageError, setStockShortageError] = useState(false)
   const { can } = usePermissions()
+  const canEditAccounting = can(PermissionKeys.Accounting.Edit)
   const canLinkShop = can(PermissionKeys.Catalog.RunImport)
   const [linkUnlinkedToShop, setLinkUnlinkedToShop] = useState(true)
   if (!query.data) return <PageState kind={query.status === 'ready' ? 'empty' : query.status} onRetry={query.reload} />
@@ -112,6 +122,7 @@ export function InvoiceActions({
       setReversingPayment(null)
       onDialogChange(false)
       setError('')
+      setStockShortageError(false)
     }
   }
   function reloadOperations() {
@@ -123,6 +134,7 @@ export function InvoiceActions({
     if (busy) return
     setBusy(true)
     setError('')
+    setStockShortageError(false)
     try {
       const result = await save((path === 'post' ? operationUrl : url) + '/' + path, body)
       if (!result.response.ok) {
@@ -133,7 +145,9 @@ export function InvoiceActions({
           setDuplicate({ ...conflict, revision: state.revision })
         } else {
           setDuplicate(null)
-          setError(problemMessage(result.error, 'Не вдалося зберегти операцію.'))
+          const msg = problemMessage(result.error, 'Не вдалося зберегти операцію.')
+          setError(msg)
+          setStockShortageError(path === 'post' && !purchase && !isReturn && isStockShortageError(result.response.status, msg))
         }
         setHanded(false)
         reloadOperations()
@@ -428,7 +442,27 @@ export function InvoiceActions({
               </Alert>
             )
           )}
-          {negative && <Alert color="orange">На цьому складі бракує товару. Перевірте склад і надходження.</Alert>}
+          {negative && (
+            <Alert color="orange">
+              <Stack gap="xs">
+                <Text size="sm">На цьому складі бракує товару. Перевірте склад і надходження.</Text>
+                {!purchase && !isReturn && !stockShortageError && canEditAccounting && (
+                  <Group>
+                    <Button
+                      component={Link}
+                      to="/warehouse/income"
+                      size="xs"
+                      variant="light"
+                      color="orange"
+                      leftSection={<IconPackageImport size={14} />}
+                    >
+                      Оприбуткувати залишок
+                    </Button>
+                  </Group>
+                )}
+              </Stack>
+            </Alert>
+          )}
           {duplicate && (
             <Alert color="orange" title="Знайдено попереднє приймання">
               <Stack gap="xs">
@@ -444,7 +478,27 @@ export function InvoiceActions({
               </Stack>
             </Alert>
           )}
-          {error && <Alert color="red">{error}</Alert>}
+          {error && (
+            <Alert color="red">
+              <Stack gap="xs">
+                <Text size="sm">{error}</Text>
+                {stockShortageError && canEditAccounting && (
+                  <Group>
+                    <Button
+                      component={Link}
+                      to="/warehouse/income"
+                      size="xs"
+                      variant="light"
+                      color="red"
+                      leftSection={<IconPackageImport size={14} />}
+                    >
+                      Оприбуткувати залишок
+                    </Button>
+                  </Group>
+                )}
+              </Stack>
+            </Alert>
+          )}
           <Group justify="end">
             <Button variant="default" onClick={close} disabled={busy}>
               Закрити

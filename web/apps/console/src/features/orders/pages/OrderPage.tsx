@@ -1,5 +1,5 @@
 import { Button } from '@mantine/core'
-import { IconChevronRight, IconPhone, IconPrinter } from '@tabler/icons-react'
+import { IconChevronRight, IconPhone, IconPrinter, IconReceipt } from '@tabler/icons-react'
 import { Link, useParams } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
 import { useApiQuery } from '@/shared/api/useApiQuery'
@@ -34,6 +34,16 @@ function OrderDetail({ number }: { number: string }) {
   const printedAt = usePrintedAt()
   const { can } = usePermissions()
   const data = order.data
+  const canHandOffToPos = Boolean(
+    data
+      && can(PermissionKeys.Accounting.View)
+      && data.deliveryMethod === 'pickup'
+      && data.status !== 'completed'
+      && data.status !== 'cancelled'
+      && data.status !== 'shipped'
+      && data.status !== 'paid'
+      && (data.paymentStatus === 'notRequired' || data.paymentStatus === 'pending' || data.paymentStatus === 'failed'),
+  )
 
   const header = (
     <PageHeader
@@ -48,6 +58,15 @@ function OrderDetail({ number }: { number: string }) {
       actions={
         data ? (
           <>
+            {canHandOffToPos ? (
+              <Button
+                component={Link}
+                to={`/sales/pos?orderId=${encodeURIComponent(data.number)}`}
+                leftSection={<IconReceipt size={16} stroke={1.8} />}
+              >
+                Видати через Касу (POS)
+              </Button>
+            ) : null}
             <Button component="a" href={`tel:${data.phone}`} variant="default" leftSection={<IconPhone size={16} stroke={1.8} />}>
               Подзвонити
             </Button>
