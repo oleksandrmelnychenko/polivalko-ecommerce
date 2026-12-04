@@ -124,8 +124,9 @@ export function DashboardPage() {
           {canDocuments && <Menu position="bottom-start">
             <Menu.Target>
               <Button className="dash-source" size="xs" radius="xl" variant="default"
+                title={'Джерело продажів: ' + (documents ? 'Документи продажу' : 'Інтернет-магазин')}
                 aria-label={'Джерело продажів: ' + (documents ? 'Документи продажу' : 'Інтернет-магазин')}>
-                <IconDatabase size={16} /><span>{documents ? 'Документи продажу' : 'Інтернет-магазин'}</span>
+                <IconDatabase size={16} aria-hidden="true" /><span>{documents ? 'Документи продажу' : 'Інтернет-магазин'}</span>
               </Button>
             </Menu.Target>
             <Menu.Dropdown>
@@ -141,8 +142,8 @@ export function DashboardPage() {
           </Menu>}
           <SegmentedControl aria-label="Період" data={PERIOD_OPTIONS} value={String(days)} onChange={setPeriod} />
           <Tooltip label="Оновити">
-            <ActionIcon variant="default" size={36} aria-label="Оновити" loading={sales.isFetching || dashboard.isFetching || summary.isFetching || totals.some(item => item.query.isFetching)} onClick={refresh}>
-              <IconRefresh size={17} stroke={1.7} />
+            <ActionIcon variant="default" size={34} aria-label="Оновити" loading={sales.isFetching || dashboard.isFetching || summary.isFetching || totals.some(item => item.query.isFetching)} onClick={refresh}>
+              <IconRefresh size={16} stroke={1.7} />
             </ActionIcon>
           </Tooltip>
         </div>

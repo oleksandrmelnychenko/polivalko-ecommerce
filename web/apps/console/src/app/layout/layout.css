@@ -58,16 +58,28 @@
 .console-header-main {
   align-items: center;
   display: flex;
-  gap: clamp(10px, 2vw, 32px);
+  gap: clamp(8px, 1.2vw, 22px);
   height: 100%;
-  padding-inline: clamp(14px, 2vw, 32px);
+  padding-inline: clamp(12px, 1.5vw, 24px);
+}
+
+.console-header-main:has(.console-period-slot) {
+  gap: clamp(6px, 0.8vw, 14px);
 }
 
 
 .console-header-brand {
   align-items: center;
   display: flex;
+  flex: none;
   gap: 10px;
+  min-width: 0;
+}
+
+.console-period-slot {
+  align-items: center;
+  display: flex;
+  flex: 0 1 auto;
   min-width: 0;
 }
 
@@ -177,6 +189,10 @@
   text-align: left;
 }
 
+.console-header-main:has(.console-period-slot) .console-search-button {
+  min-width: 132px;
+}
+
 .console-account-trigger {
   align-items: center;
   background: transparent;
@@ -185,11 +201,16 @@
   color: var(--mantine-color-gray-8);
   cursor: pointer;
   display: inline-flex;
+  flex: 0 1 auto;
   gap: 6px;
   max-width: 220px;
   min-height: 36px;
   min-width: 0;
   padding: 4px 8px;
+}
+
+.console-header-main:has(.console-period-slot) > .console-account-trigger {
+  max-width: 185px;
 }
 
 .console-account-trigger:hover,
@@ -444,10 +465,11 @@
 .console-mobile-nav { border-radius: 0 22px 22px 0; }
 .console-page-title-row { padding: 14px 0 10px; }
 .console-heading-fallback { margin: 0; }
-.console-clock { align-items: center; display: flex; gap: 14px; }
-.console-clock-date { color: var(--mantine-color-gray-7); display: grid; font-size: 12px; line-height: 1.25; }
+.console-clock { align-items: center; display: flex; flex: none; gap: 12px; }
+.console-header-main:has(.console-period-slot) .console-clock { gap: 10px; }
+.console-clock-date { color: var(--mantine-color-gray-7); display: grid; font-size: 12px; line-height: 1.25; white-space: nowrap; }
 .console-clock-date b { color: var(--brand-ink); font-weight: 550; text-transform: capitalize; }
-.console-clock strong { color: var(--brand-ink); font-size: clamp(24px, 2.5vw, 36px); font-weight: 500; font-variant-numeric: tabular-nums; letter-spacing: -.055em; }
+.console-clock strong { color: var(--brand-ink); font-size: clamp(22px, 1.9vw, 30px); font-weight: 500; font-variant-numeric: tabular-nums; letter-spacing: -.055em; white-space: nowrap; }
 .console-header-main > .console-account-trigger::before { background: var(--brand-accent); border-radius: 50%; content: ''; flex: none; height: 7px; width: 7px; }
 .console-header-main > .console-account-trigger .console-account-icon { display: none; }
 .console-page-toolbar:empty { display: none; }
@@ -478,17 +500,29 @@
 @media (max-width: 52em) {
   :is([data-section='settings'], [data-section='system']) .console-page-toolbar { flex-wrap: wrap; }
 }
+@media (max-width: 98em) {
+  .console-header-main:has(.console-period-slot) .console-search-button-label,
+  .console-header-main:has(.console-period-slot) .console-search-button-kbd { display: none; }
+  .console-header-main:has(.console-period-slot) .console-search-button { width: 36px; min-width: 36px; padding: 0; justify-content: center; }
+}
+@media (max-width: 72em) {
+  .console-header-main:has(.console-period-slot) .console-clock-date { display: none; }
+}
 @media (width < 64em) {
   .console-burger { display: inline-flex; flex-shrink: 0; }
   .console-sidebar, .console-search-button-label, .console-search-button-kbd { display: none; }
   .console-search-button { width: 36px; min-width: 36px; padding: 0; justify-content: center; }
   .console-content { padding: 0 8px 8px; }
 }
+@media (max-width: 56em) {
+  .console-header-main:has(.console-period-slot) .console-brand-word { display: none; }
+  .console-header-main:has(.console-period-slot) .console-brand img { height: 34px; width: auto; }
+}
 @media (width < 48em) {
-  .console-header-main { flex-wrap: wrap; align-content: center; gap: 0 8px; padding-inline: 10px; }
+  .console-header-main { flex-wrap: wrap; align-content: center; gap: 4px 8px; padding-inline: 10px; }
   .console-clock-date, .console-header-brand .console-brand-word { display: none; }
   .console-header-brand .console-brand img { height: 36px; width: auto; }
-  .console-period-slot { flex-basis: 100%; order: 1; }
+  .console-period-slot { flex-basis: 100%; justify-content: center; order: 1; }
   .console-period-slot .dash-toolbar-actions { justify-content: center; }
 }
 @media (max-width: 36em) {

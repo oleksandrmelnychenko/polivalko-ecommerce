@@ -46,7 +46,7 @@
 .storefront-product-info { min-width: 0; overflow-wrap: anywhere; }
 .storefront-product-info strong, .storefront-product-info small { display: block; font-size: .9375rem; line-height: 1.35; }
 .storefront-product-info small { margin-top: 3px; color: var(--mantine-color-dimmed); font-size: .75rem; }
-@media (max-width: 60em) {
+@media (max-width: 64em) {
   .storefront-mode-trigger > span, .storefront-mode-trigger > svg:last-child { display: none; }
   .storefront-mode-trigger { padding: 8px; }
 }

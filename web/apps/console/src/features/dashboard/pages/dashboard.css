@@ -14,13 +14,15 @@
 .dash-toolbar-actions {
   align-items: center;
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  flex-wrap: nowrap;
+  gap: 6px;
   margin-left: auto;
+  white-space: nowrap;
 }
 
 .dash-toolbar-actions .mantine-ActionIcon-root {
-  border-radius: 8px;
+  border-radius: 999px;
+  flex: none;
 }
 
 .dash-body {
@@ -1152,12 +1154,14 @@ a.dash-queue-item:focus-visible {
   }
 
   .dash-toolbar-actions {
+    justify-content: center;
     margin-left: 0;
     width: 100%;
   }
 
   .dash-toolbar-actions .mantine-SegmentedControl-root {
-    flex: 1 1 auto;
+    flex: 0 1 auto;
+    min-width: 0;
   }
 
   .dash-kpis .metric-tile { gap: 10px; }
@@ -1292,7 +1296,7 @@ a.dash-queue-item:focus-visible {
   .dash-budget-amount { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; text-align: start; }
 }
 .dash-period > .dash-link { align-self: start; margin-block: 4px 12px; }
-@media (max-width: 68em) {
+@media (max-width: 87.5em) {
   .dash-toolbar-actions :is(.dash-source, .dash-purchases-trigger, .dash-recommendations-trigger) { width: 34px; height: 34px; padding: 0; }
   :is(.dash-source, .dash-purchases-trigger, .dash-recommendations-trigger) .mantine-Button-label span { display: none; }
 }
