@@ -213,7 +213,33 @@ export async function renderNbuPaymentQrSvg(params: {
   return QRCode.toString(url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' })
 }
 
-/** Prints a standalone HTML document via a hidden iframe (avoids browser popup blockers and modal clipping). */
+function collectFontFaceCss(): string {
+  const rules: string[] = []
+  try {
+    for (const sheet of Array.from(document.styleSheets)) {
+      let cssRules: CSSRuleList | undefined
+      try {
+        cssRules = sheet.cssRules
+      } catch {
+        continue
+      }
+      if (!cssRules) continue
+      for (const rule of Array.from(cssRules)) {
+        if (rule.type === CSSRule.FONT_FACE_RULE) {
+          const text = rule.cssText
+          if (/onest|jetbrains/i.test(text)) {
+            rules.push(text)
+          }
+        }
+      }
+    }
+  } catch {
+    // Ignore cross-origin stylesheet errors
+  }
+  return rules.join('\n')
+}
+
+/** Prints a standalone HTML document via a hidden iframe (avoids browser popup blockers, waits for fonts & images). */
 export function printHtmlDocument(html: string): void {
   const iframe = document.createElement('iframe')
   iframe.style.position = 'fixed'
@@ -239,17 +265,42 @@ export function printHtmlDocument(html: string): void {
     window.setTimeout(() => iframe.remove(), 500)
   }
 
+  const fontCss = collectFontFaceCss()
+  const baseHref = window.location.origin + '/'
+  const injectedHead = `<base href="${baseHref}" />${fontCss ? `<style>${fontCss}</style>` : ''}`
+  const preparedHtml = html.includes('<head>')
+    ? html.replace('<head>', `<head>${injectedHead}`)
+    : html
+
   doc.open()
-  doc.write(html)
+  doc.write(preparedHtml)
   doc.close()
 
   win.onafterprint = cleanup
-  window.setTimeout(() => {
+
+  const triggerPrint = () => {
     try {
       win.focus()
       win.print()
     } finally {
       window.setTimeout(cleanup, 60_000)
     }
-  }, 150)
+  }
+
+  const waitImages = Array.from(doc.images).map((img) =>
+    img.complete
+      ? Promise.resolve()
+      : new Promise<void>((resolve) => {
+          img.onload = () => resolve()
+          img.onerror = () => resolve()
+        }),
+  )
+  const waitFonts = doc.fonts?.ready ?? Promise.resolve()
+
+  Promise.race([
+    Promise.all([waitFonts, ...waitImages]),
+    new Promise<void>((resolve) => window.setTimeout(resolve, 1500)),
+  ]).then(() => {
+    window.setTimeout(triggerPrint, 80)
+  })
 }

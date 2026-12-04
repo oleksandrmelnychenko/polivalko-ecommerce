@@ -616,6 +616,37 @@ internal static class ExpenseConstructor
                 ORDER BY d.day DESC, d.created_at DESC, d.id DESC
                 """).ToListAsync(ct);
             txs.AddRange(directTxs);
+
+            var writeOffTxs = await db.Database.SqlQuery<ExpenseRawTx>($"""
+                SELECT d.id, d.day, 'stock_writeoff'::text AS source, NULL::uuid AS account_id,
+                    'Товар зі складу (собівартість)'::text AS account_title,
+                    coalesce(d.organization, '')::text AS organization,
+                    d.total AS amount,
+                    CASE WHEN d.details->>'reason' = 'owner_draw'
+                         THEN 'Списання № ' || coalesce(d.number, d.source_id) || ' · Вилучення власника товаром'
+                         ELSE 'Списання № ' || coalesce(d.number, d.source_id) || ' · На потреби магазину'
+                    END AS reference,
+                    d.details->>'comment' AS note,
+                    CASE WHEN d.details->>'reason' = 'owner_draw'
+                         THEN '__owner_draw__'
+                         ELSE 'Поточні витрати на магазин'
+                    END AS category,
+                    NULL::uuid AS expense_category_id,
+                    'Склад'::text AS created_by,
+                    false AS can_delete
+                FROM accounting.documents d
+                WHERE d.entity_type = 'stockOperation'
+                  AND d.kind = 'writeOff'
+                  AND d.status = 'posted'
+                  AND d.total IS NOT NULL
+                  AND d.total > 0
+                  AND (d.details->>'reason') IN ('owner_draw', 'own')
+                  AND d.day >= {start}
+                  AND d.day <= {end}
+                  AND ({org}::uuid IS NULL OR d.native_org_id = {org}::uuid)
+                ORDER BY d.day DESC, d.id DESC
+                """).ToListAsync(ct);
+            txs.AddRange(writeOffTxs);
         }
 
         txs.Sort((a, b) => b.Day.CompareTo(a.Day));
@@ -651,15 +682,22 @@ internal static class ExpenseConstructor
         decimal accountExpensesTotal = 0m;
         decimal directCashTotal = 0m;
 
+        var defaultOwnerDrawCategory = categories.FirstOrDefault(c => c.IsOwnerDraw && !c.IsArchived)
+            ?? categories.FirstOrDefault(c => c.IsOwnerDraw);
+
         foreach (var t in txs)
         {
-            if (t.Source == "direct_cash") directCashTotal += t.Amount;
+            if (t.Source is "direct_cash" or "stock_writeoff") directCashTotal += t.Amount;
             else accountExpensesTotal += t.Amount;
 
             Guid? matchedId = null;
             if (t.ExpenseCategoryId is { } cid && byId.ContainsKey(cid))
             {
                 matchedId = cid;
+            }
+            else if (t.Category == "__owner_draw__" && defaultOwnerDrawCategory is not null)
+            {
+                matchedId = defaultOwnerDrawCategory.Id;
             }
             else if (!string.IsNullOrWhiteSpace(t.Category) && byLowerTitle.TryGetValue(t.Category.Trim().ToLowerInvariant(), out var byTitle))
             {

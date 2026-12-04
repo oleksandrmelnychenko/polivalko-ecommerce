@@ -43,6 +43,7 @@ import { usePermissions } from '@/features/auth'
 import { problemMessage } from '@/shared/api/problem'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
+import { DocumentLink } from '@/shared/ui/DocumentLink'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { notifyInfo, notifySuccess } from '@/shared/ui/notify'
 import { PageHeader } from '@/shared/ui/PageHeader'
@@ -729,12 +730,16 @@ export function ExpensesPage() {
                                           <Text size="xs" fw={600}>{formatDayUk(tx.day)}</Text>
                                           <Text size="xs" c="dimmed">{tx.accountTitle}</Text>
                                           <Text size="sm">
-                                            {tx.reference}
+                                            {tx.source === 'stock_writeoff' ? (
+                                              <DocumentLink id={tx.id}>{tx.reference}</DocumentLink>
+                                            ) : (
+                                              tx.reference
+                                            )}
                                             {tx.note ? ` · ${tx.note}` : ''}
                                           </Text>
                                         </div>
                                         <div className="exp-tx-actions">
-                                          {canPay && activeCategories.length > 0 && (
+                                          {canPay && tx.source !== 'stock_writeoff' && activeCategories.length > 0 && (
                                             <Select
                                               size="xs"
                                               w={190}
@@ -842,7 +847,11 @@ export function ExpensesPage() {
                                             <Text size="xs" fw={600}>{formatDayUk(tx.day)}</Text>
                                             <Text size="xs" c="dimmed">{tx.accountTitle}</Text>
                                             <Text size="sm">
-                                              {tx.reference}
+                                              {tx.source === 'stock_writeoff' ? (
+                                                <DocumentLink id={tx.id}>{tx.reference}</DocumentLink>
+                                              ) : (
+                                                tx.reference
+                                              )}
                                               {tx.note ? ` · ${tx.note}` : ''}
                                             </Text>
                                           </div>
@@ -1242,15 +1251,17 @@ function CategoryBuilderSection({
         action={canEdit ? <Button leftSection={<IconPlus size={15} />} onClick={onCreate}>Додати статтю</Button> : undefined}
       />
     ) : (
-      <Grid columns={['Стаття', 'Група', 'Типовий рахунок', 'Місячний план', 'Операцій', ...(canEdit ? ['Дії'] : [])]}>
+      <Grid columns={['Стаття', 'Регулярність', 'Група', 'Типовий рахунок', 'Місячний план', 'Операцій', ...(canEdit ? ['Дії'] : [])]}>
         {list.map((cat, idx) => (
           <Table.Tr key={cat.id} style={cat.isArchived ? { opacity: 0.6 } : undefined}>
             <Table.Td>
               <Group gap={6} wrap="wrap">
                 <Text fw={600} size="sm">{cat.title}</Text>
-                {cat.isRecurring && <TableChip tone="document" value="Щомісячна" />}
                 {cat.isArchived && <Badge size="xs" color="gray" variant="light">Архів</Badge>}
               </Group>
+            </Table.Td>
+            <Table.Td data-label="Регулярність">
+              {cat.isRecurring ? <TableChip tone="document" value="Щомісячна" /> : <Text size="sm" c="dimmed">—</Text>}
             </Table.Td>
             <Table.Td data-label="Група">{cat.groupName}</Table.Td>
             <Table.Td data-label="Типовий рахунок">{cat.defaultAccountTitle || '—'}</Table.Td>

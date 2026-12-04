@@ -208,8 +208,9 @@ function StockOperationForm({ kind, initial, onClose, onSaved }: { kind: StockKi
   const products = useApiQuery('stock-operation-products:' + productTerm,
     () => getProducts({ q: productTerm, page: 1, pageSize: 25 }), { enabled: productTerm.trim().length >= 2 })
   const sameTransferStores = kind === 'transfer' && Boolean(effectiveStore) && effectiveStore === targetStore
-  const amounts = kind === 'income' ? lines.map(lineKopecks) : []
-  const total = kind === 'income'
+  const showCostPrice = kind === 'income' || (kind === 'writeOff' && (reason === 'owner_draw' || reason === 'own'))
+  const amounts = showCostPrice ? lines.map(lineKopecks) : []
+  const total = showCostPrice
     ? amounts.reduce<bigint | null>((sum, value) => (sum === null || value === null ? null : sum + value), 0n)
     : null
   async function submit(event: FormEvent) {
@@ -236,7 +237,15 @@ function StockOperationForm({ kind, initial, onClose, onSaved }: { kind: StockKi
       targetStoreId: kind === 'transfer' ? targetStore : null,
       reason: kind === 'writeOff' ? reason : null,
       comment: comment.trim() || null,
-      lines: lines.map((l) => ({ productId: l.productId, quantity: Number(l.quantity), price: kind === 'income' ? Number(l.price) : null })),
+      lines: lines.map((l) => ({
+        productId: l.productId,
+        quantity: Number(l.quantity),
+        price: kind === 'income'
+          ? Number(l.price)
+          : showCostPrice && l.price.trim()
+            ? Number(l.price)
+            : null,
+      })),
     }
     try {
       const result = initial
@@ -265,6 +274,9 @@ function StockOperationForm({ kind, initial, onClose, onSaved }: { kind: StockKi
       </MetricLabel>}
       footer={<>
         {kind === 'income' && <div className="draft-total"><span>Сума оприбуткування</span><strong>{formatKopecks(total)}</strong></div>}
+        {kind === 'writeOff' && showCostPrice && total !== null && total > 0n && (
+          <div className="draft-total"><span>Сума за собівартістю</span><strong>{formatKopecks(total)}</strong></div>
+        )}
         <Group gap="xs">
           <Button variant="default" onClick={() => setOpened(false)} disabled={busy}>Скасувати</Button>
           <Button type="submit" form={'stock-operation-' + id} loading={busy}>Зберегти чернетку</Button>
@@ -291,6 +303,16 @@ function StockOperationForm({ kind, initial, onClose, onSaved }: { kind: StockKi
             )}
             {kind === 'writeOff' && <Select required label="Причина" placeholder="Оберіть причину"
               data={Object.entries(writeOffReasons).map(([value, label]) => ({ value, label }))} value={reason} onChange={setReason} />}
+            {kind === 'writeOff' && reason === 'owner_draw' && (
+              <Alert color="teal" variant="light" style={{ gridColumn: '1 / -1' }}>
+                Товар спишеться зі складу за собівартістю (підтягнеться автоматично або вкажіть вручну) та автоматично потрапить у «Витрати → Власні потреби власника» без списання з кас.
+              </Alert>
+            )}
+            {kind === 'writeOff' && reason === 'own' && (
+              <Alert color="blue" variant="light" style={{ gridColumn: '1 / -1' }}>
+                Товар спишеться зі складу за собівартістю (підтягнеться автоматично або вкажіть вручну) та потрапить в «Операційні витрати → Поточні витрати на магазин» без списання з кас.
+              </Alert>
+            )}
             <Textarea label={reason === 'other' ? 'Коментар (обов’язковий)' : 'Коментар'} required={reason === 'other'} maxLength={500}
               autosize minRows={1} value={comment} onChange={(e) => setComment(e.currentTarget.value)} />
           </section>
@@ -309,18 +331,31 @@ function StockOperationForm({ kind, initial, onClose, onSaved }: { kind: StockKi
             {products.status === 'forbidden' && <Text c="red">Для вибору товарів потрібне право перегляду каталогу.</Text>}
             {refs.status === 'error' && <Button variant="subtle" onClick={refs.reload}>Повторити завантаження складів і організацій</Button>}
             {kind === 'recount' && <Text size="sm" c="dimmed">Облікову кількість консоль запам’ятає під час збереження чернетки.</Text>}
-            {lines.length > 0 && <ol className="draft-line-list" data-quantity-only={kind !== 'income' || undefined}>
+            {lines.length > 0 && <ol className="draft-line-list" data-quantity-only={!showCostPrice || undefined}>
               {lines.map((line, index) => (
                 <li key={line.productId}>
                   <strong className="draft-product-name">{line.title}</strong>
                   <TextInput label={text.amount} aria-label={text.amount + ' ' + line.title} type="number" required
                     min={kind === 'recount' ? '0' : '0.001'} max="1000000" step="0.001" value={line.quantity}
                     onChange={(e) => update(index, 'quantity', e.currentTarget.value)} />
-                  {kind === 'income' && (
+                  {showCostPrice && (
                     <>
-                      <TextInput label="Ціна, грн" aria-label={'Ціна ' + line.title} type="number" required
-                        min="0.01" max="100000000" step="0.01" value={line.price} onChange={(e) => update(index, 'price', e.currentTarget.value)} />
-                      <div className="draft-line-sum"><span>Сума</span><strong>{formatKopecks(amounts[index])}</strong></div>
+                      <TextInput
+                        label={kind === 'income' ? 'Ціна, грн' : 'Собівартість'}
+                        aria-label={(kind === 'income' ? 'Ціна ' : 'Собівартість ') + line.title}
+                        placeholder={kind === 'income' ? undefined : 'Авто'}
+                        type="number"
+                        required={kind === 'income'}
+                        min={kind === 'income' ? '0.01' : '0'}
+                        max="100000000"
+                        step="0.01"
+                        value={line.price}
+                        onChange={(e) => update(index, 'price', e.currentTarget.value)}
+                      />
+                      <div className="draft-line-sum">
+                        <span>Сума</span>
+                        <strong>{amounts[index] !== null ? formatKopecks(amounts[index]) : 'Авто'}</strong>
+                      </div>
                     </>
                   )}
                   <ActionIcon className="draft-remove" variant="subtle" color="gray" aria-label={'Прибрати ' + line.title}

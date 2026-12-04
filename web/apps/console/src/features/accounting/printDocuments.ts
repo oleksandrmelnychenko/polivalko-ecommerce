@@ -43,62 +43,141 @@ function fmtDateUk(day: string | null | undefined): string {
   return `${match[3]}.${match[2]}.${match[1]}`
 }
 
-function renderOrgBlock(org: OrganizationRequisitesRow | null, fallbackName: string | null | undefined): string {
-  const name = org?.fullName || org?.title || fallbackName || '—'
-  const lines: string[] = [`<strong>${esc(name)}</strong>`]
+function renderPartyCard(role: string, name: string, lines: string[]): string {
+  return `<div class="party-card">
+    <div class="party-role">${esc(role)}</div>
+    <div class="party-name">${esc(name)}</div>
+    ${lines.length ? `<div class="party-lines">${lines.join('<br/>')}</div>` : ''}
+  </div>`
+}
+
+function orgLines(org: OrganizationRequisitesRow | null, extra: string[] = []): string[] {
+  const lines: string[] = []
   if (org?.taxId) lines.push(`ІПН / ЄДРПОУ: <strong>${esc(org.taxId)}</strong>`)
-  if (org?.iban) lines.push(`IBAN: <span class="mono">${esc(org.iban)}</span>${org.bankName ? `, ${esc(org.bankName)}` : ''}`)
+  if (org?.iban) lines.push(`IBAN: <span class="mono">${esc(org.iban)}</span>`)
+  if (org?.bankName) lines.push(`Банк: ${esc(org.bankName)}`)
   if (org?.address) lines.push(`Адреса: ${esc(org.address)}`)
-  const contacts = [org?.phone ? `тел. ${org.phone}` : '', org?.email ?? ''].filter(Boolean).join(' · ')
+  const contacts = [org?.phone ? `Тел.: ${org.phone}` : '', org?.email ?? ''].filter(Boolean).join(' · ')
   if (contacts) lines.push(esc(contacts))
-  return lines.join('<br/>')
+  for (const item of extra) {
+    if (item) lines.push(item)
+  }
+  return lines
 }
 
 const PRINT_STYLES = `
-  @page { size: A4 portrait; margin: 12mm 14mm; }
-  * { box-sizing: border-box; }
+  @page { size: A4 portrait; margin: 11mm 13mm; }
+  * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   html, body {
     margin: 0; padding: 0;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
-    font-size: 10pt; line-height: 1.38; color: #111; background: #fff;
+    font-family: 'Onest', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+    font-size: 9.6pt; line-height: 1.4; color: #16181d; background: #fff;
+  }
+  .brand-bar {
+    height: 3.5px;
+    border-radius: 99px;
+    background: linear-gradient(90deg, #1f5e0e 0%, #1f5e0e 58%, #0099d6 58%, #0099d6 100%);
+    margin-bottom: 12px;
   }
   .doc-header {
-    display: flex; justify-content: space-between; align-items: flex-start; gap: 16px;
-    border-bottom: 2px solid #111; padding-bottom: 8px; margin-bottom: 12px;
+    display: flex; justify-content: space-between; align-items: flex-start; gap: 14px;
+    border-bottom: 1px solid #d9e2ec; padding-bottom: 11px; margin-bottom: 12px;
   }
-  .doc-title { margin: 0; font-size: 14pt; font-weight: 700; letter-spacing: 0.01em; }
-  .doc-subtitle { margin: 2px 0 0; font-size: 9pt; color: #444; }
-  .qr-box { text-align: center; flex: 0 0 auto; width: 108px; }
-  .qr-box svg { width: 96px; height: 96px; display: block; margin: 0 auto; }
-  .qr-caption { font-size: 7.2pt; color: #444; line-height: 1.2; margin-top: 2px; }
-  .parties {
-    width: 100%; border-collapse: collapse; margin-bottom: 12px; font-size: 9.2pt;
+  .brand-lockup {
+    display: flex; align-items: center; gap: 11px; min-width: 0;
   }
-  .parties td { vertical-align: top; padding: 3px 6px 3px 0; }
-  .parties .label { width: 135px; color: #444; font-weight: 600; white-space: nowrap; }
+  .brand-logo {
+    width: 82px; height: auto; object-fit: contain; flex: 0 0 auto;
+  }
+  .brand-name {
+    font-size: 12.5pt; font-weight: 800; color: #1f5e0e; letter-spacing: -0.01em; line-height: 1.15;
+  }
+  .brand-tagline {
+    font-size: 8.2pt; font-weight: 600; color: #007fb3; margin-top: 1px;
+  }
+  .brand-contacts {
+    font-size: 7.8pt; color: #4b5563; margin-top: 3px; line-height: 1.3;
+  }
+  .title-cluster {
+    display: flex; align-items: flex-start; gap: 10px; flex: 0 0 auto;
+  }
+  .title-block { text-align: right; }
+  .doc-badge {
+    display: inline-block; font-size: 7.4pt; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.05em; padding: 2px 8px; border-radius: 999px;
+    background: #e6f6fc; color: #0073a3; margin-bottom: 4px;
+  }
+  .doc-title {
+    margin: 0; font-size: 13pt; font-weight: 700; color: #111827; line-height: 1.2;
+  }
+  .doc-subtitle {
+    margin: 2px 0 0; font-size: 8.8pt; color: #4b5563;
+  }
+  .qr-box {
+    text-align: center; flex: 0 0 auto; width: 92px;
+    border: 1px solid #b9dce9; border-radius: 7px; padding: 5px; background: #f7fcfe;
+  }
+  .qr-box svg { width: 76px; height: 76px; display: block; margin: 0 auto; }
+  .qr-caption { font-size: 6.8pt; color: #006b96; font-weight: 600; line-height: 1.18; margin-top: 3px; }
+  .parties-grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px;
+  }
+  .parties-grid.single { grid-template-columns: 1fr; }
+  .party-card {
+    border: 1px solid #dce4ec; border-radius: 7px; background: #fafcfd; padding: 8px 11px;
+  }
+  .party-role {
+    font-size: 7.4pt; text-transform: uppercase; letter-spacing: 0.05em;
+    font-weight: 700; color: #1f5e0e; margin-bottom: 3px;
+  }
+  .party-name { font-size: 9.8pt; font-weight: 700; color: #111827; }
+  .party-lines { font-size: 8.5pt; color: #374151; margin-top: 3px; line-height: 1.38; }
+  .callout {
+    margin: 0 0 11px; padding: 6px 10px; border-radius: 6px; font-size: 8.6pt;
+    border: 1px solid #b8dfee; background: #f2fafe; color: #103b4d;
+  }
+  .callout-warm {
+    border-color: #e6d5b8; background: #fdfaf3; color: #593c10;
+  }
   .items {
-    width: 100%; border-collapse: collapse; margin: 10px 0 12px; font-size: 9pt;
+    width: 100%; border-collapse: collapse; margin: 4px 0 12px; font-size: 8.8pt;
   }
-  .items th, .items td { border: 0.6pt solid #333; padding: 4px 6px; vertical-align: top; }
-  .items th { background: #f2f3f5; font-weight: 700; text-align: left; }
+  .items th {
+    background: #eef5ec; color: #163f0a; border: 0.6pt solid #b9ceb3;
+    padding: 5.5px 6px; font-weight: 700; text-align: left;
+  }
+  .items td {
+    border: 0.6pt solid #d5dde3; padding: 5px 6px; vertical-align: top;
+  }
+  .items tbody tr:nth-child(even) { background: #fafcfb; }
   .items thead { display: table-header-group; }
   .items tr { break-inside: avoid; page-break-inside: avoid; }
   .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .center { text-align: center; }
-  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 8.5pt; }
-  .totals { margin: 10px 0 14px; font-size: 9.6pt; }
-  .totals-row { display: flex; justify-content: flex-end; gap: 24px; margin-bottom: 4px; }
-  .totals-row strong { font-variant-numeric: tabular-nums; }
-  .words { margin-top: 8px; padding-top: 6px; border-top: 0.6pt solid #999; font-size: 9.5pt; }
-  .note-box { margin: 10px 0; padding: 7px 10px; border: 0.6pt solid #bbb; background: #fafafa; font-size: 8.8pt; }
-  .signatures {
-    display: grid; grid-template-columns: 1fr 1fr; gap: 32px;
-    margin-top: 28px; break-inside: avoid; page-break-inside: avoid;
+  .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 8.2pt; font-variant-numeric: tabular-nums; }
+  .totals-bar {
+    display: flex; justify-content: space-between; align-items: flex-end; gap: 16px;
+    padding-top: 9px; margin-top: 8px; border-top: 1.8pt solid #1f5e0e;
+    break-inside: avoid; page-break-inside: avoid;
   }
-  .sig-col { font-size: 9.2pt; }
-  .sig-line { margin-top: 26px; border-bottom: 0.7pt solid #222; height: 1px; }
-  .sig-hint { font-size: 7.8pt; color: #555; margin-top: 3px; display: flex; justify-content: space-between; }
-  .stamp { margin-top: 20px; font-size: 7.8pt; color: #777; text-align: right; }
+  .totals-left { font-size: 8.6pt; color: #374151; line-height: 1.4; }
+  .totals-words { margin-top: 3px; font-size: 9.4pt; font-weight: 700; color: #111827; }
+  .totals-right { text-align: right; flex: 0 0 auto; }
+  .totals-label { font-size: 7.6pt; text-transform: uppercase; letter-spacing: 0.05em; color: #4b5563; }
+  .totals-amount { font-size: 15pt; font-weight: 800; color: #1f5e0e; font-variant-numeric: tabular-nums; line-height: 1.15; }
+  .signatures {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 28px;
+    margin-top: 26px; break-inside: avoid; page-break-inside: avoid;
+  }
+  .sig-col { font-size: 9pt; }
+  .sig-title { font-weight: 700; color: #1f2937; }
+  .sig-line { margin-top: 24px; border-bottom: 0.7pt solid #374151; height: 1px; }
+  .sig-hint { font-size: 7.5pt; color: #6b7280; margin-top: 3px; display: flex; justify-content: space-between; }
+  .doc-footer {
+    margin-top: 22px; padding-top: 7px; border-top: 0.6pt solid #e5e7eb;
+    display: flex; justify-content: space-between; gap: 12px;
+    font-size: 7.6pt; color: #6b7280;
+  }
 `
 
 export function resolveDefaultPrintKind(doc: Doc): DocumentPrintKind {
@@ -115,6 +194,32 @@ export function resolveDefaultPrintKind(doc: Doc): DocumentPrintKind {
   return 'waybill'
 }
 
+function brandHeaderHtml(org: OrganizationRequisitesRow | null, badge: string, title: string, dateLine: string, qrSvg?: string | null): string {
+  const addr = org?.address || 'м. Буча, вул. Депутатська, 1-В, пав. 8–12'
+  const phone = org?.phone || '+38 (073) 818-52-22'
+  return `
+    <div class="brand-bar"></div>
+    <header class="doc-header">
+      <div class="brand-lockup">
+        <img class="brand-logo" src="/print-logo.png" alt="Poli-Valko" />
+        <div>
+          <div class="brand-name">POLI-VALKO</div>
+          <div class="brand-tagline">Системи поливу · Сад · Інструмент</div>
+          <div class="brand-contacts">${esc(addr)}<br/>${esc(phone)} · poli-valko.com</div>
+        </div>
+      </div>
+      <div class="title-cluster">
+        <div class="title-block">
+          <div class="doc-badge">${esc(badge)}</div>
+          <h1 class="doc-title">${esc(title)}</h1>
+          <p class="doc-subtitle">${dateLine}</p>
+        </div>
+        ${qrSvg ? `<div class="qr-box">${qrSvg}<div class="qr-caption">QR НБУ<br/>Приват24 / mono</div></div>` : ''}
+      </div>
+    </header>
+  `
+}
+
 export async function printAccountingDocument(
   card: Card,
   kind: DocumentPrintKind,
@@ -128,24 +233,25 @@ export async function printAccountingDocument(
   const vatNote = org?.vatNote?.trim() || 'Без ПДВ'
   const storeName = lines.find((l) => l.store)?.store || 'Головний Буча'
   const parentDoc = card.parents?.[0]
+  const orgTitle = org?.fullName || org?.title || doc.organization || 'Poli-Valko'
 
-  const titles: Record<DocumentPrintKind, string> = {
-    waybill: `Видаткова накладна № ${docNum}`,
-    bill: `Рахунок на оплату № ${docNum}`,
-    incoming: `Прибуткова накладна № ${docNum}`,
-    customerReturn: `Накладна на повернення від покупця № ${docNum}`,
-    supplierReturn: `Накладна на повернення постачальнику № ${docNum}`,
-    income: `Акт оприбуткування товарів № ${docNum}`,
-    writeOff: `Акт списання товарів № ${docNum}`,
-    transfer: `Накладна внутрішнього переміщення № ${docNum}`,
-    inventory: `Інвентаризаційна відомість № ${docNum}`,
+  const meta: Record<DocumentPrintKind, { badge: string; title: string; totalLabel: string }> = {
+    waybill: { badge: 'Реалізація товару', title: `Видаткова накладна № ${docNum}`, totalLabel: 'Разом до сплати' },
+    bill: { badge: 'Рахунок до сплати', title: `Рахунок на оплату № ${docNum}`, totalLabel: 'Разом до сплати' },
+    incoming: { badge: 'Надходження на склад', title: `Прибуткова накладна № ${docNum}`, totalLabel: 'Всього за приходом' },
+    customerReturn: { badge: 'Повернення від покупця', title: `Накладна на повернення № ${docNum}`, totalLabel: 'Сума повернення' },
+    supplierReturn: { badge: 'Повернення постачальнику', title: `Повернення постачальнику № ${docNum}`, totalLabel: 'Сума повернення' },
+    income: { badge: 'Складський облік', title: `Акт оприбуткування № ${docNum}`, totalLabel: 'Всього на суму' },
+    writeOff: { badge: 'Складський облік', title: `Акт списання товарів № ${docNum}`, totalLabel: 'Списано за собівартістю' },
+    transfer: { badge: 'Внутрішнє переміщення', title: `Накладна переміщення № ${docNum}`, totalLabel: 'Всього на суму' },
+    inventory: { badge: 'Переоблік складу', title: `Інвентаризаційна відомість № ${docNum}`, totalLabel: 'Загальна сума' },
   }
 
   let qrSvg: string | null = null
-  const paymentPurpose = `Оплата згідно рахунку № ${docNum} від ${dateStr} (${vatNote})`
+  const paymentPurpose = `Оплата згідно рахунку № ${docNum} від ${dateStr} р. (${vatNote})`
   if (kind === 'bill' && org?.iban) {
     qrSvg = await renderNbuPaymentQrSvg({
-      recipientName: org.fullName || org.title,
+      recipientName: orgTitle,
       iban: org.iban,
       taxId: org.taxId,
       amount: amountNum,
@@ -156,49 +262,59 @@ export async function printAccountingDocument(
   const isSupplierFlow = kind === 'incoming' || kind === 'supplierReturn'
   const isStockOp = kind === 'income' || kind === 'writeOff' || kind === 'transfer' || kind === 'inventory'
 
-  let partiesRows = ''
+  let partiesHtml = ''
   if (isStockOp) {
-    partiesRows = `
-      <tr><td class="label">Організація:</td><td>${renderOrgBlock(org, doc.organization)}</td></tr>
-      <tr><td class="label">Склад:</td><td><strong>${esc(storeName)}</strong></td></tr>
-    `
+    partiesHtml = `<div class="parties-grid single">
+      ${renderPartyCard('Організація та склад', orgTitle, [
+        ...orgLines(org),
+        `Склад: <strong>${esc(storeName)}</strong>`,
+      ])}
+    </div>`
   } else if (isSupplierFlow) {
-    partiesRows = `
-      <tr><td class="label">Постачальник:</td><td><strong>${esc(doc.partnerTitle || '—')}</strong></td></tr>
-      <tr><td class="label">Отримувач:</td><td>${renderOrgBlock(org, doc.organization)}</td></tr>
-      <tr><td class="label">Склад:</td><td>${esc(storeName)}</td></tr>
-      ${parentDoc ? `<tr><td class="label">Підстава:</td><td>Документ № ${esc(parentDoc.number || parentDoc.sourceId)} від ${esc(fmtDateUk(parentDoc.day))}</td></tr>` : ''}
-    `
+    partiesHtml = `<div class="parties-grid">
+      ${renderPartyCard('Постачальник', doc.partnerTitle || '—', [
+        doc.agreement ? `Договір: ${esc(doc.agreement)}` : '',
+        `Валюта: ${esc(doc.currency || 'UAH')}`,
+      ].filter(Boolean))}
+      ${renderPartyCard('Отримувач', orgTitle, [
+        ...orgLines(org),
+        `Склад: <strong>${esc(storeName)}</strong>`,
+      ])}
+    </div>`
   } else {
-    partiesRows = `
-      <tr><td class="label">Постачальник:</td><td>${renderOrgBlock(org, doc.organization)}</td></tr>
-      <tr><td class="label">Покупець:</td><td><strong>${esc(doc.partnerTitle || 'Кінцевий споживач')}</strong></td></tr>
-      ${doc.agreement ? `<tr><td class="label">Договір:</td><td>${esc(doc.agreement)}</td></tr>` : ''}
-      ${kind === 'waybill' ? `<tr><td class="label">Склад відвантаження:</td><td>${esc(storeName)}</td></tr>` : ''}
-      ${parentDoc ? `<tr><td class="label">Підстава:</td><td>Документ № ${esc(parentDoc.number || parentDoc.sourceId)} від ${esc(fmtDateUk(parentDoc.day))}</td></tr>` : ''}
-    `
+    partiesHtml = `<div class="parties-grid">
+      ${renderPartyCard(kind === 'bill' ? 'Отримувач (Постачальник)' : 'Постачальник', orgTitle, [
+        ...orgLines(org),
+        kind === 'waybill' ? `Склад відвантаження: ${esc(storeName)}` : '',
+      ].filter(Boolean))}
+      ${renderPartyCard(kind === 'bill' ? 'Платник' : 'Покупець', doc.partnerTitle || 'Кінцевий споживач', [
+        doc.agreement ? `Договір: ${esc(doc.agreement)}` : '',
+        kind === 'bill' ? 'Рахунок дійсний протягом 3 банківських днів' : '',
+        `Статус ПДВ: ${esc(vatNote)}`,
+      ].filter(Boolean))}
+    </div>`
   }
 
   const isInventory = kind === 'inventory'
   const tableHeader = isInventory
     ? `<tr>
         <th class="center" style="width:28px">№</th>
-        <th style="width:92px">Артикул</th>
+        <th style="width:88px">Артикул</th>
         <th>Найменування товару</th>
-        <th class="center" style="width:42px">Од.</th>
-        <th class="num" style="width:68px">К-сть</th>
-        <th class="num" style="width:68px">Факт</th>
-        <th class="num" style="width:82px">Ціна, грн</th>
-        <th class="num" style="width:92px">Сума, грн</th>
+        <th class="center" style="width:40px">Од.</th>
+        <th class="num" style="width:62px">К-сть</th>
+        <th class="num" style="width:62px">Факт</th>
+        <th class="num" style="width:78px">Ціна, грн</th>
+        <th class="num" style="width:88px">Сума, грн</th>
       </tr>`
     : `<tr>
         <th class="center" style="width:28px">№</th>
-        <th style="width:96px">Артикул</th>
+        <th style="width:92px">Артикул</th>
         <th>Найменування товару</th>
-        <th class="center" style="width:44px">Од.</th>
-        <th class="num" style="width:68px">К-сть</th>
-        <th class="num" style="width:86px">Ціна, грн</th>
-        <th class="num" style="width:96px">Сума, грн</th>
+        <th class="center" style="width:42px">Од.</th>
+        <th class="num" style="width:64px">К-сть</th>
+        <th class="num" style="width:82px">Ціна, грн</th>
+        <th class="num" style="width:92px">Сума, грн</th>
       </tr>`
 
   const tableRows = lines
@@ -213,8 +329,8 @@ export async function printAccountingDocument(
           <td class="center">${esc(unit)}</td>
           <td class="num">${fmtQty(l.quantity)}</td>
           <td class="num"></td>
-          <td class="num">${fmtMoney(l.price)}</td>
-          <td class="num">${fmtMoney(l.total)}</td>
+          <td class="num">${l.price ? fmtMoney(l.price) : '—'}</td>
+          <td class="num">${l.total ? `<strong>${fmtMoney(l.total)}</strong>` : '—'}</td>
         </tr>`
       }
       return `<tr>
@@ -223,28 +339,28 @@ export async function printAccountingDocument(
         <td>${esc(l.product || l.productRef || '—')}</td>
         <td class="center">${esc(unit)}</td>
         <td class="num">${fmtQty(l.quantity)}</td>
-        <td class="num">${fmtMoney(l.price)}</td>
-        <td class="num">${fmtMoney(l.total)}</td>
+        <td class="num">${l.price ? fmtMoney(l.price) : '—'}</td>
+        <td class="num">${l.total ? `<strong>${fmtMoney(l.total)}</strong>` : '—'}</td>
       </tr>`
     })
     .join('')
 
   const leftSig =
     kind === 'incoming'
-      ? { title: 'Здав(ла) (постачальник):', name: doc.partnerTitle || '' }
+      ? { title: 'Здав(ла) постачальник:', name: doc.partnerTitle || '' }
       : kind === 'bill'
-        ? { title: 'Виписав(ла):', name: org?.signatory || org?.fullName || org?.title || '' }
-        : kind === 'inventory' || kind === 'writeOff' || kind === 'income'
+        ? { title: 'Виписав(ла):', name: org?.signatory || orgTitle }
+        : isStockOp
           ? { title: 'Комірник / відповідальний:', name: org?.signatory || '' }
-          : { title: 'Відпустив(ла):', name: org?.signatory || org?.fullName || org?.title || '' }
+          : { title: 'Відпустив(ла):', name: org?.signatory || orgTitle }
 
   const rightSig =
     kind === 'incoming'
-      ? { title: 'Прийняв(ла):', name: org?.signatory || org?.fullName || org?.title || '' }
+      ? { title: 'Прийняв(ла) на склад:', name: org?.signatory || orgTitle }
       : kind === 'bill'
         ? null
-        : kind === 'inventory' || kind === 'writeOff' || kind === 'income'
-          ? { title: 'Затвердив(ла) керівник:', name: org?.fullName || org?.title || '' }
+        : isStockOp
+          ? { title: 'Затвердив(ла) керівник:', name: orgTitle }
           : { title: 'Отримав(ла):', name: doc.partnerTitle || '' }
 
   const printedNow = new Intl.DateTimeFormat('uk-UA', { dateStyle: 'short', timeStyle: 'short' }).format(new Date())
@@ -253,49 +369,50 @@ export async function printAccountingDocument(
 <html lang="uk">
 <head>
 <meta charset="utf-8" />
-<title>${esc(titles[kind])}</title>
+<title>${esc(meta[kind].title)}</title>
 <style>${PRINT_STYLES}</style>
 </head>
 <body>
-  <header class="doc-header">
-    <div>
-      <h1 class="doc-title">${esc(titles[kind])}</h1>
-      <p class="doc-subtitle">від ${esc(dateStr)} р.</p>
-    </div>
-    ${qrSvg ? `<div class="qr-box">${qrSvg}<div class="qr-caption">QR для оплати<br/>(НБУ · Приват24 / mono)</div></div>` : ''}
-  </header>
+  ${brandHeaderHtml(org, meta[kind].badge, meta[kind].title, `від <strong>${esc(dateStr)} р.</strong>`, qrSvg)}
 
-  <table class="parties"><tbody>${partiesRows}</tbody></table>
+  ${partiesHtml}
 
-  ${kind === 'bill' ? `<div class="note-box"><strong>Призначення платежу:</strong> ${esc(paymentPurpose)}</div>` : ''}
+  ${kind === 'bill' ? `<div class="callout"><strong>Призначення платежу:</strong> ${esc(paymentPurpose)}</div>` : ''}
+  ${parentDoc ? `<div class="callout callout-warm"><strong>Документ-підстава:</strong> Документ № ${esc(parentDoc.number || parentDoc.sourceId)} від ${esc(fmtDateUk(parentDoc.day))} р.</div>` : ''}
 
   <table class="items">
     <thead>${tableHeader}</thead>
     <tbody>${tableRows || `<tr><td colspan="${isInventory ? 8 : 7}" class="center">Позицій немає</td></tr>`}</tbody>
   </table>
 
-  <div class="totals">
-    <div class="totals-row"><span>Всього (${esc(vatNote)}):</span><strong>${fmtMoney(amountNum)} грн</strong></div>
-    <div class="words">
-      Всього найменувань: <strong>${lines.length}</strong>, на суму <strong>${fmtMoney(amountNum)} грн</strong><br/>
-      <strong>${esc(uahInWords(amountNum))}</strong> (${esc(vatNote)})
+  <div class="totals-bar">
+    <div class="totals-left">
+      <div>Всього найменувань: <strong>${lines.length}</strong> · Статус ПДВ: <strong>${esc(vatNote)}</strong></div>
+      ${amountNum > 0 ? `<div class="totals-words">${esc(uahInWords(amountNum))}</div>` : ''}
+    </div>
+    <div class="totals-right">
+      <div class="totals-label">${esc(meta[kind].totalLabel)}</div>
+      <div class="totals-amount">${fmtMoney(amountNum)} грн</div>
     </div>
   </div>
 
   <div class="signatures">
     <div class="sig-col">
-      <div><strong>${esc(leftSig.title)}</strong></div>
+      <div class="sig-title">${esc(leftSig.title)}</div>
       <div class="sig-line"></div>
-      <div class="sig-hint"><span>підпис</span><span>${esc(leftSig.name)}</span></div>
+      <div class="sig-hint"><span>підпис / М.П.</span><span>${esc(leftSig.name)}</span></div>
     </div>
     ${rightSig ? `<div class="sig-col">
-      <div><strong>${esc(rightSig.title)}</strong></div>
+      <div class="sig-title">${esc(rightSig.title)}</div>
       <div class="sig-line"></div>
-      <div class="sig-hint"><span>підпис</span><span>${esc(rightSig.name)}</span></div>
+      <div class="sig-hint"><span>підпис / М.П.</span><span>${esc(rightSig.name)}</span></div>
     </div>` : ''}
   </div>
 
-  <div class="stamp">Сформовано в системі Poli-Valko · ${esc(printedNow)}</div>
+  <footer class="doc-footer">
+    <span>Poli-Valko · Системи автоматичного поливу та садовий центр</span>
+    <span>Сформовано ${esc(printedNow)}</span>
+  </footer>
 </body>
 </html>`
 
@@ -317,6 +434,7 @@ export function printPartnerReconciliationAct(params: {
     totalCredit += r.credit
   }
   const closing = openingBalance + totalDebit - totalCredit
+  const orgTitle = org?.fullName || org?.title || 'Poli-Valko'
   const printedNow = new Intl.DateTimeFormat('uk-UA', { dateStyle: 'short', timeStyle: 'short' }).format(new Date())
 
   const html = `<!doctype html>
@@ -327,25 +445,20 @@ export function printPartnerReconciliationAct(params: {
 <style>${PRINT_STYLES}</style>
 </head>
 <body>
-  <header class="doc-header">
-    <div>
-      <h1 class="doc-title">Акт звірки взаєморозрахунків</h1>
-      <p class="doc-subtitle">Період: ${esc(periodLabel)}</p>
-    </div>
-  </header>
+  ${brandHeaderHtml(org, 'Взаєморозрахунки', 'Акт звірки взаєморозрахунків', `Період: <strong>${esc(periodLabel)}</strong>`)}
 
-  <table class="parties"><tbody>
-    <tr><td class="label">Організація:</td><td>${renderOrgBlock(org, 'Poli-Valko')}</td></tr>
-    <tr><td class="label">Контрагент:</td><td><strong>${esc(partnerTitle)}</strong></td></tr>
-  </tbody></table>
+  <div class="parties-grid">
+    ${renderPartyCard('Організація', orgTitle, orgLines(org))}
+    ${renderPartyCard('Контрагент', partnerTitle, [])}
+  </div>
 
   <table class="items">
     <thead>
       <tr>
         <th style="width:82px">Дата</th>
         <th>Документ / операція</th>
-        <th class="num" style="width:105px">Дебет (відвантаж.), грн</th>
-        <th class="num" style="width:105px">Кредит (прихід/опл.), грн</th>
+        <th class="num" style="width:110px">Дебет (відвантаж.), грн</th>
+        <th class="num" style="width:110px">Кредит (прихід/опл.), грн</th>
       </tr>
     </thead>
     <tbody>
@@ -363,28 +476,34 @@ export function printPartnerReconciliationAct(params: {
     </tbody>
   </table>
 
-  <div class="totals">
-    <div class="words">
-      Кінцеве сальдо: <strong>${fmtMoney(Math.abs(closing))} грн</strong>
-      (${closing > 0 ? 'на користь організації' : closing < 0 ? 'на користь контрагента' : 'заборгованість відсутня'}).<br/>
-      <strong>${esc(uahInWords(Math.abs(closing)))}</strong>
+  <div class="totals-bar">
+    <div class="totals-left">
+      <div>${closing > 0 ? 'Сальдо на користь організації' : closing < 0 ? 'Сальдо на користь контрагента' : 'Заборгованість відсутня'}</div>
+      <div class="totals-words">${esc(uahInWords(Math.abs(closing)))}</div>
+    </div>
+    <div class="totals-right">
+      <div class="totals-label">Кінцеве сальдо</div>
+      <div class="totals-amount">${fmtMoney(Math.abs(closing))} грн</div>
     </div>
   </div>
 
   <div class="signatures">
     <div class="sig-col">
-      <div><strong>Від організації:</strong></div>
+      <div class="sig-title">Від організації:</div>
       <div class="sig-line"></div>
-      <div class="sig-hint"><span>підпис</span><span>${esc(org?.signatory || org?.fullName || org?.title || '')}</span></div>
+      <div class="sig-hint"><span>підпис / М.П.</span><span>${esc(org?.signatory || orgTitle)}</span></div>
     </div>
     <div class="sig-col">
-      <div><strong>Від контрагента:</strong></div>
+      <div class="sig-title">Від контрагента:</div>
       <div class="sig-line"></div>
-      <div class="sig-hint"><span>підпис</span><span>${esc(partnerTitle)}</span></div>
+      <div class="sig-hint"><span>підпис / М.П.</span><span>${esc(partnerTitle)}</span></div>
     </div>
   </div>
 
-  <div class="stamp">Сформовано в системі Poli-Valko · ${esc(printedNow)}</div>
+  <footer class="doc-footer">
+    <span>Poli-Valko · Системи автоматичного поливу та садовий центр</span>
+    <span>Сформовано ${esc(printedNow)}</span>
+  </footer>
 </body>
 </html>`
 

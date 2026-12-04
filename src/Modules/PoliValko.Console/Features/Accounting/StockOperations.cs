@@ -33,13 +33,14 @@ internal sealed record StockOperationRow(Guid Id, string Kind, string Status, st
 internal sealed record StoredLine(StoredProduct Product, decimal Quantity, decimal? Price, decimal? Book, Guid? RecountRevision = null);
 internal sealed record RecountBalance(Guid ProductId, decimal Quantity, Guid? RecountRevision);
 internal sealed record StoredProduct(Guid Id, string Title, string Sku);
+internal sealed record ProductCostRow(Guid ProductId, decimal CostPrice);
 internal sealed record PostedLine(Guid ProductId, decimal Before, decimal Change, decimal After);
 internal sealed record StoredOperation(string? Reason, string? Comment, List<StoredLine> Products, List<PostedLine>? Posted, bool? Unposted = null);
 
 internal static class StockOperations
 {
     internal static readonly string[] Kinds = ["income", "writeOff", "recount", "transfer"];
-    private static readonly string[] Reasons = ["defect", "loss", "regrade", "own", "other"];
+    private static readonly string[] Reasons = ["owner_draw", "own", "defect", "loss", "regrade", "other"];
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     internal static void Map(RouteGroupBuilder group)
@@ -78,9 +79,20 @@ internal static class StockOperations
         if (lines.Any(l => decimal.Round(l.Quantity, 3) != l.Quantity || l.Quantity > 1000000 ||
                 (input.Kind == "recount" ? l.Quantity < 0 : l.Quantity <= 0)))
             return input.Kind == "recount" ? "Фактична кількість — від 0 до тисячних." : "Кількість має бути більшою за 0, до тисячних.";
-        if (input.Kind == "income" ? lines.Any(l => l.Price is not { } p || p <= 0 || p > 100000000 || decimal.Round(p, 2) != p)
-                                   : lines.Any(l => l.Price != null))
-            return input.Kind == "income" ? "Вкажіть ціну за одиницю більшу за 0, до копійки." : "Ціну вказують лише в оприбуткуванні.";
+        if (input.Kind == "income")
+        {
+            if (lines.Any(l => l.Price is not { } p || p <= 0 || p > 100000000 || decimal.Round(p, 2) != p))
+                return "Вкажіть ціну за одиницю більшу за 0, до копійки.";
+        }
+        else if (input.Kind == "writeOff")
+        {
+            if (lines.Any(l => l.Price is { } p && (p < 0 || p > 100000000 || decimal.Round(p, 2) != p)))
+                return "Собівартість має бути від 0 до копійки.";
+        }
+        else if (lines.Any(l => l.Price != null))
+        {
+            return "Ціну вказують лише в оприбуткуванні або списанні.";
+        }
         if (input.Comment is { Length: > 500 }) return "Коментар — до 500 символів.";
         if (input.Kind == "writeOff" && !Reasons.Contains(input.Reason ?? "")) return "Виберіть причину списання.";
         if (input.Kind != "writeOff" && input.Reason != null) return "Причину вказують лише для списання.";
@@ -137,18 +149,55 @@ internal static class StockOperations
             if (fresh.Length > 0)
                 foreach (var (id, balance) in await RecountBalances(db, input.OrgId, input.StoreId, fresh, ct)) book[id] = balance;
         }
-        var positions = lines.Select(l => new
+        Dictionary<Guid, decimal> resolvedCosts = [];
+        var isCostedWriteOff = input.Kind == "writeOff" && input.Reason is "owner_draw" or "own";
+        if (isCostedWriteOff && lines.Any(l => l.Price is null))
         {
-            product = new { id = l.ProductId, title = products[l.ProductId].Name, sku = products[l.ProductId].Sku },
-            store = new { external_id = store.Id, title = store.Title },
-            targetStore = targetStore == null ? null : new { external_id = targetStore.Id, title = targetStore.Title },
-            quantity = l.Quantity,
-            price = l.Price,
-            total = l.Price is { } p ? decimal.Round(l.Quantity * p, 2, MidpointRounding.AwayFromZero) : (decimal?)null,
-            book = input.Kind == "recount" ? book.GetValueOrDefault(l.ProductId)?.Quantity ?? 0m : (decimal?)null,
-            recountRevision = book.GetValueOrDefault(l.ProductId)?.RecountRevision,
+            var missingCostIds = lines.Where(l => l.Price is null).Select(l => l.ProductId).ToArray();
+            var costRows = await db.Database.SqlQuery<ProductCostRow>($"""
+                SELECT p.id AS product_id,
+                       coalesce(
+                         (SELECT dl.price::numeric
+                          FROM accounting.document_lines dl
+                          JOIN accounting.documents d ON d.id = dl.document_id
+                          WHERE dl.catalog_id = p.id
+                            AND d.status = 'posted'
+                            AND ((d.entity_type = 'invoice' AND d.kind = 'in') OR (d.entity_type = 'stockOperation' AND d.kind = 'income'))
+                            AND dl.price ~ '^[0-9]+(\.[0-9]+)?$'
+                            AND dl.price::numeric > 0
+                          ORDER BY d.day DESC NULLS LAST, d.id DESC
+                          LIMIT 1),
+                         (SELECT pp.amount FROM catalog.product_prices pp WHERE pp.product_id = p.id LIMIT 1),
+                         0::numeric
+                       ) AS cost_price
+                FROM catalog.products p
+                WHERE p.id = ANY({missingCostIds})
+                """).ToListAsync(ct);
+            foreach (var c in costRows)
+            {
+                resolvedCosts[c.ProductId] = decimal.Round(c.CostPrice, 2, MidpointRounding.AwayFromZero);
+            }
+        }
+        var positions = lines.Select(l =>
+        {
+            decimal? linePrice = l.Price ?? (isCostedWriteOff && resolvedCosts.TryGetValue(l.ProductId, out var c) && c > 0 ? c : null);
+            return new
+            {
+                product = new { id = l.ProductId, title = products[l.ProductId].Name, sku = products[l.ProductId].Sku },
+                store = new { external_id = store.Id, title = store.Title },
+                targetStore = targetStore == null ? null : new { external_id = targetStore.Id, title = targetStore.Title },
+                quantity = l.Quantity,
+                price = linePrice,
+                total = linePrice is { } p ? decimal.Round(l.Quantity * p, 2, MidpointRounding.AwayFromZero) : (decimal?)null,
+                book = input.Kind == "recount" ? book.GetValueOrDefault(l.ProductId)?.Quantity ?? 0m : (decimal?)null,
+                recountRevision = book.GetValueOrDefault(l.ProductId)?.RecountRevision,
+            };
         }).ToList();
-        decimal? total = input.Kind == "income" ? positions.Sum(p => p.total!.Value) : null;
+        decimal? total = input.Kind == "income"
+            ? positions.Sum(p => p.total!.Value)
+            : input.Kind == "writeOff" && positions.Any(p => p.total is > 0)
+                ? positions.Sum(p => p.total ?? 0m)
+                : null;
         string[] storeIds = targetStore != null ? [store.Id, targetStore.Id] : [store.Id];
         Guid? targetStoreId = input.Kind == "transfer" ? input.TargetStoreId : null;
         var request = JsonSerializer.Serialize(input);

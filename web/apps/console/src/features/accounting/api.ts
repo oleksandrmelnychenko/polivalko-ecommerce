@@ -61,10 +61,11 @@ export const stockOperationNames: Record<string, string> = {
 }
 
 export const writeOffReasons: Record<string, string> = {
+  owner_draw: 'Вилучення власника товаром',
+  own: 'На потреби магазину',
   defect: 'Брак',
   loss: 'Втрата',
   regrade: 'Пересорт',
-  own: 'Власні потреби',
   other: 'Інше',
 }
 
