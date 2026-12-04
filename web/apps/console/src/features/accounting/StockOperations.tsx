@@ -373,7 +373,7 @@ function StockOperationForm({ kind, initial, onClose, onSaved }: { kind: StockKi
               onScanned={handleScannedProduct}
             />
             <Select label="Додати товар" placeholder="Назва, артикул або штрихкод від двох символів" leftSection={<IconSearch size={16} />}
-              disabled={lines.length >= 250} searchable value={null} searchValue={productTerm} onSearchChange={setProductTerm}
+              disabled={lines.length >= 250} searchable filter={({ options }) => options} value={null} searchValue={productTerm} onSearchChange={setProductTerm}
               data={products.data?.filter((p) => !lines.some((l) => l.productId === p.id))
                 .map((p) => ({ value: p.id, label: p.name + ' · ' + p.sku })) ?? []}
               onChange={(value, item) => {

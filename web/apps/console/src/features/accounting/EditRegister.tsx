@@ -344,6 +344,7 @@ export function EditRegister({ kind, initial, provisional = false, onClose, onSa
                 leftSection={<IconSearch size={16} />}
                 disabled={initial?.agreed || lines.length >= 250}
                 searchable
+                filter={({ options }) => options}
                 value={null}
                 searchValue={productTerm}
                 onSearchChange={setProductTerm}
