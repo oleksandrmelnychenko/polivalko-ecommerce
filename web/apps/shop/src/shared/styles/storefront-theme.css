@@ -233,14 +233,14 @@
   .site-header__actions > .cart-button { grid-column: 2; grid-row: 1; }
   .site-header__actions > .site-header__menu { grid-column: 3; grid-row: 1; }
   .hero { height: 480px; margin-top: 12px; border-radius: 24px; }
-  .hero-slide { grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr auto; align-items: stretch; padding: 16px; gap: 16px; }
-  .hero-slide__media { grid-row: 1; height: 250px; border-radius: 16px; }
-  .hero-slide__panel { grid-row: 2; padding: 0 4px 8px; }
-  .hero-panel__title { font-size: 26px; line-height: 1.1; }
+  .hero-track > .hero-slide { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; align-items: stretch; padding: 12px; gap: 14px; }
+  .hero-track .hero-slide__media { grid-row: 1; height: 220px; margin: 0; border-radius: 14px; }
+  .hero-track .hero-slide__panel { grid-row: 2; padding: 0 4px 6px; }
+  .hero-track .hero-panel__title { max-width: 100%; font-size: 26px; line-height: 1.1; }
   .hero-panel__kicker { margin-top: 8px; font-size: 16px; }
   .hero-panel__sub { display: none; }
-  .hero-panel__actions { margin-top: 16px; gap: 12px; }
-  .hero-panel__btn { height: 42px; padding-inline: 18px; font-size: 14px; }
+  .hero-track .hero-panel__actions { margin-top: 4px; gap: 12px; }
+  .hero-track .hero-panel__btn { height: 42px; padding-inline: 18px; font-size: 14px; }
   .hero-panel__link { font-size: 13px; }
   .hero-chip { left: 8px; bottom: 8px; padding: 5px; gap: 8px; }
   .hero-chip__photo { width: 32px; height: 32px; }
