@@ -84,14 +84,14 @@ internal static class StockOperations
             if (lines.Any(l => l.Price is not { } p || p <= 0 || p > 100000000 || decimal.Round(p, 2) != p))
                 return "Вкажіть ціну за одиницю більшу за 0, до копійки.";
         }
-        else if (input.Kind == "writeOff")
+        else if (input.Kind == "writeOff" && input.Reason is "owner_draw" or "own")
         {
             if (lines.Any(l => l.Price is { } p && (p < 0 || p > 100000000 || decimal.Round(p, 2) != p)))
                 return "Собівартість має бути від 0 до копійки.";
         }
         else if (lines.Any(l => l.Price != null))
         {
-            return "Ціну вказують лише в оприбуткуванні або списанні.";
+            return "Ціну вказують лише в оприбуткуванні або списанні на витрати.";
         }
         if (input.Comment is { Length: > 500 }) return "Коментар — до 500 символів.";
         if (input.Kind == "writeOff" && !Reasons.Contains(input.Reason ?? "")) return "Виберіть причину списання.";
