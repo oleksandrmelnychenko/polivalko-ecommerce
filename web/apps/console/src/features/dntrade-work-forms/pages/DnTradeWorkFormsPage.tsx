@@ -1,6 +1,6 @@
-import { Anchor, Button, Select, TextInput } from '@mantine/core'
+import { Anchor, Button, Group, Select, TextInput } from '@mantine/core'
 import { useDebouncedCallback } from '@mantine/hooks'
-import { IconPlus, IconSearch } from '@tabler/icons-react'
+import { IconArchive, IconPlus, IconSearch } from '@tabler/icons-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ARCHIVE_PATH } from '@/features/dntrade-archive/lib/archive'
@@ -122,9 +122,14 @@ export function DnTradeWorkFormsPage() {
   return (
     <ListPage>
       <PageHeader title="Робочі форми DNTrade" actions={(
-        <Button component={Link} to={{ pathname: create.pathname, search: createSearch.toString() }} leftSection={<IconPlus size={16} />}>
-          Нова форма
-        </Button>
+        <Group gap="xs" wrap="wrap">
+          <Button component={Link} to={ARCHIVE_PATH} variant="default" leftSection={<IconArchive size={16} stroke={1.8} />}>
+            Архів DNTrade
+          </Button>
+          <Button component={Link} to={{ pathname: create.pathname, search: createSearch.toString() }} leftSection={<IconPlus size={16} />}>
+            Нова форма
+          </Button>
+        </Group>
       )} />
       <nav className="dntrade-section-tabs" aria-label="Розділи робочих форм">
         {[{ value: null, label: 'Усі форми' }, ...WORK_FORM_SECTIONS].map((view) => (

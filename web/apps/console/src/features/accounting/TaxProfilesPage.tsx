@@ -34,7 +34,7 @@ export function TaxProfilesPage({ income = false }: { income?: boolean }) {
   const organizations = refs.data?.organizations ?? []
   const organization =
     organizations.find((r) => r.id === params.get('org')) ??
-    (organizations.length === 1 ? organizations[0] : undefined)
+    organizations[0]
   const effectiveMonth = params.get('month') || currentKyivMonth()
   const modeSwitch = (
     <SegmentedControl
@@ -71,7 +71,8 @@ export function TaxProfilesPage({ income = false }: { income?: boolean }) {
       />
       {refs.status !== 'ready' ? <PageState kind={refs.status} onRetry={refs.reload} /> :
         <Group align="end" gap="sm" wrap="wrap">
-          <Select label="Організація (ФОП)" searchable clearable placeholder="Оберіть організацію"
+          <Select label="Організація (ФОП)" searchable placeholder="Оберіть організацію"
+            allowDeselect={false}
             style={{ minWidth: 280 }}
             data={organizations.map((r) => ({ value: r.id, label: r.title }))}
             value={organization?.id ?? null} onChange={(id) => {

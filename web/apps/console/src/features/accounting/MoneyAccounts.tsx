@@ -1,10 +1,14 @@
-import { Alert, Badge, Button, Group, Modal, SegmentedControl, Select, Stack, Switch, Table, Text, TextInput, Textarea } from '@mantine/core'
+import { Alert, Badge, Button, Group, Menu, Modal, SegmentedControl, Select, Stack, Switch, Table, Text, TextInput, Textarea } from '@mantine/core'
 import {
   IconArrowDownLeft,
   IconArrowUpRight,
   IconArrowsLeftRight,
   IconBuildingBank,
   IconCash,
+  IconChevronDown,
+  IconCreditCard,
+  IconDots,
+  IconFileSpreadsheet,
   IconPencil,
   IconPlus,
   IconRotateClockwise,
@@ -83,6 +87,7 @@ export function MoneyAccountsPage() {
   const [editingAccount, setEditingAccount] = useState<MoneyAccountRow | null>(null)
   const [creatingTx, setCreatingTx] = useState(false)
   const [creatingTransfer, setCreatingTransfer] = useState(false)
+  const [payoutsOpen, setPayoutsOpen] = useState(false)
   const [deletingTx, setDeletingTx] = useState<MoneyTransactionRow | null>(null)
   const [busyDelete, setBusyDelete] = useState(false)
   const [deleteError, setDeleteError] = useState('')
@@ -164,6 +169,14 @@ export function MoneyAccountsPage() {
   const canEdit = can(PermissionKeys.Accounting.Edit)
   const canPay = can(PermissionKeys.Accounting.Pay)
   const canPost = can(PermissionKeys.Accounting.Post)
+  const canPayments = can(PermissionKeys.Integration.ViewStatus)
+  const hasUahBank = accounts.some((a) => a.kind === 'bank' && a.currency === 'UAH')
+  const primaryIsTx = canPay && activeAccounts.length > 0
+  const hasMoreMenu =
+    (canPay && transferAccounts.length > 0) ||
+    (canEdit && primaryIsTx) ||
+    hasUahBank ||
+    canPayments
 
   return (
     <Stack gap="sm" className="ledger-workspace doc-register">
@@ -171,28 +184,49 @@ export function MoneyAccountsPage() {
         title="Каси й рахунки"
         actions={
           <Group gap="xs" wrap="wrap">
-            {can(PermissionKeys.Integration.ViewStatus) && (
-              <Button component={Link} to="/settings/payments" radius="xl" variant="subtle">
-                Онлайн-оплати
-              </Button>
+            {hasMoreMenu && (
+              <Menu position="bottom-end" shadow="md">
+                <Menu.Target>
+                  <Button radius="xl" variant="default" leftSection={<IconDots size={16} />} rightSection={<IconChevronDown size={15} />}>
+                    Ще
+                  </Button>
+                </Menu.Target>
+                <Menu.Dropdown>
+                  {canPay && transferAccounts.length > 0 && (
+                    <Menu.Item leftSection={<IconArrowsLeftRight size={15} />} onClick={() => setCreatingTransfer(true)}>
+                      Переказ / інкасація
+                    </Menu.Item>
+                  )}
+                  {canEdit && primaryIsTx && (
+                    <Menu.Item leftSection={<IconPlus size={15} />} onClick={() => setCreatingAccount(true)}>
+                      Додати касу / рахунок
+                    </Menu.Item>
+                  )}
+                  {((canPay && transferAccounts.length > 0) || (canEdit && primaryIsTx)) && (hasUahBank || canPayments) && (
+                    <Menu.Divider />
+                  )}
+                  {hasUahBank && (
+                    <Menu.Item leftSection={<IconFileSpreadsheet size={15} />} onClick={() => setPayoutsOpen(true)}>
+                      Виписки еквайра
+                    </Menu.Item>
+                  )}
+                  {canPayments && (
+                    <Menu.Item component={Link} to="/settings/payments" leftSection={<IconCreditCard size={15} />}>
+                      Онлайн-оплати й чеки
+                    </Menu.Item>
+                  )}
+                </Menu.Dropdown>
+              </Menu>
             )}
-            {accounts.some(a => a.kind === 'bank' && a.currency === 'UAH') &&
-              <PayoutStatements accounts={accounts} canImport={canPay} onImported={reloadAll} />}
-            {canPay && transferAccounts.length > 0 && (
-              <Button radius="xl" variant="default" leftSection={<IconArrowsLeftRight size={16} />} onClick={() => setCreatingTransfer(true)}>
-                Переказ / інкасація
-              </Button>
-            )}
-            {canPay && activeAccounts.length > 0 && (
-              <Button radius="xl" variant="default" leftSection={<IconArrowDownLeft size={16} />} onClick={() => setCreatingTx(true)}>
+            {primaryIsTx ? (
+              <Button radius="xl" leftSection={<IconArrowDownLeft size={16} />} onClick={() => setCreatingTx(true)}>
                 Внесення / витрата
               </Button>
-            )}
-            {canEdit && (
+            ) : canEdit ? (
               <Button radius="xl" leftSection={<IconPlus size={16} />} onClick={() => setCreatingAccount(true)}>
                 Додати касу / рахунок
               </Button>
-            )}
+            ) : null}
           </Group>
         }
       />
@@ -413,6 +447,15 @@ export function MoneyAccountsPage() {
         )}
       </section>
 
+      {hasUahBank && (
+        <PayoutStatements
+          accounts={accounts}
+          canImport={canPay}
+          opened={payoutsOpen}
+          onClose={() => setPayoutsOpen(false)}
+          onImported={reloadAll}
+        />
+      )}
       {creatingAccount && (
         <AccountEditorModal
           close={() => setCreatingAccount(false)}

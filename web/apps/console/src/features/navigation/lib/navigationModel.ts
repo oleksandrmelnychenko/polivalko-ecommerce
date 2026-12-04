@@ -37,7 +37,7 @@ import {
   type Icon,
 } from '@tabler/icons-react'
 import type { components } from '@polivalko/shared/api/schema'
-import { DNTRADE_FORM_ADDITIONAL_PERMISSIONS, PermissionKeys, type PermissionKey } from '@/shared/auth/permissionKeys'
+import { PermissionKeys, type PermissionKey } from '@/shared/auth/permissionKeys'
 
 export type ConsoleSummary = components['schemas']['ConsoleSummaryDto']
 
@@ -235,10 +235,13 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         badge: (summary) => summary.failedOperations,
         badgeTone: 'bad',
       },
-      { id: 'dntrade-archive', label: 'Архів DNTrade', path: '/system/dntrade-archive', permissionKey: PermissionKeys.DnTradeArchive.View, icon: IconArchive },
       {
-        id: 'dntrade-work-forms', label: 'Робочі форми', path: '/system/dntrade-work-forms',
-        permissionKey: PermissionKeys.DnTradeArchive.Import, requiredPermissions: DNTRADE_FORM_ADDITIONAL_PERMISSIONS, icon: IconFileText,
+        id: 'dntrade-archive',
+        label: 'Архів DNTrade',
+        path: '/system/dntrade-archive',
+        matchPaths: ['/system/dntrade-work-forms'],
+        permissionKey: PermissionKeys.DnTradeArchive.View,
+        icon: IconArchive,
       },
       { id: 'staff', label: 'Працівники', path: '/system/staff', permissionKey: PermissionKeys.Staff.ManageUsers, icon: IconUserCog },
       { id: 'roles', label: 'Ролі і права', path: '/system/roles', permissionKey: PermissionKeys.Staff.ManageRoles, icon: IconShieldLock },

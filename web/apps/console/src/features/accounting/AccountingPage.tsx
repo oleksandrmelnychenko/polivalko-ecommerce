@@ -185,7 +185,7 @@ function Register({ section, sourceSwitch }: { section: string; sourceSwitch?: R
     else next.delete(key)
     setParams(next, { replace: true })
   }
-  const createLabel = supplier ? 'Оформити повернення постачальнику' : returns ? 'Оформити повернення' : direction === 'in' ? 'Прийняти товар' : 'Оформити продаж'
+  const createLabel = supplier ? 'Повернення постачальнику' : returns ? 'Оформити повернення' : direction === 'in' ? 'Прийняти товар' : 'Оформити продаж'
   return (
     <Stack gap="sm" className="ledger-workspace doc-register" data-invoice={direction ?? undefined}>
       <PageHeader title={title} actions={(sourceSwitch || editableKind) ? (

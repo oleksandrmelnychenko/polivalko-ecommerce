@@ -187,8 +187,8 @@
   .draft-line-list li > .mantine-InputWrapper-root, .draft-line-list .draft-line-sum {
     display: grid; grid-row: 1 / span 2; grid-template-rows: subgrid; row-gap: inherit;
   }
-  .draft-line-list li > .mantine-InputWrapper-root { width: clamp(7rem, 12vw, 9rem); }
-  .draft-line-list .mantine-InputWrapper-label { align-self: end; }
+  .draft-line-list li > .mantine-InputWrapper-root { width: clamp(7.5rem, 12vw, 9.5rem); }
+  .draft-line-list .mantine-InputWrapper-label { align-self: end; white-space: nowrap; }
   .draft-line-list .mantine-Input-wrapper { align-self: center; }
   .draft-line-sum { min-width: 5rem; max-width: 9rem; }
   .draft-line-sum span { align-self: end; }

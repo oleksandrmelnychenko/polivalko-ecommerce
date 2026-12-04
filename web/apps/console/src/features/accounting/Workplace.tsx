@@ -1,9 +1,9 @@
 import { DocTable } from './DocumentTable'
 import { FilterBar } from '@/shared/ui/FilterBar'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
-import { Alert, Button, Group, Select, Stack, Table, Text, TextInput } from '@mantine/core'
+import { Alert, Button, Group, Menu, Select, Stack, Table, Text, TextInput } from '@mantine/core'
 import { StockOperationRegister } from './StockOperations'
-import { IconArrowDownLeft, IconBuilding, IconBuildingWarehouse, IconChecklist, IconFiles, IconWallet, IconHistory, IconLink, IconLinkOff, IconPackage, IconPlus, IconSearch, IconListCheck } from '@tabler/icons-react'
+import { IconArrowDownLeft, IconBuilding, IconBuildingWarehouse, IconChecklist, IconChevronDown, IconDots, IconFiles, IconWallet, IconHistory, IconLink, IconLinkOff, IconPackage, IconPlus, IconSearch, IconListCheck, IconSettings } from '@tabler/icons-react'
 import type { components } from '@polivalko/shared/api/schema'
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -129,11 +129,17 @@ export function WarehouseBalances() {
   const [disconnectRow, setDisconnectRow] = useState<WarehouseRow | null>(null)
   const [history, setHistory] = useState<WarehouseRow | null>(null)
   const { can } = usePermissions()
-  const canInitFromCatalog = can(PermissionKeys.Accounting.Opening) && can(PermissionKeys.Catalog.RunImport)
+  const canEdit = can(PermissionKeys.Accounting.Edit)
+  const canOpening = can(PermissionKeys.Accounting.Opening)
+  const canImport = can(PermissionKeys.Catalog.RunImport)
+  const canInitFromCatalog = canOpening && canImport
   const refs = useRegister<{ stores: Ref[] }>('references')
   const defaultWarehouse = useRegister<DefaultWarehouseSetting | null>('warehouse/default-shop-source')
   const result = useRegister<Page<S['WarehouseBalance']>>('warehouse?' + params)
   const page = Math.max(1, Number(params.get('page')) || 1)
+  const isEmpty = result.data?.total === 0 && !params.has('q') && !params.has('store')
+  const showStoreFilter = (refs.data?.stores.length ?? 0) > 1 || params.has('store')
+  const hasSetupMenuItems = canInitFromCatalog || canImport || canEdit
   function filter(key: string, value: string | null) {
     const next = new URLSearchParams(params)
     next.delete('page')
@@ -145,67 +151,84 @@ export function WarehouseBalances() {
     <Stack gap="sm" className="ledger-workspace warehouse-page wh-current doc-register">
       <PageHeader title="Залишки" actions={
         <Group gap="xs" wrap="wrap">
-          {can(PermissionKeys.Accounting.Edit) && (
-            <Button radius="xl" variant="default" leftSection={<IconBuilding size={16} />} onClick={() => setReferencesOpen(true)}>
-              Організації та склади
-            </Button>
-          )}
-          {can(PermissionKeys.Catalog.RunImport) && (
-            <Button radius="xl" variant="default" leftSection={<IconLink size={16} />} onClick={() => setBulkConnectOpen(true)}>
-              Прив’язати до вітрини
-            </Button>
-          )}
-          {canInitFromCatalog && (
-            <Button radius="xl" variant="default" leftSection={<IconBuildingWarehouse size={16} />} onClick={() => setInitCatalogOpen(true)}>
+          <Menu position="bottom-end" shadow="md">
+            <Menu.Target>
+              <Button radius="xl" variant="default" leftSection={<IconDots size={16} />} rightSection={<IconChevronDown size={15} />}>
+                Дії зі складом
+              </Button>
+            </Menu.Target>
+            <Menu.Dropdown>
+              {canOpening && (
+                <Menu.Item leftSection={<IconPlus size={15} />} onClick={() => setOpening(true)}>
+                  Ввести початковий залишок
+                </Menu.Item>
+              )}
+              <Menu.Item component={Link} to="/warehouse/inventory?view=inventory" leftSection={<IconListCheck size={15} />}>
+                Звірити залишки
+              </Menu.Item>
+              {hasSetupMenuItems && <Menu.Divider />}
+              {hasSetupMenuItems && <Menu.Label>Налаштування складу</Menu.Label>}
+              {canInitFromCatalog && (
+                <Menu.Item leftSection={<IconBuildingWarehouse size={15} />} onClick={() => setInitCatalogOpen(true)}>
+                  Перенести з каталогу
+                </Menu.Item>
+              )}
+              {canImport && (
+                <Menu.Item leftSection={<IconLink size={15} />} onClick={() => setBulkConnectOpen(true)}>
+                  Прив’язати товари до вітрини
+                </Menu.Item>
+              )}
+              {canImport && (
+                <Menu.Item leftSection={<IconSettings size={15} />} onClick={() => setDefaultWarehouseOpen(true)}>
+                  Основний склад вітрини
+                </Menu.Item>
+              )}
+              {canEdit && (
+                <Menu.Item leftSection={<IconBuilding size={15} />} onClick={() => setReferencesOpen(true)}>
+                  Організації та склади
+                </Menu.Item>
+              )}
+            </Menu.Dropdown>
+          </Menu>
+          {isEmpty && canInitFromCatalog && (
+            <Button radius="xl" leftSection={<IconBuildingWarehouse size={16} />} onClick={() => setInitCatalogOpen(true)}>
               Перенести з каталогу
             </Button>
           )}
-          <Button component={Link} to="/warehouse/inventory?view=inventory" radius="xl" variant="default"
-            leftSection={<IconListCheck size={16} />}>Звірити залишки</Button>
-          {can(PermissionKeys.Accounting.Opening) && <Button radius="xl" leftSection={<IconPlus size={16} />}
-            onClick={() => setOpening(true)}>Ввести початковий залишок</Button>}
         </Group>
       } />
-      {defaultWarehouse.status === 'ready' && (
-        defaultWarehouse.data ? (
-          <Alert color="teal" variant="light">
-            <Group justify="space-between" align="center" gap="xs" wrap="wrap">
-              <Text size="sm">
-                Основний склад вітрини (автоприв’язка нових товарів): <b>{defaultWarehouse.data.organization} / {defaultWarehouse.data.store}</b>
-              </Text>
-              {can(PermissionKeys.Catalog.RunImport) && (
-                <Button size="compact-xs" variant="default" onClick={() => setDefaultWarehouseOpen(true)}>
-                  Змінити
-                </Button>
-              )}
-            </Group>
-          </Alert>
-        ) : can(PermissionKeys.Catalog.RunImport) ? (
-          <Alert color="blue" variant="light">
-            <Group justify="space-between" align="center" gap="xs" wrap="wrap">
-              <Text size="sm">
-                Основний склад вітрини не вибрано — нові товари каталогу не прив’язуватимуться до складу автоматично.
-              </Text>
-              <Button size="compact-xs" variant="default" onClick={() => setDefaultWarehouseOpen(true)}>
-                Налаштувати
-              </Button>
-            </Group>
-          </Alert>
-        ) : null
+      {defaultWarehouse.status === 'ready' && !defaultWarehouse.data && canImport && (
+        <Alert color="blue" variant="light">
+          <Group justify="space-between" align="center" gap="xs" wrap="wrap">
+            <Text size="sm">
+              Основний склад вітрини не вибрано — нові товари каталогу не прив’язуватимуться до складу автоматично.
+            </Text>
+            <Button size="compact-xs" variant="default" onClick={() => setDefaultWarehouseOpen(true)}>
+              Налаштувати
+            </Button>
+          </Group>
+        </Alert>
       )}
       <section className="ledger-card warehouse-list">
         <header className="ledger-card-head">
           <h2><MetricLabel icon={IconBuildingWarehouse}>Залишки за складами</MetricLabel></h2>
-          {result.data && <span className="ledger-count">Позицій · {count(result.data.total)}</span>}
+          <Group gap="sm" wrap="wrap">
+            {defaultWarehouse.data && (
+              <span className="ledger-count">Вітрина · {defaultWarehouse.data.store}</span>
+            )}
+            {result.data && <span className="ledger-count">Позицій · {count(result.data.total)}</span>}
+          </Group>
         </header>
         <FilterBar label="Фільтри проведених залишків"
           search={<>
             <TextInput className="app-filter-wide" leftSection={<IconSearch size={16} />} type="search"
               aria-label="Пошук товару" placeholder="Назва або артикул" maxLength={160}
               value={params.get('q') ?? ''} onChange={e => filter('q', e.currentTarget.value)} />
-            <Select aria-label="Склад" placeholder="Усі склади" clearable searchable
-              data={(refs.data?.stores ?? []).map(s => ({ value: s.id, label: s.title }))}
-              value={params.get('store')} onChange={v => filter('store', v)} />
+            {showStoreFilter && (
+              <Select aria-label="Склад" placeholder="Усі склади" clearable searchable
+                data={(refs.data?.stores ?? []).map(s => ({ value: s.id, label: s.title }))}
+                value={params.get('store')} onChange={v => filter('store', v)} />
+            )}
           </>}
           actions={<Paginator page={page} pageSize={50} totalPages={result.data && Math.ceil(result.data.total / 50)}
             isLoading={result.isFetching} onPageChange={p => filter('page', String(p))} onRefresh={result.reload} />} />

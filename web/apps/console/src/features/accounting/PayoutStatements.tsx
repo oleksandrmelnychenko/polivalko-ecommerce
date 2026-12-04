@@ -19,22 +19,39 @@ const sample = [
 const sampleUrl = 'data:text/csv;charset=utf-8,' + encodeURIComponent('\uFEFF' + sample)
 const format = (value: number | string) => money(Number(value).toFixed(2), 'UAH')
 
-export function PayoutStatements({ accounts, canImport, onImported }: {
-  accounts: MoneyAccountRow[]; canImport: boolean; onImported: () => void
+export function PayoutStatements({
+  accounts,
+  canImport,
+  onImported,
+  opened: controlledOpen,
+  onClose: controlledClose,
+}: {
+  accounts: MoneyAccountRow[]
+  canImport: boolean
+  onImported: () => void
+  opened?: boolean
+  onClose?: () => void
 }) {
-  const [open,setOpen] = useState(false)
-  const [account,setAccount] = useState<string | null>(null)
-  const [file,setFile] = useState<File | null>(null)
-  const [page,setPage] = useState(1)
-  const [error,setError] = useState('')
-  const [busy,setBusy] = useState(false)
-  const [message,setMessage] = useState('')
+  const [internalOpen, setInternalOpen] = useState(false)
+  const controlled = controlledOpen !== undefined
+  const open = controlled ? controlledOpen : internalOpen
+  const close = () => {
+    if (controlled) controlledClose?.()
+    else setInternalOpen(false)
+  }
+  const [account, setAccount] = useState<string | null>(null)
+  const [file, setFile] = useState<File | null>(null)
+  const [page, setPage] = useState(1)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
   const options = accounts.filter(a => a.kind === 'bank' && a.currency === 'UAH')
-  const path = 'accounts/' + account + '/payout-statements'
-  const history = useRegister<Page<History>>(path + '?page=' + page, open && Boolean(account))
+  const effectiveAccount = account ?? (options.length === 1 ? options[0].id : null)
+  const path = 'accounts/' + effectiveAccount + '/payout-statements'
+  const history = useRegister<Page<History>>(path + '?page=' + page, open && Boolean(effectiveAccount))
 
   async function upload() {
-    if (!account || !file || busy) return
+    if (!effectiveAccount || !file || busy) return
     setMessage('')
     setError('')
     if (file.size > 512000) { setError('Оберіть CSV до 500 КіБ.'); return }
@@ -55,14 +72,14 @@ export function PayoutStatements({ accounts, canImport, onImported }: {
     } finally { setBusy(false) }
   }
   return <>
-    <Button radius="xl" variant="default" onClick={() => setOpen(true)}>Виписки еквайра</Button>
-    <Modal opened={open} onClose={() => { if (!busy) setOpen(false) }} size="xl" title="Виписки еквайра">
+    {!controlled && <Button radius="xl" variant="default" onClick={() => setInternalOpen(true)}>Виписки еквайра</Button>}
+    <Modal opened={open} onClose={() => { if (!busy) close() }} size="xl" title="Виписки еквайра">
       <Stack>
-        <Select searchable label="Банківський рахунок" placeholder="Оберіть рахунок ФОП" value={account} disabled={busy}
+        <Select searchable label="Банківський рахунок" placeholder="Оберіть рахунок ФОП" value={effectiveAccount} disabled={busy}
           data={options.map(a => ({value:a.id,label:a.title + ' · ' + a.organization}))} onChange={id => {
             setAccount(id); setFile(null); setPage(1); setMessage(''); setError('')
           }} />
-        {canImport && account && !options.find(a => a.id === account)?.isArchived && <>
+        {canImport && effectiveAccount && !options.find(a => a.id === effectiveAccount)?.isArchived && <>
           <details><summary>Формат виписки та зразок CSV</summary>
             <Text size="sm">CSV у UTF-8, роздільник — крапка з комою. Кожна виплата має один рядок payout із чистою сумою. Для payment і refund вкажіть номер замовлення й UUID карткової оплати або повернення. Повернення та сумарну комісію fee записуйте зі знаком мінус.</Text>
             <Text size="sm">Якщо комісію вже проведено, вкажіть UUID витрати з категорією «Комісія еквайрингу» або використайте номер виплати як підставу витрати. Інакше імпорт створить витрату.</Text>
@@ -74,8 +91,8 @@ export function PayoutStatements({ accounts, canImport, onImported }: {
         </>}
         {error && <Alert color="red" role="alert">{error}</Alert>}
         {message && <Text role="status">{message}</Text>}
-        {account && history.status === 'error' && <Alert color="red">Не вдалося завантажити історію виплат.</Alert>}
-        {account && history.data && (history.data.total ? <>
+        {effectiveAccount && history.status === 'error' && <Alert color="red">Не вдалося завантажити історію виплат.</Alert>}
+        {effectiveAccount && history.data && (history.data.total ? <>
           <Grid columns={['Дата','Виплата','Рух за рахунком','Комісія','Замовлення']}>
             {history.data.items.map(row => <Table.Tr key={row.id}>
               <Table.Td>{row.day}</Table.Td><Table.Td>{row.reference}</Table.Td>

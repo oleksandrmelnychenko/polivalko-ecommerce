@@ -1,5 +1,5 @@
-import { ActionIcon, Alert, Button, Checkbox, Group, Modal, Select, Stack, Table, Text, TextInput, Textarea, Title } from '@mantine/core'
-import { IconFilePencil, IconPackage, IconPlus, IconRotateClockwise, IconSearch, IconTrash } from '@tabler/icons-react'
+import { ActionIcon, Alert, Button, Checkbox, Group, Menu, Modal, Select, Stack, Table, Text, TextInput, Textarea, Title } from '@mantine/core'
+import { IconChevronDown, IconFileInvoice, IconFilePencil, IconPackage, IconPlus, IconRotateClockwise, IconSearch, IconTrash } from '@tabler/icons-react'
 import { useState, type FormEvent } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import type { components } from '@polivalko/shared/api/schema'
@@ -20,7 +20,7 @@ import { DocumentStatus, documentIcon } from './DocumentTable'
 import { Grid } from './RegisterTable'
 import { EditRegister } from './EditRegister'
 import { conflictsWithShopReservation } from './lib/stockImpact'
-import { money, remove, save, stockOperationNames, useRegister, writeOffReasons, type Doc, type Page, type Ref } from './api'
+import { formatKopecks, money, remove, save, stockOperationNames, useRegister, writeOffReasons, type Doc, type Page, type Ref } from './api'
 
 type S = components['schemas']
 type StockLineState = S['StockOperationState']['lines'][number] & {
@@ -40,6 +40,27 @@ const option = (r: Ref) => ({ value: r.id, label: r.title })
 const today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date())
 const quantity = (value: number) => value.toLocaleString('uk-UA', { maximumFractionDigits: 3 })
 const signed = (value: number) => (value > 0 ? '+' : '') + quantity(value)
+
+function lineKopecks({ quantity: qty, price }: LineInput) {
+  const units = Number(qty)
+  const hryvnias = Number(price)
+  const thousandths = Math.round(units * 1000)
+  const kopecks = Math.round(hryvnias * 100)
+  if (
+    !price.trim() ||
+    !Number.isFinite(units) ||
+    !Number.isFinite(hryvnias) ||
+    units <= 0 ||
+    units > 1_000_000 ||
+    hryvnias <= 0 ||
+    hryvnias > 100_000_000 ||
+    thousandths / 1000 !== units ||
+    kopecks / 100 !== hryvnias
+  ) {
+    return null
+  }
+  return (BigInt(thousandths) * BigInt(kopecks) + 500n) / 1000n
+}
 
 const copy: Record<StockKind, { title: string; heading: string; create: string; empty: string; editor: string; amount: string }> = {
   income: {
@@ -99,10 +120,8 @@ export function StockOperationRegister({ kind, switcher }: { kind: StockKind; sw
   return (
     <Stack gap="sm" className="ledger-workspace doc-register">
       <PageHeader title={text.title} actions={
-        <Group gap="xs">
+        <Group gap="xs" wrap="wrap">
           {switcher}
-          {kind === 'income' && can(PermissionKeys.Accounting.Edit) && <Button variant="light"
-            onClick={() => setPurchase(true)}>Прийняти закупівлю без накладної</Button>}
           {(draftsOnly || !!drafts.data?.total) && (
             <Button radius="xl" variant={draftsOnly ? 'filled' : 'default'} leftSection={<IconFilePencil size={16} />}
               aria-pressed={draftsOnly} onClick={() => change('status', draftsOnly ? '' : 'draft')}>
@@ -110,7 +129,25 @@ export function StockOperationRegister({ kind, switcher }: { kind: StockKind; sw
             </Button>
           )}
           {can(PermissionKeys.Accounting.Edit) && (
-            <Button radius="xl" leftSection={<IconPlus size={16} />} onClick={() => setCreate(true)}>{text.create}</Button>
+            kind === 'income' ? (
+              <Menu position="bottom-end" shadow="md">
+                <Menu.Target>
+                  <Button radius="xl" leftSection={<IconPlus size={16} />} rightSection={<IconChevronDown size={15} />}>
+                    Оприбуткувати
+                  </Button>
+                </Menu.Target>
+                <Menu.Dropdown>
+                  <Menu.Item leftSection={<IconPlus size={15} />} onClick={() => setCreate(true)}>
+                    Оприбуткувати товар
+                  </Menu.Item>
+                  <Menu.Item leftSection={<IconFileInvoice size={15} />} onClick={() => setPurchase(true)}>
+                    Закупівля без накладної (акт)
+                  </Menu.Item>
+                </Menu.Dropdown>
+              </Menu>
+            ) : (
+              <Button radius="xl" leftSection={<IconPlus size={16} />} onClick={() => setCreate(true)}>{text.create}</Button>
+            )
           )}
         </Group>
       } />
@@ -171,6 +208,10 @@ function StockOperationForm({ kind, initial, onClose, onSaved }: { kind: StockKi
   const products = useApiQuery('stock-operation-products:' + productTerm,
     () => getProducts({ q: productTerm, page: 1, pageSize: 25 }), { enabled: productTerm.trim().length >= 2 })
   const sameTransferStores = kind === 'transfer' && Boolean(effectiveStore) && effectiveStore === targetStore
+  const amounts = kind === 'income' ? lines.map(lineKopecks) : []
+  const total = kind === 'income'
+    ? amounts.reduce<bigint | null>((sum, value) => (sum === null || value === null ? null : sum + value), 0n)
+    : null
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (busy) return
@@ -222,10 +263,13 @@ function StockOperationForm({ kind, initial, onClose, onSaved }: { kind: StockKi
       title={<MetricLabel icon={documentIcon({ entityType: 'stockOperation', kind } as Doc)}>
         {initial ? stockOperationNames[kind] + ' № ' + initial.state.number : text.editor}
       </MetricLabel>}
-      footer={<Group gap="xs">
-        <Button variant="default" onClick={() => setOpened(false)} disabled={busy}>Скасувати</Button>
-        <Button type="submit" form={'stock-operation-' + id} loading={busy}>Зберегти чернетку</Button>
-      </Group>}>
+      footer={<>
+        {kind === 'income' && <div className="draft-total"><span>Сума оприбуткування</span><strong>{formatKopecks(total)}</strong></div>}
+        <Group gap="xs">
+          <Button variant="default" onClick={() => setOpened(false)} disabled={busy}>Скасувати</Button>
+          <Button type="submit" form={'stock-operation-' + id} loading={busy}>Зберегти чернетку</Button>
+        </Group>
+      </>}>
       <form id={'stock-operation-' + id} onSubmit={submit}>
         <Stack gap="sm">
           <section className="ledger-form-block draft-details">
@@ -272,8 +316,13 @@ function StockOperationForm({ kind, initial, onClose, onSaved }: { kind: StockKi
                   <TextInput label={text.amount} aria-label={text.amount + ' ' + line.title} type="number" required
                     min={kind === 'recount' ? '0' : '0.001'} max="1000000" step="0.001" value={line.quantity}
                     onChange={(e) => update(index, 'quantity', e.currentTarget.value)} />
-                  {kind === 'income' && <TextInput label="Ціна за одиницю, грн" aria-label={'Ціна ' + line.title} type="number" required
-                    min="0.01" max="100000000" step="0.01" value={line.price} onChange={(e) => update(index, 'price', e.currentTarget.value)} />}
+                  {kind === 'income' && (
+                    <>
+                      <TextInput label="Ціна, грн" aria-label={'Ціна ' + line.title} type="number" required
+                        min="0.01" max="100000000" step="0.01" value={line.price} onChange={(e) => update(index, 'price', e.currentTarget.value)} />
+                      <div className="draft-line-sum"><span>Сума</span><strong>{formatKopecks(amounts[index])}</strong></div>
+                    </>
+                  )}
                   <ActionIcon className="draft-remove" variant="subtle" color="gray" aria-label={'Прибрати ' + line.title}
                     onClick={() => setLines((old) => old.filter((_, i) => i !== index))}>
                     <IconTrash size={16} />

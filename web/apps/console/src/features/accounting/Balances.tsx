@@ -1,6 +1,6 @@
 import { Alert, Button, Group, Pagination, Select, Stack, Table, Text, TextInput } from '@mantine/core'
 import type { components } from '@polivalko/shared/api/schema'
-import { IconArrowsExchange, IconBuildingStore, IconFileCheck, IconLink, IconSearch, IconWallet } from '@tabler/icons-react'
+import { IconArrowLeft, IconArrowsExchange, IconBuildingStore, IconFileCheck, IconHistory, IconLink, IconSearch, IconWallet } from '@tabler/icons-react'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { PartnerDetailLink } from '@/shared/ui/DocumentLink'
@@ -59,23 +59,33 @@ export function Balances({ sourceSwitch }: { sourceSwitch?: React.ReactNode } = 
     (!params.has('view') && ['report', 'position', 'q', 'mode', 'role'].some((k) => params.has(k)))
   return (
     <Stack gap="sm" className="ledger-workspace balance-workspace">
-      <PageHeader title="Взаєморозрахунки" actions={sourceSwitch} />
-      <Group wrap="nowrap" gap={2} role="group" aria-label="Режим взаєморозрахунків" className="page-mode-switch">
-        <Button
-          variant={history ? 'default' : 'filled'}
-          aria-pressed={!history}
-          onClick={() => setParams({ view: 'current' })}
-        >
-          Поточні борги
-        </Button>
-        <Button
-          variant={history ? 'filled' : 'default'}
-          aria-pressed={history}
-          onClick={() => setParams({ view: 'reports' })}
-        >
-          Звірка перенесення
-        </Button>
-      </Group>
+      <PageHeader
+        title="Взаєморозрахунки"
+        actions={
+          <Group gap="xs" wrap="wrap">
+            {sourceSwitch}
+            {history ? (
+              <Button
+                radius="xl"
+                variant="default"
+                leftSection={<IconArrowLeft size={16} />}
+                onClick={() => setParams({ view: 'current' })}
+              >
+                Поточні борги
+              </Button>
+            ) : (
+              <Button
+                radius="xl"
+                variant="default"
+                leftSection={<IconHistory size={16} />}
+                onClick={() => setParams({ view: 'reports' })}
+              >
+                Звірка перенесення
+              </Button>
+            )}
+          </Group>
+        }
+      />
       {history ? <BalanceReports /> : <CurrentBalances />}
     </Stack>
   )
