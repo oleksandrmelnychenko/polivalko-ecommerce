@@ -52,14 +52,14 @@ function Amounts({ row }: { row: Balance }) {
   ))
 }
 
-export function Balances() {
+export function Balances({ sourceSwitch }: { sourceSwitch?: React.ReactNode } = {}) {
   const [params, setParams] = useSearchParams()
   const history =
     params.get('view') === 'reports' ||
     (!params.has('view') && ['report', 'position', 'q', 'mode', 'role'].some((k) => params.has(k)))
   return (
     <Stack gap="sm" className="ledger-workspace balance-workspace">
-      <PageHeader title="Взаєморозрахунки" />
+      <PageHeader title="Взаєморозрахунки" actions={sourceSwitch} />
       <Group wrap="nowrap" gap={2} role="group" aria-label="Режим взаєморозрахунків" className="page-mode-switch">
         <Button
           variant={history ? 'default' : 'filled'}

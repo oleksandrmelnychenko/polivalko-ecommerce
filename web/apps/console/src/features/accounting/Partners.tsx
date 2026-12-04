@@ -81,11 +81,11 @@ function PartnerMark({ kind }: { kind: Partner['kind'] }) {
   )
 }
 
-export function PartnersDirectory({ id, overlayState }: { id?: string; overlayState?: unknown }) {
-  return id ? <PartnerProfile key={id} id={id} overlayState={overlayState} /> : <DirectoryList />
+export function PartnersDirectory({ id, overlayState, sourceSwitch }: { id?: string; overlayState?: unknown; sourceSwitch?: React.ReactNode }) {
+  return id ? <PartnerProfile key={id} id={id} overlayState={overlayState} /> : <DirectoryList sourceSwitch={sourceSwitch} />
 }
 
-function DirectoryList() {
+function DirectoryList({ sourceSwitch }: { sourceSwitch?: React.ReactNode }) {
   const [list] = useSearchParams()
   const navigate = useNavigate()
   const [adding, setAdding] = useState(false)
@@ -170,7 +170,7 @@ function DirectoryList() {
 
   return (
     <div className="partners-workspace ledger-workspace partner-directory doc-register">
-      <PageHeader title="Контрагенти" />
+      <PageHeader title="Контрагенти" actions={sourceSwitch} />
       <section className="ledger-card partner-list" aria-label="Список контрагентів">
         <header className="ledger-card-head">
           <h2><MetricLabel icon={IconUsers}>Довідник контрагентів</MetricLabel></h2>

@@ -11,7 +11,7 @@ import {
   IconSearch,
 } from '@tabler/icons-react'
 import { useMemo, useState, type FormEvent } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { problemMessage } from '@/shared/api/problem'
@@ -171,6 +171,11 @@ export function MoneyAccountsPage() {
         title="Каси й рахунки"
         actions={
           <Group gap="xs" wrap="wrap">
+            {can(PermissionKeys.Integration.ViewStatus) && (
+              <Button component={Link} to="/settings/payments" radius="xl" variant="subtle">
+                Онлайн-оплати
+              </Button>
+            )}
             {accounts.some(a => a.kind === 'bank' && a.currency === 'UAH') &&
               <PayoutStatements accounts={accounts} canImport={canPay} onImported={reloadAll} />}
             {canPay && transferAccounts.length > 0 && (

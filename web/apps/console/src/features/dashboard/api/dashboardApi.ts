@@ -116,6 +116,67 @@ type StockTurnoverReport = {
 export const getStockTurnover = (params: URLSearchParams) =>
   readBusiness<StockTurnoverReport>('documents', 'analysis=stock-turnover&' + params)
 
+export type SupplierStockSummary = {
+  id: string
+  name: string | null
+  productCount: number
+  inStockCount: number
+  lowCount: number
+  outCount: number
+  buyCount: number
+  seasonReviewCount: number
+  buyAmount: number
+  unpriced: number
+  periodNet: number
+  periodUnits: number
+  lastReceiptDay: string | null
+}
+
+export type SupplierStockProduct = StockTurnoverReport['rows'][number] & {
+  soldQty: number | null
+}
+
+export type SupplierStockReport = {
+  start: string
+  through: string
+  asOf?: string
+  days: number
+  coverDays: number
+  seasonal: boolean
+  periodNet: number
+  threshold: number
+  incompleteSales?: number
+  supplierBudget: SupplierBudget
+  summary: {
+    supplierCount: number
+    totalProducts: number
+    buyCount: number
+    seasonReviewCount: number
+    buyAmount: number
+    outCount: number
+    lowCount: number
+    inStockCount: number
+  }
+  suppliers: SupplierStockSummary[]
+  selectedSupplier: string | null
+  counts: {
+    all: number
+    buy: number
+    seasonReview: number
+    supplyReview: number
+    out: number
+    low: number
+    inStock: number
+  }
+  matches: number
+  page: number
+  pageSize: number
+  products: SupplierStockProduct[]
+}
+
+export const getSupplierStock = (params: URLSearchParams) =>
+  readBusiness<SupplierStockReport>('documents', 'analysis=supplier-stock&' + params)
+
 export type ClientSuggestion = {
   id: string; name: string; sku: string; unit: string; quantity: number; available: number; price: number; amount: number
   requested: number; rank: number; buyers: number; dueOn: string | null; held?: number

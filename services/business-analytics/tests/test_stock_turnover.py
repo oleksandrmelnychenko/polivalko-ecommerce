@@ -3,7 +3,7 @@ from decimal import Decimal
 from unittest import TestCase
 from unittest.mock import patch
 
-from analytics.stock_turnover import exposure, purchase_plan, stock_page
+from analytics.stock_turnover import _evaluate_catalog, exposure, purchase_plan, stock_page, supplier_stock_page
 
 
 TODAY = date(2026, 11, 22)
@@ -139,3 +139,36 @@ class StockTurnoverTests(TestCase):
         self.assertEqual(plan(unit="кг")["purchaseStatus"],"no-demand")
         self.assertEqual(plan(stock=-1,unit="кг")["purchaseStatus"],"reserves")
         self.assertEqual(purchase_plan([],False,None,0,30,14)["purchaseStatus"],"sales")
+
+    def test_supplier_stock_page_groups_all_products_by_supplier_and_includes_in_stock(self):
+        sales = report(
+            sale("valko-dntrade", "1", "a", 600, 30, 300),
+            sale("valko-dntrade", "2", "b", 300, 10, 120),
+        )
+        catalog = [
+            item("a", "dntrade-code:1", on_hand=1, reserved=0),
+            item("b", "dntrade-code:2", on_hand=50, reserved=0),
+            item("c", "dntrade-code:3", on_hand=20, reserved=0),
+        ]
+        receipts = [
+            dict(account="valko-dntrade", doc="doc-1", number="101", day=date(2026, 11, 10), stamp=None,
+                 org="org-1", store="store-1", ref="a", code="1", partner="sup-1", supplier="ТД Гермес",
+                 unit="шт", qty=Decimal("10"), amount=Decimal("100")),
+            dict(account="valko-dntrade", doc="doc-2", number="102", day=date(2026, 11, 12), stamp=None,
+                 org="org-1", store="store-1", ref="b", code="2", partner="sup-1", supplier="ТД Гермес",
+                 unit="шт", qty=Decimal("10"), amount=Decimal("150")),
+        ]
+        result, all_rows = _evaluate_catalog(sales, catalog, receipt_prices=receipts, today=TODAY)
+        with patch("analytics.stock_turnover.dashboard", return_value=sales), \
+             patch.dict("analytics.stock_turnover._cache", {(30, 14): (sales, float("inf"), result)}, clear=True), \
+             patch.dict("analytics.stock_turnover._catalog_cache", {(30, 14): all_rows}, clear=True):
+            page = supplier_stock_page(TODAY, 30, page=1, supplier="", stock="all", search="", seasonal=False)
+        self.assertEqual(page["summary"]["supplierCount"], 1)
+        self.assertEqual(page["summary"]["totalProducts"], 3)
+        self.assertEqual(page["summary"]["buyCount"], 1)
+        self.assertEqual(page["summary"]["inStockCount"], 2)
+        self.assertEqual(page["suppliers"][0]["name"], "ТД Гермес")
+        self.assertEqual(page["suppliers"][0]["productCount"], 2)
+        self.assertEqual(page["suppliers"][0]["inStockCount"], 1)
+        self.assertEqual(page["suppliers"][0]["buyCount"], 1)
+        self.assertEqual([p["id"] for p in page["products"]], ["a", "b"])

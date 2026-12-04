@@ -34,6 +34,13 @@ export const consoleRoutes: readonly ConsoleRoute[] = [
     ['/finance/documents', 'Усі документи'], ['/finance/documents/:id', 'Картка документа'],
   ].map(([path, title]) => ({ path, title, permissionKey: PermissionKeys.Accounting.View, page: Pages.AccountingPage })),
   { path: '/', title: 'Дашборд', permissionKey: PermissionKeys.Dashboard.View, page: Pages.DashboardPage, redirectWhenDenied: true },
+  {
+    path: '/warehouse/suppliers',
+    title: 'Постачальники й закупівлі',
+    permissionKey: PermissionKeys.Analytics.ViewProducts,
+    requiredPermissions: [PermissionKeys.Accounting.View, PermissionKeys.Catalog.ViewProducts],
+    page: Pages.SuppliersPurchasingPage,
+  },
   { path: '/sales/orders', title: 'Замовлення', permissionKey: PermissionKeys.Orders.View, page: Pages.OrdersPage },
   { path: '/sales/orders/:number', title: 'Замовлення', permissionKey: PermissionKeys.Orders.View, page: Pages.OrderPage },
   { path: '/sales/activity', title: 'На сайті', permissionKey: PermissionKeys.Orders.View, page: Pages.SalesActivityPage },

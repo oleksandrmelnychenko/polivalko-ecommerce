@@ -18,7 +18,7 @@ from .reports import documents, forecasts, policy_key, report
 from .source import hosted, read_register
 from .invoices import clear_cache as clear_years_cache, read_year, report_years
 from .dashboard import clear_cache as clear_dashboard_cache, dashboard
-from .stock_turnover import COVER_OPTIONS, DEFAULT_COVER_DAYS, clear_cache as clear_stock_cache, stock_page
+from .stock_turnover import COVER_OPTIONS, DEFAULT_COVER_DAYS, clear_cache as clear_stock_cache, stock_page, supplier_stock_page
 from .product_contribution import clear_cache as clear_profit_cache, profit_page
 from .turnover import clear_cache as clear_turnover_cache, forecast_months, history_for
 from .markets import clear_cache as clear_markets_cache, markets
@@ -368,6 +368,24 @@ def dispatch(env):
         except Exception as exc:
             logger.error("Product gross profit report unavailable (%s)", type(exc).__name__)
             return 503, {"title": "Не вдалося прочитати й звірити звіт про валовий прибуток"}
+    if route[1] == "/documents" and q.get("analysis") == "supplier-stock":
+        days, page = int(q.get("days", 30)), int(q.get("page", 1))
+        supplier, stock, search = q.get("supplier", ""), q.get("stock", "all"), q.get("search", "")
+        cover_days, sort = int(q.get("coverDays", DEFAULT_COVER_DAYS)), q.get("sort", "purchase")
+        refresh = _parse_refresh(q)
+        if (set(q) - {"analysis", "days", "page", "supplier", "stock", "search", "sort", "coverDays", "seasonal", "refresh"}
+                or days not in (7, 30, 90) or q.get("seasonal", "1") not in ("0", "1")
+                or cover_days not in COVER_OPTIONS or sort not in ("purchase", "turnover", "stock")
+                or not 1 <= page <= 1000000
+                or stock not in ("all", "buy", "season-review", "supply-review", "out", "low", "in-stock")
+                or len(search) > 160 or len(supplier) > 160):
+            raise ValueError("Перевірте параметри постачальників і залишків")
+        try:
+            return 200, supplier_stock_page(now().date(), days, page, supplier, stock, search, cover_days, sort,
+                                            q.get("seasonal", "1") == "1", refresh=refresh)
+        except Exception as exc:
+            logger.error("Supplier stock unavailable (%s)", type(exc).__name__)
+            return 503, {"title": "Не вдалося сформувати товари й закупівлі за постачальниками"}
     if route[1] == "/documents" and q.get("analysis") == "stock-turnover":
         days, page = int(q.get("days",30)), int(q.get("page",1))
         stock, search = q.get("stock","all"), q.get("search","")

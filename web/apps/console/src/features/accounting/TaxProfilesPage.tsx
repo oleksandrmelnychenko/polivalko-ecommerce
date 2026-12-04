@@ -1,6 +1,7 @@
-import { Alert, Button, Group, Modal, Select, Stack, Table, Text, TextInput } from '@mantine/core'
+import { Alert, Button, Group, Modal, SegmentedControl, Select, Stack, Table, Text, TextInput } from '@mantine/core'
+import { IconBuilding } from '@tabler/icons-react'
 import { useState, type FormEvent } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import type { components } from '@polivalko/shared/api/schema'
 import { usePermissions } from '@/features/auth'
 import { problemMessage } from '@/shared/api/problem'
@@ -9,6 +10,7 @@ import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
 import { notifySuccess } from '@/shared/ui/notify'
 import { Grid } from './RegisterTable'
+import { ReferencesModal } from './ReferencesModal'
 import { TaxIncomeRegister } from './TaxIncomeRegister'
 import { money, save, txKindLabels, useRegister, type Ref } from './api'
 
@@ -19,26 +21,71 @@ const vatOptions = [
   { value: 'unknown', label: 'Статус не підтверджено' },
 ]
 
+function currentKyivMonth() {
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date()).slice(0, 7)
+}
+
 export function TaxProfilesPage({ income = false }: { income?: boolean }) {
+  const { can } = usePermissions()
+  const navigate = useNavigate()
   const refs = useRegister<{ organizations: Ref[] }>('references')
   const [params, setParams] = useSearchParams()
-  const organization = refs.data?.organizations.find((r) => r.id === params.get('org'))
+  const [refsOpen, setRefsOpen] = useState(false)
+  const organizations = refs.data?.organizations ?? []
+  const organization =
+    organizations.find((r) => r.id === params.get('org')) ??
+    (organizations.length === 1 ? organizations[0] : undefined)
+  const effectiveMonth = params.get('month') || currentKyivMonth()
+  const modeSwitch = (
+    <SegmentedControl
+      className="page-mode-switch"
+      aria-label="Розділ ФОПів і податків"
+      value={income ? 'income' : 'profiles'}
+      data={[
+        { value: 'profiles', label: 'Податкові профілі' },
+        { value: 'income', label: 'Податкові доходи' },
+      ]}
+      onChange={(value) => {
+        const next = new URLSearchParams(params)
+        if (organization && !next.get('org')) next.set('org', organization.id)
+        if (value === 'income' && !next.get('month')) next.set('month', effectiveMonth)
+        const qs = next.toString()
+        navigate((value === 'income' ? '/finance/tax-income' : '/finance/tax-profiles') + (qs ? '?' + qs : ''))
+      }}
+    />
+  )
   return (
     <Stack className="ledger-workspace" gap="md">
-      <PageHeader title={income ? 'Реєстр податкових доходів' : 'Податкові профілі'} />
+      <PageHeader
+        title="ФОПи й податки"
+        actions={
+          <Group gap="xs" wrap="wrap">
+            {modeSwitch}
+            {can(PermissionKeys.Accounting.Edit) && (
+              <Button radius="xl" variant="default" leftSection={<IconBuilding size={16} />} onClick={() => setRefsOpen(true)}>
+                Організації (ФОП)
+              </Button>
+            )}
+          </Group>
+        }
+      />
       {refs.status !== 'ready' ? <PageState kind={refs.status} onRetry={refs.reload} /> :
-        <Select label="Організація" searchable clearable placeholder="Оберіть організацію"
-          data={refs.data?.organizations.map((r) => ({ value: r.id, label: r.title })) ?? []}
-          value={organization?.id ?? null} onChange={(id) => {
-            const next = new URLSearchParams(params)
-            if (id) next.set('org', id); else next.delete('org')
-            setParams(next)
-          }} />}
-      {income && <TextInput type="month" label="Звітний місяць" value={params.get('month') ?? ''}
-        onChange={(e) => { const next = new URLSearchParams(params); next.set('month', e.currentTarget.value); setParams(next) }} />}
+        <Group align="end" gap="sm" wrap="wrap">
+          <Select label="Організація (ФОП)" searchable clearable placeholder="Оберіть організацію"
+            style={{ minWidth: 280 }}
+            data={organizations.map((r) => ({ value: r.id, label: r.title }))}
+            value={organization?.id ?? null} onChange={(id) => {
+              const next = new URLSearchParams(params)
+              if (id) next.set('org', id); else next.delete('org')
+              setParams(next)
+            }} />
+          {income && <TextInput type="month" label="Звітний місяць" value={effectiveMonth}
+            onChange={(e) => { const next = new URLSearchParams(params); next.set('month', e.currentTarget.value); setParams(next) }} />}
+        </Group>}
       {organization && (income
-        ? params.get('month') && <TaxIncomeRegister key={organization.id + params.get('month')} orgId={organization.id} orgName={organization.title} month={params.get('month')!} />
+        ? effectiveMonth && <TaxIncomeRegister key={organization.id + effectiveMonth} orgId={organization.id} orgName={organization.title} month={effectiveMonth} />
         : <ProfileHistory key={organization.id} organization={organization} />)}
+      {refsOpen && <ReferencesModal close={() => setRefsOpen(false)} onChanged={refs.reload} />}
     </Stack>
   )
 }

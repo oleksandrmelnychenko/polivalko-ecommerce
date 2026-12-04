@@ -38,7 +38,7 @@ const queues = [
   { id: 'settled', icon: IconChecklist, title: 'Закриті', empty: 'Повністю оплачених накладних ще немає' },
 ] as const
 
-export function Workplace() {
+export function Workplace({ sourceSwitch }: { sourceSwitch?: React.ReactNode } = {}) {
   const [params, setParams] = useSearchParams()
   const queue = queues.find((q) => q.id === params.get('queue')) ?? queues[0]
   const page = Math.max(1, Number(params.get('page')) || 1)
@@ -56,7 +56,7 @@ export function Workplace() {
   }
   return (
     <Stack gap="sm" className="ledger-workspace doc-register work-page">
-      <PageHeader title="Оплати й борги" />
+      <PageHeader title="Оплати й борги" actions={sourceSwitch} />
       <nav aria-label="Черги документів" className="work-queues">
         {queues.map((q) => (
           <button
@@ -113,9 +113,9 @@ export function Workplace() {
 }
 
 // Console recounts; the reconciliation of stock reports against the catalog opens from «Залишки».
-export function InventoryPage() {
+export function InventoryPage({ switcher }: { switcher?: React.ReactNode } = {}) {
   const [params] = useSearchParams()
-  return params.get('view') === 'inventory' ? <InventoryReview /> : <StockOperationRegister kind="recount" />
+  return params.get('view') === 'inventory' ? <InventoryReview /> : <StockOperationRegister kind="recount" switcher={switcher} />
 }
 
 export function WarehouseBalances() {

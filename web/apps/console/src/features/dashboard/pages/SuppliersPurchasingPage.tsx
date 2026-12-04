@@ -1,0 +1,486 @@
+import { ActionIcon, Button, Group, SegmentedControl, Select, Stack, TextInput, Tooltip } from '@mantine/core'
+import { useDebouncedCallback } from '@mantine/hooks'
+import {
+  IconBuildingWarehouse,
+  IconPackage,
+  IconRefresh,
+  IconSearch,
+  IconShoppingCart,
+  IconSparkles,
+  IconTruckDelivery,
+} from '@tabler/icons-react'
+import { useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { useAuth } from '@/features/auth'
+import { problemMessage } from '@/shared/api/problem'
+import { useApiQuery } from '@/shared/api/useApiQuery'
+import { dateLabel, dateRange, formatPrice, formatUnitLabel } from '@/shared/lib/salesFormat'
+import { MetricLabel } from '@/shared/ui/MetricCard'
+import { PageHeader } from '@/shared/ui/PageHeader'
+import { PageState } from '@/shared/ui/PageState'
+import { Paginator } from '@/shared/ui/paginator/Paginator'
+import { TableChip } from '@/shared/ui/TableChip'
+import {
+  getSupplierStock,
+  type SupplierStockProduct,
+  type SupplierStockSummary,
+} from '../api/dashboardApi'
+import { PurchaseInvoice } from '../components/PurchaseInvoices'
+import { SeasonIndicator, SupplierBasket, useSupplierBasket } from '../components/SupplierBasket'
+import { SupplierOrders } from '../components/SupplierOrders'
+import { DEFAULT_PERIOD, PERIODS, numberFormat, readPeriod } from '../lib/insights'
+import './dashboard.css'
+import './suppliers.css'
+
+const PERIOD_OPTIONS = PERIODS.map((period) => ({ value: String(period), label: `${period} днів` }))
+const COVER_OPTIONS = [
+  { value: '7', label: 'Запас на 7 дн.' },
+  { value: '14', label: 'Запас на 14 дн.' },
+  { value: '30', label: 'Запас на 30 дн.' },
+]
+const SORT_OPTIONS = [
+  { value: 'purchase', label: 'За пріоритетом закупівлі' },
+  { value: 'turnover', label: 'За оборотом' },
+  { value: 'stock', label: 'За залишком (менше спочатку)' },
+]
+const priceFormat = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 4 })
+const daysUnit = new Intl.NumberFormat('uk-UA', { style: 'unit', unit: 'day', unitDisplay: 'short', maximumFractionDigits: 1 })
+
+const statusNotes: Record<string, string> = {
+  covered: 'Запасу вистачає',
+  'no-demand': 'Без продажів за період',
+  sales: 'Бракує підтверджених продажів',
+  units: 'Звірити одиниці',
+  price: 'Перевірити маржу/ціну',
+  cost: 'Уточнити собівартість',
+  reserves: 'Перевірити резерви',
+  incoming: 'Покриває поставка',
+  'supply-review': 'Уточнити поставку',
+  'season-review': 'Перевірити перед сезоном',
+}
+
+function stockBadge(item: SupplierStockProduct) {
+  if (item.available <= 0) return <TableChip tone="danger" value="Немає · 0" />
+  if (item.stockDays != null) {
+    const label = item.stockDays < 0.1 ? '< 0,1 дн.' : `на ${daysUnit.format(item.stockDays)}`
+    return <TableChip tone={item.purchaseStatus === 'buy' ? 'warning' : 'product'} value={label} />
+  }
+  return <TableChip tone="neutral" value="В наявності" />
+}
+
+export function SuppliersPurchasingPage() {
+  const { me } = useAuth()
+  return me ? <SuppliersWorkspace key={me.email} account={me.email} /> : null
+}
+
+function SuppliersWorkspace({ account }: { account: string }) {
+  const [params, setParams] = useSearchParams()
+  const days = readPeriod(params)
+  const cover = ['7', '14', '30'].includes(params.get('cover') ?? '') ? (params.get('cover') as string) : '14'
+  const seasonal = params.get('seasonal') !== '0'
+  const stock = params.get('stock') ?? 'all'
+  const sort = params.get('sort') ?? 'purchase'
+  const supplier = params.get('supplier') ?? ''
+  const searchTerm = params.get('q') ?? ''
+  const page = Math.max(1, Number(params.get('page')) || 1)
+  const [draftSearch, setDraftSearch] = useState(searchTerm)
+  const basket = useSupplierBasket(account)
+  const forceRefresh = useRef(false)
+
+  function update(patch: Record<string, string | null>) {
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current)
+        for (const [k, v] of Object.entries(patch)) {
+          if (v === null || v === '') next.delete(k)
+          else next.set(k, v)
+        }
+        return next
+      },
+      { replace: true },
+    )
+  }
+
+  const commitSearch = useDebouncedCallback((value: string) => {
+    update({ q: value.trim() || null, page: null })
+  }, 260)
+
+  const queryParams = new URLSearchParams({
+    days: String(days),
+    coverDays: cover,
+    seasonal: seasonal ? '1' : '0',
+    stock,
+    sort,
+    page: String(page),
+  })
+  if (supplier) queryParams.set('supplier', supplier)
+  if (searchTerm) queryParams.set('search', searchTerm)
+
+  const query = useApiQuery('supplier-stock?' + queryParams, () => {
+    const req = new URLSearchParams(queryParams)
+    if (forceRefresh.current) {
+      forceRefresh.current = false
+      req.set('refresh', '1')
+    }
+    return getSupplierStock(req)
+  })
+
+  const report = query.status === 'ready' ? query.data : undefined
+  const activeSupplier: SupplierStockSummary | undefined = report?.suppliers.find(
+    (s) => s.id === report.selectedSupplier,
+  )
+  const budgetGroups = report?.supplierBudget.suppliers ?? []
+  const sources = new Map(
+    budgetGroups.flatMap((group) => group.items.map((item) => [item.id, { group, item }] as const)),
+  )
+  const activeBudgetGroup = activeSupplier
+    ? budgetGroups.find((g) => (g.id ?? '__none__') === activeSupplier.id)
+    : undefined
+
+  function refresh() {
+    forceRefresh.current = true
+    query.reload()
+  }
+
+  return (
+    <Stack gap="sm" className="ledger-workspace sup-page">
+      <PageHeader
+        title="Постачальники й закупівлі"
+        actions={
+          <Group gap="xs" wrap="wrap" className="sup-header-actions">
+            <SegmentedControl
+              size="xs"
+              aria-label="Період продажів"
+              data={PERIOD_OPTIONS}
+              value={String(days)}
+              onChange={(v) => update({ days: v === String(DEFAULT_PERIOD) ? null : v, page: null })}
+            />
+            <Select
+              size="xs"
+              radius="xl"
+              aria-label="Горизонт запасу"
+              allowDeselect={false}
+              data={COVER_OPTIONS}
+              value={cover}
+              onChange={(v) => update({ cover: v === '14' ? null : (v ?? '14'), page: null })}
+              style={{ width: 145 }}
+            />
+            <SegmentedControl
+              size="xs"
+              aria-label="Режим прогнозу"
+              value={seasonal ? 'season' : 'rate'}
+              data={[
+                { value: 'season', label: 'По сезону' },
+                { value: 'rate', label: 'По темпу' },
+              ]}
+              onChange={(v) => update({ seasonal: v === 'season' ? null : '0', page: null })}
+            />
+            <Tooltip label="Оновити розрахунок">
+              <ActionIcon variant="default" radius="xl" size={32} aria-label="Оновити" loading={query.isFetching} onClick={refresh}>
+                <IconRefresh size={16} stroke={1.7} />
+              </ActionIcon>
+            </Tooltip>
+          </Group>
+        }
+      />
+
+      {report ? (
+        <>
+          <div className="sup-kpis">
+            <div className="metric-tile">
+              <MetricLabel icon={IconTruckDelivery}>Постачальники</MetricLabel>
+              <strong>{numberFormat.format(report.summary.supplierCount)}</strong>
+              <span className="sup-kpi-sub">У каталозі · {numberFormat.format(report.summary.totalProducts)} поз.</span>
+            </div>
+            <div className="metric-tile">
+              <MetricLabel icon={IconSparkles}>Рекомендовано докупити</MetricLabel>
+              <strong>{formatPrice(report.summary.buyAmount)}</strong>
+              <span className="sup-kpi-sub">
+                {numberFormat.format(report.summary.buyCount)} поз.
+                {report.summary.seasonReviewCount > 0 && ` · перед сезоном ${numberFormat.format(report.summary.seasonReviewCount)}`}
+              </span>
+            </div>
+            <div className="metric-tile">
+              <MetricLabel icon={IconPackage}>Немає / закінчуються</MetricLabel>
+              <strong>{numberFormat.format(report.summary.outCount + report.summary.lowCount)}</strong>
+              <span className="sup-kpi-sub">
+                Немає · {numberFormat.format(report.summary.outCount)} · Мало · {numberFormat.format(report.summary.lowCount)}
+              </span>
+            </div>
+            <div className="metric-tile">
+              <MetricLabel icon={IconBuildingWarehouse}>В наявності (&gt;{report.threshold} од.)</MetricLabel>
+              <strong>{numberFormat.format(report.summary.inStockCount)}</strong>
+              <span className="sup-kpi-sub">{dateRange(report.start, report.through)}</span>
+            </div>
+          </div>
+
+          {basket.picked.length > 0 && (
+            <section className="ledger-card sup-basket-card">
+              <SupplierBasket
+                basket={basket}
+                groups={budgetGroups}
+                days={days}
+                cover={report.coverDays}
+                through={report.asOf ?? report.through}
+                seasonal={report.seasonal}
+              />
+              {basket.error && <p role="alert">{basket.error}</p>}
+            </section>
+          )}
+
+          <div className="sup-layout">
+            <aside className="ledger-card sup-list-panel" aria-label="Список постачальників">
+              <div className="sup-panel-head">
+                <TextInput
+                  size="sm"
+                  radius="xl"
+                  leftSection={<IconSearch size={16} />}
+                  placeholder="Постачальник, товар або артикул"
+                  aria-label="Пошук постачальника або товару"
+                  value={draftSearch}
+                  onChange={(e) => {
+                    const value = e.currentTarget.value
+                    setDraftSearch(value)
+                    commitSearch(value)
+                  }}
+                />
+              </div>
+              {report.suppliers.length > 0 ? (
+                <ul className="sup-list">
+                  {report.suppliers.map((item) => {
+                    const active = item.id === report.selectedSupplier
+                    return (
+                      <li key={item.id}>
+                        <button
+                          type="button"
+                          className={`sup-item${active ? ' is-active' : ''}`}
+                          aria-current={active ? 'true' : undefined}
+                          onClick={() => update({ supplier: item.id, page: null })}
+                        >
+                          <div className="sup-item-head">
+                            <strong>{item.name || 'Без постачальника (немає прибуткових)'}</strong>
+                            {item.buyCount > 0 && (
+                              <TableChip
+                                tone="success"
+                                value={`Докупити ${numberFormat.format(item.buyCount)} · ${formatPrice(item.buyAmount)}`}
+                              />
+                            )}
+                          </div>
+                          <div className="sup-item-meta">
+                            <span>Товарів · {numberFormat.format(item.productCount)}</span>
+                            <span>Є · {numberFormat.format(item.inStockCount)}</span>
+                            {item.lowCount > 0 && <span>Мало · {numberFormat.format(item.lowCount)}</span>}
+                            {item.outCount > 0 && <span>0 · {numberFormat.format(item.outCount)}</span>}
+                          </div>
+                          <div className="sup-item-foot">
+                            <span>Оборот за {days} дн. · <b>{formatPrice(item.periodNet)}</b></span>
+                            {item.lastReceiptDay && <small>Ост. прихід · {dateLabel(item.lastReceiptDay)}</small>}
+                          </div>
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              ) : (
+                <PageState kind="empty" title="За цим запитом постачальників не знайдено" />
+              )}
+            </aside>
+
+            <section className="ledger-card sup-detail-panel" aria-label="Товари вибраного постачальника">
+              {activeSupplier ? (
+                <>
+                  <header className="sup-detail-head">
+                    <div>
+                      <h2>{activeSupplier.name || 'Товари без постачальника'}</h2>
+                      <div className="sup-detail-sub">
+                        <span>Позицій · {numberFormat.format(activeSupplier.productCount)}</span>
+                        <span>Оборот за {days} дн. · {formatPrice(activeSupplier.periodNet)}</span>
+                        {activeSupplier.buyCount > 0 && (
+                          <span>
+                            До закупівлі · <b>{numberFormat.format(activeSupplier.buyCount)} поз.</b> ({formatPrice(activeSupplier.buyAmount)})
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    {activeBudgetGroup && activeBudgetGroup.items.length > 0 && (
+                      <Button
+                        size="xs"
+                        radius="xl"
+                        color="dark"
+                        leftSection={<IconShoppingCart size={15} />}
+                        onClick={() => basket.add([activeBudgetGroup])}
+                      >
+                        У кошик усі рекомендовані ({activeBudgetGroup.items.length})
+                      </Button>
+                    )}
+                  </header>
+
+                  <div className="sup-filters">
+                    <Select
+                      size="xs"
+                      radius="xl"
+                      aria-label="Стан залишку"
+                      allowDeselect={false}
+                      value={stock}
+                      onChange={(v) => update({ stock: v === 'all' ? null : (v ?? 'all'), page: null })}
+                      data={[
+                        { value: 'all', label: `Усі товари · ${numberFormat.format(report.counts.all)}` },
+                        { value: 'buy', label: `До закупівлі · ${numberFormat.format(report.counts.buy)}` },
+                        ...(seasonal
+                          ? [{ value: 'season-review', label: `Перед сезоном · ${numberFormat.format(report.counts.seasonReview)}` }]
+                          : []),
+                        { value: 'out', label: `Немає (0) · ${numberFormat.format(report.counts.out)}` },
+                        { value: 'low', label: `Мало (1–${report.threshold}) · ${numberFormat.format(report.counts.low)}` },
+                        { value: 'in-stock', label: `В наявності · ${numberFormat.format(report.counts.inStock)}` },
+                      ]}
+                      style={{ minWidth: 190 }}
+                    />
+                    <Select
+                      size="xs"
+                      radius="xl"
+                      aria-label="Сортування товарів"
+                      allowDeselect={false}
+                      value={sort}
+                      onChange={(v) => update({ sort: v === 'purchase' ? null : (v ?? 'purchase'), page: null })}
+                      data={SORT_OPTIONS}
+                      style={{ minWidth: 210 }}
+                    />
+                    <div className="sup-paginator">
+                      <Paginator
+                        page={report.page}
+                        pageSize={report.pageSize}
+                        totalPages={Math.max(1, Math.ceil(report.matches / report.pageSize))}
+                        isLoading={query.isFetching}
+                        onPageChange={(p) => update({ page: p > 1 ? String(p) : null })}
+                      />
+                    </div>
+                  </div>
+
+                  {report.products.length > 0 ? (
+                    <ul className="sup-products">
+                      {report.products.map((item) => {
+                        const unit = formatUnitLabel(item.unit, 'од.')
+                        const source = sources.get(item.id)
+                        const inBasket =
+                          source != null &&
+                          basket.picked.some(
+                            (row) => row.id === item.id && row.supplier === source.group.id && row.unit === item.unit,
+                          )
+                        return (
+                          <li key={item.id} className="sup-product-row">
+                            <div className="sup-product-main">
+                              <Link className="sup-product-name" to={'/catalog/products/' + encodeURIComponent(item.id)}>
+                                {item.name}
+                              </Link>
+                              <div className="sup-product-meta">
+                                {item.sku && <span>Арт. {item.sku}</span>}
+                                {item.lastPurchase?.unitPrice != null && (
+                                  <span>
+                                    Закуп. {priceFormat.format(item.lastPurchase.unitPrice)} ₴/{item.lastPurchase.unit || unit}
+                                  </span>
+                                )}
+                                {item.lastPurchase?.documentId && (
+                                  <PurchaseInvoice
+                                    id={item.lastPurchase.documentId}
+                                    number={item.lastPurchase.number}
+                                    day={item.lastPurchase.day}
+                                  />
+                                )}
+                              </div>
+                              <SupplierOrders supply={item.supply} unit={item.unit} />
+                            </div>
+
+                            <div className="sup-product-col">
+                              <span className="sup-col-label">Залишок</span>
+                              <strong>
+                                {numberFormat.format(item.available)} {unit}
+                              </strong>
+                              <small>
+                                Склад {numberFormat.format(item.onHand)} / рез. {numberFormat.format(item.reserved)}
+                              </small>
+                              {stockBadge(item)}
+                            </div>
+
+                            <div className="sup-product-col">
+                              <span className="sup-col-label">Продажі ({days} дн.)</span>
+                              <strong>{item.net != null ? formatPrice(item.net) : '—'}</strong>
+                              <small>
+                                {item.soldQty != null ? `${numberFormat.format(item.soldQty)} ${unit}` : 'Немає даних'}
+                              </small>
+                              {item.margin != null && <small>Маржа {Math.round(item.margin * 100)}%</small>}
+                            </div>
+
+                            <div className="sup-product-col sup-product-rec">
+                              <span className="sup-col-label">Рекомендація ({report.coverDays} дн.)</span>
+                              {item.purchaseStatus === 'buy' ? (
+                                <>
+                                  <strong>
+                                    Докупити {numberFormat.format(item.buyQuantity)} {unit}
+                                  </strong>
+                                  <small>
+                                    {item.lastPurchase?.amount != null
+                                      ? `Сума · ${formatPrice(item.lastPurchase.amount)}`
+                                      : 'Ціну уточнити'}
+                                    {item.priorityProfit > 0 && ` · приб. ${formatPrice(item.priorityProfit)}`}
+                                  </small>
+                                </>
+                              ) : (
+                                <>
+                                  <span className="sup-status-note">{statusNotes[item.purchaseStatus] ?? item.purchaseStatus}</span>
+                                  {item.historicalDemand != null && (
+                                    <small>
+                                      У ці тижні торік ~{numberFormat.format(item.historicalDemand)} {unit}
+                                    </small>
+                                  )}
+                                </>
+                              )}
+                              {seasonal && item.season && <SeasonIndicator season={item.season} />}
+                              {source &&
+                                (inBasket ? (
+                                  <TableChip tone="success" value="У кошику" />
+                                ) : (
+                                  <Button
+                                    size="compact-xs"
+                                    radius="xl"
+                                    variant="light"
+                                    leftSection={<IconShoppingCart size={13} />}
+                                    onClick={() => basket.add([{ ...source.group, items: [source.item] }])}
+                                  >
+                                    У кошик
+                                  </Button>
+                                ))}
+                            </div>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  ) : (
+                    <PageState
+                      kind="empty"
+                      title="За цими фільтрами товарів у постачальника немає"
+                      action={
+                        stock !== 'all' ? (
+                          <Button variant="default" size="xs" onClick={() => update({ stock: null, page: null })}>
+                            Показати всі товари
+                          </Button>
+                        ) : undefined
+                      }
+                    />
+                  )}
+                </>
+              ) : (
+                <PageState kind="empty" title="Оберіть постачальника ліворуч" />
+              )}
+            </section>
+          </div>
+        </>
+      ) : (
+        <PageState
+          kind={query.status === 'ready' ? 'empty' : query.status}
+          description={problemMessage(query.problem, 'Не вдалося завантажити товари й рекомендації за постачальниками.')}
+          onRetry={refresh}
+        />
+      )}
+    </Stack>
+  )
+}
