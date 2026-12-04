@@ -2096,6 +2096,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/console/accounting/organizations/requisites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ConsoleGetOrganizationRequisites"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/accounting/organizations/{orgId}/requisites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["ConsoleSaveOrganizationRequisites"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/console/accounting/partners/{id}/offsets": {
         parameters: {
             query?: never;
@@ -6412,6 +6444,9 @@ export interface components {
             total: null | string;
             /** Format: uuid */
             catalogId: null | string;
+            barcode?: null | string;
+            unit?: null | string;
+            retailPrice?: null | string;
         };
         LinkInactiveProduct: {
             /** Format: uuid */
@@ -6787,6 +6822,20 @@ export interface components {
         OrderWaybillsDto: {
             status: string;
             waybills: null | components["schemas"]["OrderWaybillDto"][];
+        };
+        OrganizationRequisitesDto: {
+            /** Format: uuid */
+            orgId: string;
+            title: string;
+            fullName: null | string;
+            taxId: null | string;
+            iban: null | string;
+            bankName: null | string;
+            address: null | string;
+            phone: null | string;
+            email: null | string;
+            signatory: null | string;
+            vatNote: null | string;
         };
         OrganizationTaxProfile: {
             /** Format: uuid */
@@ -7745,6 +7794,17 @@ export interface components {
             telegramChatIds: null | string[];
             emails: null | string[];
             events: null | components["schemas"]["NotificationEventsDto"];
+        };
+        SaveOrganizationRequisitesRequest: {
+            fullName: null | string;
+            taxId: null | string;
+            iban: null | string;
+            bankName: null | string;
+            address: null | string;
+            phone: null | string;
+            email: null | string;
+            signatory: null | string;
+            vatNote: null | string;
         };
         SaveOrganizationTaxProfile: {
             /** Format: date */
@@ -14244,6 +14304,88 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PayoutResult"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleGetOrganizationRequisites: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationRequisitesDto"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleSaveOrganizationRequisites: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveOrganizationRequisitesRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationRequisitesDto"];
                 };
             };
             /** @description Unauthorized */

@@ -1,8 +1,8 @@
 import { DocTable, DocumentStatus, PartnerLink, documentIcon } from './DocumentTable'
 import { TableChip } from '@/shared/ui/TableChip'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
-import { Button, Group, SegmentedControl, Select, Stack, Table, Text, TextInput } from '@mantine/core'
-import { IconArrowBackUp, IconBox, IconChevronDown, IconFileInvoice, IconFilePencil, IconFiles, IconLink, IconPackageExport, IconPackageImport, IconPlus, IconSearch } from '@tabler/icons-react'
+import { Button, Group, Menu, SegmentedControl, Select, Stack, Table, Text, TextInput } from '@mantine/core'
+import { IconArrowBackUp, IconBarcode, IconBox, IconChevronDown, IconFileInvoice, IconFilePencil, IconFiles, IconLink, IconPackageExport, IconPackageImport, IconPlus, IconPrinter, IconQrcode, IconSearch } from '@tabler/icons-react'
 import { FilterBar } from '@/shared/ui/FilterBar'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { MetricLabel } from '@/shared/ui/MetricCard'
@@ -22,7 +22,9 @@ import { InvoiceActions } from './InvoiceActions'
 import { SupplierReceiptPicker, SupplierReturnEditor } from './SupplierReturnEditor'
 import { MoneyAccountsPage } from './MoneyAccounts'
 import { ExpensesPage } from './ExpensesPage'
-import { TaxProfilesPage } from './TaxProfilesPage'
+import { OrganizationsPage, type OrganizationRequisitesRow } from './OrganizationsPage'
+import { printAccountingDocument, resolveDefaultPrintKind } from './printDocuments'
+import { LabelPrintModal, type LabelPrintItem } from '@/shared/ui/LabelPrintModal'
 import { StockOperationActions, StockOperationRegister } from './StockOperations'
 import { PartnersDirectory } from './Partners'
 import {
@@ -71,16 +73,109 @@ function Document({ id, overlayState }: { id: string; overlayState?: unknown }) 
 
 function DocumentDetails({ card, reload, onDeleted, onDialogChange }: { card: Card; reload: () => void; onDeleted: () => void; onDialogChange: (opened: boolean) => void }) {
   const { document: d, lines, parents, related } = card
+  const reqs = useRegister<OrganizationRequisitesRow[]>('organizations/requisites')
+  const [labelsOpen, setLabelsOpen] = useState(false)
   const partnerLabel = (d.entityType === 'invoice' && d.kind === 'in') || d.entityType === 'supplierReturn' ? 'Постачальник'
     : (d.entityType === 'invoice' && d.kind === 'out') || d.entityType === 'customerReturn' ? 'Покупець' : 'Контрагент'
   const isNativeInvoice = d.sourceAccount === 'polivalko-native' && ['invoice', 'customerReturn', 'supplierReturn'].includes(d.entityType ?? '')
+  const matchedOrg = (reqs.data ?? []).find((o) => (d.organizationId && o.orgId === d.organizationId) || (d.organization && o.title === d.organization)) ?? null
+  const isOutgoing = d.entityType === 'invoice' && d.kind === 'out'
+  const isIncoming = d.entityType === 'invoice' && d.kind === 'in'
+  const supportsLabels = lines.length > 0 && (isIncoming || isOutgoing || (d.entityType === 'stockOperation' && (d.kind === 'income' || d.kind === 'inventory')))
+  const labelItems: LabelPrintItem[] = lines.map((l) => {
+    const ext = l as typeof l & { barcode?: string | null; unit?: string | null; retailPrice?: string | null }
+    const retailNum = ext.retailPrice ? Number(String(ext.retailPrice).replace(',', '.')) : null
+    const lineNum = l.price ? Number(String(l.price).replace(',', '.')) : null
+    // For incoming supplier invoices, ALWAYS prefer retail catalog price so purchase cost is never printed on customer labels.
+    const price = isIncoming ? (Number.isFinite(retailNum) ? retailNum : null) : (Number.isFinite(retailNum) ? retailNum : Number.isFinite(lineNum) ? lineNum : null)
+    const qty = Number(String(l.quantity ?? '1').replace(',', '.'))
+    return {
+      id: `${l.position}-${l.sku ?? l.productRef ?? ''}`,
+      name: l.product || l.productRef || 'Товар',
+      sku: l.sku || l.productRef || '',
+      barcode: ext.barcode ?? null,
+      price,
+      unit: ext.unit ?? 'шт',
+      quantity: Number.isFinite(qty) && qty > 0 ? qty : 1,
+    }
+  })
+
+  function openLabels() {
+    setLabelsOpen(true)
+    onDialogChange(true)
+  }
+  function closeLabels() {
+    setLabelsOpen(false)
+    onDialogChange(false)
+  }
+
   return (
     <Stack gap="sm" className="ledger-workspace ledger-document">
       <section className="ledger-card doc-summary">
         <div className="doc-heading">
           <div className="doc-amount"><span>Сума документа</span><div className="doc-value"><strong>{money(d.amount, d.currency)}</strong><DocumentStatus doc={d} /></div></div>
-          <time dateTime={d.day ?? undefined}>{d.day ?? '—'}</time>
+          <Group gap="xs" wrap="wrap" align="center">
+            <time dateTime={d.day ?? undefined}>{d.day ?? '—'}</time>
+            {isOutgoing ? (
+              <Menu withinPortal position="bottom-end" shadow="md">
+                <Menu.Target>
+                  <Button size="xs" radius="xl" variant="default" leftSection={<IconPrinter size={14} />} rightSection={<IconChevronDown size={13} />}>
+                    Друк
+                  </Button>
+                </Menu.Target>
+                <Menu.Dropdown>
+                  <Menu.Item leftSection={<IconFileInvoice size={14} />} onClick={() => void printAccountingDocument(card, 'waybill', matchedOrg)}>
+                    Видаткова накладна (A4)
+                  </Menu.Item>
+                  <Menu.Item leftSection={<IconQrcode size={14} />} onClick={() => void printAccountingDocument(card, 'bill', matchedOrg)}>
+                    Рахунок на оплату (з QR НБУ)
+                  </Menu.Item>
+                  {supportsLabels ? (
+                    <Menu.Item leftSection={<IconBarcode size={14} />} onClick={openLabels}>
+                      Етикетки зі штрих-кодами
+                    </Menu.Item>
+                  ) : null}
+                </Menu.Dropdown>
+              </Menu>
+            ) : isIncoming || supportsLabels ? (
+              <Menu withinPortal position="bottom-end" shadow="md">
+                <Menu.Target>
+                  <Button size="xs" radius="xl" variant="default" leftSection={<IconPrinter size={14} />} rightSection={<IconChevronDown size={13} />}>
+                    Друк
+                  </Button>
+                </Menu.Target>
+                <Menu.Dropdown>
+                  <Menu.Item leftSection={<IconFileInvoice size={14} />} onClick={() => void printAccountingDocument(card, resolveDefaultPrintKind(d), matchedOrg)}>
+                    {isIncoming ? 'Прибуткова накладна (A4)' : 'Друкувати документ (A4)'}
+                  </Menu.Item>
+                  {supportsLabels ? (
+                    <Menu.Item leftSection={<IconBarcode size={14} />} onClick={openLabels}>
+                      {isIncoming ? 'Етикетки зі штрих-кодами по приходу' : 'Етикетки зі штрих-кодами'}
+                    </Menu.Item>
+                  ) : null}
+                </Menu.Dropdown>
+              </Menu>
+            ) : (
+              <Button
+                size="xs"
+                radius="xl"
+                variant="default"
+                leftSection={<IconPrinter size={14} />}
+                onClick={() => void printAccountingDocument(card, resolveDefaultPrintKind(d), matchedOrg)}
+              >
+                Друкувати
+              </Button>
+            )}
+          </Group>
         </div>
+        {labelsOpen ? (
+          <LabelPrintModal
+            opened
+            title={isIncoming ? `Етикетки по приходу № ${d.number || d.sourceId}` : `Етикетки по документу № ${d.number || d.sourceId}`}
+            items={labelItems}
+            onClose={closeLabels}
+          />
+        ) : null}
         <dl className="doc-facts">
           {d.entityType !== 'stockOperation' && <div><dt>{partnerLabel}</dt><dd><PartnerLink doc={d} chip /></dd></div>}
           <div><dt>Організація</dt><dd>{d.organization || '—'}</dd></div>
@@ -350,8 +445,8 @@ export default function AccountingPage() {
   if (section === 'partners') return <PartnersDirectory sourceSwitch={directorySwitch} />
   if (section === 'accounts') return <div className="accounting-register"><MoneyAccountsPage /></div>
   if (section === 'expenses') return <div className="accounting-register"><ExpensesPage /></div>
-  if (section === 'tax-profiles' || section === 'tax-income')
-    return <div className="accounting-register"><TaxProfilesPage income={section === 'tax-income'} /></div>
+  if (section === 'organizations' || section === 'tax-profiles' || section === 'tax-income')
+    return <div className="accounting-register"><OrganizationsPage /></div>
   if (section === 'payments') return <div className="accounting-register"><Workplace sourceSwitch={debtSwitch} /></div>
   if (section === 'stock') return <div className="accounting-register"><WarehouseBalances /></div>
   if (section === 'inventory') return <div className="accounting-register"><InventoryPage switcher={stockOpSwitch} /></div>

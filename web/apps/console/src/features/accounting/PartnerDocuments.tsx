@@ -1,5 +1,5 @@
-import { Select, TextInput, Title } from '@mantine/core'
-import { IconFiles, IconSearch } from '@tabler/icons-react'
+import { Button, Group, Select, TextInput, Title } from '@mantine/core'
+import { IconFiles, IconPrinter, IconSearch } from '@tabler/icons-react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { FilterBar } from '@/shared/ui/FilterBar'
@@ -8,7 +8,9 @@ import { PageState } from '@/shared/ui/PageState'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { normalizePageSize } from '@/shared/ui/paginator/pageSize'
 import { PartnerDocumentsGrid } from './PartnerDocumentsGrid'
-import { read, statusNames, type Doc, type Page } from './api'
+import type { OrganizationRequisitesRow } from './OrganizationsPage'
+import { printPartnerReconciliationAct } from './printDocuments'
+import { kindName, read, statusNames, useRegister, type Doc, type Page } from './api'
 
 // The document register serves 50 records per request. Fetch only the batches intersecting the visible page.
 const REGISTER_SIZE = 50
@@ -47,7 +49,33 @@ export function PartnerDocuments({ id }: { id: string }) {
   const query = useApiQuery('partner-documents:' + filters + ':' + page + ':' + size, () =>
     readDocumentPage(filters, page, size),
   )
+  const reqs = useRegister<OrganizationRequisitesRow[]>('organizations/requisites')
   const total = query.data?.total
+  const items = query.data?.items ?? []
+
+  function printAct() {
+    if (!items.length) return
+    const firstOrgName = items.find((d) => d.organization)?.organization ?? null
+    const matchedOrg = (reqs.data ?? []).find((o) => firstOrgName && o.title === firstOrgName) ?? (reqs.data ?? [])[0] ?? null
+    const partnerTitle = items.find((d) => d.partnerTitle)?.partnerTitle ?? 'Контрагент'
+    const from = params.get('from')
+    const to = params.get('to')
+    const periodLabel = from || to ? `${from ?? 'початок'} — ${to ?? 'поточна дата'}` : 'За всіма показаними документами'
+    const rows = items
+      .slice()
+      .reverse()
+      .map((d) => {
+        const amt = Number(String(d.amount ?? '0').replace(',', '.')) || 0
+        const isDebit = (d.entityType === 'invoice' && d.kind === 'out') || d.entityType === 'supplierReturn'
+        return {
+          day: d.day ?? '',
+          title: `${kindName(d) || 'Документ'} № ${d.number || d.sourceId}`,
+          debit: isDebit ? amt : 0,
+          credit: isDebit ? 0 : amt,
+        }
+      })
+    printPartnerReconciliationAct({ partnerTitle, org: matchedOrg, periodLabel, rows })
+  }
 
   function change(key: string, value: string) {
     const next = new URLSearchParams(params)
@@ -62,9 +90,16 @@ export function PartnerDocuments({ id }: { id: string }) {
 
   return (
     <div className="partner-documents">
-      <Title order={2}>
-        <MetricLabel icon={IconFiles}>Документи контрагента</MetricLabel>
-      </Title>
+      <Group justify="space-between" align="center" gap="xs" wrap="wrap" mb="xs">
+        <Title order={2}>
+          <MetricLabel icon={IconFiles}>Документи контрагента</MetricLabel>
+        </Title>
+        {items.length > 0 ? (
+          <Button size="xs" radius="xl" variant="default" leftSection={<IconPrinter size={14} />} onClick={printAct}>
+            Акт звірки (друк)
+          </Button>
+        ) : null}
+      </Group>
       <FilterBar
         label="Фільтри документів контрагента"
         activeCount={['from', 'to', 'status'].filter((key) => filters.has(key)).length}

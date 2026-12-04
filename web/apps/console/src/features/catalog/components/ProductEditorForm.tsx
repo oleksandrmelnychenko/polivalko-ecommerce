@@ -2,21 +2,24 @@ import { siteUrl } from '@/shared/lib/siteUrl'
 import { CatalogSectionTitle } from './CatalogSectionTitle'
 import { RichTextField } from '@/shared/ui/RichTextField'
 import { SeoSnippetFields } from '@/shared/ui/site/SeoSnippetFields'
-import { Alert, Button, Select, SimpleGrid, Switch, TextInput } from '@mantine/core'
-import { IconAlertCircle, IconBuildingStore, IconAlignLeft, IconSearch, IconBarcode, IconChartHistogram, IconExternalLink } from '@tabler/icons-react'
+import { Alert, Button, Group, Select, SimpleGrid, Switch, Text, TextInput } from '@mantine/core'
+import { IconAlertCircle, IconBuildingStore, IconAlignLeft, IconSearch, IconBarcode, IconChartHistogram, IconExternalLink, IconPrinter, IconSparkles } from '@tabler/icons-react'
 import { useMemo, useState, type ReactNode, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
+import { isBarcodeAttribute } from '@polivalko/shared/lib/gtin'
 import { usePermissions } from '@/features/auth'
+import { generateInternalEan13, renderBarcodeSvg } from '@/shared/lib/barcodes'
 import { useReportDirty } from '@/shared/lib/useReportDirty'
 import { withCsrf } from '@/shared/api/csrf'
 import { fieldErrors, NETWORK_ERROR, problemMessage } from '@/shared/api/problem'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
+import { LabelPrintModal } from '@/shared/ui/LabelPrintModal'
 import { LeaveGuard } from '@/shared/ui/LeaveGuard'
 import { notifyError, notifySuccess } from '@/shared/ui/notify'
 import { updateProduct, type Product, type UpdateProductRequest } from '../api/catalogApi'
 import type { Brand, ProductLabel } from '../api/dictionariesApi'
 import type { CategoryOption } from '../lib/categoryTree'
-import { attributeRows, type AttributeRow } from '../lib/attributeRows'
+import { attributeRows, newAttributeRow, type AttributeRow } from '../lib/attributeRows'
 import { cleanProductName } from '@/shared/lib/cleanProductName'
 import { ProductEditorAttributes } from './ProductEditorAttributes'
 import { ProductEditorLabels } from './ProductEditorLabels'
@@ -107,9 +110,32 @@ export function ProductEditorForm({ gallery, formId, product, categories, brands
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [formError, setFormError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [labelsOpen, setLabelsOpen] = useState(false)
   const pristine = useMemo(() => editorSnapshot(start.fields, start.description, start.attributes, start.labelIds), [start])
   const dirty = !readOnly && (accountChanged || editorSnapshot(fields, description, attributes, labelIds) !== pristine)
   useReportDirty(dirty, onDirty)
+
+  const barcodeRow = attributes.find((a) => isBarcodeAttribute(a.name))
+  const currentBarcode = barcodeRow?.value.trim() ?? ''
+  const unitRow = attributes.find((a) => ['одиниця виміру', 'од. виміру', 'unit'].includes(a.name.trim().toLowerCase()))
+  const currentUnit = unitRow?.value.trim() || 'шт'
+  const barcodeCode = currentBarcode || account.sku.trim()
+  const barcodeSvg = useMemo(
+    () => (barcodeCode ? renderBarcodeSvg(barcodeCode, { height: 42, showText: true }) : ''),
+    [barcodeCode],
+  )
+
+  function handleGenerateBarcode() {
+    const generated = generateInternalEan13(account.sku)
+    setAttributes((list) => {
+      const idx = list.findIndex((a) => isBarcodeAttribute(a.name))
+      if (idx >= 0) {
+        return list.map((item, i) => (i === idx ? { ...item, value: generated } : item))
+      }
+      return [...list, { ...newAttributeRow(), name: 'Штрихкод', value: generated }]
+    })
+    notifySuccess(`Згенеровано внутрішній EAN-13: ${generated}. Натисніть «Зберегти», щоб зафіксувати.`)
+  }
 
   const categoryData = categories.some((option) => option.value === product.categoryId)
     ? categories
@@ -297,8 +323,74 @@ export function ProductEditorForm({ gallery, formId, product, categories, brands
               ))}
             </div>
           </section>
+          <section className="catalog-card" aria-labelledby="barcode-card-title">
+            <CatalogSectionTitle id="barcode-card-title" icon={IconBarcode}>Штрихкод та етикетки</CatalogSectionTitle>
+            {barcodeSvg ? (
+              <div
+                style={{
+                  background: 'white',
+                  border: '1px solid var(--app-line)',
+                  borderRadius: 10,
+                  padding: '8px 10px',
+                  height: 76,
+                  marginBottom: 8,
+                }}
+                dangerouslySetInnerHTML={{ __html: barcodeSvg }}
+              />
+            ) : (
+              <Text size="xs" c="dimmed" mb="xs">
+                Штрихкод ще не задано — згенеруйте внутрішній EAN-13 або впишіть заводський у характеристиках.
+              </Text>
+            )}
+            <Text size="xs" c="dimmed" mb="xs">
+              {currentBarcode ? `Штрихкод: ${currentBarcode}` : `Зараз для друку береться артикул (${account.sku || '—'})`}
+            </Text>
+            <Group gap="xs" wrap="wrap">
+              {!readOnly ? (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="default"
+                  radius="xl"
+                  leftSection={<IconSparkles size={14} />}
+                  onClick={handleGenerateBarcode}
+                >
+                  {currentBarcode ? 'Новий EAN-13' : 'Згенерувати EAN-13'}
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                size="xs"
+                variant="light"
+                radius="xl"
+                leftSection={<IconPrinter size={14} />}
+                disabled={!barcodeCode}
+                onClick={() => setLabelsOpen(true)}
+              >
+                Друк етикеток
+              </Button>
+            </Group>
+          </section>
           <ProductEditorLabels product={product} labels={labels} value={labelIds} onChange={setLabelIds} error={errors.labelIds} />
         </fieldset>
+        {labelsOpen ? (
+          <LabelPrintModal
+            opened
+            title={`Етикетки · ${fields.displayName.trim() || account.name}`}
+            items={[
+              {
+                id: product.id,
+                name: fields.displayName.trim() || cleanProductName(account.name),
+                sku: account.sku,
+                barcode: currentBarcode || null,
+                price: typeof product.navkolo.price === 'number' ? product.navkolo.price : Number(product.navkolo.price ?? 0),
+                unit: currentUnit,
+                quantity: 1,
+              },
+            ]}
+            onClose={() => setLabelsOpen(false)}
+          />
+        ) : null}
         <div className="product-related-links">
           {can(PermissionKeys.Analytics.ViewProducts) && (
             <Button component={Link} to={'/analytics/products?source=dntrade&product=' + product.id}

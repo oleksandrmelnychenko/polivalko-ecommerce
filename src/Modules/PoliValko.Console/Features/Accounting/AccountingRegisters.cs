@@ -16,7 +16,8 @@ public sealed record DocumentRow(Guid Id, string EntityType, string? Kind, strin
     string? PartnerTitle, string? PartnerRef, Guid? PartnerId, string? Agreement,
     string? Currency, string? Amount, string? ParentRef, string? ParentKind, string? Paid, string? Due, string? PaymentStatus);
 public sealed record LineRow(long Position, string? ProductRef, string? Product, string? Sku, string? StoreRef,
-    string? Store, string? Quantity, string? Price, string? Total, Guid? CatalogId);
+    string? Store, string? Quantity, string? Price, string? Total, Guid? CatalogId,
+    string? Barcode = null, string? Unit = null, string? RetailPrice = null);
 public sealed record DocumentCard(DocumentRow Document, List<LineRow> Lines, List<DocumentRow> Parents, List<DocumentRow> Related);
 public sealed record BalanceReport(Guid Id, string SourceAccount, string SourceId, DateOnly? Day, string? CapturedAt, Guid? OpeningReportId);
 public sealed record BalanceRow(long Position, bool Footer, string? PartnerTitle, string? Account, string? Opening,
@@ -83,6 +84,7 @@ public static class AccountingRegisters
         ExpenseConstructor.Map(group);
         AcquiringStatements.Map(group);
         OrganizationTaxProfiles.Map(group);
+        OrganizationRequisites.Map(group);
         TaxIncomeRegister.Map(group);
         SettlementOffsets.Map(group);
     }
@@ -204,8 +206,17 @@ public static class AccountingRegisters
         var doc = await AllDocuments(db).SingleOrDefaultAsync(x => x.Id == id, ct);
         if (doc == null) return Results.NotFound();
         var lines = await db.Database.SqlQuery<LineRow>($"""
-            SELECT position,product_ref,product,sku,store_ref,store,quantity,price,total,catalog_id
-            FROM accounting.document_lines WHERE document_id={id} ORDER BY position
+            SELECT l.position,l.product_ref,l.product,l.sku,l.store_ref,l.store,l.quantity,l.price,l.total,l.catalog_id,
+                   (SELECT a.value FROM catalog.product_attributes a
+                    WHERE a.product_id=l.catalog_id AND lower(trim(a.name)) IN ('штрихкод','штрих-код','barcode','ean','gtin')
+                    ORDER BY a.sort_order, a.id LIMIT 1) AS barcode,
+                   (SELECT a.value FROM catalog.product_attributes a
+                    WHERE a.product_id=l.catalog_id AND lower(trim(a.name)) IN ('одиниця виміру','од. виміру','unit')
+                    ORDER BY a.sort_order, a.id LIMIT 1) AS unit,
+                   pp.amount::text AS retail_price
+            FROM accounting.document_lines l
+            LEFT JOIN catalog.product_prices pp ON pp.product_id=l.catalog_id
+            WHERE l.document_id={id} ORDER BY l.position
             """).ToListAsync(ct);
         var documents = AllDocuments(db).Where(x => x.SourceAccount == doc.SourceAccount);
         List<DocumentRow> parents = [];

@@ -64,11 +64,6 @@ export function FiscalRegistersSection({
         }
       >
         <Stack gap="md">
-          <p className="settings-note" style={{ margin: 0 }}>
-            Для кожного ФОПа додайте окремі ключі Checkbox. ПРРО з позначкою <strong>E-commerce</strong> завжди активний для онлайн-замовлень сайту,
-            а активні каси для магазину (1 або 2 одночасно) можна перемикати в один клік у верхній панелі поруч із «Вітрина · Сезон».
-          </p>
-
           {stubAvailable && !hasEnabled ? (
             <p className="settings-muted" style={{ margin: 0 }}>
               На цьому сервері, доки жодну касу не ввімкнено, працює тестова заглушка: чеки з номером TEST-…

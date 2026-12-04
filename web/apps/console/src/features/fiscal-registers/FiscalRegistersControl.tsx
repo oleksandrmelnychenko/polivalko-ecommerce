@@ -195,10 +195,6 @@ export function FiscalRegistersControl() {
           </div>
         ) : null}
 
-        <p className="fiscal-pos-hint">
-          Касовий апарат (магазин): зазвичай активний 1 ПРРО; за потреби увімкніть 2 — апарат обере потрібний.
-        </p>
-
         {query.status === 'loading' && registers.length === 0 ? (
           <Text size="xs" c="dimmed">Завантаження списку ПРРО…</Text>
         ) : registers.length === 0 ? (
