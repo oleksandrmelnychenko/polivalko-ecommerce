@@ -1,13 +1,23 @@
-import { ActionIcon, Alert, Button, Checkbox, Group, SegmentedControl, Select, Stack, Text, TextInput } from '@mantine/core'
-import { useState, type FormEvent } from 'react'
+import { ActionIcon, Alert, Button, Checkbox, Group, SegmentedControl, Select, Stack, Text, TextInput, Tooltip } from '@mantine/core'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { getProducts } from '@/features/catalog/api/catalogApi'
 import { problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { IconArrowBackUp, IconFileInvoice, IconPackage, IconPackageExport, IconSearch, IconTrash, IconUser } from '@tabler/icons-react'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { formatKopecks, save, useRegister, type Page, type Partner, type Ref } from './api'
+import {
+  BarcodeScannerBar,
+  computePriceDelta,
+  fetchAccountingProductsByIds,
+  formatPriceInput,
+  incrementLineQuantity,
+  searchAccountingProducts,
+  type AccountingProductLookup,
+  type ProductPriceMeta,
+  type ScanOutcome,
+} from './BarcodeScannerBar'
 
 type LineInput = { productId: string; title: string; quantity: string; price: string }
 export type EditableDraft = {
@@ -69,6 +79,9 @@ export function EditRegister({ kind, initial, provisional = false, onClose, onSa
   const [term, setTerm] = useState(initial?.partner.title ?? '')
   const [productTerm, setProductTerm] = useState('')
   const [lines, setLines] = useState<LineInput[]>(initial?.lines ?? [])
+  const linesRef = useRef<LineInput[]>(lines)
+  const [productMeta, setProductMeta] = useState<Record<string, ProductPriceMeta>>({})
+  const [scanFlash, setScanFlash] = useState<{ productId: string; seq: number } | null>(null)
   const amounts = lines.map(lineKopecks)
   const total = amounts.reduce<bigint | null>((sum, value) => sum === null || value === null ? null : sum + value, 0n)
   const [opened, setOpened] = useState(true)
@@ -82,11 +95,80 @@ export function EditRegister({ kind, initial, provisional = false, onClose, onSa
   const effectiveStore = store ?? (stores.length === 1 ? stores[0].id : null)
   const products = useApiQuery(
     'register-products:' + productTerm,
-    () => getProducts({ q: productTerm, page: 1, pageSize: 25 }),
+    () => searchAccountingProducts(productTerm),
     { enabled: !person && productTerm.trim().length >= 2 },
   )
   const candidates = partners.data?.items.map(option) ?? []
   if (partner && !candidates.some((p) => p.value === partner.id)) candidates.unshift(option(partner))
+
+  useEffect(() => {
+    linesRef.current = lines
+  }, [lines])
+
+  const initialProductIdsKey = initial?.lines.map((l) => l.productId).join(',') ?? ''
+
+  useEffect(() => {
+    if (person || kind !== 'in' || !initialProductIdsKey) return
+    const controller = new AbortController()
+    void fetchAccountingProductsByIds(initialProductIdsKey.split(','), controller.signal)
+      .then((res) => {
+        if (controller.signal.aborted || !res.response.ok || !res.data) return
+        setProductMeta((prev) => {
+          const next = { ...prev }
+          for (const item of res.data!) {
+            next[item.id] = { lastPurchasePrice: item.lastPurchasePrice, retailPrice: item.retailPrice }
+          }
+          return next
+        })
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [person, kind, initialProductIdsKey])
+
+  function defaultPriceFor(product: AccountingProductLookup): string {
+    return kind === 'in' ? formatPriceInput(product.lastPurchasePrice) : formatPriceInput(product.retailPrice)
+  }
+
+  function rememberMeta(product: AccountingProductLookup) {
+    setProductMeta((prev) => ({
+      ...prev,
+      [product.id]: { lastPurchasePrice: product.lastPurchasePrice, retailPrice: product.retailPrice },
+    }))
+  }
+
+  function handleScannedProduct(product: AccountingProductLookup): ScanOutcome {
+    rememberMeta(product)
+    const current = linesRef.current
+    const existingIndex = current.findIndex((l) => l.productId === product.id)
+    if (existingIndex >= 0) {
+      const existing = current[existingIndex]
+      const nextQuantity = incrementLineQuantity(existing.quantity)
+      const nextPrice = existing.price.trim() ? existing.price : defaultPriceFor(product)
+      const nextLines = current.map((item, idx) =>
+        idx === existingIndex ? { ...item, quantity: nextQuantity, price: nextPrice } : item,
+      )
+      linesRef.current = nextLines
+      setLines(nextLines)
+      setScanFlash((prev) => ({ productId: product.id, seq: (prev?.seq ?? 0) + 1 }))
+      return { summary: `+1 · ${product.name} (×${nextQuantity})` }
+    }
+    if (current.length >= 250) {
+      return { error: 'Досягнуто максимум 250 позицій у документі.' }
+    }
+    const nextLines: LineInput[] = [
+      ...current,
+      {
+        productId: product.id,
+        title: product.name + ' · ' + product.sku,
+        quantity: '1',
+        price: defaultPriceFor(product),
+      },
+    ]
+    linesRef.current = nextLines
+    setLines(nextLines)
+    setScanFlash((prev) => ({ productId: product.id, seq: (prev?.seq ?? 0) + 1 }))
+    return { summary: `Додано: ${product.name} · 1 ${product.unit}` }
+  }
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (busy) return
@@ -252,48 +334,95 @@ export function EditRegister({ kind, initial, provisional = false, onClose, onSa
           </section>
           {!person && <section className="ledger-form-block draft-products">
               <header><h3><MetricLabel icon={IconPackage}>{customerReturn ? 'Повернені товари' : outgoing ? 'Товари до відвантаження' : 'Товари'}</MetricLabel></h3><span>{lines.length}</span></header>
+              <BarcodeScannerBar
+                disabled={Boolean(initial?.agreed) || busy}
+                onScanned={handleScannedProduct}
+              />
               <Select
                 label="Додати товар"
-                placeholder="Назва або артикул від двох символів"
+                placeholder="Назва, артикул або штрихкод від двох символів"
                 leftSection={<IconSearch size={16} />}
                 disabled={initial?.agreed || lines.length >= 250}
                 searchable
+                filter={({ options }) => options}
                 value={null}
                 searchValue={productTerm}
                 onSearchChange={setProductTerm}
-                data={products.data?.items.map((p) => ({ value: p.id, label: (p.displayName || p.name) + ' · ' + p.sku })) ?? []}
+                data={products.data?.map((p) => ({ value: p.id, label: p.name + ' · ' + p.sku })) ?? []}
                 onChange={(value, item) => {
                   if (value && item) {
-                    setLines((l) => [...l, { productId: value, title: item.label, price: '', quantity: '1' }])
+                    const picked = products.data?.find((p) => p.id === value)
+                    if (picked) rememberMeta(picked)
+                    setLines((l) => [
+                      ...l,
+                      {
+                        productId: value,
+                        title: item.label,
+                        price: picked ? defaultPriceFor(picked) : '',
+                        quantity: '1',
+                      },
+                    ])
                     setProductTerm('')
                   }
                 }}
               />
-              {products.status === 'forbidden' && (
-                <Text c="red">Для вибору товарів потрібне право перегляду каталогу.</Text>
-              )}
               {refs.status === 'error' && (
                 <Button variant="subtle" onClick={refs.reload}>
                   Повторити завантаження складів і організацій
                 </Button>
               )}
               {lines.length > 0 && <ol className="draft-line-list">
-                {lines.map((line, index) => (
-                  <li key={index}>
-                    <strong className="draft-product-name">{line.title}</strong>
-                    <TextInput label="Кількість" aria-label={'Кількість ' + line.title} type="number" required
-                      readOnly={initial?.agreed} min="0.001" max="1000000" step="0.001" value={line.quantity}
-                      onChange={(e) => updateLine(index, 'quantity', e.currentTarget.value)} />
-                    <TextInput label="Ціна, грн" aria-label={'Ціна ' + line.title} type="number" required
-                      readOnly={initial?.agreed} min="0" max="100000000" step="0.01" value={line.price}
-                      onChange={(e) => updateLine(index, 'price', e.currentTarget.value)} />
-                    <div className="draft-line-sum"><span>Сума</span><strong>{formatKopecks(amounts[index])}</strong></div>
-                    <ActionIcon className="draft-remove" disabled={initial?.agreed} variant="subtle" color="gray" aria-label={'Прибрати ' + line.title}
-                      onClick={() => setLines((old) => old.filter((_, i) => i !== index))}>
-                      <IconTrash size={16} />
-                    </ActionIcon>
-                  </li>
-                ))}
+                {lines.map((line, index) => {
+                  const meta = productMeta[line.productId]
+                  const priceDelta =
+                    kind === 'in'
+                      ? computePriceDelta(line.price, meta?.lastPurchasePrice, meta?.retailPrice)
+                      : null
+                  const flashMode =
+                    scanFlash?.productId === line.productId
+                      ? scanFlash.seq % 2 === 0
+                        ? 'a'
+                        : 'b'
+                      : undefined
+                  return (
+                    <li key={index} data-scan-flash={flashMode}>
+                      <strong className="draft-product-name">{line.title}</strong>
+                      <TextInput label="Кількість" aria-label={'Кількість ' + line.title} type="number" required
+                        readOnly={initial?.agreed} min="0.001" max="1000000" step="0.001" value={line.quantity}
+                        onChange={(e) => updateLine(index, 'quantity', e.currentTarget.value)} />
+                      <TextInput
+                        label={
+                          priceDelta ? (
+                            <span className="draft-price-label">
+                              <span>Ціна, грн</span>
+                              <Tooltip label={priceDelta.tooltip} multiline maw={280} withArrow>
+                                <span className="price-delta-badge" data-tone={priceDelta.tone}>
+                                  {priceDelta.label}
+                                </span>
+                              </Tooltip>
+                            </span>
+                          ) : (
+                            'Ціна, грн'
+                          )
+                        }
+                        aria-label={'Ціна ' + line.title}
+                        type="number"
+                        required
+                        readOnly={initial?.agreed}
+                        min="0"
+                        max="100000000"
+                        step="0.01"
+                        value={line.price}
+                        onChange={(e) => updateLine(index, 'price', e.currentTarget.value)}
+                      />
+                      <div className="draft-line-sum"><span>Сума</span><strong>{formatKopecks(amounts[index])}</strong></div>
+                      <ActionIcon className="draft-remove" disabled={initial?.agreed} variant="subtle" color="gray" aria-label={'Прибрати ' + line.title}
+                        onClick={() => setLines((old) => old.filter((_, i) => i !== index))}>
+                        <IconTrash size={16} />
+                      </ActionIcon>
+                    </li>
+                  )
+                })}
               </ol>}
           </section>}
           {error && <Alert color="red" role="alert">{error}</Alert>}
