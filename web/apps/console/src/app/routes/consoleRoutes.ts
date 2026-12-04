@@ -43,6 +43,7 @@ export const consoleRoutes: readonly ConsoleRoute[] = [
     requiredPermissions: [PermissionKeys.Accounting.View, PermissionKeys.Catalog.ViewProducts],
     page: Pages.SuppliersPurchasingPage,
   },
+  { path: '/sales/pos', title: 'Каса (POS)', permissionKey: PermissionKeys.Accounting.View, page: Pages.PosPage },
   { path: '/sales/orders', title: 'Замовлення', permissionKey: PermissionKeys.Orders.View, page: Pages.OrdersPage },
   { path: '/sales/orders/:number', title: 'Замовлення', permissionKey: PermissionKeys.Orders.View, page: Pages.OrderPage },
   { path: '/sales/activity', title: 'На сайті', permissionKey: PermissionKeys.Orders.View, page: Pages.SalesActivityPage },

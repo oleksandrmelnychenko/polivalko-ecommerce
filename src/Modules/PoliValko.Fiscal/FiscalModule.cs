@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using PoliValko.Fiscal.Configuration;
 using PoliValko.Fiscal.Contracts;
 using PoliValko.Fiscal.Features.Issuing;
+using PoliValko.Fiscal.Features.Pos;
 using PoliValko.Fiscal.Features.Receipts;
 using PoliValko.Fiscal.Features.Settings;
 using PoliValko.Fiscal.Integrations.Checkbox;
@@ -36,6 +37,7 @@ public static class FiscalModule
             .AddScoped<FiscalGateway>()
             .AddScoped<ICheckboxCredentials>(sp => sp.GetRequiredService<FiscalGateway>())
             .AddScoped<IFiscalSettings, FiscalSettings>()
+            .AddScoped<IFiscalPosService, FiscalPosService>()
             .AddOutboxHandler<FiscalReceiptRequested, IssueReceiptOnRequest>();
     }
 
