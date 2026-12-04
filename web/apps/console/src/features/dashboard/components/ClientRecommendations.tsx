@@ -1,4 +1,4 @@
-import { Button, NativeSelect, SegmentedControl, TextInput } from '@mantine/core'
+import { Button, SegmentedControl, Select, TextInput } from '@mantine/core'
 import { IconChevronDown, IconFileText, IconRefresh, IconSearch, IconUsers } from '@tabler/icons-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
@@ -172,12 +172,29 @@ function InvoiceWarehouse({ create, cancel, disabled }: {
   const [org, setOrg] = useState('')
   const [store, setStore] = useState('')
   if (!refs.data) return <DashboardState kind={refs.status === 'ready' ? 'empty' : refs.status} onRetry={refs.reload} />
-  const options = (rows: Ref[]) => [{ value: '', label: 'Виберіть' }, ...rows.map(r => ({ value: r.id, label: r.title }))]
   const effectiveOrg = org || (refs.data.organizations.length === 1 ? refs.data.organizations[0].id : '')
   const effectiveStore = store || (refs.data.stores.length === 1 ? refs.data.stores[0].id : '')
   return <div className="client-rec-actions">
-    <NativeSelect label="Організація" value={effectiveOrg} data={options(refs.data.organizations)} onChange={e => setOrg(e.currentTarget.value)} />
-    <NativeSelect label="Склад відвантаження" value={effectiveStore} data={options(refs.data.stores)} onChange={e => setStore(e.currentTarget.value)} />
+    <Select
+      label="Організація"
+      placeholder="Виберіть"
+      allowDeselect={false}
+      checkIconPosition="right"
+      comboboxProps={{ withinPortal: true, shadow: 'md', radius: 'md' }}
+      value={effectiveOrg || null}
+      data={refs.data.organizations.map(r => ({ value: r.id, label: r.title }))}
+      onChange={value => setOrg(value ?? '')}
+    />
+    <Select
+      label="Склад відвантаження"
+      placeholder="Виберіть"
+      allowDeselect={false}
+      checkIconPosition="right"
+      comboboxProps={{ withinPortal: true, shadow: 'md', radius: 'md' }}
+      value={effectiveStore || null}
+      data={refs.data.stores.map(r => ({ value: r.id, label: r.title }))}
+      onChange={value => setStore(value ?? '')}
+    />
     <Button size="xs" disabled={disabled || !effectiveOrg || !effectiveStore} onClick={() => create(effectiveOrg, effectiveStore)}>Створити чернетку</Button>
     <Button size="xs" variant="default" disabled={disabled} onClick={cancel}>Скасувати</Button>
   </div>

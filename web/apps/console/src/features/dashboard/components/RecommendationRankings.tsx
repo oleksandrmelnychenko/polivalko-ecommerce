@@ -1,4 +1,4 @@
-import { Button, Group, NativeSelect, SegmentedControl } from '@mantine/core'
+import { Button, Group, SegmentedControl, Select } from '@mantine/core'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { formatPercent, formatPrice } from '@/shared/lib/salesFormat'
@@ -38,9 +38,21 @@ export function RecommendationRankings({ period, options, onChange }: {
     {(period.customers?.length !== 0 || period.products?.length !== 0) && <Group gap="sm" my="xs">
       <SegmentedControl aria-label="Групування рейтингу" data={dimensions} value={dimension}
         onChange={value => { setLimit(20); onChange({ ...options, dimension: value === 'products' ? 'products' : 'customers' }) }} />
-      <NativeSelect aria-label="Сортування рейтингу" data={metrics} value={metric}
+      <Select
+        aria-label="Сортування рейтингу"
+        radius="xl"
+        allowDeselect={false}
+        checkIconPosition="right"
+        comboboxProps={{ withinPortal: true, shadow: 'md', radius: 'md' }}
+        data={metrics}
+        value={metric}
         disabled={!rows.length}
-        onChange={event => { setLimit(20); onChange({ ...options, metric: event.currentTarget.value as RankingOptions['metric'] }) }} />
+        onChange={value => {
+          if (!value) return
+          setLimit(20)
+          onChange({ ...options, metric: value as RankingOptions['metric'] })
+        }}
+      />
     </Group>}
     {!source ? <p role="status" className="rec-journal-empty">Показники рейтингу тимчасово недоступні.</p> : !rows.length ?
       <p className="rec-journal-empty">{customers ? 'У рейтингу клієнтів за цей період немає записів.' : 'У рейтингу товарів за цей період немає записів.'}</p> :

@@ -1,4 +1,4 @@
-import { ActionIcon, Alert, Button, Group, NativeSelect, SegmentedControl, Text, TextInput, Tooltip } from '@mantine/core'
+import { ActionIcon, Alert, Button, Group, SegmentedControl, Select, Text, TextInput, Tooltip } from '@mantine/core'
 import { useDebouncedValue } from '@mantine/hooks'
 import { IconArrowDown, IconArrowUp, IconBuildingStore, IconChevronDown, IconGripVertical, IconInfoCircle, IconPackage, IconPlus, IconSearch, IconX } from '@tabler/icons-react'
 import { useEffect, useState } from 'react'
@@ -193,9 +193,21 @@ function ModeEditor({ initial, onClose, onSaved }: { initial: Setting; onClose: 
             <TableChip tone={seasonTone('off_season')} value={seasonLabel('off_season') + ' · ' + count.format(counts.offSeason)} />
           </span>}</Group>
         <div className="storefront-preview-tools">
-        <NativeSelect label="Місяць перегляду" value={String(month)} data={monthOptions}
+        <Select
+          label="Місяць перегляду"
+          radius="xl"
+          allowDeselect={false}
+          checkIconPosition="right"
+          comboboxProps={{ withinPortal: true, shadow: 'md', radius: 'md' }}
+          value={String(month)}
+          data={monthOptions}
           description={month === currentMonth ? undefined : 'Прогноз на 15-те число за сьогоднішніми залишками. Місяць змінює лише попередній перегляд.'}
-          onChange={event => { const value = Number(event.currentTarget.value); setSelectedMonth(value === currentMonth ? null : value) }} />
+          onChange={raw => {
+            if (!raw) return
+            const value = Number(raw)
+            setSelectedMonth(value === currentMonth ? null : value)
+          }}
+        />
         <TextInput label="Пошук у каталозі" aria-label="Пошук товару в перегляді" placeholder="Назва або артикул товару" radius="xl"
           leftSection={<IconSearch size={16} />} value={lookup} maxLength={128} onChange={event => setLookup(event.currentTarget.value)} />
         </div>

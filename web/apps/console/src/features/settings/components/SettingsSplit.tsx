@@ -1,4 +1,4 @@
-import { NativeSelect } from '@mantine/core'
+import { Select } from '@mantine/core'
 import { IconChevronRight, type IconPhone } from '@tabler/icons-react'
 import { useCallback, useEffect, useId, useMemo, useRef, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -93,9 +93,17 @@ export function SettingsSectionList<K extends string>({ label, sections, active,
           })}
         </ol>
       </nav>
-      <NativeSelect className="settings-section-select" aria-label={label} value={active}
+      <Select
+        className="settings-section-select"
+        aria-label={label}
+        radius="xl"
+        allowDeselect={false}
+        checkIconPosition="right"
+        comboboxProps={{ withinPortal: true, shadow: 'md', radius: 'md' }}
+        value={active}
         data={sections.map((item) => ({ value: item.key, label: item.name + (item.invalid ? ' · Перевірте поля' : '') }))}
-        onChange={(event) => onSelect(event.currentTarget.value as K)} />
+        onChange={(value) => { if (value) onSelect(value as K) }}
+      />
       {top && <div className="settings-list-top">{top}</div>}
     </div>
   )
