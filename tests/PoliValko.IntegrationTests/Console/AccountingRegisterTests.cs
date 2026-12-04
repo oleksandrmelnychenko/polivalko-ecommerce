@@ -685,4 +685,99 @@ public sealed class AccountingRegisterTests(ApiFactory api)
         finalAccounts.Single(a => a.Id == bank.Id).Balance.ShouldBe("1150.00");
         finalAccounts.Single(a => a.Id == cash.Id).Balance.ShouldBe("350.00");
     }
+
+    [Fact]
+    public async Task Accounting_products_lookup_matches_exact_barcode_sku_and_returns_latest_purchase_price()
+    {
+        using var admin = await Staff.AdminAsync(api);
+        using var ordersOnly = await TestRoles.LoginWithPermissionsAsync(
+            api, admin, PoliValko.Infrastructure.Security.Permissions.PermissionKeys.OrdersView);
+        (await ordersOnly.GetAsync(Root + "/products?search=test", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+
+        var suffix = Guid.NewGuid().ToString("N")[..8];
+        var barcode = $"482999{suffix[..7]}";
+        var product = await api.AddProductAsync("ruchnyi-instrument", $"Муфта сканер {suffix}", 145.50m, stock: 5);
+        await api.WithDbAsync(async db =>
+        {
+            db.Set<ProductAttribute>().Add(new ProductAttribute
+            {
+                Id = Guid.NewGuid(),
+                ProductId = product.Id,
+                Name = "Штрихкод",
+                Value = barcode,
+                SortOrder = 1,
+            });
+            await db.SaveChangesAsync(Ct);
+            return true;
+        });
+
+        // 1. Exact barcode match before any posted incoming invoice returns retailPrice and null lastPurchasePrice.
+        var beforePost = await admin.ReadAsync<List<AccountingProductLookupDto>>(
+            Root + "/products?search=" + Uri.EscapeDataString(barcode));
+        var first = beforePost.ShouldHaveSingleItem();
+        first.Id.ShouldBe(product.Id);
+        first.ExactMatch.ShouldBeTrue();
+        first.Barcode.ShouldBe(barcode);
+        first.RetailPrice.ShouldBe(145.50m);
+        first.LastPurchasePrice.ShouldBeNull();
+
+        // 2. Draft incoming invoice is ignored; posted incoming invoices update lastPurchasePrice by latest day.
+        var partner = new NewPartner(Guid.NewGuid(), "Постачальник сканер " + suffix, "juridical");
+        (await admin.PostAsJsonAsync(Root + "/partners", partner, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        var org = await (await admin.PostAsJsonAsync(Root + "/references/organizations",
+            new ReferenceRequest("Орг сканер " + suffix), Ct)).ReadAsync<RegisterReference>();
+        var store = await (await admin.PostAsJsonAsync(Root + "/references/stores",
+            new ReferenceRequest("Склад сканер " + suffix), Ct)).ReadAsync<RegisterReference>();
+
+        var day1 = new DateOnly(2026, 11, 10);
+        var unpostedDraft = new NewDraft(Guid.NewGuid(), partner.Id, "in", "DRAFT-SC-" + suffix, day1.AddDays(5),
+            org.Id, store.Id, [new(product.Id, 2m, 99.99m)]);
+        (await admin.PostAsJsonAsync(Root + "/drafts", unpostedDraft, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        var stillNull = await admin.ReadAsync<List<AccountingProductLookupDto>>(
+            Root + "/products?search=" + Uri.EscapeDataString(barcode));
+        stillNull.Single().LastPurchasePrice.ShouldBeNull();
+
+        var inv1 = new NewDraft(Guid.NewGuid(), partner.Id, "in", "IN1-SC-" + suffix, day1,
+            org.Id, store.Id, [new(product.Id, 4m, 60.00m)]);
+        (await admin.PostAsJsonAsync(Root + "/drafts", inv1, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        var state1 = await admin.ReadAsync<InvoiceState>(Root + "/documents/" + inv1.Id + "/operations");
+        (await admin.PostAsJsonAsync(Root + "/documents/" + inv1.Id + "/post", new PostInvoice(state1.Revision), Ct))
+            .StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        var inv2 = new NewDraft(Guid.NewGuid(), partner.Id, "in", "IN2-SC-" + suffix, day1.AddDays(2),
+            org.Id, store.Id, [new(product.Id, 3m, 72.50m)]);
+        (await admin.PostAsJsonAsync(Root + "/drafts", inv2, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        var state2 = await admin.ReadAsync<InvoiceState>(Root + "/documents/" + inv2.Id + "/operations");
+        (await admin.PostAsJsonAsync(Root + "/documents/" + inv2.Id + "/post", new PostInvoice(state2.Revision), Ct))
+            .StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        // Exact barcode match returns latest posted incoming unit price (72.50).
+        var afterPost = await admin.ReadAsync<List<AccountingProductLookupDto>>(
+            Root + "/products?search=" + Uri.EscapeDataString(barcode));
+        var matchedByBarcode = afterPost.ShouldHaveSingleItem();
+        matchedByBarcode.ExactMatch.ShouldBeTrue();
+        matchedByBarcode.LastPurchasePrice.ShouldBe(72.50m);
+        matchedByBarcode.RetailPrice.ShouldBe(145.50m);
+
+        // Exact SKU match also returns exactMatch = true and latest purchase price.
+        var bySku = await admin.ReadAsync<List<AccountingProductLookupDto>>(
+            Root + "/products?search=" + Uri.EscapeDataString(product.Sku));
+        var matchedBySku = bySku.Single(x => x.Id == product.Id);
+        matchedBySku.ExactMatch.ShouldBeTrue();
+        matchedBySku.LastPurchasePrice.ShouldBe(72.50m);
+
+        // Batch lookup by ids returns pricing metadata.
+        var byIds = await admin.ReadAsync<List<AccountingProductLookupDto>>(
+            Root + "/products?ids=" + product.Id);
+        var matchedById = byIds.ShouldHaveSingleItem();
+        matchedById.LastPurchasePrice.ShouldBe(72.50m);
+        matchedById.RetailPrice.ShouldBe(145.50m);
+
+        // Unknown barcode returns empty list; invalid ids returns 400.
+        var notFound = await admin.ReadAsync<List<AccountingProductLookupDto>>(
+            Root + "/products?search=NO-SUCH-BARCODE-" + suffix);
+        notFound.ShouldBeEmpty();
+        (await admin.GetAsync(Root + "/products?ids=not-a-guid", Ct)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
 }

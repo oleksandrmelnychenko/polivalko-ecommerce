@@ -28,6 +28,8 @@ public sealed record AgreementRow(string? Id, string? Title, string? Currency);
 public sealed record PartnerCard(PartnerRow Partner, List<AgreementRow> Agreements, List<PartnerRow> Merged, List<PartnerRow> DistinctFrom);
 public sealed record ProductMovement(Guid DocumentId, int Position, DateOnly? Day, string? Number, string? EntityType,
     string? Kind,string? Status,string? Title,string? Sku,string? Store,string? Quantity,string? Price,string? Total,string? Currency);
+public sealed record AccountingProductLookupDto(Guid Id, string Name, string Sku, string? Barcode, string Unit,
+    decimal? RetailPrice, decimal? LastPurchasePrice, bool ExactMatch);
 
 public static class AccountingRegisters
 {
@@ -55,6 +57,7 @@ public static class AccountingRegisters
             .WithName("ConsoleUpdateAccountingStore").RequirePermission(PermissionKeys.AccountingEdit).Produces<RegisterReference>();
         group.MapGet("/documents", Documents).WithName("ConsoleAccountingDocuments").Produces<RegisterPage<DocumentRow>>();
         group.MapGet("/documents/{id:guid}", Card).WithName("ConsoleAccountingDocument").Produces<DocumentCard>();
+        group.MapGet("/products", Products).WithName("ConsoleAccountingProducts").Produces<List<AccountingProductLookupDto>>();
         group.MapGet("/product-history", ProductHistory).WithName("ConsoleAccountingProductHistory").Produces<RegisterPage<ProductMovement>>();
         group.MapGet("/balance-reports", Reports).WithName("ConsoleAccountingBalanceReports");
         group.MapGet("/balance-reports/{id:guid}", Balances).WithName("ConsoleAccountingBalances").Produces<List<BalanceRow>>();
@@ -122,6 +125,168 @@ public static class AccountingRegisters
     }
 
     private static bool InvalidPage(int page, string? q) => page is < 1 or > 1_000_000 || q is { Length: > 160 };
+
+    private static async Task<IResult> Products(PoliValkoDbContext db, string? search = null, string? q = null,
+        string? ids = null, CancellationToken ct = default)
+    {
+        if (!string.IsNullOrWhiteSpace(ids))
+        {
+            var tokens = ids.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (tokens.Length == 0) return Results.Ok(new List<AccountingProductLookupDto>());
+            if (tokens.Length > 250) return Invalid();
+            var parsedIds = new HashSet<Guid>(tokens.Length);
+            foreach (var token in tokens)
+            {
+                if (!Guid.TryParse(token, out var parsed)) return Invalid();
+                parsedIds.Add(parsed);
+            }
+
+            var idArray = parsedIds.ToArray();
+            var byIds = await db.Database.SqlQuery<AccountingProductLookupDto>($"""
+                SELECT
+                    p.id,
+                    coalesce(nullif(p.display_name, ''), p.name) AS name,
+                    p.sku,
+                    (SELECT a.value FROM catalog.product_attributes a
+                     WHERE a.product_id = p.id
+                       AND lower(trim(a.name)) IN ('штрихкод', 'штрих-код', 'barcode', 'ean', 'gtin')
+                     ORDER BY a.sort_order, a.id
+                     LIMIT 1) AS barcode,
+                    coalesce((SELECT a.value FROM catalog.product_attributes a
+                     WHERE a.product_id = p.id
+                       AND lower(trim(a.name)) IN ('одиниця виміру', 'од. виміру', 'unit')
+                     ORDER BY a.sort_order, a.id
+                     LIMIT 1), 'шт') AS unit,
+                    pp.amount AS retail_price,
+                    COALESCE(
+                        (SELECT (d.details->'products'->(l.position - 1)->>'price')::numeric
+                         FROM accounting.product_document_lines l
+                         JOIN accounting.documents d ON d.id = l.document_id
+                         WHERE l.source_account = 'polivalko-native'
+                           AND l.product_ref = lower(p.id::text)
+                           AND d.status = 'posted'
+                           AND d.entity_type = 'invoice'
+                           AND d.kind = 'in'
+                           AND (d.details->'products'->(l.position - 1)->>'price') ~ '^[0-9]+(\.[0-9]+)?$'
+                           AND (d.details->'products'->(l.position - 1)->>'price')::numeric > 0
+                         ORDER BY d.day DESC NULLS LAST, d.id DESC, l.position DESC
+                         LIMIT 1),
+                        (SELECT (d.details->'products'->(l.position - 1)->>'price')::numeric
+                         FROM accounting.product_document_lines l
+                         JOIN accounting.documents d ON d.id = l.document_id
+                         WHERE l.source_account = 'polivalko-native'
+                           AND l.product_ref = lower(p.id::text)
+                           AND d.status = 'posted'
+                           AND d.entity_type = 'stockOperation'
+                           AND d.kind = 'income'
+                           AND (d.details->'products'->(l.position - 1)->>'price') ~ '^[0-9]+(\.[0-9]+)?$'
+                           AND (d.details->'products'->(l.position - 1)->>'price')::numeric > 0
+                         ORDER BY d.day DESC NULLS LAST, d.id DESC, l.position DESC
+                         LIMIT 1)
+                    ) AS last_purchase_price,
+                    false AS exact_match
+                FROM catalog.products p
+                LEFT JOIN catalog.product_prices pp ON pp.product_id = p.id
+                WHERE p.id = ANY({idArray})
+                ORDER BY coalesce(nullif(p.display_name, ''), p.name), p.id
+                """).ToListAsync(ct);
+            return Results.Ok(byIds);
+        }
+
+        var term = (search ?? q)?.Trim() ?? "";
+        if (term.Length > 160) return Invalid();
+        if (term.Length == 0) return Results.Ok(new List<AccountingProductLookupDto>());
+
+        var lower = term.ToLowerInvariant();
+        var rows = await db.Database.SqlQuery<AccountingProductLookupDto>($"""
+            WITH matched AS (
+                SELECT
+                    p.id,
+                    coalesce(nullif(p.display_name, ''), p.name) AS name,
+                    p.sku,
+                    EXISTS (
+                        SELECT 1 FROM catalog.product_attributes a
+                        WHERE a.product_id = p.id
+                          AND lower(trim(a.name)) IN ('штрихкод', 'штрих-код', 'barcode', 'ean', 'gtin')
+                          AND lower(trim(a.value)) = {lower}
+                    ) AS exact_barcode,
+                    (lower(trim(p.sku)) = {lower}) AS exact_sku
+                FROM catalog.products p
+                WHERE NOT p.is_archived
+                  AND (
+                      lower(trim(p.sku)) = {lower}
+                      OR strpos(lower(p.sku), {lower}) > 0
+                      OR strpos(lower(p.name), {lower}) > 0
+                      OR strpos(lower(coalesce(p.display_name, '')), {lower}) > 0
+                      OR EXISTS (
+                          SELECT 1 FROM catalog.product_attributes a
+                          WHERE a.product_id = p.id
+                            AND lower(trim(a.name)) IN ('штрихкод', 'штрих-код', 'barcode', 'ean', 'gtin')
+                            AND strpos(lower(a.value), {lower}) > 0
+                      )
+                  )
+                ORDER BY
+                    exact_barcode DESC,
+                    exact_sku DESC,
+                    (strpos(lower(coalesce(nullif(p.display_name, ''), p.name)), {lower}) = 1) DESC,
+                    coalesce(nullif(p.display_name, ''), p.name),
+                    p.id
+                LIMIT 25
+            )
+            SELECT
+                m.id,
+                m.name,
+                m.sku,
+                (SELECT a.value FROM catalog.product_attributes a
+                 WHERE a.product_id = m.id
+                   AND lower(trim(a.name)) IN ('штрихкод', 'штрих-код', 'barcode', 'ean', 'gtin')
+                 ORDER BY (lower(trim(a.value)) = {lower}) DESC, a.sort_order, a.id
+                 LIMIT 1) AS barcode,
+                coalesce((SELECT a.value FROM catalog.product_attributes a
+                 WHERE a.product_id = m.id
+                   AND lower(trim(a.name)) IN ('одиниця виміру', 'од. виміру', 'unit')
+                 ORDER BY a.sort_order, a.id
+                 LIMIT 1), 'шт') AS unit,
+                pp.amount AS retail_price,
+                COALESCE(
+                    (SELECT (d.details->'products'->(l.position - 1)->>'price')::numeric
+                     FROM accounting.product_document_lines l
+                     JOIN accounting.documents d ON d.id = l.document_id
+                     WHERE l.source_account = 'polivalko-native'
+                       AND l.product_ref = lower(m.id::text)
+                       AND d.status = 'posted'
+                       AND d.entity_type = 'invoice'
+                       AND d.kind = 'in'
+                       AND (d.details->'products'->(l.position - 1)->>'price') ~ '^[0-9]+(\.[0-9]+)?$'
+                       AND (d.details->'products'->(l.position - 1)->>'price')::numeric > 0
+                     ORDER BY d.day DESC NULLS LAST, d.id DESC, l.position DESC
+                     LIMIT 1),
+                    (SELECT (d.details->'products'->(l.position - 1)->>'price')::numeric
+                     FROM accounting.product_document_lines l
+                     JOIN accounting.documents d ON d.id = l.document_id
+                     WHERE l.source_account = 'polivalko-native'
+                       AND l.product_ref = lower(m.id::text)
+                       AND d.status = 'posted'
+                       AND d.entity_type = 'stockOperation'
+                       AND d.kind = 'income'
+                       AND (d.details->'products'->(l.position - 1)->>'price') ~ '^[0-9]+(\.[0-9]+)?$'
+                       AND (d.details->'products'->(l.position - 1)->>'price')::numeric > 0
+                     ORDER BY d.day DESC NULLS LAST, d.id DESC, l.position DESC
+                     LIMIT 1)
+                ) AS last_purchase_price,
+                (m.exact_barcode OR m.exact_sku) AS exact_match
+            FROM matched m
+            LEFT JOIN catalog.product_prices pp ON pp.product_id = m.id
+            ORDER BY
+                m.exact_barcode DESC,
+                m.exact_sku DESC,
+                (strpos(lower(m.name), {lower}) = 1) DESC,
+                m.name,
+                m.id
+            """).ToListAsync(ct);
+
+        return Results.Ok(rows);
+    }
 
     private static async Task<IResult> ProductHistory(string account,string productRef,PoliValkoDbContext db,
         int page=1,CancellationToken ct=default)

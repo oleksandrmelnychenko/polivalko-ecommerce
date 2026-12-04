@@ -1,10 +1,9 @@
 import { ActionIcon, Alert, Button, Checkbox, Group, Menu, Modal, Select, Stack, Table, Text, TextInput, Textarea, Title } from '@mantine/core'
 import { IconChevronDown, IconFileInvoice, IconFilePencil, IconPackage, IconPlus, IconRotateClockwise, IconSearch, IconTrash } from '@tabler/icons-react'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import type { components } from '@polivalko/shared/api/schema'
 import { usePermissions } from '@/features/auth'
-import { getProducts } from '@/features/catalog/api/catalogApi'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
@@ -19,6 +18,14 @@ import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { DocumentStatus, documentIcon } from './DocumentTable'
 import { Grid } from './RegisterTable'
 import { EditRegister } from './EditRegister'
+import {
+  BarcodeScannerBar,
+  formatPriceInput,
+  incrementLineQuantity,
+  searchAccountingProducts,
+  type AccountingProductLookup,
+  type ScanOutcome,
+} from './BarcodeScannerBar'
 import { conflictsWithShopReservation } from './lib/stockImpact'
 import { formatKopecks, money, remove, save, stockOperationNames, useRegister, writeOffReasons, type Doc, type Page, type Ref } from './api'
 
@@ -196,6 +203,8 @@ function StockOperationForm({ kind, initial, onClose, onSaved }: { kind: StockKi
   const [reason, setReason] = useState<string | null>(initial?.state.reason ?? null)
   const [comment, setComment] = useState(initial?.state.comment ?? '')
   const [lines, setLines] = useState<LineInput[]>(initial?.lines ?? [])
+  const linesRef = useRef<LineInput[]>(lines)
+  const [scanFlash, setScanFlash] = useState<{ productId: string; seq: number } | null>(null)
   const [productTerm, setProductTerm] = useState('')
   const [opened, setOpened] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -206,7 +215,47 @@ function StockOperationForm({ kind, initial, onClose, onSaved }: { kind: StockKi
   const effectiveOrg = org ?? (organizations.length === 1 ? organizations[0].id : null)
   const effectiveStore = store ?? (kind !== 'transfer' && stores.length === 1 ? stores[0].id : null)
   const products = useApiQuery('stock-operation-products:' + productTerm,
-    () => getProducts({ q: productTerm, page: 1, pageSize: 25 }), { enabled: productTerm.trim().length >= 2 })
+    () => searchAccountingProducts(productTerm), { enabled: productTerm.trim().length >= 2 })
+
+  useEffect(() => {
+    linesRef.current = lines
+  }, [lines])
+
+  function handleScannedProduct(product: AccountingProductLookup): ScanOutcome {
+    const current = linesRef.current
+    const existingIndex = current.findIndex((l) => l.productId === product.id)
+    if (existingIndex >= 0) {
+      const existing = current[existingIndex]
+      const nextQuantity = incrementLineQuantity(existing.quantity)
+      const nextPrice =
+        kind === 'income' && !existing.price.trim()
+          ? formatPriceInput(product.lastPurchasePrice)
+          : existing.price
+      const nextLines = current.map((item, idx) =>
+        idx === existingIndex ? { ...item, quantity: nextQuantity, price: nextPrice } : item,
+      )
+      linesRef.current = nextLines
+      setLines(nextLines)
+      setScanFlash((prev) => ({ productId: product.id, seq: (prev?.seq ?? 0) + 1 }))
+      return { summary: `+1 · ${product.name} (×${nextQuantity})` }
+    }
+    if (current.length >= 250) {
+      return { error: 'Досягнуто максимум 250 позицій в операції.' }
+    }
+    const nextLines: LineInput[] = [
+      ...current,
+      {
+        productId: product.id,
+        title: product.name + ' · ' + product.sku,
+        quantity: '1',
+        price: kind === 'income' ? formatPriceInput(product.lastPurchasePrice) : '',
+      },
+    ]
+    linesRef.current = nextLines
+    setLines(nextLines)
+    setScanFlash((prev) => ({ productId: product.id, seq: (prev?.seq ?? 0) + 1 }))
+    return { summary: `Додано: ${product.name} · 1 ${product.unit}` }
+  }
   const sameTransferStores = kind === 'transfer' && Boolean(effectiveStore) && effectiveStore === targetStore
   const showCostPrice = kind === 'income' || (kind === 'writeOff' && (reason === 'owner_draw' || reason === 'own'))
   const amounts = showCostPrice ? lines.map(lineKopecks) : []
@@ -318,22 +367,35 @@ function StockOperationForm({ kind, initial, onClose, onSaved }: { kind: StockKi
           </section>
           <section className="ledger-form-block draft-products">
             <header><h3><MetricLabel icon={IconPackage}>Товари</MetricLabel></h3><span>{lines.length}</span></header>
-            <Select label="Додати товар" placeholder="Назва або артикул від двох символів" leftSection={<IconSearch size={16} />}
+            <BarcodeScannerBar
+              label="Сканер штрихкоду"
+              disabled={busy}
+              onScanned={handleScannedProduct}
+            />
+            <Select label="Додати товар" placeholder="Назва, артикул або штрихкод від двох символів" leftSection={<IconSearch size={16} />}
               disabled={lines.length >= 250} searchable value={null} searchValue={productTerm} onSearchChange={setProductTerm}
-              data={products.data?.items.filter((p) => !lines.some((l) => l.productId === p.id))
-                .map((p) => ({ value: p.id, label: (p.displayName || p.name) + ' · ' + p.sku })) ?? []}
+              data={products.data?.filter((p) => !lines.some((l) => l.productId === p.id))
+                .map((p) => ({ value: p.id, label: p.name + ' · ' + p.sku })) ?? []}
               onChange={(value, item) => {
                 if (value && item) {
-                  setLines((l) => [...l, { productId: value, title: item.label, quantity: kind === 'recount' ? '' : '1', price: '' }])
+                  const picked = products.data?.find((p) => p.id === value)
+                  const defaultPrice = kind === 'income' && picked ? formatPriceInput(picked.lastPurchasePrice) : ''
+                  setLines((l) => [...l, { productId: value, title: item.label, quantity: kind === 'recount' ? '' : '1', price: defaultPrice }])
                   setProductTerm('')
                 }
               }} />
-            {products.status === 'forbidden' && <Text c="red">Для вибору товарів потрібне право перегляду каталогу.</Text>}
             {refs.status === 'error' && <Button variant="subtle" onClick={refs.reload}>Повторити завантаження складів і організацій</Button>}
             {kind === 'recount' && <Text size="sm" c="dimmed">Облікову кількість консоль запам’ятає під час збереження чернетки.</Text>}
             {lines.length > 0 && <ol className="draft-line-list" data-quantity-only={!showCostPrice || undefined}>
-              {lines.map((line, index) => (
-                <li key={line.productId}>
+              {lines.map((line, index) => {
+                const flashMode =
+                  scanFlash?.productId === line.productId
+                    ? scanFlash.seq % 2 === 0
+                      ? 'a'
+                      : 'b'
+                    : undefined
+                return (
+                <li key={line.productId} data-scan-flash={flashMode}>
                   <strong className="draft-product-name">{line.title}</strong>
                   <TextInput label={text.amount} aria-label={text.amount + ' ' + line.title} type="number" required
                     min={kind === 'recount' ? '0' : '0.001'} max="1000000" step="0.001" value={line.quantity}
@@ -363,7 +425,8 @@ function StockOperationForm({ kind, initial, onClose, onSaved }: { kind: StockKi
                     <IconTrash size={16} />
                   </ActionIcon>
                 </li>
-              ))}
+                )
+              })}
             </ol>}
           </section>
           {error && <Alert color="red" role="alert">{error}</Alert>}
