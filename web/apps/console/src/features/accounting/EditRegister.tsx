@@ -63,6 +63,10 @@ export function EditRegister({ kind, initial, provisional = false, onClose, onSa
   const [error, setError] = useState('')
   const partners = useRegister<Page<Partner>>('partners?q=' + encodeURIComponent(term), !person)
   const refs = useRegister<{ organizations: Ref[]; stores: Ref[] }>('references', !person)
+  const organizations = refs.data?.organizations ?? []
+  const stores = refs.data?.stores ?? []
+  const effectiveOrg = org ?? (organizations.length === 1 ? organizations[0].id : null)
+  const effectiveStore = store ?? (stores.length === 1 ? stores[0].id : null)
   const products = useApiQuery(
     'register-products:' + productTerm,
     () => getProducts({ q: productTerm, page: 1, pageSize: 25 }),
@@ -73,7 +77,7 @@ export function EditRegister({ kind, initial, provisional = false, onClose, onSa
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (busy) return
-    if (!person && (!partner || !org || !store || !lines.length)) {
+    if (!person && (!partner || !effectiveOrg || !effectiveStore || !lines.length)) {
       setError('Виберіть контрагента, організацію, склад і товари.')
       return
     }
@@ -89,8 +93,8 @@ export function EditRegister({ kind, initial, provisional = false, onClose, onSa
             awaitingSupplierInvoice: awaiting,
             kind,
             day,
-            organizationId: org,
-            storeId: store,
+            organizationId: effectiveOrg,
+            storeId: effectiveStore,
             lines: lines.map((l) => ({
               productId: l.productId,
               quantity: Number(l.quantity),
@@ -201,16 +205,16 @@ export function EditRegister({ kind, initial, provisional = false, onClose, onSa
                     label="Організація"
                     placeholder="Оберіть організацію"
                     searchable
-                    data={refs.data?.organizations.map(option) ?? []}
-                    value={org}
+                    data={organizations.map(option)}
+                    value={effectiveOrg}
                     onChange={setOrg}
                   />
                   <Select
                     required
                     label={outgoing ? 'Склад відвантаження' : customerReturn ? 'Склад приймання' : 'Склад'}
                     placeholder="Оберіть склад"
-                    data={refs.data?.stores.map(option) ?? []}
-                    value={store}
+                    data={stores.map(option)}
+                    value={effectiveStore}
                     onChange={setStore}
                   />
               </>

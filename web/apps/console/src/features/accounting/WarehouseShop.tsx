@@ -197,15 +197,16 @@ export function BulkShopSourceModal({
   const organizations = refs.data?.organizations ?? []
   const stores = refs.data?.stores ?? []
   const effectiveOrgId = orgId ?? (organizations.length === 1 ? organizations[0].id : null)
+  const effectiveStoreId = storeId ?? (stores.length === 1 ? stores[0].id : null)
 
   async function submit() {
-    if (busy || !effectiveOrgId || !storeId) return
+    if (busy || !effectiveOrgId || !effectiveStoreId) return
     setBusy(true)
     setError('')
     try {
       const result = await save<BulkWarehouseConnection>('warehouse/shop-source/bulk', {
         orgId: effectiveOrgId,
-        storeId,
+        storeId: effectiveStoreId,
         overwriteExisting,
       })
       if (!result.response.ok || !result.data) {
@@ -233,7 +234,7 @@ export function BulkShopSourceModal({
         <Group gap="xs">
           <Button variant="default" onClick={() => setOpened(false)} disabled={busy}>Закрити</Button>
           {!summary && (
-            <Button onClick={submit} loading={busy} disabled={!effectiveOrgId || !storeId}>
+            <Button onClick={submit} loading={busy} disabled={!effectiveOrgId || !effectiveStoreId}>
               Прив’язати товари
             </Button>
           )}
@@ -258,7 +259,7 @@ export function BulkShopSourceModal({
             label="Склад"
             placeholder="Оберіть склад"
             data={stores.map((r) => ({ value: r.id, label: r.title }))}
-            value={storeId}
+            value={effectiveStoreId}
             disabled={busy || Boolean(summary)}
             onChange={setStoreId}
           />
@@ -371,6 +372,7 @@ export function DefaultWarehouseModal({
   const organizations = refs.data?.organizations ?? []
   const stores = refs.data?.stores ?? []
   const effectiveOrgId = orgId ?? (organizations.length === 1 ? organizations[0].id : null)
+  const effectiveStoreId = storeId ?? (stores.length === 1 ? stores[0].id : null)
 
   async function submit(nextOrg: string | null, nextStore: string | null) {
     if (busy) return
@@ -407,7 +409,7 @@ export function DefaultWarehouseModal({
               Вимкнути автоприв’язку
             </Button>
           )}
-          <Button loading={busy} disabled={!effectiveOrgId || !storeId} onClick={() => void submit(effectiveOrgId, storeId)}>
+          <Button loading={busy} disabled={!effectiveOrgId || !effectiveStoreId} onClick={() => void submit(effectiveOrgId, effectiveStoreId)}>
             Зберегти
           </Button>
         </Group>
@@ -434,7 +436,7 @@ export function DefaultWarehouseModal({
             label="Склад"
             placeholder="Оберіть склад"
             data={stores.map((r) => ({ value: r.id, label: r.title }))}
-            value={storeId}
+            value={effectiveStoreId}
             disabled={busy}
             onChange={setStoreId}
           />
@@ -471,15 +473,16 @@ export function InitializeFromCatalogModal({
   const organizations = refs.data?.organizations ?? []
   const stores = refs.data?.stores ?? []
   const effectiveOrgId = orgId ?? (organizations.length === 1 ? organizations[0].id : null)
+  const effectiveStoreId = storeId ?? (stores.length === 1 ? stores[0].id : null)
 
   async function submit() {
-    if (busy || !effectiveOrgId || !storeId || !day || !reference.trim()) return
+    if (busy || !effectiveOrgId || !effectiveStoreId || !day || !reference.trim()) return
     setBusy(true)
     setError('')
     try {
       const result = await save<CatalogWarehouseInitResult>('warehouse/initialize-from-catalog', {
         orgId: effectiveOrgId,
-        storeId,
+        storeId: effectiveStoreId,
         day,
         reference: reference.trim(),
         includeZeroStock,
@@ -510,7 +513,7 @@ export function InitializeFromCatalogModal({
         <Group gap="xs">
           <Button variant="default" onClick={() => setOpened(false)} disabled={busy}>Закрити</Button>
           {!summary && (
-            <Button onClick={submit} loading={busy} disabled={!effectiveOrgId || !storeId || !day || !reference.trim()}>
+            <Button onClick={submit} loading={busy} disabled={!effectiveOrgId || !effectiveStoreId || !day || !reference.trim()}>
               Перенести та прив’язати
             </Button>
           )}
@@ -538,7 +541,7 @@ export function InitializeFromCatalogModal({
             label="Склад"
             placeholder="Оберіть склад"
             data={stores.map((r) => ({ value: r.id, label: r.title }))}
-            value={storeId}
+            value={effectiveStoreId}
             disabled={busy || Boolean(summary)}
             onChange={setStoreId}
           />

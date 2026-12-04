@@ -21,6 +21,10 @@ export function StockOpeningForm({ close, saved }: { close: () => void; saved: (
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const refs = useRegister<{ organizations: Ref[]; stores: Ref[] }>('references')
+  const organizations = refs.data?.organizations ?? []
+  const stores = refs.data?.stores ?? []
+  const effectiveOrgId = orgId ?? (organizations.length === 1 ? organizations[0].id : null)
+  const effectiveStoreId = storeId ?? (stores.length === 1 ? stores[0].id : null)
   const products = useApiQuery('opening-products:' + term, () => getProducts({ q: term, page: 1, pageSize: 25 }), {
     enabled: term.trim().length >= 2,
   })
@@ -29,14 +33,14 @@ export function StockOpeningForm({ close, saved }: { close: () => void; saved: (
   const options = (refs: Ref[]) => refs.map((r) => ({ value: r.id, label: r.title }))
   async function submit(e: FormEvent) {
     e.preventDefault()
-    if (busy || !orgId || !storeId || !product) return
+    if (busy || !effectiveOrgId || !effectiveStoreId || !product) return
     setBusy(true)
     setError('')
     try {
       const result = await save('warehouse/openings', {
         id,
-        orgId,
-        storeId,
+        orgId: effectiveOrgId,
+        storeId: effectiveStoreId,
         productId: product.id,
         quantity: Number(quantity),
         day,
@@ -60,7 +64,7 @@ export function StockOpeningForm({ close, saved }: { close: () => void; saved: (
       title={<MetricLabel icon={IconClipboardList}>Початковий залишок</MetricLabel>}
       footer={<Group gap="xs">
         <Button variant="default" disabled={busy} onClick={() => setDialog('closed')}>Скасувати</Button>
-        <Button loading={busy} type="submit" form={'opening-' + id} disabled={!product || !orgId || !storeId}>Ввести залишок</Button>
+        <Button loading={busy} type="submit" form={'opening-' + id} disabled={!product || !effectiveOrgId || !effectiveStoreId}>Ввести залишок</Button>
       </Group>}>
       <form id={'opening-' + id} onSubmit={submit}>
         <Stack gap="sm">
@@ -69,11 +73,11 @@ export function StockOpeningForm({ close, saved }: { close: () => void; saved: (
             <Select
               label="Організація"
               required
-              data={options(refs.data?.organizations ?? [])}
-              value={orgId}
+              data={options(organizations)}
+              value={effectiveOrgId}
               onChange={setOrg}
             />
-            <Select label="Склад" required data={options(refs.data?.stores ?? [])} value={storeId} onChange={setStore} />
+            <Select label="Склад" required data={options(stores)} value={effectiveStoreId} onChange={setStore} />
             {refs.status === 'error' && <Button variant="default" onClick={refs.reload}>Повторити завантаження складів</Button>}
           </section>
           <section className="ledger-form-block">

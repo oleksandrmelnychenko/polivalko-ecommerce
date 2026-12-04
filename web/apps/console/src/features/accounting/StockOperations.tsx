@@ -164,13 +164,17 @@ function StockOperationForm({ kind, initial, onClose, onSaved }: { kind: StockKi
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const refs = useRegister<{ organizations: Ref[]; stores: Ref[] }>('references')
+  const organizations = refs.data?.organizations ?? []
+  const stores = refs.data?.stores ?? []
+  const effectiveOrg = org ?? (organizations.length === 1 ? organizations[0].id : null)
+  const effectiveStore = store ?? (kind !== 'transfer' && stores.length === 1 ? stores[0].id : null)
   const products = useApiQuery('stock-operation-products:' + productTerm,
     () => getProducts({ q: productTerm, page: 1, pageSize: 25 }), { enabled: productTerm.trim().length >= 2 })
-  const sameTransferStores = kind === 'transfer' && Boolean(store) && store === targetStore
+  const sameTransferStores = kind === 'transfer' && Boolean(effectiveStore) && effectiveStore === targetStore
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (busy) return
-    if (!org || !store || !lines.length || (kind === 'writeOff' && !reason) || (kind === 'transfer' && !targetStore)) {
+    if (!effectiveOrg || !effectiveStore || !lines.length || (kind === 'writeOff' && !reason) || (kind === 'transfer' && !targetStore)) {
       setError(
         kind === 'writeOff'
           ? 'Виберіть організацію, склад, причину й товари.'
@@ -180,14 +184,14 @@ function StockOperationForm({ kind, initial, onClose, onSaved }: { kind: StockKi
       )
       return
     }
-    if (kind === 'transfer' && targetStore === store) {
+    if (kind === 'transfer' && targetStore === effectiveStore) {
       setError('Склад-відправник і склад-отримувач мають відрізнятися.')
       return
     }
     setBusy(true)
     setError('')
     const draft = {
-      id, kind, day, orgId: org, storeId: store,
+      id, kind, day, orgId: effectiveOrg, storeId: effectiveStore,
       targetStoreId: kind === 'transfer' ? targetStore : null,
       reason: kind === 'writeOff' ? reason : null,
       comment: comment.trim() || null,
@@ -227,9 +231,9 @@ function StockOperationForm({ kind, initial, onClose, onSaved }: { kind: StockKi
           <section className="ledger-form-block draft-details">
             <TextInput required type="date" label="Дата" value={day} onChange={(e) => setDay(e.currentTarget.value)} />
             <Select required searchable label="Організація" placeholder="Оберіть організацію"
-              data={refs.data?.organizations.map(option) ?? []} value={org} onChange={setOrg} />
+              data={organizations.map(option)} value={effectiveOrg} onChange={setOrg} />
             <Select required label={kind === 'transfer' ? 'Склад-відправник' : 'Склад'} placeholder="Оберіть склад"
-              data={refs.data?.stores.map(option) ?? []} value={store} onChange={setStore} />
+              data={stores.map(option)} value={effectiveStore} onChange={setStore} />
             {kind === 'transfer' && (
               <Select
                 required
