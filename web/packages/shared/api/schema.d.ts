@@ -1184,6 +1184,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/console/accounting/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ConsoleAccountingProducts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/console/accounting/product-history": {
         parameters: {
             query?: never;
@@ -2551,7 +2567,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Контекст робочого місця касира: ПРРО з касами/рахунками ФОПів, склад за замовчуванням і кінцевий споживач. */
+        /** Контекст робочого місця касира: ПРРО з касами/рахунками ФОПів, склад за замовчуванням, кінцевий споживач та останні касові продажі. */
         get: operations["ConsolePosContext"];
         put?: never;
         post?: never;
@@ -2587,7 +2603,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Провести роздрібний продаж: видаткова накладна, атомарне списання складу, зарахування коштів у касу/банк ФОПа та чек Checkbox. */
+        /** Провести роздрібний продаж: видаткова накладна, знижка, атомарне списання складу, зарахування коштів у касу/банк ФОПа та чек Checkbox. */
         post: operations["ConsolePosCreateSale"];
         delete?: never;
         options?: never;
@@ -2606,6 +2622,40 @@ export interface paths {
         put?: never;
         /** Повторити фіскалізацію чека Checkbox для вже проведеного касового продажу. */
         post: operations["ConsolePosRetryFiscalize"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/pos/sales/{id}/return": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Провести повне або часткове повернення касового продажу: відновлення залишків, повернення коштів із каси/рахунку ФОПа та чек повернення Checkbox. */
+        post: operations["ConsolePosReturnSale"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/pos/returns/{id}/fiscalize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Повторити фіскалізацію чека повернення Checkbox для вже проведеного касового повернення. */
+        post: operations["ConsolePosRetryReturnFiscalize"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4819,6 +4869,19 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AccountingProductLookupDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            sku: string;
+            barcode: null | string;
+            unit: string;
+            /** Format: double */
+            retailPrice: null | number;
+            /** Format: double */
+            lastPurchasePrice: null | number;
+            exactMatch: boolean;
+        };
         AccountOrderListItemDto: {
             number: string;
             /** Format: date-time */
@@ -5867,6 +5930,18 @@ export interface components {
             /** @default false */
             noCallback: boolean;
         };
+        CreatePosReturnRequest: {
+            /** Format: uuid */
+            id: string;
+            lines: components["schemas"]["PosReturnLineRequest"][];
+            /** Format: double */
+            cashAmount: number | string;
+            /** Format: double */
+            cardAmount: number | string;
+            /** @default true */
+            issueFiscalReceipt: boolean;
+            reason?: null | string;
+        };
         CreatePosSaleRequest: {
             /** Format: uuid */
             id: string;
@@ -5890,6 +5965,12 @@ export interface components {
             /** Format: uuid */
             bankAccountId?: null | string;
             comment?: null | string;
+            /**
+             * Format: double
+             * @default 0
+             */
+            discountPercent: number | string;
+            orderNumber?: null | string;
         };
         CreateRedirectRequest: {
             fromPath: null | string;
@@ -7320,6 +7401,7 @@ export interface components {
             /** Format: uuid */
             walkInPartnerId: null | string;
             walkInPartnerTitle: string;
+            recentSales: components["schemas"]["PosRecentSaleDto"][];
         };
         PosFiscalReceiptDto: {
             providerReceiptId: string;
@@ -7343,6 +7425,81 @@ export interface components {
             imageUrl: null | string;
             exactMatch: boolean;
         };
+        PosRecentReturnDto: {
+            /** Format: uuid */
+            documentId: string;
+            number: string;
+            /** Format: date */
+            day: string;
+            /** Format: date-time */
+            createdAt: null | string;
+            /** Format: double */
+            total: number;
+            /** Format: double */
+            cashAmount: number;
+            /** Format: double */
+            cardAmount: number;
+            reason: null | string;
+            issueFiscalReceipt: boolean;
+            fiscalReceipt: null | components["schemas"]["PosFiscalReceiptDto"];
+            fiscalError: null | string;
+            lines: components["schemas"]["PosReturnLineDto"][];
+        };
+        PosRecentSaleDto: {
+            /** Format: uuid */
+            documentId: string;
+            number: string;
+            /** Format: date */
+            day: string;
+            /** Format: date-time */
+            createdAt: null | string;
+            /** Format: double */
+            subtotal: number;
+            /** Format: double */
+            discountPercent: number;
+            /** Format: double */
+            discountAmount: number;
+            /** Format: double */
+            total: number;
+            /** Format: double */
+            cashAmount: number;
+            /** Format: double */
+            cardAmount: number;
+            /** Format: uuid */
+            orgId: string;
+            organization: string;
+            organizationTaxId: null | string;
+            /** Format: uuid */
+            storeId: string;
+            store: string;
+            partnerTitle: string;
+            /** Format: uuid */
+            registerId: null | string;
+            issueFiscalReceipt: boolean;
+            orderNumber: null | string;
+            fiscalReceipt: null | components["schemas"]["PosFiscalReceiptDto"];
+            fiscalError: null | string;
+            lines: components["schemas"]["PosRecentSaleLineDto"][];
+            returns: components["schemas"]["PosRecentReturnDto"][];
+        };
+        PosRecentSaleLineDto: {
+            /** Format: uuid */
+            productId: string;
+            name: string;
+            sku: string;
+            /** Format: double */
+            quantity: number;
+            /** Format: double */
+            returnedQuantity: number;
+            /** Format: double */
+            remainingQuantity: number;
+            /** Format: double */
+            price: number;
+            /** Format: double */
+            listPrice: number;
+            /** Format: double */
+            total: number;
+        };
         PosRegisterContextDto: {
             /** Format: uuid */
             id: string;
@@ -7361,6 +7518,60 @@ export interface components {
             /** Format: uuid */
             bankAccountId: null | string;
             bankAccountTitle: null | string;
+            organizationTaxId?: null | string;
+        };
+        PosReturnLineDto: {
+            /** Format: uuid */
+            productId: string;
+            name: string;
+            sku: string;
+            /** Format: double */
+            quantity: number;
+            /** Format: double */
+            price: number;
+            /** Format: double */
+            total: number;
+        };
+        PosReturnLineRequest: {
+            /** Format: uuid */
+            productId: string;
+            /** Format: double */
+            quantity: number | string;
+        };
+        PosReturnResultDto: {
+            /** Format: uuid */
+            documentId: string;
+            /** Format: uuid */
+            saleDocumentId: string;
+            saleNumber: string;
+            number: string;
+            /** Format: date */
+            day: string;
+            /** Format: double */
+            total: number;
+            /** Format: double */
+            cashAmount: number;
+            /** Format: double */
+            cardAmount: number;
+            /** Format: uuid */
+            orgId: string;
+            organization: string;
+            organizationTaxId: null | string;
+            /** Format: uuid */
+            storeId: string;
+            store: string;
+            /** Format: uuid */
+            partnerId: string;
+            partnerTitle: string;
+            /** Format: uuid */
+            registerId: null | string;
+            issueFiscalReceipt: boolean;
+            reason: null | string;
+            /** Format: date-time */
+            createdAt: null | string;
+            lines: components["schemas"]["PosReturnLineDto"][];
+            fiscalReceipt: null | components["schemas"]["PosFiscalReceiptDto"];
+            fiscalError: null | string;
         };
         PosSaleLineRequest: {
             /** Format: uuid */
@@ -7396,6 +7607,26 @@ export interface components {
             issueFiscalReceipt: boolean;
             fiscalReceipt: null | components["schemas"]["PosFiscalReceiptDto"];
             fiscalError: null | string;
+            /**
+             * Format: double
+             * @default 0
+             */
+            subtotal: number;
+            /**
+             * Format: double
+             * @default 0
+             */
+            discountPercent: number;
+            /**
+             * Format: double
+             * @default 0
+             */
+            discountAmount: number;
+            organizationTaxId?: null | string;
+            orderNumber?: null | string;
+            /** Format: date-time */
+            createdAt?: null | string;
+            lines?: null | components["schemas"]["PosReturnLineDto"][];
         };
         PosShiftStatus: {
             /** Format: uuid */
@@ -11720,6 +11951,48 @@ export interface operations {
             };
         };
     };
+    ConsoleAccountingProducts: {
+        parameters: {
+            query?: {
+                search?: string;
+                q?: string;
+                ids?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountingProductLookupDto"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     ConsoleAccountingProductHistory: {
         parameters: {
             query: {
@@ -16002,6 +16275,135 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PosSaleResultDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsolePosReturnSale: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePosReturnRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PosReturnResultDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsolePosRetryReturnFiscalize: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PosReturnResultDto"];
                 };
             };
             /** @description Unauthorized */

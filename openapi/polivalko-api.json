@@ -3645,6 +3645,72 @@
         }
       }
     },
+    "/api/v1/console/accounting/products": {
+      "get": {
+        "tags": [
+          "Accounting"
+        ],
+        "operationId": "ConsoleAccountingProducts",
+        "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ids",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AccountingProductLookupDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/console/accounting/product-history": {
       "get": {
         "tags": [
@@ -9331,7 +9397,7 @@
         "tags": [
           "Console"
         ],
-        "summary": "Контекст робочого місця касира: ПРРО з касами/рахунками ФОПів, склад за замовчуванням і кінцевий споживач.",
+        "summary": "Контекст робочого місця касира: ПРРО з касами/рахунками ФОПів, склад за замовчуванням, кінцевий споживач та останні касові продажі.",
         "operationId": "ConsolePosContext",
         "responses": {
           "200": {
@@ -9441,7 +9507,7 @@
         "tags": [
           "Console"
         ],
-        "summary": "Провести роздрібний продаж: видаткова накладна, атомарне списання складу, зарахування коштів у касу/банк ФОПа та чек Checkbox.",
+        "summary": "Провести роздрібний продаж: видаткова накладна, знижка, атомарне списання складу, зарахування коштів у касу/банк ФОПа та чек Checkbox.",
         "operationId": "ConsolePosCreateSale",
         "requestBody": {
           "content": {
@@ -9532,6 +9598,170 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PosSaleResultDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/console/pos/sales/{id}/return": {
+      "post": {
+        "tags": [
+          "Console"
+        ],
+        "summary": "Провести повне або часткове повернення касового продажу: відновлення залишків, повернення коштів із каси/рахунку ФОПа та чек повернення Checkbox.",
+        "operationId": "ConsolePosReturnSale",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePosReturnRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosReturnResultDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/console/pos/returns/{id}/fiscalize": {
+      "post": {
+        "tags": [
+          "Console"
+        ],
+        "summary": "Повторити фіскалізацію чека повернення Checkbox для вже проведеного касового повернення.",
+        "operationId": "ConsolePosRetryReturnFiscalize",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosReturnResultDto"
                 }
               }
             }
@@ -19572,6 +19802,57 @@
   },
   "components": {
     "schemas": {
+      "AccountingProductLookupDto": {
+        "required": [
+          "id",
+          "name",
+          "sku",
+          "barcode",
+          "unit",
+          "retailPrice",
+          "lastPurchasePrice",
+          "exactMatch"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "barcode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unit": {
+            "type": "string"
+          },
+          "retailPrice": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "lastPurchasePrice": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "exactMatch": {
+            "type": "boolean"
+          }
+        }
+      },
       "AccountOrderListItemDto": {
         "required": [
           "number",
@@ -23769,6 +24050,53 @@
           }
         }
       },
+      "CreatePosReturnRequest": {
+        "required": [
+          "id",
+          "lines",
+          "cashAmount",
+          "cardAmount"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PosReturnLineRequest"
+            }
+          },
+          "cashAmount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "cardAmount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "issueFiscalReceipt": {
+            "type": "boolean",
+            "default": true
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "CreatePosSaleRequest": {
         "required": [
           "id",
@@ -23850,6 +24178,21 @@
             "format": "uuid"
           },
           "comment": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "discountPercent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double",
+            "default": 0
+          },
+          "orderNumber": {
             "type": [
               "null",
               "string"
@@ -29438,7 +29781,8 @@
           "defaultStoreTitle",
           "defaultStockOrgId",
           "walkInPartnerId",
-          "walkInPartnerTitle"
+          "walkInPartnerTitle",
+          "recentSales"
         ],
         "type": "object",
         "properties": {
@@ -29483,6 +29827,12 @@
           },
           "walkInPartnerTitle": {
             "type": "string"
+          },
+          "recentSales": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PosRecentSaleDto"
+            }
           }
         }
       },
@@ -29581,6 +29931,275 @@
           }
         }
       },
+      "PosRecentReturnDto": {
+        "required": [
+          "documentId",
+          "number",
+          "day",
+          "createdAt",
+          "total",
+          "cashAmount",
+          "cardAmount",
+          "reason",
+          "issueFiscalReceipt",
+          "fiscalReceipt",
+          "fiscalError",
+          "lines"
+        ],
+        "type": "object",
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "string"
+          },
+          "day": {
+            "type": "string",
+            "format": "date"
+          },
+          "createdAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "total": {
+            "type": "number",
+            "format": "double"
+          },
+          "cashAmount": {
+            "type": "number",
+            "format": "double"
+          },
+          "cardAmount": {
+            "type": "number",
+            "format": "double"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "issueFiscalReceipt": {
+            "type": "boolean"
+          },
+          "fiscalReceipt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PosFiscalReceiptDto"
+              }
+            ]
+          },
+          "fiscalError": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PosReturnLineDto"
+            }
+          }
+        }
+      },
+      "PosRecentSaleDto": {
+        "required": [
+          "documentId",
+          "number",
+          "day",
+          "createdAt",
+          "subtotal",
+          "discountPercent",
+          "discountAmount",
+          "total",
+          "cashAmount",
+          "cardAmount",
+          "orgId",
+          "organization",
+          "organizationTaxId",
+          "storeId",
+          "store",
+          "partnerTitle",
+          "registerId",
+          "issueFiscalReceipt",
+          "orderNumber",
+          "fiscalReceipt",
+          "fiscalError",
+          "lines",
+          "returns"
+        ],
+        "type": "object",
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "string"
+          },
+          "day": {
+            "type": "string",
+            "format": "date"
+          },
+          "createdAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "subtotal": {
+            "type": "number",
+            "format": "double"
+          },
+          "discountPercent": {
+            "type": "number",
+            "format": "double"
+          },
+          "discountAmount": {
+            "type": "number",
+            "format": "double"
+          },
+          "total": {
+            "type": "number",
+            "format": "double"
+          },
+          "cashAmount": {
+            "type": "number",
+            "format": "double"
+          },
+          "cardAmount": {
+            "type": "number",
+            "format": "double"
+          },
+          "orgId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organization": {
+            "type": "string"
+          },
+          "organizationTaxId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "storeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "store": {
+            "type": "string"
+          },
+          "partnerTitle": {
+            "type": "string"
+          },
+          "registerId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "issueFiscalReceipt": {
+            "type": "boolean"
+          },
+          "orderNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fiscalReceipt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PosFiscalReceiptDto"
+              }
+            ]
+          },
+          "fiscalError": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PosRecentSaleLineDto"
+            }
+          },
+          "returns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PosRecentReturnDto"
+            }
+          }
+        }
+      },
+      "PosRecentSaleLineDto": {
+        "required": [
+          "productId",
+          "name",
+          "sku",
+          "quantity",
+          "returnedQuantity",
+          "remainingQuantity",
+          "price",
+          "listPrice",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number",
+            "format": "double"
+          },
+          "returnedQuantity": {
+            "type": "number",
+            "format": "double"
+          },
+          "remainingQuantity": {
+            "type": "number",
+            "format": "double"
+          },
+          "price": {
+            "type": "number",
+            "format": "double"
+          },
+          "listPrice": {
+            "type": "number",
+            "format": "double"
+          },
+          "total": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
       "PosRegisterContextDto": {
         "required": [
           "id",
@@ -29658,6 +30277,199 @@
             "format": "uuid"
           },
           "bankAccountTitle": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "organizationTaxId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "PosReturnLineDto": {
+        "required": [
+          "productId",
+          "name",
+          "sku",
+          "quantity",
+          "price",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number",
+            "format": "double"
+          },
+          "price": {
+            "type": "number",
+            "format": "double"
+          },
+          "total": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "PosReturnLineRequest": {
+        "required": [
+          "productId",
+          "quantity"
+        ],
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "PosReturnResultDto": {
+        "required": [
+          "documentId",
+          "saleDocumentId",
+          "saleNumber",
+          "number",
+          "day",
+          "total",
+          "cashAmount",
+          "cardAmount",
+          "orgId",
+          "organization",
+          "organizationTaxId",
+          "storeId",
+          "store",
+          "partnerId",
+          "partnerTitle",
+          "registerId",
+          "issueFiscalReceipt",
+          "reason",
+          "createdAt",
+          "lines",
+          "fiscalReceipt",
+          "fiscalError"
+        ],
+        "type": "object",
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "saleDocumentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "saleNumber": {
+            "type": "string"
+          },
+          "number": {
+            "type": "string"
+          },
+          "day": {
+            "type": "string",
+            "format": "date"
+          },
+          "total": {
+            "type": "number",
+            "format": "double"
+          },
+          "cashAmount": {
+            "type": "number",
+            "format": "double"
+          },
+          "cardAmount": {
+            "type": "number",
+            "format": "double"
+          },
+          "orgId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organization": {
+            "type": "string"
+          },
+          "organizationTaxId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "storeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "store": {
+            "type": "string"
+          },
+          "partnerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "partnerTitle": {
+            "type": "string"
+          },
+          "registerId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "issueFiscalReceipt": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "createdAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PosReturnLineDto"
+            }
+          },
+          "fiscalReceipt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PosFiscalReceiptDto"
+              }
+            ]
+          },
+          "fiscalError": {
             "type": [
               "null",
               "string"
@@ -29785,6 +30597,49 @@
               "null",
               "string"
             ]
+          },
+          "subtotal": {
+            "type": "number",
+            "format": "double",
+            "default": 0
+          },
+          "discountPercent": {
+            "type": "number",
+            "format": "double",
+            "default": 0
+          },
+          "discountAmount": {
+            "type": "number",
+            "format": "double",
+            "default": 0
+          },
+          "organizationTaxId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "orderNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "createdAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "lines": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/PosReturnLineDto"
+            }
           }
         }
       },
