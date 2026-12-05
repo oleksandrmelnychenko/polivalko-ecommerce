@@ -1,5 +1,5 @@
 import type { components } from '@polivalko/shared/api/schema'
-export { read, remove, save, useRegister, ACCOUNTING_DOCUMENT_CHANGED, type Page, type Partner } from '@/shared/api/accounting'
+export { read, remove, save, uploadForm, useRegister, ACCOUNTING_DOCUMENT_CHANGED, type Page, type Partner } from '@/shared/api/accounting'
 type S = components['schemas']
 export type Doc = S['DocumentRow']
 export type Card = S['DocumentCard']

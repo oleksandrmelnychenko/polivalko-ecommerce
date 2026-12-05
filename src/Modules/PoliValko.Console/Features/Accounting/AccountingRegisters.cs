@@ -90,6 +90,8 @@ public static class AccountingRegisters
         OrganizationRequisites.Map(group);
         TaxIncomeRegister.Map(group);
         SettlementOffsets.Map(group);
+        SupplierOffers.Map(group);
+        DropshipWorkflow.Map(group);
     }
 
     private static IQueryable<DocumentRow> AllDocuments(PoliValkoDbContext db) =>

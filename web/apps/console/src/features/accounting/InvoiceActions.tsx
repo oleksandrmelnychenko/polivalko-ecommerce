@@ -1,5 +1,5 @@
 import { Alert, Button, Checkbox, Group, Modal, Select, Stack, Table, Text, TextInput, Title } from '@mantine/core'
-import { IconPackageImport, IconRotateClockwise, IconTrash } from '@tabler/icons-react'
+import { IconPackageImport, IconRotateClockwise, IconTrash, IconTruckDelivery } from '@tabler/icons-react'
 import { useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import type { components } from '@polivalko/shared/api/schema'
@@ -12,6 +12,7 @@ import { DocumentLink } from '@/shared/ui/DocumentLink'
 import { Grid } from './RegisterTable'
 import { formatKopecks, money, remove, save, useRegister, type Doc, type Card } from './api'
 import { EditRegister } from './EditRegister'
+import { DropshipModal } from './DropshipModal'
 import { SupplierReturnEditor, SupplierReturnHistory } from './SupplierReturnEditor'
 import { conflictsWithShopReservation } from './lib/stockImpact'
 import { changedReturnAmount, supplierSelection, type SupplierReturn, type SupplierReceipt } from './lib/supplierReturn'
@@ -57,7 +58,7 @@ export function InvoiceActions({
   const recovery = useRegister<SupplierReturn>(operationUrl, supplier)
   const receiptId = supplier ? recovery.data?.receiptId : purchase && doc.status === 'posted' ? doc.id : undefined
   const source = useRegister<SupplierReceipt>('documents/' + receiptId + '/supplier-returns', Boolean(receiptId))
-  const [action, updateAction] = useState<'post' | 'pay' | 'edit' | 'delete' | 'unpost' | 'newSupplierReturn' | 'paper' | null>(null)
+  const [action, updateAction] = useState<'post' | 'pay' | 'edit' | 'delete' | 'unpost' | 'newSupplierReturn' | 'paper' | 'dropship' | null>(null)
   const [handed, setHanded] = useState(false)
   const [reviewedRevision, setReviewedRevision] = useState('')
   const revision = (supplier ? recovery.data : query.data)?.revision ?? ''
@@ -282,6 +283,8 @@ export function InvoiceActions({
         : 'Очікується накладна постачальника. Вартість приймання попередня.'}</Text>}
       {action === 'paper' && <SupplierPaperForm id={doc.id} revision={state.revision} lines={lines} close={close}
         saved={() => { close(); reloadOperations(); refresh() }} />}
+      {action === 'dropship' && <DropshipModal documentId={doc.id} onClose={close}
+        onPosted={() => { close(); reloadOperations(); refresh() }} />}
       <Group justify="space-between" wrap="wrap">
         <div>
           <Text size="sm" c="dimmed">
@@ -306,6 +309,16 @@ export function InvoiceActions({
                 Видалити чернетку
               </Button>
             </>
+          )}
+          {draft && !purchase && !isReturn && !supplier && can(PermissionKeys.Accounting.Edit) && can(PermissionKeys.Accounting.Post) && !state.offerReservation && (
+            <Button
+              variant={negative ? 'light' : 'default'}
+              color={negative ? 'teal' : undefined}
+              leftSection={<IconTruckDelivery size={15} />}
+              onClick={() => setAction('dropship')}
+            >
+              Дропшипінг / Дозабір
+            </Button>
           )}
           {draft && can(PermissionKeys.Accounting.Post) && (
             <Button onClick={() => setAction('post')}>Перевірити й провести</Button>
@@ -447,7 +460,18 @@ export function InvoiceActions({
               <Stack gap="xs">
                 <Text size="sm">На цьому складі бракує товару. Перевірте склад і надходження.</Text>
                 {!purchase && !isReturn && !stockShortageError && canEditAccounting && (
-                  <Group>
+                  <Group gap="xs">
+                    {can(PermissionKeys.Accounting.Post) && !state.offerReservation && (
+                      <Button
+                        size="xs"
+                        variant="light"
+                        color="teal"
+                        leftSection={<IconTruckDelivery size={14} />}
+                        onClick={() => setAction('dropship')}
+                      >
+                        Дозабрати у постачальника (дроп)
+                      </Button>
+                    )}
                     <Button
                       component={Link}
                       to="/warehouse/income"

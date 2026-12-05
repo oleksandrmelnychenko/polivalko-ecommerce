@@ -2,12 +2,13 @@ import { siteUrl } from '@/shared/lib/siteUrl'
 import { CatalogSectionTitle } from './CatalogSectionTitle'
 import { RichTextField } from '@/shared/ui/RichTextField'
 import { SeoSnippetFields } from '@/shared/ui/site/SeoSnippetFields'
-import { Alert, Button, Group, Select, SimpleGrid, Switch, Text, TextInput } from '@mantine/core'
-import { IconAlertCircle, IconBuildingStore, IconAlignLeft, IconSearch, IconBarcode, IconChartHistogram, IconExternalLink, IconPrinter, IconSparkles } from '@tabler/icons-react'
+import { Alert, Badge, Button, Group, Select, SimpleGrid, Stack, Switch, Text, TextInput } from '@mantine/core'
+import { IconAlertCircle, IconBuildingStore, IconAlignLeft, IconSearch, IconBarcode, IconChartHistogram, IconExternalLink, IconPrinter, IconSparkles, IconTruckDelivery } from '@tabler/icons-react'
 import { useMemo, useState, type ReactNode, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { isBarcodeAttribute } from '@polivalko/shared/lib/gtin'
 import { usePermissions } from '@/features/auth'
+import { useRegister } from '@/shared/api/accounting'
 import { generateInternalEan13, renderBarcodeSvg } from '@/shared/lib/barcodes'
 import { useReportDirty } from '@/shared/lib/useReportDirty'
 import { withCsrf } from '@/shared/api/csrf'
@@ -397,6 +398,7 @@ export function ProductEditorForm({ gallery, formId, product, categories, brands
             onClose={() => setLabelsOpen(false)}
           />
         ) : null}
+        <ProductSupplierStockCard productId={product.id} unit={currentUnit} enabled={can(PermissionKeys.Accounting.View)} />
         <div className="product-related-links">
           {can(PermissionKeys.Analytics.ViewProducts) && (
             <Button component={Link} to={'/analytics/products?source=dntrade&product=' + product.id}
@@ -416,4 +418,68 @@ export function ProductEditorForm({ gallery, formId, product, categories, brands
 
 function plainText(html: string): string {
   return html.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160)
+}
+
+type ProductSupplierStockItem = {
+  productId: string
+  totalSupplierStock: number
+  offers: Array<{
+    offerId: string
+    partnerId: string
+    partnerTitle: string
+    supplierSku: string | null
+    purchasePrice: number
+    stockQuantity: number
+    leadTimeDays: number | null
+    updatedAt: string
+  }>
+}
+
+const supplierQtyFmt = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 3 })
+const supplierPriceFmt = new Intl.NumberFormat('uk-UA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+function ProductSupplierStockCard({ productId, unit, enabled }: { productId: string; unit: string; enabled: boolean }) {
+  const query = useRegister<ProductSupplierStockItem[]>(`products/supplier-stock?ids=${productId}`, enabled)
+  if (!enabled) return null
+  const item = query.data?.[0]
+  return (
+    <section className="catalog-card" aria-labelledby="supplier-stock-title">
+      <Group justify="space-between" align="center" mb={6}>
+        <CatalogSectionTitle id="supplier-stock-title" icon={IconTruckDelivery}>У постачальників</CatalogSectionTitle>
+        {item && item.totalSupplierStock > 0 && (
+          <Badge size="sm" color="teal" variant="light">
+            +{supplierQtyFmt.format(item.totalSupplierStock)} {unit}
+          </Badge>
+        )}
+      </Group>
+      {!item || item.offers.length === 0 ? (
+        <Text size="xs" c="dimmed">
+          У прайсах постачальників поки немає залишків. Додайте їх у{' '}
+          <Link to="/finance/partners?role=supplier">Контрагенти → Постачальники</Link>.
+        </Text>
+      ) : (
+        <Stack gap={6}>
+          {item.offers.map((offer) => (
+            <Group key={offer.offerId} justify="space-between" align="center" wrap="nowrap" gap="xs">
+              <div style={{ minWidth: 0 }}>
+                <Link
+                  to={`/finance/partners/${offer.partnerId}?section=offers`}
+                  style={{ fontSize: 13, fontWeight: 500, display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                >
+                  {offer.partnerTitle}
+                </Link>
+                <Text size="xs" c="dimmed">
+                  Закупка: {supplierPriceFmt.format(offer.purchasePrice)} ₴
+                  {offer.leadTimeDays != null ? ` · ${offer.leadTimeDays} дн.` : ''}
+                </Text>
+              </div>
+              <Badge size="sm" variant="light" color={offer.stockQuantity > 0 ? 'teal' : 'gray'}>
+                {supplierQtyFmt.format(offer.stockQuantity)} {unit}
+              </Badge>
+            </Group>
+          ))}
+        </Stack>
+      )}
+    </section>
+  )
 }

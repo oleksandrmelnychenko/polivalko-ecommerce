@@ -82,6 +82,13 @@ export function EditRegister({ kind, initial, provisional = false, onClose, onSa
   const linesRef = useRef<LineInput[]>(lines)
   const [productMeta, setProductMeta] = useState<Record<string, ProductPriceMeta>>({})
   const [scanFlash, setScanFlash] = useState<{ productId: string; seq: number } | null>(null)
+  const lineIdsParam = outgoing ? Array.from(new Set(lines.map((l) => l.productId))).sort().join(',') : ''
+  const supplierStockQuery = useRegister<Array<{
+    productId: string
+    totalSupplierStock: number
+    offers: Array<{ partnerTitle: string; purchasePrice: number; stockQuantity: number }>
+  }>>(`products/supplier-stock?ids=${lineIdsParam}`, outgoing && lineIdsParam.length > 0)
+  const supplierStockByProduct = Object.fromEntries((supplierStockQuery.data ?? []).map((x) => [x.productId, x]))
   const amounts = lines.map(lineKopecks)
   const total = amounts.reduce<bigint | null>((sum, value) => sum === null || value === null ? null : sum + value, 0n)
   const [opened, setOpened] = useState(true)
@@ -386,7 +393,20 @@ export function EditRegister({ kind, initial, provisional = false, onClose, onSa
                       : undefined
                   return (
                     <li key={index} data-scan-flash={flashMode}>
-                      <strong className="draft-product-name">{line.title}</strong>
+                      <div className="draft-product-name">
+                        <strong>{line.title}</strong>
+                        {outgoing && supplierStockByProduct[line.productId]?.totalSupplierStock > 0 && (
+                          <Text size="xs" c="teal">
+                            У постачальників: +{supplierStockByProduct[line.productId].totalSupplierStock.toLocaleString('uk-UA')} (
+                            {supplierStockByProduct[line.productId].offers
+                              .filter((o) => o.stockQuantity > 0)
+                              .slice(0, 2)
+                              .map((o) => `${o.partnerTitle} · ${o.purchasePrice.toFixed(2)} ₴`)
+                              .join(', ')}
+                            )
+                          </Text>
+                        )}
+                      </div>
                       <TextInput label="Кількість" aria-label={'Кількість ' + line.title} type="number" required
                         readOnly={initial?.agreed} min="0.001" max="1000000" step="0.001" value={line.quantity}
                         onChange={(e) => updateLine(index, 'quantity', e.currentTarget.value)} />

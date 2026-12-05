@@ -2192,6 +2192,102 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/console/accounting/partners/{partnerId}/offers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ConsoleListSupplierOffers"];
+        put: operations["ConsoleUpsertSupplierOffer"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/accounting/partners/{partnerId}/offers/{offerId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["ConsoleDeleteSupplierOffer"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/accounting/partners/{partnerId}/offers/import-file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ConsoleImportSupplierOffersFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/accounting/products/supplier-stock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ConsoleGetProductsSupplierStock"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/accounting/documents/{id}/dropship-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ConsoleGetDropshipPreview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/accounting/documents/{id}/dropship-post": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ConsolePostDropshipInvoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/console/accounting/supplier-returns/{id}": {
         parameters: {
             query?: never;
@@ -6299,6 +6395,78 @@ export interface components {
             revision: string;
             draft: components["schemas"]["NewDraft"];
         };
+        DropshipCreatedReceiptDto: {
+            /** Format: uuid */
+            id: string;
+            number: string;
+            /** Format: uuid */
+            supplierPartnerId: string;
+            supplierTitle: string;
+            /** Format: double */
+            total: number;
+        };
+        DropshipLineRequest: {
+            /** Format: uuid */
+            productId: string;
+            /** Format: uuid */
+            supplierPartnerId: string;
+            /** Format: double */
+            dropshipQty: number;
+            /** Format: double */
+            purchasePrice: number;
+        };
+        DropshipPreviewDto: {
+            /** Format: uuid */
+            documentId: string;
+            number: string;
+            /** Format: date */
+            day: string;
+            revision: string;
+            /** Format: uuid */
+            orgId: string;
+            organization: string;
+            /** Format: uuid */
+            storeId: string;
+            store: string;
+            /** Format: uuid */
+            partnerId: string;
+            partnerTitle: string;
+            lines: components["schemas"]["DropshipPreviewLine"][];
+        };
+        DropshipPreviewLine: {
+            /** Format: uuid */
+            productId: string;
+            title: string;
+            sku: string;
+            unit: string;
+            /** Format: double */
+            requestedQty: number;
+            /** Format: double */
+            salePrice: number;
+            /** Format: double */
+            warehouseAvailable: number;
+            /** Format: double */
+            shortageQty: number;
+            /** Format: uuid */
+            suggestedSupplierId: null | string;
+            /** Format: double */
+            suggestedPurchasePrice: null | number;
+            suppliers: components["schemas"]["DropshipSupplierOption"][];
+        };
+        DropshipSupplierOption: {
+            /** Format: uuid */
+            partnerId: string;
+            partnerTitle: string;
+            /** Format: double */
+            purchasePrice: number;
+            /** Format: double */
+            stockQuantity: number;
+            /** Format: int32 */
+            leadTimeDays: null | number;
+            hasPricelist: boolean;
+            /** Format: date-time */
+            updatedAt: null | string;
+        };
         ExpenseCategoryRow: {
             /** Format: uuid */
             id: string;
@@ -7643,6 +7811,21 @@ export interface components {
             id: string;
             title: string;
         };
+        PostDropshipRequest: {
+            revision: string;
+            lines: components["schemas"]["DropshipLineRequest"][];
+            trackingNumber?: null | string;
+            comment?: null | string;
+        };
+        PostDropshipResultDto: {
+            /** Format: uuid */
+            outgoingDocumentId: string;
+            outgoingNumber: string;
+            trackingNumber: null | string;
+            /** Format: double */
+            totalDropshipCost: number;
+            incomingDocuments: components["schemas"]["DropshipCreatedReceiptDto"][];
+        };
         PostInvoice: {
             revision: string;
             /** @default false */
@@ -7925,6 +8108,29 @@ export interface components {
             seoDescription: null | string;
             attributes: components["schemas"]["ProductAttributeDto"][];
             labelIds: string[];
+        };
+        ProductSupplierOfferBrief: {
+            /** Format: uuid */
+            offerId: string;
+            /** Format: uuid */
+            partnerId: string;
+            partnerTitle: string;
+            supplierSku: null | string;
+            /** Format: double */
+            purchasePrice: number;
+            /** Format: double */
+            stockQuantity: number;
+            /** Format: int32 */
+            leadTimeDays: null | number;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        ProductSupplierStockDto: {
+            /** Format: uuid */
+            productId: string;
+            /** Format: double */
+            totalSupplierStock: number;
+            offers: components["schemas"]["ProductSupplierOfferBrief"][];
         };
         ProductVariantDto: {
             slug: string;
@@ -8712,6 +8918,86 @@ export interface components {
             house: null | string;
             apartment: null | string;
         };
+        SupplierOfferImportMatchedPreview: {
+            /** Format: int32 */
+            rowNumber: number;
+            matchedBy: string;
+            /** Format: uuid */
+            productId: string;
+            productName: string;
+            sku: string;
+            supplierSku: null | string;
+            /** Format: double */
+            purchasePrice: number;
+            /** Format: double */
+            stockQuantity: number;
+            isNew: boolean;
+        };
+        SupplierOfferImportResult: {
+            dryRun: boolean;
+            /** Format: int32 */
+            totalRows: number;
+            /** Format: int32 */
+            matchedCount: number;
+            /** Format: int32 */
+            unmatchedCount: number;
+            /** Format: int32 */
+            createdCount: number;
+            /** Format: int32 */
+            updatedCount: number;
+            /** Format: int32 */
+            zeroedCount: number;
+            matchedPreview: components["schemas"]["SupplierOfferImportMatchedPreview"][];
+            unmatchedPreview: components["schemas"]["SupplierOfferImportUnmatchedPreview"][];
+        };
+        SupplierOfferImportUnmatchedPreview: {
+            /** Format: int32 */
+            rowNumber: number;
+            code: null | string;
+            barcode: null | string;
+            name: null | string;
+            reason: string;
+        };
+        SupplierOfferRow: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            partnerId: string;
+            partnerTitle: string;
+            /** Format: uuid */
+            productId: string;
+            productName: string;
+            sku: string;
+            barcode: null | string;
+            unit: null | string;
+            /** Format: double */
+            retailPrice: null | number;
+            /** Format: double */
+            ourStock: number;
+            supplierSku: null | string;
+            supplierName: null | string;
+            /** Format: double */
+            purchasePrice: number;
+            /** Format: double */
+            stockQuantity: number;
+            /** Format: int32 */
+            leadTimeDays: null | number;
+            note: null | string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        SupplierOffersListDto: {
+            /** Format: uuid */
+            partnerId: string;
+            partnerTitle: string;
+            /** Format: int32 */
+            totalCount: number;
+            /** Format: int32 */
+            inStockCount: number;
+            /** Format: date-time */
+            lastUpdatedAt: null | string;
+            items: components["schemas"]["SupplierOfferRow"][];
+        };
         SupplierPaper: {
             number: string;
             /** Format: date */
@@ -9011,6 +9297,19 @@ export interface components {
             /** Format: double */
             grossProfitManual: null | number | string;
             note: null | string;
+        };
+        UpsertSupplierOfferRequest: {
+            /** Format: uuid */
+            productId: string;
+            /** Format: double */
+            purchasePrice: number;
+            /** Format: double */
+            stockQuantity: number;
+            supplierSku?: null | string;
+            supplierName?: null | string;
+            /** Format: int32 */
+            leadTimeDays?: null | number;
+            note?: null | string;
         };
         WalletsGatewayDto: {
             enabled: boolean;
@@ -15100,6 +15399,293 @@ export interface operations {
                 };
                 content: {
                     "application/json": string;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleListSupplierOffers: {
+        parameters: {
+            query?: {
+                q?: string;
+                inStockOnly?: boolean;
+            };
+            header?: never;
+            path: {
+                partnerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupplierOffersListDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleUpsertSupplierOffer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                partnerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpsertSupplierOfferRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupplierOfferRow"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleDeleteSupplierOffer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                partnerId: string;
+                offerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleImportSupplierOffersFile: {
+        parameters: {
+            query?: {
+                dryRun?: boolean;
+                zeroMissing?: boolean;
+                defaultLeadTimeDays?: number;
+            };
+            header?: never;
+            path: {
+                partnerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupplierOfferImportResult"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleGetProductsSupplierStock: {
+        parameters: {
+            query?: {
+                ids?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductSupplierStockDto"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleGetDropshipPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DropshipPreviewDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsolePostDropshipInvoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PostDropshipRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostDropshipResultDto"];
                 };
             };
             /** @description Unauthorized */

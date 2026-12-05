@@ -34,6 +34,7 @@ import { namesToClean, PARTNER_NAMES_CHANGED, PartnerNameCleanup, PartnerNameEdi
 import { PartnerDocuments } from './PartnerDocuments'
 import { PartnerMergeDialog, unmergePartner } from './PartnerMerges'
 import { PartnerOffsets } from './PartnerOffsets'
+import { SupplierOffersPanel } from './SupplierOffersPanel'
 import { PartnerOpeningList } from './PartnerOpenings'
 import { Grid } from './RegisterTable'
 import { currencyLabel, money, read, save, useRegister, type Page, type Partner, type PartnerCard } from './api'
@@ -413,7 +414,7 @@ function PartnerProfile({ id, overlayState }: { id: string; overlayState?: unkno
     }
   }
   const section = params.get('section')
-  const active = section === 'balances' || section === 'agreements' ? section : 'documents'
+  const active = section === 'balances' || section === 'agreements' || section === 'offers' ? section : 'documents'
   const detail = useRegister<PartnerCard>('partners/' + id)
   const positions = useRegister<components['schemas']['PartnerPosition'][]>('partners/' + id + '/positions', active === 'balances')
   const partner = detail.data?.partner
@@ -506,7 +507,7 @@ function PartnerProfile({ id, overlayState }: { id: string; overlayState?: unkno
           )}
           {mergeError && <Alert color="red" role="alert">{mergeError}</Alert>}
           <nav className="partner-sections" aria-label="Розділи картки контрагента">
-            {Object.entries({ documents: 'Документи', balances: 'Взаєморозрахунки', agreements: 'Договори' }).map(([key, label]) => {
+            {Object.entries({ documents: 'Документи', offers: 'Прайс і залишки', balances: 'Взаєморозрахунки', agreements: 'Договори' }).map(([key, label]) => {
               const next = new URLSearchParams(params)
               if (key === 'documents') next.delete('section')
               else next.set('section', key)
@@ -515,6 +516,11 @@ function PartnerProfile({ id, overlayState }: { id: string; overlayState?: unkno
             })}
           </nav>
           {active === 'documents' && <section className="ledger-card partner-block"><PartnerDocuments id={id} /></section>}
+          {active === 'offers' && (
+            <section className="ledger-card partner-block">
+              <SupplierOffersPanel partnerId={id} disabled={Boolean(partner.mergedInto)} onDialogChange={setOperationOpen} />
+            </section>
+          )}
           {active === 'balances' && <>
             <section className="ledger-card partner-block">
               <header className="partner-balance-heading">

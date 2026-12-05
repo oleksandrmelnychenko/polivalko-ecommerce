@@ -53,3 +53,13 @@ export function save<T = string>(path: string, body?: unknown, method: 'POST' | 
 export function remove<T = string>(path: string) {
   return save<T>(path, undefined, 'DELETE')
 }
+
+export function uploadForm<T>(path: string, formData: FormData) {
+  return withCsrf((headers) =>
+    read<T>(path, {
+      method: 'POST',
+      headers,
+      body: formData,
+    }),
+  )
+}

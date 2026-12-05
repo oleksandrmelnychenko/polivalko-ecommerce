@@ -1,0 +1,880 @@
+using System.Globalization;
+using System.IO.Compression;
+using System.Text;
+using System.Xml.Linq;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+using PoliValko.Infrastructure.Audit;
+using PoliValko.Infrastructure.Persistence;
+using PoliValko.Infrastructure.Security;
+using PoliValko.Infrastructure.Security.Permissions;
+
+namespace PoliValko.Console.Features.Accounting;
+
+public sealed record SupplierOfferRow(
+    Guid Id,
+    Guid PartnerId,
+    string PartnerTitle,
+    Guid ProductId,
+    string ProductName,
+    string Sku,
+    string? Barcode,
+    string? Unit,
+    decimal? RetailPrice,
+    decimal OurStock,
+    string? SupplierSku,
+    string? SupplierName,
+    decimal PurchasePrice,
+    decimal StockQuantity,
+    int? LeadTimeDays,
+    string? Note,
+    DateTimeOffset UpdatedAt);
+
+public sealed record SupplierOffersListDto(
+    Guid PartnerId,
+    string PartnerTitle,
+    int TotalCount,
+    int InStockCount,
+    DateTimeOffset? LastUpdatedAt,
+    List<SupplierOfferRow> Items);
+
+public sealed record UpsertSupplierOfferRequest(
+    Guid ProductId,
+    decimal PurchasePrice,
+    decimal StockQuantity,
+    string? SupplierSku = null,
+    string? SupplierName = null,
+    int? LeadTimeDays = null,
+    string? Note = null);
+
+public sealed record SupplierOfferImportMatchedPreview(
+    int RowNumber,
+    string MatchedBy,
+    Guid ProductId,
+    string ProductName,
+    string Sku,
+    string? SupplierSku,
+    decimal PurchasePrice,
+    decimal StockQuantity,
+    bool IsNew);
+
+public sealed record SupplierOfferImportUnmatchedPreview(
+    int RowNumber,
+    string? Code,
+    string? Barcode,
+    string? Name,
+    string Reason);
+
+public sealed record SupplierOfferImportResult(
+    bool DryRun,
+    int TotalRows,
+    int MatchedCount,
+    int UnmatchedCount,
+    int CreatedCount,
+    int UpdatedCount,
+    int ZeroedCount,
+    List<SupplierOfferImportMatchedPreview> MatchedPreview,
+    List<SupplierOfferImportUnmatchedPreview> UnmatchedPreview);
+
+public sealed record ProductSupplierOfferBrief(
+    Guid OfferId,
+    Guid PartnerId,
+    string PartnerTitle,
+    string? SupplierSku,
+    decimal PurchasePrice,
+    decimal StockQuantity,
+    int? LeadTimeDays,
+    DateTimeOffset UpdatedAt);
+
+public sealed record ProductSupplierStockDto(
+    Guid ProductId,
+    decimal TotalSupplierStock,
+    List<ProductSupplierOfferBrief> Offers);
+
+internal static class SupplierOffers
+{
+    private const long MaxImportFileBytes = 10 * 1024 * 1024;
+    private const int MaxImportRows = 20_000;
+
+    internal static void Map(RouteGroupBuilder group)
+    {
+        group.MapGet("/partners/{partnerId:guid}/offers", ListPartnerOffers)
+            .WithName("ConsoleListSupplierOffers")
+            .Produces<SupplierOffersListDto>();
+
+        group.MapPut("/partners/{partnerId:guid}/offers", UpsertPartnerOffer)
+            .RequirePermission(PermissionKeys.AccountingEdit)
+            .WithName("ConsoleUpsertSupplierOffer")
+            .Produces<SupplierOfferRow>();
+
+        group.MapDelete("/partners/{partnerId:guid}/offers/{offerId:guid}", DeletePartnerOffer)
+            .RequirePermission(PermissionKeys.AccountingEdit)
+            .WithName("ConsoleDeleteSupplierOffer");
+
+        group.MapPost("/partners/{partnerId:guid}/offers/import-file", ImportPartnerOffersFile)
+            .RequirePermission(PermissionKeys.AccountingEdit)
+            .DisableAntiforgery()
+            .WithName("ConsoleImportSupplierOffersFile")
+            .Produces<SupplierOfferImportResult>();
+
+        group.MapGet("/products/supplier-stock", GetProductsSupplierStock)
+            .WithName("ConsoleGetProductsSupplierStock")
+            .Produces<List<ProductSupplierStockDto>>();
+    }
+
+    private sealed record PartnerInfo(Guid Id, string Title, Guid? MergedInto);
+
+    private static Task<PartnerInfo?> LoadPartnerAsync(PoliValkoDbContext db, Guid partnerId, CancellationToken ct) =>
+        db.Database.SqlQuery<PartnerInfo>($"""
+            SELECT id, title, merged_into FROM accounting.partners WHERE id = {partnerId}
+            """).SingleOrDefaultAsync(ct);
+
+    private static async Task<IResult> ListPartnerOffers(
+        Guid partnerId,
+        PoliValkoDbContext db,
+        string? q = null,
+        bool inStockOnly = false,
+        CancellationToken ct = default)
+    {
+        var partner = await LoadPartnerAsync(db, partnerId, ct);
+        if (partner is null) return Results.NotFound();
+        if (q is { Length: > 160 }) return Invalid("Занадто довгий пошуковий запит.");
+        var effectivePartnerId = partner.MergedInto ?? partner.Id;
+        var term = (q ?? "").Trim().ToLowerInvariant();
+
+        var items = await db.Database.SqlQuery<SupplierOfferRow>($"""
+            SELECT o.id,
+                   o.partner_id,
+                   pt.title AS partner_title,
+                   o.product_id,
+                   coalesce(nullif(p.display_name, ''), p.name) AS product_name,
+                   p.sku,
+                   (SELECT nullif(trim(a.value), '')
+                    FROM catalog.product_attributes a
+                    WHERE a.product_id = p.id
+                      AND lower(trim(a.name)) IN ('штрихкод', 'штрих-код', 'barcode', 'ean', 'gtin')
+                    ORDER BY a.sort_order, a.id
+                    LIMIT 1) AS barcode,
+                   (SELECT nullif(trim(a.value), '')
+                    FROM catalog.product_attributes a
+                    WHERE a.product_id = p.id
+                      AND lower(trim(a.name)) IN ('одиниця виміру', 'од. виміру', 'одиниця', 'unit')
+                    ORDER BY a.sort_order, a.id
+                    LIMIT 1) AS unit,
+                   pp.amount AS retail_price,
+                   coalesce((SELECT sum(w.quantity) FROM accounting.warehouse_stock w WHERE w.product_id = p.id),
+                            coalesce(ps.quantity, 0)) AS our_stock,
+                   o.supplier_sku,
+                   o.supplier_name,
+                   o.purchase_price,
+                   o.stock_quantity,
+                   o.lead_time_days,
+                   o.note,
+                   o.updated_at
+            FROM accounting.supplier_offers o
+            JOIN accounting.partners pt ON pt.id = o.partner_id
+            JOIN catalog.products p ON p.id = o.product_id
+            LEFT JOIN catalog.product_prices pp ON pp.product_id = p.id
+            LEFT JOIN catalog.product_stock ps ON ps.product_id = p.id
+            WHERE o.partner_id = {effectivePartnerId}
+              AND NOT p.is_archived
+              AND ({!inStockOnly} OR o.stock_quantity > 0)
+              AND ({term} = ''
+                   OR strpos(lower(p.name), {term}) > 0
+                   OR strpos(lower(coalesce(p.display_name, '')), {term}) > 0
+                   OR strpos(lower(p.sku), {term}) > 0
+                   OR strpos(lower(coalesce(o.supplier_sku, '')), {term}) > 0
+                   OR strpos(lower(coalesce(o.supplier_name, '')), {term}) > 0)
+            ORDER BY (o.stock_quantity > 0) DESC, coalesce(nullif(p.display_name, ''), p.name), o.id
+            LIMIT 500
+            """).ToListAsync(ct);
+
+        var stats = await db.Database.SqlQuery<PartnerOfferStats>($"""
+            SELECT count(*)::int AS total_count,
+                   count(*) FILTER (WHERE o.stock_quantity > 0)::int AS in_stock_count,
+                   max(o.updated_at) AS last_updated_at
+            FROM accounting.supplier_offers o
+            JOIN catalog.products p ON p.id = o.product_id
+            WHERE o.partner_id = {effectivePartnerId} AND NOT p.is_archived
+            """).SingleAsync(ct);
+
+        return Results.Ok(new SupplierOffersListDto(
+            effectivePartnerId,
+            partner.Title,
+            stats.TotalCount,
+            stats.InStockCount,
+            stats.LastUpdatedAt,
+            items));
+    }
+
+    private sealed record PartnerOfferStats(int TotalCount, int InStockCount, DateTimeOffset? LastUpdatedAt);
+
+    private static async Task<IResult> UpsertPartnerOffer(
+        Guid partnerId,
+        UpsertSupplierOfferRequest input,
+        PoliValkoDbContext db,
+        IAuditLog audit,
+        CancellationToken ct)
+    {
+        if (input.ProductId == Guid.Empty) return Invalid("Оберіть товар із каталогу.");
+        if (input.PurchasePrice is < 0 or > 100_000_000 || decimal.Round(input.PurchasePrice, 2) != input.PurchasePrice)
+            return Invalid("Закупівельна ціна має бути від 0 до копійки.");
+        if (input.StockQuantity is < 0 or > 1_000_000_000 || decimal.Round(input.StockQuantity, 3) != input.StockQuantity)
+            return Invalid("Залишок постачальника має бути від 0 до тисячних.");
+        if (input.LeadTimeDays is < 0 or > 365)
+            return Invalid("Термін поставки має бути від 0 до 365 днів.");
+        var supplierSku = NormalizeOptional(input.SupplierSku, 120);
+        var supplierName = NormalizeOptional(input.SupplierName, 300);
+        var note = NormalizeOptional(input.Note, 500);
+
+        var partner = await LoadPartnerAsync(db, partnerId, ct);
+        if (partner is null) return Results.NotFound();
+        if (partner.MergedInto is not null) return Results.Problem(detail: "Контрагента об’єднано з іншою карткою. Відкрийте основну картку.", statusCode: 409);
+
+        var productOk = await db.Database.SqlQuery<int>($"""
+            SELECT 1 AS "Value" FROM catalog.products WHERE id = {input.ProductId} AND NOT is_archived
+            """).AnyAsync(ct);
+        if (!productOk) return Invalid("Товар не знайдено або він у архіві.");
+
+        var newId = Guid.CreateVersion7();
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO accounting.supplier_offers(id, partner_id, product_id, supplier_sku, supplier_name, purchase_price, stock_quantity, lead_time_days, note, updated_at)
+            VALUES ({newId}, {partner.Id}, {input.ProductId}, {supplierSku}, {supplierName}, {input.PurchasePrice}, {input.StockQuantity}, {input.LeadTimeDays}, {note}, now())
+            ON CONFLICT (partner_id, product_id) DO UPDATE SET
+                supplier_sku = coalesce(EXCLUDED.supplier_sku, accounting.supplier_offers.supplier_sku),
+                supplier_name = coalesce(EXCLUDED.supplier_name, accounting.supplier_offers.supplier_name),
+                purchase_price = EXCLUDED.purchase_price,
+                stock_quantity = EXCLUDED.stock_quantity,
+                lead_time_days = EXCLUDED.lead_time_days,
+                note = EXCLUDED.note,
+                updated_at = now()
+            """, ct);
+
+        var savedId = await db.Database.SqlQuery<Guid>($"""
+            SELECT id AS "Value"
+            FROM accounting.supplier_offers
+            WHERE partner_id = {partner.Id} AND product_id = {input.ProductId}
+            """).SingleAsync(ct);
+
+        audit.Record("accounting.supplier_offer_upserted", "SupplierOffer", savedId.ToString(), new
+        {
+            partnerId = partner.Id,
+            input.ProductId,
+            input.PurchasePrice,
+            input.StockQuantity,
+            supplierSku,
+            input.LeadTimeDays,
+        });
+        await db.SaveChangesAsync(ct);
+
+        var row = await db.Database.SqlQuery<SupplierOfferRow>($"""
+            SELECT o.id,
+                   o.partner_id,
+                   pt.title AS partner_title,
+                   o.product_id,
+                   coalesce(nullif(p.display_name, ''), p.name) AS product_name,
+                   p.sku,
+                   (SELECT nullif(trim(a.value), '')
+                    FROM catalog.product_attributes a
+                    WHERE a.product_id = p.id
+                      AND lower(trim(a.name)) IN ('штрихкод', 'штрих-код', 'barcode', 'ean', 'gtin')
+                    ORDER BY a.sort_order, a.id
+                    LIMIT 1) AS barcode,
+                   (SELECT nullif(trim(a.value), '')
+                    FROM catalog.product_attributes a
+                    WHERE a.product_id = p.id
+                      AND lower(trim(a.name)) IN ('одиниця виміру', 'од. виміру', 'одиниця', 'unit')
+                    ORDER BY a.sort_order, a.id
+                    LIMIT 1) AS unit,
+                   pp.amount AS retail_price,
+                   coalesce((SELECT sum(w.quantity) FROM accounting.warehouse_stock w WHERE w.product_id = p.id),
+                            coalesce(ps.quantity, 0)) AS our_stock,
+                   o.supplier_sku,
+                   o.supplier_name,
+                   o.purchase_price,
+                   o.stock_quantity,
+                   o.lead_time_days,
+                   o.note,
+                   o.updated_at
+            FROM accounting.supplier_offers o
+            JOIN accounting.partners pt ON pt.id = o.partner_id
+            JOIN catalog.products p ON p.id = o.product_id
+            LEFT JOIN catalog.product_prices pp ON pp.product_id = p.id
+            LEFT JOIN catalog.product_stock ps ON ps.product_id = p.id
+            WHERE o.id = {savedId}
+            """).SingleAsync(ct);
+
+        return Results.Ok(row);
+    }
+
+    private static async Task<IResult> DeletePartnerOffer(
+        Guid partnerId,
+        Guid offerId,
+        PoliValkoDbContext db,
+        IAuditLog audit,
+        CancellationToken ct)
+    {
+        var deleted = await db.Database.ExecuteSqlAsync($"""
+            DELETE FROM accounting.supplier_offers WHERE id = {offerId} AND partner_id = {partnerId}
+            """, ct);
+        if (deleted == 0) return Results.NotFound();
+        audit.Record("accounting.supplier_offer_deleted", "SupplierOffer", offerId.ToString(), new { partnerId });
+        await db.SaveChangesAsync(ct);
+        return Results.Ok(offerId);
+    }
+
+    private sealed record CatalogMatchRow(Guid Id, string Name, string Sku, string? Barcode);
+    private sealed record ExistingPartnerOffer(Guid ProductId, string? SupplierSku);
+    private sealed record ParsedImportRow(int RowNumber, string? Code, string? Barcode, string? Name, decimal? Price, decimal? Stock);
+
+    private static async Task<IResult> ImportPartnerOffersFile(
+        Guid partnerId,
+        HttpRequest request,
+        PoliValkoDbContext db,
+        IAuditLog audit,
+        bool dryRun = true,
+        bool zeroMissing = false,
+        int? defaultLeadTimeDays = null,
+        CancellationToken ct = default)
+    {
+        if (defaultLeadTimeDays is < 0 or > 365)
+            return Invalid("Термін поставки має бути від 0 до 365 днів.");
+
+        var partner = await LoadPartnerAsync(db, partnerId, ct);
+        if (partner is null) return Results.NotFound();
+        if (partner.MergedInto is not null)
+            return Results.Problem(detail: "Контрагента об’єднано з іншою карткою. Відкрийте основну картку.", statusCode: 409);
+
+        if (!request.HasFormContentType)
+            return Invalid("Завантажте файл прайсу (.xlsx, .csv, .tsv або .xml/.yml).");
+
+        var form = await request.ReadFormAsync(ct);
+        var file = form.Files.GetFile("file") ?? form.Files.FirstOrDefault();
+        if (file is null || file.Length == 0)
+            return Invalid("Файл порожній або не вибраний.");
+        if (file.Length > MaxImportFileBytes)
+            return Invalid("Файл занадто великий (максимум 10 МБ).");
+
+        var ext = Path.GetExtension(file.FileName ?? "").ToLowerInvariant();
+        if (ext is not (".xlsx" or ".csv" or ".tsv" or ".txt" or ".xml" or ".yml"))
+            return Invalid("Підтримуються формати .xlsx, .csv, .tsv, .xml та .yml.");
+
+        List<ParsedImportRow> parsedRows;
+        try
+        {
+            await using var ms = new MemoryStream((int)file.Length);
+            await file.CopyToAsync(ms, ct);
+            ms.Position = 0;
+
+            parsedRows = ext switch
+            {
+                ".xlsx" => ParseXlsx(ms),
+                ".xml" or ".yml" => ParseXmlYml(ms),
+                _ => ParseDelimited(ms),
+            };
+        }
+        catch (Exception ex) when (ex is InvalidDataException or InvalidOperationException or System.Xml.XmlException)
+        {
+            return Invalid($"Не вдалося прочитати файл прайсу: {ex.Message}");
+        }
+
+        if (parsedRows.Count == 0)
+            return Invalid("У файлі не знайдено рядків із товарами. Перевірте заголовки колонок (Артикул/Штрихкод, Ціна, Залишок).");
+        if (parsedRows.Count > MaxImportRows)
+            return Invalid($"Занадто багато рядків у файлі (максимум {MaxImportRows}).");
+
+        var catalog = await db.Database.SqlQuery<CatalogMatchRow>($"""
+            SELECT p.id,
+                   coalesce(nullif(p.display_name, ''), p.name) AS name,
+                   p.sku,
+                   (SELECT nullif(trim(a.value), '')
+                    FROM catalog.product_attributes a
+                    WHERE a.product_id = p.id
+                      AND lower(trim(a.name)) IN ('штрихкод', 'штрих-код', 'barcode', 'ean', 'gtin')
+                    ORDER BY a.sort_order, a.id
+                    LIMIT 1) AS barcode
+            FROM catalog.products p
+            WHERE NOT p.is_archived
+            """).ToListAsync(ct);
+
+        var existingOffers = await db.Database.SqlQuery<ExistingPartnerOffer>($"""
+            SELECT product_id, supplier_sku FROM accounting.supplier_offers WHERE partner_id = {partner.Id}
+            """).ToListAsync(ct);
+
+        var byProductId = catalog.ToDictionary(c => c.Id);
+        var bySupplierSku = new Dictionary<string, CatalogMatchRow>(StringComparer.OrdinalIgnoreCase);
+        var existingSet = new HashSet<Guid>();
+        foreach (var ex in existingOffers)
+        {
+            existingSet.Add(ex.ProductId);
+            if (!string.IsNullOrWhiteSpace(ex.SupplierSku) && byProductId.TryGetValue(ex.ProductId, out var prod))
+                bySupplierSku.TryAdd(ex.SupplierSku.Trim(), prod);
+        }
+
+        var byBarcode = new Dictionary<string, CatalogMatchRow>(StringComparer.OrdinalIgnoreCase);
+        var bySku = new Dictionary<string, CatalogMatchRow>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in catalog)
+        {
+            if (!string.IsNullOrWhiteSpace(item.Barcode))
+                byBarcode.TryAdd(item.Barcode.Trim(), item);
+            if (!string.IsNullOrWhiteSpace(item.Sku))
+                bySku.TryAdd(item.Sku.Trim(), item);
+        }
+
+        // Deduplicate by ProductId (last row in file wins if repeated).
+        var matchedByProduct = new Dictionary<Guid, (ParsedImportRow Row, CatalogMatchRow Product, string MatchedBy, decimal Price, decimal Stock)>();
+        var unmatched = new List<SupplierOfferImportUnmatchedPreview>();
+
+        foreach (var row in parsedRows)
+        {
+            CatalogMatchRow? match = null;
+            string matchedBy = "";
+
+            if (!string.IsNullOrWhiteSpace(row.Code) && bySupplierSku.TryGetValue(row.Code.Trim(), out var m1))
+            {
+                match = m1;
+                matchedBy = "supplier_sku";
+            }
+            else if (!string.IsNullOrWhiteSpace(row.Barcode) && byBarcode.TryGetValue(row.Barcode.Trim(), out var m2))
+            {
+                match = m2;
+                matchedBy = "barcode";
+            }
+            else if (!string.IsNullOrWhiteSpace(row.Code) && byBarcode.TryGetValue(row.Code.Trim(), out var m3))
+            {
+                match = m3;
+                matchedBy = "barcode";
+            }
+            else if (!string.IsNullOrWhiteSpace(row.Code) && bySku.TryGetValue(row.Code.Trim(), out var m4))
+            {
+                match = m4;
+                matchedBy = "sku";
+            }
+
+            if (match is null)
+            {
+                unmatched.Add(new SupplierOfferImportUnmatchedPreview(row.RowNumber, row.Code, row.Barcode, row.Name, "Не знайдено в каталозі за штрихкодом або артикулом"));
+                continue;
+            }
+
+            if (row.Price is null && row.Stock is null)
+            {
+                unmatched.Add(new SupplierOfferImportUnmatchedPreview(row.RowNumber, row.Code, row.Barcode, row.Name, "Немає ні ціни, ні залишку"));
+                continue;
+            }
+
+            var price = row.Price is { } p && p >= 0 && p <= 100_000_000 ? decimal.Round(p, 2, MidpointRounding.AwayFromZero) : 0m;
+            var stock = row.Stock is { } s && s >= 0 && s <= 1_000_000_000 ? decimal.Round(s, 3, MidpointRounding.AwayFromZero) : 0m;
+            matchedByProduct[match.Id] = (row, match, matchedBy, price, stock);
+        }
+
+        var createdCount = matchedByProduct.Keys.Count(id => !existingSet.Contains(id));
+        var updatedCount = matchedByProduct.Count - createdCount;
+        var zeroedCount = zeroMissing ? existingSet.Count(id => !matchedByProduct.ContainsKey(id)) : 0;
+
+        if (!dryRun && (matchedByProduct.Count > 0 || zeroedCount > 0))
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            foreach (var (productId, entry) in matchedByProduct)
+            {
+                var supplierSku = NormalizeOptional(entry.Row.Code, 120);
+                var supplierName = NormalizeOptional(entry.Row.Name, 300);
+                var hasPrice = entry.Row.Price.HasValue;
+                var hasStock = entry.Row.Stock.HasValue;
+
+                await db.Database.ExecuteSqlAsync($"""
+                    INSERT INTO accounting.supplier_offers(id, partner_id, product_id, supplier_sku, supplier_name, purchase_price, stock_quantity, lead_time_days, updated_at)
+                    VALUES ({Guid.CreateVersion7()}, {partner.Id}, {productId}, {supplierSku}, {supplierName}, {entry.Price}, {entry.Stock}, {defaultLeadTimeDays}, now())
+                    ON CONFLICT (partner_id, product_id) DO UPDATE SET
+                        supplier_sku = coalesce(EXCLUDED.supplier_sku, accounting.supplier_offers.supplier_sku),
+                        supplier_name = coalesce(EXCLUDED.supplier_name, accounting.supplier_offers.supplier_name),
+                        purchase_price = CASE WHEN {hasPrice} THEN EXCLUDED.purchase_price ELSE accounting.supplier_offers.purchase_price END,
+                        stock_quantity = CASE WHEN {hasStock} THEN EXCLUDED.stock_quantity ELSE accounting.supplier_offers.stock_quantity END,
+                        lead_time_days = coalesce({defaultLeadTimeDays}, accounting.supplier_offers.lead_time_days),
+                        updated_at = now()
+                    """, ct);
+            }
+
+            if (zeroMissing)
+            {
+                var matchedIds = matchedByProduct.Keys.ToArray();
+                if (matchedIds.Length == 0)
+                {
+                    await db.Database.ExecuteSqlAsync($"""
+                        UPDATE accounting.supplier_offers SET stock_quantity = 0, updated_at = now()
+                        WHERE partner_id = {partner.Id} AND stock_quantity > 0
+                        """, ct);
+                }
+                else
+                {
+                    await db.Database.ExecuteSqlAsync($"""
+                        UPDATE accounting.supplier_offers SET stock_quantity = 0, updated_at = now()
+                        WHERE partner_id = {partner.Id} AND stock_quantity > 0 AND NOT (product_id = ANY({matchedIds}))
+                        """, ct);
+                }
+            }
+
+            audit.Record("accounting.supplier_offers_imported", "Partner", partner.Id.ToString(), new
+            {
+                fileName = file.FileName,
+                totalRows = parsedRows.Count,
+                matchedCount = matchedByProduct.Count,
+                unmatchedCount = unmatched.Count,
+                createdCount,
+                updatedCount,
+                zeroedCount,
+                zeroMissing,
+            });
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+
+        var matchedPreview = matchedByProduct.Values
+            .OrderBy(v => v.Row.RowNumber)
+            .Take(50)
+            .Select(v => new SupplierOfferImportMatchedPreview(
+                v.Row.RowNumber,
+                v.MatchedBy,
+                v.Product.Id,
+                v.Product.Name,
+                v.Product.Sku,
+                NormalizeOptional(v.Row.Code, 120),
+                v.Price,
+                v.Stock,
+                !existingSet.Contains(v.Product.Id)))
+            .ToList();
+
+        return Results.Ok(new SupplierOfferImportResult(
+            dryRun,
+            parsedRows.Count,
+            matchedByProduct.Count,
+            unmatched.Count,
+            createdCount,
+            updatedCount,
+            zeroedCount,
+            matchedPreview,
+            unmatched.Take(30).ToList()));
+    }
+
+    private sealed record BatchOfferRow(
+        Guid OfferId,
+        Guid PartnerId,
+        string PartnerTitle,
+        Guid ProductId,
+        string? SupplierSku,
+        decimal PurchasePrice,
+        decimal StockQuantity,
+        int? LeadTimeDays,
+        DateTimeOffset UpdatedAt);
+
+    private static async Task<IResult> GetProductsSupplierStock(
+        PoliValkoDbContext db,
+        string? ids = null,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(ids)) return Results.Ok(new List<ProductSupplierStockDto>());
+        var parsed = new List<Guid>();
+        foreach (var token in ids.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (Guid.TryParse(token, out var g)) parsed.Add(g);
+        }
+        var uniqueIds = parsed.Distinct().Take(250).ToArray();
+        if (uniqueIds.Length == 0) return Results.Ok(new List<ProductSupplierStockDto>());
+
+        var rows = await db.Database.SqlQuery<BatchOfferRow>($"""
+            SELECT o.id AS offer_id,
+                   o.partner_id,
+                   pt.title AS partner_title,
+                   o.product_id,
+                   o.supplier_sku,
+                   o.purchase_price,
+                   o.stock_quantity,
+                   o.lead_time_days,
+                   o.updated_at
+            FROM accounting.supplier_offers o
+            JOIN accounting.partners pt ON pt.id = o.partner_id AND pt.merged_into IS NULL
+            WHERE o.product_id = ANY({uniqueIds})
+            ORDER BY o.product_id, (o.stock_quantity > 0) DESC, o.purchase_price ASC, pt.title
+            """).ToListAsync(ct);
+
+        var grouped = rows
+            .GroupBy(r => r.ProductId)
+            .Select(g => new ProductSupplierStockDto(
+                g.Key,
+                g.Sum(x => x.StockQuantity),
+                g.Select(x => new ProductSupplierOfferBrief(
+                    x.OfferId,
+                    x.PartnerId,
+                    x.PartnerTitle,
+                    x.SupplierSku,
+                    x.PurchasePrice,
+                    x.StockQuantity,
+                    x.LeadTimeDays,
+                    x.UpdatedAt)).ToList()))
+            .ToList();
+
+        return Results.Ok(grouped);
+    }
+
+    private static List<ParsedImportRow> ParseDelimited(Stream stream)
+    {
+        using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, leaveOpen: true);
+        var text = reader.ReadToEnd();
+        var rawLines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        var nonEmpty = rawLines.Select((line, idx) => (Line: line, RowNum: idx + 1))
+            .Where(x => !string.IsNullOrWhiteSpace(x.Line))
+            .ToList();
+        if (nonEmpty.Count == 0) return [];
+
+        var headerLine = nonEmpty[0].Line;
+        var delimiter = DetectDelimiter(headerLine);
+        var firstCells = SplitDelimitedLine(headerLine, delimiter);
+        var map = DetectColumns(firstCells);
+
+        var startIdx = map.HasHeader ? 1 : 0;
+        var rows = new List<ParsedImportRow>();
+        for (var i = startIdx; i < nonEmpty.Count; i++)
+        {
+            var cells = SplitDelimitedLine(nonEmpty[i].Line, delimiter);
+            var parsed = ExtractRow(nonEmpty[i].RowNum, cells, map);
+            if (parsed is not null) rows.Add(parsed);
+        }
+        return rows;
+    }
+
+    private static List<ParsedImportRow> ParseXlsx(Stream stream)
+    {
+        using var zip = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
+        var sharedStrings = new List<string>();
+        var sstEntry = zip.GetEntry("xl/sharedStrings.xml");
+        if (sstEntry is not null)
+        {
+            using var s = sstEntry.Open();
+            var doc = XDocument.Load(s);
+            foreach (var si in doc.Descendants().Where(e => e.Name.LocalName == "si"))
+            {
+                var sb = new StringBuilder();
+                foreach (var t in si.Descendants().Where(e => e.Name.LocalName == "t"))
+                    sb.Append(t.Value);
+                sharedStrings.Add(sb.ToString());
+            }
+        }
+
+        var sheetEntry = zip.GetEntry("xl/worksheets/sheet1.xml")
+            ?? zip.Entries.FirstOrDefault(e => e.FullName.StartsWith("xl/worksheets/sheet", StringComparison.OrdinalIgnoreCase) && e.FullName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase));
+        if (sheetEntry is null)
+            throw new InvalidDataException("У файлі Excel не знайдено жодного аркуша.");
+
+        var grid = new List<(int RowNum, List<string> Cells)>();
+        using (var s = sheetEntry.Open())
+        {
+            var doc = XDocument.Load(s);
+            var rowIdx = 0;
+            foreach (var r in doc.Descendants().Where(e => e.Name.LocalName == "row"))
+            {
+                rowIdx++;
+                var rowNumAttr = int.TryParse(r.Attribute("r")?.Value, out var rn) ? rn : rowIdx;
+                var cells = new List<string>();
+                foreach (var c in r.Elements().Where(e => e.Name.LocalName == "c"))
+                {
+                    var colRef = c.Attribute("r")?.Value;
+                    var colIndex = colRef is not null ? ParseExcelColumnIndex(colRef) : cells.Count;
+                    while (cells.Count <= colIndex) cells.Add("");
+
+                    var type = c.Attribute("t")?.Value;
+                    string val;
+                    if (type == "s")
+                    {
+                        var vText = c.Elements().FirstOrDefault(e => e.Name.LocalName == "v")?.Value;
+                        val = int.TryParse(vText, out var idx) && idx >= 0 && idx < sharedStrings.Count ? sharedStrings[idx] : "";
+                    }
+                    else if (type == "inlineStr")
+                    {
+                        val = string.Concat(c.Descendants().Where(e => e.Name.LocalName == "t").Select(e => e.Value));
+                    }
+                    else
+                    {
+                        val = c.Elements().FirstOrDefault(e => e.Name.LocalName == "v")?.Value ?? "";
+                    }
+                    cells[colIndex] = val.Trim();
+                }
+                if (cells.Any(x => !string.IsNullOrWhiteSpace(x)))
+                    grid.Add((rowNumAttr, cells));
+            }
+        }
+
+        if (grid.Count == 0) return [];
+        var map = DetectColumns(grid[0].Cells);
+        var startIdx = map.HasHeader ? 1 : 0;
+        var rows = new List<ParsedImportRow>();
+        for (var i = startIdx; i < grid.Count; i++)
+        {
+            var parsed = ExtractRow(grid[i].RowNum, grid[i].Cells, map);
+            if (parsed is not null) rows.Add(parsed);
+        }
+        return rows;
+    }
+
+    private static List<ParsedImportRow> ParseXmlYml(Stream stream)
+    {
+        var doc = XDocument.Load(stream);
+        var offers = doc.Descendants().Where(e => e.Name.LocalName is "offer" or "item" or "product").ToList();
+        var rows = new List<ParsedImportRow>();
+        var idx = 0;
+        foreach (var el in offers)
+        {
+            idx++;
+            string? El(params string[] names) =>
+                el.Elements().FirstOrDefault(x => names.Contains(x.Name.LocalName, StringComparer.OrdinalIgnoreCase))?.Value.Trim();
+
+            var code = El("vendorCode", "sku", "article", "code") ?? el.Attribute("id")?.Value?.Trim();
+            var barcode = El("barcode", "ean", "gtin");
+            var name = El("name", "name_ua", "title");
+            var price = ParseDecimal(El("price", "purchase_price", "opt_price"));
+            var stockText = El("quantity_in_stock", "stock_quantity", "stock", "quantity", "rest");
+            decimal? stock = ParseDecimal(stockText);
+            if (stock is null && el.Attribute("available")?.Value is { } avail)
+            {
+                if (avail.Equals("false", StringComparison.OrdinalIgnoreCase) || avail == "0") stock = 0m;
+            }
+            if (!string.IsNullOrWhiteSpace(code) || !string.IsNullOrWhiteSpace(barcode))
+                rows.Add(new ParsedImportRow(idx, code, barcode, name, price, stock));
+        }
+        return rows;
+    }
+
+    private sealed record ColumnMap(bool HasHeader, int CodeCol, int BarcodeCol, int NameCol, int PriceCol, int StockCol);
+
+    private static ColumnMap DetectColumns(IReadOnlyList<string> header)
+    {
+        int code = -1, barcode = -1, name = -1, price = -1, stock = -1;
+        for (var i = 0; i < header.Count; i++)
+        {
+            var h = header[i].Trim().ToLowerInvariant();
+            if (h.Length == 0) continue;
+            if (barcode < 0 && (h.Contains("штрих") || h.Contains("barcode") || h == "ean" || h == "gtin"))
+                barcode = i;
+            else if (code < 0 && (h.Contains("артикул") || h.Contains("sku") || h == "код" || h.Contains("код товар") || h.Contains("код постач") || h.Contains("vendor")))
+                code = i;
+            else if (price < 0 && (h.Contains("цін") || h.Contains("цен") || h.Contains("price") || h.Contains("закуп") || h.Contains("опт")))
+                price = i;
+            else if (stock < 0 && (h.Contains("залиш") || h.Contains("остат") || h.Contains("кільк") || h.Contains("колич") || h.Contains("наяв") || h.Contains("stock") || h.Contains("qty")))
+                stock = i;
+            else if (name < 0 && (h.Contains("назв") || h.Contains("наимен") || h.Contains("товар") || h.Contains("name") || h.Contains("title")))
+                name = i;
+        }
+
+        var hasHeader = code >= 0 || barcode >= 0 || price >= 0 || stock >= 0 || name >= 0;
+        if (!hasHeader)
+        {
+            // Fallback positional layout: [code, name, price, stock] or [code, price, stock]
+            if (header.Count >= 4) return new ColumnMap(false, 0, -1, 1, 2, 3);
+            if (header.Count == 3) return new ColumnMap(false, 0, -1, -1, 1, 2);
+            return new ColumnMap(false, 0, -1, -1, 1, -1);
+        }
+        return new ColumnMap(true, code, barcode, name, price, stock);
+    }
+
+    private static ParsedImportRow? ExtractRow(int rowNum, IReadOnlyList<string> cells, ColumnMap map)
+    {
+        string? Get(int col) => col >= 0 && col < cells.Count ? NullIfBlank(cells[col]) : null;
+        var code = Get(map.CodeCol);
+        var barcode = Get(map.BarcodeCol);
+        var name = Get(map.NameCol);
+        var price = ParseDecimal(Get(map.PriceCol));
+        var stock = ParseStock(Get(map.StockCol));
+        if (code is null && barcode is null && name is null) return null;
+        return new ParsedImportRow(rowNum, code, barcode, name, price, stock);
+    }
+
+    private static char DetectDelimiter(string line)
+    {
+        var semi = line.Count(c => c == ';');
+        var tab = line.Count(c => c == '\t');
+        var comma = line.Count(c => c == ',');
+        if (tab >= semi && tab >= comma && tab > 0) return '\t';
+        if (semi >= comma && semi > 0) return ';';
+        return ',';
+    }
+
+    private static List<string> SplitDelimitedLine(string line, char delimiter)
+    {
+        var result = new List<string>();
+        var sb = new StringBuilder();
+        var inQuotes = false;
+        for (var i = 0; i < line.Length; i++)
+        {
+            var ch = line[i];
+            if (ch == '"')
+            {
+                if (inQuotes && i + 1 < line.Length && line[i + 1] == '"')
+                {
+                    sb.Append('"');
+                    i++;
+                }
+                else
+                {
+                    inQuotes = !inQuotes;
+                }
+            }
+            else if (ch == delimiter && !inQuotes)
+            {
+                result.Add(sb.ToString().Trim());
+                sb.Clear();
+            }
+            else
+            {
+                sb.Append(ch);
+            }
+        }
+        result.Add(sb.ToString().Trim());
+        return result;
+    }
+
+    private static int ParseExcelColumnIndex(string cellRef)
+    {
+        var col = 0;
+        foreach (var ch in cellRef)
+        {
+            if (ch is >= 'A' and <= 'Z') col = col * 26 + (ch - 'A' + 1);
+            else if (ch is >= 'a' and <= 'z') col = col * 26 + (ch - 'a' + 1);
+            else break;
+        }
+        return Math.Max(0, col - 1);
+    }
+
+    private static decimal? ParseDecimal(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var cleaned = raw.Replace("\u00A0", "").Replace(" ", "").Replace("₴", "").Replace("грн", "", StringComparison.OrdinalIgnoreCase).Trim();
+        if (cleaned.Contains(',') && !cleaned.Contains('.')) cleaned = cleaned.Replace(',', '.');
+        else if (cleaned.Contains(',') && cleaned.Contains('.')) cleaned = cleaned.Replace(",", "");
+        return decimal.TryParse(cleaned, NumberStyles.Number, CultureInfo.InvariantCulture, out var val) ? val : null;
+    }
+
+    private static decimal? ParseStock(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var trimmed = raw.Trim().TrimStart('>', '<', '+', '~');
+        if (trimmed.Equals("немає", StringComparison.OrdinalIgnoreCase)
+            || trimmed.Equals("нет", StringComparison.OrdinalIgnoreCase)
+            || trimmed.Equals("false", StringComparison.OrdinalIgnoreCase)
+            || trimmed == "-")
+            return 0m;
+        return ParseDecimal(trimmed);
+    }
+
+    private static string? NullIfBlank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    private static string? NormalizeOptional(string? value, int maxLen)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        var trimmed = value.Trim();
+        return trimmed.Length > maxLen ? trimmed[..maxLen] : trimmed;
+    }
+
+    private static IResult Invalid(string message) =>
+        Results.ValidationProblem(new Dictionary<string, string[]> { ["supplierOffers"] = [message] });
+}
