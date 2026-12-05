@@ -305,6 +305,7 @@ public sealed class PosCheckoutTests(ApiFactory api)
     {
         private Guid? _shiftId;
         private string _shiftStatus = "CLOSED";
+        private string _shiftOpenedAt = DateTimeOffset.UtcNow.ToString("O");
 
         public bool FailNextSell { get; set; }
 
@@ -335,7 +336,7 @@ public sealed class PosCheckoutTests(ApiFactory api)
             if (path == "/api/v1/cashier/shift")
             {
                 return _shiftId is { } sid && _shiftStatus != "CLOSED"
-                    ? JsonOk($$$"""{"id":"{{{sid}}}","status":"{{{_shiftStatus}}}","opened_at":"2026-12-04T08:00:00Z"}""")
+                    ? JsonOk($$$"""{"id":"{{{sid}}}","status":"{{{_shiftStatus}}}","opened_at":"{{{_shiftOpenedAt}}}"}""")
                     : JsonResp(HttpStatusCode.NotFound, """{"message":"Shift not found"}""");
             }
 
@@ -343,19 +344,20 @@ public sealed class PosCheckoutTests(ApiFactory api)
             {
                 _shiftId = Guid.NewGuid();
                 _shiftStatus = "OPENED";
-                return JsonOk($$$"""{"id":"{{{_shiftId}}}","status":"OPENED","opened_at":"2026-12-04T08:00:00Z"}""");
+                _shiftOpenedAt = DateTimeOffset.UtcNow.ToString("O");
+                return JsonOk($$$"""{"id":"{{{_shiftId}}}","status":"OPENED","opened_at":"{{{_shiftOpenedAt}}}"}""");
             }
 
             if (path == "/api/v1/shifts/close" && request.Method == HttpMethod.Post)
             {
                 _shiftStatus = "CLOSED";
-                return JsonOk($$$"""{"id":"{{{_shiftId ?? Guid.NewGuid()}}}","status":"CLOSED"}""");
+                return JsonOk($$$"""{"id":"{{{_shiftId ?? Guid.NewGuid()}}}","status":"CLOSED","opened_at":"{{{_shiftOpenedAt}}}"}""");
             }
 
             if (path.StartsWith("/api/v1/shifts/", StringComparison.Ordinal) && request.Method == HttpMethod.Get)
             {
                 var idPart = path["/api/v1/shifts/".Length..];
-                return JsonOk($$$"""{"id":"{{{idPart}}}","status":"{{{_shiftStatus}}}","opened_at":"2026-12-04T08:00:00Z"}""");
+                return JsonOk($$$"""{"id":"{{{idPart}}}","status":"{{{_shiftStatus}}}","opened_at":"{{{_shiftOpenedAt}}}"}""");
             }
 
             if (path == "/api/v1/receipts/sell" && request.Method == HttpMethod.Post)
