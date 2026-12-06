@@ -330,11 +330,31 @@ internal static class AccountingEntry
 
     internal static async Task<IResult> SaveDraftInTransaction(NewDraft input, string? revision, PoliValkoDbContext db, IAuditLog audit, CancellationToken ct)
     {
-        if (input.Id == Guid.Empty || (input.AwaitingSupplierInvoice && input.Kind != "in") || input.Kind is not ("in" or "out" or "customerReturn") || string.IsNullOrWhiteSpace(input.Number) ||
-            input.Number.Length > 80 || input.Day == default || input.Lines is not { Count: > 0 and <= 250 } lines ||
+        var autoNumber = revision == null && input.Kind == "out" && string.IsNullOrWhiteSpace(input.Number);
+        if (input.Id == Guid.Empty || (input.AwaitingSupplierInvoice && input.Kind != "in") || input.Kind is not ("in" or "out" or "customerReturn") ||
+            (!autoNumber && string.IsNullOrWhiteSpace(input.Number)) || (input.Number is { Length: > 80 }) || input.Day == default ||
+            input.Lines is not { Count: > 0 and <= 250 } lines ||
             lines.Any(l => l == null || l.Quantity is <= 0 or > 1000000 || decimal.Round(l.Quantity, 3) != l.Quantity ||
                 l.Price is < 0 or > 100000000 || decimal.Round(l.Price, 2) != l.Price))
             return Invalid("Вкажіть номер, дату та від 1 до 250 позицій. Кількість — до тисячних, ціна — до копійки.");
+        if (autoNumber)
+        {
+            var existingNumber = await db.Database.SqlQuery<string?>($"""
+                SELECT number AS "Value" FROM accounting.documents WHERE id={input.Id}
+                """).SingleOrDefaultAsync(ct);
+            if (existingNumber is not null)
+            {
+                var replayPayload = JsonSerializer.Serialize(input with { Number = existingNumber });
+                var matches = await db.Database.SqlQuery<int>($"""
+                    SELECT 1 AS "Value" FROM accounting.documents WHERE id={input.Id} AND details->'request'={replayPayload}::jsonb
+                    """).AnyAsync(ct);
+                return matches ? Results.Ok(input.Id) : Results.Conflict();
+            }
+        }
+        else
+        {
+            input = input with { Number = input.Number.Trim() };
+        }
         if (revision != null)
         {
             var offer = await RecommendationOfferWorkflow.ForInvoice(input.Id, db, ct);
@@ -373,6 +393,11 @@ internal static class AccountingEntry
             price = l.Price,
             total = decimal.Round(l.Quantity * l.Price, 2, MidpointRounding.AwayFromZero)
         }).ToList();
+        if (autoNumber)
+        {
+            var seq = await db.Database.SqlQuery<long>($"SELECT nextval('accounting.outgoing_invoice_numbers') AS \"Value\"").SingleAsync(ct);
+            input = input with { Number = $"ВН-{input.Day:yyyy}-{seq:D6}" };
+        }
         var total = positions.Sum(p => p.total);
         var entityType = input.Kind == "customerReturn" ? "customerReturn" : "invoice";
         var request = JsonSerializer.Serialize(input);
@@ -407,8 +432,17 @@ internal static class AccountingEntry
             """, ct);
         if (inserted == 0)
         {
+            var expectedRequest = request;
+            if (autoNumber)
+            {
+                var existingNumber = await db.Database.SqlQuery<string?>($"""
+                    SELECT number AS "Value" FROM accounting.documents WHERE id={input.Id}
+                    """).SingleOrDefaultAsync(ct);
+                if (existingNumber is not null)
+                    expectedRequest = JsonSerializer.Serialize(input with { Number = existingNumber });
+            }
             var matches = await db.Database.SqlQuery<int>($"""
-                SELECT 1 AS "Value" FROM accounting.documents WHERE id={input.Id} AND details->'request'={request}::jsonb
+                SELECT 1 AS "Value" FROM accounting.documents WHERE id={input.Id} AND details->'request'={expectedRequest}::jsonb
                 """).AnyAsync(ct);
             return matches ? Results.Ok(input.Id) : Results.Conflict();
         }

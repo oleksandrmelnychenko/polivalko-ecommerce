@@ -3,7 +3,7 @@ import { IconAlertCircle, IconBarcode, IconCheck } from '@tabler/icons-react'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { read } from './api'
 import './scanner.css'
-export { computePriceDelta, formatPriceInput, incrementLineQuantity, type PriceDeltaInfo } from './lib/scannerMath'
+export { computePriceDelta, computeSaleMargin, formatPriceInput, incrementLineQuantity, type PriceDeltaInfo } from './lib/scannerMath'
 
 export type AccountingProductLookup = {
   id: string
@@ -14,11 +14,21 @@ export type AccountingProductLookup = {
   retailPrice: number | null
   lastPurchasePrice: number | null
   exactMatch: boolean
+  warehouseStock?: number | null
+  reservedStock?: number | null
 }
 
 export type ProductPriceMeta = {
   lastPurchasePrice: number | null
   retailPrice: number | null
+  warehouseStock?: number | null
+  reservedStock?: number | null
+  unit?: string
+}
+
+export type StockScope = {
+  orgId?: string | null
+  storeId?: string | null
 }
 
 export type ScanOutcome = {
@@ -26,11 +36,16 @@ export type ScanOutcome = {
   error?: string
 }
 
-export function searchAccountingProducts(search: string, signal?: AbortSignal) {
-  return read<AccountingProductLookup[]>('products?search=' + encodeURIComponent(search), { signal })
+function stockScopeQuery(scope?: StockScope): string {
+  if (!scope?.orgId || !scope?.storeId) return ''
+  return `&orgId=${encodeURIComponent(scope.orgId)}&storeId=${encodeURIComponent(scope.storeId)}`
 }
 
-export function fetchAccountingProductsByIds(ids: string[], signal?: AbortSignal) {
+export function searchAccountingProducts(search: string, signal?: AbortSignal, scope?: StockScope) {
+  return read<AccountingProductLookup[]>('products?search=' + encodeURIComponent(search) + stockScopeQuery(scope), { signal })
+}
+
+export function fetchAccountingProductsByIds(ids: string[], signal?: AbortSignal, scope?: StockScope) {
   const unique = Array.from(new Set(ids.filter(Boolean)))
   if (!unique.length) {
     return Promise.resolve({
@@ -38,7 +53,7 @@ export function fetchAccountingProductsByIds(ids: string[], signal?: AbortSignal
       data: [] as AccountingProductLookup[],
     })
   }
-  return read<AccountingProductLookup[]>('products?ids=' + encodeURIComponent(unique.join(',')), { signal })
+  return read<AccountingProductLookup[]>('products?ids=' + encodeURIComponent(unique.join(',')) + stockScopeQuery(scope), { signal })
 }
 
 type Feedback = { tone: 'success' | 'error'; text: string }
@@ -47,6 +62,7 @@ type BarcodeScannerBarProps = {
   label?: string
   placeholder?: string
   disabled?: boolean
+  stockScope?: StockScope
   onScanned: (product: AccountingProductLookup) => ScanOutcome
 }
 
@@ -54,6 +70,7 @@ export function BarcodeScannerBar({
   label = 'Сканер штрихкоду / швидке додавання',
   placeholder = 'Скануйте штрихкод або введіть код + Enter…',
   disabled = false,
+  stockScope,
   onScanned,
 }: BarcodeScannerBarProps) {
   const [code, setCode] = useState('')
@@ -61,6 +78,7 @@ export function BarcodeScannerBar({
   const [feedback, setFeedback] = useState<Feedback | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const onScannedRef = useRef(onScanned)
+  const stockScopeRef = useRef(stockScope)
   const queueRef = useRef<Promise<void>>(Promise.resolve())
   const mountedRef = useRef(true)
   const clearTimerRef = useRef<number | null>(null)
@@ -68,6 +86,10 @@ export function BarcodeScannerBar({
   useEffect(() => {
     onScannedRef.current = onScanned
   }, [onScanned])
+
+  useEffect(() => {
+    stockScopeRef.current = stockScope
+  }, [stockScope])
 
   useEffect(() => {
     mountedRef.current = true
@@ -109,7 +131,7 @@ export function BarcodeScannerBar({
       if (!mountedRef.current) return
       setPendingCount((c) => c + 1)
       try {
-        const res = await searchAccountingProducts(trimmed)
+        const res = await searchAccountingProducts(trimmed, undefined, stockScopeRef.current)
         if (!mountedRef.current) return
         if (!res.response.ok || !res.data) {
           showFeedback({ tone: 'error', text: `Не вдалося знайти «${trimmed}». Повторіть сканування.` })

@@ -8,14 +8,21 @@ namespace PoliValko.Navkolo.Features.SalesArchive;
 
 internal sealed class DnTradeProductSales(PoliValkoDbContext db, ICatalogReporting catalog) : IDnTradeProductSales
 {
-    private static readonly string[] SalesEntities = ["invoice", "receipt", "customerReturn"];
+    private sealed record AccountingSalesRow(Guid Id, string SourceAccount, string SourceId, string EntityType,
+        string? Kind, DateOnly Day, string? Status, string? Currency, string? ParentRef, string Details);
+
+    private IQueryable<AccountingSalesRow> SalesDocuments() =>
+        db.Database.SqlQuery<AccountingSalesRow>($"""
+            SELECT id, source_account, source_id, entity_type, kind, day, status, currency, parent_ref, details::text AS details
+            FROM accounting.documents
+            WHERE entity_type IN ('invoice', 'receipt', 'customerReturn') AND day IS NOT NULL
+            """);
 
     public async Task<ProductSalesData> ReadAsync(DateOnly from, DateOnly to, CancellationToken ct)
     {
-        var archive = db.Set<DnTradeArchiveRecord>().AsNoTracking()
-            .Where(r => SalesEntities.Contains(r.EntityType) && r.SourceDay.HasValue);
-        var firstDay = await BoundaryAsync(archive.OrderBy(r => r.SourceDay), ct);
-        var lastDay = firstDay is null ? null : await BoundaryAsync(archive.OrderByDescending(r => r.SourceDay), ct);
+        var docs = SalesDocuments();
+        var firstDay = await BoundaryAsync(docs.OrderBy(r => r.Day).ThenBy(r => r.Id), ct);
+        var lastDay = firstDay is null ? null : await BoundaryAsync(docs.OrderByDescending(r => r.Day).ThenByDescending(r => r.Id), ct);
         var documentKeys = new HashSet<string>(StringComparer.Ordinal);
         var invoiceKeys = new HashSet<string>(StringComparer.Ordinal);
         var linkedReceipts = new List<DnTradeSalesDocument>();
@@ -24,13 +31,11 @@ internal sealed class DnTradeProductSales(PoliValkoDbContext db, ICatalogReporti
         var ignored = 0;
         var returnsAvailable = false;
 
-        // The day of a document is the date written in it. DNTrade marks the shop's own clock time as UTC:
-        // receipts stamped 14:46Z were already in the archive at 13:05 UTC. Reading the stamp as an instant
-        // would move a document entered after nine in the evening to the next day.
-        await foreach (var record in archive.Where(r => r.SourceDay >= from && r.SourceDay <= to)
-            .OrderBy(r => r.SourceDay).ThenBy(r => r.Id).AsAsyncEnumerable().WithCancellation(ct))
+        await foreach (var record in docs.Where(r => r.Day >= from && r.Day <= to)
+            .OrderBy(r => r.Day).ThenBy(r => r.Id).AsAsyncEnumerable().WithCancellation(ct))
         {
-            var document = DnTradeSalesDocument.Read(record, record.SourceDay!.Value, out var incomplete);
+            var document = DnTradeSalesDocument.ReadDocument(record.SourceAccount, record.SourceId, record.Kind,
+                record.Status, record.Currency, record.ParentRef, record.Details, record.Day, out var incomplete);
             if (incomplete) ignored++;
             if (document is null) continue;
 
@@ -52,8 +57,8 @@ internal sealed class DnTradeProductSales(PoliValkoDbContext db, ICatalogReporti
             AddLines(document, daily, accounts);
         }
 
-        // An archived receipt explicitly tied to a recognized invoice is not a second product sale.
-        await FindReferencedInvoicesAsync(archive, invoiceKeys, linkedReceipts, ct);
+        // A receipt explicitly tied to a recognized invoice is not a second product sale.
+        await FindReferencedInvoicesAsync(docs, invoiceKeys, linkedReceipts, ct);
         foreach (var receipt in linkedReceipts.Where(x => !invoiceKeys.Contains(DocumentKey(x.Account, x.ParentId!))))
         {
             AddLines(receipt, daily, accounts);
@@ -64,27 +69,29 @@ internal sealed class DnTradeProductSales(PoliValkoDbContext db, ICatalogReporti
     }
 
     // The day of the first record, in the given order, that reads as a sales document.
-    private static async Task<DateOnly?> BoundaryAsync(IQueryable<DnTradeArchiveRecord> ordered, CancellationToken ct)
+    private static async Task<DateOnly?> BoundaryAsync(IQueryable<AccountingSalesRow> ordered, CancellationToken ct)
     {
         await foreach (var record in ordered.AsAsyncEnumerable().WithCancellation(ct))
         {
-            var day = record.SourceDay!.Value;
-            if (DnTradeSalesDocument.Read(record, day, out _) is not null) return day;
+            if (DnTradeSalesDocument.ReadDocument(record.SourceAccount, record.SourceId, record.Kind,
+                record.Status, record.Currency, record.ParentRef, record.Details, record.Day, out _) is not null)
+                return record.Day;
         }
 
         return null;
     }
 
-    private static async Task FindReferencedInvoicesAsync(IQueryable<DnTradeArchiveRecord> archive, HashSet<string> invoiceKeys,
+    private static async Task FindReferencedInvoicesAsync(IQueryable<AccountingSalesRow> docs, HashSet<string> invoiceKeys,
         IReadOnlyList<DnTradeSalesDocument> receipts, CancellationToken ct)
     {
         foreach (var account in receipts.Where(r => !invoiceKeys.Contains(DocumentKey(r.Account, r.ParentId!))).GroupBy(r => r.Account))
         {
             var references = account.Select(r => r.ParentId!).Distinct(StringComparer.Ordinal).ToArray();
-            var candidates = archive.Where(r => r.SourceAccount == account.Key && r.EntityType == "invoice" && references.Contains(r.SourceId));
+            var candidates = docs.Where(r => r.SourceAccount == account.Key && r.EntityType == "invoice" && references.Contains(r.SourceId));
             await foreach (var candidate in candidates.AsAsyncEnumerable().WithCancellation(ct))
             {
-                if (DnTradeSalesDocument.Read(candidate, candidate.SourceDay!.Value, out _) is { Kind: DnTradeSalesKind.Invoice } invoice)
+                if (DnTradeSalesDocument.ReadDocument(candidate.SourceAccount, candidate.SourceId, candidate.Kind,
+                    candidate.Status, candidate.Currency, candidate.ParentRef, candidate.Details, candidate.Day, out _) is { Kind: DnTradeSalesKind.Invoice } invoice)
                 {
                     invoiceKeys.Add(DocumentKey(invoice.Account, invoice.Id));
                     invoiceKeys.Add(DocumentKey(candidate.SourceAccount, candidate.SourceId));

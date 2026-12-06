@@ -139,6 +139,20 @@ const PRINT_STYLES = `
   .callout-warm {
     border-color: #e6d5b8; background: #fdfaf3; color: #593c10;
   }
+  .callout-danger {
+    border-color: #f5b5b5; background: #fff2f2; color: #9b1c1c; font-weight: 700;
+  }
+  .doc-watermark {
+    position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    pointer-events: none; z-index: 0;
+  }
+  .doc-watermark span {
+    font-size: 56pt; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase;
+    color: rgba(185, 28, 28, 0.08); transform: rotate(-28deg); white-space: nowrap;
+  }
+  .doc-watermark.draft span {
+    color: rgba(146, 64, 14, 0.08);
+  }
   .items {
     width: 100%; border-collapse: collapse; margin: 4px 0 12px; font-size: 8.8pt;
   }
@@ -359,6 +373,19 @@ export async function printAccountingDocument(
           : { title: 'Отримав(ла):', name: doc.partnerTitle || '' }
 
 
+  const isCancelledDoc = doc.status === 'cancelled'
+  const isDraftWaybill = doc.status === 'draft' && kind !== 'bill'
+  const statusWatermarkHtml = isCancelledDoc
+    ? '<div class="doc-watermark"><span>СТОРНОВАНО</span></div>'
+    : isDraftWaybill
+      ? '<div class="doc-watermark draft"><span>ЧЕРНЕТКА</span></div>'
+      : ''
+  const statusBannerHtml = isCancelledDoc
+    ? '<div class="callout callout-danger">УВАГА: документ сторновано (скасовано) — недійсний для відвантаження й розрахунків.</div>'
+    : isDraftWaybill
+      ? '<div class="callout callout-warm"><strong>ЧЕРНЕТКА:</strong> документ ще не проведено на складі.</div>'
+      : ''
+
   const html = `<!doctype html>
 <html lang="uk">
 <head>
@@ -367,8 +394,10 @@ export async function printAccountingDocument(
 <style>${PRINT_STYLES}</style>
 </head>
 <body>
+  ${statusWatermarkHtml}
   ${brandHeaderHtml(org, meta[kind].badge, meta[kind].title, `від <strong>${esc(dateStr)} р.</strong>`, qrSvg)}
 
+  ${statusBannerHtml}
   ${partiesHtml}
 
   ${kind === 'bill' ? `<div class="callout"><strong>Призначення платежу:</strong> ${esc(paymentPurpose)}</div>` : ''}

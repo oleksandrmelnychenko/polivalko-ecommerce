@@ -1,5 +1,5 @@
 import { Alert, Button, Checkbox, Group, Modal, Select, Stack, Table, Text, TextInput, Title } from '@mantine/core'
-import { IconPackageImport, IconRotateClockwise, IconTrash, IconTruckDelivery } from '@tabler/icons-react'
+import { IconCopy, IconPackageImport, IconRotateClockwise, IconTrash, IconTruckDelivery } from '@tabler/icons-react'
 import { useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import type { components } from '@polivalko/shared/api/schema'
@@ -16,7 +16,7 @@ import { DropshipModal } from './DropshipModal'
 import { SupplierReturnEditor, SupplierReturnHistory } from './SupplierReturnEditor'
 import { conflictsWithShopReservation } from './lib/stockImpact'
 import { changedReturnAmount, supplierSelection, type SupplierReturn, type SupplierReceipt } from './lib/supplierReturn'
-import type { MoneyAccountRow } from './MoneyAccounts'
+import { groupMoneyAccountOptions, sortMoneyAccounts, type MoneyAccountRow } from './MoneyAccounts'
 import { SupplierPaperForm } from './SupplierPaperForm'
 
 const amount = (value: string) => money(value, 'UAH')
@@ -32,7 +32,16 @@ type ImpactLine = components['schemas']['InvoiceState']['stock'][number] & {
   firstMovement?: boolean
   unlinkedFromShop?: boolean
 }
-type State = Omit<components['schemas']['InvoiceState'], 'stock'> & { stock: ImpactLine[]; offsetTotal?: string; automaticOffsetTotal?: string }
+type State = Omit<components['schemas']['InvoiceState'], 'stock'> & {
+  stock: ImpactLine[]
+  offsetTotal?: string
+  automaticOffsetTotal?: string
+  pairedDropshipCount?: number
+  hasFiscalReceipt?: boolean
+  linkedOrderNumber?: string | null
+  hasPostedCustomerReturns?: boolean
+  pairedDropshipOutgoingNumber?: string | null
+}
 type PaymentItem = State['payments'][number]
 type DuplicateReceipt = { id: string; number: string }
 type DuplicateReview = { duplicateToken: string; duplicateInvoices: DuplicateReceipt[] }
@@ -58,7 +67,7 @@ export function InvoiceActions({
   const recovery = useRegister<SupplierReturn>(operationUrl, supplier)
   const receiptId = supplier ? recovery.data?.receiptId : purchase && doc.status === 'posted' ? doc.id : undefined
   const source = useRegister<SupplierReceipt>('documents/' + receiptId + '/supplier-returns', Boolean(receiptId))
-  const [action, updateAction] = useState<'post' | 'pay' | 'edit' | 'delete' | 'unpost' | 'newSupplierReturn' | 'paper' | 'dropship' | null>(null)
+  const [action, updateAction] = useState<'post' | 'pay' | 'edit' | 'copy' | 'delete' | 'unpost' | 'newSupplierReturn' | 'paper' | 'dropship' | null>(null)
   const [handed, setHanded] = useState(false)
   const [reviewedRevision, setReviewedRevision] = useState('')
   const revision = (supplier ? recovery.data : query.data)?.revision ?? ''
@@ -148,7 +157,7 @@ export function InvoiceActions({
           setDuplicate(null)
           const msg = problemMessage(result.error, 'Не вдалося зберегти операцію.')
           setError(msg)
-          setStockShortageError(path === 'post' && !purchase && !isReturn && isStockShortageError(result.response.status, msg))
+          setStockShortageError(path === 'post' && !purchase && !isReturn && !supplier && isStockShortageError(result.response.status, msg))
         }
         setHanded(false)
         reloadOperations()
@@ -260,12 +269,48 @@ export function InvoiceActions({
     {recovery.data.postedAt && <Text size="sm" c="dimmed">Проведення · {recovery.data.postedBy} · {auditDate(recovery.data.postedAt)}</Text>}
     {recovery.data.cancelledAt && <Text size="sm" c="dimmed">Сторно · {recovery.data.cancelledBy} · {auditDate(recovery.data.cancelledAt)}</Text>}
   </div>
+  const canCopyOutgoing = !purchase && !isReturn && !supplier && canEditAccounting && Boolean(doc.partnerId) && lines.some((l) => Boolean(l.productRef))
+  const copyTemplate = canCopyOutgoing && doc.partnerId ? {
+    org: state.orgId,
+    store: state.storeId,
+    partner: { id: doc.partnerId, title: doc.partnerTitle ?? '' },
+    lines: lines
+      .filter((l) => Boolean(l.productRef))
+      .map((l) => ({
+        productId: l.productRef!,
+        title: l.product || l.sku || '',
+        quantity: l.quantity ?? '1',
+        price: l.price ?? '0',
+      })),
+  } : undefined
+
   if (state.status === 'cancelled') {
     return (
-      <Stack>{supplierContext}<Text c="dimmed">
-        {state.offerReservation ? 'Чернетку скасовано після зняття резерву клієнта.' : 'Документ сторновано (скасовано).'}
-      </Text>
-        {(action || reversingPayment) && <Modal opened onClose={close} title="Документ уже сторновано">
+      <Stack>
+        {supplierContext}
+        <Group justify="space-between" wrap="wrap">
+          <Text c="dimmed">
+            {state.offerReservation ? 'Чернетку скасовано після зняття резерву клієнта.' : 'Документ сторновано (скасовано).'}
+          </Text>
+          {canCopyOutgoing && (
+            <Button variant="default" size="xs" leftSection={<IconCopy size={14} />} onClick={() => setAction('copy')}>
+              Створити копію (чернетку)
+            </Button>
+          )}
+        </Group>
+        {action === 'copy' && copyTemplate && (
+          <EditRegister
+            kind="out"
+            template={copyTemplate}
+            onClose={close}
+            onSaved={() => {
+              setAction(null)
+              onDialogChange(false)
+              refresh()
+            }}
+          />
+        )}
+        {((action && action !== 'copy') || reversingPayment) && <Modal opened onClose={close} title="Документ уже сторновано">
           <Stack>
             <Alert color="orange">Облікову дію не виконано. Проведення документа вже сторновано.</Alert>
             <Button variant="default" onClick={close}>Закрити</Button>
@@ -322,6 +367,11 @@ export function InvoiceActions({
           )}
           {draft && can(PermissionKeys.Accounting.Post) && (
             <Button onClick={() => setAction('post')}>Перевірити й провести</Button>
+          )}
+          {posted && canCopyOutgoing && (
+            <Button variant="default" leftSection={<IconCopy size={15} />} onClick={() => setAction('copy')}>
+              Створити копію
+            </Button>
           )}
           {posted && can(PermissionKeys.Accounting.Post) && (
             <Button variant="light" color="orange" leftSection={<IconRotateClockwise size={15} />} onClick={() => setAction('unpost')}>
@@ -459,7 +509,7 @@ export function InvoiceActions({
             <Alert color="orange">
               <Stack gap="xs">
                 <Text size="sm">На цьому складі бракує товару. Перевірте склад і надходження.</Text>
-                {!purchase && !isReturn && !stockShortageError && canEditAccounting && (
+                {!purchase && !isReturn && !supplier && !stockShortageError && canEditAccounting && (
                   <Group gap="xs">
                     {can(PermissionKeys.Accounting.Post) && !state.offerReservation && (
                       <Button
@@ -507,7 +557,18 @@ export function InvoiceActions({
               <Stack gap="xs">
                 <Text size="sm">{error}</Text>
                 {stockShortageError && canEditAccounting && (
-                  <Group>
+                  <Group gap="xs">
+                    {!purchase && !isReturn && !supplier && can(PermissionKeys.Accounting.Post) && !state.offerReservation && (
+                      <Button
+                        size="xs"
+                        variant="light"
+                        color="teal"
+                        leftSection={<IconTruckDelivery size={14} />}
+                        onClick={() => setAction('dropship')}
+                      >
+                        Дозабрати у постачальника (дроп)
+                      </Button>
+                    )}
                     <Button
                       component={Link}
                       to="/warehouse/income"
@@ -559,6 +620,31 @@ export function InvoiceActions({
           <Text size="sm">
             Проведення документа № {doc.number || doc.sourceId} буде скасовано, а складські залишки — відкочені на протилежну кількість.
           </Text>
+          {Boolean(state.pairedDropshipCount && state.pairedDropshipCount > 0) && (
+            <Alert color="blue" variant="light">
+              Разом із видатковою автоматично сторнуються пов’язані дропшипінгові прибуткові ({state.pairedDropshipCount} шт.) та відновляться залишки у прайсах постачальників.
+            </Alert>
+          )}
+          {state.pairedDropshipOutgoingNumber && (
+            <Alert color="orange">
+              Цю прибуткову створено в парі з дропшипінговою видатковою № {state.pairedDropshipOutgoingNumber}. Сторнуйте видаткову накладну — парна прибуткова сторнується автоматично.
+            </Alert>
+          )}
+          {state.hasPostedCustomerReturns && (
+            <Alert color="orange">
+              За цією накладною є проведені повернення від покупця. Спочатку сторнуйте їх.
+            </Alert>
+          )}
+          {state.linkedOrderNumber && (
+            <Alert color="orange">
+              Цей продаж прив’язано до замовлення № {state.linkedOrderNumber}. Оформіть повернення через «Касу», щоб коректно обробити замовлення.
+            </Alert>
+          )}
+          {state.hasFiscalReceipt && !state.linkedOrderNumber && (
+            <Alert color="orange">
+              За цим продажем видано фіскальний чек Checkbox. Якщо клієнт повертає товар, оформіть фіскальне повернення в розділі «Каса» замість сторнування документа.
+            </Alert>
+          )}
           {hasSettlements && (
             <Alert color="orange">
               У документа є зареєстровані оплати або взаємозаліки. Спочатку сторнуйте їх, інакше документ не можна буде розпровести.
@@ -571,7 +657,19 @@ export function InvoiceActions({
             <Button variant="default" onClick={close} disabled={busy}>
               Скасувати
             </Button>
-            <Button color="orange" loading={busy} disabled={hasSettlements || hasPostedReturns || (purchase && autoOffsetKopecks > 0n)} onClick={unpostDocument}>
+            <Button
+              color="orange"
+              loading={busy}
+              disabled={
+                hasSettlements
+                || hasPostedReturns
+                || Boolean(state.pairedDropshipOutgoingNumber)
+                || Boolean(state.hasPostedCustomerReturns)
+                || Boolean(state.linkedOrderNumber)
+                || (purchase && autoOffsetKopecks > 0n)
+              }
+              onClick={unpostDocument}
+            >
               Сторнувати проведення
             </Button>
           </Group>
@@ -613,6 +711,18 @@ export function InvoiceActions({
       {(action === 'newSupplierReturn' || (action === 'edit' && supplier)) && receiptId &&
         <SupplierReturnEditor receiptId={receiptId} draft={supplier ? recovery.data ?? undefined : undefined}
           onClose={close} onSaved={() => { setAction(null); reloadOperations(); refresh() }} />}
+      {action === 'copy' && copyTemplate && (
+        <EditRegister
+          kind="out"
+          template={copyTemplate}
+          onClose={close}
+          onSaved={() => {
+            setAction(null)
+            onDialogChange(false)
+            refresh()
+          }}
+        />
+      )}
       {action === 'edit' && !supplier && doc.partnerId && (
         <EditRegister
           kind={isReturn ? 'customerReturn' : doc.kind!}
@@ -706,7 +816,6 @@ export function PaymentForm({
   const [day, setDay] = useState(
     () => [minDay, new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date())].sort()[1],
   )
-  const [method, setMethod] = useState('bank')
   const [accountId, setAccountId] = useState<string | null>(null)
   const [reference, setReference] = useState('')
 
@@ -715,27 +824,29 @@ export function PaymentForm({
   }
   const accountsPath = (canViewAccounts ? 'accounts' : 'accounts/options') + (orgId ? '?org=' + encodeURIComponent(orgId) : '')
   const accountsQuery = useRegister<AccountOption[]>(accountsPath)
-  const matchingAccounts = useMemo(
-    () => (accountsQuery.data ?? []).filter((a) => !a.isArchived && a.kind === method && (!orgId || a.orgId === orgId)),
-    [accountsQuery.data, method, orgId],
+  const activeAccounts = useMemo(
+    () => sortMoneyAccounts((accountsQuery.data ?? []).filter((a) => !a.isArchived && (!orgId || a.orgId === orgId))),
+    [accountsQuery.data, orgId],
   )
   const selectedAccount = useMemo(
-    () => matchingAccounts.find((a) => a.id === accountId) ?? (matchingAccounts.length === 1 ? matchingAccounts[0] : null),
-    [matchingAccounts, accountId],
+    () => activeAccounts.find((a) => a.id === accountId) ?? (activeAccounts.length === 1 ? activeAccounts[0] : null),
+    [activeAccounts, accountId],
   )
   const earliestPaymentDay = selectedAccount && selectedAccount.openingDay > minDay ? selectedAccount.openingDay : minDay
+  const effectiveDay = day < earliestPaymentDay ? earliestPaymentDay : day
 
   function onSubmit(e: FormEvent) {
     e.preventDefault()
-    if (selectedAccount && Number(due) > 0) {
+    const cleanRef = reference.trim()
+    if (selectedAccount && Number(due) > 0 && cleanRef) {
       void submit({
         id,
-        day,
+        day: effectiveDay,
         amount: value,
-        method,
+        method: selectedAccount.kind,
         accountId: selectedAccount.id,
         accountTitle: selectedAccount.title,
-        reference,
+        reference: cleanRef,
       })
       return
     }
@@ -752,7 +863,7 @@ export function PaymentForm({
     )
   }
   return (
-    <Modal opened onClose={close} title={titleOverride ?? (purchase ? 'Виплата постачальнику' : 'Оплата від клієнта')}>
+    <Modal opened onClose={() => { if (!busy) close() }} title={titleOverride ?? (purchase ? 'Виплата постачальнику' : 'Оплата від клієнта')}>
       <form onSubmit={onSubmit}>
         <Stack>
           <Text>
@@ -774,53 +885,44 @@ export function PaymentForm({
               type="date"
               required
               min={earliestPaymentDay}
-              value={day}
+              value={effectiveDay}
               onChange={(e) => setDay(e.currentTarget.value)}
             />
           </Group>
           <Select
-            label="Спосіб"
-            value={method}
-            onChange={(v) => {
-              if (!v) return
-              setMethod(v)
-              setAccountId(null)
-            }}
-            data={[
-              { value: 'bank', label: 'Банк' },
-              { value: 'cash', label: 'Готівка' },
-            ]}
-          />
-          <Select
-            label={method === 'bank' ? 'Банківський рахунок' : 'Каса'}
-            placeholder="Оберіть рахунок або касу"
+            label="Каса або банківський рахунок"
+            placeholder="Оберіть касу або рахунок"
             required
             searchable
             value={selectedAccount?.id ?? null}
             onChange={(v) => setAccountId(v)}
-            data={matchingAccounts.map((a) => ({
-              value: a.id,
-              label: canViewAccounts && a.balance != null ? `${a.title} · залишок ${money(a.balance, a.currency)}` : a.title,
-            }))}
+            data={groupMoneyAccountOptions(activeAccounts, {
+              showBalance: canViewAccounts,
+              showOrg: !orgId,
+            })}
           />
-          {accountsQuery.status === 'ready' && matchingAccounts.length === 0 && (
+          {accountsQuery.status === 'ready' && activeAccounts.length === 0 && (
             canViewAccounts
-              ? <Text size="sm">Додайте рахунок потрібного типу й організації в <Link to="/finance/accounts">«Касах і рахунках»</Link>.</Text>
-              : <Text size="sm">Немає активного рахунку потрібного типу й організації. Зверніться до менеджера або адміністратора.</Text>
+              ? <Text size="sm">Додайте рахунок або касу цієї організації в <Link to="/finance/accounts">«Касах і рахунках»</Link>.</Text>
+              : <Text size="sm">Немає активного рахунку чи каси для цієї організації. Зверніться до менеджера або адміністратора.</Text>
           )}
           {accountsQuery.status === 'error' &&
             <Button variant="subtle" onClick={accountsQuery.reload}>Повторити завантаження рахунків</Button>}
           <TextInput
-            label="Номер платіжного документа"
+            label="Підстава / номер платіжного документа"
+            placeholder={selectedAccount?.kind === 'cash' ? 'Наприклад: Готівка в касу / квитанція' : 'Наприклад: Платіжне доручення № 12'}
             required
             maxLength={150}
             value={reference}
             onChange={(e) => setReference(e.currentTarget.value)}
           />
           {error && <Alert color="red">{error}</Alert>}
-          <Button type="submit" loading={busy} disabled={!selectedAccount || Number(due) <= 0}>
-            {submitLabel ?? `Зареєструвати ${purchase ? 'виплату' : 'оплату'}`}
-          </Button>
+          <Group justify="end">
+            <Button variant="default" disabled={busy} onClick={close}>Скасувати</Button>
+            <Button type="submit" loading={busy} disabled={!selectedAccount || !reference.trim() || Number(due) <= 0}>
+              {submitLabel ?? `Зареєструвати ${purchase ? 'виплату' : 'оплату'}`}
+            </Button>
+          </Group>
         </Stack>
       </form>
     </Modal>

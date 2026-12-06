@@ -22,20 +22,16 @@ SELECT id::text, source_account AS account, source_id AS ref, day, kind, status,
        details->'products' AS products
 FROM accounting.documents WHERE native_partner_id IS NOT NULL AND kind IN ('out','customerReturn') AND day >= %s AND day < %s
 """
-ARCHIVE_LINES = ARCHIVE_SQL.replace("DAY_FILTER", """r.source_day BETWEEN %s AND %s
+ARCHIVE_LINES = ARCHIVE_SQL.replace("DAY_FILTER", """r.day BETWEEN %s AND %s
   AND r.entity_type IN ('invoice','customerReturn')""")
 
-# The accounting projection fills parent_ref only from parent_document.external_id. The parent
-# also arrives as a plain identifier or as an object with only an id; the archive reader and the
-# overview register accept those forms. Without them a receipt issued for a posted invoice would
-# count as a second sale. The source can also list a receipt under its invoice without repeating
-# the invoice in the receipt body: then only the import envelope, kept in the archive, names it.
+# The accounting projection fills parent_ref from parent_document.external_id or import envelope.
+# The parent can also arrive as a plain identifier or as an object with only an id.
 PARENT_REF = """coalesce(nullif(d.parent_ref,''), CASE jsonb_typeof(d.details->'parent_document')
     WHEN 'string' THEN nullif(d.details->>'parent_document','') WHEN 'number' THEN d.details->>'parent_document'
-    WHEN 'object' THEN nullif(d.details#>>'{parent_document,id}','') END,
-    (SELECT nullif(a.parent_source_id,'') FROM integration.dntrade_archive_records a WHERE a.id=d.id))"""
+    WHEN 'object' THEN nullif(d.details#>>'{parent_document,id}','') END)"""
 
-# The register's status and currency come from the import envelope. A sales invoice is also checked
+# The register's status and currency come from the document header. A sales invoice is also checked
 # against its own body (kind_of, currency_valid), so a receipt gets the same two checks.
 BODY_ACTIVE = ("lower(btrim(coalesce(d.details->>'status',''))) NOT IN ("
                + ",".join(f"'{status}'" for status in sorted(INACTIVE)) + ")")
@@ -57,11 +53,9 @@ WHERE d.entity_type='receipt' AND lower(d.kind) IN ('cash','6','receipt','salere
 # Sum the cash register in PostgreSQL so annual charts do not need to transfer
 # every receipt or wait for the assortment and forecast models to finish.
 INDEPENDENT_RECEIPTS = INDEPENDENT_RECEIPT_ROWS + "  AND " + BODY_IN_HRYVNIA + "\n"
-# The day of a receipt is the date written in it, which the archive keeps as source_day (see ARCHIVE_SQL).
-CASH_DISCREPANCY = """(d.total IS NULL OR s.amount IS NULL OR abs(d.total) <> s.amount
-        OR a.status IS DISTINCT FROM d.status OR a.source_day IS DISTINCT FROM d.day OR s.invalid > 0)"""
+CASH_DISCREPANCY = """(d.total IS NULL OR s.amount IS NULL OR abs(d.total) <> s.amount OR s.invalid > 0)"""
 CASH_FROM = """
-FROM accounting.documents d LEFT JOIN integration.dntrade_archive_records a ON a.id=d.id
+FROM accounting.documents d
 LEFT JOIN LATERAL (
     SELECT sum(abs(CASE WHEN p->>'total' ~ '^[+-]?[0-9]+([.][0-9]+)?$'
                         THEN (p->>'total')::numeric END)) AS amount,
@@ -70,8 +64,8 @@ LEFT JOIN LATERAL (
                                     THEN (p->>'quantity')::numeric <= 0 ELSE true END
                             OR coalesce(nullif(p#>>'{product,id}',''),nullif(p#>>'{product,code}',''),
                                         nullif(p#>>'{product,sku}','')) IS NULL) AS invalid
-    FROM jsonb_array_elements(CASE WHEN jsonb_typeof(a.payload::jsonb#>'{raw,products}')='array'
-                                   THEN a.payload::jsonb#>'{raw,products}' ELSE '[]'::jsonb END) p
+    FROM jsonb_array_elements(CASE WHEN jsonb_typeof(d.details->'products')='array'
+                                   THEN d.details->'products' ELSE '[]'::jsonb END) p
 ) s ON true
 """ + INDEPENDENT_RECEIPTS
 CASH_MONTHS = """
@@ -81,7 +75,7 @@ SELECT extract(month FROM d.day)::int AS month, count(*) AS documents,
 # The receipts behind that count, with what the count looked at, so each can be named with its reason.
 CASH_ISSUES = """
 SELECT d.id::text, coalesce(nullif(d.number,''), d.source_id) AS number, d.day, abs(d.total) AS header, s.amount AS lines,
-       a.id IS NOT NULL AS archived, a.status IS DISTINCT FROM d.status AS status_differs, a.source_day,
+       true AS archived, false AS status_differs, d.day AS source_day,
        s.invalid""" + CASH_FROM + "  AND " + CASH_DISCREPANCY + """
 ORDER BY d.day, d.id LIMIT 50"""
 

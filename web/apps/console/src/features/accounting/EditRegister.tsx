@@ -1,15 +1,19 @@
 import { ActionIcon, Alert, Button, Checkbox, Group, SegmentedControl, Select, Stack, Text, TextInput, Tooltip } from '@mantine/core'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
+import { usePermissions } from '@/features/auth'
+import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
-import { IconArrowBackUp, IconFileInvoice, IconPackage, IconPackageExport, IconSearch, IconTrash, IconUser } from '@tabler/icons-react'
+import { notifySuccess } from '@/shared/ui/notify'
+import { IconArrowBackUp, IconCheck, IconFileInvoice, IconPackage, IconPackageExport, IconSearch, IconTrash, IconUser } from '@tabler/icons-react'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { MetricLabel } from '@/shared/ui/MetricCard'
-import { formatKopecks, save, useRegister, type Page, type Partner, type Ref } from './api'
+import { formatKopecks, read, save, useRegister, type Page, type Partner, type Ref } from './api'
 import {
   BarcodeScannerBar,
   computePriceDelta,
+  computeSaleMargin,
   fetchAccountingProductsByIds,
   formatPriceInput,
   incrementLineQuantity,
@@ -32,8 +36,15 @@ export type EditableDraft = {
   partner: Ref
   lines: LineInput[]
 }
-type Props = { kind: 'partner' | string; initial?: EditableDraft; provisional?: boolean; onClose: () => void; onSaved: () => void }
+export type DraftTemplate = {
+  org: string
+  store: string
+  partner: Ref
+  lines: LineInput[]
+}
+type Props = { kind: 'partner' | string; initial?: EditableDraft; template?: DraftTemplate; provisional?: boolean; onClose: () => void; onSaved: () => void }
 const option = (r: Ref) => ({ value: r.id, label: r.title })
+const qtyFmt = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 3 })
 
 // The register rounds each line to kopecks before adding up the invoice.
 function lineKopecks({ quantity, price }: LineInput) {
@@ -59,9 +70,11 @@ function initialPartnerRole(search: string): PartnerRoleOption {
   return 'other'
 }
 
-export function EditRegister({ kind, initial, provisional = false, onClose, onSaved }: Props) {
+export function EditRegister({ kind, initial, template, provisional = false, onClose, onSaved }: Props) {
   const navigate = useNavigate()
   const location = useLocation()
+  const { can } = usePermissions()
+  const canPostAccounting = can(PermissionKeys.Accounting.Post)
   const person = kind === 'partner'
   const outgoing = kind === 'out'
   const customerReturn = kind === 'customerReturn'
@@ -73,12 +86,12 @@ export function EditRegister({ kind, initial, provisional = false, onClose, onSa
   const [day, setDay] = useState(
     () => initial?.day ?? new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date()),
   )
-  const [org, setOrg] = useState<string | null>(initial?.org ?? null)
-  const [store, setStore] = useState<string | null>(initial?.store ?? null)
-  const [partner, setPartner] = useState<Ref | null>(initial?.partner ?? null)
-  const [term, setTerm] = useState(initial?.partner.title ?? '')
+  const [org, setOrg] = useState<string | null>(initial?.org ?? template?.org ?? null)
+  const [store, setStore] = useState<string | null>(initial?.store ?? template?.store ?? null)
+  const [partner, setPartner] = useState<Ref | null>(initial?.partner ?? template?.partner ?? null)
+  const [term, setTerm] = useState(initial?.partner.title ?? template?.partner.title ?? '')
   const [productTerm, setProductTerm] = useState('')
-  const [lines, setLines] = useState<LineInput[]>(initial?.lines ?? [])
+  const [lines, setLines] = useState<LineInput[]>(initial?.lines ?? template?.lines ?? [])
   const linesRef = useRef<LineInput[]>(lines)
   const [productMeta, setProductMeta] = useState<Record<string, ProductPriceMeta>>({})
   const [scanFlash, setScanFlash] = useState<{ productId: string; seq: number } | null>(null)
@@ -93,6 +106,7 @@ export function EditRegister({ kind, initial, provisional = false, onClose, onSa
   const total = amounts.reduce<bigint | null>((sum, value) => sum === null || value === null ? null : sum + value, 0n)
   const [opened, setOpened] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [busyAction, setBusyAction] = useState<'save' | 'post' | null>(null)
   const [error, setError] = useState('')
   const partners = useRegister<Page<Partner>>('partners?q=' + encodeURIComponent(term), !person)
   const refs = useRegister<{ organizations: Ref[]; stores: Ref[] }>('references', !person)
@@ -100,9 +114,13 @@ export function EditRegister({ kind, initial, provisional = false, onClose, onSa
   const stores = refs.data?.stores ?? []
   const effectiveOrg = org ?? (organizations.length === 1 ? organizations[0].id : null)
   const effectiveStore = store ?? (stores.length === 1 ? stores[0].id : null)
+  const stockScope = useMemo(
+    () => (outgoing && effectiveOrg && effectiveStore ? { orgId: effectiveOrg, storeId: effectiveStore } : undefined),
+    [outgoing, effectiveOrg, effectiveStore],
+  )
   const products = useApiQuery(
-    'register-products:' + productTerm,
-    () => searchAccountingProducts(productTerm),
+    `register-products:${productTerm}:${stockScope?.orgId ?? ''}:${stockScope?.storeId ?? ''}`,
+    () => searchAccountingProducts(productTerm, undefined, stockScope),
     { enabled: !person && productTerm.trim().length >= 2 },
   )
   const candidates = partners.data?.items.map(option) ?? []
@@ -112,25 +130,56 @@ export function EditRegister({ kind, initial, provisional = false, onClose, onSa
     linesRef.current = lines
   }, [lines])
 
-  const initialProductIdsKey = initial?.lines.map((l) => l.productId).join(',') ?? ''
+  const trackedProductIdsKey = useMemo(
+    () => Array.from(new Set(lines.map((l) => l.productId).filter(Boolean))).sort().join(','),
+    [lines],
+  )
 
   useEffect(() => {
-    if (person || kind !== 'in' || !initialProductIdsKey) return
+    if (person || !trackedProductIdsKey) return
+    if (kind !== 'in' && !outgoing) return
     const controller = new AbortController()
-    void fetchAccountingProductsByIds(initialProductIdsKey.split(','), controller.signal)
+    void fetchAccountingProductsByIds(trackedProductIdsKey.split(','), controller.signal, stockScope)
       .then((res) => {
         if (controller.signal.aborted || !res.response.ok || !res.data) return
         setProductMeta((prev) => {
           const next = { ...prev }
           for (const item of res.data!) {
-            next[item.id] = { lastPurchasePrice: item.lastPurchasePrice, retailPrice: item.retailPrice }
+            next[item.id] = {
+              lastPurchasePrice: item.lastPurchasePrice,
+              retailPrice: item.retailPrice,
+              warehouseStock: item.warehouseStock,
+              reservedStock: item.reservedStock,
+              unit: item.unit,
+            }
           }
           return next
         })
       })
       .catch(() => {})
     return () => controller.abort()
-  }, [person, kind, initialProductIdsKey])
+  }, [person, kind, outgoing, trackedProductIdsKey, stockScope])
+
+  const requestedByProduct = useMemo(() => {
+    const totals: Record<string, number> = {}
+    for (const line of lines) {
+      const q = Number(line.quantity)
+      if (Number.isFinite(q) && q > 0) {
+        totals[line.productId] = (totals[line.productId] ?? 0) + q
+      }
+    }
+    return totals
+  }, [lines])
+
+  const hasOutgoingShortage = useMemo(() => {
+    if (!outgoing || !stockScope) return false
+    return Object.entries(requestedByProduct).some(([productId, qty]) => {
+      const meta = productMeta[productId]
+      if (meta?.warehouseStock == null) return false
+      const free = meta.warehouseStock - (meta.reservedStock ?? 0)
+      return qty > free
+    })
+  }, [outgoing, stockScope, requestedByProduct, productMeta])
 
   function defaultPriceFor(product: AccountingProductLookup): string {
     return kind === 'in' ? formatPriceInput(product.lastPurchasePrice) : formatPriceInput(product.retailPrice)
@@ -139,7 +188,13 @@ export function EditRegister({ kind, initial, provisional = false, onClose, onSa
   function rememberMeta(product: AccountingProductLookup) {
     setProductMeta((prev) => ({
       ...prev,
-      [product.id]: { lastPurchasePrice: product.lastPurchasePrice, retailPrice: product.retailPrice },
+      [product.id]: {
+        lastPurchasePrice: product.lastPurchasePrice,
+        retailPrice: product.retailPrice,
+        warehouseStock: product.warehouseStock,
+        reservedStock: product.reservedStock,
+        unit: product.unit,
+      },
     }))
   }
 
@@ -176,14 +231,15 @@ export function EditRegister({ kind, initial, provisional = false, onClose, onSa
     setScanFlash((prev) => ({ productId: product.id, seq: (prev?.seq ?? 0) + 1 }))
     return { summary: `Додано: ${product.name} · 1 ${product.unit}` }
   }
-  async function submit(event: FormEvent) {
-    event.preventDefault()
+
+  async function saveEntry(andPost: boolean) {
     if (busy) return
     if (!person && (!partner || !effectiveOrg || !effectiveStore || !lines.length)) {
       setError('Виберіть контрагента, організацію, склад і товари.')
       return
     }
     setBusy(true)
+    setBusyAction(andPost ? 'post' : 'save')
     setError('')
     try {
       const body = person
@@ -191,7 +247,7 @@ export function EditRegister({ kind, initial, provisional = false, onClose, onSa
         : {
             id,
             partnerId: partner?.id,
-            number: title.trim() || (awaiting ? 'АКТ-' + id : ''),
+            number: title.trim() || (awaiting ? `АКТ-${day.replaceAll('-', '')}-${id.slice(0, 4).toUpperCase()}` : ''),
             awaitingSupplierInvoice: awaiting,
             kind,
             day,
@@ -210,6 +266,17 @@ export function EditRegister({ kind, initial, provisional = false, onClose, onSa
         setError(problemMessage(result.error, 'Запис не збережено. Перевірте поля.'))
         return
       }
+      if (andPost && outgoing) {
+        const ops = await read<{ revision: string }>('documents/' + id + '/operations')
+        if (ops.response.ok && ops.data?.revision) {
+          const posted = await save('documents/' + id + '/post', { revision: ops.data.revision, linkUnlinkedToShop: false })
+          if (posted.response.ok) {
+            notifySuccess('Видаткову накладну збережено й проведено.')
+          } else {
+            notifySuccess('Чернетку збережено. Перевірте залишки й проведіть у картці документа.')
+          }
+        }
+      }
       onSaved()
       if (!initial) {
         navigate(person ? '/finance/partners/' + id : '/finance/documents/' + id, {
@@ -220,7 +287,13 @@ export function EditRegister({ kind, initial, provisional = false, onClose, onSa
       setError('Не вдалося отримати відповідь сервера. Повторіть збереження.')
     } finally {
       setBusy(false)
+      setBusyAction(null)
     }
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    void saveEntry(false)
   }
   function updateLine(i: number, key: 'quantity' | 'price', value: string) {
     setLines((current) => current.map((item, index) => (index === i ? { ...item, [key]: value } : item)))
@@ -252,7 +325,27 @@ export function EditRegister({ kind, initial, provisional = false, onClose, onSa
         {!person && <div className="draft-total"><span>{customerReturn ? 'Сума повернення' : outgoing ? 'Сума відвантаження' : 'Сума накладної'}</span><strong>{formatKopecks(total)}</strong></div>}
         <Group gap="xs">
         <Button variant="default" onClick={() => setOpened(false)} disabled={busy}>Скасувати</Button>
-        <Button type="submit" form={'register-' + id} loading={busy}>{person ? 'Зберегти' : 'Зберегти чернетку'}</Button>
+        <Button type="submit" form={'register-' + id} variant={outgoing && canPostAccounting && !initial?.agreed ? 'default' : 'filled'} loading={busyAction === 'save'} disabled={busy && busyAction !== 'save'}>
+          {person ? 'Зберегти' : 'Зберегти чернетку'}
+        </Button>
+        {outgoing && canPostAccounting && !initial?.agreed && (
+          <Tooltip
+            disabled={!hasOutgoingShortage}
+            label="Є нестача на складі — збережіть чернетку, щоб оформити дропшипінг або оприбуткувати залишок"
+            multiline
+            maw={260}
+            withArrow
+          >
+            <Button
+              leftSection={<IconCheck size={15} />}
+              loading={busyAction === 'post'}
+              disabled={(busy && busyAction !== 'post') || hasOutgoingShortage || !partner || !effectiveOrg || !effectiveStore || !lines.length || total === null}
+              onClick={() => void saveEntry(true)}
+            >
+              Зберегти і провести
+            </Button>
+          </Tooltip>
+        )}
       </Group></>}
     >
       <form id={'register-' + id} onSubmit={submit}>
@@ -262,8 +355,14 @@ export function EditRegister({ kind, initial, provisional = false, onClose, onSa
             {kind === 'in' && <Checkbox label="Накладну постачальник надасть пізніше" checked={awaiting}
               onChange={e => setAwaiting(e.currentTarget.checked)} />}
             <TextInput
-              required={!awaiting}
-              placeholder={awaiting ? 'Автоматично, якщо залишити порожнім' : undefined}
+              required={!awaiting && !(outgoing && !initial)}
+              placeholder={
+                awaiting
+                  ? 'Автоматично, якщо залишити порожнім'
+                  : outgoing && !initial
+                    ? 'Автоматично (ВН-РРРР-XXXXXX), якщо залишити порожнім'
+                    : undefined
+              }
               label={person ? 'Назва контрагента' : customerReturn ? 'Номер документа повернення' : awaiting ? 'Номер акта приймання' : 'Номер накладної'}
               value={title}
               maxLength={person ? 300 : 80}
@@ -309,6 +408,7 @@ export function EditRegister({ kind, initial, provisional = false, onClose, onSa
                   <Select
                     searchable
                     required
+                    filter={({ options }) => options}
                     label={outgoing || customerReturn ? 'Покупець' : 'Постачальник'}
                     className="draft-partner"
                     disabled={initial?.agreed}
@@ -330,6 +430,7 @@ export function EditRegister({ kind, initial, provisional = false, onClose, onSa
                   />
                   <Select
                     required
+                    searchable
                     label={outgoing ? 'Склад відвантаження' : customerReturn ? 'Склад приймання' : 'Склад'}
                     placeholder="Оберіть склад"
                     data={stores.map(option)}
@@ -343,6 +444,7 @@ export function EditRegister({ kind, initial, provisional = false, onClose, onSa
               <header><h3><MetricLabel icon={IconPackage}>{customerReturn ? 'Повернені товари' : outgoing ? 'Товари до відвантаження' : 'Товари'}</MetricLabel></h3><span>{lines.length}</span></header>
               <BarcodeScannerBar
                 disabled={Boolean(initial?.agreed) || busy}
+                stockScope={stockScope}
                 onScanned={handleScannedProduct}
               />
               <Select
@@ -355,20 +457,37 @@ export function EditRegister({ kind, initial, provisional = false, onClose, onSa
                 value={null}
                 searchValue={productTerm}
                 onSearchChange={setProductTerm}
-                data={products.data?.map((p) => ({ value: p.id, label: p.name + ' · ' + p.sku })) ?? []}
+                data={products.data?.map((p) => {
+                  const base = p.name + ' · ' + p.sku
+                  if (!outgoing || p.warehouseStock == null) return { value: p.id, label: base }
+                  const free = Math.max(0, p.warehouseStock - (p.reservedStock ?? 0))
+                  return { value: p.id, label: `${base} · склад: ${qtyFmt.format(free)} ${p.unit}` }
+                }) ?? []}
                 onChange={(value, item) => {
                   if (value && item) {
                     const picked = products.data?.find((p) => p.id === value)
                     if (picked) rememberMeta(picked)
-                    setLines((l) => [
-                      ...l,
-                      {
-                        productId: value,
-                        title: item.label,
-                        price: picked ? defaultPriceFor(picked) : '',
-                        quantity: '1',
-                      },
-                    ])
+                    const cleanTitle = picked ? picked.name + ' · ' + picked.sku : item.label
+                    setLines((l) => {
+                      const existingIdx = l.findIndex((row) => row.productId === value)
+                      if (existingIdx >= 0) {
+                        return l.map((row, i) =>
+                          i === existingIdx
+                            ? { ...row, quantity: String(Math.round(((Number(row.quantity) || 0) + 1) * 1000) / 1000) }
+                            : row,
+                        )
+                      }
+                      return [
+                        ...l,
+                        {
+                          productId: value,
+                          title: cleanTitle,
+                          price: picked ? defaultPriceFor(picked) : '',
+                          quantity: '1',
+                        },
+                      ]
+                    })
+                    setScanFlash((prev) => ({ productId: value, seq: (prev?.seq ?? 0) + 1 }))
                     setProductTerm('')
                   }
                 }}
@@ -384,7 +503,15 @@ export function EditRegister({ kind, initial, provisional = false, onClose, onSa
                   const priceDelta =
                     kind === 'in'
                       ? computePriceDelta(line.price, meta?.lastPurchasePrice, meta?.retailPrice)
-                      : null
+                      : outgoing
+                        ? computeSaleMargin(line.price, meta?.lastPurchasePrice, meta?.retailPrice)
+                        : null
+                  const whQty = outgoing ? meta?.warehouseStock : undefined
+                  const reservedQty = outgoing ? (meta?.reservedStock ?? 0) : 0
+                  const freeQty = whQty != null ? whQty - reservedQty : null
+                  const requestedQty = requestedByProduct[line.productId] ?? 0
+                  const shortageQty = freeQty != null && requestedQty > freeQty ? requestedQty - freeQty : 0
+                  const unitLabel = meta?.unit ?? 'шт'
                   const flashMode =
                     scanFlash?.productId === line.productId
                       ? scanFlash.seq % 2 === 0
@@ -395,6 +522,13 @@ export function EditRegister({ kind, initial, provisional = false, onClose, onSa
                     <li key={index} data-scan-flash={flashMode}>
                       <div className="draft-product-name">
                         <strong>{line.title}</strong>
+                        {outgoing && whQty != null && (
+                          <Text size="xs" c={shortageQty > 0 ? 'red' : 'dimmed'}>
+                            На складі: {qtyFmt.format(whQty)} {unitLabel}
+                            {reservedQty > 0 ? ` (резерв: ${qtyFmt.format(reservedQty)}, вільно: ${qtyFmt.format(Math.max(0, freeQty ?? 0))})` : ''}
+                            {shortageQty > 0 ? ` · нестача ${qtyFmt.format(shortageQty)} ${unitLabel}` : ''}
+                          </Text>
+                        )}
                         {outgoing && supplierStockByProduct[line.productId]?.totalSupplierStock > 0 && (
                           <Text size="xs" c="teal">
                             У постачальників: +{supplierStockByProduct[line.productId].totalSupplierStock.toLocaleString('uk-UA')} (

@@ -1,7 +1,6 @@
 import {
   IconActivity,
   IconAdjustmentsHorizontal,
-  IconArchive,
   IconBell,
   IconBuilding,
   IconBuildingBank,
@@ -262,14 +261,6 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         icon: IconPlugConnected,
         badge: (summary) => summary.failedOperations,
         badgeTone: 'bad',
-      },
-      {
-        id: 'dntrade-archive',
-        label: 'Архів DNTrade',
-        path: '/system/dntrade-archive',
-        matchPaths: ['/system/dntrade-work-forms'],
-        permissionKey: PermissionKeys.DnTradeArchive.View,
-        icon: IconArchive,
       },
       { id: 'staff', label: 'Працівники', path: '/system/staff', permissionKey: PermissionKeys.Staff.ManageUsers, icon: IconUserCog },
       { id: 'roles', label: 'Ролі і права', path: '/system/roles', permissionKey: PermissionKeys.Staff.ManageRoles, icon: IconShieldLock },

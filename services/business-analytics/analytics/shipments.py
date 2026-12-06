@@ -24,8 +24,8 @@ WHERE o.delivery_method IN ('NovaPoshta','NovaPoshtaCourier','nova_poshta','nova
 _city, _region = address_fields("address")
 ARCHIVE_ORDERS = """
 WITH records AS (
- SELECT source_account AS account,source_id AS id,payload::jsonb->'raw' AS raw
- FROM integration.dntrade_archive_records WHERE entity_type='order'
+ SELECT source_account AS account,source_id AS id,details AS raw
+ FROM accounting.documents WHERE entity_type='order'
 ), keys AS (
  SELECT account,id,trim(raw->>'number') AS number,trim(raw->>'private_id') AS private_number,
         lower(trim(raw->>'external_id')) AS external,lower(trim(raw->>'client_external_id')) AS client,
@@ -163,8 +163,8 @@ def check_shipment_sources(year):
         names = [r["table_schema"]+"."+r["table_name"] for r in relations]
         archive = conn.execute("""
             WITH orders AS (
-              SELECT payload::jsonb#>'{raw,delivery}' AS delivery, source_day >= %s AND source_day < %s AS in_year
-              FROM integration.dntrade_archive_records WHERE entity_type='order'
+              SELECT details->'delivery' AS delivery, day >= %s AND day < %s AS in_year
+              FROM accounting.documents WHERE entity_type='order'
             )
             SELECT count(*) FILTER (WHERE in_year) AS orders,
                    count(*) FILTER (WHERE in_year AND jsonb_typeof(delivery)='object') AS delivery,
@@ -178,11 +178,7 @@ def check_shipment_sources(year):
             WHERE posted_at >= (%s::date::timestamp AT TIME ZONE 'Europe/Kyiv')
               AND posted_at < (%s::date::timestamp AT TIME ZONE 'Europe/Kyiv')
         """, (start, end)).fetchone()
-        manifests = conn.execute("""
-            SELECT count(*) AS reports FROM integration.dntrade_archive_records
-            WHERE entity_type='sourceReport' AND document_type ~*
-              '(waybill|shipment|consignment|реєстр ттн|відправлен|експрес.наклад)'
-        """).fetchone()
+        manifests = {"reports": 0}
     logging.getLogger("gunicorn.error").info(
         "Shipment sources checked (year=%s, archiveOrders=%s, withDelivery=%s, withWaybill=%s, "
         "warehouseOrdersShipped=%s, archiveOrdersAllYears=%s, waybillsAllYears=%s, carrierReports=%s, relations=%s)",

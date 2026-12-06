@@ -65,8 +65,6 @@ public static class ApiEndpoints
         console.MapConsolePaymentSettingsEndpoints();
         console.MapConsoleNotificationSettingsEndpoints();
         console.MapConsoleNavkoloSettingsEndpoints();
-        console.MapConsoleDnTradeArchiveEndpoints();
-        console.MapConsoleDnTradeWorkFormsEndpoints();
 
         api.MapAccountEndpoints();
         api.MapAccountOrderEndpoints();

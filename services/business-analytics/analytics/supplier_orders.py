@@ -6,23 +6,22 @@ from decimal import Decimal
 from .register import KYIV, identifier, number, unit_label
 
 
-# 17 is a supplier order; 18 is a customer order. Use the live archive body because
-# the accounting projection can retain its original body after an upstream correction.
+# 17 is a supplier order; 18 is a customer order. Read directly from accounting.documents.
 DOCUMENTS = """
 WITH orders AS MATERIALIZED (
-    SELECT source_id FROM integration.dntrade_archive_records
-    WHERE source_account='valko-dntrade' AND entity_type='invoice' AND document_type='order'
-      AND status='active' AND source_day<=%s
+    SELECT source_id FROM accounting.documents
+    WHERE source_account='valko-dntrade' AND entity_type='invoice' AND kind='order'
+      AND status='active' AND day<=%s
 ), candidates AS (
-    SELECT r.id, lower(r.source_id) AS ref, r.source_day AS day, r.document_type AS kind,
-           r.payload::jsonb->'raw' AS raw, r.organization_id, r.parent_source_id, d.parent_ref, d.parent_kind
-    FROM integration.dntrade_archive_records r LEFT JOIN accounting.documents d ON d.id=r.id
-    WHERE r.source_account='valko-dntrade' AND r.entity_type='invoice' AND r.document_type IN ('order','in')
-      AND r.status='active' AND r.source_day<=%s
+    SELECT d.id, lower(d.source_id) AS ref, d.day, d.kind,
+           d.details AS raw, d.organization_id, d.parent_ref, d.parent_kind
+    FROM accounting.documents d
+    WHERE d.source_account='valko-dntrade' AND d.entity_type='invoice' AND d.kind IN ('order','in')
+      AND d.status='active' AND d.day<=%s
 ), linked AS (
     SELECT c.*, lower(coalesce(nullif(raw#>>'{parent_document,external_id}',''),
         CASE WHEN jsonb_typeof(raw->'parent_document')='string' THEN raw->>'parent_document' END,
-        nullif(parent_source_id,''),parent_ref)) AS parent
+        nullif(parent_ref,''))) AS parent
     FROM candidates c
 )
 SELECT l.ref,l.id::text AS id,l.day,l.kind,l.parent,l.raw->>'number' AS number,
@@ -41,14 +40,8 @@ WHERE lower(coalesce(l.raw->>'status','active'))='active' AND coalesce(l.raw->>'
     AND coalesce(nullif(l.raw#>>'{parent_document,type}',''),l.parent_kind,'order') IN ('17','order')))
 """
 
-# The API invoice export may omit the planned delivery date shown in the supplier
-# register. Read the most recent archived register if one has been imported.
-REGISTER = """
-SELECT payload::jsonb#>'{raw,tables}' AS tables FROM integration.dntrade_archive_records
-WHERE source_account='valko-dntrade' AND entity_type='sourceReport' AND source_day<=%s
-  AND payload::jsonb#>>'{raw,sourceView}'='/invoices/order'
-ORDER BY source_day DESC, imported_at DESC, id DESC LIMIT 1
-"""
+# Legacy DNTrade archive register removed; supplier order ETA/stage is read from accounting.documents.
+REGISTER = "SELECT NULL::jsonb AS tables WHERE %s IS NULL AND false"
 
 def delivery_day(value):
     if not value:

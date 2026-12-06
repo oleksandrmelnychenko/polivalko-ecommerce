@@ -25,21 +25,10 @@ def turnover_ranking(products, period_net):
     return rows
 
 
-# Keep table order and strip cell styling before transferring the source report.
+# Archived DNTrade gross-profit reports have been retired; return unavailable cleanly.
 GROSS_REPORT = """
-WITH report AS (
-  SELECT source_account, payload::jsonb->'raw' AS raw
-  FROM integration.dntrade_archive_records
-  WHERE entity_type='financialReport' AND source_day<=%s AND payload::jsonb#>>'{raw,sourceView}'='/reports/grossprofit'
-    AND payload::jsonb#>>'{raw,scope,warehouses}'='Без фільтра складу'
-    AND payload::jsonb#>>'{raw,scope,organizations}'='Без фільтра організації'
-    AND payload::jsonb#>>'{raw,period,to}'<=%s
-  ORDER BY payload::jsonb#>>'{raw,period,to}' DESC, source_day DESC, id DESC LIMIT 1
-)
-SELECT source_account AS account, raw->'period' AS period,
-  (SELECT jsonb_agg(jsonb_build_array(r->>'section',jsonb_path_query_array(r,'$.cells[*].value')) ORDER BY n)
-   FROM jsonb_array_elements(raw#>'{tables,0}') WITH ORDINALITY t(r,n)) AS rows
-FROM report
+SELECT NULL::text AS account, NULL::jsonb AS period, NULL::jsonb AS rows
+WHERE %s IS NULL AND %s IS NULL AND false
 """
 HEADERS = ["Код", "Назва", "Од.вим.", "Кількість", "Закупка", "Продаж", "Прибуток", "% націнки"]
 

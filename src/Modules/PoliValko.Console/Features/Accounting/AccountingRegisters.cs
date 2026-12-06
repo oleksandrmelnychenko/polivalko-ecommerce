@@ -29,7 +29,8 @@ public sealed record PartnerCard(PartnerRow Partner, List<AgreementRow> Agreemen
 public sealed record ProductMovement(Guid DocumentId, int Position, DateOnly? Day, string? Number, string? EntityType,
     string? Kind,string? Status,string? Title,string? Sku,string? Store,string? Quantity,string? Price,string? Total,string? Currency);
 public sealed record AccountingProductLookupDto(Guid Id, string Name, string Sku, string? Barcode, string Unit,
-    decimal? RetailPrice, decimal? LastPurchasePrice, bool ExactMatch);
+    decimal? RetailPrice, decimal? LastPurchasePrice, bool ExactMatch,
+    decimal? WarehouseStock = null, decimal? ReservedStock = null);
 
 public static class AccountingRegisters
 {
@@ -129,7 +130,7 @@ public static class AccountingRegisters
     private static bool InvalidPage(int page, string? q) => page is < 1 or > 1_000_000 || q is { Length: > 160 };
 
     private static async Task<IResult> Products(PoliValkoDbContext db, string? search = null, string? q = null,
-        string? ids = null, CancellationToken ct = default)
+        string? ids = null, Guid? orgId = null, Guid? storeId = null, CancellationToken ct = default)
     {
         if (!string.IsNullOrWhiteSpace(ids))
         {
@@ -186,9 +187,15 @@ public static class AccountingRegisters
                          ORDER BY d.day DESC NULLS LAST, d.id DESC, l.position DESC
                          LIMIT 1)
                     ) AS last_purchase_price,
-                    false AS exact_match
+                    false AS exact_match,
+                    CASE WHEN {orgId}::uuid IS NOT NULL AND {storeId}::uuid IS NOT NULL THEN coalesce(ws.quantity, 0) END AS warehouse_stock,
+                    CASE WHEN {orgId}::uuid IS NOT NULL AND {storeId}::uuid IS NOT NULL THEN
+                        CASE WHEN ps.warehouse_org_id = {orgId}::uuid AND ps.warehouse_store_id = {storeId}::uuid THEN coalesce(ps.reserved_quantity, 0) ELSE 0 END
+                    END AS reserved_stock
                 FROM catalog.products p
                 LEFT JOIN catalog.product_prices pp ON pp.product_id = p.id
+                LEFT JOIN accounting.warehouse_stock ws ON ws.org_id = {orgId}::uuid AND ws.store_id = {storeId}::uuid AND ws.product_id = p.id
+                LEFT JOIN catalog.product_stock ps ON ps.product_id = p.id
                 WHERE p.id = ANY({idArray})
                 ORDER BY coalesce(nullif(p.display_name, ''), p.name), p.id
                 """).ToListAsync(ct);
@@ -276,9 +283,15 @@ public static class AccountingRegisters
                      ORDER BY d.day DESC NULLS LAST, d.id DESC, l.position DESC
                      LIMIT 1)
                 ) AS last_purchase_price,
-                (m.exact_barcode OR m.exact_sku) AS exact_match
+                (m.exact_barcode OR m.exact_sku) AS exact_match,
+                CASE WHEN {orgId}::uuid IS NOT NULL AND {storeId}::uuid IS NOT NULL THEN coalesce(ws.quantity, 0) END AS warehouse_stock,
+                CASE WHEN {orgId}::uuid IS NOT NULL AND {storeId}::uuid IS NOT NULL THEN
+                    CASE WHEN ps.warehouse_org_id = {orgId}::uuid AND ps.warehouse_store_id = {storeId}::uuid THEN coalesce(ps.reserved_quantity, 0) ELSE 0 END
+                END AS reserved_stock
             FROM matched m
             LEFT JOIN catalog.product_prices pp ON pp.product_id = m.id
+            LEFT JOIN accounting.warehouse_stock ws ON ws.org_id = {orgId}::uuid AND ws.store_id = {storeId}::uuid AND ws.product_id = m.id
+            LEFT JOIN catalog.product_stock ps ON ps.product_id = m.id
             ORDER BY
                 m.exact_barcode DESC,
                 m.exact_sku DESC,

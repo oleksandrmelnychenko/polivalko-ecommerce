@@ -118,19 +118,23 @@ def production():
 
 
 def archived_rows(conn, query, params):
-    # Page on the (source_day, id) index inside the caller's repeatable-read
+    # Page on the (day, id) index inside the caller's repeatable-read
     # transaction. Each statement releases its execution memory before the next.
     after = ()
     limit = 128
     while True:
-        seek = " AND (r.source_day, r.id) > (%s::date, %s::uuid)" if after else ""
-        batch = conn.execute(query + seek + " ORDER BY r.source_day, r.id LIMIT %s",
+        seek = " AND (r.day, r.id) > (%s::date, %s::uuid)" if after else ""
+        batch = conn.execute(query + seek + " ORDER BY r.day, r.id LIMIT %s",
                              (*params, *after, limit)).fetchall()
         for row in batch:
-            envelope = json.loads(row.pop("payload"), parse_float=Decimal)
-            envelope = envelope if isinstance(envelope, dict) else {}
-            raw = envelope.get("raw")
-            raw = raw if isinstance(raw, dict) else {}
+            payload = row.pop("payload")
+            if isinstance(payload, str):
+                payload = json.loads(payload, parse_float=Decimal)
+            payload = payload if isinstance(payload, dict) else {}
+            if "raw" in payload and isinstance(payload["raw"], dict):
+                envelope, raw = payload, payload["raw"]
+            else:
+                envelope, raw = {}, payload
             yield dict(row, code=envelope.get("providerTypeCode"), requested=envelope.get("requestedStatus"),
                        raw_status=raw.get("status"), raw_kind=raw.get("type"), external=raw.get("external_id"),
                        client=raw.get("client_external_id"), raw_currency=raw.get("currency_iso"),
@@ -158,19 +162,17 @@ FROM catalog.products p LEFT JOIN catalog.categories c ON c.id=p.category_id
 REFERENCES = (
     "SELECT id::text, source_account AS account, kind, source_id AS ref, title FROM accounting.references"
 )
-# Use the live archive for imports. Its accounting projection is insert-triggered
-# and may still contain the old body after a source correction or deletion.
-# The day of a document is the date written in it (source_day). DNTrade marks the shop's own clock
-# time as UTC: receipts stamped 14:46Z were already in this archive at 13:05 UTC. Reading the stamp
-# as an instant would move a document entered after nine in the evening to the next day.
+# Read imported documents directly from accounting.documents.
+# The day of a document is the date written in it. DNTrade marks the shop's own clock
+# time as UTC: reading the stamp as an instant would move late-evening documents to the next day.
 ARCHIVE_SQL = """
-SELECT id::text, source_account AS account, source_id AS ref, entity_type AS entity,
-       source_day AS day, document_type AS kind, status, currency, total, store_ids, organization_id AS org,
-       parent_source_id AS parent, payload
-FROM integration.dntrade_archive_records r
-WHERE r.entity_type IN ('invoice','receipt','customerReturn','order') AND DAY_FILTER
+SELECT r.id::text, r.source_account AS account, r.source_id AS ref, r.entity_type AS entity,
+       r.day AS day, r.kind AS kind, r.status, r.currency, r.total, r.store_ids, r.organization_id AS org,
+       r.parent_ref AS parent, r.details AS payload
+FROM accounting.documents r
+WHERE r.native_partner_id IS NULL AND r.entity_type IN ('invoice','receipt','customerReturn','order') AND DAY_FILTER
 """
-ARCHIVE = ARCHIVE_SQL.replace("DAY_FILTER", "r.source_day <= %s")
+ARCHIVE = ARCHIVE_SQL.replace("DAY_FILTER", "r.day <= %s")
 NATIVE = """
 SELECT id::text, source_account AS account,source_id AS ref,entity_type AS entity,day,kind,status,currency,total,
        native_org_id::text AS org, ARRAY[native_store_id::text] AS store_ids, number, details->'products' AS products

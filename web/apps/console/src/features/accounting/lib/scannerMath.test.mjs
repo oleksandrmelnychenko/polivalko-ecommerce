@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { computePriceDelta, formatPriceInput, incrementLineQuantity } from './scannerMath.ts'
+import { computePriceDelta, computeSaleMargin, formatPriceInput, incrementLineQuantity } from './scannerMath.ts'
 
 test('incrementLineQuantity handles integers, decimals, empty strings, and caps cleanly', () => {
   assert.equal(incrementLineQuantity(''), '1')
@@ -46,4 +46,31 @@ test('computePriceDelta formats warm increase and green decrease badges with mar
   assert.equal(down.label, '−5%')
   assert.match(down.tooltip, /100,00 грн/)
   assert.doesNotMatch(down.tooltip, /Роздріб/)
+})
+
+test('computeSaleMargin warns on zero price, below-cost sales, and shows margin otherwise', () => {
+  const zero = computeSaleMargin('0', 100, 150)
+  assert.ok(zero)
+  assert.equal(zero.tone, 'danger')
+  assert.equal(zero.label, '0,00 грн')
+
+  const below = computeSaleMargin('80', 100, 150)
+  assert.ok(below)
+  assert.equal(below.tone, 'danger')
+  assert.equal(below.label, '−20% від закуп.')
+  assert.match(below.tooltip, /Збиток: 20,00 грн/)
+
+  const thin = computeSaleMargin('102', 100, 150)
+  assert.ok(thin)
+  assert.equal(thin.tone, 'increase')
+  assert.equal(thin.label, 'Маржа 2%')
+
+  const healthy = computeSaleMargin('200', 100, 220)
+  assert.ok(healthy)
+  assert.equal(healthy.tone, 'ok')
+  assert.equal(healthy.label, 'Маржа 50%')
+  assert.match(healthy.tooltip, /\+100,00 грн/)
+
+  assert.equal(computeSaleMargin('', 100, 150), null)
+  assert.equal(computeSaleMargin('150', null, 150), null)
 })

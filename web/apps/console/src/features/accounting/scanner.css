@@ -86,10 +86,17 @@
   box-shadow: inset 0 0 0 1px #ffd8a8;
 }
 
-.price-delta-badge[data-tone='decrease'] {
+.price-delta-badge[data-tone='decrease'],
+.price-delta-badge[data-tone='ok'] {
   background: #e7f5ed;
   color: #1f6039;
   box-shadow: inset 0 0 0 1px #b2f2bb;
+}
+
+.price-delta-badge[data-tone='danger'] {
+  background: #fff0f0;
+  color: #c92a2a;
+  box-shadow: inset 0 0 0 1px #ffc9c9;
 }
 
 @keyframes scan-row-flash-a {

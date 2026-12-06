@@ -1,7 +1,7 @@
 export type PriceDeltaInfo = {
   pct: number
   label: string
-  tone: 'increase' | 'decrease'
+  tone: 'increase' | 'decrease' | 'danger' | 'ok'
   tooltip: string
 }
 
@@ -47,4 +47,57 @@ export function computePriceDelta(
   }
 
   return { pct, label, tone, tooltip }
+}
+
+export function computeSaleMargin(
+  enteredPriceStr: string,
+  lastPurchasePrice: number | null | undefined,
+  retailPrice: number | null | undefined,
+): PriceDeltaInfo | null {
+  const trimmed = enteredPriceStr.trim()
+  if (!trimmed) return null
+  const entered = Number(trimmed.replace(',', '.'))
+  if (!Number.isFinite(entered) || entered < 0) return null
+
+  if (entered === 0) {
+    return {
+      pct: -100,
+      label: '0,00 грн',
+      tone: 'danger',
+      tooltip: 'Ціна продажу дорівнює нулю. Перевірте рядок перед проведенням.',
+    }
+  }
+
+  if (lastPurchasePrice == null || !Number.isFinite(lastPurchasePrice) || lastPurchasePrice <= 0) return null
+
+  const profit = entered - lastPurchasePrice
+  const marginPct = (profit / entered) * 100
+  const markupPct = (profit / lastPurchasePrice) * 100
+
+  if (profit < 0) {
+    const absMarkup = Math.abs(markupPct)
+    const formattedPct = absMarkup < 10 ? absMarkup.toFixed(1).replace(/\.0$/, '') : String(Math.round(absMarkup))
+    let tooltip = `Нижче останньої закупівлі (${formatUah(lastPurchasePrice)} грн). Збиток: ${formatUah(Math.abs(profit))} грн/од.`
+    if (retailPrice != null && Number.isFinite(retailPrice) && retailPrice > 0) {
+      tooltip += ` · Роздріб: ${formatUah(retailPrice)} грн`
+    }
+    return {
+      pct: markupPct,
+      label: `−${formattedPct}% від закуп.`,
+      tone: 'danger',
+      tooltip,
+    }
+  }
+
+  const formattedMargin = marginPct < 10 ? marginPct.toFixed(1).replace(/\.0$/, '') : String(Math.round(marginPct))
+  let tooltip = `Остання закупівля: ${formatUah(lastPurchasePrice)} грн · Прибуток: +${formatUah(profit)} грн/од. (націнка ${markupPct.toFixed(1)}%)`
+  if (retailPrice != null && Number.isFinite(retailPrice) && retailPrice > 0) {
+    tooltip += ` · Роздріб: ${formatUah(retailPrice)} грн`
+  }
+  return {
+    pct: marginPct,
+    label: `Маржа ${formattedMargin}%`,
+    tone: marginPct < 5 ? 'increase' : 'ok',
+    tooltip,
+  }
 }
