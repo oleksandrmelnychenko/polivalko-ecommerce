@@ -11,7 +11,15 @@ import { KyivClock } from './KyivClock'
 import { ConsoleAccountMenu } from './ConsoleAccountMenu'
 import { ConsoleMobileNav } from './ConsoleMobileNav'
 
-export function ConsoleHeader({ dashboard }: { dashboard: boolean }) {
+export function ConsoleHeader({
+  dashboard,
+  isPos = false,
+  cashierOnly = false,
+}: {
+  dashboard: boolean
+  isPos?: boolean
+  cashierOnly?: boolean
+}) {
   const [menuOpened, menu] = useDisclosure(false)
   const { canAny } = usePermissions()
   const canSwitchFiscalRegisters = canAny([PermissionKeys.Settings.SwitchFiscalRegisters, PermissionKeys.Settings.ManagePayments])
@@ -20,19 +28,28 @@ export function ConsoleHeader({ dashboard }: { dashboard: boolean }) {
     <AppShell.Header className="console-header">
       <div className="console-header-main">
         <div className="console-header-brand">
-          <Burger className="console-burger" opened={menuOpened} onClick={menu.toggle} size="sm" aria-label="Відкрити меню розділів" />
+          {!cashierOnly ? (
+            <Burger
+              className={isPos ? 'console-burger console-burger-always' : 'console-burger'}
+              opened={menuOpened}
+              onClick={menu.toggle}
+              size="sm"
+              aria-label="Відкрити меню розділів"
+            />
+          ) : null}
           <ConsoleBrand />
+          {isPos ? <span className="console-pos-pill">Каса</span> : null}
         </div>
         <KyivClock />
         <ConsoleAccountMenu />
         {dashboard && <PageHeaderActionsSlot className="console-period-slot" />}
         <div className="console-header-tools">
-          <SearchButton />
+          {!cashierOnly ? <SearchButton /> : null}
           {canSwitchFiscalRegisters ? <FiscalRegistersControl /> : null}
-          <Can permission={PermissionKeys.Catalog.ManageCollections}><StorefrontModeControl /></Can>
+          {!cashierOnly ? <Can permission={PermissionKeys.Catalog.ManageCollections}><StorefrontModeControl /></Can> : null}
         </div>
       </div>
-      <ConsoleMobileNav opened={menuOpened} onClose={menu.close} />
+      {!cashierOnly ? <ConsoleMobileNav opened={menuOpened} onClose={menu.close} /> : null}
     </AppShell.Header>
   )
 }

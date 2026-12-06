@@ -39,7 +39,7 @@ public sealed class InventoryReviewTests(ApiFactory api)
         async Task Import(params object[] items)
         {
             var body=string.Join("\n",items.Select(o=>JsonSerializer.Serialize(o)));
-            (await admin.PostAsync("/api/v1/console/dntrade-archive/import?sourceAccount=valko-dntrade",new StringContent(body,Encoding.UTF8,"application/x-ndjson"),Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+            await api.SeedDnTradeArchiveAsync("valko-dntrade", body, Ct);
         }
         await Import(new{schemaVersion=1,source="dntrade",entityType="store",sourceId=store,raw=new{title=source}},Part(1,(codes[0],"2",2,0)));
         async Task<string> Url(int n)=>Root+"/inventory-reports/"+(await admin.ReadAsync<List<InventoryReport>>(Root+"/inventory-reports")).Single(r=>r.SourceId==source+"-part-"+n).Id;
@@ -68,7 +68,7 @@ public sealed class InventoryReviewTests(ApiFactory api)
         var storeRecord=new{schemaVersion=1,source="dntrade",entityType="store",sourceId=source,raw=new{title=source}};
         var orgRecord=new{schemaVersion=1,source="dntrade",entityType="invoice",sourceId=source,documentType="in",organizationId=source,raw=new{organization=new{title=source}}};
         var body=string.Join("\n",new object[]{report,storeRecord,orgRecord}.Select(o=>JsonSerializer.Serialize(o)));
-        (await admin.PostAsync("/api/v1/console/dntrade-archive/import?sourceAccount=valko-dntrade",new StringContent(body,Encoding.UTF8,"application/x-ndjson"),Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        await api.SeedDnTradeArchiveAsync("valko-dntrade", body, Ct);
         var snapshot=(await admin.ReadAsync<List<InventoryReport>>(Root+"/inventory-reports")).Single(r=>r.SourceId==source);
         snapshot.Rows.ShouldBe(2);
         var refs=await admin.ReadAsync<References>(Root+"/references");

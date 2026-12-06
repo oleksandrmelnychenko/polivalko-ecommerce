@@ -31,8 +31,7 @@ public sealed class InactiveInventoryProductsTests(ApiFactory api)
         object Snapshot(string suffix, object raw) => new {schemaVersion=1,source="dntrade",entityType="inventorySnapshot",
             sourceId=store+suffix,sourceDate="2026-11-20",raw};
         var body = string.Join("\n", new[]{Snapshot("cut",cutoff),Snapshot("inactive",supplement)}.Select(o => JsonSerializer.Serialize(o)));
-        (await staff.PostAsync("/api/v1/console/dntrade-archive/import?sourceAccount=valko-dntrade",
-            new StringContent(body,Encoding.UTF8,"application/x-ndjson"),ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        await api.SeedDnTradeArchiveAsync("valko-dntrade", body, ct);
         await api.WithDbAsync(db => db.Database.ExecuteSqlRawAsync("""
             INSERT INTO catalog.categories(id,slug,name,sort_order,is_visible)
             VALUES(gen_random_uuid(),'dntrade-uncategorized','Без категорії',0,false) ON CONFLICT DO NOTHING

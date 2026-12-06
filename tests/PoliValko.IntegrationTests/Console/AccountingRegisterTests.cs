@@ -27,9 +27,7 @@ public sealed class AccountingRegisterTests(ApiFactory api)
             {"schemaVersion":1,"source":"dntrade","entityType":"customerReturn","sourceId":"return-customer","documentType":"back","sourceDate":"2026-04-07","raw":{"number":"register-return-customer"}}
             {"schemaVersion":1,"source":"dntrade","entityType":"invoice","sourceId":"return-supplier","documentType":"back_from_provider","sourceDate":"2026-04-07","raw":{"number":"register-return-supplier"}}
             """;
-        var import = await admin.PostAsync("/api/v1/console/dntrade-archive/import?sourceAccount=" + account,
-            new StringContent(source, Encoding.UTF8, "application/x-ndjson"), Ct);
-        import.StatusCode.ShouldBe(HttpStatusCode.OK);
+        await api.SeedDnTradeArchiveAsync(account, source, Ct);
         var docs = await admin.ReadAsync<RegisterPage<DocumentRow>>(Root + "/documents?register=in&q=register-137");
         var invoice = docs.Items.Single(x => x.SourceAccount == account);
         var returns = await admin.ReadAsync<RegisterPage<DocumentRow>>(Root + "/documents?register=customerReturn&q=register-return&from=2026-04-01&to=2026-04-30");
@@ -125,8 +123,7 @@ public sealed class AccountingRegisterTests(ApiFactory api)
             raw=new { number="names-1",organization=new { title="Org "+account },partner=new { external_id="p1",title=" Іван (Шашлики)" } } };
         var body = string.Join("\n",new[]{report,Partner("p1"," Іван (Шашлики)"),Partner("p2","Петро"),Partner("p3","Петро"),invoice}
             .Select(x=>System.Text.Json.JsonSerializer.Serialize(x)));
-        (await admin.PostAsync("/api/v1/console/dntrade-archive/import?sourceAccount="+account,
-            new StringContent(body,Encoding.UTF8,"application/x-ndjson"),Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        await api.SeedDnTradeArchiveAsync(account, body, Ct);
         var partner = (await admin.ReadAsync<RegisterPage<PartnerRow>>(Root+"/partners?q=шашлики")).Items.Single(p=>p.SourceAccount==account);
 
         var rename = new PartnerNameChange(partner.Id,"Іван","Шашлики",partner.Title,null);
@@ -203,8 +200,7 @@ public sealed class AccountingRegisterTests(ApiFactory api)
             sourceDate="2026-11-20",organizationId="org-merge",raw=new { number=id,organization=new { title="Org "+account },partner=new { external_id=partner } } };
         var body = string.Join("\n",new[]{report,Partner("m1","ТОВ \"Тест\""),Partner("m2","ТОВ Тест"),Invoice("inv-1","m1"),Invoice("inv-2","m2")}
             .Select(x=>System.Text.Json.JsonSerializer.Serialize(x)));
-        (await admin.PostAsync("/api/v1/console/dntrade-archive/import?sourceAccount="+account,
-            new StringContent(body,Encoding.UTF8,"application/x-ndjson"),Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        await api.SeedDnTradeArchiveAsync(account, body, Ct);
         var cards = (await admin.ReadAsync<RegisterPage<PartnerRow>>(Root+"/partners?q=тест")).Items
             .Where(p=>p.SourceAccount==account).OrderBy(p=>p.SourceId).ToList();
         var (main,duplicate) = (cards[0].Id,cards[1].Id);
@@ -279,8 +275,7 @@ public sealed class AccountingRegisterTests(ApiFactory api)
         var orgInvoice=new {schemaVersion=1,source="dntrade",entityType="invoice",sourceId="orgdoc",documentType="in",organizationId="org-settle",raw=new { organization=new {title="Org "+account}}};
         var store=new {schemaVersion=1,source="dntrade",entityType="store",sourceId="store",raw=new {title="Store "+account}};
         var body = string.Join("\n",new object[]{report,secondReport,partner,orgInvoice,store}.Select(x=>System.Text.Json.JsonSerializer.Serialize(x)));
-        (await admin.PostAsync("/api/v1/console/dntrade-archive/import?sourceAccount="+account,
-            new StringContent(body,Encoding.UTF8,"application/x-ndjson"),Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        await api.SeedDnTradeArchiveAsync(account, body, Ct);
         var list = await admin.ReadAsync<List<BalanceReport>>(Root+"/balance-reports");
         var reportId = list.Single(r=>r.SourceAccount==account && r.SourceId==report.sourceId).Id;
         var url = Root+"/balance-reports/"+reportId;

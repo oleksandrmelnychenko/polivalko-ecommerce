@@ -24,15 +24,18 @@ import {
   IconExternalLink,
   IconFileInvoice,
   IconHistory,
+  IconLayoutGrid,
+  IconLink,
   IconMinus,
   IconPackage,
   IconPlus,
   IconPrinter,
-  IconReceipt,
   IconRefresh,
   IconShoppingBag,
   IconShoppingCart,
   IconTrash,
+  IconVolume,
+  IconVolumeOff,
   IconX,
 } from '@tabler/icons-react'
 import QRCode from 'qrcode'
@@ -52,9 +55,12 @@ import { TableChip } from '@/shared/ui/TableChip'
 import { notifyError, notifySuccess } from '@/shared/ui/notify'
 import {
   FISCAL_REGISTERS_CHANGED_EVENT,
+  bindPosProductBarcode,
   closePosShift,
   createPosReturn,
   createPosSale,
+  getPosCatalog,
+  getPosCategories,
   getPosContext,
   getPosPickupOrder,
   getPosShift,
@@ -62,6 +68,7 @@ import {
   openPosShift,
   retryPosFiscalize,
   retryPosReturnFiscalize,
+  type PosCategory,
   type PosFiscalReceipt,
   type PosLookupItem,
   type PosPickupOrder,
@@ -73,6 +80,11 @@ import {
   type PosSaleResult,
   type PosShiftStatus,
 } from './posApi'
+import { parseBarcodeScan } from './barcodeScanner'
+import { playScanError, playScanSuccess } from './posSound'
+import { PosCatalogGrid } from './PosCatalogGrid'
+import { PosCategoriesSidebar } from './PosCategoriesSidebar'
+import { useBarcodeScanner, useSearchInputScanner } from './useBarcodeScanner'
 import './pos.css'
 
 type PaymentMode = 'cash' | 'card' | 'mixed'
@@ -438,6 +450,7 @@ export function PosPage() {
     can(PermissionKeys.Accounting.Post) &&
     can(PermissionKeys.Accounting.Pay)
   const canManageShift = can(PermissionKeys.Accounting.Pay)
+  const canBindBarcode = can(PermissionKeys.Catalog.EditProducts)
 
   const [searchParams, setSearchParams] = useSearchParams()
   const orderIdParam = searchParams.get('orderId')?.trim() || ''
@@ -500,6 +513,74 @@ export function PosPage() {
   const [completedReturn, setCompletedReturn] = useState<PosReturnResult | null>(null)
   const [retryingReturnFiscal, setRetryingReturnFiscal] = useState(false)
 
+  // Cashier catalog & categories state
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null)
+  const [inStockOnly, setInStockOnly] = useState(false)
+  const [centerTab, setCenterTab] = useState<'catalog' | 'recent'>('catalog')
+  const [catalogItems, setCatalogItems] = useState<PosLookupItem[]>([])
+  const [catalogTotal, setCatalogTotal] = useState(0)
+  const [catalogPage, setCatalogPage] = useState(1)
+  const [catalogLoading, setCatalogLoading] = useState(true)
+  const [catalogLoadingMore, setCatalogLoadingMore] = useState(false)
+  const [catalogRefreshNonce, setCatalogRefreshNonce] = useState(0)
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true
+    try {
+      return window.localStorage.getItem('polivalko.pos.sound') !== 'off'
+    } catch {
+      return true
+    }
+  })
+  const [scanFeedback, setScanFeedback] = useState<{
+    id: number
+    tone: 'ok' | 'err'
+    text: string
+    code: string
+  } | null>(null)
+  const scanFeedbackTimerRef = useRef<number | null>(null)
+  const [unmatchedBarcode, setUnmatchedBarcode] = useState<{ code: string; formatTag: string } | null>(null)
+  const [bindModalOpen, setBindModalOpen] = useState(false)
+  const [bindQuery, setBindQuery] = useState('')
+  const [bindResults, setBindResults] = useState<PosLookupItem[]>([])
+  const [bindLoading, setBindLoading] = useState(false)
+  const [bindBusyId, setBindBusyId] = useState<string | null>(null)
+  const [bindError, setBindError] = useState('')
+
+  const showScanFeedback = useCallback((tone: 'ok' | 'err', text: string, code: string) => {
+    setScanFeedback({ id: Date.now(), tone, text, code })
+    if (scanFeedbackTimerRef.current !== null) {
+      window.clearTimeout(scanFeedbackTimerRef.current)
+    }
+    scanFeedbackTimerRef.current = window.setTimeout(() => {
+      setScanFeedback(null)
+      scanFeedbackTimerRef.current = null
+    }, 3400)
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (scanFeedbackTimerRef.current !== null) {
+        window.clearTimeout(scanFeedbackTimerRef.current)
+      }
+    }
+  }, [])
+
+  const toggleSound = useCallback(() => {
+    setSoundEnabled((prev) => {
+      const next = !prev
+      try {
+        window.localStorage.setItem('polivalko.pos.sound', next ? 'on' : 'off')
+      } catch {
+        // Ignore storage restrictions.
+      }
+      if (next) playScanSuccess()
+      return next
+    })
+  }, [])
+
+  const categoriesQuery = useApiQuery('pos:categories', () => getPosCategories())
+  const categories = useMemo<PosCategory[]>(() => categoriesQuery.data ?? [], [categoriesQuery.data])
+
   const scannerRef = useRef<HTMLInputElement>(null)
   const scannerWrapRef = useRef<HTMLDivElement>(null)
 
@@ -533,6 +614,109 @@ export function PosPage() {
   }, [selectableRegisters, selectedRegisterId])
 
   const effectiveStoreId = selectedStoreId ?? context?.defaultStoreId ?? context?.stores[0]?.id ?? null
+
+  const refreshPosData = useCallback(() => {
+    reloadContext()
+    setCatalogRefreshNonce((n) => n + 1)
+  }, [reloadContext])
+
+  const categoryPath = useMemo<PosCategory[]>(() => {
+    if (!selectedCategoryId) return []
+    const byId = new Map(categories.map((c) => [c.id, c]))
+    const path: PosCategory[] = []
+    let cur: string | null = selectedCategoryId
+    let guard = 0
+    while (cur && guard < 16) {
+      const node = byId.get(cur)
+      if (!node) break
+      path.unshift(node)
+      cur = node.parentId
+      guard++
+    }
+    return path
+  }, [categories, selectedCategoryId])
+
+  const cartQtyByProductId = useMemo<Record<string, number>>(() => {
+    const map: Record<string, number> = {}
+    for (const item of cart) {
+      map[item.productId] = roundQty((map[item.productId] ?? 0) + item.quantity)
+    }
+    return map
+  }, [cart])
+
+  // Load visual product catalog for selected category / search / warehouse.
+  useEffect(() => {
+    if (contextQuery.status !== 'ready') return
+    const controller = new AbortController()
+    const trimmed = query.trim()
+    const timer = window.setTimeout(async () => {
+      setCatalogLoading(true)
+      try {
+        const res = await getPosCatalog(
+          {
+            categoryId: selectedCategoryId,
+            q: trimmed || undefined,
+            storeId: effectiveStoreId,
+            orgId: effectiveRegister?.orgId ?? null,
+            inStockOnly,
+            page: 1,
+            pageSize: 36,
+          },
+          controller.signal,
+        )
+        if (!controller.signal.aborted && res.data) {
+          setCatalogItems(res.data.items)
+          setCatalogTotal(res.data.total)
+          setCatalogPage(1)
+        }
+      } catch {
+        // Ignore aborted catalog requests.
+      } finally {
+        if (!controller.signal.aborted) setCatalogLoading(false)
+      }
+    }, trimmed ? 160 : 0)
+
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [
+    contextQuery.status,
+    selectedCategoryId,
+    query,
+    effectiveStoreId,
+    effectiveRegister?.orgId,
+    inStockOnly,
+    catalogRefreshNonce,
+  ])
+
+  const handleLoadMoreCatalog = async () => {
+    if (catalogLoadingMore || catalogItems.length >= catalogTotal) return
+    setCatalogLoadingMore(true)
+    try {
+      const nextPage = catalogPage + 1
+      const res = await getPosCatalog({
+        categoryId: selectedCategoryId,
+        q: query.trim() || undefined,
+        storeId: effectiveStoreId,
+        orgId: effectiveRegister?.orgId ?? null,
+        inStockOnly,
+        page: nextPage,
+        pageSize: 36,
+      })
+      if (res.data) {
+        setCatalogItems((prev) => {
+          const seen = new Set(prev.map((x) => x.id))
+          const fresh = res.data!.items.filter((x) => !seen.has(x.id))
+          return [...prev, ...fresh]
+        })
+        setCatalogTotal(res.data.total)
+        setCatalogPage(nextPage)
+      }
+    } finally {
+      setCatalogLoadingMore(false)
+    }
+  }
 
   // Fetch Checkbox shift status whenever selected register changes.
   const activeShiftRegisterId = effectiveRegister?.enabled ? effectiveRegister.id : null
@@ -746,72 +930,231 @@ export function PosPage() {
     }
   }, [query, effectiveStoreId, effectiveRegister?.orgId])
 
-  const addItemToCart = useCallback((item: PosLookupItem) => {
-    setSubmitError('')
-    setCart((prev) => {
-      const idx = prev.findIndex((c) => c.productId === item.id)
-      if (idx >= 0) {
-        const next = [...prev]
-        next[idx] = { ...next[idx], quantity: roundQty(next[idx].quantity + 1), stock: item.stock }
-        return next
+  const addItemToCart = useCallback(
+    (item: PosLookupItem, options?: { keepSearch?: boolean; quantity?: number }) => {
+      const addQty = options?.quantity && Number.isFinite(options.quantity) && options.quantity > 0 ? roundQty(options.quantity) : 1
+      setSubmitError('')
+      setCart((prev) => {
+        const idx = prev.findIndex((c) => c.productId === item.id)
+        if (idx >= 0) {
+          const next = [...prev]
+          next[idx] = { ...next[idx], quantity: roundQty(next[idx].quantity + addQty), stock: item.stock }
+          return next
+        }
+        return [
+          ...prev,
+          {
+            productId: item.id,
+            name: item.name,
+            sku: item.sku,
+            barcode: item.barcode,
+            unit: item.unit || 'шт',
+            price: item.price,
+            quantity: addQty,
+            stock: item.stock,
+            imageUrl: item.imageUrl,
+          },
+        ]
+      })
+      if (!options?.keepSearch) {
+        setQuery('')
+        setLookupResults([])
+        scannerRef.current?.focus()
       }
-      return [
-        ...prev,
-        {
-          productId: item.id,
-          name: item.name,
-          sku: item.sku,
-          barcode: item.barcode,
-          unit: item.unit || 'шт',
-          price: item.price,
-          quantity: 1,
-          stock: item.stock,
-          imageUrl: item.imageUrl,
-        },
-      ]
-    })
+      setLookupOpen(false)
+    },
+    [],
+  )
+
+  const resolveBarcodeMatch = useCallback(
+    async (rawCode: string, fromHardwareScanner: boolean) => {
+      const parsed = parseBarcodeScan(rawCode)
+      if (!parsed.code) return
+
+      const displayCode = parsed.code
+      const formatTag = parsed.format !== 'SKU' ? `${parsed.format} · ` : ''
+
+      // Clear glued stale prefix like "газоно611698159668" immediately so the next scan starts clean.
+      if (parsed.rescuedFromPrefix) {
+        setQuery('')
+        setLookupResults([])
+        setLookupOpen(false)
+      }
+
+      if (!fromHardwareScanner && !parsed.rescuedFromPrefix) {
+        const exactLocal = lookupResults.find((item) => item.exactMatch)
+        if (exactLocal) {
+          addItemToCart(exactLocal)
+          if (soundEnabled) playScanSuccess()
+          showScanFeedback('ok', `+1 ${exactLocal.name}`, `${formatTag}${exactLocal.barcode ?? exactLocal.sku}`)
+          return
+        }
+      }
+
+      setLookupLoading(true)
+      try {
+        // Backend PosSearchParser handles UPC-A/EAN-13 leading-zero variants, GS1, layout flip, compact SKU, and stems.
+        let res = await lookupPosProducts(displayCode, effectiveStoreId, effectiveRegister?.orgId ?? null)
+        let items = res.data ?? []
+        let matchedQty = 1
+
+        // Fallback for weighted EAN-13 scale labels (20..29): look up by PLU and apply parsed weight.
+        if (items.length === 0 && parsed.format === 'SCALE' && parsed.scalePlu) {
+          res = await lookupPosProducts(parsed.scalePlu, effectiveStoreId, effectiveRegister?.orgId ?? null)
+          items = res.data ?? []
+          if (items.length > 0 && parsed.scaleWeightKg && parsed.scaleWeightKg > 0) {
+            matchedQty = parsed.scaleWeightKg
+          }
+        }
+
+        const qtyBadge = matchedQty === 1 ? '+1' : `+${formatQty(matchedQty)}`
+
+        const exact = items.find((item) => item.exactMatch)
+        if (exact) {
+          setUnmatchedBarcode(null)
+          addItemToCart(exact, { keepSearch: fromHardwareScanner && !parsed.rescuedFromPrefix, quantity: matchedQty })
+          if (soundEnabled) playScanSuccess()
+          showScanFeedback('ok', `${qtyBadge} ${exact.name}`, `${formatTag}${exact.barcode ?? exact.sku}`)
+          return
+        }
+        if (items.length === 1) {
+          setUnmatchedBarcode(null)
+          addItemToCart(items[0], { keepSearch: fromHardwareScanner && !parsed.rescuedFromPrefix, quantity: matchedQty })
+          if (soundEnabled) playScanSuccess()
+          showScanFeedback('ok', `${qtyBadge} ${items[0].name}`, `${formatTag}${items[0].barcode ?? items[0].sku}`)
+          return
+        }
+        if (!fromHardwareScanner && items.length > 0 && lookupOpen && highlightedIdx < items.length) {
+          const chosen = items[highlightedIdx]
+          setUnmatchedBarcode(null)
+          addItemToCart(chosen)
+          if (soundEnabled) playScanSuccess()
+          showScanFeedback('ok', `+1 ${chosen.name}`, `${formatTag}${chosen.barcode ?? chosen.sku}`)
+          return
+        }
+
+        if (fromHardwareScanner && items.length > 1) {
+          setUnmatchedBarcode(null)
+          setQuery(displayCode)
+          setCenterTab('catalog')
+          setLookupResults(items)
+          setHighlightedIdx(0)
+          setLookupOpen(true)
+          scannerRef.current?.focus()
+          if (soundEnabled) playScanError()
+          showScanFeedback('err', `Знайдено кілька товарів (${items.length}) — оберіть зі списку`, `${formatTag}${displayCode}`)
+          return
+        }
+
+        setLookupResults(items)
+        setLookupOpen(items.length > 0)
+        if (items.length === 0) {
+          const looksBindable = parsed.format !== 'SKU' || /^\d{6,15}$/.test(displayCode)
+          setUnmatchedBarcode(looksBindable ? { code: displayCode, formatTag } : null)
+          if (soundEnabled) playScanError()
+          showScanFeedback('err', `Товар за кодом «${displayCode}» не знайдено`, `${formatTag}${displayCode}`)
+          notifyError(`Товар за кодом «${displayCode}» не знайдено.`)
+        }
+      } finally {
+        setLookupLoading(false)
+      }
+    },
+    [
+      addItemToCart,
+      effectiveRegister?.orgId,
+      effectiveStoreId,
+      highlightedIdx,
+      lookupOpen,
+      lookupResults,
+      showScanFeedback,
+      soundEnabled,
+    ],
+  )
+
+  const handleScannerEnter = () => resolveBarcodeMatch(query, false)
+
+  const handleHardwareBarcodeScan = useCallback(
+    (code: string) => {
+      void resolveBarcodeMatch(code, true)
+    },
+    [resolveBarcodeMatch],
+  )
+
+  const clearScannerInputForBurst = useCallback(() => {
     setQuery('')
     setLookupResults([])
     setLookupOpen(false)
-    scannerRef.current?.focus()
   }, [])
 
-  const handleScannerEnter = async () => {
-    const trimmed = query.trim()
-    if (!trimmed) return
+  const { handleInputKeyDown: handleScannerInputBurstKeyDown } = useSearchInputScanner({
+    onHardwareScan: handleHardwareBarcodeScan,
+    onStripBurstFromInput: clearScannerInputForBurst,
+  })
 
-    const exactLocal = lookupResults.find((item) => item.exactMatch)
-    if (exactLocal) {
-      addItemToCart(exactLocal)
-      return
-    }
+  useBarcodeScanner({
+    enabled: contextQuery.status === 'ready' && !completedSale && !returnTarget && !completedReturn && !bindModalOpen,
+    onScan: handleHardwareBarcodeScan,
+  })
 
-    setLookupLoading(true)
-    try {
-      const res = await lookupPosProducts(trimmed, effectiveStoreId, effectiveRegister?.orgId ?? null)
-      const items = res.data ?? []
-      const exact = items.find((item) => item.exactMatch)
-      if (exact) {
-        addItemToCart(exact)
-        return
+  // Debounced product search inside the quick barcode-binding modal.
+  useEffect(() => {
+    if (!bindModalOpen) return
+    const trimmed = bindQuery.trim()
+    if (trimmed.length < 2) return
+
+    const controller = new AbortController()
+    const timer = window.setTimeout(async () => {
+      setBindLoading(true)
+      try {
+        const res = await lookupPosProducts(trimmed, effectiveStoreId, effectiveRegister?.orgId ?? null, controller.signal)
+        if (!controller.signal.aborted && res.data) {
+          setBindResults(res.data)
+        }
+      } catch {
+        // Ignore aborted requests.
+      } finally {
+        if (!controller.signal.aborted) setBindLoading(false)
       }
-      if (items.length === 1) {
-        addItemToCart(items[0])
-        return
-      }
-      if (items.length > 0 && lookupOpen && highlightedIdx < items.length) {
-        addItemToCart(items[highlightedIdx])
-        return
-      }
-      setLookupResults(items)
-      setLookupOpen(true)
-      if (items.length === 0) {
-        notifyError(`Товар за запитом «${trimmed}» не знайдено.`)
-      }
-    } finally {
-      setLookupLoading(false)
+    }, 150)
+
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
     }
-  }
+  }, [bindModalOpen, bindQuery, effectiveRegister?.orgId, effectiveStoreId])
+
+  const openBindBarcodeModal = useCallback(() => {
+    setBindQuery('')
+    setBindResults([])
+    setBindError('')
+    setBindModalOpen(true)
+  }, [])
+
+  const handleBindBarcodeToProduct = useCallback(
+    async (item: PosLookupItem) => {
+      if (!unmatchedBarcode || bindBusyId) return
+      setBindBusyId(item.id)
+      setBindError('')
+      try {
+        const res = await withCsrf((headers) => bindPosProductBarcode(headers, item.id, unmatchedBarcode.code))
+        if (!res.data) {
+          setBindError(problemMessage(res.error, 'Не вдалося прив’язати штрихкод до товару.'))
+          return
+        }
+        const boundCode = res.data.barcode
+        addItemToCart({ ...item, barcode: boundCode })
+        if (soundEnabled) playScanSuccess()
+        showScanFeedback('ok', `Прив’язано й додано: ${item.name}`, `${unmatchedBarcode.formatTag}${boundCode}`)
+        notifySuccess(`Штрихкод ${boundCode} прив’язано до товару «${item.name}».`)
+        setUnmatchedBarcode(null)
+        setBindModalOpen(false)
+        setCatalogRefreshNonce((n) => n + 1)
+      } finally {
+        setBindBusyId(null)
+      }
+    },
+    [addItemToCart, bindBusyId, showScanFeedback, soundEnabled, unmatchedBarcode],
+  )
 
   const updateCartQty = (productId: string, nextQty: number) => {
     if (!Number.isFinite(nextQty) || nextQty <= 0) return
@@ -924,7 +1267,7 @@ export function PosPage() {
 
       const sale = result.data
       setCompletedSale({ result: sale, changeDue: paymentMode === 'cash' ? Math.max(0, changeDue) : 0 })
-      reloadContext()
+      refreshPosData()
       if (sale.fiscalReceipt?.fiscalCode) {
         notifySuccess(`Продаж ${sale.number} проведено · Чек ${sale.fiscalReceipt.fiscalCode}`)
       } else if (sale.fiscalError) {
@@ -956,7 +1299,7 @@ export function PosPage() {
     pickupOrder?.number,
     paymentMode,
     changeDue,
-    reloadContext,
+    refreshPosData,
     refreshShift,
   ])
 
@@ -1156,7 +1499,7 @@ export function PosPage() {
       const ret = res.data
       setReturnTarget(null)
       setCompletedReturn(ret)
-      reloadContext()
+      refreshPosData()
       if (ret.fiscalReceipt?.fiscalCode) {
         notifySuccess(`Повернення ${ret.number} проведено · Чек ${ret.fiscalReceipt.fiscalCode}`)
       } else if (ret.fiscalError) {
@@ -1369,8 +1712,19 @@ export function PosPage() {
         <PageState kind={contextQuery.status === 'ready' ? 'empty' : contextQuery.status} onRetry={reloadContext} />
       ) : (
         <div className="pos-workspace">
-          {/* Left column: Pickup Banner + Scanner + Cart + Recent Sales */}
-          <div className="pos-left-col">
+          {/* Left column: Product Categories Tree */}
+          <PosCategoriesSidebar
+            categories={categories}
+            loading={categoriesQuery.status === 'loading'}
+            selectedCategoryId={selectedCategoryId}
+            onSelectCategory={(nextId) => {
+              setSelectedCategoryId(nextId)
+              setCenterTab('catalog')
+            }}
+          />
+
+          {/* Center column: Pickup Banner + Scanner/Search + Visual Product Grid / Recent Sales */}
+          <div className="pos-center-col">
             {pickupLoading && orderIdParam ? (
               <Alert color="blue" variant="light" p="xs">
                 <Text size="xs">Завантаження замовлення #{orderIdParam} для самовивозу…</Text>
@@ -1418,265 +1772,216 @@ export function PosPage() {
               </div>
             ) : null}
 
-            <section className="pos-card">
-              <div className="pos-card-head">
-                <h2 className="pos-card-title">
-                  <IconBarcode size={18} />
-                  Сканер штрихкоду / пошук товару
-                </h2>
-                <Text size="xs" c="dimmed">
-                  Скануйте штрихкод або введіть назву / артикул і натисніть Enter
-                </Text>
+            <section className="pos-card pos-search-strip">
+              <div className="pos-search-strip-row">
+                <div className="pos-scanner-box" ref={scannerWrapRef}>
+                  <TextInput
+                    ref={scannerRef}
+                    size="sm"
+                    placeholder="Скануйте штрихкод (працює завжди) або введіть назву / артикул…"
+                    leftSection={<IconBarcode size={17} />}
+                    rightSection={
+                      query ? (
+                        <ActionIcon
+                          variant="subtle"
+                          color="gray"
+                          size="sm"
+                          aria-label="Очистити пошук"
+                          onClick={() => {
+                            setQuery('')
+                            setLookupResults([])
+                            setLookupOpen(false)
+                            scannerRef.current?.focus()
+                          }}
+                        >
+                          ×
+                        </ActionIcon>
+                      ) : null
+                    }
+                    value={query}
+                    onChange={(e) => {
+                      const next = e.currentTarget.value
+                      setQuery(next)
+                      setCenterTab('catalog')
+                      if (!next.trim()) {
+                        setLookupResults([])
+                        setLookupOpen(false)
+                        setLookupLoading(false)
+                      }
+                    }}
+                    onFocus={() => {
+                      if (lookupResults.length > 0) setLookupOpen(true)
+                    }}
+                    onKeyDown={(e) => {
+                      if (handleScannerInputBurstKeyDown(e)) return
+                      if (e.key === 'ArrowDown' && lookupOpen && lookupResults.length > 0) {
+                        e.preventDefault()
+                        setHighlightedIdx((prev) => (prev + 1) % lookupResults.length)
+                      } else if (e.key === 'ArrowUp' && lookupOpen && lookupResults.length > 0) {
+                        e.preventDefault()
+                        setHighlightedIdx((prev) => (prev - 1 + lookupResults.length) % lookupResults.length)
+                      } else if (e.key === 'Escape') {
+                        setLookupOpen(false)
+                      } else if (e.key === 'Enter') {
+                        e.preventDefault()
+                        void handleScannerEnter()
+                      }
+                    }}
+                  />
+
+                  {lookupOpen && (lookupLoading || lookupResults.length > 0) ? (
+                    <div className="pos-lookup-dropdown" role="listbox" aria-label="Результати пошуку товарів">
+                      {lookupLoading && lookupResults.length === 0 ? (
+                        <Text size="xs" c="dimmed" p="sm">
+                          Пошук товарів…
+                        </Text>
+                      ) : (
+                        lookupResults.map((item, idx) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            role="option"
+                            aria-selected={idx === highlightedIdx}
+                            data-active={idx === highlightedIdx}
+                            className="pos-lookup-row"
+                            onMouseEnter={() => setHighlightedIdx(idx)}
+                            onClick={() => addItemToCart(item)}
+                          >
+                            {item.imageUrl ? (
+                              <img src={item.imageUrl} alt="" className="pos-lookup-thumb" />
+                            ) : (
+                              <div className="pos-lookup-thumb">
+                                <IconPackage size={18} />
+                              </div>
+                            )}
+                            <div style={{ minWidth: 0 }}>
+                              <div className="pos-lookup-name">{item.name}</div>
+                              <div className="pos-lookup-meta">
+                                <span>Арт: {item.sku}</span>
+                                {item.barcode ? <span>ШК: {item.barcode}</span> : null}
+                              </div>
+                            </div>
+                            <div className="pos-lookup-right">
+                              <div className="pos-lookup-price">{formatMoney(item.price)} ₴</div>
+                              <div className="pos-lookup-stock" data-empty={item.stock <= 0}>
+                                Залишок: {formatQty(item.stock)} {item.unit}
+                              </div>
+                            </div>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  ) : null}
+                </div>
+
+                <Tooltip
+                  label={
+                    soundEnabled
+                      ? 'Звук сканера увімкнено (натисніть, щоб вимкнути)'
+                      : 'Звук сканера вимкнено (натисніть, щоб увімкнути)'
+                  }
+                >
+                  <ActionIcon
+                    size="md"
+                    variant="subtle"
+                    color={soundEnabled ? 'green' : 'gray'}
+                    aria-label={soundEnabled ? 'Вимкнути звук сканера' : 'Увімкнути звук сканера'}
+                    onClick={toggleSound}
+                  >
+                    {soundEnabled ? <IconVolume size={17} /> : <IconVolumeOff size={17} />}
+                  </ActionIcon>
+                </Tooltip>
+
+                <SegmentedControl
+                  size="xs"
+                  value={centerTab}
+                  onChange={(value) => setCenterTab(value as 'catalog' | 'recent')}
+                  data={[
+                    {
+                      value: 'catalog',
+                      label: (
+                        <Group gap={5} wrap="nowrap">
+                          <IconLayoutGrid size={14} />
+                          <span>Товари</span>
+                        </Group>
+                      ),
+                    },
+                    {
+                      value: 'recent',
+                      label: (
+                        <Group gap={5} wrap="nowrap">
+                          <IconHistory size={14} />
+                          <span>Чеки ({recentSales.length})</span>
+                        </Group>
+                      ),
+                    },
+                  ]}
+                />
               </div>
 
-              <div className="pos-scanner-box" ref={scannerWrapRef}>
-                <TextInput
-                  ref={scannerRef}
-                  size="md"
-                  placeholder="Штрихкод, артикул або назва товару…"
-                  leftSection={<IconBarcode size={18} />}
-                  rightSection={
-                    query ? (
+              {scanFeedback ? (
+                <div
+                  key={scanFeedback.id}
+                  className="pos-scan-feedback"
+                  data-tone={scanFeedback.tone}
+                  role="status"
+                  aria-live="polite"
+                >
+                  <span className="pos-scan-feedback-dot" aria-hidden="true" />
+                  <span className="pos-scan-feedback-text">{scanFeedback.text}</span>
+                  <span className="pos-scan-feedback-code">{scanFeedback.code}</span>
+                </div>
+              ) : null}
+
+              {unmatchedBarcode && canBindBarcode ? (
+                <Alert color="orange" variant="light" py={8} px="sm" mt={6}>
+                  <Group justify="space-between" align="center" gap="xs" wrap="wrap">
+                    <Text size="xs">
+                      Штрихкод <b>{unmatchedBarcode.code}</b> не знайдено в базі — його можна одразу прив’язати до товару.
+                    </Text>
+                    <Group gap={6}>
+                      <Button
+                        size="compact-xs"
+                        variant="filled"
+                        leftSection={<IconLink size={13} />}
+                        onClick={openBindBarcodeModal}
+                      >
+                        Прив’язати до товару
+                      </Button>
                       <ActionIcon
+                        size="sm"
                         variant="subtle"
                         color="gray"
-                        size="sm"
-                        aria-label="Очистити пошук"
-                        onClick={() => {
-                          setQuery('')
-                          setLookupResults([])
-                          setLookupOpen(false)
-                          scannerRef.current?.focus()
-                        }}
+                        aria-label="Сховати підказку"
+                        onClick={() => setUnmatchedBarcode(null)}
                       >
-                        ×
+                        <IconX size={14} />
                       </ActionIcon>
-                    ) : null
-                  }
-                  value={query}
-                  onChange={(e) => {
-                    const next = e.currentTarget.value
-                    setQuery(next)
-                    if (!next.trim()) {
-                      setLookupResults([])
-                      setLookupOpen(false)
-                      setLookupLoading(false)
-                    }
-                  }}
-                  onFocus={() => {
-                    if (lookupResults.length > 0) setLookupOpen(true)
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'ArrowDown' && lookupOpen && lookupResults.length > 0) {
-                      e.preventDefault()
-                      setHighlightedIdx((prev) => (prev + 1) % lookupResults.length)
-                    } else if (e.key === 'ArrowUp' && lookupOpen && lookupResults.length > 0) {
-                      e.preventDefault()
-                      setHighlightedIdx((prev) => (prev - 1 + lookupResults.length) % lookupResults.length)
-                    } else if (e.key === 'Escape') {
-                      setLookupOpen(false)
-                    } else if (e.key === 'Enter') {
-                      e.preventDefault()
-                      void handleScannerEnter()
-                    }
-                  }}
+                    </Group>
+                  </Group>
+                </Alert>
+              ) : null}
+            </section>
+
+            {centerTab === 'catalog' ? (
+              <section className="pos-card pos-catalog-card">
+                <PosCatalogGrid
+                  items={catalogItems}
+                  total={catalogTotal}
+                  loading={catalogLoading}
+                  loadingMore={catalogLoadingMore}
+                  hasMore={catalogItems.length < catalogTotal}
+                  inStockOnly={inStockOnly}
+                  onToggleInStockOnly={() => setInStockOnly((v) => !v)}
+                  categoryPath={categoryPath}
+                  onSelectCategory={setSelectedCategoryId}
+                  searchQuery={query}
+                  cartQtyByProductId={cartQtyByProductId}
+                  onAddProduct={(item) => addItemToCart(item, { keepSearch: true })}
+                  onLoadMore={() => void handleLoadMoreCatalog()}
                 />
-
-                {lookupOpen && (lookupLoading || lookupResults.length > 0) ? (
-                  <div className="pos-lookup-dropdown" role="listbox" aria-label="Результати пошуку товарів">
-                    {lookupLoading && lookupResults.length === 0 ? (
-                      <Text size="xs" c="dimmed" p="sm">
-                        Пошук товарів…
-                      </Text>
-                    ) : (
-                      lookupResults.map((item, idx) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          role="option"
-                          aria-selected={idx === highlightedIdx}
-                          data-active={idx === highlightedIdx}
-                          className="pos-lookup-row"
-                          onMouseEnter={() => setHighlightedIdx(idx)}
-                          onClick={() => addItemToCart(item)}
-                        >
-                          {item.imageUrl ? (
-                            <img src={item.imageUrl} alt="" className="pos-lookup-thumb" />
-                          ) : (
-                            <div className="pos-lookup-thumb">
-                              <IconPackage size={18} />
-                            </div>
-                          )}
-                          <div style={{ minWidth: 0 }}>
-                            <div className="pos-lookup-name">{item.name}</div>
-                            <div className="pos-lookup-meta">
-                              <span>Арт: {item.sku}</span>
-                              {item.barcode ? <span>ШК: {item.barcode}</span> : null}
-                            </div>
-                          </div>
-                          <div className="pos-lookup-right">
-                            <div className="pos-lookup-price">{formatMoney(item.price)} ₴</div>
-                            <div className="pos-lookup-stock" data-empty={item.stock <= 0}>
-                              Залишок: {formatQty(item.stock)} {item.unit}
-                            </div>
-                          </div>
-                        </button>
-                      ))
-                    )}
-                  </div>
-                ) : null}
-              </div>
-            </section>
-
-            <section className="pos-card">
-              <div className="pos-card-head">
-                <h2 className="pos-card-title">
-                  <IconShoppingCart size={18} />
-                  Кошик ({cart.length})
-                </h2>
-                {cart.length > 0 ? (
-                  <Button
-                    size="compact-xs"
-                    variant="subtle"
-                    color="red"
-                    leftSection={<IconTrash size={14} />}
-                    onClick={() => {
-                      setCart([])
-                      setDiscountPercent(0)
-                      setCashTendered('')
-                      setMixedCash(0)
-                      setSaleId(newOperationId())
-                      setSubmitError('')
-                      clearPickupOrder(false)
-                      scannerRef.current?.focus()
-                    }}
-                  >
-                    Очистити
-                  </Button>
-                ) : null}
-              </div>
-
-              {cart.length === 0 ? (
-                <div className="pos-cart-empty">
-                  <IconBarcode size={36} stroke={1.4} />
-                  <strong>Кошик порожній</strong>
-                  <Text size="sm" c="dimmed" mt={4}>
-                    Відскануйте штрихкод товару або оберіть його через пошук вище.
-                  </Text>
-                </div>
-              ) : (
-                <>
-                  <div className="pos-cart-list">
-                    {cart.map((item) => {
-                      const netPrice = discountedUnitPrice(item.price, normalizedDiscount)
-                      const lineTotal = computeLineTotal(item.quantity, netPrice)
-                      const exceedsStock = item.quantity > item.stock
-                      return (
-                        <div key={item.productId} className="pos-cart-row">
-                          <div style={{ minWidth: 0 }}>
-                            <div className="pos-cart-item-title">{item.name}</div>
-                            <div className="pos-cart-item-sub">
-                              Арт: {item.sku}
-                              {item.barcode ? ` · ШК: ${item.barcode}` : ''}
-                              {' · '}
-                              <span className={exceedsStock ? 'pos-cart-item-warn' : undefined}>
-                                Залишок: {formatQty(item.stock)} {item.unit}
-                              </span>
-                              {normalizedDiscount > 0 ? ` · Зі знижкою: ${formatMoney(netPrice)} ₴` : ''}
-                            </div>
-                          </div>
-
-                          <div className="pos-qty-stepper">
-                            <ActionIcon
-                              size="sm"
-                              variant="default"
-                              aria-label={`Зменшити кількість ${item.name}`}
-                              onClick={() =>
-                                item.quantity <= 1
-                                  ? removeCartItem(item.productId)
-                                  : updateCartQty(item.productId, roundQty(item.quantity - 1))
-                              }
-                            >
-                              <IconMinus size={13} />
-                            </ActionIcon>
-                            <NumberInput
-                              size="xs"
-                              hideControls
-                              min={0.001}
-                              decimalScale={3}
-                              value={item.quantity}
-                              onChange={(val) => {
-                                if (typeof val === 'number') updateCartQty(item.productId, val)
-                              }}
-                              className="pos-qty-input"
-                              aria-label={`Кількість ${item.name}`}
-                            />
-                            <ActionIcon
-                              size="sm"
-                              variant="default"
-                              aria-label={`Збільшити кількість ${item.name}`}
-                              onClick={() => updateCartQty(item.productId, roundQty(item.quantity + 1))}
-                            >
-                              <IconPlus size={13} />
-                            </ActionIcon>
-                          </div>
-
-                          <NumberInput
-                            size="xs"
-                            hideControls
-                            min={0.01}
-                            decimalScale={2}
-                            fixedDecimalScale
-                            suffix=" ₴"
-                            value={item.price}
-                            onChange={(val) => {
-                              if (typeof val === 'number') updateCartPrice(item.productId, val)
-                            }}
-                            className="pos-price-input"
-                            aria-label={`Ціна ${item.name}`}
-                          />
-
-                          <div className="pos-line-sum">{formatMoney(lineTotal)} ₴</div>
-
-                          <ActionIcon
-                            size="sm"
-                            variant="subtle"
-                            color="red"
-                            aria-label={`Прибрати ${item.name}`}
-                            onClick={() => removeCartItem(item.productId)}
-                          >
-                            <IconTrash size={15} />
-                          </ActionIcon>
-                        </div>
-                      )
-                    })}
-                  </div>
-
-                  <div className="pos-cart-footer">
-                    <div>
-                      <div className="pos-cart-total-label">Разом до сплати</div>
-                      <Text size="xs" c="dimmed">
-                        Позицій: {cart.length} · Покупець:{' '}
-                        {pickupOrder ? `${pickupOrder.customerName} (#${pickupOrder.number})` : context.walkInPartnerTitle}
-                      </Text>
-                      {discountAmount > 0 ? (
-                        <div className="pos-discount-saving">
-                          Знижка {normalizedDiscount}%: −{formatMoney(discountAmount)} ₴
-                        </div>
-                      ) : null}
-                    </div>
-                    <div style={{ textAlign: 'right' }}>
-                      {discountAmount > 0 ? (
-                        <span className="pos-subtotal-strike">{formatMoney(subtotal)} ₴</span>
-                      ) : null}
-                      <span className="pos-cart-total-value">{formatMoney(grandTotal)} ₴</span>
-                    </div>
-                  </div>
-                </>
-              )}
-            </section>
-
-            {/* Recent POS Sales & Returns */}
+              </section>
+            ) : (
             <section className="pos-card">
               <div className="pos-card-head">
                 <h2 className="pos-card-title">
@@ -1689,7 +1994,7 @@ export function PosPage() {
                     variant="subtle"
                     color="gray"
                     aria-label="Оновити останні продажі"
-                    onClick={() => reloadContext()}
+                    onClick={() => refreshPosData()}
                   >
                     <IconRefresh size={14} />
                   </ActionIcon>
@@ -1878,124 +2183,156 @@ export function PosPage() {
                 </div>
               )}
             </section>
+            )}
           </div>
 
-          {/* Right column: Active PRRO + Shift + Discount + Payment */}
+          {/* Right column: Cart + Discount + Payment (PRRO switch lives in Header) */}
           <div className="pos-right-col">
-            <section className="pos-card">
-              <div className="pos-card-head">
+            {/* Cart in Right Checkout Column */}
+            <section className="pos-card pos-cart-card">
+              <div className="pos-card-head pos-card-head-tight">
                 <h2 className="pos-card-title">
-                  <IconReceipt size={18} />
-                  Активний ПРРО (Checkbox)
+                  <IconShoppingCart size={16} />
+                  Чек ({cart.length})
                 </h2>
-                {effectiveRegister ? (
-                  <TableChip
-                    dot
-                    tone={activeRegisters.some((r) => r.id === effectiveRegister.id) ? 'success' : 'warning'}
-                    value={activeRegisters.some((r) => r.id === effectiveRegister.id) ? 'Активний' : 'Резерв'}
-                  />
-                ) : (
-                  <TableChip tone="neutral" value="Не обрано" />
-                )}
+                {cart.length > 0 ? (
+                  <Button
+                    size="compact-xs"
+                    variant="subtle"
+                    color="red"
+                    leftSection={<IconTrash size={13} />}
+                    onClick={() => {
+                      setCart([])
+                      setDiscountPercent(0)
+                      setCashTendered('')
+                      setMixedCash(0)
+                      setSaleId(newOperationId())
+                      setSubmitError('')
+                      clearPickupOrder(false)
+                      scannerRef.current?.focus()
+                    }}
+                  >
+                    Очистити
+                  </Button>
+                ) : null}
               </div>
 
-              {selectableRegisters.length === 0 ? (
-                <Alert color="yellow" variant="light" p="xs">
-                  <Text size="xs">
-                    Немає активного ПРРО. Увімкніть потрібний ФОП у перемикачі ПРРО у верхній панелі або зніміть прапорець фіскального чека.
+              {cart.length === 0 ? (
+                <div className="pos-cart-empty pos-cart-empty-compact">
+                  <IconShoppingCart size={24} stroke={1.5} />
+                  <Text size="xs" c="dimmed" mt={4}>
+                    Натисніть на товар у вітрині або відскануйте штрихкод
                   </Text>
-                </Alert>
+                </div>
               ) : (
                 <>
-                  {selectableRegisters.length > 1 ? (
-                    <SegmentedControl
-                      fullWidth
-                      size="xs"
-                      value={effectiveRegister?.id ?? ''}
-                      onChange={(value) => setSelectedRegisterId(value)}
-                      data={selectableRegisters.map((r) => ({
-                        value: r.id,
-                        label: r.label,
-                      }))}
-                    />
-                  ) : null}
-
-                  {effectiveRegister ? (
-                    <>
-                      <div className="pos-prro-meta">
-                        <div className="pos-prro-meta-item">
-                          <span>ФОП / Організація</span>
-                          <strong title={effectiveRegister.organization ?? 'Не прив’язано'}>
-                            {effectiveRegister.organization ?? 'Не прив’язано'}
-                          </strong>
-                        </div>
-                        <div className="pos-prro-meta-item">
-                          <span>Фіскальний номер</span>
-                          <strong>{effectiveRegister.fiscalNumber ?? '—'}</strong>
-                        </div>
-                        <div className="pos-prro-meta-item">
-                          <span>Готівкова каса</span>
-                          <strong title={effectiveRegister.cashAccountTitle ?? 'Не налаштовано'}>
-                            {effectiveRegister.cashAccountTitle ?? 'Не налаштовано'}
-                          </strong>
-                        </div>
-                        <div className="pos-prro-meta-item">
-                          <span>Рахунок (картка)</span>
-                          <strong title={effectiveRegister.bankAccountTitle ?? 'Не налаштовано'}>
-                            {effectiveRegister.bankAccountTitle ?? 'Не налаштовано'}
-                          </strong>
-                        </div>
-                      </div>
-
-                      <div className="pos-shift-bar">
-                        <Group gap={6}>
-                          <TableChip dot tone={shiftBadge.tone} value={shiftLoading ? 'Перевірка…' : shiftBadge.text} />
-                          <Tooltip label="Оновити стан зміни">
+                  <div className="pos-cart-list pos-cart-list-scroll">
+                    {cart.map((item) => {
+                      const netPrice = discountedUnitPrice(item.price, normalizedDiscount)
+                      const lineTotal = computeLineTotal(item.quantity, netPrice)
+                      const exceedsStock = item.quantity > item.stock
+                      return (
+                        <div key={item.productId} className="pos-cart-row pos-cart-row-compact">
+                          <div className="pos-cart-compact-top">
+                            <div style={{ minWidth: 0 }}>
+                              <div className="pos-cart-item-title">{item.name}</div>
+                              <div className="pos-cart-item-sub">
+                                {item.sku}
+                                {' · '}
+                                <span className={exceedsStock ? 'pos-cart-item-warn' : undefined}>
+                                  Зал: {formatQty(item.stock)} {item.unit}
+                                </span>
+                                {normalizedDiscount > 0 ? ` · −${normalizedDiscount}%` : ''}
+                              </div>
+                            </div>
                             <ActionIcon
-                              size="sm"
+                              size="xs"
                               variant="subtle"
-                              color="gray"
-                              loading={shiftLoading}
-                              aria-label="Оновити стан зміни"
-                              onClick={() => refreshShift()}
+                              color="red"
+                              aria-label={`Прибрати ${item.name}`}
+                              onClick={() => removeCartItem(item.productId)}
                             >
-                              <IconRefresh size={14} />
+                              <IconTrash size={14} />
                             </ActionIcon>
-                          </Tooltip>
-                        </Group>
+                          </div>
 
-                        {canManageShift ? (
-                          shift?.status === 'OPENED' ? (
-                            <Button
-                              size="compact-xs"
-                              variant="light"
-                              color="orange"
-                              loading={shiftBusy}
-                              onClick={() => setConfirmCloseShift(true)}
-                            >
-                              Закрити зміну (Z-звіт)
-                            </Button>
-                          ) : (
-                            <Button
-                              size="compact-xs"
-                              variant="light"
-                              color="teal"
-                              loading={shiftBusy}
-                              onClick={() => void handleOpenShift()}
-                            >
-                              Відкрити зміну
-                            </Button>
-                          )
-                        ) : null}
-                      </div>
+                          <div className="pos-cart-compact-bottom">
+                            <div className="pos-qty-stepper">
+                              <ActionIcon
+                                size="xs"
+                                variant="default"
+                                aria-label={`Зменшити кількість ${item.name}`}
+                                onClick={() =>
+                                  item.quantity <= 1
+                                    ? removeCartItem(item.productId)
+                                    : updateCartQty(item.productId, roundQty(item.quantity - 1))
+                                }
+                              >
+                                <IconMinus size={12} />
+                              </ActionIcon>
+                              <NumberInput
+                                size="xs"
+                                hideControls
+                                min={0.001}
+                                decimalScale={3}
+                                value={item.quantity}
+                                onChange={(val) => {
+                                  if (typeof val === 'number') updateCartQty(item.productId, val)
+                                }}
+                                className="pos-qty-input"
+                                aria-label={`Кількість ${item.name}`}
+                              />
+                              <ActionIcon
+                                size="xs"
+                                variant="default"
+                                aria-label={`Збільшити кількість ${item.name}`}
+                                onClick={() => updateCartQty(item.productId, roundQty(item.quantity + 1))}
+                              >
+                                <IconPlus size={12} />
+                              </ActionIcon>
+                            </div>
 
-                      {shiftError ? (
-                        <Alert color="red" variant="light" mt="xs" p="xs">
-                          <Text size="xs">{shiftError}</Text>
-                        </Alert>
+                            <NumberInput
+                              size="xs"
+                              hideControls
+                              min={0.01}
+                              decimalScale={2}
+                              fixedDecimalScale
+                              suffix=" ₴"
+                              value={item.price}
+                              onChange={(val) => {
+                                if (typeof val === 'number') updateCartPrice(item.productId, val)
+                              }}
+                              className="pos-price-input pos-price-input-compact"
+                              aria-label={`Ціна ${item.name}`}
+                            />
+
+                            <div className="pos-line-sum">{formatMoney(lineTotal)} ₴</div>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+
+                  <div className="pos-cart-footer pos-cart-footer-compact">
+                    <div>
+                      <div className="pos-cart-total-label">Разом до сплати</div>
+                      <Text size="xs" c="dimmed">
+                        {pickupOrder ? `${pickupOrder.customerName} (#${pickupOrder.number})` : context.walkInPartnerTitle}
+                      </Text>
+                      {discountAmount > 0 ? (
+                        <div className="pos-discount-saving">
+                          Знижка {normalizedDiscount}%: −{formatMoney(discountAmount)} ₴
+                        </div>
                       ) : null}
-                    </>
-                  ) : null}
+                    </div>
+                    <div style={{ textAlign: 'right' }}>
+                      {discountAmount > 0 ? (
+                        <span className="pos-subtotal-strike">{formatMoney(subtotal)} ₴</span>
+                      ) : null}
+                      <span className="pos-cart-total-value">{formatMoney(grandTotal)} ₴</span>
+                    </div>
+                  </div>
                 </>
               )}
             </section>
@@ -2011,7 +2348,7 @@ export function PosPage() {
                 </Text>
               </div>
 
-              <Stack gap="sm">
+              <Stack gap={8}>
                 {/* POS Discount control */}
                 <div className="pos-discount-box">
                   <div className="pos-discount-row">
@@ -2061,6 +2398,7 @@ export function PosPage() {
                 </div>
 
                 <SegmentedControl
+                  size="xs"
                   fullWidth
                   value={paymentMode}
                   onChange={(value) => {
@@ -2080,6 +2418,7 @@ export function PosPage() {
                 {paymentMode === 'cash' ? (
                   <div>
                     <NumberInput
+                      size="xs"
                       label="Отримано готівкою"
                       placeholder={formatMoney(grandTotal)}
                       min={0}
@@ -2166,12 +2505,75 @@ export function PosPage() {
                   </Alert>
                 ) : null}
 
+                {selectableRegisters.length > 1 ? (
+                  <SegmentedControl
+                    fullWidth
+                    size="xs"
+                    value={effectiveRegister?.id ?? ''}
+                    onChange={(value) => setSelectedRegisterId(value)}
+                    data={selectableRegisters.map((r) => ({
+                      value: r.id,
+                      label: r.label,
+                    }))}
+                  />
+                ) : null}
+
                 <Switch
                   checked={effectiveFiscal}
                   onChange={(e) => setIssueFiscalReceipt(e.currentTarget.checked)}
                   label="Видати фіскальний чек Checkbox"
                   disabled={!effectiveRegister}
                 />
+
+                {effectiveRegister ? (
+                  <div className="pos-shift-bar pos-shift-bar-compact">
+                    <Group gap={6}>
+                      <TableChip dot tone={shiftBadge.tone} value={shiftLoading ? 'Перевірка…' : shiftBadge.text} />
+                      <Tooltip label="Оновити стан зміни">
+                        <ActionIcon
+                          size="sm"
+                          variant="subtle"
+                          color="gray"
+                          loading={shiftLoading}
+                          aria-label="Оновити стан зміни"
+                          onClick={() => refreshShift()}
+                        >
+                          <IconRefresh size={14} />
+                        </ActionIcon>
+                      </Tooltip>
+                    </Group>
+
+                    {canManageShift ? (
+                      shift?.status === 'OPENED' ? (
+                        <Button
+                          size="compact-xs"
+                          variant="light"
+                          color="orange"
+                          loading={shiftBusy}
+                          onClick={() => setConfirmCloseShift(true)}
+                        >
+                          Закрити зміну (Z-звіт)
+                        </Button>
+                      ) : (
+                        <Button
+                          size="compact-xs"
+                          variant="light"
+                          color="teal"
+                          loading={shiftBusy}
+                          onClick={() => void handleOpenShift()}
+                        >
+                          Відкрити зміну
+                        </Button>
+                      )
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {effectiveRegister && shiftError ? (
+                  <Alert color="red" variant="light" p="xs">
+                    <Text size="xs">{shiftError}</Text>
+                  </Alert>
+                ) : null}
 
                 {submitError ? (
                   <Alert color="red" variant="light" p="xs">
@@ -2613,6 +3015,93 @@ export function PosPage() {
               </Button>
               <Button onClick={() => setCompletedReturn(null)}>Готово</Button>
             </Group>
+          </Stack>
+        ) : null}
+      </Modal>
+
+      <Modal
+        opened={bindModalOpen && Boolean(unmatchedBarcode)}
+        onClose={() => {
+          if (!bindBusyId) setBindModalOpen(false)
+        }}
+        title="Прив’язати штрихкод до товару"
+        size="md"
+        centered
+      >
+        {unmatchedBarcode ? (
+          <Stack gap="sm">
+            <Text size="sm" c="dimmed">
+              Штрихкод{' '}
+              <Text span fw={700} ff="monospace" c="dark">
+                {unmatchedBarcode.code}
+              </Text>{' '}
+              збережеться в картці обраного товару, і позиція одразу додасться в кошик.
+            </Text>
+
+            <TextInput
+              placeholder="Введіть назву, бренд або артикул товару…"
+              leftSection={<IconBarcode size={16} />}
+              value={bindQuery}
+              onChange={(e) => {
+                const next = e.currentTarget.value
+                setBindQuery(next)
+                setBindError('')
+                if (next.trim().length < 2) {
+                  setBindResults([])
+                  setBindLoading(false)
+                }
+              }}
+              data-autofocus
+            />
+
+            {bindError ? (
+              <Alert color="red" variant="light" py={8}>
+                <Text size="xs">{bindError}</Text>
+              </Alert>
+            ) : null}
+
+            {bindLoading ? (
+              <Text size="xs" c="dimmed">
+                Пошук товарів…
+              </Text>
+            ) : bindQuery.trim().length >= 2 && bindResults.length === 0 ? (
+              <Text size="xs" c="dimmed">
+                Нічого не знайдено. Спробуйте іншу частину назви або артикул.
+              </Text>
+            ) : bindResults.length > 0 ? (
+              <Stack gap={6} mah={320} style={{ overflowY: 'auto' }}>
+                {bindResults.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="pos-lookup-row"
+                    disabled={Boolean(bindBusyId)}
+                    onClick={() => void handleBindBarcodeToProduct(item)}
+                  >
+                    {item.imageUrl ? (
+                      <img src={item.imageUrl} alt="" className="pos-lookup-thumb" />
+                    ) : (
+                      <div className="pos-lookup-thumb">
+                        <IconPackage size={18} />
+                      </div>
+                    )}
+                    <div style={{ minWidth: 0 }}>
+                      <div className="pos-lookup-name">{item.name}</div>
+                      <div className="pos-lookup-meta">
+                        <span>Арт: {item.sku}</span>
+                        {item.barcode ? <span>Поточний ШК: {item.barcode}</span> : null}
+                      </div>
+                    </div>
+                    <div className="pos-lookup-right">
+                      <div className="pos-lookup-price">{formatMoney(item.price)} ₴</div>
+                      <div className="pos-lookup-stock" data-empty={item.stock <= 0}>
+                        {bindBusyId === item.id ? 'Збереження…' : `Залишок: ${formatQty(item.stock)} ${item.unit}`}
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </Stack>
+            ) : null}
           </Stack>
         ) : null}
       </Modal>

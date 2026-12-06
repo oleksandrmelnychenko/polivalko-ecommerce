@@ -1,5 +1,5 @@
 import { Navigate } from 'react-router-dom'
-import { AccessDenied, usePermissions } from '@/features/auth'
+import { AccessDenied, isCashierOnlyUser, useAuth, usePermissions } from '@/features/auth'
 import { useNavigation } from '@/features/navigation'
 import { useDefaultDocumentTitle, useDocumentTitle } from '@/shared/lib/useDocumentTitle'
 import { PageState } from '@/shared/ui/PageState'
@@ -7,11 +7,16 @@ import type { ConsoleRoute } from './consoleRoutes'
 import { LazyRoute } from './lazyRoute'
 
 export function ConsoleRouteElement({ route }: { route: ConsoleRoute }) {
+  const { me, permissions } = useAuth()
   const { can, isLoading } = usePermissions()
   const { firstAllowedPath } = useNavigation()
   useDefaultDocumentTitle(route.title)
 
   if (isLoading) return <PageState kind="loading" />
+
+  if (isCashierOnlyUser(me, permissions) && route.path !== '/sales/pos' && route.path !== '/finance/documents/:id') {
+    return <Navigate to="/sales/pos" replace />
+  }
 
   const missingPermission = route.requiredPermissions?.find((permission) => !can(permission))
   if (missingPermission || (!can(route.permissionKey) && !route.alsoAllowedBy?.some(can))) {

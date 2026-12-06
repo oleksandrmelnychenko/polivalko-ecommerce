@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -14,6 +15,7 @@ using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Security;
 using PoliValko.Infrastructure.Storefront;
 using PoliValko.IntegrationTests;
+using PoliValko.Navkolo.Features.SalesArchive;
 using PoliValko.Notifications.Contracts;
 using PoliValko.Notifications.Integrations.Channels;
 using Testcontainers.PostgreSql;
@@ -171,6 +173,18 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             await db.SaveChangesAsync(ct);
             return product;
         });
+
+    public async Task SeedDnTradeArchiveAsync(string sourceAccount, string ndjson, CancellationToken ct = default)
+    {
+        await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(ndjson));
+        var records = await DnTradeArchiveInput.ReadAsync(stream, sourceAccount, DateTimeOffset.UtcNow, ct);
+        await WithDbAsync(async db =>
+        {
+            db.Set<DnTradeArchiveRecord>().AddRange(records);
+            await db.SaveChangesAsync(ct);
+            return true;
+        });
+    }
 }
 
 public sealed class RecordingNotifier : IManagerChannel

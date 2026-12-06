@@ -1,0 +1,66 @@
+using PoliValko.Console.Features.Pos;
+using Shouldly;
+
+namespace PoliValko.UnitTests.Console;
+
+public sealed class PosSearchParserTests
+{
+    [Fact]
+    public void UpcA_generates_ean13_and_gtin14_box_indicator_variants_with_valid_mod10_check_digits()
+    {
+        // Real Hunter MP 100090: unit UPC-A 611698152850 <-> box GTIN-14 20611698152854
+        var parsed = PosSearchParser.Parse("611698152850");
+
+        parsed.IsBarcodeOnlyIntent.ShouldBeTrue();
+        parsed.BarcodeCandidates.ShouldContain("611698152850");
+        parsed.BarcodeCandidates.ShouldContain("0611698152850");
+        parsed.BarcodeCandidates.ShouldContain("00611698152850");
+        parsed.BarcodeCandidates.ShouldContain("20611698152854");
+        parsed.BarcodeCandidates.ShouldContain("10611698152857");
+        parsed.FuzzyTerm.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Gtin14_with_nonzero_packaging_indicator_extracts_inner_ean13_and_upca()
+    {
+        // Box GTIN-14 20611698152854 -> inner UPC-A 611698152850 & EAN-13 0611698152850
+        var parsed = PosSearchParser.Parse("20611698152854");
+
+        parsed.IsBarcodeOnlyIntent.ShouldBeTrue();
+        parsed.BarcodeCandidates.ShouldContain("20611698152854");
+        parsed.BarcodeCandidates.ShouldContain("0611698152850");
+        parsed.BarcodeCandidates.ShouldContain("611698152850");
+
+        // Box GTIN-14 14744201013546 -> inner EAN-13 4744201013549
+        var tape = PosSearchParser.Parse("14744201013546");
+        tape.BarcodeCandidates.ShouldContain("4744201013549");
+    }
+
+    [Fact]
+    public void Glued_stale_prefix_and_15_digit_dntrade_double_scan_are_rescued()
+    {
+        var glued = PosSearchParser.Parse("газоно611698159668");
+        glued.IsBarcodeOnlyIntent.ShouldBeTrue();
+        glued.BarcodeCandidates.ShouldContain("611698159668");
+        glued.BarcodeCandidates.ShouldContain("0611698159668");
+
+        var doubleScanned = PosSearchParser.Parse("482307371011148");
+        doubleScanned.IsBarcodeOnlyIntent.ShouldBeTrue();
+        doubleScanned.BarcodeCandidates.ShouldContain("482307371011148");
+        doubleScanned.BarcodeCandidates.ShouldContain("4823073710111");
+    }
+
+    [Fact]
+    public void Homoglyph_folding_bridges_cyrillic_and_latin_technical_skus()
+    {
+        var latin = PosSearchParser.Parse("MP 100090");
+        var cyrillic = PosSearchParser.Parse("МР 100090");
+
+        latin.HomoglyphCompactCode.ShouldBe("mp100090");
+        cyrillic.HomoglyphCompactCode.ShouldBe("mp100090");
+        cyrillic.HomoglyphTokens.ShouldContain("mp");
+        cyrillic.HomoglyphTokens.ShouldContain("100090");
+
+        PosSearchParser.FoldHomoglyphs("irriteс 32 х 1").ShouldBe("irritec 32 x 1");
+    }
+}

@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using PoliValko.Console.Features.Pos;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Security;
 using PoliValko.Infrastructure.Security.Permissions;
@@ -182,40 +183,140 @@ public static class AccountingRegisters
         if (term.Length > 160) return Invalid();
         if (term.Length == 0) return Results.Ok(new List<AccountingProductLookupDto>());
 
-        var lower = term.ToLowerInvariant();
+        var query = PosSearchParser.Parse(term);
+        if (query.CleanedLower.Length == 0) return Results.Ok(new List<AccountingProductLookupDto>());
+
+        var lower = query.CleanedLower;
+        var layoutAlt = query.LayoutAltLower ?? string.Empty;
+        var compactCode = query.CompactCode;
+        var altCompactCode = query.AltCompactCode ?? string.Empty;
+        var homoglyphCompact = query.HomoglyphCompactCode;
+        var homoglyphFrom = PosSearchParser.HomoglyphFrom;
+        var homoglyphTo = PosSearchParser.HomoglyphTo;
+        var barcodeCandidates = query.BarcodeCandidates;
+        var searchTokens = query.Tokens;
+        var altTokens = query.AltTokens;
+        var homoglyphTokens = query.HomoglyphTokens;
+        var hasTokens = searchTokens.Length > 0;
+        var hasAltTokens = altTokens.Length > 0;
+        var hasHomoglyphTokens = homoglyphTokens.Length > 0;
+
         var rows = await db.Database.SqlQuery<AccountingProductLookupDto>($"""
-            WITH matched AS (
+            WITH prepared AS (
                 SELECT
                     p.id,
                     coalesce(nullif(p.display_name, ''), p.name) AS name,
                     p.sku,
+                    regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g') AS sku_compact,
                     EXISTS (
                         SELECT 1 FROM catalog.product_attributes a
                         WHERE a.product_id = p.id
-                          AND lower(trim(a.name)) IN ('штрихкод', 'штрих-код', 'barcode', 'ean', 'gtin')
-                          AND lower(trim(a.value)) = {lower}
+                          AND lower(trim(a.name)) IN ('штрихкод', 'штрих-код', 'штрих код', 'barcode', 'ean', 'ean-13', 'ean13', 'ean-8', 'gtin', 'upc')
+                          AND (
+                              replace(lower(trim(a.value)), ' ', '') = ANY({barcodeCandidates})
+                              OR (length(replace(trim(a.value), ' ', '')) = 15
+                                  AND left(replace(lower(trim(a.value)), ' ', ''), 13) = ANY({barcodeCandidates}))
+                              OR (length(replace(trim(a.value), ' ', '')) = 15
+                                  AND length(trim(p.sku)) BETWEEN 3 AND 6
+                                  AND left(replace(lower(trim(a.value)), ' ', ''), length(trim(p.sku))) = lower(trim(p.sku))
+                                  AND EXISTS (
+                                      SELECT 1 FROM unnest({barcodeCandidates}) AS bc
+                                      WHERE length(bc) >= 12
+                                        AND substr(replace(lower(trim(a.value)), ' ', ''), length(trim(p.sku)) + 1) = left(bc, 15 - length(trim(p.sku)))
+                                  ))
+                          )
                     ) AS exact_barcode,
-                    (lower(trim(p.sku)) = {lower}) AS exact_sku
+                    (
+                        lower(trim(p.sku)) = ANY({barcodeCandidates})
+                        OR ({compactCode} <> '' AND regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g') = {compactCode})
+                        OR ({altCompactCode} <> '' AND regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g') = {altCompactCode})
+                        OR ({homoglyphCompact} <> '' AND translate(regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g'), {homoglyphFrom}, {homoglyphTo}) = {homoglyphCompact})
+                        OR EXISTS (
+                            SELECT 1 FROM catalog.product_attributes a
+                            WHERE a.product_id = p.id
+                              AND lower(trim(a.name)) IN ('артикул виробника', 'артикул dntrade', 'артикул', 'код виробника', 'код товару', 'manufacturer_sku', 'mpn', 'sku')
+                              AND (
+                                  replace(lower(trim(a.value)), ' ', '') = ANY({barcodeCandidates})
+                                  OR ({compactCode} <> '' AND regexp_replace(lower(a.value), '[^a-zа-яіїєґ0-9]+', '', 'g') = {compactCode})
+                                  OR ({altCompactCode} <> '' AND regexp_replace(lower(a.value), '[^a-zа-яіїєґ0-9]+', '', 'g') = {altCompactCode})
+                                  OR ({homoglyphCompact} <> '' AND translate(regexp_replace(lower(a.value), '[^a-zа-яіїєґ0-9]+', '', 'g'), {homoglyphFrom}, {homoglyphTo}) = {homoglyphCompact})
+                              )
+                        )
+                        OR EXISTS (
+                            SELECT 1 FROM accounting.supplier_offers so
+                            WHERE so.product_id = p.id
+                              AND nullif(trim(so.supplier_sku), '') IS NOT NULL
+                              AND (
+                                  replace(lower(trim(so.supplier_sku)), ' ', '') = ANY({barcodeCandidates})
+                                  OR ({compactCode} <> '' AND regexp_replace(lower(so.supplier_sku), '[^a-zа-яіїєґ0-9]+', '', 'g') = {compactCode})
+                                  OR ({homoglyphCompact} <> '' AND translate(regexp_replace(lower(so.supplier_sku), '[^a-zа-яіїєґ0-9]+', '', 'g'), {homoglyphFrom}, {homoglyphTo}) = {homoglyphCompact})
+                              )
+                        )
+                    ) AS exact_sku,
+                    lower(concat_ws(' ',
+                        p.name,
+                        coalesce(p.display_name, ''),
+                        p.sku,
+                        coalesce(p.brand, ''),
+                        coalesce((SELECT string_agg(a.value, ' ') FROM catalog.product_attributes a WHERE a.product_id = p.id), '')
+                    )) AS search_text
                 FROM catalog.products p
                 WHERE NOT p.is_archived
-                  AND (
-                      lower(trim(p.sku)) = {lower}
-                      OR strpos(lower(p.sku), {lower}) > 0
-                      OR strpos(lower(p.name), {lower}) > 0
-                      OR strpos(lower(coalesce(p.display_name, '')), {lower}) > 0
-                      OR EXISTS (
-                          SELECT 1 FROM catalog.product_attributes a
-                          WHERE a.product_id = p.id
-                            AND lower(trim(a.name)) IN ('штрихкод', 'штрих-код', 'barcode', 'ean', 'gtin')
-                            AND strpos(lower(a.value), {lower}) > 0
-                      )
-                  )
+            ),
+            scored AS (
+                SELECT
+                    pr.*,
+                    ({hasTokens} AND NOT EXISTS (
+                        SELECT 1 FROM unnest({searchTokens}) AS tok
+                        WHERE strpos(pr.search_text, tok) = 0
+                    )) AS all_tokens_match,
+                    ({hasAltTokens} AND NOT EXISTS (
+                        SELECT 1 FROM unnest({altTokens}) AS tok
+                        WHERE strpos(pr.search_text, tok) = 0
+                    )) AS alt_tokens_match,
+                    ({hasHomoglyphTokens} AND NOT EXISTS (
+                        SELECT 1 FROM unnest({homoglyphTokens}) AS tok
+                        WHERE strpos(translate(pr.search_text, {homoglyphFrom}, {homoglyphTo}), tok) = 0
+                    )) AS homoglyph_tokens_match,
+                    (
+                        ({compactCode} <> '' AND length({compactCode}) >= 2 AND strpos(pr.sku_compact, {compactCode}) > 0)
+                        OR ({altCompactCode} <> '' AND length({altCompactCode}) >= 2 AND strpos(pr.sku_compact, {altCompactCode}) > 0)
+                        OR ({homoglyphCompact} <> '' AND length({homoglyphCompact}) >= 2 AND strpos(translate(pr.sku_compact, {homoglyphFrom}, {homoglyphTo}), {homoglyphCompact}) > 0)
+                        OR EXISTS (
+                            SELECT 1 FROM catalog.product_attributes a
+                            WHERE a.product_id = pr.id
+                              AND lower(trim(a.name)) IN ('штрихкод', 'штрих-код', 'штрих код', 'barcode', 'ean', 'ean-13', 'ean13', 'ean-8', 'gtin', 'upc', 'артикул виробника', 'артикул dntrade', 'артикул', 'код виробника', 'код товару', 'manufacturer_sku', 'mpn', 'sku')
+                              AND (
+                                  EXISTS (
+                                      SELECT 1 FROM unnest({barcodeCandidates}) AS bc
+                                      WHERE length(bc) >= 3 AND strpos(replace(lower(a.value), ' ', ''), bc) > 0
+                                  )
+                                  OR ({homoglyphCompact} <> '' AND length({homoglyphCompact}) >= 3 AND strpos(translate(regexp_replace(lower(a.value), '[^a-zа-яіїєґ0-9]+', '', 'g'), {homoglyphFrom}, {homoglyphTo}), {homoglyphCompact}) > 0)
+                              )
+                        )
+                    ) AS code_partial_match
+                FROM prepared pr
+            ),
+            matched AS (
+                SELECT s.id, s.name, s.sku, s.exact_barcode, s.exact_sku,
+                       s.all_tokens_match, s.alt_tokens_match, s.homoglyph_tokens_match, s.code_partial_match
+                FROM scored s
+                WHERE s.exact_barcode
+                   OR s.exact_sku
+                   OR s.all_tokens_match
+                   OR s.alt_tokens_match
+                   OR s.homoglyph_tokens_match
+                   OR s.code_partial_match
                 ORDER BY
-                    exact_barcode DESC,
-                    exact_sku DESC,
-                    (strpos(lower(coalesce(nullif(p.display_name, ''), p.name)), {lower}) = 1) DESC,
-                    coalesce(nullif(p.display_name, ''), p.name),
-                    p.id
+                    s.exact_barcode DESC,
+                    s.exact_sku DESC,
+                    (strpos(lower(s.name), {lower}) = 1 OR ({layoutAlt} <> '' AND strpos(lower(s.name), {layoutAlt}) = 1)) DESC,
+                    s.all_tokens_match DESC,
+                    s.alt_tokens_match DESC,
+                    s.homoglyph_tokens_match DESC,
+                    s.code_partial_match DESC,
+                    s.name,
+                    s.id
                 LIMIT 25
             )
             SELECT
@@ -224,8 +325,8 @@ public static class AccountingRegisters
                 m.sku,
                 (SELECT a.value FROM catalog.product_attributes a
                  WHERE a.product_id = m.id
-                   AND lower(trim(a.name)) IN ('штрихкод', 'штрих-код', 'barcode', 'ean', 'gtin')
-                 ORDER BY (lower(trim(a.value)) = {lower}) DESC, a.sort_order, a.id
+                   AND lower(trim(a.name)) IN ('штрихкод', 'штрих-код', 'штрих код', 'barcode', 'ean', 'ean-13', 'ean13', 'ean-8', 'gtin', 'upc')
+                 ORDER BY (replace(lower(trim(a.value)), ' ', '') = ANY({barcodeCandidates})) DESC, a.sort_order, a.id
                  LIMIT 1) AS barcode,
                 coalesce((SELECT a.value FROM catalog.product_attributes a
                  WHERE a.product_id = m.id
@@ -247,7 +348,11 @@ public static class AccountingRegisters
             ORDER BY
                 m.exact_barcode DESC,
                 m.exact_sku DESC,
-                (strpos(lower(m.name), {lower}) = 1) DESC,
+                (strpos(lower(m.name), {lower}) = 1 OR ({layoutAlt} <> '' AND strpos(lower(m.name), {layoutAlt}) = 1)) DESC,
+                m.all_tokens_match DESC,
+                m.alt_tokens_match DESC,
+                m.homoglyph_tokens_match DESC,
+                m.code_partial_match DESC,
                 m.name,
                 m.id
             """).ToListAsync(ct);

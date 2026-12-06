@@ -119,6 +119,24 @@ export type PosLookupItem = {
   exactMatch: boolean
 }
 
+export type PosCategory = {
+  id: string
+  parentId: string | null
+  name: string
+  slug: string
+  sortOrder: number
+  imageUrl: string | null
+  directProductCount: number
+  totalProductCount: number
+}
+
+export type PosCatalogPage = {
+  items: PosLookupItem[]
+  total: number
+  page: number
+  pageSize: number
+}
+
 export type PosSaleLineRequest = {
   productId: string
   quantity: number
@@ -269,6 +287,46 @@ export async function lookupPosProducts(
     : { response, error: await response.json().catch(() => undefined) }
 }
 
+export async function getPosCategories(signal?: AbortSignal): Promise<ApiResult<PosCategory[]>> {
+  const response = await apiFetch('/api/v1/console/pos/categories', {
+    cache: 'no-store',
+    signal,
+  })
+  return response.ok
+    ? { response, data: (await response.json()) as PosCategory[] }
+    : { response, error: await response.json().catch(() => undefined) }
+}
+
+export async function getPosCatalog(
+  paramsInput: {
+    categoryId?: string | null
+    q?: string
+    storeId?: string | null
+    orgId?: string | null
+    inStockOnly?: boolean
+    page?: number
+    pageSize?: number
+  },
+  signal?: AbortSignal,
+): Promise<ApiResult<PosCatalogPage>> {
+  const params = new URLSearchParams()
+  if (paramsInput.categoryId) params.set('categoryId', paramsInput.categoryId)
+  if (paramsInput.q?.trim()) params.set('q', paramsInput.q.trim())
+  if (paramsInput.storeId) params.set('storeId', paramsInput.storeId)
+  if (paramsInput.orgId) params.set('orgId', paramsInput.orgId)
+  if (paramsInput.inStockOnly) params.set('inStockOnly', 'true')
+  if (paramsInput.page && paramsInput.page > 1) params.set('page', String(paramsInput.page))
+  if (paramsInput.pageSize) params.set('pageSize', String(paramsInput.pageSize))
+  const qs = params.toString()
+  const response = await apiFetch(`/api/v1/console/pos/catalog${qs ? `?${qs}` : ''}`, {
+    cache: 'no-store',
+    signal,
+  })
+  return response.ok
+    ? { response, data: (await response.json()) as PosCatalogPage }
+    : { response, error: await response.json().catch(() => undefined) }
+}
+
 export async function createPosSale(
   headers: CsrfHeaders,
   body: CreatePosSaleRequest,
@@ -366,5 +424,26 @@ export async function closePosShift(
   })
   return response.ok
     ? { response, data: (await response.json()) as PosShiftStatus }
+    : { response, error: await response.json().catch(() => undefined) }
+}
+
+export type BindPosBarcodeResult = {
+  productId: string
+  barcode: string
+  alreadyPresent: boolean
+}
+
+export async function bindPosProductBarcode(
+  headers: CsrfHeaders,
+  productId: string,
+  barcode: string,
+): Promise<ApiResult<BindPosBarcodeResult>> {
+  const response = await apiFetch(`/api/v1/console/pos/products/${encodeURIComponent(productId)}/barcode`, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ barcode }),
+  })
+  return response.ok
+    ? { response, data: (await response.json()) as BindPosBarcodeResult }
     : { response, error: await response.json().catch(() => undefined) }
 }

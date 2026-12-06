@@ -135,7 +135,13 @@ public sealed class ConsoleReportsApiTests(ApiFactory api)
             .StatusCode.ShouldBe(HttpStatusCode.OK);
 
         // 2. Online pickup order (1 x 500 = 500 UAH) handed off & paid at POS (must NOT double count!)
-        var pickupOrder = await TestOrders.PlaceAsync(api, productB.Id, 1, 500m, CheckoutApiTests.UniquePhone());
+        var pickupBody = CheckoutApiTests.Order(productB.Id, 1, "500.00", CheckoutApiTests.UniquePhone()) with
+        {
+            Delivery = new DeliveryRequest(DeliveryCodes.Pickup, null, null),
+            Payment = new PaymentRequest(PaymentCodes.PayOnPickup),
+        };
+        var pickupOrder = await (await new CheckoutApiTests(api).PostOrderAsync(pickupBody, Guid.NewGuid().ToString()))
+            .ReadAsync<OrderCreatedDto>(HttpStatusCode.Created);
         var pickupPosSaleId = Guid.NewGuid();
         var pickupPosReq = new CreatePosSaleRequest(
             pickupPosSaleId,

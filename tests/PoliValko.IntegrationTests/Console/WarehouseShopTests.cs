@@ -25,8 +25,7 @@ public sealed class WarehouseShopTests(ApiFactory api)
             {"schemaVersion":1,"source":"dntrade","entityType":"invoice","sourceId":"orgdoc","documentType":"in","organizationId":"org","raw":{"organization":{"title":"Warehouse shop test org"}}}
             {"schemaVersion":1,"source":"dntrade","entityType":"store","sourceId":"store","raw":{"title":"Warehouse shop test store"}}
             """;
-        (await admin.PostAsync("/api/v1/console/dntrade-archive/import?sourceAccount="+account,
-            new StringContent(seed,Encoding.UTF8,"application/x-ndjson"),Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        await api.SeedDnTradeArchiveAsync(account, seed, Ct);
         var refs=await admin.ReadAsync<References>(Root+"/references");
         var org=Guid.Parse(refs.Organizations.Single(r=>r.Title=="Warehouse shop test org").Id);
         var store=Guid.Parse(refs.Stores.Single(r=>r.Title=="Warehouse shop test store").Id);

@@ -116,6 +116,26 @@ public sealed record PosLookupItemDto(
     string? ImageUrl,
     bool ExactMatch);
 
+public sealed record PosCategoryDto(
+    Guid Id,
+    Guid? ParentId,
+    string Name,
+    string Slug,
+    int SortOrder,
+    string? ImageUrl,
+    int DirectProductCount,
+    int TotalProductCount);
+
+public sealed record PosCatalogPageDto(
+    List<PosLookupItemDto> Items,
+    int Total,
+    int Page,
+    int PageSize);
+
+public sealed record BindPosBarcodeRequest(string Barcode);
+
+public sealed record BindPosBarcodeResultDto(Guid ProductId, string Barcode, bool AlreadyPresent);
+
 public sealed record PosSaleLineRequest(
     Guid ProductId,
     [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] decimal Quantity,
@@ -255,8 +275,41 @@ public static class PosEndpoints
         string Status,
         string PaymentStatus,
         string DeliveryMethod,
+        decimal RefundedAmount,
         string CustomerName,
         string CustomerPhone);
+
+    private sealed record LinkedOrderForReturnRow(
+        Guid Id,
+        string Number,
+        string Status,
+        string PaymentMethod,
+        string PaymentStatus,
+        decimal Total,
+        decimal RefundedAmount);
+
+    private sealed record LinkedOrderItemRow(
+        Guid Id,
+        Guid ProductId,
+        int Quantity,
+        decimal UnitPrice,
+        decimal LineTotal);
+
+    private sealed record ExistingOrderRefundRow(
+        Guid Id,
+        decimal Amount);
+
+    private sealed record ExistingOrderRefundLineRow(
+        Guid RefundId,
+        Guid OrderItemId,
+        Guid ProductId,
+        int Quantity,
+        decimal Amount);
+
+    private sealed record PriorPosReturnRow(
+        Guid Id,
+        decimal Total,
+        string Details);
 
     private sealed record SalePaymentAccountRow(string Method, Guid? AccountId);
 
@@ -309,6 +362,25 @@ public static class PosEndpoints
             .WithName("ConsolePosLookup")
             .WithSummary("Швидкий пошук товарів для каси за точним штрихкодом, артикулом або назвою (до 15 позицій).")
             .Produces<List<PosLookupItemDto>>();
+
+        group.MapGet("/categories", CategoriesAsync)
+            .WithName("ConsolePosCategories")
+            .WithSummary("Дерево категорій товарів для вітрини касира з кількістю активних позицій.")
+            .Produces<List<PosCategoryDto>>();
+
+        group.MapGet("/catalog", CatalogAsync)
+            .WithName("ConsolePosCatalog")
+            .WithSummary("Вітрина товарів для робочого місця касира з фільтрацією за категорією, пошуком і наявністю на складі.")
+            .Produces<PosCatalogPageDto>();
+
+        group.MapPost("/products/{productId:guid}/barcode", BindBarcodeAsync)
+            .WithName("ConsolePosBindBarcode")
+            .WithSummary("Прив’язати відсканований штрихкод до товару каталогу прямо з робочого місця касира.")
+            .RequirePermission(PermissionKeys.ProductsEdit)
+            .Produces<BindPosBarcodeResultDto>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
 
         group.MapPost("/sales", CreateSaleAsync)
             .WithName("ConsolePosCreateSale")
@@ -483,17 +555,37 @@ public static class PosEndpoints
         var defaultWh = await warehouseSource.GetDefaultWarehouseAsync(ct);
         var effectiveStoreId = storeId ?? defaultWh?.StoreId;
         var defaultOrgId = defaultWh?.OrgId;
-        var lower = term.ToLowerInvariant();
+        var parsed = PosSearchParser.Parse(term);
+        if (parsed.CleanedLower.Length == 0) return Results.Ok(new List<PosLookupItemDto>());
+
+        var lower = parsed.CleanedLower;
+        var layoutAlt = parsed.LayoutAltLower ?? string.Empty;
+        var compactCode = parsed.CompactCode;
+        var altCompactCode = parsed.AltCompactCode ?? string.Empty;
+        var homoglyphCompact = parsed.HomoglyphCompactCode;
+        var homoglyphFrom = PosSearchParser.HomoglyphFrom;
+        var homoglyphTo = PosSearchParser.HomoglyphTo;
+        var barcodeCandidates = parsed.BarcodeCandidates;
+        var tokens = parsed.Tokens;
+        var altTokens = parsed.AltTokens;
+        var homoglyphTokens = parsed.HomoglyphTokens;
+        var hasTokens = tokens.Length > 0;
+        var hasAltTokens = altTokens.Length > 0;
+        var hasHomoglyphTokens = homoglyphTokens.Length > 0;
+        var fuzzyTerm = parsed.FuzzyTerm;
+        var altFuzzyTerm = parsed.AltFuzzyTerm ?? string.Empty;
+        var fuzzyThreshold = lower.Length >= 4 ? 0.42f : 0.55f;
 
         var rows = await db.Database.SqlQuery<LookupSqlRow>($"""
-            WITH candidates AS (
+            WITH prepared AS (
                 SELECT
                     p.id,
                     coalesce(nullif(p.display_name, ''), p.name) AS name,
                     p.sku,
+                    regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g') AS sku_compact,
                     (SELECT a.value FROM catalog.product_attributes a
                      WHERE a.product_id = p.id
-                       AND lower(trim(a.name)) IN ('штрихкод', 'штрих-код', 'barcode', 'ean', 'gtin')
+                       AND lower(trim(a.name)) IN ('штрихкод', 'штрих-код', 'штрих код', 'barcode', 'ean', 'ean-13', 'ean13', 'ean-8', 'gtin', 'upc')
                      ORDER BY a.sort_order, a.id LIMIT 1) AS barcode,
                     coalesce((SELECT a.value FROM catalog.product_attributes a
                      WHERE a.product_id = p.id
@@ -506,30 +598,120 @@ public static class PosEndpoints
                     EXISTS (
                         SELECT 1 FROM catalog.product_attributes a
                         WHERE a.product_id = p.id
-                          AND lower(trim(a.name)) IN ('штрихкод', 'штрих-код', 'barcode', 'ean', 'gtin')
-                          AND lower(trim(a.value)) = {lower}
+                          AND lower(trim(a.name)) IN ('штрихкод', 'штрих-код', 'штрих код', 'barcode', 'ean', 'ean-13', 'ean13', 'ean-8', 'gtin', 'upc')
+                          AND (
+                              replace(lower(trim(a.value)), ' ', '') = ANY({barcodeCandidates})
+                              OR (length(replace(trim(a.value), ' ', '')) = 15
+                                  AND left(replace(lower(trim(a.value)), ' ', ''), 13) = ANY({barcodeCandidates}))
+                              OR (length(replace(trim(a.value), ' ', '')) = 15
+                                  AND length(trim(p.sku)) BETWEEN 3 AND 6
+                                  AND left(replace(lower(trim(a.value)), ' ', ''), length(trim(p.sku))) = lower(trim(p.sku))
+                                  AND EXISTS (
+                                      SELECT 1 FROM unnest({barcodeCandidates}) AS bc
+                                      WHERE length(bc) >= 12
+                                        AND substr(replace(lower(trim(a.value)), ' ', ''), length(trim(p.sku)) + 1) = left(bc, 15 - length(trim(p.sku)))
+                                  ))
+                          )
                     ) AS exact_barcode,
-                    (lower(trim(p.sku)) = {lower}) AS exact_sku,
+                    (
+                        lower(trim(p.sku)) = ANY({barcodeCandidates})
+                        OR ({compactCode} <> '' AND regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g') = {compactCode})
+                        OR ({altCompactCode} <> '' AND regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g') = {altCompactCode})
+                        OR ({homoglyphCompact} <> '' AND translate(regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g'), {homoglyphFrom}, {homoglyphTo}) = {homoglyphCompact})
+                        OR EXISTS (
+                            SELECT 1 FROM catalog.product_attributes a
+                            WHERE a.product_id = p.id
+                              AND lower(trim(a.name)) IN ('артикул виробника', 'артикул dntrade', 'артикул', 'код виробника', 'код товару', 'manufacturer_sku', 'mpn', 'sku')
+                              AND (
+                                  replace(lower(trim(a.value)), ' ', '') = ANY({barcodeCandidates})
+                                  OR ({compactCode} <> '' AND regexp_replace(lower(a.value), '[^a-zа-яіїєґ0-9]+', '', 'g') = {compactCode})
+                                  OR ({altCompactCode} <> '' AND regexp_replace(lower(a.value), '[^a-zа-яіїєґ0-9]+', '', 'g') = {altCompactCode})
+                                  OR ({homoglyphCompact} <> '' AND translate(regexp_replace(lower(a.value), '[^a-zа-яіїєґ0-9]+', '', 'g'), {homoglyphFrom}, {homoglyphTo}) = {homoglyphCompact})
+                              )
+                        )
+                        OR EXISTS (
+                            SELECT 1 FROM accounting.supplier_offers so
+                            WHERE so.product_id = p.id
+                              AND nullif(trim(so.supplier_sku), '') IS NOT NULL
+                              AND (
+                                  replace(lower(trim(so.supplier_sku)), ' ', '') = ANY({barcodeCandidates})
+                                  OR ({compactCode} <> '' AND regexp_replace(lower(so.supplier_sku), '[^a-zа-яіїєґ0-9]+', '', 'g') = {compactCode})
+                                  OR ({homoglyphCompact} <> '' AND translate(regexp_replace(lower(so.supplier_sku), '[^a-zа-яіїєґ0-9]+', '', 'g'), {homoglyphFrom}, {homoglyphTo}) = {homoglyphCompact})
+                              )
+                        )
+                    ) AS exact_sku,
+                    lower(concat_ws(' ',
+                        p.name,
+                        coalesce(p.display_name, ''),
+                        p.sku,
+                        coalesce(p.brand, ''),
+                        coalesce(cat.name, ''),
+                        coalesce((SELECT string_agg(a.value, ' ') FROM catalog.product_attributes a WHERE a.product_id = p.id), '')
+                    )) AS search_text,
+                    lower(concat_ws(' ',
+                        p.name,
+                        coalesce(p.display_name, ''),
+                        coalesce(p.brand, ''),
+                        coalesce(cat.name, '')
+                    )) AS title_text,
                     ps.quantity AS cat_qty,
                     ps.reserved_quantity AS cat_reserved,
                     ps.warehouse_org_id AS linked_org_id,
                     ps.warehouse_store_id AS linked_store_id
                 FROM catalog.products p
+                LEFT JOIN catalog.categories cat ON cat.id = p.category_id
                 LEFT JOIN catalog.product_prices pp ON pp.product_id = p.id
                 LEFT JOIN catalog.product_stock ps ON ps.product_id = p.id
                 WHERE NOT p.is_archived
-                  AND (
-                      lower(trim(p.sku)) = {lower}
-                      OR strpos(lower(p.sku), {lower}) > 0
-                      OR strpos(lower(p.name), {lower}) > 0
-                      OR strpos(lower(coalesce(p.display_name, '')), {lower}) > 0
-                      OR EXISTS (
-                          SELECT 1 FROM catalog.product_attributes a
-                          WHERE a.product_id = p.id
-                            AND lower(trim(a.name)) IN ('штрихкод', 'штрих-код', 'barcode', 'ean', 'gtin')
-                            AND strpos(lower(a.value), {lower}) > 0
-                      )
-                  )
+            ),
+            scored AS (
+                SELECT
+                    pr.*,
+                    ({hasTokens} AND NOT EXISTS (
+                        SELECT 1 FROM unnest({tokens}) AS tok
+                        WHERE strpos(pr.search_text, tok) = 0
+                    )) AS all_tokens_match,
+                    ({hasAltTokens} AND NOT EXISTS (
+                        SELECT 1 FROM unnest({altTokens}) AS tok
+                        WHERE strpos(pr.search_text, tok) = 0
+                    )) AS alt_tokens_match,
+                    ({hasHomoglyphTokens} AND NOT EXISTS (
+                        SELECT 1 FROM unnest({homoglyphTokens}) AS tok
+                        WHERE strpos(translate(pr.search_text, {homoglyphFrom}, {homoglyphTo}), tok) = 0
+                    )) AS homoglyph_tokens_match,
+                    (
+                        ({compactCode} <> '' AND length({compactCode}) >= 2 AND strpos(pr.sku_compact, {compactCode}) > 0)
+                        OR ({altCompactCode} <> '' AND length({altCompactCode}) >= 2 AND strpos(pr.sku_compact, {altCompactCode}) > 0)
+                        OR ({homoglyphCompact} <> '' AND length({homoglyphCompact}) >= 2 AND strpos(translate(pr.sku_compact, {homoglyphFrom}, {homoglyphTo}), {homoglyphCompact}) > 0)
+                        OR EXISTS (
+                            SELECT 1 FROM catalog.product_attributes a
+                            WHERE a.product_id = pr.id
+                              AND lower(trim(a.name)) IN ('штрихкод', 'штрих-код', 'штрих код', 'barcode', 'ean', 'ean-13', 'ean13', 'ean-8', 'gtin', 'upc', 'артикул виробника', 'артикул dntrade', 'артикул', 'код виробника', 'код товару', 'manufacturer_sku', 'mpn', 'sku')
+                              AND (
+                                  EXISTS (
+                                      SELECT 1 FROM unnest({barcodeCandidates}) AS bc
+                                      WHERE length(bc) >= 3 AND strpos(replace(lower(a.value), ' ', ''), bc) > 0
+                                  )
+                                  OR ({homoglyphCompact} <> '' AND length({homoglyphCompact}) >= 3 AND strpos(translate(regexp_replace(lower(a.value), '[^a-zа-яіїєґ0-9]+', '', 'g'), {homoglyphFrom}, {homoglyphTo}), {homoglyphCompact}) > 0)
+                              )
+                        )
+                    ) AS code_partial_match,
+                    GREATEST(
+                        CASE WHEN {fuzzyTerm} <> '' THEN word_similarity({fuzzyTerm}, pr.title_text) ELSE 0::real END,
+                        CASE WHEN {altFuzzyTerm} <> '' THEN word_similarity({altFuzzyTerm}, pr.title_text) ELSE 0::real END
+                    ) AS fuzzy_score
+                FROM prepared pr
+            ),
+            candidates AS (
+                SELECT *
+                FROM scored s
+                WHERE s.exact_barcode
+                   OR s.exact_sku
+                   OR s.all_tokens_match
+                   OR s.alt_tokens_match
+                   OR s.homoglyph_tokens_match
+                   OR s.code_partial_match
+                   OR s.fuzzy_score >= {fuzzyThreshold}
             )
             SELECT
                 c.id,
@@ -555,7 +737,7 @@ public static class PosEndpoints
                          WHERE w.org_id = {defaultOrgId}::uuid AND w.store_id = {effectiveStoreId}::uuid AND w.product_id = c.id)
                     END,
                     CASE WHEN {effectiveStoreId}::uuid IS NOT NULL THEN
-                        (SELECT max(w.quantity)
+                        (SELECT max(w.quantity - CASE WHEN c.linked_org_id = w.org_id AND c.linked_store_id = w.store_id THEN coalesce(c.cat_reserved, 0) ELSE 0 END)
                          FROM accounting.warehouse_stock w
                          WHERE w.store_id = {effectiveStoreId}::uuid AND w.product_id = c.id)
                     END,
@@ -568,7 +750,12 @@ public static class PosEndpoints
             ORDER BY
                 c.exact_barcode DESC,
                 c.exact_sku DESC,
-                (strpos(lower(c.name), {lower}) = 1) DESC,
+                (strpos(lower(c.name), {lower}) = 1 OR ({layoutAlt} <> '' AND strpos(lower(c.name), {layoutAlt}) = 1)) DESC,
+                c.all_tokens_match DESC,
+                c.alt_tokens_match DESC,
+                c.homoglyph_tokens_match DESC,
+                c.code_partial_match DESC,
+                c.fuzzy_score DESC,
                 c.name,
                 c.id
             LIMIT 15
@@ -584,6 +771,412 @@ public static class PosEndpoints
             r.Stock,
             r.ImageUrl,
             r.ExactMatch)).ToList());
+    }
+
+    private sealed record CategorySqlRow(
+        Guid Id,
+        Guid? ParentId,
+        string Name,
+        string Slug,
+        int SortOrder,
+        string? ImageUrl,
+        int DirectProductCount);
+
+    private sealed record CatalogSqlRow(
+        Guid Id,
+        string Name,
+        string Sku,
+        string? Barcode,
+        string Unit,
+        decimal Price,
+        decimal Stock,
+        string? ImageUrl,
+        bool ExactMatch,
+        int TotalCount);
+
+    private static async Task<IResult> CategoriesAsync(
+        PoliValkoDbContext db,
+        CancellationToken ct)
+    {
+        var rows = await db.Database.SqlQuery<CategorySqlRow>($"""
+            SELECT c.id,
+                   c.parent_id,
+                   c.name,
+                   c.slug,
+                   c.sort_order,
+                   c.image_url,
+                   count(p.id)::int AS direct_product_count
+            FROM catalog.categories c
+            LEFT JOIN catalog.products p ON p.category_id = c.id AND NOT p.is_archived
+            GROUP BY c.id, c.parent_id, c.name, c.slug, c.sort_order, c.image_url
+            ORDER BY c.sort_order, c.name, c.id
+            """).ToListAsync(ct);
+
+        var childrenByParent = rows
+            .Where(r => r.ParentId.HasValue)
+            .GroupBy(r => r.ParentId!.Value)
+            .ToDictionary(g => g.Key, g => g.ToList());
+        var rowById = rows.ToDictionary(r => r.Id);
+        var totals = new Dictionary<Guid, int>(rows.Count);
+
+        int ComputeTotal(Guid id, HashSet<Guid> stack)
+        {
+            if (totals.TryGetValue(id, out var cached)) return cached;
+            if (!stack.Add(id)) return 0;
+            var total = rowById.TryGetValue(id, out var row) ? row.DirectProductCount : 0;
+            if (childrenByParent.TryGetValue(id, out var children))
+            {
+                foreach (var child in children)
+                {
+                    total += ComputeTotal(child.Id, stack);
+                }
+            }
+            stack.Remove(id);
+            totals[id] = total;
+            return total;
+        }
+
+        foreach (var r in rows)
+            ComputeTotal(r.Id, []);
+
+        var result = rows
+            .Select(r => new PosCategoryDto(
+                r.Id,
+                r.ParentId,
+                r.Name,
+                r.Slug,
+                r.SortOrder,
+                r.ImageUrl,
+                r.DirectProductCount,
+                totals.GetValueOrDefault(r.Id)))
+            .Where(c => c.TotalProductCount > 0)
+            .ToList();
+
+        return Results.Ok(result);
+    }
+
+    private static async Task<IResult> CatalogAsync(
+        PoliValkoDbContext db,
+        ICatalogWarehouseSource warehouseSource,
+        Guid? categoryId = null,
+        string? q = null,
+        Guid? storeId = null,
+        Guid? orgId = null,
+        bool inStockOnly = false,
+        int page = 1,
+        int pageSize = 36,
+        CancellationToken ct = default)
+    {
+        if (q is { Length: > 160 }) return Results.BadRequest(new { title = "Запит задовгий (до 160 символів)." });
+        if (page is < 1 or > 10_000) return Results.BadRequest(new { title = "Некоректний номер сторінки." });
+        if (pageSize is < 1 or > 100) return Results.BadRequest(new { title = "Некоректний розмір сторінки." });
+
+        var defaultWh = await warehouseSource.GetDefaultWarehouseAsync(ct);
+        var effectiveStoreId = storeId ?? defaultWh?.StoreId;
+        var defaultOrgId = defaultWh?.OrgId;
+        var parsed = PosSearchParser.Parse(q);
+        var lower = parsed.CleanedLower;
+        var hasTerm = lower.Length > 0;
+        var layoutAlt = parsed.LayoutAltLower ?? string.Empty;
+        var compactCode = parsed.CompactCode;
+        var altCompactCode = parsed.AltCompactCode ?? string.Empty;
+        var homoglyphCompact = parsed.HomoglyphCompactCode;
+        var homoglyphFrom = PosSearchParser.HomoglyphFrom;
+        var homoglyphTo = PosSearchParser.HomoglyphTo;
+        var barcodeCandidates = parsed.BarcodeCandidates;
+        var tokens = parsed.Tokens;
+        var altTokens = parsed.AltTokens;
+        var homoglyphTokens = parsed.HomoglyphTokens;
+        var hasTokens = tokens.Length > 0;
+        var hasAltTokens = altTokens.Length > 0;
+        var hasHomoglyphTokens = homoglyphTokens.Length > 0;
+        var fuzzyTerm = parsed.FuzzyTerm;
+        var altFuzzyTerm = parsed.AltFuzzyTerm ?? string.Empty;
+        var fuzzyThreshold = lower.Length >= 4 ? 0.42f : 0.55f;
+        var offset = (page - 1) * pageSize;
+
+        var rows = await db.Database.SqlQuery<CatalogSqlRow>($"""
+            WITH RECURSIVE selected_cats AS (
+                SELECT id FROM catalog.categories WHERE {categoryId}::uuid IS NOT NULL AND id = {categoryId}::uuid
+                UNION ALL
+                SELECT c.id FROM catalog.categories c JOIN selected_cats sc ON c.parent_id = sc.id
+            ),
+            prepared AS (
+                SELECT
+                    p.id,
+                    coalesce(nullif(p.display_name, ''), p.name) AS name,
+                    p.sku,
+                    regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g') AS sku_compact,
+                    (SELECT a.value FROM catalog.product_attributes a
+                     WHERE a.product_id = p.id
+                       AND lower(trim(a.name)) IN ('штрихкод', 'штрих-код', 'штрих код', 'barcode', 'ean', 'ean-13', 'ean13', 'ean-8', 'gtin', 'upc')
+                     ORDER BY a.sort_order, a.id LIMIT 1) AS barcode,
+                    coalesce((SELECT a.value FROM catalog.product_attributes a
+                     WHERE a.product_id = p.id
+                       AND lower(trim(a.name)) IN ('одиниця виміру', 'од. виміру', 'unit')
+                     ORDER BY a.sort_order, a.id LIMIT 1), 'шт') AS unit,
+                    coalesce(pp.amount, 0) AS price,
+                    (SELECT img.url FROM catalog.product_images img
+                     WHERE img.product_id = p.id
+                     ORDER BY img.sort_order, img.id LIMIT 1) AS image_url,
+                    CASE WHEN {hasTerm} THEN EXISTS (
+                        SELECT 1 FROM catalog.product_attributes a
+                        WHERE a.product_id = p.id
+                          AND lower(trim(a.name)) IN ('штрихкод', 'штрих-код', 'штрих код', 'barcode', 'ean', 'ean-13', 'ean13', 'ean-8', 'gtin', 'upc')
+                          AND (
+                              replace(lower(trim(a.value)), ' ', '') = ANY({barcodeCandidates})
+                              OR (length(replace(trim(a.value), ' ', '')) = 15
+                                  AND left(replace(lower(trim(a.value)), ' ', ''), 13) = ANY({barcodeCandidates}))
+                              OR (length(replace(trim(a.value), ' ', '')) = 15
+                                  AND length(trim(p.sku)) BETWEEN 3 AND 6
+                                  AND left(replace(lower(trim(a.value)), ' ', ''), length(trim(p.sku))) = lower(trim(p.sku))
+                                  AND EXISTS (
+                                      SELECT 1 FROM unnest({barcodeCandidates}) AS bc
+                                      WHERE length(bc) >= 12
+                                        AND substr(replace(lower(trim(a.value)), ' ', ''), length(trim(p.sku)) + 1) = left(bc, 15 - length(trim(p.sku)))
+                                  ))
+                          )
+                    ) ELSE false END AS exact_barcode,
+                    CASE WHEN {hasTerm} THEN (
+                        lower(trim(p.sku)) = ANY({barcodeCandidates})
+                        OR ({compactCode} <> '' AND regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g') = {compactCode})
+                        OR ({altCompactCode} <> '' AND regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g') = {altCompactCode})
+                        OR ({homoglyphCompact} <> '' AND translate(regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g'), {homoglyphFrom}, {homoglyphTo}) = {homoglyphCompact})
+                        OR EXISTS (
+                            SELECT 1 FROM catalog.product_attributes a
+                            WHERE a.product_id = p.id
+                              AND lower(trim(a.name)) IN ('артикул виробника', 'артикул dntrade', 'артикул', 'код виробника', 'код товару', 'manufacturer_sku', 'mpn', 'sku')
+                              AND (
+                                  replace(lower(trim(a.value)), ' ', '') = ANY({barcodeCandidates})
+                                  OR ({compactCode} <> '' AND regexp_replace(lower(a.value), '[^a-zа-яіїєґ0-9]+', '', 'g') = {compactCode})
+                                  OR ({altCompactCode} <> '' AND regexp_replace(lower(a.value), '[^a-zа-яіїєґ0-9]+', '', 'g') = {altCompactCode})
+                                  OR ({homoglyphCompact} <> '' AND translate(regexp_replace(lower(a.value), '[^a-zа-яіїєґ0-9]+', '', 'g'), {homoglyphFrom}, {homoglyphTo}) = {homoglyphCompact})
+                              )
+                        )
+                        OR EXISTS (
+                            SELECT 1 FROM accounting.supplier_offers so
+                            WHERE so.product_id = p.id
+                              AND nullif(trim(so.supplier_sku), '') IS NOT NULL
+                              AND (
+                                  replace(lower(trim(so.supplier_sku)), ' ', '') = ANY({barcodeCandidates})
+                                  OR ({compactCode} <> '' AND regexp_replace(lower(so.supplier_sku), '[^a-zа-яіїєґ0-9]+', '', 'g') = {compactCode})
+                                  OR ({homoglyphCompact} <> '' AND translate(regexp_replace(lower(so.supplier_sku), '[^a-zа-яіїєґ0-9]+', '', 'g'), {homoglyphFrom}, {homoglyphTo}) = {homoglyphCompact})
+                              )
+                        )
+                    ) ELSE false END AS exact_sku,
+                    CASE WHEN {hasTerm} THEN lower(concat_ws(' ',
+                        p.name,
+                        coalesce(p.display_name, ''),
+                        p.sku,
+                        coalesce(p.brand, ''),
+                        coalesce(cat.name, ''),
+                        coalesce((SELECT string_agg(a.value, ' ') FROM catalog.product_attributes a WHERE a.product_id = p.id), '')
+                    )) ELSE '' END AS search_text,
+                    CASE WHEN {hasTerm} THEN lower(concat_ws(' ',
+                        p.name,
+                        coalesce(p.display_name, ''),
+                        coalesce(p.brand, ''),
+                        coalesce(cat.name, '')
+                    )) ELSE '' END AS title_text,
+                    GREATEST(0::numeric, COALESCE(
+                        CASE WHEN {effectiveStoreId}::uuid IS NOT NULL AND {orgId}::uuid IS NOT NULL THEN
+                            (SELECT w.quantity - CASE WHEN ps.warehouse_org_id = w.org_id AND ps.warehouse_store_id = w.store_id THEN coalesce(ps.reserved_quantity, 0) ELSE 0 END
+                             FROM accounting.warehouse_stock w
+                             WHERE w.org_id = {orgId}::uuid AND w.store_id = {effectiveStoreId}::uuid AND w.product_id = p.id AND w.quantity > 0)
+                        END,
+                        CASE WHEN {effectiveStoreId}::uuid IS NOT NULL AND ps.warehouse_store_id = {effectiveStoreId}::uuid AND ps.warehouse_org_id IS NOT NULL THEN
+                            (SELECT w.quantity - coalesce(ps.reserved_quantity, 0)
+                             FROM accounting.warehouse_stock w
+                             WHERE w.org_id = ps.warehouse_org_id AND w.store_id = {effectiveStoreId}::uuid AND w.product_id = p.id)
+                        END,
+                        CASE WHEN {effectiveStoreId}::uuid IS NOT NULL AND {defaultOrgId}::uuid IS NOT NULL THEN
+                            (SELECT w.quantity - CASE WHEN ps.warehouse_org_id = w.org_id AND ps.warehouse_store_id = w.store_id THEN coalesce(ps.reserved_quantity, 0) ELSE 0 END
+                             FROM accounting.warehouse_stock w
+                             WHERE w.org_id = {defaultOrgId}::uuid AND w.store_id = {effectiveStoreId}::uuid AND w.product_id = p.id)
+                        END,
+                        CASE WHEN {effectiveStoreId}::uuid IS NOT NULL THEN
+                            (SELECT max(w.quantity - CASE WHEN ps.warehouse_org_id = w.org_id AND ps.warehouse_store_id = w.store_id THEN coalesce(ps.reserved_quantity, 0) ELSE 0 END)
+                             FROM accounting.warehouse_stock w
+                             WHERE w.store_id = {effectiveStoreId}::uuid AND w.product_id = p.id)
+                        END,
+                        CASE WHEN ps.warehouse_store_id IS NULL THEN coalesce(ps.quantity, 0) - coalesce(ps.reserved_quantity, 0) ELSE 0 END,
+                        0
+                    )) AS stock
+                FROM catalog.products p
+                LEFT JOIN catalog.categories cat ON cat.id = p.category_id
+                LEFT JOIN catalog.product_prices pp ON pp.product_id = p.id
+                LEFT JOIN catalog.product_stock ps ON ps.product_id = p.id
+                WHERE NOT p.is_archived
+                  AND ({categoryId}::uuid IS NULL OR p.category_id IN (SELECT id FROM selected_cats))
+            ),
+            scored AS (
+                SELECT
+                    pr.*,
+                    CASE WHEN {hasTerm} AND {hasTokens} THEN NOT EXISTS (
+                        SELECT 1 FROM unnest({tokens}) AS tok
+                        WHERE strpos(pr.search_text, tok) = 0
+                    ) ELSE false END AS all_tokens_match,
+                    CASE WHEN {hasTerm} AND {hasAltTokens} THEN NOT EXISTS (
+                        SELECT 1 FROM unnest({altTokens}) AS tok
+                        WHERE strpos(pr.search_text, tok) = 0
+                    ) ELSE false END AS alt_tokens_match,
+                    CASE WHEN {hasTerm} AND {hasHomoglyphTokens} THEN NOT EXISTS (
+                        SELECT 1 FROM unnest({homoglyphTokens}) AS tok
+                        WHERE strpos(translate(pr.search_text, {homoglyphFrom}, {homoglyphTo}), tok) = 0
+                    ) ELSE false END AS homoglyph_tokens_match,
+                    CASE WHEN {hasTerm} THEN (
+                        ({compactCode} <> '' AND length({compactCode}) >= 2 AND strpos(pr.sku_compact, {compactCode}) > 0)
+                        OR ({altCompactCode} <> '' AND length({altCompactCode}) >= 2 AND strpos(pr.sku_compact, {altCompactCode}) > 0)
+                        OR ({homoglyphCompact} <> '' AND length({homoglyphCompact}) >= 2 AND strpos(translate(pr.sku_compact, {homoglyphFrom}, {homoglyphTo}), {homoglyphCompact}) > 0)
+                        OR EXISTS (
+                            SELECT 1 FROM catalog.product_attributes a
+                            WHERE a.product_id = pr.id
+                              AND lower(trim(a.name)) IN ('штрихкод', 'штрих-код', 'штрих код', 'barcode', 'ean', 'ean-13', 'ean13', 'ean-8', 'gtin', 'upc', 'артикул виробника', 'артикул dntrade', 'артикул', 'код виробника', 'код товару', 'manufacturer_sku', 'mpn', 'sku')
+                              AND (
+                                  EXISTS (
+                                      SELECT 1 FROM unnest({barcodeCandidates}) AS bc
+                                      WHERE length(bc) >= 3 AND strpos(replace(lower(a.value), ' ', ''), bc) > 0
+                                  )
+                                  OR ({homoglyphCompact} <> '' AND length({homoglyphCompact}) >= 3 AND strpos(translate(regexp_replace(lower(a.value), '[^a-zа-яіїєґ0-9]+', '', 'g'), {homoglyphFrom}, {homoglyphTo}), {homoglyphCompact}) > 0)
+                              )
+                        )
+                    ) ELSE false END AS code_partial_match,
+                    CASE WHEN {hasTerm} THEN GREATEST(
+                        CASE WHEN {fuzzyTerm} <> '' THEN word_similarity({fuzzyTerm}, pr.title_text) ELSE 0::real END,
+                        CASE WHEN {altFuzzyTerm} <> '' THEN word_similarity({altFuzzyTerm}, pr.title_text) ELSE 0::real END
+                    ) ELSE 0::real END AS fuzzy_score
+                FROM prepared pr
+            ),
+            filtered AS (
+                SELECT * FROM scored s
+                WHERE (NOT {inStockOnly} OR s.stock > 0)
+                  AND (NOT {hasTerm}
+                       OR s.exact_barcode
+                       OR s.exact_sku
+                       OR s.all_tokens_match
+                       OR s.alt_tokens_match
+                       OR s.homoglyph_tokens_match
+                       OR s.code_partial_match
+                       OR s.fuzzy_score >= {fuzzyThreshold})
+            )
+            SELECT
+                f.id,
+                f.name,
+                f.sku,
+                f.barcode,
+                f.unit,
+                f.price,
+                f.stock,
+                f.image_url,
+                (f.exact_barcode OR f.exact_sku) AS exact_match,
+                count(*) OVER()::int AS total_count
+            FROM filtered f
+            ORDER BY
+                f.exact_barcode DESC,
+                f.exact_sku DESC,
+                (CASE WHEN {hasTerm} AND (strpos(lower(f.name), {lower}) = 1 OR ({layoutAlt} <> '' AND strpos(lower(f.name), {layoutAlt}) = 1)) THEN 1 ELSE 0 END) DESC,
+                f.all_tokens_match DESC,
+                f.alt_tokens_match DESC,
+                f.homoglyph_tokens_match DESC,
+                f.code_partial_match DESC,
+                f.fuzzy_score DESC,
+                (f.stock > 0) DESC,
+                f.name,
+                f.id
+            LIMIT {pageSize} OFFSET {offset}
+            """).ToListAsync(ct);
+
+        var total = rows.Count > 0 ? rows[0].TotalCount : 0;
+        var items = rows.Select(r => new PosLookupItemDto(
+            r.Id,
+            r.Name,
+            r.Sku,
+            r.Barcode,
+            r.Unit,
+            r.Price,
+            r.Stock,
+            r.ImageUrl,
+            r.ExactMatch)).ToList();
+
+        return Results.Ok(new PosCatalogPageDto(items, total, page, pageSize));
+    }
+
+    private sealed record BarcodeOwnerRow(Guid ProductId, string Name, string Sku);
+
+    private static async Task<IResult> BindBarcodeAsync(
+        Guid productId,
+        BindPosBarcodeRequest req,
+        PoliValkoDbContext db,
+        IAuditLog audit,
+        CancellationToken ct)
+    {
+        var raw = (req.Barcode ?? string.Empty).Trim();
+        if (raw.Length is < 4 or > 64 || raw.Any(char.IsControl) || raw.Contains(' '))
+        {
+            return ValidationError("barcode", "Штрихкод має містити від 4 до 64 символів без пробілів.");
+        }
+
+        var parsed = PosSearchParser.Parse(raw);
+        var barcode = parsed.IsBarcodeOnlyIntent && parsed.BarcodeCandidates.Length > 0
+            ? parsed.BarcodeCandidates[0]
+            : raw;
+        var barcodeLower = barcode.ToLowerInvariant();
+        var candidates = parsed.BarcodeCandidates.Length > 0 ? parsed.BarcodeCandidates : [barcodeLower];
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var lockKey = $"pos.barcode:{barcodeLower}";
+        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0))", ct);
+
+        var targetExists = await db.Database.SqlQuery<int>($"""
+            SELECT 1 AS "Value"
+            FROM catalog.products
+            WHERE id = {productId} AND NOT is_archived
+            """).AnyAsync(ct);
+        if (!targetExists)
+        {
+            return Results.NotFound(new { title = "Товар не знайдено або він в архіві." });
+        }
+
+        var owners = await db.Database.SqlQuery<BarcodeOwnerRow>($"""
+            SELECT DISTINCT p.id AS product_id, coalesce(nullif(p.display_name, ''), p.name) AS name, p.sku
+            FROM catalog.product_attributes a
+            JOIN catalog.products p ON p.id = a.product_id
+            WHERE NOT p.is_archived
+              AND lower(trim(a.name)) IN ('штрихкод', 'штрих-код', 'штрих код', 'barcode', 'ean', 'ean-13', 'ean13', 'ean-8', 'gtin', 'upc')
+              AND replace(lower(trim(a.value)), ' ', '') = ANY({candidates})
+            LIMIT 2
+            """).ToListAsync(ct);
+
+        var otherOwner = owners.FirstOrDefault(o => o.ProductId != productId);
+        if (otherOwner is not null)
+        {
+            return Conflict($"Штрихкод «{barcode}» уже прив’язано до товару «{otherOwner.Name}» (артикул {otherOwner.Sku}).");
+        }
+
+        if (owners.Any(o => o.ProductId == productId))
+        {
+            await tx.CommitAsync(ct);
+            return Results.Ok(new BindPosBarcodeResultDto(productId, barcode, AlreadyPresent: true));
+        }
+
+        var minSortOrder = await db.Database.SqlQuery<int>($"""
+            SELECT coalesce(min(sort_order), 1)::int AS "Value"
+            FROM catalog.product_attributes
+            WHERE product_id = {productId}
+            """).SingleAsync(ct);
+
+        var attrId = Guid.CreateVersion7();
+        var nextSortOrder = minSortOrder <= 0 ? minSortOrder - 1 : 0;
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO catalog.product_attributes (id, product_id, name, value, sort_order)
+            VALUES ({attrId}, {productId}, 'Штрихкод', {barcode}, {nextSortOrder})
+            """, ct);
+
+        audit.Record("pos.barcode_bound", "Product", productId.ToString(), new { barcode });
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+
+        return Results.Ok(new BindPosBarcodeResultDto(productId, barcode, AlreadyPresent: false));
     }
 
     private static async Task<IResult> CreateSaleAsync(
@@ -724,7 +1317,7 @@ public static class PosEndpoints
             {
                 Guid? parsedOrderGuid = Guid.TryParse(orderRef, out var g) ? g : null;
                 pickupOrder = (await db.Database.SqlQuery<PickupOrderRow>($"""
-                    SELECT id, number, status, payment_status, delivery_method, customer_name, customer_phone
+                    SELECT id, number, status, payment_status, delivery_method, refunded_amount, customer_name, customer_phone
                     FROM ordering.orders
                     WHERE number = {orderRef} OR ({parsedOrderGuid}::uuid IS NOT NULL AND id = {parsedOrderGuid}::uuid)
                     FOR UPDATE
@@ -732,14 +1325,35 @@ public static class PosEndpoints
 
                 if (pickupOrder is null)
                     return ValidationError("orderNumber", $"Замовлення «{orderRef}» не знайдено.");
+                if (!string.Equals(pickupOrder.DeliveryMethod, "Pickup", StringComparison.OrdinalIgnoreCase))
+                    return Conflict($"Замовлення {pickupOrder.Number} оформлено з доставкою, а не самовивозом.");
                 if (pickupOrder.Status == "Cancelled")
                     return Conflict($"Замовлення {pickupOrder.Number} скасовано і не може бути видане через касу.");
                 if (pickupOrder.Status == "Completed")
                     return Conflict($"Замовлення {pickupOrder.Number} уже завершено.");
                 if (pickupOrder.Status == "Shipped")
                     return Conflict($"Замовлення {pickupOrder.Number} уже відвантажено зі складу — завершіть його у картці замовлення.");
-                if (pickupOrder.PaymentStatus is "Succeeded" or "PartiallyRefunded" or "Refunded")
+                if (pickupOrder.Status == "Paid")
                     return Conflict($"Замовлення {pickupOrder.Number} уже оплачене — завершіть видачу у картці замовлення, щоб уникнути подвійної оплати.");
+                if (pickupOrder.Status is not ("New" or "AwaitingConfirmation" or "Confirmed" or "AwaitingPayment" or "ReadyForPickup"))
+                    return Conflict($"Замовлення {pickupOrder.Number} перебуває у статусі «{pickupOrder.Status}» і не може бути видане через касу.");
+                if (pickupOrder.PaymentStatus is "Succeeded" or "PartiallyRefunded" or "Refunded"
+                    || pickupOrder.PaymentStatus is not ("NotRequired" or "Pending" or "Failed")
+                    || pickupOrder.RefundedAmount > 0m)
+                    return Conflict($"Замовлення {pickupOrder.Number} уже оплачене або має повернення — завершіть видачу у картці замовлення, щоб уникнути подвійної оплати.");
+
+                var hasExistingPaymentOrRefund = await db.Database.SqlQuery<int>($"""
+                    SELECT 1 AS "Value"
+                    FROM ordering.order_refunds
+                    WHERE order_id = {pickupOrder.Id} AND status <> 'Failed'
+                    UNION ALL
+                    SELECT 1 AS "Value"
+                    FROM ordering.order_manual_payments
+                    WHERE order_id = {pickupOrder.Id}
+                    LIMIT 1
+                    """).AnyAsync(ct);
+                if (hasExistingPaymentOrRefund)
+                    return Conflict($"За замовленням {pickupOrder.Number} уже зафіксовано оплату або повернення.");
 
                 var alreadyConsumed = await db.Database.SqlQuery<int>($"""
                     SELECT 1 AS "Value"
@@ -1276,6 +1890,45 @@ public static class PosEndpoints
             if (sale.Status != "posted")
                 return Conflict("Повернення можливе лише для проведеного касового продажу.");
 
+            var saleOrderId = ExtractPosGuid(sale.Details, "orderId");
+            LinkedOrderForReturnRow? linkedOrder = null;
+            List<LinkedOrderItemRow> linkedOrderItems = [];
+            List<ExistingOrderRefundRow> existingOrderRefunds = [];
+            List<ExistingOrderRefundLineRow> existingOrderRefundLines = [];
+            if (saleOrderId is { } linkedOrderId)
+            {
+                linkedOrder = (await db.Database.SqlQuery<LinkedOrderForReturnRow>($"""
+                    SELECT id, number, status, payment_method, payment_status, total, refunded_amount
+                    FROM ordering.orders
+                    WHERE id = {linkedOrderId}
+                    FOR UPDATE
+                    """).ToListAsync(ct)).SingleOrDefault();
+
+                if (linkedOrder is not null)
+                {
+                    linkedOrderItems = await db.Database.SqlQuery<LinkedOrderItemRow>($"""
+                        SELECT id, product_id, quantity, unit_price, line_total
+                        FROM ordering.order_items
+                        WHERE order_id = {linkedOrder.Id}
+                        ORDER BY id
+                        """).ToListAsync(ct);
+
+                    existingOrderRefunds = await db.Database.SqlQuery<ExistingOrderRefundRow>($"""
+                        SELECT id, amount
+                        FROM ordering.order_refunds
+                        WHERE order_id = {linkedOrder.Id} AND status <> 'Failed'
+                        """).ToListAsync(ct);
+
+                    existingOrderRefundLines = await db.Database.SqlQuery<ExistingOrderRefundLineRow>($"""
+                        SELECT l.refund_id, l.order_item_id, i.product_id, l.quantity, l.amount
+                        FROM ordering.order_refund_lines l
+                        JOIN ordering.order_refunds r ON r.id = l.refund_id
+                        JOIN ordering.order_items i ON i.id = l.order_item_id
+                        WHERE r.order_id = {linkedOrder.Id} AND r.status <> 'Failed'
+                        """).ToListAsync(ct);
+                }
+            }
+
             var saleLines = ParseProductLines(sale.Details)
                 .GroupBy(l => l.ProductId)
                 .ToDictionary(
@@ -1291,8 +1944,8 @@ public static class PosEndpoints
                         return new ParsedProductLine(first.ProductId, first.Name, first.Sku, totalQty, avgPrice, first.ListPrice, totalSum);
                     });
 
-            var priorReturnDetails = await db.Database.SqlQuery<string>($"""
-                SELECT details::text AS "Value"
+            var priorReturnRows = await db.Database.SqlQuery<PriorPosReturnRow>($"""
+                SELECT id, coalesce(total, 0) AS total, details::text AS details
                 FROM accounting.documents
                 WHERE source_account = 'polivalko-native'
                   AND lower(parent_ref) = lower({id.ToString()})
@@ -1303,13 +1956,36 @@ public static class PosEndpoints
                 """).ToListAsync(ct);
 
             var returnedSoFar = new Dictionary<Guid, decimal>();
-            foreach (var det in priorReturnDetails)
+            var posSyncedOrderRefundIds = new HashSet<Guid>();
+            var priorPosReturnedTotal = 0m;
+            foreach (var pr in priorReturnRows)
             {
-                foreach (var pl in ParseProductLines(det))
+                priorPosReturnedTotal += pr.Total;
+                posSyncedOrderRefundIds.Add(pr.Id);
+                if (ExtractPosGuid(pr.Details, "orderRefundId") is { } syncedRefundId)
+                {
+                    posSyncedOrderRefundIds.Add(syncedRefundId);
+                }
+
+                foreach (var pl in ParseProductLines(pr.Details))
                 {
                     returnedSoFar[pl.ProductId] = returnedSoFar.GetValueOrDefault(pl.ProductId) + pl.Quantity;
                 }
             }
+
+            var externalRefundedAmount = existingOrderRefunds
+                .Where(r => !posSyncedOrderRefundIds.Contains(r.Id))
+                .Sum(r => r.Amount);
+            var externalReturnedByProduct = existingOrderRefundLines
+                .Where(l => !posSyncedOrderRefundIds.Contains(l.RefundId))
+                .GroupBy(l => l.ProductId)
+                .ToDictionary(g => g.Key, g => (decimal)g.Sum(x => x.Quantity));
+            var allOrderRefundedByItemId = existingOrderRefundLines
+                .GroupBy(l => l.OrderItemId)
+                .ToDictionary(g => g.Key, g => g.Sum(x => x.Quantity));
+            var linkedOrderItemsByProduct = linkedOrderItems
+                .GroupBy(i => i.ProductId)
+                .ToDictionary(g => g.Key, g => g.ToList());
 
             var returnLines = new List<PosReturnLineDto>(req.Lines.Count);
             foreach (var reqLine in req.Lines)
@@ -1317,7 +1993,16 @@ public static class PosEndpoints
                 if (!saleLines.TryGetValue(reqLine.ProductId, out var sold))
                     return ValidationError("lines", "Один із товарів не входить до складу вихідного продажу.");
 
-                var remaining = sold.Quantity - returnedSoFar.GetValueOrDefault(reqLine.ProductId);
+                if (linkedOrder is not null
+                    && linkedOrderItemsByProduct.ContainsKey(reqLine.ProductId)
+                    && decimal.Truncate(reqLine.Quantity) != reqLine.Quantity)
+                {
+                    return ValidationError("lines", $"Кількість повернення для товару замовлення «{sold.Name}» має бути цілим числом.");
+                }
+
+                var alreadyReturned = returnedSoFar.GetValueOrDefault(reqLine.ProductId)
+                    + externalReturnedByProduct.GetValueOrDefault(reqLine.ProductId);
+                var remaining = sold.Quantity - alreadyReturned;
                 if (reqLine.Quantity > remaining)
                 {
                     return Conflict(
@@ -1333,6 +2018,11 @@ public static class PosEndpoints
                 return ValidationError("lines", "Сума повернення має бути більшою за 0.");
             if (req.CashAmount + req.CardAmount != returnTotal)
                 return ValidationError("payment", $"Сума повернення коштів ({req.CashAmount + req.CardAmount:F2} грн) має дорівнювати сумі позицій ({returnTotal:F2} грн).");
+            if (priorPosReturnedTotal + externalRefundedAmount + returnTotal > sale.Total)
+            {
+                var remainingPaid = Math.Max(0m, sale.Total - priorPosReturnedTotal - externalRefundedAmount);
+                return Conflict($"Сума повернення ({returnTotal:F2} грн) перевищує залишок сплаченої суми за чеком ({remainingPaid:F2} грн).");
+            }
 
             var saleRegisterId = ExtractPosGuid(sale.Details, "registerId");
             chosenRegister = saleRegisterId is { } srid
@@ -1451,6 +2141,33 @@ public static class PosEndpoints
                 sale.StoreId.ToString(),
                 returnLines.Select(l => new NewLine(l.ProductId, l.Quantity, l.Price)).ToList());
 
+            var syncedOrderRefundLines = new List<(Guid OrderItemId, Guid ProductId, int Quantity, decimal Amount)>();
+            if (linkedOrder is not null)
+            {
+                foreach (var retLine in returnLines)
+                {
+                    if (!linkedOrderItemsByProduct.TryGetValue(retLine.ProductId, out var orderItemsForProduct))
+                        continue;
+
+                    var remainingToSync = (int)decimal.Truncate(retLine.Quantity);
+                    foreach (var oi in orderItemsForProduct)
+                    {
+                        if (remainingToSync <= 0) break;
+                        var itemRemaining = oi.Quantity - allOrderRefundedByItemId.GetValueOrDefault(oi.Id);
+                        if (itemRemaining <= 0) continue;
+
+                        var take = Math.Min(remainingToSync, itemRemaining);
+                        var lineRefundAmount = take == retLine.Quantity
+                            ? retLine.Total
+                            : decimal.Round(retLine.Total * take / retLine.Quantity, 2, MidpointRounding.AwayFromZero);
+                        syncedOrderRefundLines.Add((oi.Id, oi.ProductId, take, lineRefundAmount));
+                        remainingToSync -= take;
+                    }
+                }
+            }
+
+            Guid? syncedOrderRefundId = syncedOrderRefundLines.Count > 0 ? req.Id : null;
+
             var detailsJson = JsonSerializer.Serialize(new
             {
                 origin = "pos",
@@ -1460,6 +2177,9 @@ public static class PosEndpoints
                 {
                     saleDocumentId = id,
                     saleNumber = sale.Number,
+                    orderId = linkedOrder?.Id ?? saleOrderId,
+                    orderNumber = linkedOrder?.Number ?? ExtractPosString(sale.Details, "orderNumber"),
+                    orderRefundId = syncedOrderRefundId,
                     registerId = chosenRegister?.Id,
                     registerLabel = chosenRegister?.Label,
                     fiscalNumber = chosenRegister?.FiscalNumber,
@@ -1529,20 +2249,90 @@ public static class PosEndpoints
                 outbox.Enqueue(new StockAvailabilityChanged());
             }
 
-            // Record outgoing refund payments in invoice_payments + money_transactions on the SAME FOP accounts.
             var staffName = http.User.StaffName();
+
+            if (linkedOrder is not null && syncedOrderRefundId is { } refundId)
+            {
+                var orderRefundAmount = syncedOrderRefundLines.Sum(l => l.Amount);
+                var orderRefundReason = trimmedReason ?? $"Повернення через касу (POS · {returnNumber})";
+                if (orderRefundReason.Length > 500) orderRefundReason = orderRefundReason[..500];
+
+                await db.Database.ExecuteSqlAsync($"""
+                    INSERT INTO ordering.order_refunds(
+                        id, order_id, method, status, amount, reason, requested_by,
+                        provider_ref, error, return_to_stock, created_at, completed_at)
+                    VALUES (
+                        {refundId}, {linkedOrder.Id}, 'Manual', 'Succeeded', {orderRefundAmount}, {orderRefundReason}, {staffName},
+                        NULL, NULL, false, {now}, {now})
+                    """, ct);
+
+                var newlyReturnedByItemId = new Dictionary<Guid, int>();
+                foreach (var line in syncedOrderRefundLines)
+                {
+                    var lineId = Guid.CreateVersion7(now);
+                    await db.Database.ExecuteSqlAsync($"""
+                        INSERT INTO ordering.order_refund_lines(id, refund_id, order_item_id, quantity, amount)
+                        VALUES ({lineId}, {refundId}, {line.OrderItemId}, {line.Quantity}, {line.Amount})
+                        """, ct);
+                    newlyReturnedByItemId[line.OrderItemId] = newlyReturnedByItemId.GetValueOrDefault(line.OrderItemId) + line.Quantity;
+                }
+
+                foreach (var grp in syncedOrderRefundLines.GroupBy(l => l.ProductId))
+                {
+                    var decQty = grp.Sum(x => x.Quantity);
+                    await db.Database.ExecuteSqlAsync($"""
+                        UPDATE catalog.stock_reservations
+                        SET quantity = GREATEST(0, quantity - {decQty}), released = true
+                        WHERE order_id = {linkedOrder.Id} AND product_id = {grp.Key}
+                        """, ct);
+                }
+
+                var nextRefundedAmount = linkedOrder.RefundedAmount + orderRefundAmount;
+                var allOrderItemsReturned = linkedOrderItems.Count > 0 && linkedOrderItems.All(oi =>
+                    allOrderRefundedByItemId.GetValueOrDefault(oi.Id) + newlyReturnedByItemId.GetValueOrDefault(oi.Id) >= oi.Quantity);
+                var isFullyRefunded = nextRefundedAmount >= linkedOrder.Total
+                    || allOrderItemsReturned
+                    || priorPosReturnedTotal + externalRefundedAmount + returnTotal >= sale.Total;
+                var nextPaymentStatus = isFullyRefunded ? "Refunded" : "PartiallyRefunded";
+
+                await db.Database.ExecuteSqlAsync($"""
+                    UPDATE ordering.orders
+                    SET refunded_amount = {nextRefundedAmount},
+                        payment_status = {nextPaymentStatus}
+                    WHERE id = {linkedOrder.Id}
+                    """, ct);
+
+                audit.Record("order.refund_created", "Order", linkedOrder.Number, new
+                {
+                    id = refundId,
+                    method = "Manual",
+                    amount = orderRefundAmount,
+                    reason = orderRefundReason,
+                    lines = syncedOrderRefundLines.Count,
+                    returnToStock = false,
+                    posReturnDocumentId = req.Id,
+                    posReturnNumber = returnNumber,
+                });
+            }
+
+            // Record outgoing refund payments in invoice_payments + money_transactions on the SAME FOP accounts.
+            var pendingRefundLink = syncedOrderRefundId;
             if (req.CashAmount > 0 && cashAccount is not null)
             {
                 await RecordPosMoneyMovementAsync(
                     db, req.Id, today, req.CashAmount, isInflow: false, "cash", cashAccount,
-                    "Повернення коштів клієнту", $"{returnNumber} (Готівка · {sale.Number})", staffName, ct);
+                    "Повернення коштів клієнту", $"{returnNumber} (Готівка · {sale.Number})", staffName, ct,
+                    linkedOrder?.Id, pendingRefundLink);
+                pendingRefundLink = null;
             }
 
             if (req.CardAmount > 0 && bankAccount is not null)
             {
                 await RecordPosMoneyMovementAsync(
                     db, req.Id, today, req.CardAmount, isInflow: false, "bank", bankAccount,
-                    "Повернення коштів клієнту", $"{returnNumber} (Картка · {sale.Number})", staffName, ct);
+                    "Повернення коштів клієнту", $"{returnNumber} (Картка · {sale.Number})", staffName, ct,
+                    linkedOrder?.Id, pendingRefundLink);
+                pendingRefundLink = null;
             }
 
             audit.Record("pos.return_completed", "AccountingDocument", req.Id.ToString(), new
@@ -2043,7 +2833,9 @@ public static class PosEndpoints
         string category,
         string reference,
         string staffName,
-        CancellationToken ct)
+        CancellationToken ct,
+        Guid? orderId = null,
+        Guid? orderRefundId = null)
     {
         var paymentId = Guid.CreateVersion7();
         await SettlementOperationKeys.ReserveAsync(db, "payment", paymentId, ct);
@@ -2057,8 +2849,12 @@ public static class PosEndpoints
         var signedAmount = isInflow ? amount : -amount;
         var txId = Guid.CreateVersion7();
         await db.Database.ExecuteSqlAsync($"""
-            INSERT INTO accounting.money_transactions(id, account_id, day, kind, amount, category, reference, invoice_payment_id, created_by)
-            VALUES({txId}, {account.Id}, {day}, 'invoice_payment', {signedAmount}, {category}, {trimmedRef}, {paymentId}, {staffName})
+            INSERT INTO accounting.money_transactions(
+                id, account_id, day, kind, amount, category, reference,
+                invoice_payment_id, order_id, order_refund_id, created_by)
+            VALUES(
+                {txId}, {account.Id}, {day}, 'invoice_payment', {signedAmount}, {category}, {trimmedRef},
+                {paymentId}, {orderId}, {orderRefundId}, {staffName})
             """, ct);
     }
 
