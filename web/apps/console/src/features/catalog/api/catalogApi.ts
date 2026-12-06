@@ -19,10 +19,12 @@ type CatalogWarehouseStockMeta = {
   warehouseStoreTitle?: string | null
   oldPrice?: S['MoneyDto'] | null
   priceUpdatedAt?: string | null
+  lastPurchasePrice?: S['MoneyDto'] | null
+  lastPurchaseDay?: string | null
 }
 
 export type ProductsQuery = NonNullable<paths['/api/v1/console/catalog/products']['get']['parameters']['query']> & {
-  price?: 'zero' | 'sale'
+  price?: 'zero' | 'sale' | 'below_cost'
 }
 export type ProductRow = S['ConsoleProductListItemDto'] & CatalogWarehouseStockMeta
 export type Product = S['ConsoleProductDto'] & CatalogWarehouseStockMeta

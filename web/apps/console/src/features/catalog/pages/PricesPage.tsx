@@ -49,7 +49,8 @@ import {
 import { getBrands } from '../api/dictionariesApi'
 import { consoleCategoryOptions } from '../lib/categoryTree'
 import {
-  computeAdjustedPrice,
+  computeFormulaPrice,
+  computeMarginMetrics,
   diffPercent,
   evaluatePriceRisks,
   extractPriceConflicts,
@@ -103,6 +104,8 @@ const BULK_MODE_OPTIONS: { value: BulkPriceMode; label: string }[] = [
   { value: 'percent', label: 'Змінити на %' },
   { value: 'delta', label: 'Додати / відняти, грн' },
   { value: 'fixed', label: 'Фіксована ціна, грн' },
+  { value: 'markup_cost', label: 'Націнка % до закупки' },
+  { value: 'margin_cost', label: 'Цільова маржа %' },
 ]
 
 const ROUNDING_OPTIONS: { value: PriceRoundingMode; label: string }[] = [
@@ -129,6 +132,7 @@ const PRICE_FILTER_OPTIONS = [
   { value: 'all', label: 'Усі ціни' },
   { value: 'zero', label: 'Ціна 0 ₴' },
   { value: 'sale', label: 'Зі знижкою' },
+  { value: 'below_cost', label: 'Нижче закупки' },
 ]
 
 function rowCurrentPrice(row: ProductRow): number {
@@ -140,6 +144,12 @@ function rowCurrentOldPrice(row: ProductRow): number | null {
   if (!row.oldPrice) return null
   const num = Number(String(row.oldPrice.value).replace(',', '.'))
   return Number.isFinite(num) ? Math.round(num * 100) / 100 : null
+}
+
+function rowLastPurchasePrice(row: ProductRow): number | null {
+  if (!row.lastPurchasePrice) return null
+  const num = Number(String(row.lastPurchasePrice.value).replace(',', '.'))
+  return Number.isFinite(num) && num > 0 ? Math.round(num * 100) / 100 : null
 }
 
 function isRowModified(row: ProductRow, draft: RowDraft | undefined): boolean {
@@ -180,7 +190,7 @@ export function PricesPage() {
   const pageSize = normalizePageSize(params.get('pageSize') ?? 40)
 
   const [searchInput, setSearchInput] = useState(q)
-  const [showChangedOnlyState, setShowChangedOnly] = useState(false)
+  const [showChangedOnlyRaw, setShowChangedOnly] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
   const [pending, setPending] = useState<Record<string, PendingEntry>>({})
   const [undoSnapshot, setUndoSnapshot] = useState<Record<string, PendingEntry> | null>(null)
@@ -210,7 +220,7 @@ export function PricesPage() {
     if (categoryId) next.categoryId = categoryId
     if (brand) next.brand = brand
     if (stockFilter === 'in' || stockFilter === 'out') next.stock = stockFilter
-    if (priceFilter === 'zero' || priceFilter === 'sale') next.price = priceFilter
+    if (priceFilter === 'zero' || priceFilter === 'sale' || priceFilter === 'below_cost') next.price = priceFilter
     return next
   }, [brand, categoryId, pageNum, pageSize, priceFilter, q, stockFilter])
 
@@ -238,6 +248,7 @@ export function PricesPage() {
 
   const allPendingEntries = useMemo(() => Object.values(pending), [pending])
   const totalDirtyCount = allPendingEntries.length
+  const showChangedOnly = showChangedOnlyRaw && totalDirtyCount > 0
 
   const invalidPendingCount = useMemo(
     () => allPendingEntries.filter((entry) => !isDraftValid(entry.draft)).length,
@@ -256,9 +267,6 @@ export function PricesPage() {
     window.addEventListener('beforeunload', onBeforeUnload)
     return () => window.removeEventListener('beforeunload', onBeforeUnload)
   }, [totalDirtyCount])
-
-  // Exit "only changed" view automatically when there are no pending changes
-  const showChangedOnly = showChangedOnlyState && totalDirtyCount > 0
 
   const displayedRows = useMemo(() => {
     if (showChangedOnly) {
@@ -428,9 +436,16 @@ export function PricesPage() {
   }
 
   const parsedBulkValue = parseSignedDecimal(bulkValue)
-  const canApplyFormula =
-    displayedRows.length > 0 &&
-    ((parsedBulkValue !== null && (bulkMode !== 'fixed' || parsedBulkValue >= 0)) || compareAction !== 'keep')
+  const bulkValueValid =
+    parsedBulkValue !== null &&
+    (bulkMode === 'fixed'
+      ? parsedBulkValue >= 0
+      : bulkMode === 'margin_cost'
+        ? parsedBulkValue >= 0 && parsedBulkValue < 99
+        : bulkMode === 'markup_cost'
+          ? parsedBulkValue >= -100
+          : true)
+  const canApplyFormula = displayedRows.length > 0 && (bulkValueValid || compareAction !== 'keep')
 
   function applyFormula() {
     if (!canApplyFormula) return
@@ -439,44 +454,55 @@ export function PricesPage() {
     setUndoSnapshot({ ...pending })
     const targets = visibleSelectedCount > 0 ? displayedRows.filter((row) => selected.has(row.id)) : displayedRows
     let touched = 0
-    setPending((prev) => {
-      const next = { ...prev }
-      for (const row of targets) {
-        const snapshot = next[row.id]?.snapshot ?? row
-        const current = rowCurrentPrice(snapshot)
-        const base = baseDraftFor(snapshot, next)
-        const nextPrice =
-          parsedBulkValue !== null
-            ? computeAdjustedPrice(current, bulkMode, parsedBulkValue, rounding)
-            : (parsePriceInput(base.priceInput) ?? current)
-
-        let oldPriceMode = base.oldPriceMode
-        let oldPriceInput = base.oldPriceInput
-        if (compareAction === 'set_current_as_old') {
-          if (current > nextPrice) {
-            oldPriceMode = 'set'
-            oldPriceInput = formatPriceInput(current)
-          }
-        } else if (compareAction === 'clear_old') {
-          oldPriceMode = 'clear'
-          oldPriceInput = ''
+    let skippedNoCost = 0
+    const next = { ...pending }
+    for (const row of targets) {
+      const snapshot = next[row.id]?.snapshot ?? row
+      const current = rowCurrentPrice(snapshot)
+      const lastCost = rowLastPurchasePrice(snapshot)
+      const base = baseDraftFor(snapshot, next)
+      let nextPrice: number
+      if (bulkValueValid && parsedBulkValue !== null) {
+        const computed = computeFormulaPrice(current, lastCost, bulkMode, parsedBulkValue, rounding)
+        if (computed === null) {
+          skippedNoCost++
+          continue
         }
-
-        const candidate: RowDraft = {
-          priceInput: formatPriceInput(nextPrice),
-          oldPriceMode,
-          oldPriceInput,
-        }
-        if (isRowModified(snapshot, candidate)) {
-          next[row.id] = { snapshot, draft: candidate }
-          touched++
-        } else {
-          delete next[row.id]
-        }
+        nextPrice = computed
+      } else {
+        nextPrice = parsePriceInput(base.priceInput) ?? current
       }
-      return next
-    })
-    notifyInfo(`Формулу застосовано до ${countFormat.format(touched)} товарів у чернетці. Перевірте й натисніть «Зберегти».`)
+
+      let oldPriceMode = base.oldPriceMode
+      let oldPriceInput = base.oldPriceInput
+      if (compareAction === 'set_current_as_old') {
+        if (current > nextPrice) {
+          oldPriceMode = 'set'
+          oldPriceInput = formatPriceInput(current)
+        }
+      } else if (compareAction === 'clear_old') {
+        oldPriceMode = 'clear'
+        oldPriceInput = ''
+      }
+
+      const candidate: RowDraft = {
+        priceInput: formatPriceInput(nextPrice),
+        oldPriceMode,
+        oldPriceInput,
+      }
+      if (isRowModified(snapshot, candidate)) {
+        next[row.id] = { snapshot, draft: candidate }
+        touched++
+      } else {
+        delete next[row.id]
+      }
+    }
+    setPending(next)
+    const skippedNote =
+      skippedNoCost > 0 ? ` (${countFormat.format(skippedNoCost)} пропущено — немає закупівельної ціни)` : ''
+    notifyInfo(
+      `Формулу застосовано до ${countFormat.format(touched)} товарів у чернетці${skippedNote}. Перевірте й натисніть «Зберегти».`,
+    )
   }
 
   function undoLastFormula() {
@@ -496,7 +522,8 @@ export function PricesPage() {
       const nextPrice = parsePriceInput(entry.draft.priceInput)
       if (nextPrice === null) continue
       const nextOld = resolveNextOldPrice(entry.snapshot, entry.draft)
-      const risks = evaluatePriceRisks(current, nextPrice, nextOld)
+      const lastCost = rowLastPurchasePrice(entry.snapshot)
+      const risks = evaluatePriceRisks(current, nextPrice, nextOld, lastCost)
       if (risks.length > 0) {
         risky.push({
           id: entry.snapshot.id,
@@ -799,7 +826,7 @@ export function PricesPage() {
           data={PRICE_FILTER_OPTIONS}
           value={priceFilter}
           disabled={showChangedOnly}
-          w={140}
+          w={165}
           onChange={(val) => updateParams({ price: val ?? 'all', page: 1 })}
         />
         {hasFilters || showChangedOnly ? (
@@ -820,7 +847,7 @@ export function PricesPage() {
         <Select
           label="Дія"
           size="xs"
-          w={180}
+          w={195}
           data={BULK_MODE_OPTIONS}
           value={bulkMode}
           onChange={(v) => setBulkMode((v as BulkPriceMode) ?? 'percent')}
@@ -831,12 +858,24 @@ export function PricesPage() {
               ? 'Відсоток (напр. 10 або -15)'
               : bulkMode === 'delta'
                 ? 'Сума, грн (напр. 25 або -10)'
-                : 'Нова ціна, грн'
+                : bulkMode === 'markup_cost'
+                  ? 'Націнка до закупки, %'
+                  : bulkMode === 'margin_cost'
+                    ? 'Цільова маржа, % (0–98)'
+                    : 'Нова ціна, грн'
           }
           size="xs"
           w={195}
           inputMode="decimal"
-          placeholder={bulkMode === 'percent' ? '+10' : '100'}
+          placeholder={
+            bulkMode === 'percent'
+              ? '+10'
+              : bulkMode === 'markup_cost'
+                ? '40'
+                : bulkMode === 'margin_cost'
+                  ? '30'
+                  : '100'
+          }
           value={bulkValue}
           onChange={(e) => setBulkValue(e.currentTarget.value)}
         />
@@ -918,6 +957,7 @@ export function PricesPage() {
                 </th>
                 <th>Товар</th>
                 <th className="num">Залишок</th>
+                <th className="num">Закупка / Маржа</th>
                 <th className="num">Поточна ціна</th>
                 <th className="num">Нова ціна, грн</th>
                 <th className="num">Стара (перекреслена), грн</th>
@@ -928,14 +968,14 @@ export function PricesPage() {
               {productsQuery.isLoading && !showChangedOnly ? (
                 Array.from({ length: 8 }).map((_, idx) => (
                   <tr key={idx}>
-                    <td colSpan={7}>
+                    <td colSpan={8}>
                       <Skeleton height={28} />
                     </td>
                   </tr>
                 ))
               ) : displayedRows.length === 0 ? (
                 <tr>
-                  <td colSpan={7}>
+                  <td colSpan={8}>
                     <Text size="sm" c="dimmed" ta="center" py="lg">
                       {productsQuery.status === 'error'
                         ? 'Не вдалося завантажити товари.'
@@ -952,6 +992,7 @@ export function PricesPage() {
                   const draft = entry?.draft
                   const current = rowCurrentPrice(snapshot)
                   const currentOld = rowCurrentOldPrice(snapshot)
+                  const lastCost = rowLastPurchasePrice(snapshot)
                   const modified = Boolean(entry && isRowModified(snapshot, draft))
                   const priceInput = draft ? draft.priceInput : formatPriceInput(current)
                   const parsedNew = parsePriceInput(priceInput)
@@ -961,7 +1002,18 @@ export function PricesPage() {
                   const conflictMsg = conflictsById[row.id]
                   const nextOld = draft ? resolveNextOldPrice(snapshot, draft) : currentOld
                   const risks =
-                    modified && !rowInvalid && parsedNew !== null ? evaluatePriceRisks(current, parsedNew, nextOld) : []
+                    modified && !rowInvalid && parsedNew !== null
+                      ? evaluatePriceRisks(current, parsedNew, nextOld, lastCost)
+                      : []
+                  const effectivePrice = parsedNew ?? current
+                  const margin = computeMarginMetrics(effectivePrice, lastCost)
+                  const marginTone = !margin
+                    ? 'neutral'
+                    : margin.isBelowCost
+                      ? 'loss'
+                      : margin.markupPct < 15
+                        ? 'low'
+                        : 'healthy'
 
                   const delta = parsedNew !== null ? Math.round((parsedNew - current) * 100) / 100 : null
                   const pct = parsedNew !== null ? diffPercent(current, parsedNew) : null
@@ -1001,6 +1053,31 @@ export function PricesPage() {
                         </div>
                       </td>
                       <td className="num">{qtyFormat.format(snapshot.availableQuantity ?? snapshot.stock)}</td>
+                      <td className="num">
+                        {snapshot.lastPurchasePrice && lastCost !== null ? (
+                          <Tooltip
+                            label={
+                              margin
+                                ? `${snapshot.lastPurchaseDay ? `Закупка від ${snapshot.lastPurchaseDay} · ` : ''}Прибуток: ${signedMoneyFormat.format(margin.profit)} ₴/од. · Націнка: ${signedPctFormat.format(margin.markupPct)}%${margin.marginPct !== null ? ` · Маржа: ${Math.round(margin.marginPct * 10) / 10}%` : ''}`
+                                : snapshot.lastPurchaseDay
+                                  ? `Остання закупівля: ${snapshot.lastPurchaseDay}`
+                                  : 'Остання закупівельна ціна'
+                            }
+                          >
+                            <div className="prices-cost-cell">
+                              <span>{formatMoney(snapshot.lastPurchasePrice)}</span>
+                              {margin && effectivePrice > 0 ? (
+                                <span className={`prices-margin-tag ${marginTone}`}>
+                                  {signedPctFormat.format(margin.markupPct)}%
+                                  {margin.marginPct !== null ? ` · м.${Math.round(margin.marginPct)}%` : ''}
+                                </span>
+                              ) : null}
+                            </div>
+                          </Tooltip>
+                        ) : (
+                          <span className="prices-delta neutral">—</span>
+                        )}
+                      </td>
                       <td className="num">
                         <div className="prices-current-cell">
                           <span>{formatMoney(snapshot.price)}</span>

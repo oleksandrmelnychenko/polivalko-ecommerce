@@ -161,32 +161,7 @@ public static class AccountingRegisters
                      ORDER BY a.sort_order, a.id
                      LIMIT 1), 'шт') AS unit,
                     pp.amount AS retail_price,
-                    COALESCE(
-                        (SELECT (d.details->'products'->(l.position - 1)->>'price')::numeric
-                         FROM accounting.product_document_lines l
-                         JOIN accounting.documents d ON d.id = l.document_id
-                         WHERE l.source_account = 'polivalko-native'
-                           AND l.product_ref = lower(p.id::text)
-                           AND d.status = 'posted'
-                           AND d.entity_type = 'invoice'
-                           AND d.kind = 'in'
-                           AND (d.details->'products'->(l.position - 1)->>'price') ~ '^[0-9]+(\.[0-9]+)?$'
-                           AND (d.details->'products'->(l.position - 1)->>'price')::numeric > 0
-                         ORDER BY d.day DESC NULLS LAST, d.id DESC, l.position DESC
-                         LIMIT 1),
-                        (SELECT (d.details->'products'->(l.position - 1)->>'price')::numeric
-                         FROM accounting.product_document_lines l
-                         JOIN accounting.documents d ON d.id = l.document_id
-                         WHERE l.source_account = 'polivalko-native'
-                           AND l.product_ref = lower(p.id::text)
-                           AND d.status = 'posted'
-                           AND d.entity_type = 'stockOperation'
-                           AND d.kind = 'income'
-                           AND (d.details->'products'->(l.position - 1)->>'price') ~ '^[0-9]+(\.[0-9]+)?$'
-                           AND (d.details->'products'->(l.position - 1)->>'price')::numeric > 0
-                         ORDER BY d.day DESC NULLS LAST, d.id DESC, l.position DESC
-                         LIMIT 1)
-                    ) AS last_purchase_price,
+                    lc.price AS last_purchase_price,
                     false AS exact_match,
                     CASE WHEN {orgId}::uuid IS NOT NULL AND {storeId}::uuid IS NOT NULL THEN coalesce(ws.quantity, 0) END AS warehouse_stock,
                     CASE WHEN {orgId}::uuid IS NOT NULL AND {storeId}::uuid IS NOT NULL THEN
@@ -194,6 +169,7 @@ public static class AccountingRegisters
                     END AS reserved_stock
                 FROM catalog.products p
                 LEFT JOIN catalog.product_prices pp ON pp.product_id = p.id
+                LEFT JOIN accounting.product_last_costs lc ON lc.product_id = p.id
                 LEFT JOIN accounting.warehouse_stock ws ON ws.org_id = {orgId}::uuid AND ws.store_id = {storeId}::uuid AND ws.product_id = p.id
                 LEFT JOIN catalog.product_stock ps ON ps.product_id = p.id
                 WHERE p.id = ANY({idArray})
@@ -257,32 +233,7 @@ public static class AccountingRegisters
                  ORDER BY a.sort_order, a.id
                  LIMIT 1), 'шт') AS unit,
                 pp.amount AS retail_price,
-                COALESCE(
-                    (SELECT (d.details->'products'->(l.position - 1)->>'price')::numeric
-                     FROM accounting.product_document_lines l
-                     JOIN accounting.documents d ON d.id = l.document_id
-                     WHERE l.source_account = 'polivalko-native'
-                       AND l.product_ref = lower(m.id::text)
-                       AND d.status = 'posted'
-                       AND d.entity_type = 'invoice'
-                       AND d.kind = 'in'
-                       AND (d.details->'products'->(l.position - 1)->>'price') ~ '^[0-9]+(\.[0-9]+)?$'
-                       AND (d.details->'products'->(l.position - 1)->>'price')::numeric > 0
-                     ORDER BY d.day DESC NULLS LAST, d.id DESC, l.position DESC
-                     LIMIT 1),
-                    (SELECT (d.details->'products'->(l.position - 1)->>'price')::numeric
-                     FROM accounting.product_document_lines l
-                     JOIN accounting.documents d ON d.id = l.document_id
-                     WHERE l.source_account = 'polivalko-native'
-                       AND l.product_ref = lower(m.id::text)
-                       AND d.status = 'posted'
-                       AND d.entity_type = 'stockOperation'
-                       AND d.kind = 'income'
-                       AND (d.details->'products'->(l.position - 1)->>'price') ~ '^[0-9]+(\.[0-9]+)?$'
-                       AND (d.details->'products'->(l.position - 1)->>'price')::numeric > 0
-                     ORDER BY d.day DESC NULLS LAST, d.id DESC, l.position DESC
-                     LIMIT 1)
-                ) AS last_purchase_price,
+                lc.price AS last_purchase_price,
                 (m.exact_barcode OR m.exact_sku) AS exact_match,
                 CASE WHEN {orgId}::uuid IS NOT NULL AND {storeId}::uuid IS NOT NULL THEN coalesce(ws.quantity, 0) END AS warehouse_stock,
                 CASE WHEN {orgId}::uuid IS NOT NULL AND {storeId}::uuid IS NOT NULL THEN
@@ -290,6 +241,7 @@ public static class AccountingRegisters
                 END AS reserved_stock
             FROM matched m
             LEFT JOIN catalog.product_prices pp ON pp.product_id = m.id
+            LEFT JOIN accounting.product_last_costs lc ON lc.product_id = m.id
             LEFT JOIN accounting.warehouse_stock ws ON ws.org_id = {orgId}::uuid AND ws.store_id = {storeId}::uuid AND ws.product_id = m.id
             LEFT JOIN catalog.product_stock ps ON ps.product_id = m.id
             ORDER BY

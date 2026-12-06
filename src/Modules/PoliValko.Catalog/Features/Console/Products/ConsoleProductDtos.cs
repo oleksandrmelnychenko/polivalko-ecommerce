@@ -26,7 +26,9 @@ public sealed record ConsoleProductListItemDto(
     Guid? WarehouseStoreId = null,
     string? WarehouseStoreTitle = null,
     MoneyDto? OldPrice = null,
-    DateTimeOffset? PriceUpdatedAt = null);
+    DateTimeOffset? PriceUpdatedAt = null,
+    MoneyDto? LastPurchasePrice = null,
+    DateOnly? LastPurchaseDay = null);
 
 public sealed record ConsoleProductLabelDto(Guid Id, string Name, LabelTone Tone, LabelKind Kind);
 
@@ -43,7 +45,7 @@ public sealed record ConsoleProductQuery(
     [FromQuery(Name = "page")] int? Page,
     [FromQuery(Name = "pageSize")] int? PageSize,
     [FromQuery(Name = "archived")] bool? Archived = null,
-    [property: Description("zero | sale")] [FromQuery(Name = "price")] string? Price = null);
+    [property: Description("zero | sale | below_cost")] [FromQuery(Name = "price")] string? Price = null);
 
 public sealed record SetProductsVisibilityRequest(IReadOnlyList<Guid>? ProductIds, bool? Visible);
 

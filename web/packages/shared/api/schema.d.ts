@@ -5734,6 +5734,9 @@ export interface components {
             oldPrice?: null | components["schemas"]["MoneyDto"];
             /** Format: date-time */
             priceUpdatedAt?: null | string;
+            lastPurchasePrice?: null | components["schemas"]["MoneyDto"];
+            /** Format: date */
+            lastPurchaseDay?: null | string;
         };
         ConsoleRedirectDto: {
             /** Format: uuid */
@@ -19372,7 +19375,7 @@ export interface operations {
                 page?: number;
                 pageSize?: number;
                 archived?: boolean;
-                /** @description zero | sale */
+                /** @description zero | sale | below_cost */
                 price?: string;
             };
             header?: never;

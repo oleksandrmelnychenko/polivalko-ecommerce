@@ -46,11 +46,14 @@ internal static class ConsoleProductQueries
                 p.UpdatedAt,
                 p.CreatedAt))
             .ToListAsync(ct);
-        var labels = await ProductLabelSet.LoadAsync(db, rows.Select(r => r.Id).ToList(), now, ct);
+        var productIds = rows.Select(r => r.Id).ToList();
+        var labels = await ProductLabelSet.LoadAsync(db, productIds, now, ct);
         var storeTitles = await LoadStoreTitlesAsync(db, rows.Select(r => r.WarehouseStoreId), ct);
+        var lastCosts = await LoadLastCostsAsync(db, productIds, ct);
         return rows.Select(r => r.ToDto(
             Labels(labels.For(r.Id, r.Price, r.OldPrice, r.CreatedAt)),
-            r.WarehouseStoreId is { } storeId ? storeTitles.GetValueOrDefault(storeId) : null)).ToList();
+            r.WarehouseStoreId is { } storeId ? storeTitles.GetValueOrDefault(storeId) : null,
+            lastCosts.GetValueOrDefault(r.Id))).ToList();
     }
 
     public static async Task<Dictionary<Guid, ConsoleProductListItemDto>> LoadListItemsAsync(PoliValkoDbContext db, IEnumerable<Guid> ids, DateTimeOffset now, CancellationToken ct)
@@ -138,7 +141,25 @@ internal static class ConsoleProductQueries
         p.Stock.WarehouseStoreId,
         warehouseStoreTitle);
 
+    private static async Task<Dictionary<Guid, LastCostRow>> LoadLastCostsAsync(PoliValkoDbContext db, IReadOnlyList<Guid> productIds, CancellationToken ct)
+    {
+        if (productIds.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = productIds.Distinct().ToArray();
+        var rows = await db.Database.SqlQuery<LastCostRow>($"""
+            SELECT product_id, price, day
+            FROM accounting.product_last_costs
+            WHERE product_id = ANY({ids})
+            """).ToListAsync(ct);
+        return rows.ToDictionary(r => r.ProductId);
+    }
+
     private sealed record StoreTitleRow(Guid Id, string Title);
+
+    private sealed record LastCostRow(Guid ProductId, decimal Price, DateOnly? Day);
 
     private sealed record ListRow(
         Guid Id,
@@ -160,9 +181,13 @@ internal static class ConsoleProductQueries
         DateTimeOffset UpdatedAt,
         DateTimeOffset CreatedAt)
     {
-        public ConsoleProductListItemDto ToDto(IReadOnlyList<ConsoleProductLabelDto> labels, string? warehouseStoreTitle) =>
+        public ConsoleProductListItemDto ToDto(
+            IReadOnlyList<ConsoleProductLabelDto> labels,
+            string? warehouseStoreTitle,
+            LastCostRow? lastCost) =>
             new(Id, Sku, Name, DisplayName, Slug, CategoryName, MoneyDto.Hryvnia(Price), Stock, IsVisible, ImageUrl, HasDescription, UpdatedAt, labels,
                 ReservedQuantity, Math.Max(0m, Stock - ReservedQuantity), WarehouseOrgId, WarehouseStoreId, warehouseStoreTitle,
-                OldPrice is { } old ? MoneyDto.Hryvnia(old) : null, PriceUpdatedAt);
+                OldPrice is { } old ? MoneyDto.Hryvnia(old) : null, PriceUpdatedAt,
+                lastCost is { } cost ? MoneyDto.Hryvnia(cost.Price) : null, lastCost?.Day);
     }
 }

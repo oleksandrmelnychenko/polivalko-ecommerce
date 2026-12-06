@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   computeAdjustedPrice,
+  computeFormulaPrice,
+  computeMarginMetrics,
   conflictReasonLabel,
   diffPercent,
   evaluatePriceRisks,
@@ -36,14 +38,41 @@ test('computeAdjustedPrice applies percent, delta, and fixed modes cleanly', () 
   assert.equal(computeAdjustedPrice(10, 'delta', -50, 'int'), 0)
 })
 
+test('computeFormulaPrice supports markup_cost and margin_cost with guards', () => {
+  assert.equal(computeFormulaPrice(0, 100, 'markup_cost', 40, 'int'), 140)
+  assert.equal(computeFormulaPrice(0, 54.95, 'markup_cost', 80, '9'), 99)
+  assert.equal(computeFormulaPrice(0, null, 'markup_cost', 40, 'int'), null)
+  assert.equal(computeFormulaPrice(0, 70, 'margin_cost', 30, 'int'), 100)
+  assert.equal(computeFormulaPrice(0, 70, 'margin_cost', 99, 'int'), null)
+  assert.equal(computeFormulaPrice(0, 70, 'margin_cost', -5, 'int'), null)
+})
+
+test('computeMarginMetrics computes profit, markup, gross margin, and below-cost flag', () => {
+  const healthy = computeMarginMetrics(150, 100)
+  assert.ok(healthy)
+  assert.equal(healthy.profit, 50)
+  assert.equal(healthy.markupPct, 50)
+  assert.equal(Math.round((healthy.marginPct ?? 0) * 10) / 10, 33.3)
+  assert.equal(healthy.isBelowCost, false)
+
+  const loss = computeMarginMetrics(85, 100)
+  assert.ok(loss)
+  assert.equal(loss.profit, -15)
+  assert.equal(loss.isBelowCost, true)
+
+  assert.equal(computeMarginMetrics(150, null), null)
+  assert.equal(computeMarginMetrics(150, 0), null)
+})
+
 test('diffPercent returns null for zero current price', () => {
   assert.equal(diffPercent(0, 100), null)
   assert.equal(diffPercent(200, 250), 25)
 })
 
-test('evaluatePriceRisks catches zeroing, large drops, large jumps, and invalid compare-at', () => {
-  assert.deepEqual(evaluatePriceRisks(200, 220, null), [])
-  assert.equal(evaluatePriceRisks(200, 0, null)[0].kind, 'zero_price')
+test('evaluatePriceRisks catches zeroing, below-cost, large drops, large jumps, and invalid compare-at', () => {
+  assert.deepEqual(evaluatePriceRisks(200, 220, null, 140), [])
+  assert.equal(evaluatePriceRisks(200, 0, null, 140)[0].kind, 'zero_price')
+  assert.equal(evaluatePriceRisks(200, 130, null, 140)[0].kind, 'below_cost')
   assert.equal(evaluatePriceRisks(200, 90, null)[0].kind, 'large_drop')
   assert.equal(evaluatePriceRisks(200, 450, null)[0].kind, 'large_jump')
   assert.equal(evaluatePriceRisks(200, 220, 200)[0].kind, 'compare_not_higher')

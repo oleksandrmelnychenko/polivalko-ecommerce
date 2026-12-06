@@ -13490,7 +13490,7 @@
           {
             "name": "price",
             "in": "query",
-            "description": "zero | sale",
+            "description": "zero | sale | below_cost",
             "schema": {
               "type": "string"
             }
@@ -23184,6 +23184,23 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "lastPurchasePrice": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MoneyDto"
+              }
+            ]
+          },
+          "lastPurchaseDay": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
           }
         }
       },

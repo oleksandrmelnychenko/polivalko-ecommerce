@@ -1,12 +1,19 @@
-export type BulkPriceMode = 'percent' | 'delta' | 'fixed'
+export type BulkPriceMode = 'percent' | 'delta' | 'fixed' | 'markup_cost' | 'margin_cost'
 export type PriceRoundingMode = 'none' | 'int' | '5' | '10' | '9'
 export type ComparePriceAction = 'keep' | 'set_current_as_old' | 'clear_old'
 
-export type PriceRiskKind = 'zero_price' | 'large_drop' | 'large_jump' | 'compare_not_higher'
+export type PriceRiskKind = 'zero_price' | 'below_cost' | 'large_drop' | 'large_jump' | 'compare_not_higher'
 
 export type PriceRisk = {
   kind: PriceRiskKind
   message: string
+}
+
+export type MarginMetrics = {
+  profit: number
+  markupPct: number
+  marginPct: number | null
+  isBelowCost: boolean
 }
 
 export function parsePriceInput(raw: string): number | null {
@@ -45,7 +52,7 @@ export function roundAdjustedPrice(value: number, mode: PriceRoundingMode): numb
 
 export function computeAdjustedPrice(
   current: number,
-  mode: BulkPriceMode,
+  mode: 'percent' | 'delta' | 'fixed',
   amount: number,
   rounding: PriceRoundingMode,
 ): number {
@@ -54,6 +61,42 @@ export function computeAdjustedPrice(
   else if (mode === 'delta') raw = current + amount
   else raw = amount
   return roundAdjustedPrice(raw, rounding)
+}
+
+export function computeFormulaPrice(
+  current: number,
+  lastPurchasePrice: number | null,
+  mode: BulkPriceMode,
+  amount: number,
+  rounding: PriceRoundingMode,
+): number | null {
+  if (mode === 'percent' || mode === 'delta' || mode === 'fixed') {
+    return computeAdjustedPrice(current, mode, amount, rounding)
+  }
+  if (lastPurchasePrice === null || !Number.isFinite(lastPurchasePrice) || lastPurchasePrice <= 0) {
+    return null
+  }
+  if (mode === 'markup_cost') {
+    if (amount < -100) return null
+    return roundAdjustedPrice(lastPurchasePrice * (1 + amount / 100), rounding)
+  }
+  // mode === 'margin_cost': target gross margin = (price - cost) / price = amount / 100 => price = cost / (1 - amount / 100)
+  if (amount < 0 || amount >= 99) return null
+  return roundAdjustedPrice(lastPurchasePrice / (1 - amount / 100), rounding)
+}
+
+export function computeMarginMetrics(price: number, lastPurchasePrice: number | null): MarginMetrics | null {
+  if (lastPurchasePrice === null || !Number.isFinite(lastPurchasePrice) || lastPurchasePrice <= 0) return null
+  if (!Number.isFinite(price)) return null
+  const profit = Math.round((price - lastPurchasePrice) * 100) / 100
+  const markupPct = ((price - lastPurchasePrice) / lastPurchasePrice) * 100
+  const marginPct = price > 0 ? ((price - lastPurchasePrice) / price) * 100 : null
+  return {
+    profit,
+    markupPct,
+    marginPct,
+    isBelowCost: price > 0 && price < lastPurchasePrice,
+  }
 }
 
 export function formatPriceInput(value: number | null): string {
@@ -70,16 +113,25 @@ export function evaluatePriceRisks(
   currentPrice: number,
   nextPrice: number,
   nextOldPrice: number | null,
+  lastPurchasePrice: number | null = null,
 ): PriceRisk[] {
   const risks: PriceRisk[] = []
   if (nextPrice === 0 && currentPrice > 0) {
     risks.push({ kind: 'zero_price', message: 'Ціна обнуляється (0 ₴)' })
-  } else if (currentPrice > 0) {
-    const pct = ((nextPrice - currentPrice) / currentPrice) * 100
-    if (pct <= -50) {
-      risks.push({ kind: 'large_drop', message: `Зниження на ${Math.abs(Math.round(pct))}%` })
-    } else if (pct >= 100) {
-      risks.push({ kind: 'large_jump', message: `Зростання на +${Math.round(pct)}%` })
+  } else {
+    if (lastPurchasePrice !== null && lastPurchasePrice > 0 && nextPrice > 0 && nextPrice < lastPurchasePrice) {
+      risks.push({
+        kind: 'below_cost',
+        message: `Нижче закупки (${formatPriceInput(lastPurchasePrice)} ₴)`,
+      })
+    }
+    if (currentPrice > 0) {
+      const pct = ((nextPrice - currentPrice) / currentPrice) * 100
+      if (pct <= -50) {
+        risks.push({ kind: 'large_drop', message: `Зниження на ${Math.abs(Math.round(pct))}%` })
+      } else if (pct >= 100) {
+        risks.push({ kind: 'large_jump', message: `Зростання на +${Math.round(pct)}%` })
+      }
     }
   }
   if (nextOldPrice !== null && nextOldPrice <= nextPrice) {
