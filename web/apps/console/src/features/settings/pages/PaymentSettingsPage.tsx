@@ -1,5 +1,5 @@
 import { Alert, Button, Checkbox, SegmentedControl, Select, Stack, Switch, TextInput } from '@mantine/core'
-import { IconBrandApple, IconBuildingBank, IconClockHour4, IconCreditCard, IconDeviceFloppy, IconReceipt, IconRefresh, IconWallet } from '@tabler/icons-react'
+import { IconBrandApple, IconBuildingBank, IconClockHour4, IconCreditCard, IconCreditCardPay, IconDeviceFloppy, IconReceipt, IconRefresh, IconWallet } from '@tabler/icons-react'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { formatDateTime } from '@polivalko/shared/lib/format'
@@ -31,14 +31,20 @@ import {
   type PaymentSettings,
   type ReceiptMoments,
 } from '../api/settingsApi'
+import {
+  getPosTerminals,
+  POS_TERMINALS_CHANGED_EVENT,
+  type PosTerminalsResponse,
+} from '@/shared/api/posTerminals'
 import { FiscalRegistersSection } from '../components/FiscalRegistersSection'
+import { PosTerminalsSection } from '../components/PosTerminalsSection'
 import { SettingsCard, SettingsHero, SettingsSectionList, useSettingsSection, type SettingsSection } from '../components/SettingsSplit'
 import { modeChip, PAYMENT_METHODS, providerLabel, receiptMomentLabel, receiptMomentTone } from '../lib/paymentLabels'
 import './settings.css'
 
-type PaymentSectionKey = 'mono' | 'liqpay' | 'wallets' | 'iban' | 'settlement' | 'card' | 'fiscal' | 'moments'
+type PaymentSectionKey = 'mono' | 'liqpay' | 'wallets' | 'iban' | 'settlement' | 'card' | 'fiscal' | 'terminals' | 'moments'
 
-const EDIT_KEYS: readonly PaymentSectionKey[] = ['mono', 'liqpay', 'wallets', 'iban', 'settlement', 'fiscal', 'moments']
+const EDIT_KEYS: readonly PaymentSectionKey[] = ['mono', 'liqpay', 'wallets', 'iban', 'settlement', 'fiscal', 'terminals', 'moments']
 const VIEW_KEYS: readonly PaymentSectionKey[] = ['card', 'fiscal', 'moments']
 
 const FORM_ID = 'settings-payments-form'
@@ -63,6 +69,7 @@ export function PaymentSettingsPage() {
   const gateways = useApiQuery('settings-payment-gateways', () => getPaymentGateways())
   const fiscal = useApiQuery('settings-fiscal', () => getFiscalSettings())
   const fiscalRegisters = useApiQuery('settings-fiscal-registers', () => getFiscalRegisters())
+  const posTerminals = useApiQuery('settings-pos-terminals', () => getPosTerminals())
   const bankTransfer = useApiQuery('settings-bank-transfer', () => getBankTransferSettings())
   const editable =
     gateways.status === 'ready' && gateways.data &&
@@ -72,6 +79,7 @@ export function PaymentSettingsPage() {
   const settled = payments.data && (gateways.status === 'ready' || gateways.status === 'forbidden' || gateways.status === 'error')
 
   const reloadRegisters = fiscalRegisters.reload
+  const reloadTerminals = posTerminals.reload
   const reloadFiscal = fiscal.reload
   const reloadPayments = payments.reload
   useEffect(() => {
@@ -80,15 +88,21 @@ export function PaymentSettingsPage() {
       reloadFiscal()
       reloadPayments()
     }
+    const onTerminalsChanged = () => reloadTerminals()
     window.addEventListener(FISCAL_REGISTERS_CHANGED_EVENT, onChanged)
-    return () => window.removeEventListener(FISCAL_REGISTERS_CHANGED_EVENT, onChanged)
-  }, [reloadRegisters, reloadFiscal, reloadPayments])
+    window.addEventListener(POS_TERMINALS_CHANGED_EVENT, onTerminalsChanged)
+    return () => {
+      window.removeEventListener(FISCAL_REGISTERS_CHANGED_EVENT, onChanged)
+      window.removeEventListener(POS_TERMINALS_CHANGED_EVENT, onTerminalsChanged)
+    }
+  }, [reloadRegisters, reloadTerminals, reloadFiscal, reloadPayments])
 
   function reload() {
     payments.reload()
     gateways.reload()
     fiscal.reload()
     fiscalRegisters.reload()
+    posTerminals.reload()
     bankTransfer.reload()
   }
 
@@ -99,6 +113,7 @@ export function PaymentSettingsPage() {
         initial={gateways.data!}
         fiscal={fiscal.data!}
         fiscalRegisters={fiscalRegisters.data!}
+        posTerminals={posTerminals.data ?? { revision: null, terminals: [] }}
         bankTransfer={bankTransfer.data!}
         onBankTransferSaved={(saved) => {
           bankTransfer.setData(saved)
@@ -113,12 +128,22 @@ export function PaymentSettingsPage() {
           fiscal.reload()
           payments.reload()
         }}
+        onPosTerminalsSaved={(saved) => {
+          posTerminals.setData(saved)
+        }}
         onSaved={(saved) => {
           gateways.setData(saved)
           payments.reload()
         }}
         onReload={reload}
-        busyReload={payments.isFetching || gateways.isFetching || fiscal.isFetching || fiscalRegisters.isFetching || bankTransfer.isFetching}
+        busyReload={
+          payments.isFetching ||
+          gateways.isFetching ||
+          fiscal.isFetching ||
+          fiscalRegisters.isFetching ||
+          posTerminals.isFetching ||
+          bankTransfer.isFetching
+        }
       />
     )
   }
@@ -202,10 +227,12 @@ function GatewaysForm({
   initial,
   fiscal,
   fiscalRegisters,
+  posTerminals,
   bankTransfer,
   onSaved,
   onFiscalSaved,
   onFiscalRegistersSaved,
+  onPosTerminalsSaved,
   onBankTransferSaved,
   onReload,
   busyReload,
@@ -214,10 +241,12 @@ function GatewaysForm({
   initial: PaymentGateways
   fiscal: FiscalGateway
   fiscalRegisters: FiscalRegistersResponse
+  posTerminals: PosTerminalsResponse
   bankTransfer: BankTransferSettings
   onSaved: (value: PaymentGateways) => void
   onFiscalSaved: (value: FiscalGateway) => void
   onFiscalRegistersSaved: (value: FiscalRegistersResponse) => void
+  onPosTerminalsSaved: (value: PosTerminalsResponse) => void
   onBankTransferSaved: (value: BankTransferSettings) => void
   onReload: () => void
   busyReload: boolean
@@ -456,6 +485,25 @@ function GatewaysForm({
         }
         if (fiscal.provider === 'Stub') {
           return <TableChip dot tone="warning" value="Тестова заглушка" />
+        }
+        return <TableChip dot tone="neutral" value={total > 0 ? `Налаштовано: 0 з ${total}` : 'Не підключено'} />
+      })(),
+    },
+    {
+      key: 'terminals',
+      name: 'POS-термінали (Конфігуратор)',
+      hint: (() => {
+        const enabledTerms = posTerminals.terminals.filter((t) => t.enabled)
+        return enabledTerms.length > 0
+          ? `Підключено: ${enabledTerms.map((t) => t.label).join(', ')}`
+          : 'Передача суми на банківські термінали (Castles / PayLink / ПриватБанк)'
+      })(),
+      icon: IconCreditCardPay,
+      state: (() => {
+        const enabledCount = posTerminals.terminals.filter((t) => t.enabled).length
+        const total = posTerminals.terminals.length
+        if (enabledCount > 0) {
+          return <TableChip dot tone="success" value={`Увімкнено: ${enabledCount}${total > enabledCount ? ` з ${total}` : ''}`} />
         }
         return <TableChip dot tone="neutral" value={total > 0 ? `Налаштовано: 0 з ${total}` : 'Не підключено'} />
       })(),
@@ -752,6 +800,19 @@ function GatewaysForm({
                   data={fiscalRegisters}
                   stubAvailable={fiscal.stubAvailable}
                   onSaved={onFiscalRegistersSaved}
+                />
+              </>
+            ) : null}
+
+            {active === 'terminals' ? (
+              <>
+                <SettingsHero
+                  section={section}
+                  kicker="Обладнання · Каса"
+                />
+                <PosTerminalsSection
+                  data={posTerminals}
+                  onSaved={onPosTerminalsSaved}
                 />
               </>
             ) : null}

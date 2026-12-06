@@ -84,6 +84,7 @@ import { parseBarcodeScan } from './barcodeScanner'
 import { playScanError, playScanSuccess } from './posSound'
 import { PosCatalogGrid } from './PosCatalogGrid'
 import { PosCategoriesSidebar } from './PosCategoriesSidebar'
+import { PosTerminalCard, type PosTerminalHandle } from './PosTerminalCard'
 import { useBarcodeScanner, useSearchInputScanner } from './useBarcodeScanner'
 import './pos.css'
 
@@ -1229,8 +1230,14 @@ export function PosPage() {
     !pickupBlockedReason &&
     !submitting
 
-  const handleCheckout = useCallback(async () => {
+  const terminalRef = useRef<PosTerminalHandle | null>(null)
+
+  const handleCheckout = useCallback(async (skipTerminal = false) => {
     if (!canCheckout || !effectiveStoreId) return
+    if (!skipTerminal && cardAmount > 0 && terminalRef.current) {
+      const ok = await terminalRef.current.ensureChargedForCheckout(cardAmount)
+      if (!ok) return
+    }
     setSubmitting(true)
     setSubmitError('')
 
@@ -2503,6 +2510,17 @@ export function PosPage() {
                       Для ФОП «{effectiveRegister?.organization}» не створено банківський рахунок. Додайте його в «Каси й рахунки».
                     </Text>
                   </Alert>
+                ) : null}
+
+                {cardAmount > 0 ? (
+                  <PosTerminalCard
+                    ref={terminalRef}
+                    saleId={saleId}
+                    orgId={effectiveRegister?.orgId ?? context?.defaultStockOrgId ?? null}
+                    cardAmount={cardAmount}
+                    disabled={submitting}
+                    onManualCheckout={() => void handleCheckout(true)}
+                  />
                 ) : null}
 
                 {selectableRegisters.length > 1 ? (

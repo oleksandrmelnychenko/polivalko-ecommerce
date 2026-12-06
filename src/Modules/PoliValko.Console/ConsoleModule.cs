@@ -123,6 +123,7 @@ public static class ConsoleModule
             .MapGet(string.Empty, GetPaymentSettings.HandleAsync)
             .WithName("ConsoleGetPaymentSettings")
             .WithSummary("Оплата й чеки лише для перегляду: платіжний провайдер і режим, остання звірка, ПРРО і коли видається чек");
+        PosTerminalsEndpoints.Map(console);
         return console;
     }
 }
