@@ -13486,6 +13486,14 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "price",
+            "in": "query",
+            "description": "zero | sale",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -23159,6 +23167,23 @@
               "null",
               "string"
             ]
+          },
+          "oldPrice": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MoneyDto"
+              }
+            ]
+          },
+          "priceUpdatedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },

@@ -180,7 +180,7 @@ export function PricesPage() {
   const pageSize = normalizePageSize(params.get('pageSize') ?? 40)
 
   const [searchInput, setSearchInput] = useState(q)
-  const [showChangedOnly, setShowChangedOnly] = useState(false)
+  const [showChangedOnlyState, setShowChangedOnly] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
   const [pending, setPending] = useState<Record<string, PendingEntry>>({})
   const [undoSnapshot, setUndoSnapshot] = useState<Record<string, PendingEntry> | null>(null)
@@ -257,12 +257,8 @@ export function PricesPage() {
     return () => window.removeEventListener('beforeunload', onBeforeUnload)
   }, [totalDirtyCount])
 
-  // Exit "only changed" view if all pending changes were cleared
-  useEffect(() => {
-    if (showChangedOnly && totalDirtyCount === 0) {
-      setShowChangedOnly(false)
-    }
-  }, [showChangedOnly, totalDirtyCount])
+  // Exit "only changed" view automatically when there are no pending changes
+  const showChangedOnly = showChangedOnlyState && totalDirtyCount > 0
 
   const displayedRows = useMemo(() => {
     if (showChangedOnly) {
@@ -335,6 +331,7 @@ export function PricesPage() {
   }
 
   function updateDraft(row: ProductRow, transform: (draft: RowDraft) => RowDraft) {
+    if (totalDirtyCount === 0) setShowChangedOnly(false)
     setSaveError(null)
     setUndoSnapshot(null)
     setConflictsById((prev) => {
@@ -437,6 +434,7 @@ export function PricesPage() {
 
   function applyFormula() {
     if (!canApplyFormula) return
+    if (totalDirtyCount === 0) setShowChangedOnly(false)
     setSaveError(null)
     setUndoSnapshot({ ...pending })
     const targets = visibleSelectedCount > 0 ? displayedRows.filter((row) => selected.has(row.id)) : displayedRows
@@ -668,6 +666,7 @@ export function PricesPage() {
         for (const id of committedIds) delete next[id]
         return next
       })
+      setShowChangedOnly(false)
       setUndoSnapshot(null)
       setSelected(new Set())
       productsQuery.reload()
@@ -693,7 +692,7 @@ export function PricesPage() {
                 variant={showChangedOnly ? 'filled' : 'light'}
                 leftSection={<IconListCheck size={16} />}
                 disabled={saving}
-                onClick={() => setShowChangedOnly((v) => !v)}
+                onClick={() => setShowChangedOnly(!showChangedOnly)}
               >
                 Лише змінені ({totalDirtyCount})
               </Button>

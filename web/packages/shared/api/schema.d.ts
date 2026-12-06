@@ -5731,6 +5731,9 @@ export interface components {
             /** Format: uuid */
             warehouseStoreId?: null | string;
             warehouseStoreTitle?: null | string;
+            oldPrice?: null | components["schemas"]["MoneyDto"];
+            /** Format: date-time */
+            priceUpdatedAt?: null | string;
         };
         ConsoleRedirectDto: {
             /** Format: uuid */
@@ -19369,6 +19372,8 @@ export interface operations {
                 page?: number;
                 pageSize?: number;
                 archived?: boolean;
+                /** @description zero | sale */
+                price?: string;
             };
             header?: never;
             path?: never;
