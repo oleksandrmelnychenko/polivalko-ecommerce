@@ -1,0 +1,398 @@
+import {
+  Button,
+  Collapse,
+  Group,
+  NumberInput,
+  Select,
+  Switch,
+  Text,
+} from '@mantine/core'
+import {
+  IconCalculator,
+  IconChevronDown,
+  IconChevronUp,
+  IconDeviceFloppy,
+  IconRotate2,
+  IconWand,
+} from '@tabler/icons-react'
+import { useState } from 'react'
+import type {
+  FormulaBaseSource,
+  FormulaOldPriceRule,
+  FormulaRoundingMode,
+  PriceBenchmarkSiteDto,
+  WorkspaceFormulaDto,
+} from '../api/types'
+import {
+  BASE_SOURCE_OPTIONS,
+  OLD_PRICE_RULE_OPTIONS,
+  ROUNDING_MODE_OPTIONS,
+} from '../lib/formulaEngine'
+
+export type FormulaConstructorPanelProps = {
+  formula: WorkspaceFormulaDto
+  sites: readonly PriceBenchmarkSiteDto[]
+  canEdit: boolean
+  formulaDirty: boolean
+  savingFormula: boolean
+  selectedCount: number
+  applicableCount: number
+  dirtyRowsCount: number
+  onChange: (next: WorkspaceFormulaDto) => void
+  onSaveFormula: () => void
+  onFillDraftFromFormula: () => void
+  onResetDrafts: () => void
+}
+
+function FormulaNumberField({
+  label,
+  placeholder,
+  value,
+  nullable = false,
+  allowNegative = true,
+  disabled = false,
+  onChangeValue,
+}: {
+  label: string
+  placeholder: string
+  value: number | null
+  nullable?: boolean
+  allowNegative?: boolean
+  disabled?: boolean
+  onChangeValue: (next: number | null) => void
+}) {
+  const [state, setState] = useState<{ synced: number | null; raw: string | number }>({
+    synced: value,
+    raw: value ?? '',
+  })
+
+  // Sync raw input when external formula value changes (preset button or workspace switch)
+  const displayValue = state.synced !== value ? (value ?? '') : state.raw
+  if (state.synced !== value) {
+    setState({ synced: value, raw: value ?? '' })
+  }
+
+  return (
+    <NumberInput
+      label={label}
+      size="xs"
+      placeholder={placeholder}
+      hideControls
+      decimalScale={2}
+      allowNegative={allowNegative}
+      disabled={disabled}
+      value={displayValue}
+      onChange={(nextRaw) => {
+        if (typeof nextRaw === 'number' && Number.isFinite(nextRaw)) {
+          const normalized = allowNegative ? nextRaw : Math.abs(nextRaw)
+          setState({ synced: normalized, raw: normalized })
+          onChangeValue(normalized)
+          return
+        }
+
+        const trimmed = String(nextRaw).trim()
+        if (trimmed === '' || trimmed === '-' || trimmed === '+' || trimmed === '.' || trimmed === ',') {
+          const fallback = nullable ? null : 0
+          setState({ synced: fallback, raw: nextRaw })
+          onChangeValue(fallback)
+          return
+        }
+
+        const parsed = Number.parseFloat(trimmed.replace(',', '.'))
+        if (Number.isFinite(parsed)) {
+          const normalized = allowNegative ? parsed : Math.abs(parsed)
+          setState({ synced: normalized, raw: nextRaw })
+          onChangeValue(normalized)
+        } else {
+          const fallback = nullable ? null : 0
+          setState({ synced: fallback, raw: nextRaw })
+          onChangeValue(fallback)
+        }
+      }}
+      onBlur={() => {
+        if (!nullable && (displayValue === '' || displayValue === '-' || displayValue === '+')) {
+          setState({ synced: 0, raw: 0 })
+        }
+      }}
+    />
+  )
+}
+
+function summarizeFormula(formula: WorkspaceFormulaDto, sites: readonly PriceBenchmarkSiteDto[]): string {
+  const baseLabel =
+    formula.baseSource === 'specific_site'
+      ? `Сайт «${sites.find((s) => s.id === formula.specificSiteId)?.name ?? 'обраний'}»`
+      : (BASE_SOURCE_OPTIONS.find((o) => o.value === formula.baseSource)?.label ?? formula.baseSource)
+
+  const parts = [baseLabel]
+  if (formula.adjustmentPercent !== 0) {
+    parts.push(`${formula.adjustmentPercent > 0 ? '+' : ''}${formula.adjustmentPercent}%`)
+  }
+  if (formula.adjustmentFixed !== 0) {
+    parts.push(`${formula.adjustmentFixed > 0 ? '+' : ''}${formula.adjustmentFixed} ₴`)
+  }
+  if (formula.minMarginPercent !== null) {
+    parts.push(`маржа ≥ ${formula.minMarginPercent}%`)
+  }
+  if (formula.minMarkupFixed !== null) {
+    parts.push(`націнка ≥ ${formula.minMarkupFixed} ₴`)
+  }
+  const roundLabel = ROUNDING_MODE_OPTIONS.find((o) => o.value === formula.roundingMode)?.label
+  if (roundLabel && formula.roundingMode !== 'none') {
+    parts.push(roundLabel.toLowerCase())
+  }
+  return parts.join(' · ')
+}
+
+export function FormulaConstructorPanel({
+  formula,
+  sites,
+  canEdit,
+  formulaDirty,
+  savingFormula,
+  selectedCount,
+  applicableCount,
+  dirtyRowsCount,
+  onChange,
+  onSaveFormula,
+  onFillDraftFromFormula,
+  onResetDrafts,
+}: FormulaConstructorPanelProps) {
+  const [expanded, setExpanded] = useState(true)
+
+  function patch(partial: Partial<WorkspaceFormulaDto>) {
+    onChange({ ...formula, ...partial })
+  }
+
+  function applyQuickPreset(preset: 'undercut_1pct' | 'parity' | 'avg_market' | 'cost_plus_35') {
+    if (preset === 'undercut_1pct') {
+      onChange({
+        ...formula,
+        baseSource: 'min_competitor',
+        adjustmentPercent: -1,
+        adjustmentFixed: 0,
+        roundingMode: '9',
+      })
+    } else if (preset === 'parity') {
+      onChange({
+        ...formula,
+        baseSource: 'min_competitor',
+        adjustmentPercent: 0,
+        adjustmentFixed: 0,
+        roundingMode: 'int',
+      })
+    } else if (preset === 'avg_market') {
+      onChange({
+        ...formula,
+        baseSource: 'avg_competitor',
+        adjustmentPercent: -2,
+        adjustmentFixed: 0,
+        roundingMode: '9',
+      })
+    } else {
+      onChange({
+        ...formula,
+        baseSource: 'purchase_cost',
+        adjustmentPercent: 35,
+        adjustmentFixed: 0,
+        roundingMode: '9',
+      })
+    }
+  }
+
+  const siteOptions = sites.map((s) => ({ value: s.id, label: s.name }))
+
+  return (
+    <section className="pb-formula-panel" aria-label="Правила ціноутворення">
+      <div className="pb-formula-header">
+        <button
+          type="button"
+          className="pb-formula-toggle"
+          onClick={() => setExpanded((v) => !v)}
+          aria-expanded={expanded}
+        >
+          <span className="pb-formula-badge-icon">
+            <IconCalculator size={15} />
+          </span>
+          <span className="pb-formula-title">Правила ціноутворення</span>
+          <span className="pb-formula-equation">{summarizeFormula(formula, sites)}</span>
+          {expanded ? <IconChevronUp size={15} /> : <IconChevronDown size={15} />}
+        </button>
+
+        <Group gap={8} wrap="wrap">
+          {canEdit && formulaDirty ? (
+            <Button
+              size="xs"
+              variant="default"
+              leftSection={<IconDeviceFloppy size={14} />}
+              loading={savingFormula}
+              onClick={onSaveFormula}
+            >
+              Зберегти формулу
+            </Button>
+          ) : null}
+          {canEdit && dirtyRowsCount > 0 ? (
+            <Button
+              size="xs"
+              variant="subtle"
+              color="gray"
+              leftSection={<IconRotate2 size={14} />}
+              onClick={onResetDrafts}
+            >
+              Скинути чернетку ({dirtyRowsCount})
+            </Button>
+          ) : null}
+          {canEdit ? (
+            <Button
+              size="xs"
+              color="brand"
+              leftSection={<IconWand size={14} />}
+              disabled={applicableCount === 0}
+              onClick={onFillDraftFromFormula}
+            >
+              Заповнити нову ціну за формулою
+              {selectedCount > 0 ? ` (${selectedCount})` : applicableCount > 0 ? ` (${applicableCount})` : ''}
+            </Button>
+          ) : null}
+        </Group>
+      </div>
+
+      <Collapse expanded={expanded}>
+        <div className="pb-formula-body">
+          <div className="pb-formula-presets">
+            <Text size="xs" c="dimmed" fw={600}>
+              Швидкі стратегії:
+            </Text>
+            <button
+              type="button"
+              className="pb-preset-chip"
+              disabled={!canEdit}
+              onClick={() => applyQuickPreset('undercut_1pct')}
+            >
+              Демпінг −1% від мін. (...9 ₴)
+            </button>
+            <button
+              type="button"
+              className="pb-preset-chip"
+              disabled={!canEdit}
+              onClick={() => applyQuickPreset('parity')}
+            >
+              Паритет з мін. конкурентом
+            </button>
+            <button
+              type="button"
+              className="pb-preset-chip"
+              disabled={!canEdit}
+              onClick={() => applyQuickPreset('avg_market')}
+            >
+              Середня ринку −2%
+            </button>
+            <button
+              type="button"
+              className="pb-preset-chip"
+              disabled={!canEdit}
+              onClick={() => applyQuickPreset('cost_plus_35')}
+            >
+              Собівартість +35%
+            </button>
+
+            <Switch
+              size="xs"
+              color="brand"
+              ml="auto"
+              disabled={!canEdit}
+              label='Ігнорувати товари "Немає в наявності" у конкурентів'
+              checked={formula.ignoreOutOfStockCompetitors}
+              onChange={(e) => patch({ ignoreOutOfStockCompetitors: e.currentTarget.checked })}
+            />
+          </div>
+
+          <div className="pb-formula-grid">
+            <Select
+              label="База розрахунку"
+              size="xs"
+              disabled={!canEdit}
+              data={BASE_SOURCE_OPTIONS}
+              value={formula.baseSource}
+              onChange={(v) => patch({ baseSource: (v as FormulaBaseSource) ?? 'min_competitor' })}
+            />
+
+            {formula.baseSource === 'specific_site' ? (
+              <Select
+                label="Орієнтир (сайт)"
+                size="xs"
+                placeholder="Оберіть сайт"
+                disabled={!canEdit}
+                data={siteOptions}
+                value={formula.specificSiteId}
+                onChange={(v) => patch({ specificSiteId: v })}
+              />
+            ) : null}
+
+            <FormulaNumberField
+              label="Відхилення, ± %"
+              placeholder="0"
+              disabled={!canEdit}
+              value={formula.adjustmentPercent}
+              onChangeValue={(next) => patch({ adjustmentPercent: next ?? 0 })}
+            />
+
+            <FormulaNumberField
+              label="Додати / відняти, ± грн"
+              placeholder="0"
+              disabled={!canEdit}
+              value={formula.adjustmentFixed}
+              onChangeValue={(next) => patch({ adjustmentFixed: next ?? 0 })}
+            />
+
+            <FormulaNumberField
+              label="Мін. маржа від собівартості, %"
+              placeholder="Не обмежено"
+              nullable
+              disabled={!canEdit}
+              value={formula.minMarginPercent}
+              onChangeValue={(next) => patch({ minMarginPercent: next })}
+            />
+
+            <FormulaNumberField
+              label="Мін. націнка, грн"
+              placeholder="Не обмежено"
+              nullable
+              disabled={!canEdit}
+              value={formula.minMarkupFixed}
+              onChangeValue={(next) => patch({ minMarkupFixed: next })}
+            />
+
+            <FormulaNumberField
+              label="Макс. крок зміни, ±%"
+              placeholder="Без ліміту"
+              nullable
+              allowNegative={false}
+              disabled={!canEdit}
+              value={formula.maxChangePercent}
+              onChangeValue={(next) => patch({ maxChangePercent: next !== null && next > 0 ? next : null })}
+            />
+
+            <Select
+              label="Округлення ціни"
+              size="xs"
+              disabled={!canEdit}
+              data={ROUNDING_MODE_OPTIONS}
+              value={formula.roundingMode}
+              onChange={(v) => patch({ roundingMode: (v as FormulaRoundingMode) ?? 'int' })}
+            />
+
+            <Select
+              label="Стара (перекреслена) ціна"
+              size="xs"
+              disabled={!canEdit}
+              data={OLD_PRICE_RULE_OPTIONS}
+              value={formula.oldPriceRule}
+              onChange={(v) => patch({ oldPriceRule: (v as FormulaOldPriceRule) ?? 'unchanged' })}
+            />
+          </div>
+        </div>
+      </Collapse>
+    </section>
+  )
+}

@@ -34,6 +34,7 @@ public static class CatalogModule
             .AddOutboxHandler<StockAvailabilityChanged, InvalidateStockAvailability>()
             .AddScoped<ICatalogImporter, CatalogImporter>()
             .AddScoped<ICatalogReporting, CatalogReporting>()
+            .AddScoped<ICatalogBenchmarkProducts, CatalogBenchmarkProducts>()
             .AddSingleton<ICatalogDemoFeed, CatalogDemoFeed>()
             .AddScoped<ICatalogFreshness, AlwaysFreshCatalog>()
             .AddScoped<ICustomerFavoritesCounter, CustomerFavoritesCounter>();

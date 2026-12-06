@@ -4003,6 +4003,198 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/console/price-benchmarks/sites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Сайти конкурентів для звірки цін */
+        get: operations["ConsoleListPriceBenchmarkSites"];
+        put?: never;
+        /** Додати сайт конкурента для парсингу та звірки цін */
+        post: operations["ConsoleCreatePriceBenchmarkSite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/price-benchmarks/sites/{siteId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Оновити налаштування сайту конкурента та селектори парсингу */
+        put: operations["ConsoleUpdatePriceBenchmarkSite"];
+        post?: never;
+        /** Видалити сайт конкурента та його прив'язки */
+        delete: operations["ConsoleDeletePriceBenchmarkSite"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/price-benchmarks/parse-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Перевірити парсинг ціни та наявності за посиланням або HTML-фрагментом */
+        post: operations["ConsoleParseBenchmarkPreview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/price-benchmarks/workspaces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Збережені робочі таблиці звірки цін */
+        get: operations["ConsoleListPriceBenchmarkWorkspaces"];
+        put?: never;
+        /** Створити нову робочу таблицю звірки цін */
+        post: operations["ConsoleCreatePriceBenchmarkWorkspace"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/price-benchmarks/workspaces/{workspaceId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Конфігурація робочої таблиці звірки цін, колонок та формули */
+        get: operations["ConsoleGetPriceBenchmarkWorkspace"];
+        /** Зберегти фільтри, набір сайтів, конструктор колонок і формулу робочої таблиці */
+        put: operations["ConsoleUpdatePriceBenchmarkWorkspace"];
+        post?: never;
+        /** Видалити робочу таблицю звірки цін */
+        delete: operations["ConsoleDeletePriceBenchmarkWorkspace"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/price-benchmarks/workspaces/{workspaceId}/matrix": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Матриця звірки цін з собівартістю, цінами конкурентів та розрахунком за формулою */
+        get: operations["ConsoleGetPriceBenchmarkMatrix"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/price-benchmarks/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Прив'язати або оновити посилання на товар конкурента та спарсити ціну */
+        put: operations["ConsoleUpsertCompetitorLink"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/price-benchmarks/links/{linkId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Відв'язати посилання на товар конкурента */
+        delete: operations["ConsoleDeleteCompetitorLink"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/price-benchmarks/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Оновити ціни та наявність із сайтів конкурентів */
+        post: operations["ConsoleRefreshCompetitorLinks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/price-benchmarks/discover-matches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Масовий сканер категорії або YML/XML-фіду з автоматичним підбором товарів каталогу */
+        post: operations["ConsoleDiscoverBenchmarkMatches"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/price-benchmarks/links/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Масове збереження прив'язок товарів до сайтів конкурентів */
+        post: operations["ConsoleBulkUpsertCompetitorLinks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/console/content/pages": {
         parameters: {
             query?: never;
@@ -5279,6 +5471,20 @@ export interface components {
             /** Format: int32 */
             productCount: number;
         };
+        BulkCompetitorLinkItemRequest: {
+            /** Format: uuid */
+            productId: string;
+            /** Format: uuid */
+            siteId: string;
+            productUrl: string;
+            externalTitle?: null | string;
+            externalSku?: null | string;
+            /** Format: double */
+            initialPrice?: null | number;
+            /** Format: double */
+            initialOldPrice?: null | number;
+            initialInStock?: null | boolean;
+        };
         BulkUpdateProductsRequest: {
             productIds: null | string[];
             /** Format: uuid */
@@ -5291,6 +5497,13 @@ export interface components {
         BulkUpdateProductsResult: {
             /** Format: int32 */
             updated: number;
+        };
+        BulkUpsertCompetitorLinksRequest: {
+            items: components["schemas"]["BulkCompetitorLinkItemRequest"][];
+        };
+        BulkUpsertCompetitorLinksResultDto: {
+            /** Format: int32 */
+            saved: number;
         };
         BulkWarehouseConnection: {
             /** Format: int32 */
@@ -5415,6 +5628,45 @@ export interface components {
             code: string;
             title: string;
             items: components["schemas"]["ProductListItemDto"][];
+        };
+        ColumnLayoutItemDto: {
+            key: string;
+            /** @default true */
+            visible: boolean;
+            pinned?: null | string;
+            /** Format: int32 */
+            width?: null | number;
+        };
+        CompetitorCellDto: {
+            /** Format: uuid */
+            linkId: string;
+            /** Format: uuid */
+            siteId: string;
+            productUrl: string;
+            externalTitle: null | string;
+            externalSku: null | string;
+            /** Format: double */
+            price: null | number;
+            /** Format: double */
+            oldPrice: null | number;
+            /** Format: double */
+            manualPriceOverride: null | number;
+            inStock: null | boolean;
+            currency: string;
+            sourceMethod: null | string;
+            /** Format: date-time */
+            lastParsedAt: null | string;
+            lastError: null | string;
+            /** Format: double */
+            previousPrice: null | number;
+            history: components["schemas"]["CompetitorPriceHistoryEntryDto"][];
+        };
+        CompetitorPriceHistoryEntryDto: {
+            /** Format: date-time */
+            capturedAt: string;
+            /** Format: double */
+            price: null | number;
+            inStock: null | boolean;
         };
         CompleteSandboxPaymentRequest: {
             outcome: null | string;
@@ -6252,6 +6504,41 @@ export interface components {
             novaPoshta: components["schemas"]["NovaPoshtaSettingsDto"];
             courier: components["schemas"]["CourierSettingsDto"];
             pickup: components["schemas"]["PickupSettingsDto"];
+        };
+        DiscoverBenchmarkMatchesRequest: {
+            /** Format: uuid */
+            siteId: string;
+            /** Format: uuid */
+            workspaceId?: null | string;
+            /** Format: uuid */
+            categoryId?: null | string;
+            sourceUrl?: null | string;
+            rawContent?: null | string;
+        };
+        DiscoverBenchmarkMatchesResponseDto: {
+            items: components["schemas"]["DiscoveredCatalogMatchDto"][];
+        };
+        DiscoveredCatalogCandidateDto: {
+            /** Format: uuid */
+            productId: string;
+            sku: string;
+            name: string;
+            /** Format: double */
+            currentPrice: number;
+            /** Format: double */
+            confidence: number;
+            matchReason: string;
+        };
+        DiscoveredCatalogMatchDto: {
+            externalUrl: string;
+            externalTitle: string;
+            externalSku: null | string;
+            /** Format: double */
+            price: null | number;
+            /** Format: double */
+            oldPrice: null | number;
+            inStock: null | boolean;
+            candidates: components["schemas"]["DiscoveredCatalogCandidateDto"][];
         };
         DistinctPair: {
             /** Format: uuid */
@@ -7321,6 +7608,28 @@ export interface components {
             seoTitle: null | string;
             seoDescription: null | string;
         };
+        ParseBenchmarkPreviewRequest: {
+            url?: null | string;
+            rawContent?: null | string;
+            /** Format: uuid */
+            siteId?: null | string;
+            parserProfile?: null | components["schemas"]["PriceBenchmarkParserProfileDto"];
+        };
+        ParsedOfferPreviewDto: {
+            success: boolean;
+            url: string;
+            domain: null | string;
+            title: null | string;
+            externalSku: null | string;
+            /** Format: double */
+            price: null | number;
+            /** Format: double */
+            oldPrice: null | number;
+            currency: string;
+            inStock: null | boolean;
+            sourceMethod: null | string;
+            error: null | string;
+        };
         PartnerCard: {
             partner: components["schemas"]["PartnerRow"];
             agreements: components["schemas"]["AgreementRow"][];
@@ -7775,6 +8084,180 @@ export interface components {
             /** @default false */
             linkUnlinkedToShop: boolean;
         };
+        PriceBenchmarkFormulaDto: {
+            /** @default min_competitor */
+            baseSource: string;
+            /** Format: uuid */
+            specificSiteId?: null | string;
+            /** @default true */
+            ignoreOutOfStockCompetitors: boolean;
+            /**
+             * Format: double
+             * @default 0
+             */
+            adjustmentPercent: number;
+            /**
+             * Format: double
+             * @default 0
+             */
+            adjustmentFixed: number;
+            /** Format: double */
+            minMarginPercent?: null | number;
+            /** Format: double */
+            minMarkupFixed?: null | number;
+            /** Format: double */
+            maxChangePercent?: null | number;
+            /** @default none */
+            roundingMode: string;
+            /** @default unchanged */
+            oldPriceRule: string;
+        };
+        PriceBenchmarkMatrixDto: {
+            workspace: components["schemas"]["PriceBenchmarkWorkspaceDetailDto"];
+            sites: components["schemas"]["PriceBenchmarkSiteDto"][];
+            rows: components["schemas"]["PriceBenchmarkRowDto"][];
+            summary: components["schemas"]["PriceBenchmarkMatrixSummaryDto"];
+        };
+        PriceBenchmarkMatrixSummaryDto: {
+            /** Format: int32 */
+            totalProducts: number;
+            /** Format: int32 */
+            linkedProducts: number;
+            /** Format: int32 */
+            withPurchaseCost: number;
+            /** Format: int32 */
+            cheaperThanMarket: number;
+            /** Format: int32 */
+            moreExpensiveThanMarket: number;
+            /** Format: int32 */
+            parseErrors: number;
+        };
+        PriceBenchmarkParserProfileDto: {
+            priceSelector?: null | string;
+            oldPriceSelector?: null | string;
+            availabilitySelector?: null | string;
+            titleSelector?: null | string;
+            skuSelector?: null | string;
+            catalogItemSelector?: null | string;
+            catalogLinkSelector?: null | string;
+            catalogPriceSelector?: null | string;
+            catalogTitleSelector?: null | string;
+            inStockPatterns?: null | string;
+            outOfStockPatterns?: null | string;
+        };
+        PriceBenchmarkRowDto: {
+            /** Format: uuid */
+            productId: string;
+            sku: string;
+            navkoloId: string;
+            name: string;
+            slug: string;
+            imageUrl: null | string;
+            /** Format: uuid */
+            categoryId: string;
+            categoryName: string;
+            /** Format: uuid */
+            parentCategoryId: null | string;
+            parentCategoryName: null | string;
+            /** Format: uuid */
+            brandId: null | string;
+            brandName: null | string;
+            /** Format: double */
+            availableStock: number;
+            isVisible: boolean;
+            /** Format: double */
+            price: number;
+            /** Format: double */
+            oldPrice: null | number;
+            /** Format: date-time */
+            priceUpdatedAt: string;
+            /** Format: double */
+            purchaseCost: null | number;
+            /** Format: date */
+            purchaseDate: null | string;
+            supplierName: null | string;
+            /** Format: double */
+            recommendedPrice: null | number;
+            /** Format: double */
+            recommendedOldPrice: null | number;
+            links: {
+                [key: string]: components["schemas"]["CompetitorCellDto"];
+            };
+        };
+        PriceBenchmarkScopeDto: {
+            /** Format: uuid */
+            categoryId?: null | string;
+            /** @default true */
+            includeSubcategories: boolean;
+            brandIds?: null | string[];
+            /** @default false */
+            onlyInStock: boolean;
+            /** @default false */
+            onlyVisible: boolean;
+            search?: null | string;
+            includedProductIds?: null | string[];
+            excludedProductIds?: null | string[];
+        };
+        PriceBenchmarkSiteDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            domain: string;
+            baseUrl: string;
+            color: string;
+            isEnabled: boolean;
+            /** Format: int32 */
+            sortOrder: number;
+            parserProfile: components["schemas"]["PriceBenchmarkParserProfileDto"];
+            /** Format: int32 */
+            linksCount: number;
+            /** Format: date-time */
+            lastParsedAt: null | string;
+        };
+        PriceBenchmarkSitesListDto: {
+            items: components["schemas"]["PriceBenchmarkSiteDto"][];
+        };
+        PriceBenchmarkTableConfigDto: {
+            columns: components["schemas"]["ColumnLayoutItemDto"][];
+            /** @default none */
+            groupBy: string;
+            /** @default compact */
+            density: string;
+            /**
+             * Format: double
+             * @default 5
+             */
+            highlightThresholdPct: number;
+            /** @default true */
+            showSparklines: boolean;
+        };
+        PriceBenchmarkWorkspaceDetailDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            description: null | string;
+            scope: components["schemas"]["PriceBenchmarkScopeDto"];
+            siteIds: string[];
+            tableConfig: components["schemas"]["PriceBenchmarkTableConfigDto"];
+            formula: components["schemas"]["PriceBenchmarkFormulaDto"];
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        PriceBenchmarkWorkspacesListDto: {
+            items: components["schemas"]["PriceBenchmarkWorkspaceSummaryDto"][];
+        };
+        PriceBenchmarkWorkspaceSummaryDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            description: null | string;
+            /** Format: uuid */
+            categoryId: null | string;
+            /** Format: int32 */
+            siteCount: number;
+            /** Format: date-time */
+            updatedAt: string;
+        };
         ProblemDetails: {
             type?: null | string;
             title?: null | string;
@@ -8195,6 +8678,22 @@ export interface components {
             title: string;
             /** Format: uuid */
             id?: null | string;
+        };
+        RefreshCompetitorLinksRequest: {
+            /** Format: uuid */
+            workspaceId?: null | string;
+            productIds?: null | string[];
+            siteIds?: null | string[];
+            linkIds?: null | string[];
+        };
+        RefreshCompetitorLinksResultDto: {
+            /** Format: int32 */
+            total: number;
+            /** Format: int32 */
+            succeeded: number;
+            /** Format: int32 */
+            failed: number;
+            updatedCells: components["schemas"]["CompetitorCellDto"][];
         };
         RefundableItemDto: {
             /** Format: uuid */
@@ -9345,6 +9844,17 @@ export interface components {
         UploadedImageDto: {
             url: string;
         };
+        UpsertCompetitorLinkRequest: {
+            /** Format: uuid */
+            productId: string;
+            /** Format: uuid */
+            siteId: string;
+            productUrl: string;
+            /** @default true */
+            parseNow: boolean;
+            /** Format: double */
+            manualPriceOverride?: null | number;
+        };
         UpsertExpenseCategoryRequest: {
             title: string;
             groupName: null | string;
@@ -9367,6 +9877,27 @@ export interface components {
             /** Format: double */
             grossProfitManual: null | number | string;
             note: null | string;
+        };
+        UpsertPriceBenchmarkSiteRequest: {
+            name: string;
+            baseUrl: string;
+            color?: null | string;
+            /** @default true */
+            isEnabled: boolean;
+            /**
+             * Format: int32
+             * @default 0
+             */
+            sortOrder: number;
+            parserProfile?: null | components["schemas"]["PriceBenchmarkParserProfileDto"];
+        };
+        UpsertPriceBenchmarkWorkspaceRequest: {
+            name: string;
+            description?: null | string;
+            scope?: null | components["schemas"]["PriceBenchmarkScopeDto"];
+            siteIds?: null | string[];
+            tableConfig?: null | components["schemas"]["PriceBenchmarkTableConfigDto"];
+            formula?: null | components["schemas"]["PriceBenchmarkFormulaDto"];
         };
         UpsertSupplierOfferRequest: {
             /** Format: uuid */
@@ -21813,6 +22344,841 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleListPriceBenchmarkSites: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceBenchmarkSitesListDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleCreatePriceBenchmarkSite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpsertPriceBenchmarkSiteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceBenchmarkSiteDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleUpdatePriceBenchmarkSite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                siteId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpsertPriceBenchmarkSiteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceBenchmarkSiteDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleDeletePriceBenchmarkSite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                siteId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleParseBenchmarkPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ParseBenchmarkPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParsedOfferPreviewDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleListPriceBenchmarkWorkspaces: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceBenchmarkWorkspacesListDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleCreatePriceBenchmarkWorkspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpsertPriceBenchmarkWorkspaceRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceBenchmarkWorkspaceDetailDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleGetPriceBenchmarkWorkspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceBenchmarkWorkspaceDetailDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleUpdatePriceBenchmarkWorkspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpsertPriceBenchmarkWorkspaceRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceBenchmarkWorkspaceDetailDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleDeletePriceBenchmarkWorkspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleGetPriceBenchmarkMatrix: {
+        parameters: {
+            query?: {
+                search?: string;
+                onlyLinked?: boolean;
+            };
+            header?: never;
+            path: {
+                workspaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceBenchmarkMatrixDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleUpsertCompetitorLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpsertCompetitorLinkRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompetitorCellDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleDeleteCompetitorLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                linkId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleRefreshCompetitorLinks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefreshCompetitorLinksRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefreshCompetitorLinksResultDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleDiscoverBenchmarkMatches: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DiscoverBenchmarkMatchesRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscoverBenchmarkMatchesResponseDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleBulkUpsertCompetitorLinks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkUpsertCompetitorLinksRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkUpsertCompetitorLinksResultDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

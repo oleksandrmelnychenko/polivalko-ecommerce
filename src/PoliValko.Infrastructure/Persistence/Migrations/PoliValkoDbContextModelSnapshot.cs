@@ -921,6 +921,222 @@ namespace PoliValko.Infrastructure.Persistence.Migrations
                     b.ToTable("redirects", "catalog");
                 });
 
+            modelBuilder.Entity("PoliValko.Console.Domain.PriceBenchmarks.PriceBenchmarkSite", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("BaseUrl")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("base_url");
+
+                    b.Property<string>("Color")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("color");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Domain")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("domain");
+
+                    b.Property<bool>("IsEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_enabled");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("ParserProfileJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("parser_profile_json");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_sites");
+
+                    b.HasIndex("Domain")
+                        .HasDatabaseName("ix_sites_domain");
+
+                    b.HasIndex("SortOrder", "Name")
+                        .HasDatabaseName("ix_sites_sort_order_name");
+
+                    b.ToTable("sites", "price_benchmarks");
+                });
+
+            modelBuilder.Entity("PoliValko.Console.Domain.PriceBenchmarks.PriceBenchmarkWorkspace", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("description");
+
+                    b.Property<string>("FormulaJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("formula_json");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("ScopeJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("scope_json");
+
+                    b.Property<string>("SiteIdsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("site_ids_json");
+
+                    b.Property<string>("TableConfigJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("table_config_json");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_workspaces");
+
+                    b.HasIndex("UpdatedAt")
+                        .HasDatabaseName("ix_workspaces_updated_at");
+
+                    b.ToTable("workspaces", "price_benchmarks");
+                });
+
+            modelBuilder.Entity("PoliValko.Console.Domain.PriceBenchmarks.ProductCompetitorLink", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("currency");
+
+                    b.Property<string>("ExternalSku")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("external_sku");
+
+                    b.Property<string>("ExternalTitle")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("external_title");
+
+                    b.Property<string>("HistoryJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("history_json");
+
+                    b.Property<bool?>("InStock")
+                        .HasColumnType("boolean")
+                        .HasColumnName("in_stock");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("last_error");
+
+                    b.Property<DateTimeOffset?>("LastParsedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_parsed_at");
+
+                    b.Property<decimal?>("ManualPriceOverride")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("manual_price_override");
+
+                    b.Property<decimal?>("OldPrice")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("old_price");
+
+                    b.Property<decimal?>("PreviousPrice")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("previous_price");
+
+                    b.Property<decimal?>("Price")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("price");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
+
+                    b.Property<string>("ProductUrl")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("product_url");
+
+                    b.Property<Guid>("SiteId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("site_id");
+
+                    b.Property<string>("SourceMethod")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("source_method");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_product_competitor_links");
+
+                    b.HasIndex("ProductId")
+                        .HasDatabaseName("ix_product_competitor_links_product_id");
+
+                    b.HasIndex("SiteId")
+                        .HasDatabaseName("ix_product_competitor_links_site_id");
+
+                    b.HasIndex("ProductId", "SiteId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_product_competitor_links_product_id_site_id");
+
+                    b.ToTable("product_competitor_links", "price_benchmarks");
+                });
+
             modelBuilder.Entity("PoliValko.Content.Domain.Banner", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3252,6 +3468,16 @@ namespace PoliValko.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_stock_reservations_product_product_id");
+                });
+
+            modelBuilder.Entity("PoliValko.Console.Domain.PriceBenchmarks.ProductCompetitorLink", b =>
+                {
+                    b.HasOne("PoliValko.Console.Domain.PriceBenchmarks.PriceBenchmarkSite", null)
+                        .WithMany()
+                        .HasForeignKey("SiteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_product_competitor_links_sites_site_id");
                 });
 
             modelBuilder.Entity("PoliValko.Customers.Domain.CustomerAddress", b =>

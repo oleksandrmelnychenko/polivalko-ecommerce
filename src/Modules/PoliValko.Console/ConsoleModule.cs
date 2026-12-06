@@ -9,10 +9,14 @@ using PoliValko.Console.Features.Accounting;
 using PoliValko.Console.Features.Integration;
 using PoliValko.Console.Features.Media;
 using PoliValko.Console.Features.Pos;
+using PoliValko.Console.Features.PriceBenchmarks;
+using PoliValko.Console.Features.PriceBenchmarks.Parsing;
 using PoliValko.Console.Features.Reports;
 using PoliValko.Console.Features.Search;
 using PoliValko.Console.Features.Settings;
 using PoliValko.Console.Features.Summary;
+using PoliValko.Console.Persistence.PriceBenchmarks;
+using PoliValko.Infrastructure;
 using PoliValko.Infrastructure.Security;
 using PoliValko.Infrastructure.Security.Permissions;
 
@@ -50,6 +54,12 @@ public static class ConsoleModule
             UseCookies = false,
             UseProxy = false,
         });
+        services.AddModelConfigurator<PriceBenchmarksModelConfigurator>();
+        services.AddSingleton<SafePriceHttpFetcher>();
+        services.AddSingleton<HtmlOfferParser>();
+        services.AddSingleton<CatalogFeedParser>();
+        services.AddSingleton<SmartProductMatcher>();
+        services.AddScoped<IPriceBenchmarkParserService, DefaultPriceBenchmarkParserService>();
         return services;
     }
 
@@ -102,6 +112,9 @@ public static class ConsoleModule
 
     public static RouteGroupBuilder MapConsoleIntegrationEndpoints(this RouteGroupBuilder console) =>
         IntegrationEndpoints.Map(console);
+
+    public static RouteGroupBuilder MapConsolePriceBenchmarkEndpoints(this RouteGroupBuilder console) =>
+        PriceBenchmarkEndpoints.Map(console);
 
     public static RouteGroupBuilder MapConsoleMediaEndpoints(this RouteGroupBuilder console)
     {

@@ -16368,6 +16368,1013 @@
         }
       }
     },
+    "/api/v1/console/price-benchmarks/sites": {
+      "get": {
+        "tags": [
+          "Console"
+        ],
+        "summary": "Сайти конкурентів для звірки цін",
+        "operationId": "ConsoleListPriceBenchmarkSites",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceBenchmarkSitesListDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Console"
+        ],
+        "summary": "Додати сайт конкурента для парсингу та звірки цін",
+        "operationId": "ConsoleCreatePriceBenchmarkSite",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpsertPriceBenchmarkSiteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceBenchmarkSiteDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/console/price-benchmarks/sites/{siteId}": {
+      "put": {
+        "tags": [
+          "Console"
+        ],
+        "summary": "Оновити налаштування сайту конкурента та селектори парсингу",
+        "operationId": "ConsoleUpdatePriceBenchmarkSite",
+        "parameters": [
+          {
+            "name": "siteId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpsertPriceBenchmarkSiteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceBenchmarkSiteDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Console"
+        ],
+        "summary": "Видалити сайт конкурента та його прив'язки",
+        "operationId": "ConsoleDeletePriceBenchmarkSite",
+        "parameters": [
+          {
+            "name": "siteId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/console/price-benchmarks/parse-preview": {
+      "post": {
+        "tags": [
+          "Console"
+        ],
+        "summary": "Перевірити парсинг ціни та наявності за посиланням або HTML-фрагментом",
+        "operationId": "ConsoleParseBenchmarkPreview",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ParseBenchmarkPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParsedOfferPreviewDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/console/price-benchmarks/workspaces": {
+      "get": {
+        "tags": [
+          "Console"
+        ],
+        "summary": "Збережені робочі таблиці звірки цін",
+        "operationId": "ConsoleListPriceBenchmarkWorkspaces",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceBenchmarkWorkspacesListDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Console"
+        ],
+        "summary": "Створити нову робочу таблицю звірки цін",
+        "operationId": "ConsoleCreatePriceBenchmarkWorkspace",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpsertPriceBenchmarkWorkspaceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceBenchmarkWorkspaceDetailDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/console/price-benchmarks/workspaces/{workspaceId}": {
+      "get": {
+        "tags": [
+          "Console"
+        ],
+        "summary": "Конфігурація робочої таблиці звірки цін, колонок та формули",
+        "operationId": "ConsoleGetPriceBenchmarkWorkspace",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceBenchmarkWorkspaceDetailDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Console"
+        ],
+        "summary": "Зберегти фільтри, набір сайтів, конструктор колонок і формулу робочої таблиці",
+        "operationId": "ConsoleUpdatePriceBenchmarkWorkspace",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpsertPriceBenchmarkWorkspaceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceBenchmarkWorkspaceDetailDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Console"
+        ],
+        "summary": "Видалити робочу таблицю звірки цін",
+        "operationId": "ConsoleDeletePriceBenchmarkWorkspace",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/console/price-benchmarks/workspaces/{workspaceId}/matrix": {
+      "get": {
+        "tags": [
+          "Console"
+        ],
+        "summary": "Матриця звірки цін з собівартістю, цінами конкурентів та розрахунком за формулою",
+        "operationId": "ConsoleGetPriceBenchmarkMatrix",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "onlyLinked",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceBenchmarkMatrixDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/console/price-benchmarks/links": {
+      "put": {
+        "tags": [
+          "Console"
+        ],
+        "summary": "Прив'язати або оновити посилання на товар конкурента та спарсити ціну",
+        "operationId": "ConsoleUpsertCompetitorLink",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpsertCompetitorLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompetitorCellDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/console/price-benchmarks/links/{linkId}": {
+      "delete": {
+        "tags": [
+          "Console"
+        ],
+        "summary": "Відв'язати посилання на товар конкурента",
+        "operationId": "ConsoleDeleteCompetitorLink",
+        "parameters": [
+          {
+            "name": "linkId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/console/price-benchmarks/refresh": {
+      "post": {
+        "tags": [
+          "Console"
+        ],
+        "summary": "Оновити ціни та наявність із сайтів конкурентів",
+        "operationId": "ConsoleRefreshCompetitorLinks",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshCompetitorLinksRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefreshCompetitorLinksResultDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/console/price-benchmarks/discover-matches": {
+      "post": {
+        "tags": [
+          "Console"
+        ],
+        "summary": "Масовий сканер категорії або YML/XML-фіду з автоматичним підбором товарів каталогу",
+        "operationId": "ConsoleDiscoverBenchmarkMatches",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscoverBenchmarkMatchesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscoverBenchmarkMatchesResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/console/price-benchmarks/links/bulk": {
+      "post": {
+        "tags": [
+          "Console"
+        ],
+        "summary": "Масове збереження прив'язок товарів до сайтів конкурентів",
+        "operationId": "ConsoleBulkUpsertCompetitorLinks",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkUpsertCompetitorLinksRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkUpsertCompetitorLinksResultDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/console/content/pages": {
       "get": {
         "tags": [
@@ -21361,6 +22368,59 @@
           }
         }
       },
+      "BulkCompetitorLinkItemRequest": {
+        "required": [
+          "productId",
+          "siteId",
+          "productUrl"
+        ],
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "siteId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "productUrl": {
+            "type": "string"
+          },
+          "externalTitle": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "externalSku": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "initialPrice": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "initialOldPrice": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "initialInStock": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        }
+      },
       "BulkUpdateProductsRequest": {
         "required": [
           "productIds",
@@ -21430,6 +22490,32 @@
         "type": "object",
         "properties": {
           "updated": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "BulkUpsertCompetitorLinksRequest": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BulkCompetitorLinkItemRequest"
+            }
+          }
+        }
+      },
+      "BulkUpsertCompetitorLinksResultDto": {
+        "required": [
+          "saved"
+        ],
+        "type": "object",
+        "properties": {
+          "saved": {
             "type": "integer",
             "format": "int32"
           }
@@ -21974,6 +23060,168 @@
             "items": {
               "$ref": "#/components/schemas/ProductListItemDto"
             }
+          }
+        }
+      },
+      "ColumnLayoutItemDto": {
+        "required": [
+          "key"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "visible": {
+            "type": "boolean",
+            "default": true
+          },
+          "pinned": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "width": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "CompetitorCellDto": {
+        "required": [
+          "linkId",
+          "siteId",
+          "productUrl",
+          "externalTitle",
+          "externalSku",
+          "price",
+          "oldPrice",
+          "manualPriceOverride",
+          "inStock",
+          "currency",
+          "sourceMethod",
+          "lastParsedAt",
+          "lastError",
+          "previousPrice",
+          "history"
+        ],
+        "type": "object",
+        "properties": {
+          "linkId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "siteId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "productUrl": {
+            "type": "string"
+          },
+          "externalTitle": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "externalSku": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "price": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "oldPrice": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "manualPriceOverride": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "inStock": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "currency": {
+            "type": "string"
+          },
+          "sourceMethod": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastParsedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "lastError": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "previousPrice": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CompetitorPriceHistoryEntryDto"
+            }
+          }
+        }
+      },
+      "CompetitorPriceHistoryEntryDto": {
+        "required": [
+          "capturedAt",
+          "price",
+          "inStock"
+        ],
+        "type": "object",
+        "properties": {
+          "capturedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "price": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "inStock": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },
@@ -25297,6 +26545,144 @@
           },
           "pickup": {
             "$ref": "#/components/schemas/PickupSettingsDto"
+          }
+        }
+      },
+      "DiscoverBenchmarkMatchesRequest": {
+        "required": [
+          "siteId"
+        ],
+        "type": "object",
+        "properties": {
+          "siteId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "workspaceId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "categoryId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "sourceUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rawContent": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "DiscoverBenchmarkMatchesResponseDto": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiscoveredCatalogMatchDto"
+            }
+          }
+        }
+      },
+      "DiscoveredCatalogCandidateDto": {
+        "required": [
+          "productId",
+          "sku",
+          "name",
+          "currentPrice",
+          "confidence",
+          "matchReason"
+        ],
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "currentPrice": {
+            "type": "number",
+            "format": "double"
+          },
+          "confidence": {
+            "type": "number",
+            "format": "double"
+          },
+          "matchReason": {
+            "type": "string"
+          }
+        }
+      },
+      "DiscoveredCatalogMatchDto": {
+        "required": [
+          "externalUrl",
+          "externalTitle",
+          "externalSku",
+          "price",
+          "oldPrice",
+          "inStock",
+          "candidates"
+        ],
+        "type": "object",
+        "properties": {
+          "externalUrl": {
+            "type": "string"
+          },
+          "externalTitle": {
+            "type": "string"
+          },
+          "externalSku": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "price": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "oldPrice": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "inStock": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiscoveredCatalogCandidateDto"
+            }
           }
         }
       },
@@ -29343,6 +30729,117 @@
           }
         }
       },
+      "ParseBenchmarkPreviewRequest": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rawContent": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "siteId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "parserProfile": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PriceBenchmarkParserProfileDto"
+              }
+            ]
+          }
+        }
+      },
+      "ParsedOfferPreviewDto": {
+        "required": [
+          "success",
+          "url",
+          "domain",
+          "title",
+          "externalSku",
+          "price",
+          "oldPrice",
+          "currency",
+          "inStock",
+          "sourceMethod",
+          "error"
+        ],
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "url": {
+            "type": "string"
+          },
+          "domain": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "externalSku": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "price": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "oldPrice": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "inStock": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "sourceMethod": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "error": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "PartnerCard": {
         "required": [
           "partner",
@@ -31052,6 +32549,611 @@
           }
         }
       },
+      "PriceBenchmarkFormulaDto": {
+        "type": "object",
+        "properties": {
+          "baseSource": {
+            "type": "string",
+            "default": "min_competitor"
+          },
+          "specificSiteId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "ignoreOutOfStockCompetitors": {
+            "type": "boolean",
+            "default": true
+          },
+          "adjustmentPercent": {
+            "type": "number",
+            "format": "double",
+            "default": 0
+          },
+          "adjustmentFixed": {
+            "type": "number",
+            "format": "double",
+            "default": 0
+          },
+          "minMarginPercent": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "minMarkupFixed": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "maxChangePercent": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "roundingMode": {
+            "type": "string",
+            "default": "none"
+          },
+          "oldPriceRule": {
+            "type": "string",
+            "default": "unchanged"
+          }
+        }
+      },
+      "PriceBenchmarkMatrixDto": {
+        "required": [
+          "workspace",
+          "sites",
+          "rows",
+          "summary"
+        ],
+        "type": "object",
+        "properties": {
+          "workspace": {
+            "$ref": "#/components/schemas/PriceBenchmarkWorkspaceDetailDto"
+          },
+          "sites": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PriceBenchmarkSiteDto"
+            }
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PriceBenchmarkRowDto"
+            }
+          },
+          "summary": {
+            "$ref": "#/components/schemas/PriceBenchmarkMatrixSummaryDto"
+          }
+        }
+      },
+      "PriceBenchmarkMatrixSummaryDto": {
+        "required": [
+          "totalProducts",
+          "linkedProducts",
+          "withPurchaseCost",
+          "cheaperThanMarket",
+          "moreExpensiveThanMarket",
+          "parseErrors"
+        ],
+        "type": "object",
+        "properties": {
+          "totalProducts": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "linkedProducts": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "withPurchaseCost": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "cheaperThanMarket": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "moreExpensiveThanMarket": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "parseErrors": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "PriceBenchmarkParserProfileDto": {
+        "type": "object",
+        "properties": {
+          "priceSelector": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "oldPriceSelector": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "availabilitySelector": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "titleSelector": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "skuSelector": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "catalogItemSelector": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "catalogLinkSelector": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "catalogPriceSelector": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "catalogTitleSelector": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "inStockPatterns": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "outOfStockPatterns": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "PriceBenchmarkRowDto": {
+        "required": [
+          "productId",
+          "sku",
+          "navkoloId",
+          "name",
+          "slug",
+          "imageUrl",
+          "categoryId",
+          "categoryName",
+          "parentCategoryId",
+          "parentCategoryName",
+          "brandId",
+          "brandName",
+          "availableStock",
+          "isVisible",
+          "price",
+          "oldPrice",
+          "priceUpdatedAt",
+          "purchaseCost",
+          "purchaseDate",
+          "supplierName",
+          "recommendedPrice",
+          "recommendedOldPrice",
+          "links"
+        ],
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "navkoloId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "imageUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "categoryId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "categoryName": {
+            "type": "string"
+          },
+          "parentCategoryId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "parentCategoryName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "brandId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "brandName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "availableStock": {
+            "type": "number",
+            "format": "double"
+          },
+          "isVisible": {
+            "type": "boolean"
+          },
+          "price": {
+            "type": "number",
+            "format": "double"
+          },
+          "oldPrice": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "priceUpdatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "purchaseCost": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "purchaseDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "supplierName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recommendedPrice": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "recommendedOldPrice": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "links": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/CompetitorCellDto"
+            }
+          }
+        }
+      },
+      "PriceBenchmarkScopeDto": {
+        "type": "object",
+        "properties": {
+          "categoryId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "includeSubcategories": {
+            "type": "boolean",
+            "default": true
+          },
+          "brandIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "onlyInStock": {
+            "type": "boolean",
+            "default": false
+          },
+          "onlyVisible": {
+            "type": "boolean",
+            "default": false
+          },
+          "search": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "includedProductIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "excludedProductIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
+      "PriceBenchmarkSiteDto": {
+        "required": [
+          "id",
+          "name",
+          "domain",
+          "baseUrl",
+          "color",
+          "isEnabled",
+          "sortOrder",
+          "parserProfile",
+          "linksCount",
+          "lastParsedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "domain": {
+            "type": "string"
+          },
+          "baseUrl": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string"
+          },
+          "isEnabled": {
+            "type": "boolean"
+          },
+          "sortOrder": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "parserProfile": {
+            "$ref": "#/components/schemas/PriceBenchmarkParserProfileDto"
+          },
+          "linksCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lastParsedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "PriceBenchmarkSitesListDto": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PriceBenchmarkSiteDto"
+            }
+          }
+        }
+      },
+      "PriceBenchmarkTableConfigDto": {
+        "required": [
+          "columns"
+        ],
+        "type": "object",
+        "properties": {
+          "columns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ColumnLayoutItemDto"
+            }
+          },
+          "groupBy": {
+            "type": "string",
+            "default": "none"
+          },
+          "density": {
+            "type": "string",
+            "default": "compact"
+          },
+          "highlightThresholdPct": {
+            "type": "number",
+            "format": "double",
+            "default": 5
+          },
+          "showSparklines": {
+            "type": "boolean",
+            "default": true
+          }
+        }
+      },
+      "PriceBenchmarkWorkspaceDetailDto": {
+        "required": [
+          "id",
+          "name",
+          "description",
+          "scope",
+          "siteIds",
+          "tableConfig",
+          "formula",
+          "updatedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "scope": {
+            "$ref": "#/components/schemas/PriceBenchmarkScopeDto"
+          },
+          "siteIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "tableConfig": {
+            "$ref": "#/components/schemas/PriceBenchmarkTableConfigDto"
+          },
+          "formula": {
+            "$ref": "#/components/schemas/PriceBenchmarkFormulaDto"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PriceBenchmarkWorkspacesListDto": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PriceBenchmarkWorkspaceSummaryDto"
+            }
+          }
+        }
+      },
+      "PriceBenchmarkWorkspaceSummaryDto": {
+        "required": [
+          "id",
+          "name",
+          "description",
+          "categoryId",
+          "siteCount",
+          "updatedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "categoryId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "siteCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "ProblemDetails": {
         "type": "object",
         "properties": {
@@ -32672,6 +34774,77 @@
               "string"
             ],
             "format": "uuid"
+          }
+        }
+      },
+      "RefreshCompetitorLinksRequest": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "productIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "siteIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "linkIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
+      "RefreshCompetitorLinksResultDto": {
+        "required": [
+          "total",
+          "succeeded",
+          "failed",
+          "updatedCells"
+        ],
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "succeeded": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "failed": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "updatedCells": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CompetitorCellDto"
+            }
           }
         }
       },
@@ -37445,6 +39618,38 @@
           }
         }
       },
+      "UpsertCompetitorLinkRequest": {
+        "required": [
+          "productId",
+          "siteId",
+          "productUrl"
+        ],
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "siteId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "productUrl": {
+            "type": "string"
+          },
+          "parseNow": {
+            "type": "boolean",
+            "default": true
+          },
+          "manualPriceOverride": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          }
+        }
+      },
       "UpsertExpenseCategoryRequest": {
         "required": [
           "title",
@@ -37537,6 +39742,103 @@
             "type": [
               "null",
               "string"
+            ]
+          }
+        }
+      },
+      "UpsertPriceBenchmarkSiteRequest": {
+        "required": [
+          "name",
+          "baseUrl"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "baseUrl": {
+            "type": "string"
+          },
+          "color": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isEnabled": {
+            "type": "boolean",
+            "default": true
+          },
+          "sortOrder": {
+            "type": "integer",
+            "format": "int32",
+            "default": 0
+          },
+          "parserProfile": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PriceBenchmarkParserProfileDto"
+              }
+            ]
+          }
+        }
+      },
+      "UpsertPriceBenchmarkWorkspaceRequest": {
+        "required": [
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "scope": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PriceBenchmarkScopeDto"
+              }
+            ]
+          },
+          "siteIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "tableConfig": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PriceBenchmarkTableConfigDto"
+              }
+            ]
+          },
+          "formula": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PriceBenchmarkFormulaDto"
+              }
             ]
           }
         }

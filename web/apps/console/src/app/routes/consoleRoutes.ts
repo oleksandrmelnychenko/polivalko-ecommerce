@@ -68,6 +68,13 @@ export const consoleRoutes: readonly ConsoleRoute[] = [
   { path: '/sales/customers/accounts/:id', title: 'Кабінет покупця', permissionKey: PermissionKeys.Customers.View, page: Pages.AccountPage },
   { path: '/catalog/products', title: 'Товари', permissionKey: PermissionKeys.Catalog.ViewProducts, page: Pages.ProductsPage },
   { path: '/catalog/prices', title: 'Коригування цін', permissionKey: PermissionKeys.Catalog.RunImport, page: Pages.PricesPage },
+  {
+    path: '/catalog/price-benchmarks',
+    title: 'Звірка цін',
+    permissionKey: PermissionKeys.Catalog.RunImport,
+    alsoAllowedBy: [PermissionKeys.Catalog.EditProducts, PermissionKeys.Catalog.ViewProducts],
+    page: Pages.PriceBenchmarksPage,
+  },
   { path: '/catalog/products/:id', title: 'Товар', permissionKey: PermissionKeys.Catalog.ViewProducts, page: Pages.ProductPage },
   { path: '/catalog/categories', title: 'Категорії', permissionKey: PermissionKeys.Catalog.ManageCategories, page: Pages.CategoriesPage },
   { path: '/catalog/attributes', title: 'Характеристики', permissionKey: PermissionKeys.Catalog.ManageAttributes, page: Pages.AttributesPage },

@@ -51,6 +51,7 @@ public static class ApiEndpoints
         console.MapConsoleFiscalSettingsEndpoints();
         console.MapConsoleReceiptEndpoints();
         console.MapConsoleCatalogEndpoints();
+        console.MapConsolePriceBenchmarkEndpoints();
         console.MapConsoleSiteContentEndpoints();
         console.MapConsoleCatalogImportEndpoints();
         console.MapConsoleIntegrationEndpoints();

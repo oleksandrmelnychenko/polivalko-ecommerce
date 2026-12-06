@@ -103,3 +103,20 @@ test('exposes sales reports tab under analytics section gated by Dashboard.View'
   assert.equal(active?.section.id, 'analytics')
   assert.equal(active?.item?.id, 'reports')
 })
+
+test('places Звірка цін right under prices in catalog navigation with expected permissions', () => {
+  const catalog = NAV_SECTIONS.find((s) => s.id === 'catalog')
+  assert.ok(catalog)
+  const pricesIdx = catalog.items.findIndex((i) => i.path === '/catalog/prices')
+  const benchIdx = catalog.items.findIndex((i) => i.path === '/catalog/price-benchmarks')
+  assert.ok(pricesIdx >= 0)
+  assert.equal(benchIdx, pricesIdx + 1)
+  const item = catalog.items[benchIdx]
+  assert.equal(item.label, 'Звірка цін')
+  assert.equal(item.permissionKey, 'Catalog.RunImport')
+  assert.deepEqual(item.alsoAllowedBy, ['Catalog.EditProducts', 'Catalog.ViewProducts'])
+
+  const active = findActive(NAV_SECTIONS, '/catalog/price-benchmarks', '?workspace=abc')
+  assert.equal(active?.section.id, 'catalog')
+  assert.equal(active?.item?.id, 'price-benchmarks')
+})

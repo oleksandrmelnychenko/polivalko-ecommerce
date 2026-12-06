@@ -27,6 +27,7 @@ import {
   IconReceipt,
   IconReceiptRefund,
   IconReportAnalytics,
+  IconScale,
   IconSeo,
   IconShieldLock,
   IconShoppingBag,
@@ -122,6 +123,14 @@ export const NAV_SECTIONS: readonly NavSection[] = [
     items: [
       { id: 'products', label: 'Товари', path: '/catalog/products', permissionKey: PermissionKeys.Catalog.ViewProducts, icon: IconTag },
       { id: 'prices', label: 'Ціни', path: '/catalog/prices', permissionKey: PermissionKeys.Catalog.RunImport, icon: IconCash },
+      {
+        id: 'price-benchmarks',
+        label: 'Звірка цін',
+        path: '/catalog/price-benchmarks',
+        permissionKey: PermissionKeys.Catalog.RunImport,
+        alsoAllowedBy: [PermissionKeys.Catalog.EditProducts, PermissionKeys.Catalog.ViewProducts],
+        icon: IconScale,
+      },
       { id: 'categories', label: 'Категорії', path: '/catalog/categories', permissionKey: PermissionKeys.Catalog.ManageCategories, icon: IconCategory },
       { id: 'attributes', label: 'Характеристики', path: '/catalog/attributes', permissionKey: PermissionKeys.Catalog.ManageAttributes, icon: IconAdjustmentsHorizontal },
       { id: 'brands', label: 'Бренди', path: '/catalog/brands', permissionKey: PermissionKeys.Catalog.ManageBrands, icon: IconCertificate },
