@@ -1,4 +1,4 @@
-import { Alert, Button, Checkbox, Group, Select, Stack, Switch, Text, TextInput } from '@mantine/core'
+import { Alert, Button, Checkbox, Group, Modal, Select, Stack, Switch, Text, TextInput } from '@mantine/core'
 import { IconCheck, IconPlus, IconSettings, IconTrash } from '@tabler/icons-react'
 import { useState, type FormEvent } from 'react'
 import { formatDateTime } from '@polivalko/shared/lib/format'
@@ -40,7 +40,7 @@ export function FiscalRegistersSection({
 }) {
   const { can } = usePermissions()
   const refs = useRegister<{ organizations: OrgRef[] }>('references', can(PermissionKeys.Accounting.View))
-  const organizations = refs.data?.organizations ?? []
+  const organizations = [...(refs.data?.organizations ?? [])].sort((a, b) => a.title.localeCompare(b.title, 'uk'))
   const [editing, setEditing] = useState<{ mode: 'edit'; register: FiscalRegister } | { mode: 'new'; presetOrg?: OrgRef } | null>(null)
 
   const registers = data.registers
@@ -283,9 +283,11 @@ function FiscalRegisterModal({
     }
   }
 
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
   const modalFormId = `fiscal-register-form-${id}`
 
   return (
+    <>
     <AppEditorModal
       opened
       title={initial ? `Налаштування ПРРО · ${initial.label}` : 'Новий ПРРО Checkbox'}
@@ -300,7 +302,7 @@ function FiscalRegisterModal({
                 leftSection={<IconTrash size={14} />}
                 loading={busy === 'delete'}
                 disabled={!!busy}
-                onClick={() => void handleDelete()}
+                onClick={() => setConfirmDeleteOpen(true)}
               >
                 Видалити
               </Button>
@@ -442,6 +444,7 @@ function FiscalRegisterModal({
                   setEnabled(false)
                   setActiveInPos(false)
                   setLicenseKey('')
+                  setCashierLogin('')
                   setCashierPassword('')
                 }
               }}
@@ -450,5 +453,33 @@ function FiscalRegisterModal({
         </Stack>
       </form>
     </AppEditorModal>
+    <Modal
+      opened={confirmDeleteOpen}
+      onClose={() => { if (busy !== 'delete') setConfirmDeleteOpen(false) }}
+      title="Видалити касу ПРРО?"
+      size="sm"
+    >
+      <Stack gap="sm">
+        <Text size="sm">
+          Касу <b>{initial?.label}</b> та її збережені ключі Checkbox буде видалено без можливості відновлення.
+        </Text>
+        <Group justify="flex-end">
+          <Button variant="default" disabled={busy === 'delete'} onClick={() => setConfirmDeleteOpen(false)}>
+            Скасувати
+          </Button>
+          <Button
+            color="red"
+            loading={busy === 'delete'}
+            onClick={() => {
+              setConfirmDeleteOpen(false)
+              void handleDelete()
+            }}
+          >
+            Видалити ПРРО
+          </Button>
+        </Group>
+      </Stack>
+    </Modal>
+    </>
   )
 }

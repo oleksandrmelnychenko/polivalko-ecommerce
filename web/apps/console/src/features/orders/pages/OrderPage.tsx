@@ -37,6 +37,9 @@ function OrderDetail({ number }: { number: string }) {
   const canHandOffToPos = Boolean(
     data
       && can(PermissionKeys.Accounting.View)
+      && can(PermissionKeys.Accounting.Edit)
+      && can(PermissionKeys.Accounting.Post)
+      && can(PermissionKeys.Accounting.Pay)
       && data.deliveryMethod === 'pickup'
       && data.status !== 'completed'
       && data.status !== 'cancelled'

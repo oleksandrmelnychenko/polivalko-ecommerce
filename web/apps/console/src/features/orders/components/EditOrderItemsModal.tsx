@@ -141,6 +141,7 @@ export function EditOrderItemsModal({
               label="Додати товар із каталогу"
               placeholder="Введіть щонайменше 2 символи назви або артикулу…"
               searchable
+              filter={({ options }) => options}
               clearable
               searchValue={search}
               onSearchChange={setSearch}

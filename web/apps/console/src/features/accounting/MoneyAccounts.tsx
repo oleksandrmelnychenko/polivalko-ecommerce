@@ -1,4 +1,4 @@
-import { Alert, Badge, Button, Group, Menu, Modal, SegmentedControl, Select, Stack, Switch, Table, Text, TextInput, Textarea, type ComboboxItem, type ComboboxItemGroup } from '@mantine/core'
+import { Alert, Badge, Button, Group, Menu, Modal, SegmentedControl, Select, Stack, Switch, Table, Text, TextInput, Textarea } from '@mantine/core'
 import {
   IconArrowDownLeft,
   IconArrowUpRight,
@@ -26,7 +26,9 @@ import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { TableChip } from '@/shared/ui/TableChip'
+import { groupMoneyAccountOptions, sortMoneyAccounts } from '@/shared/lib/moneyAccounts'
 import { Grid } from './RegisterTable'
+export { groupMoneyAccountOptions, sortMoneyAccounts }
 import { UnallocatedMoney } from './UnallocatedMoney'
 import type { ExpenseCategoryRow } from './ExpensesPage'
 import { money, remove, save, txKindLabels, useRegister, type Page, type Ref } from './api'
@@ -76,47 +78,6 @@ function todayKyiv() {
 function sumMoney(values: string[]) {
   const total = values.reduce((acc, v) => acc + (Number(v) || 0), 0)
   return total.toFixed(2)
-}
-
-export function sortMoneyAccounts<T extends Pick<MoneyAccountRow, 'kind' | 'title' | 'organization' | 'isArchived'>>(list: readonly T[]): T[] {
-  return [...list].sort((a, b) => {
-    if (a.isArchived !== b.isArchived) return a.isArchived ? 1 : -1
-    const kindOrder = (k: string) => (k === 'cash' ? 0 : k === 'bank' ? 1 : 2)
-    const ko = kindOrder(a.kind) - kindOrder(b.kind)
-    if (ko !== 0) return ko
-    const orgCmp = a.organization.localeCompare(b.organization, 'uk')
-    if (orgCmp !== 0) return orgCmp
-    return a.title.localeCompare(b.title, 'uk')
-  })
-}
-
-export function groupMoneyAccountOptions(
-  list: readonly MoneyAccountRow[],
-  options?: {
-    showBalance?: boolean
-    showOrg?: boolean
-    directCash?: { value: string; label: string }
-  },
-): ComboboxItemGroup<ComboboxItem>[] {
-  const sorted = sortMoneyAccounts(list)
-  const formatLabel = (a: MoneyAccountRow) => {
-    const parts = [a.title]
-    if (options?.showOrg) parts.push(a.organization)
-    if (options?.showBalance) parts.push(money(a.balance, a.currency))
-    return parts.join(' · ')
-  }
-  const cashItems = sorted.filter((a) => a.kind === 'cash').map((a) => ({ value: a.id, label: formatLabel(a) }))
-  const bankItems = sorted.filter((a) => a.kind === 'bank').map((a) => ({ value: a.id, label: formatLabel(a) }))
-  const otherItems = sorted
-    .filter((a) => a.kind !== 'cash' && a.kind !== 'bank')
-    .map((a) => ({ value: a.id, label: formatLabel(a) }))
-
-  const groups: ComboboxItemGroup<ComboboxItem>[] = []
-  if (cashItems.length > 0) groups.push({ group: 'Готівкові каси', items: cashItems })
-  if (bankItems.length > 0) groups.push({ group: 'Банківські рахунки', items: bankItems })
-  if (otherItems.length > 0) groups.push({ group: 'Інші рахунки', items: otherItems })
-  if (options?.directCash) groups.push({ group: 'Поза касами', items: [options.directCash] })
-  return groups
 }
 
 export function MoneyAccountsPage() {

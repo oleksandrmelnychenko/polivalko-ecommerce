@@ -276,6 +276,7 @@ function DropshipModalForm({
             В одній операції система створить і проведе <strong>Прибуткову накладну (дропшипінг)</strong> від обраного постачальника (зафіксує борг постачальнику та спише залишок із його прайсу) і одразу проведе цю <strong>Видаткову накладну</strong> клієнту.
           </Alert>
 
+          <Table.ScrollContainer minWidth={720}>
           <Table striped verticalSpacing="xs">
             <Table.Thead>
               <Table.Tr>
@@ -297,6 +298,13 @@ function DropshipModalForm({
                 const afterStock = line.warehouseAvailable + draft.dropshipQty - line.requestedQty
 
                 const pricelistIds = new Set(line.suppliers.map((s) => s.partnerId))
+                const otherPartners = [...allPartners]
+                  .filter((p) => !pricelistIds.has(p.id))
+                  .sort((a, b) => {
+                    const aSup = a.category === 'Постачальники' ? 0 : 1
+                    const bSup = b.category === 'Постачальники' ? 0 : 1
+                    return aSup - bSup || a.title.localeCompare(b.title, 'uk')
+                  })
                 const supplierOptions = [
                   ...(line.suppliers.length > 0
                     ? [{
@@ -309,12 +317,10 @@ function DropshipModalForm({
                         })),
                       }]
                     : []),
-                  ...(allPartners.some((p) => !pricelistIds.has(p.id))
+                  ...(otherPartners.length > 0
                     ? [{
                         group: 'Інші постачальники та контрагенти',
-                        items: allPartners
-                          .filter((p) => !pricelistIds.has(p.id))
-                          .map((p) => ({ value: p.id, label: p.title })),
+                        items: otherPartners.map((p) => ({ value: p.id, label: p.title })),
                       }]
                     : []),
                 ]
@@ -328,13 +334,13 @@ function DropshipModalForm({
                       </Text>
                       {draft.dropshipQty > 0 && (
                         <Text size="xs" c="teal">
-                          З Бучі: {qtyFmt.format(fromWarehouse)} {line.unit} · Від пост.: {qtyFmt.format(draft.dropshipQty)} {line.unit}
+                          Зі складу ({data.store}): {qtyFmt.format(fromWarehouse)} {line.unit} · Від пост.: {qtyFmt.format(draft.dropshipQty)} {line.unit}
                         </Text>
                       )}
                     </Table.Td>
                     <Table.Td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                       <Text size="xs">
-                        Буча: <strong>{qtyFmt.format(line.warehouseAvailable)}</strong>
+                        Склад: <strong>{qtyFmt.format(line.warehouseAvailable)}</strong>
                       </Text>
                       <Text size="xs">
                         Треба: <strong>{qtyFmt.format(line.requestedQty)}</strong>
@@ -355,14 +361,17 @@ function DropshipModalForm({
                         data={supplierOptions}
                         onChange={(val) => {
                           const picked = line.suppliers.find((s) => s.partnerId === val)
-                          setDrafts((prev) => ({
-                            ...prev,
-                            [line.productId]: {
-                              ...draft,
-                              supplierPartnerId: val,
-                              purchasePrice: picked ? picked.purchasePrice : draft.purchasePrice,
-                            },
-                          }))
+                          setDrafts((prev) => {
+                            const cur = prev[line.productId] ?? draft
+                            return {
+                              ...prev,
+                              [line.productId]: {
+                                ...cur,
+                                supplierPartnerId: val,
+                                purchasePrice: picked ? picked.purchasePrice : 0,
+                              },
+                            }
+                          })
                         }}
                       />
                     </Table.Td>
@@ -374,10 +383,13 @@ function DropshipModalForm({
                         decimalScale={3}
                         value={draft.dropshipQty}
                         onChange={(v) =>
-                          setDrafts((prev) => ({
-                            ...prev,
-                            [line.productId]: { ...draft, dropshipQty: typeof v === 'number' ? v : 0 },
-                          }))
+                          setDrafts((prev) => {
+                            const cur = prev[line.productId] ?? draft
+                            return {
+                              ...prev,
+                              [line.productId]: { ...cur, dropshipQty: typeof v === 'number' ? v : 0 },
+                            }
+                          })
                         }
                       />
                     </Table.Td>
@@ -388,11 +400,15 @@ function DropshipModalForm({
                         decimalScale={2}
                         disabled={draft.dropshipQty <= 0}
                         value={draft.purchasePrice}
+                        error={draft.dropshipQty > 0 && draft.purchasePrice <= 0 ? 'Вкажіть ціну' : undefined}
                         onChange={(v) =>
-                          setDrafts((prev) => ({
-                            ...prev,
-                            [line.productId]: { ...draft, purchasePrice: typeof v === 'number' ? v : 0 },
-                          }))
+                          setDrafts((prev) => {
+                            const cur = prev[line.productId] ?? draft
+                            return {
+                              ...prev,
+                              [line.productId]: { ...cur, purchasePrice: typeof v === 'number' ? v : 0 },
+                            }
+                          })
                         }
                       />
                     </Table.Td>
@@ -401,6 +417,7 @@ function DropshipModalForm({
               })}
             </Table.Tbody>
           </Table>
+          </Table.ScrollContainer>
 
           <Group grow>
             <TextInput
@@ -438,7 +455,7 @@ function DropshipModalForm({
 
           {summary.shortageUnfilled && (
             <Alert color="orange">
-              По частині позицій залишку в Бучі + дропшипінгу все ще не вистачає для проведення видаткової. Збільште кількість дропу.
+              По частині позицій залишку на складі ({data.store}) + дропшипінгу все ще не вистачає для проведення видаткової. Збільште кількість дропу.
             </Alert>
           )}
 

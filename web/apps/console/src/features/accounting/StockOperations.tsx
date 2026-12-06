@@ -48,7 +48,7 @@ const today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }
 const quantity = (value: number) => value.toLocaleString('uk-UA', { maximumFractionDigits: 3 })
 const signed = (value: number) => (value > 0 ? '+' : '') + quantity(value)
 
-function lineKopecks({ quantity: qty, price }: LineInput) {
+function lineKopecks({ quantity: qty, price }: LineInput, allowZeroPrice = false) {
   const units = Number(qty)
   const hryvnias = Number(price)
   const thousandths = Math.round(units * 1000)
@@ -59,7 +59,7 @@ function lineKopecks({ quantity: qty, price }: LineInput) {
     !Number.isFinite(hryvnias) ||
     units <= 0 ||
     units > 1_000_000 ||
-    hryvnias <= 0 ||
+    (allowZeroPrice ? hryvnias < 0 : hryvnias <= 0) ||
     hryvnias > 100_000_000 ||
     thousandths / 1000 !== units ||
     kopecks / 100 !== hryvnias
@@ -258,7 +258,7 @@ function StockOperationForm({ kind, initial, onClose, onSaved }: { kind: StockKi
   }
   const sameTransferStores = kind === 'transfer' && Boolean(effectiveStore) && effectiveStore === targetStore
   const showCostPrice = kind === 'income' || (kind === 'writeOff' && (reason === 'owner_draw' || reason === 'own'))
-  const amounts = showCostPrice ? lines.map(lineKopecks) : []
+  const amounts = showCostPrice ? lines.map((line) => lineKopecks(line, kind === 'writeOff')) : []
   const total = showCostPrice
     ? amounts.reduce<bigint | null>((sum, value) => (sum === null || value === null ? null : sum + value), 0n)
     : null
@@ -337,14 +337,21 @@ function StockOperationForm({ kind, initial, onClose, onSaved }: { kind: StockKi
             <TextInput required type="date" label="Дата" value={day} onChange={(e) => setDay(e.currentTarget.value)} />
             <Select required searchable label="Організація" placeholder="Оберіть організацію"
               data={organizations.map(option)} value={effectiveOrg} onChange={setOrg} />
-            <Select required label={kind === 'transfer' ? 'Склад-відправник' : 'Склад'} placeholder="Оберіть склад"
-              data={stores.map(option)} value={effectiveStore} onChange={setStore} />
+            <Select required searchable label={kind === 'transfer' ? 'Склад-відправник' : 'Склад'} placeholder="Оберіть склад"
+              data={stores.map(option)} value={effectiveStore} onChange={(v) => {
+                setStore(v)
+                if (kind === 'transfer' && v) {
+                  const remaining = (refs.data?.stores ?? []).filter((s) => s.id !== v)
+                  if (targetStore === v) setTargetStore(remaining.length === 1 ? remaining[0].id : null)
+                }
+              }} />
             {kind === 'transfer' && (
               <Select
                 required
+                searchable
                 label="Склад-отримувач"
                 placeholder="Оберіть склад-отримувач"
-                data={refs.data?.stores.map(option) ?? []}
+                data={(refs.data?.stores ?? []).filter((s) => s.id !== effectiveStore).map(option)}
                 value={targetStore}
                 onChange={setTargetStore}
                 error={sameTransferStores ? 'Оберіть інший склад' : undefined}
@@ -598,17 +605,20 @@ export function StockOperationActions({
       {action === 'identify' && <Modal opened title="Постачальник прийнятого товару" onClose={() => { if (!busy) setAction(null) }}>
         <Stack>
           <Text size="sm">Після підтвердження сума приймання увійде до боргу перед обраним постачальником.</Text>
-          <Select label="Постачальник" searchable searchValue={partnerSearch} onSearchChange={setPartnerSearch}
+          <Select label="Постачальник" searchable filter={({ options }) => options} searchValue={partnerSearch} onSearchChange={setPartnerSearch}
             value={supplierId} onChange={setSupplierId} data={(partners.data?.items ?? []).map(r => ({ value:r.id, label:r.title }))} />
           {error && <Alert color="red">{error}</Alert>}
-          <Button loading={busy} disabled={!supplierId} onClick={async () => {
-            setBusy(true); setError('')
-            try {
-              const result = await save(url + '/identify-purchase', { partnerId:supplierId, revision:state.revision })
-              if (!result.response.ok) { setError(problemMessage(result.error, 'Не вдалося вказати постачальника.')); return }
-              setAction(null); refresh()
-            } catch { setError('Перевірте зв’язок і повторіть дію.') } finally { setBusy(false) }
-          }}>Підтвердити закупівлю</Button>
+          <Group justify="end">
+            <Button variant="default" disabled={busy} onClick={() => setAction(null)}>Скасувати</Button>
+            <Button loading={busy} disabled={!supplierId} onClick={async () => {
+              setBusy(true); setError('')
+              try {
+                const result = await save(url + '/identify-purchase', { partnerId:supplierId, revision:state.revision })
+                if (!result.response.ok) { setError(problemMessage(result.error, 'Не вдалося вказати постачальника.')); return }
+                setAction(null); refresh()
+              } catch { setError('Перевірте зв’язок і повторіть дію.') } finally { setBusy(false) }
+            }}>Підтвердити закупівлю</Button>
+          </Group>
         </Stack>
       </Modal>}
       {(state.reason || state.comment) && <Text size="sm">

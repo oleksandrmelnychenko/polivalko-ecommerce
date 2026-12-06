@@ -2,6 +2,7 @@ import { Alert, Button, Checkbox, Select, Text, Textarea, TextInput } from '@man
 import { IconAlertTriangle, IconInfoCircle, IconMinus, IconPlus, IconReceiptRefund } from '@tabler/icons-react'
 import { formatMoney } from '@polivalko/shared/lib/format'
 import { useApiQuery } from '@/shared/api/useApiQuery'
+import { groupMoneyAccountOptions } from '@/shared/lib/moneyAccounts'
 import { getOrderPaymentAccounts, type ConsoleOrder } from '../api/orderDetailApi'
 import type { OrderRefundState } from '../lib/useRefund'
 
@@ -13,9 +14,12 @@ export function OrderRefundForm({ order, refund, onCancel }: { order: ConsoleOrd
   const method = refund.awaitingConfirmation ? (accountId ? 'manual' : 'provider') : order.refundMethod
   const accountsQuery = useApiQuery('order-payment-accounts', getOrderPaymentAccounts, { enabled: method === 'manual' })
   const activeAccounts = accountsQuery.data ?? []
-  const accountOptions = activeAccounts.map((a) => ({ value: a.id, label: `${a.title} (${a.organization})` }))
+  const accountOptions = groupMoneyAccountOptions(
+    activeAccounts.map((a) => ({ ...a, currency: 'UAH', isArchived: false })),
+    { showOrg: true },
+  )
   if (refund.awaitingConfirmation && accountId && !activeAccounts.some((a) => a.id === accountId)) {
-    accountOptions.push({ value: accountId, label: `Рахунок ${accountId}` })
+    accountOptions.push({ group: 'Інше', items: [{ value: accountId, label: `Рахунок ${accountId}` }] })
   }
   const lines = order.items.filter((item) => refund.awaitingConfirmation ? quantities[item.productId] > 0 : refundable.has(item.productId))
   const allPicked = lines.every((item) => (quantities[item.productId] ?? 0) === refundable.get(item.productId))

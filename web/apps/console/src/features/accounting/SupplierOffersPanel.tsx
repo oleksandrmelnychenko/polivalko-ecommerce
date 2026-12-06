@@ -129,6 +129,7 @@ export function SupplierOffersPanel({
   const [inStockOnly, setInStockOnly] = useState(false)
   const [editing, setEditing] = useState<SupplierOfferRow | 'new' | null>(null)
   const [importing, setImporting] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState<SupplierOfferRow | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [error, setError] = useState('')
 
@@ -139,8 +140,9 @@ export function SupplierOffersPanel({
   const query = useRegister<SupplierOffersListDto>(`partners/${partnerId}/offers${qs ? `?${qs}` : ''}`)
 
   useEffect(() => {
-    onDialogChange?.(editing !== null || importing)
-  }, [editing, importing, onDialogChange])
+    onDialogChange?.(editing !== null || importing || confirmDelete !== null)
+    return () => onDialogChange?.(false)
+  }, [editing, importing, confirmDelete, onDialogChange])
 
   async function handleDelete(offer: SupplierOfferRow) {
     if (deletingId) return
@@ -152,6 +154,7 @@ export function SupplierOffersPanel({
         setError(problemMessage(res.error, 'Не вдалося видалити позицію прайсу.'))
         return
       }
+      setConfirmDelete(null)
       notifySuccess(`Позицію «${offer.productName}» видалено з прайсу постачальника.`)
       query.reload()
     } catch {
@@ -222,10 +225,31 @@ export function SupplierOffersPanel({
       {!data ? (
         <PageState kind={query.status === 'ready' ? 'empty' : query.status} onRetry={query.reload} />
       ) : data.items.length === 0 ? (
-        <Alert color="gray" variant="light">
-          У цього постачальника ще немає завантажених залишків. Натисніть <strong>«Імпорт прайсу»</strong> (Excel, CSV або XML/YML) або додайте позицію вручну — після цього залишки постачальника автоматично з’являться в картці товару та у формі дропшипінгу.
-        </Alert>
+        search.trim() || inStockOnly ? (
+          <Alert color="gray" variant="light">
+            <Group justify="space-between" align="center" gap="xs" wrap="wrap">
+              <Text size="sm">За обраними фільтрами позицій не знайдено.</Text>
+              <Button
+                size="compact-xs"
+                variant="default"
+                onClick={() => {
+                  setSearch('')
+                  setInStockOnly(false)
+                }}
+              >
+                Скинути фільтри
+              </Button>
+            </Group>
+          </Alert>
+        ) : (
+          <Alert color="gray" variant="light">
+            {canEdit
+              ? <>У цього постачальника ще немає завантажених залишків. Натисніть <strong>«Імпорт прайсу»</strong> (Excel, CSV або XML/YML) або додайте позицію вручну — після цього залишки постачальника автоматично з’являться в картці товару та у формі дропшипінгу.</>
+              : 'У цього постачальника ще немає завантажених залишків.'}
+          </Alert>
+        )
       ) : (
+        <div className="register-scroll">
         <Table striped highlightOnHover verticalSpacing="xs">
           <Table.Thead>
             <Table.Tr>
@@ -241,6 +265,7 @@ export function SupplierOffersPanel({
           <Table.Tbody>
             {data.items.map((row) => {
               const margin = marginLabel(row.purchasePrice, row.retailPrice)
+              const negativeMargin = row.retailPrice != null && row.purchasePrice > row.retailPrice
               return (
                 <Table.Tr key={row.id}>
                   <Table.Td>
@@ -271,7 +296,7 @@ export function SupplierOffersPanel({
                   <Table.Td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                     <span>{formatPriceNum(row.retailPrice)}</span>
                     {margin && (
-                      <Text span size="xs" c="teal" ml={6} fw={600}>
+                      <Text span size="xs" c={negativeMargin ? 'red' : 'teal'} ml={6} fw={600}>
                         {margin}
                       </Text>
                     )}
@@ -298,7 +323,7 @@ export function SupplierOffersPanel({
                           color="red"
                           aria-label="Видалити позицію"
                           loading={deletingId === row.id}
-                          onClick={() => void handleDelete(row)}
+                          onClick={() => setConfirmDelete(row)}
                         >
                           <IconTrash size={14} />
                         </ActionIcon>
@@ -310,7 +335,31 @@ export function SupplierOffersPanel({
             })}
           </Table.Tbody>
         </Table>
+        </div>
       )}
+
+      <Modal
+        opened={confirmDelete !== null}
+        onClose={() => { if (!deletingId) setConfirmDelete(null) }}
+        title="Видалити позицію прайсу?"
+        size="sm"
+      >
+        <Stack gap="sm">
+          {confirmDelete && (
+            <Text size="sm">
+              Видалити <b>{confirmDelete.productName}</b> ({confirmDelete.sku}) із прайсу постачальника?
+            </Text>
+          )}
+          <Group justify="flex-end">
+            <Button variant="default" disabled={Boolean(deletingId)} onClick={() => setConfirmDelete(null)}>
+              Скасувати
+            </Button>
+            <Button color="red" loading={Boolean(deletingId)} onClick={() => confirmDelete && void handleDelete(confirmDelete)}>
+              Видалити
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
 
       {editing !== null && (
         <OfferEditModal

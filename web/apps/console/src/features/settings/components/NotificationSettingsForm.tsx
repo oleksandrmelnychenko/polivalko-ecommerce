@@ -31,7 +31,7 @@ const MAX_RECIPIENTS = 10
 const EVENTS: { key: keyof NotificationEvents; label: string; description: string }[] = [
   { key: 'newOrder', label: 'Нове замовлення', description: 'Номер, сума, спосіб отримання й оплати.' },
   { key: 'newServiceRequest', label: 'Нова заявка на послугу', description: "Напрямок, ім'я й телефон покупця." },
-  { key: 'integrationAlert', label: 'Збій інтеграції', description: 'Navkolo, оплата, чеки чи Нова пошта не відповідають кілька разів поспіль.' },
+  { key: 'integrationAlert', label: 'Збій інтеграції', description: 'Оплата, чеки чи Нова пошта не відповідають кілька разів поспіль.' },
   { key: 'paymentAfterCancel', label: 'Оплата скасованого замовлення', description: 'Гроші надійшли після скасування: потрібне повернення.' },
 ]
 

@@ -29,7 +29,7 @@
 }
 @media (min-width: 701px) {
   .inventory-list .register-scroll th:nth-child(4) { text-align: start; }
-  .inventory-list .register-scroll .inventory-number, .inventory-list .register-scroll th:nth-child(6) { text-align: end; }
+  .inventory-list .register-scroll .inventory-number, .inventory-list .register-scroll th:nth-child(5), .inventory-list .register-scroll th:nth-child(6) { text-align: end; }
 }
 @media (max-width: 700px) {
   .inventory-list .register-scroll tbody td { border-bottom: 0; }

@@ -873,13 +873,13 @@ export function PosPage() {
   const pickupBlockedReason = pickupOrder ? pickupOrderBlockReason(pickupOrder) : null
   const missingCashAccount = cashAmount > 0 && !!effectiveRegister && !effectiveRegister.cashAccountId
   const missingBankAccount = cardAmount > 0 && !!effectiveRegister && !effectiveRegister.bankAccountId
+  const effectiveFiscal = issueFiscalReceipt && !!effectiveRegister
   const canCheckout =
     canSell &&
     cart.length > 0 &&
     cart.every((item) => discountedUnitPrice(item.price, normalizedDiscount) > 0 && item.quantity > 0) &&
     grandTotal > 0 &&
     !!effectiveStoreId &&
-    (!issueFiscalReceipt || !!effectiveRegister) &&
     !isCashShort &&
     !missingCashAccount &&
     !missingBankAccount &&
@@ -1068,13 +1068,18 @@ export function PosPage() {
         ? 'cash'
         : sale.cardAmount > 0 && sale.cashAmount === 0
           ? 'card'
-          : 'cash'
+          : sale.cashAmount > 0 && sale.cardAmount > 0
+            ? 'mixed'
+            : 'cash'
+    const initialReturnTotal = roundMoney(
+      sale.lines.reduce((acc, line) => acc + computeLineTotal(line.remainingQuantity, line.price), 0),
+    )
 
     setReturnTarget(sale)
     setReturnId(newOperationId())
     setReturnQtyMap(initialQtys)
     setReturnPayMode(defaultMode)
-    setReturnMixedCash(0)
+    setReturnMixedCash(defaultMode === 'mixed' ? roundMoney(Math.min(initialReturnTotal, sale.cashAmount)) : 0)
     setReturnReason('')
     setReturnFiscal(sale.issueFiscalReceipt && (!!sale.registerId || selectableRegisters.length > 0))
     setReturnError('')
@@ -1538,7 +1543,11 @@ export function PosPage() {
                     onClick={() => {
                       setCart([])
                       setDiscountPercent(0)
+                      setCashTendered('')
+                      setMixedCash(0)
+                      setSaleId(newOperationId())
                       setSubmitError('')
+                      clearPickupOrder(false)
                       scannerRef.current?.focus()
                     }}
                   >
@@ -1783,7 +1792,7 @@ export function PosPage() {
                               >
                                 Checkbox
                               </Button>
-                            ) : (sale.issueFiscalReceipt || sale.fiscalError) && canSell ? (
+                            ) : !sale.fiscalReceipt?.fiscalCode && (sale.issueFiscalReceipt || sale.fiscalError) && canSell ? (
                               <Button
                                 size="compact-xs"
                                 variant="light"
@@ -2083,11 +2092,20 @@ export function PosPage() {
                       <Button size="compact-xs" variant="default" onClick={() => setCashTendered(grandTotal)}>
                         Точно
                       </Button>
-                      {[100, 200, 500, 1000].map((bill) => (
-                        <Button key={bill} size="compact-xs" variant="default" onClick={() => setCashTendered(bill)}>
-                          {bill} ₴
-                        </Button>
-                      ))}
+                      {Array.from(
+                        new Set(
+                          [50, 100, 200, 500, 1000]
+                            .map((step) => Math.ceil(grandTotal / step) * step)
+                            .filter((val) => val > grandTotal),
+                        ),
+                      )
+                        .sort((a, b) => a - b)
+                        .slice(0, 4)
+                        .map((bill) => (
+                          <Button key={bill} size="compact-xs" variant="default" onClick={() => setCashTendered(bill)}>
+                            {bill} ₴
+                          </Button>
+                        ))}
                     </div>
                     <div className="pos-change-box" data-short={isCashShort}>
                       <span>{isCashShort ? 'Не вистачає' : 'Решта'}</span>
@@ -2149,7 +2167,7 @@ export function PosPage() {
                 ) : null}
 
                 <Switch
-                  checked={issueFiscalReceipt}
+                  checked={effectiveFiscal}
                   onChange={(e) => setIssueFiscalReceipt(e.currentTarget.checked)}
                   label="Видати фіскальний чек Checkbox"
                   disabled={!effectiveRegister}
@@ -2447,7 +2465,8 @@ export function PosPage() {
               />
 
               <Switch
-                checked={returnFiscal}
+                checked={returnFiscal && (!!returnTarget.registerId || selectableRegisters.length > 0)}
+                disabled={!returnTarget.registerId && selectableRegisters.length === 0}
                 onChange={(e) => setReturnFiscal(e.currentTarget.checked)}
                 label="Видати фіскальний чек повернення Checkbox"
               />

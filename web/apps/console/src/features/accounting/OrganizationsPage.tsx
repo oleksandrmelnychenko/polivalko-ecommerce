@@ -34,7 +34,7 @@ export function OrganizationsPage() {
   const [params, setParams] = useSearchParams()
   const [refsOpen, setRefsOpen] = useState(false)
 
-  const orgs = query.data ?? []
+  const orgs = [...(query.data ?? [])].sort((a, b) => a.title.localeCompare(b.title, 'uk'))
   const selected = orgs.find((o) => o.orgId === params.get('org')) ?? orgs[0]
 
   return (
@@ -59,7 +59,9 @@ export function OrganizationsPage() {
         <PageState kind={query.status} onRetry={query.reload} />
       ) : orgs.length === 0 ? (
         <Alert color="gray" variant="light">
-          Організацій (ФОП) ще не додано. Натисніть «Додати ФОП / склад», щоб створити першу.
+          {canManageReferences
+            ? 'Організацій (ФОП) ще не додано. Натисніть «Додати ФОП / склад», щоб створити першу.'
+            : 'Організацій (ФОП) ще не додано.'}
         </Alert>
       ) : (
         <>
@@ -143,9 +145,37 @@ function OrganizationRequisitesForm({
     signatory.trim() !== (org.signatory ?? '').trim() ||
     vatNote.trim() !== (org.vatNote ?? 'Без ПДВ').trim()
 
+  function resetForm() {
+    setFullName(org.fullName ?? org.title)
+    setTaxId(org.taxId ?? '')
+    setIban(org.iban ?? '')
+    setBankName(org.bankName ?? '')
+    setAddress(org.address ?? '')
+    setPhone(org.phone ?? '')
+    setEmail(org.email ?? '')
+    setSignatory(org.signatory ?? '')
+    setVatNote(org.vatNote ?? 'Без ПДВ')
+    setError('')
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (!editable || busy) return
+    const cleanTaxId = taxId.replace(/\s+/g, '')
+    const cleanIban = iban.replace(/\s+/g, '').toUpperCase()
+    const cleanEmail = email.trim()
+    if (cleanTaxId && !/^\d{8}$|^\d{10}$/.test(cleanTaxId)) {
+      setError('ІПН має містити 10 цифр, ЄДРПОУ — 8 цифр.')
+      return
+    }
+    if (cleanIban && !/^UA\d{27}$/.test(cleanIban)) {
+      setError('IBAN має починатися з UA і містити 29 символів (UA та 27 цифр).')
+      return
+    }
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setError('Вкажіть коректну адресу електронної пошти.')
+      return
+    }
     setBusy(true)
     setError('')
     try {
@@ -153,12 +183,12 @@ function OrganizationRequisitesForm({
         'organizations/' + encodeURIComponent(org.orgId) + '/requisites',
         {
           fullName: fullName.trim() || null,
-          taxId: taxId.trim() || null,
-          iban: iban.trim() || null,
+          taxId: cleanTaxId || null,
+          iban: cleanIban || null,
           bankName: bankName.trim() || null,
           address: address.trim() || null,
           phone: phone.trim() || null,
-          email: email.trim() || null,
+          email: cleanEmail || null,
           signatory: signatory.trim() || null,
           vatNote: vatNote.trim() || null,
         },
@@ -167,6 +197,17 @@ function OrganizationRequisitesForm({
       if (!result.response.ok) {
         setError(problemMessage(result.error, 'Не вдалося зберегти реквізити ФОПа.'))
         return
+      }
+      if (result.data) {
+        setFullName(result.data.fullName ?? org.title)
+        setTaxId(result.data.taxId ?? '')
+        setIban(result.data.iban ?? '')
+        setBankName(result.data.bankName ?? '')
+        setAddress(result.data.address ?? '')
+        setPhone(result.data.phone ?? '')
+        setEmail(result.data.email ?? '')
+        setSignatory(result.data.signatory ?? '')
+        setVatNote(result.data.vatNote ?? 'Без ПДВ')
       }
       notifySuccess(`Реквізити «${org.title}» збережено.`)
       onSaved()
@@ -266,6 +307,7 @@ function OrganizationRequisitesForm({
             />
             <TextInput
               label="Email"
+              type="email"
               placeholder="shop.polivalko@gmail.com"
               maxLength={160}
               disabled={!editable || busy}
@@ -285,6 +327,11 @@ function OrganizationRequisitesForm({
 
           {editable ? (
             <Group justify="flex-end" mt="xs">
+              {dirty && (
+                <Button variant="default" disabled={busy} onClick={resetForm}>
+                  Скасувати зміни
+                </Button>
+              )}
               <Button
                 type="submit"
                 loading={busy}

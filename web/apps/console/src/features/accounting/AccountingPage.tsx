@@ -2,7 +2,7 @@ import { DocTable, DocumentStatus, PartnerLink, documentIcon } from './DocumentT
 import { TableChip } from '@/shared/ui/TableChip'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { Button, Group, Menu, SegmentedControl, Select, Stack, Table, Text, TextInput } from '@mantine/core'
-import { IconArrowBackUp, IconBarcode, IconBox, IconChevronDown, IconFileInvoice, IconFilePencil, IconFiles, IconLink, IconPackageExport, IconPackageImport, IconPlus, IconPrinter, IconQrcode, IconSearch } from '@tabler/icons-react'
+import { IconArrowBackUp, IconBarcode, IconBox, IconChevronDown, IconFileInvoice, IconFilePencil, IconFiles, IconFilterOff, IconLink, IconPackageExport, IconPackageImport, IconPlus, IconPrinter, IconQrcode, IconSearch } from '@tabler/icons-react'
 import { FilterBar } from '@/shared/ui/FilterBar'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { MetricLabel } from '@/shared/ui/MetricCard'
@@ -113,7 +113,11 @@ function DocumentDetails({ card, reload, onDeleted, onDialogChange }: { card: Ca
     <Stack gap="sm" className="ledger-workspace ledger-document">
       <section className="ledger-card doc-summary">
         <div className="doc-heading">
-          <div className="doc-amount"><span>Сума документа</span><div className="doc-value"><strong>{money(d.amount, d.currency)}</strong><DocumentStatus doc={d} /></div></div>
+          {d.entityType === 'stockOperation' && !d.amount ? (
+            <div className="doc-amount"><div className="doc-value"><DocumentStatus doc={d} /></div></div>
+          ) : (
+            <div className="doc-amount"><span>Сума документа</span><div className="doc-value"><strong>{money(d.amount, d.currency)}</strong><DocumentStatus doc={d} /></div></div>
+          )}
           <Group gap="xs" wrap="wrap" align="center">
             <time dateTime={d.day ?? undefined}>{d.day ?? '—'}</time>
             {isOutgoing ? (
@@ -179,11 +183,14 @@ function DocumentDetails({ card, reload, onDeleted, onDialogChange }: { card: Ca
         <dl className="doc-facts">
           {d.entityType !== 'stockOperation' && <div><dt>{partnerLabel}</dt><dd><PartnerLink doc={d} chip /></dd></div>}
           <div><dt>Організація</dt><dd>{d.organization || '—'}</dd></div>
+          {d.entityType === 'stockOperation' && lines[0]?.store && <div><dt>Склад</dt><dd>{lines[0].store}</dd></div>}
           {d.entityType !== 'stockOperation' && <>
-            <div><dt>Договір</dt><dd>{d.agreement || '—'}</dd></div>
+            {d.agreement && <div><dt>Договір</dt><dd>{d.agreement}</dd></div>}
             <div><dt>Оплата</dt><dd>{paymentNames[d.paymentStatus ?? ''] ?? d.paymentStatus ?? '—'}</dd></div>
           </>}
-          <div><dt>Код документа</dt><dd className="doc-code">{d.sourceId}</dd></div>
+          {d.sourceAccount !== 'polivalko-native' && d.sourceId && d.sourceId !== d.number && (
+            <div><dt>Код документа</dt><dd className="doc-code">{d.sourceId}</dd></div>
+          )}
         </dl>
       </section>
       {isNativeInvoice && (
@@ -283,7 +290,7 @@ function Register({ section, sourceSwitch }: { section: string; sourceSwitch?: R
   }
   const createLabel = supplier ? 'Повернення постачальнику' : returns ? 'Оформити повернення' : direction === 'in' ? 'Прийняти товар' : 'Оформити продаж'
   return (
-    <Stack gap="sm" className="ledger-workspace doc-register" data-invoice={direction ?? undefined}>
+    <Stack gap="sm" className="ledger-workspace doc-register" data-invoice={direction ?? (supplier ? 'in' : undefined)}>
       <PageHeader title={title} actions={(sourceSwitch || editableKind) ? (
         <Group gap="xs" wrap="wrap">
           {sourceSwitch}
@@ -305,8 +312,27 @@ function Register({ section, sourceSwitch }: { section: string; sourceSwitch?: R
           {query.data && <span className="ledger-count">Записів · {query.data.total.toLocaleString('uk-UA')}</span>}
         </header>
         <FilterBar label="Фільтри документів" activeCount={['from', 'to', 'status'].filter((key) => params.has(key)).length}
-          actions={<Paginator page={page} pageSize={50} totalPages={query.data && Math.ceil(query.data.total / 50)}
-            isLoading={query.isFetching} onPageChange={(p) => change('page', String(p))} onRefresh={query.reload} />}
+          actions={
+            <>
+              {(['q', 'from', 'to', 'status'].some((key) => params.has(key))) && (
+                <Button
+                  variant="subtle"
+                  size="xs"
+                  aria-label="Скинути фільтри"
+                  leftSection={<IconFilterOff size={15} />}
+                  onClick={() => {
+                    const next = new URLSearchParams(params)
+                    for (const key of ['q', 'from', 'to', 'status', 'page']) next.delete(key)
+                    setParams(next, { replace: true })
+                  }}
+                >
+                  Скинути
+                </Button>
+              )}
+              <Paginator page={page} pageSize={50} totalPages={query.data && Math.ceil(query.data.total / 50)}
+                isLoading={query.isFetching} onPageChange={(p) => change('page', String(p))} onRefresh={query.reload} />
+            </>
+          }
           search={
             <TextInput
               aria-label="Пошук"
@@ -337,7 +363,15 @@ function Register({ section, sourceSwitch }: { section: string; sourceSwitch?: R
             label="Статус"
             clearable
             placeholder="Усі"
-            data={Object.entries(statusNames).map(([value, label]) => ({ value, label }))}
+            data={
+              section === 'documents'
+                ? Object.entries(statusNames).map(([value, label]) => ({ value, label }))
+                : [
+                    { value: 'draft', label: statusNames.draft },
+                    { value: 'posted', label: statusNames.posted },
+                    { value: 'cancelled', label: statusNames.cancelled },
+                  ]
+            }
             value={params.get('status')}
             onChange={(v) => change('status', v ?? '')}
           />

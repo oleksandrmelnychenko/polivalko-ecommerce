@@ -116,6 +116,7 @@ export function MovementHistory({ row, close, onRefresh }: { row: WarehouseRow; 
     in: 'Надходження',
     out: 'Видаткова накладна',
     customerReturn: 'Повернення від покупця',
+    supplierReturn: 'Повернення постачальнику',
     order: 'Відвантаження замовлення',
     orderReturn: 'Повернення за замовленням',
     storno: 'Сторно',
@@ -154,7 +155,7 @@ export function MovementHistory({ row, close, onRefresh }: { row: WarehouseRow; 
                     <Table.Tr key={m.kind + m.id}>
                       <Table.Td data-label="Дата">{m.day}</Table.Td>
                       <Table.Td data-label="Операція">{kinds[m.kind] ?? m.kind}</Table.Td>
-                      <Table.Td data-label="Документ">{m.kind === 'in' || m.kind === 'out' || m.kind === 'customerReturn' || m.kind === 'storno' || m.kind in stockOperationNames ? <DocumentLink id={m.id}>{m.reference || m.id}</DocumentLink> : url ? <Link to={url}>{m.reference || m.id}</Link> : m.reference || '—'}</Table.Td>
+                      <Table.Td data-label="Документ">{m.kind === 'in' || m.kind === 'out' || m.kind === 'customerReturn' || m.kind === 'supplierReturn' || m.kind === 'storno' || m.kind in stockOperationNames ? <DocumentLink id={m.id}>{m.reference || m.id}</DocumentLink> : url ? <Link to={url}>{m.reference || m.id}</Link> : m.reference || '—'}</Table.Td>
                       <Table.Td data-label="Зміна"><span className="wh-change" data-direction={Math.sign(m.change)}>
                         {m.change > 0 ? '+' : ''}
                         {count(m.change)}</span>

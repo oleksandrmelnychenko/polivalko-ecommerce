@@ -50,7 +50,7 @@ export function ReturnsFilters({ state, filtered, update, reset, actions }: Retu
         search={
           <TextInput
             className="app-filter-wide"
-            label="Пошук"
+            aria-label="Пошук повернень"
             placeholder="Номер, телефон або ім’я покупця…"
             value={text}
             leftSection={<IconSearch size={16} stroke={1.7} />}

@@ -3,7 +3,7 @@ import { FilterBar } from '@/shared/ui/FilterBar'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { Alert, Button, Group, Menu, Select, Stack, Table, Text, TextInput } from '@mantine/core'
 import { StockOperationRegister } from './StockOperations'
-import { IconArrowDownLeft, IconBuilding, IconBuildingWarehouse, IconChecklist, IconChevronDown, IconDots, IconFiles, IconWallet, IconHistory, IconLink, IconLinkOff, IconPackage, IconPlus, IconSearch, IconListCheck, IconSettings } from '@tabler/icons-react'
+import { IconArrowDownLeft, IconBuilding, IconBuildingWarehouse, IconChecklist, IconChevronDown, IconDots, IconFiles, IconFilterOff, IconWallet, IconHistory, IconLink, IconLinkOff, IconPackage, IconPlus, IconSearch, IconListCheck, IconSettings } from '@tabler/icons-react'
 import type { components } from '@polivalko/shared/api/schema'
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -57,7 +57,7 @@ export function Workplace({ sourceSwitch }: { sourceSwitch?: React.ReactNode } =
   return (
     <Stack gap="sm" className="ledger-workspace doc-register work-page">
       <PageHeader title="Оплати й борги" actions={sourceSwitch} />
-      <nav aria-label="Черги документів" className="work-queues">
+      <nav aria-label="Черги документів" className="work-queues" data-cols="3">
         {queues.map((q) => (
           <button
             type="button"
@@ -77,20 +77,36 @@ export function Workplace({ sourceSwitch }: { sourceSwitch?: React.ReactNode } =
           <h2><MetricLabel icon={IconFiles}>{queue.title}</MetricLabel></h2>
         </header>
         <FilterBar label="Пошук у черзі" search={<TextInput
+          type="search"
           className="app-filter-wide" aria-label="Пошук документів" placeholder="Номер, контрагент, організація"
           leftSection={<IconSearch size={16} />} maxLength={160} value={search}
           onChange={event => updateList(queue.id, event.currentTarget.value)} />}
-          actions={<Paginator page={page} pageSize={50} totalPages={docs.data && Math.ceil(docs.data.total / 50)}
-            isLoading={docs.isFetching} onPageChange={p => updateList(queue.id, search, p)}
-            onRefresh={() => { docs.reload(); counts.reload() }} />} />
+          actions={
+            <>
+              {search && (
+                <Button variant="subtle" size="xs" leftSection={<IconFilterOff size={15} />} onClick={() => updateList(queue.id, '')}>
+                  Скинути
+                </Button>
+              )}
+              <Paginator page={page} pageSize={50} totalPages={docs.data && Math.ceil(docs.data.total / 50)}
+                isLoading={docs.isFetching} onPageChange={p => updateList(queue.id, search, p)}
+                onRefresh={() => { docs.reload(); counts.reload() }} />
+            </>
+          } />
         {counts.status === 'error' && (
           <Button variant="subtle" onClick={counts.reload}>
             Оновити лічильники
           </Button>
         )}
+        {docs.data && docs.status === 'error' && (
+          <Alert color="orange" role="alert" title="Не вдалося оновити список документів">
+            Показано дані попереднього завантаження.{' '}
+            <Button variant="default" size="xs" onClick={docs.reload}>Повторити</Button>
+          </Alert>
+        )}
         {docs.data ? (
           docs.data.total ? (
-            <DocTable rows={docs.data.items} separateNumber={queue.id === 'receivable'}
+            <DocTable rows={docs.data.items} separateNumber
               balanceLabel={queue.id === 'receivable' ? 'До отримання' : queue.id === 'payable' ? 'До сплати' : 'Залишок до оплати'} />
           ) : (
             <PageState
@@ -226,12 +242,21 @@ export function WarehouseBalances() {
               value={params.get('q') ?? ''} onChange={e => filter('q', e.currentTarget.value)} />
             {showStoreFilter && (
               <Select aria-label="Склад" placeholder="Усі склади" clearable searchable
-                data={(refs.data?.stores ?? []).map(s => ({ value: s.id, label: s.title }))}
+                data={[...(refs.data?.stores ?? [])].sort((a, b) => a.title.localeCompare(b.title, 'uk')).map(s => ({ value: s.id, label: s.title }))}
                 value={params.get('store')} onChange={v => filter('store', v)} />
             )}
           </>}
-          actions={<Paginator page={page} pageSize={50} totalPages={result.data && Math.ceil(result.data.total / 50)}
-            isLoading={result.isFetching} onPageChange={p => filter('page', String(p))} onRefresh={result.reload} />} />
+          actions={
+            <>
+              {(params.has('q') || params.has('store')) && (
+                <Button variant="subtle" size="xs" leftSection={<IconFilterOff size={15} />} onClick={() => setParams(new URLSearchParams(), { replace: true })}>
+                  Скинути
+                </Button>
+              )}
+              <Paginator page={page} pageSize={50} totalPages={result.data && Math.ceil(result.data.total / 50)}
+                isLoading={result.isFetching} onPageChange={p => filter('page', String(p))} onRefresh={result.reload} />
+            </>
+          } />
         {refs.status === 'error' && <Button variant="subtle" onClick={refs.reload}>Повторити завантаження складів</Button>}
         {result.data ? result.data.total ? (
           <Grid columns={['Артикул', 'Товар', 'Склад', 'На початок', 'Залишок', 'Інтернет-магазин', 'Операції']}>
@@ -262,11 +287,17 @@ export function WarehouseBalances() {
           <PageState
             kind="empty"
             title={params.has('q') || params.has('store') ? 'За цими умовами позицій немає' : 'Проведених складських залишків поки немає'}
-            action={!params.has('q') && !params.has('store') && canInitFromCatalog ? (
-              <Button leftSection={<IconBuildingWarehouse size={16} />} onClick={() => setInitCatalogOpen(true)}>
-                Перенести залишки з каталогу
-              </Button>
-            ) : undefined}
+            action={
+              params.has('q') || params.has('store') ? (
+                <Button variant="default" leftSection={<IconFilterOff size={15} />} onClick={() => setParams(new URLSearchParams(), { replace: true })}>
+                  Скинути фільтри
+                </Button>
+              ) : canInitFromCatalog ? (
+                <Button leftSection={<IconBuildingWarehouse size={16} />} onClick={() => setInitCatalogOpen(true)}>
+                  Перенести залишки з каталогу
+                </Button>
+              ) : undefined
+            }
           />
         ) :
           <PageState kind={result.status === 'ready' ? 'empty' : result.status} onRetry={result.reload} />}
@@ -314,6 +345,7 @@ export function WarehouseBalances() {
       )}
       {referencesOpen && (
         <ReferencesModal
+          initialTab="stores"
           close={() => setReferencesOpen(false)}
           onChanged={() => {
             refs.reload()

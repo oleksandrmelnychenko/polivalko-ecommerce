@@ -17,10 +17,12 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import type { components } from '@polivalko/shared/api/schema'
 import { usePermissions } from '@/features/auth'
+import { problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { FilterBar } from '@/shared/ui/FilterBar'
 import { MetricLabel } from '@/shared/ui/MetricCard'
+import { notifyError } from '@/shared/ui/notify'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
@@ -45,13 +47,13 @@ import './partners.css'
 const directory = '/finance/partners'
 // The balance report matches rows by the card's current name as well, so search by it.
 const balancesLink = (partner: Partner) =>
-  '/finance/balances?' + new URLSearchParams({ q: partner.title.trim() })
+  '/finance/balances?' + new URLSearchParams({ view: 'reports', q: partner.title.trim() })
 const checks = [
   { value: 'cleanup', label: 'Назва потребує чистки' },
   { value: 'duplicates', label: 'Можливі дублікати' },
 ]
 const kindLabel = (kind: Partner['kind']) =>
-  ({ juridical: 'Юридична особа', individual: 'Фізична особа' })[kind ?? ''] ?? (kind || 'Вид не вказано')
+  ({ juridical: 'Юридична особа', individual: 'Фізична особа' })[kind ?? ''] ?? (kind || '—')
 const normalize = (text: string) => text.trim().replace(/\s+/g, ' ').toLocaleLowerCase('uk-UA')
 
 async function loadDirectory() {
@@ -134,14 +136,24 @@ function DirectoryList({ sourceSwitch }: { sourceSwitch?: React.ReactNode }) {
     try {
       const result = await save('partners/distinct', { ids: cards.map((c) => c.id) })
       if (result.response.ok) window.dispatchEvent(new Event(PARTNER_NAMES_CHANGED))
+      else notifyError(problemMessage(result.error, 'Не вдалося позначити картки як різні.'))
+    } catch {
+      notifyError('Немає зв’язку із сервером. Спробуйте ще раз.')
     } finally {
       setMarkingDistinct(null)
     }
   }
-  const categories = [...new Set(rows.flatMap((row) => (row.category ? [row.category] : [])))].sort((a, b) =>
-    a.localeCompare(b, 'uk'),
+  const activeRoleTab = role === 'supplier' || role === 'client' || role === 'other' ? role : 'all'
+  const categories = [
+    ...new Set(
+      rows
+        .filter((row) => activeRoleTab === 'all' || partnerRole(row.category) === activeRoleTab)
+        .flatMap((row) => (row.category ? [row.category] : [])),
+    ),
+  ].sort((a, b) => a.localeCompare(b, 'uk'))
+  const kinds = [...new Set(rows.flatMap((row) => (row.kind ? [row.kind] : [])))].sort((a, b) =>
+    kindLabel(a).localeCompare(kindLabel(b), 'uk'),
   )
-  const kinds = [...new Set(rows.flatMap((row) => (row.kind ? [row.kind] : [])))]
   const roleCounts = useMemo(() => {
     let supplier = 0
     let client = 0
@@ -160,9 +172,8 @@ function DirectoryList({ sourceSwitch }: { sourceSwitch?: React.ReactNode }) {
     { value: 'all', label: formatTab('Усі', roleCounts.all) },
     { value: 'supplier', label: formatTab('Постачальники', roleCounts.supplier) },
     { value: 'client', label: formatTab('Клієнти', roleCounts.client) },
-    ...(role === 'other' ? [{ value: 'other', label: formatTab('Інші', roleCounts.other) }] : []),
+    ...(roleCounts.other > 0 || role === 'other' ? [{ value: 'other', label: formatTab('Інші', roleCounts.other) }] : []),
   ]
-  const activeRoleTab = role === 'supplier' || role === 'client' || role === 'other' ? role : 'all'
   const term = normalize(search)
   const filtered = rows.filter(
     (row) =>
@@ -299,7 +310,6 @@ function DirectoryList({ sourceSwitch }: { sourceSwitch?: React.ReactNode }) {
             <thead>
               <tr>
                 <th scope="col">Контрагент</th>
-                <th scope="col">Код</th>
                 <th scope="col">Категорія</th>
                 <th scope="col">Вид</th>
               </tr>
@@ -332,8 +342,13 @@ function DirectoryList({ sourceSwitch }: { sourceSwitch?: React.ReactNode }) {
                       </>
                     )}
                   </td>
-                  <td data-label="Код" className="partner-code">{row.sourceId}</td>
-                  <td data-label="Категорія"><TableChip tone={row.category === 'Постачальники' ? 'document' : 'neutral'} value={row.category || 'Без категорії'} /></td>
+                  <td data-label="Категорія">
+                    {row.category ? (
+                      <TableChip tone={row.category === 'Постачальники' ? 'document' : 'neutral'} value={row.category} />
+                    ) : (
+                      <Text size="xs" c="dimmed">—</Text>
+                    )}
+                  </td>
                   <td data-label="Вид">{kindLabel(row.kind)}</td>
                 </tr>
               ))}
@@ -434,14 +449,12 @@ function PartnerProfile({ id, overlayState }: { id: string; overlayState?: unkno
           <header className="ledger-card partner-identity">
             <PartnerMark kind={partner.kind} />
             <div className="partner-meta">
-              <span>{kindLabel(partner.kind)}</span>
-              <TableChip tone={partner.category === 'Постачальники' ? 'document' : 'neutral'} value={partner.category || 'Без категорії'} />
+              {partner.kind && <span>{kindLabel(partner.kind)}</span>}
+              {partner.category && (
+                <TableChip tone={partner.category === 'Постачальники' ? 'document' : 'neutral'} value={partner.category} />
+              )}
             </div>
             {partner.note && <Text size="sm" className="partner-note">{partner.note}</Text>}
-            {partner.sourceTitle && partner.sourceTitle.trim() !== partner.title && (
-              <Text size="xs" className="partner-note">Назва в DNTrade: {partner.sourceTitle.trim()}</Text>
-            )}
-            <span className="partner-id">Код <code>{partner.sourceId}</code></span>
             {can(PermissionKeys.Accounting.Edit) && !partner.mergedInto && (
               <>
                 <Button size="xs" variant="default" leftSection={<IconPencil size={14} />} onClick={() => setRenaming(true)}>

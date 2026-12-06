@@ -122,7 +122,7 @@ function CurrentBalances() {
           placeholder="Усі"
           clearable
           searchable
-          data={(orgs.data?.organizations ?? []).map((o) => ({ value: o.id, label: o.title }))}
+          data={[...(orgs.data?.organizations ?? [])].sort((a, b) => a.title.localeCompare(b.title, 'uk')).map((o) => ({ value: o.id, label: o.title }))}
           value={params.get('org')}
           onChange={(v) => filter('org', v)}
         />
@@ -137,6 +137,11 @@ function CurrentBalances() {
           value={params.get('direction')}
           onChange={(v) => filter('direction', v)}
         />
+        {(params.has('q') || params.has('org') || params.has('direction')) && (
+          <Button variant="subtle" size="sm" onClick={() => setParams({ view: 'current' }, { replace: true })}>
+            Скинути
+          </Button>
+        )}
       </Group>
       <section className="ledger-card balance-list">
         <header className="ledger-card-head">
@@ -198,6 +203,7 @@ function BalanceReports() {
   const data = useRegister<Balance[]>('balance-reports/' + id, Boolean(id))
   function change(k: string, v: string) {
     const next = new URLSearchParams(params)
+    next.set('view', 'reports')
     next.delete('position')
     if (v) next.set(k, v)
     else next.delete(k)
@@ -241,6 +247,7 @@ function BalanceReports() {
         <Group align="end" className="ledger-card ledger-filters">
           <Select
             label="Звіт на дату"
+            allowDeselect={false}
             value={id}
             data={reports.data.map((r) => ({ value: r.id, label: reportLabel(r) }))}
             renderOption={({ option }) => (
@@ -269,6 +276,7 @@ function BalanceReports() {
           />
           <Select
             label="Звірка"
+            allowDeselect={false}
             value={mode}
             onChange={(v) => change('mode', v || 'all')}
             data={[
@@ -281,6 +289,19 @@ function BalanceReports() {
               { value: 'confirmed', label: 'Борг підтверджено' },
             ]}
           />
+          {(term || role || mode !== 'all' || position) && (
+            <Button
+              variant="subtle"
+              size="sm"
+              onClick={() => {
+                const next = new URLSearchParams({ view: 'reports' })
+                if (id) next.set('report', id)
+                setParams(next, { replace: true })
+              }}
+            >
+              Скинути
+            </Button>
+          )}
         </Group>
       )}
       {reports.data?.length === 0 ? (

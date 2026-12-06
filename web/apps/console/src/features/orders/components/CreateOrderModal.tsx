@@ -260,6 +260,7 @@ export function CreateOrderModal({
                 label="Населений пункт (Нова пошта)"
                 placeholder="Введіть назву міста…"
                 searchable
+                filter={({ options }) => options}
                 required
                 searchValue={settlementQuery}
                 onSearchChange={setSettlementQuery}
@@ -314,6 +315,7 @@ export function CreateOrderModal({
               label="Товари замовлення"
               placeholder="Пошук за назвою або артикулом (від 2 символів)…"
               searchable
+              filter={({ options }) => options}
               clearable
               searchValue={productQuery}
               onSearchChange={setProductQuery}

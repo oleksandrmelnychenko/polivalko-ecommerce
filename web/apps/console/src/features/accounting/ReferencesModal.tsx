@@ -10,9 +10,17 @@ import { save, useRegister, type Ref } from './api'
 
 type RefKind = 'organizations' | 'stores'
 
-export function ReferencesModal({ close, onChanged }: { close: () => void; onChanged: () => void }) {
+export function ReferencesModal({
+  initialTab = 'organizations',
+  close,
+  onChanged,
+}: {
+  initialTab?: RefKind
+  close: () => void
+  onChanged: () => void
+}) {
   const [opened, setOpened] = useState(true)
-  const [tab, setTab] = useState<RefKind>('organizations')
+  const [tab, setTab] = useState<RefKind>(initialTab)
   const [newTitle, setNewTitle] = useState('')
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editingTitle, setEditingTitle] = useState('')
@@ -20,7 +28,8 @@ export function ReferencesModal({ close, onChanged }: { close: () => void; onCha
   const [error, setError] = useState('')
 
   const refs = useRegister<{ organizations: Ref[]; stores: Ref[] }>('references')
-  const items = tab === 'organizations' ? (refs.data?.organizations ?? []) : (refs.data?.stores ?? [])
+  const items = [...(tab === 'organizations' ? (refs.data?.organizations ?? []) : (refs.data?.stores ?? []))]
+    .sort((a, b) => a.title.localeCompare(b.title, 'uk'))
   const noun = tab === 'organizations' ? 'організацію' : 'склад'
 
   async function createItem(event: FormEvent) {
@@ -75,6 +84,7 @@ export function ReferencesModal({ close, onChanged }: { close: () => void; onCha
       opened={opened}
       className="ledger-editor warehouse-modal"
       size="standard"
+      closeOnEscape={!editingId && !busy}
       onClose={() => { if (!busy) setOpened(false) }}
       onExitTransitionEnd={close}
       title={<MetricLabel icon={IconBuilding}>Організації та склади</MetricLabel>}
@@ -87,6 +97,7 @@ export function ReferencesModal({ close, onChanged }: { close: () => void; onCha
       <Stack gap="sm">
         <SegmentedControl
           value={tab}
+          disabled={busy}
           onChange={(value) => {
             setTab(value === 'stores' ? 'stores' : 'organizations')
             setEditingId(null)
@@ -141,9 +152,22 @@ export function ReferencesModal({ close, onChanged }: { close: () => void; onCha
                           value={editingTitle}
                           disabled={busy}
                           onChange={(e) => setEditingTitle(e.currentTarget.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Escape') {
+                              e.stopPropagation()
+                              setEditingId(null)
+                              setEditingTitle('')
+                            }
+                          }}
                           autoFocus
                         />
-                        <ActionIcon type="submit" variant="filled" aria-label="Зберегти назву" loading={busy} disabled={!editingTitle.trim()}>
+                        <ActionIcon
+                          type="submit"
+                          variant="filled"
+                          aria-label="Зберегти назву"
+                          loading={busy}
+                          disabled={!editingTitle.trim() || editingTitle.trim() === item.title}
+                        >
                           <IconCheck size={16} />
                         </ActionIcon>
                         <ActionIcon

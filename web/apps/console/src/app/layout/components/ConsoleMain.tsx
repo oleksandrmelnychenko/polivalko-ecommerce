@@ -1,22 +1,27 @@
 import { AppShell } from '@mantine/core'
 import type { PropsWithChildren } from 'react'
-import { useMatch } from 'react-router-dom'
+import { useLocation, useMatch } from 'react-router-dom'
 import { useNavigation } from '@/features/navigation'
 import { PageHeaderActionsSlot, PageHeaderTitleSlot } from '@/shared/ui/page-header-actions/PageHeaderActions'
 import { ConsoleSectionTabs } from './ConsoleSectionTabs'
 
 export function ConsoleMain({ children, dashboard }: PropsWithChildren<{ dashboard: boolean }>) {
+  const { pathname } = useLocation()
   const { activeItem, activeSection, activeSectionItems } = useNavigation()
-  const matchesItem = useMatch(activeItem?.path ?? '/')
+  const matchesTabPath = Boolean(
+    activeItem &&
+      [activeItem.path.split('?')[0], ...(activeItem.matchPaths ?? [])].some(
+        (candidate) => candidate.split('?')[0] === pathname,
+      ),
+  )
   const productDialog = useMatch('/catalog/products/:id')
   const catalogImport = useMatch('/catalog/import')
-  const isCatalogList = activeSection?.id === 'catalog' && Boolean((matchesItem && activeItem) || productDialog || catalogImport)
-  const isPosPage = Boolean(useMatch('/sales/pos'))
+  const isCatalogList = activeSection?.id === 'catalog' && Boolean(matchesTabPath || productDialog || catalogImport)
   const siteWorkspace = Boolean(useMatch('/site/*'))
   const pageEditor = useMatch('/site/pages/:slug')
   const settingsWorkspace = useMatch('/settings/*')
-  const hasTabHeading = activeSectionItems.length > 1 && Boolean(matchesItem) && (activeSection?.id === 'settings' || activeSection?.id === 'system')
-  const compactHeader = hasTabHeading || isCatalogList || isPosPage || activeSection?.id === 'partners' || (siteWorkspace && !pageEditor)
+  const hasTabHeading = activeSectionItems.length > 1 && matchesTabPath
+  const compactHeader = hasTabHeading || isCatalogList || activeSection?.id === 'partners' || (siteWorkspace && !pageEditor)
   return (
     <AppShell.Main id="main" data-section={activeSection?.id} data-site-workspace={siteWorkspace || Boolean(settingsWorkspace) || undefined}>
       <div className="console-content">
