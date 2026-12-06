@@ -5,8 +5,38 @@
   font-size: 12px;
 }
 .warehouse-list .wh-name a { display: inline-flex; align-items: center; gap: 8px; }
-.warehouse-page .warehouse-list :is(th:first-child, .wh-code) { padding-inline-start: 54px; }
+.warehouse-page .warehouse-list :is(th:first-child, .wh-code) { padding-inline-start: 60px; }
 .warehouse-page .wh-code { position: relative; font-weight: 550; }
+.warehouse-page .wh-thumb {
+  position: absolute;
+  inset-inline-start: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 38px;
+  height: 38px;
+  border-radius: 8px;
+  object-fit: cover;
+  background: var(--app-ground);
+  border: 1px solid var(--app-line);
+}
+.warehouse-list .wh-supplier-sub { margin-top: 2px; font-size: 11.5px; color: var(--mantine-color-gray-6); }
+.warehouse-list tr.wh-supplier-group-row > td {
+  background: color-mix(in srgb, var(--app-ground) 85%, var(--brand-ink) 3%);
+  border-top: 1px solid var(--app-line);
+  border-bottom: 1px solid var(--app-line);
+  padding: 8px 14px;
+}
+.warehouse-list .wh-supplier-group-link,
+.warehouse-list .wh-supplier-group-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--brand-ink);
+}
+.warehouse-list .wh-supplier-group-meta {
+  font-size: 12px;
+  font-family: var(--font-mono);
+  color: var(--mantine-color-gray-7);
+}
 .warehouse-page .wh-quantity { font-variant-numeric: tabular-nums; font-weight: 550; }
 .wh-quantity, .wh-online small b, .wh-amounts dd,
 .wh-movements td:is(:first-child,:nth-last-child(2),:last-child) { font-family: var(--font-mono); }
@@ -29,10 +59,13 @@
   .warehouse-list .register-scroll table, .warehouse-list tbody { display: block; }
   .warehouse-list thead { position: absolute; overflow: hidden; clip-path: inset(50%); width: 1px; height: 1px; }
   .warehouse-list tbody tr { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px 14px; padding: 12px; border-top: 1px dashed var(--app-line); }
+  .warehouse-list tbody tr.wh-supplier-group-row { display: block; padding: 0; border-top: 0; }
+  .warehouse-list tbody tr.wh-supplier-group-row > td { padding: 8px 12px; }
   .warehouse-list .register-scroll td { display: block; min-width: 0; padding: 0; border: 0; text-align: start; overflow-wrap: anywhere; white-space: normal; }
   .warehouse-list td[data-label]::before { content: attr(data-label); display: block; color: var(--mantine-color-gray-7); font: 12px/1.4 var(--font-sans); margin-bottom: 2px; }
   .warehouse-list :is(.wh-name,.wh-online,.wh-actions) { grid-column: 1 / -1; }
   .warehouse-page .warehouse-list .wh-code { grid-column: 1 / -1; padding-inline-start: 42px; min-height: 32px; }
+  .warehouse-page .warehouse-list .wh-thumb { inset-inline-start: 0; width: 32px; height: 32px; border-radius: 6px; }
   .warehouse-list .wh-name a { font-size: 14px; }
   .warehouse-list .wh-online small { display: inline-block; margin: 2px 0 0 8px; }
   .warehouse-page .ledger-filters { gap: 8px; padding: 12px; }

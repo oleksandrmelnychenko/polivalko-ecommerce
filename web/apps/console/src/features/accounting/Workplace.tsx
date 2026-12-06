@@ -1,11 +1,11 @@
 import { DocTable } from './DocumentTable'
 import { FilterBar } from '@/shared/ui/FilterBar'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
-import { Alert, Button, Group, Menu, Select, Stack, Table, Text, TextInput } from '@mantine/core'
+import { Alert, Button, Group, Menu, Select, Stack, Switch, Table, Text, TextInput } from '@mantine/core'
 import { StockOperationRegister } from './StockOperations'
-import { IconArrowDownLeft, IconBuilding, IconBuildingWarehouse, IconChecklist, IconChevronDown, IconDots, IconFiles, IconFilterOff, IconWallet, IconHistory, IconLink, IconLinkOff, IconPackage, IconPlus, IconSearch, IconListCheck, IconSettings } from '@tabler/icons-react'
+import { IconArrowDownLeft, IconArrowsSort, IconBuilding, IconBuildingWarehouse, IconChecklist, IconChevronDown, IconDots, IconFiles, IconFilterOff, IconWallet, IconHistory, IconLink, IconLinkOff, IconPackage, IconPlus, IconSearch, IconListCheck, IconSettings, IconTruckDelivery } from '@tabler/icons-react'
 import type { components } from '@polivalko/shared/api/schema'
-import { useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
@@ -134,6 +134,17 @@ export function InventoryPage({ switcher }: { switcher?: React.ReactNode } = {})
   return params.get('view') === 'inventory' ? <InventoryReview /> : <StockOperationRegister kind="recount" switcher={switcher} />
 }
 
+type WarehouseSupplierOption = { id: string | null; title: string; productCount: number }
+
+const warehouseSortOptions = [
+  { value: 'name_asc', label: 'Назва (А → Я)' },
+  { value: 'name_desc', label: 'Назва (Я → А)' },
+  { value: 'qty_desc', label: 'Залишок: більше → менше' },
+  { value: 'qty_asc', label: 'Залишок: менше → більше' },
+  { value: 'sku_asc', label: 'Артикул (А → Я)' },
+  { value: 'supplier_asc', label: 'Постачальник (А → Я)' },
+]
+
 export function WarehouseBalances() {
   const [params, setParams] = useSearchParams()
   const [opening, setOpening] = useState(false)
@@ -150,12 +161,51 @@ export function WarehouseBalances() {
   const canImport = can(PermissionKeys.Catalog.RunImport)
   const canInitFromCatalog = canOpening && canImport
   const refs = useRegister<{ stores: Ref[] }>('references')
+  const storeParam = params.get('store')
+  const suppliers = useRegister<WarehouseSupplierOption[]>(
+    'warehouse/suppliers' + (storeParam ? '?' + new URLSearchParams({ store: storeParam }) : ''),
+  )
   const defaultWarehouse = useRegister<DefaultWarehouseSetting | null>('warehouse/default-shop-source')
-  const result = useRegister<Page<S['WarehouseBalance']>>('warehouse?' + params)
+  const result = useRegister<Page<WarehouseRow>>('warehouse?' + params)
   const page = Math.max(1, Number(params.get('page')) || 1)
-  const isEmpty = result.data?.total === 0 && !params.has('q') && !params.has('store')
-  const showStoreFilter = (refs.data?.stores.length ?? 0) > 1 || params.has('store')
+  const groupBySupplier = params.get('groupBy') === 'supplier'
+  const sortValue = params.get('sort') || 'name_asc'
+  const supplierParam = params.get('supplier')
+  const stockParam = params.get('stock')
+  const hasFilteringParams = Boolean(params.get('q') || storeParam || supplierParam || stockParam)
+  const hasAnyFilter = Boolean(hasFilteringParams || params.get('sort') || groupBySupplier)
+  const isEmpty = result.data?.total === 0 && !hasFilteringParams
+  const showStoreFilter = (refs.data?.stores.length ?? 0) > 1 || Boolean(storeParam)
   const hasSetupMenuItems = canInitFromCatalog || canImport || canEdit
+  const supplierOptions = useMemo(() => {
+    const list = suppliers.data ?? []
+    const seen = new Set<string>()
+    const opts: { value: string; label: string }[] = []
+    for (const s of list) {
+      const value = s.id ?? 'none'
+      if (seen.has(value)) continue
+      seen.add(value)
+      opts.push({ value, label: `${s.title} (${s.productCount.toLocaleString('uk-UA')})` })
+    }
+    return opts
+  }, [suppliers.data])
+  const groupedItems = useMemo(() => {
+    const items = result.data?.items ?? []
+    if (!groupBySupplier) return null
+    const groups: { key: string; supplierId: string | null; title: string; items: WarehouseRow[]; totalQty: number }[] = []
+    for (const r of items) {
+      const key = r.supplierId ?? (r.supplier ? `name:${r.supplier}` : '__none__')
+      const title = r.supplier || 'Без постачальника'
+      const last = groups.at(-1)
+      if (last && last.key === key) {
+        last.items.push(r)
+        last.totalQty += r.quantity
+      } else {
+        groups.push({ key, supplierId: r.supplierId ?? null, title, items: [r], totalQty: r.quantity })
+      }
+    }
+    return groups
+  }, [result.data?.items, groupBySupplier])
   function filter(key: string, value: string | null) {
     const next = new URLSearchParams(params)
     next.delete('page')
@@ -163,6 +213,41 @@ export function WarehouseBalances() {
     else next.delete(key)
     setParams(next, { replace: true })
   }
+  function renderWarehouseRow(r: WarehouseRow, showSupplierSub: boolean) {
+    return (
+      <Table.Tr key={[r.orgId, r.storeId, r.productId].join(':')}>
+        <Table.Td className="wh-code ledger-number" data-label="Артикул">
+          {r.imageUrl ? (
+            <img className="wh-thumb" src={r.imageUrl} alt="" loading="lazy" />
+          ) : (
+            <IconPackage className="doc-row-icon" size={32} aria-hidden="true" />
+          )}
+          {r.sku || '—'}
+        </Table.Td>
+        <Table.Td className="wh-name">
+          <Link to={'/catalog/products/' + r.productId}>{r.product}</Link>
+          {showSupplierSub && r.supplier && <small className="wh-supplier-sub">{r.supplier}</small>}
+        </Table.Td>
+        <Table.Td data-label="Склад">{r.store}<small>{r.organization}</small></Table.Td>
+        <Table.Td data-label="На початок" className="wh-quantity">{count(r.opening)}</Table.Td>
+        <Table.Td data-label="Залишок" className="wh-quantity"><strong className="wh-stock-value" data-direction={Math.sign(r.quantity)}>{count(r.quantity)}</strong></Table.Td>
+        <Table.Td className="wh-online" data-label="Інтернет-магазин">
+          <span className="wh-source" data-connected={activeSource(r) || undefined}>
+            {activeSource(r) ? 'Підключено цей склад' : r.sourceStore ? 'Інший склад · ' + r.sourceStore : 'Залишок із каталогу'}
+          </span>
+          <small>Доступно <b>{count(r.shopQuantity == null || r.reserved == null ? null : r.shopQuantity - r.reserved)}</b> · резерв <b>{count(r.reserved)}</b></small>
+        </Table.Td>
+        <Table.Td className="wh-actions"><Group gap={6}>
+          <Button size="compact-xs" variant="default" leftSection={<IconHistory size={14} />} onClick={() => setHistory(r)}>Рух товару</Button>
+          {!activeSource(r) && r.shopQuantity != null && can(PermissionKeys.Catalog.RunImport) &&
+            <Button size="compact-xs" variant="default" onClick={() => setSource(r)}>Підключити склад</Button>}
+          {activeSource(r) && can(PermissionKeys.Catalog.RunImport) &&
+            <Button size="compact-xs" variant="subtle" color="red" leftSection={<IconLinkOff size={13} />} onClick={() => setDisconnectRow(r)}>Відв’язати</Button>}
+        </Group></Table.Td>
+      </Table.Tr>
+    )
+  }
+  const activeExtraFilters = [showStoreFilter ? storeParam : null, supplierParam, stockParam].filter(Boolean).length
   return (
     <Stack gap="sm" className="ledger-workspace warehouse-page wh-current doc-register">
       <PageHeader title="Залишки" actions={
@@ -228,67 +313,137 @@ export function WarehouseBalances() {
       <section className="ledger-card warehouse-list">
         <header className="ledger-card-head">
           <h2><MetricLabel icon={IconBuildingWarehouse}>Залишки за складами</MetricLabel></h2>
-          <Group gap="sm" wrap="wrap">
+          <Group gap="md" wrap="wrap" align="center">
+            <Switch
+              size="xs"
+              label="Групувати по постачальниках"
+              checked={groupBySupplier}
+              onChange={(e) => filter('groupBy', e.currentTarget.checked ? 'supplier' : null)}
+            />
             {defaultWarehouse.data && (
               <span className="ledger-count">Вітрина · {defaultWarehouse.data.store}</span>
             )}
             {result.data && <span className="ledger-count">Позицій · {count(result.data.total)}</span>}
           </Group>
         </header>
-        <FilterBar label="Фільтри проведених залишків"
-          search={<>
-            <TextInput className="app-filter-wide" leftSection={<IconSearch size={16} />} type="search"
-              aria-label="Пошук товару" placeholder="Назва або артикул" maxLength={160}
-              value={params.get('q') ?? ''} onChange={e => filter('q', e.currentTarget.value)} />
-            {showStoreFilter && (
-              <Select aria-label="Склад" placeholder="Усі склади" clearable searchable
-                data={[...(refs.data?.stores ?? [])].sort((a, b) => a.title.localeCompare(b.title, 'uk')).map(s => ({ value: s.id, label: s.title }))}
-                value={params.get('store')} onChange={v => filter('store', v)} />
-            )}
-          </>}
+        <FilterBar
+          label="Фільтри проведених залишків"
+          activeCount={activeExtraFilters}
+          search={
+            <>
+              <TextInput
+                className="app-filter-wide"
+                leftSection={<IconSearch size={16} />}
+                type="search"
+                aria-label="Пошук товару"
+                placeholder="Назва, артикул або постачальник"
+                maxLength={160}
+                value={params.get('q') ?? ''}
+                onChange={(e) => filter('q', e.currentTarget.value)}
+              />
+              <Select
+                aria-label="Сортування"
+                w={220}
+                leftSection={<IconArrowsSort size={15} />}
+                allowDeselect={false}
+                data={warehouseSortOptions}
+                value={sortValue}
+                onChange={(v) => filter('sort', !v || v === 'name_asc' ? null : v)}
+              />
+            </>
+          }
           actions={
             <>
-              {(params.has('q') || params.has('store')) && (
+              {hasAnyFilter && (
                 <Button variant="subtle" size="xs" leftSection={<IconFilterOff size={15} />} onClick={() => setParams(new URLSearchParams(), { replace: true })}>
                   Скинути
                 </Button>
               )}
-              <Paginator page={page} pageSize={50} totalPages={result.data && Math.ceil(result.data.total / 50)}
-                isLoading={result.isFetching} onPageChange={p => filter('page', String(p))} onRefresh={result.reload} />
+              <Paginator
+                page={page}
+                pageSize={50}
+                totalPages={result.data && Math.ceil(result.data.total / 50)}
+                isLoading={result.isFetching}
+                onPageChange={(p) => filter('page', String(p))}
+                onRefresh={() => {
+                  result.reload()
+                  suppliers.reload()
+                }}
+              />
             </>
-          } />
+          }
+        >
+          <Select
+            label="Постачальник"
+            placeholder="Усі постачальники"
+            clearable
+            searchable
+            w={260}
+            data={supplierOptions}
+            value={supplierParam}
+            onChange={(v) => filter('supplier', v)}
+          />
+          <Select
+            label="Наявність"
+            placeholder="Усі позиції"
+            clearable
+            w={180}
+            data={[
+              { value: 'in_stock', label: 'У наявності (> 0)' },
+              { value: 'zero', label: 'Нульові (0)' },
+            ]}
+            value={stockParam}
+            onChange={(v) => filter('stock', v)}
+          />
+          {showStoreFilter && (
+            <Select
+              label="Склад"
+              placeholder="Усі склади"
+              clearable
+              searchable
+              w={210}
+              data={[...(refs.data?.stores ?? [])].sort((a, b) => a.title.localeCompare(b.title, 'uk')).map((s) => ({ value: s.id, label: s.title }))}
+              value={storeParam}
+              onChange={(v) => filter('store', v)}
+            />
+          )}
+        </FilterBar>
         {refs.status === 'error' && <Button variant="subtle" onClick={refs.reload}>Повторити завантаження складів</Button>}
         {result.data ? result.data.total ? (
           <Grid columns={['Артикул', 'Товар', 'Склад', 'На початок', 'Залишок', 'Інтернет-магазин', 'Операції']}>
-            {result.data.items.map(r => (
-              <Table.Tr key={[r.orgId, r.storeId, r.productId].join(':')}>
-                <Table.Td className="wh-code ledger-number" data-label="Артикул"><IconPackage className="doc-row-icon" size={32} aria-hidden="true" />{r.sku || '—'}</Table.Td>
-                <Table.Td className="wh-name"><Link to={'/catalog/products/' + r.productId}>{r.product}</Link></Table.Td>
-                <Table.Td data-label="Склад">{r.store}<small>{r.organization}</small></Table.Td>
-                <Table.Td data-label="На початок" className="wh-quantity">{count(r.opening)}</Table.Td>
-                <Table.Td data-label="Залишок" className="wh-quantity"><strong className="wh-stock-value" data-direction={Math.sign(r.quantity)}>{count(r.quantity)}</strong></Table.Td>
-                <Table.Td className="wh-online" data-label="Інтернет-магазин">
-                  <span className="wh-source" data-connected={activeSource(r) || undefined}>
-                    {activeSource(r) ? 'Підключено цей склад' : r.sourceStore ? 'Інший склад · ' + r.sourceStore : 'Залишок із каталогу'}
-                  </span>
-                  <small>Доступно <b>{count(r.shopQuantity == null || r.reserved == null ? null : r.shopQuantity - r.reserved)}</b> · резерв <b>{count(r.reserved)}</b></small>
-                </Table.Td>
-                <Table.Td className="wh-actions"><Group gap={6}>
-                  <Button size="compact-xs" variant="default" leftSection={<IconHistory size={14} />} onClick={() => setHistory(r)}>Рух товару</Button>
-                  {!activeSource(r) && r.shopQuantity != null && can(PermissionKeys.Catalog.RunImport) &&
-                    <Button size="compact-xs" variant="default" onClick={() => setSource(r)}>Підключити склад</Button>}
-                  {activeSource(r) && can(PermissionKeys.Catalog.RunImport) &&
-                    <Button size="compact-xs" variant="subtle" color="red" leftSection={<IconLinkOff size={13} />} onClick={() => setDisconnectRow(r)}>Відв’язати</Button>}
-                </Group></Table.Td>
-              </Table.Tr>
-            ))}
+            {groupedItems
+              ? groupedItems.map((group) => (
+                  <Fragment key={group.key}>
+                    <Table.Tr className="wh-supplier-group-row">
+                      <Table.Td colSpan={7}>
+                        <Group justify="space-between" align="center" gap="xs" wrap="wrap">
+                          <Group gap={8} align="center">
+                            <IconTruckDelivery size={15} aria-hidden="true" />
+                            {group.supplierId ? (
+                              <Link to={`/finance/partners/${group.supplierId}`} className="wh-supplier-group-link">
+                                {group.title}
+                              </Link>
+                            ) : (
+                              <span className="wh-supplier-group-title">{group.title}</span>
+                            )}
+                          </Group>
+                          <span className="wh-supplier-group-meta">
+                            Позицій на стор.: {group.items.length} · Залишок: {count(group.totalQty)}
+                          </span>
+                        </Group>
+                      </Table.Td>
+                    </Table.Tr>
+                    {group.items.map((r) => renderWarehouseRow(r, false))}
+                  </Fragment>
+                ))
+              : result.data.items.map((r) => renderWarehouseRow(r, true))}
           </Grid>
         ) : (
           <PageState
             kind="empty"
-            title={params.has('q') || params.has('store') ? 'За цими умовами позицій немає' : 'Проведених складських залишків поки немає'}
+            title={hasFilteringParams ? 'За цими умовами позицій немає' : 'Проведених складських залишків поки немає'}
             action={
-              params.has('q') || params.has('store') ? (
+              hasFilteringParams ? (
                 <Button variant="default" leftSection={<IconFilterOff size={15} />} onClick={() => setParams(new URLSearchParams(), { replace: true })}>
                   Скинути фільтри
                 </Button>

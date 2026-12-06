@@ -796,4 +796,110 @@ public sealed class AccountingRegisterTests(ApiFactory api)
         notFound.ShouldBeEmpty();
         (await admin.GetAsync(Root + "/products?ids=not-a-guid", Ct)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
+
+    [Fact]
+    public async Task Warehouse_balances_return_images_suppliers_sorting_and_grouping()
+    {
+        using var admin = await Staff.AdminAsync(api);
+        var suffix = Guid.NewGuid().ToString("N")[..8];
+
+        var org = await (await admin.PostAsJsonAsync(Root + "/references/organizations",
+            new ReferenceRequest("Орг склад " + suffix), Ct)).ReadAsync<RegisterReference>();
+        var store = await (await admin.PostAsJsonAsync(Root + "/references/stores",
+            new ReferenceRequest("Склад тест " + suffix), Ct)).ReadAsync<RegisterReference>();
+
+        var supAlpha = new NewPartner(Guid.NewGuid(), "Альфа Постач " + suffix, "juridical");
+        var supBeta = new NewPartner(Guid.NewGuid(), "Бета Постач " + suffix, "juridical");
+        (await admin.PostAsJsonAsync(Root + "/partners", supAlpha, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await admin.PostAsJsonAsync(Root + "/partners", supBeta, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        var p1 = await api.AddProductAsync("ruchnyi-instrument", $"А-Товар {suffix}", 100m, stock: 0);
+        var p2 = await api.AddProductAsync("ruchnyi-instrument", $"Б-Товар {suffix}", 200m, stock: 0);
+        var p3 = await api.AddProductAsync("ruchnyi-instrument", $"В-Товар {suffix}", 300m, stock: 0);
+
+        const string imageUrl = "https://cdn.example.test/products/p1-thumb.webp";
+        await api.WithDbAsync(async db =>
+        {
+            db.Set<ProductImage>().Add(new ProductImage
+            {
+                Id = Guid.NewGuid(),
+                ProductId = p1.Id,
+                Url = imageUrl,
+                Alt = "p1",
+                SortOrder = 0,
+            });
+            await db.SaveChangesAsync(Ct);
+            return true;
+        });
+
+        var day = new DateOnly(2026, 11, 15);
+        // p1 from Beta (qty 2), p2 from Alpha (qty 10), p3 zero opening with no supplier.
+        var inBeta = new NewDraft(Guid.NewGuid(), supBeta.Id, "in", "WH-B-" + suffix, day,
+            org.Id, store.Id, [new(p1.Id, 2m, 50m)]);
+        (await admin.PostAsJsonAsync(Root + "/drafts", inBeta, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        var revB = (await admin.ReadAsync<InvoiceState>(Root + "/documents/" + inBeta.Id + "/operations")).Revision;
+        (await admin.PostAsJsonAsync(Root + "/documents/" + inBeta.Id + "/post", new PostInvoice(revB), Ct))
+            .StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        var inAlpha = new NewDraft(Guid.NewGuid(), supAlpha.Id, "in", "WH-A-" + suffix, day,
+            org.Id, store.Id, [new(p2.Id, 10m, 80m)]);
+        (await admin.PostAsJsonAsync(Root + "/drafts", inAlpha, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        var revA = (await admin.ReadAsync<InvoiceState>(Root + "/documents/" + inAlpha.Id + "/operations")).Revision;
+        (await admin.PostAsJsonAsync(Root + "/documents/" + inAlpha.Id + "/post", new PostInvoice(revA), Ct))
+            .StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        var openingZero = new StockOpening(Guid.NewGuid(), Guid.Parse(org.Id), Guid.Parse(store.Id), p3.Id, 0m, day, "inv-" + suffix);
+        (await admin.PostAsJsonAsync(Root + "/warehouse/openings", openingZero, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        // 1. Default response resolves imageUrl and supplier metadata.
+        var all = await admin.ReadAsync<RegisterPage<WarehouseBalance>>(Root + "/warehouse?store=" + store.Id);
+        all.Total.ShouldBe(3);
+        var row1 = all.Items.Single(x => x.ProductId == p1.Id);
+        row1.ImageUrl.ShouldBe(imageUrl);
+        row1.SupplierId.ShouldBe(supBeta.Id);
+        row1.Supplier.ShouldBe(supBeta.Title);
+        var row2 = all.Items.Single(x => x.ProductId == p2.Id);
+        row2.ImageUrl.ShouldBeNull();
+        row2.SupplierId.ShouldBe(supAlpha.Id);
+        var row3 = all.Items.Single(x => x.ProductId == p3.Id);
+        row3.SupplierId.ShouldBeNull();
+        row3.Supplier.ShouldBeNull();
+
+        // 2. Sorting by quantity descending & ascending.
+        var byQtyDesc = await admin.ReadAsync<RegisterPage<WarehouseBalance>>(Root + "/warehouse?store=" + store.Id + "&sort=qty_desc");
+        byQtyDesc.Items.Select(x => x.ProductId).ToArray().ShouldBe([p2.Id, p1.Id, p3.Id]);
+        var byQtyAsc = await admin.ReadAsync<RegisterPage<WarehouseBalance>>(Root + "/warehouse?store=" + store.Id + "&sort=qty_asc");
+        byQtyAsc.Items.Select(x => x.ProductId).ToArray().ShouldBe([p3.Id, p1.Id, p2.Id]);
+
+        // 3. Grouping by supplier orders known suppliers alphabetically and puts "no supplier" last.
+        var grouped = await admin.ReadAsync<RegisterPage<WarehouseBalance>>(Root + "/warehouse?store=" + store.Id + "&groupBy=supplier");
+        grouped.Items.Select(x => x.ProductId).ToArray().ShouldBe([p2.Id, p1.Id, p3.Id]);
+
+        // 4. Filtering by supplier, "none", and stock availability.
+        var onlyAlpha = await admin.ReadAsync<RegisterPage<WarehouseBalance>>(Root + "/warehouse?store=" + store.Id + "&supplier=" + supAlpha.Id);
+        onlyAlpha.Items.ShouldHaveSingleItem().ProductId.ShouldBe(p2.Id);
+        var noSupplier = await admin.ReadAsync<RegisterPage<WarehouseBalance>>(Root + "/warehouse?store=" + store.Id + "&supplier=none");
+        noSupplier.Items.ShouldHaveSingleItem().ProductId.ShouldBe(p3.Id);
+        var inStock = await admin.ReadAsync<RegisterPage<WarehouseBalance>>(Root + "/warehouse?store=" + store.Id + "&stock=in_stock");
+        inStock.Total.ShouldBe(2);
+        var zeroStock = await admin.ReadAsync<RegisterPage<WarehouseBalance>>(Root + "/warehouse?store=" + store.Id + "&stock=zero");
+        zeroStock.Items.ShouldHaveSingleItem().ProductId.ShouldBe(p3.Id);
+
+        // 5. Suppliers endpoint returns counts for the store including "Без постачальника".
+        var suppliers = await admin.ReadAsync<List<WarehouseSupplierOption>>(Root + "/warehouse/suppliers?store=" + store.Id);
+        suppliers.Count.ShouldBe(3);
+        suppliers[0].Id.ShouldBe(supAlpha.Id);
+        suppliers[0].ProductCount.ShouldBe(1);
+        suppliers[1].Id.ShouldBe(supBeta.Id);
+        suppliers[1].ProductCount.ShouldBe(1);
+        suppliers[2].Id.ShouldBeNull();
+        suppliers[2].Title.ShouldBe("Без постачальника");
+        suppliers[2].ProductCount.ShouldBe(1);
+
+        // 6. Invalid query values return 400.
+        (await admin.GetAsync(Root + "/warehouse?sort=bogus", Ct)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await admin.GetAsync(Root + "/warehouse?stock=bogus", Ct)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await admin.GetAsync(Root + "/warehouse?groupBy=bogus", Ct)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await admin.GetAsync(Root + "/warehouse?supplier=not-a-guid", Ct)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
 }

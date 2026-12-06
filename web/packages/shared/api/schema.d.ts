@@ -1393,6 +1393,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/console/accounting/warehouse/suppliers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ConsoleAccountingWarehouseSuppliers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/console/accounting/warehouse/openings": {
         parameters: {
             query?: never;
@@ -9305,6 +9321,10 @@ export interface components {
             sourceOrganization: null | string;
             sourceStore: null | string;
             visible: boolean;
+            imageUrl?: null | string;
+            /** Format: uuid */
+            supplierId?: null | string;
+            supplier?: null | string;
         };
         WarehouseDto: {
             ref: string;
@@ -9327,6 +9347,13 @@ export interface components {
             balance: number;
             /** Format: date-time */
             recordedAt: null | string;
+        };
+        WarehouseSupplierOption: {
+            /** Format: uuid */
+            id: null | string;
+            title: string;
+            /** Format: int32 */
+            productCount: number;
         };
         /** @enum {unknown} */
         WarehouseType: "branch" | "postomat";
@@ -12747,6 +12774,10 @@ export interface operations {
             query?: {
                 q?: string;
                 store?: string;
+                supplier?: string;
+                stock?: string;
+                sort?: string;
+                groupBy?: string;
                 page?: number;
             };
             header?: never;
@@ -12762,6 +12793,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RegisterPageOfWarehouseBalance"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleAccountingWarehouseSuppliers: {
+        parameters: {
+            query?: {
+                store?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WarehouseSupplierOption"][];
                 };
             };
             /** @description Unauthorized */
