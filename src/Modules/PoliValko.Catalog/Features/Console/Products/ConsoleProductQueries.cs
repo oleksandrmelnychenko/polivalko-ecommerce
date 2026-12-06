@@ -35,6 +35,7 @@ internal static class ConsoleProductQueries
                 c.Name,
                 p.Price.Amount,
                 p.Price.OldAmount,
+                p.Price.UpdatedAt,
                 p.Stock.Quantity,
                 p.Stock.ReservedQuantity,
                 p.Stock.WarehouseOrgId,
@@ -148,6 +149,7 @@ internal static class ConsoleProductQueries
         string CategoryName,
         decimal Price,
         decimal? OldPrice,
+        DateTimeOffset PriceUpdatedAt,
         decimal Stock,
         decimal ReservedQuantity,
         Guid? WarehouseOrgId,
@@ -160,6 +162,7 @@ internal static class ConsoleProductQueries
     {
         public ConsoleProductListItemDto ToDto(IReadOnlyList<ConsoleProductLabelDto> labels, string? warehouseStoreTitle) =>
             new(Id, Sku, Name, DisplayName, Slug, CategoryName, MoneyDto.Hryvnia(Price), Stock, IsVisible, ImageUrl, HasDescription, UpdatedAt, labels,
-                ReservedQuantity, Math.Max(0m, Stock - ReservedQuantity), WarehouseOrgId, WarehouseStoreId, warehouseStoreTitle);
+                ReservedQuantity, Math.Max(0m, Stock - ReservedQuantity), WarehouseOrgId, WarehouseStoreId, warehouseStoreTitle,
+                OldPrice is { } old ? MoneyDto.Hryvnia(old) : null, PriceUpdatedAt);
     }
 }

@@ -13,11 +13,11 @@
   display: inline-flex;
   align-items: center;
   padding: 0 10px;
-  height: 36px;
+  height: 30px;
   border-radius: var(--mantine-radius-sm);
   background: white;
   border: 1px solid var(--app-line);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--mantine-color-gray-8);
   white-space: nowrap;
@@ -68,8 +68,13 @@
   background: rgba(23, 121, 90, 0.055);
 }
 
-.prices-table tr.is-invalid td {
-  background: rgba(224, 49, 49, 0.06);
+.prices-table tr.is-risky td {
+  background: rgba(230, 119, 0, 0.075);
+}
+
+.prices-table tr.is-invalid td,
+.prices-table tr.is-conflict td {
+  background: rgba(224, 49, 49, 0.08);
 }
 
 .prices-product-cell {
@@ -95,6 +100,31 @@
 .prices-product-meta {
   font-size: 12px;
   color: var(--mantine-color-gray-6);
+}
+
+.prices-row-conflict {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mantine-color-red-7);
+}
+
+.prices-row-risk {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--mantine-color-orange-8);
+}
+
+.prices-current-cell {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+}
+
+.prices-current-old {
+  font-size: 11.5px;
+  color: var(--mantine-color-gray-6);
+  text-decoration: line-through;
 }
 
 .prices-input {
@@ -131,4 +161,17 @@
 .prices-old-clear-tag {
   font-size: 11.5px;
   color: var(--mantine-color-orange-8);
+  font-weight: 500;
+}
+
+.prices-risk-list {
+  margin: 0;
+  padding-inline-start: 18px;
+  max-height: 240px;
+  overflow: auto;
+  font-size: 13px;
+}
+
+.prices-risk-list li {
+  margin-bottom: 4px;
 }

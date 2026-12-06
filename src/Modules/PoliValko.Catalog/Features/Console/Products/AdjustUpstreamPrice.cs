@@ -65,9 +65,10 @@ internal static class AdjustUpstreamPrice
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        // Keep the same inventory and stock lock order as sync and checkout, then lock the price rows.
+        // Keep the same inventory, stock, product, and price lock order as sync, lifecycle, and checkout.
         await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({"navkolo.inventory-sync"}, 0))", ct);
         await reservations.LockAsync(ids, ct);
+        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM catalog.products WHERE id = ANY({ids}) ORDER BY id FOR UPDATE", ct);
         await db.Database.ExecuteSqlAsync($"SELECT 1 FROM catalog.product_prices WHERE product_id = ANY({ids}) ORDER BY product_id FOR UPDATE", ct);
         var products = await db.Set<Product>().Include(product => product.Price)
             .Where(product => ids.Contains(product.Id)).ToDictionaryAsync(product => product.Id, ct);

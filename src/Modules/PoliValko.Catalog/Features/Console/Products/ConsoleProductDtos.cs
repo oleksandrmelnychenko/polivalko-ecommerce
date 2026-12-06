@@ -24,7 +24,9 @@ public sealed record ConsoleProductListItemDto(
     decimal AvailableQuantity = 0m,
     Guid? WarehouseOrgId = null,
     Guid? WarehouseStoreId = null,
-    string? WarehouseStoreTitle = null);
+    string? WarehouseStoreTitle = null,
+    MoneyDto? OldPrice = null,
+    DateTimeOffset? PriceUpdatedAt = null);
 
 public sealed record ConsoleProductLabelDto(Guid Id, string Name, LabelTone Tone, LabelKind Kind);
 
@@ -40,7 +42,8 @@ public sealed record ConsoleProductQuery(
     [property: Description("Приховані товари, що є в наявності")] [FromQuery(Name = "hiddenWithStock")] bool? HiddenWithStock,
     [FromQuery(Name = "page")] int? Page,
     [FromQuery(Name = "pageSize")] int? PageSize,
-    [FromQuery(Name = "archived")] bool? Archived = null);
+    [FromQuery(Name = "archived")] bool? Archived = null,
+    [property: Description("zero | sale")] [FromQuery(Name = "price")] string? Price = null);
 
 public sealed record SetProductsVisibilityRequest(IReadOnlyList<Guid>? ProductIds, bool? Visible);
 

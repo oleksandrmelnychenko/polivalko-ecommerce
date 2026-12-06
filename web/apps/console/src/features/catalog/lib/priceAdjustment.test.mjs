@@ -2,7 +2,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   computeAdjustedPrice,
+  conflictReasonLabel,
   diffPercent,
+  evaluatePriceRisks,
+  extractPriceConflicts,
   parsePriceInput,
   roundAdjustedPrice,
 } from './priceAdjustment.ts'
@@ -36,4 +39,23 @@ test('computeAdjustedPrice applies percent, delta, and fixed modes cleanly', () 
 test('diffPercent returns null for zero current price', () => {
   assert.equal(diffPercent(0, 100), null)
   assert.equal(diffPercent(200, 250), 25)
+})
+
+test('evaluatePriceRisks catches zeroing, large drops, large jumps, and invalid compare-at', () => {
+  assert.deepEqual(evaluatePriceRisks(200, 220, null), [])
+  assert.equal(evaluatePriceRisks(200, 0, null)[0].kind, 'zero_price')
+  assert.equal(evaluatePriceRisks(200, 90, null)[0].kind, 'large_drop')
+  assert.equal(evaluatePriceRisks(200, 450, null)[0].kind, 'large_jump')
+  assert.equal(evaluatePriceRisks(200, 220, 200)[0].kind, 'compare_not_higher')
+})
+
+test('extractPriceConflicts maps backend 409 conflict payload to per-product labels', () => {
+  const conflicts = extractPriceConflicts({
+    conflicts: [
+      { productId: 'p1', reason: 'price_changed' },
+      { productId: 'p2', reason: 'archived' },
+    ],
+  })
+  assert.equal(conflicts.p1, conflictReasonLabel('price_changed'))
+  assert.equal(conflicts.p2, conflictReasonLabel('archived'))
 })

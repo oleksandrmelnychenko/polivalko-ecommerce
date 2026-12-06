@@ -38,6 +38,21 @@ internal static class ListProducts
                 break;
         }
 
+        switch (query.Price?.Trim().ToLowerInvariant())
+        {
+            case null or "":
+                break;
+            case "zero":
+                products = products.Where(p => p.Price.Amount <= 0);
+                break;
+            case "sale":
+                products = products.Where(p => p.Price.OldAmount != null && p.Price.OldAmount > p.Price.Amount);
+                break;
+            default:
+                errors["price"] = ["Допустимі значення: zero, sale."];
+                break;
+        }
+
         if (products.WithFill(query.Fill) is { } filled)
         {
             products = filled;
