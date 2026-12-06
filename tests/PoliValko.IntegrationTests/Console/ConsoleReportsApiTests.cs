@@ -485,15 +485,17 @@ public sealed class ConsoleReportsApiTests(ApiFactory api)
                 """, Ct);
 
             // 5. Excluded documents on targetDay (draft, body-deleted, incoming purchase, foreign currency)
+            const string emptyJson = "{}";
+            const string deletedJson = """{"status":"deleted"}""";
             await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO accounting.documents(
                     id, source_account, source_id, entity_type, kind, number, day, status,
                     store_ids, currency, total, details)
                 VALUES
-                    ({draftInvId}, 'valko-dntrade', {"draft-" + suffix}, 'invoice', 'out', 'D1', {targetDay}, 'draft', ARRAY[]::text[], 'UAH', 9999, '{{}}'::jsonb),
-                    ({bodyDeletedInvId}, 'valko-dntrade', {"del-" + suffix}, 'invoice', 'out', 'D2', {targetDay}, 'active', ARRAY[]::text[], 'UAH', 8888, '{{"status":"deleted"}}'::jsonb),
-                    ({incomingInvId}, 'valko-dntrade', {"in-" + suffix}, 'invoice', 'in', 'D3', {targetDay}, 'active', ARRAY[]::text[], 'UAH', 7777, '{{}}'::jsonb),
-                    ({usdInvId}, 'valko-dntrade', {"usd-" + suffix}, 'invoice', 'out', 'D4', {targetDay}, 'active', ARRAY[]::text[], 'USD', 6666, '{{}}'::jsonb)
+                    ({draftInvId}, 'valko-dntrade', {"draft-" + suffix}, 'invoice', 'out', 'D1', {targetDay}, 'draft', ARRAY[]::text[], 'UAH', 9999, {emptyJson}::jsonb),
+                    ({bodyDeletedInvId}, 'valko-dntrade', {"del-" + suffix}, 'invoice', 'out', 'D2', {targetDay}, 'active', ARRAY[]::text[], 'UAH', 8888, {deletedJson}::jsonb),
+                    ({incomingInvId}, 'valko-dntrade', {"in-" + suffix}, 'invoice', 'in', 'D3', {targetDay}, 'active', ARRAY[]::text[], 'UAH', 7777, {emptyJson}::jsonb),
+                    ({usdInvId}, 'valko-dntrade', {"usd-" + suffix}, 'invoice', 'out', 'D4', {targetDay}, 'active', ARRAY[]::text[], 'USD', 6666, {emptyJson}::jsonb)
                 """, Ct);
 
             // 6. Previous day comparison receipt (400 UAH, hour 11, cash)

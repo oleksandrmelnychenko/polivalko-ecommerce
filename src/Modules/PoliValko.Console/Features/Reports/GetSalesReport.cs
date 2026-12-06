@@ -920,8 +920,8 @@ internal static class GetSalesReport
                                      WHEN 'string' THEN nullif(d.details->>'parent_document', '')
                                      WHEN 'number' THEN d.details->>'parent_document'
                                      WHEN 'object' THEN nullif(coalesce(
-                                         nullif(d.details#>>'{parent_document,external_id}', ''),
-                                         d.details#>>'{parent_document,id}'
+                                         nullif(d.details->'parent_document'->>'external_id', ''),
+                                         d.details->'parent_document'->>'id'
                                      ), '')
                                  END
                              ))
@@ -951,8 +951,8 @@ internal static class GetSalesReport
                                      WHEN 'string' THEN nullif(d.details->>'parent_document', '')
                                      WHEN 'number' THEN d.details->>'parent_document'
                                      WHEN 'object' THEN nullif(coalesce(
-                                         nullif(d.details#>>'{parent_document,external_id}', ''),
-                                         d.details#>>'{parent_document,id}'
+                                         nullif(d.details->'parent_document'->>'external_id', ''),
+                                         d.details->'parent_document'->>'id'
                                      ), '')
                                  END
                              ))
@@ -1578,6 +1578,13 @@ internal static class GetSalesReport
         var norm = rawType.Trim().ToLowerInvariant();
         var compact = NormalizeKind(norm);
 
+        // Check cashless ("безготівк...") before cash ("готівк...") since the Ukrainian word contains the root.
+        if (compact is "cashless" or "noncash" or "безготівка" or "безготівковий"
+            || norm.Contains("безготівк", StringComparison.Ordinal))
+        {
+            return isPos ? "card_pos" : "bank_transfer";
+        }
+
         if (compact is "cash" or "cashpayment" or "нал" or "наличные" or "готівка" or "готівкою" or "готівковий"
             || norm.Contains("готівк", StringComparison.Ordinal))
         {
@@ -1599,12 +1606,6 @@ internal static class GetSalesReport
             || norm.Contains("р/р", StringComparison.Ordinal))
         {
             return "bank_transfer";
-        }
-
-        if (compact is "cashless" or "noncash" or "безготівка" or "безготівковий"
-            || norm.Contains("безготівк", StringComparison.Ordinal))
-        {
-            return isPos ? "card_pos" : "bank_transfer";
         }
 
         return null;
@@ -1673,14 +1674,16 @@ internal static class GetSalesReport
             name = TryReadText(item, "title") ?? TryReadText(item, "name") ?? string.Empty;
         }
 
-        var hasQty = (item.TryGetProperty("quantity", out var qtyEl) && TryReadDecimal(qtyEl, out var parsedQty))
+        decimal parsedQty = 0m;
+        var hasQty = (item.TryGetProperty("quantity", out var qtyEl) && TryReadDecimal(qtyEl, out parsedQty))
             || (item.TryGetProperty("qty", out var qtyAltEl) && TryReadDecimal(qtyAltEl, out parsedQty));
         if (!hasQty)
         {
             parsedQty = 0m;
         }
 
-        var hasTotal = (item.TryGetProperty("total", out var totalEl) && TryReadDecimal(totalEl, out var parsedTotal))
+        decimal parsedTotal = 0m;
+        var hasTotal = (item.TryGetProperty("total", out var totalEl) && TryReadDecimal(totalEl, out parsedTotal))
             || (item.TryGetProperty("amount", out var amountEl) && TryReadDecimal(amountEl, out parsedTotal));
         if (!hasTotal)
         {

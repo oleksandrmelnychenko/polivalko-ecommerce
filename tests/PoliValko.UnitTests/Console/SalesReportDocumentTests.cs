@@ -107,24 +107,25 @@ public sealed class SalesReportDocumentTests
     }
 
     [Theory]
-    [InlineData("invoice", "out", GetSalesReport.AccountingDocCategory.Sale, false)]
-    [InlineData("invoice", "3", GetSalesReport.AccountingDocCategory.Sale, false)]
-    [InlineData("invoice", "sale", GetSalesReport.AccountingDocCategory.Sale, false)]
-    [InlineData("invoice", "salesInvoice", GetSalesReport.AccountingDocCategory.Sale, false)]
-    [InlineData("invoice", "Видаткова накладна", GetSalesReport.AccountingDocCategory.Sale, false)]
-    [InlineData("receipt", "cash", GetSalesReport.AccountingDocCategory.Receipt, true)]
-    [InlineData("receipt", "6", GetSalesReport.AccountingDocCategory.Receipt, true)]
-    [InlineData("receipt", "saleByReceipt", GetSalesReport.AccountingDocCategory.Receipt, true)]
-    [InlineData("customerReturn", "7", GetSalesReport.AccountingDocCategory.Return, false)]
-    [InlineData("customerReturn", "back", GetSalesReport.AccountingDocCategory.Return, false)]
-    [InlineData("customerReturn", "customerReturn", GetSalesReport.AccountingDocCategory.Return, false)]
-    [InlineData("customerReturn", "Повернення товару", GetSalesReport.AccountingDocCategory.Return, false)]
+    [InlineData("invoice", "out", "Sale", false)]
+    [InlineData("invoice", "3", "Sale", false)]
+    [InlineData("invoice", "sale", "Sale", false)]
+    [InlineData("invoice", "salesInvoice", "Sale", false)]
+    [InlineData("invoice", "Видаткова накладна", "Sale", false)]
+    [InlineData("receipt", "cash", "Receipt", true)]
+    [InlineData("receipt", "6", "Receipt", true)]
+    [InlineData("receipt", "saleByReceipt", "Receipt", true)]
+    [InlineData("customerReturn", "7", "Return", false)]
+    [InlineData("customerReturn", "back", "Return", false)]
+    [InlineData("customerReturn", "customerReturn", "Return", false)]
+    [InlineData("customerReturn", "Повернення товару", "Return", false)]
     public void Classifies_pulled_document_kinds_and_channels(
         string entityType,
         string kind,
-        GetSalesReport.AccountingDocCategory expectedCategory,
+        string expectedCategoryName,
         bool expectedIsPos)
     {
+        var expectedCategory = Enum.Parse<GetSalesReport.AccountingDocCategory>(expectedCategoryName);
         var parsed = GetSalesReport.ClassifyAndParseAccountingDoc(MakeRow(entityType: entityType, kind: kind));
 
         parsed.ShouldNotBeNull();
