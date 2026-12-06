@@ -1,0 +1,319 @@
+import { formatPrice } from '@polivalko/shared/lib/format'
+import { kyivDay, shiftDay } from '@/shared/lib/kyivTime'
+
+export const REPORT_PRESETS = ['today', 'yesterday', 'week', 'last_week', 'last_7d', 'last_30d', 'day', 'custom'] as const
+export type ReportPreset = (typeof REPORT_PRESETS)[number]
+
+export const REPORT_COMPARES = ['previous_period', 'previous_week', 'previous_year', 'none'] as const
+export type ReportCompare = (typeof REPORT_COMPARES)[number]
+
+export const REPORT_CHANNELS = ['all', 'online', 'pos', 'wholesale'] as const
+export type ReportChannel = (typeof REPORT_CHANNELS)[number]
+
+export const DEFAULT_PRESET: ReportPreset = 'today'
+export const DEFAULT_COMPARE: ReportCompare = 'previous_period'
+export const DEFAULT_CHANNEL: ReportChannel = 'all'
+
+export type ReportQueryState = {
+  preset: ReportPreset
+  date?: string
+  from?: string
+  to?: string
+  compare: ReportCompare
+  channel: ReportChannel
+}
+
+export type DeltaResult =
+  | { kind: 'flat'; good: true; percentLabel: string; diff: number }
+  | { kind: 'up' | 'down'; good: boolean; percentLabel: string; diff: number }
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/
+const MIN_REPORT_DAY = '2020-01-01'
+
+export const numberFormat = new Intl.NumberFormat('uk-UA')
+const decimalFormat = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 2 })
+const percentShareFormat = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 1 })
+const shortDayFormat = new Intl.DateTimeFormat('uk-UA', { day: 'numeric', month: 'short', timeZone: 'Europe/Kyiv' })
+const weekdayShortFormat = new Intl.DateTimeFormat('uk-UA', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Europe/Kyiv' })
+const fullDayFormat = new Intl.DateTimeFormat('uk-UA', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/Kyiv' })
+const fullWeekdayDayFormat = new Intl.DateTimeFormat('uk-UA', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Kyiv' })
+
+export function isValidIsoDay(value: string | null | undefined): value is string {
+  if (!value || !ISO_DAY.test(value)) return false
+  const [year, month, day] = value.split('-').map(Number)
+  const check = new Date(Date.UTC(year, month - 1, day))
+  return check.getUTCFullYear() === year && check.getUTCMonth() === month - 1 && check.getUTCDate() === day
+}
+
+export function clampIsoDay(day: string, today: string): string {
+  if (day < MIN_REPORT_DAY) return MIN_REPORT_DAY
+  if (day > today) return today
+  return day
+}
+
+export function parseReportParams(params: URLSearchParams, today = kyivDay(new Date())): ReportQueryState {
+  const rawPreset = params.get('preset')
+  const rawDate = params.get('date')
+  const rawFrom = params.get('from')
+  const rawTo = params.get('to')
+  const rawCompare = params.get('compare')
+  const rawChannel = params.get('channel')
+
+  const validDate = isValidIsoDay(rawDate) ? clampIsoDay(rawDate, today) : undefined
+  const validFrom = isValidIsoDay(rawFrom) ? clampIsoDay(rawFrom, today) : undefined
+  const validTo = isValidIsoDay(rawTo) ? clampIsoDay(rawTo, today) : undefined
+
+  let preset: ReportPreset
+  if (rawPreset && (REPORT_PRESETS as readonly string[]).includes(rawPreset)) {
+    preset = rawPreset as ReportPreset
+  } else if (validDate) {
+    preset = 'day'
+  } else if (validFrom && validTo) {
+    preset = 'custom'
+  } else {
+    preset = DEFAULT_PRESET
+  }
+
+  const compare: ReportCompare =
+    rawCompare && (REPORT_COMPARES as readonly string[]).includes(rawCompare)
+      ? (rawCompare as ReportCompare)
+      : DEFAULT_COMPARE
+
+  const channel: ReportChannel =
+    rawChannel && (REPORT_CHANNELS as readonly string[]).includes(rawChannel)
+      ? (rawChannel as ReportChannel)
+      : DEFAULT_CHANNEL
+
+  if (preset === 'day') {
+    return {
+      preset: 'day',
+      date: validDate ?? today,
+      compare,
+      channel,
+    }
+  }
+
+  if (preset === 'custom') {
+    const fallbackStart = shiftDay(today, -6)
+    const a = validFrom ?? validTo ?? fallbackStart
+    const b = validTo ?? validFrom ?? today
+    const from = a <= b ? a : b
+    const to = a <= b ? b : a
+    return {
+      preset: 'custom',
+      from,
+      to,
+      compare,
+      channel,
+    }
+  }
+
+  return { preset, compare, channel }
+}
+
+export function buildReportSearchParams(state: ReportQueryState): URLSearchParams {
+  const next = new URLSearchParams()
+  if (state.preset !== DEFAULT_PRESET) next.set('preset', state.preset)
+  if (state.preset === 'day' && state.date) next.set('date', state.date)
+  if (state.preset === 'custom') {
+    if (state.from) next.set('from', state.from)
+    if (state.to) next.set('to', state.to)
+  }
+  if (state.compare !== DEFAULT_COMPARE) next.set('compare', state.compare)
+  if (state.channel !== DEFAULT_CHANNEL) next.set('channel', state.channel)
+  return next
+}
+
+export function isSingleDayState(state: ReportQueryState): boolean {
+  if (state.preset === 'today' || state.preset === 'yesterday' || state.preset === 'day') return true
+  if (state.preset === 'custom' && state.from && state.to && state.from === state.to) return true
+  return false
+}
+
+export function resolveActiveDay(state: ReportQueryState, today = kyivDay(new Date())): string {
+  if (state.preset === 'yesterday') return shiftDay(today, -1)
+  if (state.preset === 'day' && state.date) return state.date
+  if (state.preset === 'custom' && state.from && state.to && state.from === state.to) return state.from
+  return today
+}
+
+export function stepReportDay(
+  currentDay: string,
+  deltaDays: number,
+  today = kyivDay(new Date()),
+): Pick<ReportQueryState, 'preset' | 'date'> {
+  const shifted = clampIsoDay(shiftDay(currentDay, deltaDays), today)
+  const yesterday = shiftDay(today, -1)
+  if (shifted === today) return { preset: 'today', date: undefined }
+  if (shifted === yesterday) return { preset: 'yesterday', date: undefined }
+  return { preset: 'day', date: shifted }
+}
+
+export function pickSingleDay(
+  day: string,
+  today = kyivDay(new Date()),
+): Pick<ReportQueryState, 'preset' | 'date'> {
+  const clamped = clampIsoDay(day, today)
+  const yesterday = shiftDay(today, -1)
+  if (clamped === today) return { preset: 'today', date: undefined }
+  if (clamped === yesterday) return { preset: 'yesterday', date: undefined }
+  return { preset: 'day', date: clamped }
+}
+
+export function comparisonLabel(compare: ReportCompare): string {
+  switch (compare) {
+    case 'previous_period':
+      return 'Попередній період'
+    case 'previous_week':
+      return 'Тиждень тому'
+    case 'previous_year':
+      return 'Рік тому'
+    case 'none':
+      return 'Без порівняння'
+  }
+}
+
+export function comparisonShortLabel(compare: string, singleDay = false): string {
+  switch (compare) {
+    case 'previous_period':
+      return singleDay ? 'Попередній день' : 'Попередній період'
+    case 'previous_week':
+      return 'Тиждень тому'
+    case 'previous_year':
+      return 'Рік тому'
+    case 'none':
+      return 'Без порівняння'
+    default:
+      return singleDay ? 'Попередній день' : 'Попередній період'
+  }
+}
+
+export function presetLabel(preset: ReportPreset): string {
+  switch (preset) {
+    case 'today':
+      return 'Сьогодні'
+    case 'yesterday':
+      return 'Вчора'
+    case 'week':
+      return 'Тиждень'
+    case 'last_week':
+      return 'Минулий тиждень'
+    case 'last_7d':
+      return '7 днів'
+    case 'last_30d':
+      return '30 днів'
+    case 'day':
+      return 'По дню'
+    case 'custom':
+      return 'Період'
+  }
+}
+
+export function channelLabel(channel: string): string {
+  switch (channel) {
+    case 'all':
+      return 'Усі канали'
+    case 'online':
+      return 'Інтернет-магазин'
+    case 'pos':
+      return 'Каса (POS)'
+    case 'wholesale':
+      return 'Опт / накладні'
+    default:
+      return channel
+  }
+}
+
+export function paymentMethodBucketLabel(method: string): string {
+  switch (method) {
+    case 'cash':
+      return 'Готівка'
+    case 'card_pos':
+      return 'Картка (каса)'
+    case 'online_card':
+      return 'Онлайн-оплата'
+    case 'bank_transfer':
+      return 'Безготівка / IBAN'
+    case 'cod':
+      return 'Післяплата'
+    case 'pay_on_pickup':
+      return 'Оплата при отриманні'
+    case 'other':
+      return 'Інше'
+    default:
+      return method
+  }
+}
+
+export function computeDelta(
+  current: number,
+  previous: number | null | undefined,
+  inverse = false,
+): DeltaResult | null {
+  if (previous == null) return null
+  const diff = current - previous
+  if (previous === 0) {
+    if (current === 0) return { kind: 'flat', good: true, percentLabel: '0%', diff: 0 }
+    const up = current > 0
+    return {
+      kind: up ? 'up' : 'down',
+      good: inverse ? !up : up,
+      percentLabel: 'нове',
+      diff,
+    }
+  }
+  const change = (diff / Math.abs(previous)) * 100
+  const rounded = Math.abs(change) < 10 ? Math.round(change * 10) / 10 : Math.round(change)
+  if (rounded === 0) return { kind: 'flat', good: true, percentLabel: '0%', diff }
+  const good = inverse ? rounded < 0 : rounded > 0
+  return {
+    kind: rounded > 0 ? 'up' : 'down',
+    good,
+    percentLabel: `${rounded > 0 ? '+' : '−'}${Math.abs(rounded).toLocaleString('uk-UA')}%`,
+    diff,
+  }
+}
+
+export function formatSignedMoney(diff: number): string {
+  if (Math.abs(diff) < 0.005) return '0 ₴'
+  const sign = diff > 0 ? '+' : '−'
+  return `${sign}${formatPrice(Math.abs(diff))}`
+}
+
+export function formatSignedCount(diff: number): string {
+  if (diff === 0) return '0'
+  const sign = diff > 0 ? '+' : '−'
+  return `${sign}${decimalFormat.format(Math.abs(diff))}`
+}
+
+export function formatShare(percent: number): string {
+  return `${percentShareFormat.format(percent)}%`
+}
+
+export function asKyivNoon(isoDay: string): Date {
+  return new Date(`${isoDay}T12:00:00+02:00`)
+}
+
+export function formatDayShort(isoDay: string): string {
+  return shortDayFormat.format(asKyivNoon(isoDay))
+}
+
+export function formatDayWithWeekday(isoDay: string): string {
+  return weekdayShortFormat.format(asKyivNoon(isoDay))
+}
+
+export function formatDayFull(isoDay: string): string {
+  return fullDayFormat.format(asKyivNoon(isoDay))
+}
+
+export function formatDayLong(isoDay: string): string {
+  return fullWeekdayDayFormat.format(asKyivNoon(isoDay))
+}
+
+export function formatPeriodCaption(from: string, to: string): string {
+  return from === to ? formatDayFull(from) : `${formatDayShort(from)} — ${formatDayFull(to)}`
+}
+
+export function formatHourLabel(hour: number): string {
+  return `${String(hour).padStart(2, '0')}:00`
+}

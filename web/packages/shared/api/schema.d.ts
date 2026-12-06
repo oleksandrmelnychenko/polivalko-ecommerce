@@ -1040,6 +1040,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/console/reports/sales": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Звіт продажів за день, сьогодні, вчора, тиждень або довільний період із порівнянням, розбивкою по днях/годинах, каналах, оплатах і топ товарах */
+        get: operations["ConsoleSalesReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/console/accounting/partners": {
         parameters: {
             query?: never;
@@ -8375,6 +8392,135 @@ export interface components {
             updatedBy: null | string;
             catalogVersion: string;
         };
+        SalesReportChannelDto: {
+            channel: string;
+            netRevenue: components["schemas"]["MoneyDto"];
+            grossRevenue: components["schemas"]["MoneyDto"];
+            refunds: components["schemas"]["MoneyDto"];
+            /** Format: int32 */
+            orders: number;
+            averageCheck: components["schemas"]["MoneyDto"];
+            /** Format: double */
+            sharePercent: number;
+            compareNetRevenue: null | components["schemas"]["MoneyDto"];
+            /** Format: int32 */
+            compareOrders: null | number;
+        };
+        SalesReportDayDto: {
+            /** Format: date */
+            date: string;
+            netRevenue: components["schemas"]["MoneyDto"];
+            grossRevenue: components["schemas"]["MoneyDto"];
+            refunds: components["schemas"]["MoneyDto"];
+            /** Format: int32 */
+            orders: number;
+            averageCheck: components["schemas"]["MoneyDto"];
+            /** Format: double */
+            itemsSold: number;
+            onlineRevenue: components["schemas"]["MoneyDto"];
+            posRevenue: components["schemas"]["MoneyDto"];
+            wholesaleRevenue: components["schemas"]["MoneyDto"];
+            /** Format: int32 */
+            onlineOrders: number;
+            /** Format: int32 */
+            posOrders: number;
+            /** Format: int32 */
+            wholesaleOrders: number;
+            /** Format: date */
+            compareDate: null | string;
+            compareNetRevenue: null | components["schemas"]["MoneyDto"];
+            /** Format: int32 */
+            compareOrders: null | number;
+            compareAverageCheck: null | components["schemas"]["MoneyDto"];
+        };
+        SalesReportDto: {
+            preset: string;
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            /** Format: int32 */
+            days: number;
+            compare: string;
+            /** Format: date */
+            compareFrom: null | string;
+            /** Format: date */
+            compareTo: null | string;
+            channel: string;
+            includesAccounting: boolean;
+            /** Format: date-time */
+            asOfUtc: string;
+            /** Format: int32 */
+            posLinkedPickupOrders: number;
+            posLinkedPickupRevenue: components["schemas"]["MoneyDto"];
+            current: components["schemas"]["SalesReportKpisDto"];
+            previous: null | components["schemas"]["SalesReportKpisDto"];
+            byDay: components["schemas"]["SalesReportDayDto"][];
+            byHour: components["schemas"]["SalesReportHourDto"][];
+            byChannel: components["schemas"]["SalesReportChannelDto"][];
+            byPaymentMethod: components["schemas"]["SalesReportPaymentMethodDto"][];
+            byOrderStatus: components["schemas"]["SalesReportOrderStatusDto"][];
+            topProducts: components["schemas"]["SalesReportTopProductDto"][];
+        };
+        SalesReportHourDto: {
+            /** Format: int32 */
+            hour: number;
+            netRevenue: components["schemas"]["MoneyDto"];
+            /** Format: int32 */
+            orders: number;
+            compareNetRevenue: null | components["schemas"]["MoneyDto"];
+            /** Format: int32 */
+            compareOrders: null | number;
+        };
+        SalesReportKpisDto: {
+            netRevenue: components["schemas"]["MoneyDto"];
+            grossRevenue: components["schemas"]["MoneyDto"];
+            refunds: components["schemas"]["MoneyDto"];
+            /** Format: int32 */
+            refundCount: number;
+            /** Format: int32 */
+            orders: number;
+            averageCheck: components["schemas"]["MoneyDto"];
+            /** Format: double */
+            itemsSold: number;
+            /** Format: int32 */
+            uniqueCustomers: number;
+            /** Format: int32 */
+            cancelledOrders: number;
+            discounts: components["schemas"]["MoneyDto"];
+        };
+        SalesReportOrderStatusDto: {
+            status: components["schemas"]["OrderStatus"];
+            /** Format: int32 */
+            orders: number;
+            revenue: components["schemas"]["MoneyDto"];
+            /** Format: int32 */
+            compareOrders: null | number;
+            compareRevenue: null | components["schemas"]["MoneyDto"];
+        };
+        SalesReportPaymentMethodDto: {
+            method: string;
+            amount: components["schemas"]["MoneyDto"];
+            /** Format: int32 */
+            orders: number;
+            /** Format: double */
+            sharePercent: number;
+            compareAmount: null | components["schemas"]["MoneyDto"];
+            /** Format: int32 */
+            compareOrders: null | number;
+        };
+        SalesReportTopProductDto: {
+            /** Format: uuid */
+            productId: string;
+            sku: string;
+            name: string;
+            /** Format: double */
+            quantity: number;
+            revenue: components["schemas"]["MoneyDto"];
+            /** Format: double */
+            compareQuantity: null | number;
+            compareRevenue: null | components["schemas"]["MoneyDto"];
+        };
         SandboxCompletionDto: {
             status: string;
             redirectUrl: string;
@@ -11840,6 +11986,60 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConsoleDashboardDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleSalesReport: {
+        parameters: {
+            query?: {
+                preset?: string;
+                date?: string;
+                from?: string;
+                to?: string;
+                compare?: string;
+                channel?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SalesReportDto"];
                 };
             };
             /** @description Bad Request */

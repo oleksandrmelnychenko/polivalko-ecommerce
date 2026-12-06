@@ -86,3 +86,20 @@ test('renames storefront customers to Покупці сайту and removes lega
   assert.equal(directNavkolo?.section.id, 'settings')
   assert.equal(directNavkolo?.item, null)
 })
+
+test('exposes sales reports tab under analytics section gated by Dashboard.View', () => {
+  const analytics = NAV_SECTIONS.find((s) => s.id === 'analytics')
+  assert.ok(analytics)
+  assert.deepEqual(
+    analytics.items.map((i) => i.id),
+    ['reports', 'business-analytics', 'product-analytics'],
+  )
+  const reports = analytics.items[0]
+  assert.equal(reports.label, 'Звіти')
+  assert.equal(reports.path, '/analytics/reports')
+  assert.equal(reports.permissionKey, 'Dashboard.View')
+
+  const active = findActive(NAV_SECTIONS, '/analytics/reports', '?preset=week')
+  assert.equal(active?.section.id, 'analytics')
+  assert.equal(active?.item?.id, 'reports')
+})

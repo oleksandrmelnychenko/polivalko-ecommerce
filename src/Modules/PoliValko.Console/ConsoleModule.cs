@@ -9,6 +9,7 @@ using PoliValko.Console.Features.Accounting;
 using PoliValko.Console.Features.Integration;
 using PoliValko.Console.Features.Media;
 using PoliValko.Console.Features.Pos;
+using PoliValko.Console.Features.Reports;
 using PoliValko.Console.Features.Search;
 using PoliValko.Console.Features.Settings;
 using PoliValko.Console.Features.Summary;
@@ -67,6 +68,15 @@ public static class ConsoleModule
             .MapGet(string.Empty, GetConsoleDashboard.HandleAsync)
             .WithName("ConsoleDashboard")
             .WithSummary("Виручка, замовлення, середній чек і покупці за 7, 30 чи 90 днів із порівнянням, динаміка по днях, топ товарів, залишки");
+        return console;
+    }
+
+    public static RouteGroupBuilder MapConsoleReportEndpoints(this RouteGroupBuilder console)
+    {
+        console.MapGroup("/reports").WithTags("Console").RequireStaff(PermissionKeys.DashboardView)
+            .MapGet("/sales", GetSalesReport.HandleAsync)
+            .WithName("ConsoleSalesReport")
+            .WithSummary("Звіт продажів за день, сьогодні, вчора, тиждень або довільний період із порівнянням, розбивкою по днях/годинах, каналах, оплатах і топ товарах");
         return console;
     }
 

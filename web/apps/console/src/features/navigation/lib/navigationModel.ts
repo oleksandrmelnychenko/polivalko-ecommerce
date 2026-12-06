@@ -26,6 +26,7 @@ import {
   IconPlugConnected,
   IconReceipt,
   IconReceiptRefund,
+  IconReportAnalytics,
   IconSeo,
   IconShieldLock,
   IconShoppingBag,
@@ -213,6 +214,7 @@ export const NAV_SECTIONS: readonly NavSection[] = [
     label: 'Аналітика',
     prefix: '/analytics',
     items: [
+      { id: 'reports', label: 'Звіти', path: '/analytics/reports', permissionKey: PermissionKeys.Dashboard.View, icon: IconReportAnalytics },
       { id: 'business-analytics', label: 'Бізнес-аналітика', path: '/analytics/business', permissionKey: PermissionKeys.Analytics.ViewProducts, icon: IconChartLine },
       { id: 'product-analytics', label: 'Аналітика товарів', path: '/analytics/products', permissionKey: PermissionKeys.Analytics.ViewProducts, icon: IconChartHistogram },
     ],

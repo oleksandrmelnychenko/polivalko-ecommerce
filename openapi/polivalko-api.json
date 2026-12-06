@@ -3082,6 +3082,104 @@
         }
       }
     },
+    "/api/v1/console/reports/sales": {
+      "get": {
+        "tags": [
+          "Console"
+        ],
+        "summary": "Звіт продажів за день, сьогодні, вчора, тиждень або довільний період із порівнянням, розбивкою по днях/годинах, каналах, оплатах і топ товарах",
+        "operationId": "ConsoleSalesReport",
+        "parameters": [
+          {
+            "name": "preset",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "compare",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "channel",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalesReportDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/console/accounting/partners": {
       "get": {
         "tags": [
@@ -33531,6 +33629,513 @@
           },
           "catalogVersion": {
             "type": "string"
+          }
+        }
+      },
+      "SalesReportChannelDto": {
+        "required": [
+          "channel",
+          "netRevenue",
+          "grossRevenue",
+          "refunds",
+          "orders",
+          "averageCheck",
+          "sharePercent",
+          "compareNetRevenue",
+          "compareOrders"
+        ],
+        "type": "object",
+        "properties": {
+          "channel": {
+            "type": "string"
+          },
+          "netRevenue": {
+            "$ref": "#/components/schemas/MoneyDto"
+          },
+          "grossRevenue": {
+            "$ref": "#/components/schemas/MoneyDto"
+          },
+          "refunds": {
+            "$ref": "#/components/schemas/MoneyDto"
+          },
+          "orders": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "averageCheck": {
+            "$ref": "#/components/schemas/MoneyDto"
+          },
+          "sharePercent": {
+            "type": "number",
+            "format": "double"
+          },
+          "compareNetRevenue": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MoneyDto"
+              }
+            ]
+          },
+          "compareOrders": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "SalesReportDayDto": {
+        "required": [
+          "date",
+          "netRevenue",
+          "grossRevenue",
+          "refunds",
+          "orders",
+          "averageCheck",
+          "itemsSold",
+          "onlineRevenue",
+          "posRevenue",
+          "wholesaleRevenue",
+          "onlineOrders",
+          "posOrders",
+          "wholesaleOrders",
+          "compareDate",
+          "compareNetRevenue",
+          "compareOrders",
+          "compareAverageCheck"
+        ],
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "netRevenue": {
+            "$ref": "#/components/schemas/MoneyDto"
+          },
+          "grossRevenue": {
+            "$ref": "#/components/schemas/MoneyDto"
+          },
+          "refunds": {
+            "$ref": "#/components/schemas/MoneyDto"
+          },
+          "orders": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "averageCheck": {
+            "$ref": "#/components/schemas/MoneyDto"
+          },
+          "itemsSold": {
+            "type": "number",
+            "format": "double"
+          },
+          "onlineRevenue": {
+            "$ref": "#/components/schemas/MoneyDto"
+          },
+          "posRevenue": {
+            "$ref": "#/components/schemas/MoneyDto"
+          },
+          "wholesaleRevenue": {
+            "$ref": "#/components/schemas/MoneyDto"
+          },
+          "onlineOrders": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "posOrders": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "wholesaleOrders": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "compareDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "compareNetRevenue": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MoneyDto"
+              }
+            ]
+          },
+          "compareOrders": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "compareAverageCheck": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MoneyDto"
+              }
+            ]
+          }
+        }
+      },
+      "SalesReportDto": {
+        "required": [
+          "preset",
+          "from",
+          "to",
+          "days",
+          "compare",
+          "compareFrom",
+          "compareTo",
+          "channel",
+          "includesAccounting",
+          "asOfUtc",
+          "posLinkedPickupOrders",
+          "posLinkedPickupRevenue",
+          "current",
+          "previous",
+          "byDay",
+          "byHour",
+          "byChannel",
+          "byPaymentMethod",
+          "byOrderStatus",
+          "topProducts"
+        ],
+        "type": "object",
+        "properties": {
+          "preset": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "days": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "compare": {
+            "type": "string"
+          },
+          "compareFrom": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "compareTo": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "includesAccounting": {
+            "type": "boolean"
+          },
+          "asOfUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "posLinkedPickupOrders": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "posLinkedPickupRevenue": {
+            "$ref": "#/components/schemas/MoneyDto"
+          },
+          "current": {
+            "$ref": "#/components/schemas/SalesReportKpisDto"
+          },
+          "previous": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SalesReportKpisDto"
+              }
+            ]
+          },
+          "byDay": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SalesReportDayDto"
+            }
+          },
+          "byHour": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SalesReportHourDto"
+            }
+          },
+          "byChannel": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SalesReportChannelDto"
+            }
+          },
+          "byPaymentMethod": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SalesReportPaymentMethodDto"
+            }
+          },
+          "byOrderStatus": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SalesReportOrderStatusDto"
+            }
+          },
+          "topProducts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SalesReportTopProductDto"
+            }
+          }
+        }
+      },
+      "SalesReportHourDto": {
+        "required": [
+          "hour",
+          "netRevenue",
+          "orders",
+          "compareNetRevenue",
+          "compareOrders"
+        ],
+        "type": "object",
+        "properties": {
+          "hour": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "netRevenue": {
+            "$ref": "#/components/schemas/MoneyDto"
+          },
+          "orders": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "compareNetRevenue": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MoneyDto"
+              }
+            ]
+          },
+          "compareOrders": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "SalesReportKpisDto": {
+        "required": [
+          "netRevenue",
+          "grossRevenue",
+          "refunds",
+          "refundCount",
+          "orders",
+          "averageCheck",
+          "itemsSold",
+          "uniqueCustomers",
+          "cancelledOrders",
+          "discounts"
+        ],
+        "type": "object",
+        "properties": {
+          "netRevenue": {
+            "$ref": "#/components/schemas/MoneyDto"
+          },
+          "grossRevenue": {
+            "$ref": "#/components/schemas/MoneyDto"
+          },
+          "refunds": {
+            "$ref": "#/components/schemas/MoneyDto"
+          },
+          "refundCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "orders": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "averageCheck": {
+            "$ref": "#/components/schemas/MoneyDto"
+          },
+          "itemsSold": {
+            "type": "number",
+            "format": "double"
+          },
+          "uniqueCustomers": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "cancelledOrders": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "discounts": {
+            "$ref": "#/components/schemas/MoneyDto"
+          }
+        }
+      },
+      "SalesReportOrderStatusDto": {
+        "required": [
+          "status",
+          "orders",
+          "revenue",
+          "compareOrders",
+          "compareRevenue"
+        ],
+        "type": "object",
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/OrderStatus"
+          },
+          "orders": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "revenue": {
+            "$ref": "#/components/schemas/MoneyDto"
+          },
+          "compareOrders": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "compareRevenue": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MoneyDto"
+              }
+            ]
+          }
+        }
+      },
+      "SalesReportPaymentMethodDto": {
+        "required": [
+          "method",
+          "amount",
+          "orders",
+          "sharePercent",
+          "compareAmount",
+          "compareOrders"
+        ],
+        "type": "object",
+        "properties": {
+          "method": {
+            "type": "string"
+          },
+          "amount": {
+            "$ref": "#/components/schemas/MoneyDto"
+          },
+          "orders": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "sharePercent": {
+            "type": "number",
+            "format": "double"
+          },
+          "compareAmount": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MoneyDto"
+              }
+            ]
+          },
+          "compareOrders": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "SalesReportTopProductDto": {
+        "required": [
+          "productId",
+          "sku",
+          "name",
+          "quantity",
+          "revenue",
+          "compareQuantity",
+          "compareRevenue"
+        ],
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number",
+            "format": "double"
+          },
+          "revenue": {
+            "$ref": "#/components/schemas/MoneyDto"
+          },
+          "compareQuantity": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "compareRevenue": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MoneyDto"
+              }
+            ]
           }
         }
       },

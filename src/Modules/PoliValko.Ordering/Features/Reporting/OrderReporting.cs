@@ -36,6 +36,89 @@ internal sealed class OrderReporting(PoliValkoDbContext db) : IOrderReporting
         return rows.Select(r => new RefundPeriodRow(r.CompletedAt!.Value, r.Amount)).ToList();
     }
 
+    public async Task<OrderReportData> GetReportDataAsync(DateTimeOffset from, DateTimeOffset to, CancellationToken ct)
+    {
+        var orders = await db.Set<Order>().AsNoTracking()
+            .Where(o => o.CreatedAt >= from && o.CreatedAt < to)
+            .Select(o => new OrderReportRow(
+                o.Id,
+                o.CreatedAt,
+                o.Status,
+                o.PaymentMethod,
+                o.CustomerPhone,
+                o.Total,
+                o.Items.Sum(i => (decimal?)i.Quantity) ?? 0m,
+                o.Status == OrderStatus.Cancelled
+                    && o.History.Any(h => h.To == OrderStatus.Paid)
+                    && o.Refunds.Any(r => r.Status == RefundStatus.Succeeded)))
+            .ToListAsync(ct);
+
+        var items = await db.Set<Order>().AsNoTracking()
+            .Where(o => o.CreatedAt >= from && o.CreatedAt < to
+                && (ProductSalesSource.SoldStatuses.Contains(o.Status)
+                    || (o.Status == OrderStatus.Cancelled
+                        && o.History.Any(h => h.To == OrderStatus.Paid)
+                        && o.Refunds.Any(r => r.Status == RefundStatus.Succeeded && r.Lines.Any()))))
+            .SelectMany(o => o.Items.Select(i => new OrderReportItemRow(
+                o.Id,
+                i.ProductId,
+                i.Sku,
+                i.Name,
+                i.Quantity,
+                i.LineTotal)))
+            .ToListAsync(ct);
+
+        var refundRows = await db.Set<Order>().AsNoTracking()
+            .Where(o => ProductSalesSource.SoldStatuses.Contains(o.Status)
+                || (o.Status == OrderStatus.Cancelled && o.History.Any(h => h.To == OrderStatus.Paid)))
+            .SelectMany(o => o.Refunds.Select(r => new
+            {
+                r.Id,
+                r.OrderId,
+                r.Status,
+                r.CompletedAt,
+                r.Amount,
+                OrderPaymentMethod = o.PaymentMethod,
+            }))
+            .Where(r => r.Status == RefundStatus.Succeeded && r.CompletedAt >= from && r.CompletedAt < to)
+            .ToListAsync(ct);
+
+        var refundIds = refundRows.Select(r => r.Id).ToList();
+        Dictionary<Guid, List<OrderReportRefundLineRow>> linesByRefund = [];
+        if (refundIds.Count > 0)
+        {
+            var rawLines = await db.Set<OrderRefundLine>().AsNoTracking()
+                .Where(l => refundIds.Contains(l.RefundId))
+                .Join(
+                    db.Set<OrderItem>().AsNoTracking(),
+                    l => l.OrderItemId,
+                    i => i.Id,
+                    (l, i) => new { l.RefundId, i.ProductId, i.Sku, i.Name, l.Quantity, l.Amount })
+                .ToListAsync(ct);
+
+            foreach (var line in rawLines)
+            {
+                if (!linesByRefund.TryGetValue(line.RefundId, out var list))
+                {
+                    linesByRefund[line.RefundId] = list = [];
+                }
+
+                list.Add(new OrderReportRefundLineRow(line.ProductId, line.Sku, line.Name, line.Quantity, line.Amount));
+            }
+        }
+
+        var refunds = refundRows
+            .Select(r => new OrderReportRefundRow(
+                r.OrderId,
+                r.CompletedAt!.Value,
+                r.Amount,
+                r.OrderPaymentMethod,
+                linesByRefund.TryGetValue(r.Id, out var list) ? list : []))
+            .ToList();
+
+        return new OrderReportData(orders, items, refunds);
+    }
+
     public async Task<IReadOnlyList<ProductSalesRow>> TopProductsAsync(DateTimeOffset from, DateTimeOffset to, int take, CancellationToken ct)
     {
         var eligibleOrders = db.Set<Order>().AsNoTracking()

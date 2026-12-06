@@ -17,13 +17,14 @@ type Props = {
   format: (value: number) => string
   variant: 'bars' | 'forecast'
   baseline?: number
+  previousLabel?: string
 }
 
 const HEIGHT = 215
 const PAD = { left: 52, right: 16, top: 15, bottom: 28 }
 const compact = new Intl.NumberFormat('uk-UA', { notation: 'compact', maximumFractionDigits: 1 })
 
-export function AnalyticsChart({ label, points, format, variant, baseline }: Props) {
+export function AnalyticsChart({ label, points, format, variant, baseline, previousLabel = 'Рік тому' }: Props) {
   const [element, setElement] = useState<HTMLDivElement | null>(null)
   const [active, setActive] = useState<number | null>(null)
   const width = useElementClientWidth(element)
@@ -77,7 +78,7 @@ export function AnalyticsChart({ label, points, format, variant, baseline }: Pro
       <div className="pa-chart-readout" aria-live="polite">
         {point ? (
           <><span>{point.label}</span><strong>{point.value === null ? 'Даних немає' : format(point.value)}</strong>
-            {paired && <span>Рік тому · {point.previous == null ? '—' : format(point.previous)}</span>}
+            {paired && <span>{previousLabel} · {point.previous == null ? '—' : format(point.previous)}</span>}
             {point.low !== undefined && point.high !== undefined ? <span>{format(point.low)} – {format(point.high)}</span> : null}</>
         ) : null}
       </div>
@@ -137,7 +138,7 @@ export function AnalyticsChart({ label, points, format, variant, baseline }: Pro
         <summary>Значення в таблиці</summary>
         <div className="pa-table-scroll">
           <table className="pa-table">
-            <thead><tr><th scope="col">Період</th><th scope="col">Значення</th>{paired && <th scope="col">Рік тому</th>}{variant === 'forecast' ? <th scope="col">Діапазон</th> : null}</tr></thead>
+            <thead><tr><th scope="col">Період</th><th scope="col">Значення</th>{paired && <th scope="col">{previousLabel}</th>}{variant === 'forecast' ? <th scope="col">Діапазон</th> : null}</tr></thead>
             <tbody>
               {points.map((item) => (
                 <tr key={item.label}>
