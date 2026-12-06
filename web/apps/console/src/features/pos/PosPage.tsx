@@ -1342,7 +1342,6 @@ export function PosPage() {
     <>
       <PageHeader
         title="Каса (POS)"
-        heading="Каса (POS)"
         actions={
           context && context.stores.length > 0 ? (
             <Group gap="xs">

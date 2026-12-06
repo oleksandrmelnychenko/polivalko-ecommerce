@@ -44,7 +44,12 @@ public sealed record CreateMoneyAccountRequest(
     DateOnly OpeningDay,
     Guid? Id = null);
 
-public sealed record UpdateMoneyAccountRequest(string Title, string? Iban, bool IsArchived);
+public sealed record UpdateMoneyAccountRequest(
+    string Title,
+    string? Iban,
+    bool IsArchived,
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] decimal? OpeningBalance = null,
+    DateOnly? OpeningDay = null);
 public sealed record UnallocatedMoneyRow(Guid Id, DateOnly Day, string Kind, string Document, string? AccountTitle, string Reference, decimal Amount, string? AccountKind, Guid? OrgId, Guid? OrderId);
 public sealed record AllocateMoneyRequest(Guid AccountId);
 public sealed record UnallocatedMoneyTotals(int Count, decimal Incoming, decimal Outgoing);
@@ -310,6 +315,10 @@ internal static class MoneyAccounts
         var iban = string.IsNullOrWhiteSpace(request.Iban) ? null : request.Iban.Trim().Replace(" ", "").ToUpperInvariant();
         if (title.Length is 0 or > 150 || (iban is { Length: > 40 }))
             return Results.BadRequest(new { title = "Вкажіть назву (до 150 символів) і коректний IBAN (до 40 символів)." });
+        if (request.OpeningBalance is { } ob && decimal.Round(ob, 2) != ob)
+            return Results.BadRequest(new { title = "Початковий залишок має бути з точністю до копійки." });
+        if (request.OpeningDay is { } od && od == default)
+            return Results.BadRequest(new { title = "Вкажіть коректну дату початкового залишку." });
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var current = await LoadAccountAsync(db, id, forUpdate: true, ct);
@@ -325,14 +334,27 @@ internal static class MoneyAccounts
             if (duplicate) return Conflict("У цієї організації вже є активна каса або рахунок із такою назвою.");
         }
 
+        if (request.OpeningDay is { } newOpeningDay && newOpeningDay != current.OpeningDay)
+        {
+            var earliestTxDay = await db.Database.SqlQuery<DateOnly?>($"""
+                SELECT min(day) AS "Value" FROM accounting.money_transactions WHERE account_id={id}
+                """).SingleAsync(ct);
+            if (earliestTxDay is { } firstDay && newOpeningDay > firstDay)
+                return Conflict($"Дата початкового залишку не може бути пізнішою за першу операцію по рахунку ({firstDay:yyyy-MM-dd}).");
+        }
+
         await db.Database.ExecuteSqlAsync($"""
             UPDATE accounting.money_accounts
-            SET title={title}, iban={iban}, is_archived={request.IsArchived}
+            SET title={title},
+                iban={iban},
+                is_archived={request.IsArchived},
+                opening_balance=coalesce({request.OpeningBalance}, opening_balance),
+                opening_day=coalesce({request.OpeningDay}, opening_day)
             WHERE id={id}
             """, ct);
 
         audit.Record("accounting.money_account_updated", "MoneyAccount", id.ToString(),
-            new { title, iban, request.IsArchived });
+            new { title, iban, request.IsArchived, request.OpeningBalance, request.OpeningDay });
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
 

@@ -588,6 +588,17 @@ public sealed class AccountingRegisterTests(ApiFactory api)
         bank.Balance.ShouldBe("1000.00");
         cash.Balance.ShouldBe("500.00");
 
+        // 1b. Updating opening balance and opening day works before transactions exist.
+        var editedCash = await (await admin.PutAsJsonAsync(Root + "/accounts/" + cash.Id,
+            new UpdateMoneyAccountRequest(cash.Title, null, false, 600.00m, day.AddDays(-1)), Ct))
+            .ReadAsync<MoneyAccountRow>();
+        editedCash.OpeningBalance.ShouldBe("600.00");
+        editedCash.OpeningDay.ShouldBe(day.AddDays(-1));
+        editedCash.Balance.ShouldBe("600.00");
+        await (await admin.PutAsJsonAsync(Root + "/accounts/" + cash.Id,
+            new UpdateMoneyAccountRequest(cash.Title, null, false, 500.00m, day), Ct))
+            .ReadAsync<MoneyAccountRow>();
+
         // 2. Manual expense from cashbox (-150.00) and transfer cash -> bank (200.00).
         var expenseId = Guid.NewGuid();
         (await admin.PostAsJsonAsync(Root + "/money-transactions",
@@ -608,6 +619,11 @@ public sealed class AccountingRegisterTests(ApiFactory api)
         var accountsAfterOps = await admin.ReadAsync<List<MoneyAccountRow>>(Root + "/accounts?org=" + orgId);
         accountsAfterOps.Single(a => a.Id == bank.Id).Balance.ShouldBe("1200.00");
         accountsAfterOps.Single(a => a.Id == cash.Id).Balance.ShouldBe("150.00");
+
+        // Opening day cannot be moved past an existing transaction (409).
+        (await admin.PutAsJsonAsync(Root + "/accounts/" + cash.Id,
+            new UpdateMoneyAccountRequest(cash.Title, null, false, 500.00m, day.AddDays(2)), Ct))
+            .StatusCode.ShouldBe(HttpStatusCode.Conflict);
 
         // 3. Post incoming invoice (300.00) and outgoing invoice (450.00) for the same partner & org.
         var inDraft = new NewDraft(Guid.NewGuid(), partner.Id, "in", "IN-M-" + suffix, day.AddDays(1), org.Id, store.Id, [new(prod.Id, 10m, 30m)]);

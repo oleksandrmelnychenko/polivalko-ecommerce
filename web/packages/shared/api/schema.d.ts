@@ -9223,6 +9223,10 @@ export interface components {
             title: string;
             iban: null | string;
             isArchived: boolean;
+            /** Format: double */
+            openingBalance?: null | number | string;
+            /** Format: date */
+            openingDay?: null | string;
         };
         UpdateOrderItemsRequest: {
             items: null | components["schemas"]["CartLineRequest"][];

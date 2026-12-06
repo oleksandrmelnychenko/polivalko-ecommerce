@@ -227,9 +227,25 @@ export function MoneyAccountsPage() {
         }
       />
 
-      <TextInput type="date" label="Залишки на кінець дня" w={210} value={balanceDay}
-        onChange={(e) => updateFilter('asOf', e.currentTarget.value)} />
-      <div className="work-queues" role="region" aria-label="Залишки грошових коштів">
+      <Group gap="xs" align="center" wrap="wrap" className="money-asof-bar">
+        <Text size="xs" fw={500} c="dimmed">Залишки станом на дату:</Text>
+        <TextInput
+          type="date"
+          size="xs"
+          aria-label="Залишки на кінець дня"
+          w={165}
+          value={balanceDay}
+          onChange={(e) => updateFilter('asOf', e.currentTarget.value)}
+        />
+        {balanceDay ? (
+          <Button size="compact-xs" variant="subtle" onClick={() => updateFilter('asOf', '')}>
+            Поточні залишки
+          </Button>
+        ) : (
+          <Text size="xs" c="dimmed">Показано на сьогодні</Text>
+        )}
+      </Group>
+      <div className="work-queues" data-cols={hasInTransit ? 4 : 3} role="region" aria-label="Залишки грошових коштів">
         <div className="metric-tile">
           <MetricLabel icon={IconBuildingBank}>На банківських рахунках</MetricLabel>
           <strong>{balanceText(bankTotal)}</strong>
@@ -250,7 +266,7 @@ export function MoneyAccountsPage() {
         </div>
       </div>
 
-      <section className="ledger-card">
+      <section className="ledger-card money-accounts-card">
         <header className="ledger-card-head">
           <h2>
             <MetricLabel icon={IconBuildingBank}>{showArchived ? 'Каси та рахунки' : 'Активні каси та рахунки'}</MetricLabel>
@@ -267,10 +283,24 @@ export function MoneyAccountsPage() {
         ) : displayedAccounts.length === 0 ? (
           <PageState
             kind="empty"
-            title={accounts.length ? 'Активних кас і рахунків немає' : 'Ще не створено жодної каси чи банківського рахунку'}
-            description="Додайте основну касу або рахунок ФОП, щоб оплати накладних і замовлень автоматично змінювали баланс коштів."
+            title={
+              balanceDay
+                ? `На ${balanceDay} ще не було відкритих кас або рахунків`
+                : accounts.length
+                  ? 'Активних кас і рахунків немає'
+                  : 'Ще не створено жодної каси чи банківського рахунку'
+            }
+            description={
+              balanceDay
+                ? 'Усі каси й рахунки мають пізнішу дату початкового залишку. Скиньте дату, щоб повернутися до поточних залишків.'
+                : 'Додайте основну касу або рахунок ФОП, щоб оплати накладних і замовлень автоматично змінювали баланс коштів.'
+            }
             action={
-              canEdit ? (
+              balanceDay ? (
+                <Button variant="default" onClick={() => updateFilter('asOf', '')}>
+                  Показати поточні залишки
+                </Button>
+              ) : canEdit ? (
                 <Button leftSection={<IconPlus size={15} />} onClick={() => setCreatingAccount(true)}>
                   Додати касу / рахунок
                 </Button>
@@ -320,7 +350,7 @@ export function MoneyAccountsPage() {
 
       <UnallocatedMoney accounts={activeAccounts} onAllocated={reloadAll} />
 
-      <section className="ledger-card">
+      <section className="ledger-card money-tx-card">
         <header className="ledger-card-head">
           <h2>
             <MetricLabel icon={IconArrowUpRight}>Журнал руху коштів</MetricLabel>
@@ -534,7 +564,7 @@ function AccountEditorModal({ initial, close, saved }: { initial?: MoneyAccountR
     setError('')
     try {
       const result = initial
-        ? await save('accounts/' + initial.id, { title, iban: kind === 'bank' ? iban || null : null, isArchived }, 'PUT')
+        ? await save('accounts/' + initial.id, { title, iban: kind === 'bank' ? iban || null : null, isArchived, openingBalance, openingDay }, 'PUT')
         : await save('accounts', { orgId: effectiveOrg, title, kind, iban: kind === 'bank' ? iban || null : null, openingBalance, openingDay }, 'POST')
       if (!result.response.ok) {
         setError(problemMessage(result.error, 'Не вдалося зберегти рахунок або касу.'))
@@ -599,24 +629,27 @@ function AccountEditorModal({ initial, close, saved }: { initial?: MoneyAccountR
               onChange={(e) => setIban(e.currentTarget.value)}
             />
           )}
-          {!initial && (
-            <Group grow>
-              <TextInput
-                label="Початковий залишок, грн"
-                type="number"
-                step="0.01"
-                required
-                value={openingBalance}
-                onChange={(e) => setOpeningBalance(e.currentTarget.value)}
-              />
-              <TextInput
-                label="Дата початкового залишку"
-                type="date"
-                required
-                value={openingDay}
-                onChange={(e) => setOpeningDay(e.currentTarget.value)}
-              />
-            </Group>
+          <Group grow>
+            <TextInput
+              label="Початковий залишок, грн"
+              type="number"
+              step="0.01"
+              required
+              value={openingBalance}
+              onChange={(e) => setOpeningBalance(e.currentTarget.value)}
+            />
+            <TextInput
+              label="Дата початкового залишку"
+              type="date"
+              required
+              value={openingDay}
+              onChange={(e) => setOpeningDay(e.currentTarget.value)}
+            />
+          </Group>
+          {initial && initial.transactionCount > 0 && (
+            <Text size="xs" c="dimmed">
+              По рахунку вже є операції ({initial.transactionCount}) — дату початкового залишку не можна перенести пізніше за першу операцію.
+            </Text>
           )}
           {initial && (
             <Switch
@@ -662,7 +695,7 @@ function ManualTxModal({ accounts, close, saved }: { accounts: MoneyAccountRow[]
     setBusy(true)
     setError('')
     try {
-      const effectiveCategory = kind === 'expense' ? selectedCat?.title ?? null : category.trim() || null
+      const effectiveCategory = kind === 'expense' && canViewExpenses ? selectedCat?.title ?? null : category.trim() || null
       const effectiveRef = reference.trim() || (kind === 'expense' ? effectiveCategory ?? '' : '')
       const result = await save('money-transactions', {
         id,
@@ -671,7 +704,7 @@ function ManualTxModal({ accounts, close, saved }: { accounts: MoneyAccountRow[]
         kind,
         amount,
         category: effectiveCategory,
-        expenseCategoryId: kind === 'expense' ? expenseCategoryId : null,
+        expenseCategoryId: kind === 'expense' && canViewExpenses ? expenseCategoryId : null,
         reference: effectiveRef,
         note: note.trim() || null,
       })
@@ -700,7 +733,7 @@ function ManualTxModal({ accounts, close, saved }: { accounts: MoneyAccountRow[]
               { value: 'income', label: 'Внесення (+)' },
             ]}
           />
-          {kind === 'expense' ? (
+          {kind === 'expense' && canViewExpenses ? (
             <Select
               label="Стаття витрат"
               placeholder="Оберіть статтю з конструктора"
@@ -722,7 +755,7 @@ function ManualTxModal({ accounts, close, saved }: { accounts: MoneyAccountRow[]
           ) : (
             <TextInput
               label="Категорія (необов’язково)"
-              placeholder="Внесення власника, повернення авансу…"
+              placeholder={kind === 'expense' ? 'Оренда, доставка, витратні матеріали…' : 'Внесення власника, повернення авансу…'}
               maxLength={80}
               value={category}
               onChange={(e) => setCategory(e.currentTarget.value)}
@@ -785,7 +818,11 @@ function ManualTxModal({ accounts, close, saved }: { accounts: MoneyAccountRow[]
 function TransferModal({ accounts, close, saved }: { accounts: MoneyAccountRow[]; close: () => void; saved: () => void }) {
   const [id] = useState(() => crypto.randomUUID())
   const [fromAccountId, setFrom] = useState<string | null>(accounts[0]?.id ?? null)
-  const [toAccountId, setTo] = useState<string | null>(accounts[1]?.id ?? null)
+  const [toAccountId, setTo] = useState<string | null>(() => {
+    const first = accounts[0]
+    if (!first) return null
+    return accounts.find((a) => a.orgId === first.orgId && a.currency === first.currency && a.id !== first.id)?.id ?? null
+  })
   const [day, setDay] = useState(todayKyiv)
   const [amount, setAmount] = useState('')
   const [reference, setReference] = useState('Інкасація / переказ між рахунками')
@@ -835,9 +872,13 @@ function TransferModal({ accounts, close, saved }: { accounts: MoneyAccountRow[]
             required
             searchable
             value={fromAccountId}
-            onChange={(id) => {
-              setFrom(id)
-              setTo(null)
+            onChange={(nextFromId) => {
+              setFrom(nextFromId)
+              const nextFrom = accounts.find((a) => a.id === nextFromId)
+              const nextDestinations = nextFrom
+                ? accounts.filter((a) => a.orgId === nextFrom.orgId && a.currency === nextFrom.currency && a.id !== nextFrom.id)
+                : []
+              setTo(nextDestinations.length === 1 ? nextDestinations[0].id : null)
             }}
             data={accounts.map((a) => ({ value: a.id, label: `${a.title} · ${a.organization} · ${money(a.balance, a.currency)}` }))}
           />

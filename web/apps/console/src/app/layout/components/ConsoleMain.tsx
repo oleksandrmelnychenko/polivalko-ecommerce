@@ -11,11 +11,12 @@ export function ConsoleMain({ children, dashboard }: PropsWithChildren<{ dashboa
   const productDialog = useMatch('/catalog/products/:id')
   const catalogImport = useMatch('/catalog/import')
   const isCatalogList = activeSection?.id === 'catalog' && Boolean((matchesItem && activeItem) || productDialog || catalogImport)
+  const isPosPage = Boolean(useMatch('/sales/pos'))
   const siteWorkspace = Boolean(useMatch('/site/*'))
   const pageEditor = useMatch('/site/pages/:slug')
   const settingsWorkspace = useMatch('/settings/*')
   const hasTabHeading = activeSectionItems.length > 1 && Boolean(matchesItem) && (activeSection?.id === 'settings' || activeSection?.id === 'system')
-  const compactHeader = hasTabHeading || isCatalogList || activeSection?.id === 'partners' || (siteWorkspace && !pageEditor)
+  const compactHeader = hasTabHeading || isCatalogList || isPosPage || activeSection?.id === 'partners' || (siteWorkspace && !pageEditor)
   return (
     <AppShell.Main id="main" data-section={activeSection?.id} data-site-workspace={siteWorkspace || Boolean(settingsWorkspace) || undefined}>
       <div className="console-content">
