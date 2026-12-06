@@ -202,12 +202,12 @@ export function InvoiceActions({
     try {
       const result = await save(operationUrl + '/unpost')
       if (!result.response.ok) {
-        setError(problemMessage(result.error, 'Не вдалося сторнувати проведення.'))
+        setError(problemMessage(result.error, 'Не вдалося скасувати проведення.'))
         reloadOperations()
         if (result.response.status === 409) refresh()
         return
       }
-      notifySuccess('Проведення сторновано.')
+      notifySuccess('Проведення скасовано.')
       setAction(null)
       onDialogChange(false)
       reloadOperations()
@@ -227,15 +227,15 @@ export function InvoiceActions({
       if (!result.response.ok) {
         if (result.response.status === 404) {
           openReversePayment(null)
-          setError('Цю оплату вже сторновано. Перевірте поточний залишок за документом.')
+          setError('Цю оплату вже скасовано. Перевірте поточний залишок за документом.')
           refresh()
         } else {
-          setError(problemMessage(result.error, 'Не вдалося сторнувати оплату.'))
+          setError(problemMessage(result.error, 'Не вдалося скасувати оплату.'))
         }
         query.reload()
         return
       }
-      notifySuccess('Оплату сторновано.')
+      notifySuccess('Оплату скасовано.')
       openReversePayment(null)
       query.reload()
       refresh()
@@ -267,7 +267,7 @@ export function InvoiceActions({
     <Text size="sm">Причина повернення · {recovery.data.reason}</Text>
     <Text size="sm" c="dimmed">Чернетку створив(ла) {recovery.data.createdBy} · {auditDate(recovery.data.createdAt)}</Text>
     {recovery.data.postedAt && <Text size="sm" c="dimmed">Проведення · {recovery.data.postedBy} · {auditDate(recovery.data.postedAt)}</Text>}
-    {recovery.data.cancelledAt && <Text size="sm" c="dimmed">Сторно · {recovery.data.cancelledBy} · {auditDate(recovery.data.cancelledAt)}</Text>}
+    {recovery.data.cancelledAt && <Text size="sm" c="dimmed">Скасування · {recovery.data.cancelledBy} · {auditDate(recovery.data.cancelledAt)}</Text>}
   </div>
   const canCopyOutgoing = !purchase && !isReturn && !supplier && canEditAccounting && Boolean(doc.partnerId) && lines.some((l) => Boolean(l.productRef))
   const copyTemplate = canCopyOutgoing && doc.partnerId ? {
@@ -290,7 +290,7 @@ export function InvoiceActions({
         {supplierContext}
         <Group justify="space-between" wrap="wrap">
           <Text c="dimmed">
-            {state.offerReservation ? 'Чернетку скасовано після зняття резерву клієнта.' : 'Документ сторновано (скасовано).'}
+            {state.offerReservation ? 'Чернетку скасовано після зняття резерву клієнта.' : 'Документ скасовано.'}
           </Text>
           {canCopyOutgoing && (
             <Button variant="default" size="xs" leftSection={<IconCopy size={14} />} onClick={() => setAction('copy')}>
@@ -310,9 +310,9 @@ export function InvoiceActions({
             }}
           />
         )}
-        {((action && action !== 'copy') || reversingPayment) && <Modal opened onClose={close} title="Документ уже сторновано">
+        {((action && action !== 'copy') || reversingPayment) && <Modal opened onClose={close} title="Документ уже скасовано">
           <Stack>
-            <Alert color="orange">Облікову дію не виконано. Проведення документа вже сторновано.</Alert>
+            <Alert color="orange">Облікову дію не виконано. Проведення документа вже скасовано.</Alert>
             <Button variant="default" onClick={close}>Закрити</Button>
           </Stack>
         </Modal>}
@@ -375,7 +375,7 @@ export function InvoiceActions({
           )}
           {posted && can(PermissionKeys.Accounting.Post) && (
             <Button variant="light" color="orange" leftSection={<IconRotateClockwise size={15} />} onClick={() => setAction('unpost')}>
-              Сторнувати проведення
+              Скасувати проведення
             </Button>
           )}
           {posted && Number(state.due) > 0 && can(PermissionKeys.Accounting.Pay) && (
@@ -443,7 +443,7 @@ export function InvoiceActions({
                     leftSection={<IconRotateClockwise size={13} />}
                     onClick={() => openReversePayment(p)}
                   >
-                    Сторнувати
+                    Скасувати
                   </Button>
                 </Table.Td>
               )}
@@ -615,24 +615,24 @@ export function InvoiceActions({
           </Group>
         </Stack>
       </Modal>
-      <Modal opened={action === 'unpost'} onClose={close} title="Сторнувати проведення?" size="md">
+      <Modal opened={action === 'unpost'} onClose={close} title="Скасувати проведення?" size="md">
         <Stack>
           <Text size="sm">
             Проведення документа № {doc.number || doc.sourceId} буде скасовано, а складські залишки — відкочені на протилежну кількість.
           </Text>
           {Boolean(state.pairedDropshipCount && state.pairedDropshipCount > 0) && (
             <Alert color="blue" variant="light">
-              Разом із видатковою автоматично сторнуються пов’язані дропшипінгові прибуткові ({state.pairedDropshipCount} шт.) та відновляться залишки у прайсах постачальників.
+              Разом із видатковою автоматично скасуються пов’язані дропшипінгові прибуткові ({state.pairedDropshipCount} шт.) та відновляться залишки у прайсах постачальників.
             </Alert>
           )}
           {state.pairedDropshipOutgoingNumber && (
             <Alert color="orange">
-              Цю прибуткову створено в парі з дропшипінговою видатковою № {state.pairedDropshipOutgoingNumber}. Сторнуйте видаткову накладну — парна прибуткова сторнується автоматично.
+              Цю прибуткову створено в парі з дропшипінговою видатковою № {state.pairedDropshipOutgoingNumber}. Скасуйте проведення видаткової накладної — парна прибуткова скасується автоматично.
             </Alert>
           )}
           {state.hasPostedCustomerReturns && (
             <Alert color="orange">
-              За цією накладною є проведені повернення від покупця. Спочатку сторнуйте їх.
+              За цією накладною є проведені повернення від покупця. Спочатку скасуйте їх проведення.
             </Alert>
           )}
           {state.linkedOrderNumber && (
@@ -642,20 +642,20 @@ export function InvoiceActions({
           )}
           {state.hasFiscalReceipt && !state.linkedOrderNumber && (
             <Alert color="orange">
-              За цим продажем видано фіскальний чек Checkbox. Якщо клієнт повертає товар, оформіть фіскальне повернення в розділі «Каса» замість сторнування документа.
+              За цим продажем видано фіскальний чек Checkbox. Якщо клієнт повертає товар, оформіть фіскальне повернення в розділі «Каса» замість скасування проведення документа.
             </Alert>
           )}
           {hasSettlements && (
             <Alert color="orange">
-              У документа є зареєстровані оплати або взаємозаліки. Спочатку сторнуйте їх, інакше документ не можна буде розпровести.
+              У документа є зареєстровані оплати або взаємозаліки. Спочатку скасуйте їх, інакше документ не можна буде розпровести.
             </Alert>
           )}
-          {hasPostedReturns && <Alert color="orange">Спочатку сторнуйте проведені повернення постачальнику за цією поставкою.</Alert>}
-          {supplier && autoOffsetKopecks > 0n && <Text size="sm">Автоматичний залік за первинною поставкою буде сторновано разом із поверненням.</Text>}
+          {hasPostedReturns && <Alert color="orange">Спочатку скасуйте проведені повернення постачальнику за цією поставкою.</Alert>}
+          {supplier && autoOffsetKopecks > 0n && <Text size="sm">Автоматичний залік за первинною поставкою буде скасовано разом із поверненням.</Text>}
           {error && <Alert color="red">{error}</Alert>}
           <Group justify="end">
             <Button variant="default" onClick={close} disabled={busy}>
-              Скасувати
+              Назад
             </Button>
             <Button
               color="orange"
@@ -670,25 +670,25 @@ export function InvoiceActions({
               }
               onClick={unpostDocument}
             >
-              Сторнувати проведення
+              Скасувати проведення
             </Button>
           </Group>
         </Stack>
       </Modal>
-      <Modal opened={reversingPayment !== null} onClose={close} title="Сторнувати оплату?" size="sm">
+      <Modal opened={reversingPayment !== null} onClose={close} title="Скасувати оплату?" size="sm">
         <Stack>
           {reversingPayment && (
             <Text size="sm">
-              Сторнувати платіж на суму <b>{amount(reversingPayment.amount)}</b> від {reversingPayment.day} ({reversingPayment.reference})? Залишок боргу за документом перерахується автоматично.
+              Скасувати платіж на суму <b>{amount(reversingPayment.amount)}</b> від {reversingPayment.day} ({reversingPayment.reference})? Залишок боргу за документом перерахується автоматично.
             </Text>
           )}
           {error && <Alert color="red">{error}</Alert>}
           <Group justify="end">
             <Button variant="default" onClick={close} disabled={busy}>
-              Скасувати
+              Назад
             </Button>
             <Button color="red" loading={busy} onClick={reversePayment}>
-              Сторнувати оплату
+              Скасувати оплату
             </Button>
           </Group>
         </Stack>

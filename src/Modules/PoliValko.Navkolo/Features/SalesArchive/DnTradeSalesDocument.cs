@@ -25,7 +25,8 @@ internal sealed record DnTradeSalesDocument(string Account, string Id, string? P
         incomplete = false;
         using var json = JsonDocument.Parse(payload, new JsonDocumentOptions { MaxDepth = 48 });
         var root = json.RootElement;
-        var hasEnvelope = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("raw", out var envelopeRaw) && envelopeRaw.ValueKind == JsonValueKind.Object;
+        JsonElement envelopeRaw = default;
+        var hasEnvelope = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("raw", out envelopeRaw) && envelopeRaw.ValueKind == JsonValueKind.Object;
         var envelope = hasEnvelope ? root : default;
         var raw = hasEnvelope ? envelopeRaw : root;
 

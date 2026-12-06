@@ -257,12 +257,12 @@ internal static class InvoiceWorkflow
                 LIMIT 1
                 """).AnyAsync(ct);
         var pairedDropshipOutgoingNumber = invoice.Kind == "in" && invoice.Status == "posted"
-            ? await db.Database.SqlQuery<string?>($"""
+            ? await db.Database.SqlQuery<string?>($$"""
                 SELECT coalesce(nullif(o.number,''), o.source_id) AS "Value"
                 FROM accounting.documents d
                 JOIN accounting.documents o ON o.id=(d.details->'dropship'->>'outgoingDocumentId')::uuid
-                WHERE d.id={id} AND d.details->'dropship'->>'role'='incoming'
-                  AND d.details->'dropship'->>'outgoingDocumentId' ~ '^[0-9a-fA-F-]{{36}}$'
+                WHERE d.id={{id}} AND d.details->'dropship'->>'role'='incoming'
+                  AND d.details->'dropship'->>'outgoingDocumentId' ~ '^[0-9a-fA-F-]{36}$'
                   AND o.status='posted'
                 """).SingleOrDefaultAsync(ct)
             : null;
@@ -428,12 +428,12 @@ internal static class InvoiceWorkflow
                 WHERE r.receipt_id={id} AND d.status='posted'
                 """).AnyAsync(ct))
                 return Conflict("Спочатку сторнуйте проведені повернення постачальнику за цією закупівлею.");
-            var pairedOutgoing = await db.Database.SqlQuery<string?>($"""
+            var pairedOutgoing = await db.Database.SqlQuery<string?>($$"""
                 SELECT coalesce(nullif(o.number,''), o.source_id) AS "Value"
                 FROM accounting.documents d
                 JOIN accounting.documents o ON o.id=(d.details->'dropship'->>'outgoingDocumentId')::uuid
-                WHERE d.id={id} AND d.details->'dropship'->>'role'='incoming'
-                  AND d.details->'dropship'->>'outgoingDocumentId' ~ '^[0-9a-fA-F-]{{36}}$'
+                WHERE d.id={{id}} AND d.details->'dropship'->>'role'='incoming'
+                  AND d.details->'dropship'->>'outgoingDocumentId' ~ '^[0-9a-fA-F-]{36}$'
                   AND o.status='posted'
                 """).SingleOrDefaultAsync(ct);
             if (pairedOutgoing is not null)

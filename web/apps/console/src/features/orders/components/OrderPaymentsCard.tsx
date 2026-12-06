@@ -125,10 +125,10 @@ function ManualPaymentsCard({
     try {
       const result = await withCsrf((headers) => deleteOrderManualPayment(headers, order.number, reversing.id))
       if (!result.data) {
-        setReverseError(problemMessage(result.error, 'Не вдалося сторнувати оплату.'))
+        setReverseError(problemMessage(result.error, 'Не вдалося скасувати оплату.'))
         return
       }
-      notifySuccess('Оплату замовлення сторновано.')
+      notifySuccess('Оплату замовлення скасовано.')
       setReversing(null)
       onOrderChange(result.data)
       payments.reload()
@@ -202,7 +202,7 @@ function ManualPaymentsCard({
                             setReversing(row)
                           }}
                         >
-                          Сторнувати
+                          Скасувати
                         </Button>
                       </Table.Td>
                     )}
@@ -230,19 +230,19 @@ function ManualPaymentsCard({
       <Modal
         opened={reversing !== null}
         onClose={() => { if (!busyReverse) setReversing(null) }}
-        title="Сторнувати оплату замовлення?"
+        title="Скасувати оплату замовлення?"
         size="sm"
       >
         <Stack>
           {reversing && (
             <Text size="sm">
-              Сторнувати оплату <b>{uah(Number(reversing.amount))}</b> від {reversing.day} ({reversing.reference})? Проводка в «Касах і рахунках» також видалиться.
+              Скасувати оплату <b>{uah(Number(reversing.amount))}</b> від {reversing.day} ({reversing.reference})? Проводка в «Касах і рахунках» також видалиться.
             </Text>
           )}
           {reverseError && <Alert color="red">{reverseError}</Alert>}
           <Group justify="end">
-            <Button variant="default" disabled={busyReverse} onClick={() => setReversing(null)}>Скасувати</Button>
-            <Button color="red" loading={busyReverse} onClick={confirmReverse}>Сторнувати</Button>
+            <Button variant="default" disabled={busyReverse} onClick={() => setReversing(null)}>Назад</Button>
+            <Button color="red" loading={busyReverse} onClick={confirmReverse}>Скасувати оплату</Button>
           </Group>
         </Stack>
       </Modal>

@@ -161,10 +161,10 @@ export function MoneyAccountsPage() {
           reloadAll()
           return
         }
-        setDeleteError(problemMessage(result.error, 'Не вдалося сторнувати операцію.'))
+        setDeleteError(problemMessage(result.error, 'Не вдалося скасувати операцію.'))
         return
       }
-      notifySuccess(deletingTx.transferPairId ? 'Переказ (обидві проводки) сторновано.' : 'Операцію сторновано.')
+      notifySuccess(deletingTx.transferPairId ? 'Переказ (обидві проводки) скасовано.' : 'Операцію скасовано.')
       setDeletingTx(null)
       reloadAll()
     } catch {
@@ -468,7 +468,7 @@ export function MoneyAccountsPage() {
                             setDeletingTx(tx)
                           }}
                         >
-                          Сторнувати
+                          Скасувати
                         </Button>
                       ) : (
                         <Text size="xs" c="dimmed">Через документ</Text>
@@ -524,20 +524,20 @@ export function MoneyAccountsPage() {
       <Modal
         opened={deletingTx !== null}
         onClose={() => { if (!busyDelete) setDeletingTx(null) }}
-        title="Сторнувати операцію?"
+        title="Скасувати операцію?"
         size="sm"
       >
         <Stack>
           {deletingTx && (
             <Text size="sm">
-              Сторнувати операцію «{deletingTx.reference}» на суму <b>{money(deletingTx.amount, 'UAH')}</b> від {deletingTx.day}?
+              Скасувати операцію «{deletingTx.reference}» на суму <b>{money(deletingTx.amount, 'UAH')}</b> від {deletingTx.day}?
               {deletingTx.transferPairId && ' Буде видалено обидві проводки переказу.'}
             </Text>
           )}
           {deleteError && <Alert color="red">{deleteError}</Alert>}
           <Group justify="end">
-            <Button variant="default" disabled={busyDelete} onClick={() => setDeletingTx(null)}>Скасувати</Button>
-            <Button color="red" loading={busyDelete} onClick={confirmDeleteTx}>Сторнувати</Button>
+            <Button variant="default" disabled={busyDelete} onClick={() => setDeletingTx(null)}>Назад</Button>
+            <Button color="red" loading={busyDelete} onClick={confirmDeleteTx}>Скасувати операцію</Button>
           </Group>
         </Stack>
       </Modal>

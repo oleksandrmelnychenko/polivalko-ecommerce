@@ -119,7 +119,7 @@ export function MovementHistory({ row, close, onRefresh }: { row: WarehouseRow; 
     supplierReturn: 'Повернення постачальнику',
     order: 'Відвантаження замовлення',
     orderReturn: 'Повернення за замовленням',
-    storno: 'Сторно',
+    storno: 'Скасування проведення',
     ...stockOperationNames,
   }
   return (

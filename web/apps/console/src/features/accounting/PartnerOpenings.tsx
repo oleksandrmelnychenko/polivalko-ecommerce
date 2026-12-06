@@ -136,11 +136,11 @@ function OpeningPayments({ opening, close, onChanged }: { opening: Opening; clos
     try {
       const result = await remove('payments/' + reversing.id)
       if (!result.response.ok) {
-        setError(problemMessage(result.error, 'Не вдалося сторнувати оплату.'))
+        setError(problemMessage(result.error, 'Не вдалося скасувати оплату.'))
         query.reload()
         return
       }
-      notifySuccess('Оплату сторновано.')
+      notifySuccess('Оплату скасовано.')
       setReversing(null)
       query.reload()
       onChanged()
@@ -181,7 +181,7 @@ function OpeningPayments({ opening, close, onChanged }: { opening: Opening; clos
                             setReversing(p)
                           }}
                         >
-                          Сторнувати
+                          Скасувати
                         </Button>
                       </Table.Td>
                     )}
@@ -192,20 +192,20 @@ function OpeningPayments({ opening, close, onChanged }: { opening: Opening; clos
         </section>
       </AppEditorModal>
       <Modal opened={reversing !== null} onClose={() => { if (!busy) { setReversing(null); setError('') } }}
-        title="Сторнувати оплату?" size="sm">
+        title="Скасувати оплату?" size="sm">
         <Stack>
           {reversing && (
             <Text size="sm">
-              Сторнувати платіж на суму <b>{money(reversing.amount, 'UAH')}</b> від {reversing.day} ({reversing.reference})? Залишок початкового боргу перерахується автоматично.
+              Скасувати платіж на суму <b>{money(reversing.amount, 'UAH')}</b> від {reversing.day} ({reversing.reference})? Залишок початкового боргу перерахується автоматично.
             </Text>
           )}
           {error && <Alert color="red">{error}</Alert>}
           <Group justify="end">
             <Button variant="default" onClick={() => { setReversing(null); setError('') }} disabled={busy}>
-              Скасувати
+              Назад
             </Button>
             <Button color="red" loading={busy} onClick={reversePayment}>
-              Сторнувати оплату
+              Скасувати оплату
             </Button>
           </Group>
         </Stack>

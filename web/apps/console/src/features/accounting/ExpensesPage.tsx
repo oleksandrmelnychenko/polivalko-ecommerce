@@ -298,13 +298,13 @@ export function ExpensesPage() {
           reloadAll()
           return
         }
-        setDeleteTxError(problemMessage(result.error, 'Не вдалося сторнувати витрату.'))
+        setDeleteTxError(problemMessage(result.error, 'Не вдалося скасувати витрату.'))
         return
       }
       notifySuccess(
         deletingTx.source === 'direct_cash'
           ? 'Необоротну витрату видалено.'
-          : 'Витрату сторновано, залишок рахунку оновлено.',
+          : 'Витрату скасовано, залишок рахунку оновлено.',
       )
       setDeletingTx(null)
       reloadAll()
@@ -770,12 +770,12 @@ export function ExpensesPage() {
                                             </Tooltip>
                                           )}
                                           {canManage && tx.canDelete && (tx.source === 'direct_cash' || canPost) && (
-                                            <Tooltip label="Сторнувати витрату">
+                                            <Tooltip label="Скасувати витрату">
                                               <ActionIcon
                                                 size="sm"
                                                 variant="subtle"
                                                 color="red"
-                                                aria-label="Сторнувати витрату"
+                                                aria-label="Скасувати витрату"
                                                 onClick={() => {
                                                   setDeleteTxError('')
                                                   setDeletingTx(tx)
@@ -893,7 +893,7 @@ export function ExpensesPage() {
                                                 size="sm"
                                                 variant="subtle"
                                                 color="red"
-                                                aria-label="Сторнувати"
+                                                aria-label="Скасувати"
                                                 onClick={() => {
                                                   setDeleteTxError('')
                                                   setDeletingTx(tx)
@@ -1037,7 +1037,7 @@ export function ExpensesPage() {
       <Modal
         opened={deletingTx !== null}
         onClose={() => { if (!busyDeleteTx) setDeletingTx(null) }}
-        title={deletingTx?.source === 'direct_cash' ? 'Видалити необоротну витрату?' : 'Сторнувати витрату?'}
+        title={deletingTx?.source === 'direct_cash' ? 'Видалити необоротну витрату?' : 'Скасувати витрату?'}
         size="sm"
       >
         <Stack>
@@ -1045,16 +1045,16 @@ export function ExpensesPage() {
             <Text size="sm">
               {deletingTx.source === 'direct_cash'
                 ? <>Видалити витрату «{deletingTx.reference}» на суму <b>{money(deletingTx.amount, 'UAH')}</b> від {formatDayUk(deletingTx.day)}?</>
-                : <>Сторнувати витрату «{deletingTx.reference}» на суму <b>{money(deletingTx.amount, 'UAH')}</b> від {formatDayUk(deletingTx.day)}? Кошти повернуться на рахунок «{deletingTx.accountTitle}».</>}
+                : <>Скасувати витрату «{deletingTx.reference}» на суму <b>{money(deletingTx.amount, 'UAH')}</b> від {formatDayUk(deletingTx.day)}? Кошти повернуться на рахунок «{deletingTx.accountTitle}».</>}
             </Text>
           )}
           {deleteTxError && <Alert color="red">{deleteTxError}</Alert>}
           <Group justify="end">
             <Button variant="default" disabled={busyDeleteTx} onClick={() => setDeletingTx(null)}>
-              Скасувати
+              Назад
             </Button>
             <Button color="red" loading={busyDeleteTx} onClick={confirmDeleteTx}>
-              {deletingTx?.source === 'direct_cash' ? 'Видалити' : 'Сторнувати'}
+              {deletingTx?.source === 'direct_cash' ? 'Видалити' : 'Скасувати витрату'}
             </Button>
           </Group>
         </Stack>

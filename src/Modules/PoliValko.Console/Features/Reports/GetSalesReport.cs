@@ -16,6 +16,9 @@ namespace PoliValko.Console.Features.Reports;
 internal static class GetSalesReport
 {
     private const string WalkInPartnerName = "Кінцевий споживач";
+    private const string RetailWalkInPartnerName = "Роздрібний покупець";
+    private const string NativeAccount = "polivalko-native";
+    private const decimal MaxReasonableAmount = 1_000_000_000_000_000m;
 
     private static readonly string[] PaymentMethodOrder =
     [
@@ -28,42 +31,133 @@ internal static class GetSalesReport
         "other",
     ];
 
-    private sealed record AccountingDocRow(
+    private static readonly HashSet<string> ActiveStatuses = new(StringComparer.Ordinal)
+    {
+        "active",
+        "posted",
+        "активний",
+        "активна",
+    };
+
+    private static readonly HashSet<string> InactiveStatuses = new(StringComparer.Ordinal)
+    {
+        "inactive",
+        "deactivated",
+        "deleted",
+        "draft",
+        "cancelled",
+        "canceled",
+        "видалений",
+        "видалена",
+        "деактивований",
+        "деактивована",
+        "чернетка",
+    };
+
+    private static readonly HashSet<string> SaleKinds = new(StringComparer.Ordinal)
+    {
+        "3",
+        "out",
+        "sale",
+        "salesinvoice",
+        "outgoinginvoice",
+        "видаткованакладна",
+    };
+
+    private static readonly HashSet<string> ReceiptKinds = new(StringComparer.Ordinal)
+    {
+        "6",
+        "cash",
+        "receipt",
+        "salereceipt",
+        "salebyreceipt",
+        "продажпочеку",
+        "продажапочеку",
+    };
+
+    private static readonly HashSet<string> ReturnKinds = new(StringComparer.Ordinal)
+    {
+        "7",
+        "back",
+        "return",
+        "customerreturn",
+        "поверненнятовару",
+    };
+
+    private static readonly HashSet<string> OtherDocumentKinds = new(StringComparer.Ordinal)
+    {
+        "1", "2", "4", "5", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18",
+        "start", "in", "comming", "move", "inventarization", "backfromprovider", "correct", "order",
+        "paymentinvoice", "purchaseinvoice", "incominginvoice", "stockreceipt", "stocktransfer", "writeoff",
+        "employeesale", "inventory", "employeereturn", "supplierreturn", "purchaseorder", "onlineorder",
+        "рахунокнаоплату", "прихіднанакладна", "прибуткованакладна", "оприбуткуваннятоварів",
+        "переміщеннятоварів", "списаннятовару", "продажтоваруврахунокзарплати", "продажатоваруврахунокзарплати",
+        "інвентаризаціятоварів", "поверненнявідспівробітника", "поверненнятоварівпостачальнику",
+        "оприбуткуваннятоварівзвиробництва", "коригуваннязалишківнаскладах", "розфасовкатоварівзвиробництва",
+        "звітвиробничоїзміни", "замовленнятовару", "онлайнзамовлення",
+    };
+
+    internal enum AccountingDocCategory
+    {
+        None,
+        Sale,
+        Receipt,
+        Return,
+    }
+
+    internal sealed record AccountingDocRow(
         Guid Id,
+        string SourceAccount,
+        string SourceId,
         string EntityType,
         string Kind,
+        string Status,
+        string Currency,
+        string ParentRef,
+        string ParentKind,
         DateOnly Day,
-        decimal Total,
+        decimal? Total,
         Guid? PartnerId,
+        string PartnerRef,
         string PartnerTitle,
         string Origin,
-        string DetailsJson);
+        string DetailsJson,
+        bool HasParentInvoice,
+        bool HasParentReceipt);
 
     private sealed record WholesalePaymentRow(
         Guid DocumentId,
         string Method,
         decimal Amount);
 
-    private sealed record ParsedDocLine(
-        Guid ProductId,
+    internal sealed record ParsedDocLine(
+        Guid CatalogProductId,
+        string ExternalId,
+        string Code,
         string Sku,
         string Name,
         decimal Quantity,
         decimal Total);
 
-    private sealed record ParsedAccountingDoc(
+    internal sealed record ParsedAccountingDoc(
         Guid Id,
+        string SourceAccount,
+        AccountingDocCategory Category,
         bool IsReturn,
         bool IsPos,
         DateOnly Day,
         decimal Total,
         Guid? PartnerId,
+        string PartnerRef,
         string PartnerTitle,
         decimal CashAmount,
         decimal CardAmount,
+        decimal BankAmount,
+        string? ExplicitPaymentMethod,
         decimal DiscountAmount,
         Guid? PosOrderId,
         DateTimeOffset? CreatedAt,
+        int? LocalClockHour,
         List<ParsedDocLine> Lines);
 
     private sealed class DayAccumulator
@@ -117,6 +211,7 @@ internal static class GetSalesReport
 
     private sealed class ProductAccumulator
     {
+        public Guid CatalogProductId = Guid.Empty;
         public string Sku = string.Empty;
         public string Name = string.Empty;
         public decimal Quantity;
@@ -140,7 +235,7 @@ internal static class GetSalesReport
         public Dictionary<string, ChannelAccumulator> Channels { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, PaymentAccumulator> PaymentMethods { get; } = new(StringComparer.Ordinal);
         public Dictionary<OrderStatus, StatusAccumulator> OrderStatuses { get; } = [];
-        public Dictionary<Guid, ProductAccumulator> Products { get; } = [];
+        public Dictionary<string, ProductAccumulator> Products { get; } = new(StringComparer.Ordinal);
 
         public decimal NetRevenue => GrossRevenue - Refunds;
 
@@ -193,9 +288,9 @@ internal static class GetSalesReport
             return TypedResults.Forbid();
         }
 
-        var current = await LoadWindowAsync(query.From, query.To, query.Channel, includesAccounting, db, ordering, ct);
+        var current = await LoadWindowAsync(query.From, query.To, query.Channel, includesAccounting, db, ordering, catalog, ct);
         WindowMetrics? previous = query.CompareFrom.HasValue && query.CompareTo.HasValue
-            ? await LoadWindowAsync(query.CompareFrom.Value, query.CompareTo.Value, query.Channel, includesAccounting, db, ordering, ct)
+            ? await LoadWindowAsync(query.CompareFrom.Value, query.CompareTo.Value, query.Channel, includesAccounting, db, ordering, catalog, ct)
             : null;
 
         var byDay = BuildByDay(query, current, previous);
@@ -235,6 +330,7 @@ internal static class GetSalesReport
         bool includesAccounting,
         PoliValkoDbContext db,
         IOrderReporting ordering,
+        ICatalogReporting catalog,
         CancellationToken ct)
     {
         var metrics = new WindowMetrics();
@@ -245,7 +341,7 @@ internal static class GetSalesReport
         var includeWholesale = includesAccounting && channel is ReportChannels.All or ReportChannels.Wholesale;
 
         var uniqueOnlinePhones = new HashSet<string>(StringComparer.Ordinal);
-        var uniqueNamedPartners = new HashSet<Guid>();
+        var uniqueNamedPartners = new HashSet<string>(StringComparer.Ordinal);
         var walkInSalesCount = 0;
 
         if (includeOnline)
@@ -371,7 +467,9 @@ internal static class GetSalesReport
                     GetOrAdd(metrics.Days, day).ItemsSold += item.Quantity;
                 }
 
-                var prod = GetOrAdd(metrics.Products, item.ProductId);
+                var prodKey = CatalogProductKey(item.ProductId);
+                var prod = GetOrAdd(metrics.Products, prodKey);
+                prod.CatalogProductId = item.ProductId;
                 if (string.IsNullOrEmpty(prod.Sku)) prod.Sku = item.Sku;
                 if (string.IsNullOrEmpty(prod.Name)) prod.Name = item.Name;
                 prod.Quantity += item.Quantity;
@@ -404,7 +502,9 @@ internal static class GetSalesReport
                     metrics.ItemsSold -= line.Quantity;
                     dayAcc.ItemsSold -= line.Quantity;
 
-                    var prod = GetOrAdd(metrics.Products, line.ProductId);
+                    var prodKey = CatalogProductKey(line.ProductId);
+                    var prod = GetOrAdd(metrics.Products, prodKey);
+                    prod.CatalogProductId = line.ProductId;
                     if (string.IsNullOrEmpty(prod.Sku)) prod.Sku = line.Sku;
                     if (string.IsNullOrEmpty(prod.Name)) prod.Name = line.Name;
                     prod.Quantity -= line.Quantity;
@@ -415,30 +515,12 @@ internal static class GetSalesReport
 
         if (includePos || includeWholesale)
         {
-            var rawDocs = await db.Database.SqlQuery<AccountingDocRow>($"""
-                SELECT d.id,
-                       d.entity_type,
-                       coalesce(d.kind, '') AS kind,
-                       d.day,
-                       coalesce(d.total, 0) AS total,
-                       d.native_partner_id AS partner_id,
-                       coalesce(d.partner_title, '') AS partner_title,
-                       coalesce(d.details->>'origin', '') AS origin,
-                       d.details::text AS details_json
-                FROM accounting.documents d
-                WHERE d.source_account = 'polivalko-native'
-                  AND d.status = 'posted'
-                  AND d.day >= {from}
-                  AND d.day <= {to}
-                  AND (
-                      (d.entity_type = 'invoice' AND d.kind = 'out')
-                      OR (d.entity_type = 'customerReturn' AND d.kind = 'customerReturn')
-                  )
-                """).ToListAsync(ct);
+            var rawDocs = await LoadAccountingDocumentsAsync(from, to, db, ct);
 
             var parsedDocs = rawDocs
-                .Select(ParseAccountingDoc)
-                .Where(d => (d.IsPos && includePos) || (!d.IsPos && includeWholesale))
+                .Select(ClassifyAndParseAccountingDoc)
+                .Where(d => d is not null && ((d.IsPos && includePos) || (!d.IsPos && includeWholesale)))
+                .Select(d => d!)
                 .ToList();
 
             var wholesaleDocIds = parsedDocs.Where(d => !d.IsPos).Select(d => d.Id).ToArray();
@@ -469,6 +551,8 @@ internal static class GetSalesReport
                     wholesalePayments[row.DocumentId] = currentPair;
                 }
             }
+
+            var catalogMatches = await ResolveExternalCatalogMatchesAsync(parsedDocs, catalog, ct);
 
             foreach (var doc in parsedDocs)
             {
@@ -510,18 +594,7 @@ internal static class GetSalesReport
                         metrics.Hours[docHour].NetRevenue += doc.Total;
                     }
 
-                    if (doc.IsPos && string.Equals(doc.PartnerTitle.Trim(), WalkInPartnerName, StringComparison.OrdinalIgnoreCase))
-                    {
-                        walkInSalesCount++;
-                    }
-                    else if (doc.PartnerId is { } pid && pid != Guid.Empty)
-                    {
-                        uniqueNamedPartners.Add(pid);
-                    }
-                    else
-                    {
-                        walkInSalesCount++;
-                    }
+                    TrackCustomer(doc, uniqueNamedPartners, ref walkInSalesCount);
 
                     AllocateDocumentPayments(doc, isReturn: false, wholesalePayments, metrics.PaymentMethods);
 
@@ -529,15 +602,7 @@ internal static class GetSalesReport
                     {
                         metrics.ItemsSold += line.Quantity;
                         dayAcc.ItemsSold += line.Quantity;
-
-                        if (line.ProductId != Guid.Empty)
-                        {
-                            var prod = GetOrAdd(metrics.Products, line.ProductId);
-                            if (string.IsNullOrEmpty(prod.Sku)) prod.Sku = line.Sku;
-                            if (string.IsNullOrEmpty(prod.Name)) prod.Name = line.Name;
-                            prod.Quantity += line.Quantity;
-                            prod.Revenue += line.Total;
-                        }
+                        AccumulateAccountingLine(doc, line, isReturn: false, catalogMatches, metrics.Products);
                     }
                 }
                 else
@@ -567,15 +632,7 @@ internal static class GetSalesReport
                     {
                         metrics.ItemsSold -= line.Quantity;
                         dayAcc.ItemsSold -= line.Quantity;
-
-                        if (line.ProductId != Guid.Empty)
-                        {
-                            var prod = GetOrAdd(metrics.Products, line.ProductId);
-                            if (string.IsNullOrEmpty(prod.Sku)) prod.Sku = line.Sku;
-                            if (string.IsNullOrEmpty(prod.Name)) prod.Name = line.Name;
-                            prod.Quantity -= line.Quantity;
-                            prod.Revenue -= line.Total;
-                        }
+                        AccumulateAccountingLine(doc, line, isReturn: true, catalogMatches, metrics.Products);
                     }
                 }
             }
@@ -788,7 +845,7 @@ internal static class GetSalesReport
             .OrderByDescending(kv => kv.Value.Revenue)
             .ThenByDescending(kv => kv.Value.Quantity)
             .ThenBy(kv => kv.Value.Sku, StringComparer.Ordinal)
-            .ThenBy(kv => kv.Key)
+            .ThenBy(kv => kv.Key, StringComparer.Ordinal)
             .Take(10)
             .ToList();
 
@@ -797,21 +854,29 @@ internal static class GetSalesReport
             return [];
         }
 
-        var ids = top.Select(kv => kv.Key).ToList();
-        var cards = (await catalog.GetProductCardsAsync(ids, ct)).ToDictionary(c => c.Id);
+        var ids = top
+            .Select(kv => kv.Value.CatalogProductId)
+            .Where(id => id != Guid.Empty)
+            .Distinct()
+            .ToList();
+        var cards = ids.Count > 0
+            ? (await catalog.GetProductCardsAsync(ids, ct)).ToDictionary(c => c.Id)
+            : [];
 
         return top
             .Select(kv =>
             {
-                var id = kv.Key;
+                var key = kv.Key;
                 var cur = kv.Value;
-                var card = cards.GetValueOrDefault(id);
+                var card = cur.CatalogProductId != Guid.Empty ? cards.GetValueOrDefault(cur.CatalogProductId) : null;
                 var sku = !string.IsNullOrWhiteSpace(card?.Sku) ? card.Sku : cur.Sku;
-                var name = !string.IsNullOrWhiteSpace(card?.Name) ? card.Name : cur.Name;
-                var prev = previous?.Products.GetValueOrDefault(id);
+                var name = !string.IsNullOrWhiteSpace(card?.Name)
+                    ? card.Name
+                    : !string.IsNullOrWhiteSpace(cur.Name) ? cur.Name : sku;
+                var prev = previous?.Products.GetValueOrDefault(key);
 
                 return new SalesReportTopProductDto(
-                    id,
+                    cur.CatalogProductId,
                     sku,
                     name,
                     RoundQty(cur.Quantity),
@@ -822,34 +887,384 @@ internal static class GetSalesReport
             .ToList();
     }
 
-    private static ParsedAccountingDoc ParseAccountingDoc(AccountingDocRow row)
+    private static Task<List<AccountingDocRow>> LoadAccountingDocumentsAsync(
+        DateOnly from,
+        DateOnly to,
+        PoliValkoDbContext db,
+        CancellationToken ct) =>
+        db.Database.SqlQuery<AccountingDocRow>($"""
+            SELECT d.id,
+                   d.source_account,
+                   d.source_id,
+                   d.entity_type,
+                   coalesce(d.kind, '') AS kind,
+                   coalesce(d.status, '') AS status,
+                   coalesce(d.currency, '') AS currency,
+                   coalesce(d.parent_ref, '') AS parent_ref,
+                   coalesce(d.parent_kind, '') AS parent_kind,
+                   d.day,
+                   d.total,
+                   d.native_partner_id AS partner_id,
+                   coalesce(d.partner_ref, '') AS partner_ref,
+                   coalesce(d.partner_title, '') AS partner_title,
+                   coalesce(d.details->>'origin', '') AS origin,
+                   d.details::text AS details_json,
+                   CASE
+                       WHEN d.entity_type = 'receipt' THEN EXISTS (
+                           SELECT 1
+                           FROM accounting.documents i
+                           WHERE i.source_account = d.source_account
+                             AND lower(i.source_id) = lower(coalesce(
+                                 nullif(d.parent_ref, ''),
+                                 CASE jsonb_typeof(d.details->'parent_document')
+                                     WHEN 'string' THEN nullif(d.details->>'parent_document', '')
+                                     WHEN 'number' THEN d.details->>'parent_document'
+                                     WHEN 'object' THEN nullif(coalesce(
+                                         nullif(d.details#>>'{parent_document,external_id}', ''),
+                                         d.details#>>'{parent_document,id}'
+                                     ), '')
+                                 END
+                             ))
+                             AND i.entity_type = 'invoice'
+                             AND lower(btrim(coalesce(nullif(i.kind, ''), i.details->>'type', ''))) IN (
+                                 'out', '3', 'sale', 'salesinvoice', 'outgoinginvoice',
+                                 'видаткова накладна', 'видаткованакладна'
+                             )
+                             AND lower(btrim(coalesce(nullif(i.status, ''), i.details->>'status', ''))) IN (
+                                 'active', 'активна', 'активний', 'posted'
+                             )
+                             AND lower(btrim(coalesce(i.details->>'status', ''))) NOT IN (
+                                 'inactive', 'deactivated', 'deleted', 'draft', 'cancelled', 'canceled',
+                                 'видалений', 'видалена', 'деактивований', 'деактивована', 'чернетка'
+                             )
+                       )
+                       ELSE false
+                   END AS has_parent_invoice,
+                   CASE
+                       WHEN d.entity_type = 'customerReturn' THEN EXISTS (
+                           SELECT 1
+                           FROM accounting.documents r
+                           WHERE r.source_account = d.source_account
+                             AND lower(r.source_id) = lower(coalesce(
+                                 nullif(d.parent_ref, ''),
+                                 CASE jsonb_typeof(d.details->'parent_document')
+                                     WHEN 'string' THEN nullif(d.details->>'parent_document', '')
+                                     WHEN 'number' THEN d.details->>'parent_document'
+                                     WHEN 'object' THEN nullif(coalesce(
+                                         nullif(d.details#>>'{parent_document,external_id}', ''),
+                                         d.details#>>'{parent_document,id}'
+                                     ), '')
+                                 END
+                             ))
+                             AND r.entity_type = 'receipt'
+                       )
+                       ELSE false
+                   END AS has_parent_receipt
+            FROM accounting.documents d
+            WHERE d.day >= {from}
+              AND d.day <= {to}
+              AND d.entity_type IN ('invoice', 'customerReturn', 'receipt')
+              AND lower(btrim(coalesce(d.status, ''))) NOT IN (
+                  'inactive', 'deactivated', 'deleted', 'draft', 'cancelled', 'canceled',
+                  'видалений', 'видалена', 'деактивований', 'деактивована', 'чернетка'
+              )
+              AND NOT (
+                  d.entity_type = 'invoice'
+                  AND lower(btrim(coalesce(d.kind, ''))) IN (
+                      'in', '2', 'order', '17', '18', 'supplierreturn', 'purchaseinvoice', 'incominginvoice'
+                  )
+              )
+            """).ToListAsync(ct);
+
+    private sealed record ExternalCatalogResolution(
+        Dictionary<string, AnalyticsCatalogMatch> ByExternalId,
+        ILookup<string, AnalyticsCatalogMatch> BySku);
+
+    private static async Task<ExternalCatalogResolution> ResolveExternalCatalogMatchesAsync(
+        List<ParsedAccountingDoc> docs,
+        ICatalogReporting catalog,
+        CancellationToken ct)
     {
-        var isReturn = string.Equals(row.EntityType, "customerReturn", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(row.Kind, "customerReturn", StringComparison.OrdinalIgnoreCase);
-        var isPos = string.Equals(row.Origin, "pos", StringComparison.OrdinalIgnoreCase);
+        var externalIds = new HashSet<string>(StringComparer.Ordinal);
+        var skus = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var doc in docs)
+        {
+            if (IsNativeAccount(doc.SourceAccount)) continue;
+
+            foreach (var line in doc.Lines)
+            {
+                if (!string.IsNullOrEmpty(line.Code))
+                {
+                    var prefixed = "dntrade-code:" + line.Code;
+                    externalIds.Add(prefixed);
+                    externalIds.Add(prefixed.ToLowerInvariant());
+                }
+
+                if (!string.IsNullOrEmpty(line.ExternalId))
+                {
+                    externalIds.Add(line.ExternalId);
+                    externalIds.Add(line.ExternalId.ToLowerInvariant());
+                }
+
+                if (string.IsNullOrEmpty(line.Code) && string.IsNullOrEmpty(line.ExternalId) && !string.IsNullOrEmpty(line.Sku))
+                {
+                    skus.Add(line.Sku);
+                }
+            }
+        }
+
+        if (externalIds.Count == 0 && skus.Count == 0)
+        {
+            return new ExternalCatalogResolution(
+                new Dictionary<string, AnalyticsCatalogMatch>(StringComparer.OrdinalIgnoreCase),
+                Enumerable.Empty<AnalyticsCatalogMatch>().ToLookup(_ => string.Empty, StringComparer.OrdinalIgnoreCase));
+        }
+
+        var matches = await catalog.FindAnalyticsProductsAsync(externalIds, skus, ct);
+        var byExternalId = new Dictionary<string, AnalyticsCatalogMatch>(StringComparer.OrdinalIgnoreCase);
+        var ambiguousExternalIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var match in matches)
+        {
+            if (string.IsNullOrWhiteSpace(match.ExternalId)) continue;
+            if (!byExternalId.TryAdd(match.ExternalId, match) && byExternalId[match.ExternalId].Id != match.Id)
+            {
+                ambiguousExternalIds.Add(match.ExternalId);
+            }
+        }
+
+        foreach (var ambiguous in ambiguousExternalIds)
+        {
+            byExternalId.Remove(ambiguous);
+        }
+
+        var bySku = matches
+            .Where(m => !string.IsNullOrWhiteSpace(m.Sku))
+            .ToLookup(m => m.Sku, StringComparer.OrdinalIgnoreCase);
+
+        return new ExternalCatalogResolution(byExternalId, bySku);
+    }
+
+    private static void TrackCustomer(ParsedAccountingDoc doc, HashSet<string> uniqueNamedPartners, ref int walkInSalesCount)
+    {
+        var trimmedTitle = doc.PartnerTitle.Trim();
+        var isWalkInTitle = string.Equals(trimmedTitle, WalkInPartnerName, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(trimmedTitle, RetailWalkInPartnerName, StringComparison.OrdinalIgnoreCase);
+
+        if (doc.IsPos && (isWalkInTitle || (doc.PartnerId is null && string.IsNullOrWhiteSpace(doc.PartnerRef))))
+        {
+            walkInSalesCount++;
+            return;
+        }
+
+        if (doc.PartnerId is { } pid && pid != Guid.Empty)
+        {
+            uniqueNamedPartners.Add($"native:{pid:D}");
+            return;
+        }
+
+        var normalizedRef = NormalizeIdentifier(doc.PartnerRef);
+        if (!string.IsNullOrEmpty(normalizedRef) && !isWalkInTitle)
+        {
+            uniqueNamedPartners.Add($"ref:{doc.SourceAccount.ToLowerInvariant()}:{normalizedRef}");
+            return;
+        }
+
+        if (!doc.IsPos && !string.IsNullOrEmpty(trimmedTitle) && !isWalkInTitle)
+        {
+            uniqueNamedPartners.Add($"title:{doc.SourceAccount.ToLowerInvariant()}:{trimmedTitle.ToLowerInvariant()}");
+            return;
+        }
+
+        walkInSalesCount++;
+    }
+
+    private static void AccumulateAccountingLine(
+        ParsedAccountingDoc doc,
+        ParsedDocLine line,
+        bool isReturn,
+        ExternalCatalogResolution catalogMatches,
+        Dictionary<string, ProductAccumulator> products)
+    {
+        var sign = isReturn ? -1m : 1m;
+        var resolvedCatalogId = line.CatalogProductId;
+        var sku = line.Sku;
+        var name = line.Name;
+
+        if (resolvedCatalogId == Guid.Empty && !IsNativeAccount(doc.SourceAccount))
+        {
+            AnalyticsCatalogMatch? match = null;
+            if (!string.IsNullOrEmpty(line.Code))
+            {
+                catalogMatches.ByExternalId.TryGetValue("dntrade-code:" + line.Code, out match);
+            }
+
+            if (match is null && !string.IsNullOrEmpty(line.ExternalId))
+            {
+                catalogMatches.ByExternalId.TryGetValue(line.ExternalId, out match);
+            }
+
+            if (match is null && string.IsNullOrEmpty(line.Code) && string.IsNullOrEmpty(line.ExternalId) && !string.IsNullOrEmpty(line.Sku))
+            {
+                var skuCandidates = catalogMatches.BySku[line.Sku].ToList();
+                if (skuCandidates.Count == 1)
+                {
+                    match = skuCandidates[0];
+                }
+            }
+
+            if (match is not null)
+            {
+                resolvedCatalogId = match.Id;
+                if (string.IsNullOrEmpty(sku)) sku = match.Sku;
+                if (string.IsNullOrEmpty(name)) name = match.Name;
+            }
+        }
+
+        string? key;
+        if (resolvedCatalogId != Guid.Empty)
+        {
+            key = CatalogProductKey(resolvedCatalogId);
+        }
+        else
+        {
+            var identity = !string.IsNullOrEmpty(line.ExternalId) ? $"id:{line.ExternalId.ToLowerInvariant()}"
+                : !string.IsNullOrEmpty(line.Code) ? $"code:{line.Code.ToLowerInvariant()}"
+                : !string.IsNullOrEmpty(sku) ? $"sku:{sku.ToLowerInvariant()}"
+                : !string.IsNullOrEmpty(name) ? $"name:{name.Trim().ToLowerInvariant()}"
+                : null;
+            if (identity is null)
+            {
+                return;
+            }
+
+            key = $"ext:{doc.SourceAccount.ToLowerInvariant()}:{identity}";
+        }
+
+        var prod = GetOrAdd(products, key);
+        if (resolvedCatalogId != Guid.Empty)
+        {
+            prod.CatalogProductId = resolvedCatalogId;
+        }
+
+        if (string.IsNullOrEmpty(prod.Sku)) prod.Sku = sku;
+        if (string.IsNullOrEmpty(prod.Name)) prod.Name = name;
+        prod.Quantity += sign * line.Quantity;
+        prod.Revenue += sign * line.Total;
+    }
+
+    internal static ParsedAccountingDoc? ClassifyAndParseAccountingDoc(AccountingDocRow row)
+    {
+        var isNative = IsNativeAccount(row.SourceAccount);
+
+        string? rawKind = null;
+        string? rawStatus = null;
+        string? rawCurrency = null;
+        string? providerTypeCode = null;
+        string? requestedStatus = null;
+        string? parentDocType = null;
+        string? detailsPartnerRef = null;
+        string? detailsPartnerTitle = null;
+        decimal? detailsTotal = null;
 
         decimal cashAmount = 0m;
         decimal cardAmount = 0m;
+        decimal bankAmount = 0m;
+        string? explicitPaymentMethod = null;
         decimal discountAmount = 0m;
         Guid? posOrderId = null;
         DateTimeOffset? createdAt = null;
+        int? localClockHour = null;
         List<ParsedDocLine> lines = [];
+
+        JsonDocument? parsedJson = null;
+        JsonElement raw = default;
+        var hasRaw = false;
 
         if (!string.IsNullOrWhiteSpace(row.DetailsJson))
         {
             try
             {
-                using var doc = JsonDocument.Parse(row.DetailsJson);
-                var root = doc.RootElement;
+                parsedJson = JsonDocument.Parse(row.DetailsJson);
+                var root = parsedJson.RootElement;
+                if (root.ValueKind == JsonValueKind.Object)
+                {
+                    if (root.TryGetProperty("raw", out var rawEl) && rawEl.ValueKind == JsonValueKind.Object)
+                    {
+                        providerTypeCode = TryReadText(root, "providerTypeCode");
+                        requestedStatus = TryReadText(root, "requestedStatus");
+                        raw = rawEl;
+                    }
+                    else
+                    {
+                        raw = root;
+                    }
 
-                if (root.TryGetProperty("pos", out var posEl) && posEl.ValueKind == JsonValueKind.Object)
+                    hasRaw = true;
+                    rawKind = TryReadText(raw, "type");
+                    rawStatus = TryReadText(raw, "status");
+                    rawCurrency = TryReadText(raw, "currency_iso");
+                    detailsTotal = TryReadDecimalProperty(raw, "total");
+
+                    if (raw.TryGetProperty("parent_document", out var parentEl) && parentEl.ValueKind == JsonValueKind.Object)
+                    {
+                        parentDocType = TryReadText(parentEl, "type");
+                    }
+
+                    if (raw.TryGetProperty("partner", out var partnerEl) && partnerEl.ValueKind == JsonValueKind.Object)
+                    {
+                        detailsPartnerRef = TryReadText(partnerEl, "external_id") ?? TryReadText(partnerEl, "id");
+                        detailsPartnerTitle = TryReadText(partnerEl, "title") ?? TryReadText(partnerEl, "name");
+                    }
+                }
+            }
+            catch (JsonException)
+            {
+                // Ignore malformed JSON details; header metadata remains usable.
+            }
+        }
+
+        using (parsedJson)
+        {
+            if (!IsStatusAllowed(isNative, row.Status, rawStatus, requestedStatus))
+            {
+                return null;
+            }
+
+            if (!IsCurrencyHryvnia(row.Currency, rawCurrency))
+            {
+                return null;
+            }
+
+            var category = ClassifyDocumentCategory(isNative, row.EntityType, row.Kind, rawKind, providerTypeCode, row.HasParentInvoice);
+            if (category == AccountingDocCategory.None)
+            {
+                return null;
+            }
+
+            var resolvedTotal = row.Total ?? detailsTotal;
+            if (resolvedTotal is null || decimal.Abs(resolvedTotal.Value) > MaxReasonableAmount)
+            {
+                return null;
+            }
+
+            var total = decimal.Abs(resolvedTotal.Value);
+            var isReturn = category == AccountingDocCategory.Return;
+            var isOriginPos = string.Equals(row.Origin, "pos", StringComparison.OrdinalIgnoreCase);
+            var isPos = isOriginPos
+                || category == AccountingDocCategory.Receipt
+                || (isReturn && (row.HasParentReceipt || IsReceiptKindToken(row.ParentKind) || IsReceiptKindToken(parentDocType)));
+
+            if (hasRaw)
+            {
+                if (raw.TryGetProperty("pos", out var posEl) && posEl.ValueKind == JsonValueKind.Object)
                 {
                     if (posEl.TryGetProperty("cashAmount", out var ca) && TryReadDecimal(ca, out var cashVal))
-                        cashAmount = cashVal;
+                        cashAmount = Math.Max(0m, cashVal);
                     if (posEl.TryGetProperty("cardAmount", out var cd) && TryReadDecimal(cd, out var cardVal))
-                        cardAmount = cardVal;
+                        cardAmount = Math.Max(0m, cardVal);
                     if (posEl.TryGetProperty("discountAmount", out var da) && TryReadDecimal(da, out var discVal))
-                        discountAmount = discVal;
+                        discountAmount = Math.Max(0m, discVal);
                     if (posEl.TryGetProperty("orderId", out var oid)
                         && oid.ValueKind == JsonValueKind.String
                         && Guid.TryParse(oid.GetString(), out var parsedOrderId)
@@ -860,81 +1275,446 @@ internal static class GetSalesReport
 
                     if (posEl.TryGetProperty("createdAt", out var cat)
                         && cat.ValueKind == JsonValueKind.String
-                        && DateTimeOffset.TryParse(cat.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsedCreatedAt))
+                        && TryParseInstantTimestamp(cat.GetString(), out var parsedCreatedAt))
                     {
                         createdAt = parsedCreatedAt;
                     }
                 }
 
-                if (createdAt is null
-                    && root.TryGetProperty("createdAt", out var rootCreatedAt)
-                    && rootCreatedAt.ValueKind == JsonValueKind.String
-                    && DateTimeOffset.TryParse(rootCreatedAt.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsedRootCreatedAt))
+                if (cashAmount == 0m && cardAmount == 0m && bankAmount == 0m)
                 {
-                    createdAt = parsedRootCreatedAt;
+                    ExtractDocumentPayments(raw, isPos, out cashAmount, out cardAmount, out bankAmount, out explicitPaymentMethod);
                 }
 
-                if (root.TryGetProperty("products", out var productsEl) && productsEl.ValueKind == JsonValueKind.Array)
+                if (createdAt is null)
                 {
-                    foreach (var item in productsEl.EnumerateArray())
+                    var rootCreatedAt = TryReadText(raw, "createdAt") ?? TryReadText(raw, "created_at");
+                    if (!string.IsNullOrEmpty(rootCreatedAt) && TryParseInstantTimestamp(rootCreatedAt, out var parsedRootCreatedAt))
+                    {
+                        createdAt = parsedRootCreatedAt;
+                    }
+                }
+
+                if (createdAt is null)
+                {
+                    var dateStamp = TryReadText(raw, "date")
+                        ?? TryReadText(raw, "document_date")
+                        ?? TryReadText(raw, "created_at")
+                        ?? TryReadText(raw, "createdAt");
+                    if (!string.IsNullOrEmpty(dateStamp))
+                    {
+                        ParseDocumentDateStamp(dateStamp, isNative, out createdAt, out localClockHour);
+                    }
+                }
+
+                if (TryGetLinesArray(raw, out var linesEl))
+                {
+                    foreach (var item in linesEl.EnumerateArray())
                     {
                         if (item.ValueKind != JsonValueKind.Object) continue;
-
-                        Guid productId = Guid.Empty;
-                        string sku = string.Empty;
-                        string name = string.Empty;
-
-                        if (item.TryGetProperty("product", out var prodEl) && prodEl.ValueKind == JsonValueKind.Object)
+                        var parsedLine = ParseDocumentLine(item, isNative, isReturn);
+                        if (parsedLine is not null)
                         {
-                            if (prodEl.TryGetProperty("id", out var pidEl)
-                                && pidEl.ValueKind == JsonValueKind.String
-                                && Guid.TryParse(pidEl.GetString(), out var parsedPid))
-                            {
-                                productId = parsedPid;
-                            }
-
-                            if (prodEl.TryGetProperty("sku", out var skuEl) && skuEl.ValueKind == JsonValueKind.String)
-                            {
-                                sku = skuEl.GetString() ?? string.Empty;
-                            }
-
-                            if (prodEl.TryGetProperty("title", out var titleEl) && titleEl.ValueKind == JsonValueKind.String)
-                            {
-                                name = titleEl.GetString() ?? string.Empty;
-                            }
+                            lines.Add(parsedLine);
                         }
-
-                        var qty = item.TryGetProperty("quantity", out var qtyEl) && TryReadDecimal(qtyEl, out var parsedQty)
-                            ? parsedQty
-                            : 0m;
-                        var lineTotal = item.TryGetProperty("total", out var totalEl) && TryReadDecimal(totalEl, out var parsedTotal)
-                            ? parsedTotal
-                            : 0m;
-
-                        lines.Add(new ParsedDocLine(productId, sku, name, qty, lineTotal));
                     }
                 }
             }
-            catch (JsonException)
+
+            var partnerRef = !string.IsNullOrWhiteSpace(row.PartnerRef) ? row.PartnerRef : (detailsPartnerRef ?? string.Empty);
+            var partnerTitle = !string.IsNullOrWhiteSpace(row.PartnerTitle) ? row.PartnerTitle : (detailsPartnerTitle ?? string.Empty);
+
+            return new ParsedAccountingDoc(
+                row.Id,
+                row.SourceAccount,
+                category,
+                isReturn,
+                isPos,
+                row.Day,
+                total,
+                row.PartnerId,
+                partnerRef,
+                partnerTitle,
+                cashAmount,
+                cardAmount,
+                bankAmount,
+                explicitPaymentMethod,
+                discountAmount,
+                posOrderId,
+                createdAt,
+                localClockHour,
+                lines);
+        }
+    }
+
+    private static bool IsStatusAllowed(bool isNative, string? headerStatus, string? bodyStatus, string? requestedStatus)
+    {
+        var header = NormalizeStatus(headerStatus);
+        if (isNative)
+        {
+            return header == "posted";
+        }
+
+        var body = NormalizeStatus(bodyStatus);
+        var requested = NormalizeStatus(requestedStatus);
+
+        if (InactiveStatuses.Contains(header) || InactiveStatuses.Contains(body) || InactiveStatuses.Contains(requested))
+        {
+            return false;
+        }
+
+        return ActiveStatuses.Contains(header) || ActiveStatuses.Contains(body) || ActiveStatuses.Contains(requested);
+    }
+
+    private static bool IsCurrencyHryvnia(string? headerCurrency, string? bodyCurrency)
+    {
+        var header = NormalizeIdentifier(headerCurrency);
+        var body = NormalizeIdentifier(bodyCurrency);
+
+        if (!string.IsNullOrEmpty(header) && header is not ("uah" or "980"))
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrEmpty(body) && body is not ("uah" or "980"))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    private static AccountingDocCategory ClassifyDocumentCategory(
+        bool isNative,
+        string entityType,
+        string? headerKind,
+        string? rawKind,
+        string? providerTypeCode,
+        bool hasParentInvoice)
+    {
+        if (isNative)
+        {
+            if (string.Equals(entityType, "invoice", StringComparison.OrdinalIgnoreCase))
             {
-                // Ignore malformed JSON details; header totals remain intact.
+                return string.Equals(headerKind?.Trim(), "out", StringComparison.OrdinalIgnoreCase)
+                    ? AccountingDocCategory.Sale
+                    : AccountingDocCategory.None;
+            }
+
+            if (string.Equals(entityType, "customerReturn", StringComparison.OrdinalIgnoreCase))
+            {
+                return AccountingDocCategory.Return;
+            }
+
+            if (string.Equals(entityType, "receipt", StringComparison.OrdinalIgnoreCase))
+            {
+                return !hasParentInvoice && IsReceiptKindToken(headerKind)
+                    ? AccountingDocCategory.Receipt
+                    : AccountingDocCategory.None;
+            }
+
+            return AccountingDocCategory.None;
+        }
+
+        if (string.Equals(entityType, "receipt", StringComparison.OrdinalIgnoreCase))
+        {
+            if (hasParentInvoice)
+            {
+                return AccountingDocCategory.None;
+            }
+
+            var kindNorm = NormalizeKind(headerKind);
+            var rawNorm = NormalizeKind(rawKind);
+            if (OtherDocumentKinds.Contains(kindNorm) || OtherDocumentKinds.Contains(rawNorm)
+                || ReturnKinds.Contains(kindNorm) || ReturnKinds.Contains(rawNorm))
+            {
+                return AccountingDocCategory.None;
+            }
+
+            return ReceiptKinds.Contains(kindNorm) || ReceiptKinds.Contains(rawNorm)
+                ? AccountingDocCategory.Receipt
+                : AccountingDocCategory.None;
+        }
+
+        if (string.Equals(entityType, "customerReturn", StringComparison.OrdinalIgnoreCase))
+        {
+            var codeNorm = NormalizeKind(providerTypeCode);
+            var kindNorm = NormalizeKind(headerKind);
+            var rawNorm = NormalizeKind(rawKind);
+            if (OtherDocumentKinds.Contains(codeNorm) || OtherDocumentKinds.Contains(kindNorm) || OtherDocumentKinds.Contains(rawNorm))
+            {
+                return AccountingDocCategory.None;
+            }
+
+            return AccountingDocCategory.Return;
+        }
+
+        if (string.Equals(entityType, "invoice", StringComparison.OrdinalIgnoreCase))
+        {
+            var codeNorm = NormalizeKind(providerTypeCode);
+            if (!string.IsNullOrEmpty(codeNorm) && codeNorm.All(char.IsAsciiDigit) && codeNorm is not ("3" or "7"))
+            {
+                return AccountingDocCategory.None;
+            }
+
+            var kindNorm = NormalizeKind(headerKind);
+            var rawNorm = NormalizeKind(rawKind);
+            if (OtherDocumentKinds.Contains(codeNorm) || OtherDocumentKinds.Contains(kindNorm) || OtherDocumentKinds.Contains(rawNorm))
+            {
+                return AccountingDocCategory.None;
+            }
+
+            var matched = new List<AccountingDocCategory>(3);
+            foreach (var token in new[] { codeNorm, kindNorm, rawNorm })
+            {
+                if (string.IsNullOrEmpty(token)) continue;
+                if (SaleKinds.Contains(token)) matched.Add(AccountingDocCategory.Sale);
+                else if (ReturnKinds.Contains(token)) matched.Add(AccountingDocCategory.Return);
+                else if (ReceiptKinds.Contains(token)) matched.Add(AccountingDocCategory.Receipt);
+            }
+
+            if (matched.Count == 0)
+            {
+                return AccountingDocCategory.None;
+            }
+
+            var hasReturn = matched.Contains(AccountingDocCategory.Return);
+            if (hasReturn && matched.Distinct().Count() > 1)
+            {
+                return AccountingDocCategory.None;
+            }
+
+            // Receipts are counted only from entity_type='receipt' (matching business-analytics dashboard.py).
+            if (matched[0] == AccountingDocCategory.Receipt)
+            {
+                return AccountingDocCategory.None;
+            }
+
+            return matched[0];
+        }
+
+        return AccountingDocCategory.None;
+    }
+
+    private static void ExtractDocumentPayments(
+        JsonElement raw,
+        bool isPos,
+        out decimal cashAmount,
+        out decimal cardAmount,
+        out decimal bankAmount,
+        out string? explicitMethod)
+    {
+        cashAmount = 0m;
+        cardAmount = 0m;
+        bankAmount = 0m;
+        explicitMethod = null;
+
+        cashAmount = FirstPositiveDecimal(raw, "cashAmount", "cash_amount", "cash_sum", "cashSum", "sum_cash", "cash");
+        cardAmount = FirstPositiveDecimal(raw, "cardAmount", "card_amount", "card_sum", "cardSum", "sum_card",
+            "non_cash_sum", "non_cash", "cashless_sum", "terminal_sum", "card", "terminal");
+        bankAmount = FirstPositiveDecimal(raw, "bankAmount", "bank_amount", "bank_sum", "bankSum", "iban_sum");
+
+        if (cashAmount > 0m || cardAmount > 0m || bankAmount > 0m)
+        {
+            return;
+        }
+
+        if (raw.TryGetProperty("payments", out var paymentsEl) && paymentsEl.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var entry in paymentsEl.EnumerateArray())
+            {
+                if (entry.ValueKind != JsonValueKind.Object) continue;
+                var amount = FirstPositiveDecimal(entry, "amount", "sum", "value", "total");
+                if (amount <= 0m) continue;
+
+                var typeText = ExtractPaymentTypeText(entry);
+                var mapped = MapExternalPaymentType(typeText, isPos);
+                if (mapped == "cash") cashAmount += amount;
+                else if (mapped == "card_pos") cardAmount += amount;
+                else if (mapped == "bank_transfer") bankAmount += amount;
+            }
+
+            if (cashAmount > 0m || cardAmount > 0m || bankAmount > 0m)
+            {
+                return;
             }
         }
 
-        return new ParsedAccountingDoc(
-            row.Id,
-            isReturn,
-            isPos,
-            row.Day,
-            row.Total,
-            row.PartnerId,
-            row.PartnerTitle,
-            cashAmount,
-            cardAmount,
-            discountAmount,
-            posOrderId,
-            createdAt,
-            lines);
+        var singleType = ExtractPaymentTypeText(raw);
+        if (!string.IsNullOrEmpty(singleType))
+        {
+            explicitMethod = MapExternalPaymentType(singleType, isPos);
+        }
+    }
+
+    private static string? ExtractPaymentTypeText(JsonElement obj)
+    {
+        foreach (var prop in new[] { "payment_type", "paymentType", "payment_method", "paymentMethod", "pay_type", "payType", "method", "type" })
+        {
+            if (prop == "type" && !obj.TryGetProperty("amount", out _) && !obj.TryGetProperty("sum", out _))
+            {
+                continue;
+            }
+
+            if (!obj.TryGetProperty(prop, out var el)) continue;
+            if (el.ValueKind == JsonValueKind.String)
+            {
+                var text = el.GetString()?.Trim();
+                if (!string.IsNullOrEmpty(text)) return text;
+            }
+            else if (el.ValueKind == JsonValueKind.Object)
+            {
+                var nested = TryReadText(el, "code") ?? TryReadText(el, "type") ?? TryReadText(el, "title") ?? TryReadText(el, "name");
+                if (!string.IsNullOrEmpty(nested)) return nested;
+            }
+        }
+
+        return null;
+    }
+
+    internal static string? MapExternalPaymentType(string? rawType, bool isPos)
+    {
+        if (string.IsNullOrWhiteSpace(rawType)) return null;
+        var norm = rawType.Trim().ToLowerInvariant();
+        var compact = NormalizeKind(norm);
+
+        if (compact is "cash" or "cashpayment" or "нал" or "наличные" or "готівка" or "готівкою" or "готівковий"
+            || norm.Contains("готівк", StringComparison.Ordinal))
+        {
+            return "cash";
+        }
+
+        if (compact is "card" or "cardpos" or "pos" or "terminal" or "acquiring" or "карта" or "картка" or "карткою" or "термінал"
+            || norm.Contains("карт", StringComparison.Ordinal)
+            || norm.Contains("термінал", StringComparison.Ordinal)
+            || norm.Contains("еквайр", StringComparison.Ordinal))
+        {
+            return "card_pos";
+        }
+
+        if (compact is "bank" or "banktransfer" or "iban" or "wire" or "рахунок" or "переказ" or "безнал"
+            || norm.Contains("iban", StringComparison.Ordinal)
+            || norm.Contains("рахунок", StringComparison.Ordinal)
+            || norm.Contains("переказ", StringComparison.Ordinal)
+            || norm.Contains("р/р", StringComparison.Ordinal))
+        {
+            return "bank_transfer";
+        }
+
+        if (compact is "cashless" or "noncash" or "безготівка" or "безготівковий"
+            || norm.Contains("безготівк", StringComparison.Ordinal))
+        {
+            return isPos ? "card_pos" : "bank_transfer";
+        }
+
+        return null;
+    }
+
+    private static bool TryGetLinesArray(JsonElement raw, out JsonElement linesEl)
+    {
+        if (raw.TryGetProperty("products", out linesEl) && linesEl.ValueKind == JsonValueKind.Array)
+        {
+            return true;
+        }
+
+        if (raw.TryGetProperty("items", out linesEl) && linesEl.ValueKind == JsonValueKind.Array)
+        {
+            return true;
+        }
+
+        linesEl = default;
+        return false;
+    }
+
+    private static ParsedDocLine? ParseDocumentLine(JsonElement item, bool isNative, bool isReturn)
+    {
+        var catalogProductId = Guid.Empty;
+        var externalId = string.Empty;
+        var code = string.Empty;
+        var sku = string.Empty;
+        var name = string.Empty;
+
+        if (item.TryGetProperty("product", out var prodEl) && prodEl.ValueKind == JsonValueKind.Object)
+        {
+            var rawId = TryReadText(prodEl, "id") ?? TryReadText(prodEl, "external_id");
+            if (!string.IsNullOrEmpty(rawId))
+            {
+                if (isNative && Guid.TryParse(rawId, out var parsedPid) && parsedPid != Guid.Empty)
+                {
+                    catalogProductId = parsedPid;
+                }
+                else if (NormalizeIdentifier(rawId).Length > 0)
+                {
+                    externalId = rawId;
+                }
+            }
+
+            code = TryReadText(prodEl, "code") ?? string.Empty;
+            sku = TryReadText(prodEl, "sku") ?? string.Empty;
+            name = TryReadText(prodEl, "title") ?? TryReadText(prodEl, "name") ?? string.Empty;
+        }
+        else
+        {
+            var rawId = TryReadText(item, "product_id") ?? TryReadText(item, "productId");
+            if (!string.IsNullOrEmpty(rawId))
+            {
+                if (isNative && Guid.TryParse(rawId, out var parsedPid) && parsedPid != Guid.Empty)
+                {
+                    catalogProductId = parsedPid;
+                }
+                else if (NormalizeIdentifier(rawId).Length > 0)
+                {
+                    externalId = rawId;
+                }
+            }
+
+            code = TryReadText(item, "code") ?? string.Empty;
+            sku = TryReadText(item, "sku") ?? string.Empty;
+            name = TryReadText(item, "title") ?? TryReadText(item, "name") ?? string.Empty;
+        }
+
+        var hasQty = (item.TryGetProperty("quantity", out var qtyEl) && TryReadDecimal(qtyEl, out var parsedQty))
+            || (item.TryGetProperty("qty", out var qtyAltEl) && TryReadDecimal(qtyAltEl, out parsedQty));
+        if (!hasQty)
+        {
+            parsedQty = 0m;
+        }
+
+        var hasTotal = (item.TryGetProperty("total", out var totalEl) && TryReadDecimal(totalEl, out var parsedTotal))
+            || (item.TryGetProperty("amount", out var amountEl) && TryReadDecimal(amountEl, out parsedTotal));
+        if (!hasTotal)
+        {
+            if (item.TryGetProperty("price", out var priceEl) && TryReadDecimal(priceEl, out var parsedPrice))
+            {
+                parsedTotal = decimal.Round(parsedQty * parsedPrice, 2, MidpointRounding.AwayFromZero);
+            }
+            else
+            {
+                parsedTotal = 0m;
+            }
+        }
+
+        if (decimal.Abs(parsedQty) > MaxReasonableAmount || decimal.Abs(parsedTotal) > MaxReasonableAmount)
+        {
+            return null;
+        }
+
+        if (isReturn)
+        {
+            parsedQty = decimal.Abs(parsedQty);
+            parsedTotal = decimal.Abs(parsedTotal);
+        }
+        else if (parsedQty < 0m || parsedTotal < 0m)
+        {
+            return null;
+        }
+
+        if (string.IsNullOrEmpty(name))
+        {
+            name = !string.IsNullOrEmpty(sku) ? sku : !string.IsNullOrEmpty(code) ? code : externalId;
+        }
+
+        return new ParsedDocLine(catalogProductId, externalId, code, sku, name, parsedQty, parsedTotal);
     }
 
     private static void AllocateDocumentPayments(
@@ -946,71 +1726,141 @@ internal static class GetSalesReport
         var sign = isReturn ? -1m : 1m;
         if (doc.IsPos)
         {
-            if (doc.CashAmount > 0m)
+            if (doc.CashAmount > 0m || doc.CardAmount > 0m || doc.BankAmount > 0m)
             {
-                var acc = GetOrAdd(paymentMethods, "cash");
-                acc.Amount += sign * doc.CashAmount;
-                if (!isReturn) acc.Orders++;
-            }
-
-            if (doc.CardAmount > 0m)
-            {
-                var acc = GetOrAdd(paymentMethods, "card_pos");
-                acc.Amount += sign * doc.CardAmount;
-                if (!isReturn) acc.Orders++;
-            }
-
-            var residual = doc.Total - doc.CashAmount - doc.CardAmount;
-            if (residual != 0m)
-            {
-                var acc = GetOrAdd(paymentMethods, "other");
-                acc.Amount += sign * residual;
-                if (!isReturn && doc.CashAmount == 0m && doc.CardAmount == 0m)
+                if (doc.CashAmount > 0m)
                 {
-                    acc.Orders++;
+                    var acc = GetOrAdd(paymentMethods, "cash");
+                    acc.Amount += sign * doc.CashAmount;
+                    if (!isReturn) acc.Orders++;
                 }
+
+                if (doc.CardAmount > 0m)
+                {
+                    var acc = GetOrAdd(paymentMethods, "card_pos");
+                    acc.Amount += sign * doc.CardAmount;
+                    if (!isReturn) acc.Orders++;
+                }
+
+                if (doc.BankAmount > 0m)
+                {
+                    var acc = GetOrAdd(paymentMethods, "bank_transfer");
+                    acc.Amount += sign * doc.BankAmount;
+                    if (!isReturn) acc.Orders++;
+                }
+
+                var residual = doc.Total - doc.CashAmount - doc.CardAmount - doc.BankAmount;
+                if (residual != 0m)
+                {
+                    var acc = GetOrAdd(paymentMethods, "other");
+                    acc.Amount += sign * residual;
+                }
+
+                return;
+            }
+
+            var targetMethod = doc.ExplicitPaymentMethod ?? "other";
+            if (doc.Total != 0m || !isReturn)
+            {
+                var acc = GetOrAdd(paymentMethods, targetMethod);
+                acc.Amount += sign * doc.Total;
+                if (!isReturn) acc.Orders++;
             }
 
             return;
         }
 
         var (paidCashRaw, paidBankRaw) = wholesalePayments.GetValueOrDefault(doc.Id);
-        var remaining = doc.Total;
-        var allocatedCash = Math.Min(Math.Max(0m, paidCashRaw), Math.Max(0m, remaining));
-        remaining -= allocatedCash;
-        var allocatedBank = Math.Min(Math.Max(0m, paidBankRaw), Math.Max(0m, remaining));
-        remaining -= allocatedBank;
-
-        if (allocatedCash > 0m)
+        if (paidCashRaw > 0m || paidBankRaw > 0m)
         {
-            var acc = GetOrAdd(paymentMethods, "cash");
-            acc.Amount += sign * allocatedCash;
-            if (!isReturn) acc.Orders++;
-        }
+            var remaining = doc.Total;
+            var allocatedCash = Math.Min(Math.Max(0m, paidCashRaw), Math.Max(0m, remaining));
+            remaining -= allocatedCash;
+            var allocatedBank = Math.Min(Math.Max(0m, paidBankRaw), Math.Max(0m, remaining));
+            remaining -= allocatedBank;
 
-        if (allocatedBank > 0m)
-        {
-            var acc = GetOrAdd(paymentMethods, "bank_transfer");
-            acc.Amount += sign * allocatedBank;
-            if (!isReturn) acc.Orders++;
-        }
-
-        if (remaining != 0m)
-        {
-            var acc = GetOrAdd(paymentMethods, "other");
-            acc.Amount += sign * remaining;
-            if (!isReturn && allocatedCash == 0m && allocatedBank == 0m)
+            if (allocatedCash > 0m)
             {
-                acc.Orders++;
+                var acc = GetOrAdd(paymentMethods, "cash");
+                acc.Amount += sign * allocatedCash;
+                if (!isReturn) acc.Orders++;
             }
+
+            if (allocatedBank > 0m)
+            {
+                var acc = GetOrAdd(paymentMethods, "bank_transfer");
+                acc.Amount += sign * allocatedBank;
+                if (!isReturn) acc.Orders++;
+            }
+
+            if (remaining != 0m)
+            {
+                var acc = GetOrAdd(paymentMethods, "other");
+                acc.Amount += sign * remaining;
+            }
+
+            return;
+        }
+
+        if (doc.CashAmount > 0m || doc.CardAmount > 0m || doc.BankAmount > 0m)
+        {
+            var remaining = doc.Total;
+            var allocatedCash = Math.Min(doc.CashAmount, Math.Max(0m, remaining));
+            remaining -= allocatedCash;
+            var allocatedBank = Math.Min(doc.BankAmount, Math.Max(0m, remaining));
+            remaining -= allocatedBank;
+            var allocatedCard = Math.Min(doc.CardAmount, Math.Max(0m, remaining));
+            remaining -= allocatedCard;
+
+            if (allocatedCash > 0m)
+            {
+                var acc = GetOrAdd(paymentMethods, "cash");
+                acc.Amount += sign * allocatedCash;
+                if (!isReturn) acc.Orders++;
+            }
+
+            if (allocatedBank > 0m)
+            {
+                var acc = GetOrAdd(paymentMethods, "bank_transfer");
+                acc.Amount += sign * allocatedBank;
+                if (!isReturn) acc.Orders++;
+            }
+
+            if (allocatedCard > 0m)
+            {
+                var acc = GetOrAdd(paymentMethods, "card_pos");
+                acc.Amount += sign * allocatedCard;
+                if (!isReturn) acc.Orders++;
+            }
+
+            if (remaining != 0m)
+            {
+                var acc = GetOrAdd(paymentMethods, "other");
+                acc.Amount += sign * remaining;
+            }
+
+            return;
+        }
+
+        var wholesaleMethod = doc.ExplicitPaymentMethod ?? "other";
+        if (doc.Total != 0m || !isReturn)
+        {
+            var acc = GetOrAdd(paymentMethods, wholesaleMethod);
+            acc.Amount += sign * doc.Total;
+            if (!isReturn) acc.Orders++;
         }
     }
 
-    private static int ResolveDocumentHour(ParsedAccountingDoc doc)
+    internal static int ResolveDocumentHour(ParsedAccountingDoc doc)
     {
         if (doc.CreatedAt is { } createdAt)
         {
             return KyivTime.ToLocal(createdAt).Hour;
+        }
+
+        if (doc.LocalClockHour is >= 0 and <= 23)
+        {
+            return doc.LocalClockHour.Value;
         }
 
         if (TryExtractUuidV7Timestamp(doc.Id, out var uuidTimestamp))
@@ -1024,6 +1874,132 @@ internal static class GetSalesReport
 
         return 0;
     }
+
+    private static bool TryParseInstantTimestamp(string? raw, out DateTimeOffset timestamp)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            timestamp = default;
+            return false;
+        }
+
+        var trimmed = raw.Trim();
+        if (!HasExplicitTimeZone(trimmed))
+        {
+            timestamp = default;
+            return false;
+        }
+
+        return DateTimeOffset.TryParse(trimmed, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out timestamp);
+    }
+
+    private static void ParseDocumentDateStamp(string raw, bool isNative, out DateTimeOffset? instant, out int? localClockHour)
+    {
+        instant = null;
+        localClockHour = null;
+
+        var trimmed = raw.Trim();
+        if (!trimmed.Contains(':', StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        // DNTrade writes shop local Kyiv clock time with a trailing Z / +00:00 (see business-analytics source.py).
+        // Parse wall-clock hour directly for naive timestamps and non-native UTC-marked stamps; convert explicit non-UTC offsets.
+        if (HasExplicitTimeZone(trimmed))
+        {
+            if (DateTimeOffset.TryParse(trimmed, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dto))
+            {
+                if (!isNative && dto.Offset == TimeSpan.Zero)
+                {
+                    localClockHour = dto.Hour;
+                }
+                else
+                {
+                    instant = dto;
+                }
+            }
+
+            return;
+        }
+
+        if (DateTime.TryParse(trimmed, CultureInfo.InvariantCulture, DateTimeStyles.None, out var localDt)
+            || DateTime.TryParseExact(
+                trimmed,
+                ["dd.MM.yyyy HH:mm:ss", "dd.MM.yyyy HH:mm", "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm"],
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.None,
+                out localDt))
+        {
+            localClockHour = localDt.Hour;
+        }
+    }
+
+    private static bool HasExplicitTimeZone(string text)
+    {
+        if (text.EndsWith('Z') || text.EndsWith('z'))
+        {
+            return true;
+        }
+
+        var tIndex = text.IndexOfAny(['T', ' ']);
+        if (tIndex < 0) return false;
+        var timePart = text[(tIndex + 1)..];
+        return timePart.Contains('+', StringComparison.Ordinal) || timePart.Contains('-', StringComparison.Ordinal);
+    }
+
+    private static decimal FirstPositiveDecimal(JsonElement obj, params string[] names)
+    {
+        foreach (var name in names)
+        {
+            if (obj.TryGetProperty(name, out var el) && TryReadDecimal(el, out var val) && val > 0m && val <= MaxReasonableAmount)
+            {
+                return val;
+            }
+        }
+
+        return 0m;
+    }
+
+    private static decimal? TryReadDecimalProperty(JsonElement obj, string name) =>
+        obj.TryGetProperty(name, out var el) && TryReadDecimal(el, out var val) ? val : null;
+
+    private static string? TryReadText(JsonElement obj, string name)
+    {
+        if (!obj.TryGetProperty(name, out var el)) return null;
+        return el.ValueKind switch
+        {
+            JsonValueKind.String => el.GetString()?.Trim(),
+            JsonValueKind.Number => el.GetRawText(),
+            _ => null,
+        };
+    }
+
+    private static bool IsNativeAccount(string? sourceAccount) =>
+        string.Equals(sourceAccount, NativeAccount, StringComparison.OrdinalIgnoreCase);
+
+    private static string CatalogProductKey(Guid productId) => $"catalog:{productId:D}";
+
+    private static string NormalizeStatus(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? string.Empty : value.Trim().ToLowerInvariant();
+
+    private static string NormalizeKind(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return string.Empty;
+        var trimmed = value.Trim();
+        return trimmed.Any(char.IsLetter)
+            ? string.Concat(trimmed.Where(char.IsLetterOrDigit)).ToLowerInvariant()
+            : trimmed.ToLowerInvariant();
+    }
+
+    private static string NormalizeIdentifier(string? value)
+    {
+        var text = value?.Trim().ToLowerInvariant() ?? string.Empty;
+        return text is "0" or "00000000-0000-0000-0000-000000000000" ? string.Empty : text;
+    }
+
+    private static bool IsReceiptKindToken(string? value) =>
+        ReceiptKinds.Contains(NormalizeKind(value));
 
     private static bool TryExtractUuidV7Timestamp(Guid id, out DateTimeOffset timestamp)
     {

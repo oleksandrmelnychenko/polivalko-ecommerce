@@ -308,5 +308,273 @@ public sealed class ConsoleReportsApiTests(ApiFactory api)
         lastWeek.ByDay.ShouldAllBe(d => d.CompareDate == null && d.CompareNetRevenue == null);
     }
 
+    [Fact]
+    public async Task Reports_include_pulled_accounting_invoices_receipts_and_returns_without_double_counting()
+    {
+        using var manager = await Staff.ManagerAsync(api);
+
+        var targetDay = new DateOnly(2024, 7, 15);
+        var prevDay = targetDay.AddDays(-1);
+        var suffix = Guid.NewGuid().ToString("N")[..8];
+        var dntradeCode = $"DN{suffix}";
+
+        var catalogProduct = await api.AddProductAsync("ruchnyi-instrument", $"Шланг Стягнутий {suffix}", 600m, stock: 10);
+
+        await api.WithDbAsync(async db =>
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                UPDATE catalog.products
+                SET navkolo_id = {"dntrade-code:" + dntradeCode}
+                WHERE id = {catalogProduct.Id}
+                """, Ct);
+
+            var invId = Guid.NewGuid();
+            var linkedReceiptByColId = Guid.NewGuid();
+            var linkedReceiptByJsonId = Guid.NewGuid();
+            var independentReceiptId = Guid.NewGuid();
+            var returnId = Guid.NewGuid();
+            var draftInvId = Guid.NewGuid();
+            var bodyDeletedInvId = Guid.NewGuid();
+            var incomingInvId = Guid.NewGuid();
+            var usdInvId = Guid.NewGuid();
+            var prevReceiptId = Guid.NewGuid();
+
+            var invSourceId = $"inv-{suffix}";
+            var posReceiptSourceId = $"rec-pos-{suffix}";
+
+            var invDetails = $$"""
+                {
+                  "type": "3",
+                  "status": "active",
+                  "currency_iso": "UAH",
+                  "date": "2024-07-15 10:15:00",
+                  "payment_type": "iban",
+                  "products": [
+                    {
+                      "product": { "code": "{{dntradeCode}}", "sku": "SKU-INV-{{suffix}}", "title": "Шланг Стягнутий" },
+                      "quantity": 2,
+                      "price": 600,
+                      "total": 1200
+                    }
+                  ]
+                }
+                """;
+
+            var linkedReceiptJsonDetails = $$"""
+                {
+                  "type": "6",
+                  "status": "active",
+                  "currency_iso": "UAH",
+                  "date": "2024-07-15 10:16:00",
+                  "parent_document": { "id": "{{invSourceId}}", "type": "3" },
+                  "products": [
+                    {
+                      "product": { "code": "{{dntradeCode}}", "title": "Шланг Стягнутий" },
+                      "quantity": 2,
+                      "total": 1200
+                    }
+                  ]
+                }
+                """;
+
+            var independentReceiptDetails = $$"""
+                {
+                  "type": "6",
+                  "status": "active",
+                  "currency_iso": "980",
+                  "date": "2024-07-15T15:40:00Z",
+                  "cash_sum": 500,
+                  "card_sum": 350,
+                  "products": [
+                    {
+                      "product": { "code": "{{dntradeCode}}", "title": "Шланг Стягнутий" },
+                      "quantity": 1,
+                      "total": 600
+                    },
+                    {
+                      "product": { "code": "EXT-{{suffix}}", "sku": "SKU-EXT-{{suffix}}", "title": "Обприскувач ручний" },
+                      "quantity": 1,
+                      "total": 250
+                    }
+                  ]
+                }
+                """;
+
+            var returnDetails = $$"""
+                {
+                  "type": "7",
+                  "status": "активна",
+                  "currency_iso": "UAH",
+                  "date": "2024-07-15 16:05:00",
+                  "cash_sum": 250,
+                  "products": [
+                    {
+                      "product": { "code": "EXT-{{suffix}}", "sku": "SKU-EXT-{{suffix}}", "title": "Обприскувач ручний" },
+                      "quantity": -1,
+                      "total": -250
+                    }
+                  ]
+                }
+                """;
+
+            var prevReceiptDetails = $$"""
+                {
+                  "type": "6",
+                  "status": "active",
+                  "currency_iso": "UAH",
+                  "date": "2024-07-14 11:20:00",
+                  "payment_type": "cash",
+                  "products": [
+                    {
+                      "product": { "code": "{{dntradeCode}}", "title": "Шланг Стягнутий" },
+                      "quantity": 1,
+                      "total": 400
+                    }
+                  ]
+                }
+                """;
+
+            // 1. Active pulled outgoing invoice (wholesale, 1200 UAH, hour 10, bank_transfer)
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO accounting.documents(
+                    id, source_account, source_id, entity_type, kind, number, day, status,
+                    store_ids, partner_ref, partner_title, currency, total, details)
+                VALUES (
+                    {invId}, 'valko-dntrade', {invSourceId}, 'invoice', 'out', {"ВН-" + suffix}, {targetDay}, 'active',
+                    ARRAY[]::text[], {"partner-" + suffix}, 'ТОВ Садівник', 'UAH', 1200, {invDetails}::jsonb)
+                """, Ct);
+
+            // 2a. Receipt linked via parent_ref column -> MUST NOT double-count
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO accounting.documents(
+                    id, source_account, source_id, entity_type, kind, number, day, status,
+                    store_ids, parent_ref, currency, total, details)
+                VALUES (
+                    {linkedReceiptByColId}, 'valko-dntrade', {"rec-col-" + suffix}, 'receipt', 'cash', {"ЧК-1-" + suffix}, {targetDay}, 'active',
+                    ARRAY[]::text[], {invSourceId}, 'UAH', 1200, {invDetails}::jsonb)
+                """, Ct);
+
+            // 2b. Receipt linked via details.parent_document.id -> MUST NOT double-count
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO accounting.documents(
+                    id, source_account, source_id, entity_type, kind, number, day, status,
+                    store_ids, currency, total, details)
+                VALUES (
+                    {linkedReceiptByJsonId}, 'valko-dntrade', {"rec-json-" + suffix}, 'receipt', 'cash', {"ЧК-2-" + suffix}, {targetDay}, 'active',
+                    ARRAY[]::text[], 'UAH', 1200, {linkedReceiptJsonDetails}::jsonb)
+                """, Ct);
+
+            // 3. Independent retail receipt (pos, 850 UAH, hour 15, cash 500 + card_pos 350)
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO accounting.documents(
+                    id, source_account, source_id, entity_type, kind, number, day, status,
+                    store_ids, currency, total, details)
+                VALUES (
+                    {independentReceiptId}, 'valko-dntrade', {posReceiptSourceId}, 'receipt', 'cash', {"ЧК-POS-" + suffix}, {targetDay}, 'active',
+                    ARRAY[]::text[], '980', 850, {independentReceiptDetails}::jsonb)
+                """, Ct);
+
+            // 4. Customer return tied to the POS receipt (-250 UAH, hour 16, cash refund 250)
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO accounting.documents(
+                    id, source_account, source_id, entity_type, kind, number, day, status,
+                    store_ids, parent_ref, currency, total, details)
+                VALUES (
+                    {returnId}, 'valko-dntrade', {"ret-" + suffix}, 'customerReturn', '7', {"ПТ-" + suffix}, {targetDay}, 'активна',
+                    ARRAY[]::text[], {posReceiptSourceId}, 'UAH', -250, {returnDetails}::jsonb)
+                """, Ct);
+
+            // 5. Excluded documents on targetDay (draft, body-deleted, incoming purchase, foreign currency)
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO accounting.documents(
+                    id, source_account, source_id, entity_type, kind, number, day, status,
+                    store_ids, currency, total, details)
+                VALUES
+                    ({draftInvId}, 'valko-dntrade', {"draft-" + suffix}, 'invoice', 'out', 'D1', {targetDay}, 'draft', ARRAY[]::text[], 'UAH', 9999, '{{}}'::jsonb),
+                    ({bodyDeletedInvId}, 'valko-dntrade', {"del-" + suffix}, 'invoice', 'out', 'D2', {targetDay}, 'active', ARRAY[]::text[], 'UAH', 8888, '{{"status":"deleted"}}'::jsonb),
+                    ({incomingInvId}, 'valko-dntrade', {"in-" + suffix}, 'invoice', 'in', 'D3', {targetDay}, 'active', ARRAY[]::text[], 'UAH', 7777, '{{}}'::jsonb),
+                    ({usdInvId}, 'valko-dntrade', {"usd-" + suffix}, 'invoice', 'out', 'D4', {targetDay}, 'active', ARRAY[]::text[], 'USD', 6666, '{{}}'::jsonb)
+                """, Ct);
+
+            // 6. Previous day comparison receipt (400 UAH, hour 11, cash)
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO accounting.documents(
+                    id, source_account, source_id, entity_type, kind, number, day, status,
+                    store_ids, currency, total, details)
+                VALUES (
+                    {prevReceiptId}, 'valko-dntrade', {"prev-" + suffix}, 'receipt', 'cash', {"ЧК-PREV-" + suffix}, {prevDay}, 'active',
+                    ARRAY[]::text[], 'UAH', 400, {prevReceiptDetails}::jsonb)
+                """, Ct);
+
+            return true;
+        });
+
+        var report = await manager.ReadAsync<SalesReportDto>($"{ReportsUrl}?preset=day&date=2024-07-15&compare=previous_period&channel=all");
+
+        // KPIs: Gross 2050 (1200 wholesale + 850 pos), Refunds 250, Net 1800, Orders 2, Items 3 (2+2-1), Customers 2
+        Amount(report.Current.GrossRevenue).ShouldBe(2050m);
+        Amount(report.Current.Refunds).ShouldBe(250m);
+        report.Current.RefundCount.ShouldBe(1);
+        Amount(report.Current.NetRevenue).ShouldBe(1800m);
+        report.Current.Orders.ShouldBe(2);
+        report.Current.ItemsSold.ShouldBe(3m);
+        report.Current.UniqueCustomers.ShouldBe(2);
+
+        report.Previous.ShouldNotBeNull();
+        Amount(report.Previous!.NetRevenue).ShouldBe(400m);
+        report.Previous.Orders.ShouldBe(1);
+
+        // Daily row breakdown
+        report.ByDay.Count.ShouldBe(1);
+        Amount(report.ByDay[0].WholesaleRevenue).ShouldBe(1200m);
+        report.ByDay[0].WholesaleOrders.ShouldBe(1);
+        Amount(report.ByDay[0].PosRevenue).ShouldBe(600m);
+        report.ByDay[0].PosOrders.ShouldBe(1);
+        Amount(report.ByDay[0].CompareNetRevenue!).ShouldBe(400m);
+
+        // Hourly breakdown (Kyiv wall clock hours 10, 15, 16; compare hour 11)
+        report.ByHour.Count.ShouldBe(24);
+        Amount(report.ByHour[10].NetRevenue).ShouldBe(1200m);
+        report.ByHour[10].Orders.ShouldBe(1);
+        Amount(report.ByHour[15].NetRevenue).ShouldBe(850m);
+        report.ByHour[15].Orders.ShouldBe(1);
+        Amount(report.ByHour[16].NetRevenue).ShouldBe(-250m);
+        report.ByHour[16].Orders.ShouldBe(0);
+        Amount(report.ByHour[11].CompareNetRevenue!).ShouldBe(400m);
+        report.ByHour.Sum(h => Amount(h.NetRevenue)).ShouldBe(1800m);
+
+        // Channel breakdown
+        var posChannel = report.ByChannel.Single(c => c.Channel == "pos");
+        Amount(posChannel.NetRevenue).ShouldBe(600m);
+        posChannel.Orders.ShouldBe(1);
+        var wholesaleChannel = report.ByChannel.Single(c => c.Channel == "wholesale");
+        Amount(wholesaleChannel.NetRevenue).ShouldBe(1200m);
+        wholesaleChannel.Orders.ShouldBe(1);
+
+        // Payment breakdown: bank_transfer 1200, card_pos 350, cash 250 (500 - 250)
+        report.ByPaymentMethod.Sum(p => Amount(p.Amount)).ShouldBe(1800m);
+        Amount(report.ByPaymentMethod.Single(p => p.Method == "bank_transfer").Amount).ShouldBe(1200m);
+        Amount(report.ByPaymentMethod.Single(p => p.Method == "card_pos").Amount).ShouldBe(350m);
+        Amount(report.ByPaymentMethod.Single(p => p.Method == "cash").Amount).ShouldBe(250m);
+
+        // Top products resolve dntrade-code -> canonical catalog product ID and match compare period
+        report.TopProducts.Count.ShouldBe(1);
+        var topProduct = report.TopProducts[0];
+        topProduct.ProductId.ShouldBe(catalogProduct.Id);
+        topProduct.Quantity.ShouldBe(3m);
+        Amount(topProduct.Revenue).ShouldBe(1800m);
+        topProduct.CompareQuantity.ShouldBe(1m);
+        Amount(topProduct.CompareRevenue!).ShouldBe(400m);
+
+        // Channel-filtered queries return isolated slices
+        var posOnly = await manager.ReadAsync<SalesReportDto>($"{ReportsUrl}?preset=day&date=2024-07-15&compare=none&channel=pos");
+        Amount(posOnly.Current.NetRevenue).ShouldBe(600m);
+        posOnly.Current.Orders.ShouldBe(1);
+
+        var wholesaleOnly = await manager.ReadAsync<SalesReportDto>($"{ReportsUrl}?preset=day&date=2024-07-15&compare=none&channel=wholesale");
+        Amount(wholesaleOnly.Current.NetRevenue).ShouldBe(1200m);
+        wholesaleOnly.Current.Orders.ShouldBe(1);
+    }
+
     private static decimal Amount(MoneyDto money) => decimal.Parse(money.Value, CultureInfo.InvariantCulture);
 }

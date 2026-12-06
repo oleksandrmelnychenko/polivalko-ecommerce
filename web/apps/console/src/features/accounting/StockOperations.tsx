@@ -554,11 +554,11 @@ export function StockOperationActions({
     try {
       const result = await save(url + '/unpost')
       if (!result.response.ok) {
-        setError(problemMessage(result.error, 'Не вдалося сторнувати проведення.'))
+        setError(problemMessage(result.error, 'Не вдалося скасувати проведення.'))
         query.reload()
         return
       }
-      notifySuccess('Проведення сторновано.')
+      notifySuccess('Проведення скасовано.')
       setAction(null)
       query.reload()
       refresh()
@@ -572,7 +572,7 @@ export function StockOperationActions({
     return (
       <Stack className="invoice-operation" gap="sm">
         <Text size="sm" c="dimmed">{storeHeading}</Text>
-        <Text c="dimmed">Складську операцію сторновано (скасовано).</Text>
+        <Text c="dimmed">Складську операцію скасовано.</Text>
       </Stack>
     )
   }
@@ -597,7 +597,7 @@ export function StockOperationActions({
             onClick={() => setAction('identify')}>Вказати постачальника закупівлі</Button>}
           {posted && can(PermissionKeys.Accounting.Post) && (
             <Button variant="light" color="orange" leftSection={<IconRotateClockwise size={15} />} onClick={() => setAction('unpost')}>
-              Сторнувати проведення
+              Скасувати проведення
             </Button>
           )}
         </Group>
@@ -676,15 +676,15 @@ export function StockOperationActions({
           </Group>
         </Stack>
       </Modal>
-      <Modal opened={action === 'unpost'} onClose={() => { if (!busy) setAction(null) }} title="Сторнувати проведення?" size="md">
+      <Modal opened={action === 'unpost'} onClose={() => { if (!busy) setAction(null) }} title="Скасувати проведення?" size="md">
         <Stack>
           <Text size="sm">
             Проведення операції № {state.number} ({storeHeading}) буде скасовано, а залишки на складі — відкочені на протилежну кількість.
           </Text>
           {error && <Alert color="red">{error}</Alert>}
           <Group justify="end">
-            <Button variant="default" onClick={() => setAction(null)} disabled={busy}>Скасувати</Button>
-            <Button color="orange" loading={busy} onClick={unpostOperation}>Сторнувати проведення</Button>
+            <Button variant="default" onClick={() => setAction(null)} disabled={busy}>Назад</Button>
+            <Button color="orange" loading={busy} onClick={unpostOperation}>Скасувати проведення</Button>
           </Group>
         </Stack>
       </Modal>

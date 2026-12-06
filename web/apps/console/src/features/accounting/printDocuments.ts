@@ -376,12 +376,12 @@ export async function printAccountingDocument(
   const isCancelledDoc = doc.status === 'cancelled'
   const isDraftWaybill = doc.status === 'draft' && kind !== 'bill'
   const statusWatermarkHtml = isCancelledDoc
-    ? '<div class="doc-watermark"><span>СТОРНОВАНО</span></div>'
+    ? '<div class="doc-watermark"><span>СКАСОВАНО</span></div>'
     : isDraftWaybill
       ? '<div class="doc-watermark draft"><span>ЧЕРНЕТКА</span></div>'
       : ''
   const statusBannerHtml = isCancelledDoc
-    ? '<div class="callout callout-danger">УВАГА: документ сторновано (скасовано) — недійсний для відвантаження й розрахунків.</div>'
+    ? '<div class="callout callout-danger">УВАГА: проведення документа скасовано — недійсний для відвантаження й розрахунків.</div>'
     : isDraftWaybill
       ? '<div class="callout callout-warm"><strong>ЧЕРНЕТКА:</strong> документ ще не проведено на складі.</div>'
       : ''

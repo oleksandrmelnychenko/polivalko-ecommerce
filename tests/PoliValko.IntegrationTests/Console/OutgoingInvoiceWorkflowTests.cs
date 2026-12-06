@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using PoliValko.Console.Features.Accounting;
+using PoliValko.Console.Features.Pos;
 
 namespace PoliValko.IntegrationTests;
 
@@ -90,7 +91,8 @@ public sealed class OutgoingInvoiceWorkflowTests(ApiFactory api)
         var client = new NewPartner(Guid.NewGuid(), $"Клієнт ДС {suffix}", "juridical", "Покупці");
         (await admin.PostAsJsonAsync(Root + "/partners", client, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
 
-        var bankAccount = new CreateMoneyAccountRequest(Guid.NewGuid(), Guid.Parse(org.Id), $"Банк ДС {suffix}", "bank", "UAH", 50000m, day);
+        var bankAccountId = Guid.NewGuid();
+        var bankAccount = new CreateMoneyAccountRequest(Guid.Parse(org.Id), $"Банк ДС {suffix}", "bank", null, 50000m, day, bankAccountId);
         (await admin.PostAsJsonAsync(Root + "/accounts", bankAccount, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
 
         var product = await api.AddProductAsync("vse-dlia-polyvu", $"Клапан ДС {suffix}", 50m, stock: 0);
@@ -125,7 +127,7 @@ public sealed class OutgoingInvoiceWorkflowTests(ApiFactory api)
         // Record a payment on the paired incoming receipt -> cascading unpost of outgoing must be blocked with 409!
         var payId = Guid.NewGuid();
         (await admin.PostAsJsonAsync($"{Root}/documents/{pairedInId}/payments",
-            new InvoicePayment(payId, day, 450m, "bank", bankAccount.Title, "ПП-1", bankAccount.Id), Ct))
+            new InvoicePayment(payId, day, 450m, "bank", bankAccount.Title, "ПП-1", bankAccountId), Ct))
             .StatusCode.ShouldBe(HttpStatusCode.OK);
         (await admin.PostAsync($"{Root}/documents/{outId}/unpost", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
 
@@ -149,5 +151,60 @@ public sealed class OutgoingInvoiceWorkflowTests(ApiFactory api)
 
         // Re-calling unpost on the already-cascaded incoming receipt is idempotent (200 OK).
         (await admin.PostAsync($"{Root}/documents/{pairedInId}/unpost", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Outgoing_invoice_unpost_is_blocked_while_posted_linked_customer_return_exists()
+    {
+        using var admin = await Staff.AdminAsync(api);
+        var suffix = Guid.NewGuid().ToString("N")[..8];
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(2));
+
+        var org = await (await admin.PostAsJsonAsync(Root + "/references/organizations",
+            new ReferenceRequest($"ФОП КасаГард {suffix}", Guid.NewGuid()), Ct)).ReadAsync<RegisterReference>();
+        var store = await (await admin.PostAsJsonAsync(Root + "/references/stores",
+            new ReferenceRequest($"Склад КасаГард {suffix}", Guid.NewGuid()), Ct)).ReadAsync<RegisterReference>();
+        var cashId = Guid.NewGuid();
+        (await admin.PostAsJsonAsync(Root + "/accounts",
+            new CreateMoneyAccountRequest(Guid.Parse(org.Id), $"Каса Гард {suffix}", "cash", null, 5000m, today.AddDays(-1), cashId), Ct))
+            .StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        var product = await api.AddProductAsync("vse-dlia-polyvu", $"Кран Гард {suffix}", 100m, stock: 10);
+        (await admin.PostAsJsonAsync(Root + "/warehouse/openings",
+            new StockOpening(Guid.NewGuid(), Guid.Parse(org.Id), Guid.Parse(store.Id), product.Id, 10m, today.AddDays(-1), "Залишок"), Ct))
+            .StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        // Complete a POS sale (2 x 100 UAH) with no fiscal receipt so it runs without Checkbox stub.
+        var saleId = Guid.NewGuid();
+        var saleReq = new CreatePosSaleRequest(
+            saleId,
+            RegisterId: null,
+            StoreId: Guid.Parse(store.Id),
+            Lines: [new PosSaleLineRequest(product.Id, 2m, 100m)],
+            CashAmount: 200m,
+            CardAmount: 0m,
+            IssueFiscalReceipt: false,
+            OrgId: Guid.Parse(org.Id),
+            CashAccountId: cashId);
+        (await admin.PostAsJsonAsync("/api/v1/console/pos/sales", saleReq, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        // Return 1 unit via POS return (creates posted customerReturn linked via parent_ref = saleId).
+        var retId = Guid.NewGuid();
+        var retReq = new CreatePosReturnRequest(
+            retId,
+            [new PosReturnLineRequest(product.Id, 1m)],
+            CashAmount: 100m,
+            CardAmount: 0m,
+            IssueFiscalReceipt: false,
+            Reason: "Часткове повернення");
+        (await admin.PostAsJsonAsync($"/api/v1/console/pos/sales/{saleId}/return", retReq, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        // Even after deleting payments on the sale, unpost MUST be blocked while posted return exists!
+        var saleOps = await admin.ReadAsync<InvoiceState>($"{Root}/documents/{saleId}/operations");
+        saleOps.HasPostedCustomerReturns.ShouldBeTrue();
+        foreach (var p in saleOps.Payments)
+            (await admin.DeleteAsync($"{Root}/payments/{p.Id}", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        (await admin.PostAsync($"{Root}/documents/{saleId}/unpost", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
     }
 }

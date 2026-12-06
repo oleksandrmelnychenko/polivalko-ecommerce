@@ -121,7 +121,7 @@ export function SupplierReturnEditor({ receiptId, draft, onClose, onSaved }: {
             </Table.Tr>
           })}
         </Grid>
-        {source.status !== 'posted' && <Alert color="orange">Первинну поставку сторновано. Нове повернення за нею недоступне.</Alert>}
+        {source.status !== 'posted' && <Alert color="orange">Первинну поставку скасовано. Нове повернення за нею недоступне.</Alert>}
         {source.lines.every(line => line.remainingQuantity <= 0) && <Text size="sm">Усі товари з цієї поставки вже повернуто.</Text>}
         <Text fw={600}>Сума повернення · {formatKopecks(selection.invalid ? null : selection.total)}</Text>
         <SupplierReturnHistory receipt={source} />

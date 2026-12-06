@@ -107,14 +107,14 @@ export function PartnerOffsets({
       if (!result.response.ok) {
         if (result.response.status === 404) {
           setReversing(null)
-          setError('Цей взаємозалік уже сторновано. Перевірте залишки за обома документами.')
+          setError('Цей взаємозалік уже скасовано. Перевірте залишки за обома документами.')
           reloadBalances()
         } else {
-          setError(problemMessage(result.error, 'Не вдалося сторнувати взаємозалік.'))
+          setError(problemMessage(result.error, 'Не вдалося скасувати взаємозалік.'))
         }
         return
       }
-      notifySuccess('Взаємозалік сторновано.')
+      notifySuccess('Взаємозалік скасовано.')
       setReversing(null)
       query.reload()
       refresh()
@@ -170,7 +170,7 @@ export function PartnerOffsets({
                       setReversing(row)
                     }}
                   >
-                    Сторнувати
+                    Скасувати
                   </Button>}
                 </Table.Td>
               )}
@@ -199,19 +199,19 @@ export function PartnerOffsets({
       <Modal
         opened={reversing !== null}
         onClose={() => { if (!busy) setReversing(null) }}
-        title="Сторнувати взаємозалік?"
+        title="Скасувати взаємозалік?"
         size="sm"
       >
         <Stack>
           {reversing && (
             <Text size="sm">
-              Сторнувати взаємозалік на суму <b>{money(reversing.amount, 'UAH')}</b> від {reversing.day} ({reversing.receivableLabel} ↔ {reversing.payableLabel})? Залишки боргів за обома документами перерахуються автоматично.
+              Скасувати взаємозалік на суму <b>{money(reversing.amount, 'UAH')}</b> від {reversing.day} ({reversing.receivableLabel} ↔ {reversing.payableLabel})? Залишки боргів за обома документами перерахуються автоматично.
             </Text>
           )}
           {error && <Alert color="red">{error}</Alert>}
           <Group justify="end">
-            <Button variant="default" disabled={busy} onClick={() => setReversing(null)}>Скасувати</Button>
-            <Button color="red" loading={busy} onClick={confirmReverse}>Сторнувати</Button>
+            <Button variant="default" disabled={busy} onClick={() => setReversing(null)}>Назад</Button>
+            <Button color="red" loading={busy} onClick={confirmReverse}>Скасувати взаємозалік</Button>
           </Group>
         </Stack>
       </Modal>
