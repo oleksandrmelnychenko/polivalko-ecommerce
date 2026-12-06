@@ -1,4 +1,4 @@
-import { Alert, Badge, Button, Group, Menu, Modal, SegmentedControl, Select, Stack, Switch, Table, Text, TextInput, Textarea } from '@mantine/core'
+import { Alert, Badge, Button, Group, Menu, Modal, SegmentedControl, Select, Stack, Switch, Table, Text, TextInput, Textarea, type ComboboxItem, type ComboboxItemGroup } from '@mantine/core'
 import {
   IconArrowDownLeft,
   IconArrowUpRight,
@@ -78,6 +78,47 @@ function sumMoney(values: string[]) {
   return total.toFixed(2)
 }
 
+export function sortMoneyAccounts<T extends Pick<MoneyAccountRow, 'kind' | 'title' | 'organization' | 'isArchived'>>(list: readonly T[]): T[] {
+  return [...list].sort((a, b) => {
+    if (a.isArchived !== b.isArchived) return a.isArchived ? 1 : -1
+    const kindOrder = (k: string) => (k === 'cash' ? 0 : k === 'bank' ? 1 : 2)
+    const ko = kindOrder(a.kind) - kindOrder(b.kind)
+    if (ko !== 0) return ko
+    const orgCmp = a.organization.localeCompare(b.organization, 'uk')
+    if (orgCmp !== 0) return orgCmp
+    return a.title.localeCompare(b.title, 'uk')
+  })
+}
+
+export function groupMoneyAccountOptions(
+  list: readonly MoneyAccountRow[],
+  options?: {
+    showBalance?: boolean
+    showOrg?: boolean
+    directCash?: { value: string; label: string }
+  },
+): ComboboxItemGroup<ComboboxItem>[] {
+  const sorted = sortMoneyAccounts(list)
+  const formatLabel = (a: MoneyAccountRow) => {
+    const parts = [a.title]
+    if (options?.showOrg) parts.push(a.organization)
+    if (options?.showBalance) parts.push(money(a.balance, a.currency))
+    return parts.join(' · ')
+  }
+  const cashItems = sorted.filter((a) => a.kind === 'cash').map((a) => ({ value: a.id, label: formatLabel(a) }))
+  const bankItems = sorted.filter((a) => a.kind === 'bank').map((a) => ({ value: a.id, label: formatLabel(a) }))
+  const otherItems = sorted
+    .filter((a) => a.kind !== 'cash' && a.kind !== 'bank')
+    .map((a) => ({ value: a.id, label: formatLabel(a) }))
+
+  const groups: ComboboxItemGroup<ComboboxItem>[] = []
+  if (cashItems.length > 0) groups.push({ group: 'Готівкові каси', items: cashItems })
+  if (bankItems.length > 0) groups.push({ group: 'Банківські рахунки', items: bankItems })
+  if (otherItems.length > 0) groups.push({ group: 'Інші рахунки', items: otherItems })
+  if (options?.directCash) groups.push({ group: 'Поза касами', items: [options.directCash] })
+  return groups
+}
+
 export function MoneyAccountsPage() {
   const { can } = usePermissions()
   const [params, setParams] = useSearchParams()
@@ -107,7 +148,10 @@ export function MoneyAccountsPage() {
     }
     return Array.from(groups.values()).filter((group) => group.length > 1).flat()
   }, [activeAccounts])
-  const displayedAccounts = showArchived ? balanceAccounts : balanceAccounts.filter(a => !a.isArchived)
+  const displayedAccounts = useMemo(
+    () => sortMoneyAccounts(showArchived ? balanceAccounts : balanceAccounts.filter((a) => !a.isArchived)),
+    [balanceAccounts, showArchived],
+  )
 
   const page = Math.max(1, Number(params.get('page')) || 1)
   const txFilter = new URLSearchParams()
@@ -393,7 +437,7 @@ export function MoneyAccountsPage() {
             placeholder="Усі"
             value={params.get('accountId')}
             onChange={(v) => updateFilter('accountId', v ?? '')}
-            data={accounts.map((a) => ({ value: a.id, label: `${a.title} (${a.organization})` }))}
+            data={groupMoneyAccountOptions(accounts, { showOrg: true })}
           />
           <Select
             label="Тип операції"
@@ -767,7 +811,7 @@ function ManualTxModal({ accounts, close, saved }: { accounts: MoneyAccountRow[]
             searchable
             value={accountId}
             onChange={setAccountId}
-            data={accounts.map((a) => ({ value: a.id, label: `${a.title} · ${money(a.balance, 'UAH')}` }))}
+            data={groupMoneyAccountOptions(accounts, { showBalance: true })}
           />
           <Group grow>
             <TextInput
@@ -880,7 +924,7 @@ function TransferModal({ accounts, close, saved }: { accounts: MoneyAccountRow[]
                 : []
               setTo(nextDestinations.length === 1 ? nextDestinations[0].id : null)
             }}
-            data={accounts.map((a) => ({ value: a.id, label: `${a.title} · ${a.organization} · ${money(a.balance, a.currency)}` }))}
+            data={groupMoneyAccountOptions(accounts, { showOrg: true, showBalance: true })}
           />
           <Select
             label="Куди зарахувати"
@@ -888,7 +932,7 @@ function TransferModal({ accounts, close, saved }: { accounts: MoneyAccountRow[]
             searchable
             value={toAcc?.id ?? null}
             onChange={setTo}
-            data={destinations.map((a) => ({ value: a.id, label: `${a.title} · ${money(a.balance, a.currency)}` }))}
+            data={groupMoneyAccountOptions(destinations, { showBalance: true })}
           />
           <Group grow>
             <TextInput

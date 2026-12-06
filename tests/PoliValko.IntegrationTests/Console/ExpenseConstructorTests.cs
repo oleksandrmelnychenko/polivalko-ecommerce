@@ -94,8 +94,43 @@ public sealed class ExpenseConstructorTests(ApiFactory api)
         updatedReport.Rows.Any(r => r.CategoryId is null).ShouldBeFalse();
         updatedReport.Rows.Single(r => r.CategoryId == rentCat.Id).Actual.ShouldBe("75481.00");
 
+        // Edit direct cash expense in place, move to account, edit on account, and move back to direct cash
+        var balBeforeEdit = decimal.Parse(
+            (await admin.ReadAsync<List<MoneyAccountRow>>($"{Root}/accounts?org={org.Id}")).Single(a => a.Id == account.Id).Balance,
+            System.Globalization.CultureInfo.InvariantCulture);
+
+        (await admin.PutAsJsonAsync($"{Root}/expenses/direct_cash/{directCashId}",
+            new UpdateExpenseRequest(new DateOnly(2028, 10, 9), 1500m, rentCat.Id, null, "Оренда ред", "Уточнено"), ct))
+            .EnsureSuccessStatusCode();
+        (await admin.ReadAsync<ExpenseReportDto>($"{Root}/expenses/report?from=2028-10-01&to=2028-10-31&org={org.Id}"))
+            .DirectCashTotal.ShouldBe("1500.00");
+
+        var movedToAccountId = await (await admin.PutAsJsonAsync($"{Root}/expenses/direct_cash/{directCashId}",
+            new UpdateExpenseRequest(new DateOnly(2028, 10, 9), 1600m, rentCat.Id, account.Id, "Оренда з рахунку", null), ct))
+            .ReadAsync<Guid>();
+        var balAfterMove = decimal.Parse(
+            (await admin.ReadAsync<List<MoneyAccountRow>>($"{Root}/accounts?org={org.Id}")).Single(a => a.Id == account.Id).Balance,
+            System.Globalization.CultureInfo.InvariantCulture);
+        balAfterMove.ShouldBe(balBeforeEdit - 1600m);
+
+        (await admin.PutAsJsonAsync($"{Root}/expenses/account/{movedToAccountId}",
+            new UpdateExpenseRequest(new DateOnly(2028, 10, 9), 1400m, rentCat.Id, account.Id, "Оренда з рахунку 2", "Оновлено"), ct))
+            .EnsureSuccessStatusCode();
+        var balAfterAccountEdit = decimal.Parse(
+            (await admin.ReadAsync<List<MoneyAccountRow>>($"{Root}/accounts?org={org.Id}")).Single(a => a.Id == account.Id).Balance,
+            System.Globalization.CultureInfo.InvariantCulture);
+        balAfterAccountEdit.ShouldBe(balBeforeEdit - 1400m);
+
+        var restoredDirectId = await (await admin.PutAsJsonAsync($"{Root}/expenses/account/{movedToAccountId}",
+            new UpdateExpenseRequest(new DateOnly(2028, 10, 8), 1200m, rentCat.Id, null, "Оренда повернена", null), ct))
+            .ReadAsync<Guid>();
+        var balRestored = decimal.Parse(
+            (await admin.ReadAsync<List<MoneyAccountRow>>($"{Root}/accounts?org={org.Id}")).Single(a => a.Id == account.Id).Balance,
+            System.Globalization.CultureInfo.InvariantCulture);
+        balRestored.ShouldBe(balBeforeEdit);
+
         // Delete direct cash expense cleanly
-        (await admin.DeleteAsync($"{Root}/expenses/direct/{directCashId}", ct)).EnsureSuccessStatusCode();
+        (await admin.DeleteAsync($"{Root}/expenses/direct/{restoredDirectId}", ct)).EnsureSuccessStatusCode();
         var afterDelete = await admin.ReadAsync<ExpenseReportDto>($"{Root}/expenses/report?from=2028-10-01&to=2028-10-31&org={org.Id}");
         afterDelete.DirectCashTotal.ShouldBe("0.00");
         afterDelete.OperatingTotal.ShouldBe("74281.00");

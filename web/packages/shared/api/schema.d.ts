@@ -2080,6 +2080,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/console/accounting/expenses/{source}/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["ConsoleUpdateExpense"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/console/accounting/expenses/report": {
         parameters: {
             query?: never;
@@ -9219,6 +9235,18 @@ export interface components {
             /** Format: double */
             outgoing: number;
         };
+        UpdateExpenseRequest: {
+            /** Format: date */
+            day: string;
+            /** Format: double */
+            amount: number | string;
+            /** Format: uuid */
+            expenseCategoryId: string;
+            /** Format: uuid */
+            accountId: null | string;
+            reference: null | string;
+            note: null | string;
+        };
         UpdateMoneyAccountRequest: {
             title: string;
             iban: null | string;
@@ -15013,6 +15041,51 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["AssignExpenseCategoryRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleUpdateExpense: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateExpenseRequest"];
             };
         };
         responses: {

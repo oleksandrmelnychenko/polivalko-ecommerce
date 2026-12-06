@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -44,6 +45,14 @@ public sealed record CreateDirectExpenseRequest(
     [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] decimal Amount,
     Guid ExpenseCategoryId,
     Guid? OrgId,
+    string? Reference,
+    string? Note);
+
+public sealed record UpdateExpenseRequest(
+    DateOnly Day,
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] decimal Amount,
+    Guid ExpenseCategoryId,
+    Guid? AccountId,
     string? Reference,
     string? Note);
 
@@ -124,6 +133,7 @@ internal sealed record ExistingDirectExpense(
 
 internal sealed record ExpenseMonthPlanRow(string Month, decimal? TargetAmount, decimal? GrossProfitManual, string? Note);
 internal sealed record CategoryMeta(Guid Id, string Title, bool IsArchived);
+internal sealed record EditableAccountExpense(Guid Id, Guid AccountId, DateOnly Day, Guid? ExpenseCategoryId, bool CanEdit);
 
 internal static class ExpenseConstructor
 {
@@ -161,6 +171,10 @@ internal static class ExpenseConstructor
             .Produces<Guid>();
         group.MapPut("/expenses/direct/{id:guid}/expense-category", AssignDirectExpenseCategory)
             .WithName("ConsoleAssignDirectExpenseCategory")
+            .RequirePermission(PermissionKeys.FinanceExpensesManage)
+            .Produces<Guid>();
+        group.MapPut("/expenses/{source}/{id:guid}", UpdateExpense)
+            .WithName("ConsoleUpdateExpense")
             .RequirePermission(PermissionKeys.FinanceExpensesManage)
             .Produces<Guid>();
         group.MapGet("/expenses/report", GetReport)
@@ -509,6 +523,168 @@ internal static class ExpenseConstructor
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return Results.Ok(id);
+    }
+
+    private static async Task<IResult> UpdateExpense(
+        string source,
+        Guid id,
+        UpdateExpenseRequest request,
+        HttpContext http,
+        IAuthorizationService authorization,
+        PoliValkoDbContext db,
+        IAuditLog audit,
+        CancellationToken ct)
+    {
+        if (source is not ("direct_cash" or "account"))
+            return Results.BadRequest(new { title = "Редагувати можна лише ручні витрати з каси, рахунку або необоротних коштів." });
+
+        var note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
+        if (request.Day == default || request.ExpenseCategoryId == Guid.Empty ||
+            request.Amount <= 0 || request.Amount > 100_000_000m || decimal.Round(request.Amount, 2) != request.Amount ||
+            note is { Length: > 300 })
+        {
+            return Results.BadRequest(new { title = "Вкажіть статтю витрат, дату і коректну суму до копійки." });
+        }
+
+        if (source == "account" || request.AccountId.HasValue)
+        {
+            var payCheck = await authorization.AuthorizeAsync(http.User, http,
+                PermissionRequirement.PolicyName([PermissionKeys.AccountingPay]));
+            if (!payCheck.Succeeded) return Results.Forbid();
+        }
+        if (source == "account")
+        {
+            var postCheck = await authorization.AuthorizeAsync(http.User, http,
+                PermissionRequirement.PolicyName([PermissionKeys.AccountingPost]));
+            if (!postCheck.Succeeded) return Results.Forbid();
+        }
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+
+        Guid? currentCategoryId;
+        if (source == "direct_cash")
+        {
+            var existingDirect = await db.Database.SqlQuery<ExistingDirectExpense>($"""
+                SELECT id, day, amount, expense_category_id, org_id, reference, note
+                FROM accounting.direct_expenses WHERE id = {id} FOR UPDATE
+                """).SingleOrDefaultAsync(ct);
+            if (existingDirect is null) return Results.NotFound();
+            currentCategoryId = existingDirect.ExpenseCategoryId;
+        }
+        else
+        {
+            var existingAccountTx = await db.Database.SqlQuery<EditableAccountExpense>($"""
+                SELECT t.id, t.account_id, t.day, t.expense_category_id,
+                    (t.invoice_payment_id IS NULL AND t.order_id IS NULL AND t.order_payment_id IS NULL
+                     AND t.order_refund_id IS NULL AND t.transfer_pair_id IS NULL
+                     AND NOT EXISTS (SELECT FROM accounting.payout_lines l WHERE l.transaction_id = t.id)) AS can_edit
+                FROM accounting.money_transactions t
+                WHERE t.id = {id} AND t.kind = 'expense'
+                FOR UPDATE
+                """).SingleOrDefaultAsync(ct);
+            if (existingAccountTx is null) return Results.NotFound();
+            if (!existingAccountTx.CanEdit)
+            {
+                return Results.Problem(
+                    title: "Цю операцію пов’язано з документом або звірено з випискою — редагуйте її через відповідний документ.",
+                    statusCode: StatusCodes.Status409Conflict);
+            }
+            currentCategoryId = existingAccountTx.ExpenseCategoryId;
+        }
+
+        var cat = await db.Database.SqlQuery<CategoryMeta>(
+            $"SELECT id, title, is_archived FROM accounting.expense_categories WHERE id = {request.ExpenseCategoryId}")
+            .SingleOrDefaultAsync(ct);
+        if (cat is null) return Results.NotFound(new { title = "Статтю витрат не знайдено." });
+        if (cat.IsArchived && currentCategoryId != cat.Id)
+            return Results.Problem(title: "Цю статтю витрат перенесено до архіву.", statusCode: StatusCodes.Status409Conflict);
+
+        var reference = string.IsNullOrWhiteSpace(request.Reference) ? cat.Title : request.Reference.Trim();
+        if (reference.Length > 150)
+            return Results.BadRequest(new { title = "Підстава не може перевищувати 150 символів." });
+
+        AccountLockInfo? targetAccount = null;
+        if (request.AccountId is { } targetAccountId)
+        {
+            targetAccount = await MoneyAccounts.LoadAccountAsync(db, targetAccountId, forUpdate: true, ct);
+            if (targetAccount is null)
+                return Results.NotFound(new { title = "Обрану касу або рахунок не знайдено." });
+            if (targetAccount.IsArchived)
+                return Results.Problem(title: "Цю касу або рахунок перенесено до архіву.", statusCode: StatusCodes.Status409Conflict);
+            if (request.Day < targetAccount.OpeningDay)
+            {
+                return Results.Problem(
+                    title: $"Дата витрати не може передувати даті початкового залишку рахунку ({targetAccount.OpeningDay:yyyy-MM-dd}).",
+                    statusCode: StatusCodes.Status409Conflict);
+            }
+        }
+
+        var actor = http.User.StaffName();
+        var resultId = id;
+        try
+        {
+            if (source == "direct_cash" && targetAccount is null)
+            {
+                await db.Database.ExecuteSqlAsync($"""
+                    UPDATE accounting.direct_expenses
+                    SET day = {request.Day},
+                        amount = {request.Amount},
+                        expense_category_id = {cat.Id},
+                        category = {cat.Title},
+                        reference = {reference},
+                        note = {note}
+                    WHERE id = {id}
+                    """, ct);
+            }
+            else if (source == "account" && targetAccount is not null)
+            {
+                await db.Database.ExecuteSqlAsync($"""
+                    UPDATE accounting.money_transactions
+                    SET account_id = {targetAccount.Id},
+                        day = {request.Day},
+                        amount = {-request.Amount},
+                        expense_category_id = {cat.Id},
+                        category = {cat.Title},
+                        reference = {reference},
+                        note = {note}
+                    WHERE id = {id}
+                    """, ct);
+            }
+            else if (source == "direct_cash" && targetAccount is not null)
+            {
+                await db.Database.ExecuteSqlAsync($"DELETE FROM accounting.direct_expenses WHERE id = {id}", ct);
+                resultId = Guid.CreateVersion7();
+                await db.Database.ExecuteSqlAsync($"""
+                    INSERT INTO accounting.money_transactions
+                        (id, account_id, day, kind, amount, category, expense_category_id, reference, note, created_by)
+                    VALUES
+                        ({resultId}, {targetAccount.Id}, {request.Day}, 'expense', {-request.Amount}, {cat.Title}, {cat.Id}, {reference}, {note}, {actor})
+                    """, ct);
+            }
+            else
+            {
+                await db.Database.ExecuteSqlAsync($"DELETE FROM accounting.money_transactions WHERE id = {id}", ct);
+                resultId = Guid.CreateVersion7();
+                await db.Database.ExecuteSqlAsync($"""
+                    INSERT INTO accounting.direct_expenses
+                        (id, day, amount, expense_category_id, category, org_id, payment_source, reference, note, created_by)
+                    VALUES
+                        ({resultId}, {request.Day}, {request.Amount}, {cat.Id}, {cat.Title}, NULL, 'cash_direct', {reference}, {note}, {actor})
+                    """, ct);
+            }
+        }
+        catch (PostgresException ex) when (ex.SqlState == "PV001")
+        {
+            return Results.Problem(
+                title: "Не можна змінювати операцію в закритому податковому періоді.",
+                statusCode: StatusCodes.Status409Conflict);
+        }
+
+        audit.Record("accounting.expense_updated", targetAccount is null ? "DirectExpense" : "MoneyTransaction", resultId.ToString(),
+            new { fromSource = source, previousId = id, toAccountId = targetAccount?.Id, request.Day, request.Amount, categoryId = cat.Id, category = cat.Title, reference });
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return Results.Ok(resultId);
     }
 
     private static async Task<IResult> UpsertMonthPlan(

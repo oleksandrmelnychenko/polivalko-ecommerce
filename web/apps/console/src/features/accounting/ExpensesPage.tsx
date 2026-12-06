@@ -49,7 +49,7 @@ import { notifyInfo, notifySuccess } from '@/shared/ui/notify'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
 import { TableChip } from '@/shared/ui/TableChip'
-import type { MoneyAccountRow } from './MoneyAccounts'
+import { groupMoneyAccountOptions, type MoneyAccountRow } from './MoneyAccounts'
 import { Grid } from './RegisterTable'
 import { money, remove, save, useRegister, type Ref } from './api'
 import './expenses.css'
@@ -231,6 +231,7 @@ export function ExpensesPage() {
     amount?: string
     reference?: string
   } | null>(null)
+  const [editingTx, setEditingTx] = useState<{ tx: ExpenseReportTx; categoryId: string | null } | null>(null)
   const [editingCategory, setEditingCategory] = useState<ExpenseCategoryRow | 'new' | null>(null)
   const [planModalOpen, setPlanModalOpen] = useState(false)
   const [deletingTx, setDeletingTx] = useState<ExpenseReportTx | null>(null)
@@ -495,10 +496,9 @@ export function ExpensesPage() {
                 searchable
                 w={240}
                 value={sourceFilter || null}
-                data={[
-                  { value: DIRECT_CASH, label: DIRECT_CASH_LABEL },
-                  ...accounts.map((a) => ({ value: a.id, label: a.title })),
-                ]}
+                data={groupMoneyAccountOptions(accounts, {
+                  directCash: { value: DIRECT_CASH, label: DIRECT_CASH_LABEL },
+                })}
                 onChange={(v) => updateParams({ sourceFilter: v })}
               />
             </div>
@@ -756,6 +756,19 @@ export function ExpensesPage() {
                                           <Text fw={600} size="sm" c="red">
                                             {money(tx.amount, 'UAH')}
                                           </Text>
+                                          {canManage && tx.source !== 'stock_writeoff' && tx.canDelete && (tx.source === 'direct_cash' || (canSpendFromAccount && canPost)) && (
+                                            <Tooltip label="Редагувати витрату">
+                                              <ActionIcon
+                                                size="sm"
+                                                variant="subtle"
+                                                color="gray"
+                                                aria-label="Редагувати витрату"
+                                                onClick={() => setEditingTx({ tx, categoryId: row.categoryId })}
+                                              >
+                                                <IconPencil size={14} />
+                                              </ActionIcon>
+                                            </Tooltip>
+                                          )}
                                           {canManage && tx.canDelete && (tx.source === 'direct_cash' || canPost) && (
                                             <Tooltip label="Сторнувати витрату">
                                               <ActionIcon
@@ -862,6 +875,19 @@ export function ExpensesPage() {
                                             <Text fw={600} size="sm" c="red">
                                               {money(tx.amount, 'UAH')}
                                             </Text>
+                                            {canManage && tx.source !== 'stock_writeoff' && tx.canDelete && (tx.source === 'direct_cash' || (canSpendFromAccount && canPost)) && (
+                                              <Tooltip label="Редагувати витрату">
+                                                <ActionIcon
+                                                  size="sm"
+                                                  variant="subtle"
+                                                  color="gray"
+                                                  aria-label="Редагувати витрату"
+                                                  onClick={() => setEditingTx({ tx, categoryId: row.categoryId })}
+                                                >
+                                                  <IconPencil size={14} />
+                                                </ActionIcon>
+                                              </Tooltip>
+                                            )}
                                             {canManage && tx.canDelete && (tx.source === 'direct_cash' || canPost) && (
                                               <ActionIcon
                                                 size="sm"
@@ -946,6 +972,35 @@ export function ExpensesPage() {
           close={() => setAddingExpense(null)}
           saved={() => {
             setAddingExpense(null)
+            reloadAll()
+          }}
+        />
+      )}
+
+      {editingTx && (
+        <ExpenseEntryModal
+          key={editingTx.tx.id}
+          categories={
+            editingTx.categoryId && !activeCategories.some((c) => c.id === editingTx.categoryId)
+              ? [...activeCategories, ...categories.filter((c) => c.id === editingTx.categoryId)]
+              : activeCategories
+          }
+          accounts={spendAccounts}
+          initial={{
+            categoryId: editingTx.categoryId ?? undefined,
+            accountId: editingTx.tx.source === 'account' ? (editingTx.tx.accountId ?? undefined) : DIRECT_CASH,
+            amount: editingTx.tx.amount,
+            reference: editingTx.tx.reference,
+            note: editingTx.tx.note ?? '',
+          }}
+          editing={{ id: editingTx.tx.id, source: editingTx.tx.source }}
+          defaultDay={editingTx.tx.day}
+          canCreateCategory={canManage}
+          groupSuggestions={groupSuggestions}
+          onCategoryCreated={() => categoriesQuery.reload()}
+          close={() => setEditingTx(null)}
+          saved={() => {
+            setEditingTx(null)
             reloadAll()
           }}
         />
@@ -1114,10 +1169,10 @@ function QuickExpenseStrip({
             allowDeselect={false}
             value={effectiveSource}
             onChange={setAccountId}
-            data={[
-              { value: DIRECT_CASH, label: DIRECT_CASH_LABEL },
-              ...accounts.map((a) => ({ value: a.id, label: `${a.title} · ${money(a.balance, a.currency)}` })),
-            ]}
+            data={groupMoneyAccountOptions(accounts, {
+              showBalance: true,
+              directCash: { value: DIRECT_CASH, label: DIRECT_CASH_LABEL },
+            })}
           />
           <TextInput
             label="Дата"
@@ -1440,7 +1495,7 @@ function CategoryEditorModal({
             searchable
             value={defaultAccountId}
             onChange={setDefaultAccountId}
-            data={accounts.map((a) => ({ value: a.id, label: `${a.title} · ${a.organization}` }))}
+            data={groupMoneyAccountOptions(accounts, { showOrg: true })}
           />
           {!isOwnerDraw && (
             <TextInput
@@ -1496,6 +1551,7 @@ function ExpenseEntryModal({
   categories,
   accounts,
   initial,
+  editing,
   defaultDay,
   canCreateCategory,
   groupSuggestions,
@@ -1505,7 +1561,8 @@ function ExpenseEntryModal({
 }: {
   categories: ExpenseCategoryRow[]
   accounts: MoneyAccountRow[]
-  initial: { categoryId?: string; accountId?: string; amount?: string; reference?: string }
+  initial: { categoryId?: string; accountId?: string; amount?: string; reference?: string; note?: string }
+  editing?: { id: string; source: string }
   defaultDay: string
   canCreateCategory: boolean
   groupSuggestions: string[]
@@ -1522,7 +1579,7 @@ function ExpenseEntryModal({
   const [amount, setAmount] = useState(initial.amount ?? '')
   const [day, setDay] = useState(defaultDay)
   const [reference, setReference] = useState(initial.reference ?? '')
-  const [note, setNote] = useState('')
+  const [note, setNote] = useState(initial.note ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [creatingCat, setCreatingCat] = useState(false)
@@ -1537,32 +1594,45 @@ function ExpenseEntryModal({
     setBusy(true)
     setError('')
     try {
-      const result = isDirectCash
-        ? await save('expenses/direct', {
-            id,
-            day,
-            amount,
-            expenseCategoryId: selectedCat.id,
-            orgId: null,
-            reference: reference.trim() || selectedCat.title,
-            note: note.trim() || null,
-          })
-        : await save('money-transactions', {
-            id,
-            accountId,
-            day,
-            kind: 'expense',
-            amount,
-            category: selectedCat.title,
-            expenseCategoryId: selectedCat.id,
-            reference: reference.trim() || selectedCat.title,
-            note: note.trim() || null,
-          })
+      const result = editing
+        ? await save(
+            `expenses/${editing.source}/${editing.id}`,
+            {
+              day,
+              amount,
+              expenseCategoryId: selectedCat.id,
+              accountId: isDirectCash ? null : accountId,
+              reference: reference.trim() || selectedCat.title,
+              note: note.trim() || null,
+            },
+            'PUT',
+          )
+        : isDirectCash
+          ? await save('expenses/direct', {
+              id,
+              day,
+              amount,
+              expenseCategoryId: selectedCat.id,
+              orgId: null,
+              reference: reference.trim() || selectedCat.title,
+              note: note.trim() || null,
+            })
+          : await save('money-transactions', {
+              id,
+              accountId,
+              day,
+              kind: 'expense',
+              amount,
+              category: selectedCat.title,
+              expenseCategoryId: selectedCat.id,
+              reference: reference.trim() || selectedCat.title,
+              note: note.trim() || null,
+            })
       if (!result.response.ok) {
-        setError(problemMessage(result.error, 'Не вдалося провести витрату.'))
+        setError(problemMessage(result.error, editing ? 'Не вдалося оновити витрату.' : 'Не вдалося провести витрату.'))
         return
       }
-      notifySuccess(`Витрату «${selectedCat.title}» проведено.`)
+      notifySuccess(editing ? `Витрату «${selectedCat.title}» оновлено.` : `Витрату «${selectedCat.title}» проведено.`)
       saved()
     } catch {
       setError('Немає зв’язку із сервером.')
@@ -1573,7 +1643,7 @@ function ExpenseEntryModal({
 
   return (
     <>
-      <Modal opened onClose={() => { if (!busy) close() }} title="Нова витрата" size="md">
+      <Modal opened onClose={() => { if (!busy) close() }} title={editing ? 'Редагувати витрату' : 'Нова витрата'} size="md">
         <form onSubmit={onSubmit}>
           <Stack gap="sm">
             <Group align="end" gap="xs" wrap="nowrap">
@@ -1586,9 +1656,11 @@ function ExpenseEntryModal({
                 value={categoryId}
                 onChange={(val) => {
                   setCategoryId(val)
-                  const cat = categories.find((c) => c.id === val)
-                  if (cat?.defaultAccountId && accounts.some((a) => a.id === cat.defaultAccountId)) {
-                    setAccountId(cat.defaultAccountId)
+                  if (!editing) {
+                    const cat = categories.find((c) => c.id === val)
+                    if (cat?.defaultAccountId && accounts.some((a) => a.id === cat.defaultAccountId)) {
+                      setAccountId(cat.defaultAccountId)
+                    }
                   }
                 }}
                 data={categories.map((c) => ({
@@ -1616,10 +1688,10 @@ function ExpenseEntryModal({
               allowDeselect={false}
               value={accountId ?? DIRECT_CASH}
               onChange={setAccountId}
-              data={[
-                { value: DIRECT_CASH, label: DIRECT_CASH_LABEL },
-                ...accounts.map((a) => ({ value: a.id, label: `${a.title} · ${money(a.balance, a.currency)}` })),
-              ]}
+              data={groupMoneyAccountOptions(accounts, {
+                showBalance: true,
+                directCash: { value: DIRECT_CASH, label: DIRECT_CASH_LABEL },
+              })}
             />
             <Group grow>
               <TextInput
@@ -1661,7 +1733,7 @@ function ExpenseEntryModal({
                 Скасувати
               </Button>
               <Button type="submit" loading={busy} disabled={!selectedCat}>
-                Провести витрату
+                {editing ? 'Зберегти зміни' : 'Провести витрату'}
               </Button>
             </Group>
           </Stack>
