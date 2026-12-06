@@ -1,0 +1,134 @@
+.prices-formula-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 12px 14px;
+  background: var(--mantine-color-gray-0);
+  border: 1px solid var(--app-line);
+  border-radius: var(--mantine-radius-md);
+}
+
+.prices-formula-target {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 10px;
+  height: 36px;
+  border-radius: var(--mantine-radius-sm);
+  background: white;
+  border: 1px solid var(--app-line);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--mantine-color-gray-8);
+  white-space: nowrap;
+}
+
+.prices-table-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--app-line);
+  border-radius: var(--mantine-radius-md);
+  background: white;
+}
+
+.prices-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.prices-table th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: white;
+  border-bottom: 1px solid var(--app-line);
+  padding: 10px 12px;
+  text-align: left;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--mantine-color-gray-7);
+  white-space: nowrap;
+}
+
+.prices-table th.num,
+.prices-table td.num {
+  text-align: right;
+}
+
+.prices-table td {
+  padding: 8px 12px;
+  border-bottom: 1px dashed var(--app-line);
+  vertical-align: middle;
+  font-size: 13.5px;
+}
+
+.prices-table tr.is-dirty td {
+  background: rgba(23, 121, 90, 0.055);
+}
+
+.prices-table tr.is-invalid td {
+  background: rgba(224, 49, 49, 0.06);
+}
+
+.prices-product-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 200px;
+  max-width: 420px;
+}
+
+.prices-product-link {
+  color: var(--mantine-color-gray-9);
+  font-weight: 600;
+  text-decoration: none;
+  line-height: 1.3;
+}
+
+.prices-product-link:hover {
+  color: var(--brand-accent);
+  text-decoration: underline;
+}
+
+.prices-product-meta {
+  font-size: 12px;
+  color: var(--mantine-color-gray-6);
+}
+
+.prices-input {
+  width: 122px;
+}
+
+.prices-input input {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.prices-delta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.prices-delta.up {
+  color: var(--mantine-color-teal-7);
+}
+
+.prices-delta.down {
+  color: var(--mantine-color-red-7);
+}
+
+.prices-delta.neutral {
+  color: var(--mantine-color-gray-6);
+}
+
+.prices-old-clear-tag {
+  font-size: 11.5px;
+  color: var(--mantine-color-orange-8);
+}

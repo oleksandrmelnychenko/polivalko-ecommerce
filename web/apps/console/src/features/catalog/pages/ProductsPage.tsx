@@ -1,6 +1,6 @@
 import { Button } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
-import { IconArchive, IconFileImport, IconPlus } from '@tabler/icons-react'
+import { IconArchive, IconCash, IconFileImport, IconPlus } from '@tabler/icons-react'
 import { useCallback, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Can, usePermissions } from '@/features/auth'
@@ -195,6 +195,11 @@ export function ProductsPage() {
         actions={
           <>
           <Button variant={state.archived ? 'filled' : 'default'} aria-pressed={Boolean(state.archived)} leftSection={<IconArchive size={16} />} onClick={() => update({ archived: state.archived ? null : 'true', page: 1 })}>Архів</Button>
+          <Can permission={PermissionKeys.Catalog.RunImport}>
+            <Button component={Link} to="/catalog/prices" variant="default" leftSection={<IconCash size={16} stroke={1.8} />}>
+              Ціни
+            </Button>
+          </Can>
           <Can permission={PermissionKeys.Catalog.RunImport}>
             <Button component={Link} to="/catalog/import" variant="default" leftSection={<IconFileImport size={16} stroke={1.8} />}>
               Імпорт

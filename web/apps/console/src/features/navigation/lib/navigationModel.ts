@@ -6,6 +6,7 @@ import {
   IconBuildingBank,
   IconBuildingStore,
   IconBuildingWarehouse,
+  IconCash,
   IconCategory,
   IconCertificate,
   IconChartHistogram,
@@ -120,6 +121,7 @@ export const NAV_SECTIONS: readonly NavSection[] = [
     prefix: '/catalog',
     items: [
       { id: 'products', label: 'Товари', path: '/catalog/products', permissionKey: PermissionKeys.Catalog.ViewProducts, icon: IconTag },
+      { id: 'prices', label: 'Ціни', path: '/catalog/prices', permissionKey: PermissionKeys.Catalog.RunImport, icon: IconCash },
       { id: 'categories', label: 'Категорії', path: '/catalog/categories', permissionKey: PermissionKeys.Catalog.ManageCategories, icon: IconCategory },
       { id: 'attributes', label: 'Характеристики', path: '/catalog/attributes', permissionKey: PermissionKeys.Catalog.ManageAttributes, icon: IconAdjustmentsHorizontal },
       { id: 'brands', label: 'Бренди', path: '/catalog/brands', permissionKey: PermissionKeys.Catalog.ManageBrands, icon: IconCertificate },

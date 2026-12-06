@@ -67,6 +67,10 @@ export function adjustProductPrice(headers: CsrfHeaders, change: S['AdjustUpstre
   return api.POST('/api/v1/console/catalog/products/price', { headers, body: { changes: [change] } })
 }
 
+export function adjustProductPrices(headers: CsrfHeaders, changes: S['AdjustUpstreamPriceChange'][]) {
+  return api.POST('/api/v1/console/catalog/products/price', { headers, body: { changes } })
+}
+
 export function adjustProductStock(headers: CsrfHeaders, change: S['AdjustUpstreamStockChange']) {
   return api.POST('/api/v1/console/catalog/products/stock', { headers, body: { changes: [change] } })
 }
