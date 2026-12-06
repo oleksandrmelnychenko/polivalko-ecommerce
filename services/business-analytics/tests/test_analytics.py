@@ -69,7 +69,7 @@ class RegisterTests(unittest.TestCase):
         self.assertEqual(result[0]["number"], "42")
         self.assertIsNone(result[-1]["products"])
         second_query, second_params = conn.execute.call_args.args
-        self.assertIn("(r.source_day, r.id) >", second_query)
+        self.assertIn("(r.day, r.id) >", second_query)
         self.assertEqual(second_params, (DAY, DAY, ids[127], 128))
 
     def test_cash_turnover_combines_receipts_invoices_and_returns_with_empty_months(self):
