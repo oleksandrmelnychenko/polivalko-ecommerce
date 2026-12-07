@@ -172,3 +172,18 @@ class StockTurnoverTests(TestCase):
         self.assertEqual(page["suppliers"][0]["inStockCount"], 1)
         self.assertEqual(page["suppliers"][0]["buyCount"], 1)
         self.assertEqual([p["id"] for p in page["products"]], ["a", "b"])
+
+    def test_retired_gross_report_stub_explicitly_types_parameters_and_returns_unavailable(self):
+        from unittest.mock import MagicMock
+        from analytics import product_contribution as pc
+
+        self.assertIn("%s::date IS NULL", pc.GROSS_REPORT)
+        self.assertIn("%s::text IS NULL", pc.GROSS_REPORT)
+        self.assertNotIn("%s IS NULL", pc.GROSS_REPORT)
+        pc.clear_cache()
+        self.addCleanup(pc.clear_cache)
+        rows = MagicMock()
+        rows.fetchone.return_value = None
+        with patch("analytics.product_contribution.production") as prod:
+            prod.return_value.__enter__.return_value.execute.return_value = rows
+            self.assertEqual(pc.profit_page(TODAY, 1, "profit", ""), {"available": False})

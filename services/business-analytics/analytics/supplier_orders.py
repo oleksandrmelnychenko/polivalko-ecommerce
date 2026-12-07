@@ -41,7 +41,7 @@ WHERE lower(coalesce(l.raw->>'status','active'))='active' AND coalesce(l.raw->>'
 """
 
 # Legacy DNTrade archive register removed; supplier order ETA/stage is read from accounting.documents.
-REGISTER = "SELECT NULL::jsonb AS tables WHERE %s IS NULL AND false"
+REGISTER = "SELECT NULL::jsonb AS tables WHERE %s::date IS NULL AND false"
 
 def delivery_day(value):
     if not value:

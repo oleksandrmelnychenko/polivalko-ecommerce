@@ -30,6 +30,13 @@ from .shipments import check_shipment_sources
 logger = logging.getLogger(__name__)
 
 
+def _sqlstate(exc):
+    code = getattr(exc, "sqlstate", None)
+    if not code and exc.args and isinstance(exc.args[0], dict):
+        code = exc.args[0].get("C")
+    return code if isinstance(code, str) and code.isascii() and len(code) <= 10 else None
+
+
 def clear_caches():
     clear_dashboard_cache()
     clear_stock_cache()
@@ -116,13 +123,13 @@ class Service:
             try:
                 dashboard(today, 30)
             except Exception as exc:  # noqa: BLE001 -- best-effort startup warmup.
-                logger.warning("Dashboard startup warmup skipped (%s)", type(exc).__name__)
+                logger.warning("Dashboard startup warmup skipped (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
 
         def warm_stock():
             try:
                 stock_page(today, 30, 1, "all", "")
             except Exception as exc:  # noqa: BLE001 -- best-effort startup warmup.
-                logger.warning("Stock turnover startup warmup skipped (%s)", type(exc).__name__)
+                logger.warning("Stock turnover startup warmup skipped (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
 
         t1 = Thread(target=warm_dashboard, daemon=True, name="warmup-dashboard")
         t2 = Thread(target=warm_stock, daemon=True, name="warmup-stock")
@@ -273,9 +280,7 @@ def dispatch(env):
             annual = read_year(year)
             totals = annual["total"]
         except Exception as exc:
-            details = exc.args[0] if exc.args and isinstance(exc.args[0], dict) else {}
-            logger.error("Annual invoice check failed (%s, SQLSTATE %s)", type(exc).__name__,
-                         getattr(exc, "sqlstate", None) or details.get("C"))
+            logger.error("Annual invoice check failed (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
             return 503, {"status": "unavailable"}
         result = "empty"
         if totals["discrepancies"] or totals["cashDiscrepancies"]:
@@ -334,7 +339,7 @@ def dispatch(env):
         except (ValueError, TypeError):
             raise
         except Exception as exc:
-            logger.error("Sales report unavailable (%s)", type(exc).__name__)
+            logger.error("Sales report unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
             return 503, {"title": "Не вдалося прочитати дані продажів"}
     handlers = {"/report": report, "/documents": documents}
     if route[0] != "GET" or route[1] not in (*handlers, "/forecast"):
@@ -346,7 +351,7 @@ def dispatch(env):
         try:
             return 200, recommendation_results(now().date())
         except Exception as exc:
-            logger.error("Recommendation results unavailable (%s, SQLSTATE %s)", type(exc).__name__, getattr(exc, "sqlstate", None))
+            logger.error("Recommendation results unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
             return 503, {"title": "Не вдалося звірити пропозиції з проведеними накладними"}
     if route[1] == "/documents" and q.get("analysis") == "customer-recommendations":
         days = int(q.get("days", 30))
@@ -355,7 +360,7 @@ def dispatch(env):
         try:
             return 200, customer_recommendations(now().date(), days)
         except Exception as exc:
-            logger.error("Customer recommendations unavailable (%s, SQLSTATE %s)", type(exc).__name__, getattr(exc, "sqlstate", None))
+            logger.error("Customer recommendations unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
             return 503, {"title": "Не вдалося прочитати історію покупок клієнтів"}
     if route[1] == "/documents" and q.get("analysis") == "product-profit":
         page, sort = int(q.get("page", 1)), q.get("sort", "profit")
@@ -366,7 +371,7 @@ def dispatch(env):
         try:
             return 200, profit_page(now().date(), page, sort, q.get("search", ""), q.get("account", ""), q.get("code", ""))
         except Exception as exc:
-            logger.error("Product gross profit report unavailable (%s)", type(exc).__name__)
+            logger.error("Product gross profit report unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
             return 503, {"title": "Не вдалося прочитати й звірити звіт про валовий прибуток"}
     if route[1] == "/documents" and q.get("analysis") == "supplier-stock":
         days, page = int(q.get("days", 30)), int(q.get("page", 1))
@@ -384,7 +389,7 @@ def dispatch(env):
             return 200, supplier_stock_page(now().date(), days, page, supplier, stock, search, cover_days, sort,
                                             q.get("seasonal", "1") == "1", refresh=refresh)
         except Exception as exc:
-            logger.error("Supplier stock unavailable (%s)", type(exc).__name__)
+            logger.error("Supplier stock unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
             return 503, {"title": "Не вдалося сформувати товари й закупівлі за постачальниками"}
     if route[1] == "/documents" and q.get("analysis") == "stock-turnover":
         days, page = int(q.get("days",30)), int(q.get("page",1))
@@ -401,7 +406,7 @@ def dispatch(env):
                 return 200, stock_page(now().date(), days, page, stock, search, cover_days, sort, q.get("seasonal") == "1", refresh=True)
             return 200, stock_page(now().date(), days, page, stock, search, cover_days, sort, q.get("seasonal") == "1")
         except Exception as exc:
-            logger.error("Stock turnover unavailable (%s)", type(exc).__name__)
+            logger.error("Stock turnover unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
             return 503, {"title": "Не вдалося звірити наявність товарів із продажами"}
     if route[1] == "/documents" and q.get("analysis") == "dashboard":
         days = int(q.get("days", 30))
@@ -411,13 +416,13 @@ def dispatch(env):
         try:
             return 200, (dashboard(now().date(), days, refresh=True) if refresh else dashboard(now().date(), days))
         except Exception as exc:
-            logger.error("Sales dashboard unavailable (%s)", type(exc).__name__)
+            logger.error("Sales dashboard unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
             return 503, {"title": "Не вдалося прочитати показники за документами продажу"}
     if route[1] == "/documents" and q == {"analysis": "years"}:
         try:
             return 200, report_years(now().date())
         except Exception as exc:
-            logger.error("Sales years unavailable (%s)", type(exc).__name__)
+            logger.error("Sales years unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
             return 503, {"title": "Не вдалося завантажити роки продажів"}
     if route[1] == "/documents" and q.get("analysis") == "markets":
         today = now().date()
@@ -429,7 +434,7 @@ def dispatch(env):
         try:
             return 200, markets(year, today, page, q.get("search", ""), include_carrier="carrier" in q)
         except Exception as exc:
-            logger.error("Buyer geography unavailable (%s)", type(exc).__name__)
+            logger.error("Buyer geography unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
             return 503, {"title": "Не вдалося прочитати продажі за контрагентами та регіонами"}
     if route[1] == "/forecast" and q.get("kind") == "turnover":
         horizon = int(q.get("horizon", 6))
@@ -440,7 +445,7 @@ def dispatch(env):
             history, latest = history_for(today)
             return 200, forecast_months(history, latest, today, horizon)
         except Exception as exc:
-            logger.error("Turnover forecast unavailable (%s)", type(exc).__name__)
+            logger.error("Turnover forecast unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
             return 503, {"title": "Не вдалося розрахувати прогноз за виробничими документами"}
     if route[1] == "/documents" and "year" in q:
         year = int(q["year"])
@@ -450,7 +455,7 @@ def dispatch(env):
         try:
             return 200, read_year(year, today)
         except Exception as exc:
-            logger.error("Production invoice reconciliation failed (%s)", type(exc).__name__)
+            logger.error("Production invoice reconciliation failed (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
             return 503, {"title": "Не вдалося прочитати виробничі накладні за вибраний рік"}
     snapshot = service.current(models=route[1] == "/forecast")
     if not snapshot or (route[1] == "/forecast" and hosted() and not snapshot.get("modelsReady")):

@@ -725,3 +725,45 @@ class ConnectionTests(unittest.TestCase):
             code, _ = call("GET", "/documents", "analysis=stock-turnover&days=30&refresh=1")
             self.assertTrue(code.startswith("200"))
             self.assertEqual(mock_stock.call_args.kwargs, {"refresh": True})
+
+    def test_stock_endpoints_log_sqlstate_for_psycopg_and_pg8000_without_leaking_details(self):
+        import re
+        from pg8000 import dbapi
+
+        class PsycopgLikeError(Exception):
+            sqlstate = "42P18"
+
+        def call(qs):
+            status = []
+            body = app(
+                {"REQUEST_METHOD": "GET", "PATH_INFO": "/documents", "QUERY_STRING": qs, "wsgi.input": BytesIO()},
+                lambda s, h: status.append(s),
+            )
+            return status[0], body
+
+        pg8000_err = dbapi.DatabaseError({"S": "ERROR", "C": "42P18", "M": "SENSITIVE_QUERY_DETAIL"})
+        psycopg_err = PsycopgLikeError("SENSITIVE_QUERY_DETAIL")
+
+        for target_name, qs, prefix in (
+            ("analytics.server.supplier_stock_page", "analysis=supplier-stock&days=30", "Supplier stock unavailable"),
+            ("analytics.server.stock_page", "analysis=stock-turnover&days=30", "Stock turnover unavailable"),
+            ("analytics.server.profit_page", "analysis=product-profit", "Product gross profit report unavailable"),
+        ):
+            for exc, exc_name in ((pg8000_err, "DatabaseError"), (psycopg_err, "PsycopgLikeError")):
+                with patch(target_name, side_effect=exc), self.assertLogs("analytics.server", level="ERROR") as logs:
+                    code, _ = call(qs)
+                self.assertTrue(code.startswith("503"))
+                self.assertTrue(
+                    any(f"{prefix} ({exc_name}, SQLSTATE 42P18)" in line for line in logs.output),
+                    logs.output,
+                )
+                self.assertFalse(any("SENSITIVE_QUERY_DETAIL" in line for line in logs.output), logs.output)
+
+        # Guard against regressions of untyped `%s IS [NOT] NULL` in analytics SQL (pg8000 SQLSTATE 42P18).
+        analytics_dir = Path(__file__).resolve().parent.parent / "analytics"
+        for py_file in sorted(analytics_dir.glob("*.py")):
+            text = py_file.read_text(encoding="utf-8")
+            self.assertIsNone(
+                re.search(r"%s\s+IS\s+(?:NOT\s+)?NULL\b", text, re.IGNORECASE),
+                f"Untyped %s IS [NOT] NULL found in {py_file.name}",
+            )

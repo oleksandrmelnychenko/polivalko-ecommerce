@@ -3,7 +3,7 @@ from decimal import Decimal
 from unittest import TestCase
 
 from analytics.stock_turnover import exposure, purchase_plan
-from analytics.supplier_orders import incoming_by_product, register_entries, schedule
+from analytics.supplier_orders import REGISTER, incoming_by_product, register_entries, schedule
 
 
 TODAY = date(2026, 11, 21)
@@ -67,3 +67,8 @@ class SupplierOrdersTests(TestCase):
         self.assertEqual((supply["orders"][0]["timing"],dict(dates),possible),("units",{},{2:None}))
         row = exposure(REPORT,[dict(SKU,unit="шт")],14,[dict(order,eta="2026-11-25")])["rows"][0]
         self.assertEqual((row["minimumNeed"],row["need"]),(4,14))
+
+    def test_retired_register_stub_explicitly_types_date_parameter(self):
+        # pg8000 does not transmit parameter OIDs in Parse; untyped `%s IS NULL` fails with SQLSTATE 42P18.
+        self.assertIn("%s::date IS NULL", REGISTER)
+        self.assertNotIn("%s IS NULL", REGISTER)

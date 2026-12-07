@@ -28,7 +28,7 @@ def turnover_ranking(products, period_net):
 # Archived DNTrade gross-profit reports have been retired; return unavailable cleanly.
 GROSS_REPORT = """
 SELECT NULL::text AS account, NULL::jsonb AS period, NULL::jsonb AS rows
-WHERE %s IS NULL AND %s IS NULL AND false
+WHERE %s::date IS NULL AND %s::text IS NULL AND false
 """
 HEADERS = ["Код", "Назва", "Од.вим.", "Кількість", "Закупка", "Продаж", "Прибуток", "% націнки"]
 
