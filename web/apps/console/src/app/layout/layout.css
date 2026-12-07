@@ -140,6 +140,10 @@
   padding: 0;
 }
 
+[data-pos-workspace='true'] .console-page-toolbar {
+  padding: 8px 12px 0;
+}
+
 [data-pos-workspace='true'] .console-frame {
   background: transparent;
   border: 0;
@@ -147,7 +151,13 @@
   box-shadow: none;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 12px;
+  padding: 10px 12px;
+}
+
+@media (min-width: 1041px) {
+  [data-pos-workspace='true'] .console-frame {
+    overflow: hidden;
+  }
 }
 
 .console-pos-cashier-bar {
@@ -514,17 +524,115 @@
   color: var(--brand-accent);
 }
 
-.console-sidebar {
+.mantine-AppShell-navbar.console-sidebar {
   border-radius: 0 var(--app-panel-radius) var(--app-panel-radius) 0;
   margin-block: 6px;
   height: calc(100dvh - var(--app-shell-header-offset) - 12px);
   background: #fcfcfd;
   border-inline-end: 1px solid var(--app-line);
+  overflow-x: hidden;
   overflow-y: auto;
   padding: 10px 10px 16px;
+  transition: width 180ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 180ms ease, border-color 180ms ease;
 }
 .console-sidebar .console-mobile-link {
   min-height: 38px;
+  overflow: hidden;
+  position: relative;
+  white-space: nowrap;
+}
+.console-sidebar .console-mobile-link > svg {
+  flex: none;
+}
+.console-sidebar .console-nav-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: opacity 130ms ease;
+}
+.console-sidebar .console-nav-badge {
+  flex: none;
+  transition: opacity 130ms ease;
+}
+.console-sidebar .console-mobile-section-title {
+  overflow: hidden;
+  transition: opacity 130ms ease, max-height 160ms ease, margin 160ms ease;
+  white-space: nowrap;
+}
+.console-sidebar.is-collapsed {
+  scrollbar-width: none;
+}
+.console-sidebar.is-collapsed::-webkit-scrollbar {
+  display: none;
+}
+.console-sidebar.is-collapsed .console-mobile-section + .console-mobile-section {
+  margin-top: 6px;
+  padding-top: 6px;
+}
+.console-sidebar.is-collapsed .console-mobile-section-title {
+  margin-block: 0;
+  max-height: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.console-sidebar.is-collapsed .console-nav-label,
+.console-sidebar.is-collapsed .console-nav-badge {
+  opacity: 0;
+  pointer-events: none;
+}
+.console-sidebar.is-collapsed .console-mobile-link:has(.console-nav-badge)::after {
+  background: var(--app-hot);
+  border: 1.5px solid #fcfcfd;
+  border-radius: 50%;
+  content: '';
+  height: 8px;
+  pointer-events: none;
+  position: absolute;
+  right: 5px;
+  top: 5px;
+  width: 8px;
+}
+.console-sidebar.is-collapsed .console-mobile-link:has(.console-nav-badge.is-bad)::after {
+  background: var(--mantine-color-red-6);
+}
+.console-sidebar.is-collapsed .console-mobile-link.is-active:has(.console-nav-badge)::after {
+  border-color: var(--brand-ink);
+}
+.mantine-AppShell-navbar.console-sidebar.is-collapsed:hover,
+.mantine-AppShell-navbar.console-sidebar.is-collapsed:has(:focus-visible) {
+  border-inline-end-color: var(--mantine-color-gray-3);
+  box-shadow: 10px 0 30px rgb(15 23 42 / 14%), 0 2px 8px rgb(15 23 42 / 6%);
+  scrollbar-width: thin;
+  width: 248px;
+  z-index: 150;
+}
+.console-sidebar.is-collapsed:hover::-webkit-scrollbar,
+.console-sidebar.is-collapsed:has(:focus-visible)::-webkit-scrollbar {
+  display: initial;
+}
+.console-sidebar.is-collapsed:hover .console-mobile-section + .console-mobile-section,
+.console-sidebar.is-collapsed:has(:focus-visible) .console-mobile-section + .console-mobile-section {
+  margin-top: 8px;
+  padding-top: 8px;
+}
+.console-sidebar.is-collapsed:hover .console-mobile-section-title,
+.console-sidebar.is-collapsed:has(:focus-visible) .console-mobile-section-title {
+  margin: 6px 8px 4px;
+  max-height: 28px;
+  opacity: 1;
+  pointer-events: auto;
+}
+.console-sidebar.is-collapsed:hover .console-nav-label,
+.console-sidebar.is-collapsed:hover .console-nav-badge,
+.console-sidebar.is-collapsed:has(:focus-visible) .console-nav-label,
+.console-sidebar.is-collapsed:has(:focus-visible) .console-nav-badge {
+  opacity: 1;
+  pointer-events: auto;
+}
+.console-sidebar.is-collapsed:hover .console-mobile-link:has(.console-nav-badge)::after,
+.console-sidebar.is-collapsed:has(:focus-visible) .console-mobile-link:has(.console-nav-badge)::after {
+  display: none;
 }
 .console-sidebar .console-mobile-link:focus-visible {
   outline: 2px solid var(--brand-accent);

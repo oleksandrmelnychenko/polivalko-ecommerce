@@ -33,7 +33,7 @@ export function ConsoleSectionNav({ onNavigate }: { onNavigate?: () => void }) {
                 onClick={onNavigate}
               >
                 <ItemIcon size={18} stroke={1.7} aria-hidden="true" />
-                <span>{item.label}</span>
+                <span className="console-nav-label">{item.label}</span>
                 <NavBadge count={badgeOf(item)} tone={item.badgeTone} label={item.label} />
               </Link>
             )

@@ -19,6 +19,8 @@ import {
   IconBuildingWarehouse,
   IconCash,
   IconCheck,
+  IconChevronDown,
+  IconChevronUp,
   IconCreditCard,
   IconDiscount,
   IconExternalLink,
@@ -546,6 +548,7 @@ export function PosPage() {
   const [bindLoading, setBindLoading] = useState(false)
   const [bindBusyId, setBindBusyId] = useState<string | null>(null)
   const [bindError, setBindError] = useState('')
+  const [prroPanelOpen, setPrroPanelOpen] = useState(false)
 
   const showScanFeedback = useCallback((tone: 'ok' | 'err', text: string, code: string) => {
     setScanFeedback({ id: Date.now(), tone, text, code })
@@ -1989,7 +1992,7 @@ export function PosPage() {
                 />
               </section>
             ) : (
-            <section className="pos-card">
+            <section className="pos-card pos-recent-card">
               <div className="pos-card-head">
                 <h2 className="pos-card-title">
                   <IconHistory size={18} />
@@ -2344,10 +2347,10 @@ export function PosPage() {
               )}
             </section>
 
-            <section className="pos-card">
-              <div className="pos-card-head">
+            <section className="pos-card pos-payment-card">
+              <div className="pos-card-head pos-card-head-tight">
                 <h2 className="pos-card-title">
-                  {paymentMode === 'card' ? <IconCreditCard size={18} /> : <IconCash size={18} />}
+                  {paymentMode === 'card' ? <IconCreditCard size={17} /> : <IconCash size={17} />}
                   Оплата
                 </h2>
                 <Text size="sm" fw={700} style={{ fontVariantNumeric: 'tabular-nums' }}>
@@ -2355,258 +2358,320 @@ export function PosPage() {
                 </Text>
               </div>
 
-              <Stack gap={8}>
-                {/* POS Discount control */}
-                <div className="pos-discount-box">
-                  <div className="pos-discount-row">
-                    <Group gap={6}>
-                      <IconDiscount size={15} />
-                      <Text size="xs" fw={600}>
-                        Знижка %
+              <div className="pos-payment-body">
+                <Stack gap={6}>
+                  {/* POS Discount control */}
+                  <div className="pos-discount-box">
+                    <div className="pos-discount-row">
+                      <Group gap={5}>
+                        <IconDiscount size={14} />
+                        <Text size="xs" fw={600}>
+                          Знижка %
+                        </Text>
+                      </Group>
+                      <div className="pos-discount-pills">
+                        {[0, 5, 10].map((pct) => (
+                          <Button
+                            key={pct}
+                            size="compact-xs"
+                            variant={normalizedDiscount === pct ? 'filled' : 'default'}
+                            color={pct === 0 ? 'gray' : 'teal'}
+                            onClick={() => setDiscountPercent(pct)}
+                          >
+                            {pct}%
+                          </Button>
+                        ))}
+                        <NumberInput
+                          size="xs"
+                          w={68}
+                          hideControls
+                          min={0}
+                          max={50}
+                          decimalScale={2}
+                          suffix="%"
+                          aria-label="Знижка у відсотках"
+                          value={discountPercent}
+                          onChange={(val) => {
+                            if (val === '') {
+                              setDiscountPercent(0)
+                            } else if (typeof val === 'number' && Number.isFinite(val)) {
+                              setDiscountPercent(Math.min(50, Math.max(0, roundMoney(val))))
+                            }
+                          }}
+                        />
+                      </div>
+                    </div>
+                    {discountAmount > 0 ? (
+                      <Text size="xs" c="teal.7" fw={600} mt={4} style={{ fontVariantNumeric: 'tabular-nums' }}>
+                        Економія: −{formatMoney(discountAmount)} ₴ (було {formatMoney(subtotal)} ₴)
                       </Text>
-                    </Group>
-                    <div className="pos-discount-pills">
-                      {[0, 5, 10].map((pct) => (
-                        <Button
-                          key={pct}
-                          size="compact-xs"
-                          variant={normalizedDiscount === pct ? 'filled' : 'default'}
-                          color={pct === 0 ? 'gray' : 'teal'}
-                          onClick={() => setDiscountPercent(pct)}
-                        >
-                          {pct}%
+                    ) : null}
+                  </div>
+
+                  <SegmentedControl
+                    size="xs"
+                    fullWidth
+                    value={paymentMode}
+                    onChange={(value) => {
+                      const next = value as PaymentMode
+                      setPaymentMode(next)
+                      if (next === 'mixed') {
+                        setMixedCash(roundMoney(grandTotal / 2))
+                      }
+                    }}
+                    data={[
+                      { value: 'cash', label: 'Готівка' },
+                      { value: 'card', label: 'Картка' },
+                      { value: 'mixed', label: 'Змішана' },
+                    ]}
+                  />
+
+                  {paymentMode === 'cash' ? (
+                    <div className="pos-cash-block">
+                      <div className="pos-cash-input-row">
+                        <NumberInput
+                          size="xs"
+                          label="Отримано готівкою"
+                          placeholder={formatMoney(grandTotal)}
+                          min={0}
+                          decimalScale={2}
+                          suffix=" ₴"
+                          value={cashTendered}
+                          onChange={(val) => setCashTendered(typeof val === 'number' ? val : '')}
+                        />
+                        <div className="pos-change-box" data-short={isCashShort}>
+                          <span className="pos-change-label">{isCashShort ? 'Не вистачає' : 'Решта'}</span>
+                          <span className="pos-change-value">
+                            {formatMoney(Math.abs(changeDue))} ₴
+                          </span>
+                        </div>
+                      </div>
+                      <div className="pos-quick-bills">
+                        <Button size="compact-xs" variant="default" onClick={() => setCashTendered(grandTotal)}>
+                          Точно
                         </Button>
-                      ))}
+                        {Array.from(
+                          new Set(
+                            [50, 100, 200, 500, 1000]
+                              .map((step) => Math.ceil(grandTotal / step) * step)
+                              .filter((val) => val > grandTotal),
+                          ),
+                        )
+                          .sort((a, b) => a - b)
+                          .slice(0, 4)
+                          .map((bill) => (
+                            <Button key={bill} size="compact-xs" variant="default" onClick={() => setCashTendered(bill)}>
+                              {bill} ₴
+                            </Button>
+                          ))}
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {paymentMode === 'mixed' ? (
+                    <Group grow align="flex-start" gap="xs">
                       <NumberInput
                         size="xs"
-                        w={72}
-                        hideControls
+                        label="Готівка"
                         min={0}
-                        max={50}
+                        max={grandTotal}
                         decimalScale={2}
-                        suffix="%"
-                        aria-label="Знижка у відсотках"
-                        value={discountPercent}
+                        fixedDecimalScale
+                        suffix=" ₴"
+                        value={cashAmount}
                         onChange={(val) => {
-                          if (val === '') {
-                            setDiscountPercent(0)
-                          } else if (typeof val === 'number' && Number.isFinite(val)) {
-                            setDiscountPercent(Math.min(50, Math.max(0, roundMoney(val))))
+                          const num = val === '' ? 0 : typeof val === 'number' ? val : null
+                          if (num !== null) setMixedCash(Math.min(grandTotal, Math.max(0, roundMoney(num))))
+                        }}
+                      />
+                      <NumberInput
+                        size="xs"
+                        label="Картка"
+                        min={0}
+                        max={grandTotal}
+                        decimalScale={2}
+                        fixedDecimalScale
+                        suffix=" ₴"
+                        value={cardAmount}
+                        onChange={(val) => {
+                          const num = val === '' ? 0 : typeof val === 'number' ? val : null
+                          if (num !== null) {
+                            const nextCard = Math.min(grandTotal, Math.max(0, roundMoney(num)))
+                            setMixedCash(roundMoney(Math.max(0, grandTotal - nextCard)))
                           }
                         }}
                       />
-                    </div>
-                  </div>
-                  {discountAmount > 0 ? (
-                    <Text size="xs" c="teal.7" fw={600} mt={6} style={{ fontVariantNumeric: 'tabular-nums' }}>
-                      Економія: −{formatMoney(discountAmount)} ₴ (було {formatMoney(subtotal)} ₴)
-                    </Text>
-                  ) : null}
-                </div>
-
-                <SegmentedControl
-                  size="xs"
-                  fullWidth
-                  value={paymentMode}
-                  onChange={(value) => {
-                    const next = value as PaymentMode
-                    setPaymentMode(next)
-                    if (next === 'mixed') {
-                      setMixedCash(roundMoney(grandTotal / 2))
-                    }
-                  }}
-                  data={[
-                    { value: 'cash', label: 'Готівка' },
-                    { value: 'card', label: 'Картка' },
-                    { value: 'mixed', label: 'Змішана' },
-                  ]}
-                />
-
-                {paymentMode === 'cash' ? (
-                  <div>
-                    <NumberInput
-                      size="xs"
-                      label="Отримано готівкою"
-                      placeholder={formatMoney(grandTotal)}
-                      min={0}
-                      decimalScale={2}
-                      suffix=" ₴"
-                      value={cashTendered}
-                      onChange={(val) => setCashTendered(typeof val === 'number' ? val : '')}
-                    />
-                    <div className="pos-quick-bills">
-                      <Button size="compact-xs" variant="default" onClick={() => setCashTendered(grandTotal)}>
-                        Точно
-                      </Button>
-                      {Array.from(
-                        new Set(
-                          [50, 100, 200, 500, 1000]
-                            .map((step) => Math.ceil(grandTotal / step) * step)
-                            .filter((val) => val > grandTotal),
-                        ),
-                      )
-                        .sort((a, b) => a - b)
-                        .slice(0, 4)
-                        .map((bill) => (
-                          <Button key={bill} size="compact-xs" variant="default" onClick={() => setCashTendered(bill)}>
-                            {bill} ₴
-                          </Button>
-                        ))}
-                    </div>
-                    <div className="pos-change-box" data-short={isCashShort}>
-                      <span>{isCashShort ? 'Не вистачає' : 'Решта'}</span>
-                      <span className="pos-change-value">
-                        {formatMoney(Math.abs(changeDue))} ₴
-                      </span>
-                    </div>
-                  </div>
-                ) : null}
-
-                {paymentMode === 'mixed' ? (
-                  <Group grow align="flex-start">
-                    <NumberInput
-                      label="Готівка"
-                      min={0}
-                      max={grandTotal}
-                      decimalScale={2}
-                      fixedDecimalScale
-                      suffix=" ₴"
-                      value={cashAmount}
-                      onChange={(val) => {
-                        const num = val === '' ? 0 : typeof val === 'number' ? val : null
-                        if (num !== null) setMixedCash(Math.min(grandTotal, Math.max(0, roundMoney(num))))
-                      }}
-                    />
-                    <NumberInput
-                      label="Картка"
-                      min={0}
-                      max={grandTotal}
-                      decimalScale={2}
-                      fixedDecimalScale
-                      suffix=" ₴"
-                      value={cardAmount}
-                      onChange={(val) => {
-                        const num = val === '' ? 0 : typeof val === 'number' ? val : null
-                        if (num !== null) {
-                          const nextCard = Math.min(grandTotal, Math.max(0, roundMoney(num)))
-                          setMixedCash(roundMoney(Math.max(0, grandTotal - nextCard)))
-                        }
-                      }}
-                    />
-                  </Group>
-                ) : null}
-
-                {missingCashAccount ? (
-                  <Alert color="red" variant="light" p="xs">
-                    <Text size="xs">
-                      Для ФОП «{effectiveRegister?.organization}» не створено готівкову касу. Додайте її в «Каси й рахунки».
-                    </Text>
-                  </Alert>
-                ) : null}
-
-                {missingBankAccount ? (
-                  <Alert color="red" variant="light" p="xs">
-                    <Text size="xs">
-                      Для ФОП «{effectiveRegister?.organization}» не створено банківський рахунок. Додайте його в «Каси й рахунки».
-                    </Text>
-                  </Alert>
-                ) : null}
-
-                {cardAmount > 0 ? (
-                  <PosTerminalCard
-                    ref={terminalRef}
-                    saleId={saleId}
-                    orgId={effectiveRegister?.orgId ?? context?.defaultStockOrgId ?? null}
-                    cardAmount={cardAmount}
-                    disabled={submitting}
-                    onManualCheckout={() => void handleCheckout(true)}
-                  />
-                ) : null}
-
-                {selectableRegisters.length > 1 ? (
-                  <SegmentedControl
-                    fullWidth
-                    size="xs"
-                    value={effectiveRegister?.id ?? ''}
-                    onChange={(value) => setSelectedRegisterId(value)}
-                    data={selectableRegisters.map((r) => ({
-                      value: r.id,
-                      label: r.label,
-                    }))}
-                  />
-                ) : null}
-
-                <Switch
-                  checked={effectiveFiscal}
-                  onChange={(e) => setIssueFiscalReceipt(e.currentTarget.checked)}
-                  label="Видати фіскальний чек Checkbox"
-                  disabled={!effectiveRegister}
-                />
-
-                {effectiveRegister ? (
-                  <div className="pos-shift-bar pos-shift-bar-compact">
-                    <Group gap={6}>
-                      <TableChip dot tone={shiftBadge.tone} value={shiftLoading ? 'Перевірка…' : shiftBadge.text} />
-                      <Tooltip label="Оновити стан зміни">
-                        <ActionIcon
-                          size="sm"
-                          variant="subtle"
-                          color="gray"
-                          loading={shiftLoading}
-                          aria-label="Оновити стан зміни"
-                          onClick={() => refreshShift()}
-                        >
-                          <IconRefresh size={14} />
-                        </ActionIcon>
-                      </Tooltip>
                     </Group>
+                  ) : null}
 
-                    {canManageShift ? (
-                      shift?.status === 'OPENED' ? (
-                        <Button
-                          size="compact-xs"
-                          variant="light"
-                          color="orange"
-                          loading={shiftBusy}
-                          onClick={() => setConfirmCloseShift(true)}
+                  {cardAmount > 0 ? (
+                    <PosTerminalCard
+                      ref={terminalRef}
+                      saleId={saleId}
+                      orgId={effectiveRegister?.orgId ?? context?.defaultStockOrgId ?? null}
+                      cardAmount={cardAmount}
+                      disabled={submitting}
+                      onManualCheckout={() => void handleCheckout(true)}
+                    />
+                  ) : null}
+
+                  {(() => {
+                    const hasPrroIssue = Boolean(
+                      missingCashAccount || missingBankAccount || (effectiveRegister && shiftError),
+                    )
+                    const prroTone = hasPrroIssue
+                      ? 'danger'
+                      : !effectiveRegister || !effectiveFiscal
+                        ? 'neutral'
+                        : shift?.status === 'OPENED'
+                          ? 'success'
+                          : 'warning'
+                    return (
+                      <div className="pos-prro-accordion" data-open={prroPanelOpen || undefined} data-tone={prroTone}>
+                        <button
+                          type="button"
+                          className="pos-prro-summary"
+                          aria-expanded={prroPanelOpen}
+                          onClick={() => setPrroPanelOpen((prev) => !prev)}
                         >
-                          Закрити зміну (Z-звіт)
-                        </Button>
-                      ) : (
-                        <Button
-                          size="compact-xs"
-                          variant="light"
-                          color="teal"
-                          loading={shiftBusy}
-                          onClick={() => void handleOpenShift()}
-                        >
-                          Відкрити зміну
-                        </Button>
-                      )
-                    ) : null}
-                  </div>
-                ) : null}
+                          <span className="pos-prro-summary-left">
+                            <span className="pos-prro-dot" data-tone={prroTone} aria-hidden="true" />
+                            <span className="pos-prro-reg-name">
+                              {effectiveRegister ? effectiveRegister.label : 'Каса не налаштована'}
+                            </span>
+                          </span>
+                          <span className="pos-prro-summary-right">
+                            <span className="pos-prro-pill" data-active={effectiveFiscal || undefined}>
+                              {effectiveFiscal ? 'ПРРО' : 'Без ПРРО'}
+                            </span>
+                            {effectiveRegister ? (
+                              <span className="pos-prro-shift-pill" data-tone={shiftBadge.tone}>
+                                {shiftLoading ? '…' : shift?.status === 'OPENED' ? 'Зміна відкр.' : shiftBadge.text}
+                              </span>
+                            ) : null}
+                            {prroPanelOpen ? (
+                              <IconChevronUp size={14} aria-hidden="true" />
+                            ) : (
+                              <IconChevronDown size={14} aria-hidden="true" />
+                            )}
+                          </span>
+                        </button>
 
-                {effectiveRegister && shiftError ? (
-                  <Alert color="red" variant="light" p="xs">
-                    <Text size="xs">{shiftError}</Text>
-                  </Alert>
-                ) : null}
+                        {prroPanelOpen ? (
+                          <div className="pos-prro-body">
+                            {selectableRegisters.length > 1 ? (
+                              <SegmentedControl
+                                fullWidth
+                                size="xs"
+                                value={effectiveRegister?.id ?? ''}
+                                onChange={(value) => setSelectedRegisterId(value)}
+                                data={selectableRegisters.map((r) => ({
+                                  value: r.id,
+                                  label: r.label,
+                                }))}
+                              />
+                            ) : null}
 
-                {submitError ? (
-                  <Alert color="red" variant="light" p="xs">
-                    <Text size="xs">{submitError}</Text>
-                  </Alert>
-                ) : null}
+                            <Switch
+                              size="xs"
+                              checked={effectiveFiscal}
+                              onChange={(e) => setIssueFiscalReceipt(e.currentTarget.checked)}
+                              label="Видати фіскальний чек Checkbox"
+                              disabled={!effectiveRegister}
+                            />
 
-                {!canSell ? (
-                  <Alert color="yellow" variant="light" p="xs">
-                    <Text size="xs">
-                      У вас немає повних прав на проведення продажів і оплат.
-                    </Text>
-                  </Alert>
-                ) : null}
+                            {effectiveRegister ? (
+                              <div className="pos-shift-bar pos-shift-bar-compact">
+                                <Group gap={6}>
+                                  <TableChip
+                                    dot
+                                    tone={shiftBadge.tone}
+                                    value={shiftLoading ? 'Перевірка…' : shiftBadge.text}
+                                  />
+                                  <Tooltip label="Оновити стан зміни">
+                                    <ActionIcon
+                                      size="sm"
+                                      variant="subtle"
+                                      color="gray"
+                                      loading={shiftLoading}
+                                      aria-label="Оновити стан зміни"
+                                      onClick={() => refreshShift()}
+                                    >
+                                      <IconRefresh size={14} />
+                                    </ActionIcon>
+                                  </Tooltip>
+                                </Group>
 
+                                {canManageShift ? (
+                                  shift?.status === 'OPENED' ? (
+                                    <Button
+                                      size="compact-xs"
+                                      variant="light"
+                                      color="orange"
+                                      loading={shiftBusy}
+                                      onClick={() => setConfirmCloseShift(true)}
+                                    >
+                                      Закрити зміну (Z-звіт)
+                                    </Button>
+                                  ) : (
+                                    <Button
+                                      size="compact-xs"
+                                      variant="light"
+                                      color="teal"
+                                      loading={shiftBusy}
+                                      onClick={() => void handleOpenShift()}
+                                    >
+                                      Відкрити зміну
+                                    </Button>
+                                  )
+                                ) : null}
+                              </div>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </div>
+                    )
+                  })()}
+
+                  {missingCashAccount ? (
+                    <Alert color="red" variant="light" p="xs">
+                      <Text size="xs">
+                        Для ФОП «{effectiveRegister?.organization}» не створено готівкову касу. Додайте її в «Каси й рахунки».
+                      </Text>
+                    </Alert>
+                  ) : null}
+
+                  {missingBankAccount ? (
+                    <Alert color="red" variant="light" p="xs">
+                      <Text size="xs">
+                        Для ФОП «{effectiveRegister?.organization}» не створено банківський рахунок. Додайте його в «Каси й рахунки».
+                      </Text>
+                    </Alert>
+                  ) : null}
+
+                  {effectiveRegister && shiftError ? (
+                    <Alert color="red" variant="light" p="xs">
+                      <Text size="xs">{shiftError}</Text>
+                    </Alert>
+                  ) : null}
+
+                  {submitError ? (
+                    <Alert color="red" variant="light" p="xs">
+                      <Text size="xs">{submitError}</Text>
+                    </Alert>
+                  ) : null}
+
+                  {!canSell ? (
+                    <Alert color="yellow" variant="light" p="xs">
+                      <Text size="xs">
+                        У вас немає повних прав на проведення продажів і оплат.
+                      </Text>
+                    </Alert>
+                  ) : null}
+                </Stack>
+              </div>
+
+              <div className="pos-payment-footer">
                 <Button
                   fullWidth
                   size="md"
@@ -2618,7 +2683,7 @@ export function PosPage() {
                 >
                   Провести продаж (F9)
                 </Button>
-              </Stack>
+              </div>
             </section>
           </div>
         </div>

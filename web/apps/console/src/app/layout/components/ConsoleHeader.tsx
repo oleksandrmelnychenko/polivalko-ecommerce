@@ -41,12 +41,12 @@ export function ConsoleHeader({
                 aria-label="Відкрити меню розділів"
               />
               {onToggleSidebar ? (
-                <Tooltip label={sidebarCollapsed ? 'Показати меню' : 'Сховати меню'} openDelay={350}>
+                <Tooltip label={sidebarCollapsed ? 'Закріпити меню' : 'Згорнути меню в іконки'} openDelay={350}>
                   <button
                     type="button"
                     className="console-sidebar-toggle"
                     onClick={onToggleSidebar}
-                    aria-label={sidebarCollapsed ? 'Показати меню' : 'Сховати меню'}
+                    aria-label={sidebarCollapsed ? 'Закріпити меню' : 'Згорнути меню в іконки'}
                     aria-expanded={!sidebarCollapsed}
                   >
                     <IconLayoutSidebar size={20} stroke={1.7} aria-hidden="true" />
