@@ -1,5 +1,4 @@
 import { ActionIcon, Skeleton, Text, TextInput } from '@mantine/core'
-import { thumb } from '@polivalko/shared/lib/images'
 import { categoryIcon } from '@polivalko/shared/ui/category-icon'
 import { IconCategory, IconCheck, IconChevronDown, IconChevronRight, IconLayoutGrid, IconSearch, IconX, type Icon } from '@tabler/icons-react'
 import { useMemo, useState } from 'react'
@@ -13,12 +12,8 @@ function PosCategoryGlyph({ icon: Glyph }: { icon: Icon }) {
 
 function PosCategoryMark({ category }: { category: PosCategory }) {
   return (
-    <span className="pos-cat-mark" data-has-photo={Boolean(category.imageUrl) || undefined} aria-hidden="true">
-      {category.imageUrl ? (
-        <img src={thumb(category.imageUrl, 120)} alt="" loading="lazy" />
-      ) : (
-        <PosCategoryGlyph icon={categoryIcon(category.name, Boolean(category.parentId))} />
-      )}
+    <span className="pos-cat-mark" aria-hidden="true">
+      <PosCategoryGlyph icon={categoryIcon(category.name, true)} />
     </span>
   )
 }
@@ -108,7 +103,7 @@ export function PosCategoriesSidebar({
         <div
           className="pos-cat-row"
           data-active={isSelected || undefined}
-          style={depth > 0 ? { paddingInlineStart: Math.min(depth, 4) * 10 + 4 } : undefined}
+          style={depth > 0 ? { paddingInlineStart: 10 + Math.min(depth, 4) * 16 } : undefined}
         >
           {depth > 0 ? <span className="pos-cat-tree-line" aria-hidden="true" /> : null}
           {hasChildren ? (
@@ -130,7 +125,7 @@ export function PosCategoriesSidebar({
             aria-pressed={isSelected}
             onClick={() => handleSelectNode(node)}
           >
-            <PosCategoryMark category={node} />
+            {depth > 0 ? <PosCategoryMark category={node} /> : null}
             <span className="pos-cat-name">{node.name}</span>
             {isSelected ? <IconCheck size={14} stroke={2} className="pos-cat-check" aria-hidden="true" /> : null}
             <span className="pos-cat-count">{countFormat.format(node.totalProductCount)}</span>
@@ -205,7 +200,7 @@ export function PosCategoriesSidebar({
                     aria-pressed={isSelected}
                     onClick={() => onSelectCategory(cat.id)}
                   >
-                    <PosCategoryMark category={cat} />
+                    {cat.parentId ? <PosCategoryMark category={cat} /> : null}
                     <span className="pos-cat-name">{cat.name}</span>
                     {isSelected ? <IconCheck size={14} stroke={2} className="pos-cat-check" aria-hidden="true" /> : null}
                     <span className="pos-cat-count">{countFormat.format(cat.totalProductCount)}</span>

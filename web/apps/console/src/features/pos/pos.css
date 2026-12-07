@@ -93,11 +93,18 @@
 }
 
 .pos-cat-reset {
+  align-items: center;
   border: 0;
   background: var(--app-ground);
   color: var(--brand-ink);
-  font: 600 11px/1.2 inherit;
-  padding: 4px 9px;
+  display: inline-flex;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  height: 22px;
+  min-height: 22px;
+  padding: 0 8px;
   border-radius: 999px;
   cursor: pointer;
 }
