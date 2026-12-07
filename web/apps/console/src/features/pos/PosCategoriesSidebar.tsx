@@ -1,20 +1,23 @@
 import { ActionIcon, Skeleton, Text, TextInput } from '@mantine/core'
 import { thumb } from '@polivalko/shared/lib/images'
 import { categoryIcon } from '@polivalko/shared/ui/category-icon'
-import { IconCategory, IconCheck, IconChevronDown, IconChevronRight, IconLayoutGrid, IconSearch, IconX } from '@tabler/icons-react'
+import { IconCategory, IconCheck, IconChevronDown, IconChevronRight, IconLayoutGrid, IconSearch, IconX, type Icon } from '@tabler/icons-react'
 import { useMemo, useState } from 'react'
 import type { PosCategory } from './posApi'
 
 const countFormat = new Intl.NumberFormat('uk-UA')
 
+function PosCategoryGlyph({ icon: Glyph }: { icon: Icon }) {
+  return <Glyph size={16} stroke={1.7} aria-hidden="true" />
+}
+
 function PosCategoryMark({ category }: { category: PosCategory }) {
-  const Glyph = categoryIcon(category.name, Boolean(category.parentId))
   return (
     <span className="pos-cat-mark" data-has-photo={Boolean(category.imageUrl) || undefined} aria-hidden="true">
       {category.imageUrl ? (
         <img src={thumb(category.imageUrl, 120)} alt="" loading="lazy" />
       ) : (
-        <Glyph size={16} stroke={1.7} aria-hidden="true" />
+        <PosCategoryGlyph icon={categoryIcon(category.name, Boolean(category.parentId))} />
       )}
     </span>
   )
