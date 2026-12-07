@@ -52,7 +52,6 @@
 .console-content:has(.ledger-workspace) .console-page-title-row {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
 }
-.console-content:has(.ledger-workspace) .console-page-toolbar { padding-top: 8px; }
 .work-queues { display: grid; gap: 10px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .work-queues[data-cols='3'] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .money-asof-bar input[type=date] { border-radius: 999px; background: white; }
@@ -60,7 +59,7 @@
 .money-accounts-card th:nth-child(6),
 .money-tx-card th:nth-child(5) { text-align: end; }
 .ledger-card, .ledger-form-block {
-  min-width: 0; background: white; border: 1px solid rgb(25 25 32 / 7%);
+  min-width: 0; background: white; border: 1px solid var(--app-line);
   border-radius: var(--app-panel-radius); box-shadow: var(--app-card-shadow);
 }
 .work-queues button {

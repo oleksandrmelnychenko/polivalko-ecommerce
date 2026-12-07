@@ -8,7 +8,7 @@
 .pos-card {
   background: white;
   border: 1px solid var(--app-line);
-  border-radius: 14px;
+  border-radius: var(--app-panel-radius);
   padding: 14px 16px;
 }
 
@@ -44,11 +44,11 @@
 
 .pos-right-col {
   position: sticky;
-  top: 8px;
-  max-height: calc(100dvh - 76px);
+  top: 0;
+  max-height: calc(100dvh - 92px);
   overflow-y: auto;
-  gap: 10px;
-  padding-bottom: 6px;
+  gap: 12px;
+  padding-bottom: 0;
 }
 
 .pos-right-col > .pos-card {
@@ -62,14 +62,14 @@
 /* Left Categories Sidebar */
 .pos-cat-sidebar {
   position: sticky;
-  top: 8px;
-  max-height: calc(100dvh - 76px);
+  top: 0;
+  max-height: calc(100dvh - 92px);
   display: flex;
   flex-direction: column;
   gap: 8px;
   background: white;
   border: 1px solid var(--app-line);
-  border-radius: 14px;
+  border-radius: var(--app-panel-radius);
   padding: 12px 10px;
   min-width: 0;
 }

@@ -15,18 +15,17 @@ export function ConsoleLayout({ overlay }: { overlay?: ReactNode }) {
   const dashboard = Boolean(useMatch('/'))
   const isPos = Boolean(useMatch('/sales/pos'))
   const cashierOnly = isCashierOnlyUser(me, permissions)
-  const hideSidebar = isPos || cashierOnly
+  const hideSidebar = cashierOnly
   return (
     <NavigationProvider>
       <PageHeaderActionsProvider>
         <AppShell
-          header={{ height: { base: dashboard ? 104 : 60, sm: isPos ? 60 : 68 } }}
-          navbar={{ width: 236, breakpoint: '64em', collapsed: { mobile: true, desktop: hideSidebar } }}
+          header={{ height: { base: 60, sm: 68 } }}
+          navbar={{ width: 248, breakpoint: '64em', collapsed: { mobile: true, desktop: hideSidebar } }}
           padding={0}
         >
           {!cashierOnly ? (
             <AppShell.Navbar className="console-sidebar">
-              <p className="console-workspace-name">Консоль<br />магазину</p>
               <ConsoleSectionNav />
             </AppShell.Navbar>
           ) : null}

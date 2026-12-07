@@ -493,13 +493,12 @@
   clip-path: inset(50%);
 }
 
-.console-content:has(.pa-product-workspace) .console-page-toolbar { padding-top: 8px; }
 .console-frame:has(> .pa-product-workspace) { background: transparent; border: 0; border-radius: 0; box-shadow: none; }
 .pa-product-workspace { background: transparent; padding: 0 0 8px; }
 .pa-product-workspace :is(.pa-report, .pa-header) { max-width: none; }
 .pa-product-workspace :is(.pa-card, .pa-metric, .pa-filters, .pa-selection, .pa-methods, .pa-coverage) {
   box-shadow: var(--app-card-shadow);
-  border-color: rgb(25 25 32 / 7%);
+  border-color: var(--app-line);
 }
 .pa-product-workspace .pa-filters { margin: 0; padding: clamp(12px, 1.4vw, 20px); gap: 10px 20px; }
 .pa-product-workspace .pa-source-field { gap: 4px; }

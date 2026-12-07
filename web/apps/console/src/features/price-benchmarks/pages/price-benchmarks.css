@@ -59,8 +59,8 @@
   gap: 8px;
   padding: 13px 15px;
   background: white;
-  border: 1px solid rgb(25 25 32 / 6%);
-  border-radius: 18px;
+  border: 1px solid var(--app-line);
+  border-radius: var(--app-panel-radius);
   box-shadow: var(--app-card-shadow);
   text-align: left;
   cursor: pointer;
@@ -212,8 +212,8 @@
 /* Visual Formula Constructor Panel */
 .pb-formula-panel {
   background: white;
-  border: 1px solid rgb(25 25 32 / 6%);
-  border-radius: 18px;
+  border: 1px solid var(--app-line);
+  border-radius: var(--app-panel-radius);
   box-shadow: var(--app-card-shadow);
   padding: 10px 14px;
 }

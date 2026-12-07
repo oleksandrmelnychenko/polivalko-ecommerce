@@ -5,18 +5,16 @@ import { FiscalRegistersControl } from '@/features/fiscal-registers'
 import { SearchButton } from '@/features/search'
 import { StorefrontModeControl } from '@/features/storefront-mode'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
-import { PageHeaderActionsSlot } from '@/shared/ui/page-header-actions/PageHeaderActions'
 import { ConsoleBrand } from './ConsoleBrand'
 import { KyivClock } from './KyivClock'
 import { ConsoleAccountMenu } from './ConsoleAccountMenu'
 import { ConsoleMobileNav } from './ConsoleMobileNav'
 
 export function ConsoleHeader({
-  dashboard,
   isPos = false,
   cashierOnly = false,
 }: {
-  dashboard: boolean
+  dashboard?: boolean
   isPos?: boolean
   cashierOnly?: boolean
 }) {
@@ -30,7 +28,7 @@ export function ConsoleHeader({
         <div className="console-header-brand">
           {!cashierOnly ? (
             <Burger
-              className={isPos ? 'console-burger console-burger-always' : 'console-burger'}
+              className="console-burger"
               opened={menuOpened}
               onClick={menu.toggle}
               size="sm"
@@ -42,7 +40,6 @@ export function ConsoleHeader({
         </div>
         <KyivClock />
         <ConsoleAccountMenu />
-        {dashboard && <PageHeaderActionsSlot className="console-period-slot" />}
         <div className="console-header-tools">
           {!cashierOnly ? <SearchButton /> : null}
           {canSwitchFiscalRegisters ? <FiscalRegistersControl /> : null}

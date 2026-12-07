@@ -6,7 +6,6 @@
   clip-path: inset(50%);
 }
 
-.console-content:has(.sales-list-page) .console-page-toolbar { padding-top: 8px; }
 .console-frame:has(> .sales-list-page) {
   background: transparent;
   border: 0;
@@ -49,7 +48,7 @@
 }
 
 .sales-status-card[aria-pressed='true'] .metric-label svg { background: var(--brand-ink); color: white; }
-.sales-status-card:is(:hover, [aria-pressed='true']) { border-color: var(--mantine-color-gray-4); }
+.sales-status-card:hover { border-color: color-mix(in srgb, var(--app-line), var(--brand-ink) 14%); }
 @media (max-width: 50em) {
   .sales-status-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sales-status-card { gap: 6px; }

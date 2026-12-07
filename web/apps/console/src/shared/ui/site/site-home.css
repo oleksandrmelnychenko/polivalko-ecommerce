@@ -4,7 +4,6 @@
   border-radius: 0;
   box-shadow: none;
 }
-[data-site-workspace] .console-page-toolbar { padding-top: 8px; }
 .home-workspace {
   --home-gap: 12px;
   align-items: start;

@@ -3,7 +3,6 @@ import type { PropsWithChildren } from 'react'
 import { useLocation, useMatch } from 'react-router-dom'
 import { useNavigation } from '@/features/navigation'
 import { PageHeaderActionsSlot, PageHeaderTitleSlot } from '@/shared/ui/page-header-actions/PageHeaderActions'
-import { ConsoleSectionTabs } from './ConsoleSectionTabs'
 
 export function ConsoleMain({
   children,
@@ -42,8 +41,7 @@ export function ConsoleMain({
         </div>}
         {!(isPos && cashierOnly) ? (
           <div className="console-page-toolbar">
-            {!cashierOnly ? <ConsoleSectionTabs /> : null}
-            {!dashboard && <PageHeaderActionsSlot className="console-header-page-actions" />}
+            <PageHeaderActionsSlot className="console-header-page-actions" />
           </div>
         ) : (
           <div className="console-page-toolbar console-pos-cashier-bar">

@@ -12,12 +12,12 @@
   flex: 1 1 auto;
   flex-direction: column;
   min-height: 0;
-  padding: 0 clamp(12px, 1.5vw, 24px) 16px;
+  padding: 12px;
 }
 
 .console-frame {
   background: var(--mantine-color-white);
-  border: 1px solid var(--mantine-color-gray-2);
+  border: 1px solid var(--app-line);
   border-radius: var(--app-panel-radius);
   box-shadow: var(--app-card-shadow);
   display: flex;
@@ -36,6 +36,15 @@
   padding: 0;
 }
 
+.console-content:has(.dash-page) .console-page-toolbar {
+  padding: 12px 12px 0;
+}
+
+.console-content:has(.dash-page) .dash-body {
+  gap: 12px;
+  padding: 12px;
+}
+
 .console-frame:has(> .dash-page),
 [data-section='catalog'] .console-frame {
   background: transparent;
@@ -50,7 +59,7 @@
 }
 
 .console-header {
-  border-radius: 0 0 22px 22px;
+  border-radius: 0 0 var(--app-panel-radius) var(--app-panel-radius);
   border-bottom: 1px solid var(--app-line);
   background: white;
 }
@@ -61,10 +70,6 @@
   gap: clamp(8px, 1.2vw, 22px);
   height: 100%;
   padding-inline: clamp(12px, 1.5vw, 24px);
-}
-
-.console-header-main:has(.console-period-slot) {
-  gap: clamp(6px, 0.8vw, 14px);
 }
 
 
@@ -106,7 +111,7 @@
 }
 
 [data-pos-workspace='true'] .console-content {
-  padding: 0 clamp(10px, 1.2vw, 18px) 12px;
+  padding: 0;
 }
 
 [data-pos-workspace='true'] .console-frame {
@@ -114,7 +119,9 @@
   border: 0;
   border-radius: 0;
   box-shadow: none;
-  overflow: visible;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 12px;
 }
 
 .console-pos-cashier-bar {
@@ -149,9 +156,8 @@
 
 
 .console-section-nav {
-  display: grid;
-  gap: 5px;
-  align-content: start;
+  display: flex;
+  flex-direction: column;
 }
 
 .console-section-pill {
@@ -483,28 +489,25 @@
 }
 
 .console-sidebar {
-  border-radius: 0 22px 22px 0;
+  border-radius: 0 var(--app-panel-radius) var(--app-panel-radius) 0;
   margin-block: 6px;
   height: calc(100dvh - var(--app-shell-header-offset) - 12px);
   background: #fcfcfd;
   border-inline-end: 1px solid var(--app-line);
-  gap: 16px;
   overflow-y: auto;
-  padding: 18px 16px;
+  padding: 10px 10px 16px;
 }
-.console-workspace-name {
-  color: var(--brand-ink);
-  font-size: 34px;
-  font-weight: 500;
-  letter-spacing: -.06em;
-  line-height: 1.04;
-  margin: 24px 10px 2px;
+.console-sidebar .console-mobile-link {
+  min-height: 38px;
 }
-.console-mobile-nav { border-radius: 0 22px 22px 0; }
-.console-page-title-row { padding: 14px 0 10px; }
+.console-sidebar .console-mobile-link:focus-visible {
+  outline: 2px solid var(--brand-accent);
+  outline-offset: -2px;
+}
+.console-mobile-nav { border-radius: 0 var(--app-panel-radius) var(--app-panel-radius) 0; }
+.console-page-title-row { padding: 0 0 12px; }
 .console-heading-fallback { margin: 0; }
 .console-clock { align-items: center; display: flex; flex: none; gap: 12px; }
-.console-header-main:has(.console-period-slot) .console-clock { gap: 10px; }
 .console-clock-date { color: var(--mantine-color-gray-7); display: grid; font-size: 12px; line-height: 1.25; white-space: nowrap; }
 .console-clock-date b { color: var(--brand-ink); font-weight: 550; text-transform: capitalize; }
 .console-clock strong { color: var(--brand-ink); font-size: clamp(22px, 1.9vw, 30px); font-weight: 500; font-variant-numeric: tabular-nums; letter-spacing: -.055em; white-space: nowrap; }
@@ -534,7 +537,6 @@
 .console-page-toolbar > .console-section-tabs { align-self: flex-end; }
 .console-page-toolbar:has(> .console-section-tabs) + .console-frame { margin-inline: 1px; }
 .console-page-toolbar:has(> .console-header-page-actions:only-child:empty) { display: none; }
-.visually-hidden + .console-page-toolbar { padding-top: 8px; }
 @media (max-width: 52em) {
   :is([data-section='settings'], [data-section='system']) .console-page-toolbar { flex-wrap: wrap; }
 }
@@ -550,7 +552,7 @@
   .console-burger { display: inline-flex; flex-shrink: 0; }
   .console-sidebar, .console-search-button-label, .console-search-button-kbd { display: none; }
   .console-search-button { width: 36px; min-width: 36px; padding: 0; justify-content: center; }
-  .console-content { padding: 0 8px 8px; }
+  .console-content { padding: 8px; }
 }
 @media (max-width: 56em) {
   .console-header-main:has(.console-period-slot) .console-brand-word { display: none; }

@@ -92,7 +92,6 @@
   clip-path: inset(50%);
   overflow: hidden;
 }
-.console-content:has(.ba-page) .console-page-toolbar { padding-top: 8px; }
 .console-frame:has(> .ba-page) { background: transparent; border: 0; border-radius: 0; box-shadow: none; }
 .pa-page.ba-page { padding: 0 0 8px; background: transparent; }
 .ba-page .pa-report { max-width: none; }
