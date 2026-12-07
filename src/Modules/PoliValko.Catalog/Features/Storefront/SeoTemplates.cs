@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Text;
 using System.Text.RegularExpressions;
 using PoliValko.Infrastructure.Settings;
 
@@ -39,8 +40,7 @@ internal static partial class SeoTemplates
             return null;
         }
 
-        var text = WebUtility.HtmlDecode(Tags().Replace(html, " "));
-        text = AnySpace().Replace(text, " ").Trim();
+        var text = ExtractSnippetText(html);
         if (text.Length < SnippetMinLength)
         {
             return null;
@@ -60,6 +60,54 @@ internal static partial class SeoTemplates
 
         var word = head[..(SnippetMaxLength - 1)].LastIndexOf(' ');
         return (word > 0 ? head[..word] : head[..(SnippetMaxLength - 1)]).TrimEnd(',', ';', ':') + "…";
+    }
+
+    private static string ExtractSnippetText(string html)
+    {
+        // A leading heading in the description usually repeats the product name already shown in <title>/<h1>.
+        // Drop it when the remaining body text is long enough on its own for a complete snippet.
+        var withoutLeadingHeading = LeadingHeading().Replace(html, string.Empty);
+        if (withoutLeadingHeading.Length < html.Length)
+        {
+            var bodyText = HtmlToPlainBlocks(withoutLeadingHeading);
+            if (bodyText.Length >= SnippetMinLength)
+            {
+                return bodyText;
+            }
+        }
+
+        return HtmlToPlainBlocks(html);
+    }
+
+    private static string HtmlToPlainBlocks(string html)
+    {
+        var separated = SentenceBlockEnd().Replace(html, "\n");
+        var decoded = WebUtility.HtmlDecode(Tags().Replace(separated, " "));
+        var parts = decoded.Split('\n');
+        var builder = new StringBuilder(decoded.Length);
+        foreach (var rawPart in parts)
+        {
+            var part = AnySpace().Replace(rawPart, " ").Trim();
+            if (part.Length == 0)
+            {
+                continue;
+            }
+
+            if (builder.Length > 0)
+            {
+                var last = builder[^1];
+                if (last is not ('.' or '!' or '?' or ':' or ';' or '…'))
+                {
+                    builder.Append('.');
+                }
+
+                builder.Append(' ');
+            }
+
+            builder.Append(part);
+        }
+
+        return builder.ToString();
     }
 
     private static string? Pick(string? own, string? template, Values values, bool isTitle)
@@ -198,6 +246,12 @@ internal static partial class SeoTemplates
 
     [GeneratedRegex("<[^>]*>")]
     private static partial Regex Tags();
+
+    [GeneratedRegex(@"^\s*<h[1-6]\b[^>]*>.*?</h[1-6]\s*>\s*", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex LeadingHeading();
+
+    [GeneratedRegex(@"</(?:h[1-6]|p)\s*>", RegexOptions.IgnoreCase)]
+    private static partial Regex SentenceBlockEnd();
 
     [GeneratedRegex(@"\s*[|—–-]\s*poli\s*valko[\s.!?»""')]*$", RegexOptions.IgnoreCase)]
     private static partial Regex ShopSuffix();

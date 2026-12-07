@@ -19,7 +19,7 @@ internal static class ProductEndpoints
             .WithName("ConsoleSetProductArchive");
         products.MapGet(string.Empty, ListProducts.HandleAsync)
             .WithName("ConsoleListProducts")
-            .WithSummary("Товари: пошук за назвою чи артикулом, фільтр за розділом, видимістю й залишком");
+            .WithSummary("Товари: повнотекстовий пошук за всіма полями (назва, артикул, штрихкод, бренд, категорія, опис, характеристики, постачальники) і фільтри");
         products.MapPost("/visibility", SetProductsVisibility.HandleAsync)
             .RequirePermission(PermissionKeys.ProductsEdit)
             .WithName("ConsoleSetProductsVisibility")

@@ -3605,7 +3605,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Товари: пошук за назвою чи артикулом, фільтр за розділом, видимістю й залишком */
+        /** Товари: повнотекстовий пошук за всіма полями (назва, артикул, штрихкод, бренд, категорія, опис, характеристики, постачальники) і фільтри */
         get: operations["ConsoleListProducts"];
         put?: never;
         post: operations["ConsoleCreateProduct"];
@@ -6405,6 +6405,23 @@ export interface components {
             sku: string;
             /** Format: uuid */
             categoryId: string;
+            displayName?: null | string;
+            slug?: null | string;
+            brand?: null | string;
+            /** Format: double */
+            price?: null | number;
+            /** Format: double */
+            oldPrice?: null | number;
+            barcode?: null | string;
+            descriptionHtml?: null | string;
+            variantGroup?: null | string;
+            variantLabel?: null | string;
+            availabilityMode?: null | string;
+            isVisible?: null | boolean;
+            attributes?: null | components["schemas"]["ProductAttributeDto"][];
+            labelIds?: null | string[];
+            seoTitle?: null | string;
+            seoDescription?: null | string;
         };
         CreateCrossdockPurchaseDraftRequest: {
             /** Format: uuid */

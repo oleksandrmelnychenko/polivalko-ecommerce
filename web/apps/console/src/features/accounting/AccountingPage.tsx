@@ -7,9 +7,10 @@ import { FilterBar } from '@/shared/ui/FilterBar'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { useContext, useState } from 'react'
+import { useCallback, useContext, useState } from 'react'
 import { usePermissions } from '@/features/auth'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
+import { useRouteModal } from '@/shared/lib/useRouteModal'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
 import { EditRegister } from './EditRegister'
@@ -46,22 +47,23 @@ function Document({ id, overlayState }: { id: string; overlayState?: unknown }) 
   const location = useLocation()
   const navState = (overlayState ?? location.state) as { documentBackground?: unknown } | null
   const navigate = useNavigate()
-  const [opened, setOpened] = useState(true)
+  const leaveDocument = useCallback(() => {
+    if (navState?.documentBackground) navigate(-1)
+    else navigate(DOCUMENTS_PATH, { replace: true })
+  }, [navState?.documentBackground, navigate])
+  const { opened, close: closeModal, onExitTransitionEnd } = useRouteModal(leaveDocument)
   const [operationOpen, setOperationOpen] = useState(false)
   const result = useRegister<Card>('documents/' + id)
   const card = result.data
   const title = card ? (kindName(card.document) || 'Документ') + ' № ' + (card.document.number || card.document.sourceId) : 'Картка документа'
   return (
-    <AppEditorModal opened={opened} onClose={() => setOpened(false)} size="wide" className="ledger-editor document-modal"
+    <AppEditorModal opened={opened} onClose={closeModal} size="wide" className="ledger-editor document-modal"
       closeOnEscape={!operationOpen} closeOnClickOutside={!operationOpen} trapFocus={!operationOpen}
-      onExitTransitionEnd={() => {
-        if (navState?.documentBackground) navigate(-1)
-        else navigate(DOCUMENTS_PATH, { replace: true })
-      }}
+      onExitTransitionEnd={onExitTransitionEnd}
       title={<MetricLabel icon={card ? documentIcon(card.document) : IconFileInvoice}>{title}</MetricLabel>}>
       {card ? <DocumentDetails card={card} onDialogChange={setOperationOpen} onDeleted={() => {
         window.dispatchEvent(new Event(ACCOUNTING_DOCUMENT_CHANGED))
-        setOpened(false)
+        closeModal()
       }} reload={() => {
         result.reload()
         window.dispatchEvent(new Event(ACCOUNTING_DOCUMENT_CHANGED))

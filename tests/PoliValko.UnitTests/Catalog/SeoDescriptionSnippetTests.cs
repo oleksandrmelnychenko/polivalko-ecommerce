@@ -61,4 +61,27 @@ public sealed class SeoDescriptionSnippetTests
         clipped.Length.ShouldBeGreaterThanOrEqualTo(SeoTemplates.SnippetMinLength);
         clipped.ShouldEndWith("…");
     }
+
+    [Fact]
+    public void Leading_heading_is_skipped_when_body_is_long_enough_and_unpunctuated_blocks_get_a_period()
+    {
+        const string htmlWithHeading =
+            "<h2>Ізотермічна сумка Time Eco TE-311S, 11 л, сіра</h2>" +
+            "<p>Сіра термосумка Time Eco TE-311S підходить для обідів на роботу, поїздок автомобілем і пікніків. Основне відділення зберігає температуру продуктів і напоїв кілька годин.</p>";
+
+        var snippet = SeoTemplates.DescriptionSnippet(htmlWithHeading);
+
+        snippet.ShouldNotBeNull();
+        snippet.ShouldStartWith("Сіра термосумка Time Eco TE-311S");
+        snippet.ShouldNotContain("сіра Сіра");
+        snippet.Length.ShouldBeLessThanOrEqualTo(SeoTemplates.SnippetMaxLength);
+
+        const string htmlWithParagraphTitle =
+            "<p>Ізотермічна сумка Time Eco TE-311S, 11 л, сіра</p>" +
+            "<p>Сіра термосумка Time Eco TE-311S підходить для обідів на роботу, поїздок автомобілем і пікніків.</p>";
+
+        var punctuated = SeoTemplates.DescriptionSnippet(htmlWithParagraphTitle);
+
+        punctuated.ShouldBe("Ізотермічна сумка Time Eco TE-311S, 11 л, сіра. Сіра термосумка Time Eco TE-311S підходить для обідів на роботу, поїздок автомобілем і пікніків.");
+    }
 }

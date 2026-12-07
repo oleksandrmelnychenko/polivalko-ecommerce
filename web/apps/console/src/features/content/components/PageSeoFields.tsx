@@ -2,6 +2,7 @@ import { Stack, Textarea, TextInput } from '@mantine/core'
 import { IconSearch } from '@tabler/icons-react'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { SnippetLength } from '@/shared/ui/site/SnippetLength'
+import { clipSnippet } from '@/shared/ui/site/seoSnippetText'
 import { siteUrl } from '@/shared/lib/siteUrl'
 
 const SEO_TITLE_LIMIT = 60
@@ -25,9 +26,12 @@ type PageSeoFieldsProps = {
 }
 
 export function PageSeoFields({ slug, title, lead, seoTitle, seoDescription, errors, onChange }: PageSeoFieldsProps) {
-  const shownTitle = withShopSuffix(seoTitle.trim() || title)
-  const description = seoDescription.trim()
-  const shownDescription = description || lead.trim()
+  const ownTitle = seoTitle.trim()
+  const shownTitle = withShopSuffix(ownTitle || title)
+  const previewTitle = clipSnippet(shownTitle, SEO_TITLE_LIMIT)
+  const ownDescription = seoDescription.trim()
+  const rawDescription = ownDescription || lead.trim()
+  const previewDescription = rawDescription ? clipSnippet(rawDescription, SEO_DESCRIPTION_LIMIT, { preferSentence: true }) : ''
 
   return (
     <fieldset className="content-fieldset content-seo">
@@ -36,7 +40,7 @@ export function PageSeoFields({ slug, title, lead, seoTitle, seoDescription, err
         <TextInput
           label="SEO-заголовок"
           placeholder={title}
-          description={<SnippetLength length={shownTitle.length} target={SEO_TITLE_LIMIT} />}
+          description={<SnippetLength length={ownTitle ? shownTitle.length : previewTitle.length} target={SEO_TITLE_LIMIT} auto={!ownTitle} />}
           inputWrapperOrder={['label', 'input', 'description', 'error']}
           value={seoTitle}
           maxLength={200}
@@ -46,7 +50,7 @@ export function PageSeoFields({ slug, title, lead, seoTitle, seoDescription, err
         <Textarea
           label="SEO-опис"
           placeholder={lead}
-          description={<SnippetLength length={shownDescription.length} target={SEO_DESCRIPTION_LIMIT} />}
+          description={<SnippetLength length={ownDescription ? ownDescription.length : previewDescription.length} target={SEO_DESCRIPTION_LIMIT} auto={!ownDescription} />}
           inputWrapperOrder={['label', 'input', 'description', 'error']}
           value={seoDescription}
           maxLength={500}
@@ -58,14 +62,10 @@ export function PageSeoFields({ slug, title, lead, seoTitle, seoDescription, err
         <figure className="content-snippet" aria-label="Приблизний вигляд у пошуку Google">
           <span className="content-snippet-site">Poli Valko</span>
           <span className="content-snippet-url">{siteUrl(`/${slug}`)}</span>
-          <span className="content-snippet-title">{clip(shownTitle, SEO_TITLE_LIMIT)}</span>
-          <span className="content-snippet-description">{shownDescription ? clip(shownDescription, SEO_DESCRIPTION_LIMIT) : 'Опису немає: Google візьме уривок тексту зі сторінки.'}</span>
+          <span className="content-snippet-title">{previewTitle}</span>
+          <span className="content-snippet-description">{previewDescription || 'Опису немає: Google візьме уривок тексту зі сторінки.'}</span>
         </figure>
       </Stack>
     </fieldset>
   )
-}
-
-function clip(text: string, limit: number): string {
-  return text.length > limit ? `${text.slice(0, limit - 1).trimEnd()}…` : text
 }

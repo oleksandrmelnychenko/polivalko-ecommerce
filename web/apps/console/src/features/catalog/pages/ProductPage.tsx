@@ -1,11 +1,12 @@
 import { Alert, Button, Group } from '@mantine/core'
 import { IconArchive, IconPackage, IconDeviceFloppy, IconLock } from '@tabler/icons-react'
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Can, usePermissions } from '@/features/auth'
 import { problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
+import { useRouteModal } from '@/shared/lib/useRouteModal'
 import { CatalogEditorModal } from '../components/CatalogEditorModal'
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog'
 import { withCsrf } from '@/shared/api/csrf'
@@ -39,13 +40,16 @@ export function ProductPage() {
   const [saving, setSaving] = useState(false)
   const [photosBusy, setPhotosBusy] = useState(false)
   const [viewingPhoto, setViewingPhoto] = useState(false)
-  const [opened, setOpened] = useState(true)
   const [confirmArchive, setConfirmArchive] = useState(false)
   const [dirty, setDirty] = useState(false)
   const [moving, setMoving] = useState(false)
   const busy = saving || photosBusy || moving
   const navigate = useNavigate()
   const location = useLocation()
+  const leaveProduct = useCallback(() => {
+    navigate({ pathname: '/catalog/products', search: location.search }, { replace: true })
+  }, [location.search, navigate])
+  const { opened, close: closeModal, onExitTransitionEnd } = useRouteModal(leaveProduct)
   const readOnly = Boolean(product.data?.isArchived) || !can(PermissionKeys.Catalog.EditProducts)
 
   const data = useMemo(() => (product.data?.id === id ? withUniqueImages(product.data) : undefined), [id, product.data])
@@ -78,11 +82,8 @@ export function ProductPage() {
       <ProductsPage />
       <CatalogEditorModal icon={IconPackage} title={name} className="product-editor-modal" size="wide" opened={opened} dirty={dirty}
         closeOnEscape={!busy && !confirmArchive && !viewingPhoto} closeOnClickOutside={!busy && !confirmArchive && !viewingPhoto}
-        onClose={() => { if (!busy) setOpened(false) }}
-        onExitTransitionEnd={() => {
-          if (location.state?.fromProductList) navigate(-1)
-          else navigate({ pathname: '/catalog/products', search: location.search }, { replace: true })
-        }}
+        onClose={() => { if (!busy) closeModal() }}
+        onExitTransitionEnd={onExitTransitionEnd}
         footer={data && (
           <Group gap="xs" w="100%" justify="space-between">
             <Can permission={PermissionKeys.Catalog.EditProducts}>

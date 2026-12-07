@@ -4,6 +4,7 @@ import {
   Badge,
   Button,
   Checkbox,
+  CloseButton,
   Group,
   Progress,
   Select,
@@ -13,6 +14,7 @@ import {
   TextInput,
   Tooltip,
 } from '@mantine/core'
+import { useDebouncedCallback } from '@mantine/hooks'
 import { formatMoney } from '@polivalko/shared/lib/format'
 import {
   IconAlertTriangle,
@@ -36,7 +38,6 @@ import { FilterBar } from '@/shared/ui/FilterBar'
 import { ListPage, ListPageBody } from '@/shared/ui/ListPage'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
-import { normalizePageSize } from '@/shared/ui/paginator/pageSize'
 import { notifyError, notifyInfo, notifySuccess } from '@/shared/ui/notify'
 import {
   adjustProductPrices,
@@ -55,13 +56,25 @@ import {
   evaluatePriceRisks,
   extractPriceConflicts,
   formatPriceInput,
+  isBulkValueValid,
   parsePriceInput,
   parseSignedDecimal,
+  resolveEffectiveOldPrice,
   type BulkPriceMode,
   type ComparePriceAction,
   type PriceRisk,
   type PriceRoundingMode,
 } from '../lib/priceAdjustment'
+import {
+  PRICES_PRICE_FILTER_OPTIONS,
+  PRICES_STOCK_OPTIONS,
+  countActivePriceFilters,
+  hasActivePriceFilters,
+  patchPricesSearchParams,
+  readPricesFilterState,
+  resetPricesFilterParams,
+  withCurrentOption,
+} from '../lib/priceFilters'
 import { productHref, productName } from '../lib/productFilters'
 import './prices-page.css'
 
@@ -122,19 +135,6 @@ const COMPARE_OPTIONS: { value: ComparePriceAction; label: string }[] = [
   { value: 'clear_old', label: 'Прибрати перекреслену ціну' },
 ]
 
-const STOCK_OPTIONS = [
-  { value: 'all', label: 'Будь-який залишок' },
-  { value: 'in', label: 'У наявності (> 0)' },
-  { value: 'out', label: 'Немає в наявності (0)' },
-]
-
-const PRICE_FILTER_OPTIONS = [
-  { value: 'all', label: 'Усі ціни' },
-  { value: 'zero', label: 'Ціна 0 ₴' },
-  { value: 'sale', label: 'Зі знижкою' },
-  { value: 'below_cost', label: 'Нижче закупки' },
-]
-
 function rowCurrentPrice(row: ProductRow): number {
   const num = Number(String(row.price.value).replace(',', '.'))
   return Number.isFinite(num) ? Math.round(num * 100) / 100 : 0
@@ -159,7 +159,7 @@ function isRowModified(row: ProductRow, draft: RowDraft | undefined): boolean {
   const currentOld = rowCurrentOldPrice(row)
   const priceChanged = parsed === null ? draft.priceInput.trim() !== formatPriceInput(current) : parsed !== current
   if (priceChanged) return true
-  if (draft.oldPriceMode === 'clear') return currentOld !== null || row.oldPrice === undefined
+  if (draft.oldPriceMode === 'clear') return currentOld !== null
   if (draft.oldPriceMode === 'set') {
     const parsedOld = parsePriceInput(draft.oldPriceInput)
     return parsedOld === null || parsedOld !== currentOld
@@ -173,23 +173,27 @@ function isDraftValid(draft: RowDraft): boolean {
   return true
 }
 
-function resolveNextOldPrice(row: ProductRow, draft: RowDraft): number | null {
-  if (draft.oldPriceMode === 'clear') return null
-  if (draft.oldPriceMode === 'set') return parsePriceInput(draft.oldPriceInput)
-  return rowCurrentOldPrice(row)
+function resolveNextOldPrice(row: ProductRow, draft: RowDraft, nextPrice: number) {
+  return resolveEffectiveOldPrice(
+    rowCurrentPrice(row),
+    rowCurrentOldPrice(row),
+    nextPrice,
+    draft.oldPriceMode,
+    draft.oldPriceMode === 'set' ? parsePriceInput(draft.oldPriceInput) : null,
+  )
 }
 
 export function PricesPage() {
   const [params, setParams] = useSearchParams()
-  const q = params.get('q') ?? ''
-  const categoryId = params.get('categoryId') ?? ''
-  const brand = params.get('brand') ?? ''
-  const stockFilter = params.get('stock') ?? 'all'
-  const priceFilter = params.get('price') ?? 'all'
-  const pageNum = Math.max(1, Number(params.get('page')) || 1)
-  const pageSize = normalizePageSize(params.get('pageSize') ?? 40)
+  const filterState = useMemo(() => readPricesFilterState(params), [params])
+  const { q, categoryId, brand, stock: stockFilter, price: priceFilter, page: pageNum, pageSize } = filterState
 
   const [searchInput, setSearchInput] = useState(q)
+  const [seenQ, setSeenQ] = useState(q)
+  if (seenQ !== q) {
+    setSeenQ(q)
+    setSearchInput(q)
+  }
   const [showChangedOnlyRaw, setShowChangedOnly] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
   const [pending, setPending] = useState<Record<string, PendingEntry>>({})
@@ -216,11 +220,11 @@ export function PricesPage() {
       pageSize,
       archived: false,
     }
-    if (q.trim()) next.q = q.trim()
+    if (q) next.q = q
     if (categoryId) next.categoryId = categoryId
     if (brand) next.brand = brand
-    if (stockFilter === 'in' || stockFilter === 'out') next.stock = stockFilter
-    if (priceFilter === 'zero' || priceFilter === 'sale' || priceFilter === 'below_cost') next.price = priceFilter
+    if (stockFilter !== 'all') next.stock = stockFilter
+    if (priceFilter !== 'all') next.price = priceFilter
     return next
   }, [brand, categoryId, pageNum, pageSize, priceFilter, q, stockFilter])
 
@@ -278,32 +282,45 @@ export function PricesPage() {
   }, [allPendingEntries, serverRows, showChangedOnly])
 
   function updateParams(patch: Record<string, string | number | null>) {
-    const next = new URLSearchParams(params)
-    for (const [key, value] of Object.entries(patch)) {
-      if (
-        value === null ||
-        value === '' ||
-        (key === 'page' && value === 1) ||
-        (key === 'stock' && value === 'all') ||
-        (key === 'price' && value === 'all')
-      ) {
-        next.delete(key)
-      } else {
-        next.set(key, String(value))
-      }
-    }
+    const mergedPatch =
+      !('q' in patch) && searchInput.trim() !== q
+        ? { ...patch, q: searchInput.trim() }
+        : patch
     setSelected(new Set())
-    setParams(next)
+    setParams((prev) => patchPricesSearchParams(prev, mergedPatch))
+  }
+
+  const commitSearch = useDebouncedCallback((value: string) => {
+    setSelected(new Set())
+    setParams((prev) => patchPricesSearchParams(prev, { q: value.trim(), page: 1 }))
+  }, 350)
+
+  function handleSearchChange(value: string) {
+    setSearchInput(value)
+    commitSearch(value)
+  }
+
+  function clearSearch() {
+    commitSearch.cancel()
+    setSearchInput('')
+    setSelected(new Set())
+    setParams((prev) => patchPricesSearchParams(prev, { q: null, page: 1 }))
+  }
+
+  function changeFilter(patch: Record<string, string | number | null>) {
+    commitSearch.cancel()
+    updateParams(patch)
   }
 
   function resetFilters() {
+    commitSearch.cancel()
     setSearchInput('')
     setSelected(new Set())
-    setShowChangedOnly(false)
-    setParams(new URLSearchParams())
+    setParams((prev) => resetPricesFilterParams(prev))
   }
 
-  const hasFilters = Boolean(q || categoryId || brand || stockFilter !== 'all' || priceFilter !== 'all')
+  const activeFilterCount = countActivePriceFilters(filterState)
+  const hasFilters = hasActivePriceFilters(filterState) || Boolean(searchInput.trim())
 
   const visibleSelectedCount = useMemo(
     () => displayedRows.reduce((acc, row) => acc + (selected.has(row.id) ? 1 : 0), 0),
@@ -372,11 +389,15 @@ export function PricesPage() {
   }
 
   function toggleClearOldPrice(row: ProductRow) {
-    updateDraft(row, (base) =>
-      base.oldPriceMode === 'clear'
+    const hasExistingOld = rowCurrentOldPrice(row) !== null
+    updateDraft(row, (base) => {
+      if (!hasExistingOld) {
+        return { ...base, oldPriceMode: 'unchanged', oldPriceInput: '' }
+      }
+      return base.oldPriceMode === 'clear'
         ? { ...base, oldPriceMode: 'unchanged', oldPriceInput: '' }
-        : { ...base, oldPriceMode: 'clear', oldPriceInput: '' },
-    )
+        : { ...base, oldPriceMode: 'clear', oldPriceInput: '' }
+    })
   }
 
   function resetRow(id: string) {
@@ -435,30 +456,27 @@ export function PricesPage() {
     }
   }
 
+  const bulkValueTrimmed = bulkValue.trim()
   const parsedBulkValue = parseSignedDecimal(bulkValue)
-  const bulkValueValid =
-    parsedBulkValue !== null &&
-    (bulkMode === 'fixed'
-      ? parsedBulkValue >= 0
-      : bulkMode === 'margin_cost'
-        ? parsedBulkValue >= 0 && parsedBulkValue < 99
-        : bulkMode === 'markup_cost'
-          ? parsedBulkValue >= -100
-          : true)
-  const canApplyFormula = displayedRows.length > 0 && (bulkValueValid || compareAction !== 'keep')
+  const bulkValueValid = isBulkValueValid(bulkMode, parsedBulkValue)
+  const bulkValueInvalid = bulkValueTrimmed !== '' && !bulkValueValid
+  const canApplyFormula =
+    displayedRows.length > 0 && !bulkValueInvalid && (bulkValueValid || compareAction !== 'keep')
 
   function applyFormula() {
     if (!canApplyFormula) return
     if (totalDirtyCount === 0) setShowChangedOnly(false)
     setSaveError(null)
-    setUndoSnapshot({ ...pending })
+    const previousPending = { ...pending }
     const targets = visibleSelectedCount > 0 ? displayedRows.filter((row) => selected.has(row.id)) : displayedRows
     let touched = 0
+    let mutated = false
     let skippedNoCost = 0
     const next = { ...pending }
     for (const row of targets) {
       const snapshot = next[row.id]?.snapshot ?? row
       const current = rowCurrentPrice(snapshot)
+      const currentOld = rowCurrentOldPrice(snapshot)
       const lastCost = rowLastPurchasePrice(snapshot)
       const base = baseDraftFor(snapshot, next)
       let nextPrice: number
@@ -481,7 +499,7 @@ export function PricesPage() {
           oldPriceInput = formatPriceInput(current)
         }
       } else if (compareAction === 'clear_old') {
-        oldPriceMode = 'clear'
+        oldPriceMode = currentOld !== null ? 'clear' : 'unchanged'
         oldPriceInput = ''
       }
 
@@ -490,13 +508,31 @@ export function PricesPage() {
         oldPriceMode,
         oldPriceInput,
       }
+      const hadBefore = row.id in previousPending
       if (isRowModified(snapshot, candidate)) {
+        const prevDraft = previousPending[row.id]?.draft
+        const changed =
+          !prevDraft ||
+          prevDraft.priceInput !== candidate.priceInput ||
+          prevDraft.oldPriceMode !== candidate.oldPriceMode ||
+          prevDraft.oldPriceInput !== candidate.oldPriceInput
         next[row.id] = { snapshot, draft: candidate }
+        if (changed) mutated = true
         touched++
-      } else {
+      } else if (hadBefore) {
         delete next[row.id]
+        mutated = true
       }
     }
+    if (!mutated) {
+      const reason =
+        skippedNoCost > 0
+          ? `Пропущено ${countFormat.format(skippedNoCost)} товарів — немає закупівельної ціни.`
+          : 'Ціни не змінилися за цією формулою.'
+      notifyInfo(reason)
+      return
+    }
+    setUndoSnapshot(previousPending)
     setPending(next)
     const skippedNote =
       skippedNoCost > 0 ? ` (${countFormat.format(skippedNoCost)} пропущено — немає закупівельної ціни)` : ''
@@ -521,7 +557,7 @@ export function PricesPage() {
       const current = rowCurrentPrice(entry.snapshot)
       const nextPrice = parsePriceInput(entry.draft.priceInput)
       if (nextPrice === null) continue
-      const nextOld = resolveNextOldPrice(entry.snapshot, entry.draft)
+      const { oldPrice: nextOld } = resolveNextOldPrice(entry.snapshot, entry.draft, nextPrice)
       const lastCost = rowLastPurchasePrice(entry.snapshot)
       const risks = evaluatePriceRisks(current, nextPrice, nextOld, lastCost)
       if (risks.length > 0) {
@@ -742,8 +778,37 @@ export function PricesPage() {
       />
 
       <FilterBar
+        activeCount={activeFilterCount}
+        search={
+          <TextInput
+            className="app-filter-wide"
+            label="Пошук"
+            placeholder="Назва або артикул…"
+            leftSection={<IconSearch size={16} stroke={1.7} />}
+            value={searchInput}
+            disabled={showChangedOnly}
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(e) => handleSearchChange(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') commitSearch.flush()
+            }}
+            rightSection={
+              searchInput && !showChangedOnly ? (
+                <CloseButton size="sm" aria-label="Очистити пошук" onClick={clearSearch} />
+              ) : null
+            }
+          />
+        }
         actions={
           <>
+            {!showChangedOnly && hasFilters ? (
+              <Tooltip label="Скинути фільтри">
+                <ActionIcon variant="default" aria-label="Скинути фільтри" onClick={resetFilters}>
+                  <IconFilterOff size={17} stroke={1.7} />
+                </ActionIcon>
+              </Tooltip>
+            ) : null}
             {page && !showChangedOnly ? (
               <span className="app-filter-summary">Товарів: {countFormat.format(page.totalItems)}</span>
             ) : showChangedOnly ? (
@@ -755,85 +820,52 @@ export function PricesPage() {
                 pageSize={pageSize}
                 totalPages={page?.totalPages}
                 isLoading={productsQuery.isFetching}
-                onPageChange={(next) => updateParams({ page: next })}
-                onPageSizeChange={(size) => updateParams({ pageSize: size, page: 1 })}
+                onPageChange={(next) => changeFilter({ page: next })}
+                onPageSizeChange={(size) => changeFilter({ pageSize: size, page: 1 })}
                 onRefresh={productsQuery.reload}
               />
             ) : null}
           </>
         }
       >
-        <TextInput
-          aria-label="Пошук товару"
-          placeholder="Пошук за назвою або артикулом"
-          leftSection={<IconSearch size={15} />}
-          value={searchInput}
-          w={235}
-          disabled={showChangedOnly}
-          onChange={(e) => setSearchInput(e.currentTarget.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') updateParams({ q: searchInput.trim(), page: 1 })
-          }}
-          rightSection={
-            searchInput ? (
-              <ActionIcon
-                size="sm"
-                variant="subtle"
-                color="gray"
-                aria-label="Очистити пошук"
-                onClick={() => {
-                  setSearchInput('')
-                  updateParams({ q: null, page: 1 })
-                }}
-              >
-                <IconX size={14} />
-              </ActionIcon>
-            ) : null
-          }
-        />
         <Select
-          aria-label="Категорія"
+          label="Категорія"
           placeholder="Усі категорії"
-          data={categoryOptions}
+          data={withCurrentOption(categoryOptions, categoryId, 'Поточна категорія')}
           value={categoryId || null}
           searchable
           clearable
+          nothingFoundMessage="Нічого не знайдено"
           disabled={showChangedOnly}
-          w={210}
-          onChange={(val) => updateParams({ categoryId: val, page: 1 })}
+          onChange={(val) => changeFilter({ categoryId: val, page: 1 })}
         />
         <Select
-          aria-label="Бренд"
+          label="Бренд"
           placeholder="Усі бренди"
-          data={brandOptions}
+          data={withCurrentOption(brandOptions, brand, brand)}
           value={brand || null}
           searchable
           clearable
+          nothingFoundMessage="Нічого не знайдено"
           disabled={showChangedOnly}
-          w={160}
-          onChange={(val) => updateParams({ brand: val, page: 1 })}
+          onChange={(val) => changeFilter({ brand: val, page: 1 })}
         />
         <Select
-          aria-label="Наявність"
-          data={STOCK_OPTIONS}
+          label="Наявність"
+          data={PRICES_STOCK_OPTIONS}
           value={stockFilter}
+          allowDeselect={false}
           disabled={showChangedOnly}
-          w={175}
-          onChange={(val) => updateParams({ stock: val ?? 'all', page: 1 })}
+          onChange={(val) => changeFilter({ stock: val ?? 'all', page: 1 })}
         />
         <Select
-          aria-label="Фільтр ціни"
-          data={PRICE_FILTER_OPTIONS}
+          label="Ціна"
+          data={PRICES_PRICE_FILTER_OPTIONS}
           value={priceFilter}
+          allowDeselect={false}
           disabled={showChangedOnly}
-          w={165}
-          onChange={(val) => updateParams({ price: val ?? 'all', page: 1 })}
+          onChange={(val) => changeFilter({ price: val ?? 'all', page: 1 })}
         />
-        {hasFilters || showChangedOnly ? (
-          <Button variant="subtle" color="gray" leftSection={<IconFilterOff size={15} />} onClick={resetFilters}>
-            Скинути
-          </Button>
-        ) : null}
       </FilterBar>
 
       <div className="prices-formula-bar" role="region" aria-label="Масове коригування цін">
@@ -848,6 +880,7 @@ export function PricesPage() {
           label="Дія"
           size="xs"
           w={195}
+          allowDeselect={false}
           data={BULK_MODE_OPTIONS}
           value={bulkMode}
           onChange={(v) => setBulkMode((v as BulkPriceMode) ?? 'percent')}
@@ -867,6 +900,7 @@ export function PricesPage() {
           size="xs"
           w={195}
           inputMode="decimal"
+          error={bulkValueInvalid}
           placeholder={
             bulkMode === 'percent'
               ? '+10'
@@ -878,11 +912,18 @@ export function PricesPage() {
           }
           value={bulkValue}
           onChange={(e) => setBulkValue(e.currentTarget.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && canApplyFormula && !saving) {
+              e.preventDefault()
+              applyFormula()
+            }
+          }}
         />
         <Select
           label="Округлення"
           size="xs"
           w={165}
+          allowDeselect={false}
           data={ROUNDING_OPTIONS}
           value={rounding}
           onChange={(v) => setRounding((v as PriceRoundingMode) ?? 'none')}
@@ -891,6 +932,7 @@ export function PricesPage() {
           label="Перекреслена ціна"
           size="xs"
           w={215}
+          allowDeselect={false}
           data={COMPARE_OPTIONS}
           value={compareAction}
           onChange={(v) => setCompareAction((v as ComparePriceAction) ?? 'keep')}
@@ -1000,12 +1042,14 @@ export function PricesPage() {
                   const invalidOld = draft?.oldPriceMode === 'set' && parsePriceInput(draft.oldPriceInput) === null
                   const rowInvalid = invalidPrice || invalidOld
                   const conflictMsg = conflictsById[row.id]
-                  const nextOld = draft ? resolveNextOldPrice(snapshot, draft) : currentOld
+                  const effectivePrice = parsedNew ?? current
+                  const resolvedOld = draft
+                    ? resolveNextOldPrice(snapshot, draft, effectivePrice)
+                    : { oldPrice: currentOld, autoCleared: false }
                   const risks =
                     modified && !rowInvalid && parsedNew !== null
-                      ? evaluatePriceRisks(current, parsedNew, nextOld, lastCost)
+                      ? evaluatePriceRisks(current, parsedNew, resolvedOld.oldPrice, lastCost)
                       : []
-                  const effectivePrice = parsedNew ?? current
                   const margin = computeMarginMetrics(effectivePrice, lastCost)
                   const marginTone = !margin
                     ? 'neutral'
@@ -1114,7 +1158,13 @@ export function PricesPage() {
                               className="prices-input"
                               size="xs"
                               inputMode="decimal"
-                              placeholder={currentOld !== null ? formatPriceInput(currentOld) : 'Не змінювати'}
+                              placeholder={
+                                resolvedOld.autoCleared
+                                  ? 'Зніметься авто'
+                                  : currentOld !== null
+                                    ? formatPriceInput(currentOld)
+                                    : 'Не змінювати'
+                              }
                               aria-label={`Стара ціна для ${snapshot.sku}`}
                               value={draft?.oldPriceMode === 'set' ? draft.oldPriceInput : ''}
                               error={invalidOld}
@@ -1124,7 +1174,11 @@ export function PricesPage() {
                           )}
                           <Tooltip
                             label={
-                              draft?.oldPriceMode === 'clear' ? 'Залишити стару ціну як є' : 'Прибрати перекреслену ціну'
+                              draft?.oldPriceMode === 'clear'
+                                ? 'Залишити стару ціну як є'
+                                : currentOld === null && draft?.oldPriceMode === 'set'
+                                  ? 'Очистити введену стару ціну'
+                                  : 'Прибрати перекреслену ціну'
                             }
                           >
                             <ActionIcon
@@ -1132,7 +1186,7 @@ export function PricesPage() {
                               variant={draft?.oldPriceMode === 'clear' ? 'filled' : 'subtle'}
                               color={draft?.oldPriceMode === 'clear' ? 'orange' : 'gray'}
                               aria-label="Прибрати перекреслену ціну"
-                              disabled={saving}
+                              disabled={saving || (currentOld === null && draft?.oldPriceMode !== 'set' && draft?.oldPriceMode !== 'clear')}
                               onClick={() => toggleClearOldPrice(row)}
                             >
                               <IconX size={13} />

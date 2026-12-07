@@ -119,18 +119,30 @@ internal static class ListProducts
             return TypedResults.ValidationProblem(errors);
         }
 
+        List<Guid>? rankedIds = null;
         if (!string.IsNullOrWhiteSpace(query.Q))
         {
-            var term = query.Q.Trim();
-            var pattern = SqlLike.Contains(term);
-            products = products.Where(p => p.Sku == term
-                || EF.Functions.ILike(p.Name, pattern, SqlLike.Escape)
-                || (p.DisplayName != null && EF.Functions.ILike(p.DisplayName, pattern, SqlLike.Escape)));
+            rankedIds = await ConsoleProductSearch.FindRankedIdsAsync(db, query.Q, query.Archived == true, limit: null, ct);
+            if (rankedIds.Count == 0)
+            {
+                var emptyPage = PageRequest.From(query.Page, query.PageSize);
+                return TypedResults.Ok(PagedResponse<ConsoleProductListItemDto>.Create([], emptyPage, 0));
+            }
+
+            products = products.Where(p => rankedIds.Contains(p.Id));
         }
 
         if (query.CategoryId is { } categoryId)
         {
-            products = products.Where(p => p.CategoryId == categoryId);
+            var categoryLinks = await db.Set<Category>().AsNoTracking()
+                .Select(c => new { c.Id, c.ParentId })
+                .ToListAsync(ct);
+            var categoryIds = ConsoleProductFilter.ExpandCategoryIds(
+                categoryId,
+                categoryLinks.Select(c => (c.Id, c.ParentId)));
+            products = categoryIds.Count == 1
+                ? products.Where(p => p.CategoryId == categoryId)
+                : products.Where(p => categoryIds.Contains(p.CategoryId));
         }
 
         if (query.Visible is { } visible)
@@ -149,6 +161,26 @@ internal static class ListProducts
         }
 
         var page = PageRequest.From(query.Page, query.PageSize);
+        if (rankedIds is not null)
+        {
+            var allowed = (await products.Select(p => p.Id).ToListAsync(ct)).ToHashSet();
+            var ordered = rankedIds.Where(allowed.Contains).ToList();
+            var pageIds = ordered.Skip(page.Skip).Take(page.PageSize).ToList();
+            if (pageIds.Count == 0)
+            {
+                return TypedResults.Ok(PagedResponse<ConsoleProductListItemDto>.Create([], page, ordered.Count));
+            }
+
+            var projected = await ConsoleProductQueries.ProjectListItemsAsync(
+                db,
+                db.Set<Product>().AsNoTracking().Where(p => pageIds.Contains(p.Id)),
+                now,
+                ct);
+            var byId = projected.ToDictionary(item => item.Id);
+            var rankedItems = pageIds.Where(byId.ContainsKey).Select(id => byId[id]).ToList();
+            return TypedResults.Ok(PagedResponse<ConsoleProductListItemDto>.Create(rankedItems, page, ordered.Count));
+        }
+
         var total = await products.CountAsync(ct);
         var items = await ConsoleProductQueries.ProjectListItemsAsync(db, products.OrderBy(p => p.DisplayName ?? p.Name).ThenBy(p => p.Id).Skip(page.Skip).Take(page.PageSize), now, ct);
         return TypedResults.Ok(PagedResponse<ConsoleProductListItemDto>.Create(items, page, total));

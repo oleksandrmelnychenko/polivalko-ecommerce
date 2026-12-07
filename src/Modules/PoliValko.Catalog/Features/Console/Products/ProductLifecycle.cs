@@ -4,29 +4,109 @@ using Microsoft.EntityFrameworkCore;
 using PoliValko.Catalog.Contracts;
 using PoliValko.Catalog.Domain;
 using PoliValko.Catalog.Features.Pricing;
+using PoliValko.Catalog.Persistence;
 using PoliValko.Infrastructure.Audit;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Storefront;
+using PoliValko.Infrastructure.Text;
 using PoliValko.Infrastructure.Web;
 using PoliValko.SharedKernel;
 
 namespace PoliValko.Catalog.Features.Console.Products;
 
-public sealed record CreateCatalogProductRequest(string Name, string Sku, Guid CategoryId);
+public sealed record CreateCatalogProductRequest(
+    string Name,
+    string Sku,
+    Guid CategoryId,
+    string? DisplayName = null,
+    string? Slug = null,
+    string? Brand = null,
+    decimal? Price = null,
+    decimal? OldPrice = null,
+    string? Barcode = null,
+    string? DescriptionHtml = null,
+    string? VariantGroup = null,
+    string? VariantLabel = null,
+    string? AvailabilityMode = null,
+    bool? IsVisible = null,
+    IReadOnlyList<ProductAttributeDto>? Attributes = null,
+    IReadOnlyList<Guid>? LabelIds = null,
+    string? SeoTitle = null,
+    string? SeoDescription = null);
 public sealed record SetProductArchiveRequest(bool Archived);
 
 internal static class ProductLifecycle
 {
-    public static async Task<Results<Created<Guid>, ValidationProblem>> CreateAsync(CreateCatalogProductRequest input,
-        PoliValkoDbContext db, IAuditLog audit, TimeProvider time, CancellationToken ct)
+    private const decimal MaxPrice = 10_000_000m;
+
+    private static readonly HashSet<string> BarcodeAttributeNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "штрихкод", "штрих-код", "штрих код", "barcode", "ean", "ean-13", "ean13", "ean-8", "gtin", "upc",
+    };
+
+    public static async Task<Results<Created<Guid>, ValidationProblem>> CreateAsync(
+        CreateCatalogProductRequest input,
+        PoliValkoDbContext db,
+        IRichTextSanitizer sanitizer,
+        IAuditLog audit,
+        IStorefrontCache storefront,
+        TimeProvider time,
+        CancellationToken ct)
     {
         var name = input.Name?.Trim();
         var sku = input.Sku?.Trim();
         var errors = new Dictionary<string, string[]>();
         if (name is not { Length: > 0 and <= 500 }) errors["name"] = ["Введіть назву до 500 символів."];
-        if (sku is not { Length: > 0 and <= 100 }) errors["sku"] = ["Введіть артикул до 100 символів."];
+        if (sku is not { Length: > 0 and <= 100 } || sku.Any(char.IsControl)) errors["sku"] = ["Введіть артикул до 100 символів."];
         if (!await db.Set<Category>().AnyAsync(c => c.Id == input.CategoryId, ct))
             errors["categoryId"] = ["Оберіть категорію."];
+
+        CatalogConsoleValidation.CheckLength(errors, "displayName", input.DisplayName, 500);
+        CatalogConsoleValidation.CheckLength(errors, "variantGroup", input.VariantGroup, 100);
+        CatalogConsoleValidation.CheckLength(errors, "variantLabel", input.VariantLabel, 100);
+        CatalogConsoleValidation.CheckLength(errors, "seoTitle", input.SeoTitle, 200);
+        CatalogConsoleValidation.CheckLength(errors, "seoDescription", input.SeoDescription, 500);
+        CatalogConsoleValidation.CheckLength(errors, "barcode", input.Barcode, 100);
+
+        var price = input.Price ?? 0m;
+        if (input.Price is { } pVal && (pVal < 0m || pVal > MaxPrice || decimal.Round(pVal, 2) != pVal))
+            errors["price"] = ["Ціна має бути від 0 до 10 000 000 грн (до 2 знаків після коми)."];
+
+        decimal? oldPrice = input.OldPrice;
+        if (oldPrice is { } opVal)
+        {
+            if (opVal <= 0m || opVal > MaxPrice || decimal.Round(opVal, 2) != opVal)
+                errors["oldPrice"] = ["Стара ціна має бути більшою за 0 (до 2 знаків після коми)."];
+            else if (opVal <= price)
+                errors["oldPrice"] = ["Стара ціна має бути більшою за поточну ціну продажу."];
+        }
+
+        var normalizedMode = string.IsNullOrWhiteSpace(input.AvailabilityMode)
+            ? ProductAvailabilityModes.Auto
+            : input.AvailabilityMode.Trim().ToLowerInvariant();
+        if (!ProductAvailabilityModes.IsValid(normalizedMode))
+            errors["availabilityMode"] = [$"Допустимі режими: {string.Join(", ", ProductAvailabilityModes.All)}."];
+
+        var customSlug = CatalogConsoleValidation.NullIfEmpty(input.Slug)?.ToLowerInvariant();
+        if (customSlug is not null && (!CatalogConsoleValidation.IsSlug(customSlug) || customSlug.Length > 300))
+            errors["slug"] = ["Адреса має бути не довшою за 300 символів і містити лише латинські літери, цифри й дефіси."];
+
+        var brand = await CatalogConsoleValidation.ResolveBrandAsync(db, input.Brand, null, errors, ct);
+        var labelIds = input.LabelIds is null
+            ? new List<Guid>()
+            : await CatalogConsoleValidation.ResolveManualLabelsAsync(db, input.LabelIds, "labelIds", errors, ct);
+        var description = sanitizer.Sanitize(input.DescriptionHtml);
+        CatalogConsoleValidation.CheckLength(errors, "descriptionHtml", description, 20_000);
+
+        var rawAttributes = (input.Attributes ?? []).ToList();
+        var barcode = CatalogConsoleValidation.NullIfEmpty(input.Barcode);
+        if (barcode is not null && !rawAttributes.Any(a => BarcodeAttributeNames.Contains(a.Name?.Trim() ?? string.Empty)))
+        {
+            rawAttributes.Insert(0, new ProductAttributeDto("Штрихкод", barcode));
+        }
+
+        var attributes = CatalogConsoleValidation.ValidateAttributes(rawAttributes, errors);
+
         if (errors.Count > 0) return TypedResults.ValidationProblem(errors);
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
@@ -35,33 +115,83 @@ internal static class ProductLifecycle
         var key = sku!.ToLowerInvariant();
         if (await db.Set<Product>().AnyAsync(p => p.Sku.ToLower() == key, ct))
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["sku"] = ["Цей артикул уже є в каталозі або архіві."] });
+
         var now = time.GetUtcNow();
         var id = Guid.CreateVersion7(now);
-        var slugBase = Transliteration.ToSlug(name!);
-        slugBase = slugBase.Length > 240 ? slugBase[..240].TrimEnd('-') : slugBase;
-        var slug = slugBase.Length > 0 ? slugBase : "product";
-        if (await db.Set<Product>().AnyAsync(p => p.Slug == slug, ct)) slug = $"{slug}-{id:N}";
-        var defaultWarehouse = await CatalogWarehouseSource.ReadDefaultWarehouseAsync(db, ct);
-        db.Add(new Product
+        var displayName = CatalogConsoleValidation.NullIfEmpty(input.DisplayName);
+        string slug;
+        if (customSlug is not null)
         {
-            Id = id, Name = name!, NavkoloId = $"local:{id:N}", Sku = sku!, Slug = slug, CategoryId = input.CategoryId,
-            CreatedAt = now, UpdatedAt = now, IsVisible = false,
-            Price = new ProductPrice { ProductId = id, UpdatedAt = now },
+            if (await db.Set<Product>().AnyAsync(p => p.Slug == customSlug, ct))
+                return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["slug"] = ["Така адреса вже зайнята іншим товаром."] });
+            slug = customSlug;
+        }
+        else
+        {
+            var slugBase = Transliteration.ToSlug(displayName ?? name!);
+            slugBase = slugBase.Length > 240 ? slugBase[..240].TrimEnd('-') : slugBase;
+            slug = slugBase.Length > 0 ? slugBase : "product";
+            if (await db.Set<Product>().AnyAsync(p => p.Slug == slug, ct)) slug = $"{slug}-{id:N}";
+        }
+
+        var isVisible = input.IsVisible == true;
+        var defaultWarehouse = await CatalogWarehouseSource.ReadDefaultWarehouseAsync(db, ct);
+        var product = new Product
+        {
+            Id = id,
+            Name = name!,
+            DisplayName = displayName,
+            NavkoloId = $"local:{id:N}",
+            Sku = sku!,
+            Slug = slug,
+            CategoryId = input.CategoryId,
+            Brand = brand,
+            DescriptionHtml = description,
+            VariantGroup = CatalogConsoleValidation.NullIfEmpty(input.VariantGroup),
+            VariantLabel = CatalogConsoleValidation.NullIfEmpty(input.VariantLabel),
+            SeoTitle = CatalogConsoleValidation.NullIfEmpty(input.SeoTitle),
+            SeoDescription = CatalogConsoleValidation.NullIfEmpty(input.SeoDescription),
+            CreatedAt = now,
+            UpdatedAt = now,
+            IsVisible = isVisible,
+            Price = new ProductPrice
+            {
+                ProductId = id,
+                Amount = price,
+                OldAmount = oldPrice,
+                UpdatedAt = now,
+            },
             Stock = new ProductStock
             {
                 ProductId = id,
+                AvailabilityMode = normalizedMode,
                 UpdatedAt = now,
-            }
-        });
-        audit.Record("catalog.product_created", "Product", sku, new
+            },
+            Attributes = attributes
+                .Select((a, i) => new ProductAttribute
+                {
+                    Id = Guid.CreateVersion7(now),
+                    ProductId = id,
+                    Name = a.Name,
+                    Value = a.Value,
+                    SortOrder = i,
+                })
+                .ToList(),
+        };
+        db.Add(product);
+        if (attributes.Count > 0)
         {
-            id,
-            name,
-            input.CategoryId,
-            warehouseOrgId = defaultWarehouse?.OrgId,
-            warehouseStoreId = defaultWarehouse?.StoreId,
-        });
+            await CatalogDictionarySync.AddMissingAttributesAsync(db, attributes.Select(a => a.Name).ToList(), ct);
+        }
+
         await db.SaveChangesAsync(ct);
+
+        if (labelIds.Count > 0)
+        {
+            await ProductLabelLinks.ReplaceAsync(db, id, labelIds, ct);
+            await db.SaveChangesAsync(ct);
+        }
+
         if (defaultWarehouse is { } dw)
         {
             // catalog.product_stock has a composite FK to accounting.warehouse_stock(org_id, store_id, product_id).
@@ -76,7 +206,30 @@ internal static class ProductLifecycle
                 WHERE product_id = {id}
                 """, ct);
         }
+
+        audit.Record("catalog.product_created", "Product", sku, new
+        {
+            id,
+            name,
+            displayName,
+            input.CategoryId,
+            brand,
+            price,
+            oldPrice,
+            isVisible,
+            availabilityMode = normalizedMode,
+            attributes = attributes.Count,
+            labelIds,
+            warehouseOrgId = defaultWarehouse?.OrgId,
+            warehouseStoreId = defaultWarehouse?.StoreId,
+        });
+        await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+        if (isVisible)
+        {
+            await storefront.InvalidateAsync([.. ConsoleProductQueries.ProductTags, StorefrontTags.Catalog], ct);
+        }
+
         return TypedResults.Created($"/api/v1/console/catalog/products/{id}", id);
     }
 

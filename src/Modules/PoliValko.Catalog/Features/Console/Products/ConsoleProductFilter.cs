@@ -42,4 +42,28 @@ internal static class ConsoleProductFilter
         ProductFillFilters.AnyMissing => products.NeedsFilling(),
         _ => null,
     };
+
+    /// <summary>Returns the selected category together with all its nested subcategories (cycle-safe).</summary>
+    public static HashSet<Guid> ExpandCategoryIds(Guid rootId, IEnumerable<(Guid Id, Guid? ParentId)> categories)
+    {
+        var byParent = categories
+            .Where(c => c.ParentId.HasValue)
+            .ToLookup(c => c.ParentId!.Value, c => c.Id);
+        var ids = new HashSet<Guid> { rootId };
+        var queue = new Queue<Guid>();
+        queue.Enqueue(rootId);
+        while (queue.Count > 0)
+        {
+            var current = queue.Dequeue();
+            foreach (var childId in byParent[current])
+            {
+                if (ids.Add(childId))
+                {
+                    queue.Enqueue(childId);
+                }
+            }
+        }
+
+        return ids;
+    }
 }

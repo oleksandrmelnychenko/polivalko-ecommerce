@@ -259,7 +259,7 @@ export function CategoryForm({ formId, category, focusFilters, all, attributes, 
             seoTitle={fields.seoTitle}
             seoDescription={fields.seoDescription}
             fallbackTitle={fields.name}
-            fallbackDescription={fields.description.replace(/\s+/g, ' ').trim().slice(0, 160)}
+            fallbackDescription={fields.description.replace(/\s+/g, ' ').trim()}
             errors={{ seoTitle: errors.seoTitle || undefined, seoDescription: errors.seoDescription || undefined }}
             onChange={(field, value) => set(field, value)}
           />

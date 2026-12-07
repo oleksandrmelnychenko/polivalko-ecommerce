@@ -194,6 +194,17 @@ test("formatProductDescription clamps >158-char overflow and enriches short temp
   });
   assert.ok(fromHtml.length >= 120 && fromHtml.length <= 158, `HTML desc length ${fromHtml.length}: "${fromHtml}"`);
   assert.match(fromHtml, /ТК «Варшавський»/);
+
+  // Leading heading in description HTML is skipped so title text is not glued to the first paragraph.
+  const fromHeadingHtml = formatProductDescription({
+    seoDescription: null,
+    descriptionHtml:
+      "<h2>Ізотермічна сумка Time Eco TE-311S, 11 л, сіра</h2>" +
+      "<p>Сіра термосумка Time Eco TE-311S підходить для обідів на роботу, поїздок автомобілем і пікніків. Основне відділення зберігає прохолоду продуктів і напоїв кілька годин.</p>",
+  });
+  assert.ok(fromHeadingHtml.startsWith("Сіра термосумка Time Eco TE-311S"), `Unexpected start: "${fromHeadingHtml}"`);
+  assert.ok(!fromHeadingHtml.includes("сіра Сіра"), `Must not glue heading and paragraph: "${fromHeadingHtml}"`);
+  assert.ok(fromHeadingHtml.length <= 158, `Heading desc length ${fromHeadingHtml.length} > 158: "${fromHeadingHtml}"`);
 });
 
 test("duplicate H1 pairs across /brands/*, /catalog/*, and /services/* are differentiated", () => {

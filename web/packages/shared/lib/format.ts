@@ -34,6 +34,7 @@ export function plainText(html: string | null | undefined): string[] {
     .replace(/<\/(p|div|li|h\d)>/gi, "\n")
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/g, " ")
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
     .replace(/&lt;/g, "<")

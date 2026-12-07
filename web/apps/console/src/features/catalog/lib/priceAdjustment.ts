@@ -109,6 +109,43 @@ export function diffPercent(current: number, next: number): number | null {
   return ((next - current) / current) * 100
 }
 
+export function isBulkValueValid(mode: BulkPriceMode, parsed: number | null): boolean {
+  if (parsed === null || !Number.isFinite(parsed)) return false
+  switch (mode) {
+    case 'fixed':
+      return parsed >= 0
+    case 'percent':
+    case 'markup_cost':
+      return parsed >= -100
+    case 'margin_cost':
+      return parsed >= 0 && parsed < 99
+    case 'delta':
+      return true
+  }
+}
+
+/**
+ * Resolves the effective compare-at (old) price that will actually be saved on the backend:
+ * when the manager raises a discounted product's price up to/above its old price without touching
+ * the compare-at field, the save flow automatically clears the stale compare-at price.
+ */
+export function resolveEffectiveOldPrice(
+  currentPrice: number,
+  currentOldPrice: number | null,
+  nextPrice: number,
+  oldPriceMode: 'unchanged' | 'set' | 'clear',
+  parsedOldInput: number | null,
+): { oldPrice: number | null; autoCleared: boolean } {
+  if (oldPriceMode === 'clear') return { oldPrice: null, autoCleared: false }
+  if (oldPriceMode === 'set') return { oldPrice: parsedOldInput, autoCleared: false }
+  if (currentOldPrice !== null && (currentOldPrice > currentPrice) !== (currentOldPrice > nextPrice)) {
+    return currentOldPrice > nextPrice
+      ? { oldPrice: currentOldPrice, autoCleared: false }
+      : { oldPrice: null, autoCleared: true }
+  }
+  return { oldPrice: currentOldPrice, autoCleared: false }
+}
+
 export function evaluatePriceRisks(
   currentPrice: number,
   nextPrice: number,

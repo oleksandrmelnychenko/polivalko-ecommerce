@@ -58,16 +58,14 @@ internal sealed class CatalogReporting(PoliValkoDbContext db) : ICatalogReportin
 
     public async Task<IReadOnlyList<ProductSearchHit>> SearchProductsAsync(string term, int limit, CancellationToken ct)
     {
-        var pattern = SqlLike.Contains(term);
-        var upper = term.ToUpperInvariant();
+        var ids = await ConsoleProductSearch.FindRankedIdsAsync(db, term, archived: false, limit: limit, ct);
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
         var products = await db.Set<Product>().AsNoTracking()
-            .Where(p => EF.Functions.ILike(p.Name, pattern, SqlLike.Escape)
-                || (p.DisplayName != null && EF.Functions.ILike(p.DisplayName, pattern, SqlLike.Escape))
-                || EF.Functions.ILike(p.Sku, pattern, SqlLike.Escape))
-            .OrderBy(p => p.Sku.ToUpper() == upper ? 0 : 1)
-            .ThenBy(p => p.DisplayName ?? p.Name)
-            .ThenBy(p => p.Id)
-            .Take(limit)
+            .Where(p => ids.Contains(p.Id))
             .Select(p => new
             {
                 p.Id,
@@ -78,6 +76,11 @@ internal sealed class CatalogReporting(PoliValkoDbContext db) : ICatalogReportin
                 p.IsVisible,
             })
             .ToListAsync(ct);
-        return products.Select(p => new ProductSearchHit(p.Id, p.Name, p.Sku, p.ImageUrl, p.Price, p.IsVisible)).ToList();
+        var byId = products.ToDictionary(p => p.Id);
+        return ids
+            .Where(byId.ContainsKey)
+            .Select(id => byId[id])
+            .Select(p => new ProductSearchHit(p.Id, p.Name, p.Sku, p.ImageUrl, p.Price, p.IsVisible))
+            .ToList();
     }
 }

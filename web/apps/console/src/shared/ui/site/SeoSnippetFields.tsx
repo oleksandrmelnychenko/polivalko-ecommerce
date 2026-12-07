@@ -1,6 +1,7 @@
 import { Stack, Text, Textarea, TextInput } from '@mantine/core'
 import { siteUrl } from '@/shared/lib/siteUrl'
 import { SnippetLength } from './SnippetLength'
+import { clipSnippet } from './seoSnippetText'
 import './seo-snippet.css'
 
 const TITLE_LIMIT = 60
@@ -44,14 +45,18 @@ export function SeoSnippetFields({ path, seoTitle, seoDescription, fallbackTitle
   const ownTitle = seoTitle.trim()
   const ownDescription = seoDescription.trim()
   const shownTitle = withShopSuffix(ownTitle || fallbackTitle)
-  const shownDescription = ownDescription || fallbackDescription.trim()
+  const previewTitle = clipSnippet(shownTitle, TITLE_LIMIT)
+  const rawDescription = ownDescription || fallbackDescription.trim()
+  const previewDescription = rawDescription ? clipSnippet(rawDescription, DESCRIPTION_LIMIT, { preferSentence: true }) : ''
+  const titleLength = ownTitle ? shownTitle.length : previewTitle.length
+  const descriptionLength = ownDescription ? ownDescription.length : previewDescription.length
 
   return (
     <Stack gap="sm">
       <TextInput
         label="SEO-заголовок"
         placeholder={emptyHints.title}
-        description={<SnippetLength length={shownTitle.length} target={TITLE_LIMIT} />}
+        description={<SnippetLength length={titleLength} target={TITLE_LIMIT} auto={!ownTitle} />}
         inputWrapperOrder={['label', 'input', 'description', 'error']}
         value={seoTitle}
         maxLength={200}
@@ -62,7 +67,7 @@ export function SeoSnippetFields({ path, seoTitle, seoDescription, fallbackTitle
       <Textarea
         label="SEO-опис"
         placeholder={emptyHints.description}
-        description={<SnippetLength length={shownDescription.length} target={DESCRIPTION_LIMIT} />}
+        description={<SnippetLength length={descriptionLength} target={DESCRIPTION_LIMIT} auto={!ownDescription} />}
         inputWrapperOrder={['label', 'input', 'description', 'error']}
         value={seoDescription}
         maxLength={500}
@@ -75,8 +80,8 @@ export function SeoSnippetFields({ path, seoTitle, seoDescription, fallbackTitle
       <figure className="seo-snippet" aria-label="Приблизний вигляд у пошуку Google">
         <span className="seo-snippet-site">Poli Valko</span>
         <span className="seo-snippet-url">{siteUrl(path)}</span>
-        <span className="seo-snippet-title">{clip(shownTitle, TITLE_LIMIT)}</span>
-        <span className="seo-snippet-description">{shownDescription ? clip(shownDescription, DESCRIPTION_LIMIT) : 'Опису немає: Google візьме уривок тексту зі сторінки.'}</span>
+        <span className="seo-snippet-title">{previewTitle}</span>
+        <span className="seo-snippet-description">{previewDescription || 'Опису немає: Google візьме уривок тексту зі сторінки.'}</span>
       </figure>
       {!ownTitle || !ownDescription ? (
         <Text size="xs" c="dimmed">
@@ -85,8 +90,4 @@ export function SeoSnippetFields({ path, seoTitle, seoDescription, fallbackTitle
       ) : null}
     </Stack>
   )
-}
-
-function clip(text: string, limit: number): string {
-  return text.length > limit ? `${text.slice(0, limit - 1).trimEnd()}…` : text
 }

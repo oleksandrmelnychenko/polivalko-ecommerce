@@ -8,7 +8,9 @@ import {
   diffPercent,
   evaluatePriceRisks,
   extractPriceConflicts,
+  isBulkValueValid,
   parsePriceInput,
+  resolveEffectiveOldPrice,
   roundAdjustedPrice,
 } from './priceAdjustment.ts'
 
@@ -87,4 +89,35 @@ test('extractPriceConflicts maps backend 409 conflict payload to per-product lab
   })
   assert.equal(conflicts.p1, conflictReasonLabel('price_changed'))
   assert.equal(conflicts.p2, conflictReasonLabel('archived'))
+})
+
+test('isBulkValueValid rejects percent below -100 and invalid margin/fixed values', () => {
+  assert.equal(isBulkValueValid('percent', -100), true)
+  assert.equal(isBulkValueValid('percent', -101), false)
+  assert.equal(isBulkValueValid('percent', 15), true)
+  assert.equal(isBulkValueValid('fixed', 0), true)
+  assert.equal(isBulkValueValid('fixed', -1), false)
+  assert.equal(isBulkValueValid('margin_cost', 98.9), true)
+  assert.equal(isBulkValueValid('margin_cost', 99), false)
+  assert.equal(isBulkValueValid('delta', -500), true)
+  assert.equal(isBulkValueValid('percent', null), false)
+})
+
+test('resolveEffectiveOldPrice auto-clears stale compare-at price when raising price above old price', () => {
+  assert.deepEqual(resolveEffectiveOldPrice(200, 250, 260, 'unchanged', null), {
+    oldPrice: null,
+    autoCleared: true,
+  })
+  assert.deepEqual(resolveEffectiveOldPrice(200, 250, 220, 'unchanged', null), {
+    oldPrice: 250,
+    autoCleared: false,
+  })
+  assert.deepEqual(resolveEffectiveOldPrice(200, 250, 260, 'set', 240), {
+    oldPrice: 240,
+    autoCleared: false,
+  })
+  assert.deepEqual(resolveEffectiveOldPrice(200, 250, 180, 'clear', null), {
+    oldPrice: null,
+    autoCleared: false,
+  })
 })

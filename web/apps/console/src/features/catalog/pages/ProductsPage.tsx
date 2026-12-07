@@ -217,10 +217,21 @@ export function ProductsPage() {
       />
 
       {!state.archived && <ProductsTabs value={tab} counts={counts.status === 'ready' ? counts.data : undefined} onChange={changeTab} />}
-      <CreateProductModal opened={creating} categories={categories} onClose={() => setCreating(false)} onCreated={id => {
-        setCreating(false)
-        navigate(productHref(id))
-      }} />
+      <CreateProductModal
+        opened={creating}
+        categories={categories}
+        brands={brandOptions}
+        labels={manualLabels}
+        defaultCategoryId={state.categoryId || null}
+        onClose={() => setCreating(false)}
+        onCreated={(id, options) => {
+          reloadAll()
+          if (!options?.keepAdding) {
+            setCreating(false)
+            navigate(productHref(id))
+          }
+        }}
+      />
 
       <ProductsFilters
         state={state}

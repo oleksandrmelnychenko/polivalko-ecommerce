@@ -146,4 +146,85 @@ public sealed class ConsoleProductLifecycleTests(ApiFactory api)
         (await admin.PostJsonAsync($"/api/v1/console/orders/{order.Number}/status", new ChangeOrderStatusRequest(OrderStatus.Cancelled, "Тест")))
             .StatusCode.ShouldBe(HttpStatusCode.OK);
     }
+
+    [Fact]
+    public async Task Create_supports_full_product_fields_and_validates_prices_and_slug()
+    {
+        const string path = "/api/v1/console/catalog/products";
+        var admin = await Staff.AdminAsync(api);
+        var category = (await admin.ReadAsync<List<ConsoleCategoryDto>>("/api/v1/console/catalog/categories")).First();
+        var brand = await CatalogDictionaries.CreateBrandAsync(admin);
+        var label = await CatalogDictionaries.CreateLabelAsync(admin);
+        var suffix = Guid.NewGuid().ToString("N")[..8];
+        var sku = $"RICH-{suffix}";
+        var slug = $"rich-product-{suffix}";
+
+        api.Storefront.Tags.Clear();
+        var id = await (await admin.PostAsJsonAsync(
+                path,
+                new CreateCatalogProductRequest(
+                    Name: $"Облікова назва {suffix}",
+                    Sku: sku,
+                    CategoryId: category.Id,
+                    DisplayName: $"Вітринна назва {suffix}",
+                    Slug: slug,
+                    Brand: brand.Name,
+                    Price: 199.90m,
+                    OldPrice: 249.00m,
+                    Barcode: "2001234567893",
+                    DescriptionHtml: "<p>Повний опис товару</p><script>alert(1)</script>",
+                    VariantGroup: "VG-1",
+                    VariantLabel: "500 мл",
+                    AvailabilityMode: ProductAvailabilityModes.WarehouseOnly,
+                    IsVisible: true,
+                    Attributes: [new ProductAttributeDto("Об'єм", "500 мл")],
+                    LabelIds: [label.Id],
+                    SeoTitle: "SEO Заголовок",
+                    SeoDescription: "SEO Опис"),
+                TestJson.Options,
+                Ct))
+            .ReadAsync<Guid>(HttpStatusCode.Created);
+
+        api.Storefront.Tags.ShouldContain("products");
+        api.Storefront.Tags.ShouldContain("catalog");
+
+        var created = await admin.ReadAsync<ConsoleProductDto>($"{path}/{id}");
+        created.Navkolo.Sku.ShouldBe(sku);
+        created.Navkolo.Name.ShouldBe($"Облікова назва {suffix}");
+        created.Navkolo.Price.ShouldBe(MoneyDto.Hryvnia(199.90m));
+        created.Navkolo.OldPrice.ShouldBe(MoneyDto.Hryvnia(249.00m));
+        created.Navkolo.VariantGroup.ShouldBe("VG-1");
+        created.Navkolo.VariantLabel.ShouldBe("500 мл");
+        created.DisplayName.ShouldBe($"Вітринна назва {suffix}");
+        created.Slug.ShouldBe(slug);
+        created.Brand.ShouldBe(brand.Name);
+        created.IsVisible.ShouldBeTrue();
+        created.AvailabilityMode.ShouldBe(ProductAvailabilityModes.WarehouseOnly);
+        created.DescriptionHtml.ShouldNotBeNull();
+        created.DescriptionHtml!.ShouldContain("Повний опис товару");
+        created.DescriptionHtml!.ShouldNotContain("<script>");
+        created.SeoTitle.ShouldBe("SEO Заголовок");
+        created.SeoDescription.ShouldBe("SEO Опис");
+        created.LabelIds.ShouldBe([label.Id]);
+        created.Attributes.ShouldContain(a => a.Name == "Штрихкод" && a.Value == "2001234567893");
+        created.Attributes.ShouldContain(a => a.Name == "Об'єм" && a.Value == "500 мл");
+
+        // Reject OldPrice <= Price
+        var badOldPrice = await admin.PostAsJsonAsync(
+            path,
+            new CreateCatalogProductRequest("Bad price", $"BADP-{suffix}", category.Id, Price: 200m, OldPrice: 150m),
+            TestJson.Options,
+            Ct);
+        badOldPrice.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await badOldPrice.Content.ReadFromJsonAsync<ProblemBody>(Ct))!.Errors!.ShouldContainKey("oldPrice");
+
+        // Reject duplicate custom slug
+        var dupSlug = await admin.PostAsJsonAsync(
+            path,
+            new CreateCatalogProductRequest("Dup slug", $"DUPS-{suffix}", category.Id, Slug: slug),
+            TestJson.Options,
+            Ct);
+        dupSlug.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await dupSlug.Content.ReadFromJsonAsync<ProblemBody>(Ct))!.Errors!.ShouldContainKey("slug");
+    }
 }

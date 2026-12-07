@@ -108,7 +108,7 @@ export function SearchPalette() {
               go(items[active])
             }
           }}
-          placeholder="Номер замовлення, телефон, ім’я покупця, товар або артикул…"
+          placeholder="Замовлення, телефон, покупець, товар, артикул, штрихкод, бренд…"
           aria-label="Що шукаємо"
           role="combobox"
           aria-expanded={items.length > 0}

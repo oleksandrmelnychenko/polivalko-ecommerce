@@ -13,13 +13,14 @@ import {
   IconUser,
   IconUsers,
 } from '@tabler/icons-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import type { components } from '@polivalko/shared/api/schema'
 import { usePermissions } from '@/features/auth'
 import { problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
+import { useRouteModal } from '@/shared/lib/useRouteModal'
 import { FilterBar } from '@/shared/ui/FilterBar'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { notifyError } from '@/shared/ui/notify'
@@ -388,7 +389,6 @@ function PartnerProfile({ id, overlayState }: { id: string; overlayState?: unkno
   const location = useLocation()
   const navState = (overlayState ?? location.state) as { documentBackground?: unknown; marketSearch?: unknown; balanceSearch?: unknown } | null
   const navigate = useNavigate()
-  const [opened, setOpened] = useState(true)
   const [operationOpen, setOperationOpen] = useState(false)
   const [renaming, setRenaming] = useState(false)
   const [merging, setMerging] = useState(false)
@@ -433,14 +433,16 @@ function PartnerProfile({ id, overlayState }: { id: string; overlayState?: unkno
   const detail = useRegister<PartnerCard>('partners/' + id)
   const positions = useRegister<components['schemas']['PartnerPosition'][]>('partners/' + id + '/positions', active === 'balances')
   const partner = detail.data?.partner
+  const leavePartner = useCallback(() => {
+    if (navState?.documentBackground || navState?.marketSearch != null || navState?.balanceSearch != null) navigate(-1)
+    else navigate(directory, { replace: true })
+  }, [navState?.balanceSearch, navState?.documentBackground, navState?.marketSearch, navigate])
+  const { opened, close: closeModal, onExitTransitionEnd } = useRouteModal(leavePartner)
   return (
-    <AppEditorModal opened={opened} onClose={() => setOpened(false)} size="wide" className="ledger-editor partner-modal"
+    <AppEditorModal opened={opened} onClose={closeModal} size="wide" className="ledger-editor partner-modal"
       closeOnEscape={!dialog} closeOnClickOutside={!dialog} trapFocus={!dialog}
       title={<MetricLabel icon={IconUsers}>{partner?.title || 'Картка контрагента'}</MetricLabel>}
-      onExitTransitionEnd={() => {
-        if (navState?.documentBackground || navState?.marketSearch != null || navState?.balanceSearch != null) navigate(-1)
-        else navigate(directory, { replace: true })
-      }}>
+      onExitTransitionEnd={onExitTransitionEnd}>
     <div className="partners-page ledger-workspace">
       {!detail.data || !partner ? (
         <PageState kind={detail.status === 'ready' ? 'empty' : detail.status} onRetry={detail.reload} />

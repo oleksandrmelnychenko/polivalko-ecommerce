@@ -2,6 +2,7 @@ import { siteUrl } from '@/shared/lib/siteUrl'
 import { CatalogSectionTitle } from './CatalogSectionTitle'
 import { RichTextField } from '@/shared/ui/RichTextField'
 import { SeoSnippetFields } from '@/shared/ui/site/SeoSnippetFields'
+import { htmlToSnippetText } from '@/shared/ui/site/seoSnippetText'
 import { ActionIcon, Alert, Badge, Button, Group, Modal, NumberInput, Select, SimpleGrid, Stack, Switch, Text, TextInput } from '@mantine/core'
 import { IconAlertCircle, IconBuildingStore, IconAlignLeft, IconSearch, IconBarcode, IconChartHistogram, IconExternalLink, IconPencil, IconPlus, IconPrinter, IconSparkles, IconTruckDelivery } from '@tabler/icons-react'
 import { useEffect, useMemo, useState, type ReactNode, type FormEvent } from 'react'
@@ -353,7 +354,7 @@ export function ProductEditorForm({ gallery, formId, product, categories, brands
               seoTitle={fields.seoTitle}
               seoDescription={fields.seoDescription}
               fallbackTitle={fields.displayName || account.name}
-              fallbackDescription={plainText(description)}
+              fallbackDescription={htmlToSnippetText(description)}
               errors={{ seoTitle: errors.seoTitle, seoDescription: errors.seoDescription }}
               onChange={(field, value) => set(field, value)}
             />
@@ -473,10 +474,6 @@ export function ProductEditorForm({ gallery, formId, product, categories, brands
       </aside>
     </div>
   )
-}
-
-function plainText(html: string): string {
-  return html.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160)
 }
 
 type ProductSupplierOfferItem = {

@@ -1,5 +1,4 @@
 import { IconCalendarPlus, IconChecklist, IconEyeOff, IconPackage, IconPackageOff } from '@tabler/icons-react'
-import { MetricLabel, MetricTrack } from '@/shared/ui/MetricCard'
 import { ScreenTabs, type ScreenTab } from '@/shared/ui/ScreenTabs'
 import type { ProductCounts } from '../api/catalogApi'
 import { NEW_PRODUCT_DAYS, type ProductsTab } from '../lib/productFilters'
@@ -11,11 +10,15 @@ type ProductsTabsProps = {
 }
 
 export function ProductsTabs({ value, counts, onChange }: ProductsTabsProps) {
-  const tabs: ScreenTab<ProductsTab>[] = selections.map(({ value, label, icon, key }) => ({
+  const tabs: ScreenTab<ProductsTab>[] = selections.map(({ value, label, icon: Icon, key }) => ({
     value,
-    label: <MetricLabel icon={icon}>{label}</MetricLabel>,
+    label: (
+      <span className="products-tab-label">
+        <Icon size={15} stroke={1.7} aria-hidden="true" />
+        <span>{label}</span>
+      </span>
+    ),
     count: counts?.[key] ?? null,
-    footer: <MetricTrack value={counts?.[key] ?? 0} max={counts?.all ?? 0} />,
   }))
   return <ScreenTabs<ProductsTab> label="Вибірка товарів" tabs={tabs} value={value} onChange={onChange} />
 }
