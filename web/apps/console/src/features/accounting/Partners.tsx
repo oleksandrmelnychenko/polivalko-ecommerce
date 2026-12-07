@@ -1,4 +1,4 @@
-import { Alert, Button, Group, SegmentedControl, Select, Table, Text, TextInput } from '@mantine/core'
+import { Alert, Button, Group, Select, Table, Text, TextInput } from '@mantine/core'
 import {
   IconBuilding,
   IconArrowMerge,
@@ -85,11 +85,11 @@ function PartnerMark({ kind }: { kind: Partner['kind'] }) {
   )
 }
 
-export function PartnersDirectory({ id, overlayState, sourceSwitch }: { id?: string; overlayState?: unknown; sourceSwitch?: React.ReactNode }) {
-  return id ? <PartnerProfile key={id} id={id} overlayState={overlayState} /> : <DirectoryList sourceSwitch={sourceSwitch} />
+export function PartnersDirectory({ id, overlayState }: { id?: string; overlayState?: unknown }) {
+  return id ? <PartnerProfile key={id} id={id} overlayState={overlayState} /> : <DirectoryList />
 }
 
-function DirectoryList({ sourceSwitch }: { sourceSwitch?: React.ReactNode }) {
+function DirectoryList() {
   const [list] = useSearchParams()
   const navigate = useNavigate()
   const [adding, setAdding] = useState(false)
@@ -155,26 +155,7 @@ function DirectoryList({ sourceSwitch }: { sourceSwitch?: React.ReactNode }) {
   const kinds = [...new Set(rows.flatMap((row) => (row.kind ? [row.kind] : [])))].sort((a, b) =>
     kindLabel(a).localeCompare(kindLabel(b), 'uk'),
   )
-  const roleCounts = useMemo(() => {
-    let supplier = 0
-    let client = 0
-    let other = 0
-    for (const row of rows) {
-      const value = partnerRole(row.category)
-      if (value === 'supplier') supplier++
-      else if (value === 'client') client++
-      else other++
-    }
-    return { all: rows.length, supplier, client, other }
-  }, [rows])
-  const formatTab = (label: string, count: number) =>
-    query.data ? `${label} (${count.toLocaleString('uk-UA')})` : label
-  const roleTabs = [
-    { value: 'all', label: formatTab('Усі', roleCounts.all) },
-    { value: 'supplier', label: formatTab('Постачальники', roleCounts.supplier) },
-    { value: 'client', label: formatTab('Клієнти', roleCounts.client) },
-    ...(roleCounts.other > 0 || role === 'other' ? [{ value: 'other', label: formatTab('Інші', roleCounts.other) }] : []),
-  ]
+  const title = role === 'supplier' ? 'Постачальники' : role === 'client' ? 'Клієнти' : 'Контрагенти'
   const term = normalize(search)
   const filtered = rows.filter(
     (row) =>
@@ -204,7 +185,7 @@ function DirectoryList({ sourceSwitch }: { sourceSwitch?: React.ReactNode }) {
 
   return (
     <div className="partners-workspace ledger-workspace partner-directory doc-register">
-      <PageHeader title="Контрагенти" actions={sourceSwitch} />
+      <PageHeader title={title} />
       <section className="ledger-card partner-list" aria-label="Список контрагентів">
         <header className="ledger-card-head">
           <h2><MetricLabel icon={IconUsers}>Довідник контрагентів</MetricLabel></h2>
@@ -221,22 +202,6 @@ function DirectoryList({ sourceSwitch }: { sourceSwitch?: React.ReactNode }) {
             </Group>
           )}
         </header>
-        <div className="partner-role-tabs">
-          <SegmentedControl
-            aria-label="Роль контрагента"
-            className="partner-role-switch"
-            size="sm"
-            radius="xl"
-            value={activeRoleTab}
-            data={roleTabs}
-            onChange={(value) =>
-              update({
-                role: value === 'all' ? '' : value,
-                ...(category && value !== 'all' && partnerRole(category) !== value ? { category: '' } : {}),
-              })
-            }
-          />
-        </div>
       <FilterBar
         activeCount={[kind, category, check].filter(Boolean).length}
         search={
@@ -252,11 +217,11 @@ function DirectoryList({ sourceSwitch }: { sourceSwitch?: React.ReactNode }) {
         }
         actions={
           <>
-            {(kind || category || search || role || check) && (
+            {(kind || category || search || check) && (
               <Button
                 variant="subtle"
                 aria-label="Скинути фільтри"
-                onClick={() => update({ q: '', kind: '', category: '', role: '', check: '' })}
+                onClick={() => update({ q: '', kind: '', category: '', check: '' })}
               >
                 <IconFilterOff size={17} />
               </Button>

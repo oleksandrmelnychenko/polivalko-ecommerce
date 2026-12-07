@@ -9,7 +9,7 @@ import {
   Text,
   TextInput,
 } from '@mantine/core'
-import { IconArrowLeft, IconChecklist, IconFileText, IconAdjustmentsHorizontal, IconListCheck, IconPackage, IconSearch } from '@tabler/icons-react'
+import { IconChecklist, IconFileText, IconAdjustmentsHorizontal, IconListCheck, IconPackage, IconSearch } from '@tabler/icons-react'
 import { useState } from 'react'
 import { FilterBar } from '@/shared/ui/FilterBar'
 import { MetricLabel } from '@/shared/ui/MetricCard'
@@ -66,11 +66,7 @@ export function InventoryReview() {
   }
   return (
     <Stack gap="sm" className="ledger-workspace doc-register inventory-review">
-      <PageHeader title="Звірка складських залишків" actions={
-        <Button component={Link} to="/warehouse/stock" variant="default" radius="xl" leftSection={<IconArrowLeft size={16} />}>
-          Залишки
-        </Button>
-      } />
+      <PageHeader title="Звірка складських залишків" />
       <section className="ledger-card">
         <header className="ledger-card-head"><h2><MetricLabel icon={IconAdjustmentsHorizontal}>Параметри звірки</MetricLabel></h2></header>
         <div className="inventory-fields">

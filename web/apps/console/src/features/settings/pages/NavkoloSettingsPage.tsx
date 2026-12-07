@@ -1,7 +1,6 @@
 import { Alert, Button, Checkbox, Select, Stack, Switch, TextInput } from '@mantine/core'
 import { IconBuildingWarehouse, IconDeviceFloppy, IconPlugConnected, IconRefresh } from '@tabler/icons-react'
 import { useRef, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
 import { withCsrf } from '@/shared/api/csrf'
 import { fieldErrors, problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
@@ -315,7 +314,7 @@ function ConnectionForm({ initial, onSaved }: { initial: NavkoloConnection; onSa
                     <p className="settings-muted">
                       Після збереження синхронізація працює без перезапуску сервера.{' '}
                       {orderSyncEnabled ? 'Скасування переданого замовлення підтверджується через Навколо. До підтвердження резерв зберігається. ' : ''}
-                      Стан синхронізації видно в розділі <Link to="/system/integrations">Система → Інтеграції</Link>.
+                      Стан синхронізації видно в розділі «Система → Інтеграції».
                     </p>
                   </Stack>
                 </SettingsCard>

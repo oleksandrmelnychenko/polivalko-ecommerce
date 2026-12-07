@@ -39,7 +39,7 @@ const queues = [
   { id: 'settled', icon: IconChecklist, title: 'Закриті', empty: 'Повністю оплачених накладних ще немає' },
 ] as const
 
-export function Workplace({ sourceSwitch }: { sourceSwitch?: React.ReactNode } = {}) {
+export function Workplace() {
   const [params, setParams] = useSearchParams()
   const queue = queues.find((q) => q.id === params.get('queue')) ?? queues[0]
   const page = Math.max(1, Number(params.get('page')) || 1)
@@ -57,7 +57,7 @@ export function Workplace({ sourceSwitch }: { sourceSwitch?: React.ReactNode } =
   }
   return (
     <Stack gap="sm" className="ledger-workspace doc-register work-page">
-      <PageHeader title="Оплати й борги" actions={sourceSwitch} />
+      <PageHeader title="Черга оплат" />
       <nav aria-label="Черги документів" className="work-queues" data-cols="3">
         {queues.map((q) => (
           <button
@@ -113,12 +113,7 @@ export function Workplace({ sourceSwitch }: { sourceSwitch?: React.ReactNode } =
             <PageState
               kind="empty"
               title={search ? 'Документів за цим запитом немає' : queue.empty}
-              action={search ? <Button variant="default" onClick={() => updateList(queue.id, '')}>Очистити пошук</Button> :
-                <Group>
-                  <Button component={Link} to="/warehouse/incoming" variant="default" size="xs">Прибуткові накладні</Button>
-                  <Button component={Link} to="/sales/outgoing" variant="default" size="xs">Видаткові накладні</Button>
-                </Group>
-              }
+              action={search ? <Button variant="default" onClick={() => updateList(queue.id, '')}>Очистити пошук</Button> : undefined}
             />
           )
         ) : (
@@ -130,9 +125,9 @@ export function Workplace({ sourceSwitch }: { sourceSwitch?: React.ReactNode } =
 }
 
 // Console recounts; the reconciliation of stock reports against the catalog opens from «Залишки».
-export function InventoryPage({ switcher }: { switcher?: React.ReactNode } = {}) {
+export function InventoryPage() {
   const [params] = useSearchParams()
-  return params.get('view') === 'inventory' ? <InventoryReview /> : <StockOperationRegister kind="recount" switcher={switcher} />
+  return params.get('view') === 'inventory' ? <InventoryReview /> : <StockOperationRegister kind="recount" />
 }
 
 type WarehouseSupplierOption = { id: string | null; title: string; productCount: number }

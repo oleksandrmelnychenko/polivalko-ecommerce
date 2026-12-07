@@ -1,7 +1,6 @@
 import { Alert, Button, Checkbox, SegmentedControl, Select, Stack, Switch, TextInput } from '@mantine/core'
 import { IconBrandApple, IconBuildingBank, IconClockHour4, IconCreditCard, IconCreditCardPay, IconDeviceFloppy, IconReceipt, IconRefresh, IconWallet } from '@tabler/icons-react'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
 import { formatDateTime } from '@polivalko/shared/lib/format'
 import { usePermissions } from '@/features/auth'
 import { useRegister, type MoneyAccountRow } from '@/shared/api/accounting'
@@ -603,7 +602,7 @@ function GatewaysForm({
                     <ReconcileField value={value} />
                   </dl>
                   <p className="settings-note">
-                    Звірка у фоні перевіряє статуси оплат у банку. Її стан і запуск — у розділі <Link to="/system/integrations">Система → Інтеграції</Link>.
+                    Звірка у фоні перевіряє статуси оплат у банку. Її стан і запуск — у розділі «Система → Інтеграції».
                   </p>
                 </SettingsCard>
               </>
@@ -782,7 +781,7 @@ function GatewaysForm({
                     />
                     {(bankAccounts.data ?? []).filter((a) => !a.isArchived && a.kind === 'bank').length === 0 && (
                       <p className="settings-note">
-                        Щоб увімкнути автозарахування, спершу створіть банківський рахунок у розділі <Link to="/finance/accounts">Розрахунки → Каси й рахунки</Link>.
+                        Щоб увімкнути автозарахування, спершу створіть банківський рахунок у розділі «Розрахунки → Каси й рахунки».
                       </p>
                     )}
                   </Stack>

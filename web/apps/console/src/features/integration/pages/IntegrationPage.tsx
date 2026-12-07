@@ -1,8 +1,7 @@
 import { Button, Select } from '@mantine/core'
-import { IconFileImport, IconPlugConnected, IconRefresh } from '@tabler/icons-react'
+import { IconRefresh } from '@tabler/icons-react'
 import { useCallback, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { Can, usePermissions } from '@/features/auth'
+import { usePermissions } from '@/features/auth'
 import { withCsrf } from '@/shared/api/csrf'
 import { problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
@@ -39,7 +38,6 @@ export function IntegrationPage() {
   const { can } = usePermissions()
   const canRun = can(PermissionKeys.Integration.RunJobs)
   const canManageOutbox = can(PermissionKeys.Integration.ManageOutbox)
-  const canImport = can(PermissionKeys.Catalog.RunImport)
   const { tab, job, setTab, selectJob, setJob } = useIntegrationState(canManageOutbox)
   const detail = useDetailModal()
 
@@ -142,21 +140,9 @@ export function IntegrationPage() {
       <PageHeader
         title="Інтеграції"
         actions={
-          <>
-            <Can permission={PermissionKeys.Settings.ManageNavkolo}>
-              <Button component={Link} to="/settings/navkolo" variant="subtle" leftSection={<IconPlugConnected size={16} stroke={1.8} />}>
-                Навколо
-              </Button>
-            </Can>
-            <Button variant="default" leftSection={<IconRefresh size={16} stroke={1.8} />} loading={refreshing} onClick={refresh}>
-              Оновити
-            </Button>
-            <Can permission={PermissionKeys.Catalog.RunImport}>
-              <Button component={Link} to="/catalog/import" leftSection={<IconFileImport size={16} stroke={1.8} />}>
-                Імпорт каталогу з файлу
-              </Button>
-            </Can>
-          </>
+          <Button variant="default" leftSection={<IconRefresh size={16} stroke={1.8} />} loading={refreshing} onClick={refresh}>
+            Оновити
+          </Button>
         }
       />
 
@@ -203,7 +189,6 @@ export function IntegrationPage() {
               job={selected}
               request={selected ? requests[selected.job] : undefined}
               canRun={canRun}
-              canImport={canImport}
               np={np}
               refreshKey={refreshKey}
               onRun={(name) => void run(name)}

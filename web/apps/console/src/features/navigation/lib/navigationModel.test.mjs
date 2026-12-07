@@ -83,8 +83,57 @@ test('renames storefront customers to Покупці сайту and removes lega
   )
 
   const directNavkolo = findActive(NAV_SECTIONS, '/settings/navkolo', '')
-  assert.equal(directNavkolo?.section.id, 'settings')
-  assert.equal(directNavkolo?.item, null)
+  assert.equal(directNavkolo?.section.id, 'system')
+  assert.equal(directNavkolo?.item?.id, 'navkolo')
+})
+
+test('exposes distinct sidebar entries for returns, warehouse operations, balances, catalog import, and navkolo', () => {
+  const sales = NAV_SECTIONS.find((s) => s.id === 'sales')
+  assert.ok(sales)
+  const returnsIdx = sales.items.findIndex((i) => i.id === 'returns')
+  const webReturnsIdx = sales.items.findIndex((i) => i.id === 'web-returns')
+  assert.ok(returnsIdx >= 0)
+  assert.equal(webReturnsIdx, returnsIdx + 1)
+  assert.equal(sales.items[returnsIdx].permissionKey, 'Accounting.View')
+  assert.equal(sales.items[returnsIdx].alsoAllowedBy, undefined)
+  assert.equal(sales.items[webReturnsIdx].path, '/sales/web-returns')
+  assert.equal(sales.items[webReturnsIdx].permissionKey, 'Orders.View')
+  assert.equal(findActive(NAV_SECTIONS, '/sales/web-returns', '')?.item?.id, 'web-returns')
+
+  const catalog = NAV_SECTIONS.find((s) => s.id === 'catalog')
+  assert.ok(catalog)
+  const catalogImport = catalog.items.at(-1)
+  assert.equal(catalogImport?.id, 'import')
+  assert.equal(catalogImport?.path, '/catalog/import')
+  assert.equal(catalogImport?.permissionKey, 'Catalog.RunImport')
+  assert.equal(findActive(NAV_SECTIONS, '/catalog/import', '')?.item?.id, 'import')
+
+  const warehouse = NAV_SECTIONS.find((s) => s.id === 'warehouse')
+  assert.ok(warehouse)
+  assert.deepEqual(
+    warehouse.items.map((i) => i.id),
+    ['stock', 'suppliers', 'incoming', 'supplier-returns', 'inventory', 'income', 'write-offs', 'transfers'],
+  )
+  assert.equal(findActive(NAV_SECTIONS, '/warehouse/supplier-returns', '')?.item?.id, 'supplier-returns')
+  assert.equal(findActive(NAV_SECTIONS, '/warehouse/income', '')?.item?.id, 'income')
+  assert.equal(findActive(NAV_SECTIONS, '/warehouse/write-offs', '')?.item?.id, 'write-offs')
+  assert.equal(findActive(NAV_SECTIONS, '/warehouse/transfers', '')?.item?.id, 'transfers')
+
+  const finance = NAV_SECTIONS.find((s) => s.id === 'finance')
+  assert.ok(finance)
+  assert.deepEqual(
+    finance.items.map((i) => i.id),
+    ['accounts', 'expenses', 'payments', 'balances', 'organizations'],
+  )
+  assert.equal(finance.items.find((i) => i.id === 'payments')?.label, 'Черга оплат')
+  assert.equal(findActive(NAV_SECTIONS, '/finance/balances', '')?.item?.id, 'balances')
+
+  const system = NAV_SECTIONS.find((s) => s.id === 'system')
+  assert.ok(system)
+  assert.deepEqual(
+    system.items.map((i) => i.id),
+    ['integrations', 'navkolo', 'staff', 'roles', 'audit'],
+  )
 })
 
 test('exposes sales reports tab under analytics section gated by Dashboard.View', () => {

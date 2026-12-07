@@ -1,6 +1,5 @@
 import { Button } from '@mantine/core'
-import { IconAlertTriangle, IconCircleCheck, IconClockHour4, IconFileImport, IconPlayerPlay } from '@tabler/icons-react'
-import { Link } from 'react-router-dom'
+import { IconAlertTriangle, IconCircleCheck, IconClockHour4, IconPlayerPlay } from '@tabler/icons-react'
 import type { ApiQuery } from '@/shared/api/useApiQuery'
 import { TableChip } from '@/shared/ui/TableChip'
 import type { NovaPoshtaStatus, SyncJob } from '../api/integrationApi'
@@ -17,7 +16,6 @@ type JobDetailPaneProps = {
   job: SyncJob | null
   request?: RunRequest
   canRun: boolean
-  canImport: boolean
   np: ApiQuery<NovaPoshtaStatus>
   refreshKey: number
   onRun: (job: string) => void
@@ -38,13 +36,8 @@ function Moment({ iso }: { iso: string | null }) {
   )
 }
 
-function JobAction({ job, request, canRun, canImport, onRun }: Pick<JobDetailPaneProps, 'request' | 'canRun' | 'canImport' | 'onRun'> & { job: SyncJob }) {
-  if (job.job === FILE_IMPORT_JOB)
-    return canImport ? (
-      <Button component={Link} to="/catalog/import" leftSection={<IconFileImport size={16} stroke={1.7} />}>
-        Завантажити файл
-      </Button>
-    ) : null
+function JobAction({ job, request, canRun, onRun }: Pick<JobDetailPaneProps, 'request' | 'canRun' | 'onRun'> & { job: SyncJob }) {
+  if (job.job === FILE_IMPORT_JOB) return null
   if (!canRun || request?.accepted || waitsForWorker(job)) return null
   return (
     <Button leftSection={<IconPlayerPlay size={16} stroke={1.7} />} loading={request?.busy} onClick={() => onRun(job.job)}>
@@ -75,7 +68,8 @@ function RunNote({ job, request, canRun }: { job: SyncJob; request?: RunRequest;
         Запит від {when(job.runRequestedAt)} чекає на фонову службу.
       </p>
     )
-  if (!canRun && job.job !== FILE_IMPORT_JOB) return <p className="integration-hero-note">Завдання запускається за розкладом. Запуск вручну вам недоступний.</p>
+  if (job.job === FILE_IMPORT_JOB) return <p className="integration-hero-note">Завантаження файлу виконується у розділі «Каталог → Імпорт».</p>
+  if (!canRun) return <p className="integration-hero-note">Завдання запускається за розкладом. Запуск вручну вам недоступний.</p>
   return null
 }
 
@@ -104,7 +98,7 @@ export function JobDetailPane(props: JobDetailPaneProps) {
             </div>
           </div>
           <div className="app-split-actions">
-            <JobAction job={job} request={request} canRun={canRun} canImport={props.canImport} onRun={props.onRun} />
+            <JobAction job={job} request={request} canRun={canRun} onRun={props.onRun} />
           </div>
         </div>
 

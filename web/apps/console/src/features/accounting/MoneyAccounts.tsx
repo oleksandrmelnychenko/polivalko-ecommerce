@@ -6,7 +6,6 @@ import {
   IconBuildingBank,
   IconCash,
   IconChevronDown,
-  IconCreditCard,
   IconDots,
   IconPencil,
   IconPlus,
@@ -14,7 +13,7 @@ import {
   IconSearch,
 } from '@tabler/icons-react'
 import { useMemo, useState, type FormEvent } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { problemMessage } from '@/shared/api/problem'
@@ -177,12 +176,10 @@ export function MoneyAccountsPage() {
   const canEdit = can(PermissionKeys.Accounting.Edit)
   const canPay = can(PermissionKeys.Accounting.Pay)
   const canPost = can(PermissionKeys.Accounting.Post)
-  const canPayments = can(PermissionKeys.Integration.ViewStatus)
   const primaryIsTx = canPay && activeAccounts.length > 0
   const hasMoreMenu =
     (canPay && transferAccounts.length > 0) ||
-    (canEdit && primaryIsTx) ||
-    canPayments
+    (canEdit && primaryIsTx)
 
   return (
     <Stack gap="sm" className="ledger-workspace doc-register">
@@ -206,14 +203,6 @@ export function MoneyAccountsPage() {
                   {canEdit && primaryIsTx && (
                     <Menu.Item leftSection={<IconPlus size={15} />} onClick={() => setCreatingAccount(true)}>
                       Додати касу / рахунок
-                    </Menu.Item>
-                  )}
-                  {((canPay && transferAccounts.length > 0) || (canEdit && primaryIsTx)) && canPayments && (
-                    <Menu.Divider />
-                  )}
-                  {canPayments && (
-                    <Menu.Item component={Link} to="/settings/payments" leftSection={<IconCreditCard size={15} />}>
-                      Онлайн-оплати й чеки
                     </Menu.Item>
                   )}
                 </Menu.Dropdown>

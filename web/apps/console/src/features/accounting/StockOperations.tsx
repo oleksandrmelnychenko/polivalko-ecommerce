@@ -105,7 +105,7 @@ const copy: Record<StockKind, { title: string; heading: string; create: string; 
 }
 
 // Journal of one kind of stock operation with drafts first-class, like the invoice journals.
-export function StockOperationRegister({ kind, switcher }: { kind: StockKind; switcher?: React.ReactNode }) {
+export function StockOperationRegister({ kind }: { kind: StockKind }) {
   const [params, setParams] = useSearchParams()
   const [create, setCreate] = useState(false)
   const [purchase, setPurchase] = useState(false)
@@ -124,18 +124,19 @@ export function StockOperationRegister({ kind, switcher }: { kind: StockKind; sw
     else next.delete(key)
     setParams(next, { replace: true })
   }
+  const showDrafts = draftsOnly || !!drafts.data?.total
+  const canEdit = can(PermissionKeys.Accounting.Edit)
   return (
     <Stack gap="sm" className="ledger-workspace doc-register">
-      <PageHeader title={text.title} actions={
+      <PageHeader title={text.title} actions={showDrafts || canEdit ? (
         <Group gap="xs" wrap="wrap">
-          {switcher}
-          {(draftsOnly || !!drafts.data?.total) && (
+          {showDrafts && (
             <Button radius="xl" variant={draftsOnly ? 'filled' : 'default'} leftSection={<IconFilePencil size={16} />}
               aria-pressed={draftsOnly} onClick={() => change('status', draftsOnly ? '' : 'draft')}>
               Чернетки · {drafts.data?.total.toLocaleString('uk-UA') ?? '—'}
             </Button>
           )}
-          {can(PermissionKeys.Accounting.Edit) && (
+          {canEdit && (
             kind === 'income' ? (
               <Menu position="bottom-end" shadow="md">
                 <Menu.Target>
@@ -157,7 +158,7 @@ export function StockOperationRegister({ kind, switcher }: { kind: StockKind; sw
             )
           )}
         </Group>
-      } />
+      ) : undefined} />
       <section className="ledger-card">
         <header className="ledger-card-head">
           <h2><MetricLabel icon={documentIcon({ entityType: 'stockOperation', kind } as Doc)}>{text.heading}</MetricLabel></h2>

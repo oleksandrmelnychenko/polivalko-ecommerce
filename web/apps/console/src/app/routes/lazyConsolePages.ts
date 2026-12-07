@@ -14,6 +14,7 @@ export const OrderPage = lazy(() => import('@/features/orders/pages/OrderPage').
 export const SalesActivityPage = lazy(() => import('@/features/orders/pages/SalesActivityPage').then((m) => ({ default: m.SalesActivityPage })))
 export const RequestsPage = lazy(() => import('@/features/requests/pages/RequestsPage').then((m) => ({ default: m.RequestsPage })))
 export const ReturnsPage = lazy(() => import('./SalesReturnsPage'))
+export const WebReturnsPage = lazy(() => import('@/features/returns/pages/ReturnsPage').then((m) => ({ default: m.ReturnsPage })))
 export const CustomersPage = lazy(() => import('@/features/customers/pages/CustomersPage').then((m) => ({ default: m.CustomersPage })))
 export const AccountPage = lazy(() => import('@/features/customers/pages/AccountPage').then((m) => ({ default: m.AccountPage })))
 export const ProductsPage = lazy(() => import('@/features/catalog/pages/ProductsPage').then((m) => ({ default: m.ProductsPage })))

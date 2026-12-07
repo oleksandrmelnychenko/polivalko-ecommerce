@@ -1,23 +1,38 @@
-import { SegmentedControl } from '@mantine/core'
 import { lazy } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Navigate, useSearchParams } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 
-const AccountingReturns = lazy(() => import('@/features/accounting/pages/AccountingReturnsPage').then(m => ({ default: m.AccountingReturnsPage })))
-const ShopReturns = lazy(() => import('@/features/returns/pages/ReturnsPage').then(m => ({ default: m.ReturnsPage })))
+const AccountingReturns = lazy(() => import('@/features/accounting/pages/AccountingReturnsPage').then((m) => ({ default: m.AccountingReturnsPage })))
+
+const WEB_REFUND_STATUSES = new Set(['pending', 'succeeded', 'failed'])
+
+function buildSearch(params: URLSearchParams): string {
+  const next = new URLSearchParams(params)
+  next.delete('source')
+  const qs = next.toString()
+  return qs ? `?${qs}` : ''
+}
 
 export default function SalesReturnsPage() {
   const { can } = usePermissions()
-  const [params, setParams] = useSearchParams()
-  if (!can(PermissionKeys.Accounting.View)) return <ShopReturns />
+  const [params] = useSearchParams()
+  const canViewAccounting = can(PermissionKeys.Accounting.View)
   const canViewShop = can(PermissionKeys.Orders.View)
-  const legacyShopLink = ['id', 'q', 'from', 'to', 'page', 'pageSize', 'status'].some(key => params.has(key))
-  const requested = params.get('source') ?? (legacyShopLink ? 'web' : 'accounting')
-  const source = requested === 'supplier' || (requested === 'web' && canViewShop) ? requested : 'accounting'
-  const sourceSwitch = <SegmentedControl className="page-mode-switch" aria-label="Джерело повернень" value={source}
-    data={[{ value: 'accounting', label: 'Документи обліку' }, { value: 'supplier', label: 'Постачальникам' },
-      ...(canViewShop ? [{ value: 'web', label: 'Інтернет-магазин' }] : [])]}
-    onChange={value => setParams({ source: value })} />
-  return source === 'web' ? <ShopReturns sourceSwitch={sourceSwitch} /> : <AccountingReturns key={source} supplier={source === 'supplier'} sourceSwitch={sourceSwitch} />
+  const requested = params.get('source')
+
+  if (!canViewAccounting) {
+    return <Navigate to={`/sales/web-returns${buildSearch(params)}`} replace />
+  }
+  if (requested === 'supplier') {
+    return <Navigate to={`/warehouse/supplier-returns${buildSearch(params)}`} replace />
+  }
+  const status = params.get('status')
+  const isLegacyWebLink =
+    requested === 'web' ||
+    (!requested && (params.has('id') || params.has('pageSize') || Boolean(status && WEB_REFUND_STATUSES.has(status))))
+  if (isLegacyWebLink && canViewShop) {
+    return <Navigate to={`/sales/web-returns${buildSearch(params)}`} replace />
+  }
+  return <AccountingReturns />
 }

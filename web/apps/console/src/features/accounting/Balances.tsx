@@ -52,7 +52,7 @@ function Amounts({ row }: { row: Balance }) {
   ))
 }
 
-export function Balances({ sourceSwitch }: { sourceSwitch?: React.ReactNode } = {}) {
+export function Balances() {
   const [params, setParams] = useSearchParams()
   const history =
     params.get('view') === 'reports' ||
@@ -62,28 +62,25 @@ export function Balances({ sourceSwitch }: { sourceSwitch?: React.ReactNode } = 
       <PageHeader
         title="Взаєморозрахунки"
         actions={
-          <Group gap="xs" wrap="wrap">
-            {sourceSwitch}
-            {history ? (
-              <Button
-                radius="xl"
-                variant="default"
-                leftSection={<IconArrowLeft size={16} />}
-                onClick={() => setParams({ view: 'current' })}
-              >
-                Поточні борги
-              </Button>
-            ) : (
-              <Button
-                radius="xl"
-                variant="default"
-                leftSection={<IconHistory size={16} />}
-                onClick={() => setParams({ view: 'reports' })}
-              >
-                Звірка перенесення
-              </Button>
-            )}
-          </Group>
+          history ? (
+            <Button
+              radius="xl"
+              variant="default"
+              leftSection={<IconArrowLeft size={16} />}
+              onClick={() => setParams({ view: 'current' })}
+            >
+              Поточні борги
+            </Button>
+          ) : (
+            <Button
+              radius="xl"
+              variant="default"
+              leftSection={<IconHistory size={16} />}
+              onClick={() => setParams({ view: 'reports' })}
+            >
+              Звірка перенесення
+            </Button>
+          )
         }
       />
       {history ? <BalanceReports /> : <CurrentBalances />}

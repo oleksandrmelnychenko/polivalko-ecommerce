@@ -1,7 +1,7 @@
 import { DocTable, DocumentStatus, PartnerLink, documentIcon } from './DocumentTable'
 import { TableChip } from '@/shared/ui/TableChip'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
-import { Button, Group, Menu, SegmentedControl, Select, Stack, Table, Text, TextInput } from '@mantine/core'
+import { Button, Group, Menu, Select, Stack, Table, Text, TextInput } from '@mantine/core'
 import { IconArrowBackUp, IconBarcode, IconBox, IconChevronDown, IconFileInvoice, IconFilePencil, IconFiles, IconFilterOff, IconLink, IconPackageExport, IconPackageImport, IconPlus, IconPrinter, IconQrcode, IconSearch } from '@tabler/icons-react'
 import { FilterBar } from '@/shared/ui/FilterBar'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
@@ -39,7 +39,6 @@ import {
   type Card,
   type Doc,
   type Page,
-  type Ref,
 } from './api'
 import './registers.css'
 
@@ -261,7 +260,7 @@ function DocumentDetails({ card, reload, onDeleted, onDialogChange }: { card: Ca
   )
 }
 
-function Register({ section, sourceSwitch }: { section: string; sourceSwitch?: React.ReactNode }) {
+function Register({ section }: { section: string }) {
   const [params, setParams] = useSearchParams()
   const [edit, setEdit] = useState(false)
   const [receiptId, setReceiptId] = useState<string | null>(null)
@@ -284,7 +283,6 @@ function Register({ section, sourceSwitch }: { section: string; sourceSwitch?: R
   const page = Math.max(1, Number(params.get('page')) || 1)
   function change(key: string, value: string) {
     const next = new URLSearchParams(params)
-    if (returns) next.set('source', 'accounting')
     next.delete('page')
     if (value) next.set(key, value)
     else next.delete(key)
@@ -293,16 +291,15 @@ function Register({ section, sourceSwitch }: { section: string; sourceSwitch?: R
   const createLabel = supplier ? 'Повернення постачальнику' : returns ? 'Оформити повернення' : direction === 'in' ? 'Прийняти товар' : 'Оформити продаж'
   return (
     <Stack gap="sm" className="ledger-workspace doc-register" data-invoice={direction ?? (supplier ? 'in' : undefined)}>
-      <PageHeader title={title} actions={(sourceSwitch || editableKind) ? (
+      <PageHeader title={title} actions={editableKind ? (
         <Group gap="xs" wrap="wrap">
-          {sourceSwitch}
-          {editableKind && (draftsOnly || !!drafts.data?.total) && (
+          {(draftsOnly || !!drafts.data?.total) && (
             <Button radius="xl" variant={draftsOnly ? 'filled' : 'default'} leftSection={<IconFilePencil size={16} />}
               aria-pressed={draftsOnly} onClick={() => change('status', draftsOnly ? '' : 'draft')}>
               Чернетки · {drafts.data?.total.toLocaleString('uk-UA') ?? '—'}
             </Button>
           )}
-          {editableKind && can(PermissionKeys.Accounting.Edit) && (
+          {can(PermissionKeys.Accounting.Edit) && (
             <Button radius="xl" leftSection={<IconPlus size={16} />} onClick={() => setEdit(true)}>
               {createLabel}
             </Button>
@@ -404,91 +401,32 @@ function Register({ section, sourceSwitch }: { section: string; sourceSwitch?: R
   )
 }
 
-export function AccountingReturnsPage({ sourceSwitch, supplier = false }: { sourceSwitch?: React.ReactNode; supplier?: boolean }) {
-  return <div className="accounting-register"><Register section={supplier ? 'supplier-returns' : 'returns'} sourceSwitch={sourceSwitch} /></div>
+export function AccountingReturnsPage({ supplier = false }: { supplier?: boolean } = {}) {
+  return <div className="accounting-register"><Register section={supplier ? 'supplier-returns' : 'returns'} /></div>
 }
 
 export default function AccountingPage() {
   const overlay = useContext(OverlayRouteContext)
   const pathname = useLocation().pathname
-  const navigate = useNavigate()
   const { id: paramId } = useParams()
   const section = pathname.split('/')[2]
-  const isStockOp = !overlay && (section === 'inventory' || section === 'income' || section === 'write-offs' || section === 'transfers')
-  const stockRefs = useRegister<{ stores: Ref[] }>('references', isStockOp)
 
   if (overlay?.section === 'documents') return <Document key={overlay.id} id={overlay.id} overlayState={overlay.state} />
   if (overlay?.section === 'partners') return <PartnersDirectory id={overlay.id} overlayState={overlay.state} />
   if (section === 'documents' && paramId) return <Document key={paramId} id={paramId} />
   if (section === 'partners' && paramId) return <PartnersDirectory id={paramId} />
 
-  const incomingSwitch = (
-    <SegmentedControl
-      className="page-mode-switch"
-      aria-label="Розділ надходжень"
-      value={section === 'supplier-returns' ? '/warehouse/supplier-returns' : '/warehouse/incoming'}
-      data={[
-        { value: '/warehouse/incoming', label: 'Прибуткові накладні' },
-        { value: '/warehouse/supplier-returns', label: 'Повернення постачальникам' },
-      ]}
-      onChange={(value) => navigate(value)}
-    />
-  )
-
-  const stockOpSwitch = (
-    <SegmentedControl
-      className="page-mode-switch"
-      aria-label="Тип складської операції"
-      value={'/warehouse/' + section}
-      data={[
-        { value: '/warehouse/inventory', label: 'Інвентаризація' },
-        { value: '/warehouse/income', label: 'Оприбуткування' },
-        { value: '/warehouse/write-offs', label: 'Списання' },
-        ...((stockRefs.data?.stores.length ?? 0) > 1 || section === 'transfers'
-          ? [{ value: '/warehouse/transfers', label: 'Переміщення' }]
-          : []),
-      ]}
-      onChange={(value) => navigate(value)}
-    />
-  )
-
-  const debtSwitch = (
-    <SegmentedControl
-      className="page-mode-switch"
-      aria-label="Розділ оплат і боргів"
-      value={section === 'balances' ? '/finance/balances' : '/finance/payments'}
-      data={[
-        { value: '/finance/payments', label: 'Черга оплат' },
-        { value: '/finance/balances', label: 'Взаєморозрахунки' },
-      ]}
-      onChange={(value) => navigate(value)}
-    />
-  )
-
-  const directorySwitch = (
-    <SegmentedControl
-      className="page-mode-switch"
-      aria-label="Контрагенти й документи"
-      value={section === 'documents' ? '/finance/documents' : '/finance/partners'}
-      data={[
-        { value: '/finance/partners', label: 'Контрагенти' },
-        { value: '/finance/documents', label: 'Усі документи' },
-      ]}
-      onChange={(value) => navigate(value)}
-    />
-  )
-
-  if (section === 'partners') return <PartnersDirectory sourceSwitch={directorySwitch} />
+  if (section === 'partners') return <PartnersDirectory />
   if (section === 'accounts') return <div className="accounting-register"><MoneyAccountsPage /></div>
   if (section === 'expenses') return <div className="accounting-register"><ExpensesPage /></div>
   if (section === 'organizations' || section === 'tax-profiles' || section === 'tax-income')
     return <div className="accounting-register"><OrganizationsPage /></div>
-  if (section === 'payments') return <div className="accounting-register"><Workplace sourceSwitch={debtSwitch} /></div>
+  if (section === 'payments') return <div className="accounting-register"><Workplace /></div>
   if (section === 'stock') return <div className="accounting-register"><WarehouseBalances /></div>
-  if (section === 'inventory') return <div className="accounting-register"><InventoryPage switcher={stockOpSwitch} /></div>
+  if (section === 'inventory') return <div className="accounting-register"><InventoryPage /></div>
   if (section === 'income' || section === 'write-offs' || section === 'transfers') {
     const kind = section === 'income' ? 'income' : section === 'write-offs' ? 'writeOff' : 'transfer'
-    return <div className="accounting-register"><StockOperationRegister key={section} kind={kind} switcher={stockOpSwitch} /></div>
+    return <div className="accounting-register"><StockOperationRegister key={section} kind={kind} /></div>
   }
   if (section === 'product-history')
     return (
@@ -496,16 +434,10 @@ export default function AccountingPage() {
         <ProductHistory />
       </div>
     )
-  if (section === 'balances') return <div className="accounting-register"><Balances sourceSwitch={debtSwitch} /></div>
-  const registerSwitch =
-    section === 'incoming' || section === 'supplier-returns'
-      ? incomingSwitch
-      : section === 'documents'
-        ? directorySwitch
-        : undefined
+  if (section === 'balances') return <div className="accounting-register"><Balances /></div>
   return (
     <div className="accounting-register">
-      <Register key={section} section={section} sourceSwitch={registerSwitch} />
+      <Register key={section} section={section} />
     </div>
   )
 }

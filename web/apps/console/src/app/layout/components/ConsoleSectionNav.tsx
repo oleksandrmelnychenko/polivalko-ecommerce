@@ -1,12 +1,11 @@
 import { useEffect, useRef } from 'react'
-import { Link, useMatch } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { useNavigation } from '@/features/navigation'
 import { NavBadge } from './NavBadge'
 
 export function ConsoleSectionNav({ onNavigate }: { onNavigate?: () => void }) {
   const { sections, activeItem, badgeOf } = useNavigation()
-  const onCatalogImport = Boolean(useMatch('/catalog/import'))
-  const currentId = onCatalogImport ? 'products' : activeItem?.id
+  const currentId = activeItem?.id
   const activeLinkRef = useRef<HTMLAnchorElement>(null)
 
   useEffect(() => {
@@ -29,7 +28,7 @@ export function ConsoleSectionNav({ onNavigate }: { onNavigate?: () => void }) {
                 ref={current ? activeLinkRef : undefined}
                 to={item.path}
                 className={`console-mobile-link${current ? ' is-active' : ''}`}
-                aria-current={current ? (onCatalogImport ? 'location' : 'page') : undefined}
+                aria-current={current ? 'page' : undefined}
                 onClick={onNavigate}
               >
                 <ItemIcon size={18} stroke={1.7} aria-hidden="true" />

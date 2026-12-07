@@ -1,5 +1,5 @@
 import { Alert, Button, Checkbox, Group, Modal, Select, Stack, Table, Text, TextInput, Title } from '@mantine/core'
-import { IconCopy, IconPackageImport, IconRotateClockwise, IconTrash, IconTruckDelivery } from '@tabler/icons-react'
+import { IconCopy, IconRotateClockwise, IconTrash, IconTruckDelivery } from '@tabler/icons-react'
 import { useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import type { components } from '@polivalko/shared/api/schema'
@@ -509,28 +509,16 @@ export function InvoiceActions({
             <Alert color="orange">
               <Stack gap="xs">
                 <Text size="sm">На цьому складі бракує товару. Перевірте склад і надходження.</Text>
-                {!purchase && !isReturn && !supplier && !stockShortageError && canEditAccounting && (
+                {!purchase && !isReturn && !supplier && !stockShortageError && canEditAccounting && can(PermissionKeys.Accounting.Post) && !state.offerReservation && (
                   <Group gap="xs">
-                    {can(PermissionKeys.Accounting.Post) && !state.offerReservation && (
-                      <Button
-                        size="xs"
-                        variant="light"
-                        color="teal"
-                        leftSection={<IconTruckDelivery size={14} />}
-                        onClick={() => setAction('dropship')}
-                      >
-                        Дозабрати у постачальника (дроп)
-                      </Button>
-                    )}
                     <Button
-                      component={Link}
-                      to="/warehouse/income"
                       size="xs"
                       variant="light"
-                      color="orange"
-                      leftSection={<IconPackageImport size={14} />}
+                      color="teal"
+                      leftSection={<IconTruckDelivery size={14} />}
+                      onClick={() => setAction('dropship')}
                     >
-                      Оприбуткувати залишок
+                      Дозабрати у постачальника (дроп)
                     </Button>
                   </Group>
                 )}
@@ -556,28 +544,16 @@ export function InvoiceActions({
             <Alert color="red">
               <Stack gap="xs">
                 <Text size="sm">{error}</Text>
-                {stockShortageError && canEditAccounting && (
+                {stockShortageError && canEditAccounting && !purchase && !isReturn && !supplier && can(PermissionKeys.Accounting.Post) && !state.offerReservation && (
                   <Group gap="xs">
-                    {!purchase && !isReturn && !supplier && can(PermissionKeys.Accounting.Post) && !state.offerReservation && (
-                      <Button
-                        size="xs"
-                        variant="light"
-                        color="teal"
-                        leftSection={<IconTruckDelivery size={14} />}
-                        onClick={() => setAction('dropship')}
-                      >
-                        Дозабрати у постачальника (дроп)
-                      </Button>
-                    )}
                     <Button
-                      component={Link}
-                      to="/warehouse/income"
                       size="xs"
                       variant="light"
-                      color="red"
-                      leftSection={<IconPackageImport size={14} />}
+                      color="teal"
+                      leftSection={<IconTruckDelivery size={14} />}
+                      onClick={() => setAction('dropship')}
                     >
-                      Оприбуткувати залишок
+                      Дозабрати у постачальника (дроп)
                     </Button>
                   </Group>
                 )}
@@ -903,7 +879,7 @@ export function PaymentForm({
           />
           {accountsQuery.status === 'ready' && activeAccounts.length === 0 && (
             canViewAccounts
-              ? <Text size="sm">Додайте рахунок або касу цієї організації в <Link to="/finance/accounts">«Касах і рахунках»</Link>.</Text>
+              ? <Text size="sm">Додайте рахунок або касу цієї організації в «Касах і рахунках».</Text>
               : <Text size="sm">Немає активного рахунку чи каси для цієї організації. Зверніться до менеджера або адміністратора.</Text>
           )}
           {accountsQuery.status === 'error' &&

@@ -1,6 +1,5 @@
 import { Button, Switch, Textarea, TextInput } from '@mantine/core'
 import {
-  IconArrowRight,
   IconBuildingStore,
   IconCategory,
   IconCircleCheck,
@@ -44,25 +43,11 @@ export const HOME_STATUS = {
   live: { tone: 'success', label: 'Показується' },
 } as const
 
-type HomeLinkProps = { to: string; section: string; label: string }
-
-const ABOUT: Partial<Record<HomeBlockKey, { text: string; link: HomeLinkProps }>> = {
-  offers: {
-    text: 'Сайт сам добирає товари в наявності зі справжньою знижкою: стара ціна вища за поточну. Якщо таких товарів немає, блок не показується.',
-    link: { to: '/catalog/products', section: 'Каталог', label: 'Товари' },
-  },
-  collections: {
-    text: 'Видимі добірки з товарами, у їхньому порядку. Перша показується великою секцією з фото й стрічкою товарів, решта стрічками.',
-    link: { to: '/catalog/collections', section: 'Каталог', label: 'Добірки' },
-  },
-  categories: {
-    text: 'Перші шість категорій верхнього рівня плитками з фото, нижче стрічка з усіма. Фото й порядок задаються в категоріях.',
-    link: { to: '/catalog/categories', section: 'Каталог', label: 'Категорії' },
-  },
-  services: {
-    text: 'Напрямки з вкладки «Послуги» з назвою й описом і кнопка «Залишити заявку».',
-    link: { to: '/site/services', section: 'Сайт', label: 'Послуги' },
-  },
+const ABOUT: Partial<Record<HomeBlockKey, string>> = {
+  offers: 'Сайт сам добирає товари в наявності зі справжньою знижкою: стара ціна вища за поточну. Якщо таких товарів немає, блок не показується.',
+  collections: 'Видимі добірки з товарами, у їхньому порядку. Перша показується великою секцією з фото й стрічкою товарів, решта стрічками.',
+  categories: 'Перші шість категорій верхнього рівня плитками з фото, нижче стрічка з усіма. Фото й порядок задаються в категоріях.',
+  services: 'Напрямки з вкладки «Послуги» з назвою й описом і кнопка «Залишити заявку».',
 }
 
 type HomeSectionPaneProps = {
@@ -170,11 +155,7 @@ export function HomeSectionPane({ section, state, values, errors, banners, patch
               Повернути типові тексти
             </Button>
           }
-          note={
-            <>
-              Адресу, графік і телефон сайт бере з <Link to="/settings/shop">Налаштування → Магазин</Link>.
-            </>
-          }
+          note="Адресу, графік і телефон сайт бере з «Налаштування → Магазин»."
         >
           <div className="site-visit-fields">
             <TextInput
@@ -206,21 +187,10 @@ export function HomeSectionPane({ section, state, values, errors, banners, patch
 
       {section !== 'announcement' && ABOUT[section] ? (
         <Card title="Звідки дані">
-          <p className="site-home-about">{ABOUT[section].text}</p>
-          <HomeLink {...ABOUT[section].link} icon={Icon} />
+          <p className="site-home-about">{ABOUT[section]}</p>
         </Card>
       ) : null}
     </section>
-  )
-}
-
-function HomeLink({ to, section, label, icon: Icon }: HomeLinkProps & { icon: typeof IconSlideshow }) {
-  return (
-    <Link className="site-home-path" to={to} aria-label={`${section} → ${label}`}>
-      <Icon className="site-path-icon" size={20} stroke={1.6} aria-hidden="true" />
-      <span className="site-path-copy"><small>{section}</small><strong>{label}</strong></span>
-      <IconArrowRight className="site-path-arrow" size={21} stroke={1.7} aria-hidden="true" />
-    </Link>
   )
 }
 
@@ -244,9 +214,6 @@ function HeroCard({ banners }: { banners: Banner[] | null }) {
   return (
     <Card
       title="Слайди"
-      aside={
-        <HomeLink to="/site/banners" section="Сайт" label="Банери" icon={IconSlideshow} />
-      }
       note={banners === null ? null : live.length === 0 ? <span className="site-warning-text">Зараз не показується жоден банер, слайдер на головній порожній.</span> : `Показується ${live.length} з ${sorted.length}, у цьому порядку.`}
     >
       {sorted.length ? (
