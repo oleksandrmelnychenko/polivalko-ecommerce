@@ -24,6 +24,15 @@ internal static class ProductEndpoints
             .RequirePermission(PermissionKeys.ProductsEdit)
             .WithName("ConsoleSetProductsVisibility")
             .WithSummary("Показати або приховати кілька товарів одним запитом (до 200)");
+        products.MapPut("/{id:guid}/availability-mode", SetProductAvailabilityMode.SetSingleAsync)
+            .RequirePermission(PermissionKeys.ProductsEdit)
+            .WithName("ConsoleSetProductAvailabilityMode")
+            .WithSummary("Змінити режим вітринної наявності товару")
+            .ProducesProblem(StatusCodes.Status404NotFound);
+        products.MapPost("/availability-mode", SetProductAvailabilityMode.SetBulkAsync)
+            .RequirePermission(PermissionKeys.ProductsEdit)
+            .WithName("ConsoleSetProductsAvailabilityMode")
+            .WithSummary("Масово змінити режим вітринної наявності до 200 товарів");
         products.MapGet("/{id:guid}", GetConsoleProduct.HandleAsync)
             .WithName("ConsoleGetProduct")
             .WithSummary("Товар: поля Navkolo (лише читання) і поля сайту")

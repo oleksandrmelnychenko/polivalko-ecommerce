@@ -31,7 +31,7 @@ internal static class GetAccountOrder
 
         BankTransferDetailsDto? bankTransfer = null;
         if (order.PaymentMethod == PaymentMethod.BankTransfer
-            && order.Status != OrderStatus.Cancelled
+            && order.Status is not (OrderStatus.Cancelled or OrderStatus.AwaitingConfirmation)
             && order.PaymentStatus is PaymentStatus.Pending or PaymentStatus.Failed)
         {
             bankTransfer = BankTransferSettingsStore.BuildDetails(await BankTransferSettingsStore.LoadAsync(db, ct), order.Number);

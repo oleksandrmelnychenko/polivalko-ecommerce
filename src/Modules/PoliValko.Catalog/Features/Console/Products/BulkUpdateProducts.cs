@@ -1,8 +1,10 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
+using PoliValko.Catalog.Contracts;
 using PoliValko.Catalog.Domain;
 using PoliValko.Infrastructure.Audit;
+using PoliValko.Infrastructure.Outbox;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Storefront;
 
@@ -15,6 +17,7 @@ internal static class BulkUpdateProducts
     public static async Task<Results<Ok<BulkUpdateProductsResult>, ValidationProblem>> HandleAsync(
         BulkUpdateProductsRequest request,
         PoliValkoDbContext db,
+        IOutbox outbox,
         IAuditLog audit,
         IStorefrontCache storefront,
         TimeProvider time,
@@ -41,9 +44,15 @@ internal static class BulkUpdateProducts
             errors["removeLabelIds"] = ["Мітку не можна одночасно додати й зняти."];
         }
 
-        if (errors.Count == 0 && request.CategoryId is null && request.Brand is null && add.Count == 0 && remove.Count == 0 && request.IsVisible is null)
+        var normalizedMode = request.AvailabilityMode?.Trim().ToLowerInvariant();
+        if (normalizedMode is not null && !ProductAvailabilityModes.IsValid(normalizedMode))
         {
-            errors["productIds"] = ["Оберіть, що змінити: розділ, бренд, мітки чи видимість."];
+            errors["availabilityMode"] = [$"Допустимі режими: {string.Join(", ", ProductAvailabilityModes.All)}."];
+        }
+
+        if (errors.Count == 0 && request.CategoryId is null && request.Brand is null && add.Count == 0 && remove.Count == 0 && request.IsVisible is null && normalizedMode is null)
+        {
+            errors["productIds"] = ["Оберіть, що змінити: розділ, бренд, мітки, видимість або режим наявності."];
         }
 
         if (errors.Count > 0)
@@ -51,7 +60,7 @@ internal static class BulkUpdateProducts
             return TypedResults.ValidationProblem(errors);
         }
 
-        var products = await db.Set<Product>().Where(p => !p.IsArchived && ids.Contains(p.Id)).ToListAsync(ct);
+        var products = await db.Set<Product>().Include(p => p.Stock).Where(p => !p.IsArchived && ids.Contains(p.Id)).ToListAsync(ct);
         if (products.Count != ids.Count)
         {
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["productIds"] = ["Частину товарів не знайдено."] });
@@ -81,6 +90,13 @@ internal static class BulkUpdateProducts
             if (request.IsVisible is { } visible && product.IsVisible != visible)
             {
                 product.IsVisible = visible;
+                touched = true;
+            }
+
+            if (normalizedMode is not null && product.Stock.AvailabilityMode != normalizedMode)
+            {
+                product.Stock.AvailabilityMode = normalizedMode;
+                product.Stock.UpdatedAt = now;
                 touched = true;
             }
 
@@ -114,10 +130,15 @@ internal static class BulkUpdateProducts
             request.CategoryId,
             brand = clearBrand ? string.Empty : brand,
             request.IsVisible,
+            availabilityMode = normalizedMode,
             addLabelIds = add,
             removeLabelIds = remove,
             skus = updated.Select(p => p.Sku).ToList(),
         });
+        if (normalizedMode is not null)
+        {
+            outbox.Enqueue(new StockAvailabilityChanged { OrdersOnly = false });
+        }
         await db.SaveChangesAsync(ct);
         await storefront.InvalidateAsync([StorefrontTags.Catalog, .. ConsoleProductQueries.ProductTags], ct);
         return TypedResults.Ok(new BulkUpdateProductsResult(updated.Count));

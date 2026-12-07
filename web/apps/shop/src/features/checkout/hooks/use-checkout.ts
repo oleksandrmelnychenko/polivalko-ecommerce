@@ -26,14 +26,23 @@ export function useCheckout(formRef: RefObject<HTMLFormElement | null>, phone: s
   const [notice, setNotice] = useState<Notice | null>(null);
   const [sending, setSending] = useState(false);
   const submitting = useRef(false);
+  const redirected = useRef(false);
   const focusInvalid = useRef(false);
-  const recoveredOrder = cartState.ready && lines.length === 0 ? cartState.cart?.lastOrder : null;
+  const deliveryMethods = deliveryQuote?.deliveryMethods ?? [];
+  const deliveryOption = deliveryMethods.find((d) => d.code === chosenDelivery) ?? deliveryMethods[0];
+  const delivery = deliveryOption?.code ?? chosenDelivery;
+  const paymentOptions = deliveryOption?.paymentMethods ?? [];
+  const effectivePayment = paymentOptions.some((p) => p.code === payment) ? payment : (paymentOptions[0]?.code ?? "");
+  const cardProvider = effectivePayment === "card" ? cardProviderOf(paymentOptions, cardChoice) : null;
+
+  const recoveredOrder = !sending && cartState.ready && lines.length === 0 ? cartState.cart?.lastOrder : null;
   useEffect(() => {
-    if (recoveredOrder) {
+    if (recoveredOrder && !submitting.current && !redirected.current) {
+      const pay = cardProvider ? `&pay=${encodeURIComponent(cardProvider)}` : "";
       // Full navigation clears any client-side scripts (e.g. GA4) before a token-bearing /order URL loads.
-      window.location.replace(`/order/${recoveredOrder.number}?token=${encodeURIComponent(recoveredOrder.accessToken)}`);
+      window.location.replace(`/order/${recoveredOrder.number}?token=${encodeURIComponent(recoveredOrder.accessToken)}${pay}`);
     }
-  }, [recoveredOrder]);
+  }, [recoveredOrder, cardProvider]);
 
   function applyAddress(address: CustomerAddress | null) {
     setCourier((c) => ({ key: c.key + 1, values: address?.address ?? null }));
@@ -64,14 +73,7 @@ export function useCheckout(formRef: RefObject<HTMLFormElement | null>, phone: s
     });
   }, [quote]);
 
-  const deliveryMethods = deliveryQuote?.deliveryMethods ?? [];
-  const deliveryOption = deliveryMethods.find((d) => d.code === chosenDelivery) ?? deliveryMethods[0];
-  const delivery = deliveryOption?.code ?? chosenDelivery;
-  const paymentOptions = deliveryOption?.paymentMethods ?? [];
-  const effectivePayment = paymentOptions.some((p) => p.code === payment) ? payment : (paymentOptions[0]?.code ?? "");
-  const cardProvider = effectivePayment === "card" ? cardProviderOf(paymentOptions, cardChoice) : null;
-
-  const blocking = quote?.items.some((i) => i.issue) ?? false;
+    const blocking = quote?.items.some((i) => i.issue) ?? false;
   const canConfirm = quoteCurrent && !!quote && !!deliveryOption && !!effectivePayment && !blocking && !cartState.error;
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -139,6 +141,7 @@ export function useCheckout(formRef: RefObject<HTMLFormElement | null>, phone: s
           });
         }
         const pay = cardProvider ? `&pay=${encodeURIComponent(cardProvider)}` : "";
+        redirected.current = true;
         // Hard navigation ensures GA4 scripts loaded on /checkout are completely unloaded before /order?token=... opens.
         // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Intentional full navigation to unload analytics before a token-bearing /order URL.
         window.location.assign(`/order/${data.number}?token=${encodeURIComponent(data.accessToken)}${pay}`);
@@ -157,7 +160,7 @@ export function useCheckout(formRef: RefObject<HTMLFormElement | null>, phone: s
         setNotice({ kind: "info", title: "Ціни змінилися", text: "Ми оновили суму. Перевірте її й підтвердіть замовлення ще раз." });
       } else if (problem.code === "checkout.insufficient_stock") {
         await refreshQuote();
-        setNotice({ kind: "error", title: "Частини товарів не вистачає", text: "Змініть кількість або приберіть позиції, позначені нижче." });
+        setNotice({ kind: "error", title: "Наявність товарів змінилася", text: "Частина позицій наразі недоступна. Приберіть позначені товари й спробуйте ще раз." });
       } else if (response.status === 429) {
         setNotice({ kind: "error", title: "Забагато замовлень за короткий час", text: phone ? `Спробуйте за кілька хвилин або зателефонуйте нам: ${phone}.` : "Спробуйте за кілька хвилин. Якщо не вийде, зверніться в магазин: контакти на сторінці «Контакти»." });
       } else if (problem.code === "cart.changed") {
@@ -170,8 +173,10 @@ export function useCheckout(formRef: RefObject<HTMLFormElement | null>, phone: s
       await cartState.refresh();
       setNotice({ kind: "error", title: "Перевіряємо оформлення", text: "Якщо з’єднання не відновилося, оновіть сторінку. Сервер збереже результат і не створить дубль." });
     } finally {
-      submitting.current = false;
-      setSending(false);
+      if (!redirected.current) {
+        submitting.current = false;
+        setSending(false);
+      }
     }
   }
 

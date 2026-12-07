@@ -24,6 +24,7 @@ public static class WorkerServices
             .AddNavkoloModule(configuration)
             .AddNotificationsModule(configuration)
             .AddPlatformJobs()
+            .AddCatalogJobs()
             .AddDeliveryJobs()
             .AddOrderingJobs()
             .AddPaymentsJobs()

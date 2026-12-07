@@ -1,10 +1,10 @@
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
+using PoliValko.Catalog.Contracts;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Web;
 using PoliValko.Ordering.Contracts;
 using PoliValko.Ordering.Domain;
-using PoliValko.Ordering.Features.Checkout;
 using PoliValko.SharedKernel;
 
 namespace PoliValko.Ordering.Features.Console.Orders;
@@ -51,11 +51,38 @@ internal static class ConsoleOrderMapping
             .Where(r => r.Quantity > 0);
     }
 
-    public static async Task<ConsoleOrderDto> ToDtoAsync(PoliValkoDbContext db, Order order, CancellationToken ct)
+    public static async Task<ConsoleOrderDto> ToDtoAsync(
+        PoliValkoDbContext db,
+        Order order,
+        ICatalogReservations reservations,
+        CancellationToken ct)
     {
         var items = order.Items.ToDictionary(i => i.Id);
         var available = await RefundLimitAsync(db, order, ct);
         var method = RefundMethodFor(order, available);
+        var orderReservations = await reservations.GetOrderReservationsAsync(order.Id, ct);
+        var activeByProduct = orderReservations
+            .Where(r => !r.Released && !r.Consumed)
+            .ToDictionary(r => r.ProductId);
+        var itemDtos = order.Items.Select(i =>
+        {
+            var hasRes = activeByProduct.TryGetValue(i.ProductId, out var res);
+            return new ConsoleOrderItemDto(
+                i.ProductId,
+                i.Slug,
+                i.Sku,
+                i.Name,
+                i.ImageUrl,
+                MoneyDto.Hryvnia(i.UnitPrice),
+                i.Quantity,
+                MoneyDto.Hryvnia(i.LineTotal),
+                hasRes ? res!.ReservedQuantity : 0,
+                hasRes ? res!.ShortageQuantity : 0);
+        }).ToList();
+        var totalShortage = order.Status == OrderStatus.Cancelled
+            ? 0
+            : activeByProduct.Values.Sum(r => r.ShortageQuantity);
+
         return new ConsoleOrderDto(
             order.Number,
             order.CreatedAt,
@@ -70,7 +97,7 @@ internal static class ConsoleOrderMapping
             order.CustomerPhone,
             order.CustomerEmail,
             order.Comment,
-            order.Items.Select(OrderMapping.ToDto).ToList(),
+            itemDtos,
             MoneyDto.Hryvnia(order.Subtotal),
             MoneyDto.Hryvnia(order.Total),
             order.History.OrderBy(h => h.At).Select(h => new ConsoleOrderHistoryDto(h.From, h.To, h.At, h.By, h.Reason)).ToList(),
@@ -100,7 +127,18 @@ internal static class ConsoleOrderMapping
             method,
             method is null ? [] : Refundable(order, available).ToList(),
             order.InternalNote,
-            order.CustomerId, order.NavkoloCancellationRequestedAt, order.NavkoloCancellationSynchronizedAt, order.NavkoloShippedAt, order.NavkoloCancelledAt, order.RecipientName, order.RecipientPhone, order.NoCallback, CanEditItems(order), MoneyDto.Hryvnia(method is null ? 0 : available));
+            order.CustomerId,
+            order.NavkoloCancellationRequestedAt,
+            order.NavkoloCancellationSynchronizedAt,
+            order.NavkoloShippedAt,
+            order.NavkoloCancelledAt,
+            order.RecipientName,
+            order.RecipientPhone,
+            order.NoCallback,
+            CanEditItems(order),
+            MoneyDto.Hryvnia(method is null ? 0 : available),
+            totalShortage > 0,
+            totalShortage);
     }
 
     public static ProblemHttpResult NotFound(string number) =>

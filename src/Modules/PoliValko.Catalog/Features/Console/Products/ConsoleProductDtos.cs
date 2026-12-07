@@ -27,6 +27,7 @@ public sealed record ConsoleProductListItemDto(
     string? WarehouseStoreTitle = null,
     MoneyDto? OldPrice = null,
     DateTimeOffset? PriceUpdatedAt = null,
+    string AvailabilityMode = ProductAvailabilityModes.Auto,
     MoneyDto? LastPurchasePrice = null,
     DateOnly? LastPurchaseDay = null);
 
@@ -45,11 +46,18 @@ public sealed record ConsoleProductQuery(
     [FromQuery(Name = "page")] int? Page,
     [FromQuery(Name = "pageSize")] int? PageSize,
     [FromQuery(Name = "archived")] bool? Archived = null,
-    [property: Description("zero | sale | below_cost")] [FromQuery(Name = "price")] string? Price = null);
+    [property: Description("zero | sale | below_cost")] [FromQuery(Name = "price")] string? Price = null,
+    [property: Description("auto | warehouse_only | force_in_stock | force_out_of_stock")] [FromQuery(Name = "availabilityMode")] string? AvailabilityMode = null);
 
 public sealed record SetProductsVisibilityRequest(IReadOnlyList<Guid>? ProductIds, bool? Visible);
 
 public sealed record SetProductsVisibilityResult(int Updated);
+
+public sealed record SetProductAvailabilityModeRequest(string? AvailabilityMode);
+
+public sealed record SetProductsAvailabilityModeRequest(IReadOnlyList<Guid>? ProductIds, string? AvailabilityMode);
+
+public sealed record SetProductsAvailabilityModeResult(int Updated);
 
 public sealed record ConsoleProductCountsDto(int All, int NeedsFilling, int Recent30, int HiddenWithStock, int OutOfStock);
 
@@ -59,7 +67,8 @@ public sealed record BulkUpdateProductsRequest(
     string? Brand,
     IReadOnlyList<Guid>? AddLabelIds,
     IReadOnlyList<Guid>? RemoveLabelIds,
-    bool? IsVisible);
+    bool? IsVisible,
+    string? AvailabilityMode = null);
 
 public sealed record BulkUpdateProductsResult(int Updated);
 
@@ -100,7 +109,8 @@ public sealed record ConsoleProductDto(
     decimal AvailableQuantity = 0m,
     Guid? WarehouseOrgId = null,
     Guid? WarehouseStoreId = null,
-    string? WarehouseStoreTitle = null);
+    string? WarehouseStoreTitle = null,
+    string AvailabilityMode = ProductAvailabilityModes.Auto);
 
 public sealed record UpdateProductRequest(
     string? DisplayName,
@@ -114,12 +124,14 @@ public sealed record UpdateProductRequest(
     IReadOnlyList<ProductAttributeDto>? Attributes,
     IReadOnlyList<Guid>? LabelIds = null,
     ProductAccountingEdit? Accounting = null,
-    ProductStorefrontSnapshot? ExpectedStorefront = null);
+    ProductStorefrontSnapshot? ExpectedStorefront = null,
+    string? AvailabilityMode = null);
 
 public sealed record ProductStorefrontSnapshot(
     string? DisplayName, string Slug, Guid CategoryId, string? Brand, string? DescriptionHtml,
     bool IsVisible, string? SeoTitle, string? SeoDescription,
-    IReadOnlyList<ProductAttributeDto> Attributes, IReadOnlyList<Guid> LabelIds);
+    IReadOnlyList<ProductAttributeDto> Attributes, IReadOnlyList<Guid> LabelIds,
+    string? AvailabilityMode = null);
 
 public sealed record ProductAccountingFields(string Sku, string Name, string? GroupRef, string? VariantGroup, string? VariantLabel);
 

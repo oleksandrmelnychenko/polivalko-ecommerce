@@ -6,6 +6,7 @@
 .line__name a { text-decoration: none; }
 .line__name a:hover { color: var(--color-accent); }
 .line__sku { font-size: var(--text-xs); }
+.line__note { margin-top: 2px; font-size: var(--text-xs); color: var(--color-ink-2); }
 .line__controls { display: flex; align-items: center; gap: var(--space-sm); margin-top: var(--space-xs); }
 .line__total { font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .line__issue { margin-top: var(--space-xs); font-size: var(--text-sm); color: var(--color-error); }

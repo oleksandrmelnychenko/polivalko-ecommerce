@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using PoliValko.Catalog.Contracts;
 using PoliValko.Catalog.Domain;
 using PoliValko.Infrastructure.Persistence;
 
@@ -11,8 +12,13 @@ internal sealed class CatalogModelConfigurator : IModelConfigurator
     {
         modelBuilder.Entity<StockReservation>(b =>
         {
-            b.ToTable("stock_reservations", Schemas.Catalog);
+            b.ToTable("stock_reservations", Schemas.Catalog, table =>
+            {
+                table.HasCheckConstraint("ck_stock_reservations_quantity_non_negative", "quantity >= 0");
+                table.HasCheckConstraint("ck_stock_reservations_shortage_non_negative", "shortage_quantity >= 0");
+            });
             b.HasKey(r => new { r.OrderId, r.ProductId });
+            b.Property(r => r.ShortageQuantity).HasDefaultValue(0);
             b.HasIndex(r => new { r.ProductId, r.Released });
             b.HasOne<Product>().WithMany().HasForeignKey(r => r.ProductId).OnDelete(DeleteBehavior.Restrict);
         });
@@ -193,8 +199,11 @@ internal sealed class CatalogModelConfigurator : IModelConfigurator
 
     private static void ConfigureStock(EntityTypeBuilder<ProductStock> builder)
     {
-        builder.ToTable("product_stock", Schemas.Catalog);
+        builder.ToTable("product_stock", Schemas.Catalog, table =>
+            table.HasCheckConstraint("ck_product_stock_availability_mode",
+                "availability_mode IN ('auto', 'warehouse_only', 'force_in_stock', 'force_out_of_stock')"));
         builder.HasKey(x => x.ProductId);
         builder.Property(x => x.Quantity).HasPrecision(12, 3);
+        builder.Property(x => x.AvailabilityMode).HasMaxLength(32).HasDefaultValue(ProductAvailabilityModes.Auto);
     }
 }

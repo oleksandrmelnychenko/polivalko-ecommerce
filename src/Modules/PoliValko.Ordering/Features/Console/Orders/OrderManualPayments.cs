@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using PoliValko.Catalog.Contracts;
 using PoliValko.Infrastructure.Audit;
 using PoliValko.Infrastructure.Outbox;
 using PoliValko.Infrastructure.Persistence;
@@ -78,6 +79,7 @@ internal static class OrderManualPayments
         HttpContext http,
         IStaffAccessResolver accessResolver,
         PoliValkoDbContext db,
+        ICatalogReservations reservations,
         IOutbox outbox,
         IAuditLog audit,
         TimeProvider time,
@@ -133,7 +135,7 @@ internal static class OrderManualPayments
             var same = existing.Day == request.Day && existing.Amount == request.Amount &&
                        existing.Method == request.Method && existing.AccountId == request.AccountId &&
                        (request.AccountId.HasValue || existing.AccountTitle == accountTitle) && existing.Reference == reference;
-            return same ? Results.Ok(await ConsoleOrderMapping.ToDtoAsync(db, order, ct)) : Conflict("Оплату з цим кодом уже зареєстровано з іншими реквізитами.");
+            return same ? Results.Ok(await ConsoleOrderMapping.ToDtoAsync(db, order, reservations, ct)) : Conflict("Оплату з цим кодом уже зареєстровано з іншими реквізитами.");
         }
 
         if (request.AccountId is not Guid linkedAccountId)
@@ -187,7 +189,7 @@ internal static class OrderManualPayments
             new { request.Id, request.Day, request.Amount, request.Method, request.AccountId, accountTitle, reference, newPaidTotal });
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        return Results.Ok(await ConsoleOrderMapping.ToDtoAsync(db, order, ct));
+        return Results.Ok(await ConsoleOrderMapping.ToDtoAsync(db, order, reservations, ct));
     }
 
     public static async Task<IResult> DeleteAsync(
@@ -196,6 +198,7 @@ internal static class OrderManualPayments
         HttpContext http,
         IStaffAccessResolver accessResolver,
         PoliValkoDbContext db,
+        ICatalogReservations reservations,
         IAuditLog audit,
         TimeProvider time,
         CancellationToken ct)
@@ -233,7 +236,7 @@ internal static class OrderManualPayments
         audit.Record("order.manual_payment_deleted", "Order", order.Number, new { paymentId, remainingPaid });
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        return Results.Ok(await ConsoleOrderMapping.ToDtoAsync(db, order, ct));
+        return Results.Ok(await ConsoleOrderMapping.ToDtoAsync(db, order, reservations, ct));
     }
 
     private static IResult Conflict(string detail) =>

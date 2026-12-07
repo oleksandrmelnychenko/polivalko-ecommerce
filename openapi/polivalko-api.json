@@ -8238,6 +8238,167 @@
         }
       }
     },
+    "/api/v1/console/accounting/partners/{partnerId}/shop-settings": {
+      "get": {
+        "tags": [
+          "Accounting"
+        ],
+        "operationId": "ConsoleGetSupplierShopSettings",
+        "parameters": [
+          {
+            "name": "partnerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierShopSettingsDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Accounting"
+        ],
+        "operationId": "ConsoleSaveSupplierShopSettings",
+        "parameters": [
+          {
+            "name": "partnerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveSupplierShopSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierShopSettingsDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/console/accounting/partners/{partnerId}/offers/touch": {
+      "post": {
+        "tags": [
+          "Accounting"
+        ],
+        "operationId": "ConsoleTouchSupplierOffers",
+        "parameters": [
+          {
+            "name": "partnerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TouchSupplierOffersResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/console/accounting/partners/{partnerId}/offers": {
       "get": {
         "tags": [
@@ -8625,6 +8786,109 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PostDropshipResultDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/console/accounting/crossdock/purchase-draft": {
+      "post": {
+        "tags": [
+          "Accounting"
+        ],
+        "operationId": "ConsoleCreateCrossdockPurchaseDraft",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCrossdockPurchaseDraftRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrossdockPurchaseDraftDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/console/accounting/crossdock/orders/{orderNumber}/documents": {
+      "get": {
+        "tags": [
+          "Accounting"
+        ],
+        "operationId": "ConsoleListOrderCrossdockDocuments",
+        "parameters": [
+          {
+            "name": "orderNumber",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CrossdockLinkedDocumentDto"
+                  }
                 }
               }
             }
@@ -11695,6 +11959,13 @@
               "type": "integer",
               "format": "int32"
             }
+          },
+          {
+            "name": "shortage",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -11866,6 +12137,13 @@
               "type": "string",
               "format": "date"
             }
+          },
+          {
+            "name": "shortage",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -11969,6 +12247,13 @@
             "in": "query",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "shortage",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -12479,6 +12764,77 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/console/orders/{number}/allocate-shortage": {
+      "post": {
+        "tags": [
+          "Console"
+        ],
+        "summary": "Покриття дефіциту дозабору з вільного залишку на складі",
+        "operationId": "ConsoleAllocateOrderShortage",
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleOrderDto"
                 }
               }
             }
@@ -13730,6 +14086,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "availabilityMode",
+            "in": "query",
+            "description": "auto | warehouse_only | force_in_stock | force_out_of_stock",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -13854,6 +14218,149 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SetProductsVisibilityResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/console/catalog/products/{id}/availability-mode": {
+      "put": {
+        "tags": [
+          "Console"
+        ],
+        "summary": "Змінити режим вітринної наявності товару",
+        "operationId": "ConsoleSetProductAvailabilityMode",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetProductAvailabilityModeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleProductDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/console/catalog/products/availability-mode": {
+      "post": {
+        "tags": [
+          "Console"
+        ],
+        "summary": "Масово змінити режим вітринної наявності до 200 товарів",
+        "operationId": "ConsoleSetProductsAvailabilityMode",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetProductsAvailabilityModeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetProductsAvailabilityModeResult"
                 }
               }
             }
@@ -16357,6 +16864,106 @@
           },
           "409": {
             "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/console/settings/supplier-availability": {
+      "get": {
+        "tags": [
+          "Console"
+        ],
+        "summary": "Глобальні налаштування вітринної наявності постачальників",
+        "operationId": "ConsoleGetSupplierAvailabilitySettings",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierAvailabilitySettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Console"
+        ],
+        "summary": "Оновити глобальні налаштування вітринної наявності постачальників",
+        "operationId": "ConsoleSaveSupplierAvailabilitySettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupplierAvailabilitySettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierAvailabilitySettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -22480,6 +23087,12 @@
               "null",
               "boolean"
             ]
+          },
+          "availabilityMode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -23997,7 +24610,7 @@
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/OrderItemDto"
+              "$ref": "#/components/schemas/ConsoleOrderItemDto"
             }
           },
           "subtotal": {
@@ -24141,6 +24754,15 @@
                 "$ref": "#/components/schemas/MoneyDto"
               }
             ]
+          },
+          "hasShortage": {
+            "type": "boolean",
+            "default": false
+          },
+          "shortageQuantity": {
+            "type": "integer",
+            "format": "int32",
+            "default": 0
           }
         }
       },
@@ -24179,6 +24801,60 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "ConsoleOrderItemDto": {
+        "required": [
+          "productId",
+          "slug",
+          "sku",
+          "name",
+          "imageUrl",
+          "unitPrice",
+          "quantity",
+          "lineTotal"
+        ],
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "imageUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unitPrice": {
+            "$ref": "#/components/schemas/MoneyDto"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lineTotal": {
+            "$ref": "#/components/schemas/MoneyDto"
+          },
+          "reservedQuantity": {
+            "type": "integer",
+            "format": "int32",
+            "default": 0
+          },
+          "shortageQuantity": {
+            "type": "integer",
+            "format": "int32",
+            "default": 0
           }
         }
       },
@@ -24224,6 +24900,15 @@
           "itemsCount": {
             "type": "integer",
             "format": "int32"
+          },
+          "hasShortage": {
+            "type": "boolean",
+            "default": false
+          },
+          "shortageQuantity": {
+            "type": "integer",
+            "format": "int32",
+            "default": 0
           }
         }
       },
@@ -24525,6 +25210,10 @@
               "null",
               "string"
             ]
+          },
+          "availabilityMode": {
+            "type": "string",
+            "default": "auto"
           }
         }
       },
@@ -24699,6 +25388,10 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "availabilityMode": {
+            "type": "string",
+            "default": "auto"
           },
           "lastPurchasePrice": {
             "oneOf": [
@@ -25433,6 +26126,73 @@
           }
         }
       },
+      "CreateCrossdockPurchaseDraftRequest": {
+        "required": [
+          "supplierPartnerId"
+        ],
+        "type": "object",
+        "properties": {
+          "supplierPartnerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "orderId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "orderIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "orderNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "orderNumbers": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "storeId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "orgId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "lines": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CrossdockPurchaseLineRequest"
+            }
+          }
+        }
+      },
       "CreateDirectExpenseRequest": {
         "required": [
           "id",
@@ -26074,6 +26834,136 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "CrossdockLinkedDocumentDto": {
+        "required": [
+          "id",
+          "number",
+          "day",
+          "status",
+          "supplierPartnerId",
+          "supplierTitle",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "string"
+          },
+          "day": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "status": {
+            "type": "string"
+          },
+          "supplierPartnerId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "supplierTitle": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "total": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "CrossdockPurchaseDraftDto": {
+        "required": [
+          "id",
+          "number",
+          "supplierPartnerId",
+          "supplierTitle",
+          "orgId",
+          "storeId",
+          "total",
+          "orderIds",
+          "orderNumbers"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "string"
+          },
+          "supplierPartnerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "supplierTitle": {
+            "type": "string"
+          },
+          "orgId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "storeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "total": {
+            "type": "number",
+            "format": "double"
+          },
+          "orderIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "orderNumbers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "CrossdockPurchaseLineRequest": {
+        "required": [
+          "productId",
+          "quantity"
+        ],
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quantity": {
+            "type": "number",
+            "format": "double"
+          },
+          "purchasePrice": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
           }
         }
       },
@@ -28860,6 +29750,12 @@
             "items": {
               "$ref": "#/components/schemas/ProductAttributeDto"
             }
+          },
+          "deliveryNote": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -33708,8 +34604,7 @@
       "ProductAvailabilityDto": {
         "required": [
           "productId",
-          "inStock",
-          "available"
+          "inStock"
         ],
         "type": "object",
         "properties": {
@@ -33720,9 +34615,11 @@
           "inStock": {
             "type": "boolean"
           },
-          "available": {
-            "type": "integer",
-            "format": "int32"
+          "deliveryNote": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -33833,6 +34730,12 @@
               "string"
             ],
             "description": "Адреса сторінки бренду; null, якщо в бренду немає своєї сторінки"
+          },
+          "deliveryNote": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -34020,6 +34923,22 @@
                 "$ref": "#/components/schemas/MoneyDto"
               }
             ]
+          },
+          "deliveryNote": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "packIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         }
       },
@@ -34234,6 +35153,12 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          "availabilityMode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -34285,6 +35210,30 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "shopEnabled": {
+            "type": "boolean",
+            "default": false
+          },
+          "isStale": {
+            "type": "boolean",
+            "default": false
+          },
+          "isDisabled": {
+            "type": "boolean",
+            "default": false
+          },
+          "minStockQuantity": {
+            "type": "number",
+            "format": "double",
+            "default": 1
+          },
+          "defaultLeadTimeDays": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -34317,7 +35266,8 @@
           "slug",
           "label",
           "inStock",
-          "isCurrent"
+          "isCurrent",
+          "id"
         ],
         "type": "object",
         "properties": {
@@ -34332,6 +35282,16 @@
           },
           "isCurrent": {
             "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "deliveryNote": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -34340,7 +35300,6 @@
           "items",
           "subtotal",
           "total",
-          "deliveryNote",
           "deliveryMethods",
           "dataFresh"
         ],
@@ -34358,9 +35317,6 @@
           "total": {
             "$ref": "#/components/schemas/MoneyDto"
           },
-          "deliveryNote": {
-            "type": "string"
-          },
           "deliveryMethods": {
             "type": "array",
             "items": {
@@ -34369,6 +35325,16 @@
           },
           "dataFresh": {
             "type": "boolean"
+          },
+          "requiresConfirmation": {
+            "type": "boolean",
+            "default": false
+          },
+          "deliveryNote": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -34381,7 +35347,7 @@
           "imageUrl",
           "unitPrice",
           "quantity",
-          "availableQuantity",
+          "inStock",
           "lineTotal",
           "issue"
         ],
@@ -34413,14 +35379,19 @@
             "type": "integer",
             "format": "int32"
           },
-          "availableQuantity": {
-            "type": "integer",
-            "format": "int32"
+          "inStock": {
+            "type": "boolean"
           },
           "lineTotal": {
             "$ref": "#/components/schemas/MoneyDto"
           },
           "issue": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "deliveryNote": {
             "type": [
               "null",
               "string"
@@ -36757,6 +37728,36 @@
           }
         }
       },
+      "SaveSupplierShopSettingsRequest": {
+        "required": [
+          "shopEnabled"
+        ],
+        "type": "object",
+        "properties": {
+          "shopEnabled": {
+            "type": "boolean"
+          },
+          "minStockQuantity": {
+            "type": "number",
+            "format": "double",
+            "default": 1
+          },
+          "freshnessDays": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "defaultLeadTimeDays": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "SearchCustomerHitDto": {
         "required": [
           "phone",
@@ -37138,6 +38139,57 @@
         "properties": {
           "archived": {
             "type": "boolean"
+          }
+        }
+      },
+      "SetProductAvailabilityModeRequest": {
+        "required": [
+          "availabilityMode"
+        ],
+        "type": "object",
+        "properties": {
+          "availabilityMode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "SetProductsAvailabilityModeRequest": {
+        "required": [
+          "productIds",
+          "availabilityMode"
+        ],
+        "type": "object",
+        "properties": {
+          "productIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "availabilityMode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "SetProductsAvailabilityModeResult": {
+        "required": [
+          "updated"
+        ],
+        "type": "object",
+        "properties": {
+          "updated": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -38142,6 +39194,31 @@
           }
         }
       },
+      "SupplierAvailabilitySettings": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "default": true
+          },
+          "showDeliveryNoteOnShop": {
+            "type": "boolean",
+            "default": true
+          },
+          "defaultDeliveryNote": {
+            "type": "string",
+            "default": "відправка 1–3 дні"
+          },
+          "checkoutPolicyWhenShort": {
+            "type": "string",
+            "default": "awaiting_confirmation"
+          },
+          "disallowUnprofitableOffers": {
+            "type": "boolean",
+            "default": true
+          }
+        }
+      },
       "SupplierOfferImportMatchedPreview": {
         "required": [
           "rowNumber",
@@ -38386,6 +39463,14 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "isDisabled": {
+            "type": "boolean",
+            "default": false
+          },
+          "isStale": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -38847,6 +39932,73 @@
           }
         }
       },
+      "SupplierShopSettingsDto": {
+        "required": [
+          "partnerId",
+          "partnerTitle",
+          "shopEnabled",
+          "minStockQuantity",
+          "freshnessDays",
+          "defaultLeadTimeDays",
+          "activeOffersCount",
+          "staleOffersCount",
+          "lastOfferUpdatedAt",
+          "updatedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "partnerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "partnerTitle": {
+            "type": "string"
+          },
+          "shopEnabled": {
+            "type": "boolean"
+          },
+          "minStockQuantity": {
+            "type": "number",
+            "format": "double"
+          },
+          "freshnessDays": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "defaultLeadTimeDays": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "activeOffersCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "staleOffersCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lastOfferUpdatedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
       "SyncError": {
         "required": [
           "item",
@@ -39075,6 +40227,23 @@
           },
           "closedBy": {
             "type": "string"
+          }
+        }
+      },
+      "TouchSupplierOffersResult": {
+        "required": [
+          "touchedCount",
+          "updatedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "touchedCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -39534,6 +40703,12 @@
                 "$ref": "#/components/schemas/ProductStorefrontSnapshot"
               }
             ]
+          },
+          "availabilityMode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -39886,6 +41061,12 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "isDisabled": {
+            "type": [
+              "null",
+              "boolean"
             ]
           }
         }

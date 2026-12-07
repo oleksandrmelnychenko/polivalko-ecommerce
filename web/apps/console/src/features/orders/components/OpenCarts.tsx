@@ -54,17 +54,25 @@ export function OpenCartsList({ onNavigate }: { onNavigate?: () => void }) {
                         </Link>
                       </Text>
                     )}
-                    {cart.items.map(line => (
-                      <Group key={line.productId} justify="space-between" className="orders-cart-product">
-                        <Stack gap={0}>
-                          <Text size="sm" fw={500}>
-                            <Link to={`/catalog/products/${line.productId}`} onClick={onNavigate}>{line.name}</Link>
-                          </Text>
-                          <Text size="xs" c="dimmed">{line.sku || line.productId} · Доступно {line.availableQuantity} шт.</Text>
-                        </Stack>
-                        <Text size="sm">{line.quantity} шт. × {formatMoney(line.unitPrice)}</Text>
-                      </Group>
-                    ))}
+                    {cart.items.map(line => {
+                      const ext = line as typeof line & { inStock?: boolean; deliveryNote?: string | null }
+                      const stockLabel = ext.inStock === false
+                        ? 'Немає в наявності'
+                        : ext.deliveryNote
+                          ? `В наявності (${ext.deliveryNote})`
+                          : 'В наявності'
+                      return (
+                        <Group key={line.productId} justify="space-between" className="orders-cart-product">
+                          <Stack gap={0}>
+                            <Text size="sm" fw={500}>
+                              <Link to={`/catalog/products/${line.productId}`} onClick={onNavigate}>{line.name}</Link>
+                            </Text>
+                            <Text size="xs" c="dimmed">{line.sku || line.productId} · {stockLabel}</Text>
+                          </Stack>
+                          <Text size="sm">{line.quantity} шт. × {formatMoney(line.unitPrice)}</Text>
+                        </Group>
+                      )
+                    })}
                   </Stack>
                 </Accordion.Panel>
               </Accordion.Item>

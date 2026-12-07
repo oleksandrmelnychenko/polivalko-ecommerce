@@ -28,13 +28,17 @@ internal static class QuoteCheckout
         }
 
         var (lines, subtotal) = await calculator.PriceAsync(request.Items!, ct);
+        var supplierSettings = await calculator.GetSupplierAvailabilitySettingsAsync(ct);
+        var fresh = await freshness.IsFreshAsync(ct);
+        var requiresConfirmation = !fresh || CheckoutCalculator.RequiresConfirmationForShortage(lines, supplierSettings);
         var bankTransferReady = BankTransferSettingsStore.IsReady(await BankTransferSettingsStore.LoadAsync(db, ct));
         return TypedResults.Ok(new QuoteDto(
             lines.Select(CheckoutCalculator.ToDto).ToList(),
             MoneyDto.Hryvnia(subtotal),
             MoneyDto.Hryvnia(subtotal),
-            "Доставку оплачуєте за тарифами перевізника",
             CheckoutCalculator.DeliveryOptions(await cards.GetOptionsAsync(ct), await delivery.GetAsync(ct), bankTransferReady),
-            await freshness.IsFreshAsync(ct)));
+            fresh,
+            requiresConfirmation,
+            "Доставку оплачуєте за тарифами перевізника"));
     }
 }

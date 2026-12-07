@@ -1,6 +1,7 @@
 import { formatDateTime, formatMoney } from '@polivalko/shared/lib/format'
 import { CopyText } from '@/shared/ui/CopyText'
 import { OrderStatusChip, PaymentStatusChip } from '@/shared/ui/StatusChip'
+import { TableChip } from '@/shared/ui/TableChip'
 import type { ConsoleOrder } from '../api/orderDetailApi'
 
 export function OrderHero({ order, printedAt }: { order: ConsoleOrder; printedAt: string }) {
@@ -21,6 +22,13 @@ export function OrderHero({ order, printedAt }: { order: ConsoleOrder; printedAt
           <div className="order-hero-chips">
             <OrderStatusChip size="lg" status={order.status} />
             <PaymentStatusChip size="lg" status={order.paymentStatus} />
+            {order.hasShortage && (
+              <TableChip
+                size="lg"
+                tone="warning"
+                value={order.shortageQuantity && order.shortageQuantity > 0 ? `Потрібен дозабір · ${order.shortageQuantity} шт.` : 'Потрібен дозабір'}
+              />
+            )}
           </div>
           <span className="order-hero-created">створено {formatDateTime(order.createdAt)}</span>
         </div>

@@ -63,6 +63,10 @@ internal sealed class HttpNavkoloClient(HttpClient http, IOptions<NavkoloOptions
 
     public async Task CancelOrderAsync(Guid orderId, string? reference, CancellationToken ct)
     {
+        if (reference is not null && reference.StartsWith("NK-", StringComparison.Ordinal))
+        {
+            return;
+        }
         if (reference is not null && (!Guid.TryParse(reference, out var parsed) || parsed != orderId))
             throw new NavkoloUnavailableException("Ідентифікатор Навколо не відповідає замовленню. Потрібна перевірка обліку.");
         var status = (await GetStatusesAsync(ct)).SingleOrDefault(s => s.Id == _options.CancellationStatusId)

@@ -6,7 +6,11 @@ namespace PoliValko.Catalog.Features.Storefront;
 
 internal static class ProductFacetBuilder
 {
-    public static async Task<ProductFacets> BuildFacetsAsync(IQueryable<Product> scope, IReadOnlyList<string> filterNames, CancellationToken ct)
+    public static async Task<ProductFacets> BuildFacetsAsync(
+        IQueryable<Product> scope,
+        IReadOnlyList<string> filterNames,
+        CancellationToken ct,
+        Guid[]? supplierEligibleIds = null)
     {
         var attributeRows = filterNames.Count == 0
             ? []
@@ -27,7 +31,7 @@ internal static class ProductFacetBuilder
             .ToList();
 
         // Use the same grouping as the product list. The uncorrelated count is evaluated in the brand query.
-        var availableCards = scope.Where(ProductListing.Purchasable)
+        var availableCards = scope.Where(ProductListing.PurchasableFor(supplierEligibleIds ?? []))
             .Select(p => new
             {
                 Pack = p.VariantLabel != null ? p.VariantGroup : null,

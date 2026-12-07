@@ -3,12 +3,15 @@ import { Alert, Button, Checkbox, Group, Select, Stack, Table, Text, TextInput }
 import { useContext, useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { components } from '@polivalko/shared/api/schema'
-import { IconBuildingStore, IconHistory, IconLink, IconLinkOff, IconPackage } from '@tabler/icons-react'
+import { IconBuildingStore, IconHistory, IconLink, IconLinkOff, IconPackage, IconTruckDelivery } from '@tabler/icons-react'
+import { usePermissions } from '@/features/auth'
+import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { notifySuccess } from '@/shared/ui/notify'
 import { PageState } from '@/shared/ui/PageState'
+import { SupplierAvailabilitySettingsPanel } from '@/shared/ui/SupplierAvailabilitySettingsPanel'
 import { problemMessage } from '@/shared/api/problem'
 import { Grid } from './RegisterTable'
 import { remove, save, stockOperationNames, useRegister, type Page, type Ref } from './api'
@@ -593,6 +596,28 @@ export function InitializeFromCatalogModal({
         )}
         {error && <Alert color="red" role="alert">{error}</Alert>}
       </Stack>
+    </AppEditorModal>
+  )
+}
+
+export function SupplierAvailabilityModal({ close }: { close: () => void }) {
+  const { can } = usePermissions()
+  const canSave = can(PermissionKeys.Settings.ManageShop) || can(PermissionKeys.Catalog.EditProducts)
+  const [opened, setOpened] = useState(true)
+  return (
+    <AppEditorModal
+      opened={opened}
+      className="ledger-editor warehouse-modal"
+      onExitTransitionEnd={close}
+      onClose={() => setOpened(false)}
+      title={<MetricLabel icon={IconTruckDelivery}>Наявність від постачальників на сайті</MetricLabel>}
+      footer={
+        <Group gap="xs">
+          <Button variant="default" onClick={() => setOpened(false)}>Закрити</Button>
+        </Group>
+      }
+    >
+      <SupplierAvailabilitySettingsPanel canSave={canSave} />
     </AppEditorModal>
   )
 }

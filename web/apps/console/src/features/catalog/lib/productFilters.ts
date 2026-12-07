@@ -1,8 +1,8 @@
 import { cleanProductName } from '@/shared/lib/cleanProductName'
 import { DEFAULT_PAGE_SIZE, normalizePageSize } from '@/shared/ui/paginator/pageSize'
-import type { ProductFill, ProductsQuery } from '../api/catalogApi'
+import { PRODUCT_AVAILABILITY_MODE_OPTIONS, type ProductAvailabilityMode, type ProductFill, type ProductsQuery } from '../api/catalogApi'
 
-export const FILTER_KEYS = ['q', 'categoryId', 'stock', 'visible', 'brand', 'labelId', 'fill', 'newDays', 'hiddenWithStock', 'archived'] as const
+export const FILTER_KEYS = ['q', 'categoryId', 'stock', 'visible', 'availabilityMode', 'brand', 'labelId', 'fill', 'newDays', 'hiddenWithStock', 'archived'] as const
 
 export type FilterKey = (typeof FILTER_KEYS)[number]
 export type ParamKey = FilterKey | 'page' | 'pageSize'
@@ -38,6 +38,7 @@ export const FILL_OPTIONS: { value: ProductFill; label: string }[] = [
 
 const STOCKS = STOCK_OPTIONS.map((option) => option.value)
 const VISIBLE = VISIBLE_OPTIONS.map((option) => option.value)
+const AVAILABILITY_MODES: string[] = PRODUCT_AVAILABILITY_MODE_OPTIONS.map((option) => option.value)
 const FILLS: string[] = FILL_OPTIONS.map((option) => option.value)
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MAX_NEW_DAYS = 3650
@@ -54,6 +55,7 @@ export function readProductsState(params: URLSearchParams): ProductsState {
     categoryId: GUID.test(value('categoryId')) ? value('categoryId') : '',
     stock: STOCKS.includes(value('stock')) ? value('stock') : '',
     visible: VISIBLE.includes(value('visible')) ? value('visible') : '',
+    availabilityMode: AVAILABILITY_MODES.includes(value('availabilityMode')) ? value('availabilityMode') : '',
     brand: value('brand').slice(0, 200),
     labelId: GUID.test(value('labelId')) ? value('labelId') : '',
     fill: FILLS.includes(value('fill')) ? value('fill') : '',
@@ -70,7 +72,7 @@ export function hasActiveFilters(state: ProductsState): boolean {
 }
 
 export function activeFilterCount(state: ProductsState): number {
-  return [state.categoryId, state.brand, state.labelId, state.fill, state.stock, state.visible].filter(Boolean).length
+  return [state.categoryId, state.brand, state.labelId, state.fill, state.stock, state.visible, state.availabilityMode].filter(Boolean).length
 }
 
 export function activeTab(state: ProductsState): ProductsTab {
@@ -95,6 +97,7 @@ export function toProductsQuery(state: ProductsState): ProductsQuery {
     q: state.q || undefined,
     categoryId: state.categoryId || undefined,
     visible: state.visible === '' ? undefined : state.visible === 'true',
+    availabilityMode: (state.availabilityMode || undefined) as ProductAvailabilityMode | undefined,
     stock: state.stock || undefined,
     brand: state.brand || undefined,
     labelId: state.labelId || undefined,

@@ -230,7 +230,7 @@ public sealed class ConsoleReportsApiTests(ApiFactory api)
 
         // Top products include both sold items
         afterAll.TopProducts.ShouldContain(p => p.ProductId == productA.Id);
-        afterAll.TopProducts.ShouldContain(p => p.ProductId == productB.Id);
+        afterPos.TopProducts.ShouldContain(p => p.ProductId == productB.Id);
     }
 
     [Fact]

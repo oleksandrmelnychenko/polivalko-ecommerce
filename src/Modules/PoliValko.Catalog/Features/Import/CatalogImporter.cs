@@ -118,10 +118,13 @@ internal sealed class CatalogImporter(
             await CatalogDictionarySync.SyncBrandsAsync(db, ct);
         }
 
-        if (transaction is not null) await transaction.CommitAsync(ct);
-        if (created + updated > 0)
+        if (transaction is not null)
         {
-            await storefront.InvalidateAsync([StorefrontTags.Catalog, StorefrontTags.Products, StorefrontTags.Collections], ct);
+            await transaction.CommitAsync(ct);
+            if (created + updated > 0)
+            {
+                await storefront.InvalidateAsync([StorefrontTags.Catalog, StorefrontTags.Products, StorefrontTags.Collections], ct);
+            }
         }
 
         return new CatalogImportResult(created, updated, unchanged, errors);
@@ -164,7 +167,7 @@ internal sealed class CatalogImporter(
                 continue;
             }
 
-            var changed = ProductFieldWriter.SetPrice(product, record.Price, record.OldPrice, now) | ProductFieldWriter.SetStock(product, record.Stock, now);
+            var changed = ProductFieldWriter.SetPrice(product, record.Price, record.OldPrice, now, skipWarehouseManaged: true) | ProductFieldWriter.SetStock(product, record.Stock, now);
             if (changed)
             {
                 updated++;
@@ -176,20 +179,22 @@ internal sealed class CatalogImporter(
         }
 
         await db.SaveChangesAsync(ct);
-        if (transaction is not null) await transaction.CommitAsync(ct);
-        if (updated > 0)
+        if (transaction is not null)
         {
-            await storefront.InvalidateAsync([StorefrontTags.Products, StorefrontTags.Collections], ct);
+            await transaction.CommitAsync(ct);
+            if (updated > 0)
+            {
+                await storefront.InvalidateAsync([StorefrontTags.Products, StorefrontTags.Collections], ct);
+            }
         }
 
         return new CatalogImportResult(0, updated, unchanged, errors);
     }
 
-    public async Task DisableMissingAsync(IReadOnlyCollection<string> ids, CancellationToken ct)
-    {
-        await db.Set<Product>().Where(p => !p.NavkoloId.StartsWith("local:") && !ids.Contains(p.NavkoloId) && p.IsVisible)
+    public Task<int> DisableMissingAsync(IReadOnlyCollection<string> ids, CancellationToken ct) =>
+        db.Set<Product>()
+            .Where(p => !p.NavkoloId.StartsWith("local:") && !p.NavkoloId.StartsWith("dntrade-code:") && !ids.Contains(p.NavkoloId) && p.IsVisible)
             .ExecuteUpdateAsync(s => s.SetProperty(p => p.IsVisible, false), ct);
-    }
 
     private Product Create(NavkoloProductRecord record, Guid categoryId, string slug, bool visible, DateTimeOffset now)
     {
@@ -225,7 +230,7 @@ internal sealed class CatalogImporter(
         changed |= ProductFieldWriter.Set(product.NavkoloGroupRef, record.GroupRef, v => product.NavkoloGroupRef = v);
         changed |= ProductFieldWriter.Set(product.VariantGroup, ProductFieldWriter.Clip(record.VariantGroup, 100), v => product.VariantGroup = v);
         changed |= ProductFieldWriter.Set(product.VariantLabel, ProductFieldWriter.Clip(record.VariantLabel, 100), v => product.VariantLabel = v);
-        changed |= ProductFieldWriter.SetPrice(product, record.Price!.Value, record.OldPrice, now);
+        changed |= ProductFieldWriter.SetPrice(product, record.Price!.Value, record.OldPrice, now, skipWarehouseManaged: true);
         changed |= ProductFieldWriter.SetStock(product, record.Stock ?? 0, now);
 
         if (hidden && product.IsVisible)

@@ -1,6 +1,7 @@
 import type { components, paths } from '@polivalko/shared/api/schema'
-import { api } from '@/shared/api/client'
+import { api, apiFetch } from '@/shared/api/client'
 import type { CsrfHeaders } from '@/shared/api/csrf'
+import type { ApiResult } from '@/shared/api/useApiQuery'
 import { postForm } from './request'
 
 export type { UploadResult } from './request'
@@ -11,26 +12,33 @@ export type ProductLabelRef = S['ConsoleProductLabelDto']
 
 export type ProductFill = 'missing-photo' | 'missing-description' | 'short-description' | 'missing-attributes' | 'missing-brand' | 'any-missing'
 
-type CatalogWarehouseStockMeta = {
-  reservedQuantity?: number
-  availableQuantity?: number
-  warehouseOrgId?: string | null
-  warehouseStoreId?: string | null
-  warehouseStoreTitle?: string | null
-  oldPrice?: S['MoneyDto'] | null
-  priceUpdatedAt?: string | null
-  lastPurchasePrice?: S['MoneyDto'] | null
-  lastPurchaseDay?: string | null
+export type ProductAvailabilityMode = 'auto' | 'warehouse_only' | 'force_in_stock' | 'force_out_of_stock'
+
+export const PRODUCT_AVAILABILITY_MODE_OPTIONS: { value: ProductAvailabilityMode; label: string }[] = [
+  { value: 'auto', label: 'Авто (наш склад + постачальники)' },
+  { value: 'warehouse_only', label: 'Тільки власний склад' },
+  { value: 'force_in_stock', label: 'Примусово в наявності' },
+  { value: 'force_out_of_stock', label: 'Тимчасово немає в наявності' },
+]
+
+export function normalizeProductAvailabilityMode(value?: string | null): ProductAvailabilityMode {
+  return value === 'warehouse_only' || value === 'force_in_stock' || value === 'force_out_of_stock'
+    ? value
+    : 'auto'
 }
 
 export type ProductsQuery = NonNullable<paths['/api/v1/console/catalog/products']['get']['parameters']['query']> & {
   price?: 'zero' | 'sale' | 'below_cost'
+  availabilityMode?: ProductAvailabilityMode
 }
-export type ProductRow = S['ConsoleProductListItemDto'] & CatalogWarehouseStockMeta
-export type Product = S['ConsoleProductDto'] & CatalogWarehouseStockMeta
+export type ProductRow = S['ConsoleProductListItemDto']
+export type Product = S['ConsoleProductDto']
 export type ProductImage = S['ConsoleProductImageDto']
 export type ProductAttribute = S['ProductAttributeDto']
-export type UpdateProductRequest = S['UpdateProductRequest']
+export type UpdateProductRequest = Omit<S['UpdateProductRequest'], 'expectedStorefront'> & {
+  availabilityMode?: ProductAvailabilityMode | null
+  expectedStorefront?: (S['ProductStorefrontSnapshot'] & { availabilityMode?: ProductAvailabilityMode | null }) | null
+}
 export type ConsoleCategory = S['ConsoleCategoryDto']
 export type SaveCategoryRequest = S['SaveCategoryRequest']
 export type ConsoleCollection = S['ConsoleCollectionDto']
@@ -39,7 +47,9 @@ export type ImportRun = S['ImportRunDto']
 export type AttributeName = S['AttributeNameDto']
 
 export type ProductCounts = S['ConsoleProductCountsDto']
-export type BulkProductsRequest = S['BulkUpdateProductsRequest']
+export type BulkProductsRequest = S['BulkUpdateProductsRequest'] & {
+  availabilityMode?: ProductAvailabilityMode | null
+}
 
 export function getProducts(query: ProductsQuery) {
   return api.GET('/api/v1/console/catalog/products', { params: { query } })
@@ -65,6 +75,36 @@ export function setProductsVisibility(headers: CsrfHeaders, body: S['SetProducts
   return api.POST('/api/v1/console/catalog/products/visibility', { headers, body })
 }
 
+export async function setProductAvailabilityMode(
+  headers: CsrfHeaders,
+  id: string,
+  availabilityMode: ProductAvailabilityMode,
+): Promise<ApiResult<Product>> {
+  const response = await apiFetch(`/api/v1/console/catalog/products/${encodeURIComponent(id)}/availability-mode`, {
+    method: 'PUT',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ availabilityMode }),
+  })
+  return response.ok
+    ? { response, data: (await response.json()) as Product }
+    : { response, error: await response.json().catch(() => undefined) }
+}
+
+export async function setProductsAvailabilityMode(
+  headers: CsrfHeaders,
+  productIds: string[],
+  availabilityMode: ProductAvailabilityMode,
+): Promise<ApiResult<{ updated: number }>> {
+  const response = await apiFetch('/api/v1/console/catalog/products/availability-mode', {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ productIds, availabilityMode }),
+  })
+  return response.ok
+    ? { response, data: (await response.json()) as { updated: number } }
+    : { response, error: await response.json().catch(() => undefined) }
+}
+
 export function getProduct(id: string, cache?: RequestCache) {
   return api.GET('/api/v1/console/catalog/products/{id}', { params: { path: { id } }, cache })
 }
@@ -82,7 +122,11 @@ export function adjustProductStock(headers: CsrfHeaders, change: S['AdjustUpstre
 }
 
 export function updateProduct(headers: CsrfHeaders, id: string, body: UpdateProductRequest) {
-  return api.PUT('/api/v1/console/catalog/products/{id}', { params: { path: { id } }, headers, body })
+  return api.PUT('/api/v1/console/catalog/products/{id}', {
+    params: { path: { id } },
+    headers,
+    body: body as S['UpdateProductRequest'],
+  })
 }
 
 export function reorderImages(headers: CsrfHeaders, id: string, images: S['ProductImageOrderItem'][]) {

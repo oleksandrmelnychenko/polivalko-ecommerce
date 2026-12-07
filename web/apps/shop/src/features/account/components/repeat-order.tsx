@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useCart } from "@/features/cart";
 import { withActiveSession } from "@/features/customer";
+import { MAX_QUANTITY } from "@/shared/lib/quantity";
 import type { Order } from "@polivalko/shared/api/types";
 import { postQuote } from "../api/client";
 import { offline, type Status } from "../lib/form-status";
@@ -32,11 +33,11 @@ export function RepeatOrder({ owner, order }: { owner: string; order: Order }) {
         let added = 0;
         for (const line of data.items) {
           const name = order.items.find((i) => i.productId === line.productId)?.name ?? line.name;
-          if (line.issue === "unavailable" || line.availableQuantity <= 0) {
+          if (line.issue === "unavailable" || !line.inStock) {
             missing.push(name);
             continue;
           }
-          const quantity = repeatQuantity(line.quantity, line.availableQuantity, quantities.get(line.productId) ?? 0);
+          const quantity = repeatQuantity(line.quantity, MAX_QUANTITY, quantities.get(line.productId) ?? 0);
           if (quantity === 0) {
             inCart.push(name);
             continue;

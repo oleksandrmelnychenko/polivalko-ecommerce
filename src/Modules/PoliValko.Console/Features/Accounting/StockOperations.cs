@@ -417,6 +417,7 @@ internal static class StockOperations
         // A confirmed count also establishes a new observation when the physical quantity matches the book.
         if (row.Kind == "recount") await AdvanceRecountRevision(db, row.OrgId, row.StoreId, ids, ct);
         var linkedToShop = 0;
+        var allocatedShortage = 0;
         if (confirmation.LinkUnlinkedToShop && row.Kind == "income")
         {
             linkedToShop = await StockPosting.LinkUnlinkedAsync(db, row.OrgId, row.StoreId, ids, ct);
@@ -430,6 +431,14 @@ internal static class StockOperations
             if (!targetApplied) return Conflict(StockPosting.ShopConflict);
             synced += targetSynced;
         }
+        if (row.Kind == "income")
+        {
+            var positiveIds = changed.Where(m => m.Line.Change > 0).Select(m => m.Line.ProductId).Distinct().ToArray();
+            if (positiveIds.Length > 0)
+            {
+                allocatedShortage = await CrossdockWorkflow.AllocateIncomingStockAsync(db, reservations, id, positiveIds, ct);
+            }
+        }
         if (synced > 0) outbox.Enqueue(new StockAvailabilityChanged());
         var posted = JsonSerializer.Serialize(moves.Select(m => m.Line), Json);
         await db.Database.ExecuteSqlAsync($"""
@@ -438,7 +447,7 @@ internal static class StockOperations
                 WHERE id={id}
             """, ct);
         audit.Record("accounting.stock_operation_posted", "AccountingDocument", id.ToString(),
-            new { row.Kind, row.StoreId, row.TargetStoreId, Lines = changed.Count, linkedToShop });
+            new { row.Kind, row.StoreId, row.TargetStoreId, Lines = changed.Count, linkedToShop, allocatedShortage });
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return Results.Ok(id);

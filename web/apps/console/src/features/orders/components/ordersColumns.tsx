@@ -1,3 +1,4 @@
+import { Group } from '@mantine/core'
 import { Link } from 'react-router-dom'
 import { IconShoppingBag } from '@tabler/icons-react'
 import { formatDateTime } from '@polivalko/shared/lib/format'
@@ -6,6 +7,7 @@ import { CopyText } from '@/shared/ui/CopyText'
 import type { DataTableColumn } from '@/shared/ui/data-table/types'
 import { Money, NumberValue } from '@/shared/ui/Money'
 import { OrderStatusChip, PaymentStatusChip } from '@/shared/ui/StatusChip'
+import { TableChip } from '@/shared/ui/TableChip'
 import type { OrderRow } from '../api/ordersApi'
 import { orderHref, SORT_COLUMN } from '../lib/orderFilters'
 
@@ -56,7 +58,21 @@ export const ordersColumns: DataTableColumn<OrderRow>[] = [
       </div>
     ),
   },
-  { id: 'status', header: 'Статус', cell: (row) => <OrderStatusChip status={row.status} /> },
+  {
+    id: 'status',
+    header: 'Статус',
+    cell: (row) => (
+      <Group gap={4} wrap="wrap">
+        <OrderStatusChip status={row.status} />
+        {row.hasShortage && (
+          <TableChip
+            tone="warning"
+            value={row.shortageQuantity && row.shortageQuantity > 0 ? `Дозабір · ${row.shortageQuantity}` : 'Дозабір'}
+          />
+        )}
+      </Group>
+    ),
+  },
   { id: 'paymentStatus', header: 'Оплата', cell: (row) => <PaymentStatusChip status={row.paymentStatus} /> },
   {
     id: 'delivery',

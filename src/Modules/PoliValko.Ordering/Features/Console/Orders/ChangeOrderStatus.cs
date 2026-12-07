@@ -48,7 +48,7 @@ internal static class ChangeOrderStatus
         }
 
         var allowed = OrderTransitions.Allowed(order);
-        if (!allowed.Contains(target))
+        if (!OrderTransitions.IsAllowed(order, target))
         {
             var detail = target == OrderStatus.Cancelled && !OrderTransitions.CanCancel(order)
                 ? "Замовлення оплачене онлайн: спочатку оформіть повне повернення коштів."
@@ -58,9 +58,33 @@ internal static class ChangeOrderStatus
             return Problems.Create(StatusCodes.Status409Conflict, "ordering.invalid_transition", "Такий перехід статусу недоступний", detail);
         }
 
+        if (target is OrderStatus.Shipped or OrderStatus.ReadyForPickup or OrderStatus.Completed
+            && await reservations.HasUnfulfilledShortageAsync(order.Id, ct))
+        {
+            return Problems.Create(
+                StatusCodes.Status409Conflict,
+                "ordering.shortage_unfulfilled",
+                "Непокритий дефіцит під дозабір",
+                "Замовлення має непокритий дефіцит товарів під дозабір. Спершу оприбуткуйте поставку на склад і закрийте дефіцит.");
+        }
+
         var from = order.Status;
         var reason = string.IsNullOrWhiteSpace(request.Reason) ? null : request.Reason.Trim();
-        order.ChangeStatus(target, time.GetUtcNow(), user.StaffName(), reason);
+        var now = time.GetUtcNow();
+        var staff = user.StaffName();
+        if (from == OrderStatus.AwaitingConfirmation
+            && target == OrderStatus.Confirmed
+            && order.PaymentMethod is PaymentMethod.Card or PaymentMethod.BankTransfer
+            && order.PaymentStatus is PaymentStatus.Pending or PaymentStatus.Failed)
+        {
+            order.ChangeStatus(OrderStatus.Confirmed, now, staff, reason);
+            target = OrderStatus.AwaitingPayment;
+            order.ChangeStatus(OrderStatus.AwaitingPayment, now.AddTicks(1), staff, "Відкрито оплату після підтвердження замовлення");
+        }
+        else
+        {
+            order.ChangeStatus(target, now, staff, reason);
+        }
 
         if (target == OrderStatus.Completed && (order.PaymentMethod is not (PaymentMethod.Card or PaymentMethod.BankTransfer) || order.PaymentStatus is PaymentStatus.Succeeded or PaymentStatus.PartiallyRefunded))
         {
@@ -110,6 +134,6 @@ internal static class ChangeOrderStatus
             return Problems.Create(StatusCodes.Status409Conflict, "ordering.concurrent_update", "Замовлення щойно змінилося", "Оновіть картку замовлення.");
         }
 
-        return TypedResults.Ok(await ConsoleOrderMapping.ToDtoAsync(db, order, ct));
+        return TypedResults.Ok(await ConsoleOrderMapping.ToDtoAsync(db, order, reservations, ct));
     }
 }

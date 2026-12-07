@@ -1,4 +1,4 @@
-.stepper { border-radius: var(--radius-pill); display: inline-grid; grid-template-columns: 44px 44px 44px; overflow: hidden; border: 1px solid var(--color-control); background: #fff; }
+.stepper { border-radius: var(--radius-pill); display: inline-grid; grid-template-columns: 44px minmax(44px, 52px) 44px; overflow: hidden; border: 1px solid var(--color-control); background: #fff; }
 .stepper button { min-height: 46px; border: 0; background: #fff; color: var(--color-ink); cursor: pointer; font-size: var(--text-lg); transition: background-color var(--dur-micro) var(--ease-out); }
 .stepper button:hover { background: var(--color-paper-2); }
 .stepper button:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
@@ -9,5 +9,5 @@
 .quantity-feedback { display: grid; gap: 4px; justify-items: start; }
 .quantity-feedback small { color: var(--color-error); font-size: .8125rem; }
 .stepper input::-webkit-inner-spin-button { -webkit-appearance: none; }
-.stepper--small { grid-template-columns: 34px 38px 34px; }
+.stepper--small { grid-template-columns: 34px minmax(38px, 46px) 34px; }
 .stepper--small button, .stepper--small input { min-height: 34px; font-size: var(--text-md); }

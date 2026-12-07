@@ -14,7 +14,21 @@ public sealed record ConsoleOrderListItemDto(
     OrderStatus Status,
     PaymentStatus PaymentStatus,
     string DeliveryMethod,
-    int ItemsCount);
+    int ItemsCount,
+    bool HasShortage = false,
+    int ShortageQuantity = 0);
+
+public sealed record ConsoleOrderItemDto(
+    Guid ProductId,
+    string Slug,
+    string Sku,
+    string Name,
+    string? ImageUrl,
+    MoneyDto UnitPrice,
+    int Quantity,
+    MoneyDto LineTotal,
+    int ReservedQuantity = 0,
+    int ShortageQuantity = 0);
 
 public sealed record ConsoleOrderHistoryDto(OrderStatus? From, OrderStatus To, DateTimeOffset At, string By, string? Reason);
 
@@ -48,7 +62,7 @@ public sealed record ConsoleOrderDto(
     string Phone,
     string? Email,
     string? Comment,
-    IReadOnlyList<OrderItemDto> Items,
+    IReadOnlyList<ConsoleOrderItemDto> Items,
     MoneyDto Subtotal,
     MoneyDto Total,
     IReadOnlyList<ConsoleOrderHistoryDto> History,
@@ -72,7 +86,9 @@ public sealed record ConsoleOrderDto(
     string? RecipientPhone = null,
     bool NoCallback = false,
     bool CanEditItems = false,
-    MoneyDto? RefundLimit = null);
+    MoneyDto? RefundLimit = null,
+    bool HasShortage = false,
+    int ShortageQuantity = 0);
 
 public sealed record ChangeOrderStatusRequest(OrderStatus? Status, string? Reason, bool ReturnToStock = true);
 
@@ -92,14 +108,16 @@ public sealed record ConsoleOrderQuery(
     [FromQuery(Name = "to")] DateOnly? To,
     [FromQuery(Name = "sort")] string? Sort,
     [FromQuery(Name = "page")] int? Page,
-    [FromQuery(Name = "pageSize")] int? PageSize);
+    [FromQuery(Name = "pageSize")] int? PageSize,
+    [FromQuery(Name = "shortage")] bool? Shortage = null);
 
 public sealed record ConsoleOrderCountsQuery(
     [FromQuery(Name = "q")] string? Q,
     [FromQuery(Name = "paymentStatus")] string? PaymentStatus,
     [FromQuery(Name = "delivery")] string? Delivery,
     [FromQuery(Name = "from")] DateOnly? From,
-    [FromQuery(Name = "to")] DateOnly? To);
+    [FromQuery(Name = "to")] DateOnly? To,
+    [FromQuery(Name = "shortage")] bool? Shortage = null);
 
 public sealed record ConsoleOrderExportQuery(
     [FromQuery(Name = "q")] string? Q,
@@ -108,6 +126,7 @@ public sealed record ConsoleOrderExportQuery(
     [FromQuery(Name = "delivery")] string? Delivery,
     [FromQuery(Name = "from")] DateOnly? From,
     [FromQuery(Name = "to")] DateOnly? To,
-    [FromQuery(Name = "sort")] string? Sort);
+    [FromQuery(Name = "sort")] string? Sort,
+    [FromQuery(Name = "shortage")] bool? Shortage = null);
 
 public sealed record ConsoleOrderCountsDto(int All, IReadOnlyList<OrderStatusCountDto> ByStatus);

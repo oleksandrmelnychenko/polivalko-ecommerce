@@ -40,7 +40,7 @@ export function ProductTile({ product, priority }: { product: ProductListItem; p
       <div className="tile__body">
         <div className="tile__info-row">
           {product.sku && <span className="tile__sku" translate="no"><span className="visually-hidden">Артикул </span>{product.sku}</span>}
-          <LiveAvailability productId={product.id} inStock={product.inStock} className="tile__availability" />
+          <LiveAvailability productId={product.id} packIds={product.packIds} inStock={product.inStock} deliveryNote={product.deliveryNote} className="tile__availability" />
         </div>
         <p className="tile__name">
           <Link href={href}>{product.name}</Link>

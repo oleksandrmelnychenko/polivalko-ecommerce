@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using PoliValko.Catalog.Contracts;
 using PoliValko.Catalog.Domain;
+using PoliValko.Catalog.Features.Pricing;
 using PoliValko.Catalog.Persistence;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Settings;
@@ -36,6 +37,8 @@ internal static class GetProduct
                 p.Price.Amount,
                 p.Price.OldAmount,
                 Quantity = (p.Stock.Quantity - p.Stock.ReservedQuantity),
+                p.Stock.AvailabilityMode,
+                p.IsVisible,
                 p.VariantGroup,
                 p.SeoTitle,
                 p.SeoDescription,
@@ -51,18 +54,66 @@ internal static class GetProduct
             return Problems.NotFound("catalog.product_not_found", "Товар не знайдено", $"Товару '{slug}' немає або він прихований.");
         }
 
-        var variants = row.VariantGroup is null
+        var variantRows = row.VariantGroup is null
             ? []
-            : (await visibleProducts
+            : await visibleProducts
                 .AsNoTracking()
                 .Where(p => p.VariantGroup == row.VariantGroup && p.IsVisible && p.VariantLabel != null)
-                .Select(p => new { p.Id, p.Slug, Label = p.VariantLabel!, Quantity = (p.Stock.Quantity - p.Stock.ReservedQuantity), p.Price.Amount })
-                .ToListAsync(ct))
-                .OrderBy(v => v.Label, CategoryQueries.NaturalOrder)
-                .Select(v => new ProductVariantDto(v.Slug, v.Label, ProductListing.IsPurchasable(v.Quantity, v.Amount), v.Id == row.Id))
-                .ToList();
+                .Select(p => new
+                {
+                    p.Id,
+                    p.Slug,
+                    Label = p.VariantLabel!,
+                    Quantity = (p.Stock.Quantity - p.Stock.ReservedQuantity),
+                    p.Stock.AvailabilityMode,
+                    p.IsVisible,
+                    p.Price.Amount,
+                })
+                .ToListAsync(ct);
 
-        var labels = await ProductLabelSet.LoadAsync(db, [row.Id], time.GetUtcNow(), ct);
+        var now = time.GetUtcNow();
+        var supplierSettings = await SupplierAvailability.LoadSettingsAsync(settings, ct);
+        var checkIds = variantRows
+            .Where(v => SupplierAvailability.NeedsStorefrontSupplierSummary(v.Amount, v.IsVisible, v.Quantity, v.AvailabilityMode))
+            .Select(v => v.Id);
+        if (SupplierAvailability.NeedsStorefrontSupplierSummary(row.Amount, row.IsVisible, row.Quantity, row.AvailabilityMode))
+        {
+            checkIds = checkIds.Append(row.Id);
+        }
+        var summaries = await SupplierAvailability.LoadProductSummariesAsync(db, checkIds.Distinct().ToArray(), supplierSettings, now, ct);
+
+        summaries.TryGetValue(row.Id, out var rowSummary);
+        var mainAvailability = SupplierAvailability.Evaluate(
+            row.Amount,
+            row.IsVisible,
+            row.Quantity,
+            row.AvailabilityMode,
+            supplierSettings,
+            rowSummary);
+
+        var variants = variantRows
+            .OrderBy(v => v.Label, CategoryQueries.NaturalOrder)
+            .Select(v =>
+            {
+                summaries.TryGetValue(v.Id, out var variantSummary);
+                var variantAvailability = SupplierAvailability.Evaluate(
+                    v.Amount,
+                    v.IsVisible,
+                    v.Quantity,
+                    v.AvailabilityMode,
+                    supplierSettings,
+                    variantSummary);
+                return new ProductVariantDto(
+                    v.Slug,
+                    v.Label,
+                    variantAvailability.InStock,
+                    v.Id == row.Id,
+                    v.Id,
+                    variantAvailability.DeliveryNote);
+            })
+            .ToList();
+
+        var labels = await ProductLabelSet.LoadAsync(db, [row.Id], now, ct);
         var templates = await SeoTemplates.LoadAsync(settings, ct);
         var (seoTitle, seoDescription) = SeoTemplates.Fill(
             templates.Product,
@@ -80,7 +131,7 @@ internal static class GetProduct
             row.DescriptionHtml,
             MoneyDto.Hryvnia(row.Amount),
             ProductListing.OldPrice(row.Amount, row.OldAmount),
-            ProductListing.IsPurchasable(row.Quantity, row.Amount),
+            mainAvailability.InStock,
             row.Category,
             row.Images,
             row.Attributes,
@@ -88,6 +139,7 @@ internal static class GetProduct
             seoTitle,
             seoDescription,
             ProductListing.Badges(labels.For(row.Id, row.Amount, row.OldAmount, row.CreatedAt)),
-            await BrandPages.SlugForAsync(db, visibleProducts, row.Brand, ct)));
+            await BrandPages.SlugForAsync(db, visibleProducts, row.Brand, ct),
+            mainAvailability.DeliveryNote));
     }
 }

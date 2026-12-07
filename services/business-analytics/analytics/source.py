@@ -175,7 +175,10 @@ WHERE r.native_partner_id IS NULL AND r.entity_type IN ('invoice','receipt','cus
 ARCHIVE = ARCHIVE_SQL.replace("DAY_FILTER", "r.day <= %s")
 NATIVE = """
 SELECT id::text, source_account AS account,source_id AS ref,entity_type AS entity,day,kind,status,currency,total,
-       native_org_id::text AS org, ARRAY[native_store_id::text] AS store_ids, number, details->'products' AS products
+       native_org_id::text AS org, ARRAY[native_store_id::text] AS store_ids,
+       coalesce(nullif(parent_ref,''), CASE WHEN details->>'origin'='pos' AND kind='out' THEN nullif(details#>>'{pos,orderId}','') END) AS parent,
+       CASE WHEN details->>'origin'='pos' THEN nullif(details#>>'{pos,orderId}','') END AS pos_order,
+       number, details->'products' AS products
 FROM accounting.documents WHERE native_partner_id IS NOT NULL AND kind IN ('out','customerReturn') AND day <= %s
 """
 WEB = """

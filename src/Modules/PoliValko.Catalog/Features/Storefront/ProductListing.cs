@@ -1,5 +1,7 @@
 using System.Linq.Expressions;
+using PoliValko.Catalog.Contracts;
 using PoliValko.Catalog.Domain;
+using PoliValko.Catalog.Features.Pricing;
 using PoliValko.Catalog.Persistence;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.SharedKernel;
@@ -18,17 +20,35 @@ internal static class ProductListing
         decimal Amount,
         decimal? OldAmount,
         decimal Quantity,
+        string AvailabilityMode,
+        bool IsVisible,
         string? ImageUrl,
         DateTimeOffset CreatedAt);
 
     /// <summary>
-    /// «В наявності» на вітрині: є хоч одна вільна одиниця й задана ціна. Товар із ціною 0 не продається
-    /// (його так само відхиляє CheckoutCalculator), тож купити його не пропонуємо.
+    /// «В наявності» на вітрині з урахуванням режиму товару та активних прайсів постачальників.
     /// </summary>
-    public static readonly Expression<Func<Product, bool>> Purchasable =
-        p => (p.Stock.Quantity - p.Stock.ReservedQuantity) >= 1 && p.Price.Amount > 0;
+    public static Expression<Func<Product, bool>> PurchasableFor(Guid[] supplierEligibleIds) =>
+        p => p.Price.Amount > 0
+             && p.Stock.AvailabilityMode != ProductAvailabilityModes.ForceOutOfStock
+             && (p.Stock.AvailabilityMode == ProductAvailabilityModes.ForceInStock
+                 || (p.Stock.Quantity - p.Stock.ReservedQuantity) >= 1
+                 || (p.Stock.AvailabilityMode == ProductAvailabilityModes.Auto && supplierEligibleIds.Contains(p.Id)));
 
-    public static bool IsPurchasable(decimal quantity, decimal amount) => quantity >= 1 && amount > 0;
+    public static readonly Expression<Func<Product, bool>> Purchasable = PurchasableFor([]);
+
+    public static bool IsPurchasable(decimal quantity, decimal amount, string? availabilityMode = null, bool hasSupplierOffer = false)
+    {
+        if (amount <= 0) return false;
+        var mode = ProductAvailabilityModes.IsValid(availabilityMode) ? availabilityMode! : ProductAvailabilityModes.Auto;
+        return mode switch
+        {
+            ProductAvailabilityModes.ForceOutOfStock => false,
+            ProductAvailabilityModes.WarehouseOnly => quantity >= 1,
+            ProductAvailabilityModes.ForceInStock => true,
+            _ => quantity >= 1 || hasSupplierOffer,
+        };
+    }
 
     public static IQueryable<ListItemRow> ListItems(IQueryable<Product> products) =>
         products.Select(p => new ListItemRow(
@@ -41,6 +61,8 @@ internal static class ProductListing
             p.Price.Amount,
             p.Price.OldAmount,
             (p.Stock.Quantity - p.Stock.ReservedQuantity),
+            p.Stock.AvailabilityMode,
+            p.IsVisible,
             p.Images.OrderBy(i => i.SortOrder).Select(i => i.Url).FirstOrDefault(),
             p.CreatedAt));
 
@@ -53,15 +75,49 @@ internal static class ProductListing
         IQueryable<Product> visibleProducts,
         IReadOnlyList<ListItemRow> rows,
         TimeProvider time,
-        CancellationToken ct)
+        CancellationToken ct,
+        SupplierAvailabilitySettings? supplierSettings = null,
+        IReadOnlyDictionary<Guid, ProductSupplierSummary>? preloadedSummaries = null)
     {
+        if (rows.Count == 0) return [];
+        var now = time.GetUtcNow();
         var ids = rows.Select(r => r.Id).ToList();
-        var labels = await ProductLabelSet.LoadAsync(db, ids, time.GetUtcNow(), ct);
+        var settings = supplierSettings ?? await SupplierAvailability.LoadSettingsAsync(db, ct);
+        IReadOnlyDictionary<Guid, ProductSupplierSummary> summaries;
+        if (preloadedSummaries is not null)
+        {
+            summaries = preloadedSummaries;
+        }
+        else
+        {
+            var checkIds = rows
+                .Where(r => SupplierAvailability.NeedsStorefrontSupplierSummary(r.Amount, r.IsVisible, r.Quantity, r.AvailabilityMode))
+                .Select(r => r.Id)
+                .ToArray();
+            summaries = await SupplierAvailability.LoadProductSummariesAsync(db, checkIds, settings, now, ct);
+        }
+        var labels = await ProductLabelSet.LoadAsync(db, ids, now, ct);
         var sizes = await PackGroups.SizesAsync(visibleProducts, ids, ct);
-        return rows.Select(r => ToListItem(r, labels, sizes.GetValueOrDefault(r.Id))).ToList();
+        return rows.Select(r =>
+        {
+            summaries.TryGetValue(r.Id, out var summary);
+            var effective = SupplierAvailability.Evaluate(
+                r.Amount,
+                r.IsVisible,
+                r.Quantity,
+                r.AvailabilityMode,
+                settings,
+                summary);
+            return ToListItem(r, labels, sizes.GetValueOrDefault(r.Id), effective.InStock, effective.DeliveryNote);
+        }).ToList();
     }
 
-    public static ProductListItemDto ToListItem(ListItemRow r, ProductLabelSet labels, (int Count, decimal? PriceFrom) sizes = default) => new(
+    public static ProductListItemDto ToListItem(
+        ListItemRow r,
+        ProductLabelSet labels,
+        (int Count, decimal? PriceFrom, IReadOnlyList<Guid>? PackIds) sizes = default,
+        bool? inStock = null,
+        string? deliveryNote = null) => new(
         r.Id,
         r.CategoryId,
         r.Slug,
@@ -70,11 +126,13 @@ internal static class ProductListing
         r.Brand,
         MoneyDto.Hryvnia(r.Amount),
         OldPrice(r.Amount, r.OldAmount),
-        IsPurchasable(r.Quantity, r.Amount),
+        inStock ?? IsPurchasable(r.Quantity, r.Amount, r.AvailabilityMode),
         r.ImageUrl,
         Badges(labels.For(r.Id, r.Amount, r.OldAmount, r.CreatedAt)),
         sizes.Count,
-        sizes.PriceFrom is { } from ? MoneyDto.Hryvnia(from) : null);
+        sizes.PriceFrom is { } from ? MoneyDto.Hryvnia(from) : null,
+        deliveryNote,
+        sizes.PackIds);
 
     public static IReadOnlyList<ProductLabelBadgeDto> Badges(IReadOnlyList<ProductLabel> labels) =>
         labels.Select(l => new ProductLabelBadgeDto(l.Name, l.Tone, l.Kind)).ToList();

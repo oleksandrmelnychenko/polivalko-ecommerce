@@ -8,7 +8,7 @@ namespace PoliValko.Ordering.Features.Checkout;
 internal sealed class CheckoutCalculator(ICatalogPricing pricing)
 {
     public const int MaxLines = 50;
-    public const int MaxQuantity = 999_999_999;
+    public const int MaxQuantity = 9999;
 
     public static IReadOnlyList<DeliveryMethodOptionDto> DeliveryOptions(IReadOnlyList<CardPaymentOption> cards, DeliveryAvailability availability, bool bankTransfer = false) =>
         DeliveryOptions(availability, cards.Count > 0, cards, bankTransfer);
@@ -49,6 +49,9 @@ internal sealed class CheckoutCalculator(ICatalogPricing pricing)
         return Price(items, products);
     }
 
+    public Task<SupplierAvailabilitySettings> GetSupplierAvailabilitySettingsAsync(CancellationToken ct) =>
+        pricing.GetSupplierAvailabilitySettingsAsync(ct);
+
     internal static (IReadOnlyList<PricedLine> Lines, decimal Subtotal) Price(
         IReadOnlyList<CartLineRequest> items, IReadOnlyDictionary<Guid, ProductPricing> products)
     {
@@ -57,17 +60,26 @@ internal sealed class CheckoutCalculator(ICatalogPricing pricing)
         foreach (var item in items)
         {
             products.TryGetValue(item.ProductId, out var product);
-            var available = product is { IsVisible: true, Price: > 0 } ? (int)Math.Max(Math.Floor(product.Stock), 0) : 0;
-            var issue = available <= 0
-                ? QuoteIssues.Unavailable
-                : available < item.Quantity ? QuoteIssues.InsufficientStock : null;
+            var inStock = product is { IsVisible: true, Price: > 0, InStock: true };
+            var issue = inStock ? null : QuoteIssues.Unavailable;
             var unitPrice = product?.Price ?? 0m;
             var lineTotal = issue == QuoteIssues.Unavailable ? 0m : unitPrice * item.Quantity;
-            lines.Add(new PricedLine(item.ProductId, product, item.Quantity, available, unitPrice, lineTotal, issue));
+            var deliveryNote = inStock ? product!.DeliveryNote : null;
+            lines.Add(new PricedLine(item.ProductId, product, item.Quantity, inStock, deliveryNote, unitPrice, lineTotal, issue));
         }
 
         return (lines, lines.Sum(l => l.LineTotal));
     }
+
+    internal static bool RequiresConfirmationForShortage(
+        IReadOnlyList<PricedLine> lines,
+        SupplierAvailabilitySettings settings) =>
+        lines.Any(l =>
+            l.Issue is null
+            && l.Product is not null
+            && l.Quantity > l.Product.OwnFreeQuantity
+            && (settings.CheckoutPolicyWhenShort == CheckoutShortagePolicies.AwaitingConfirmation
+                || l.Quantity > l.Product.OwnFreeQuantity + l.Product.SupplierAvailableQuantity));
 
     public static bool IsOffered(DeliveryAvailability availability, bool card, DeliveryMethod delivery, bool bankTransfer = false) =>
         DeliveryOptions(availability, card, null, bankTransfer).Any(o => o.Code == DeliveryCodes.From(delivery));
@@ -110,9 +122,10 @@ internal sealed class CheckoutCalculator(ICatalogPricing pricing)
         line.Product?.ImageUrl,
         MoneyDto.Hryvnia(line.UnitPrice),
         line.Quantity,
-        line.AvailableQuantity,
+        line.InStock,
         MoneyDto.Hryvnia(line.LineTotal),
-        line.Issue);
+        line.Issue,
+        line.DeliveryNote);
 
     /// <summary>Online payment, with the banks and wallets the buyer picks from when they are known.</summary>
     private static PaymentMethodOptionDto CardOption(IReadOnlyList<CardPaymentOption>? options) => new(
@@ -145,7 +158,8 @@ internal sealed class CheckoutCalculator(ICatalogPricing pricing)
         Guid ProductId,
         ProductPricing? Product,
         int Quantity,
-        int AvailableQuantity,
+        bool InStock,
+        string? DeliveryNote,
         decimal UnitPrice,
         decimal LineTotal,
         string? Issue);

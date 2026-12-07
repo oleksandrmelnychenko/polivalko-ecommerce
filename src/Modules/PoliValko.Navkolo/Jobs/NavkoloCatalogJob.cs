@@ -1,9 +1,10 @@
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
-using PoliValko.Infrastructure.Persistence;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using PoliValko.Catalog.Contracts;
+using PoliValko.Infrastructure.Persistence;
+using PoliValko.Infrastructure.Storefront;
 using PoliValko.Infrastructure.Sync;
 using PoliValko.Navkolo.Configuration;
 using PoliValko.Navkolo.Contracts;
@@ -24,14 +25,29 @@ internal sealed class NavkoloCatalogJob(IServiceScopeFactory scopes, TimeProvide
 
     protected override async Task<SyncResult> RunOnceAsync(IServiceProvider services, CancellationToken ct)
     {
+        if (!await IsEnabledAsync(services, ct)) return new SyncResult("Синхронізацію вимкнено.", []);
+
+        var records = await services.GetRequiredService<INavkoloClient>().GetCatalogAsync(ct);
+
         var db = services.GetRequiredService<PoliValkoDbContext>();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({"navkolo.inventory-sync"}, 0))", ct);
         if (!await IsEnabledAsync(services, ct)) return new SyncResult("Синхронізацію вимкнено.", []);
-        var records = await services.GetRequiredService<INavkoloClient>().GetCatalogAsync(ct);
+
         var result = await services.GetRequiredService<ICatalogImporter>().ImportProductsAsync(records, ct);
-        if (result.Errors.Count > 0) throw new NavkoloUnavailableException($"Синхронізацію не застосовано, помилок даних каталогу: {result.Errors.Count}. {string.Join("; ", result.Errors.Take(5).Select(e => $"{e.Item}: {e.Message}"))}");
+        if (result.Errors.Count > 0)
+        {
+            throw new NavkoloUnavailableException($"Синхронізацію не застосовано, помилок даних каталогу: {result.Errors.Count}. {string.Join("; ", result.Errors.Take(5).Select(e => $"{e.Item}: {e.Message}"))}");
+        }
+
         await tx.CommitAsync(ct);
+
+        if (result.Created + result.Updated > 0)
+        {
+            await services.GetRequiredService<IStorefrontCache>()
+                .InvalidateAsync([StorefrontTags.Catalog, StorefrontTags.Products, StorefrontTags.Collections], ct);
+        }
+
         return new SyncResult(result.Summary, result.Errors);
     }
 }

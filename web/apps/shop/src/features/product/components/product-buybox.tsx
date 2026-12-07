@@ -62,7 +62,7 @@ export function ProductBuybox({ product, discount }: { product: ProductDetails; 
             )}
           </p>
         </div>
-        <LiveAvailability as="p" productId={product.id} inStock={product.inStock} className="stock" inClassName="stock--in" outClassName="stock--out" />
+        <LiveAvailability as="p" productId={product.id} inStock={product.inStock} deliveryNote={product.deliveryNote} className="stock" inClassName="stock--in" outClassName="stock--out" />
         {product.variants.length > 1 && <ProductVariants variants={product.variants} />}
         {priced ? <BuyForm product={cartProduct} inStock={buyable} actionsClassName="buybox__actions" aside={tools} /> : tools}
       </div>

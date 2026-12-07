@@ -26,6 +26,7 @@ import {
   InitializeFromCatalogModal,
   MovementHistory,
   ShopSourceForm,
+  SupplierAvailabilityModal,
   type DefaultWarehouseSetting,
   type WarehouseRow,
 } from './WarehouseShop'
@@ -151,6 +152,7 @@ export function WarehouseBalances() {
   const [referencesOpen, setReferencesOpen] = useState(false)
   const [bulkConnectOpen, setBulkConnectOpen] = useState(false)
   const [defaultWarehouseOpen, setDefaultWarehouseOpen] = useState(false)
+  const [supplierAvailabilityOpen, setSupplierAvailabilityOpen] = useState(false)
   const [initCatalogOpen, setInitCatalogOpen] = useState(false)
   const [source, setSource] = useState<WarehouseRow | null>(null)
   const [disconnectRow, setDisconnectRow] = useState<WarehouseRow | null>(null)
@@ -284,6 +286,9 @@ export function WarehouseBalances() {
                   Основний склад вітрини
                 </Menu.Item>
               )}
+              <Menu.Item leftSection={<IconTruckDelivery size={15} />} onClick={() => setSupplierAvailabilityOpen(true)}>
+                Наявність постачальників на сайті
+              </Menu.Item>
               {canEdit && (
                 <Menu.Item leftSection={<IconBuilding size={15} />} onClick={() => setReferencesOpen(true)}>
                   Організації та склади
@@ -486,6 +491,9 @@ export function WarehouseBalances() {
           close={() => setDefaultWarehouseOpen(false)}
           onSaved={defaultWarehouse.reload}
         />
+      )}
+      {supplierAvailabilityOpen && (
+        <SupplierAvailabilityModal close={() => setSupplierAvailabilityOpen(false)} />
       )}
       {initCatalogOpen && (
         <InitializeFromCatalogModal

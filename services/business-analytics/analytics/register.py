@@ -364,10 +364,14 @@ def reconcile(documents, website, catalog, refs, as_of):
             diagnostics["invalidLines"] += invalid
             continue
         parent = identifier(d.get("parent_document")) or identifier(d.get("parent"))
+        pos_order = identifier(d.get("pos_order"))
+        if not pos_order and isinstance(d.get("pos"), dict):
+            pos_order = identifier(d["pos"].get("orderId"))
         doc = {
             "ref": ref,
             "parent": parent,
             "client": identifier(d.get("client")),
+            "pos_order": pos_order,
             "kind": kind,
             "day": str(day),
             "id": d["id"],
@@ -395,6 +399,11 @@ def reconcile(documents, website, catalog, refs, as_of):
         for (account, ref, _), d in candidates.items()
         if d["kind"] == "receipt" and (account, d["parent"]) in invoices
     }
+    pos_orders = {
+        d["pos_order"]
+        for (account, _, _), d in candidates.items()
+        if account == "polivalko-native" and d["kind"] == "sale" and d["pos_order"]
+    }
     facts, original_costs, sale_links = [], defaultdict(list), {}
     counted = defaultdict(Decimal)
     for (account, ref, _), d in sorted(
@@ -406,7 +415,7 @@ def reconcile(documents, website, catalog, refs, as_of):
         # Lines of a duplicate copy or of a receipt linked to its invoice belong to documents that are not counted.
         diagnostics["invalidLines"] += d["invalid"]
         parent = receipt_parents.get((account, d["parent"]), d["parent"])
-        linked = {ref, parent, d["client"]} - {""}
+        linked = {ref, parent, d["client"], d["pos_order"]} - {""}
         linked.update(orders.get((account, parent), set()))
         if d["kind"] == "return":
             linked.update(sale_links.get((account, parent), set()))
@@ -444,9 +453,13 @@ def reconcile(documents, website, catalog, refs, as_of):
         qty = Decimal(w["quantity"])
         if qty <= 0:
             continue
+        order_id = identifier(w["order_id"])
+        if not w["refund"] and order_id in pos_orders:
+            diagnostics["linkedWebLines"] += 1
+            continue
         keys = [
             (key, w["product"], w["refund"])
-            for key in {identifier(w["order_id"]), identifier(w["upstream"])}
+            for key in {order_id, identifier(w["upstream"])}
             if key
         ]
         overlap = min(qty, max((counted[k] for k in keys), default=0))

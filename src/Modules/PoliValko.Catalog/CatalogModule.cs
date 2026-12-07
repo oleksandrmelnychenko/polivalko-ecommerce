@@ -9,6 +9,7 @@ using PoliValko.Catalog.Features.Import;
 using PoliValko.Catalog.Features.Pricing;
 using PoliValko.Catalog.Features.Reporting;
 using PoliValko.Catalog.Features.Storefront;
+using PoliValko.Catalog.Jobs;
 using PoliValko.Catalog.Persistence;
 using PoliValko.Customers.Contracts;
 using PoliValko.Infrastructure;
@@ -42,6 +43,9 @@ public static class CatalogModule
 
     public static IEndpointRouteBuilder MapCatalogEndpoints(this IEndpointRouteBuilder api) =>
         CatalogEndpoints.Map(api);
+
+    public static IServiceCollection AddCatalogJobs(this IServiceCollection services) =>
+        services.AddHostedService<SupplierOfferFreshnessJob>();
 
     public static RouteGroupBuilder MapConsoleCatalogEndpoints(this RouteGroupBuilder console) =>
         ConsoleCatalogEndpoints.Map(console);

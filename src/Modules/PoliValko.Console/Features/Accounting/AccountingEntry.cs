@@ -407,7 +407,13 @@ internal static class AccountingEntry
             var updated = await db.Database.ExecuteSqlAsync($"""
                 UPDATE accounting.documents SET number={input.Number.Trim()},day={input.Day},organization_id={org.Id},
                     organization={org.Title},store_ids=ARRAY[{store.Id}],partner_ref={partner.SourceId},partner_title={partner.Title},
-                    total={total},details={details}::jsonb,native_partner_id={partner.Id},native_org_id={Guid.Parse(org.Id)},native_store_id={Guid.Parse(store.Id)}
+                    total={total},
+                    details=(CASE WHEN details ? 'crossdockOrderIds'
+                        THEN jsonb_build_object(
+                            'crossdockOrderIds', details->'crossdockOrderIds',
+                            'crossdockOrderNumbers', coalesce(details->'crossdockOrderNumbers', '[]'::jsonb))
+                        ELSE jsonb_build_object() END) || {details}::jsonb,
+                    native_partner_id={partner.Id},native_org_id={Guid.Parse(org.Id)},native_store_id={Guid.Parse(store.Id)}
                 WHERE id={input.Id} AND native_partner_id IS NOT NULL AND status='draft' AND kind={input.Kind}
                     AND md5((details->'request')::text)={revision}
                 """, ct);

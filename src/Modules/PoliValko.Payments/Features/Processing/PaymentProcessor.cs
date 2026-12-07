@@ -16,6 +16,8 @@ internal sealed class PaymentProcessor(PoliValkoDbContext db, IOrderPayments ord
     /// <summary>Note on a successful payment of an order another invoice had already paid.</summary>
     public const string ExtraPaymentNote = "Зайва оплата: замовлення вже оплачено іншим рахунком. Поверніть кошти в кабінеті провайдера.";
 
+    public const string OrderAmountMismatchNote = "Сума оплаченого рахунку не збігається з поточною сумою замовлення.";
+
     public const string ExtraReturnedNote = "Зайву оплату повернено.";
 
     public const string OutsideReturnNote = "Кошти повернуто поза сайтом.";
@@ -74,6 +76,18 @@ internal sealed class PaymentProcessor(PoliValkoDbContext db, IOrderPayments ord
                     payment.FailureReason = mismatch;
                     // Leave this event retryable if the provider corrects the same event key.
                     await db.Database.ExecuteSqlAsync($"DELETE FROM payments.payment_events WHERE provider = {provider} AND event_key = {status.EventKey}", ct);
+                    break;
+                }
+
+                var paidAmount = status.Amount ?? payment.Amount;
+                if (paidAmount != order.Total)
+                {
+                    payment.Status = PaymentAttemptStatus.Succeeded;
+                    payment.FailureReason = OrderAmountMismatchNote;
+                    outbox.Enqueue(new IntegrationAlert(
+                        $"Розбіжність суми оплати {order.Number}",
+                        $"Рахунок {payment.ProviderPaymentId} оплачено на {paidAmount:0.00} ₴, але поточна сума замовлення становить {order.Total:0.00} ₴. "
+                        + $"Замовлення не позначено оплаченим — звірте розрахунки або поверніть кошти в кабінеті провайдера {PaymentProviderNames.Display(provider)}."));
                     break;
                 }
 
@@ -147,7 +161,7 @@ internal sealed class PaymentProcessor(PoliValkoDbContext db, IOrderPayments ord
     private async Task ApplyReversalAsync(string providerName, Payment payment, OrderPaymentTarget order, ProviderPaymentStatus status, DateTimeOffset now, CancellationToken ct)
     {
         var provider = PaymentProviderNames.Display(providerName);
-        var wasExtra = payment.FailureReason == ExtraPaymentNote;
+        var wasExtra = payment.FailureReason is ExtraPaymentNote or OrderAmountMismatchNote;
         payment.Status = PaymentAttemptStatus.Reversed;
         if (wasExtra)
         {

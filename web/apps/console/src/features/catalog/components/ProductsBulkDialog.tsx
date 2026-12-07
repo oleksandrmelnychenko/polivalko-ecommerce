@@ -2,8 +2,9 @@ import { Alert, Button, Select, Stack, Text } from '@mantine/core'
 import { IconAlertCircle } from '@tabler/icons-react'
 import { useState, type FormEvent } from 'react'
 import { AppModal, AppModalFooter } from '@/shared/ui/AppModal'
+import { PRODUCT_AVAILABILITY_MODE_OPTIONS } from '../api/catalogApi'
 
-export type BulkAction = 'category' | 'brand' | 'addLabel' | 'removeLabel'
+export type BulkAction = 'category' | 'brand' | 'addLabel' | 'removeLabel' | 'availabilityMode'
 
 export const NO_BRAND = '__none__'
 
@@ -26,6 +27,7 @@ const COPY: Record<BulkAction, { title: string; field: string; placeholder: stri
   brand: { title: 'Призначити бренд', field: 'Бренд', placeholder: 'Оберіть бренд', submit: 'Призначити бренд', empty: 'Довідник брендів порожній.' },
   addLabel: { title: 'Додати мітку', field: 'Мітка', placeholder: 'Оберіть мітку', submit: 'Додати мітку', empty: 'Ручних міток ще немає.' },
   removeLabel: { title: 'Зняти мітку', field: 'Мітка', placeholder: 'Оберіть мітку', submit: 'Зняти мітку', empty: 'Ручних міток ще немає.' },
+  availabilityMode: { title: 'Режим наявності на сайті', field: 'Режим наявності', placeholder: 'Оберіть режим', submit: 'Застосувати режим', empty: 'Немає режимів.' },
 }
 
 export function ProductsBulkDialog({ action, count, categories, brands, labels, busy, error, onSubmit, onClose }: ProductsBulkDialogProps) {
@@ -38,7 +40,13 @@ export function ProductsBulkDialog({ action, count, categories, brands, labels, 
   }
 
   const copy = action ? COPY[action] : COPY.category
-  const data = action === 'category' ? categories : action === 'brand' ? brands : labels
+  const data = action === 'category'
+    ? categories
+    : action === 'brand'
+      ? brands
+      : action === 'availabilityMode'
+        ? PRODUCT_AVAILABILITY_MODE_OPTIONS
+        : labels
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -54,9 +62,11 @@ export function ProductsBulkDialog({ action, count, categories, brands, labels, 
               ? `Вибрані товари (${count}) перейдуть у вибрану категорію.`
               : action === 'brand'
                 ? `Вибрані товари (${count}) отримають вибраний бренд.`
-                : action === 'addLabel'
-                  ? `Вибрані товари (${count}) отримають вибрану мітку. Автоматичні мітки («Акція», «Новинка») ставляться самі, тому в списку їх немає.`
-                  : `Мітка зникне з вибраних товарів, у яких вона є. Вибрано: ${count}.`}
+                : action === 'availabilityMode'
+                  ? `Для вибраних товарів (${count}) зміниться правило розрахунку статусу «В наявності» на вітрині.`
+                  : action === 'addLabel'
+                    ? `Вибрані товари (${count}) отримають вибрану мітку. Автоматичні мітки («Акція», «Новинка») ставляться самі, тому в списку їх немає.`
+                    : `Мітка зникне з вибраних товарів, у яких вона є. Вибрано: ${count}.`}
           </Text>
           <Select
             label={copy.field}

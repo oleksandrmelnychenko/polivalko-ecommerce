@@ -152,15 +152,9 @@ internal static class ConsoleCreateOrder
         var priced = new List<(CartLineRequest Line, ProductPricing Product, decimal LineTotal)>(request.Items!.Count);
         foreach (var line in request.Items!)
         {
-            if (!products.TryGetValue(line.ProductId, out var product) || product.Price <= 0)
+            if (!products.TryGetValue(line.ProductId, out var product) || product.Price <= 0 || !product.InStock)
             {
-                issues.Add(new StockIssueDto(line.ProductId, line.Quantity, 0, QuoteIssues.Unavailable));
-                continue;
-            }
-            var available = (int)Math.Max(Math.Floor(product.Stock), 0);
-            if (available < line.Quantity)
-            {
-                issues.Add(new StockIssueDto(line.ProductId, line.Quantity, available, QuoteIssues.InsufficientStock));
+                issues.Add(new StockIssueDto(line.ProductId, line.Quantity, QuoteIssues.Unavailable));
                 continue;
             }
             priced.Add((line, product, product.Price * line.Quantity));
@@ -171,8 +165,8 @@ internal static class ConsoleCreateOrder
             return Problems.Create(
                 StatusCodes.Status409Conflict,
                 "checkout.insufficient_stock",
-                "Частини товарів немає в потрібній кількості",
-                "Змініть кількість або приберіть товари, яких бракує на залишку.",
+                "Частини товарів немає в наявності",
+                "Змініть кількість або приберіть товари, яких немає в наявності.",
                 [new("items", issues)]);
         }
 
@@ -181,6 +175,16 @@ internal static class ConsoleCreateOrder
         var number = await db.Database.SqlQuery<long>($"SELECT nextval('ordering.order_number_seq') AS \"Value\"").SingleAsync(ct);
         var (_, tokenHash) = OrderTokens.Create();
         var orderId = Guid.CreateVersion7(now);
+        var supplierSettings = await pricing.GetSupplierAvailabilitySettingsAsync(ct);
+        var splitReservations = await reservations.ReserveSplitAsync(
+            orderId,
+            request.Items!.ToDictionary(i => i.ProductId, i => i.Quantity),
+            ct);
+        var pricedByProduct = priced.ToDictionary(p => p.Line.ProductId, p => p.Product);
+        var requiresConfirmation = splitReservations.Any(r =>
+            r.ShortageQuantity > 0
+            && (supplierSettings.CheckoutPolicyWhenShort == CheckoutShortagePolicies.AwaitingConfirmation
+                || (r.ReservedQuantity + r.ShortageQuantity) > pricedByProduct[r.ProductId].OwnFreeQuantity + pricedByProduct[r.ProductId].SupplierAvailableQuantity));
         var availability = await deliveryAvailability.GetAsync(ct);
         var pickup = delivery == DeliveryMethod.Pickup ? availability.Pickup : null;
         if (pickup?.Code == "bucha-store")
@@ -190,9 +194,11 @@ internal static class ConsoleCreateOrder
         }
 
         var seller = await ShopSettingsStore.LoadSellerAsync(settings, sellerOptions.Value, ct);
-        var initialStatus = payment is PaymentMethod.Card or PaymentMethod.BankTransfer
-            ? OrderStatus.AwaitingPayment
-            : OrderStatus.Confirmed;
+        var initialStatus = requiresConfirmation
+            ? OrderStatus.AwaitingConfirmation
+            : payment is PaymentMethod.Card or PaymentMethod.BankTransfer
+                ? OrderStatus.AwaitingPayment
+                : OrderStatus.Confirmed;
         var staff = user.StaffName();
 
         var order = new Order
@@ -261,7 +267,6 @@ internal static class ConsoleCreateOrder
             order.LinkCustomer(owner);
         }
 
-        await reservations.ReserveAsync(order.Id, request.Items!.ToDictionary(i => i.ProductId, i => i.Quantity), ct);
         db.Add(order);
         outbox.Enqueue(new OrderPlaced(order.Id));
         outbox.Enqueue(new OrderExportRequested(order.Id));
@@ -270,7 +275,7 @@ internal static class ConsoleCreateOrder
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
 
-        return TypedResults.Created($"/api/v1/console/orders/{order.Number}", await ConsoleOrderMapping.ToDtoAsync(db, order, ct));
+        return TypedResults.Created($"/api/v1/console/orders/{order.Number}", await ConsoleOrderMapping.ToDtoAsync(db, order, reservations, ct));
     }
 
     private static string Clip(string value, int max) => value.Length > max ? value[..max] : value;

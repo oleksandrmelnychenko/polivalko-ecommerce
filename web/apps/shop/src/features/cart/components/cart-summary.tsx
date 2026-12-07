@@ -34,7 +34,7 @@ export function CartSummary({ quote, count, blocking }: { quote: Quote | null; c
         </section>
       )}
 
-      {blocking && <p className="notice notice--error">Частини товарів не вистачає. Змініть кількість або приберіть позначені позиції.</p>}
+      {blocking && <p className="notice notice--error">Частини товарів зараз немає в наявності. Приберіть позначені позиції, щоб продовжити.</p>}
       {blocking ? (
         <button type="button" className="btn btn--wide" disabled>
           Оформити замовлення

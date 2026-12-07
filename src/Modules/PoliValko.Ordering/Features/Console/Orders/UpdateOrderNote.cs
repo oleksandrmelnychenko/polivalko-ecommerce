@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
+using PoliValko.Catalog.Contracts;
 using PoliValko.Infrastructure.Audit;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Security;
@@ -19,6 +20,7 @@ internal static class UpdateOrderNote
         UpdateOrderNoteRequest request,
         ClaimsPrincipal user,
         PoliValkoDbContext db,
+        ICatalogReservations reservations,
         IAuditLog audit,
         TimeProvider time,
         CancellationToken ct)
@@ -45,7 +47,7 @@ internal static class UpdateOrderNote
         }
         if (!order.ChangeInternalNote(note, time.GetUtcNow(), user.StaffName()))
         {
-            return TypedResults.Ok(await ConsoleOrderMapping.ToDtoAsync(db, order, ct));
+            return TypedResults.Ok(await ConsoleOrderMapping.ToDtoAsync(db, order, reservations, ct));
         }
 
         audit.Record("order.note_changed", "Order", order.Number, new { before, after = note });
@@ -59,6 +61,6 @@ internal static class UpdateOrderNote
             return Problems.Create(StatusCodes.Status409Conflict, "ordering.concurrent_update", "Замовлення щойно змінилося", "Оновіть картку замовлення.");
         }
 
-        return TypedResults.Ok(await ConsoleOrderMapping.ToDtoAsync(db, order, ct));
+        return TypedResults.Ok(await ConsoleOrderMapping.ToDtoAsync(db, order, reservations, ct));
     }
 }

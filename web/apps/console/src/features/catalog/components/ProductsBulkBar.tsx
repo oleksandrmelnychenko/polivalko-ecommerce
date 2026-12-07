@@ -1,5 +1,5 @@
 import { Button } from '@mantine/core'
-import { IconCategory, IconEye, IconEyeOff, IconPrinter, IconTag, IconTagOff, IconTrademark, IconX } from '@tabler/icons-react'
+import { IconCategory, IconEye, IconEyeOff, IconPrinter, IconTag, IconTagOff, IconTrademark, IconTruckDelivery, IconX } from '@tabler/icons-react'
 import { ListPageFooter } from '@/shared/ui/ListPage'
 import type { BulkAction } from './ProductsBulkDialog'
 import './catalog.css'
@@ -51,6 +51,9 @@ export function ProductsBulkBar({
               onClick={() => onVisible(false)}
             >
               Приховати
+            </Button>
+            <Button size="sm" variant="default" leftSection={<IconTruckDelivery size={16} stroke={1.8} />} disabled={busy} onClick={() => onAction('availabilityMode')}>
+              Режим наявності
             </Button>
             <Button size="sm" variant="default" leftSection={<IconCategory size={16} stroke={1.8} />} disabled={busy} onClick={() => onAction('category')}>
               Призначити категорію

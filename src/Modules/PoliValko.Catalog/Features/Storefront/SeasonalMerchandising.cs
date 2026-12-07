@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using PoliValko.Catalog.Contracts;
 using PoliValko.Catalog.Domain;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.SharedKernel;
@@ -31,8 +32,9 @@ internal sealed class SeasonalMerchandising(IMemoryCache cache) : IDisposable
     public async Task<IQueryable<Product>> SortAsync(IQueryable<Product> products, IReadOnlyList<Category> categories,
         string? term, PoliValkoDbContext db, DateOnly today, CancellationToken ct, string mode = ProductSort.Seasonal,
         bool acrossCategories = true, Guid[]? pinned = null, DateOnly? seasonDate = null,
-        IReadOnlyList<Guid[]>? relevance = null, Guid[]? about = null)
+        IReadOnlyList<Guid[]>? relevance = null, Guid[]? about = null, Guid[]? supplierEligibleIds = null)
     {
+        var supplierIds = supplierEligibleIds ?? [];
         var season = seasonDate ?? today;
         var seasons = await SeasonClassifier.ClassifyAsync(products, categories, db, cache, today, season, ct);
         var recent = await RecentAsync(db, today, ct);
@@ -50,11 +52,16 @@ internal sealed class SeasonalMerchandising(IMemoryCache cache) : IDisposable
                from rank in bought.DefaultIfEmpty()
                let p = s.Product
                let available = p.Stock.Quantity - p.Stock.ReservedQuantity
+               let purchasable = p.Price.Amount > 0
+                   && p.Stock.AvailabilityMode != ProductAvailabilityModes.ForceOutOfStock
+                   && (p.Stock.AvailabilityMode == ProductAvailabilityModes.ForceInStock
+                       || available >= 1
+                       || (p.Stock.AvailabilityMode == ProductAvailabilityModes.Auto && supplierIds.Contains(p.Id)))
                let sold = (decimal?)rank.Units
                // Zero sales count as slow movement only for established items with several units available.
                let cover = sold > 0 ? 28m * available / sold :
                    ((rank.ProductId == null || sold == 0) && available >= 3 && p.CreatedAt < measuredSince ? 3650m : 0m)
-               select new { p, available, cover, state = s.Season.State, family = s.Family,
+               select new { p, available, purchasable, cover, state = s.Season.State, family = s.Family,
                    // The same weeks of past years, then the last four weeks: tills twice, the site once.
                    demand = s.Demand + ((long?)rank.Purchases ?? 0L) };
         var seasonalMode = mode == ProductSort.Seasonal;
@@ -67,7 +74,7 @@ internal sealed class SeasonalMerchandising(IMemoryCache cache) : IDisposable
             {
                 // Products that only their sales put in season take turns with the rule families as one more family.
                 var bySales = seasons.Families;
-                var candidates = scored.Where(s => s.state == (int)Season.In && s.available >= 1 && s.p.Price.Amount > 0)
+                var candidates = scored.Where(s => s.state == (int)Season.In && s.purchasable)
                     .OrderByDescending(s => s.demand).ThenByDescending(s => s.p.Images.Any())
                     .ThenBy(s => s.p.DisplayName ?? s.p.Name).ThenBy(s => s.p.Id)
                     .Select(s => new Candidate(s.p.Id, s.family ?? bySales));
@@ -80,7 +87,7 @@ internal sealed class SeasonalMerchandising(IMemoryCache cache) : IDisposable
             ordered = ordered.ThenByDescending(s => tier.Contains(s.p.Id));
         if (pinned is { Length: > 0 })
             ordered = ordered.ThenByDescending(s => pinned.Contains(s.p.Id)).ThenBy(s => Array.IndexOf(pinned, s.p.Id));
-        ordered = ordered.ThenByDescending(s => s.available >= 1 && s.p.Price.Amount > 0);
+        ordered = ordered.ThenByDescending(s => s.purchasable);
         // Among what can be bought, and then among the rest, a product the visitor can see before one without a photo:
         // pages without a photo are also kept out of search (GetSitemap).
         ordered = ordered.ThenByDescending(s => s.p.Images.Any());

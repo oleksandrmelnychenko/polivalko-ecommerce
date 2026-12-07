@@ -12,7 +12,7 @@ internal sealed class NavkoloFreshness(PoliValkoDbContext db, IOptions<NavkoloOp
 {
     public async Task<bool> IsFreshAsync(CancellationToken ct)
     {
-        if (await settings.GetModeAsync(ct) == NavkoloModes.Disabled) return await settings.ReadAsync(ct) is null;
+        if (await settings.GetModeAsync(ct) == NavkoloModes.Disabled) return true;
         var lastSuccess = await db.Set<SyncState>()
             .AsNoTracking()
             .Where(s => s.Job == NavkoloJobs.PriceStock)

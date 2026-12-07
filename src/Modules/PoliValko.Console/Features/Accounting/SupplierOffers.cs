@@ -6,10 +6,13 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using PoliValko.Catalog.Contracts;
 using PoliValko.Infrastructure.Audit;
+using PoliValko.Infrastructure.Outbox;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Security;
 using PoliValko.Infrastructure.Security.Permissions;
+using PoliValko.Infrastructure.Storefront;
 
 namespace PoliValko.Console.Features.Accounting;
 
@@ -30,7 +33,9 @@ public sealed record SupplierOfferRow(
     decimal StockQuantity,
     int? LeadTimeDays,
     string? Note,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    bool IsDisabled = false,
+    bool IsStale = false);
 
 public sealed record SupplierOffersListDto(
     Guid PartnerId,
@@ -40,6 +45,28 @@ public sealed record SupplierOffersListDto(
     DateTimeOffset? LastUpdatedAt,
     List<SupplierOfferRow> Items);
 
+public sealed record SupplierShopSettingsDto(
+    Guid PartnerId,
+    string PartnerTitle,
+    bool ShopEnabled,
+    decimal MinStockQuantity,
+    int? FreshnessDays,
+    int? DefaultLeadTimeDays,
+    int ActiveOffersCount,
+    int StaleOffersCount,
+    DateTimeOffset? LastOfferUpdatedAt,
+    DateTimeOffset? UpdatedAt);
+
+public sealed record SaveSupplierShopSettingsRequest(
+    bool ShopEnabled,
+    decimal MinStockQuantity = 1m,
+    int? FreshnessDays = null,
+    int? DefaultLeadTimeDays = null);
+
+public sealed record TouchSupplierOffersResult(
+    int TouchedCount,
+    DateTimeOffset UpdatedAt);
+
 public sealed record UpsertSupplierOfferRequest(
     Guid ProductId,
     decimal PurchasePrice,
@@ -47,7 +74,8 @@ public sealed record UpsertSupplierOfferRequest(
     string? SupplierSku = null,
     string? SupplierName = null,
     int? LeadTimeDays = null,
-    string? Note = null);
+    string? Note = null,
+    bool? IsDisabled = null);
 
 public sealed record SupplierOfferImportMatchedPreview(
     int RowNumber,
@@ -86,7 +114,12 @@ public sealed record ProductSupplierOfferBrief(
     decimal PurchasePrice,
     decimal StockQuantity,
     int? LeadTimeDays,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    bool ShopEnabled = false,
+    bool IsStale = false,
+    bool IsDisabled = false,
+    decimal MinStockQuantity = 1m,
+    int? DefaultLeadTimeDays = null);
 
 public sealed record ProductSupplierStockDto(
     Guid ProductId,
@@ -97,9 +130,30 @@ internal static class SupplierOffers
 {
     private const long MaxImportFileBytes = 10 * 1024 * 1024;
     private const int MaxImportRows = 20_000;
+    private static readonly string[] StorefrontInvalidationTags =
+    [
+        StorefrontTags.Catalog,
+        StorefrontTags.Products,
+        StorefrontTags.Collections,
+        StorefrontTags.Stock,
+    ];
 
     internal static void Map(RouteGroupBuilder group)
     {
+        group.MapGet("/partners/{partnerId:guid}/shop-settings", GetPartnerShopSettings)
+            .WithName("ConsoleGetSupplierShopSettings")
+            .Produces<SupplierShopSettingsDto>();
+
+        group.MapPut("/partners/{partnerId:guid}/shop-settings", SavePartnerShopSettings)
+            .RequirePermission(PermissionKeys.AccountingEdit)
+            .WithName("ConsoleSaveSupplierShopSettings")
+            .Produces<SupplierShopSettingsDto>();
+
+        group.MapPost("/partners/{partnerId:guid}/offers/touch", TouchPartnerOffers)
+            .RequirePermission(PermissionKeys.AccountingEdit)
+            .WithName("ConsoleTouchSupplierOffers")
+            .Produces<TouchSupplierOffersResult>();
+
         group.MapGet("/partners/{partnerId:guid}/offers", ListPartnerOffers)
             .WithName("ConsoleListSupplierOffers")
             .Produces<SupplierOffersListDto>();
@@ -125,15 +179,180 @@ internal static class SupplierOffers
     }
 
     private sealed record PartnerInfo(Guid Id, string Title, Guid? MergedInto);
+    private sealed record ShopSettingsRow(
+        bool ShopEnabled,
+        decimal MinStockQuantity,
+        int? FreshnessDays,
+        int? DefaultLeadTimeDays,
+        DateTimeOffset UpdatedAt);
+    private sealed record ShopOfferFreshnessStats(
+        int ActiveOffersCount,
+        int StaleOffersCount,
+        DateTimeOffset? LastOfferUpdatedAt);
 
     private static Task<PartnerInfo?> LoadPartnerAsync(PoliValkoDbContext db, Guid partnerId, CancellationToken ct) =>
         db.Database.SqlQuery<PartnerInfo>($"""
             SELECT id, title, merged_into FROM accounting.partners WHERE id = {partnerId}
             """).SingleOrDefaultAsync(ct);
 
+    private static async Task<SupplierShopSettingsDto> LoadShopSettingsDtoAsync(
+        PoliValkoDbContext db,
+        Guid partnerId,
+        string partnerTitle,
+        DateTimeOffset now,
+        CancellationToken ct)
+    {
+        var saved = await db.Database.SqlQuery<ShopSettingsRow>($"""
+            SELECT shop_enabled, min_stock_quantity, freshness_days, default_lead_time_days, updated_at
+            FROM accounting.supplier_shop_settings
+            WHERE partner_id = {partnerId}
+            """).SingleOrDefaultAsync(ct);
+
+        var freshnessDays = saved?.FreshnessDays;
+        var stats = await db.Database.SqlQuery<ShopOfferFreshnessStats>($"""
+            SELECT count(*) FILTER (WHERE NOT o.is_disabled AND o.stock_quantity > 0)::int AS active_offers_count,
+                   count(*) FILTER (
+                       WHERE NOT o.is_disabled
+                         AND o.stock_quantity > 0
+                         AND {freshnessDays}::int IS NOT NULL
+                         AND o.updated_at < {now} - make_interval(days => {freshnessDays}::int)
+                   )::int AS stale_offers_count,
+                   max(o.updated_at) AS last_offer_updated_at
+            FROM accounting.supplier_offers o
+            JOIN catalog.products p ON p.id = o.product_id
+            WHERE o.partner_id = {partnerId} AND NOT p.is_archived
+            """).SingleAsync(ct);
+
+        return new SupplierShopSettingsDto(
+            partnerId,
+            partnerTitle,
+            saved?.ShopEnabled ?? false,
+            saved?.MinStockQuantity ?? 1m,
+            saved?.FreshnessDays,
+            saved?.DefaultLeadTimeDays,
+            stats.ActiveOffersCount,
+            stats.StaleOffersCount,
+            stats.LastOfferUpdatedAt,
+            saved?.UpdatedAt);
+    }
+
+    private static async Task<IResult> GetPartnerShopSettings(
+        Guid partnerId,
+        PoliValkoDbContext db,
+        TimeProvider time,
+        CancellationToken ct)
+    {
+        var partner = await LoadPartnerAsync(db, partnerId, ct);
+        if (partner is null) return Results.NotFound();
+        var effectiveId = partner.MergedInto ?? partner.Id;
+        var effectiveTitle = partner.MergedInto is null
+            ? partner.Title
+            : (await LoadPartnerAsync(db, effectiveId, ct))?.Title ?? partner.Title;
+        return Results.Ok(await LoadShopSettingsDtoAsync(db, effectiveId, effectiveTitle, time.GetUtcNow(), ct));
+    }
+
+    private static async Task<IResult> SavePartnerShopSettings(
+        Guid partnerId,
+        SaveSupplierShopSettingsRequest input,
+        PoliValkoDbContext db,
+        IOutbox outbox,
+        IAuditLog audit,
+        IStorefrontCache storefront,
+        TimeProvider time,
+        CancellationToken ct)
+    {
+        if (input.MinStockQuantity is < 0 or > 1_000_000_000 || decimal.Round(input.MinStockQuantity, 3) != input.MinStockQuantity)
+            return Invalid("Мінімальний буфер залишку має бути від 0 до тисячних.");
+        if (input.FreshnessDays is < 0 or > 3650)
+            return Invalid("Термін свіжості прайсу має бути від 1 до 3650 днів (або порожнім).");
+        if (input.DefaultLeadTimeDays is < 0 or > 365)
+            return Invalid("Термін поставки має бути від 1 до 365 днів (або порожнім).");
+
+        var freshnessDays = input.FreshnessDays is > 0 ? input.FreshnessDays : null;
+        var defaultLeadTimeDays = input.DefaultLeadTimeDays is > 0 ? input.DefaultLeadTimeDays : null;
+
+        var partner = await LoadPartnerAsync(db, partnerId, ct);
+        if (partner is null) return Results.NotFound();
+        if (partner.MergedInto is not null)
+            return Results.Problem(detail: "Контрагента об’єднано з іншою карткою. Відкрийте основну картку.", statusCode: 409);
+
+        var now = time.GetUtcNow();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO accounting.supplier_shop_settings(
+                partner_id, shop_enabled, min_stock_quantity, freshness_days, default_lead_time_days, updated_at)
+            VALUES (
+                {partner.Id}, {input.ShopEnabled}, {input.MinStockQuantity}, {freshnessDays}, {defaultLeadTimeDays}, {now})
+            ON CONFLICT (partner_id) DO UPDATE SET
+                shop_enabled = EXCLUDED.shop_enabled,
+                min_stock_quantity = EXCLUDED.min_stock_quantity,
+                freshness_days = EXCLUDED.freshness_days,
+                default_lead_time_days = EXCLUDED.default_lead_time_days,
+                updated_at = EXCLUDED.updated_at
+            """, ct);
+
+        outbox.Enqueue(new StockAvailabilityChanged { OrdersOnly = false });
+        audit.Record("accounting.supplier_shop_settings_updated", "Partner", partner.Id.ToString(), new
+        {
+            input.ShopEnabled,
+            input.MinStockQuantity,
+            freshnessDays,
+            defaultLeadTimeDays,
+        });
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+
+        await storefront.InvalidateAsync(StorefrontInvalidationTags, ct);
+        return Results.Ok(await LoadShopSettingsDtoAsync(db, partner.Id, partner.Title, now, ct));
+    }
+
+    private static async Task<IResult> TouchPartnerOffers(
+        Guid partnerId,
+        PoliValkoDbContext db,
+        IOutbox outbox,
+        IAuditLog audit,
+        IStorefrontCache storefront,
+        TimeProvider time,
+        CancellationToken ct)
+    {
+        var partner = await LoadPartnerAsync(db, partnerId, ct);
+        if (partner is null) return Results.NotFound();
+        if (partner.MergedInto is not null)
+            return Results.Problem(detail: "Контрагента об’єднано з іншою карткою. Відкрийте основну картку.", statusCode: 409);
+
+        var now = time.GetUtcNow();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var touched = await db.Database.ExecuteSqlAsync($"""
+            UPDATE accounting.supplier_offers
+            SET updated_at = {now}
+            WHERE partner_id = {partner.Id} AND NOT is_disabled
+            """, ct);
+
+        if (touched > 0)
+        {
+            outbox.Enqueue(new StockAvailabilityChanged { OrdersOnly = false });
+        }
+
+        audit.Record("accounting.supplier_offers_touched", "Partner", partner.Id.ToString(), new
+        {
+            touchedCount = touched,
+            updatedAt = now,
+        });
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+
+        if (touched > 0)
+        {
+            await storefront.InvalidateAsync(StorefrontInvalidationTags, ct);
+        }
+
+        return Results.Ok(new TouchSupplierOffersResult(touched, now));
+    }
+
     private static async Task<IResult> ListPartnerOffers(
         Guid partnerId,
         PoliValkoDbContext db,
+        TimeProvider time,
         string? q = null,
         bool inStockOnly = false,
         CancellationToken ct = default)
@@ -143,6 +362,7 @@ internal static class SupplierOffers
         if (q is { Length: > 160 }) return Invalid("Занадто довгий пошуковий запит.");
         var effectivePartnerId = partner.MergedInto ?? partner.Id;
         var term = (q ?? "").Trim().ToLowerInvariant();
+        var now = time.GetUtcNow();
 
         var items = await db.Database.SqlQuery<SupplierOfferRow>($"""
             SELECT o.id,
@@ -172,9 +392,12 @@ internal static class SupplierOffers
                    o.stock_quantity,
                    o.lead_time_days,
                    o.note,
-                   o.updated_at
+                   o.updated_at,
+                   o.is_disabled,
+                   (ss.freshness_days IS NOT NULL AND o.updated_at < {now} - make_interval(days => ss.freshness_days)) AS is_stale
             FROM accounting.supplier_offers o
             JOIN accounting.partners pt ON pt.id = o.partner_id
+            LEFT JOIN accounting.supplier_shop_settings ss ON ss.partner_id = o.partner_id
             JOIN catalog.products p ON p.id = o.product_id
             LEFT JOIN catalog.product_prices pp ON pp.product_id = p.id
             LEFT JOIN catalog.product_stock ps ON ps.product_id = p.id
@@ -187,13 +410,13 @@ internal static class SupplierOffers
                    OR strpos(lower(p.sku), {term}) > 0
                    OR strpos(lower(coalesce(o.supplier_sku, '')), {term}) > 0
                    OR strpos(lower(coalesce(o.supplier_name, '')), {term}) > 0)
-            ORDER BY (o.stock_quantity > 0) DESC, coalesce(nullif(p.display_name, ''), p.name), o.id
+            ORDER BY o.is_disabled ASC, (o.stock_quantity > 0) DESC, coalesce(nullif(p.display_name, ''), p.name), o.id
             LIMIT 500
             """).ToListAsync(ct);
 
         var stats = await db.Database.SqlQuery<PartnerOfferStats>($"""
             SELECT count(*)::int AS total_count,
-                   count(*) FILTER (WHERE o.stock_quantity > 0)::int AS in_stock_count,
+                   count(*) FILTER (WHERE o.stock_quantity > 0 AND NOT o.is_disabled)::int AS in_stock_count,
                    max(o.updated_at) AS last_updated_at
             FROM accounting.supplier_offers o
             JOIN catalog.products p ON p.id = o.product_id
@@ -215,7 +438,10 @@ internal static class SupplierOffers
         Guid partnerId,
         UpsertSupplierOfferRequest input,
         PoliValkoDbContext db,
+        IOutbox outbox,
         IAuditLog audit,
+        IStorefrontCache storefront,
+        TimeProvider time,
         CancellationToken ct)
     {
         if (input.ProductId == Guid.Empty) return Invalid("Оберіть товар із каталогу.");
@@ -228,6 +454,7 @@ internal static class SupplierOffers
         var supplierSku = NormalizeOptional(input.SupplierSku, 120);
         var supplierName = NormalizeOptional(input.SupplierName, 300);
         var note = NormalizeOptional(input.Note, 500);
+        var leadTimeDays = input.LeadTimeDays is > 0 ? input.LeadTimeDays : null;
 
         var partner = await LoadPartnerAsync(db, partnerId, ct);
         if (partner is null) return Results.NotFound();
@@ -238,10 +465,19 @@ internal static class SupplierOffers
             """).AnyAsync(ct);
         if (!productOk) return Invalid("Товар не знайдено або він у архіві.");
 
+        var now = time.GetUtcNow();
         var newId = Guid.CreateVersion7();
+        var insertDisabled = input.IsDisabled ?? false;
+        var refreshTimestampOnUnchanged = input.IsDisabled is null;
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
         await db.Database.ExecuteSqlAsync($"""
-            INSERT INTO accounting.supplier_offers(id, partner_id, product_id, supplier_sku, supplier_name, purchase_price, stock_quantity, lead_time_days, note, updated_at)
-            VALUES ({newId}, {partner.Id}, {input.ProductId}, {supplierSku}, {supplierName}, {input.PurchasePrice}, {input.StockQuantity}, {input.LeadTimeDays}, {note}, now())
+            INSERT INTO accounting.supplier_offers(
+                id, partner_id, product_id, supplier_sku, supplier_name,
+                purchase_price, stock_quantity, lead_time_days, note, is_disabled, updated_at)
+            VALUES (
+                {newId}, {partner.Id}, {input.ProductId}, {supplierSku}, {supplierName},
+                {input.PurchasePrice}, {input.StockQuantity}, {leadTimeDays}, {note}, {insertDisabled}, {now})
             ON CONFLICT (partner_id, product_id) DO UPDATE SET
                 supplier_sku = coalesce(EXCLUDED.supplier_sku, accounting.supplier_offers.supplier_sku),
                 supplier_name = coalesce(EXCLUDED.supplier_name, accounting.supplier_offers.supplier_name),
@@ -249,7 +485,17 @@ internal static class SupplierOffers
                 stock_quantity = EXCLUDED.stock_quantity,
                 lead_time_days = EXCLUDED.lead_time_days,
                 note = EXCLUDED.note,
-                updated_at = now()
+                is_disabled = coalesce({input.IsDisabled}::boolean, accounting.supplier_offers.is_disabled),
+                updated_at = CASE
+                    WHEN {refreshTimestampOnUnchanged}
+                      OR accounting.supplier_offers.purchase_price IS DISTINCT FROM EXCLUDED.purchase_price
+                      OR accounting.supplier_offers.stock_quantity IS DISTINCT FROM EXCLUDED.stock_quantity
+                      OR accounting.supplier_offers.lead_time_days IS DISTINCT FROM EXCLUDED.lead_time_days
+                      OR accounting.supplier_offers.note IS DISTINCT FROM EXCLUDED.note
+                      OR (EXCLUDED.supplier_sku IS NOT NULL AND accounting.supplier_offers.supplier_sku IS DISTINCT FROM EXCLUDED.supplier_sku)
+                    THEN {now}
+                    ELSE accounting.supplier_offers.updated_at
+                END
             """, ct);
 
         var savedId = await db.Database.SqlQuery<Guid>($"""
@@ -258,6 +504,7 @@ internal static class SupplierOffers
             WHERE partner_id = {partner.Id} AND product_id = {input.ProductId}
             """).SingleAsync(ct);
 
+        outbox.Enqueue(new StockAvailabilityChanged { OrdersOnly = false });
         audit.Record("accounting.supplier_offer_upserted", "SupplierOffer", savedId.ToString(), new
         {
             partnerId = partner.Id,
@@ -265,9 +512,13 @@ internal static class SupplierOffers
             input.PurchasePrice,
             input.StockQuantity,
             supplierSku,
-            input.LeadTimeDays,
+            leadTimeDays,
+            input.IsDisabled,
         });
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+
+        await storefront.InvalidateAsync(StorefrontInvalidationTags, ct);
 
         var row = await db.Database.SqlQuery<SupplierOfferRow>($"""
             SELECT o.id,
@@ -297,9 +548,12 @@ internal static class SupplierOffers
                    o.stock_quantity,
                    o.lead_time_days,
                    o.note,
-                   o.updated_at
+                   o.updated_at,
+                   o.is_disabled,
+                   (ss.freshness_days IS NOT NULL AND o.updated_at < {now} - make_interval(days => ss.freshness_days)) AS is_stale
             FROM accounting.supplier_offers o
             JOIN accounting.partners pt ON pt.id = o.partner_id
+            LEFT JOIN accounting.supplier_shop_settings ss ON ss.partner_id = o.partner_id
             JOIN catalog.products p ON p.id = o.product_id
             LEFT JOIN catalog.product_prices pp ON pp.product_id = p.id
             LEFT JOIN catalog.product_stock ps ON ps.product_id = p.id
@@ -313,15 +567,22 @@ internal static class SupplierOffers
         Guid partnerId,
         Guid offerId,
         PoliValkoDbContext db,
+        IOutbox outbox,
         IAuditLog audit,
+        IStorefrontCache storefront,
         CancellationToken ct)
     {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
         var deleted = await db.Database.ExecuteSqlAsync($"""
             DELETE FROM accounting.supplier_offers WHERE id = {offerId} AND partner_id = {partnerId}
             """, ct);
         if (deleted == 0) return Results.NotFound();
+        outbox.Enqueue(new StockAvailabilityChanged { OrdersOnly = false });
         audit.Record("accounting.supplier_offer_deleted", "SupplierOffer", offerId.ToString(), new { partnerId });
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+
+        await storefront.InvalidateAsync(StorefrontInvalidationTags, ct);
         return Results.Ok(offerId);
     }
 
@@ -333,7 +594,9 @@ internal static class SupplierOffers
         Guid partnerId,
         HttpRequest request,
         PoliValkoDbContext db,
+        IOutbox outbox,
         IAuditLog audit,
+        IStorefrontCache storefront,
         bool dryRun = true,
         bool zeroMissing = false,
         int? defaultLeadTimeDays = null,
@@ -341,6 +604,7 @@ internal static class SupplierOffers
     {
         if (defaultLeadTimeDays is < 0 or > 365)
             return Invalid("Термін поставки має бути від 0 до 365 днів.");
+        var normalizedLeadTime = defaultLeadTimeDays is > 0 ? defaultLeadTimeDays : null;
 
         var partner = await LoadPartnerAsync(db, partnerId, ct);
         if (partner is null) return Results.NotFound();
@@ -486,13 +750,13 @@ internal static class SupplierOffers
 
                 await db.Database.ExecuteSqlAsync($"""
                     INSERT INTO accounting.supplier_offers(id, partner_id, product_id, supplier_sku, supplier_name, purchase_price, stock_quantity, lead_time_days, updated_at)
-                    VALUES ({Guid.CreateVersion7()}, {partner.Id}, {productId}, {supplierSku}, {supplierName}, {entry.Price}, {entry.Stock}, {defaultLeadTimeDays}, now())
+                    VALUES ({Guid.CreateVersion7()}, {partner.Id}, {productId}, {supplierSku}, {supplierName}, {entry.Price}, {entry.Stock}, {normalizedLeadTime}, now())
                     ON CONFLICT (partner_id, product_id) DO UPDATE SET
                         supplier_sku = coalesce(EXCLUDED.supplier_sku, accounting.supplier_offers.supplier_sku),
                         supplier_name = coalesce(EXCLUDED.supplier_name, accounting.supplier_offers.supplier_name),
                         purchase_price = CASE WHEN {hasPrice} THEN EXCLUDED.purchase_price ELSE accounting.supplier_offers.purchase_price END,
                         stock_quantity = CASE WHEN {hasStock} THEN EXCLUDED.stock_quantity ELSE accounting.supplier_offers.stock_quantity END,
-                        lead_time_days = coalesce({defaultLeadTimeDays}, accounting.supplier_offers.lead_time_days),
+                        lead_time_days = coalesce({normalizedLeadTime}, accounting.supplier_offers.lead_time_days),
                         updated_at = now()
                     """, ct);
             }
@@ -516,6 +780,7 @@ internal static class SupplierOffers
                 }
             }
 
+            outbox.Enqueue(new StockAvailabilityChanged { OrdersOnly = false });
             audit.Record("accounting.supplier_offers_imported", "Partner", partner.Id.ToString(), new
             {
                 fileName = file.FileName,
@@ -529,6 +794,8 @@ internal static class SupplierOffers
             });
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
+
+            await storefront.InvalidateAsync(StorefrontInvalidationTags, ct);
         }
 
         var matchedPreview = matchedByProduct.Values
@@ -567,10 +834,16 @@ internal static class SupplierOffers
         decimal PurchasePrice,
         decimal StockQuantity,
         int? LeadTimeDays,
-        DateTimeOffset UpdatedAt);
+        DateTimeOffset UpdatedAt,
+        bool ShopEnabled,
+        bool IsStale,
+        bool IsDisabled,
+        decimal MinStockQuantity,
+        int? DefaultLeadTimeDays);
 
     private static async Task<IResult> GetProductsSupplierStock(
         PoliValkoDbContext db,
+        TimeProvider time,
         string? ids = null,
         CancellationToken ct = default)
     {
@@ -583,6 +856,7 @@ internal static class SupplierOffers
         var uniqueIds = parsed.Distinct().Take(250).ToArray();
         if (uniqueIds.Length == 0) return Results.Ok(new List<ProductSupplierStockDto>());
 
+        var now = time.GetUtcNow();
         var rows = await db.Database.SqlQuery<BatchOfferRow>($"""
             SELECT o.id AS offer_id,
                    o.partner_id,
@@ -592,18 +866,24 @@ internal static class SupplierOffers
                    o.purchase_price,
                    o.stock_quantity,
                    o.lead_time_days,
-                   o.updated_at
+                   o.updated_at,
+                   coalesce(ss.shop_enabled, false) AS shop_enabled,
+                   (ss.freshness_days IS NOT NULL AND o.updated_at < {now} - make_interval(days => ss.freshness_days)) AS is_stale,
+                   o.is_disabled,
+                   coalesce(ss.min_stock_quantity, 1) AS min_stock_quantity,
+                   ss.default_lead_time_days
             FROM accounting.supplier_offers o
             JOIN accounting.partners pt ON pt.id = o.partner_id AND pt.merged_into IS NULL
+            LEFT JOIN accounting.supplier_shop_settings ss ON ss.partner_id = o.partner_id
             WHERE o.product_id = ANY({uniqueIds})
-            ORDER BY o.product_id, (o.stock_quantity > 0) DESC, o.purchase_price ASC, pt.title
+            ORDER BY o.product_id, o.is_disabled ASC, (o.stock_quantity > 0) DESC, o.purchase_price ASC, pt.title
             """).ToListAsync(ct);
 
         var grouped = rows
             .GroupBy(r => r.ProductId)
             .Select(g => new ProductSupplierStockDto(
                 g.Key,
-                g.Sum(x => x.StockQuantity),
+                g.Where(x => !x.IsDisabled).Sum(x => x.StockQuantity),
                 g.Select(x => new ProductSupplierOfferBrief(
                     x.OfferId,
                     x.PartnerId,
@@ -612,7 +892,12 @@ internal static class SupplierOffers
                     x.PurchasePrice,
                     x.StockQuantity,
                     x.LeadTimeDays,
-                    x.UpdatedAt)).ToList()))
+                    x.UpdatedAt,
+                    x.ShopEnabled,
+                    x.IsStale,
+                    x.IsDisabled,
+                    x.MinStockQuantity,
+                    x.DefaultLeadTimeDays)).ToList()))
             .ToList();
 
         return Results.Ok(grouped);

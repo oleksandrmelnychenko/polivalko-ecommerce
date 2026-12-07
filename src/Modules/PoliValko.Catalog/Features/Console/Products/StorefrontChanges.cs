@@ -29,6 +29,9 @@ internal static class StorefrontChanges
             SeoDescription = MergeField(expected.SeoDescription, edit.SeoDescription, product.SeoDescription),
             Attributes = MergeField<IReadOnlyList<ProductAttributeDto>>(expected.Attributes, edit.Attributes ?? [], attributes, (a, b) => a.SequenceEqual(b)),
             LabelIds = edit.LabelIds is null ? null : MergeField(expected.LabelIds, edit.LabelIds, labels, (a, b) => a.ToHashSet().SetEquals(b)),
+            AvailabilityMode = expected.AvailabilityMode is null
+                ? edit.AvailabilityMode
+                : MergeField(expected.AvailabilityMode, edit.AvailabilityMode ?? expected.AvailabilityMode, product.Stock.AvailabilityMode),
         };
         return conflict ? null : merged;
     }

@@ -48,6 +48,109 @@ internal static partial class SupplierReturns
     }
 
     private sealed record PricedLine(SupplierReturnSourceLine Source, decimal Quantity, decimal Amount);
+    private sealed record DropshipReceiptLink(Guid? OutgoingId, string OutgoingNumber);
+    private sealed record OutgoingDocInfo(Guid Id, string Status, string Number);
+    private sealed record ProductQtyRow(Guid ProductId, decimal Quantity);
+
+    private static async Task<IResult?> CheckDropshipReceiptReturnAllowedAsync(
+        PoliValkoDbContext db,
+        Guid receiptId,
+        Guid currentReturnId,
+        IReadOnlyList<PricedLine> lines,
+        CancellationToken ct)
+    {
+        var link = await db.Database.SqlQuery<DropshipReceiptLink>($$"""
+            SELECT coalesce(
+                       CASE WHEN d.details->'dropship'->>'outgoingDocumentId' ~ '^[0-9a-fA-F-]{36}$'
+                            THEN (d.details->'dropship'->>'outgoingDocumentId')::uuid END,
+                       CASE WHEN d.parent_kind = 'out' AND d.parent_ref ~ '^[0-9a-fA-F-]{36}$'
+                            THEN d.parent_ref::uuid END
+                   ) AS outgoing_id,
+                   coalesce(nullif(d.details->'dropship'->>'outgoingNumber', ''), coalesce(d.parent_ref, '')) AS outgoing_number
+            FROM accounting.documents d
+            WHERE d.id = {{receiptId}}
+              AND d.details->'dropship'->>'role' = 'incoming'
+            """).SingleOrDefaultAsync(ct);
+
+        if (link?.OutgoingId is not { } outgoingId)
+        {
+            return null;
+        }
+
+        var outgoing = await db.Database.SqlQuery<OutgoingDocInfo>($"""
+            SELECT id, coalesce(status, '') AS status, coalesce(nullif(number, ''), source_id) AS number
+            FROM accounting.documents
+            WHERE id = {outgoingId}
+            """).SingleOrDefaultAsync(ct);
+
+        if (outgoing is null || outgoing.Status == "cancelled")
+        {
+            return null;
+        }
+
+        var outNumber = string.IsNullOrWhiteSpace(outgoing.Number) ? link.OutgoingNumber : outgoing.Number;
+        var outIdText = outgoing.Id.ToString();
+
+        var customerReturnedRows = await db.Database.SqlQuery<ProductQtyRow>($$"""
+            SELECT (p->'product'->>'id')::uuid AS product_id,
+                   sum((p->>'quantity')::numeric) AS quantity
+            FROM accounting.documents cr
+            CROSS JOIN LATERAL jsonb_array_elements(
+                CASE WHEN jsonb_typeof(cr.details->'products') = 'array' THEN cr.details->'products' ELSE '[]'::jsonb END
+            ) AS p
+            WHERE cr.source_account = 'polivalko-native'
+              AND cr.entity_type = 'customerReturn'
+              AND cr.status = 'posted'
+              AND lower(cr.parent_ref) = lower({{outIdText}})
+              AND cr.parent_kind IN ('invoice', 'out')
+              AND (p->'product'->>'id') ~ '^[0-9a-fA-F-]{36}$'
+            GROUP BY (p->'product'->>'id')::uuid
+            """).ToListAsync(ct);
+
+        if (customerReturnedRows.Count == 0)
+        {
+            return Conflict($"Цю прибуткову створено в парі з дропшипінговою видатковою № {outNumber}. Повернення постачальнику можливе лише після проведення повернення товару від покупця за видатковою накладною.");
+        }
+
+        var customerReturnedByProduct = customerReturnedRows.ToDictionary(r => r.ProductId, r => r.Quantity);
+
+        var alreadyReturnedRows = await db.Database.SqlQuery<ProductQtyRow>($$"""
+            SELECT (p->'product'->>'id')::uuid AS product_id,
+                   sum(srl.quantity) AS quantity
+            FROM accounting.supplier_returns sr
+            JOIN accounting.documents srd ON srd.id = sr.document_id AND srd.status = 'posted' AND srd.id <> {{currentReturnId}}
+            JOIN accounting.documents rec ON rec.id = sr.receipt_id
+            JOIN accounting.supplier_return_lines srl ON srl.document_id = sr.document_id
+            CROSS JOIN LATERAL jsonb_array_elements(rec.details->'products') WITH ORDINALITY AS line(p, pos)
+            WHERE srl.source_position = line.pos
+              AND rec.source_account = 'polivalko-native'
+              AND rec.entity_type = 'invoice'
+              AND rec.kind = 'in'
+              AND rec.details->'dropship'->>'role' = 'incoming'
+              AND (
+                  lower(coalesce(rec.parent_ref, '')) = lower({{outIdText}})
+                  OR lower(coalesce(rec.details->'dropship'->>'outgoingDocumentId', '')) = lower({{outIdText}})
+              )
+              AND (p->'product'->>'id') ~ '^[0-9a-fA-F-]{36}$'
+            GROUP BY (p->'product'->>'id')::uuid
+            """).ToListAsync(ct);
+
+        var alreadyReturnedByProduct = alreadyReturnedRows.ToDictionary(r => r.ProductId, r => r.Quantity);
+
+        foreach (var group in lines.GroupBy(l => l.Source.ProductId))
+        {
+            var requested = group.Sum(l => l.Quantity);
+            var customerQty = customerReturnedByProduct.GetValueOrDefault(group.Key, 0m);
+            var priorSupplierQty = alreadyReturnedByProduct.GetValueOrDefault(group.Key, 0m);
+            if (priorSupplierQty + requested > customerQty)
+            {
+                var title = group.First().Source.Title;
+                return Conflict($"«{title}»: за дропшипінговою видатковою № {outNumber} покупець повернув {customerQty:0.###}, тому постачальнику не можна повернути більше цієї кількості.");
+            }
+        }
+
+        return null;
+    }
 
     private static (List<PricedLine> Lines, IResult? Error) Price(IEnumerable<SupplierReturnSelection> selection,
         List<SupplierReturnSourceLine> source)
@@ -110,6 +213,8 @@ internal static partial class SupplierReturns
         if (draft.Day < receipt.Day) return Invalid("Дата передачі товару не може передувати даті первинної накладної.");
         var (lines,error) = Price(draft.Lines,await SourceLines(db,draft.ReceiptId,ct));
         if (error != null) return error;
+        if (await CheckDropshipReceiptReturnAllowedAsync(db, draft.ReceiptId, draft.Id, lines, ct) is { } dropshipError)
+            return dropshipError;
         var total = lines.Sum(l => l.Amount);
         var details = JsonSerializer.Serialize(new { request = draft, products = lines.Select(l => new
         {
@@ -197,6 +302,8 @@ internal static partial class SupplierReturns
         var (lines,priceError) = Price(saved.Select(l => new SupplierReturnSelection(l.Position,l.Quantity)),
             await SourceLines(db,row.ReceiptId,ct));
         if (priceError != null) return priceError;
+        if (await CheckDropshipReceiptReturnAllowedAsync(db, row.ReceiptId, id, lines, ct) is { } dropshipError)
+            return dropshipError;
         for (var i = 0; i < saved.Count; i++)
         {
             if (saved[i].Amount == lines[i].Amount) continue;

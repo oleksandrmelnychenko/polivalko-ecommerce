@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using PoliValko.Catalog.Features.Pricing;
 using PoliValko.Catalog.Persistence;
 using PoliValko.Infrastructure.Audit;
 using PoliValko.Infrastructure.Persistence;
@@ -69,12 +70,15 @@ internal static class StorefrontMode
 
     private static async Task<Results<Ok<StorefrontPreviewDto>, BadRequest>> Preview(string mode, int? month,
         [Microsoft.AspNetCore.Mvc.FromQuery] Guid[]? pinned, string? q, HttpResponse response,
-        PoliValkoDbContext db, SeasonalMerchandising merchandising, IMemoryCache cache, TimeProvider time, CancellationToken ct)
+        PoliValkoDbContext db, ISettingsStore settings, SeasonalMerchandising merchandising, IMemoryCache cache, TimeProvider time, CancellationToken ct)
     {
         if (!ProductSort.IsMode(mode) || pinned is { Length: > 12 } ||
             month is < 1 or > 12 ||
             q is { Length: > 128 } || q?.Any(char.IsControl) == true) return TypedResults.BadRequest();
         response.Headers.CacheControl = "private, no-store";
+        var supplierSettings = await SupplierAvailability.LoadSettingsAsync(settings, ct);
+        var supplierSummaries = await SupplierAvailability.LoadEligibleSummariesAsync(db, supplierSettings, time.GetUtcNow(), ct);
+        var supplierEligibleIds = supplierSummaries.Keys.ToArray();
         var categories = await CategoryQueries.LoadVisibleCategoriesAsync(db, ct);
         var products = CatalogVisibility.Products(db, categories.Select(c => c.Id).ToArray());
         var today = KyivTime.Today(time);
@@ -84,11 +88,11 @@ internal static class StorefrontMode
         // A name or an article looks one product up; the pins belong to the catalog as a whole.
         var term = string.IsNullOrWhiteSpace(q) ? null : q.Trim();
         var listed = term is null ? products : ProductSearchText.Matching(products, term, ProductSearchText.Words(term));
-        listed = await PackGroups.OneCardEachAsync(listed, ct);
+        listed = await PackGroups.OneCardEachAsync(listed, ct, supplierEligibleIds);
         var ranked = await merchandising.SortAsync(listed, categories, term, db, today, ct, mode,
-            pinned: term is null ? pinned : null, seasonDate: seasonDate);
+            pinned: term is null ? pinned : null, seasonDate: seasonDate, supplierEligibleIds: supplierEligibleIds);
         var rows = await ProductListing.ListItems(ranked.Take(PreviewSize)).ToListAsync(ct);
-        var items = await ProductListing.ToListItemsAsync(db, products, rows, time, ct);
+        var items = await ProductListing.ToListItemsAsync(db, products, rows, time, ct, supplierSettings, supplierSummaries);
         // Matching every rule against every product is the costly part (0.6 s on 4 900 products). The catalog is
         // read once, for the counts and the products shown alike; a lookup asks about the products it found only.
         var seasons = await (await SeasonClassifier.QueryAsync(products, categories, db, cache, today, seasonDate, ct,

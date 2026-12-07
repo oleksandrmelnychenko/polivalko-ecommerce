@@ -36,11 +36,19 @@ public sealed record ProductListItemDto(
     string? ImageUrl,
     IReadOnlyList<ProductLabelBadgeDto> Labels,
     [property: Description("Скільки фасувань у групі товару; 0, якщо товар не в групі")] int PackSizes = 0,
-    [property: Description("Найнижча ціна серед фасувань, якщо вони коштують по-різному")] MoneyDto? PriceFrom = null);
+    [property: Description("Найнижча ціна серед фасувань, якщо вони коштують по-різному")] MoneyDto? PriceFrom = null,
+    string? DeliveryNote = null,
+    IReadOnlyList<Guid>? PackIds = null);
 
 public sealed record ProductImageDto(string Url, string Alt);
 
-public sealed record ProductVariantDto(string Slug, string Label, bool InStock, bool IsCurrent);
+public sealed record ProductVariantDto(
+    string Slug,
+    string Label,
+    bool InStock,
+    bool IsCurrent,
+    Guid Id,
+    string? DeliveryNote = null);
 
 public sealed record ProductDetailsDto(
     Guid Id,
@@ -59,7 +67,8 @@ public sealed record ProductDetailsDto(
     string? SeoTitle,
     string? SeoDescription,
     IReadOnlyList<ProductLabelBadgeDto> Labels,
-    [property: Description("Адреса сторінки бренду; null, якщо в бренду немає своєї сторінки")] string? BrandSlug = null);
+    [property: Description("Адреса сторінки бренду; null, якщо в бренду немає своєї сторінки")] string? BrandSlug = null,
+    string? DeliveryNote = null);
 
 public sealed record BrandFacet(string Name, int Count);
 
@@ -102,7 +111,8 @@ public sealed record MerchantFeedItemDto(
     bool InStock,
     IReadOnlyList<string> CategoryPath,
     IReadOnlyList<string> Images,
-    IReadOnlyList<ProductAttributeDto> Attributes);
+    IReadOnlyList<ProductAttributeDto> Attributes,
+    string? DeliveryNote = null);
 
 public sealed record SitemapDto(IReadOnlyList<SitemapEntryDto> Categories, IReadOnlyList<SitemapEntryDto> Products, IReadOnlyList<SitemapEntryDto> Brands);
 

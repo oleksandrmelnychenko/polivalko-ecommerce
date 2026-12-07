@@ -67,7 +67,7 @@ public sealed class AdjustUpstreamPriceApiTests(ApiFactory api)
         var quote = await (await guest.PostAsJsonAsync("/api/v1/checkout/quote", new QuoteRequest([new(first.Id, 2)]), TestJson.Options, Ct))
             .ReadAsync<QuoteDto>();
         quote.Total.ShouldBe(MoneyDto.Hryvnia(84.50m));
-        quote.Items[0].AvailableQuantity.ShouldBe(9);
+        quote.Items[0].InStock.ShouldBeTrue();
 
         var unchanged = await (await admin.PostAsJsonAsync(Prices, new AdjustUpstreamPriceRequest([Change(afterFirst, 42.25m)]), TestJson.Options, Ct))
             .ReadAsync<AdjustUpstreamPriceResult>();

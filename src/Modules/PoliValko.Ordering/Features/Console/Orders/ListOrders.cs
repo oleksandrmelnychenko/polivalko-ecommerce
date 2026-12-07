@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
+using PoliValko.Catalog.Contracts;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Ordering.Contracts;
 using PoliValko.Ordering.Domain;
@@ -13,6 +14,7 @@ internal static class ListOrders
     public static async Task<Results<Ok<PagedResponse<ConsoleOrderListItemDto>>, ValidationProblem>> HandleAsync(
         [AsParameters] ConsoleOrderQuery query,
         PoliValkoDbContext db,
+        ICatalogReservations reservations,
         CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
@@ -23,6 +25,16 @@ internal static class ListOrders
         }
 
         var orders = filter.Apply(db.Set<Order>().AsNoTracking());
+        if (query.Shortage == true)
+        {
+            var candidateIds = await orders
+                .Where(o => o.Status != OrderStatus.Cancelled && o.Status != OrderStatus.Shipped && o.Status != OrderStatus.Completed)
+                .Select(o => o.Id)
+                .ToListAsync(ct);
+            var shortageIds = await reservations.FilterOrdersWithShortageAsync(candidateIds, ct);
+            orders = orders.Where(o => shortageIds.Contains(o.Id));
+        }
+
         var page = PageRequest.From(query.Page, query.PageSize);
         var total = await orders.CountAsync(ct);
         var rows = await filter.ApplySort(orders)
@@ -30,6 +42,7 @@ internal static class ListOrders
             .Take(page.PageSize)
             .Select(o => new
             {
+                o.Id,
                 o.Number,
                 o.CreatedAt,
                 o.CustomerName,
@@ -42,16 +55,28 @@ internal static class ListOrders
             })
             .ToListAsync(ct);
 
-        var items = rows.Select(r => new ConsoleOrderListItemDto(
-                r.Number,
-                r.CreatedAt,
-                r.CustomerName,
-                r.CustomerPhone,
-                MoneyDto.Hryvnia(r.Total),
-                r.Status,
-                r.PaymentStatus,
-                DeliveryCodes.From(r.DeliveryMethod),
-                r.ItemsCount))
+        var reservationsByOrder = rows.Count == 0
+            ? new Dictionary<Guid, IReadOnlyList<OrderProductReservationDto>>()
+            : await reservations.GetOrdersReservationsAsync(rows.Select(r => r.Id).ToArray(), ct);
+
+        var items = rows.Select(r =>
+            {
+                var shortageQty = r.Status == OrderStatus.Cancelled || !reservationsByOrder.TryGetValue(r.Id, out var orderRes)
+                    ? 0
+                    : orderRes.Where(x => !x.Released && !x.Consumed).Sum(x => x.ShortageQuantity);
+                return new ConsoleOrderListItemDto(
+                    r.Number,
+                    r.CreatedAt,
+                    r.CustomerName,
+                    r.CustomerPhone,
+                    MoneyDto.Hryvnia(r.Total),
+                    r.Status,
+                    r.PaymentStatus,
+                    DeliveryCodes.From(r.DeliveryMethod),
+                    r.ItemsCount,
+                    shortageQty > 0,
+                    shortageQty);
+            })
             .ToList();
 
         return TypedResults.Ok(PagedResponse<ConsoleOrderListItemDto>.Create(items, page, total));

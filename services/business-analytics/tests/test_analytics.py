@@ -13,7 +13,7 @@ from analytics.neon import FrameStream
 from analytics.register import apply_inventory_cost, reconcile, unit_label
 from analytics.reports import documents, forecasts, policy_key, report
 from analytics.server import PolicyConflict, Service, app, load, now, save, service
-from analytics.source import ARCHIVE, COST_EVENTS, OUTAGES, archived_rows, production, target
+from analytics.source import ARCHIVE, COST_EVENTS, NATIVE, OUTAGES, archived_rows, production, target
 
 DAY = date(2026, 11, 19)
 PRODUCT = {
@@ -138,6 +138,103 @@ class RegisterTests(unittest.TestCase):
         self.assertEqual(result["coverage"], D(".75"))
         self.assertEqual(s["diagnostics"]["linkedReceipts"], 1)
         self.assertEqual(documents(s, {"product": "p"})["total"], 3)
+
+    def test_pos_fulfilled_pickup_orders_and_returns_are_counted_once(self):
+        self.assertIn("details#>>'{pos,orderId}'", NATIVE)
+        self.assertIn("parent_ref", NATIVE)
+        pos_sale = {
+            "id": "pos-sale-1",
+            "ref": "pos-sale-1",
+            "account": "polivalko-native",
+            "entity": "invoice",
+            "day": DAY,
+            "kind": "out",
+            "status": "posted",
+            "currency": "UAH",
+            "total": D("810"),
+            "org": "org-1",
+            "store_ids": ["s"],
+            "parent": "order-pickup-1",
+            "pos_order": "order-pickup-1",
+            "number": "POS-20261119-AAA111",
+            "products": [
+                {"product": {"id": "p", "sku": "A", "title": "Насос"}, "store": {"external_id": "s"},
+                 "quantity": "3", "total": "810"}
+            ],
+        }
+        pos_return = {
+            "id": "pos-ret-1",
+            "ref": "pos-ret-1",
+            "account": "polivalko-native",
+            "entity": "customerReturn",
+            "day": DAY,
+            "kind": "customerReturn",
+            "status": "posted",
+            "currency": "UAH",
+            "total": D("270"),
+            "org": "org-1",
+            "store_ids": ["s"],
+            "parent": "pos-sale-1",
+            "pos_order": "order-pickup-1",
+            "number": "RET-20261119-BBB222",
+            "products": [
+                {"product": {"id": "p", "sku": "A", "title": "Насос"}, "store": {"external_id": "s"},
+                 "quantity": "1", "total": "270"}
+            ],
+        }
+        web_sale = {
+            "order_id": "order-pickup-1",
+            "number": "PV-100042",
+            "upstream": None,
+            "day": DAY,
+            "product": "p",
+            "name": "Насос",
+            "sku": "A",
+            "quantity": 3,
+            "total": D("900"),
+            "org": "org-1",
+            "store": "s",
+            "id": "order-pickup-1",
+            "refund": False,
+            "return_to_stock": None,
+        }
+        web_refund = {
+            "order_id": "order-pickup-1",
+            "number": "PV-100042",
+            "upstream": None,
+            "day": DAY,
+            "product": "p",
+            "name": "Насос",
+            "sku": "A",
+            "quantity": 1,
+            "total": D("270"),
+            "org": "org-1",
+            "store": "s",
+            "id": "pos-ret-1",
+            "refund": True,
+            "return_to_stock": False,
+        }
+        refs = [
+            {"id": "org-1", "account": "polivalko-native", "kind": "organization", "ref": "org-1", "title": "ФОП"},
+            {"id": "s", "account": "polivalko-native", "kind": "store", "ref": "s", "title": "Склад"},
+        ]
+        reconciled = reconcile([pos_sale, pos_return], [web_sale, web_refund], [PRODUCT], refs, DAY)
+        events = [
+            {"day": DAY, "org": "org-1", "store": "s", "product": "p", "doc": "in-1", "kind": "in",
+             "recorded_at": 1, "delta": D(5), "balance": D(5), "purchase": D(500)},
+            {"day": DAY, "org": "org-1", "store": "s", "product": "p", "doc": "pos-sale-1", "kind": "out",
+             "recorded_at": 2, "delta": D(-3), "balance": D(2), "purchase": None},
+            {"day": DAY, "org": "org-1", "store": "s", "product": "p", "doc": "pos-ret-1", "kind": "customerReturn",
+             "recorded_at": 3, "delta": D(1), "balance": D(3), "purchase": None},
+        ]
+        apply_inventory_cost(reconciled["facts"], events)
+        reconciled.update(stocks=[], outages=[], version="test", models=[])
+        summary = report(reconciled, {})["summary"]
+        self.assertEqual((summary["gross"], summary["returns"], summary["net"], summary["profit"], summary["documents"]),
+                         (D("810"), D("270"), D("540"), D("340"), 2))
+        prod_row = report(reconciled, {})["products"]["rows"][0]
+        self.assertEqual((prod_row["sold"], prod_row["returned"]), (D("3"), D("1")))
+        self.assertEqual(reconciled["diagnostics"]["linkedWebLines"], 2)
 
     def test_draft_other_currency_purchases_and_empty_excluded(self):
         s = snapshot(

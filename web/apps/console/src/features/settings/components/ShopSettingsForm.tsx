@@ -1,9 +1,12 @@
 import { Button, Textarea, TextInput } from '@mantine/core'
 import { useHotkeys } from '@mantine/hooks'
-import { IconCalendarEvent, IconDeviceFloppy, IconFileCertificate, IconMapPin, IconPhone, IconShare } from '@tabler/icons-react'
+import { IconCalendarEvent, IconDeviceFloppy, IconFileCertificate, IconMapPin, IconPhone, IconShare, IconTruckDelivery } from '@tabler/icons-react'
 import { useRef, useState, type FormEvent } from 'react'
+import { usePermissions } from '@/features/auth'
+import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { LeaveGuard } from '@/shared/ui/LeaveGuard'
 import { PageHeader } from '@/shared/ui/PageHeader'
+import { SupplierAvailabilitySettingsPanel } from '@/shared/ui/SupplierAvailabilitySettingsPanel'
 import { TableChip } from '@/shared/ui/TableChip'
 import { saveContacts, saveShopSettings, type Contacts, type ShopSettings } from '../api/settingsApi'
 import {
@@ -25,9 +28,9 @@ import { SpecialDaysEditor } from './SpecialDaysEditor'
 
 const FORM_ID = 'settings-shop-form'
 
-type ShopSectionKey = 'connection' | 'address' | 'specialDays' | 'social' | 'seller'
+type ShopSectionKey = 'connection' | 'address' | 'specialDays' | 'social' | 'seller' | 'supplierAvailability'
 
-const SECTION_KEYS: readonly ShopSectionKey[] = ['connection', 'address', 'specialDays', 'social', 'seller']
+const SECTION_KEYS: readonly ShopSectionKey[] = ['connection', 'address', 'specialDays', 'social', 'seller', 'supplierAvailability']
 
 type ShopSettingsFormProps = {
   contacts: Contacts
@@ -94,6 +97,8 @@ function filled(values: string[]): number {
 }
 
 export function ShopSettingsForm({ contacts, shop, onSaved }: ShopSettingsFormProps) {
+  const { can } = usePermissions()
+  const canSaveSupplierAvailability = can(PermissionKeys.Settings.ManageShop) || can(PermissionKeys.Catalog.EditProducts)
   const formRef = useRef<HTMLFormElement>(null)
   const form = useSaveForm(formRef)
   const [values, setValues] = useState(() => toShopForm(contacts, shop))
@@ -161,6 +166,13 @@ export function ShopSettingsForm({ contacts, shop, onSaved }: ShopSettingsFormPr
       hint: 'Дані для оферти та фіскальних чеків. В оформлених замовленнях зберігаються попередні реквізити.',
       icon: IconFileCertificate,
       state: sellerReady ? <TableChip dot tone="success" value="Заповнено" /> : <TableChip dot tone="warning" value="Не все заповнено" />,
+    },
+    {
+      key: 'supplierAvailability',
+      name: 'Наявність постачальників',
+      hint: 'Гібридна вітринна наявність, примітка терміну відправки, політика дозабору та захист маржі.',
+      icon: IconTruckDelivery,
+      state: <TableChip dot tone="document" value="Вітрина" />,
     },
   ]
 
@@ -264,6 +276,7 @@ export function ShopSettingsForm({ contacts, shop, onSaved }: ShopSettingsFormPr
             {active === 'social' && textFields('contacts', SOCIAL.map(field => ({ ...field, type: 'url' as const })))}
             {active === 'seller' && textFields('seller', SELLER)}
           </fieldset>
+          {active === 'supplierAvailability' && <SupplierAvailabilitySettingsPanel canSave={canSaveSupplierAvailability} />}
         </section>
       </form>
       <LeaveGuard when={dirty} />

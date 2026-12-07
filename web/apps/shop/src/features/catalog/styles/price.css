@@ -5,3 +5,4 @@
 .stock--out::before { content: none; }
 .stock--in { color: var(--color-stock); }
 .stock--out { color: var(--color-muted); }
+.availability-note { color: var(--color-ink-2); font-weight: 400; }

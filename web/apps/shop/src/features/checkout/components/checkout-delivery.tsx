@@ -128,7 +128,7 @@ export function CheckoutDelivery({
         </div>
       )}
       {save}
-      {quote && delivery !== "pickup" && <p className="co-note">{quote.deliveryNote}</p>}
+      {quote?.deliveryNote && delivery !== "pickup" && <p className="co-note">{quote.deliveryNote}</p>}
     </CheckoutStep>
   );
 }

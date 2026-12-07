@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
+using PoliValko.Catalog.Contracts;
 using PoliValko.Catalog.Domain;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.SharedKernel;
@@ -97,6 +98,19 @@ internal static class ListProducts
             else
             {
                 products = products.WithLabel(db, label, now);
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.AvailabilityMode))
+        {
+            var mode = query.AvailabilityMode.Trim().ToLowerInvariant();
+            if (!ProductAvailabilityModes.IsValid(mode))
+            {
+                errors["availabilityMode"] = [$"Допустимі значення: {string.Join(", ", ProductAvailabilityModes.All)}."];
+            }
+            else
+            {
+                products = products.Where(p => p.Stock.AvailabilityMode == mode);
             }
         }
 

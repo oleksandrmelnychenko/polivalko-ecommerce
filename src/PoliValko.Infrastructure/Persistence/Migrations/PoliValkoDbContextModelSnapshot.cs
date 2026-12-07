@@ -814,6 +814,14 @@ namespace PoliValko.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("product_id");
 
+                    b.Property<string>("AvailabilityMode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("auto")
+                        .HasColumnName("availability_mode");
+
                     b.Property<decimal>("Quantity")
                         .HasPrecision(12, 3)
                         .HasColumnType("numeric(12,3)")
@@ -839,7 +847,10 @@ namespace PoliValko.Infrastructure.Persistence.Migrations
                     b.HasKey("ProductId")
                         .HasName("pk_product_stock");
 
-                    b.ToTable("product_stock", "catalog");
+                    b.ToTable("product_stock", "catalog", t =>
+                        {
+                            t.HasCheckConstraint("ck_product_stock_availability_mode", "availability_mode IN ('auto', 'warehouse_only', 'force_in_stock', 'force_out_of_stock')");
+                        });
                 });
 
             modelBuilder.Entity("PoliValko.Catalog.Domain.StockReservation", b =>
@@ -868,6 +879,12 @@ namespace PoliValko.Infrastructure.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("released");
 
+                    b.Property<int>("ShortageQuantity")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("shortage_quantity");
+
                     b.Property<Guid?>("WarehouseOrgId")
                         .HasColumnType("uuid")
                         .HasColumnName("warehouse_org_id");
@@ -882,7 +899,12 @@ namespace PoliValko.Infrastructure.Persistence.Migrations
                     b.HasIndex("ProductId", "Released")
                         .HasDatabaseName("ix_stock_reservations_product_id_released");
 
-                    b.ToTable("stock_reservations", "catalog");
+                    b.ToTable("stock_reservations", "catalog", t =>
+                        {
+                            t.HasCheckConstraint("ck_stock_reservations_quantity_non_negative", "quantity >= 0");
+
+                            t.HasCheckConstraint("ck_stock_reservations_shortage_non_negative", "shortage_quantity >= 0");
+                        });
                 });
 
             modelBuilder.Entity("PoliValko.Catalog.Domain.UrlRedirect", b =>

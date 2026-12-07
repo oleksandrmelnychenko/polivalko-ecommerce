@@ -214,3 +214,10 @@ export async function deleteFiscalRegister(
     ? { response, data: (await response.json()) as FiscalRegistersResponse }
     : { response, error: await response.json().catch(() => undefined) }
 }
+
+export {
+  getSupplierAvailabilitySettings,
+  saveSupplierAvailabilitySettings,
+  type CheckoutShortagePolicy,
+  type SupplierAvailabilitySettings,
+} from '@/shared/api/supplierAvailability'

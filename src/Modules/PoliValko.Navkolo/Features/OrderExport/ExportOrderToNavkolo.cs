@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using PoliValko.Infrastructure.Outbox;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Navkolo.Configuration;
@@ -12,14 +13,17 @@ internal sealed class ExportOrderToNavkolo(
     IOrderExportSource orders,
     INavkoloClient client,
     INavkoloSettings settings,
-    TimeProvider time, NavkoloOrderGate gate) : IOutboxHandler<OrderExportRequested>
+    TimeProvider time,
+    NavkoloOrderGate gate,
+    ILogger<ExportOrderToNavkolo> logger) : IOutboxHandler<OrderExportRequested>
 {
     public Task HandleAsync(OrderExportRequested message, CancellationToken cancellationToken) =>
         gate.RunAsync(message.OrderId, () => ExportAsync(message, cancellationToken), cancellationToken);
 
     private async Task ExportAsync(OrderExportRequested message, CancellationToken cancellationToken)
     {
-        if (!settings.OrderSyncEnabled || await settings.GetModeAsync(cancellationToken) == NavkoloModes.Disabled)
+        var mode = await settings.GetModeAsync(cancellationToken);
+        if (!settings.OrderSyncEnabled || mode == NavkoloModes.Disabled)
         {
             return;
         }
@@ -27,6 +31,14 @@ internal sealed class ExportOrderToNavkolo(
         var order = await orders.GetAsync(message.OrderId, cancellationToken);
         if (order.NavkoloOrderRef is not null || order.Status == OrderStatus.Cancelled)
         {
+            return;
+        }
+
+        // Console-created ("local:...") or archive ("dntrade-code:...") items have no DNTrade UUID.
+        // Skip before BeginExportAsync so cancelling the order never traps local stock reservations waiting on ERP.
+        if (mode == NavkoloModes.DnTrade && (order.Lines.Count == 0 || order.Lines.Any(l => !Guid.TryParse(l.NavkoloId, out _))))
+        {
+            logger.LogInformation("Пропущено вивантаження замовлення {OrderNumber} у DNTrade: містить товари без UUID DNTrade.", order.Number);
             return;
         }
 

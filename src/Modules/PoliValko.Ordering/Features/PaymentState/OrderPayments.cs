@@ -50,7 +50,7 @@ internal sealed class OrderPayments(PoliValkoDbContext db, ICatalogReservations 
     {
         await LockOrderAsync(orderId, ct);
         var order = await db.Set<Order>().FirstAsync(o => o.Id == orderId, ct);
-        return new OrderPaymentTarget(order.Id, order.Number);
+        return new OrderPaymentTarget(order.Id, order.Number, order.Total);
     }
 
     private async Task LockOrderAsync(Guid orderId, CancellationToken ct)

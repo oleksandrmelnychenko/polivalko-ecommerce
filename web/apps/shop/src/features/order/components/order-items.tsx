@@ -17,7 +17,7 @@ export function OrderItems({ order }: { order: Order }) {
             <span className="line__photo">{item.imageUrl && <img src={thumb(item.imageUrl)} alt="" width={76} height={76} loading="lazy" />}</span>
             <div>
               <p className="line__name">
-                <Link href={`/product/${item.slug}`}>{item.name}</Link>
+                {item.slug ? <Link href={`/product/${item.slug}`}>{item.name}</Link> : item.name}
               </p>
               <p className="order-items__meta">
                 <span className="code" translate="no">

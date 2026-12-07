@@ -3,6 +3,7 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { InCartButton } from "./in-cart-button";
 import { recheckStock, useLiveStock } from "@/shared/lib/live-stock";
+import { MAX_QUANTITY } from "@/shared/lib/quantity";
 import { PurchaseIcon } from "./purchase-icon";
 import { QuantityStepper } from "@/shared/ui/quantity-stepper";
 import type { CartProduct } from "../lib/cart-store";
@@ -24,17 +25,16 @@ export function BuyForm({
   aside?: ReactNode;
 }) {
   const { add, lines } = useCart();
-  const line = lines.find(item => item.productId === product.productId);
+  const line = lines.find((item) => item.productId === product.productId);
   // The page may be minutes old: the live answer decides, the page's own value holds until it arrives.
   const live = useLiveStock(product.productId);
   const inStockNow = live ? live.inStock : inStock;
-  const available = live === undefined ? undefined : live === null ? null : live.available;
   const [quantity, setQuantity] = useState(1);
 
   function onSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!line && inStockNow && available !== 0) {
-      add(product, typeof available === "number" ? Math.min(quantity, available) : quantity);
+    if (!line && live !== null && inStockNow) {
+      add(product, Math.min(MAX_QUANTITY, Math.max(1, quantity)));
     }
   }
 
@@ -44,11 +44,13 @@ export function BuyForm({
       <div className={actionsClassName}>
         {line ? (
           <InCartButton name={product.name} quantity={line.quantity} className="btn btn--graphite" />
-        ) : available === null ? (
-          <button type="button" className="btn btn--quiet" onClick={() => recheckStock(product.productId)}>Повторити перевірку наявності</button>
-        ) : inStockNow && available !== 0 ? (
+        ) : live === null ? (
+          <button type="button" className="btn btn--quiet" onClick={() => recheckStock(product.productId)}>
+            Повторити перевірку наявності
+          </button>
+        ) : inStockNow ? (
           <>
-            <QuantityStepper max={available} value={Math.min(quantity, available ?? quantity)} onChange={setQuantity} label={`Кількість: ${product.name}`} />
+            <QuantityStepper max={MAX_QUANTITY} value={quantity} onChange={setQuantity} label={`Кількість: ${product.name}`} />
             <button type="submit" className="btn btn--graphite cart-purchase">
               <PurchaseIcon />
               До кошика

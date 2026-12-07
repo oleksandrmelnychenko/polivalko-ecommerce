@@ -91,30 +91,37 @@ export function CartDrawer() {
           </div>
         ) : (
           <ul className="drawer__lines">
-            {lines.map((line) => (
-              <li key={line.productId} className="line">
-                <span className="line__photo">{line.imageUrl && <img src={thumb(line.imageUrl)} alt="" width={72} height={72} loading="lazy" />}</span>
-                <div>
-                  <p className="line__name">
-                    {line.slug ? <Link href={`/product/${line.slug}`} onClick={close}>
-                      {line.name}
-                    </Link> : line.name}
-                  </p>
-                  <p className="code line__sku" translate="no">
-                    {line.sku}
-                  </p>
-                  {quoted.get(line.productId)?.issue && (
-                    <p role="status">{quoted.get(line.productId)?.issue === "unavailable" ? "Немає в наявності" :
-                      `Доступно лише ${quoted.get(line.productId)?.availableQuantity} шт.`}</p>
-                  )}
-                  <div className="line__controls">
-                    <QuantityStepper small max={quoted.get(line.productId)?.availableQuantity} value={line.quantity} onChange={(q) => setQuantity(line.productId, q)} label={`Кількість: ${line.name}`} />
-                    <RemoveCartItem name={line.name} onRemove={() => remove(line.productId)} />
+            {lines.map((line) => {
+              const quotedItem = quoted.get(line.productId);
+              const unavailable = quotedItem?.issue === "unavailable";
+              const deliveryNote = !unavailable && quotedItem?.deliveryNote?.trim() ? quotedItem.deliveryNote.trim() : null;
+              return (
+                <li key={line.productId} className="line">
+                  <span className="line__photo">{line.imageUrl && <img src={thumb(line.imageUrl)} alt="" width={72} height={72} loading="lazy" />}</span>
+                  <div>
+                    <p className="line__name">
+                      {line.slug ? <Link href={`/product/${line.slug}`} onClick={close}>
+                        {line.name}
+                      </Link> : line.name}
+                    </p>
+                    {line.sku && (
+                      <p className="code line__sku" translate="no">
+                        {line.sku}
+                      </p>
+                    )}
+                    {deliveryNote && <p className="line__note">{deliveryNote}</p>}
+                    {unavailable && (
+                      <p className="line__issue" role="status">Немає в наявності</p>
+                    )}
+                    <div className="line__controls">
+                      <QuantityStepper small disabled={unavailable} value={line.quantity} onChange={(q) => setQuantity(line.productId, q)} label={`Кількість: ${line.name}`} />
+                      <RemoveCartItem name={line.name} onRemove={() => remove(line.productId)} />
+                    </div>
                   </div>
-                </div>
-                <p className="line__total"><span className="money">{formatPrice(amount(line))}</span></p>
-              </li>
-            ))}
+                  <p className="line__total"><span className="money">{formatPrice(amount(line))}</span></p>
+                </li>
+              );
+            })}
           </ul>
         )}
 

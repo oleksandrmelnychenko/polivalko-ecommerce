@@ -3,7 +3,7 @@ import { orderStatusLabel, paymentStatusLabel } from '@polivalko/shared/lib/labe
 import type { DataTableSortingState } from '@/shared/ui/data-table/types'
 import { DEFAULT_PAGE_SIZE, normalizePageSize } from '@/shared/ui/paginator/pageSize'
 
-export const FILTER_KEYS = ['q', 'status', 'paymentStatus', 'delivery', 'from', 'to'] as const
+export const FILTER_KEYS = ['q', 'status', 'paymentStatus', 'delivery', 'from', 'to', 'shortage'] as const
 
 export type FilterKey = (typeof FILTER_KEYS)[number]
 export type OrderSort = 'newest' | 'oldest' | 'totalDesc' | 'totalAsc'
@@ -33,6 +33,7 @@ export function readOrdersState(params: URLSearchParams): OrdersState {
     delivery: value('delivery'),
     from: isIsoDate(value('from')) ? value('from') : '',
     to: isIsoDate(value('to')) ? value('to') : '',
+    shortage: value('shortage') === 'true' ? 'true' : '',
     sort: sort && SORTS.includes(sort) ? sort : 'newest',
     page: Math.max(Number(params.get('page')) || 1, 1),
     pageSize: normalizePageSize(params.get('pageSize') ?? DEFAULT_PAGE_SIZE),
@@ -50,6 +51,7 @@ export function toApiFilters(state: OrdersState) {
     delivery: state.delivery || undefined,
     from: state.from || undefined,
     to: state.to || undefined,
+    shortage: state.shortage === 'true' ? true : undefined,
   }
 }
 

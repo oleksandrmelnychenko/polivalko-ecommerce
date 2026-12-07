@@ -24,16 +24,16 @@ public sealed class ProductAvailabilityApiTests(ApiFactory api)
         response.Headers.CacheControl!.NoStore.ShouldBeTrue();
         var before = (await response.ReadAsync<List<ProductAvailabilityDto>>()).ToDictionary(a => a.ProductId);
         before.Keys.ShouldBe([last.Id, plenty.Id, onRequest.Id], ignoreOrder: true);
-        before[last.Id].ShouldBe(new ProductAvailabilityDto(last.Id, true, 1));
-        before[plenty.Id].ShouldBe(new ProductAvailabilityDto(plenty.Id, true, 7));
-        before[onRequest.Id].ShouldBe(new ProductAvailabilityDto(onRequest.Id, false, 0));
+        before[last.Id].ShouldBe(new ProductAvailabilityDto(last.Id, true));
+        before[plenty.Id].ShouldBe(new ProductAvailabilityDto(plenty.Id, true));
+        before[onRequest.Id].ShouldBe(new ProductAvailabilityDto(onRequest.Id, false));
 
         var order = CheckoutApiTests.Order(last.Id, 1, "100.00", CheckoutApiTests.UniquePhone());
         await (await new CheckoutApiTests(api).PostOrderAsync(order, Guid.NewGuid().ToString())).ReadAsync<OrderCreatedDto>(HttpStatusCode.Created);
 
         var after = (await client.ReadAsync<List<ProductAvailabilityDto>>(url)).ToDictionary(a => a.ProductId);
-        after[last.Id].ShouldBe(new ProductAvailabilityDto(last.Id, false, 0));
-        after[plenty.Id].Available.ShouldBe(7);
+        after[last.Id].ShouldBe(new ProductAvailabilityDto(last.Id, false));
+        after[plenty.Id].InStock.ShouldBeTrue();
     }
 
     [Fact]

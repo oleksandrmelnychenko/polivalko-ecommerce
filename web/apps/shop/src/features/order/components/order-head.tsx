@@ -3,11 +3,12 @@ import type { Order } from "@polivalko/shared/api/types";
 import { formatDateTime } from "@polivalko/shared/lib/format";
 import { paymentStatusLabel } from "@polivalko/shared/lib/labels";
 import { AlertIcon, ArrowRightIcon, CheckIcon, ClockIcon } from "@polivalko/shared/ui/icons";
+import { awaitingConfirmationNote, isAwaitingConfirmation } from "../lib/order-view";
 import { OrderProgress } from "./order-progress";
 
 export function OrderHead({ order, heading, mailDelivers }: { order: Order; heading: string; mailDelivers: boolean }) {
   const cancelled = order.status === "cancelled";
-  const waiting = order.status === "awaitingConfirmation";
+  const waiting = isAwaitingConfirmation(order.status);
   const tone = cancelled ? "alert" : waiting ? "wait" : "ok";
 
   return (
@@ -26,8 +27,7 @@ export function OrderHead({ order, heading, mailDelivers }: { order: Order; head
       </div>
       {waiting && (
         <p className="notice order-hero__notice">
-          Ми не змогли звірити ціну й залишок зі складом, тому їх підтвердить менеджер. Оплата карткою стане доступною після цього. Товар уже
-          зарезервовано.
+          {awaitingConfirmationNote(order)}
         </p>
       )}
       <OrderProgress order={order} />

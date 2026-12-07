@@ -40,6 +40,7 @@ internal static class ConsoleProductQueries
                 p.Stock.ReservedQuantity,
                 p.Stock.WarehouseOrgId,
                 p.Stock.WarehouseStoreId,
+                p.Stock.AvailabilityMode,
                 p.IsVisible,
                 p.Images.OrderBy(i => i.SortOrder).Select(i => i.Url).FirstOrDefault(),
                 p.DescriptionHtml != null && !ProductFillFilters.EmptyDescriptions.Contains(p.DescriptionHtml.Trim()),
@@ -139,7 +140,8 @@ internal static class ConsoleProductQueries
         Math.Max(0m, p.Stock.Quantity - p.Stock.ReservedQuantity),
         p.Stock.WarehouseOrgId,
         p.Stock.WarehouseStoreId,
-        warehouseStoreTitle);
+        warehouseStoreTitle,
+        p.Stock.AvailabilityMode);
 
     private static async Task<Dictionary<Guid, LastCostRow>> LoadLastCostsAsync(PoliValkoDbContext db, IReadOnlyList<Guid> productIds, CancellationToken ct)
     {
@@ -175,6 +177,7 @@ internal static class ConsoleProductQueries
         decimal ReservedQuantity,
         Guid? WarehouseOrgId,
         Guid? WarehouseStoreId,
+        string AvailabilityMode,
         bool IsVisible,
         string? ImageUrl,
         bool HasDescription,
@@ -187,7 +190,7 @@ internal static class ConsoleProductQueries
             LastCostRow? lastCost) =>
             new(Id, Sku, Name, DisplayName, Slug, CategoryName, MoneyDto.Hryvnia(Price), Stock, IsVisible, ImageUrl, HasDescription, UpdatedAt, labels,
                 ReservedQuantity, Math.Max(0m, Stock - ReservedQuantity), WarehouseOrgId, WarehouseStoreId, warehouseStoreTitle,
-                OldPrice is { } old ? MoneyDto.Hryvnia(old) : null, PriceUpdatedAt,
+                OldPrice is { } old ? MoneyDto.Hryvnia(old) : null, PriceUpdatedAt, AvailabilityMode,
                 lastCost is { } cost ? MoneyDto.Hryvnia(cost.Price) : null, lastCost?.Day);
     }
 }

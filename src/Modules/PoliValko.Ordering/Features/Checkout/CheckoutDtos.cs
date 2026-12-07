@@ -22,9 +22,10 @@ public sealed record QuoteLineDto(
     string? ImageUrl,
     MoneyDto UnitPrice,
     int Quantity,
-    int AvailableQuantity,
+    bool InStock,
     MoneyDto LineTotal,
-    string? Issue);
+    string? Issue,
+    string? DeliveryNote = null);
 
 public sealed record PaymentMethodOptionDto(string Code, string Name, IReadOnlyList<CardPaymentOptionDto>? Providers = null);
 
@@ -42,9 +43,10 @@ public sealed record QuoteDto(
     IReadOnlyList<QuoteLineDto> Items,
     MoneyDto Subtotal,
     MoneyDto Total,
-    string DeliveryNote,
     IReadOnlyList<DeliveryMethodOptionDto> DeliveryMethods,
-    bool DataFresh);
+    bool DataFresh,
+    bool RequiresConfirmation = false,
+    string? DeliveryNote = null);
 
 public sealed record CustomerRequest(string? Name, string? Phone, string? Email);
 public sealed record RecipientRequest(string? Name, string? Phone);
@@ -110,4 +112,4 @@ public sealed record OrderDto(
 
 public sealed record SellerDto(string Name, string? TaxId, string? Address, string? Iban = null, string? Email = null, string? Phone = null);
 
-public sealed record StockIssueDto(Guid ProductId, int RequestedQuantity, int AvailableQuantity, string Issue);
+public sealed record StockIssueDto(Guid ProductId, int RequestedQuantity, string Issue);

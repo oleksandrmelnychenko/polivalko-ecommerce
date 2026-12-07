@@ -34,7 +34,7 @@ public sealed class ServerCartApiTests(ApiFactory api)
         var result = await manager.ReadAsync<PagedResponse<ConsoleOpenCart>>(path);
         var row = result.Items.Single(c => c.Id == cart.Id);
         row.IsGuest.ShouldBeTrue();
-        row.Items.ShouldHaveSingleItem().AvailableQuantity.ShouldBe(3);
+        row.Items.ShouldHaveSingleItem().InStock.ShouldBeTrue();
         row.Subtotal.ShouldBe(MoneyDto.Hryvnia(170m));
         var checkout = new CartCheckoutRequest(cart.Id, cart.Revision, CheckoutApiTests.Order(product.Id, 2, "170.00", CheckoutApiTests.UniquePhone()));
         var order = await (await shopper.PostJsonAsync("/api/v1/cart/checkout", checkout)).ReadAsync<OrderCreatedDto>(HttpStatusCode.Created);

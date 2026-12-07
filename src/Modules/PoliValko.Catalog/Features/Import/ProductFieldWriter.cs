@@ -48,9 +48,10 @@ internal static class ProductFieldWriter
         return changed;
     }
 
-    public static bool SetPrice(Product product, decimal amount, decimal? oldAmount, DateTimeOffset now)
+    public static bool SetPrice(Product product, decimal amount, decimal? oldAmount, DateTimeOffset now, bool skipWarehouseManaged = false)
     {
-        if (product.Price.Amount == amount && product.Price.OldAmount == oldAmount)
+        if ((skipWarehouseManaged && product.Stock?.WarehouseStoreId.HasValue == true)
+            || (product.Price.Amount == amount && product.Price.OldAmount == oldAmount))
         {
             return false;
         }
@@ -63,7 +64,7 @@ internal static class ProductFieldWriter
 
     public static bool SetStock(Product product, decimal quantity, DateTimeOffset now)
     {
-        if (product.Stock.WarehouseStoreId.HasValue || product.Stock.Quantity == quantity)
+        if (product.Stock?.WarehouseStoreId.HasValue == true || product.Stock!.Quantity == quantity)
         {
             return false;
         }

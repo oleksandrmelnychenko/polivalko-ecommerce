@@ -1,18 +1,19 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
+using PoliValko.Catalog.Features.Pricing;
 using PoliValko.Catalog.Persistence;
 using PoliValko.Infrastructure.Persistence;
+using PoliValko.Infrastructure.Settings;
 
 namespace PoliValko.Catalog.Features.Storefront;
 
-/// <param name="Available">Units that can be ordered now; 0 when the product cannot be bought.</param>
-public sealed record ProductAvailabilityDto(Guid ProductId, bool InStock, int Available);
+/// <param name="DeliveryNote">Optional lead-time hint when fulfilled via supplier or order-to-stock.</param>
+public sealed record ProductAvailabilityDto(Guid ProductId, bool InStock, string? DeliveryNote = null);
 
 /// <summary>
 /// What can be bought right now, for the products a page shows. Pages are cached (the CDN keeps a copy for minutes),
-/// so the browser asks this after loading and shows the live answer: the last unit someone just ordered stops being
-/// «В наявності» at once, and a product back in stock can be bought again. Counted as checkout counts it.
+/// so the browser asks this after loading and shows the live answer without exposing internal stock quantities.
 /// </summary>
 internal static class GetAvailability
 {
@@ -22,6 +23,8 @@ internal static class GetAvailability
         string? ids,
         HttpResponse response,
         PoliValkoDbContext db,
+        ISettingsStore settings,
+        TimeProvider time,
         CancellationToken ct)
     {
         var parsed = new List<Guid>();
@@ -46,13 +49,42 @@ internal static class GetAvailability
 
         var rows = await (await CatalogVisibility.ProductsAsync(db, ct))
             .Where(p => wanted.Contains(p.Id))
-            .Select(p => new { p.Id, p.Price.Amount, Free = p.Stock.Quantity - p.Stock.ReservedQuantity })
+            .Select(p => new
+            {
+                p.Id,
+                p.Price.Amount,
+                p.IsVisible,
+                Free = p.Stock.Quantity - p.Stock.ReservedQuantity,
+                p.Stock.AvailabilityMode,
+            })
             .ToListAsync(ct);
+
+        if (rows.Count == 0) return TypedResults.Ok(new List<ProductAvailabilityDto>());
+
+        var availabilitySettings = await SupplierAvailability.LoadSettingsAsync(settings, ct);
+        var checkIds = rows
+            .Where(r => SupplierAvailability.NeedsStorefrontSupplierSummary(r.Amount, r.IsVisible, r.Free, r.AvailabilityMode))
+            .Select(r => r.Id)
+            .ToArray();
+        var summaries = await SupplierAvailability.LoadProductSummariesAsync(
+            db,
+            checkIds,
+            availabilitySettings,
+            time.GetUtcNow(),
+            ct);
+
         return TypedResults.Ok(rows
             .Select(r =>
             {
-                var available = r.Amount > 0 ? (int)Math.Max(Math.Floor(r.Free), 0) : 0;
-                return new ProductAvailabilityDto(r.Id, available >= 1, available);
+                summaries.TryGetValue(r.Id, out var summary);
+                var effective = SupplierAvailability.Evaluate(
+                    r.Amount,
+                    r.IsVisible,
+                    r.Free,
+                    r.AvailabilityMode,
+                    availabilitySettings,
+                    summary);
+                return new ProductAvailabilityDto(r.Id, effective.InStock, effective.DeliveryNote);
             })
             .ToList());
     }

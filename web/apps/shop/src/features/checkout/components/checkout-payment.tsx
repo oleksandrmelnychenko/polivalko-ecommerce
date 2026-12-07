@@ -18,6 +18,7 @@ const CARD_PREFIX = "card:";
 
 export function CheckoutPayment({
   unavailable,
+  requiresConfirmation = false,
   paymentOptions,
   effectivePayment,
   setPayment,
@@ -26,12 +27,15 @@ export function CheckoutPayment({
   fieldError,
 }: Pick<FieldProps, "fieldError"> & {
   unavailable: boolean;
+  requiresConfirmation?: boolean;
   paymentOptions: PaymentOption[];
   effectivePayment: string;
   setPayment: (code: string) => void;
   cardProvider: string | null;
   setCardProvider: (code: string) => void;
 }) {
+  const cardTiming = requiresConfirmation ? "Після підтвердження менеджером" : "Одразу після оформлення";
+  const bankTiming = requiresConfirmation ? "Після підтвердження менеджером" : "Переказ на рахунок IBAN після оформлення";
   // With more than one bank, online payment opens as one row per bank: monobank, PrivatBank, Apple Pay / Google Pay.
   const options: CheckoutOption[] = paymentOptions.flatMap((p): CheckoutOption[] =>
     p.code === "card" && (p.providers?.length ?? 0) > 1
@@ -39,9 +43,14 @@ export function CheckoutPayment({
           code: `${CARD_PREFIX}${provider.code}`,
           title: provider.code === "wallet" ? provider.name : `Онлайн: ${provider.name}`,
           icon: provider.code === "wallet" ? <PhoneIcon /> : <WalletIcon />,
-          notes: [provider.hint, "Одразу після оформлення"],
+          notes: [provider.hint, cardTiming],
         }))
-      : [{ code: p.code, title: p.name, icon: PAYMENT[p.code]?.icon ?? <WalletIcon />, notes: [PAYMENT[p.code]?.note ?? ""] }],
+      : [{
+          code: p.code,
+          title: p.name,
+          icon: PAYMENT[p.code]?.icon ?? <WalletIcon />,
+          notes: [p.code === "card" ? cardTiming : p.code === "bank_transfer" ? bankTiming : (PAYMENT[p.code]?.note ?? "")],
+        }],
   );
   const value = effectivePayment === "card" && cardProvider && options.some((o) => o.code === `${CARD_PREFIX}${cardProvider}`) ? `${CARD_PREFIX}${cardProvider}` : effectivePayment;
 

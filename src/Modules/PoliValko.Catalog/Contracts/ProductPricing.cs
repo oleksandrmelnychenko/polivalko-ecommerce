@@ -8,4 +8,9 @@ public sealed record ProductPricing(
     string? ImageUrl,
     decimal Price,
     decimal Stock,
-    bool IsVisible);
+    bool IsVisible,
+    int OwnFreeQuantity = 0,
+    int SupplierAvailableQuantity = 0,
+    bool InStock = false,
+    string? DeliveryNote = null,
+    string AvailabilityMode = ProductAvailabilityModes.Auto);

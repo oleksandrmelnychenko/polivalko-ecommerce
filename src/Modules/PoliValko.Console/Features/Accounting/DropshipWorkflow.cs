@@ -9,6 +9,7 @@ using PoliValko.Infrastructure.Outbox;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Security;
 using PoliValko.Infrastructure.Security.Permissions;
+using PoliValko.Infrastructure.Storefront;
 
 namespace PoliValko.Console.Features.Accounting;
 
@@ -82,7 +83,8 @@ internal static class DropshipWorkflow
             .Produces<DropshipPreviewDto>();
 
         group.MapPost("/documents/{id:guid}/dropship-post", PostDropship)
-            .RequirePermission(PermissionKeys.AccountingEdit, PermissionKeys.AccountingPost)
+            .RequirePermission(PermissionKeys.AccountingEdit)
+            .RequirePermission(PermissionKeys.AccountingPost)
             .WithName("ConsolePostDropshipInvoice")
             .Produces<PostDropshipResultDto>();
     }
@@ -168,7 +170,7 @@ internal static class DropshipWorkflow
                              LIMIT 1), 'шт') AS unit,
                    sum((p->>'quantity')::numeric) AS quantity,
                    max((p->>'price')::numeric) AS price,
-                   coalesce(w.quantity, 0) AS warehouse_available
+                   GREATEST(0::numeric, coalesce(w.quantity, 0) - coalesce(ps.reserved_quantity, 0)) AS warehouse_available
             FROM accounting.documents d
             CROSS JOIN LATERAL jsonb_array_elements(d.details->'products') p
             LEFT JOIN catalog.products cp ON cp.id = (p->'product'->>'id')::uuid
@@ -176,8 +178,12 @@ internal static class DropshipWorkflow
                    ON w.org_id = d.native_org_id
                   AND w.store_id = d.native_store_id
                   AND w.product_id = (p->'product'->>'id')::uuid
+            LEFT JOIN catalog.product_stock ps
+                   ON ps.product_id = (p->'product'->>'id')::uuid
+                  AND ps.warehouse_org_id = d.native_org_id
+                  AND ps.warehouse_store_id = d.native_store_id
             WHERE d.id = {id}
-            GROUP BY (p->'product'->>'id')::uuid, cp.id, cp.display_name, cp.name, cp.sku, p->'product'->>'title', p->'product'->>'sku', w.quantity
+            GROUP BY (p->'product'->>'id')::uuid, cp.id, cp.display_name, cp.name, cp.sku, p->'product'->>'title', p->'product'->>'sku', w.quantity, ps.reserved_quantity
             ORDER BY min(coalesce(cp.name, p->'product'->>'title', ''))
             """).ToListAsync(ct);
 
@@ -197,6 +203,7 @@ internal static class DropshipWorkflow
                 FROM accounting.supplier_offers o
                 JOIN accounting.partners pt ON pt.id = o.partner_id AND pt.merged_into IS NULL
                 WHERE o.product_id = ANY({productIds})
+                  AND NOT o.is_disabled
                 ORDER BY o.product_id, (o.stock_quantity > 0) DESC, o.purchase_price ASC, pt.title
                 """).ToListAsync(ct);
 
@@ -297,6 +304,7 @@ internal static class DropshipWorkflow
         ICatalogReservations reservations,
         IOutbox outbox,
         IAuditLog audit,
+        IStorefrontCache storefront,
         CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(input.Revision))
@@ -418,15 +426,18 @@ internal static class DropshipWorkflow
         if (lockConflict != null) return Conflict(lockConflict);
 
         var currentWh = await StockPosting.QuantitiesAsync(db, doc.OrgId, doc.StoreId, allProductIds, ct);
+        var reservedWh = await StockPosting.ReservedAsync(db, doc.OrgId, doc.StoreId, allProductIds, ct);
         var dropshipTotalsByProduct = input.Lines.GroupBy(l => l.ProductId).ToDictionary(g => g.Key, g => g.Sum(x => x.DropshipQty));
 
         foreach (var outLine in outLines)
         {
             var before = currentWh.GetValueOrDefault(outLine.ProductId);
+            var reserved = reservedWh.GetValueOrDefault(outLine.ProductId);
+            var availableBefore = Math.Max(0m, before - reserved);
             var added = dropshipTotalsByProduct.GetValueOrDefault(outLine.ProductId);
             var after = before + added - outLine.Quantity;
-            if (after < 0)
-                return Conflict($"Навіть із урахуванням дропшипінгу ({added:0.###}) не вистачає товару «{outLine.Title}» на складі. Доступно {before:0.###}, потрібно {outLine.Quantity:0.###}.");
+            if (after < reserved)
+                return Conflict($"Навіть із урахуванням дропшипінгу ({added:0.###}) не вистачає вільного залишку товару «{outLine.Title}» на складі. Доступно {availableBefore:0.###}, потрібно {outLine.Quantity:0.###}.");
         }
 
         // 1. Create and post one paired Dropship Incoming Invoice per supplier.
@@ -555,8 +566,8 @@ internal static class DropshipWorkflow
             WHERE id = {doc.Id}
             """, ct);
 
-        if (totalSynced > 0)
-            outbox.Enqueue(new StockAvailabilityChanged());
+        if (totalSynced > 0 || createdReceipts.Count > 0)
+            outbox.Enqueue(new StockAvailabilityChanged { OrdersOnly = false });
 
         audit.Record("accounting.dropship_outgoing_posted", "AccountingDocument", doc.Id.ToString(), new
         {
@@ -569,6 +580,13 @@ internal static class DropshipWorkflow
 
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+
+        if (totalSynced > 0 || createdReceipts.Count > 0)
+        {
+            await storefront.InvalidateAsync(
+                [StorefrontTags.Catalog, StorefrontTags.Products, StorefrontTags.Collections, StorefrontTags.Stock],
+                ct);
+        }
 
         return Results.Ok(new PostDropshipResultDto(
             doc.Id,

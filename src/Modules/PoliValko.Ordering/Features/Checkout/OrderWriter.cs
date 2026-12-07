@@ -64,9 +64,9 @@ internal sealed class OrderWriter(
             return Problems.Create(
                 StatusCodes.Status409Conflict,
                 "checkout.insufficient_stock",
-                "Частини товарів немає в потрібній кількості",
+                "Частини товарів немає в наявності",
                 "Змініть кількість або приберіть товари, яких немає в наявності.",
-                [new("items", issues.Select(l => new StockIssueDto(l.ProductId, l.Quantity, l.AvailableQuantity, l.Issue!)).ToList())]);
+                [new("items", issues.Select(l => new StockIssueDto(l.ProductId, l.Quantity, l.Issue!)).ToList())]);
         }
 
         if (subtotal != valid.ExpectedTotal)
@@ -80,14 +80,28 @@ internal sealed class OrderWriter(
         }
 
         var fresh = await freshness.IsFreshAsync(ct);
+        var supplierSettings = await calculator.GetSupplierAvailabilitySettingsAsync(ct);
         var awaitsPayment = valid.Payment is PaymentMethod.Card or PaymentMethod.BankTransfer;
-        var status = !fresh ? OrderStatus.AwaitingConfirmation : awaitsPayment ? OrderStatus.AwaitingPayment : OrderStatus.New;
         var now = time.GetUtcNow();
         var number = await db.Database
             .SqlQuery<long>($"SELECT nextval('ordering.order_number_seq') AS \"Value\"")
             .SingleAsync(ct);
         var (token, tokenHash) = OrderTokens.Create();
         var orderId = Guid.CreateVersion7(now);
+        var splitReservations = await reservations.ReserveSplitAsync(
+            orderId,
+            request.Items!.ToDictionary(i => i.ProductId, i => i.Quantity),
+            ct);
+        var pricedByProduct = lines.ToDictionary(l => l.ProductId, l => l.Product!);
+        var requiresConfirmation = !fresh || splitReservations.Any(r =>
+            r.ShortageQuantity > 0
+            && (supplierSettings.CheckoutPolicyWhenShort == CheckoutShortagePolicies.AwaitingConfirmation
+                || (r.ReservedQuantity + r.ShortageQuantity) > pricedByProduct[r.ProductId].OwnFreeQuantity + pricedByProduct[r.ProductId].SupplierAvailableQuantity));
+        var status = requiresConfirmation
+            ? OrderStatus.AwaitingConfirmation
+            : awaitsPayment
+                ? OrderStatus.AwaitingPayment
+                : OrderStatus.New;
         var pickup = valid.Delivery == DeliveryMethod.Pickup ? availability.Pickup : null;
         if (pickup?.Code == "bucha-store")
         {
@@ -156,7 +170,6 @@ internal sealed class OrderWriter(
             By = OrderActors.Customer,
         });
 
-        await reservations.ReserveAsync(order.Id, request.Items!.ToDictionary(i => i.ProductId, i => i.Quantity), ct);
         db.Add(order);
         outbox.Enqueue(new OrderPlaced(order.Id));
         outbox.Enqueue(new OrderExportRequested(order.Id));

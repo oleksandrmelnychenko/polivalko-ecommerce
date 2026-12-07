@@ -2,13 +2,13 @@ import { siteUrl } from '@/shared/lib/siteUrl'
 import { CatalogSectionTitle } from './CatalogSectionTitle'
 import { RichTextField } from '@/shared/ui/RichTextField'
 import { SeoSnippetFields } from '@/shared/ui/site/SeoSnippetFields'
-import { Alert, Badge, Button, Group, Select, SimpleGrid, Stack, Switch, Text, TextInput } from '@mantine/core'
-import { IconAlertCircle, IconBuildingStore, IconAlignLeft, IconSearch, IconBarcode, IconChartHistogram, IconExternalLink, IconPrinter, IconSparkles, IconTruckDelivery } from '@tabler/icons-react'
-import { useMemo, useState, type ReactNode, type FormEvent } from 'react'
+import { ActionIcon, Alert, Badge, Button, Group, Modal, NumberInput, Select, SimpleGrid, Stack, Switch, Text, TextInput } from '@mantine/core'
+import { IconAlertCircle, IconBuildingStore, IconAlignLeft, IconSearch, IconBarcode, IconChartHistogram, IconExternalLink, IconPencil, IconPlus, IconPrinter, IconSparkles, IconTruckDelivery } from '@tabler/icons-react'
+import { useEffect, useMemo, useState, type ReactNode, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { isBarcodeAttribute } from '@polivalko/shared/lib/gtin'
 import { usePermissions } from '@/features/auth'
-import { useRegister } from '@/shared/api/accounting'
+import { read as readAccounting, save as saveAccounting, useRegister, type Page, type Partner } from '@/shared/api/accounting'
 import { generateInternalEan13, renderBarcodeSvg } from '@/shared/lib/barcodes'
 import { useReportDirty } from '@/shared/lib/useReportDirty'
 import { withCsrf } from '@/shared/api/csrf'
@@ -17,7 +17,14 @@ import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { LabelPrintModal } from '@/shared/ui/LabelPrintModal'
 import { LeaveGuard } from '@/shared/ui/LeaveGuard'
 import { notifyError, notifySuccess } from '@/shared/ui/notify'
-import { updateProduct, type Product, type UpdateProductRequest } from '../api/catalogApi'
+import {
+  PRODUCT_AVAILABILITY_MODE_OPTIONS,
+  setProductAvailabilityMode,
+  updateProduct,
+  type Product,
+  type ProductAvailabilityMode,
+  type UpdateProductRequest,
+} from '../api/catalogApi'
 import type { Brand, ProductLabel } from '../api/dictionariesApi'
 import type { CategoryOption } from '../lib/categoryTree'
 import { attributeRows, newAttributeRow, type AttributeRow } from '../lib/attributeRows'
@@ -111,10 +118,42 @@ export function ProductEditorForm({ gallery, formId, product, categories, brands
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [formError, setFormError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [modeBusy, setModeBusy] = useState(false)
+  const [availabilityMode, setAvailabilityMode] = useState<ProductAvailabilityMode>(
+    (product.availabilityMode === 'warehouse_only'
+      || product.availabilityMode === 'force_in_stock'
+      || product.availabilityMode === 'force_out_of_stock')
+      ? product.availabilityMode
+      : 'auto',
+  )
   const [labelsOpen, setLabelsOpen] = useState(false)
   const pristine = useMemo(() => editorSnapshot(start.fields, start.description, start.attributes, start.labelIds), [start])
   const dirty = !readOnly && (accountChanged || editorSnapshot(fields, description, attributes, labelIds) !== pristine)
   useReportDirty(dirty, onDirty)
+
+  async function handleAvailabilityModeChange(nextMode: ProductAvailabilityMode) {
+    if (readOnly || disabled || busy || modeBusy || nextMode === availabilityMode) return
+    const previous = availabilityMode
+    setAvailabilityMode(nextMode)
+    setModeBusy(true)
+    try {
+      const res = await withCsrf((headers) => setProductAvailabilityMode(headers, product.id, nextMode))
+      if (res.response.ok && res.data) {
+        notifySuccess('Режим наявності на сайті оновлено.')
+        if (!dirty) {
+          onSaved(res.data)
+        }
+      } else {
+        setAvailabilityMode(previous)
+        notifyError(problemMessage(res.error, 'Не вдалося змінити режим наявності.'))
+      }
+    } catch {
+      setAvailabilityMode(previous)
+      notifyError(NETWORK_ERROR)
+    } finally {
+      setModeBusy(false)
+    }
+  }
 
   const barcodeRow = attributes.find((a) => isBarcodeAttribute(a.name))
   const currentBarcode = barcodeRow?.value.trim() ?? ''
@@ -166,6 +205,7 @@ export function ProductEditorForm({ gallery, formId, product, categories, brands
           brand: initial.brand, descriptionHtml: initial.descriptionHtml, isVisible: initial.isVisible,
           seoTitle: initial.seoTitle, seoDescription: initial.seoDescription,
           attributes: initial.attributes, labelIds: initial.labelIds,
+          availabilityMode,
         },
         accounting: accountChanged ? { expected: start.accounting, value: account } : undefined,
         displayName: orNull(fields.displayName),
@@ -174,6 +214,7 @@ export function ProductEditorForm({ gallery, formId, product, categories, brands
         brand: fields.brand === start.fields.brand ? initial.brand : orNull(fields.brand),
         descriptionHtml: orNull(description),
         isVisible: fields.isVisible,
+        availabilityMode,
         seoTitle: orNull(fields.seoTitle),
         seoDescription: orNull(fields.seoDescription),
         attributes: filledAttributes(attributes),
@@ -271,12 +312,25 @@ export function ProductEditorForm({ gallery, formId, product, categories, brands
                 />
               )}
             </SimpleGrid>
-            <Switch
-              mt="xs"
-              label="Показувати на сайті"
-              checked={fields.isVisible}
-              onChange={(event) => set('isVisible', event.currentTarget.checked)}
-            />
+            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm" verticalSpacing="xs" mt="xs">
+              <Switch
+                mt={6}
+                label="Показувати на сайті"
+                checked={fields.isVisible}
+                onChange={(event) => set('isVisible', event.currentTarget.checked)}
+              />
+              <Select
+                label="Режим наявності на сайті"
+                allowDeselect={false}
+                data={PRODUCT_AVAILABILITY_MODE_OPTIONS}
+                value={availabilityMode}
+                disabled={readOnly || disabled || busy || modeBusy}
+                error={errors.availabilityMode}
+                onChange={(val) => {
+                  if (val) void handleAvailabilityModeChange(val as ProductAvailabilityMode)
+                }}
+              />
+            </SimpleGrid>
           </section>
 
           <section className="catalog-card" aria-labelledby="description-title">
@@ -398,7 +452,12 @@ export function ProductEditorForm({ gallery, formId, product, categories, brands
             onClose={() => setLabelsOpen(false)}
           />
         ) : null}
-        <ProductSupplierStockCard productId={product.id} unit={currentUnit} enabled={can(PermissionKeys.Accounting.View)} />
+        <ProductSupplierStockCard
+          productId={product.id}
+          unit={currentUnit}
+          enabled={can(PermissionKeys.Accounting.View)}
+          canEdit={can(PermissionKeys.Accounting.Edit) && !product.isArchived}
+        />
         <div className="product-related-links">
           {can(PermissionKeys.Analytics.ViewProducts) && (
             <Button component={Link} to={'/analytics/products?source=dntrade&product=' + product.id}
@@ -420,66 +479,308 @@ function plainText(html: string): string {
   return html.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160)
 }
 
+type ProductSupplierOfferItem = {
+  offerId: string
+  partnerId: string
+  partnerTitle: string
+  supplierSku: string | null
+  purchasePrice: number
+  stockQuantity: number
+  leadTimeDays: number | null
+  updatedAt: string
+  shopEnabled?: boolean
+  isStale?: boolean
+  isDisabled?: boolean
+}
+
 type ProductSupplierStockItem = {
   productId: string
   totalSupplierStock: number
-  offers: Array<{
-    offerId: string
-    partnerId: string
-    partnerTitle: string
-    supplierSku: string | null
-    purchasePrice: number
-    stockQuantity: number
-    leadTimeDays: number | null
-    updatedAt: string
-  }>
+  offers: ProductSupplierOfferItem[]
 }
 
 const supplierQtyFmt = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 3 })
 const supplierPriceFmt = new Intl.NumberFormat('uk-UA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
-function ProductSupplierStockCard({ productId, unit, enabled }: { productId: string; unit: string; enabled: boolean }) {
+function ProductSupplierStockCard({
+  productId,
+  unit,
+  enabled,
+  canEdit,
+}: {
+  productId: string
+  unit: string
+  enabled: boolean
+  canEdit: boolean
+}) {
   const query = useRegister<ProductSupplierStockItem[]>(`products/supplier-stock?ids=${productId}`, enabled)
+  const [editingOffer, setEditingOffer] = useState<ProductSupplierOfferItem | 'new' | null>(null)
   if (!enabled) return null
   const item = query.data?.[0]
   return (
     <section className="catalog-card" aria-labelledby="supplier-stock-title">
-      <Group justify="space-between" align="center" mb={6}>
+      <Group justify="space-between" align="center" mb={6} gap="xs" wrap="wrap">
         <CatalogSectionTitle id="supplier-stock-title" icon={IconTruckDelivery}>У постачальників</CatalogSectionTitle>
-        {item && item.totalSupplierStock > 0 && (
-          <Badge size="sm" color="teal" variant="light">
-            +{supplierQtyFmt.format(item.totalSupplierStock)} {unit}
-          </Badge>
-        )}
+        <Group gap={6} align="center">
+          {item && item.totalSupplierStock > 0 && (
+            <Badge size="sm" color="teal" variant="light">
+              +{supplierQtyFmt.format(item.totalSupplierStock)} {unit}
+            </Badge>
+          )}
+          {canEdit && (
+            <Button
+              type="button"
+              size="compact-xs"
+              variant="default"
+              radius="xl"
+              leftSection={<IconPlus size={12} />}
+              onClick={() => setEditingOffer('new')}
+            >
+              Офер
+            </Button>
+          )}
+        </Group>
       </Group>
       {!item || item.offers.length === 0 ? (
         <Text size="xs" c="dimmed">
-          У прайсах постачальників поки немає залишків. Додайте їх у{' '}
-          <Link to="/finance/partners?role=supplier">Контрагенти → Постачальники</Link>.
+          У прайсах постачальників поки немає залишків.{' '}
+          {canEdit ? (
+            <>Натисніть «Офер» або імпортуйте прайс у <Link to="/finance/partners?role=supplier">Контрагенти → Постачальники</Link>.</>
+          ) : (
+            <>Перегляньте <Link to="/finance/partners?role=supplier">Контрагенти → Постачальники</Link>.</>
+          )}
         </Text>
       ) : (
         <Stack gap={6}>
           {item.offers.map((offer) => (
-            <Group key={offer.offerId} justify="space-between" align="center" wrap="nowrap" gap="xs">
-              <div style={{ minWidth: 0 }}>
-                <Link
-                  to={`/finance/partners/${offer.partnerId}?section=offers`}
-                  style={{ fontSize: 13, fontWeight: 500, display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                >
-                  {offer.partnerTitle}
-                </Link>
+            <Group
+              key={offer.offerId}
+              justify="space-between"
+              align="center"
+              wrap="nowrap"
+              gap="xs"
+              style={offer.isDisabled ? { opacity: 0.6 } : undefined}
+            >
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <Group gap={6} align="center" wrap="nowrap">
+                  <Link
+                    to={`/finance/partners/${offer.partnerId}?section=offers`}
+                    style={{ fontSize: 13, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                  >
+                    {offer.partnerTitle}
+                  </Link>
+                  {offer.shopEnabled && !offer.isDisabled && !offer.isStale && (
+                    <Badge size="xs" variant="light" color="teal">На сайті</Badge>
+                  )}
+                  {offer.isStale && !offer.isDisabled && (
+                    <Badge size="xs" variant="light" color="orange">Застарів</Badge>
+                  )}
+                  {offer.isDisabled && (
+                    <Badge size="xs" variant="light" color="gray">Вимкнено</Badge>
+                  )}
+                </Group>
                 <Text size="xs" c="dimmed">
                   Закупка: {supplierPriceFmt.format(offer.purchasePrice)} ₴
                   {offer.leadTimeDays != null ? ` · ${offer.leadTimeDays} дн.` : ''}
                 </Text>
               </div>
-              <Badge size="sm" variant="light" color={offer.stockQuantity > 0 ? 'teal' : 'gray'}>
-                {supplierQtyFmt.format(offer.stockQuantity)} {unit}
-              </Badge>
+              <Group gap={4} wrap="nowrap">
+                <Badge size="sm" variant="light" color={!offer.isDisabled && offer.stockQuantity > 0 ? 'teal' : 'gray'}>
+                  {supplierQtyFmt.format(offer.stockQuantity)} {unit}
+                </Badge>
+                {canEdit && (
+                  <ActionIcon
+                    type="button"
+                    size="sm"
+                    variant="subtle"
+                    aria-label={`Редагувати офер ${offer.partnerTitle}`}
+                    onClick={() => setEditingOffer(offer)}
+                  >
+                    <IconPencil size={13} />
+                  </ActionIcon>
+                )}
+              </Group>
             </Group>
           ))}
         </Stack>
       )}
+      {editingOffer !== null && (
+        <QuickProductSupplierOfferModal
+          productId={productId}
+          unit={unit}
+          initial={editingOffer === 'new' ? null : editingOffer}
+          onClose={() => setEditingOffer(null)}
+          onSaved={() => {
+            setEditingOffer(null)
+            query.reload()
+          }}
+        />
+      )}
     </section>
+  )
+}
+
+function QuickProductSupplierOfferModal({
+  productId,
+  unit,
+  initial,
+  onClose,
+  onSaved,
+}: {
+  productId: string
+  unit: string
+  initial: ProductSupplierOfferItem | null
+  onClose: () => void
+  onSaved: () => void
+}) {
+  const [partnerId, setPartnerId] = useState<string | null>(initial?.partnerId ?? null)
+  const [partnerQuery, setPartnerQuery] = useState('')
+  const [partners, setPartners] = useState<Array<{ id: string; title: string }>>(
+    initial ? [{ id: initial.partnerId, title: initial.partnerTitle }] : [],
+  )
+  const [purchasePrice, setPurchasePrice] = useState<number | string>(initial?.purchasePrice ?? 0)
+  const [stockQuantity, setStockQuantity] = useState<number | string>(initial?.stockQuantity ?? 1)
+  const [supplierSku, setSupplierSku] = useState(initial?.supplierSku ?? '')
+  const [leadTimeDays, setLeadTimeDays] = useState<number | string>(initial?.leadTimeDays ?? '')
+  const [isDisabled, setIsDisabled] = useState(Boolean(initial?.isDisabled))
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (initial) return
+    let active = true
+    const timer = setTimeout(async () => {
+      const qs = partnerQuery.trim() ? `?q=${encodeURIComponent(partnerQuery.trim())}` : ''
+      const res = await readAccounting<Page<Partner>>(`partners${qs}`)
+      if (active && res.response.ok && res.data) {
+        setPartners(res.data.items.map((p) => ({ id: p.id, title: p.title })))
+      }
+    }, 180)
+    return () => {
+      active = false
+      clearTimeout(timer)
+    }
+  }, [initial, partnerQuery])
+
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    if (!partnerId) {
+      setError('Оберіть постачальника.')
+      return
+    }
+    const priceNum = typeof purchasePrice === 'number' ? purchasePrice : Number(purchasePrice)
+    const stockNum = typeof stockQuantity === 'number' ? stockQuantity : Number(stockQuantity)
+    if (!Number.isFinite(priceNum) || priceNum < 0) {
+      setError('Вкажіть коректну закупівельну ціну.')
+      return
+    }
+    if (!Number.isFinite(stockNum) || stockNum < 0) {
+      setError('Вкажіть коректний залишок у постачальника.')
+      return
+    }
+    const leadNum = leadTimeDays === '' ? null : Number(leadTimeDays)
+    setBusy(true)
+    setError('')
+    try {
+      const res = await saveAccounting(
+        `partners/${partnerId}/offers`,
+        {
+          productId,
+          purchasePrice: Math.round(priceNum * 100) / 100,
+          stockQuantity: Math.round(stockNum * 1000) / 1000,
+          supplierSku: supplierSku.trim() || null,
+          leadTimeDays: leadNum != null && Number.isFinite(leadNum) && leadNum > 0 ? Math.round(leadNum) : null,
+          isDisabled,
+        },
+        'PUT',
+      )
+      if (!res.response.ok) {
+        setError(problemMessage(res.error, 'Не вдалося зберегти офер постачальника.'))
+        return
+      }
+      notifySuccess(initial ? 'Офер постачальника оновлено.' : 'Офер постачальника додано.')
+      onSaved()
+    } catch {
+      setError(NETWORK_ERROR)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal
+      opened
+      onClose={busy ? () => {} : onClose}
+      title={initial ? `Офер · ${initial.partnerTitle}` : 'Додати офер постачальника'}
+      size="sm"
+    >
+      <form onSubmit={submit}>
+        <Stack gap="sm">
+          {!initial && (
+            <Select
+              label="Постачальник"
+              placeholder="Пошук контрагента…"
+              searchable
+              filter={({ options: opts }) => opts}
+              value={partnerId}
+              searchValue={partnerQuery}
+              onSearchChange={setPartnerQuery}
+              data={partners.map((p) => ({ value: p.id, label: p.title }))}
+              onChange={setPartnerId}
+              nothingFoundMessage="Контрагентів не знайдено"
+              required
+            />
+          )}
+          <Group grow>
+            <NumberInput
+              label="Закупівельна ціна, ₴"
+              min={0}
+              decimalScale={2}
+              value={purchasePrice}
+              onChange={setPurchasePrice}
+              required
+            />
+            <NumberInput
+              label={`Залишок (${unit})`}
+              min={0}
+              decimalScale={3}
+              value={stockQuantity}
+              onChange={setStockQuantity}
+              required
+            />
+          </Group>
+          <Group grow>
+            <TextInput
+              label="Код у постачальника"
+              maxLength={120}
+              value={supplierSku}
+              onChange={(e) => setSupplierSku(e.currentTarget.value)}
+            />
+            <NumberInput
+              label="Термін (днів)"
+              min={1}
+              max={365}
+              allowDecimal={false}
+              value={leadTimeDays}
+              onChange={setLeadTimeDays}
+            />
+          </Group>
+          <Switch
+            label="Враховувати позицію на сайті та при дозаборі"
+            checked={!isDisabled}
+            onChange={(e) => setIsDisabled(!e.currentTarget.checked)}
+          />
+          {error && <Alert color="red">{error}</Alert>}
+          <Group justify="flex-end">
+            <Button variant="default" disabled={busy} onClick={onClose}>
+              Скасувати
+            </Button>
+            <Button type="submit" loading={busy}>
+              Зберегти
+            </Button>
+          </Group>
+        </Stack>
+      </form>
+    </Modal>
   )
 }

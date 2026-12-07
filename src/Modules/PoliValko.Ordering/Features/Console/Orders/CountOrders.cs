@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
+using PoliValko.Catalog.Contracts;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Ordering.Contracts;
 using PoliValko.Ordering.Domain;
@@ -12,6 +13,7 @@ internal static class CountOrders
     public static async Task<Results<Ok<ConsoleOrderCountsDto>, ValidationProblem>> HandleAsync(
         [AsParameters] ConsoleOrderCountsQuery query,
         PoliValkoDbContext db,
+        ICatalogReservations reservations,
         CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
@@ -21,7 +23,18 @@ internal static class CountOrders
             return TypedResults.ValidationProblem(errors);
         }
 
-        var counts = await filter.Apply(db.Set<Order>().AsNoTracking(), byStatus: false)
+        var orders = filter.Apply(db.Set<Order>().AsNoTracking(), byStatus: false);
+        if (query.Shortage == true)
+        {
+            var candidateIds = await orders
+                .Where(o => o.Status != OrderStatus.Cancelled && o.Status != OrderStatus.Shipped && o.Status != OrderStatus.Completed)
+                .Select(o => o.Id)
+                .ToListAsync(ct);
+            var shortageIds = await reservations.FilterOrdersWithShortageAsync(candidateIds, ct);
+            orders = orders.Where(o => shortageIds.Contains(o.Id));
+        }
+
+        var counts = await orders
             .GroupBy(o => o.Status)
             .Select(g => new { Status = g.Key, Count = g.Count() })
             .ToListAsync(ct);

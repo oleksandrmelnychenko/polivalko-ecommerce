@@ -1,14 +1,21 @@
 using PoliValko.Catalog.Contracts;
 using PoliValko.Infrastructure.Outbox;
 using PoliValko.Infrastructure.Persistence;
+using PoliValko.Navkolo.Configuration;
 using PoliValko.Navkolo.Contracts;
 using PoliValko.Navkolo.Integrations.NavkoloApi;
 using PoliValko.Ordering.Contracts;
 
 namespace PoliValko.Navkolo.Features.OrderExport;
 
-internal sealed class CancelOrderInNavkolo(PoliValkoDbContext db, IOrderExportSource orders,
-    INavkoloClient client, INavkoloSettings settings, ICatalogReservations reservations, NavkoloOrderGate gate, TimeProvider time) : IOutboxHandler<OrderCancellationRequested>
+internal sealed class CancelOrderInNavkolo(
+    PoliValkoDbContext db,
+    IOrderExportSource orders,
+    INavkoloClient client,
+    INavkoloSettings settings,
+    ICatalogReservations reservations,
+    NavkoloOrderGate gate,
+    TimeProvider time) : IOutboxHandler<OrderCancellationRequested>
 {
     public Task HandleAsync(OrderCancellationRequested message, CancellationToken ct) => gate.RunAsync(message.OrderId, async () =>
     {
@@ -21,10 +28,18 @@ internal sealed class CancelOrderInNavkolo(PoliValkoDbContext db, IOrderExportSo
                 throw new NavkoloUnavailableException("Скасування в Навколо очікує: обмін замовленнями вимкнено.");
             }
 
-            await client.CancelOrderAsync(order.Id, order.NavkoloOrderRef, ct);
+            var mode = await settings.GetModeAsync(ct);
+            var localOnlyInDnTrade = mode == NavkoloModes.DnTrade
+                && order.NavkoloOrderRef is null
+                && (order.Lines.Count == 0 || order.Lines.Any(l => !Guid.TryParse(l.NavkoloId, out _)));
+
+            if (mode != NavkoloModes.Disabled && !localOnlyInDnTrade)
+            {
+                await client.CancelOrderAsync(order.Id, order.NavkoloOrderRef, ct);
+            }
         }
 
-        // Only after ERP acknowledgement; retrying remote cancellation cannot release inventory twice.
+        // Only after ERP acknowledgement (or confirmed absence of ERP upload); retrying cannot release inventory twice.
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await reservations.ReleaseAsync(order.Id, ct);
         await orders.MarkCancellationSynchronizedAsync(order.Id, time.GetUtcNow(), ct);

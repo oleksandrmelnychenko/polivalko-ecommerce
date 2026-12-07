@@ -9,6 +9,7 @@ using PoliValko.Catalog.Features.Console.Collections;
 using PoliValko.Catalog.Features.Console.Labels;
 using PoliValko.Catalog.Features.Console.Products;
 using PoliValko.Catalog.Features.Console.Redirects;
+using PoliValko.Catalog.Features.Console.Settings;
 
 namespace PoliValko.Catalog.Features.Console;
 
@@ -27,6 +28,7 @@ internal static class ConsoleCatalogEndpoints
         AttributeEndpoints.Map(catalog);
         BrandEndpoints.Map(catalog);
         LabelEndpoints.Map(catalog);
+        SupplierAvailabilitySettingsEndpoints.Map(console);
 
         return console;
     }

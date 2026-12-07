@@ -512,16 +512,30 @@ internal static class InvoiceWorkflow
         }
         var synced = 0;
         var linkedToShop = 0;
+        var allocatedShortage = 0;
         if (!unlinkedCatalogFallback)
         {
             var deltas = lines.Select(l => l.Change).ToArray();
             var (applied, appliedSynced) = await StockPosting.ApplyAsync(db, id, invoice.OrgId, invoice.StoreId, ids, deltas, ct);
             if (!applied) return Conflict(StockPosting.ShopConflict);
             synced = appliedSynced;
-            if (confirmation.LinkUnlinkedToShop && invoice.Kind == "in")
+            if (invoice.Kind == "in")
             {
-                linkedToShop = await StockPosting.LinkUnlinkedAsync(db, invoice.OrgId, invoice.StoreId, ids, ct);
-                synced += linkedToShop;
+                var hasCrossdockOrders = await db.Database.SqlQuery<int>($"""
+                    SELECT 1 AS "Value"
+                    FROM accounting.documents
+                    WHERE id = {id}
+                      AND jsonb_typeof(details->'crossdockOrderIds') = 'array'
+                      AND jsonb_array_length(details->'crossdockOrderIds') > 0
+                    """).AnyAsync(ct);
+
+                if (confirmation.LinkUnlinkedToShop || hasCrossdockOrders)
+                {
+                    linkedToShop = await StockPosting.LinkUnlinkedAsync(db, invoice.OrgId, invoice.StoreId, ids, ct);
+                    synced += linkedToShop;
+                }
+
+                allocatedShortage = await CrossdockWorkflow.AllocateIncomingStockAsync(db, reservations, id, ids, ct);
             }
         }
         if (synced > 0 || offer != null) outbox.Enqueue(new StockAvailabilityChanged());
@@ -543,7 +557,7 @@ internal static class InvoiceWorkflow
         }
         audit.Record("accounting.invoice_posted", "AccountingDocument", id.ToString(), new
         {
-            invoice.Kind, invoice.Total, invoice.StoreId, unlinkedCatalogFallback, linkedToShop, reviewedDuplicateInvoices
+            invoice.Kind, invoice.Total, invoice.StoreId, unlinkedCatalogFallback, linkedToShop, allocatedShortage, reviewedDuplicateInvoices
         });
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);

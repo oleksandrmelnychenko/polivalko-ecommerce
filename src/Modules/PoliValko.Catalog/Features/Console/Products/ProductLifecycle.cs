@@ -100,13 +100,15 @@ internal static class ProductLifecycle
                     .Where(s => s.ProductId == id)
                     .Select(s => s.ReservedQuantity)
                     .SingleOrDefaultAsync(ct);
-                if (reserved > 0m)
+                var hasOpenShortage = await db.Set<StockReservation>().AsNoTracking()
+                    .AnyAsync(r => r.ProductId == id && !r.Released && !r.Consumed && r.ShortageQuantity > 0, ct);
+                if (reserved > 0m || hasOpenShortage)
                 {
                     return Problems.Create(
                         StatusCodes.Status409Conflict,
                         "catalog.product_archive_blocked",
                         "Не можна архівувати товар",
-                        "Товар має активні резерви в замовленнях. Завершіть або скасуйте їх перед архівацією.");
+                        "Товар має активні резерви або дозабір у замовленнях. Завершіть або скасуйте їх перед архівацією.");
                 }
 
                 var warehouseQuantity = await db.Database.SqlQuery<decimal>($"""

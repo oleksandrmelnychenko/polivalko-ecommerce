@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using PoliValko.Catalog.Contracts;
 using PoliValko.Catalog.Domain;
 
 namespace PoliValko.Catalog.Features.Storefront;
@@ -15,15 +16,23 @@ internal static class PackGroups
     /// search that matches only one pack size still finds it. The card is the one a shopper would pick: one that can
     /// be bought, then the cheapest.
     /// </summary>
-    public static async Task<IQueryable<Product>> OneCardEachAsync(IQueryable<Product> products, CancellationToken ct)
+    public static async Task<IQueryable<Product>> OneCardEachAsync(
+        IQueryable<Product> products,
+        CancellationToken ct,
+        Guid[]? supplierEligibleIds = null)
     {
+        var supplierIds = supplierEligibleIds is { Length: > 0 }
+            ? supplierEligibleIds.ToHashSet()
+            : null;
+
         var members = await products
             .Where(p => p.VariantGroup != null && p.VariantLabel != null)
             .Select(p => new
             {
                 p.Id,
                 Group = p.VariantGroup!,
-                Buyable = (p.Stock.Quantity - p.Stock.ReservedQuantity) >= 1 && p.Price.Amount > 0,
+                Free = p.Stock.Quantity - p.Stock.ReservedQuantity,
+                p.Stock.AvailabilityMode,
                 p.Price.Amount,
             })
             .ToListAsync(ct);
@@ -32,7 +41,11 @@ internal static class PackGroups
             .GroupBy(m => m.Group)
             .Where(g => g.Count() > 1)
             .SelectMany(g => g
-                .OrderByDescending(m => m.Buyable)
+                .OrderByDescending(m => ProductListing.IsPurchasable(
+                    m.Free,
+                    m.Amount,
+                    m.AvailabilityMode,
+                    supplierIds?.Contains(m.Id) == true))
                 .ThenByDescending(m => m.Amount > 0)
                 .ThenBy(m => m.Amount)
                 .ThenBy(m => m.Id)
@@ -44,7 +57,7 @@ internal static class PackGroups
     }
 
     /// <summary>How many pack sizes each listed product's group has on the switcher, and its lowest price.</summary>
-    public static async Task<Dictionary<Guid, (int Count, decimal? PriceFrom)>> SizesAsync(
+    public static async Task<Dictionary<Guid, (int Count, decimal? PriceFrom, IReadOnlyList<Guid>? PackIds)>> SizesAsync(
         IQueryable<Product> visibleProducts,
         IReadOnlyCollection<Guid> ids,
         CancellationToken ct)
@@ -54,7 +67,7 @@ internal static class PackGroups
         var members = await visibleProducts
             .Where(p => p.VariantGroup != null && p.VariantLabel != null && visibleProducts.Any(listed =>
                 ids.Contains(listed.Id) && listed.VariantLabel != null && listed.VariantGroup == p.VariantGroup))
-            .Select(p => new { p.Id, Group = p.VariantGroup!, p.Price.Amount })
+            .Select(p => new { p.Id, Group = p.VariantGroup!, Label = p.VariantLabel!, p.Price.Amount })
             .ToListAsync(ct);
         var groupOf = members.Where(m => ids.Contains(m.Id)).ToList();
         if (groupOf.Count == 0) return [];
@@ -66,7 +79,10 @@ internal static class PackGroups
                 var prices = g.Select(p => p.Amount).Where(a => a > 0).ToList();
                 // «від» only when the pack sizes cost differently.
                 decimal? from = prices.Count > 1 && prices.Min() != prices.Max() ? prices.Min() : null;
-                return (Count: g.Count(), PriceFrom: from);
+                IReadOnlyList<Guid>? packIds = g.Count() > 1
+                    ? g.OrderBy(p => p.Label, CategoryQueries.NaturalOrder).ThenBy(p => p.Id).Select(p => p.Id).ToList()
+                    : null;
+                return (Count: g.Count(), PriceFrom: from, PackIds: packIds);
             });
 
         return groupOf

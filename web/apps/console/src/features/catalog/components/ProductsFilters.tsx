@@ -3,6 +3,7 @@ import { useDebouncedCallback } from '@mantine/hooks'
 import { IconFilterOff, IconSearch } from '@tabler/icons-react'
 import { useState, type ReactNode } from 'react'
 import { FilterBar } from '@/shared/ui/FilterBar'
+import { PRODUCT_AVAILABILITY_MODE_OPTIONS } from '../api/catalogApi'
 import type { CategoryOption } from '../lib/categoryTree'
 import { activeFilterCount, FILL_OPTIONS, STOCK_OPTIONS, VISIBLE_OPTIONS, type ProductsState } from '../lib/productFilters'
 import type { ProductsPatch } from '../lib/useProductsState'
@@ -131,6 +132,14 @@ export function ProductsFilters({ state, categories, brands, labels, filtered, u
         value={state.visible || null}
         clearable
         onChange={(value) => update({ visible: value })}
+      />
+      <Select
+        label="Режим наявності"
+        placeholder="Усі режими"
+        data={PRODUCT_AVAILABILITY_MODE_OPTIONS}
+        value={state.availabilityMode || null}
+        clearable
+        onChange={(value) => update({ availabilityMode: value })}
       />
     </FilterBar>
   )

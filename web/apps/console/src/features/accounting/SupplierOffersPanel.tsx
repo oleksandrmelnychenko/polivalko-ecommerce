@@ -8,6 +8,7 @@ import {
   Modal,
   NumberInput,
   Select,
+  SimpleGrid,
   Stack,
   Switch,
   Table,
@@ -15,10 +16,14 @@ import {
   TextInput,
 } from '@mantine/core'
 import {
+  IconBuildingStore,
+  IconCheck,
+  IconClockExclamation,
   IconFileSpreadsheet,
   IconPackage,
   IconPencil,
   IconPlus,
+  IconRefresh,
   IconSearch,
   IconTrash,
   IconUpload,
@@ -29,7 +34,7 @@ import { usePermissions } from '@/features/auth'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { problemMessage } from '@/shared/api/problem'
 import { MetricLabel } from '@/shared/ui/MetricCard'
-import { notifySuccess } from '@/shared/ui/notify'
+import { notifyError, notifySuccess } from '@/shared/ui/notify'
 import { PageState } from '@/shared/ui/PageState'
 import { money, read, remove, save, uploadForm, useRegister } from './api'
 
@@ -51,6 +56,8 @@ export type SupplierOfferRow = {
   leadTimeDays: number | null
   note: string | null
   updatedAt: string
+  isDisabled?: boolean
+  isStale?: boolean
 }
 
 type SupplierOffersListDto = {
@@ -60,6 +67,24 @@ type SupplierOffersListDto = {
   inStockCount: number
   lastUpdatedAt: string | null
   items: SupplierOfferRow[]
+}
+
+export type SupplierShopSettingsDto = {
+  partnerId: string
+  partnerTitle: string
+  shopEnabled: boolean
+  minStockQuantity: number
+  freshnessDays: number | null
+  defaultLeadTimeDays: number | null
+  activeOffersCount: number
+  staleOffersCount: number
+  lastOfferUpdatedAt: string | null
+  updatedAt: string | null
+}
+
+type TouchSupplierOffersResult = {
+  touchedCount: number
+  updatedAt: string
 }
 
 type SupplierOfferImportResult = {
@@ -131,6 +156,8 @@ export function SupplierOffersPanel({
   const [importing, setImporting] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState<SupplierOfferRow | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [togglingId, setTogglingId] = useState<string | null>(null)
+  const [touching, setTouching] = useState(false)
   const [error, setError] = useState('')
 
   const params = new URLSearchParams()
@@ -138,11 +165,70 @@ export function SupplierOffersPanel({
   if (inStockOnly) params.set('inStockOnly', 'true')
   const qs = params.toString()
   const query = useRegister<SupplierOffersListDto>(`partners/${partnerId}/offers${qs ? `?${qs}` : ''}`)
+  const shopSettingsQuery = useRegister<SupplierShopSettingsDto>(`partners/${partnerId}/shop-settings`)
 
   useEffect(() => {
     onDialogChange?.(editing !== null || importing || confirmDelete !== null)
     return () => onDialogChange?.(false)
   }, [editing, importing, confirmDelete, onDialogChange])
+
+  function reloadAll() {
+    query.reload()
+    shopSettingsQuery.reload()
+  }
+
+  async function handleTouchOffers() {
+    if (touching || !canEdit) return
+    setTouching(true)
+    setError('')
+    try {
+      const res = await save<TouchSupplierOffersResult>(`partners/${partnerId}/offers/touch`, {})
+      if (!res.response.ok || !res.data) {
+        setError(problemMessage(res.error, 'Не вдалося підтвердити актуальність прайсу.'))
+        return
+      }
+      notifySuccess(`Актуальність прайсу підтверджено (${res.data.touchedCount} поз.).`)
+      reloadAll()
+    } catch {
+      setError('Немає зв’язку з сервером.')
+    } finally {
+      setTouching(false)
+    }
+  }
+
+  async function handleToggleOfferDisabled(offer: SupplierOfferRow, nextDisabled: boolean) {
+    if (togglingId || !canEdit) return
+    setTogglingId(offer.id)
+    setError('')
+    try {
+      const res = await save<SupplierOfferRow>(
+        `partners/${partnerId}/offers`,
+        {
+          productId: offer.productId,
+          purchasePrice: offer.purchasePrice,
+          stockQuantity: offer.stockQuantity,
+          supplierSku: offer.supplierSku,
+          supplierName: offer.supplierName,
+          leadTimeDays: offer.leadTimeDays,
+          note: offer.note,
+          isDisabled: nextDisabled,
+        },
+        'PUT',
+      )
+      if (!res.response.ok) {
+        const msg = problemMessage(res.error, 'Не вдалося змінити стан позиції.')
+        setError(msg)
+        notifyError(msg)
+        return
+      }
+      notifySuccess(nextDisabled ? `Позицію «${offer.productName}» вимкнено для вітрини.` : `Позицію «${offer.productName}» увімкнено.`)
+      reloadAll()
+    } catch {
+      setError('Немає зв’язку з сервером.')
+    } finally {
+      setTogglingId(null)
+    }
+  }
 
   async function handleDelete(offer: SupplierOfferRow) {
     if (deletingId) return
@@ -156,7 +242,7 @@ export function SupplierOffersPanel({
       }
       setConfirmDelete(null)
       notifySuccess(`Позицію «${offer.productName}» видалено з прайсу постачальника.`)
-      query.reload()
+      reloadAll()
     } catch {
       setError('Немає зв’язку з сервером.')
     } finally {
@@ -165,6 +251,7 @@ export function SupplierOffersPanel({
   }
 
   const data = query.data
+  const shopSettings = shopSettingsQuery.data
 
   return (
     <Stack gap="sm">
@@ -175,13 +262,26 @@ export function SupplierOffersPanel({
           </h2>
           {data && (
             <Text size="xs" c="dimmed">
-              Позицій у прайсі: <strong>{data.totalCount}</strong> · У наявності: <strong>{data.inStockCount}</strong>
+              Позицій у прайсі: <strong>{data.totalCount}</strong> · Активних у наявності: <strong>{data.inStockCount}</strong>
               {data.lastUpdatedAt ? ` · Оновлено ${dateFmt.format(new Date(data.lastUpdatedAt))}` : ''}
             </Text>
           )}
         </div>
         {canEdit && (
-          <Group gap="xs">
+          <Group gap="xs" wrap="wrap">
+            {data && data.totalCount > 0 && (
+              <Button
+                size="xs"
+                variant={shopSettings && shopSettings.staleOffersCount > 0 ? 'light' : 'default'}
+                color={shopSettings && shopSettings.staleOffersCount > 0 ? 'orange' : undefined}
+                radius="xl"
+                leftSection={<IconRefresh size={14} />}
+                loading={touching}
+                onClick={() => void handleTouchOffers()}
+              >
+                Підтвердити актуальність прайсу
+              </Button>
+            )}
             <Button
               size="xs"
               variant="default"
@@ -202,6 +302,18 @@ export function SupplierOffersPanel({
           </Group>
         )}
       </Group>
+
+      {shopSettings && (
+        <PartnerShopSettingsCard
+          key={`${shopSettings.partnerId}:${shopSettings.updatedAt ?? 'default'}`}
+          partnerId={partnerId}
+          settings={shopSettings}
+          canEdit={canEdit}
+          touching={touching}
+          onTouch={() => void handleTouchOffers()}
+          onSaved={reloadAll}
+        />
+      )}
 
       <Group gap="sm" align="center" wrap="wrap">
         <TextInput
@@ -250,91 +362,117 @@ export function SupplierOffersPanel({
         )
       ) : (
         <div className="register-scroll">
-        <Table striped highlightOnHover verticalSpacing="xs">
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>Товар</Table.Th>
-              <Table.Th style={{ textAlign: 'right' }}>Наш склад</Table.Th>
-              <Table.Th style={{ textAlign: 'right' }}>У постачальника</Table.Th>
-              <Table.Th style={{ textAlign: 'right' }}>Закупка</Table.Th>
-              <Table.Th style={{ textAlign: 'right' }}>Роздріб / Маржа</Table.Th>
-              <Table.Th>Термін</Table.Th>
-              {canEdit && <Table.Th style={{ width: 84 }} />}
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {data.items.map((row) => {
-              const margin = marginLabel(row.purchasePrice, row.retailPrice)
-              const negativeMargin = row.retailPrice != null && row.purchasePrice > row.retailPrice
-              return (
-                <Table.Tr key={row.id}>
-                  <Table.Td>
-                    <Link to={`/catalog/products/${row.productId}`} style={{ fontWeight: 500 }}>
-                      {row.productName}
-                    </Link>
-                    <Text size="xs" c="dimmed">
-                      SKU: {row.sku}
-                      {row.supplierSku ? ` · Код пост.: ${row.supplierSku}` : ''}
-                      {row.note ? ` · ${row.note}` : ''}
-                    </Text>
-                  </Table.Td>
-                  <Table.Td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                    {qtyFmt.format(row.ourStock)} {row.unit || 'шт'}
-                  </Table.Td>
-                  <Table.Td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                    <Badge
-                      size="sm"
-                      variant="light"
-                      color={row.stockQuantity > 0 ? 'teal' : 'gray'}
-                    >
-                      {qtyFmt.format(row.stockQuantity)} {row.unit || 'шт'}
-                    </Badge>
-                  </Table.Td>
-                  <Table.Td style={{ textAlign: 'right', whiteSpace: 'nowrap', fontWeight: 600 }}>
-                    {formatPriceNum(row.purchasePrice)}
-                  </Table.Td>
-                  <Table.Td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                    <span>{formatPriceNum(row.retailPrice)}</span>
-                    {margin && (
-                      <Text span size="xs" c={negativeMargin ? 'red' : 'teal'} ml={6} fw={600}>
-                        {margin}
-                      </Text>
-                    )}
-                  </Table.Td>
-                  <Table.Td style={{ whiteSpace: 'nowrap' }}>
-                    <Text size="xs" c="dimmed">
-                      {row.leadTimeDays != null ? `${row.leadTimeDays} дн.` : '—'}
-                    </Text>
-                  </Table.Td>
-                  {canEdit && (
+          <Table striped highlightOnHover verticalSpacing="xs">
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>Товар</Table.Th>
+                <Table.Th style={{ textAlign: 'right' }}>Наш склад</Table.Th>
+                <Table.Th style={{ textAlign: 'right' }}>У постачальника</Table.Th>
+                <Table.Th style={{ textAlign: 'right' }}>Закупка</Table.Th>
+                <Table.Th style={{ textAlign: 'right' }}>Роздріб / Маржа</Table.Th>
+                <Table.Th>Термін</Table.Th>
+                <Table.Th>На сайті</Table.Th>
+                {canEdit && <Table.Th style={{ width: 84 }} />}
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {data.items.map((row) => {
+                const margin = marginLabel(row.purchasePrice, row.retailPrice)
+                const negativeMargin = row.retailPrice != null && row.purchasePrice >= row.retailPrice
+                const isDisabled = Boolean(row.isDisabled)
+                const isStale = Boolean(row.isStale)
+                const effectiveLead = row.leadTimeDays ?? shopSettings?.defaultLeadTimeDays ?? null
+                return (
+                  <Table.Tr key={row.id} style={isDisabled ? { opacity: 0.6 } : undefined}>
                     <Table.Td>
-                      <Group gap={4} justify="flex-end" wrap="nowrap">
-                        <ActionIcon
-                          size="sm"
-                          variant="subtle"
-                          aria-label="Редагувати позицію"
-                          onClick={() => setEditing(row)}
-                        >
-                          <IconPencil size={14} />
-                        </ActionIcon>
-                        <ActionIcon
-                          size="sm"
-                          variant="subtle"
-                          color="red"
-                          aria-label="Видалити позицію"
-                          loading={deletingId === row.id}
-                          onClick={() => setConfirmDelete(row)}
-                        >
-                          <IconTrash size={14} />
-                        </ActionIcon>
+                      <Link to={`/catalog/products/${row.productId}`} style={{ fontWeight: 500 }}>
+                        {row.productName}
+                      </Link>
+                      <Text size="xs" c="dimmed">
+                        SKU: {row.sku}
+                        {row.supplierSku ? ` · Код пост.: ${row.supplierSku}` : ''}
+                        {row.note ? ` · ${row.note}` : ''}
+                      </Text>
+                    </Table.Td>
+                    <Table.Td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                      {qtyFmt.format(row.ourStock)} {row.unit || 'шт'}
+                    </Table.Td>
+                    <Table.Td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                      <Badge
+                        size="sm"
+                        variant="light"
+                        color={isDisabled ? 'gray' : row.stockQuantity > 0 ? 'teal' : 'gray'}
+                      >
+                        {qtyFmt.format(row.stockQuantity)} {row.unit || 'шт'}
+                      </Badge>
+                    </Table.Td>
+                    <Table.Td style={{ textAlign: 'right', whiteSpace: 'nowrap', fontWeight: 600 }}>
+                      {formatPriceNum(row.purchasePrice)}
+                    </Table.Td>
+                    <Table.Td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                      <span>{formatPriceNum(row.retailPrice)}</span>
+                      {margin && (
+                        <Text span size="xs" c={negativeMargin ? 'red' : 'teal'} ml={6} fw={600}>
+                          {margin}
+                        </Text>
+                      )}
+                    </Table.Td>
+                    <Table.Td style={{ whiteSpace: 'nowrap' }}>
+                      <Text size="xs" c="dimmed">
+                        {effectiveLead != null ? `${effectiveLead} дн.` : '—'}
+                      </Text>
+                    </Table.Td>
+                    <Table.Td style={{ whiteSpace: 'nowrap' }}>
+                      <Group gap={6} wrap="nowrap">
+                        {canEdit ? (
+                          <Switch
+                            size="xs"
+                            checked={!isDisabled}
+                            disabled={togglingId === row.id}
+                            aria-label={isDisabled ? `Увімкнути ${row.productName}` : `Вимкнути ${row.productName}`}
+                            onChange={(e) => void handleToggleOfferDisabled(row, !e.currentTarget.checked)}
+                          />
+                        ) : (
+                          <Badge size="xs" variant="light" color={isDisabled ? 'gray' : 'teal'}>
+                            {isDisabled ? 'Вимкнено' : 'Активно'}
+                          </Badge>
+                        )}
+                        {isStale && !isDisabled && (
+                          <Badge size="xs" variant="light" color="orange">
+                            Застарів
+                          </Badge>
+                        )}
                       </Group>
                     </Table.Td>
-                  )}
-                </Table.Tr>
-              )
-            })}
-          </Table.Tbody>
-        </Table>
+                    {canEdit && (
+                      <Table.Td>
+                        <Group gap={4} justify="flex-end" wrap="nowrap">
+                          <ActionIcon
+                            size="sm"
+                            variant="subtle"
+                            aria-label="Редагувати позицію"
+                            onClick={() => setEditing(row)}
+                          >
+                            <IconPencil size={14} />
+                          </ActionIcon>
+                          <ActionIcon
+                            size="sm"
+                            variant="subtle"
+                            color="red"
+                            aria-label="Видалити позицію"
+                            loading={deletingId === row.id}
+                            onClick={() => setConfirmDelete(row)}
+                          >
+                            <IconTrash size={14} />
+                          </ActionIcon>
+                        </Group>
+                      </Table.Td>
+                    )}
+                  </Table.Tr>
+                )
+              })}
+            </Table.Tbody>
+          </Table>
         </div>
       )}
 
@@ -368,7 +506,7 @@ export function SupplierOffersPanel({
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null)
-            query.reload()
+            reloadAll()
           }}
         />
       )}
@@ -379,11 +517,181 @@ export function SupplierOffersPanel({
           onClose={() => setImporting(false)}
           onImported={() => {
             setImporting(false)
-            query.reload()
+            reloadAll()
           }}
         />
       )}
     </Stack>
+  )
+}
+
+function PartnerShopSettingsCard({
+  partnerId,
+  settings,
+  canEdit,
+  touching,
+  onTouch,
+  onSaved,
+}: {
+  partnerId: string
+  settings: SupplierShopSettingsDto
+  canEdit: boolean
+  touching: boolean
+  onTouch: () => void
+  onSaved: () => void
+}) {
+  const [shopEnabled, setShopEnabled] = useState(settings.shopEnabled)
+  const [minStockQuantity, setMinStockQuantity] = useState<number | string>(settings.minStockQuantity)
+  const [freshnessDays, setFreshnessDays] = useState<number | string>(settings.freshnessDays ?? '')
+  const [defaultLeadTimeDays, setDefaultLeadTimeDays] = useState<number | string>(settings.defaultLeadTimeDays ?? '')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const parsedMinStock = typeof minStockQuantity === 'number' ? minStockQuantity : Number(minStockQuantity)
+  const parsedFreshness = freshnessDays === '' ? null : Number(freshnessDays)
+  const parsedLeadTime = defaultLeadTimeDays === '' ? null : Number(defaultLeadTimeDays)
+
+  const dirty =
+    shopEnabled !== settings.shopEnabled
+    || (Number.isFinite(parsedMinStock) ? parsedMinStock : -1) !== settings.minStockQuantity
+    || (parsedFreshness != null && Number.isFinite(parsedFreshness) && parsedFreshness > 0 ? Math.round(parsedFreshness) : null) !== (settings.freshnessDays ?? null)
+    || (parsedLeadTime != null && Number.isFinite(parsedLeadTime) && parsedLeadTime > 0 ? Math.round(parsedLeadTime) : null) !== (settings.defaultLeadTimeDays ?? null)
+
+  async function handleSave(e: FormEvent) {
+    e.preventDefault()
+    if (!canEdit || busy) return
+    if (!Number.isFinite(parsedMinStock) || parsedMinStock < 0) {
+      setError('Вкажіть коректний мінімальний буфер залишку (від 0).')
+      return
+    }
+    const nextFreshness = parsedFreshness != null && Number.isFinite(parsedFreshness) && parsedFreshness > 0 ? Math.round(parsedFreshness) : null
+    const nextLeadTime = parsedLeadTime != null && Number.isFinite(parsedLeadTime) && parsedLeadTime > 0 ? Math.round(parsedLeadTime) : null
+
+    setBusy(true)
+    setError('')
+    try {
+      const res = await save<SupplierShopSettingsDto>(
+        `partners/${partnerId}/shop-settings`,
+        {
+          shopEnabled,
+          minStockQuantity: Math.round(parsedMinStock * 1000) / 1000,
+          freshnessDays: nextFreshness,
+          defaultLeadTimeDays: nextLeadTime,
+        },
+        'PUT',
+      )
+      if (!res.response.ok || !res.data) {
+        setError(problemMessage(res.error, 'Не вдалося зберегти налаштування наявності на сайті.'))
+        return
+      }
+      notifySuccess('Налаштування наявності постачальника на сайті збережено.')
+      onSaved()
+    } catch {
+      setError('Немає зв’язку з сервером.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section
+      className="ledger-form-block"
+      aria-label="Налаштування наявності на сайті"
+      style={{
+        border: '1px solid var(--app-line)',
+        borderRadius: 12,
+        padding: '12px 14px',
+      }}
+    >
+      <form onSubmit={handleSave}>
+        <Stack gap="xs">
+          <Group justify="space-between" align="center" wrap="wrap" gap="xs">
+            <Group gap="xs" align="center" wrap="wrap">
+              <Text fw={600} size="sm">
+                <MetricLabel icon={IconBuildingStore}>Налаштування наявності на сайті</MetricLabel>
+              </Text>
+              <Badge size="sm" variant="light" color={shopEnabled ? 'teal' : 'gray'}>
+                {shopEnabled ? 'Враховується на сайті' : 'Лише довідково в Консолі'}
+              </Badge>
+              {settings.staleOffersCount > 0 && (
+                <Badge size="sm" variant="light" color="orange" leftSection={<IconClockExclamation size={12} />}>
+                  Прайс застарів ({settings.staleOffersCount} поз.)
+                </Badge>
+              )}
+            </Group>
+            {canEdit && settings.staleOffersCount > 0 && (
+              <Button
+                type="button"
+                size="compact-xs"
+                color="orange"
+                variant="light"
+                leftSection={<IconRefresh size={13} />}
+                loading={touching}
+                onClick={onTouch}
+              >
+                Підтвердити актуальність прайсу
+              </Button>
+            )}
+          </Group>
+
+          <Switch
+            size="sm"
+            label="Враховувати на сайті"
+            description="Коли на власному складі товару 0, активні позиції цього постачальника даватимуть статус «В наявності» (під дозабір)."
+            checked={shopEnabled}
+            disabled={!canEdit || busy}
+            onChange={(e) => setShopEnabled(e.currentTarget.checked)}
+          />
+
+          <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="sm">
+            <NumberInput
+              size="xs"
+              label="Мін. буфер залишку"
+              description="В наявності, якщо у прайсі ≥ N"
+              min={0}
+              decimalScale={3}
+              value={minStockQuantity}
+              disabled={!canEdit || busy}
+              onChange={setMinStockQuantity}
+            />
+            <NumberInput
+              size="xs"
+              label="Термін свіжості прайсу (днів)"
+              description="Автоматично вимикати застарілий прайс"
+              placeholder="Без обмеження"
+              min={1}
+              max={3650}
+              allowDecimal={false}
+              value={freshnessDays}
+              disabled={!canEdit || busy}
+              onChange={setFreshnessDays}
+            />
+            <NumberInput
+              size="xs"
+              label="Термін поставки (днів)"
+              description="Напр. 2 → «відправка 1–2 дн.»"
+              placeholder="За глобальним шаблоном"
+              min={1}
+              max={365}
+              allowDecimal={false}
+              value={defaultLeadTimeDays}
+              disabled={!canEdit || busy}
+              onChange={setDefaultLeadTimeDays}
+            />
+          </SimpleGrid>
+
+          {error && <Alert color="red">{error}</Alert>}
+
+          {canEdit && dirty && (
+            <Group justify="flex-end">
+              <Button type="submit" size="xs" radius="xl" leftSection={<IconCheck size={14} />} loading={busy}>
+                Зберегти налаштування
+              </Button>
+            </Group>
+          )}
+        </Stack>
+      </form>
+    </section>
   )
 }
 
@@ -418,6 +726,7 @@ function OfferEditModal({
   const [supplierSku, setSupplierSku] = useState(initial?.supplierSku ?? '')
   const [leadTimeDays, setLeadTimeDays] = useState<number | string>(initial?.leadTimeDays ?? '')
   const [note, setNote] = useState(initial?.note ?? '')
+  const [isDisabled, setIsDisabled] = useState(Boolean(initial?.isDisabled))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -464,8 +773,9 @@ function OfferEditModal({
           purchasePrice: Math.round(priceNum * 100) / 100,
           stockQuantity: Math.round(stockNum * 1000) / 1000,
           supplierSku: supplierSku.trim() || null,
-          leadTimeDays: leadNum != null && Number.isFinite(leadNum) ? Math.round(leadNum) : null,
+          leadTimeDays: leadNum != null && Number.isFinite(leadNum) && leadNum > 0 ? Math.round(leadNum) : null,
           note: note.trim() || null,
+          isDisabled,
         },
         'PUT',
       )
@@ -544,7 +854,7 @@ function OfferEditModal({
             <NumberInput
               label="Термін поставки (днів)"
               placeholder="Напр. 1 або 2"
-              min={0}
+              min={1}
               max={365}
               allowDecimal={false}
               value={leadTimeDays}
@@ -557,6 +867,11 @@ function OfferEditModal({
             maxLength={500}
             value={note}
             onChange={(e) => setNote(e.currentTarget.value)}
+          />
+          <Switch
+            label="Враховувати позицію на сайті та при дозаборі"
+            checked={!isDisabled}
+            onChange={(e) => setIsDisabled(!e.currentTarget.checked)}
           />
           {error && <Alert color="red">{error}</Alert>}
           <Group justify="flex-end" mt="xs">

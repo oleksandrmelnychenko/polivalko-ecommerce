@@ -3,30 +3,96 @@ using PoliValko.Catalog.Contracts;
 using PoliValko.Catalog.Domain;
 using PoliValko.Catalog.Persistence;
 using PoliValko.Infrastructure.Persistence;
+using PoliValko.Infrastructure.Settings;
 
 namespace PoliValko.Catalog.Features.Pricing;
 
-internal sealed class CatalogPricing(PoliValkoDbContext db) : ICatalogPricing
+internal sealed class CatalogPricing(PoliValkoDbContext db, ISettingsStore settings, TimeProvider time) : ICatalogPricing
 {
     public async Task<IReadOnlyDictionary<Guid, string>> NavkoloIdsAsync(IReadOnlyCollection<Guid> productIds, CancellationToken ct) =>
         await db.Set<Product>().Where(p => productIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.NavkoloId, ct);
 
+    public Task<SupplierAvailabilitySettings> GetSupplierAvailabilitySettingsAsync(CancellationToken ct) =>
+        SupplierAvailability.LoadSettingsAsync(settings, ct);
+
     public async Task<IReadOnlyDictionary<Guid, ProductPricing>> GetAsync(IReadOnlyCollection<Guid> productIds, CancellationToken ct)
     {
         var visibleProducts = await CatalogVisibility.ProductsAsync(db, ct);
-        var ids = productIds.Distinct().ToList();
-        return await visibleProducts
+        return await LoadPricingAsync(visibleProducts, productIds, requireVisible: true, ct);
+    }
+
+    public Task<IReadOnlyDictionary<Guid, ProductPricing>> GetForConsoleAsync(IReadOnlyCollection<Guid> productIds, CancellationToken ct) =>
+        LoadPricingAsync(db.Set<Product>().AsNoTracking().Where(p => !p.IsArchived), productIds, requireVisible: false, ct);
+
+    private async Task<IReadOnlyDictionary<Guid, ProductPricing>> LoadPricingAsync(
+        IQueryable<Product> scope,
+        IReadOnlyCollection<Guid> productIds,
+        bool requireVisible,
+        CancellationToken ct)
+    {
+        var ids = productIds.Distinct().ToArray();
+        if (ids.Length == 0)
+        {
+            return new Dictionary<Guid, ProductPricing>();
+        }
+
+        var rows = await scope
             .AsNoTracking()
             .Where(p => ids.Contains(p.Id))
-            .Select(p => new ProductPricing(
+            .Select(p => new
+            {
                 p.Id,
                 p.Slug,
                 p.Sku,
-                p.DisplayName ?? p.Name,
-                p.Images.OrderBy(i => i.SortOrder).Select(i => i.Url).FirstOrDefault(),
+                Name = p.DisplayName ?? p.Name,
+                ImageUrl = p.Images.OrderBy(i => i.SortOrder).Select(i => i.Url).FirstOrDefault(),
                 p.Price.Amount,
-                (p.Stock.Quantity - p.Stock.ReservedQuantity),
-                p.IsVisible))
-            .ToDictionaryAsync(p => p.Id, ct);
+                FreeStock = p.Stock.Quantity - p.Stock.ReservedQuantity,
+                p.Stock.AvailabilityMode,
+                p.IsVisible,
+            })
+            .ToListAsync(ct);
+
+        if (rows.Count == 0)
+        {
+            return new Dictionary<Guid, ProductPricing>();
+        }
+
+        var availabilitySettings = await SupplierAvailability.LoadSettingsAsync(settings, ct);
+        var now = time.GetUtcNow();
+        var summaries = await SupplierAvailability.LoadProductSummariesAsync(
+            db,
+            rows.Select(r => r.Id).ToArray(),
+            availabilitySettings,
+            now,
+            ct);
+
+        return rows.ToDictionary(
+            r => r.Id,
+            r =>
+            {
+                summaries.TryGetValue(r.Id, out var summary);
+                var effective = SupplierAvailability.Evaluate(
+                    r.Amount,
+                    requireVisible ? r.IsVisible : true,
+                    r.FreeStock,
+                    r.AvailabilityMode,
+                    availabilitySettings,
+                    summary);
+                return new ProductPricing(
+                    r.Id,
+                    r.Slug,
+                    r.Sku,
+                    r.Name,
+                    r.ImageUrl,
+                    r.Amount,
+                    r.FreeStock,
+                    r.IsVisible,
+                    effective.OwnFreeQuantity,
+                    effective.SupplierAvailableQuantity,
+                    effective.InStock,
+                    effective.DeliveryNote,
+                    effective.AvailabilityMode);
+            });
     }
 }

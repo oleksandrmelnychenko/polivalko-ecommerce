@@ -5,8 +5,12 @@ import { downloadFile } from '@/shared/api/download'
 import type { ApiResult } from '@/shared/api/useApiQuery'
 import type { ConsoleOrder } from './orderDetailApi'
 
-export type OrdersQuery = NonNullable<paths['/api/v1/console/orders']['get']['parameters']['query']>
-export type OrderCountsQuery = NonNullable<paths['/api/v1/console/orders/counts']['get']['parameters']['query']>
+export type OrdersQuery = NonNullable<paths['/api/v1/console/orders']['get']['parameters']['query']> & {
+  shortage?: boolean
+}
+export type OrderCountsQuery = NonNullable<paths['/api/v1/console/orders/counts']['get']['parameters']['query']> & {
+  shortage?: boolean
+}
 export type OrderRow = components['schemas']['ConsoleOrderListItemDto']
 export type OrderCounts = components['schemas']['ConsoleOrderCountsDto']
 export type ChangeOrderStatusRequest = Omit<components['schemas']['ChangeOrderStatusRequest'], 'returnToStock'> & {
@@ -14,11 +18,16 @@ export type ChangeOrderStatusRequest = Omit<components['schemas']['ChangeOrderSt
 }
 
 export function getOrders(query: OrdersQuery, signal?: AbortSignal) {
-  return api.GET('/api/v1/console/orders', { params: { query }, signal })
+  return api.GET('/api/v1/console/orders', {
+    params: { query: query as NonNullable<paths['/api/v1/console/orders']['get']['parameters']['query']> },
+    signal,
+  })
 }
 
 export function getOrderCounts(query: OrderCountsQuery) {
-  return api.GET('/api/v1/console/orders/counts', { params: { query } })
+  return api.GET('/api/v1/console/orders/counts', {
+    params: { query: query as NonNullable<paths['/api/v1/console/orders/counts']['get']['parameters']['query']> },
+  })
 }
 
 export function changeOrderStatus(headers: CsrfHeaders, number: string, body: ChangeOrderStatusRequest) {

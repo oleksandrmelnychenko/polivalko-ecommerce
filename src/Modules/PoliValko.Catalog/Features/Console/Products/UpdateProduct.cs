@@ -1,10 +1,12 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
+using PoliValko.Catalog.Contracts;
 using PoliValko.Catalog.Domain;
 using PoliValko.Catalog.Features.Console.Redirects;
 using PoliValko.Catalog.Persistence;
 using PoliValko.Infrastructure.Audit;
+using PoliValko.Infrastructure.Outbox;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Storefront;
 using PoliValko.Infrastructure.Text;
@@ -17,6 +19,8 @@ internal static class UpdateProduct
         Guid id,
         UpdateProductRequest request,
         PoliValkoDbContext db,
+        ICatalogReservations reservations,
+        IOutbox outbox,
         IRichTextSanitizer sanitizer,
         IAuditLog audit,
         IStorefrontCache storefront,
@@ -24,6 +28,10 @@ internal static class UpdateProduct
         CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (request.AvailabilityMode is not null)
+        {
+            await reservations.LockAsync([id], ct);
+        }
         if (request.Accounting is not null)
         {
             // Share the manual create path's lock so two edits cannot claim the same SKU.
@@ -95,15 +103,29 @@ internal static class UpdateProduct
         var description = sanitizer.Sanitize(request.DescriptionHtml);
         CatalogConsoleValidation.CheckLength(errors, "descriptionHtml", description, 20_000);
         var attributes = CatalogConsoleValidation.ValidateAttributes(request.Attributes, errors);
+        var normalizedMode = request.AvailabilityMode?.Trim().ToLowerInvariant();
+        if (normalizedMode is not null && !ProductAvailabilityModes.IsValid(normalizedMode))
+        {
+            errors["availabilityMode"] = [$"Допустимі режими: {string.Join(", ", ProductAvailabilityModes.All)}."];
+        }
 
         if (errors.Count > 0)
         {
             return TypedResults.ValidationProblem(errors);
         }
 
-        var before = new { product.DisplayName, product.Slug, product.CategoryId, product.Brand, product.IsVisible, product.SeoTitle, product.SeoDescription };
+        var before = new { product.DisplayName, product.Slug, product.CategoryId, product.Brand, product.IsVisible, product.SeoTitle, product.SeoDescription, product.Stock.AvailabilityMode };
         var oldSlug = product.Slug;
         var now = time.GetUtcNow();
+        var availabilityModeChanged = false;
+
+        if (normalizedMode is not null && product.Stock.AvailabilityMode != normalizedMode)
+        {
+            product.Stock.AvailabilityMode = normalizedMode;
+            product.Stock.UpdatedAt = now;
+            availabilityModeChanged = true;
+            outbox.Enqueue(new StockAvailabilityChanged { OrdersOnly = false });
+        }
 
         if (request.Accounting?.Value is { } account)
         {
@@ -144,13 +166,15 @@ internal static class UpdateProduct
         {
             before,
             accounting = request.Accounting,
-            after = new { product.DisplayName, product.Slug, product.CategoryId, product.Brand, product.IsVisible, product.SeoTitle, product.SeoDescription },
+            after = new { product.DisplayName, product.Slug, product.CategoryId, product.Brand, product.IsVisible, product.SeoTitle, product.SeoDescription, product.Stock.AvailabilityMode },
             attributes = attributes.Count,
             labelIds,
         });
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        var tags = oldSlug == slug ? ConsoleProductQueries.ProductTags : [.. ConsoleProductQueries.ProductTags, StorefrontTags.Redirects];
+        var tags = new List<string>(ConsoleProductQueries.ProductTags);
+        if (availabilityModeChanged) tags.Add(StorefrontTags.Catalog);
+        if (oldSlug != slug) tags.Add(StorefrontTags.Redirects);
         await storefront.InvalidateAsync(tags, ct);
 
         return TypedResults.Ok(await ConsoleProductQueries.ToDtoAsync(db, product, time.GetUtcNow(), ct));

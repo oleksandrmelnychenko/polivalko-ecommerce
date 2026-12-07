@@ -96,6 +96,14 @@ internal static class ConsoleOrderEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
 
+        group.MapPost("/{number}/allocate-shortage", AllocateOrderShortage.HandleAsync)
+            .RequirePermission(PermissionKeys.OrdersStatusChange)
+            .WithName("ConsoleAllocateOrderShortage")
+            .WithSummary("Покриття дефіциту дозабору з вільного залишку на складі")
+            .Produces<ConsoleOrderDto>()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
         group.MapPost("/{number}/refunds", CreateRefund.HandleAsync)
             .RequirePermission(PermissionKeys.OrdersRefundCreate)
             .RequireIdempotency<CreateRefundRequest>()

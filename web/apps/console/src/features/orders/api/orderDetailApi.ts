@@ -3,8 +3,8 @@ import { api, apiFetch } from '@/shared/api/client'
 import type { CsrfHeaders } from '@/shared/api/csrf'
 import type { ApiResult } from '@/shared/api/useApiQuery'
 
-export type ConsoleOrder = components['schemas']['ConsoleOrderDto'] & { canEditItems?: boolean }
-export type OrderItem = components['schemas']['OrderItemDto']
+export type OrderItem = components['schemas']['ConsoleOrderItemDto']
+export type ConsoleOrder = components['schemas']['ConsoleOrderDto']
 export type OrderRefund = components['schemas']['ConsoleRefundDto']
 export type OrderPayment = components['schemas']['ConsolePaymentDto']
 export type OrderReceipt = components['schemas']['ReceiptDto']
@@ -113,6 +113,19 @@ export async function updateOrderItems(
     method: 'PUT',
     headers: { ...headers, 'Content-Type': 'application/json' },
     body: JSON.stringify({ items, reason: reason || null }),
+  })
+  return response.ok
+    ? { response, data: (await response.json()) as ConsoleOrder }
+    : { response, error: await response.json().catch(() => undefined) }
+}
+
+export async function allocateOrderShortage(
+  headers: CsrfHeaders,
+  number: string,
+): Promise<ApiResult<ConsoleOrder>> {
+  const response = await apiFetch(`/api/v1/console/orders/${encodeURIComponent(number)}/allocate-shortage`, {
+    method: 'POST',
+    headers,
   })
   return response.ok
     ? { response, data: (await response.json()) as ConsoleOrder }

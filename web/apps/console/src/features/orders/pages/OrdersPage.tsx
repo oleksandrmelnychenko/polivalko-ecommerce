@@ -1,5 +1,5 @@
 import { Button, Stack, Text } from '@mantine/core'
-import { IconDownload, IconPlus, IconShoppingBag, IconShoppingCart } from '@tabler/icons-react'
+import { IconDownload, IconPlus, IconShoppingBag, IconShoppingCart, IconTruckDelivery } from '@tabler/icons-react'
 import { useCallback, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { OrderStatus } from '@polivalko/shared/api/types'
@@ -157,6 +157,17 @@ export function OrdersPage() {
       )}
       <OrdersStatusTabs status={state.status} counts={counts.status === 'ready' ? counts.data : undefined} onChange={(status) => update({ status })} />
       <SalesRegister title="Замовлення" icon={IconShoppingBag} actions={<>
+          <Button
+            size="xs"
+            variant={state.shortage === 'true' ? 'filled' : 'default'}
+            color={state.shortage === 'true' ? 'orange' : undefined}
+            radius="xl"
+            aria-pressed={state.shortage === 'true'}
+            leftSection={<IconTruckDelivery size={15} />}
+            onClick={() => update({ shortage: state.shortage === 'true' ? null : 'true' })}
+          >
+            Потребують дозабору
+          </Button>
           <Can permission={PermissionKeys.Orders.ChangeStatus}>
             <Button size="xs" radius="xl" leftSection={<IconPlus size={16} />} onClick={() => setCreatingOrder(true)}>
               Нове замовлення

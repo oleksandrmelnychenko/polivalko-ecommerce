@@ -4,11 +4,22 @@ import { orderStatusLabel, paymentStatusLabel } from "@polivalko/shared/lib/labe
 export type OrderStep = { key: string; label: string; at: string | null; state: "done" | "current" | "todo"; hint: string | null };
 
 const STEP_HINT: Partial<Record<OrderStatus, string>> = {
-  new: "Звіряємо ціну й залишок",
-  awaitingConfirmation: "Звіряємо ціну й залишок",
+  new: "Опрацьовуємо замовлення",
+  awaitingConfirmation: "Менеджер перевіряє комплектацію та термін відправки",
   awaitingPayment: orderStatusLabel.awaitingPayment,
   paid: orderStatusLabel.paid,
 };
+
+export function isAwaitingConfirmation(status: OrderStatus): boolean {
+  return status === "awaitingConfirmation" || (status as string) === "AwaitingConfirmation";
+}
+
+export function awaitingConfirmationNote(order: Pick<Order, "paymentMethod">): string {
+  if (order.paymentMethod === "card" || order.paymentMethod === "bank_transfer") {
+    return "Замовлення прийнято! Менеджер перевірить повну комплектацію та термін відправки й підтвердить замовлення — онлайн-оплата стане доступною на цій сторінці одразу після підтвердження.";
+  }
+  return "Замовлення прийнято! Менеджер перевірить повну комплектацію та термін відправки й підтвердить замовлення найближчим часом.";
+}
 
 export function orderWhere(order: Order): string {
   return order.deliveryMethod === "pickup"
@@ -24,7 +35,7 @@ export function orderHeading(order: Order): string {
   if (order.status === "cancelled") return "Замовлення скасоване";
   if (order.paymentStatus === "refunded") return "Кошти за замовлення повернено";
   if (order.status === "completed") return "Замовлення виконане";
-  if (order.status === "awaitingConfirmation") return "Заявку прийнято";
+  if (isAwaitingConfirmation(order.status)) return "Замовлення очікує підтвердження";
   if (order.status === "shipped") return "Замовлення відправлене";
   if (order.status === "readyForPickup") return "Замовлення готове до видачі";
   if (order.paymentStatus === "succeeded" || order.paymentStatus === "partiallyRefunded") return "Замовлення оплачене";

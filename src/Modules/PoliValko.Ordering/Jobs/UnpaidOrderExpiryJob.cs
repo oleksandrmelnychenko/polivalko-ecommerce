@@ -26,7 +26,7 @@ internal sealed class UnpaidOrderExpiryJob(IServiceScopeFactory scopes, TimeProv
     protected override bool IsEnabled(IServiceProvider services)
     {
         var options = services.GetRequiredService<IOptions<OrderingOptions>>().Value;
-        return options.UnpaidCardOrderHours > 0 || options.UnconfirmedOrderHours > 0;
+        return options.UnpaidCardOrderHours > 0 || options.UnconfirmedOrderHours > 0 || options.BankTransferExpiryHours > 0;
     }
 
     protected override Task<SyncResult> RunOnceAsync(IServiceProvider services, CancellationToken ct) => ExpireAsync(services, ct);
@@ -42,6 +42,7 @@ internal sealed class UnpaidOrderExpiryJob(IServiceScopeFactory scopes, TimeProv
         var now = services.GetRequiredService<TimeProvider>().GetUtcNow();
         var unpaidThreshold = Threshold(now, options.UnpaidCardOrderHours);
         var unconfirmedThreshold = Threshold(now, options.UnconfirmedOrderHours);
+        var bankTransferThreshold = Threshold(now, options.BankTransferExpiryHours);
         var orders = db.Set<Order>().AsNoTracking();
 
         var unconfirmed = await orders
@@ -64,7 +65,31 @@ internal sealed class UnpaidOrderExpiryJob(IServiceScopeFactory scopes, TimeProv
             .Take(BatchSize)
             .ToListAsync(ct);
         var busy = await payments.BusySinceAsync(unpaid.Select(c => c.Id).ToArray(), unpaidThreshold, ct);
-        var numbers = unconfirmed.Concat(unpaid.Where(c => !busy.Contains(c.Id)).Select(c => c.Number));
+
+        var unpaidBankTransfers = options.BankTransferExpiryHours > 0
+            ? await orders
+                .Where(o => o.Status == OrderStatus.AwaitingPayment
+                            && o.PaymentMethod == PaymentMethod.BankTransfer
+                            && (o.PaymentStatus == PaymentStatus.Pending || o.PaymentStatus == PaymentStatus.Failed)
+                            && (o.History.Where(h => h.To == OrderStatus.AwaitingPayment && h.From != OrderStatus.AwaitingPayment).Max(h => (DateTimeOffset?)h.At) ?? o.CreatedAt) < bankTransferThreshold)
+                .OrderBy(o => o.CreatedAt)
+                .ThenBy(o => o.Id)
+                .Select(o => new { o.Id, o.Number })
+                .Take(BatchSize)
+                .ToListAsync(ct)
+            : [];
+        var hasManualPayments = unpaidBankTransfers.Count > 0
+            ? (await db.Database.SqlQuery<Guid>($"""
+                SELECT DISTINCT order_id AS "Value"
+                FROM ordering.order_manual_payments
+                WHERE order_id = ANY({unpaidBankTransfers.Select(x => x.Id).ToArray()})
+                """).ToListAsync(ct)).ToHashSet()
+            : [];
+
+        var numbers = unconfirmed
+            .Concat(unpaid.Where(c => !busy.Contains(c.Id)).Select(c => c.Number))
+            .Concat(unpaidBankTransfers.Where(b => !hasManualPayments.Contains(b.Id)).Select(b => b.Number))
+            .Distinct();
 
         var errors = new List<SyncError>();
         var cancelled = 0;
@@ -91,6 +116,13 @@ internal sealed class UnpaidOrderExpiryJob(IServiceScopeFactory scopes, TimeProv
                 {
                     reason = $"Не оплачено за {options.UnpaidCardOrderHours} год.";
                 }
+                else if (options.BankTransferExpiryHours > 0
+                         && order is { Status: OrderStatus.AwaitingPayment, PaymentMethod: PaymentMethod.BankTransfer, PaymentStatus: PaymentStatus.Pending or PaymentStatus.Failed }
+                         && (order.History.Where(h => h.To == OrderStatus.AwaitingPayment && h.From != OrderStatus.AwaitingPayment).Max(h => (DateTimeOffset?)h.At) ?? order.CreatedAt) < bankTransferThreshold
+                         && !await db.Database.SqlQuery<int>($"SELECT 1 AS \"Value\" FROM ordering.order_manual_payments WHERE order_id = {order.Id}").AnyAsync(ct))
+                {
+                    reason = $"Не оплачено за реквізитами (IBAN) за {options.BankTransferExpiryHours} год.";
+                }
 
                 if (reason is not null)
                 {
@@ -111,7 +143,7 @@ internal sealed class UnpaidOrderExpiryJob(IServiceScopeFactory scopes, TimeProv
             }
         }
 
-        return new SyncResult($"Прострочених непідтверджених замовлень: {unconfirmed.Count}, карткових без активної оплати: {unpaid.Count - busy.Count}, скасовано: {cancelled}", errors);
+        return new SyncResult($"Прострочених непідтверджених замовлень: {unconfirmed.Count}, карткових без активної оплати: {unpaid.Count - busy.Count}, IBAN без оплати: {unpaidBankTransfers.Count - hasManualPayments.Count}, скасовано: {cancelled}", errors);
     }
 
     private static DateTimeOffset Threshold(DateTimeOffset now, int hours) =>

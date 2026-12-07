@@ -79,7 +79,7 @@ internal static class StartPayment
         var now = time.GetUtcNow();
 
         var active = await db.Set<Payment>()
-            .Where(p => p.OrderId == order.Id && p.Provider == provider.Name
+            .Where(p => p.OrderId == order.Id && p.Provider == provider.Name && p.Amount == order.Total
                         && (p.Status == PaymentAttemptStatus.Created || p.Status == PaymentAttemptStatus.Processing)
                         && p.ExpiresAt > now && p.PageUrl != null)
             .OrderByDescending(p => p.CreatedAt)
@@ -89,8 +89,8 @@ internal static class StartPayment
             return TypedResults.Ok(new StartPaymentDto(active.Id, active.PageUrl!, active.ExpiresAt));
         }
 
-        // The buyer switched banks: an invoice still open at the other bank could take the money a second time.
-        if (await WithdrawOtherInvoicesAsync(db, providers, order.Id, provider.Name, time, ct) is { } blocked)
+        // Withdraw open invoices at another bank or with an outdated order amount so they cannot take money.
+        if (await WithdrawOtherInvoicesAsync(db, providers, order.Id, provider.Name, order.Total, time, ct) is { } blocked)
         {
             return blocked;
         }
@@ -142,10 +142,10 @@ internal static class StartPayment
     }
 
     private static async Task<ProblemHttpResult?> WithdrawOtherInvoicesAsync(
-        PoliValkoDbContext db, IPaymentProviders providers, Guid orderId, string provider, TimeProvider time, CancellationToken ct)
+        PoliValkoDbContext db, IPaymentProviders providers, Guid orderId, string provider, decimal orderTotal, TimeProvider time, CancellationToken ct)
     {
         var others = await db.Set<Payment>()
-            .Where(p => p.OrderId == orderId && p.Provider != provider
+            .Where(p => p.OrderId == orderId && (p.Provider != provider || p.Amount != orderTotal)
                         && (p.Status == PaymentAttemptStatus.Created || p.Status == PaymentAttemptStatus.Processing))
             .ToListAsync(ct);
         var now = time.GetUtcNow();
@@ -180,7 +180,7 @@ internal static class StartPayment
             }
 
             other.Status = PaymentAttemptStatus.Expired;
-            other.FailureReason = SwitchedReason;
+            other.FailureReason = other.Amount != orderTotal ? AmountChangedReason : SwitchedReason;
             other.UpdatedAt = time.GetUtcNow();
         }
 
@@ -190,6 +190,7 @@ internal static class StartPayment
     private static readonly TimeSpan StaleAfter = TimeSpan.FromMinutes(15);
 
     public const string SwitchedReason = "Рахунок анульовано: покупець обрав інший спосіб оплати";
+    public const string AmountChangedReason = "Рахунок анульовано: суму замовлення змінено";
 
     private static ProblemHttpResult InProgress() => Problems.Create(
         StatusCodes.Status409Conflict,

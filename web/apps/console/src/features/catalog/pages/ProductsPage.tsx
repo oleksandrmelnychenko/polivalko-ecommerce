@@ -15,7 +15,7 @@ import { LabelPrintModal, type LabelPrintItem } from '@/shared/ui/LabelPrintModa
 import { notifyError, notifyInfo, notifySuccess } from '@/shared/ui/notify'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
-import { bulkUpdateProducts, getCategories, getProductCounts, getProducts, setProductsVisibility, type BulkProductsRequest, type ProductRow } from '../api/catalogApi'
+import { bulkUpdateProducts, getCategories, getProductCounts, getProducts, setProductsAvailabilityMode, setProductsVisibility, type BulkProductsRequest, type ProductAvailabilityMode, type ProductRow } from '../api/catalogApi'
 import { getBrands, getLabels } from '../api/dictionariesApi'
 import { listEmptyText } from '../components/ListEmpty'
 import { ProductsBulkBar } from '../components/ProductsBulkBar'
@@ -41,6 +41,7 @@ const BULK_DONE: Record<BulkAction, string> = {
   brand: 'Бренд змінено',
   addLabel: 'Мітку додано',
   removeLabel: 'Мітку знято',
+  availabilityMode: 'Режим наявності змінено',
 }
 
 function bulkBody(action: BulkAction, value: string, productIds: string[]): BulkProductsRequest {
@@ -169,7 +170,10 @@ export function ProductsPage() {
     setBulkBusy(true)
     setBulkError(null)
     try {
-      const result = await withCsrf((headers) => bulkUpdateProducts(headers, bulkBody(action, value, [...selected])))
+      const productIds = [...selected]
+      const result = action === 'availabilityMode'
+        ? await withCsrf((headers) => setProductsAvailabilityMode(headers, productIds, value as ProductAvailabilityMode))
+        : await withCsrf((headers) => bulkUpdateProducts(headers, bulkBody(action, value, productIds)))
       if (result.response.ok) {
         const updated = result.data?.updated ?? 0
         setBulkAction(null)

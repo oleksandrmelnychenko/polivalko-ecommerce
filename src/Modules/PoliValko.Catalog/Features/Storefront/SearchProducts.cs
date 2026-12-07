@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using PoliValko.Catalog.Domain;
+using PoliValko.Catalog.Features.Pricing;
 using PoliValko.Catalog.Persistence;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Settings;
@@ -115,9 +116,13 @@ internal static class SearchProducts
             scope = scope.Where(p => p.Price.OldAmount != null && p.Price.OldAmount > p.Price.Amount);
         }
 
+        var supplierSettings = await SupplierAvailability.LoadSettingsAsync(settings, ct);
+        var supplierSummaries = await SupplierAvailability.LoadEligibleSummariesAsync(db, supplierSettings, time.GetUtcNow(), ct);
+        var supplierEligibleIds = supplierSummaries.Keys.ToArray();
+
         var facets = query.IncludeFacets is false
             ? new ProductFacets([], null, null, 0, [])
-            : await ProductFacetBuilder.BuildFacetsAsync(scope, filterNames, ct);
+            : await ProductFacetBuilder.BuildFacetsAsync(scope, filterNames, ct, supplierEligibleIds);
 
         var products = scope;
         if (brands.Count > 0)
@@ -127,7 +132,7 @@ internal static class SearchProducts
 
         if (query.InStock == true)
         {
-            products = products.Where(ProductListing.Purchasable);
+            products = products.Where(ProductListing.PurchasableFor(supplierEligibleIds));
         }
 
         foreach (var (name, values) in attributeFilters)
@@ -146,7 +151,7 @@ internal static class SearchProducts
             products = products.Where(p => p.Price.Amount > 0 && p.Price.Amount <= max);
         }
 
-        products = await PackGroups.OneCardEachAsync(products, ct);
+        products = await PackGroups.OneCardEachAsync(products, ct, supplierEligibleIds);
 
         var page = PageRequest.From(query.Page, query.PageSize);
         var filteredCards = products;
@@ -157,7 +162,7 @@ internal static class SearchProducts
                 await merchandising.SortAsync(products, categories, query.Q?.Trim(), db, today, ct, sort,
                     acrossCategories: string.IsNullOrWhiteSpace(query.Category),
                     pinned: string.IsNullOrWhiteSpace(query.Q) && string.IsNullOrWhiteSpace(query.Category) ? setting?.PinnedProductIds : null,
-                    relevance: relevance, about: about),
+                    relevance: relevance, about: about, supplierEligibleIds: supplierEligibleIds),
             // Products without a price go last in both directions.
             ProductSort.PriceAsc => products.OrderByDescending(p => p.Price.Amount > 0).ThenBy(p => p.Price.Amount).ThenBy(p => p.Id),
             ProductSort.PriceDesc => products.OrderByDescending(p => p.Price.Amount > 0).ThenByDescending(p => p.Price.Amount).ThenBy(p => p.Id),
@@ -171,7 +176,7 @@ internal static class SearchProducts
         var total = rows.Count > 0 ? rows[0].Total : 0;
         if (rows.Count == 0 && page.Skip > 0)
             total = await filteredCards.CountAsync(ct);
-        var items = await ProductListing.ToListItemsAsync(db, visibleProducts, rows.Select(row => row.Item).ToList(), time, ct);
+        var items = await ProductListing.ToListItemsAsync(db, visibleProducts, rows.Select(row => row.Item).ToList(), time, ct, supplierSettings, supplierSummaries);
 
         var totalPages = total == 0 ? 0 : (int)Math.Ceiling(total / (double)page.PageSize);
         return TypedResults.Ok(new ProductSearchResponse(items, page.Page, page.PageSize, total, totalPages, facets, approximate && total > 0));

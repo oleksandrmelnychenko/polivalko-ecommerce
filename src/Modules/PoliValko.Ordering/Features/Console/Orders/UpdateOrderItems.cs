@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using PoliValko.Catalog.Contracts;
 using PoliValko.Infrastructure.Audit;
+using PoliValko.Infrastructure.Outbox;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Security;
 using PoliValko.Infrastructure.Web;
@@ -25,6 +26,7 @@ internal static class UpdateOrderItems
         PoliValkoDbContext db,
         ICatalogPricing pricing,
         ICatalogReservations reservations,
+        IOutbox outbox,
         IAuditLog audit,
         TimeProvider time,
         CancellationToken ct)
@@ -57,7 +59,7 @@ internal static class UpdateOrderItems
         var allProductIds = oldItems.Keys.Union(requestedMap.Keys).Distinct().OrderBy(id => id).ToArray();
         await reservations.LockAsync(allProductIds, ct);
 
-        var catalogProducts = await pricing.GetAsync(requestedMap.Keys.ToList(), ct);
+        var catalogProducts = await pricing.GetForConsoleAsync(requestedMap.Keys.ToList(), ct);
         var issues = new List<StockIssueDto>();
         var now = time.GetUtcNow();
         var nextItems = new List<OrderItem>(request.Items!.Count);
@@ -68,21 +70,18 @@ internal static class UpdateOrderItems
             var delta = line.Quantity - (hasOld ? oldItem!.Quantity : 0);
 
             catalogProducts.TryGetValue(line.ProductId, out var catalog);
-            if (!hasOld && (catalog is null || catalog.Price <= 0))
+            if (!hasOld && (catalog is null || catalog.Price <= 0 || !catalog.InStock))
             {
-                issues.Add(new StockIssueDto(line.ProductId, line.Quantity, 0, QuoteIssues.Unavailable));
+                issues.Add(new StockIssueDto(line.ProductId, line.Quantity, QuoteIssues.Unavailable));
                 continue;
             }
 
-            if (delta > 0)
+            if (hasOld && delta > 0 && (catalog is null
+                || catalog.AvailabilityMode == ProductAvailabilityModes.ForceOutOfStock
+                || (catalog.AvailabilityMode == ProductAvailabilityModes.WarehouseOnly && catalog.OwnFreeQuantity < delta)))
             {
-                var freeAvailable = catalog is null ? 0 : (int)Math.Max(Math.Floor(catalog.Stock), 0);
-                if (freeAvailable < delta)
-                {
-                    var totalAllowed = (hasOld ? oldItem!.Quantity : 0) + freeAvailable;
-                    issues.Add(new StockIssueDto(line.ProductId, line.Quantity, totalAllowed, QuoteIssues.InsufficientStock));
-                    continue;
-                }
+                issues.Add(new StockIssueDto(line.ProductId, line.Quantity, QuoteIssues.Unavailable));
+                continue;
             }
 
             var unitPrice = hasOld ? oldItem!.UnitPrice : catalog!.Price;
@@ -107,7 +106,7 @@ internal static class UpdateOrderItems
                 StatusCodes.Status409Conflict,
                 "checkout.insufficient_stock",
                 "Недостатньо залишку для оновлення складу",
-                "Зменшіть кількість товарів, яких бракує на складі.",
+                "Зменшіть кількість або приберіть недоступні товари.",
                 [new("items", issues)]);
         }
 
@@ -122,6 +121,13 @@ internal static class UpdateOrderItems
 
         var oldTotal = order.Total;
         var nextSubtotal = nextItems.Sum(i => i.LineTotal);
+        var itemsChanged = oldItems.Count != nextItems.Count
+            || nextItems.Any(n => !oldItems.TryGetValue(n.ProductId, out var prev) || prev.Quantity != n.Quantity || prev.UnitPrice != n.UnitPrice);
+        if (itemsChanged || oldTotal != nextSubtotal)
+        {
+            outbox.Enqueue(new PaymentCancellationRequested(order.Id));
+        }
+
         var historyNote = string.IsNullOrEmpty(reason)
             ? $"Оновлено склад замовлення ({oldTotal:0.00} → {nextSubtotal:0.00} ₴)"
             : $"Оновлено склад: {reason} ({oldTotal:0.00} → {nextSubtotal:0.00} ₴)";
@@ -141,6 +147,6 @@ internal static class UpdateOrderItems
             return Problems.Create(StatusCodes.Status409Conflict, "ordering.concurrent_update", "Замовлення щойно змінилося", "Оновіть картку замовлення.");
         }
 
-        return TypedResults.Ok(await ConsoleOrderMapping.ToDtoAsync(db, order, ct));
+        return TypedResults.Ok(await ConsoleOrderMapping.ToDtoAsync(db, order, reservations, ct));
     }
 }

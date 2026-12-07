@@ -47,34 +47,49 @@ export function CheckoutSummary({
           </button>
         </p>
       )}
-      {quote && !quote.dataFresh && (
+      {quote && !quote.dataFresh ? (
         <p className="notice">
           <strong>Ціни й наявність потребують підтвердження</strong>
           Зараз ми не можемо звірити їх зі складом. Менеджер підтвердить замовлення телефоном, після цього стане доступна оплата карткою. Товар
           резервується одразу після оформлення.
         </p>
-      )}
+      ) : quote?.requiresConfirmation ? (
+        <p className="notice">
+          <strong>Підтвердження комплектації</strong>
+          Наявність повної комплектації та термін відправки підтвердить менеджер — онлайн-оплата стане доступною одразу після підтвердження.
+        </p>
+      ) : null}
       <ul className="co-summary__lines">
-        {rows.map((item) => (
-          <li key={item.productId} className="line">
-            <span className="line__photo">{item.imageUrl && <img src={thumb(item.imageUrl)} alt="" width={56} height={56} loading="lazy" />}</span>
-            <div>
-              <p className="line__name">
-                {item.slug ? <Link href={`/product/${item.slug}`}>{item.name}</Link> : item.name}
-              </p>
-              <p className="co-summary__unit">
-                <span className="money">{item.unit}</span> за шт.
-              </p>
-              <div className="line__controls">
-                <QuantityStepper small max={item.availableQuantity ?? undefined} value={item.quantity} onChange={(q) => setQuantity(item.productId, q)} label={`Кількість: ${item.name}`} />
-                <RemoveCartItem name={item.name} onRemove={() => remove(item.productId)} />
+        {rows.map((item) => {
+          const unavailable = item.issue === "unavailable";
+          const deliveryNote = !unavailable && item.deliveryNote?.trim() ? item.deliveryNote.trim() : null;
+          return (
+            <li key={item.productId} className="line">
+              <span className="line__photo">{item.imageUrl && <img src={thumb(item.imageUrl)} alt="" width={56} height={56} loading="lazy" />}</span>
+              <div>
+                <p className="line__name">
+                  {item.slug ? <Link href={`/product/${item.slug}`}>{item.name}</Link> : item.name}
+                </p>
+                <p className="co-summary__unit">
+                  <span className="money">{item.unit}</span> за шт.
+                </p>
+                {deliveryNote && <p className="line__note">{deliveryNote}</p>}
+                <div className="line__controls">
+                  <QuantityStepper
+                    small
+                    disabled={unavailable}
+                    value={item.quantity}
+                    onChange={(q) => setQuantity(item.productId, q)}
+                    label={`Кількість: ${item.name}`}
+                  />
+                  <RemoveCartItem name={item.name} onRemove={() => remove(item.productId)} />
+                </div>
+                {unavailable && <p className="line__issue">Немає в наявності</p>}
               </div>
-              {item.issue === "insufficient_stock" && <p className="line__issue">Доступно лише {item.availableQuantity} шт.</p>}
-              {item.issue === "unavailable" && <p className="line__issue">Товар зараз недоступний, приберіть його.</p>}
-            </div>
-            <p className="line__total"><span className="money">{item.total}</span></p>
-          </li>
-        ))}
+              <p className="line__total"><span className="money">{item.total}</span></p>
+            </li>
+          );
+        })}
       </ul>
       {!quote && !quoteError && <p role="status" className="field__help">Уточнюємо суму замовлення…</p>}
       {quote && (

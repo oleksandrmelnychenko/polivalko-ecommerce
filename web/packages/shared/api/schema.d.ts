@@ -2241,6 +2241,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/console/accounting/partners/{partnerId}/shop-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ConsoleGetSupplierShopSettings"];
+        put: operations["ConsoleSaveSupplierShopSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/accounting/partners/{partnerId}/offers/touch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ConsoleTouchSupplierOffers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/console/accounting/partners/{partnerId}/offers": {
         parameters: {
             query?: never;
@@ -2331,6 +2363,38 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["ConsolePostDropshipInvoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/accounting/crossdock/purchase-draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ConsoleCreateCrossdockPurchaseDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/accounting/crossdock/orders/{orderNumber}/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ConsoleListOrderCrossdockDocuments"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3293,6 +3357,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/console/orders/{number}/allocate-shortage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Покриття дефіциту дозабору з вільного залишку на складі */
+        post: operations["ConsoleAllocateOrderShortage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/console/orders/{number}/refunds": {
         parameters: {
             query?: never;
@@ -3561,6 +3642,40 @@ export interface paths {
         put?: never;
         /** Показати або приховати кілька товарів одним запитом (до 200) */
         post: operations["ConsoleSetProductsVisibility"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/catalog/products/{id}/availability-mode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Змінити режим вітринної наявності товару */
+        put: operations["ConsoleSetProductAvailabilityMode"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/catalog/products/availability-mode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Масово змінити режим вітринної наявності до 200 товарів */
+        post: operations["ConsoleSetProductsAvailabilityMode"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3998,6 +4113,24 @@ export interface paths {
         post?: never;
         /** Видалення ручної мітки або вимкненої автоматичної */
         delete: operations["ConsoleDeleteLabel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/settings/supplier-availability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Глобальні налаштування вітринної наявності постачальників */
+        get: operations["ConsoleGetSupplierAvailabilitySettings"];
+        /** Оновити глобальні налаштування вітринної наявності постачальників */
+        put: operations["ConsoleSaveSupplierAvailabilitySettings"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -5493,6 +5626,7 @@ export interface components {
             addLabelIds: null | string[];
             removeLabelIds: null | string[];
             isVisible: null | boolean;
+            availabilityMode?: null | string;
         };
         BulkUpdateProductsResult: {
             /** Format: int32 */
@@ -5856,7 +5990,7 @@ export interface components {
             phone: string;
             email: null | string;
             comment: null | string;
-            items: components["schemas"]["OrderItemDto"][];
+            items: components["schemas"]["ConsoleOrderItemDto"][];
             subtotal: components["schemas"]["MoneyDto"];
             total: components["schemas"]["MoneyDto"];
             history: components["schemas"]["ConsoleOrderHistoryDto"][];
@@ -5889,6 +6023,13 @@ export interface components {
             /** @default false */
             canEditItems: boolean;
             refundLimit?: null | components["schemas"]["MoneyDto"];
+            /** @default false */
+            hasShortage: boolean;
+            /**
+             * Format: int32
+             * @default 0
+             */
+            shortageQuantity: number;
         };
         ConsoleOrderHistoryDto: {
             from: null | components["schemas"]["OrderStatus"];
@@ -5897,6 +6038,28 @@ export interface components {
             at: string;
             by: string;
             reason: null | string;
+        };
+        ConsoleOrderItemDto: {
+            /** Format: uuid */
+            productId: string;
+            slug: string;
+            sku: string;
+            name: string;
+            imageUrl: null | string;
+            unitPrice: components["schemas"]["MoneyDto"];
+            /** Format: int32 */
+            quantity: number;
+            lineTotal: components["schemas"]["MoneyDto"];
+            /**
+             * Format: int32
+             * @default 0
+             */
+            reservedQuantity: number;
+            /**
+             * Format: int32
+             * @default 0
+             */
+            shortageQuantity: number;
         };
         ConsoleOrderListItemDto: {
             number: string;
@@ -5910,6 +6073,13 @@ export interface components {
             deliveryMethod: string;
             /** Format: int32 */
             itemsCount: number;
+            /** @default false */
+            hasShortage: boolean;
+            /**
+             * Format: int32
+             * @default 0
+             */
+            shortageQuantity: number;
         };
         ConsolePageListItemDto: {
             slug: string;
@@ -5994,6 +6164,8 @@ export interface components {
             /** Format: uuid */
             warehouseStoreId?: null | string;
             warehouseStoreTitle?: null | string;
+            /** @default auto */
+            availabilityMode: string;
         };
         ConsoleProductImageDto: {
             /** Format: uuid */
@@ -6046,6 +6218,8 @@ export interface components {
             oldPrice?: null | components["schemas"]["MoneyDto"];
             /** Format: date-time */
             priceUpdatedAt?: null | string;
+            /** @default auto */
+            availabilityMode: string;
             lastPurchasePrice?: null | components["schemas"]["MoneyDto"];
             /** Format: date */
             lastPurchaseDay?: null | string;
@@ -6232,6 +6406,20 @@ export interface components {
             /** Format: uuid */
             categoryId: string;
         };
+        CreateCrossdockPurchaseDraftRequest: {
+            /** Format: uuid */
+            supplierPartnerId: string;
+            /** Format: uuid */
+            orderId?: null | string;
+            orderIds?: null | string[];
+            orderNumber?: null | string;
+            orderNumbers?: null | string[];
+            /** Format: uuid */
+            storeId?: null | string;
+            /** Format: uuid */
+            orgId?: null | string;
+            lines?: null | components["schemas"]["CrossdockPurchaseLineRequest"][];
+        };
         CreateDirectExpenseRequest: {
             /** Format: uuid */
             id: string;
@@ -6387,6 +6575,43 @@ export interface components {
             roleId: null | string;
             password: null | string;
             twoFactorCode?: null | string;
+        };
+        CrossdockLinkedDocumentDto: {
+            /** Format: uuid */
+            id: string;
+            number: string;
+            /** Format: date */
+            day: null | string;
+            status: string;
+            /** Format: uuid */
+            supplierPartnerId: null | string;
+            supplierTitle: null | string;
+            /** Format: double */
+            total: null | number;
+        };
+        CrossdockPurchaseDraftDto: {
+            /** Format: uuid */
+            id: string;
+            number: string;
+            /** Format: uuid */
+            supplierPartnerId: string;
+            supplierTitle: string;
+            /** Format: uuid */
+            orgId: string;
+            /** Format: uuid */
+            storeId: string;
+            /** Format: double */
+            total: number;
+            orderIds: string[];
+            orderNumbers: string[];
+        };
+        CrossdockPurchaseLineRequest: {
+            /** Format: uuid */
+            productId: string;
+            /** Format: double */
+            quantity: number;
+            /** Format: double */
+            purchasePrice?: null | number;
         };
         CsrfTokenDto: {
             token: string;
@@ -7094,6 +7319,7 @@ export interface components {
             categoryPath: string[];
             images: string[];
             attributes: components["schemas"]["ProductAttributeDto"][];
+            deliveryNote?: null | string;
         };
         MergeBrandRequest: {
             /** Format: uuid */
@@ -8417,8 +8643,7 @@ export interface components {
             /** Format: uuid */
             productId: string;
             inStock: boolean;
-            /** Format: int32 */
-            available: number;
+            deliveryNote?: null | string;
         };
         ProductDetailsDto: {
             /** Format: uuid */
@@ -8440,6 +8665,7 @@ export interface components {
             labels: components["schemas"]["ProductLabelBadgeDto"][];
             /** @description Адреса сторінки бренду; null, якщо в бренду немає своєї сторінки */
             brandSlug?: null | string;
+            deliveryNote?: null | string;
         };
         ProductFacets: {
             brands: components["schemas"]["BrandFacet"][];
@@ -8484,6 +8710,8 @@ export interface components {
              */
             packSizes: number;
             priceFrom?: null | components["schemas"]["MoneyDto"];
+            deliveryNote?: null | string;
+            packIds?: null | string[];
         };
         ProductMovement: {
             /** Format: uuid */
@@ -8529,6 +8757,7 @@ export interface components {
             seoDescription: null | string;
             attributes: components["schemas"]["ProductAttributeDto"][];
             labelIds: string[];
+            availabilityMode?: null | string;
         };
         ProductSupplierOfferBrief: {
             /** Format: uuid */
@@ -8545,6 +8774,19 @@ export interface components {
             leadTimeDays: null | number;
             /** Format: date-time */
             updatedAt: string;
+            /** @default false */
+            shopEnabled: boolean;
+            /** @default false */
+            isStale: boolean;
+            /** @default false */
+            isDisabled: boolean;
+            /**
+             * Format: double
+             * @default 1
+             */
+            minStockQuantity: number;
+            /** Format: int32 */
+            defaultLeadTimeDays?: null | number;
         };
         ProductSupplierStockDto: {
             /** Format: uuid */
@@ -8558,14 +8800,19 @@ export interface components {
             label: string;
             inStock: boolean;
             isCurrent: boolean;
+            /** Format: uuid */
+            id: string;
+            deliveryNote?: null | string;
         };
         QuoteDto: {
             items: components["schemas"]["QuoteLineDto"][];
             subtotal: components["schemas"]["MoneyDto"];
             total: components["schemas"]["MoneyDto"];
-            deliveryNote: string;
             deliveryMethods: components["schemas"]["DeliveryMethodOptionDto"][];
             dataFresh: boolean;
+            /** @default false */
+            requiresConfirmation: boolean;
+            deliveryNote?: null | string;
         };
         QuoteLineDto: {
             /** Format: uuid */
@@ -8577,10 +8824,10 @@ export interface components {
             unitPrice: components["schemas"]["MoneyDto"];
             /** Format: int32 */
             quantity: number;
-            /** Format: int32 */
-            availableQuantity: number;
+            inStock: boolean;
             lineTotal: components["schemas"]["MoneyDto"];
             issue: null | string;
+            deliveryNote?: null | string;
         };
         QuoteRequest: {
             items: null | components["schemas"]["CartLineRequest"][];
@@ -9120,6 +9367,18 @@ export interface components {
             description: null | string;
             copyFromRoleId: null | string;
         };
+        SaveSupplierShopSettingsRequest: {
+            shopEnabled: boolean;
+            /**
+             * Format: double
+             * @default 1
+             */
+            minStockQuantity: number;
+            /** Format: int32 */
+            freshnessDays?: null | number;
+            /** Format: int32 */
+            defaultLeadTimeDays?: null | number;
+        };
         SearchCustomerHitDto: {
             phone: string;
             name: string;
@@ -9210,6 +9469,17 @@ export interface components {
         };
         SetProductArchiveRequest: {
             archived: boolean;
+        };
+        SetProductAvailabilityModeRequest: {
+            availabilityMode: null | string;
+        };
+        SetProductsAvailabilityModeRequest: {
+            productIds: null | string[];
+            availabilityMode: null | string;
+        };
+        SetProductsAvailabilityModeResult: {
+            /** Format: int32 */
+            updated: number;
         };
         SetProductsVisibilityRequest: {
             productIds: null | string[];
@@ -9471,6 +9741,18 @@ export interface components {
             house: null | string;
             apartment: null | string;
         };
+        SupplierAvailabilitySettings: {
+            /** @default true */
+            enabled: boolean;
+            /** @default true */
+            showDeliveryNoteOnShop: boolean;
+            /** @default відправка 1–3 дні */
+            defaultDeliveryNote: string;
+            /** @default awaiting_confirmation */
+            checkoutPolicyWhenShort: string;
+            /** @default true */
+            disallowUnprofitableOffers: boolean;
+        };
         SupplierOfferImportMatchedPreview: {
             /** Format: int32 */
             rowNumber: number;
@@ -9538,6 +9820,10 @@ export interface components {
             note: null | string;
             /** Format: date-time */
             updatedAt: string;
+            /** @default false */
+            isDisabled: boolean;
+            /** @default false */
+            isStale: boolean;
         };
         SupplierOffersListDto: {
             /** Format: uuid */
@@ -9669,6 +9955,26 @@ export interface components {
             total: number | string;
             reason: string;
         };
+        SupplierShopSettingsDto: {
+            /** Format: uuid */
+            partnerId: string;
+            partnerTitle: string;
+            shopEnabled: boolean;
+            /** Format: double */
+            minStockQuantity: number;
+            /** Format: int32 */
+            freshnessDays: null | number;
+            /** Format: int32 */
+            defaultLeadTimeDays: null | number;
+            /** Format: int32 */
+            activeOffersCount: number;
+            /** Format: int32 */
+            staleOffersCount: number;
+            /** Format: date-time */
+            lastOfferUpdatedAt: null | string;
+            /** Format: date-time */
+            updatedAt: null | string;
+        };
         SyncError: {
             item: null | string;
             message: string;
@@ -9727,6 +10033,12 @@ export interface components {
             /** Format: date-time */
             closedAt: string;
             closedBy: string;
+        };
+        TouchSupplierOffersResult: {
+            /** Format: int32 */
+            touchedCount: number;
+            /** Format: date-time */
+            updatedAt: string;
         };
         TwoFactorCodeRequest: {
             code: null | string;
@@ -9826,6 +10138,7 @@ export interface components {
             labelIds?: null | string[];
             accounting?: null | components["schemas"]["ProductAccountingEdit"];
             expectedStorefront?: null | components["schemas"]["ProductStorefrontSnapshot"];
+            availabilityMode?: null | string;
         };
         UpdateProfileRequest: {
             name: null | string;
@@ -9911,6 +10224,7 @@ export interface components {
             /** Format: int32 */
             leadTimeDays?: null | number;
             note?: null | string;
+            isDisabled?: null | boolean;
         };
         WalletsGatewayDto: {
             enabled: boolean;
@@ -16178,6 +16492,130 @@ export interface operations {
             };
         };
     };
+    ConsoleGetSupplierShopSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                partnerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupplierShopSettingsDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleSaveSupplierShopSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                partnerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveSupplierShopSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupplierShopSettingsDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleTouchSupplierOffers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                partnerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TouchSupplierOffersResult"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     ConsoleListSupplierOffers: {
         parameters: {
             query?: {
@@ -16443,6 +16881,88 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PostDropshipResultDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleCreateCrossdockPurchaseDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCrossdockPurchaseDraftRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CrossdockPurchaseDraftDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleListOrderCrossdockDocuments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderNumber: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CrossdockLinkedDocumentDto"][];
                 };
             };
             /** @description Unauthorized */
@@ -18684,6 +19204,7 @@ export interface operations {
                 sort?: string;
                 page?: number;
                 pageSize?: number;
+                shortage?: boolean;
             };
             header?: never;
             path?: never;
@@ -18800,6 +19321,7 @@ export interface operations {
                 delivery?: string;
                 from?: string;
                 to?: string;
+                shortage?: boolean;
             };
             header?: never;
             path?: never;
@@ -18855,6 +19377,7 @@ export interface operations {
                 from?: string;
                 to?: string;
                 sort?: string;
+                shortage?: boolean;
             };
             header?: never;
             path?: never;
@@ -19259,6 +19782,64 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleAllocateOrderShortage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                number: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsoleOrderDto"];
                 };
             };
             /** @description Unauthorized */
@@ -20147,6 +20728,8 @@ export interface operations {
                 archived?: boolean;
                 /** @description zero | sale | below_cost */
                 price?: string;
+                /** @description auto | warehouse_only | force_in_stock | force_out_of_stock */
+                availabilityMode?: string;
             };
             header?: never;
             path?: never;
@@ -20305,6 +20888,119 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SetProductsVisibilityResult"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleSetProductAvailabilityMode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetProductAvailabilityModeRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsoleProductDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleSetProductsAvailabilityMode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetProductsAvailabilityModeRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetProductsAvailabilityModeResult"];
                 };
             };
             /** @description Bad Request */
@@ -22344,6 +23040,95 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleGetSupplierAvailabilitySettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupplierAvailabilitySettings"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleSaveSupplierAvailabilitySettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SupplierAvailabilitySettings"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupplierAvailabilitySettings"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

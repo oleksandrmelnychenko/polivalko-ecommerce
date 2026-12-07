@@ -1,4 +1,4 @@
-import { ActionIcon, CloseButton, Select, TextInput, Tooltip } from '@mantine/core'
+import { ActionIcon, CloseButton, Select, Switch, TextInput, Tooltip } from '@mantine/core'
 import { useDebouncedCallback } from '@mantine/hooks'
 import { IconFilterOff, IconSearch } from '@tabler/icons-react'
 import { useState, type ReactNode } from 'react'
@@ -40,7 +40,7 @@ export function OrdersFilters({ state, filtered, update, reset, actions }: Order
     reset()
   }
 
-  const activeCount = [state.paymentStatus, state.delivery, state.from, state.to].filter(Boolean).length
+  const activeCount = [state.paymentStatus, state.delivery, state.from, state.to, state.shortage].filter(Boolean).length
 
   return (
     <FilterBar
@@ -91,6 +91,13 @@ export function OrdersFilters({ state, filtered, update, reset, actions }: Order
         onChange={(value) => update({ delivery: value })}
       />
       <DateRangeFilter className="app-filter-range" from={state.from} to={state.to} onChange={(range) => update(range)} />
+      <Switch
+        pt={22}
+        size="xs"
+        label="Потребують дозабору"
+        checked={state.shortage === 'true'}
+        onChange={(e) => update({ shortage: e.currentTarget.checked ? 'true' : null })}
+      />
     </FilterBar>
   )
 }

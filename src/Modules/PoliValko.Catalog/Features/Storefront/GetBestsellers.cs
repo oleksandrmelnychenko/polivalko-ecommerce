@@ -5,8 +5,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using PoliValko.Catalog.Contracts;
 using PoliValko.Catalog.Domain;
+using PoliValko.Catalog.Features.Pricing;
 using PoliValko.Catalog.Persistence;
 using PoliValko.Infrastructure.Persistence;
+using PoliValko.Infrastructure.Settings;
 using PoliValko.SharedKernel;
 
 namespace PoliValko.Catalog.Features.Storefront;
@@ -25,6 +27,7 @@ internal static class GetBestsellers
         [FromQuery] int? take,
         PoliValkoDbContext db,
         IProductSalesSource sales,
+        ISettingsStore settings,
         IMemoryCache cache,
         TimeProvider time,
         CancellationToken ct)
@@ -44,9 +47,13 @@ internal static class GetBestsellers
             return TypedResults.Ok(new BestsellersResponse([], PeriodDays));
         }
 
+        var supplierSettings = await SupplierAvailability.LoadSettingsAsync(settings, ct);
+        var supplierSummaries = await SupplierAvailability.LoadEligibleSummariesAsync(db, supplierSettings, time.GetUtcNow(), ct);
+        var supplierEligibleIds = supplierSummaries.Keys.ToArray();
         var categories = await CatalogVisibility.CategoriesAsync(db, ct);
-        var purchasable = CatalogVisibility.Products(db, categories.Select(c => c.Id).ToArray()).Where(ProductListing.Purchasable);
-        var items = await PickAsync(top, count, purchasable, categories, db, cache, time, KyivTime.Today(time), ct);
+        var purchasable = CatalogVisibility.Products(db, categories.Select(c => c.Id).ToArray())
+            .Where(ProductListing.PurchasableFor(supplierEligibleIds));
+        var items = await PickAsync(top, count, purchasable, categories, db, cache, time, KyivTime.Today(time), ct, supplierSettings, supplierSummaries);
         return TypedResults.Ok(new BestsellersResponse(items, PeriodDays));
     }
 
@@ -57,7 +64,8 @@ internal static class GetBestsellers
     /// </summary>
     internal static async Task<List<BestsellerDto>> PickAsync(IReadOnlyList<ProductSalesCount> top, int count,
         IQueryable<Product> purchasable, IReadOnlyList<Category> categories, PoliValkoDbContext db, IMemoryCache cache,
-        TimeProvider time, DateOnly today, CancellationToken ct)
+        TimeProvider time, DateOnly today, CancellationToken ct, SupplierAvailabilitySettings? supplierSettings = null,
+        IReadOnlyDictionary<Guid, ProductSupplierSummary>? supplierSummaries = null)
     {
         var ids = top.Select(t => t.ProductId).ToArray();
         var seasons = await SeasonClassifier.ClassifyAsync(purchasable, categories, db, cache, today, today, ct, only: ids);
@@ -66,7 +74,7 @@ internal static class GetBestsellers
             .Select(s => s.Product);
         var rows = await ProductListing.ListItems(current).ToListAsync(ct);
         var visibleProducts = CatalogVisibility.Products(db, categories.Select(c => c.Id).ToArray());
-        var products = (await ProductListing.ToListItemsAsync(db, visibleProducts, rows, time, ct)).ToDictionary(p => p.Id);
+        var products = (await ProductListing.ToListItemsAsync(db, visibleProducts, rows, time, ct, supplierSettings, supplierSummaries)).ToDictionary(p => p.Id);
         return top
             .Where(t => products.ContainsKey(t.ProductId))
             .Take(count)

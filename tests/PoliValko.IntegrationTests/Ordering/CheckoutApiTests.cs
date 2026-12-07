@@ -73,11 +73,14 @@ public sealed class CheckoutApiTests(ApiFactory api)
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         var quote = (await response.Content.ReadFromJsonAsync<QuoteDto>(TestJson.Options, Ct))!;
         quote.Items[0].Issue.ShouldBeNull();
+        quote.Items[0].InStock.ShouldBeTrue();
         quote.Items[0].LineTotal.ShouldBe(new MoneyDto("900.00", "UAH"));
-        quote.Items[1].Issue.ShouldBe(QuoteIssues.InsufficientStock);
-        quote.Items[1].AvailableQuantity.ShouldBe(1);
+        quote.Items[1].Issue.ShouldBeNull();
+        quote.Items[1].InStock.ShouldBeTrue();
         quote.Items[2].Issue.ShouldBe(QuoteIssues.Unavailable);
+        quote.Items[2].InStock.ShouldBeFalse();
         quote.Subtotal.ShouldBe(new MoneyDto("4500.00", "UAH"));
+        quote.RequiresConfirmation.ShouldBeTrue();
         quote.DeliveryMethods.Select(d => d.Code).ShouldBe([DeliveryCodes.NovaPoshta, DeliveryCodes.NovaPoshtaCourier, DeliveryCodes.Pickup]);
         quote.DataFresh.ShouldBeTrue();
     }
@@ -193,7 +196,7 @@ public sealed class CheckoutApiTests(ApiFactory api)
     [Fact]
     public async Task Insufficient_stock_rejects_the_order()
     {
-        var product = await api.AddProductAsync("vse-dlia-roslyn", "Останній мішок ґрунту", 100m, stock: 1);
+        var product = await api.AddProductAsync("vse-dlia-roslyn", "Останній мішок ґрунту", 100m, stock: 0);
 
         var response = await PostOrderAsync(Order(product.Id, 3, "300.00", UniquePhone()), Guid.NewGuid().ToString());
 
