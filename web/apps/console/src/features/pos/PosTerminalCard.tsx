@@ -1,7 +1,6 @@
-import { ActionIcon, Alert, Button, Group, Select, Stack, Text, Tooltip } from '@mantine/core'
-import { IconCheck, IconCreditCardPay, IconSettings, IconX } from '@tabler/icons-react'
+import { Alert, Button, Group, Select, Stack, Text } from '@mantine/core'
+import { IconCheck, IconCreditCardPay, IconX } from '@tabler/icons-react'
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { TableChip } from '@/shared/ui/TableChip'
 import { notifyError, notifySuccess } from '@/shared/ui/notify'
@@ -166,20 +165,9 @@ export const PosTerminalCard = forwardRef<
           background: 'var(--mantine-color-gray-0)',
         }}
       >
-        <Group justify="space-between" align="center" gap="xs" wrap="nowrap">
-          <Text size="xs" c="dimmed">
-            Банківський термінал не підключено — введіть суму на терміналі вручну або налаштуйте в конфігураторі.
-          </Text>
-          <Button
-            component={Link}
-            to="/settings/payments?section=terminals"
-            size="compact-xs"
-            variant="subtle"
-            leftSection={<IconSettings size={13} />}
-          >
-            Конфігуратор
-          </Button>
-        </Group>
+        <Text size="xs" c="dimmed">
+          Банківський термінал не підключено — введіть суму на терміналі вручну або налаштуйте в «Налаштування → Оплата й чеки».
+        </Text>
       </div>
     )
   }
@@ -208,35 +196,21 @@ export const PosTerminalCard = forwardRef<
               <TableChip dot tone="neutral" value="Авто" />
             ) : null}
           </Group>
-          <Group gap={4} wrap="nowrap">
-            {enabledTerminals.length > 1 ? (
-              <Select
-                size="xs"
-                w={165}
-                allowDeselect={false}
-                disabled={charging || disabled}
-                value={activeTerminal?.id ?? null}
-                data={enabledTerminals.map((t) => ({ value: t.id, label: t.label }))}
-                onChange={(val) => setManualTerminalId(val)}
-              />
-            ) : (
-              <Text size="xs" c="dimmed" truncate>
-                {activeTerminal?.label} ({activeTerminal?.host})
-              </Text>
-            )}
-            <Tooltip label="Налаштування терміналів">
-              <ActionIcon
-                component={Link}
-                to="/settings/payments?section=terminals"
-                size="sm"
-                variant="subtle"
-                color="gray"
-                aria-label="Конфігуратор терміналів"
-              >
-                <IconSettings size={14} />
-              </ActionIcon>
-            </Tooltip>
-          </Group>
+          {enabledTerminals.length > 1 ? (
+            <Select
+              size="xs"
+              w={165}
+              allowDeselect={false}
+              disabled={charging || disabled}
+              value={activeTerminal?.id ?? null}
+              data={enabledTerminals.map((t) => ({ value: t.id, label: t.label }))}
+              onChange={(val) => setManualTerminalId(val)}
+            />
+          ) : (
+            <Text size="xs" c="dimmed" truncate>
+              {activeTerminal?.label} ({activeTerminal?.host})
+            </Text>
+          )}
         </Group>
 
         {isAlreadyApproved && approved ? (

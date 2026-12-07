@@ -65,7 +65,7 @@ export function ReturnDetailPane({ refund, opened, onClose }: { refund: RefundRo
           ) : <>
             {complete && related.length > 0 && <p>Повернуто <strong className="return-number">{formatPrice(returned)}</strong>{order && orders.status === 'ready' ? ` з ${formatMoney(order.total)}` : ''}</p>}
             <RefundsList refunds={related.length ? related : [refund]} canOpen activeId={refund.id} label="Повернення за цим замовленням" />
-            {!complete && <Link to={`/sales/returns?q=${encodeURIComponent(number)}`}>Усі повернення за замовленням</Link>}
+            {!complete && <Link to={`/sales/web-returns?q=${encodeURIComponent(number)}`}>Усі повернення за замовленням</Link>}
           </>}
         </section>
       </div>

@@ -1,7 +1,7 @@
 .annual-invoices { display: grid; gap: 12px; min-width: 0; }
 .annual-invoices .pa-card { min-width: 0; box-shadow: var(--app-card-shadow); }
 .annual-invoices :is(h2, h3, p) { margin: 0; }
-.annual-invoices section > header, .annual-controls, .annual-links, .annual-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.annual-invoices section > header, .annual-controls, .annual-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
 .annual-invoices section > header { padding: 14px 16px; justify-content: space-between; border-bottom: 1px dashed var(--app-line); }
 .annual-invoices .mantine-Button-root { border-radius: 999px; }
 .annual-controls { padding: 14px 16px 8px; }
@@ -37,5 +37,4 @@
   .annual-chart .mantine-SegmentedControl-label[data-active] { background: var(--brand-ink); border-radius: 999px; }
   .annual-invoices section > header { padding: 12px; }
   .annual-controls, .annual-status { padding-inline: 12px; }
-  .annual-links { gap: 6px; }
 }

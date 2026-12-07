@@ -1,6 +1,5 @@
 import { SegmentedControl } from '@mantine/core'
 import { IconCash, IconReceipt, IconReceiptRefund, IconShoppingBag, IconSparkles, IconWallet } from '@tabler/icons-react'
-import { Link } from 'react-router-dom'
 import { dateLabel, dateRange, formatAmount, formatPrice } from '@/shared/lib/salesFormat'
 import type { DocumentSales } from '../api/dashboardApi'
 import type { Metric } from '../lib/insights'
@@ -40,7 +39,6 @@ export function DocumentPeriodSummary({ data }: { data: DocumentSales }) {
       <p className="dash-document-counts">Видаткових накладних — <strong>{formatAmount(data.current.invoices)}</strong>,
         повернень — <strong>{formatAmount(data.current.refunds)}</strong>.</p>
       {data.latest && <p className="dash-muted">Останній документ · {dateLabel(data.latest)}</p>}
-      <Link className="dash-link" to={'/analytics/business?tab=invoices&year=' + data.through.slice(0, 4)}>Звірка документів за рік</Link>
       <footer><span />{dateRange(data.start, data.through)}</footer>
       <div className="dash-period-matrix" aria-hidden="true" />
     </section>

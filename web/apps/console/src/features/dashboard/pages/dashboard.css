@@ -1295,7 +1295,6 @@ a.dash-queue-item:focus-visible {
   .dash-budget-group li { grid-template-columns: minmax(0, 1fr); }
   .dash-budget-amount { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; text-align: start; }
 }
-.dash-period > .dash-link { align-self: start; margin-block: 4px 12px; }
 @media (max-width: 87.5em) {
   .dash-toolbar-actions :is(.dash-source, .dash-purchases-trigger, .dash-recommendations-trigger) { width: 34px; height: 34px; padding: 0; }
   :is(.dash-source, .dash-purchases-trigger, .dash-recommendations-trigger) .mantine-Button-label span { display: none; }

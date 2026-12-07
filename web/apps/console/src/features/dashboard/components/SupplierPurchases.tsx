@@ -66,12 +66,7 @@ export function BudgetBySupplier({ budget, count, through, days, cover, seasonal
   })
   return <section className="dash-supplier-budget" aria-label="Бюджет закупівлі">
     <div className="dash-budget-header">
-      <div className="dash-budget-context" style={{ justifyContent: 'space-between' }}>
-        <h3>Рекомендована закупівля</h3>
-        <Button component={Link} to="/warehouse/suppliers" size="compact-xs" variant="subtle">
-          Усі постачальники й товари →
-        </Button>
-      </div>
+      <h3>Рекомендована закупівля</h3>
       <div className="report-metric-line">
         <strong>{priced > 0 || !count ? formatPrice(budget.subtotal) : 'Суму ще не визначено'}</strong>
         <TableChip tone="product" value={numberFormat.format(count) + ' поз.'} />

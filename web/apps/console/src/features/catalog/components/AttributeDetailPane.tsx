@@ -1,6 +1,5 @@
 import { Alert, Button, Skeleton } from '@mantine/core'
 import { IconPackage, IconList, IconFilter, IconAlertCircle, IconArrowUpRight, IconEyeOff, IconFolder, IconPencil } from '@tabler/icons-react'
-import { Link } from 'react-router-dom'
 import { plural } from '@polivalko/shared/lib/format'
 import type { ApiQuery } from '@/shared/api/useApiQuery'
 import { siteUrl } from '@/shared/lib/siteUrl'
@@ -151,7 +150,7 @@ export function AttributeDetailPane({ attribute, details, totalProducts, onEdit 
           </div>
         ) : data ? (
           <p className="app-split-blank">
-            Жодна категорія не показує її у фільтрах. Додати можна в <Link to="/catalog/categories">категоріях</Link>.
+            Жодна категорія не показує її у фільтрах. Додати можна в «Категорії».
           </p>
         ) : null}
       </section>

@@ -1,7 +1,6 @@
 import { IconCreditCard, IconPlus, IconRotateClockwise } from '@tabler/icons-react'
 import { Alert, Button, Group, Modal, Select, Stack, Table, Text, TextInput } from '@mantine/core'
 import { useMemo, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
 import { formatDateTime, formatMoney } from '@polivalko/shared/lib/format'
 import { usePermissions } from '@/features/auth'
 import { withCsrf } from '@/shared/api/csrf'
@@ -377,7 +376,7 @@ function RecordManualPaymentModal({
             }))}
           />
           {accountsQuery.status === 'ready' && (organizations.length === 0 || (orgId && matchingAccounts.length === 0)) &&
-            <Text size="sm">Додайте рахунок потрібного типу в <Link to="/finance/accounts">«Касах і рахунках»</Link>.</Text>}
+            <Text size="sm">Додайте рахунок потрібного типу в «Касах і рахунках».</Text>}
           {accountsQuery.status === 'error' &&
             <Button variant="subtle" onClick={accountsQuery.reload}>Повторити завантаження рахунків</Button>}
           <TextInput

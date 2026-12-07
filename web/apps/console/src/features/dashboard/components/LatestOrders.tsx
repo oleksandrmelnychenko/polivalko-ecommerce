@@ -1,6 +1,6 @@
 import { Button, Stack, Text } from '@mantine/core'
 import { useCallback } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { formatDateTime } from '@polivalko/shared/lib/format'
 import { deliveryMethodLabel } from '@polivalko/shared/lib/labels'
 import { problemMessage } from '@/shared/api/problem'
@@ -61,11 +61,6 @@ export function LatestOrders({ items, status, problem, isLoading, isFetching, on
       className="dash-latest"
       title="Останні замовлення"
       flush
-      aside={
-        <Link to="/sales/orders" className="dash-link">
-          Усі замовлення
-        </Link>
-      }
     >
       <DataTable
         ariaLabel="Останні замовлення"

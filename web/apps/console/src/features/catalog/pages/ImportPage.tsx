@@ -1,7 +1,6 @@
 import { Alert, Button, Text } from '@mantine/core'
 import { IconAlertCircle, IconFileImport, IconHelpCircle, IconHistory, IconRefresh } from '@tabler/icons-react'
 import { useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
 import { NETWORK_ERROR, problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
@@ -23,7 +22,6 @@ const TOO_LARGE = 'Файл завеликий: до 20 МБ.'
 export function ImportPage() {
   const { can } = usePermissions()
   const canViewRuns = can(PermissionKeys.Integration.ViewStatus)
-  const canManageCategories = can(PermissionKeys.Catalog.ManageCategories)
   const canImportStock = can(PermissionKeys.Catalog.ViewProducts) && can(PermissionKeys.Catalog.RunImport)
   const runs = useApiQuery('catalog-import-runs', () => getImportRuns(), { enabled: canViewRuns })
   const [helpOpened, setHelpOpened] = useState(false)
@@ -64,14 +62,6 @@ export function ImportPage() {
     setBusy(false)
   }
 
-  const categoriesLink = canManageCategories ? (
-    <Link to="/catalog/categories" className="catalog-link">
-      категоріях
-    </Link>
-  ) : (
-    'категоріях'
-  )
-
   return (
     <>
       <PageHeader title="Імпорт товарів" />
@@ -108,7 +98,7 @@ export function ImportPage() {
             <p>Масив товарів із полями <code>navkoloId</code>, <code>sku</code>, <code>name</code>, <code>groupRef</code>, <code>price</code> і <code>stock</code>.</p>
             <h3>Що оновиться</h3>
             <p>Для наявних товарів імпорт оновлює артикул, облікову назву, групу, ціни та залишок. Опис, фото й характеристики додаються під час створення товару.</p>
-            <p>Нові товари групи «Хлам» додаються прихованими. Відповідність груп можна налаштувати в {categoriesLink}.</p>
+            <p>Нові товари групи «Хлам» додаються прихованими. Відповідність груп можна налаштувати в категоріях.</p>
           </div>
         </CatalogEditorModal>
 

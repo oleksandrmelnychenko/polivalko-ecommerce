@@ -1,6 +1,6 @@
 import { Button, Select } from '@mantine/core'
-import { IconArrowRight, IconChartBar, IconChevronDown, IconFileInvoice, IconPercentage, IconPlant, IconSend, IconTruck, IconWallet } from '@tabler/icons-react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { IconChartBar, IconChevronDown, IconFileInvoice, IconPercentage, IconPlant, IconSend, IconTruck, IconWallet } from '@tabler/icons-react'
+import { useSearchParams } from 'react-router-dom'
 import { useRegister } from '@/shared/api/accounting'
 import { kyivDay } from '@/shared/lib/kyivTime'
 import { useApiQuery } from '@/shared/api/useApiQuery'
@@ -106,8 +106,7 @@ export function WinterSales() {
         </table></div>
       </details>
       {week.statOffers && <StatisticalOfferResults group={week.statOffers} />}
-      <AnalyticsCard title={<MetricLabel icon={IconTruck}>Розрахунки поливу й відвантаження</MetricLabel>} description="За тижнем видачі розрахунку. Враховано також прив’язані накладні наступних тижнів."
-        actions={<Button component={Link} to="?tab=offers" radius="xl" variant="default" size="xs" rightSection={<IconArrowRight size={15} />}>Пропозиції для контрагентів</Button>}>
+      <AnalyticsCard title={<MetricLabel icon={IconTruck}>Розрахунки поливу й відвантаження</MetricLabel>} description="За тижнем видачі розрахунку. Враховано також прив’язані накладні наступних тижнів.">
         {offers.data ? <>
           <ul className="winter-metrics">
             <MetricTile icon={IconSend} label="Видано розрахунків"><strong>{rows.length}</strong></MetricTile>

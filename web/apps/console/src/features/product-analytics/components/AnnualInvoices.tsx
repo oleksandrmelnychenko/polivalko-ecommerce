@@ -2,12 +2,11 @@ import { DocumentLink } from '@/shared/ui/DocumentLink'
 import { Button, Loader, SegmentedControl } from '@mantine/core'
 import { IconArrowUpRight, IconCalendarStats, IconChartBar, IconChartLine, IconCheckbox, IconCoins, IconFileInvoice, IconListCheck, IconRefresh, IconTable } from '@tabler/icons-react'
 import { useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { ReportYears } from './ReportYears'
 import { readBusiness } from '../api/businessAnalytics'
 import { MetricLabel } from '@/shared/ui/MetricCard'
-import { kyivDay, shiftDay } from '@/shared/lib/kyivTime'
 import { dateRange } from '../lib/format'
 import './annual-invoices.css'
 import { AnalyticsChart } from './AnalyticsChart'
@@ -74,19 +73,13 @@ function InvoiceReport({ year, years }: { year: number; years: number[] }) {
   const listed = report ? [...report.issues, ...cashIssues] : []
   const empty = total && !count && !total.lineDocuments
   const end = report?.through ?? `${year}-12-31`
-  const today = kyivDay(new Date())
   const partial = end < `${year}-12-31`
-  const assortmentEnd = end >= today ? shiftDay(today, -1) : end
 
   return (
     <div className="annual-invoices">
       <section className="pa-card annual-toolbar" aria-labelledby="annual-title">
         <header>
           <h2 id="annual-title"><MetricLabel icon={IconFileInvoice}>Оборот за документами продажу</MetricLabel></h2>
-          <div className="annual-links">
-            {assortmentEnd >= `${year}-01-01` && <Button component={Link} to={`?tab=assortment&from=${year}-01-01&to=${assortmentEnd}`} variant="default" size="xs" rightSection={<IconArrowUpRight size={14} />}>Аналіз товарів</Button>}
-            <Button component={Link} to="?tab=forecast" variant="default" size="xs" rightSection={<IconArrowUpRight size={14} />}>Прогноз обороту</Button>
-          </div>
         </header>
         <div className="annual-controls">
           <label>Рік <select value={year} onChange={(event) => setParams({ tab: 'invoices', year: event.currentTarget.value })}>

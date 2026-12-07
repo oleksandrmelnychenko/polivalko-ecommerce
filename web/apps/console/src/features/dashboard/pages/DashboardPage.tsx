@@ -60,10 +60,10 @@ export function DashboardPage() {
   const customers = useApiQuery('dashboard-customers', getDashboardCustomers, { enabled: canCustomers })
   const requests = useApiQuery('dashboard-requests', getDashboardRequests, { enabled: canRequests })
   const totals = [
-    { allowed: canCatalog, query: productCounts, count: productCounts.data?.all, label: 'Товари в каталозі', href: '/catalog/products' },
-    { allowed: canOrders, query: latest, count: latest.data?.totalItems, label: 'Вебзамовлення', href: '/sales/orders' },
-    { allowed: canCustomers, query: customers, count: customers.data?.totalItems, label: 'Покупці інтернет-магазину', href: '/sales/customers' },
-    { allowed: canRequests, query: requests, count: requests.data?.totalItems, label: 'Заявки на послуги', href: '/sales/requests' },
+    { allowed: canCatalog, query: productCounts, count: productCounts.data?.all, label: 'Товари в каталозі' },
+    { allowed: canOrders, query: latest, count: latest.data?.totalItems, label: 'Вебзамовлення' },
+    { allowed: canCustomers, query: customers, count: customers.data?.totalItems, label: 'Покупці інтернет-магазину' },
+    { allowed: canRequests, query: requests, count: requests.data?.totalItems, label: 'Заявки на послуги' },
   ].filter(item => item.allowed && item.query.status !== 'forbidden')
   const reloadSummary = summary.reload
 
@@ -177,7 +177,7 @@ export function DashboardPage() {
         {totals.length > 0 && <section className="dash-card dash-work" aria-labelledby="dash-totals-title">
           <header className="dash-card-head"><h2 className="dash-card-title" id="dash-totals-title">У системі за весь час</h2></header>
           <ul className="dash-queue">
-            {totals.map(item => <QueueTile key={item.href} count={item.count} label={item.label} href={item.href} hot={false} busy={item.query.isLoading} />)}
+            {totals.map(item => <QueueTile key={item.label} count={item.count} label={item.label} hot={false} busy={item.query.isLoading} />)}
           </ul>
           {totals.some(item => item.query.status === 'error') && <p className="dash-muted" role="status">Частину показників не вдалося завантажити. <button className="dash-retry" type="button" onClick={() => totals.filter(item => item.query.status === 'error').forEach(item => item.query.reload())}>Повторити</button></p>}
         </section>}

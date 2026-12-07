@@ -292,16 +292,6 @@ export function ProductEditorForm({ gallery, formId, product, categories, brands
               ) : (
                 <Select
                   label="Бренд"
-                  description={
-                    <>
-                      {can(PermissionKeys.Catalog.ManageBrands) ? (
-                        <Link to="/catalog/brands" className="catalog-link">
-                          Довідник брендів
-                        </Link>
-                      ) : null}
-                    </>
-                  }
-                  inputWrapperOrder={['label', 'input', 'description', 'error']}
                   placeholder="Без бренду"
                   data={brandData}
                   value={fields.brand.trim() || null}
@@ -542,9 +532,9 @@ function ProductSupplierStockCard({
         <Text size="xs" c="dimmed">
           У прайсах постачальників поки немає залишків.{' '}
           {canEdit ? (
-            <>Натисніть «Офер» або імпортуйте прайс у <Link to="/finance/partners?role=supplier">Контрагенти → Постачальники</Link>.</>
+            <>Натисніть «Офер» або імпортуйте прайс у «Контрагенти → Постачальники».</>
           ) : (
-            <>Перегляньте <Link to="/finance/partners?role=supplier">Контрагенти → Постачальники</Link>.</>
+            <>Перегляньте «Контрагенти → Постачальники».</>
           )}
         </Text>
       ) : (

@@ -1,12 +1,9 @@
 import { Alert, MultiSelect, NumberInput, Select, SimpleGrid, Stack, Switch, TagsInput, Textarea, TextInput } from '@mantine/core'
 import { IconAlertCircle, IconAdjustmentsHorizontal, IconCategory, IconPhoto, IconSearch } from '@tabler/icons-react'
 import { useMemo, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
-import { usePermissions } from '@/features/auth'
 import { withCsrf } from '@/shared/api/csrf'
 import { fieldErrors, NETWORK_ERROR, problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
-import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { useReportDirty } from '@/shared/lib/useReportDirty'
 import { getAttributeNames, saveCategory, type ConsoleCategory } from '../api/catalogApi'
 import type { AttributeDefinition } from '../api/dictionariesApi'
@@ -48,7 +45,6 @@ const MAX_DESCRIPTION = 2000
 const orNull = (value: string) => value.trim() || null
 
 export function CategoryForm({ formId, category, focusFilters, all, attributes, error, onBusy, onSaved, onDirty }: CategoryFormProps) {
-  const { can } = usePermissions()
   const isTop = category !== null && !category.parentId
   const [fields, setFields] = useState<Fields>(() => ({
     parentId: category?.parentId ?? null,
@@ -219,9 +215,6 @@ export function CategoryForm({ formId, category, focusFilters, all, attributes, 
               error={errors.filterAttributes || undefined}
               onChange={(value) => set('filterAttributes', value)}
             />
-          )}
-          {can(PermissionKeys.Catalog.ManageAttributes) && (
-            <Link to="/catalog/attributes" className="catalog-link">Довідник характеристик</Link>
           )}
         </section>
       </div>
