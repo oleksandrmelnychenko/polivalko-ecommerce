@@ -1,7 +1,24 @@
 import { ActionIcon, Skeleton, Text, TextInput } from '@mantine/core'
-import { IconCategory, IconChevronDown, IconChevronRight, IconLayoutGrid, IconSearch, IconX } from '@tabler/icons-react'
+import { thumb } from '@polivalko/shared/lib/images'
+import { categoryIcon } from '@polivalko/shared/ui/category-icon'
+import { IconCategory, IconCheck, IconChevronDown, IconChevronRight, IconLayoutGrid, IconSearch, IconX } from '@tabler/icons-react'
 import { useMemo, useState } from 'react'
 import type { PosCategory } from './posApi'
+
+const countFormat = new Intl.NumberFormat('uk-UA')
+
+function PosCategoryMark({ category }: { category: PosCategory }) {
+  const Glyph = categoryIcon(category.name, Boolean(category.parentId))
+  return (
+    <span className="pos-cat-mark" data-has-photo={Boolean(category.imageUrl) || undefined} aria-hidden="true">
+      {category.imageUrl ? (
+        <img src={thumb(category.imageUrl, 120)} alt="" loading="lazy" />
+      ) : (
+        <Glyph size={16} stroke={1.7} aria-hidden="true" />
+      )}
+    </span>
+  )
+}
 
 type PosCategoriesSidebarProps = {
   categories: PosCategory[]
@@ -85,7 +102,12 @@ export function PosCategoriesSidebar({
 
     return (
       <div key={node.id} className="pos-cat-branch" data-depth={depth}>
-        <div className="pos-cat-row" data-active={isSelected || undefined}>
+        <div
+          className="pos-cat-row"
+          data-active={isSelected || undefined}
+          style={depth > 0 ? { paddingInlineStart: Math.min(depth, 4) * 10 + 4 } : undefined}
+        >
+          {depth > 0 ? <span className="pos-cat-tree-line" aria-hidden="true" /> : null}
           {hasChildren ? (
             <button
               type="button"
@@ -96,19 +118,19 @@ export function PosCategoriesSidebar({
                 toggleExpand(node.id)
               }}
             >
-              {isExpanded ? <IconChevronDown size={14} /> : <IconChevronRight size={14} />}
+              {isExpanded ? <IconChevronDown size={13} /> : <IconChevronRight size={13} />}
             </button>
-          ) : (
-            <span className="pos-cat-dot" aria-hidden="true" />
-          )}
+          ) : null}
           <button
             type="button"
             className="pos-cat-btn"
             aria-pressed={isSelected}
             onClick={() => handleSelectNode(node)}
           >
+            <PosCategoryMark category={node} />
             <span className="pos-cat-name">{node.name}</span>
-            <span className="pos-cat-count">{node.totalProductCount}</span>
+            {isSelected ? <IconCheck size={14} stroke={2} className="pos-cat-check" aria-hidden="true" /> : null}
+            <span className="pos-cat-count">{countFormat.format(node.totalProductCount)}</span>
           </button>
         </div>
 
@@ -170,33 +192,40 @@ export function PosCategoriesSidebar({
               Категорій не знайдено.
             </Text>
           ) : (
-            filteredFlat.map((cat) => (
-              <div key={cat.id} className="pos-cat-row" data-active={selectedCategoryId === cat.id || undefined}>
-                <span className="pos-cat-dot" aria-hidden="true" />
-                <button
-                  type="button"
-                  className="pos-cat-btn"
-                  aria-pressed={selectedCategoryId === cat.id}
-                  onClick={() => onSelectCategory(cat.id)}
-                >
-                  <span className="pos-cat-name">{cat.name}</span>
-                  <span className="pos-cat-count">{cat.totalProductCount}</span>
-                </button>
-              </div>
-            ))
+            filteredFlat.map((cat) => {
+              const isSelected = selectedCategoryId === cat.id
+              return (
+                <div key={cat.id} className="pos-cat-row" data-active={isSelected || undefined}>
+                  <button
+                    type="button"
+                    className="pos-cat-btn"
+                    aria-pressed={isSelected}
+                    onClick={() => onSelectCategory(cat.id)}
+                  >
+                    <PosCategoryMark category={cat} />
+                    <span className="pos-cat-name">{cat.name}</span>
+                    {isSelected ? <IconCheck size={14} stroke={2} className="pos-cat-check" aria-hidden="true" /> : null}
+                    <span className="pos-cat-count">{countFormat.format(cat.totalProductCount)}</span>
+                  </button>
+                </div>
+              )
+            })
           )
         ) : (
           <>
             <div className="pos-cat-row pos-cat-all" data-active={selectedCategoryId === null || undefined}>
-              <IconLayoutGrid size={15} className="pos-cat-all-icon" />
               <button
                 type="button"
                 className="pos-cat-btn"
                 aria-pressed={selectedCategoryId === null}
                 onClick={() => onSelectCategory(null)}
               >
+                <span className="pos-cat-mark" aria-hidden="true">
+                  <IconLayoutGrid size={16} stroke={1.7} aria-hidden="true" />
+                </span>
                 <span className="pos-cat-name">Усі товари</span>
-                <span className="pos-cat-count">{totalProducts}</span>
+                {selectedCategoryId === null ? <IconCheck size={14} stroke={2} className="pos-cat-check" aria-hidden="true" /> : null}
+                <span className="pos-cat-count">{countFormat.format(totalProducts)}</span>
               </button>
             </div>
 
