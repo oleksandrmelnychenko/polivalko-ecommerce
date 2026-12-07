@@ -1,6 +1,6 @@
 .pos-workspace {
   display: grid;
-  grid-template-columns: 244px minmax(0, 1fr) 412px;
+  grid-template-columns: 304px minmax(0, 1fr) 412px;
   gap: 12px;
   align-items: start;
 }
@@ -1217,7 +1217,7 @@
 
 @media (max-width: 1240px) {
   .pos-workspace {
-    grid-template-columns: 204px minmax(0, 1fr) 372px;
+    grid-template-columns: 256px minmax(0, 1fr) 372px;
   }
 }
 
