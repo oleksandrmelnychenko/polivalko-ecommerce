@@ -29,7 +29,7 @@ class RecommendationResultsTests(unittest.TestCase):
             query.side_effect = lambda sql, params: purchases if sql == RECEIPTS else query.return_value
             result = recommendation_results(TODAY)
             self.assertEqual(query.call_args_list[0].args, (JOURNAL, (TODAY-timedelta(days=89),
-                             TODAY-timedelta(days=89),TODAY+timedelta(days=1),TODAY-timedelta(days=89))))
+                             TODAY-timedelta(days=89),TODAY+timedelta(days=1),TODAY-timedelta(days=89),TODAY+timedelta(days=1))))
             return result
 
     def test_cohort_boundaries_cancellations_and_earlier_offers_in_financial_period(self):

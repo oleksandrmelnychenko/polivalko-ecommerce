@@ -2,23 +2,27 @@ using Microsoft.EntityFrameworkCore;
 using PoliValko.Catalog.Contracts;
 using PoliValko.Catalog.Domain;
 using PoliValko.Catalog.Features.Console.Products;
+using PoliValko.Catalog.Persistence;
 using PoliValko.Infrastructure.Persistence;
 
 namespace PoliValko.Catalog.Features.Reporting;
 
-internal sealed class CatalogReporting(PoliValkoDbContext db) : ICatalogReporting
+internal sealed class CatalogReporting(PoliValkoDbContext db, CatalogSearchIndex searchIndex) : ICatalogReporting
 {
     public async Task<IReadOnlyList<AnalyticsCatalogProduct>> GetAnalyticsProductsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
         ids.Count == 0 ? [] : await db.Set<Product>().AsNoTracking()
             .Where(p => ids.Contains(p.Id))
-            .Select(p => new AnalyticsCatalogProduct(p.Id, p.DisplayName ?? p.Name, p.Sku,
+            .Select(p => new AnalyticsCatalogProduct(
+                p.Id,
+                p.DisplayName != null && p.DisplayName.Trim() != "" ? p.DisplayName : p.Name,
+                p.Sku,
                 Math.Max(0m, p.Stock.Quantity - p.Stock.ReservedQuantity)))
             .ToListAsync(ct);
 
     public async Task<AnalyticsCatalogInventory> GetAnalyticsInventoryAsync(CancellationToken ct)
     {
         const decimal threshold = ProductStockFilters.LowStockThreshold;
-        var counts = await db.Set<Product>().AsNoTracking().Where(p => p.IsVisible)
+        var counts = await db.Set<Product>().AsNoTracking().Where(p => p.IsVisible && !p.IsArchived)
             .Select(p => p.Stock.Quantity - p.Stock.ReservedQuantity)
             .GroupBy(available => available <= 0 ? 0 : available <= threshold ? 1 : 2)
             .Select(group => new { Band = group.Key, Products = group.Count() })
@@ -30,7 +34,11 @@ internal sealed class CatalogReporting(PoliValkoDbContext db) : ICatalogReportin
         IReadOnlyCollection<string> skus, CancellationToken ct) =>
         externalIds.Count == 0 && skus.Count == 0 ? [] : await db.Set<Product>().AsNoTracking()
             .Where(p => externalIds.Contains(p.NavkoloId) || skus.Contains(p.Sku))
-            .Select(p => new AnalyticsCatalogMatch(p.Id, p.NavkoloId, p.DisplayName ?? p.Name, p.Sku))
+            .Select(p => new AnalyticsCatalogMatch(
+                p.Id,
+                p.NavkoloId,
+                p.DisplayName != null && p.DisplayName.Trim() != "" ? p.DisplayName : p.Name,
+                p.Sku))
             .ToListAsync(ct);
 
     public async Task<IReadOnlyList<ProductCard>> GetProductCardsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
@@ -38,27 +46,29 @@ internal sealed class CatalogReporting(PoliValkoDbContext db) : ICatalogReportin
             .Where(p => ids.Contains(p.Id))
             .Select(p => new ProductCard(
                 p.Id,
-                p.DisplayName ?? p.Name,
+                p.DisplayName != null && p.DisplayName.Trim() != "" ? p.DisplayName : p.Name,
                 p.Sku,
                 p.Images.OrderBy(i => i.SortOrder).Select(i => i.Url).FirstOrDefault()))
             .ToListAsync(ct);
 
-    // "Running out" means a few units are still left to sell: the same band as the low-stock count of
-    // product analytics and the "low" filter of the product list. Sold-out products are the "out" filter.
     public async Task<IReadOnlyList<LowStockProduct>> GetLowStockAsync(int take, CancellationToken ct) =>
         await db.Set<Product>().AsNoTracking()
-            .Where(p => p.IsVisible && p.Stock.Quantity - p.Stock.ReservedQuantity > 0
+            .Where(p => p.IsVisible && !p.IsArchived && p.Stock.Quantity - p.Stock.ReservedQuantity > 0
                 && p.Stock.Quantity - p.Stock.ReservedQuantity <= ProductStockFilters.LowStockThreshold)
             .OrderBy(p => p.Stock.Quantity - p.Stock.ReservedQuantity)
             .ThenBy(p => p.DisplayName ?? p.Name)
             .ThenBy(p => p.Id)
             .Take(take)
-            .Select(p => new LowStockProduct(p.Id, p.DisplayName ?? p.Name, p.Sku, p.Stock.Quantity - p.Stock.ReservedQuantity))
+            .Select(p => new LowStockProduct(
+                p.Id,
+                p.DisplayName != null && p.DisplayName.Trim() != "" ? p.DisplayName : p.Name,
+                p.Sku,
+                p.Stock.Quantity - p.Stock.ReservedQuantity))
             .ToListAsync(ct);
 
     public async Task<IReadOnlyList<ProductSearchHit>> SearchProductsAsync(string term, int limit, CancellationToken ct)
     {
-        var ids = await ConsoleProductSearch.FindRankedIdsAsync(db, term, archived: false, limit: limit, ct);
+        var ids = await ConsoleProductSearch.FindRankedIdsAsync(db, searchIndex, term, archived: false, allowedProductIds: null, limit: limit, ct);
         if (ids.Count == 0)
         {
             return [];
@@ -69,7 +79,7 @@ internal sealed class CatalogReporting(PoliValkoDbContext db) : ICatalogReportin
             .Select(p => new
             {
                 p.Id,
-                Name = p.DisplayName ?? p.Name,
+                Name = p.DisplayName != null && p.DisplayName.Trim() != "" ? p.DisplayName : p.Name,
                 p.Sku,
                 ImageUrl = p.Images.OrderBy(i => i.SortOrder).Select(i => i.Url).FirstOrDefault(),
                 Price = p.Price.Amount,
@@ -83,4 +93,7 @@ internal sealed class CatalogReporting(PoliValkoDbContext db) : ICatalogReportin
             .Select(p => new ProductSearchHit(p.Id, p.Name, p.Sku, p.ImageUrl, p.Price, p.IsVisible))
             .ToList();
     }
+
+    public Task<IReadOnlyList<CategorySearchHit>> SearchCategoriesAsync(string term, int limit, CancellationToken ct) =>
+        searchIndex.SearchConsoleCategoriesAsync(db, term, Math.Clamp(limit, 1, 50), ct);
 }

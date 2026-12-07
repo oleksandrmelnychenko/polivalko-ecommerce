@@ -165,7 +165,7 @@ internal static class StockOperations
                             AND ((d.entity_type = 'invoice' AND d.kind = 'in') OR (d.entity_type = 'stockOperation' AND d.kind = 'income'))
                             AND dl.price ~ '^[0-9]+(\.[0-9]+)?$'
                             AND dl.price::numeric > 0
-                          ORDER BY d.day DESC NULLS LAST, d.id DESC
+                          ORDER BY d.day DESC NULLS LAST, d.id DESC, dl.position DESC
                           LIMIT 1),
                          (SELECT pp.amount FROM catalog.product_prices pp WHERE pp.product_id = p.id LIMIT 1),
                          0::numeric

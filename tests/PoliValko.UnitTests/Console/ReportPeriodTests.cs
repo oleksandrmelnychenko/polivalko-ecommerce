@@ -130,6 +130,26 @@ public sealed class ReportPeriodTests
     }
 
     [Fact]
+    public void Compare_previous_year_for_full_leap_year_does_not_overlap_current_period()
+    {
+        var (query, errors) = ReportPeriod.Resolve(
+            "custom",
+            null,
+            new DateOnly(2024, 1, 1),
+            new DateOnly(2024, 12, 31),
+            "previous_year",
+            "all",
+            Wednesday);
+
+        errors.ShouldBeEmpty();
+        query.ShouldNotBeNull();
+        query.Days.ShouldBe(366);
+        query.CompareFrom.ShouldBe(new DateOnly(2023, 1, 1));
+        query.CompareTo.ShouldBe(new DateOnly(2023, 12, 31));
+        query.CompareTo!.Value.ShouldBeLessThan(query.From);
+    }
+
+    [Fact]
     public void Rejects_invalid_presets_compare_channel_and_custom_bounds()
     {
         var (q1, e1) = ReportPeriod.Resolve("invalid", null, null, null, "bad", "bogus", Wednesday);

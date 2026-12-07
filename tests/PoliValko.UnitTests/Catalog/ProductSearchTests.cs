@@ -197,11 +197,53 @@ public sealed class ProductSearchTests
 
     [Theory]
     [InlineData("секатор", "секатр", 1)]
+    [InlineData("секатор", "ескатор", 1)]
     [InlineData("грабли", "грабил", 1)]
     [InlineData("газон", "газон", 0)]
     [InlineData("кіт", "собака", 6)]
     public void Distance_counts_edits_and_swaps(string a, string b, int edits) =>
         ProductSearch.Distance(a, b).ShouldBe(edits);
+
+    [Fact]
+    public void First_letter_typo_and_glued_units_and_homoglyphs_are_matched()
+    {
+        var pipe = Entry("Труба магістральна 25 мм", Tools, sku: "MP-250");
+        var gruntek = Entry("Секатор GRÜNTEK 1,5 кг", Tools, brand: "GRÜNTEK");
+
+        ProductSearch.Rank("ескатор", Catalog, Categories).Ids.ShouldBe([Pruner.Id]);
+        ProductSearch.Rank("труба 25mm", [.. Catalog, pipe], Categories).Ids.ShouldBe([pipe.Id]);
+        ProductSearch.Rank("МР-250", [.. Catalog, pipe], Categories).Ids.ShouldBe([pipe.Id]);
+        ProductSearch.Rank("gruntek 1500г", [.. Catalog, gruntek], Categories).Ids.ShouldBe([gruntek.Id]);
+    }
+
+    [Fact]
+    public void Short_latin_substring_does_not_false_match_inside_slug()
+    {
+        // "on" is inside "hazonokosarka" slug, but must NOT match as a word
+        ProductSearch.Rank("on", [Mower], Categories).Ids.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Console_product_sort_resolver_supports_compound_and_split_keys_and_rejects_invalid()
+    {
+        PoliValko.Catalog.Features.Console.Products.ConsoleProductSort.TryResolve(null, null, hasQuery: true, out var r1, out _).ShouldBeTrue();
+        r1.ShouldBe("relevance");
+
+        PoliValko.Catalog.Features.Console.Products.ConsoleProductSort.TryResolve(null, null, hasQuery: false, out var r2, out _).ShouldBeTrue();
+        r2.ShouldBe("name_asc");
+
+        PoliValko.Catalog.Features.Console.Products.ConsoleProductSort.TryResolve("price", "desc", hasQuery: false, out var r3, out _).ShouldBeTrue();
+        r3.ShouldBe("price_desc");
+
+        PoliValko.Catalog.Features.Console.Products.ConsoleProductSort.TryResolve("stock_desc", null, hasQuery: true, out var r4, out _).ShouldBeTrue();
+        r4.ShouldBe("stock_desc");
+
+        PoliValko.Catalog.Features.Console.Products.ConsoleProductSort.TryResolve("invalid", null, hasQuery: false, out _, out var errField).ShouldBeFalse();
+        errField.ShouldBe("sort");
+
+        PoliValko.Catalog.Features.Console.Products.ConsoleProductSort.TryResolve("price", "sideways", hasQuery: false, out _, out var dirField).ShouldBeFalse();
+        dirField.ShouldBe("sortDir");
+    }
 
     private static SearchRanking Find(string q) => ProductSearch.Rank(q, Catalog, Categories);
 

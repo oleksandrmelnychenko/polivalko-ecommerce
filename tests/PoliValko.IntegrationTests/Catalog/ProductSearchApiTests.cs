@@ -86,7 +86,23 @@ public sealed class ProductSearchApiTests(ApiFactory api)
         var page = await SearchAsync($"вікінг {token}");
 
         page.Items.ShouldHaveSingleItem().Id.ShouldBe(product.Id);
-        page.Approximate.ShouldBeTrue();
+        page.Approximate.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Storefront_category_search_and_matched_categories_work_across_translit_and_layout()
+    {
+        var hits = await _client.GetFromJsonAsync<List<CategorySearchHitDto>>(
+            $"/api/v1/categories/search?q={Uri.EscapeDataString("uhf,ks")}", TestJson.Options, Ct);
+        hits.ShouldNotBeNull();
+
+        var watering = await _client.GetFromJsonAsync<List<CategorySearchHitDto>>(
+            $"/api/v1/categories/search?q={Uri.EscapeDataString("gjkbde")}", TestJson.Options, Ct);
+        watering!.ShouldContain(c => c.Slug == "vse-dlia-polyvu");
+
+        var search = await SearchAsync("полив");
+        search.MatchedCategories.ShouldNotBeNull();
+        search.MatchedCategories!.ShouldContain(c => c.Slug == "vse-dlia-polyvu");
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using System.Data;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -128,9 +129,12 @@ internal static class MoneyAccounts
             .RequirePermission(PermissionKeys.AccountingPost).Produces<Guid>();
     }
 
-    private static async Task<IResult> UnallocatedMoney(PoliValkoDbContext db, CancellationToken ct, int page = 1)
+    private static async Task<IResult> UnallocatedMoney(PoliValkoDbContext db, CancellationToken ct, int page = 1, int? pageSize = null)
     {
         if (page is < 1 or > 1_000_000) return Results.BadRequest();
+        var size = pageSize ?? 50;
+        if (size is < 1 or > 200) return Results.BadRequest();
+        var offset = (page - 1) * size;
         await using var snapshot = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
         var totals = await db.Database.SqlQuery<UnallocatedMoneyTotals>($"""
             SELECT count(*)::int AS count,coalesce(sum(amount) FILTER (WHERE amount>0),0) AS incoming,
@@ -138,10 +142,10 @@ internal static class MoneyAccounts
             """).SingleAsync(ct);
         var items = await db.Database.SqlQuery<UnallocatedMoneyRow>($"""
             SELECT id,day,kind,document,account_title,reference,amount,account_kind,org_id,order_id FROM accounting.unallocated_money
-            ORDER BY day DESC,kind,id LIMIT 50 OFFSET {(page-1)*50}
+            ORDER BY day DESC,kind,id LIMIT {size} OFFSET {offset}
             """).ToListAsync(ct);
         await snapshot.CommitAsync(ct);
-        return Results.Ok(new UnallocatedMoneyPage(totals,items));
+        return Results.Ok(new UnallocatedMoneyPage(totals, items));
     }
 
     private static async Task<IResult> AllocateMoney(string kind, Guid id, AllocateMoneyRequest request, HttpContext http,
@@ -365,51 +369,259 @@ internal static class MoneyAccounts
     private static Task<MoneyAccountRow> ReadSingleAccountAsync(PoliValkoDbContext db, Guid id, CancellationToken ct) =>
         AccountRows(db, null).SingleAsync(a => a.Id == id, ct);
 
+    private sealed record MoneyTransactionScoredRow(
+        Guid Id,
+        Guid AccountId,
+        string AccountTitle,
+        string AccountKind,
+        Guid OrgId,
+        string Organization,
+        DateOnly Day,
+        DateOnly? ValueDay,
+        string Kind,
+        string Amount,
+        string? Category,
+        string Reference,
+        string? Note,
+        Guid? TransferPairId,
+        Guid? InvoicePaymentId,
+        Guid? OrderId,
+        string CreatedBy,
+        DateTimeOffset CreatedAt,
+        bool CanDelete,
+        decimal AmountNumeric,
+        int SearchRank,
+        float FuzzyScore)
+    {
+        public MoneyTransactionRow ToDto() => new(
+            Id, AccountId, AccountTitle, AccountKind, OrgId, Organization, Day, ValueDay, Kind, Amount,
+            Category, Reference, Note, TransferPairId, InvoicePaymentId, OrderId, CreatedBy, CreatedAt, CanDelete);
+    }
+
     private static async Task<IResult> ListTransactions(
         PoliValkoDbContext db,
-        Guid? accountId,
-        Guid? org,
-        string? kind,
-        DateOnly? from,
-        DateOnly? to,
-        string? q,
+        Guid? accountId = null,
+        Guid? org = null,
+        string? kind = null,
+        DateOnly? from = null,
+        DateOnly? to = null,
+        string? q = null,
         int page = 1,
+        int? pageSize = null,
+        string? sort = null,
         CancellationToken ct = default)
     {
-        if (page is < 1 or > 1_000_000 || q is { Length: > 160 } ||
-            kind is not (null or "income" or "expense" or "transfer_in" or "transfer_out" or "invoice_payment" or "order_payment" or "order_refund"))
+        kind = AccountingSearch.NullIfBlank(kind);
+        sort = AccountingSearch.NullIfBlank(sort)?.ToLowerInvariant();
+        if (page is < 1 or > 1_000_000 || q is { Length: > 160 } || from > to ||
+            kind is not (null or "income" or "expense" or "transfer_in" or "transfer_out" or "invoice_payment" or "order_payment" or "order_refund") ||
+            sort is not (null or "day_desc" or "day_asc" or "amount_desc" or "amount_asc" or "account_asc" or "relevance"))
             return Results.BadRequest();
 
-        var term = q?.Trim().ToLowerInvariant() ?? "";
-        var query = db.Database.SqlQuery<MoneyTransactionRow>($"""
-            SELECT t.id, t.account_id, a.title AS account_title, a.kind AS account_kind,
-                a.org_id, o.title AS organization, t.day, t.value_day, t.kind, t.amount::text,
-                t.category, t.reference, t.note, t.transfer_pair_id, t.invoice_payment_id, t.order_id,
-                t.created_by, t.created_at,
-                   (t.invoice_payment_id IS NULL AND t.order_id IS NULL AND t.order_payment_id IS NULL AND t.order_refund_id IS NULL
-                     AND NOT EXISTS (SELECT FROM accounting.payout_lines l WHERE l.transaction_id=t.id)) AS can_delete
-            FROM accounting.money_value_dates t
-            JOIN accounting.money_accounts a ON a.id = t.account_id
-            JOIN accounting.references o ON o.id = a.org_id
-            WHERE ({accountId}::uuid IS NULL OR t.account_id = {accountId}::uuid)
-              AND ({org}::uuid IS NULL OR a.org_id = {org}::uuid)
-              AND ({kind}::text IS NULL OR t.kind = {kind}::text)
-              AND ({from}::date IS NULL OR t.day >= {from}::date)
-              AND ({to}::date IS NULL OR t.day <= {to}::date)
-              AND (strpos(lower(t.reference), {term}) > 0
-                   OR strpos(lower(coalesce(t.note, '')), {term}) > 0
-                   OR strpos(lower(coalesce(t.category, '')), {term}) > 0
-                   OR strpos(lower(a.title), {term}) > 0)
-            """);
+        var size = AccountingSearch.ClampPageSize(pageSize);
+        var search = AccountingSearch.Build(q, enableBarcodeParsing: false);
 
-        var items = await query
-            .OrderByDescending(x => x.Day)
-            .ThenByDescending(x => x.CreatedAt)
-            .ThenByDescending(x => x.Id)
-            .Skip((page - 1) * 50)
-            .Take(50)
-            .ToListAsync(ct);
+        IQueryable<MoneyTransactionScoredRow> query;
+        if (!search.HasQuery)
+        {
+            query = db.Database.SqlQuery<MoneyTransactionScoredRow>($"""
+                SELECT t.id, t.account_id, a.title AS account_title, a.kind AS account_kind,
+                    a.org_id, o.title AS organization, t.day, t.value_day, t.kind, t.amount::text AS amount,
+                    t.category, t.reference, t.note, t.transfer_pair_id, t.invoice_payment_id, t.order_id,
+                    t.created_by, t.created_at,
+                    (t.invoice_payment_id IS NULL AND t.order_id IS NULL AND t.order_payment_id IS NULL AND t.order_refund_id IS NULL
+                      AND NOT EXISTS (SELECT FROM accounting.payout_lines l WHERE l.transaction_id = t.id)) AS can_delete,
+                    t.amount AS amount_numeric,
+                    0::int AS search_rank,
+                    0::real AS fuzzy_score
+                FROM accounting.money_value_dates t
+                JOIN accounting.money_accounts a ON a.id = t.account_id
+                JOIN accounting.references o ON o.id = a.org_id
+                WHERE ({accountId}::uuid IS NULL OR t.account_id = {accountId}::uuid)
+                  AND ({org}::uuid IS NULL OR a.org_id = {org}::uuid)
+                  AND ({kind}::text IS NULL OR t.kind = {kind}::text)
+                  AND ({from}::date IS NULL OR t.day >= {from}::date)
+                  AND ({to}::date IS NULL OR t.day <= {to}::date)
+                """);
+        }
+        else
+        {
+            var lower = search.Lower;
+            var layoutAlt = search.LayoutAlt;
+            var compactCode = search.CompactCode;
+            var altCompactCode = search.AltCompactCode;
+            var homoglyphCompact = search.HomoglyphCompactCode;
+            var phoneDigits = search.PhoneDigits;
+            var normFrom = SqlSearch.NormalizeFrom;
+            var normTo = SqlSearch.NormalizeTo;
+            var homoglyphFrom = SqlSearch.HomoglyphFrom;
+            var homoglyphTo = SqlSearch.HomoglyphTo;
+            var tokens = search.Tokens;
+            var rawTokens = search.RawTokens;
+            var altTokens = search.AltTokens;
+            var homoglyphTokens = search.HomoglyphTokens;
+            var translitTokens = search.TranslitTokens;
+            var hasTokens = search.HasTokens;
+            var hasRawTokens = search.HasRawTokens;
+            var hasAltTokens = search.HasAltTokens;
+            var hasHomoglyphTokens = search.HasHomoglyphTokens;
+            var hasTranslitTokens = search.HasTranslitTokens;
+            var hasPhoneDigits = search.HasPhoneDigits;
+            var hasFallbackLiteral = search.HasFallbackLiteral;
+            var allowFuzzy = search.AllowFuzzy;
+            var fuzzyTerm = search.FuzzyTerm;
+            var altFuzzyTerm = search.AltFuzzyTerm;
+            var fuzzyThreshold = search.FuzzyThreshold;
+
+            query = db.Database.SqlQuery<MoneyTransactionScoredRow>($"""
+                WITH prepared AS (
+                    SELECT t.id, t.account_id, a.title AS account_title, a.kind AS account_kind,
+                        a.org_id, o.title AS organization, t.day, t.value_day, t.kind, t.amount::text AS amount,
+                        t.category, t.reference, t.note, t.transfer_pair_id, t.invoice_payment_id, t.order_id,
+                        t.created_by, t.created_at,
+                        (t.invoice_payment_id IS NULL AND t.order_id IS NULL AND t.order_payment_id IS NULL AND t.order_refund_id IS NULL
+                          AND NOT EXISTS (SELECT FROM accounting.payout_lines l WHERE l.transaction_id = t.id)) AS can_delete,
+                        t.amount AS amount_numeric,
+                        lower(trim(t.reference)) AS ref_norm,
+                        lower(trim(coalesce(a.iban, ''))) AS iban_norm,
+                        lower(trim(coalesce(ord.number, ''))) AS order_number_norm,
+                        lower(trim(coalesce(doc.number, ''))) AS doc_number_norm,
+                        regexp_replace(lower(concat_ws(' ',
+                            t.reference,
+                            coalesce(a.iban, ''),
+                            coalesce(ord.number, ''),
+                            coalesce(doc.number, ''),
+                            coalesce(doc.source_id, ''),
+                            coalesce(ip.reference, '')
+                        )), '[^a-zа-яіїєґ0-9]+', '', 'g') AS codes_compact,
+                        translate(lower(concat_ws(' ',
+                            t.reference,
+                            coalesce(t.note, ''),
+                            coalesce(t.category, ''),
+                            a.title,
+                            o.title,
+                            coalesce(ord.number, ''),
+                            coalesce(ord.customer_name, ''),
+                            coalesce(doc.number, ''),
+                            coalesce(pt.title, doc.partner_title, '')
+                        )), {normFrom}, {normTo}) AS primary_text,
+                        translate(lower(concat_ws(' ',
+                            t.reference,
+                            coalesce(t.note, ''),
+                            coalesce(t.category, ''),
+                            a.title,
+                            o.title,
+                            t.created_by,
+                            coalesce(a.iban, ''),
+                            t.amount::text,
+                            coalesce(ord.number, ''),
+                            coalesce(ord.customer_name, ''),
+                            coalesce(ord.customer_phone, ''),
+                            coalesce(ord.recipient_name, ''),
+                            coalesce(ip.reference, ''),
+                            coalesce(ip.account_title, ''),
+                            coalesce(doc.number, ''),
+                            coalesce(doc.source_id, ''),
+                            coalesce(doc.partner_title, ''),
+                            coalesce(pt.title, ''),
+                            coalesce(pt.source_title, ''),
+                            coalesce(pt.source_id, ''),
+                            coalesce(pt.note, ''),
+                            coalesce((SELECT string_agg(concat_ws(' ', alias.title, coalesce(alias.source_title, ''), alias.source_id), ' ') FROM accounting.partners alias WHERE alias.merged_into = pt.id), '')
+                        )), {normFrom}, {normTo}) AS full_text,
+                        concat_ws(' ', coalesce(ord.customer_phone, ''), t.reference, coalesce(t.note, '')) AS phone_haystack
+                    FROM accounting.money_value_dates t
+                    JOIN accounting.money_accounts a ON a.id = t.account_id
+                    JOIN accounting.references o ON o.id = a.org_id
+                    LEFT JOIN ordering.orders ord ON ord.id = t.order_id
+                    LEFT JOIN accounting.invoice_payments ip ON ip.id = t.invoice_payment_id
+                    LEFT JOIN accounting.documents doc ON doc.id = ip.document_id
+                    LEFT JOIN accounting.partner_openings po ON po.id = ip.opening_id
+                    LEFT JOIN accounting.partners pt ON pt.id = coalesce(doc.native_partner_id, po.partner_id)
+                    WHERE ({accountId}::uuid IS NULL OR t.account_id = {accountId}::uuid)
+                      AND ({org}::uuid IS NULL OR a.org_id = {org}::uuid)
+                      AND ({kind}::text IS NULL OR t.kind = {kind}::text)
+                      AND ({from}::date IS NULL OR t.day >= {from}::date)
+                      AND ({to}::date IS NULL OR t.day <= {to}::date)
+                ),
+                scored AS (
+                    SELECT pr.*,
+                        (
+                            pr.ref_norm = {lower}
+                            OR (pr.iban_norm <> '' AND pr.iban_norm = {lower})
+                            OR (pr.order_number_norm <> '' AND pr.order_number_norm = {lower})
+                            OR (pr.doc_number_norm <> '' AND pr.doc_number_norm = {lower})
+                        ) AS exact_match,
+                        (
+                            strpos(pr.ref_norm, {lower}) = 1
+                            OR strpos(pr.primary_text, {lower}) = 1
+                            OR ({layoutAlt} <> '' AND strpos(pr.primary_text, {layoutAlt}) = 1)
+                        ) AS prefix_match,
+                        (
+                            ({hasTokens} AND NOT EXISTS (SELECT 1 FROM unnest({tokens}) AS tok WHERE strpos(pr.primary_text, tok) = 0))
+                            OR ({hasRawTokens} AND NOT EXISTS (SELECT 1 FROM unnest({rawTokens}) AS tok WHERE strpos(pr.primary_text, tok) = 0))
+                        ) AS primary_tokens_match,
+                        (
+                            ({hasTokens} AND NOT EXISTS (SELECT 1 FROM unnest({tokens}) AS tok WHERE strpos(pr.full_text, tok) = 0))
+                            OR ({hasRawTokens} AND NOT EXISTS (SELECT 1 FROM unnest({rawTokens}) AS tok WHERE strpos(pr.full_text, tok) = 0))
+                            OR ({hasFallbackLiteral} AND strpos(pr.full_text, {lower}) > 0)
+                        ) AS all_tokens_match,
+                        ({hasAltTokens} AND NOT EXISTS (SELECT 1 FROM unnest({altTokens}) AS tok WHERE strpos(pr.full_text, tok) = 0)) AS alt_tokens_match,
+                        ({hasHomoglyphTokens} AND NOT EXISTS (SELECT 1 FROM unnest({homoglyphTokens}) AS tok WHERE strpos(translate(pr.full_text, {homoglyphFrom}, {homoglyphTo}), tok) = 0)) AS homoglyph_tokens_match,
+                        ({hasTranslitTokens} AND NOT EXISTS (SELECT 1 FROM unnest({translitTokens}) AS tok WHERE strpos(pr.full_text, tok) = 0)) AS translit_tokens_match,
+                        ({hasPhoneDigits} AND strpos(regexp_replace(pr.phone_haystack, '[^0-9]+', '', 'g'), {phoneDigits}) > 0) AS phone_match,
+                        (
+                            ({compactCode} <> '' AND length({compactCode}) >= 3 AND strpos(pr.codes_compact, {compactCode}) > 0)
+                            OR ({altCompactCode} <> '' AND length({altCompactCode}) >= 3 AND strpos(pr.codes_compact, {altCompactCode}) > 0)
+                            OR ({homoglyphCompact} <> '' AND length({homoglyphCompact}) >= 3 AND strpos(translate(pr.codes_compact, {homoglyphFrom}, {homoglyphTo}), {homoglyphCompact}) > 0)
+                        ) AS code_partial_match,
+                        GREATEST(
+                            CASE WHEN {fuzzyTerm} <> '' THEN word_similarity({fuzzyTerm}, pr.primary_text) ELSE 0::real END,
+                            CASE WHEN {altFuzzyTerm} <> '' THEN word_similarity({altFuzzyTerm}, pr.primary_text) ELSE 0::real END
+                        ) AS fuzzy_score
+                    FROM prepared pr
+                )
+                SELECT s.id, s.account_id, s.account_title, s.account_kind, s.org_id, s.organization, s.day, s.value_day,
+                    s.kind, s.amount, s.category, s.reference, s.note, s.transfer_pair_id, s.invoice_payment_id, s.order_id,
+                    s.created_by, s.created_at, s.can_delete, s.amount_numeric,
+                    CASE
+                        WHEN s.exact_match THEN 5
+                        WHEN s.prefix_match THEN 4
+                        WHEN s.primary_tokens_match THEN 3
+                        WHEN s.all_tokens_match THEN 2
+                        WHEN s.alt_tokens_match OR s.homoglyph_tokens_match OR s.translit_tokens_match OR s.phone_match OR s.code_partial_match THEN 1
+                        ELSE 0
+                    END::int AS search_rank,
+                    s.fuzzy_score
+                FROM scored s
+                WHERE s.exact_match
+                   OR s.prefix_match
+                   OR s.primary_tokens_match
+                   OR s.all_tokens_match
+                   OR s.alt_tokens_match
+                   OR s.homoglyph_tokens_match
+                   OR s.translit_tokens_match
+                   OR s.phone_match
+                   OR s.code_partial_match
+                   OR ({allowFuzzy} AND s.fuzzy_score >= {fuzzyThreshold})
+                """);
+        }
+
+        var effectiveSort = sort ?? (search.HasQuery ? "relevance" : "day_desc");
+        IOrderedQueryable<MoneyTransactionScoredRow> ordered = effectiveSort switch
+        {
+            "day_asc" => query.OrderBy(x => x.Day).ThenBy(x => x.CreatedAt).ThenBy(x => x.Id),
+            "amount_desc" => query.OrderByDescending(x => x.AmountNumeric).ThenByDescending(x => x.Day).ThenByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id),
+            "amount_asc" => query.OrderBy(x => x.AmountNumeric).ThenByDescending(x => x.Day).ThenByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id),
+            "account_asc" => query.OrderBy(x => x.AccountTitle).ThenBy(x => x.AccountId).ThenByDescending(x => x.Day).ThenByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id),
+            "relevance" => query.OrderByDescending(x => x.SearchRank).ThenByDescending(x => x.FuzzyScore).ThenByDescending(x => x.Day).ThenByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id),
+            _ => query.OrderByDescending(x => x.Day).ThenByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id),
+        };
+
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         var total = await query.CountAsync(ct);
+        var items = (await ordered.Skip((page - 1) * size).Take(size).ToListAsync(ct)).Select(r => r.ToDto()).ToList();
+        await tx.CommitAsync(ct);
         return Results.Ok(new RegisterPage<MoneyTransactionRow>(items, total));
     }
 

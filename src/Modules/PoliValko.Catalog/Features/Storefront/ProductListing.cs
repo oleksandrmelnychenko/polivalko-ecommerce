@@ -56,7 +56,7 @@ internal static class ProductListing
             p.CategoryId,
             p.Slug,
             p.Sku,
-            p.DisplayName ?? p.Name,
+            p.DisplayName != null && p.DisplayName.Trim() != "" ? p.DisplayName : p.Name,
             p.Brand,
             p.Price.Amount,
             p.Price.OldAmount,

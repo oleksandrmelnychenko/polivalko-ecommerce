@@ -15,7 +15,7 @@ export function staffColumns({ selfEmail, rolesById }: ColumnOptions): DataTable
     {
       id: 'name',
       header: 'Працівник',
-      accessor: (row) => row.displayName.toLocaleLowerCase('uk'),
+      accessor: (row) => row.displayName,
       enableSorting: true,
       width: 300,
       minWidth: 220,
@@ -36,7 +36,7 @@ export function staffColumns({ selfEmail, rolesById }: ColumnOptions): DataTable
     {
       id: 'role',
       header: 'Роль',
-      accessor: (row) => row.roleName.toLocaleLowerCase('uk'),
+      accessor: (row) => row.roleName,
       enableSorting: true,
       width: 160,
       cell: (row) => <TableChip tone={rolesById.get(row.roleId)?.isSuperuser ? 'document' : 'neutral'} value={row.roleName} />,

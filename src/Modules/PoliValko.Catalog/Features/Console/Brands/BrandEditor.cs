@@ -61,8 +61,8 @@ internal static class BrandEditor
     }
 
     public static async Task<Dictionary<string, int>> CountProductsAsync(PoliValkoDbContext db, CancellationToken ct) =>
-        (await db.Set<Product>()
-                .Where(p => p.Brand != null)
+        (await db.Set<Product>().AsNoTracking()
+                .Where(p => !p.IsArchived && p.Brand != null)
                 .GroupBy(p => p.Brand!.Trim().ToUpper())
                 .Select(g => new { g.Key, Count = g.Count() })
                 .ToListAsync(ct))
@@ -72,11 +72,14 @@ internal static class BrandEditor
     public static Task<int> CountProductsAsync(PoliValkoDbContext db, string normalizedName, CancellationToken ct) =>
         Products(db, normalizedName).CountAsync(ct);
 
+    public static Task<int> CountActiveProductsAsync(PoliValkoDbContext db, string normalizedName, CancellationToken ct) =>
+        Products(db, normalizedName).Where(p => !p.IsArchived).CountAsync(ct);
+
     public static IQueryable<Product> Products(PoliValkoDbContext db, string normalizedName) =>
         db.Set<Product>().Where(p => p.Brand != null && p.Brand.Trim().ToUpper() == normalizedName);
 
     public static async Task<BrandDto> ToDtoAsync(PoliValkoDbContext db, Brand brand, CancellationToken ct) =>
-        ToDto(brand, await CountProductsAsync(db, brand.NormalizedName, ct));
+        ToDto(brand, await CountActiveProductsAsync(db, brand.NormalizedName, ct));
 
     public static BrandDto ToDto(Brand b, int productCount) => new(b.Id, b.Name, b.Slug, b.Description, b.LogoUrl, productCount);
 

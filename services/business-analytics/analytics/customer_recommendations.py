@@ -9,6 +9,7 @@ from time import monotonic
 from .invoices import INDEPENDENT_RECEIPTS, currency_valid
 from .purchase_cost import UNIT
 from .register import identifier, kind_of
+from .search_utils import uk_sort_key
 from .source import INVENTORY_UNITS, production
 from .supplier_orders import unit_label
 
@@ -132,15 +133,24 @@ def rank_clients(rows, catalog, today):
                 customers[client]["items"].append(item)
     for customer in customers.values():
         items = customer["items"]
-        items.sort(key=lambda i: (SIGNAL_PRIORITY[i["signal"]], -i["seasons"], -i["purchases"], -i["amount"], i["id"]))
-        del items[3:]
+        items.sort(
+            key=lambda i: (
+                SIGNAL_PRIORITY[i["signal"]],
+                -i["seasons"],
+                -i["purchases"],
+                -i["amount"],
+                uk_sort_key(i.get("name")),
+                i["id"],
+                i["unit"],
+            )
+        )
     return list(customers.values())
 
 
 def buyer_priority(entry):
     client_id, item = entry
     return (SIGNAL_PRIORITY[item["signal"]], item["dueOn"] or "", -item["seasons"], -item["purchases"],
-            -date.fromisoformat(item["last"]).toordinal(), client_id)
+            -date.fromisoformat(item["last"]).toordinal(), client_id, item["unit"])
 
 
 OFFER_LOG = """
@@ -153,7 +163,8 @@ SELECT o.id::text, o.partner_id::text AS client, p.title AS customer, o.product_
 FROM accounting.recommendation_offers o JOIN accounting.partners p ON p.id=o.partner_id
 JOIN catalog.products c ON c.id=o.product_id
 LEFT JOIN catalog.product_stock s ON s.product_id=o.product_id
-WHERE o.status IN ('offered','reserved') OR o.last_purchase >= %s OR o.changed_at >= %s
+WHERE o.status IN ('offered','reserved') OR o.last_purchase >= %s
+   OR o.changed_at >= (%s::date::timestamp AT TIME ZONE 'Europe/Kyiv')
 ORDER BY o.offered_at,o.id
 """
 
@@ -171,12 +182,23 @@ def allocate_stock(active, offers=()):
             by_product[item["id"]].append((customer["id"], item))
 
     cycles = {(o["client"], o["product"], o["last"]): o for o in offers}
-    open_pairs = {(o["client"], o["product"]): o for o in offers if o["status"] in ("offered","reserved")}
+    cycles_by_unit = {
+        (o["client"], o["product"], o["last"], unit_label(o.get("unit"))): o
+        for o in offers
+        if o.get("unit")
+    }
+    open_pairs = {(o["client"], o["product"]): o for o in offers if o["status"] in ("offered", "reserved")}
+    open_pairs_by_unit = {
+        (o["client"], o["product"], unit_label(o.get("unit"))): o
+        for o in offers
+        if o["status"] in ("offered", "reserved") and o.get("unit")
+    }
     pending = defaultdict(list)
     for offer in offers:
         if offer["status"] == "offered":
             pending[offer["product"]].append(offer)
     offer_order = {o["id"]: n for n, o in enumerate(offers)}
+    attached_offers = set()
     for product, queue in by_product.items():
         remaining = queue[0][1]["available"]
         assigned = {}
@@ -184,7 +206,17 @@ def allocate_stock(active, offers=()):
             assigned[offer["id"]] = min(offer["quantity"], remaining)
             remaining -= assigned[offer["id"]]
         for client, item in queue:
-            offer = open_pairs.get((client, product)) or cycles.get((client, product, item["last"]))
+            u = unit_label(item.get("unit"))
+            offer = (
+                open_pairs_by_unit.get((client, product, u))
+                or cycles_by_unit.get((client, product, item["last"], u))
+                or open_pairs.get((client, product))
+                or cycles.get((client, product, item["last"]))
+            )
+            if offer and offer["id"] in attached_offers:
+                offer = None
+            if offer:
+                attached_offers.add(offer["id"])
             item["offerId"] = offer["id"] if offer else None
             item["offerStatus"] = offer["status"] if offer else None
             if offer and offer["status"] == "offered":
@@ -215,10 +247,21 @@ def allocate_stock(active, offers=()):
                         amount=(quantity * item["price"]).quantize(Decimal(".01"), rounding=ROUND_HALF_UP))
 
     for customer in clients:
-        customer["items"].sort(key=lambda item: item["quantity"] == 0)
+        customer["items"].sort(
+            key=lambda item: (
+                item["quantity"] == 0,
+                SIGNAL_PRIORITY[item["signal"]],
+                -item["amount"],
+                item["rank"] if item["rank"] > 0 else 10**9,
+                uk_sort_key(item.get("name")),
+                item["id"],
+                item["unit"],
+            )
+        )
+        del customer["items"][3:]
     return sorted(clients, key=lambda c: (
         c["items"][0]["quantity"] == 0, SIGNAL_PRIORITY[c["items"][0]["signal"]],
-        -sum(i["amount"] for i in c["items"]), c["name"].casefold(), c["id"]))
+        -sum(i["amount"] for i in c["items"]), uk_sort_key(c.get("name")), c["id"]))
 
 
 def allocation_report(customers, today, days, offers=()):

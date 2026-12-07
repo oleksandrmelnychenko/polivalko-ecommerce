@@ -24,7 +24,7 @@ internal static class PartnerMerges
         group.MapPost("/partners/{id:guid}/unmerge", Unmerge).WithName("ConsoleUnmergeAccountingPartner")
             .RequirePermission(PermissionKeys.AccountingEdit).Produces<Guid>();
         group.MapGet("/partners/distinct", (PoliValkoDbContext db, CancellationToken ct) => db.Database.SqlQuery<DistinctPair>($"""
-            SELECT first_id,second_id FROM accounting.partner_distinct
+            SELECT first_id,second_id FROM accounting.partner_distinct ORDER BY first_id, second_id
             """).ToListAsync(ct)).WithName("ConsoleDistinctAccountingPartners").Produces<List<DistinctPair>>();
         group.MapPost("/partners/distinct", MarkDistinct).WithName("ConsoleMarkDistinctAccountingPartners")
             .RequirePermission(PermissionKeys.AccountingEdit).Produces<int>();

@@ -81,7 +81,8 @@ internal sealed class SeasonalMerchandising(IMemoryCache cache) : IDisposable
                 leaders = await LeadingProductsAsync(candidates, seasons.Families + 1, ct);
             }
         }
-        var ordered = scored.OrderByDescending(s => term != null && s.p.Sku == term);
+        var termLower = string.IsNullOrWhiteSpace(term) ? null : term.Trim().ToLowerInvariant();
+        var ordered = scored.OrderByDescending(s => termLower != null && s.p.Sku.ToLower() == termLower);
         // Search results: how well a product matches the words comes before stock and season.
         foreach (var tier in relevance ?? [])
             ordered = ordered.ThenByDescending(s => tier.Contains(s.p.Id));

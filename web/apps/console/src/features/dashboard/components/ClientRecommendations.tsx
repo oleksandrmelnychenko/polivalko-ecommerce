@@ -1,7 +1,8 @@
-import { Button, SegmentedControl, Select, TextInput } from '@mantine/core'
+import { Button, CloseButton, Group, SegmentedControl, Select, TextInput } from '@mantine/core'
 import { IconChevronDown, IconFileText, IconRefresh, IconSearch, IconUsers } from '@tabler/icons-react'
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { searchRecords } from '@polivalko/shared/lib/searchEngine'
 import { usePermissions } from '@/features/auth'
 import { CalculationInfo } from './CalculationInfo'
 import { ACCOUNTING_DOCUMENT_CHANGED, save, useRegister } from '@/shared/api/accounting'
@@ -10,6 +11,7 @@ import { notifySummaryStale } from '@/shared/lib/events'
 import { problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { dateLabel, dateRange, formatPrice } from '@/shared/lib/salesFormat'
+import { smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { DocumentLink } from '@/shared/ui/DocumentLink'
 import { MetricLabel } from '@/shared/ui/MetricCard'
@@ -27,6 +29,14 @@ const quantityLabel = (value: number, unit: string) => numberFormat.format(value
 const views = [{ value: 'clients', label: 'За клієнтами' }, { value: 'stock', label: 'Спільні товари' }]
 const workflowViews = [...views, { value: 'offers', label: 'Журнал пропозицій' }]
 const statusLabels = { offered: 'Вже запропоновано', reserved: 'Зарезервовано', declined: 'Відмовився', released: 'Резерв знято', fulfilled: 'Відвантажено' }
+const OFFER_STATUS_OPTIONS = [
+  { value: 'all', label: 'Усі статуси' },
+  { value: 'offered', label: statusLabels.offered },
+  { value: 'reserved', label: statusLabels.reserved },
+  { value: 'fulfilled', label: statusLabels.fulfilled },
+  { value: 'declined', label: statusLabels.declined },
+  { value: 'released', label: statusLabels.released },
+]
 // Stock kept for an offer without an answer is not a shortage: it is free again as soon as that customer declines.
 const waitingReason = (item: ClientSuggestion) => item.held
   ? 'Утримано до відповіді на пропозицію · ' + quantityLabel(item.held, item.unit) : 'Очікує поповнення'
@@ -53,29 +63,45 @@ type ActionProps = { actions: (client: SuggestedClient, item: ClientSuggestion) 
 function SharedStock({ clients, actions }: { clients: SuggestedClient[] } & ActionProps) {
   const [search, setSearch] = useState('')
   const [limit, setLimit] = useState(8)
-  const products = new Map<string, Buyer[]>()
-  for (const client of clients) {
-    for (const item of client.items) {
-      if (item.buyers <= 1) continue
-      const buyers = products.get(item.id) ?? []
-      buyers.push({ client, item })
-      products.set(item.id, buyers)
+  const groups = useMemo(() => {
+    const products = new Map<string, Buyer[]>()
+    for (const client of clients) {
+      for (const item of client.items) {
+        if (item.buyers <= 1) continue
+        const buyers = products.get(item.id) ?? []
+        buyers.push({ client, item })
+        products.set(item.id, buyers)
+      }
     }
-  }
-  const term = search.trim().toLocaleLowerCase('uk')
-  const groups = [...products.values()].map(buyers => {
-    buyers.sort((a, b) => a.item.rank - b.item.rank)
-    const product = buyers[0].item
-    const shortage = buyers.some(b => b.item.quantity < b.item.requested)
-    return { product, buyers, shortage }
-  }).sort((a, b) => Number(b.shortage) - Number(a.shortage) || b.buyers.length - a.buyers.length ||
-    a.product.name.localeCompare(b.product.name, 'uk') || a.product.id.localeCompare(b.product.id))
-  const matches = groups.filter(({ product, buyers }) => [product.name, product.sku, ...buyers.map(b => b.client.name)]
-    .some(value => value?.toLocaleLowerCase('uk').includes(term)))
+    return [...products.values()].map(buyers => {
+      buyers.sort((a, b) => a.item.rank - b.item.rank)
+      const product = buyers[0].item
+      const shortage = buyers.some(b => b.item.quantity < b.item.requested)
+      return { product, buyers, shortage }
+    }).sort((a, b) => Number(b.shortage) - Number(a.shortage) || b.buyers.length - a.buyers.length ||
+      a.product.name.localeCompare(b.product.name, 'uk') || a.product.id.localeCompare(b.product.id))
+  }, [clients])
+  const matches = useMemo(() => {
+    if (!search.trim()) return groups
+    return searchRecords(groups, search, {
+      fields: [
+        { name: 'sku', weight: 10, isCode: true, value: ({ product }) => product.sku },
+        { name: 'product', weight: 9, value: ({ product }) => product.name },
+        { name: 'clients', weight: 7, value: ({ buyers }) => buyers.map(b => b.client.name) },
+      ],
+    }).map(hit => hit.item)
+  }, [groups, search])
   if (!groups.length) return <p role="status">У цьому періоді кожен рекомендований товар має одного покупця.</p>
   return <>
-    <TextInput aria-label="Пошук у черзі за товаром або клієнтом" placeholder="Товар, артикул або клієнт" radius="xl"
-      leftSection={<IconSearch size={16} />} value={search} onChange={event => { setSearch(event.currentTarget.value); setLimit(8) }} />
+    <TextInput
+      aria-label="Пошук у черзі за товаром або клієнтом"
+      placeholder="Товар, артикул або клієнт"
+      radius="xl"
+      leftSection={<IconSearch size={16} />}
+      rightSection={search ? <CloseButton size="sm" aria-label="Очистити пошук" onClick={() => { setSearch(''); setLimit(8) }} /> : null}
+      value={search}
+      onChange={event => { setSearch(event.currentTarget.value); setLimit(8) }}
+    />
     {!matches.length && <p role="status">Збігів за цим пошуком немає.</p>}
     {matches.slice(0, limit).map(({ product, buyers, shortage }, index) => {
       const allocated = buyers.reduce((total, b) => total + b.item.quantity, 0)
@@ -136,12 +162,26 @@ function ClientList({ clients, actions }: { clients: SuggestedClient[] } & Actio
   const [search, setSearch] = useState('')
   const [limit, setLimit] = useState(8)
   const [selected, setSelected] = useState<string | null>(clients[0]?.id ?? null)
-  const term = search.trim().toLocaleLowerCase('uk')
-  const matches = clients.filter(c => c.name.toLocaleLowerCase('uk').includes(term) ||
-    c.items.some(i => (i.name + ' ' + i.sku).toLocaleLowerCase('uk').includes(term)))
+  const matches = useMemo(() => {
+    if (!search.trim()) return clients
+    return searchRecords(clients, search, {
+      fields: [
+        { name: 'client', weight: 9, value: c => c.name },
+        { name: 'sku', weight: 10, isCode: true, value: c => c.items.map(i => i.sku) },
+        { name: 'products', weight: 7, value: c => c.items.map(i => i.name) },
+      ],
+    }).map(hit => hit.item)
+  }, [clients, search])
   return <>
-    <TextInput aria-label="Пошук клієнта або товару" placeholder="Клієнт, товар або артикул" radius="xl"
-      leftSection={<IconSearch size={16} />} value={search} onChange={event => { setSearch(event.currentTarget.value); setLimit(8) }} />
+    <TextInput
+      aria-label="Пошук клієнта або товару"
+      placeholder="Клієнт, товар або артикул"
+      radius="xl"
+      leftSection={<IconSearch size={16} />}
+      rightSection={search ? <CloseButton size="sm" aria-label="Очистити пошук" onClick={() => { setSearch(''); setLimit(8) }} /> : null}
+      value={search}
+      onChange={event => { setSearch(event.currentTarget.value); setLimit(8) }}
+    />
     {matches.length === 0 && <p role="status">Збігів за цим пошуком немає.</p>}
     {matches.slice(0, limit).map(c => {
       const expanded = selected === c.id
@@ -178,6 +218,8 @@ function InvoiceWarehouse({ create, cancel, disabled }: {
     <Select
       label="Організація"
       placeholder="Виберіть"
+      searchable
+      filter={smartOptionsFilter}
       allowDeselect={false}
       checkIconPosition="right"
       comboboxProps={{ withinPortal: true, shadow: 'md', radius: 'md' }}
@@ -188,6 +230,8 @@ function InvoiceWarehouse({ create, cancel, disabled }: {
     <Select
       label="Склад відвантаження"
       placeholder="Виберіть"
+      searchable
+      filter={smartOptionsFilter}
       allowDeselect={false}
       checkIconPosition="right"
       comboboxProps={{ withinPortal: true, shadow: 'md', radius: 'md' }}
@@ -198,6 +242,95 @@ function InvoiceWarehouse({ create, cancel, disabled }: {
     <Button size="xs" disabled={disabled || !effectiveOrg || !effectiveStore} onClick={() => create(effectiveOrg, effectiveStore)}>Створити чернетку</Button>
     <Button size="xs" variant="default" disabled={disabled} onClick={cancel}>Скасувати</Button>
   </div>
+}
+
+function OfferJournal({
+  offers,
+  decisions,
+  canEdit,
+  disabled,
+  choosingFor,
+  setChoosingFor,
+  onCreateInvoice,
+}: {
+  offers: RecommendationOffer[]
+  decisions: (offer: RecommendationOffer) => ReactNode
+  canEdit: boolean
+  disabled: boolean
+  choosingFor: string | null
+  setChoosingFor: (id: string | null) => void
+  onCreateInvoice: (offerId: string, body: Record<string, string>) => void
+}) {
+  const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState('all')
+
+  const filteredOffers = useMemo(() => {
+    const byStatus = statusFilter === 'all' ? offers : offers.filter(o => o.status === statusFilter)
+    if (!search.trim()) return byStatus
+    return searchRecords(byStatus, search, {
+      fields: [
+        { name: 'sku', weight: 10, isCode: true, value: o => o.sku },
+        { name: 'customer', weight: 9, value: o => o.customer },
+        { name: 'name', weight: 8, value: o => o.name },
+        { name: 'status', weight: 4, value: o => statusLabels[o.status] },
+      ],
+    }).map(hit => hit.item)
+  }, [offers, search, statusFilter])
+
+  const hasFilters = Boolean(search.trim() || statusFilter !== 'all')
+
+  if (offers.length === 0) {
+    return <p className="rec-journal-empty">Записаних пропозицій за цей період ще немає.</p>
+  }
+
+  return <>
+    <Group gap="xs" wrap="wrap" mb="xs">
+      <TextInput
+        size="sm"
+        radius="xl"
+        style={{ flex: '1 1 220px' }}
+        aria-label="Пошук у журналі пропозицій"
+        placeholder="Клієнт, товар або артикул"
+        leftSection={<IconSearch size={16} />}
+        rightSection={search ? <CloseButton size="sm" aria-label="Очистити пошук" onClick={() => setSearch('')} /> : null}
+        value={search}
+        onChange={event => setSearch(event.currentTarget.value)}
+      />
+      <Select
+        size="sm"
+        radius="xl"
+        aria-label="Фільтр за статусом пропозиції"
+        allowDeselect={false}
+        filter={smartOptionsFilter}
+        value={statusFilter}
+        data={OFFER_STATUS_OPTIONS}
+        onChange={value => setStatusFilter(value ?? 'all')}
+        style={{ minWidth: 190 }}
+      />
+      {hasFilters && (
+        <Button size="xs" variant="subtle" radius="xl" onClick={() => { setSearch(''); setStatusFilter('all') }}>
+          Скинути
+        </Button>
+      )}
+    </Group>
+    {filteredOffers.length === 0 ? (
+      <p role="status" className="rec-journal-empty">За цими умовами пропозицій не знайдено.</p>
+    ) : (
+      filteredOffers.map(offer => <article className="client-rec-journal" key={offer.id}>
+        <strong>{offer.customer}</strong><span>{offer.name}</span>
+        <small>Запропоновано {dateLabel(offer.offeredAt.slice(0, 10))} · {quantityLabel(offer.quantity, offer.unit)} × {formatPrice(offer.price)}
+          {offer.status !== 'offered' && <> · стан змінено {dateLabel(offer.changedAt.slice(0, 10))}</>}</small>
+        {decisions(offer)}
+        {offer.invoiceId ? <DocumentLink id={offer.invoiceId}>
+          {offer.status === 'reserved' ? 'Відкрити чернетку' : offer.status === 'released' ? 'Скасована накладна' : 'Проведена накладна'}</DocumentLink>
+          : canEdit && offer.status === 'reserved' && (choosingFor === offer.id && !offer.hasWarehouseSource
+            ? <InvoiceWarehouse key={offer.id} disabled={disabled} cancel={() => setChoosingFor(null)} create={(organizationId, storeId) =>
+                onCreateInvoice(offer.id, { organizationId, storeId })} />
+            : <div><Button size="xs" disabled={disabled} onClick={() => offer.hasWarehouseSource
+                ? onCreateInvoice(offer.id, {}) : setChoosingFor(offer.id)}>Створити накладну</Button></div>)}
+      </article>)
+    )}
+  </>
 }
 
 export function ClientRecommendations({ opened, onClose, days, setPeriod }: {
@@ -309,20 +442,17 @@ export function ClientRecommendations({ opened, onClose, days, setPeriod }: {
         {view === 'offers' && offers ? <section aria-label="Журнал пропозицій">
           {results.status === 'ready' && results.data ? <RecommendationResults key={days} report={results.data} days={days} ranking={ranking} onRanking={setRanking} /> :
             <DashboardState kind={results.status === 'ready' ? 'empty' : results.status} description={results.status === 'error' ? 'Не вдалося завантажити показники журналу.' : undefined} onRetry={reloadResults} />}
-          {offers.length === 0 && <p className="rec-journal-empty">Записаних пропозицій за цей період ще немає.</p>}
-          {offers.map(offer => <article className="client-rec-journal" key={offer.id}>
-            <strong>{offer.customer}</strong><span>{offer.name}</span>
-            <small>Запропоновано {dateLabel(offer.offeredAt.slice(0,10))} · {quantityLabel(offer.quantity, offer.unit)} × {formatPrice(offer.price)}
-              {offer.status !== 'offered' && <> · стан змінено {dateLabel(offer.changedAt.slice(0,10))}</>}</small>
-            {decisions(offer)}
-            {offer.invoiceId ? <DocumentLink id={offer.invoiceId}>
-              {offer.status === 'reserved' ? 'Відкрити чернетку' : offer.status === 'released' ? 'Скасована накладна' : 'Проведена накладна'}</DocumentLink>
-              : canEdit && offer.status === 'reserved' && (choosingFor === offer.id && !offer.hasWarehouseSource
-                ? <InvoiceWarehouse key={offer.id} disabled={disabled} cancel={() => setChoosingFor(null)} create={(organizationId, storeId) =>
-                    record(offer.id + '/invoice', { organizationId, storeId }, 'Чернетку створено.', true)} />
-                : <div><Button size="xs" disabled={disabled} onClick={() => offer.hasWarehouseSource
-                    ? record(offer.id + '/invoice', {}, 'Чернетку створено.', true) : setChoosingFor(offer.id)}>Створити накладну</Button></div>)}
-          </article>)}</section>
+          <OfferJournal
+            key={days}
+            offers={offers}
+            decisions={decisions}
+            canEdit={canEdit}
+            disabled={disabled}
+            choosingFor={choosingFor}
+            setChoosingFor={setChoosingFor}
+            onCreateInvoice={(offerId, body) => record(offerId + '/invoice', body, 'Чернетку створено.', true)}
+          />
+        </section>
           : report.clients.length ? view === 'stock' ? <SharedStock key={days} clients={report.clients} actions={actions} />
           : <ClientList key={days} clients={report.clients} actions={actions} /> : <p role="status">{report.active
           ? 'Для цих клієнтів немає раніше придбаних товарів із підтвердженою ціною та вільним залишком.'

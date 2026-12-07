@@ -52,7 +52,7 @@ internal static class LabelEditor
     }
 
     public static async Task<int> CountProductsAsync(PoliValkoDbContext db, ProductLabel label, DateTimeOffset now, CancellationToken ct) =>
-        await db.Set<Product>().WithLabel(db, label, now).CountAsync(ct);
+        await db.Set<Product>().AsNoTracking().Where(p => !p.IsArchived).WithLabel(db, label, now).CountAsync(ct);
 
     public static async Task<LabelDto> ToDtoAsync(PoliValkoDbContext db, ProductLabel label, DateTimeOffset now, CancellationToken ct) =>
         ToDto(label, await CountProductsAsync(db, label, now, ct));

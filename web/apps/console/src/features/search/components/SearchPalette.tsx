@@ -1,4 +1,4 @@
-import { Button, Kbd, Modal } from '@mantine/core'
+import { Button, CloseButton, Kbd, Modal } from '@mantine/core'
 import { IconSearch } from '@tabler/icons-react'
 import { useEffect, useEffectEvent, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -30,7 +30,10 @@ export function SearchPalette() {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target
       const typing = target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
-      if (((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') || (event.key === '/' && !typing)) {
+      if (
+        ((event.ctrlKey || event.metaKey) && (event.code === 'KeyK' || event.key.toLowerCase() === 'k')) ||
+        (event.key === '/' && !typing)
+      ) {
         event.preventDefault()
         open()
       }
@@ -68,9 +71,16 @@ export function SearchPalette() {
   const current = result && result.q === term ? result.data : null
   const groups = paletteGroups(term, sections, current)
   const items = groups.flatMap((group) => group.items)
+  const clampedActive = items.length > 0 ? Math.min(active, items.length - 1) : 0
   const searching = term.length >= MIN_TERM_LENGTH && result?.q !== term
   const failed = term.length >= MIN_TERM_LENGTH && result?.q === term && result.data === null
   const offsets = groups.map((_, index) => groups.slice(0, index).reduce((sum, group) => sum + group.items.length, 0))
+
+  const activeItemKey = items[clampedActive]?.key
+  useEffect(() => {
+    if (!opened || !activeItemKey) return
+    document.getElementById(`palette-${activeItemKey}`)?.scrollIntoView({ block: 'nearest' })
+  }, [activeItemKey, opened])
 
   function go(item: PaletteItem | undefined) {
     if (!item) return
@@ -105,19 +115,30 @@ export function SearchPalette() {
               if (items.length) setActive((index) => (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length)
             } else if (event.key === 'Enter') {
               event.preventDefault()
-              go(items[active])
+              go(items[clampedActive])
             }
           }}
-          placeholder="Замовлення, телефон, покупець, товар, артикул, штрихкод, бренд…"
+          placeholder="Замовлення, телефон, покупець, товар, категорія, контрагент, розділ…"
           aria-label="Що шукаємо"
           role="combobox"
           aria-expanded={items.length > 0}
           aria-controls="palette-list"
-          aria-activedescendant={items[active] ? `palette-${items[active].key}` : undefined}
+          aria-activedescendant={items[clampedActive] ? `palette-${items[clampedActive].key}` : undefined}
           autoComplete="off"
           spellCheck={false}
           data-autofocus
         />
+        {q ? (
+          <CloseButton
+            size="sm"
+            aria-label="Очистити пошук"
+            onClick={() => {
+              setQ('')
+              setResult(null)
+              setActive(0)
+            }}
+          />
+        ) : null}
         <Kbd size="xs">Esc</Kbd>
       </div>
       <div className="palette-list" id="palette-list" role="listbox" aria-label="Результати">
@@ -135,7 +156,7 @@ export function SearchPalette() {
                   id={`palette-${item.key}`}
                   className="palette-item"
                   role="option"
-                  aria-selected={index === active}
+                  aria-selected={index === clampedActive}
                   onPointerMove={() => setActive(index)}
                   onClick={() => go(item)}
                 >

@@ -14,6 +14,7 @@ internal static class ListServiceDirections
         return TypedResults.Ok(ServiceDirections.All
             .Select((d, i) => ToDto(d, content.GetValueOrDefault(d.Code), i + 1))
             .OrderBy(d => d.SortOrder)
+            .ThenBy(d => d.Code, StringComparer.Ordinal)
             .ToList());
     }
 

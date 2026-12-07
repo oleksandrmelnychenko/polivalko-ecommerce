@@ -1,4 +1,6 @@
 using PoliValko.Delivery.Contracts;
+using PoliValko.Delivery.Integrations.NovaPoshta;
+using PoliValko.Infrastructure.Text.Search;
 
 namespace PoliValko.Delivery.Features.Directory;
 
@@ -58,10 +60,37 @@ internal sealed class DemoNovaPoshtaDirectory : IDeliveryDirectory
 
     public ValueTask<IReadOnlyList<Settlement>> SearchSettlementsAsync(string? query, int limit, CancellationToken ct)
     {
-        var term = query?.Trim();
-        IReadOnlyList<Settlement> result = string.IsNullOrEmpty(term) || term.Length < 2
-            ? Settlements.Take(Math.Min(limit, 8)).ToList()
-            : Settlements.Where(s => s.Name.Contains(term, StringComparison.CurrentCultureIgnoreCase)).Take(limit).ToList();
+        var capped = Math.Max(limit, 0);
+        var (primary, variants) = NovaPoshtaSearchHelper.ExpandSettlementTerms(query);
+        if (primary.Length < NovaPoshtaDbDirectory.MinQueryLength)
+        {
+            IReadOnlyList<Settlement> popular = Settlements.Take(Math.Min(capped, NovaPoshtaDbDirectory.PopularLimit)).ToList();
+            return ValueTask.FromResult(popular);
+        }
+
+        var terms = new List<string>(1 + variants.Length) { primary };
+        terms.AddRange(variants);
+
+        var scored = new List<(Settlement Settlement, int Rank, int Index)>();
+        for (var i = 0; i < Settlements.Length; i++)
+        {
+            var s = Settlements[i];
+            var name = NovaPoshtaText.Normalize(s.Name);
+            var area = NovaPoshtaText.Normalize(s.Area);
+            var rank = ScoreSettlement(name, area, terms);
+            if (rank < int.MaxValue)
+            {
+                scored.Add((s, rank, i));
+            }
+        }
+
+        IReadOnlyList<Settlement> result = scored
+            .OrderBy(x => x.Rank)
+            .ThenBy(x => x.Index)
+            .ThenBy(x => x.Settlement.Ref, StringComparer.Ordinal)
+            .Take(capped)
+            .Select(x => x.Settlement)
+            .ToList();
         return ValueTask.FromResult(result);
     }
 
@@ -75,20 +104,75 @@ internal sealed class DemoNovaPoshtaDirectory : IDeliveryDirectory
             return ValueTask.FromResult<IReadOnlyList<Warehouse>?>(null);
         }
 
-        var term = query?.Trim();
-        var list = Warehouses
+        var tokens = NovaPoshtaSearchHelper.ExpandWarehouseTokens(query);
+        var exactNumber = NovaPoshtaSearchHelper.ExtractWarehouseNumber(query);
+
+        var filtered = Warehouses
             .Where(w => w.SettlementRef == settlementRef)
-            .Where(w => string.IsNullOrEmpty(term)
-                        || w.Name.Contains(term, StringComparison.CurrentCultureIgnoreCase)
-                        || w.Address.Contains(term, StringComparison.CurrentCultureIgnoreCase))
-            .OrderBy(w => w.Type)
-            .ThenBy(w => w.Number)
-            .ToList();
-        return ValueTask.FromResult<IReadOnlyList<Warehouse>?>(list);
+            .Where(w =>
+            {
+                if (tokens.Count == 0)
+                {
+                    return true;
+                }
+
+                var haystack = NovaPoshtaText.Normalize($"{w.Number} {w.Name} {w.Address}");
+                return tokens.All(t =>
+                    (t.ExactNumber is { } num && w.Number == num)
+                    || t.Variants.Any(v => haystack.Contains(v, StringComparison.Ordinal)));
+            });
+
+        var ordered = exactNumber is { } wanted
+            ? filtered
+                .OrderBy(w => w.Number == wanted ? 0 : 1)
+                .ThenBy(w => w.Type == WarehouseType.Branch ? 0 : 1)
+                .ThenBy(w => w.Number)
+                .ThenBy(w => w.Name, UkrainianSort.IgnoreCase)
+                .ThenBy(w => w.Ref, StringComparer.Ordinal)
+            : filtered
+                .OrderBy(w => w.Type == WarehouseType.Branch ? 0 : 1)
+                .ThenBy(w => w.Number)
+                .ThenBy(w => w.Name, UkrainianSort.IgnoreCase)
+                .ThenBy(w => w.Ref, StringComparer.Ordinal);
+
+        return ValueTask.FromResult<IReadOnlyList<Warehouse>?>(ordered.ToList());
     }
 
     public ValueTask<Warehouse?> FindWarehouseAsync(string reference, CancellationToken ct) =>
         ValueTask.FromResult(Warehouses.FirstOrDefault(w => w.Ref == reference));
+
+    private static int ScoreSettlement(string name, string area, List<string> terms)
+    {
+        var best = int.MaxValue;
+        for (var i = 0; i < terms.Count; i++)
+        {
+            var term = terms[i];
+            var aliasPenalty = i == 0 ? 0 : 1;
+            if (string.Equals(name, term, StringComparison.Ordinal))
+            {
+                best = Math.Min(best, aliasPenalty);
+            }
+            else if (name.StartsWith(term, StringComparison.Ordinal))
+            {
+                best = Math.Min(best, 2 + aliasPenalty);
+            }
+            else if (name.Contains(term, StringComparison.Ordinal))
+            {
+                best = Math.Min(best, 4 + aliasPenalty);
+            }
+            else if (area.Contains(term, StringComparison.Ordinal))
+            {
+                best = Math.Min(best, 6 + aliasPenalty);
+            }
+            else if (term.Length >= SearchFuzzyMatcher.MinFuzzyLength
+                && SearchFuzzyMatcher.TryMatchPrefixOrWhole(term, name) is { } dist)
+            {
+                best = Math.Min(best, 8 + dist);
+            }
+        }
+
+        return best;
+    }
 
     private static Warehouse Branch(string settlementRef, int number, string address) =>
         new($"{settlementRef}-b{number}", settlementRef, number, $"Відділення №{number}", address, WarehouseType.Branch);

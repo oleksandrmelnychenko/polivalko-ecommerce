@@ -35,7 +35,7 @@ export function outboxColumns({ busy, onRetry, onExpand }: OutboxColumnsContext)
     {
       id: 'status',
       header: 'Стан',
-      accessor: (row) => row.status,
+      accessor: (row) => (row.status === 'failed' ? 'Не виконано' : 'Повтор за розкладом'),
       width: 190,
       cell: (row) =>
         row.status === 'failed' ? <TableChip dot tone="danger" value="Не виконано" /> : <TableChip dot tone="warning" value="Повтор за розкладом" />,
@@ -52,6 +52,8 @@ export function outboxColumns({ busy, onRetry, onExpand }: OutboxColumnsContext)
     {
       id: 'nextAttemptAt',
       header: 'Наступна спроба',
+      accessor: (row) => (row.status === 'failed' ? null : row.nextAttemptAt),
+      sortDescFirst: true,
       width: 180,
       cell: (row) => (row.status === 'failed' ? <span className="integration-muted">спроби вичерпано</span> : when(row.nextAttemptAt)),
     },

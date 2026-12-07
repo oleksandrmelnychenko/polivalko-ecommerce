@@ -4,8 +4,8 @@ import { CategoryScreen, getCategory, requireCategory } from "@/features/catalog
 import { seoMetadata } from "@/features/seo";
 import { CategoryServiceLink } from "@/features/services/server";
 
-function listingState(sp: Record<string, string | string[] | undefined>) {
-  const { page, filtered } = listingIndexState(sp);
+function listingState(sp: Record<string, string | string[] | undefined>, slug: string) {
+  const { page, filtered } = listingIndexState(sp, `/catalog/${slug}`);
   return { page: filtered ? 1 : page, filtered };
 }
 
@@ -13,7 +13,7 @@ export async function generateMetadata({ params, searchParams }: PageProps<"/cat
   const [{ slug }, sp] = await Promise.all([params, searchParams]);
   const category = await getCategory(slug);
   if (!category) return { title: "Сторінку не знайдено", robots: null }; // Next.js adds noindex to the 404 itself
-  const { page, filtered } = listingState(sp);
+  const { page, filtered } = listingState(sp, slug);
   return seoMetadata({
     title: page > 1 ? `${category.name}, сторінка ${page}` : category.seoTitle || category.name,
     description: category.seoDescription,

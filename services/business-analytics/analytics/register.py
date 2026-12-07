@@ -1,11 +1,49 @@
 from collections import Counter, defaultdict
+from datetime import date, datetime, timedelta, tzinfo
 from decimal import Decimal, InvalidOperation
 from graphlib import CycleError, TopologicalSorter
 from itertools import groupby
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from .search_utils import build_category_tree
+
+
+def _last_sunday(year: int, month: int) -> date:
+    last = date(year, month, 31)
+    return last - timedelta(days=(last.weekday() + 1) % 7)
+
+
+class _KyivTzFallback(tzinfo):
+    """Exact Europe/Kyiv EET/EEST DST rules when system tzdata is unavailable (e.g. bare Windows)."""
+
+    def _is_dst(self, dt: datetime | None) -> bool:
+        if dt is None:
+            return False
+        year = dt.year
+        start = datetime.combine(_last_sunday(year, 3), datetime.min.time()).replace(hour=3)
+        end = datetime.combine(_last_sunday(year, 10), datetime.min.time()).replace(hour=4)
+        naive = dt.replace(tzinfo=None)
+        return start <= naive < end
+
+    def utcoffset(self, dt: datetime | None) -> timedelta:
+        return timedelta(hours=3 if self._is_dst(dt) else 2)
+
+    def dst(self, dt: datetime | None) -> timedelta:
+        return timedelta(hours=1 if self._is_dst(dt) else 0)
+
+    def tzname(self, dt: datetime | None) -> str:
+        return "EEST" if self._is_dst(dt) else "EET"
+
+
+def _load_kyiv_tz() -> tzinfo:
+    try:
+        return ZoneInfo("Europe/Kyiv")
+    except ZoneInfoNotFoundError:  # pragma: no cover -- only triggered when OS/Python lacks tzdata
+        return _KyivTzFallback()
+
 
 UNKNOWN = "unknown"
-KYIV = ZoneInfo("Europe/Kyiv")
+KYIV = _load_kyiv_tz()
 ACTIVE = {"active", "активний", "активна"}
 INACTIVE = {
     "inactive",
@@ -243,11 +281,16 @@ def kind_of(doc):
     if doc["account"] == "polivalko-native":
         if doc["status"] != "posted":
             return None
+        entity = doc.get("entity_type") or doc.get("entity")
+        raw_kind = str(doc.get("kind") or "").strip().lower()
+        if entity == "receipt":
+            if raw_kind in ("", "cash", "6", "receipt", "out", "sale", "salereceipt", "salebyreceipt"):
+                return "receipt"
+            return None
         if doc["kind"] == "out":
             return "sale"
         if (doc["kind"] in ("back", "return", "customerReturn")
-                or doc.get("entity_type") == "customerReturn"
-                or doc.get("entity") == "customerReturn"):
+                or entity == "customerReturn"):
             return "return"
         return None
     values = [
@@ -275,14 +318,39 @@ def sale_line(line, refund):
     return p, code, pid, sku, abs(qty), abs(amount)
 
 
-def reconcile(documents, website, catalog, refs, as_of):
+def reconcile(documents, website, catalog, refs, as_of, categories_rows=None):
     products = {r["id"]: r for r in catalog}
-    external = {identifier(r["navkolo_id"]): r["id"] for r in catalog if r["navkolo_id"]}
+    external_sets = defaultdict(set)
+    for r in catalog:
+        ext = identifier(r.get("navkolo_id"))
+        if ext:
+            external_sets[ext].add(r["id"])
+    # Deterministic ambiguity-safe mapping (mirrors dashboard.py and stock_turnover.py):
+    # duplicate navkolo_id across multiple catalog products never silently picks an arbitrary row.
+    external = {ext: next(iter(ids)) for ext, ids in external_sets.items() if len(ids) == 1}
     ref_index = {(r["account"], r["kind"], identifier(r["ref"])): r["id"] for r in refs}
     titles = {r["id"]: r["title"] for r in refs}
     titles[UNKNOWN] = "Не визначено"
-    categories = {r["category"]: r["category_name"] for r in catalog if r["category"]}
+    category_source = list(categories_rows or ())
+    category_source.extend(
+        {
+            "id": r["category"],
+            "name": r.get("category_name") or r["category"],
+            "parent_id": r.get("category_parent_id"),
+        }
+        for r in catalog
+        if r.get("category")
+    )
+    categories, _, category_paths = build_category_tree(category_source)
+    category_parents = {}
+    for row in category_source:
+        cid = row.get("id")
+        if cid:
+            pid = row.get("parent_id")
+            if cid not in category_parents or pid is not None:
+                category_parents[cid] = pid
     categories[UNKNOWN] = "Без категорії"
+    category_paths[UNKNOWN] = "Без категорії"
 
     def location(account, kind, key):
         value = identifier(key)
@@ -340,6 +408,7 @@ def reconcile(documents, website, catalog, refs, as_of):
                 unit = unit.get("title") or unit.get("name") or unit.get("external_id") or unit.get("id")
             unit = unit_label(unit or meta.get("unit") or "")
             cost = number(line.get("cogs_total"))
+            cat_id = meta.get("category") or UNKNOWN
             rows.append(
                 {
                     "day": str(day),
@@ -348,8 +417,17 @@ def reconcile(documents, website, catalog, refs, as_of):
                     "origin": "accounting",
                     "product": key,
                     "name": meta.get("name") or p.get("title") or identity,
+                    "catalog_name": meta.get("catalog_name") or "",
                     "sku": meta.get("sku") or p.get("sku") or "",
-                    "category": meta.get("category") or UNKNOWN,
+                    "code": code or "",
+                    "navkolo_id": meta.get("navkolo_id") or "",
+                    "brand": meta.get("brand") or "",
+                    "variant_group": meta.get("variant_group") or "",
+                    "variant_label": meta.get("variant_label") or "",
+                    "category": cat_id,
+                    "category_name": meta.get("category_name") or categories.get(cat_id, ""),
+                    "partner": d.get("partner_title") or d.get("partner") or "",
+                    "ttn": d.get("ttn") or "",
                     "org": org,
                     "store": store,
                     "unit": unit,
@@ -470,6 +548,7 @@ def reconcile(documents, website, catalog, refs, as_of):
         if overlap == qty:
             continue
         meta = products.get(w["product"], {})
+        cat_id = meta.get("category") or UNKNOWN
         facts.append(
             {
                 "day": str(w["day"]),
@@ -478,8 +557,17 @@ def reconcile(documents, website, catalog, refs, as_of):
                 "origin": "web",
                 "product": w["product"],
                 "name": meta.get("name") or w["name"],
-                "sku": w["sku"],
-                "category": meta.get("category") or UNKNOWN,
+                "catalog_name": meta.get("catalog_name") or "",
+                "sku": w["sku"] or meta.get("sku") or "",
+                "code": "",
+                "navkolo_id": meta.get("navkolo_id") or "",
+                "brand": meta.get("brand") or "",
+                "variant_group": meta.get("variant_group") or "",
+                "variant_label": meta.get("variant_label") or "",
+                "category": cat_id,
+                "category_name": meta.get("category_name") or categories.get(cat_id, ""),
+                "partner": w.get("customer_name") or w.get("partner") or "",
+                "ttn": w.get("ttn") or "",
                 "org": w["org"] or UNKNOWN,
                 "store": w["store"] or UNKNOWN,
                 "unit": unit_label(meta.get("unit") or ""),
@@ -498,5 +586,7 @@ def reconcile(documents, website, catalog, refs, as_of):
         "audits": audits,
         "diagnostics": dict(diagnostics),
         "categories": categories,
+        "categoryParents": category_parents,
+        "categoryPaths": category_paths,
         "locations": titles,
     }

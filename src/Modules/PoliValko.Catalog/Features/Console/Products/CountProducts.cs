@@ -13,7 +13,7 @@ internal static class CountProducts
         var products = db.Set<Product>().AsNoTracking().Where(p => !p.IsArchived);
         return TypedResults.Ok(new ConsoleProductCountsDto(
             await products.CountAsync(ct),
-            await products.NeedsFilling().CountAsync(ct),
+            await ConsoleProductFilter.CountNeedsFillingAsync(db, ct),
             await products.CreatedSince(time.GetUtcNow(), ProductFillFilters.RecentDays).CountAsync(ct),
             await products.HiddenWithStock().CountAsync(ct),
             await products.CountAsync(p => p.Stock.Quantity - p.Stock.ReservedQuantity <= 0, ct)));

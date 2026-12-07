@@ -1,6 +1,7 @@
-import { Alert, Button, Text } from '@mantine/core'
-import { IconAlertCircle, IconFileImport, IconHelpCircle, IconHistory, IconRefresh } from '@tabler/icons-react'
-import { useState, type FormEvent } from 'react'
+import { Alert, Button, CloseButton, Group, SegmentedControl, Text, TextInput } from '@mantine/core'
+import { IconAlertCircle, IconFileImport, IconHelpCircle, IconHistory, IconRefresh, IconSearch } from '@tabler/icons-react'
+import { searchRecords } from '@polivalko/shared/lib/searchEngine'
+import { useMemo, useState, type FormEvent } from 'react'
 import { usePermissions } from '@/features/auth'
 import { NETWORK_ERROR, problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
@@ -29,6 +30,27 @@ export function ImportPage() {
   const [result, setResult] = useState<ImportRun | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [runQuery, setRunQuery] = useState('')
+  const [runStatus, setRunStatus] = useState<'all' | 'ok' | 'issues'>('all')
+
+  const filteredRuns = useMemo(() => {
+    const allRuns = runs.data ?? []
+    const byStatus =
+      runStatus === 'ok'
+        ? allRuns.filter((run) => run.status === 'succeeded')
+        : runStatus === 'issues'
+          ? allRuns.filter((run) => run.status === 'partiallySucceeded' || run.status === 'failed' || run.errorCount > 0)
+          : allRuns
+    if (!runQuery.trim()) return byStatus
+    return searchRecords(byStatus, runQuery, {
+      fields: [
+        { name: 'summary', weight: 10, value: (run) => run.summary },
+        { name: 'startedBy', weight: 6, value: (run) => run.startedBy },
+        { name: 'status', weight: 4, value: (run) => run.status },
+        { name: 'errors', weight: 5, value: (run) => run.errors.flatMap((e) => [e.item ?? '', e.message]) },
+      ],
+    }).map((hit) => hit.item)
+  }, [runQuery, runStatus, runs.data])
 
   async function upload(event: FormEvent) {
     event.preventDefault()
@@ -136,11 +158,47 @@ export function ImportPage() {
               Імпортів ще не було.
             </Text>
           ) : (
-            <div className="catalog-run-list">
-              {(runs.data ?? []).map((run) => (
-                <ImportRunReport key={run.id} run={run} />
-              ))}
-            </div>
+            <>
+              {(runs.data ?? []).length > 3 ? (
+                <Group gap="xs" mb="sm" wrap="wrap" align="center">
+                  <TextInput
+                    size="xs"
+                    style={{ flex: '1 1 220px', maxWidth: 320 }}
+                    aria-label="Пошук у попередніх імпортах"
+                    placeholder="Файл, автор або текст помилки…"
+                    leftSection={<IconSearch size={14} stroke={1.7} />}
+                    rightSection={
+                      runQuery ? (
+                        <CloseButton size="xs" aria-label="Очистити пошук" onClick={() => setRunQuery('')} />
+                      ) : null
+                    }
+                    value={runQuery}
+                    onChange={(event) => setRunQuery(event.currentTarget.value)}
+                  />
+                  <SegmentedControl
+                    size="xs"
+                    value={runStatus}
+                    onChange={(value) => setRunStatus(value as 'all' | 'ok' | 'issues')}
+                    data={[
+                      { value: 'all', label: 'Усі' },
+                      { value: 'ok', label: 'Успішні' },
+                      { value: 'issues', label: 'З помилками' },
+                    ]}
+                  />
+                </Group>
+              ) : null}
+              {filteredRuns.length === 0 ? (
+                <Text size="sm" c="dimmed">
+                  За вашим фільтром імпортів не знайдено.
+                </Text>
+              ) : (
+                <div className="catalog-run-list">
+                  {filteredRuns.map((run) => (
+                    <ImportRunReport key={run.id} run={run} />
+                  ))}
+                </div>
+              )}
+            </>
           )}
         </section>
       </div>

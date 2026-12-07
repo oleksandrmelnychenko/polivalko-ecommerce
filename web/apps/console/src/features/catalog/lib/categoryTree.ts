@@ -47,6 +47,27 @@ export function consoleCategoryOptions(all: ConsoleCategory[]): CategoryOption[]
   }))
 }
 
+export function categorySearchMeta(all: readonly ConsoleCategory[]): Map<string, string[]> {
+  const byId = new Map(all.map((c) => [c.id, c]))
+  const meta = new Map<string, string[]>()
+  for (const cat of all) {
+    const parts: string[] = [cat.name]
+    if (cat.slug) parts.push(cat.slug)
+    if (cat.navkoloRef) parts.push(cat.navkoloRef)
+    const visited = new Set<string>([cat.id])
+    let cur = cat.parentId
+    while (cur && !visited.has(cur)) {
+      const parent = byId.get(cur)
+      if (!parent) break
+      visited.add(parent.id)
+      parts.push(parent.name)
+      cur = parent.parentId
+    }
+    meta.set(cat.id, parts)
+  }
+  return meta
+}
+
 export function isHidden(category: OrderedCategory): boolean {
   return !category.isVisible || category.hiddenByParent
 }

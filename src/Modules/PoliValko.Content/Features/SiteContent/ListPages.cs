@@ -12,6 +12,7 @@ internal static class ListPages
         TypedResults.Ok(await db.Set<ContentPage>()
             .AsNoTracking()
             .OrderBy(p => p.Title)
+            .ThenBy(p => p.Slug)
             .Select(p => new ConsolePageListItemDto(p.Slug, p.Title, p.UpdatedAt, p.UpdatedBy, p.SeoTitle, p.SeoDescription))
             .ToListAsync(ct));
 }

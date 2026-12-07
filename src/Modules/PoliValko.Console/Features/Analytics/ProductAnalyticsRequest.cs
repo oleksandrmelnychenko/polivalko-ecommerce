@@ -14,4 +14,7 @@ internal sealed record ProductAnalyticsRequest(
     int Page,
     ProductSalesData Sales,
     IReadOnlyList<AnalyticsCatalogProduct> Catalog,
-    AnalyticsCatalogInventory Inventory);
+    AnalyticsCatalogInventory Inventory,
+    string? Sort = null,
+    int? PageSize = null,
+    string? Category = null);

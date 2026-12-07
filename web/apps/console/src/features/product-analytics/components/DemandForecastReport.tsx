@@ -1,6 +1,7 @@
 import { Button, SegmentedControl } from '@mantine/core'
-import { IconCalendarStats, IconChartDots, IconChartLine, IconChevronRight, IconPackages, IconWaveSine } from '@tabler/icons-react'
-import { useState } from 'react'
+import { IconArrowDown, IconArrowsSort, IconArrowUp, IconCalendarStats, IconChartDots, IconChartLine, IconChevronRight, IconPackages, IconWaveSine } from '@tabler/icons-react'
+import { useMemo, useState } from 'react'
+import { compareSortableValues, ukCompare } from '@polivalko/shared/lib/searchEngine'
 import { cleanProductName } from '@/shared/lib/cleanProductName'
 import { formatUnitLabel } from '@/shared/lib/salesFormat'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
@@ -21,20 +22,72 @@ type Props = {
 const keyOf = (row: Series) => JSON.stringify([row.kind, row.org, row.store, row.category, row.product, row.unit])
 const horizons = [{ value: 'sku', label: 'Товари · 4 тижні' }, { value: 'category', label: 'Категорії · 13 тижнів' }]
 
+type DemandSortKey = 'name' | 'forecast' | 'order' | 'reason'
+
 export function DemandForecastReport({ forecast, kind, loading, error, edit, reload, update }: Props) {
   const [picked, setPicked] = useState<Series | null>(null)
   const [opened, setOpened] = useState(false)
   const [dirty, setDirty] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [sort, setSort] = useState<{ key: DemandSortKey; dir: 'asc' | 'desc' } | null>(null)
   const current = picked && forecast.rows.find((row) => keyOf(row) === keyOf(picked))
   const selected = current ?? picked
   // Saving terms re-sorts the list, and the row can leave this page. The copy taken at the click
   // is then out of date: its purchase line is the old one and its revision would fail the next save.
   const moved = !!picked && !current && !loading
   const { coverage, total, page } = forecast
-  const pages = Math.max(1, Math.ceil(total / 40))
+  const pageSize = forecast.pageSize && forecast.pageSize > 0 ? forecast.pageSize : 40
+  const pages = Math.max(1, Math.ceil(total / pageSize))
   const orgs = new Map(forecast.options.org.map((o) => [o.value, o.label]))
   const stores = new Map(forecast.options.store.map((o) => [o.value, o.label]))
+
+  const sortedRows = useMemo(() => {
+    if (!sort) return forecast.rows
+    const factor = sort.dir === 'desc' ? -1 : 1
+    const getVal = (row: Series): string | number | null | undefined => {
+      switch (sort.key) {
+        case 'name':
+          return cleanProductName(row.name)
+        case 'forecast':
+          return row.weeks.length ? row.weeks.reduce((sum, week) => sum + week.value, 0) : null
+        case 'order':
+          return row.purchase?.order ?? null
+        case 'reason':
+          return row.reason ?? row.purchase?.reason ?? 'Розраховано'
+      }
+    }
+    return [...forecast.rows].sort((a, b) => {
+      const av = getVal(a)
+      const bv = getVal(b)
+      const aEmpty = av === null || av === undefined || av === ''
+      const bEmpty = bv === null || bv === undefined || bv === ''
+      if (aEmpty && bEmpty) return ukCompare(a.name, b.name)
+      if (aEmpty) return 1
+      if (bEmpty) return -1
+      return compareSortableValues(av, bv) * factor || ukCompare(a.name, b.name)
+    })
+  }, [forecast.rows, sort])
+
+  function toggleSort(key: DemandSortKey, defaultDir: 'asc' | 'desc') {
+    setSort((prev) =>
+      prev?.key === key
+        ? { key, dir: prev.dir === 'asc' ? 'desc' : 'asc' }
+        : { key, dir: defaultDir },
+    )
+  }
+
+  function renderSortHeader(key: DemandSortKey, label: string, defaultDir: 'asc' | 'desc') {
+    const active = sort?.key === key
+    const Icon = active ? (sort.dir === 'asc' ? IconArrowUp : IconArrowDown) : IconArrowsSort
+    return (
+      <th scope="col" aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+        <button type="button" className="ba-sort-btn" onClick={() => toggleSort(key, defaultDir)}>
+          <span>{label}</span>
+          <Icon size={13} stroke={1.8} aria-hidden="true" style={{ opacity: active ? 1 : 0.45 }} />
+        </button>
+      </th>
+    )
+  }
 
   function show(row: Series) {
     setPicked(row)
@@ -60,8 +113,15 @@ export function DemandForecastReport({ forecast, kind, loading, error, edit, rel
           {loading ? <p role="status">Оновлюємо прогноз…</p> : forecast.rows.length > 0 ? (
             <div className="ba-table ba-demand-table" role="region" aria-label="Таблиця прогнозу попиту" tabIndex={0}>
               <table>
-                <thead><tr><th scope="col">{kind === 'category' ? 'Категорія' : 'Товар'}</th><th scope="col">Організація та склад</th><th scope="col">Одиниця</th><th scope="col">Прогноз</th><th scope="col">До закупівлі</th><th scope="col">Підстава</th></tr></thead>
-                <tbody>{forecast.rows.map((row) => (
+                <thead><tr>
+                  {renderSortHeader('name', kind === 'category' ? 'Категорія' : 'Товар', 'asc')}
+                  <th scope="col">Організація та склад</th>
+                  <th scope="col">Одиниця</th>
+                  {renderSortHeader('forecast', 'Прогноз', 'desc')}
+                  {renderSortHeader('order', 'До закупівлі', 'desc')}
+                  {renderSortHeader('reason', 'Підстава', 'asc')}
+                </tr></thead>
+                <tbody>{sortedRows.map((row) => (
                   <tr key={keyOf(row)}>
                     <th scope="row"><button type="button" aria-haspopup="dialog" onClick={() => show(row)}>{cleanProductName(row.name)}<IconChevronRight size={14} aria-hidden="true" /></button></th>
                     <td>{orgs.get(row.org) ?? row.org}<small>{stores.get(row.store) ?? row.store}</small></td>

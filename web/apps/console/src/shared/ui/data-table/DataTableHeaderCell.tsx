@@ -17,7 +17,8 @@ function DataTableHeaderCellInner<TData extends RowData>({ columnWidth, header, 
   const meta = header.column.columnDef.meta as DataTableColumnMeta | undefined
   const align = meta?.align ?? 'left'
   const canSort = header.column.getCanSort()
-  const nextSortLabel = sorted === 'asc' ? labels.sortDescending : labels.sortAscending
+  const willSortDesc = sorted === 'asc' || (sorted === false && Boolean(header.column.columnDef.sortDescFirst))
+  const nextSortLabel = willSortDesc ? labels.sortDescending : labels.sortAscending
   const ariaSort = sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : canSort ? 'none' : undefined
   const content = flexRender(header.column.columnDef.header, header.getContext())
 

@@ -12,30 +12,42 @@ namespace PoliValko.Console.Features.Analytics;
 internal static class GetProductAnalytics
 {
     private static readonly int[] AllowedDays = [30, 90, 180, 365];
+    private static readonly HashSet<string> AllowedSorts = new(StringComparer.Ordinal)
+    {
+        "relevance", "net_desc", "net_asc", "units_desc", "units_asc",
+        "name_asc", "name_desc", "sku_asc", "sku_desc",
+        "stock_desc", "stock_asc", "cover_asc", "cover_desc", "trend_desc",
+    };
 
     public static async Task<Results<Ok<ProductAnalyticsDto>, ValidationProblem, ProblemHttpResult>> HandleAsync(
         string? source, int? days, string? product, string? search, int? page, DateOnly? end,
+        string? sort, int? pageSize, string? category, string? q,
         [FromServices] IWebsiteProductSales website, [FromServices] IDnTradeProductSales archive,
         [FromServices] ICatalogReporting catalog, [FromServices] ProductAnalyticsSourceCache cache,
         [FromServices] ProductAnalyticsClient analytics,
         HttpContext http, TimeProvider time, CancellationToken ct)
     {
         http.Response.Headers.CacheControl = "private, no-store";
-        source ??= "web";
+        source = NullIfBlank(source)?.ToLowerInvariant() ?? "web";
         var length = days ?? 90;
         var pageNumber = page ?? 1;
         var yesterday = KyivTime.Today(time).AddDays(-1);
         var to = end ?? yesterday;
         product = NullIfBlank(product);
-        search = NullIfBlank(search);
+        search = NullIfBlank(search) ?? NullIfBlank(q);
+        sort = NullIfBlank(sort)?.ToLowerInvariant();
+        category = NullIfBlank(category);
 
         Dictionary<string, string[]> errors = [];
         if (source is not ("web" or "dntrade")) errors["source"] = ["Оберіть джерело web або dntrade."];
         if (!AllowedDays.Contains(length)) errors["days"] = ["Допустимі періоди: 30, 90, 180 або 365 днів."];
         if (to > yesterday || to.Year < 2000) errors["end"] = ["Дата має бути між 2000 роком і вчорашнім днем включно."];
         if (pageNumber < 1) errors["page"] = ["Номер сторінки має бути додатним."];
+        if (pageSize is < 1 or > 200) errors["pageSize"] = ["Розмір сторінки має бути від 1 до 200."];
         if (product?.Length > 512) errors["product"] = ["Задовгий ідентифікатор товару."];
         if (search?.Length > 120) errors["search"] = ["Скоротіть пошук до 120 символів."];
+        if (sort is not null && !AllowedSorts.Contains(sort)) errors["sort"] = [$"Допустимі значення: {string.Join(", ", AllowedSorts)}."];
+        if (category?.Length > 200) errors["category"] = ["Задовгий фільтр категорії."];
         if (errors.Count > 0) return TypedResults.ValidationProblem(errors);
         if (!analytics.IsConfigured) return ServiceUnavailable();
 
@@ -51,7 +63,7 @@ internal static class GetProductAnalytics
         var from = to.AddDays(1 - length);
         var previousFrom = from.AddDays(-length);
 
-        if (Guid.TryParseExact(product, "D", out var productId))
+        if (Guid.TryParse(product, out var productId))
         {
             product = productId.ToString("D");
         }
@@ -62,7 +74,7 @@ internal static class GetProductAnalytics
         var catalogProducts = await catalog.GetAnalyticsProductsAsync(catalogIds, ct);
         var inventory = await catalog.GetAnalyticsInventoryAsync(ct);
         var report = await analytics.BuildAsync(new ProductAnalyticsRequest(
-            source, from, to, previousFrom, to == yesterday, product, search, pageNumber, sales, catalogProducts, inventory), ct);
+            source, from, to, previousFrom, to == yesterday, product, search, pageNumber, sales, catalogProducts, inventory, sort, pageSize, category), ct);
         return report is null ? ServiceUnavailable() : TypedResults.Ok(report);
     }
 

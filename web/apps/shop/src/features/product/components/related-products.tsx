@@ -8,8 +8,8 @@ export async function RelatedProducts({ category, exclude, name }: { category: s
   // parsley. Products of the same kind in the category come first now; the category fills what is left.
   const kind = typeWord(name);
   const [sameKind, sameCategory] = await Promise.all([
-    kind ? searchProducts({ category, q: kind, pageSize: 6, inStock: true }).catch(() => null) : null,
-    searchProducts({ category, pageSize: 6, inStock: true }),
+    kind ? searchProducts({ category, q: kind, pageSize: 6, inStock: true, includeFacets: false }).catch(() => null) : null,
+    searchProducts({ category, pageSize: 6, inStock: true, includeFacets: false }),
   ]);
   const items = relatedItems(sameKindItems(sameKind), sameCategory?.items ?? [], exclude);
   if (items.length === 0) return null;

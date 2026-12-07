@@ -4,6 +4,7 @@ import {
   Button,
   Checkbox,
   Group,
+  Loader,
   NumberInput,
   SegmentedControl,
   Select,
@@ -14,12 +15,13 @@ import {
   Textarea,
 } from '@mantine/core'
 import { IconPlus, IconShoppingBag, IconTrash } from '@tabler/icons-react'
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { newIdempotencyKey } from '@polivalko/shared/api/browser'
 import { formatMoney } from '@polivalko/shared/lib/format'
 import { api } from '@/shared/api/client'
 import { withCsrf } from '@/shared/api/csrf'
 import { fieldErrors, problemMessage } from '@/shared/api/problem'
+import { serverPassthroughFilter, smartOptionsFilter, useAsyncSelectSearch } from '@/shared/lib/smartSelect'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { notifySuccess } from '@/shared/ui/notify'
@@ -62,10 +64,10 @@ export function CreateOrderModal({
   const [noCallback, setNoCallback] = useState(false)
 
   const [deliveryMethod, setDeliveryMethod] = useState<'pickup' | 'nova_poshta' | 'nova_poshta_courier'>('pickup')
-  const [settlementQuery, setSettlementQuery] = useState('')
-  const [settlements, setSettlements] = useState<DeliveryRef[]>([])
+  const [selectedSettlement, setSelectedSettlement] = useState<DeliveryRef | null>(null)
   const [settlementRef, setSettlementRef] = useState<string | null>(null)
   const [warehouses, setWarehouses] = useState<DeliveryRef[]>([])
+  const [warehousesLoading, setWarehousesLoading] = useState(false)
   const [warehouseRef, setWarehouseRef] = useState<string | null>(null)
   const [street, setStreet] = useState('')
   const [house, setHouse] = useState('')
@@ -76,88 +78,95 @@ export function CreateOrderModal({
   const [internalNote, setInternalNote] = useState('')
 
   const [lines, setLines] = useState<DraftLine[]>([])
-  const [productQuery, setProductQuery] = useState('')
-  const [hits, setHits] = useState<SearchHit[]>([])
+  const [pickedHit, setPickedHit] = useState<SearchHit | null>(null)
   const [pickedProduct, setPickedProduct] = useState<string | null>(null)
 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
-  // Search products
-  useEffect(() => {
-    const q = productQuery.trim()
-    if (q.length < 2) return
-    let active = true
-    const timer = window.setTimeout(() => {
-      void api
-        .GET('/api/v1/console/catalog/products', { params: { query: { q, pageSize: 20 } } })
-        .then((res) => {
-          if (!active || !res.data) return
-          setHits(
-            res.data.items.map((p) => ({
-              id: p.id,
-              sku: p.sku,
-              name: p.name,
-              price: Number(p.price?.value ?? 0),
-              available: Math.floor(p.availableQuantity),
-            })),
-          )
-        })
-        .catch(() => {})
-    }, 250)
-    return () => {
-      active = false
-      window.clearTimeout(timer)
-    }
-  }, [productQuery])
+  const searchProducts = useCallback(async (q: string, signal: AbortSignal): Promise<SearchHit[]> => {
+    const res = await api.GET('/api/v1/console/catalog/products', {
+      params: { query: { q, archived: false, pageSize: 30 } },
+      signal,
+    })
+    if (!res.data) throw new Error('Не вдалося знайти товари.')
+    return res.data.items.map((p) => ({
+      id: p.id,
+      sku: p.sku,
+      name: p.displayName?.trim() || p.name,
+      price: Number(p.price?.value ?? 0),
+      available: Math.floor(p.availableQuantity),
+    }))
+  }, [])
 
-  // Search Nova Poshta settlements
-  useEffect(() => {
-    if (deliveryMethod === 'pickup') return
-    const q = settlementQuery.trim()
-    if (q.length < 2) return
-    let active = true
-    const timer = window.setTimeout(() => {
-      void api
-        .GET('/api/v1/delivery/np/settlements', { params: { query: { q } } })
-        .then((res) => {
-          if (!active || !res.data) return
-          setSettlements(res.data.map((s) => ({ ref: s.ref, label: s.name })))
-        })
-        .catch(() => {})
-    }, 250)
-    return () => {
-      active = false
-      window.clearTimeout(timer)
-    }
-  }, [deliveryMethod, settlementQuery])
+  const productSearch = useAsyncSelectSearch({
+    search: searchProducts,
+    minLength: 2,
+    debounceMs: 250,
+  })
+
+  const searchSettlements = useCallback(async (q: string, signal: AbortSignal): Promise<DeliveryRef[]> => {
+    const res = await api.GET('/api/v1/delivery/np/settlements', { params: { query: { q } }, signal })
+    if (!res.data) throw new Error('Не вдалося знайти населений пункт.')
+    return res.data.map((s) => ({ ref: s.ref, label: s.name }))
+  }, [])
+
+  const settlementSearch = useAsyncSelectSearch({
+    search: searchSettlements,
+    minLength: 2,
+    debounceMs: 250,
+    enabled: deliveryMethod !== 'pickup',
+  })
 
   // Load warehouses for selected settlement
   useEffect(() => {
-    if (deliveryMethod !== 'nova_poshta' || !settlementRef) return
-    let active = true
-    void api
-      .GET('/api/v1/delivery/np/warehouses', { params: { query: { settlementRef } } })
-      .then((res) => {
-        if (!active || !res.data) return
-        setWarehouses(res.data.map((w) => ({ ref: w.ref, label: `${w.name} (${w.address})` })))
-      })
-      .catch(() => {})
+    if (deliveryMethod !== 'nova_poshta' || !settlementRef) {
+      return undefined
+    }
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      setWarehousesLoading(true)
+      void api
+        .GET('/api/v1/delivery/np/warehouses', { params: { query: { settlementRef } }, signal: controller.signal })
+        .then((res) => {
+          if (controller.signal.aborted || !res.data) return
+          setWarehouses(res.data.map((w) => ({ ref: w.ref, label: `${w.name} (${w.address})` })))
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (!controller.signal.aborted) setWarehousesLoading(false)
+        })
+    }, 0)
     return () => {
-      active = false
+      window.clearTimeout(timer)
+      controller.abort()
     }
   }, [deliveryMethod, settlementRef])
 
   const existingIds = useMemo(() => new Set(lines.map((l) => l.productId)), [lines])
-  const selectableHits = useMemo(() => hits.filter((h) => !existingIds.has(h.id) && h.price > 0), [hits, existingIds])
+  const selectableHits = useMemo(() => {
+    const map = new Map<string, SearchHit>()
+    if (pickedHit && !existingIds.has(pickedHit.id) && pickedHit.price > 0) map.set(pickedHit.id, pickedHit)
+    for (const h of productSearch.items) {
+      if (!existingIds.has(h.id) && h.price > 0) map.set(h.id, h)
+    }
+    return Array.from(map.values())
+  }, [existingIds, pickedHit, productSearch.items])
+  const settlementOptions = useMemo(() => {
+    const map = new Map<string, string>()
+    if (selectedSettlement) map.set(selectedSettlement.ref, selectedSettlement.label)
+    for (const s of settlementSearch.items) map.set(s.ref, s.label)
+    return Array.from(map, ([value, label]) => ({ value, label }))
+  }, [selectedSettlement, settlementSearch.items])
   const total = useMemo(() => lines.reduce((sum, l) => sum + l.unitPrice * l.quantity, 0), [lines])
 
   function addProduct() {
-    const hit = hits.find((h) => h.id === pickedProduct)
+    const hit = selectableHits.find((h) => h.id === pickedProduct)
     if (!hit || existingIds.has(hit.id)) return
     setLines((prev) => [...prev, { productId: hit.id, sku: hit.sku, name: hit.name, unitPrice: hit.price, quantity: 1 }])
     setPickedProduct(null)
-    setProductQuery('')
+    setPickedHit(null)
+    productSearch.reset('')
   }
 
   function changeDelivery(next: string) {
@@ -260,25 +269,40 @@ export function CreateOrderModal({
                 label="Населений пункт (Нова пошта)"
                 placeholder="Введіть назву міста…"
                 searchable
-                filter={({ options }) => options}
+                filter={serverPassthroughFilter}
                 required
-                searchValue={settlementQuery}
-                onSearchChange={setSettlementQuery}
+                searchValue={settlementSearch.query}
+                onSearchChange={settlementSearch.onSearchChange}
                 value={settlementRef}
-                onChange={(val) => {
+                rightSection={settlementSearch.loading ? <Loader size={14} /> : undefined}
+                error={settlementSearch.error || undefined}
+                nothingFoundMessage={
+                  settlementSearch.loading
+                    ? 'Пошук…'
+                    : settlementSearch.query.trim().length < 2
+                      ? 'Введіть щонайменше 2 символи'
+                      : 'Нічого не знайдено'
+                }
+                onChange={(val, opt) => {
                   setSettlementRef(val)
+                  setSelectedSettlement(val && opt ? { ref: val, label: opt.label } : null)
+                  if (opt) settlementSearch.suppressNextLabelSearch(opt.label)
                   setWarehouseRef(null)
                   setWarehouses([])
+                  setWarehousesLoading(false)
                 }}
-                data={settlements.map((s) => ({ value: s.ref, label: s.label }))}
+                data={settlementOptions}
               />
               {deliveryMethod === 'nova_poshta' ? (
                 <Select
                   label="Відділення або поштомат"
-                  placeholder={settlementRef ? 'Оберіть відділення…' : 'Спочатку оберіть місто'}
+                  placeholder={settlementRef ? (warehousesLoading ? 'Завантаження відділень…' : 'Оберіть відділення…') : 'Спочатку оберіть місто'}
                   searchable
+                  filter={smartOptionsFilter}
                   required
                   disabled={!settlementRef}
+                  rightSection={warehousesLoading ? <Loader size={14} /> : undefined}
+                  nothingFoundMessage={warehousesLoading ? 'Завантаження…' : 'Відділень не знайдено'}
                   value={warehouseRef}
                   onChange={setWarehouseRef}
                   data={warehouses.map((w) => ({ value: w.ref, label: w.label }))}
@@ -313,15 +337,27 @@ export function CreateOrderModal({
             <Select
               style={{ flex: 1 }}
               label="Товари замовлення"
-              placeholder="Пошук за назвою або артикулом (від 2 символів)…"
+              placeholder="Назва, артикул, бренд або штрихкод (від 2 символів)…"
               searchable
-              filter={({ options }) => options}
+              filter={serverPassthroughFilter}
               clearable
-              searchValue={productQuery}
-              onSearchChange={setProductQuery}
+              searchValue={productSearch.query}
+              onSearchChange={productSearch.onSearchChange}
               value={pickedProduct}
-              onChange={setPickedProduct}
-              nothingFoundMessage={productQuery.trim().length < 2 ? 'Введіть назву або артикул' : 'Нічого не знайдено'}
+              rightSection={productSearch.loading ? <Loader size={14} /> : undefined}
+              error={productSearch.error || undefined}
+              onChange={(val, opt) => {
+                setPickedProduct(val)
+                setPickedHit(val ? selectableHits.find((h) => h.id === val) ?? null : null)
+                if (opt) productSearch.suppressNextLabelSearch(opt.label)
+              }}
+              nothingFoundMessage={
+                productSearch.loading
+                  ? 'Пошук…'
+                  : productSearch.query.trim().length < 2
+                    ? 'Введіть назву, артикул або штрихкод'
+                    : 'Нічого не знайдено'
+              }
               data={selectableHits.map((h) => ({
                 value: h.id,
                 label: `${h.name} (${h.sku}) · ${uah(h.price)} · доступно ${h.available}`,

@@ -168,7 +168,7 @@ internal sealed class OrderReporting(PoliValkoDbContext db) : IOrderReporting
     {
         var orders = await db.Set<Order>().AsNoTracking()
             .MatchingNumberPhoneOrName(term)
-            .OrderByDescending(o => o.CreatedAt)
+            .OrderByRelevance(term)
             .Take(limit)
             .Select(o => new { o.Number, o.CustomerName, o.CustomerPhone, o.Status, o.Total, o.CreatedAt })
             .ToListAsync(ct);
@@ -177,16 +177,40 @@ internal sealed class OrderReporting(PoliValkoDbContext db) : IOrderReporting
 
     public async Task<IReadOnlyList<CustomerSearchHit>> SearchCustomersAsync(string term, int limit, CancellationToken ct)
     {
-        var customers = await db.Set<Order>().AsNoTracking()
+        var take = Math.Clamp(limit, 1, 50);
+        var candidates = await db.Set<Order>().AsNoTracking()
             .OfCustomersMatching(term)
             .GroupBy(o => o.CustomerPhone)
             .Select(g => new { Phone = g.Key, Orders = g.Count(), LastOrderAt = g.Max(o => o.CreatedAt) })
             .OrderByDescending(c => c.LastOrderAt)
             .ThenBy(c => c.Phone)
-            .Take(limit)
+            .Take(Math.Min(take * 4, 100))
             .ToListAsync(ct);
-        var contacts = await CustomerContacts.LoadContactsAsync(db, customers.Select(c => c.Phone).ToList(), ct);
-        return customers.Select(c => new CustomerSearchHit(c.Phone, contacts[c.Phone].Name, c.Orders)).ToList();
+        var contacts = await CustomerContacts.LoadContactsAsync(db, candidates.Select(c => c.Phone).ToList(), ct);
+        var normalized = PoliValko.Infrastructure.Text.Search.SearchTextNormalizer.Normalize(term);
+        var phoneDigits = PoliValko.Infrastructure.Text.Search.SearchTextNormalizer.ExtractPhoneSearchDigits(term);
+        return candidates
+            .Select(c =>
+            {
+                var contact = contacts[c.Phone];
+                var normName = PoliValko.Infrastructure.Text.Search.SearchTextNormalizer.Normalize(contact.Name);
+                var rank = phoneDigits is not null && c.Phone.Contains(phoneDigits, StringComparison.Ordinal)
+                    ? (c.Phone.EndsWith(phoneDigits, StringComparison.Ordinal) ? 0 : 1)
+                    : normalized.Length > 0 && string.Equals(normName, normalized, StringComparison.Ordinal)
+                        ? 0
+                        : normalized.Length > 0 && normName.StartsWith(normalized, StringComparison.Ordinal)
+                            ? 1
+                            : normalized.Length > 0 && normName.Contains(normalized, StringComparison.Ordinal)
+                                ? 2
+                                : 3;
+                return (c.Phone, contact.Name, c.Orders, c.LastOrderAt, Rank: rank);
+            })
+            .OrderBy(c => c.Rank)
+            .ThenByDescending(c => c.LastOrderAt)
+            .ThenBy(c => c.Phone, StringComparer.Ordinal)
+            .Take(take)
+            .Select(c => new CustomerSearchHit(c.Phone, c.Name, c.Orders))
+            .ToList();
     }
 
     public async Task<IReadOnlyDictionary<OrderStatus, int>> CountOpenByStatusAsync(CancellationToken ct) =>

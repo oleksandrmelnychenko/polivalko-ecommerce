@@ -1,3 +1,4 @@
+import { searchRecords } from '@polivalko/shared/lib/searchEngine'
 import type { Problem } from '@/shared/api/problem'
 import type { PermissionDefinition, PermissionRisk } from '@/shared/auth/permissionsApi'
 
@@ -34,20 +35,27 @@ export function filterPermissions(
   selected: ReadonlySet<string>,
   baseline: ReadonlySet<string>,
 ): PermissionDefinition[] {
-  const query = filters.query.trim().toLocaleLowerCase('uk')
-  return permissions.filter((permission) => {
+  const base = permissions.filter((permission) => {
     if (filters.risk !== 'all' && permission.risk !== filters.risk) return false
     const isSelected = selected.has(permission.key)
     if (filters.state === 'selected' && !isSelected) return false
     if (filters.state === 'unselected' && isSelected) return false
     if (filters.state === 'changed' && isSelected === baseline.has(permission.key)) return false
-    if (!query) return true
-    return [permission.name, permission.description, permission.key, permission.sectionLabel, RISK_LABELS[permission.risk]]
-      .filter(Boolean)
-      .join(' ')
-      .toLocaleLowerCase('uk')
-      .includes(query)
+    return true
   })
+
+  const query = filters.query.trim()
+  if (!query) return base
+
+  return searchRecords(base, query, {
+    fields: [
+      { name: 'name', weight: 10, value: (permission) => permission.name },
+      { name: 'key', weight: 9, isCode: true, value: (permission) => permission.key },
+      { name: 'description', weight: 7, value: (permission) => permission.description },
+      { name: 'sectionLabel', weight: 6, value: (permission) => permission.sectionLabel },
+      { name: 'risk', weight: 4, value: (permission) => RISK_LABELS[permission.risk] },
+    ],
+  }).map((hit) => hit.item)
 }
 
 export function selectionState(keys: readonly string[], selected: ReadonlySet<string>) {

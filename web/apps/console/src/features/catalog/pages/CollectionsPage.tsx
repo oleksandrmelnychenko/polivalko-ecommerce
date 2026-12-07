@@ -1,5 +1,6 @@
 import { ActionIcon, Button, Group, Tooltip } from '@mantine/core'
-import { IconEye, IconEyeOff, IconLayoutGrid, IconPackageOff, IconPlus, IconRefresh, IconTrash } from '@tabler/icons-react'
+import { IconEye, IconEyeOff, IconFilterOff, IconLayoutGrid, IconPackageOff, IconPlus, IconRefresh, IconTrash } from '@tabler/icons-react'
+import { searchRecords } from '@polivalko/shared/lib/searchEngine'
 import { useCallback, useMemo, useState } from 'react'
 import { withCsrf } from '@/shared/api/csrf'
 import { NETWORK_ERROR, problemMessage } from '@/shared/api/problem'
@@ -8,9 +9,11 @@ import { CatalogEditorModal } from '../components/CatalogEditorModal'
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog'
 import { DataTable } from '@/shared/ui/data-table/DataTable'
 import type { DataTableColumn } from '@/shared/ui/data-table/types'
+import { FilterBar } from '@/shared/ui/FilterBar'
 import { MetricLabel, MetricTrack } from '@/shared/ui/MetricCard'
 import { ScreenTabs } from '@/shared/ui/ScreenTabs'
 import { listEmptyText } from '../components/ListEmpty'
+import { ListSearch } from '../components/ListSearch'
 import { ListPage, ListPageBody } from '@/shared/ui/ListPage'
 import { notifySuccess } from '@/shared/ui/notify'
 import { DictionaryLayout, DictionaryLink } from '../components/DictionaryLayout'
@@ -29,7 +32,7 @@ const FORM_ID = 'catalog-collection-form'
 const getRowId = (row: ConsoleCollection) => row.id
 const countFormat = new Intl.NumberFormat('uk-UA')
 
-const PARAM_KEYS = ['id', 'show'] as const
+const PARAM_KEYS = ['id', 'show', 'q'] as const
 const selections = [
   { value: '', label: 'Усі добірки', icon: IconLayoutGrid, matches: () => true },
   { value: 'enabled', label: 'Увімкнені', icon: IconEye, matches: (row: ConsoleCollection) => row.isVisible },
@@ -44,6 +47,7 @@ const columns: DataTableColumn<ConsoleCollection>[] = [
     width: 180,
     minWidth: 144,
     fill: true,
+    accessor: (row) => row.title,
     cell: (row) => (
       <DictionaryLink id={row.id}>
         <span className="app-split-kind-icon"><IconLayoutGrid size={16} aria-hidden="true" /></span>
@@ -60,6 +64,8 @@ const columns: DataTableColumn<ConsoleCollection>[] = [
     width: 100,
     align: 'right',
     numeric: true,
+    sortDescFirst: true,
+    accessor: (row) => row.products.length,
     cell: (row) => <span className="app-split-item-count">{countFormat.format(row.products.length)}</span>,
   },
 ]
@@ -119,12 +125,27 @@ export function CollectionsPage() {
   const all = useMemo(() => collections.status === 'error' || collections.status === 'forbidden' ? [] : collections.data ?? [], [collections.data, collections.status])
   const { values: picked, set: pick } = useListParams(PARAM_KEYS)
   const selection = selections.find((item) => item.value === picked.show) ?? selections[0]
-  const rows = useMemo(() => all.filter(selection.matches), [all, selection])
+  const rows = useMemo(() => {
+    const byTab = all.filter(selection.matches)
+    if (!picked.q) return byTab
+    return searchRecords(byTab, picked.q, {
+      fields: [
+        { name: 'title', weight: 10, value: (row) => row.title },
+        { name: 'code', weight: 8, isCode: true, value: (row) => row.code },
+        {
+          name: 'products',
+          weight: 5,
+          value: (row) => row.products.flatMap((product) => [product.displayName ?? '', product.name, product.sku]),
+        },
+      ],
+    }).map((hit) => hit.item)
+  }, [all, picked.q, selection])
+  const filtered = Boolean(picked.q || selection.value)
   const selected = rows.find((row) => row.id === picked.id) ?? rows[0] ?? null
   const selectedId = selected?.id ?? null
   const selectRow = useCallback((row: ConsoleCollection) => pick({ id: row.id }), [pick])
   const rowClassName = useCallback((row: ConsoleCollection) => (row.id === selectedId ? 'app-split-row-active' : undefined), [selectedId])
-  const emptyText = listEmptyText(collections, 'Не вдалося завантажити добірки.', selection.value ? 'У цій вибірці немає добірок.' : 'Добірок ще немає.')
+  const emptyText = listEmptyText(collections, 'Не вдалося завантажити добірки.', filtered ? 'Нічого не знайдено.' : 'Добірок ще немає.')
 
   return (
     <ListPage className="catalog-dictionary-page catalog-collections-page">
@@ -152,6 +173,26 @@ export function CollectionsPage() {
         })}
       />
 
+      <FilterBar
+        search={<ListSearch value={picked.q} placeholder="Назва, код або товар у добірці…" onChange={(q) => pick({ q })} />}
+        actions={
+          <>
+            {filtered ? (
+              <Tooltip label="Скинути">
+                <ActionIcon variant="default" aria-label="Скинути фільтри" onClick={() => pick({ q: null, show: null })}>
+                  <IconFilterOff size={17} stroke={1.7} />
+                </ActionIcon>
+              </Tooltip>
+            ) : null}
+            {collections.data && filtered ? (
+              <span className="app-filter-summary catalog-summary">
+                Знайдено {countFormat.format(rows.length)} з {countFormat.format(all.length)}
+              </span>
+            ) : null}
+          </>
+        }
+      />
+
       <ListPageBody>
         <DictionaryLayout picked={Boolean(selectedId && picked.id === selectedId)} onBack={() => pick({ id: null })}>
           <div className="app-split-list">
@@ -164,7 +205,6 @@ export function CollectionsPage() {
               isFetching={collections.isFetching}
               minWidth={240}
               height="100%"
-              manualSorting
               onRowClick={selectRow}
               rowClassName={rowClassName}
               emptyText={emptyText}

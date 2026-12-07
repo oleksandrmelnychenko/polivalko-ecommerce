@@ -5,6 +5,7 @@ import { useSearchParams } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
 import { problemMessage } from '@/shared/api/problem'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
+import { smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
 import { TableChip } from '@/shared/ui/TableChip'
@@ -69,6 +70,7 @@ export function OrganizationsPage() {
             <Select
               label="Організація (ФОП)"
               searchable
+              filter={smartOptionsFilter}
               allowDeselect={false}
               style={{ minWidth: 300 }}
               data={orgs.map((o) => ({

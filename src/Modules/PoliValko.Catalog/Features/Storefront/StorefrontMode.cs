@@ -70,7 +70,7 @@ internal static class StorefrontMode
 
     private static async Task<Results<Ok<StorefrontPreviewDto>, BadRequest>> Preview(string mode, int? month,
         [Microsoft.AspNetCore.Mvc.FromQuery] Guid[]? pinned, string? q, HttpResponse response,
-        PoliValkoDbContext db, ISettingsStore settings, SeasonalMerchandising merchandising, IMemoryCache cache, TimeProvider time, CancellationToken ct)
+        PoliValkoDbContext db, CatalogSearchIndex searchIndex, ISettingsStore settings, SeasonalMerchandising merchandising, IMemoryCache cache, TimeProvider time, CancellationToken ct)
     {
         if (!ProductSort.IsMode(mode) || pinned is { Length: > 12 } ||
             month is < 1 or > 12 ||
@@ -85,12 +85,27 @@ internal static class StorefrontMode
         var seasonDate = month is { } selected && selected != today.Month
             ? new DateOnly(today.Year + (selected < today.Month ? 1 : 0), selected, 15)
             : today;
-        // A name or an article looks one product up; the pins belong to the catalog as a whole.
+        // A name, SKU, barcode, attribute or category looks products up with the exact same engine as the live storefront.
         var term = string.IsNullOrWhiteSpace(q) ? null : q.Trim();
-        var listed = term is null ? products : ProductSearchText.Matching(products, term, ProductSearchText.Words(term));
-        listed = await PackGroups.OneCardEachAsync(listed, ct, supplierEligibleIds);
+        IQueryable<Domain.Product> listed = products;
+        IReadOnlyList<Guid[]>? relevance = null;
+        Guid[]? about = null;
+        IReadOnlyDictionary<Guid, double>? searchScores = null;
+        if (term is not null)
+        {
+            var searchResult = await searchIndex.SearchStorefrontProductsAsync(db, term, allowedProductIds: null, ct);
+            var ranking = SearchRanking.FromResult(searchResult);
+            var matchedIds = ranking.Ids.ToArray();
+            relevance = ranking.Better;
+            about = ranking.About.ToArray();
+            searchScores = ranking.Scores;
+            listed = matchedIds.Length == 0
+                ? products.Where(_ => false)
+                : products.Where(p => matchedIds.Contains(p.Id));
+        }
+        listed = await PackGroups.OneCardEachAsync(listed, ct, supplierEligibleIds, searchScores);
         var ranked = await merchandising.SortAsync(listed, categories, term, db, today, ct, mode,
-            pinned: term is null ? pinned : null, seasonDate: seasonDate, supplierEligibleIds: supplierEligibleIds);
+            pinned: term is null ? pinned : null, seasonDate: seasonDate, relevance: relevance, about: about, supplierEligibleIds: supplierEligibleIds);
         var rows = await ProductListing.ListItems(ranked.Take(PreviewSize)).ToListAsync(ct);
         var items = await ProductListing.ToListItemsAsync(db, products, rows, time, ct, supplierSettings, supplierSummaries);
         // Matching every rule against every product is the costly part (0.6 s on 4 900 products). The catalog is

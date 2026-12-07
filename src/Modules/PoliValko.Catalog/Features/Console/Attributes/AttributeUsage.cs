@@ -17,7 +17,8 @@ internal sealed class AttributeUsage
 
     public static async Task<AttributeUsage> LoadAsync(PoliValkoDbContext db, CancellationToken ct)
     {
-        var products = (await db.Set<ProductAttribute>()
+        var products = (await db.Set<ProductAttribute>().AsNoTracking()
+                .Join(db.Set<Product>().AsNoTracking().Where(p => !p.IsArchived), a => a.ProductId, p => p.Id, (a, _) => a)
                 .GroupBy(a => a.Name.Trim().ToUpper())
                 .Select(g => new { g.Key, Count = g.Select(a => a.ProductId).Distinct().Count() })
                 .ToListAsync(ct))

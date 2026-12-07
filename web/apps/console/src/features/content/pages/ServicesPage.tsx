@@ -29,11 +29,13 @@ export function ServicesPage() {
       ]} />}
       <SiteRecordWorkspace
         title="Напрями послуг" parameter="code" refresh={services.reload} refreshing={services.isFetching} loading={services.isLoading}
+        searchPlaceholder="Пошук послуги, коду або опису…"
         empty={failed ? <ListError problem={services.problem} onRetry={services.reload} /> : 'Послуг ще немає.'}
         rows={rows.map(row => ({
           id: row.code, name: row.name,
           icon: row.imageUrl ? <img src={row.imageUrl} alt="" loading="lazy" /> : <IconTools size={16} />,
           detail: <TableChip tone={row.isVisible ? 'success' : 'neutral'} value={row.isVisible ? 'Показується' : 'Приховано'} />,
+          searchText: [row.name, row.code, row.slug, row.description],
           sortValues: { name: row.name, order: row.sortOrder, visible: Number(row.isVisible) },
         }))}
         sortOptions={[{ key: 'order', label: 'Порядок на сайті' }, { key: 'name', label: 'Назва' }, { key: 'visible', label: 'Видимість', descending: true }]}

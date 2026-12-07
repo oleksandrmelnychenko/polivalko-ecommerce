@@ -27,9 +27,31 @@ export function normalizeProductAvailabilityMode(value?: string | null): Product
     : 'auto'
 }
 
+export type ProductSort =
+  | 'relevance'
+  | 'name_asc'
+  | 'name_desc'
+  | 'sku_asc'
+  | 'sku_desc'
+  | 'price_asc'
+  | 'price_desc'
+  | 'stock_asc'
+  | 'stock_desc'
+  | 'total_stock_asc'
+  | 'total_stock_desc'
+  | 'updated_desc'
+  | 'updated_asc'
+  | 'created_desc'
+  | 'created_asc'
+  | 'category_asc'
+  | 'category_desc'
+  | 'visible_asc'
+  | 'visible_desc'
+
 export type ProductsQuery = NonNullable<paths['/api/v1/console/catalog/products']['get']['parameters']['query']> & {
   price?: 'zero' | 'sale' | 'below_cost'
   availabilityMode?: ProductAvailabilityMode
+  sort?: ProductSort
 }
 export type ProductRow = S['ConsoleProductListItemDto']
 export type Product = S['ConsoleProductDto']
@@ -51,8 +73,11 @@ export type BulkProductsRequest = S['BulkUpdateProductsRequest'] & {
   availabilityMode?: ProductAvailabilityMode | null
 }
 
-export function getProducts(query: ProductsQuery) {
-  return api.GET('/api/v1/console/catalog/products', { params: { query } })
+export function getProducts(query: ProductsQuery, signal?: AbortSignal) {
+  return api.GET('/api/v1/console/catalog/products', {
+    params: { query: query as NonNullable<paths['/api/v1/console/catalog/products']['get']['parameters']['query']> },
+    signal,
+  })
 }
 
 export function getProductCounts() {

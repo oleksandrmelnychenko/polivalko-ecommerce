@@ -20,6 +20,7 @@ internal static class GetPhotoCredits
             .Select(i => new { Credit = i.Credit!, i.Url })
             .Distinct()
             .OrderBy(c => c.Credit)
+            .ThenBy(c => c.Url)
             .ToListAsync(ct);
 
         return TypedResults.Ok(credits.Select(c => new PhotoCreditDto(c.Credit, c.Url)).ToList());

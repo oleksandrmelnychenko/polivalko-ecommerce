@@ -66,6 +66,7 @@ def find_waybills(number, placed, today, key, refresh=False):
 
 
 def order_waybills(number, today, refresh=False):
+    number = (number or "").strip().upper()
     if not ORDER_NUMBER.fullmatch(number):
         return 404, {"title": "Замовлення не знайдено"}
     with production() as conn:

@@ -1,5 +1,6 @@
 import { ActionIcon, Button, Tooltip } from '@mantine/core'
-import { IconBolt, IconEyeOff, IconHandClick, IconPlus, IconRefresh, IconTag, IconTags } from '@tabler/icons-react'
+import { IconBolt, IconEyeOff, IconFilterOff, IconHandClick, IconPlus, IconRefresh, IconTag, IconTags } from '@tabler/icons-react'
+import { searchRecords } from '@polivalko/shared/lib/searchEngine'
 import { useCallback, useMemo, useState } from 'react'
 import { usePermissions } from '@/features/auth'
 import { withCsrf } from '@/shared/api/csrf'
@@ -10,6 +11,7 @@ import { CatalogEditorModal } from '../components/CatalogEditorModal'
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog'
 import { DataTable } from '@/shared/ui/data-table/DataTable'
 import type { DataTableColumn } from '@/shared/ui/data-table/types'
+import { FilterBar } from '@/shared/ui/FilterBar'
 import { MetricLabel, MetricTrack } from '@/shared/ui/MetricCard'
 import { ScreenTabs } from '@/shared/ui/ScreenTabs'
 import { ListPage, ListPageBody } from '@/shared/ui/ListPage'
@@ -24,6 +26,7 @@ import { LABEL_ICONS } from '../components/labelIcon'
 import { LabelDetailPane } from '../components/LabelDetailPane'
 import { LabelForm } from '../components/LabelForm'
 import { listEmptyText } from '../components/ListEmpty'
+import { ListSearch } from '../components/ListSearch'
 import { canDeleteLabel, isAutoLabel, sortLabels } from '../lib/labels'
 import { useEditorDrawer } from '../lib/useEditorDrawer'
 import { useListParams } from '../lib/useListParams'
@@ -35,7 +38,7 @@ import '../components/catalog-labels.css'
 
 const FORM_ID = 'catalog-label-form'
 const getRowId = (row: ProductLabel) => row.id
-const PARAM_KEYS = ['id', 'show'] as const
+const PARAM_KEYS = ['id', 'show', 'q'] as const
 const selections = [
   { value: '', title: 'Усі мітки', icon: IconTags, matches: () => true },
   { value: 'manual', title: 'Ручні', icon: IconHandClick, matches: (label: ProductLabel) => !isAutoLabel(label) },
@@ -54,7 +57,17 @@ export function LabelsPage() {
   const all = useMemo(() => sortLabels(labels.data ?? []), [labels.data])
   const { values, set } = useListParams(PARAM_KEYS)
   const selection = selections.find((item) => item.value === values.show) ?? selections[0]
-  const rows = useMemo(() => all.filter(selection.matches), [all, selection])
+  const rows = useMemo(() => {
+    const byTab = all.filter(selection.matches)
+    if (!values.q) return byTab
+    return searchRecords(byTab, values.q, {
+      fields: [
+        { name: 'name', weight: 10, value: (row) => row.name },
+        { name: 'meta', weight: 5, value: (row) => [row.kind, isAutoLabel(row) ? 'автоматична' : 'ручна', row.tone, row.isActive ? 'активна' : 'вимкнена'] },
+      ],
+    }).map((hit) => hit.item)
+  }, [all, selection, values.q])
+  const filtered = Boolean(values.q || selection.value)
   const nextSortOrder = all.length ? Math.max(...all.map((row) => row.sortOrder)) + 10 : 10
   const { reload, setData } = labels
 
@@ -90,6 +103,7 @@ export function LabelsPage() {
         width: 200,
         fill: true,
         minWidth: 150,
+        accessor: (row) => row.name,
         cell: (row) => {
           const Glyph = LABEL_ICONS[row.kind]
           return (
@@ -109,6 +123,8 @@ export function LabelsPage() {
         width: 100,
         align: 'right',
         numeric: true,
+        sortDescFirst: true,
+        accessor: (row) => row.productCount,
         cell: (row) => <span className="app-split-item-count">{countFormat.format(row.productCount)}</span>,
       },
     ],
@@ -173,6 +189,26 @@ export function LabelsPage() {
         })}
       />
 
+      <FilterBar
+        search={<ListSearch value={values.q} placeholder="Назва або тип мітки…" onChange={(q) => set({ q })} />}
+        actions={
+          <>
+            {filtered ? (
+              <Tooltip label="Скинути">
+                <ActionIcon variant="default" aria-label="Скинути фільтри" onClick={() => set({ q: null, show: null })}>
+                  <IconFilterOff size={17} stroke={1.7} />
+                </ActionIcon>
+              </Tooltip>
+            ) : null}
+            {labels.data && filtered ? (
+              <span className="app-filter-summary catalog-summary">
+                Знайдено {countFormat.format(rows.length)} з {countFormat.format(all.length)}
+              </span>
+            ) : null}
+          </>
+        }
+      />
+
       <ListPageBody>
         <DictionaryLayout picked={Boolean(selectedId && values.id === selectedId)} onBack={() => set({ id: null })}>
           <div className="app-split-list">
@@ -185,10 +221,9 @@ export function LabelsPage() {
               isFetching={labels.isFetching}
               minWidth={240}
               height="100%"
-              manualSorting
               onRowClick={selectRow}
               rowClassName={rowClassName}
-              emptyText={listEmptyText(labels, 'Не вдалося завантажити мітки.', selection.value ? 'У цій вибірці немає міток.' : 'Міток ще немає.')}
+              emptyText={listEmptyText(labels, 'Не вдалося завантажити мітки.', filtered ? 'Нічого не знайдено.' : 'Міток ще немає.')}
             />
           </div>
           <LabelDetailPane

@@ -1,5 +1,4 @@
-import { ActionIcon, Button, Group, SegmentedControl, Select, Stack, TextInput, Tooltip } from '@mantine/core'
-import { useDebouncedCallback } from '@mantine/hooks'
+import { ActionIcon, Button, CloseButton, Group, SegmentedControl, Select, Stack, TextInput, Tooltip } from '@mantine/core'
 import {
   IconBuildingWarehouse,
   IconPackage,
@@ -9,12 +8,14 @@ import {
   IconSparkles,
   IconTruckDelivery,
 } from '@tabler/icons-react'
-import { useRef, useState } from 'react'
+import { useCallback, useRef } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useAuth } from '@/features/auth'
 import { problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { dateLabel, dateRange, formatPrice, formatUnitLabel } from '@/shared/lib/salesFormat'
+import { smartOptionsFilter } from '@/shared/lib/smartSelect'
+import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
@@ -43,6 +44,8 @@ const SORT_OPTIONS = [
   { value: 'turnover', label: 'За оборотом' },
   { value: 'stock', label: 'За залишком (менше спочатку)' },
 ]
+const VALID_SORT_VALUES = new Set(SORT_OPTIONS.map((o) => o.value))
+const VALID_STOCK_VALUES = new Set(['all', 'buy', 'season-review', 'out', 'low', 'in-stock'])
 const priceFormat = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 4 })
 const daysUnit = new Intl.NumberFormat('uk-UA', { style: 'unit', unit: 'day', unitDisplay: 'short', maximumFractionDigits: 1 })
 
@@ -78,32 +81,44 @@ function SuppliersWorkspace({ account }: { account: string }) {
   const days = readPeriod(params)
   const cover = ['7', '14', '30'].includes(params.get('cover') ?? '') ? (params.get('cover') as string) : '14'
   const seasonal = params.get('seasonal') !== '0'
-  const stock = params.get('stock') ?? 'all'
-  const sort = params.get('sort') ?? 'purchase'
+  const rawStock = params.get('stock') ?? 'all'
+  const stock =
+    VALID_STOCK_VALUES.has(rawStock) && (seasonal || rawStock !== 'season-review')
+      ? rawStock
+      : 'all'
+  const rawSort = params.get('sort') ?? 'purchase'
+  const sort = VALID_SORT_VALUES.has(rawSort) ? rawSort : 'purchase'
   const supplier = params.get('supplier') ?? ''
   const searchTerm = params.get('q') ?? ''
   const page = Math.max(1, Number(params.get('page')) || 1)
-  const [draftSearch, setDraftSearch] = useState(searchTerm)
   const basket = useSupplierBasket(account)
   const forceRefresh = useRef(false)
 
-  function update(patch: Record<string, string | null>) {
-    setParams(
-      (current) => {
-        const next = new URLSearchParams(current)
-        for (const [k, v] of Object.entries(patch)) {
-          if (v === null || v === '') next.delete(k)
-          else next.set(k, v)
-        }
-        return next
-      },
-      { replace: true },
-    )
-  }
+  const update = useCallback(
+    (patch: Record<string, string | null>) => {
+      setParams(
+        (current) => {
+          const next = new URLSearchParams(current)
+          for (const [k, v] of Object.entries(patch)) {
+            if (v === null || v === '') next.delete(k)
+            else next.set(k, v)
+          }
+          return next
+        },
+        { replace: true },
+      )
+    },
+    [setParams],
+  )
 
-  const commitSearch = useDebouncedCallback((value: string) => {
-    update({ q: value.trim() || null, page: null })
-  }, 260)
+  const commitSearch = useCallback(
+    (value: string) => {
+      update({ q: value.trim() || null, page: null })
+    },
+    [update],
+  )
+
+  const search = useDebouncedSearch(searchTerm, commitSearch, 260)
 
   const queryParams = new URLSearchParams({
     days: String(days),
@@ -116,14 +131,18 @@ function SuppliersWorkspace({ account }: { account: string }) {
   if (supplier) queryParams.set('supplier', supplier)
   if (searchTerm) queryParams.set('search', searchTerm)
 
-  const query = useApiQuery('supplier-stock?' + queryParams, () => {
-    const req = new URLSearchParams(queryParams)
-    if (forceRefresh.current) {
-      forceRefresh.current = false
-      req.set('refresh', '1')
-    }
-    return getSupplierStock(req)
-  })
+  const query = useApiQuery(
+    'supplier-stock?' + queryParams,
+    (signal) => {
+      const req = new URLSearchParams(queryParams)
+      if (forceRefresh.current) {
+        forceRefresh.current = false
+        req.set('refresh', '1')
+      }
+      return getSupplierStock(req, signal)
+    },
+    { keepPrevious: true },
+  )
 
   const report = query.status === 'ready' ? query.data : undefined
   const activeSupplier: SupplierStockSummary | undefined = report?.suppliers.find(
@@ -160,9 +179,13 @@ function SuppliersWorkspace({ account }: { account: string }) {
               radius="xl"
               aria-label="Горизонт запасу"
               allowDeselect={false}
+              filter={smartOptionsFilter}
               data={COVER_OPTIONS}
               value={cover}
-              onChange={(v) => update({ cover: v === '14' ? null : (v ?? '14'), page: null })}
+              onChange={(v) => {
+                search.flush()
+                update({ cover: v === '14' ? null : (v ?? '14'), page: null })
+              }}
               style={{ width: 145 }}
             />
             <SegmentedControl
@@ -173,7 +196,14 @@ function SuppliersWorkspace({ account }: { account: string }) {
                 { value: 'season', label: 'По сезону' },
                 { value: 'rate', label: 'По темпу' },
               ]}
-              onChange={(v) => update({ seasonal: v === 'season' ? null : '0', page: null })}
+              onChange={(v) => {
+                search.flush()
+                update({
+                  seasonal: v === 'season' ? null : '0',
+                  ...(v !== 'season' && rawStock === 'season-review' ? { stock: null } : {}),
+                  page: null,
+                })
+              }}
             />
             <Tooltip label="Оновити розрахунок">
               <ActionIcon variant="default" radius="xl" size={32} aria-label="Оновити" loading={query.isFetching} onClick={refresh}>
@@ -235,13 +265,17 @@ function SuppliersWorkspace({ account }: { account: string }) {
                   size="sm"
                   radius="xl"
                   leftSection={<IconSearch size={16} />}
+                  rightSection={
+                    search.text ? (
+                      <CloseButton size="sm" aria-label="Очистити пошук" onClick={search.clear} />
+                    ) : null
+                  }
                   placeholder="Постачальник, товар або артикул"
                   aria-label="Пошук постачальника або товару"
-                  value={draftSearch}
-                  onChange={(e) => {
-                    const value = e.currentTarget.value
-                    setDraftSearch(value)
-                    commitSearch(value)
+                  value={search.text}
+                  onChange={(e) => search.changeText(e.currentTarget.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') search.flush()
                   }}
                 />
               </div>
@@ -321,8 +355,12 @@ function SuppliersWorkspace({ account }: { account: string }) {
                       radius="xl"
                       aria-label="Стан залишку"
                       allowDeselect={false}
+                      filter={smartOptionsFilter}
                       value={stock}
-                      onChange={(v) => update({ stock: v === 'all' ? null : (v ?? 'all'), page: null })}
+                      onChange={(v) => {
+                        search.flush()
+                        update({ stock: v === 'all' ? null : (v ?? 'all'), page: null })
+                      }}
                       data={[
                         { value: 'all', label: `Усі товари · ${numberFormat.format(report.counts.all)}` },
                         { value: 'buy', label: `До закупівлі · ${numberFormat.format(report.counts.buy)}` },
@@ -340,8 +378,12 @@ function SuppliersWorkspace({ account }: { account: string }) {
                       radius="xl"
                       aria-label="Сортування товарів"
                       allowDeselect={false}
+                      filter={smartOptionsFilter}
                       value={sort}
-                      onChange={(v) => update({ sort: v === 'purchase' ? null : (v ?? 'purchase'), page: null })}
+                      onChange={(v) => {
+                        search.flush()
+                        update({ sort: v === 'purchase' ? null : (v ?? 'purchase'), page: null })
+                      }}
                       data={SORT_OPTIONS}
                       style={{ minWidth: 210 }}
                     />

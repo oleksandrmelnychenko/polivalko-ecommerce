@@ -90,18 +90,15 @@ export default async function CategoryBrandPage({ params, searchParams }: Catego
 
   // Only link to brands that actually have products inside THIS category (prevents dead/thin internal links)
   const brandByLowerName = new Map(allBrands.map((b) => [b.name.trim().toLowerCase(), b]));
-  const relatedBrands = (categoryPreview?.facets.brands ?? [])
-    .map((facet) => {
-      const matched = brandByLowerName.get(facet.name.trim().toLowerCase());
-      if (!matched) return null;
-      return {
-        slug: matched.slug,
-        name: matched.name,
-        productCount: facet.count,
-      };
-    })
-    .filter((item): item is { slug: string; name: string; productCount: number } => item !== null)
-    .sort((a, b) => b.productCount - a.productCount);
+  const totals = new Map<string, { slug: string; name: string; productCount: number }>();
+  for (const facet of categoryPreview?.facets.brands ?? []) {
+    const matched = brandByLowerName.get(facet.name.trim().toLowerCase());
+    if (!matched) continue;
+    const existing = totals.get(matched.slug);
+    if (existing) existing.productCount += facet.count;
+    else totals.set(matched.slug, { slug: matched.slug, name: matched.name, productCount: facet.count });
+  }
+  const relatedBrands = [...totals.values()].sort((a, b) => b.productCount - a.productCount);
 
   return (
     <CategoryBrandScreen

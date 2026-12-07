@@ -19,6 +19,7 @@ internal static class ListFavorites
             .AsNoTracking()
             .Where(f => f.CustomerId == customerId)
             .OrderByDescending(f => f.AddedAt)
+            .ThenBy(f => f.ProductId)
             .Select(f => f.ProductId)
             .ToListAsync(ct);
         var rows = await ProductListing.ListItems(visibleProducts.AsNoTracking().Where(p => p.IsVisible && ids.Contains(p.Id))).ToListAsync(ct);

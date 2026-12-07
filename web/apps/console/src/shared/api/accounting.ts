@@ -30,8 +30,11 @@ export async function read<T>(path: string, init?: RequestInit): Promise<ApiResu
 }
 export const ACCOUNTING_DOCUMENT_CHANGED = 'accounting-document-changed'
 
-export function useRegister<T>(path: string, enabled = true) {
-  const query = useApiQuery<T>('accounting:' + path, () => read<T>(path), { enabled })
+export function useRegister<T>(path: string, enabled = true, options?: { keepPrevious?: boolean }) {
+  const query = useApiQuery<T>('accounting:' + path, (signal) => read<T>(path, { signal }), {
+    enabled,
+    keepPrevious: options?.keepPrevious ?? true,
+  })
   const { reload } = query
   useEffect(() => {
     if (!enabled || path.startsWith('documents/')) return

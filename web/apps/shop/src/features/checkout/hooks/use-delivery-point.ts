@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Settlement, Warehouse } from "@polivalko/shared/api/types";
+import { createTimedAbort } from "@/shared/lib/abort-timeout";
 import { getWarehouses } from "../api/client";
 
 export type SavedPoint = { settlementRef: string; settlementName: string; warehouseRef: string | null };
@@ -13,30 +14,34 @@ export function useDeliveryPoint(initial?: SavedPoint) {
   const [settlement, setSettlement] = useState<Settlement | null>(initial ? toSettlement(initial) : null);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [warehouseRef, setWarehouseRef] = useState(initial?.warehouseRef ?? "");
-  const request = useRef<AbortController | null>(null);
+  const request = useRef<ReturnType<typeof createTimedAbort> | null>(null);
   const [warehouseStatus, setWarehouseStatus] = useState<WarehouseStatus>("idle");
   const retrySelection = useRef("");
   const start = useRef(initial);
 
   async function load(next: Settlement, keep: string) {
     request.current?.abort();
-    const controller = new AbortController();
-    request.current = controller;
+    const timed = createTimedAbort(10_000);
+    request.current = timed;
     retrySelection.current = keep;
     setWarehouseStatus("loading");
     try {
-      const { data } = await getWarehouses(next.ref, AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]));
-      if (controller.signal.aborted) return;
+      const { data } = await getWarehouses(next.ref, timed.signal);
+      timed.cleanup();
+      if (timed.isAbortedByCaller()) return;
       if (!data) throw new Error("Не вдалося завантажити відділення");
       setWarehouses(data);
       setWarehouseRef(data.some((warehouse) => warehouse.ref === keep) ? keep : "");
       setWarehouseStatus("ready");
     } catch {
-      if (!controller.signal.aborted) {
+      timed.cleanup();
+      if (!timed.isAbortedByCaller()) {
         setWarehouses([]);
         setWarehouseRef("");
         setWarehouseStatus("error");
       }
+    } finally {
+      if (request.current === timed) request.current = null;
     }
   }
 

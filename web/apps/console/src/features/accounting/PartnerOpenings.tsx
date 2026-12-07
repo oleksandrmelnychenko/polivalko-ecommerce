@@ -8,6 +8,7 @@ import type { components } from '@polivalko/shared/api/schema'
 import { usePermissions } from '@/features/auth'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { problemMessage } from '@/shared/api/problem'
+import { smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { notifySuccess } from '@/shared/ui/notify'
 import { PageState } from '@/shared/ui/PageState'
 import { Grid } from './RegisterTable'
@@ -78,6 +79,7 @@ export function OpeningConfirmation({
           <Select
             label="Організація" placeholder="Оберіть організацію"
             searchable
+            filter={smartOptionsFilter}
             value={org}
             onChange={(v) => {
               setOrg(v)

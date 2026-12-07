@@ -1,10 +1,11 @@
-import { ActionIcon, Alert, Button, Group, NumberInput, Select, Stack, Table, Text, TextInput } from '@mantine/core'
+import { ActionIcon, Alert, Button, Group, Loader, NumberInput, Select, Stack, Table, Text, TextInput } from '@mantine/core'
 import { IconPackage, IconPlus, IconTrash } from '@tabler/icons-react'
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useMemo, useState, type FormEvent } from 'react'
 import { formatMoney } from '@polivalko/shared/lib/format'
 import { api } from '@/shared/api/client'
 import { withCsrf } from '@/shared/api/csrf'
 import { problemMessage } from '@/shared/api/problem'
+import { serverPassthroughFilter, useAsyncSelectSearch } from '@/shared/lib/smartSelect'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { notifySuccess } from '@/shared/ui/notify'
@@ -48,52 +49,53 @@ export function EditOrderItemsModal({
     })),
   )
   const [reason, setReason] = useState('')
-  const [search, setSearch] = useState('')
-  const [hits, setHits] = useState<SearchHit[]>([])
   const [pickedId, setPickedId] = useState<string | null>(null)
+  const [pickedHit, setPickedHit] = useState<SearchHit | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
-  useEffect(() => {
-    const q = search.trim()
-    if (q.length < 2) return
-    let active = true
-    const timer = window.setTimeout(() => {
-      void api
-        .GET('/api/v1/console/catalog/products', { params: { query: { q, pageSize: 20 } } })
-        .then((res) => {
-          if (!active || !res.data) return
-          setHits(
-            res.data.items.map((p) => ({
-              id: p.id,
-              sku: p.sku,
-              name: p.name,
-              price: Number(p.price?.value ?? 0),
-              available: Math.floor(p.availableQuantity) + (order.items.find((item) => item.productId === p.id)?.quantity ?? 0),
-            })),
-          )
-        })
-        .catch(() => {})
-    }, 250)
-    return () => {
-      active = false
-      window.clearTimeout(timer)
-    }
-  }, [search, order.items])
+  const searchProducts = useCallback(
+    async (q: string, signal: AbortSignal): Promise<SearchHit[]> => {
+      const res = await api.GET('/api/v1/console/catalog/products', {
+        params: { query: { q, archived: false, pageSize: 30 } },
+        signal,
+      })
+      if (!res.data) throw new Error('Не вдалося знайти товари.')
+      return res.data.items.map((p) => ({
+        id: p.id,
+        sku: p.sku,
+        name: p.displayName?.trim() || p.name,
+        price: Number(p.price?.value ?? 0),
+        available: Math.floor(p.availableQuantity) + (order.items.find((item) => item.productId === p.id)?.quantity ?? 0),
+      }))
+    },
+    [order.items],
+  )
+
+  const productSearch = useAsyncSelectSearch({
+    search: searchProducts,
+    minLength: 2,
+    debounceMs: 250,
+  })
 
   const existingIds = useMemo(() => new Set(lines.map((l) => l.productId)), [lines])
-  const selectableHits = useMemo(
-    () => hits.filter((h) => !existingIds.has(h.id) && h.price > 0),
-    [hits, existingIds],
-  )
+  const selectableHits = useMemo(() => {
+    const map = new Map<string, SearchHit>()
+    if (pickedHit && !existingIds.has(pickedHit.id) && pickedHit.price > 0) map.set(pickedHit.id, pickedHit)
+    for (const h of productSearch.items) {
+      if (!existingIds.has(h.id) && h.price > 0) map.set(h.id, h)
+    }
+    return Array.from(map.values())
+  }, [existingIds, pickedHit, productSearch.items])
   const newTotal = useMemo(() => lines.reduce((sum, l) => sum + l.unitPrice * l.quantity, 0), [lines])
 
   function addPicked() {
-    const hit = hits.find((h) => h.id === pickedId)
+    const hit = selectableHits.find((h) => h.id === pickedId)
     if (!hit || existingIds.has(hit.id)) return
     setLines((prev) => [...prev, { productId: hit.id, sku: hit.sku, name: hit.name, unitPrice: hit.price, quantity: 1 }])
     setPickedId(null)
-    setSearch('')
+    setPickedHit(null)
+    productSearch.reset('')
   }
 
   async function onSubmit(e: FormEvent) {
@@ -139,15 +141,27 @@ export function EditOrderItemsModal({
             <Select
               style={{ flex: 1 }}
               label="Додати товар із каталогу"
-              placeholder="Введіть щонайменше 2 символи назви або артикулу…"
+              placeholder="Назва, артикул, бренд або штрихкод (від 2 символів)…"
               searchable
-              filter={({ options }) => options}
+              filter={serverPassthroughFilter}
               clearable
-              searchValue={search}
-              onSearchChange={setSearch}
+              searchValue={productSearch.query}
+              onSearchChange={productSearch.onSearchChange}
               value={pickedId}
-              onChange={setPickedId}
-              nothingFoundMessage={search.trim().length < 2 ? 'Введіть назву або артикул' : 'Нічого не знайдено'}
+              rightSection={productSearch.loading ? <Loader size={14} /> : undefined}
+              error={productSearch.error || undefined}
+              onChange={(val, opt) => {
+                setPickedId(val)
+                setPickedHit(val ? selectableHits.find((h) => h.id === val) ?? null : null)
+                if (opt) productSearch.suppressNextLabelSearch(opt.label)
+              }}
+              nothingFoundMessage={
+                productSearch.loading
+                  ? 'Пошук…'
+                  : productSearch.query.trim().length < 2
+                    ? 'Введіть назву, артикул або штрихкод'
+                    : 'Нічого не знайдено'
+              }
               data={selectableHits.map((h) => ({
                 value: h.id,
                 label: `${h.name} (${h.sku}) · ${uah(h.price)} · доступно ${h.available}`,

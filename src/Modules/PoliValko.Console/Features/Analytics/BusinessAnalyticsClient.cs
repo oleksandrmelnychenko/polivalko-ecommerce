@@ -22,20 +22,29 @@ internal sealed class BusinessAnalyticsClient(HttpClient http)
     internal async Task<OfferItem?> FindOffer(Guid partner, Guid product, int days, CancellationToken ct)
     {
         if (http.BaseAddress is null) throw new HttpRequestException("Analytics unavailable");
+        var safeDays = days is 7 or 30 or 90 ? days : 30;
         var report = await http.GetFromJsonAsync<RecommendationReport>(
-            $"documents?analysis=customer-recommendations&days={days}", ct);
+            $"documents?analysis=customer-recommendations&days={safeDays}", ct);
         return report?.Clients.FirstOrDefault(c => c.Id == partner)?.Items.FirstOrDefault(i => i.Id == product);
     }
 
     public static void Map(RouteGroupBuilder console)
     {
         var orders = console.MapGroup("/orders").WithTags("Console").RequireStaff(PermissionKeys.OrdersView);
-        orders.MapGet("/{number}/waybills", (string number, bool? refresh, BusinessAnalyticsClient client, HttpContext context, CancellationToken ct) =>
+        orders.MapGet("/{number}/waybills", (string number, string? refresh, BusinessAnalyticsClient client, HttpContext context, CancellationToken ct) =>
         {
-            if (number.Length is < 4 or > 22 || !number.StartsWith("PV-", StringComparison.Ordinal)
-                || !number[3..].All(char.IsAsciiDigit))
+            var normalized = number.Trim().ToUpperInvariant();
+            if (normalized.Length is < 4 or > 22 || !normalized.StartsWith("PV-", StringComparison.Ordinal)
+                || !normalized[3..].All(char.IsAsciiDigit))
                 return Task.FromResult<IResult>(Results.NotFound());
-            return client.Send("order-waybills/" + number, context, ct, refresh == true ? "?refresh=true" : "");
+            if (!TryParseRefresh(refresh, out var forceRefresh))
+            {
+                return Task.FromResult<IResult>(Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["refresh"] = ["Допустимі значення: true, false, 1, 0."],
+                }));
+            }
+            return client.Send("order-waybills/" + normalized, context, ct, forceRefresh ? "?refresh=true" : "");
         }).WithName("ConsoleOrderWaybills").WithSummary("ТТН з реєстру відправника за номером замовлення магазину")
             .Produces<OrderWaybillsDto>().Produces(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status503ServiceUnavailable);
         var group = console.MapGroup("/business-analytics").WithTags("Console").RequireStaff(PermissionKeys.ProductAnalyticsView);
@@ -49,7 +58,11 @@ internal sealed class BusinessAnalyticsClient(HttpClient http)
                     .AddEndpointFilter(async (invocation, next) =>
                     {
                         var context = invocation.HttpContext;
-                        if (context.Request.Query["analysis"].Any(value => value is "stock-turnover" or "supplier-stock" or "customer-recommendations" or "recommendation-results"))
+                        if (context.Request.Query["analysis"].Any(value =>
+                                string.Equals(value?.Trim(), "stock-turnover", StringComparison.OrdinalIgnoreCase)
+                                || string.Equals(value?.Trim(), "supplier-stock", StringComparison.OrdinalIgnoreCase)
+                                || string.Equals(value?.Trim(), "customer-recommendations", StringComparison.OrdinalIgnoreCase)
+                                || string.Equals(value?.Trim(), "recommendation-results", StringComparison.OrdinalIgnoreCase)))
                         {
                             var authorization = context.RequestServices.GetRequiredService<IAuthorizationService>();
                             var check = await authorization.AuthorizeAsync(context.User, context,
@@ -96,20 +109,79 @@ internal sealed class BusinessAnalyticsClient(HttpClient http)
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return Unavailable(); }
     }
 
+    private static readonly Dictionary<string, string> CanonicalQueryKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["analysis"] = "analysis",
+        ["days"] = "days",
+        ["page"] = "page",
+        ["pagesize"] = "pageSize",
+        ["limit"] = "limit",
+        ["sort"] = "sort",
+        ["search"] = "search",
+        ["q"] = "search",
+        ["stock"] = "stock",
+        ["supplier"] = "supplier",
+        ["seasonal"] = "seasonal",
+        ["carrier"] = "carrier",
+        ["region"] = "region",
+        ["year"] = "year",
+        ["partnersearch"] = "partnerSearch",
+        ["partnerpage"] = "partnerPage",
+        ["from"] = "from",
+        ["to"] = "to",
+        ["org"] = "org",
+        ["store"] = "store",
+        ["category"] = "category",
+        ["categoryid"] = "categoryId",
+        ["product"] = "product",
+        ["kind"] = "kind",
+        ["origin"] = "origin",
+        ["account"] = "account",
+        ["code"] = "code",
+        ["refresh"] = "refresh",
+    };
+
+    private static bool TryParseRefresh(string? raw, out bool forceRefresh)
+    {
+        forceRefresh = false;
+        if (string.IsNullOrWhiteSpace(raw)) return true;
+        var trimmed = raw.Trim();
+        if (trimmed.Equals("1", StringComparison.Ordinal) || trimmed.Equals("true", StringComparison.OrdinalIgnoreCase))
+        {
+            forceRefresh = true;
+            return true;
+        }
+        if (trimmed.Equals("0", StringComparison.Ordinal) || trimmed.Equals("false", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+        return false;
+    }
+
     private static string NormalizeQuery(IQueryCollection query)
     {
         if (query.Count == 0) return "";
         var parts = new List<string>(query.Count);
         foreach (var (key, values) in query)
         {
+            var canonicalKey = CanonicalQueryKeys.TryGetValue(key, out var mapped) ? mapped : key;
             foreach (var raw in values)
             {
-                if (string.Equals(key, "refresh", StringComparison.OrdinalIgnoreCase))
+                if (canonicalKey == "refresh")
                 {
-                    if (raw is "1" or "true" or "True" or "TRUE") parts.Add("refresh=1");
+                    if (string.IsNullOrWhiteSpace(raw)) continue;
+                    var trimmed = raw.Trim();
+                    if (trimmed.Equals("1", StringComparison.Ordinal) || trimmed.Equals("true", StringComparison.OrdinalIgnoreCase))
+                    {
+                        parts.Add("refresh=1");
+                    }
+                    else if (!trimmed.Equals("0", StringComparison.Ordinal) && !trimmed.Equals("false", StringComparison.OrdinalIgnoreCase))
+                    {
+                        parts.Add($"refresh={Uri.EscapeDataString(trimmed)}");
+                    }
                     continue;
                 }
-                parts.Add($"{Uri.EscapeDataString(key)}={Uri.EscapeDataString(raw ?? "")}");
+                parts.Add($"{Uri.EscapeDataString(canonicalKey)}={Uri.EscapeDataString(raw ?? "")}");
             }
         }
         return parts.Count == 0 ? "" : "?" + string.Join('&', parts);

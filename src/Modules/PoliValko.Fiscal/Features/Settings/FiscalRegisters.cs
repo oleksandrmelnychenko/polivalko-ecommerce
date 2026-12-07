@@ -275,7 +275,8 @@ internal static class FiscalRegistersEndpoints
 
         var dtos = registers
             .OrderByDescending(r => r.IsEcommerce)
-            .ThenBy(r => r.Label, StringComparer.CurrentCultureIgnoreCase)
+            .ThenBy(r => r.Label, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(r => r.Id)
             .Select(r => new FiscalRegisterDto(
                 r.Id,
                 r.OrgId,

@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using PoliValko.Catalog.Contracts;
 using PoliValko.Catalog.Domain;
+using PoliValko.Catalog.Features.Console.Brands;
 using PoliValko.Catalog.Features.Console.Categories;
 using PoliValko.Catalog.Features.Console.Products;
 using PoliValko.Console.Features.Search;
@@ -128,6 +129,21 @@ public sealed class ConsoleProductSearchApiTests(ApiFactory api)
 
         var bySupplierSkuGlobal = await admin.ReadAsync<ConsoleSearchDto>($"/api/v1/console/search?q={Uri.EscapeDataString(supplierSku)}");
         bySupplierSkuGlobal.Products.ShouldHaveSingleItem().Id.ShouldBe(createdId);
+
+        // 16. Russian synonym + unit equivalence + partner title in Console search
+        (await SearchIdsAsync(admin, $"удобрение 1500г {suffix}")).ShouldHaveSingleItem().ShouldBe(createdId);
+        (await SearchIdsAsync(admin, $"Постачальник {suffix}")).ShouldHaveSingleItem().ShouldBe(createdId);
+
+        // 17. Console products sorting + invalid sort 400
+        var byPriceDesc = await admin.ReadAsync<PagedResponse<ConsoleProductListItemDto>>($"{Products}?q={Uri.EscapeDataString(suffix)}&sort=price_desc&pageSize=10");
+        byPriceDesc.Items.ShouldContain(i => i.Id == createdId);
+        (await admin.GetAsync($"{Products}?sort=not_a_sort", Ct)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+
+        // 18. Console categories, brands, and attributes search
+        var catSearch = await admin.ReadAsync<List<ConsoleCategoryDto>>($"/api/v1/console/catalog/categories?q={Uri.EscapeDataString(category.Name)}");
+        catSearch.ShouldContain(c => c.Id == category.Id);
+        var brandSearch = await admin.ReadAsync<List<BrandDto>>($"/api/v1/console/catalog/brands?q={Uri.EscapeDataString(brand.Name)}");
+        brandSearch.ShouldContain(b => b.Id == brand.Id);
     }
 
     private static async Task<IReadOnlyList<Guid>> SearchIdsAsync(HttpClient client, string q)

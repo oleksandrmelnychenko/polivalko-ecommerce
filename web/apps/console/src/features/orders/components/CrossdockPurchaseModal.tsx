@@ -4,6 +4,7 @@ import {
   Button,
   Checkbox,
   Group,
+  Loader,
   Modal,
   NumberInput,
   Select,
@@ -12,9 +13,11 @@ import {
   Text,
 } from '@mantine/core'
 import { IconCheck, IconFileInvoice, IconTruckDelivery } from '@tabler/icons-react'
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { searchRecords } from '@polivalko/shared/lib/searchEngine'
+import { useCallback, useMemo, useState, type FormEvent } from 'react'
 import { read, save, useRegister, type Page, type Partner } from '@/shared/api/accounting'
 import { NETWORK_ERROR, problemMessage } from '@/shared/api/problem'
+import { serverPassthroughFilter, smartOptionsFilter, useAsyncSelectSearch } from '@/shared/lib/smartSelect'
 import { DocumentLink } from '@/shared/ui/DocumentLink'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { notifySuccess } from '@/shared/ui/notify'
@@ -80,6 +83,107 @@ function pickBestOffer(offers: OrderProductSupplierOffer[], needed: number): Ord
   )
 }
 
+function CrossdockSupplierSelect({
+  offers,
+  value,
+  disabled,
+  onSelect,
+}: {
+  offers: OrderProductSupplierOffer[]
+  value: string | null
+  disabled: boolean
+  onSelect: (partnerId: string | null, offer?: OrderProductSupplierOffer) => void
+}) {
+  const offerMap = useMemo(() => new Map(offers.map((o) => [o.partnerId, o])), [offers])
+  const [selectedLabel, setSelectedLabel] = useState<{ value: string; label: string } | null>(null)
+
+  const searchPartners = useCallback(async (q: string, signal: AbortSignal): Promise<Ref[]> => {
+    const qs = new URLSearchParams({ role: 'supplier', pageSize: '50' })
+    if (q) qs.set('q', q)
+    const res = await read<Page<Partner>>(`partners?${qs.toString()}`, { signal })
+    if (!res.response.ok || !res.data) {
+      throw new Error(problemMessage(res.error, 'Не вдалося завантажити постачальників.'))
+    }
+    return res.data.items.map((p) => ({ id: p.id, title: p.title }))
+  }, [])
+
+  const partnerSearch = useAsyncSelectSearch({
+    search: searchPartners,
+    fetchWhenEmpty: true,
+    debounceMs: 200,
+    enabled: !disabled,
+  })
+
+  const supplierOptions = useMemo(() => {
+    const query = partnerSearch.query.trim()
+    const matchedOffers = query
+      ? searchRecords(offers, query, {
+          fields: [
+            { name: 'partner', weight: 10, value: (o) => o.partnerTitle },
+            { name: 'sku', weight: 8, isCode: true, value: (o) => o.supplierSku },
+          ],
+        }).map((hit) => hit.item)
+      : offers
+
+    const map = new Map<string, string>()
+    for (const o of matchedOffers) {
+      map.set(
+        o.partnerId,
+        `${o.partnerTitle} · ${priceFmt.format(o.purchasePrice)} ₴ (${qtyFmt.format(o.stockQuantity)} шт.${o.isStale ? ', застарів' : ''})`,
+      )
+    }
+    for (const dp of partnerSearch.items) {
+      if (!map.has(dp.id)) {
+        const existingOffer = offerMap.get(dp.id)
+        map.set(
+          dp.id,
+          existingOffer
+            ? `${existingOffer.partnerTitle} · ${priceFmt.format(existingOffer.purchasePrice)} ₴ (${qtyFmt.format(existingOffer.stockQuantity)} шт.${existingOffer.isStale ? ', застарів' : ''})`
+            : dp.title,
+        )
+      }
+    }
+    if (value && !map.has(value)) {
+      const existingOffer = offerMap.get(value)
+      if (existingOffer) {
+        map.set(
+          value,
+          `${existingOffer.partnerTitle} · ${priceFmt.format(existingOffer.purchasePrice)} ₴ (${qtyFmt.format(existingOffer.stockQuantity)} шт.${existingOffer.isStale ? ', застарів' : ''})`,
+        )
+      } else if (selectedLabel && selectedLabel.value === value) {
+        map.set(value, selectedLabel.label)
+      }
+    }
+    return Array.from(map, ([val, label]) => ({ value: val, label }))
+  }, [offerMap, offers, partnerSearch.items, partnerSearch.query, selectedLabel, value])
+
+  return (
+    <Select
+      size="xs"
+      placeholder="Оберіть постачальника…"
+      searchable
+      filter={serverPassthroughFilter}
+      searchValue={partnerSearch.query}
+      onSearchChange={partnerSearch.onSearchChange}
+      data={supplierOptions}
+      value={value}
+      disabled={disabled}
+      rightSection={partnerSearch.loading ? <Loader size={12} /> : undefined}
+      error={partnerSearch.error || undefined}
+      nothingFoundMessage={partnerSearch.loading ? 'Пошук…' : 'Постачальників не знайдено'}
+      onChange={(val, opt) => {
+        if (val && opt) {
+          setSelectedLabel({ value: val, label: opt.label })
+          partnerSearch.suppressNextLabelSearch(opt.label)
+        } else {
+          setSelectedLabel(null)
+        }
+        onSelect(val, val ? offerMap.get(val) : undefined)
+      }}
+    />
+  )
+}
+
 export function CrossdockPurchaseModal({
   order,
   supplierStockByProduct,
@@ -92,8 +196,6 @@ export function CrossdockPurchaseModal({
   onCreated: (created: CrossdockCreatedDraft[]) => void
 }) {
   const refsQuery = useRegister<{ organizations: Ref[]; stores: Ref[] }>('references')
-  const [partnerSearch, setPartnerSearch] = useState('')
-  const [directoryPartners, setDirectoryPartners] = useState<Ref[]>([])
   const [orgId, setOrgId] = useState<string | null>(null)
   const [storeId, setStoreId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -121,21 +223,6 @@ export function CrossdockPurchaseModal({
         }
       }),
   )
-
-  useEffect(() => {
-    let active = true
-    const timer = setTimeout(async () => {
-      const qs = partnerSearch.trim() ? `?q=${encodeURIComponent(partnerSearch.trim())}` : ''
-      const res = await read<Page<Partner>>(`partners${qs}`)
-      if (active && res.response.ok && res.data) {
-        setDirectoryPartners(res.data.items.map((p) => ({ id: p.id, title: p.title })))
-      }
-    }, 180)
-    return () => {
-      active = false
-      clearTimeout(timer)
-    }
-  }, [partnerSearch])
 
   const organizations = refsQuery.data?.organizations ?? []
   const stores = refsQuery.data?.stores ?? []
@@ -248,6 +335,8 @@ export function CrossdockPurchaseModal({
                     size="xs"
                     label="Організація (за замовчуванням — склад вітрини)"
                     placeholder="Автоматично"
+                    searchable
+                    filter={smartOptionsFilter}
                     clearable
                     data={organizations.map((o) => ({ value: o.id, label: o.title }))}
                     value={orgId}
@@ -259,6 +348,8 @@ export function CrossdockPurchaseModal({
                     size="xs"
                     label="Склад оприбуткування"
                     placeholder="Автоматично (склад вітрини)"
+                    searchable
+                    filter={smartOptionsFilter}
                     clearable
                     data={stores.map((s) => ({ value: s.id, label: s.title }))}
                     value={storeId}
@@ -282,16 +373,6 @@ export function CrossdockPurchaseModal({
                 <Table.Tbody>
                   {lines.map((line) => {
                     const offers = (supplierStockByProduct[line.productId]?.offers ?? []).filter((o) => !o.isDisabled)
-                    const offerMap = new Map(offers.map((o) => [o.partnerId, o]))
-                    const supplierOptions: Array<{ value: string; label: string }> = offers.map((o) => ({
-                      value: o.partnerId,
-                      label: `${o.partnerTitle} · ${priceFmt.format(o.purchasePrice)} ₴ (${qtyFmt.format(o.stockQuantity)} шт.${o.isStale ? ', застарів' : ''})`,
-                    }))
-                    for (const dp of directoryPartners) {
-                      if (!offerMap.has(dp.id)) {
-                        supplierOptions.push({ value: dp.id, label: dp.title })
-                      }
-                    }
 
                     return (
                       <Table.Tr key={line.productId}>
@@ -310,16 +391,11 @@ export function CrossdockPurchaseModal({
                           </Text>
                         </Table.Td>
                         <Table.Td style={{ minWidth: 220 }}>
-                          <Select
-                            size="xs"
-                            placeholder="Оберіть постачальника…"
-                            searchable
-                            onSearchChange={setPartnerSearch}
-                            data={supplierOptions}
+                          <CrossdockSupplierSelect
+                            offers={offers}
                             value={line.supplierId}
                             disabled={!line.included || busy}
-                            onChange={(val) => {
-                              const pickedOffer = val ? offerMap.get(val) : undefined
+                            onSelect={(val, pickedOffer) => {
                               updateLine(line.productId, {
                                 supplierId: val,
                                 ...(pickedOffer ? { purchasePrice: pickedOffer.purchasePrice } : {}),

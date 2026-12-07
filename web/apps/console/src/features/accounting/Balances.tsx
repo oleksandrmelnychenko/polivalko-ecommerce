@@ -1,20 +1,24 @@
-import { Alert, Button, Group, Pagination, Select, Stack, Table, Text, TextInput } from '@mantine/core'
+import { Alert, Button, CloseButton, Group, Pagination, Select, Stack, Table, Text, TextInput } from '@mantine/core'
 import type { components } from '@polivalko/shared/api/schema'
-import { IconArrowLeft, IconArrowsExchange, IconBuildingStore, IconFileCheck, IconHistory, IconLink, IconSearch, IconWallet } from '@tabler/icons-react'
+import { searchRecords, ukCompare } from '@polivalko/shared/lib/searchEngine'
+import { IconArrowLeft, IconArrowsExchange, IconArrowsSort, IconBuildingStore, IconFileCheck, IconFilterOff, IconHistory, IconLink, IconSearch, IconWallet } from '@tabler/icons-react'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { PartnerDetailLink } from '@/shared/ui/DocumentLink'
 import { TableChip } from '@/shared/ui/TableChip'
 import './balances.css'
 import { Link, useSearchParams } from 'react-router-dom'
-import { useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { usePermissions } from '@/features/auth'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
+import { smartOptionsFilter } from '@/shared/lib/smartSelect'
+import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { withCsrf } from '@/shared/api/csrf'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
 import { Grid } from './RegisterTable'
 import { OpeningConfirmation } from './PartnerOpenings'
+import { compareDirectional, parseDecimalValue } from './lib/accountingSearch'
 import { partnerRole, roleOptions } from './lib/partnerNames'
 import { problemMessage } from '@/shared/api/problem'
 import { money, read, save, useRegister, type Balance, type Report, type Page, type Partner, type Ref } from './api'
@@ -56,7 +60,7 @@ export function Balances() {
   const [params, setParams] = useSearchParams()
   const history =
     params.get('view') === 'reports' ||
-    (!params.has('view') && ['report', 'position', 'q', 'mode', 'role'].some((k) => params.has(k)))
+    (!params.has('view') && ['report', 'position', 'mode', 'role'].some((k) => params.has(k)))
   return (
     <Stack gap="sm" className="ledger-workspace balance-workspace">
       <PageHeader
@@ -67,7 +71,7 @@ export function Balances() {
               radius="xl"
               variant="default"
               leftSection={<IconArrowLeft size={16} />}
-              onClick={() => setParams({ view: 'current' })}
+              onClick={() => setParams({ view: 'current' }, { replace: true })}
             >
               Поточні борги
             </Button>
@@ -76,7 +80,7 @@ export function Balances() {
               radius="xl"
               variant="default"
               leftSection={<IconHistory size={16} />}
-              onClick={() => setParams({ view: 'reports' })}
+              onClick={() => setParams({ view: 'reports' }, { replace: true })}
             >
               Звірка перенесення
             </Button>
@@ -88,38 +92,98 @@ export function Balances() {
   )
 }
 
+const currentBalanceSortOptions = [
+  { value: 'partner_asc', label: 'Контрагент (А → Я)' },
+  { value: 'partner_desc', label: 'Контрагент (Я → А)' },
+  { value: 'receivable_desc', label: 'До отримання: більше → менше' },
+  { value: 'payable_desc', label: 'До сплати: більше → менше' },
+  { value: 'org_asc', label: 'Організація (А → Я)' },
+]
+const validCurrentBalanceSorts = new Set(currentBalanceSortOptions.map((o) => o.value))
+
 function CurrentBalances() {
   const [params, setParams] = useSearchParams()
   const orgs = useRegister<{ organizations: Ref[] }>('references')
+  const rawSort = params.get('sort') ?? ''
+  const sortValue = validCurrentBalanceSorts.has(rawSort) ? rawSort : 'partner_asc'
   const queryParams = new URLSearchParams(params)
   queryParams.delete('view')
+  if (sortValue !== 'partner_asc') queryParams.set('sort', sortValue)
+  else queryParams.delete('sort')
   const query = useRegister<Page<components['schemas']['CurrentPartnerBalance']>>('current-balances?' + queryParams)
   const page = Math.max(1, Number(params.get('page')) || 1)
+  const updateFilter = useCallback(
+    (key: string, value: string | null) => {
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev)
+          next.set('view', 'current')
+          if (key !== 'page') next.delete('page')
+          if (value) next.set(key, value)
+          else next.delete(key)
+          return next
+        },
+        { replace: true },
+      )
+    },
+    [setParams],
+  )
+  const commitSearch = useCallback(
+    (nextQuery: string) => {
+      updateFilter('q', nextQuery.trim() || null)
+    },
+    [updateFilter],
+  )
+  const searchInput = useDebouncedSearch(params.get('q') ?? '', commitSearch, 300)
   function filter(key: string, value: string | null) {
-    const next = new URLSearchParams(params)
-    next.set('view', 'current')
-    next.delete('page')
-    if (value) next.set(key, value)
-    else next.delete(key)
-    setParams(next, { replace: true })
+    if (key !== 'page') searchInput.flush()
+    updateFilter(key, value)
   }
+  const sortedItems = useMemo(() => {
+    const items = query.data?.items ?? []
+    if (sortValue === 'partner_asc' || items.length <= 1) return items
+    return [...items].sort((a, b) => {
+      switch (sortValue) {
+        case 'partner_desc':
+          return compareDirectional(a.partner, b.partner, 'desc') || ukCompare(a.organization, b.organization)
+        case 'receivable_desc':
+          return compareDirectional(parseDecimalValue(a.receivable), parseDecimalValue(b.receivable), 'desc') || ukCompare(a.partner, b.partner)
+        case 'payable_desc':
+          return compareDirectional(parseDecimalValue(a.payable), parseDecimalValue(b.payable), 'desc') || ukCompare(a.partner, b.partner)
+        case 'org_asc':
+          return compareDirectional(a.organization, b.organization, 'asc') || ukCompare(a.partner, b.partner)
+        default:
+          return 0
+      }
+    })
+  }, [query.data?.items, sortValue])
+  const hasFilters = Boolean(searchInput.text.trim() || params.has('q') || params.has('org') || params.has('direction') || sortValue !== 'partner_asc')
   return (
     <Stack gap="sm">
       <Group align="end" className="ledger-card ledger-filters">
         <TextInput
           label="Контрагент"
-          type="search" leftSection={<IconSearch size={16} />}
+          leftSection={<IconSearch size={16} />}
+          rightSection={
+            searchInput.text ? (
+              <CloseButton size="sm" aria-label="Очистити пошук" onClick={searchInput.clear} />
+            ) : undefined
+          }
           placeholder="Назва або код"
           maxLength={160}
-          value={params.get('q') ?? ''}
-          onChange={(e) => filter('q', e.currentTarget.value)}
+          value={searchInput.text}
+          onChange={(e) => searchInput.changeText(e.currentTarget.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') searchInput.flush()
+          }}
         />
         <Select
           label="Організація"
           placeholder="Усі"
           clearable
           searchable
-          data={[...(orgs.data?.organizations ?? [])].sort((a, b) => a.title.localeCompare(b.title, 'uk')).map((o) => ({ value: o.id, label: o.title }))}
+          filter={smartOptionsFilter}
+          data={[...(orgs.data?.organizations ?? [])].sort((a, b) => ukCompare(a.title, b.title)).map((o) => ({ value: o.id, label: o.title }))}
           value={params.get('org')}
           onChange={(v) => filter('org', v)}
         />
@@ -134,8 +198,25 @@ function CurrentBalances() {
           value={params.get('direction')}
           onChange={(v) => filter('direction', v)}
         />
-        {(params.has('q') || params.has('org') || params.has('direction')) && (
-          <Button variant="subtle" size="sm" onClick={() => setParams({ view: 'current' }, { replace: true })}>
+        <Select
+          label="Сортування"
+          w={230}
+          leftSection={<IconArrowsSort size={15} />}
+          allowDeselect={false}
+          data={currentBalanceSortOptions}
+          value={sortValue}
+          onChange={(v) => filter('sort', !v || v === 'partner_asc' ? null : v)}
+        />
+        {hasFilters && (
+          <Button
+            variant="subtle"
+            size="sm"
+            leftSection={<IconFilterOff size={15} />}
+            onClick={() => {
+              searchInput.clear()
+              setParams({ view: 'current' }, { replace: true })
+            }}
+          >
             Скинути
           </Button>
         )}
@@ -155,7 +236,7 @@ function CurrentBalances() {
           query.data.total > 0 ? (
             <>
               <Grid columns={['Контрагент', 'Організація', 'До отримання', 'До сплати']}>
-                {query.data.items.map((r) => (
+                {sortedItems.map((r) => (
                   <Table.Tr key={[r.partnerId, r.orgId, r.currency].join(':')}>
                     <Table.Td>
                       <PartnerDetailLink id={r.partnerId}>{r.partner}</PartnerDetailLink>
@@ -170,7 +251,7 @@ function CurrentBalances() {
                 <Pagination
                   value={page}
                   total={Math.ceil(query.data.total / 50)}
-                  onChange={(p) => filter('page', String(p))}
+                  onChange={(p) => filter('page', p > 1 ? String(p) : null)}
                 />
               )}
             </>
@@ -189,6 +270,16 @@ function CurrentBalances() {
   )
 }
 
+const reportSortOptions = [
+  { value: 'position_asc', label: 'Порядок у звіті' },
+  { value: 'partner_asc', label: 'Контрагент (А → Я)' },
+  { value: 'partner_desc', label: 'Контрагент (Я → А)' },
+  { value: 'closing_desc', label: 'Залишок: більші спочатку' },
+  { value: 'closing_asc', label: 'Залишок: менші спочатку' },
+  { value: 'difference_desc', label: 'Розбіжність: більші спочатку' },
+]
+const validReportSorts = new Set(reportSortOptions.map((o) => o.value))
+
 function BalanceReports() {
   const [params, setParams] = useSearchParams()
   const [linking, setLinking] = useState<Balance | null>(null)
@@ -198,52 +289,123 @@ function BalanceReports() {
   const id = params.get('report') || reports.data?.[0]?.id
   const report = reports.data?.find((r) => r.id === id)
   const data = useRegister<Balance[]>('balance-reports/' + id, Boolean(id))
+  const updateReportParam = useCallback(
+    (k: string, v: string) => {
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev)
+          next.set('view', 'reports')
+          if (k !== 'position') next.delete('position')
+          if (v) next.set(k, v)
+          else next.delete(k)
+          return next
+        },
+        { replace: true },
+      )
+    },
+    [setParams],
+  )
+  const commitSearch = useCallback(
+    (nextQuery: string) => {
+      updateReportParam('q', nextQuery.trim())
+    },
+    [updateReportParam],
+  )
+  const searchInput = useDebouncedSearch(params.get('q') ?? '', commitSearch, 300)
   function change(k: string, v: string) {
-    const next = new URLSearchParams(params)
-    next.set('view', 'reports')
-    next.delete('position')
-    if (v) next.set(k, v)
-    else next.delete(k)
-    setParams(next, { replace: true })
+    searchInput.flush()
+    updateReportParam(k, v)
   }
-  const term = (params.get('q') ?? '').trim().toLocaleLowerCase('uk')
+  const term = searchInput.text.trim()
   const mode = params.get('mode') || 'all'
   const role = params.get('role') || ''
+  const rawSort = params.get('sort') ?? ''
+  const sortValue = validReportSorts.has(rawSort) ? rawSort : 'position_asc'
   const [linkingAll, setLinkingAll] = useState(false)
   const position = params.get('position')
-  const eligible = (r: Balance) =>
-    !!report?.day &&
-    (!report.openingReportId || report.openingReportId === id) &&
-    !!r.linkedPartner &&
-    !r.openingId &&
-    zero(r.difference) &&
-    r.closing != null &&
-    !zero(r.closing) &&
-    r.sourceAmounts.every((v) => v != null && !v.trim().includes('\n'))
-  const selected = data.data?.filter(
-    (r) =>
-      !r.footer &&
-      (!position || String(r.position) === position) &&
-      (!role || partnerRole(r.partnerCategory) === role) &&
-      [r.partnerTitle, r.partnerName].some((t) => (t ?? '').toLocaleLowerCase('uk').includes(term)) &&
-      (mode === 'all' ||
-        (mode === 'unavailable' && r.difference === null) ||
-        (mode === 'difference' && r.difference !== null && !zero(r.difference)) ||
-        (mode === 'unlinked' && !r.linkedPartner) ||
-        (mode === 'ambiguous' && !r.linkedPartner && r.candidateCount > 1) ||
-        (mode === 'ready' && eligible(r)) ||
-        (mode === 'confirmed' && !!r.openingId)),
+  const eligible = useCallback(
+    (r: Balance) =>
+      !!report?.day &&
+      (!report.openingReportId || report.openingReportId === id) &&
+      !!r.linkedPartner &&
+      !r.openingId &&
+      zero(r.difference) &&
+      r.closing != null &&
+      !zero(r.closing) &&
+      r.sourceAmounts.every((v) => v != null && !v.trim().includes('\n')),
+    [id, report],
   )
+  const selected = useMemo(() => {
+    if (!data.data) return undefined
+    const base = data.data.filter(
+      (r) =>
+        !r.footer &&
+        (!position || String(r.position) === position) &&
+        (!role || partnerRole(r.partnerCategory) === role) &&
+        (mode === 'all' ||
+          (mode === 'unavailable' && r.difference === null) ||
+          (mode === 'difference' && r.difference !== null && !zero(r.difference)) ||
+          (mode === 'unlinked' && !r.linkedPartner) ||
+          (mode === 'ambiguous' && !r.linkedPartner && r.candidateCount > 1) ||
+          (mode === 'ready' && eligible(r)) ||
+          (mode === 'confirmed' && !!r.openingId)),
+    )
+    const matched = term
+      ? searchRecords(base, term, {
+          fields: [
+            { name: 'partnerName', weight: 10, value: (r) => r.partnerName },
+            { name: 'partnerTitle', weight: 10, value: (r) => r.partnerTitle },
+            { name: 'account', weight: 7, value: (r) => r.account },
+            {
+              name: 'sourceId',
+              weight: 6,
+              isCode: true,
+              value: (r) => (r as Balance & { sourceId?: string | null }).sourceId ?? String(r.position),
+            },
+            {
+              name: 'note',
+              weight: 5,
+              value: (r) => (r as Balance & { note?: string | null }).note,
+            },
+            { name: 'category', weight: 4, value: (r) => r.partnerCategory },
+          ],
+          tieBreaker: (a, b) => a.position - b.position,
+        }).map((m) => m.item)
+      : base
+    if (sortValue === 'position_asc') return matched
+    return [...matched].sort((a, b) => {
+      switch (sortValue) {
+        case 'partner_asc':
+          return compareDirectional(a.partnerName || a.partnerTitle, b.partnerName || b.partnerTitle, 'asc') || a.position - b.position
+        case 'partner_desc':
+          return compareDirectional(a.partnerName || a.partnerTitle, b.partnerName || b.partnerTitle, 'desc') || a.position - b.position
+        case 'closing_desc':
+          return compareDirectional(parseDecimalValue(a.closing), parseDecimalValue(b.closing), 'desc') || a.position - b.position
+        case 'closing_asc':
+          return compareDirectional(parseDecimalValue(a.closing), parseDecimalValue(b.closing), 'asc') || a.position - b.position
+        case 'difference_desc': {
+          const da = parseDecimalValue(a.difference)
+          const db = parseDecimalValue(b.difference)
+          return compareDirectional(da == null ? null : Math.abs(da), db == null ? null : Math.abs(db), 'desc') || a.position - b.position
+        }
+        default:
+          return a.position - b.position
+      }
+    })
+  }, [data.data, eligible, mode, position, role, sortValue, term])
   const footer = data.data?.find((r) => r.footer)
   const linkable = new Set(
     (data.data ?? []).filter((r) => !r.footer && !r.linkedPartner && r.candidateCount === 1).map((r) => r.headingPosition),
   ).size
+  const hasFilters = Boolean(term || params.get('q') || role || mode !== 'all' || position || sortValue !== 'position_asc')
   return (
     <Stack gap="sm">
       {reports.data && reports.data.length > 0 && (
         <Group align="end" className="ledger-card ledger-filters">
           <Select
             label="Звіт на дату"
+            searchable
+            filter={smartOptionsFilter}
             allowDeselect={false}
             value={id}
             data={reports.data.map((r) => ({ value: r.id, label: reportLabel(r) }))}
@@ -257,11 +419,19 @@ function BalanceReports() {
             onChange={(v) => change('report', v || '')}
           />
           <TextInput
-            label="Контрагент"
-            type="search" leftSection={<IconSearch size={16} />}
-            value={params.get('q') || ''}
-            placeholder="Пошук за назвою"
-            onChange={(e) => change('q', e.currentTarget.value)}
+            label="Контрагент або рахунок"
+            leftSection={<IconSearch size={16} />}
+            rightSection={
+              searchInput.text ? (
+                <CloseButton size="sm" aria-label="Очистити пошук" onClick={searchInput.clear} />
+              ) : undefined
+            }
+            value={searchInput.text}
+            placeholder="Назва, рахунок або номер рядка"
+            onChange={(e) => searchInput.changeText(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') searchInput.flush()
+            }}
           />
           <Select
             label="Роль"
@@ -286,11 +456,22 @@ function BalanceReports() {
               { value: 'confirmed', label: 'Борг підтверджено' },
             ]}
           />
-          {(term || role || mode !== 'all' || position) && (
+          <Select
+            label="Сортування"
+            w={225}
+            leftSection={<IconArrowsSort size={15} />}
+            allowDeselect={false}
+            value={sortValue}
+            data={reportSortOptions}
+            onChange={(v) => change('sort', !v || v === 'position_asc' ? '' : v)}
+          />
+          {hasFilters && (
             <Button
               variant="subtle"
               size="sm"
+              leftSection={<IconFilterOff size={15} />}
               onClick={() => {
+                searchInput.clear()
                 const next = new URLSearchParams({ view: 'reports' })
                 if (id) next.set('report', id)
                 setParams(next, { replace: true })
@@ -500,11 +681,12 @@ function LinkPartner({
   saved: () => void
 }) {
   const [dialog, setDialog] = useState<'open' | 'closed' | 'saved'>('open')
-  const [term, setTerm] = useState(row.partnerTitle || '')
+  const [committedTerm, setCommittedTerm] = useState(row.partnerTitle || '')
   const [choice, setChoice] = useState<string | null>(row.linkedPartner || row.candidate)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const query = useRegister<Page<Partner>>('partners?q=' + encodeURIComponent(term))
+  const searchInput = useDebouncedSearch(committedTerm, setCommittedTerm, 250)
+  const query = useRegister<Page<Partner>>('partners?q=' + encodeURIComponent(committedTerm.trim()))
   const single = rowLevel(row)
   async function confirm() {
     if (!choice || busy) return
@@ -552,14 +734,32 @@ function LinkPartner({
         )}
         <TextInput
           label="Пошук у довіднику"
-          value={term}
+          leftSection={<IconSearch size={16} />}
+          rightSection={
+            searchInput.text ? (
+              <CloseButton
+                size="sm"
+                aria-label="Очистити пошук"
+                onClick={() => {
+                  searchInput.clear()
+                  setChoice(null)
+                }}
+              />
+            ) : undefined
+          }
+          value={searchInput.text}
           onChange={(e) => {
-            setTerm(e.currentTarget.value)
+            searchInput.changeText(e.currentTarget.value)
             setChoice(null)
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') searchInput.flush()
           }}
         />
         <Select
           label="Контрагент і код"
+          searchable
+          filter={smartOptionsFilter}
           value={choice}
           onChange={setChoice}
           data={(query.data?.items ?? []).map((p) => ({

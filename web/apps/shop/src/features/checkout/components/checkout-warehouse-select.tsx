@@ -1,5 +1,5 @@
 import type { Settlement, Warehouse } from "@polivalko/shared/api/types";
-import { DropdownSelect } from "@/shared/ui/dropdown-select";
+import { DropdownSelect, type DropdownOption } from "@/shared/ui/dropdown-select";
 import type { FieldProps } from "../lib/field-props";
 import type { WarehouseStatus } from "../hooks/use-delivery-point";
 
@@ -7,6 +7,18 @@ const GROUPS = [
   { type: "branch", label: "Відділення" },
   { type: "postomat", label: "Поштомати" },
 ];
+
+const KNOWN_TYPES = new Set(GROUPS.map((g) => g.type));
+
+function toOption(w: Warehouse, groupLabel: string): DropdownOption<string> {
+  return {
+    value: w.ref,
+    label: `${w.name}, ${w.address}`,
+    group: groupLabel,
+    code: w.number ? String(w.number) : undefined,
+    keywords: `${groupLabel} №${w.number ?? ""} ${w.name} ${w.address}`,
+  };
+}
 
 export function CheckoutWarehouseSelect({
   settlement,
@@ -25,9 +37,13 @@ export function CheckoutWarehouseSelect({
   warehouseRef: string;
   setWarehouseRef: (ref: string) => void;
 }) {
-  const options = GROUPS.flatMap((group) =>
-    warehouses.filter((w) => w.type === group.type).map((w) => ({ value: w.ref, label: `${w.name}, ${w.address}`, group: group.label })),
+  const known = GROUPS.flatMap((group) =>
+    warehouses.filter((w) => w.type?.toLowerCase() === group.type).map((w) => toOption(w, group.label)),
   );
+  const other = warehouses
+    .filter((w) => !KNOWN_TYPES.has((w.type ?? "").toLowerCase()))
+    .map((w) => toOption(w, "Інші пункти"));
+  const options = [...known, ...other];
 
   return (
     <div className="field">
@@ -45,13 +61,19 @@ export function CheckoutWarehouseSelect({
         {...field("delivery.warehouseRef")}
       />
       {fieldError("delivery.warehouseRef")}
-      {warehouseStatus === "error" && <p role="alert" className="field__error">
-        Не вдалося завантажити відділення.{" "}
-        <button type="button" className="link" onClick={retryWarehouses}>Повторити завантаження відділень</button>
-      </p>}
-      {warehouseStatus === "ready" && options.length === 0 && <p role="status" className="field__help">
-        У цьому населеному пункті немає доступних відділень або поштоматів.
-      </p>}
+      {warehouseStatus === "error" && (
+        <p role="alert" className="field__error">
+          Не вдалося завантажити відділення.{" "}
+          <button type="button" className="link" onClick={retryWarehouses}>
+            Повторити завантаження відділень
+          </button>
+        </p>
+      )}
+      {warehouseStatus === "ready" && options.length === 0 && (
+        <p role="status" className="field__help">
+          У цьому населеному пункті немає доступних відділень або поштоматів.
+        </p>
+      )}
     </div>
   );
 }

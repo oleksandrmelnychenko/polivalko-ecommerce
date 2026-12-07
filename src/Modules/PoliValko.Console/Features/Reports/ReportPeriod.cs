@@ -255,7 +255,13 @@ internal static class ReportPeriod
     private static (DateOnly From, DateOnly To) ComputePreviousYear(DateOnly from, int days)
     {
         var compareFrom = from.AddYears(-1);
-        return (compareFrom, compareFrom.AddDays(days - 1));
+        var compareTo = compareFrom.AddDays(days - 1);
+        if (compareTo >= from)
+        {
+            compareTo = from.AddDays(-1);
+        }
+
+        return (compareFrom, compareTo);
     }
 
     private static string? Normalize(string? value) =>

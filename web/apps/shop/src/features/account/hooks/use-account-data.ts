@@ -3,9 +3,12 @@
 import { useCallback, useEffect, useEffectEvent, useState } from "react";
 import { useCustomer, withActiveSession } from "@/features/customer";
 
-type Loaded<T> = { key: string; owner: string; data?: T; status: number };
+type Loaded<T> = { key: string; owner: string; version: number; data?: T; status: number };
 
-export function useAccountData<T>(key: string, load: () => Promise<{ data?: T; response: Response }>) {
+export function useAccountData<T>(
+  key: string,
+  load: (signal: AbortSignal) => Promise<{ data?: T; response: Response }>,
+) {
   const owner = useCustomer().me?.id;
   const [state, setState] = useState<Loaded<T> | null>(null);
   const [version, setVersion] = useState(0);
@@ -14,21 +17,21 @@ export function useAccountData<T>(key: string, load: () => Promise<{ data?: T; r
 
   useEffect(() => {
     if (!owner) return;
-    let cancelled = false;
-    void withActiveSession(fetchData, owner).then(
+    const controller = new AbortController();
+    void withActiveSession(() => fetchData(controller.signal), owner).then(
       ({ data, response }) => {
-        if (!cancelled) setState({ key, owner, data, status: response.status });
+        if (!controller.signal.aborted) setState({ key, owner, version, data, status: response.status });
       },
       () => {
-        if (!cancelled) setState({ key, owner, status: 0 });
+        if (!controller.signal.aborted) setState({ key, owner, version, status: 0 });
       },
     );
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [key, owner, version]);
 
-  const current = state?.key === key && state.owner === owner ? state : null;
+  const current = state?.key === key && state.owner === owner && state.version === version ? state : null;
   return {
     owner,
     data: current?.data,

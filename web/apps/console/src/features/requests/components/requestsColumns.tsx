@@ -7,7 +7,13 @@ import type { ServiceRequest } from '../api/requestsApi'
 export function requestsColumns(open: (request: ServiceRequest) => void, compact: boolean): DataTableColumn<ServiceRequest>[] {
   const columns: DataTableColumn<ServiceRequest>[] = [
     {
-      id: 'client', header: 'Клієнт', fill: true, width: compact ? 160 : 280, minWidth: 145,
+      id: 'client',
+      header: 'Клієнт',
+      fill: true,
+      width: compact ? 160 : 280,
+      minWidth: 145,
+      accessor: (row) => row.name,
+      enableSorting: true,
       cell: (row) => (
         <button className="request-client" type="button" aria-haspopup="dialog" onClick={() => open(row)}>
           <SplitAvatar name={row.name} size="sm" muted={row.status === 'done'} />
@@ -26,7 +32,15 @@ export function requestsColumns(open: (request: ServiceRequest) => void, compact
         {compact && <small className="request-number">{shortWhen(row.createdAt)}</small>}
       </div>
     ) },
-    { id: 'created', header: 'Отримано', width: 160, cell: (row) => <span className="request-number">{shortWhen(row.createdAt)}</span> },
+    {
+      id: 'created',
+      header: 'Отримано',
+      width: 160,
+      accessor: (row) => row.createdAt,
+      enableSorting: true,
+      sortDescFirst: true,
+      cell: (row) => <span className="request-number">{shortWhen(row.createdAt)}</span>,
+    },
   ]
   return compact ? columns.filter(({ id }) => id === 'client' || id === 'status') : columns
 }

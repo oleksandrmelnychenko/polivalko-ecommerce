@@ -28,6 +28,7 @@ public static class CatalogModule
         return services
             .AddMemoryCache()
             .AddSingleton<SeasonalMerchandising>()
+            .AddSingleton<CatalogSearchIndex>()
             .AddModelConfigurator<CatalogModelConfigurator>()
             .AddScoped<ICatalogPricing, CatalogPricing>()
             .AddScoped<ICatalogReservations, CatalogReservations>()

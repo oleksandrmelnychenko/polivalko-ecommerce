@@ -184,7 +184,7 @@ internal static class DropshipWorkflow
                   AND ps.warehouse_store_id = d.native_store_id
             WHERE d.id = {id}
             GROUP BY (p->'product'->>'id')::uuid, cp.id, cp.display_name, cp.name, cp.sku, p->'product'->>'title', p->'product'->>'sku', w.quantity, ps.reserved_quantity
-            ORDER BY min(coalesce(cp.name, p->'product'->>'title', ''))
+            ORDER BY min(coalesce(nullif(cp.display_name, ''), cp.name, p->'product'->>'title', '')), (p->'product'->>'id')::uuid
             """).ToListAsync(ct);
 
         var productIds = lines.Select(l => l.ProductId).Distinct().ToArray();
@@ -204,7 +204,7 @@ internal static class DropshipWorkflow
                 JOIN accounting.partners pt ON pt.id = o.partner_id AND pt.merged_into IS NULL
                 WHERE o.product_id = ANY({productIds})
                   AND NOT o.is_disabled
-                ORDER BY o.product_id, (o.stock_quantity > 0) DESC, o.purchase_price ASC, pt.title
+                ORDER BY o.product_id, (o.stock_quantity > 0) DESC, o.purchase_price ASC, pt.title, o.partner_id, o.id
                 """).ToListAsync(ct);
 
             foreach (var o in offers)
@@ -237,7 +237,7 @@ internal static class DropshipWorkflow
                   AND d.kind = 'in'
                   AND d.native_partner_id IS NOT NULL
                   AND (d.details->'products'->(l.position - 1)->>'price') ~ '^[0-9]+(\.[0-9]+)?$'
-                ORDER BY l.product_ref, d.day DESC NULLS LAST, d.id DESC
+                ORDER BY l.product_ref, d.day DESC NULLS LAST, d.id DESC, l.position DESC
                 """).ToListAsync(ct);
 
             foreach (var h in history)
@@ -443,7 +443,11 @@ internal static class DropshipWorkflow
         // 1. Create and post one paired Dropship Incoming Invoice per supplier.
         var createdReceipts = new List<DropshipCreatedReceiptDto>();
         var totalSynced = 0;
-        var supplierGroups = input.Lines.GroupBy(l => l.SupplierPartnerId).OrderBy(g => suppliers[g.Key].Title).ToList();
+        var supplierGroups = input.Lines
+            .GroupBy(l => l.SupplierPartnerId)
+            .OrderBy(g => suppliers[g.Key].Title, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(g => g.Key)
+            .ToList();
         var idx = 0;
 
         foreach (var group in supplierGroups)

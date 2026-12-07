@@ -39,7 +39,8 @@ export function CategoryScreen({ category, searchParams, after }: CategoryScreen
  * landing pages on unfiltered page 1, scoped strictly to brands with real products in this category.
  */
 async function CategoryPopularBrands({ category, searchParams }: CategoryScreenProps) {
-  const { page, filtered } = listingIndexState(await searchParams);
+  const currentPath = `/catalog/${category.slug}`;
+  const { page, filtered } = listingIndexState(await searchParams, currentPath);
   if (page > 1 || filtered) return null;
 
   const [allBrands, preview] = await Promise.all([
@@ -49,23 +50,17 @@ async function CategoryPopularBrands({ category, searchParams }: CategoryScreenP
   if (allBrands.length === 0 || !preview?.facets.brands.length) return null;
 
   const brandByLowerName = new Map(allBrands.map((b) => [b.name.trim().toLowerCase(), b]));
-  const currentPath = `/catalog/${category.slug}`;
-  const seen = new Set<string>();
-  const brands = preview.facets.brands
-    .map((facet) => {
-      const matched = brandByLowerName.get(facet.name.trim().toLowerCase());
-      if (!matched || seen.has(matched.slug)) return null;
-      // Avoid self-linking when the category itself is already the brand's L3 subcategory (e.g. /catalog/hunter).
-      if (categoryBrandHref(category.slug, matched.slug) === currentPath) return null;
-      seen.add(matched.slug);
-      return {
-        slug: matched.slug,
-        name: matched.name,
-        productCount: facet.count,
-      };
-    })
-    .filter((item): item is { slug: string; name: string; productCount: number } => item !== null)
-    .sort((a, b) => b.productCount - a.productCount);
+  const totals = new Map<string, { slug: string; name: string; productCount: number }>();
+  for (const facet of preview.facets.brands) {
+    const matched = brandByLowerName.get(facet.name.trim().toLowerCase());
+    if (!matched) continue;
+    // Avoid self-linking when the category itself is already the brand's L3 subcategory (e.g. /catalog/hunter).
+    if (categoryBrandHref(category.slug, matched.slug) === currentPath) continue;
+    const existing = totals.get(matched.slug);
+    if (existing) existing.productCount += facet.count;
+    else totals.set(matched.slug, { slug: matched.slug, name: matched.name, productCount: facet.count });
+  }
+  const brands = [...totals.values()].sort((a, b) => b.productCount - a.productCount);
 
   return (
     <CategoryBrandLinks

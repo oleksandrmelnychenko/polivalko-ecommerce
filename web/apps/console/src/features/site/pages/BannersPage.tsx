@@ -1,10 +1,12 @@
-import { ActionIcon, Button, Loader, Text } from '@mantine/core'
-import { IconArrowLeft, IconChevronRight, IconPlus, IconRefresh } from '@tabler/icons-react'
+import { ActionIcon, Button, CloseButton, Loader, Select, Text, TextInput } from '@mantine/core'
+import { IconArrowLeft, IconChevronRight, IconPlus, IconRefresh, IconSearch } from '@tabler/icons-react'
 import { useCallback, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { searchRecords } from '@polivalko/shared/lib/searchEngine'
 import { withCsrf } from '@/shared/api/csrf'
 import { NETWORK_ERROR, problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
+import { smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog'
 import { notifyError, notifySuccess } from '@/shared/ui/notify'
 import { PageHeader } from '@/shared/ui/PageHeader'
@@ -14,13 +16,23 @@ import { BannerEditorModal } from '../components/BannerEditorModal'
 import { BannerStateChip } from '../components/BannerStateChip'
 import { ListError } from '../components/ListError'
 import { moveItem } from '../lib/homeSettings'
-import { periodLabel, periodState } from '../lib/period'
+import { periodLabel, periodState, type PeriodState } from '../lib/period'
 import '@/shared/ui/split/split.css'
 import './site.css'
 import '@/shared/ui/site/site-home.css'
 import './site-banners.css'
 
 type Editing = { banner: Banner | null; opened: boolean; seq: number }
+type BannerStatusFilter = 'all' | PeriodState
+
+const BANNER_STATUS_OPTIONS: { value: BannerStatusFilter; label: string }[] = [
+  { value: 'all', label: 'Усі статуси' },
+  { value: 'live', label: 'Показується' },
+  { value: 'scheduled', label: 'Заплановано' },
+  { value: 'off', label: 'Приховано' },
+  { value: 'ended', label: 'Минув' },
+]
+const VALID_BANNER_STATUSES = new Set<string>(BANNER_STATUS_OPTIONS.map((o) => o.value))
 
 export function BannersPage() {
   const banners = useApiQuery('site-banners', () => getBanners())
@@ -62,8 +74,49 @@ export function BannersPage() {
   )
 
   const [params, setParams] = useSearchParams()
+  const searchQuery = params.get('q') ?? ''
+  const rawStatus = params.get('status') ?? 'all'
+  const statusFilter: BannerStatusFilter = VALID_BANNER_STATUSES.has(rawStatus)
+    ? (rawStatus as BannerStatusFilter)
+    : 'all'
+
+  const updateFilterParams = useCallback(
+    (patch: Record<string, string | null>) => {
+      setParams(
+        (current) => {
+          const next = new URLSearchParams(current)
+          for (const [k, v] of Object.entries(patch)) {
+            if (!v || v === 'all') next.delete(k)
+            else next.set(k, v)
+          }
+          return next
+        },
+        { replace: true },
+      )
+    },
+    [setParams],
+  )
+
+  const filteredRows = useMemo(() => {
+    const byStatus =
+      statusFilter === 'all'
+        ? rows
+        : rows.filter((row) => periodState(row.isActive, row.startsAt, row.endsAt) === statusFilter)
+    if (!searchQuery.trim()) return byStatus
+    return searchRecords(byStatus, searchQuery, {
+      fields: [
+        { name: 'title', weight: 10, value: (row) => row.title },
+        { name: 'kicker', weight: 7, value: (row) => row.kicker },
+        { name: 'text', weight: 6, value: (row) => row.text },
+        { name: 'buttonLabel', weight: 5, value: (row) => row.buttonLabel },
+        { name: 'link', weight: 5, isCode: true, value: (row) => row.link },
+      ],
+    }).map((hit) => hit.item)
+  }, [rows, searchQuery, statusFilter])
+
+  const isFiltered = Boolean(searchQuery.trim() || statusFilter !== 'all')
   const pickedId = params.get('id')
-  const selected = rows.find((row) => row.id === pickedId) ?? rows[0] ?? null
+  const selected = filteredRows.find((row) => row.id === pickedId) ?? filteredRows[0] ?? null
   const selectedId = selected?.id ?? null
   const selectBanner = useCallback(
     (banner: Banner | null) =>
@@ -132,11 +185,54 @@ export function BannersPage() {
             <ActionIcon variant="subtle" color="gray" aria-label="Оновити банери" title="Оновити банери"
               loading={banners.isFetching} disabled={ordering} onClick={reload}><IconRefresh size={16} /></ActionIcon>
           </header>
+          {!failed && !banners.isLoading && rows.length > 0 ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '8px 12px', borderBottom: '1px solid var(--mantine-color-gray-2)' }}>
+              <TextInput
+                size="xs"
+                aria-label="Пошук банера"
+                placeholder="Заголовок, текст або посилання…"
+                value={searchQuery}
+                leftSection={<IconSearch size={14} stroke={1.7} />}
+                rightSection={
+                  searchQuery ? (
+                    <CloseButton size="xs" aria-label="Очистити пошук" onClick={() => updateFilterParams({ q: null })} />
+                  ) : null
+                }
+                autoComplete="off"
+                spellCheck={false}
+                onChange={(event) => updateFilterParams({ q: event.currentTarget.value || null })}
+              />
+              <Select
+                size="xs"
+                aria-label="Статус показу банера"
+                allowDeselect={false}
+                filter={smartOptionsFilter}
+                value={statusFilter}
+                data={BANNER_STATUS_OPTIONS}
+                onChange={(val) => updateFilterParams({ status: val === 'all' ? null : val })}
+              />
+            </div>
+          ) : null}
           {failed ? <ListError problem={banners.problem} onRetry={reload} />
             : banners.isLoading ? <Loader size="sm" aria-label="Завантаження банерів" />
-            : rows.length === 0 ? <p className="banner-empty">Банерів ще немає.</p> : (
+            : rows.length === 0 ? <p className="banner-empty">Банерів ще немає.</p>
+            : filteredRows.length === 0 ? (
+              <div className="banner-empty">
+                За цими умовами банерів не знайдено.
+                {isFiltered ? (
+                  <Button
+                    size="compact-xs"
+                    variant="subtle"
+                    mt={6}
+                    onClick={() => updateFilterParams({ q: null, status: null })}
+                  >
+                    Скинути фільтри
+                  </Button>
+                ) : null}
+              </div>
+            ) : (
               <ol>
-                {rows.map(row => (
+                {filteredRows.map(row => (
                   <li key={row.id}>
                     <button id={`banner-row-${row.id}`} type="button" className="home-block banner-row" aria-current={row.id === selectedId ? 'true' : undefined}
                       onClick={() => {

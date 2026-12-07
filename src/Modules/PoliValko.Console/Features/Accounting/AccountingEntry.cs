@@ -421,7 +421,7 @@ internal static class AccountingEntry
             await db.Database.ExecuteSqlAsync($"DELETE FROM accounting.product_document_lines WHERE document_id={input.Id}", ct);
             await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO accounting.product_document_lines(document_id,position,source_account,product_ref)
-                SELECT {input.Id},n::int,'polivalko-native',p->'product'->>'id'
+                SELECT {input.Id},n::int,'polivalko-native',lower(p->'product'->>'id')
                 FROM jsonb_array_elements({details}::jsonb->'products') WITH ORDINALITY AS t(p,n)
                 """, ct);
             audit.Record("accounting.draft_updated", "AccountingDocument", input.Id.ToString(), new { input.Kind, input.PartnerId, total });

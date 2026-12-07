@@ -4,6 +4,7 @@ import { MetricLabel, MetricTrack } from '@/shared/ui/MetricCard'
 import { ScreenTabs } from '@/shared/ui/ScreenTabs'
 import { IconPackage, IconPackageOff, IconPhotoOff, IconCertificate, IconArrowMerge, IconFilterOff, IconPlus, IconRefresh } from '@tabler/icons-react'
 import { useCallback, useMemo, useState } from 'react'
+import { searchRecords, ukCompare } from '@polivalko/shared/lib/searchEngine'
 import { usePermissions } from '@/features/auth'
 import { withCsrf } from '@/shared/api/csrf'
 import { NETWORK_ERROR, problemCode, problemMessage, type Problem } from '@/shared/api/problem'
@@ -44,6 +45,7 @@ const USAGE_OPTIONS = [
   { value: 'unused', icon: IconPackageOff, label: 'Без товарів' },
   { value: 'no-logo', icon: IconPhotoOff, label: 'Без логотипа' },
 ] as const
+const VALID_USAGES = new Set<string>(USAGE_OPTIONS.map((option) => option.value))
 const getRowId = (row: Brand) => row.id
 const countFormat = new Intl.NumberFormat('uk-UA')
 
@@ -65,23 +67,29 @@ export function BrandsPage() {
   const { open, current } = drawer
   const [merging, setMerging] = useState<Brand | null>(null)
 
-  const all = useMemo(() => [...(brands.data ?? [])].sort((a, b) => a.name.localeCompare(b.name, 'uk')), [brands.data])
+  const all = useMemo(() => [...(brands.data ?? [])].sort((a, b) => ukCompare(a.name, b.name)), [brands.data])
   const compact = useMediaQuery('(max-width: 74em)')
+  const activeUsage = VALID_USAGES.has(values.usage) ? values.usage : ''
   const usageCounts = useMemo(() => {
     const used = all.filter((brand) => brand.productCount > 0).length
     return { '': all.length, used, unused: all.length - used, 'no-logo': all.filter((brand) => !brand.logoUrl).length }
   }, [all])
   const rows = useMemo(() => {
-    const term = values.q.toLowerCase()
-    return all.filter(
+    const byUsage = all.filter(
       (row) =>
-        (!term || row.name.toLowerCase().includes(term) || row.slug.toLowerCase().includes(term)) &&
-        (values.usage !== 'used' || row.productCount > 0) &&
-        (values.usage !== 'unused' || row.productCount === 0) &&
-        (values.usage !== 'no-logo' || !row.logoUrl),
+        (activeUsage !== 'used' || row.productCount > 0) &&
+        (activeUsage !== 'unused' || row.productCount === 0) &&
+        (activeUsage !== 'no-logo' || !row.logoUrl),
     )
-  }, [all, values.q, values.usage])
-  const filtered = Boolean(values.q || values.usage)
+    if (!values.q) return byUsage
+    return searchRecords(byUsage, values.q, {
+      fields: [
+        { name: 'name', weight: 10, value: (row) => row.name },
+        { name: 'slug', weight: 6, isCode: true, value: (row) => row.slug },
+      ],
+    }).map((hit) => hit.item)
+  }, [all, activeUsage, values.q])
+  const filtered = Boolean(values.q || activeUsage)
 
   const { values: picked, set: pick } = useListParams(SELECT_KEYS)
   const selected = rows.find((row) => row.id === picked.id) ?? rows[0] ?? null
@@ -181,7 +189,7 @@ export function BrandsPage() {
 
       <ScreenTabs
         label="Вибірка брендів"
-        value={values.usage}
+        value={activeUsage}
         onChange={(usage) => set({ usage })}
         tabs={USAGE_OPTIONS.map(({ value, label, icon }) => ({
           value,

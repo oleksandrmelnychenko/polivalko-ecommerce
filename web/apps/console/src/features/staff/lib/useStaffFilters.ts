@@ -1,5 +1,6 @@
 import { useCallback, useMemo } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { searchRecords, ukCompare } from '@polivalko/shared/lib/searchEngine'
 import type { StaffUser } from '../api/staffApi'
 
 export type StaffAccessFilter = '' | 'active' | 'locked'
@@ -8,18 +9,20 @@ type StaffFilterKey = keyof StaffFilters
 
 const KEYS: readonly StaffFilterKey[] = ['q', 'role', 'access']
 
-function readFilters(params: URLSearchParams): StaffFilters {
+function readFilters(params: URLSearchParams, validRoleIds?: ReadonlySet<string>): StaffFilters {
   const access = params.get('access')
+  const rawRole = params.get('role') ?? ''
+  const role = validRoleIds && validRoleIds.size > 0 && !validRoleIds.has(rawRole) ? '' : rawRole
   return {
     q: params.get('q') ?? '',
-    role: params.get('role') ?? '',
+    role,
     access: access === 'active' || access === 'locked' ? access : '',
   }
 }
 
-export function useStaffFilters() {
+export function useStaffFilters(validRoleIds?: ReadonlySet<string>) {
   const [params, setParams] = useSearchParams()
-  const filters = useMemo(() => readFilters(params), [params])
+  const filters = useMemo(() => readFilters(params, validRoleIds), [params, validRoleIds])
 
   const update = useCallback(
     (patch: Partial<Record<StaffFilterKey, string | null>>) => {
@@ -55,10 +58,21 @@ export function useStaffFilters() {
 }
 
 export function filterStaff(users: readonly StaffUser[], filters: StaffFilters): StaffUser[] {
-  const query = filters.q.trim().toLocaleLowerCase('uk')
-  return users
+  const base = users
     .filter((user) => !filters.role || user.roleId === filters.role)
     .filter((user) => !filters.access || (filters.access === 'locked' ? user.lockedOut : !user.lockedOut))
-    .filter((user) => !query || `${user.displayName} ${user.email}`.toLocaleLowerCase('uk').includes(query))
-    .sort((a, b) => a.displayName.localeCompare(b.displayName, 'uk', { sensitivity: 'base' }))
+
+  const query = filters.q.trim()
+  if (!query) {
+    return [...base].sort((a, b) => ukCompare(a.displayName, b.displayName))
+  }
+
+  return searchRecords(base, query, {
+    fields: [
+      { name: 'displayName', weight: 10, value: (user) => user.displayName },
+      { name: 'email', weight: 8, isCode: true, value: (user) => user.email },
+      { name: 'roleName', weight: 6, value: (user) => user.roleName },
+    ],
+    tieBreaker: (a, b) => ukCompare(a.displayName, b.displayName),
+  }).map((hit) => hit.item)
 }

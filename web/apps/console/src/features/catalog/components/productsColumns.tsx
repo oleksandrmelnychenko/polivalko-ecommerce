@@ -53,20 +53,23 @@ const skuColumn: DataTableColumn<ProductRow> = {
   id: 'sku',
   header: 'Артикул',
   width: 104,
+  enableSorting: true,
   className: 'catalog-sku-column',
   cell: (row) => <span className="catalog-row-sku">{row.sku}</span>,
 }
 
 export const productsColumns: DataTableColumn<ProductRow>[] = [
-  { id: 'name', header: 'Товар', width: 285, fill: true, cell: (row) => <ProductIdentity row={row} /> },
+  { id: 'name', header: 'Товар', width: 285, fill: true, enableSorting: true, cell: (row) => <ProductIdentity row={row} /> },
   skuColumn,
-  { id: 'price', header: 'Ціна', width: 120, align: 'right', numeric: true, className: 'catalog-cell-strong', cell: (row) => <Money value={row.price} /> },
+  { id: 'price', header: 'Ціна', width: 120, align: 'right', numeric: true, enableSorting: true, sortDescFirst: true, className: 'catalog-cell-strong', cell: (row) => <Money value={row.price} /> },
   {
     id: 'stock',
     header: 'Залишок',
     width: 152,
     align: 'right',
     numeric: true,
+    enableSorting: true,
+    sortDescFirst: true,
     className: 'catalog-cell-strong',
     cell: (row) => (
       <StockText
@@ -78,9 +81,9 @@ export const productsColumns: DataTableColumn<ProductRow>[] = [
       />
     ),
   },
-  { id: 'category', header: 'Категорія та мітки', width: 174, cell: (row) => <CategoryAndLabels row={row} /> },
-  { id: 'visible', header: 'На сайті', width: 140, cell: (row) => <SiteLink row={row} /> },
-  { id: 'updated', header: 'Змінено', width: 142, cell: (row) => <UpdatedAt row={row} /> },
+  { id: 'category', header: 'Категорія та мітки', width: 174, enableSorting: true, cell: (row) => <CategoryAndLabels row={row} /> },
+  { id: 'visible', header: 'На сайті', width: 140, enableSorting: true, sortDescFirst: true, cell: (row) => <SiteLink row={row} /> },
+  { id: 'updated', header: 'Змінено', width: 142, enableSorting: true, sortDescFirst: true, cell: (row) => <UpdatedAt row={row} /> },
 ]
 
 export const mobileProductsColumns: DataTableColumn<ProductRow>[] = [

@@ -8,7 +8,7 @@ import {
   MIN_PRODUCTS_FOR_CATEGORY_BRAND,
   normalizeBrandSlug,
 } from "../lib/category-brand-seo";
-import type { SearchParams } from "../lib/listing-params";
+import { listingIndexState, parsePage, type SearchParams } from "../lib/listing-params";
 import { CatalogListing } from "./catalog-listing";
 import { CategoryNavigation } from "./category-head";
 import { ListingSkeleton } from "./listing-skeleton";
@@ -98,12 +98,16 @@ export function CategoryBrandScreen({
       <header className="page-head">
         <h1>{h1}</h1>
         <CategoryNavigation category={category} withinCategory />
-        <CategoryBrandLinks
-          categorySlug={category.slug}
-          categoryName={category.name}
-          brands={relatedBrands}
-          currentBrandSlug={brand.slug}
-        />
+        <Suspense fallback={null}>
+          <FirstPageUnfiltered basePath={basePath} searchParams={searchParams}>
+            <CategoryBrandLinks
+              categorySlug={category.slug}
+              categoryName={category.name}
+              brands={relatedBrands}
+              currentBrandSlug={brand.slug}
+            />
+          </FirstPageUnfiltered>
+        </Suspense>
       </header>
 
       <Suspense fallback={<ListingSkeleton head={false} />}>
@@ -116,25 +120,52 @@ export function CategoryBrandScreen({
       </Suspense>
 
       <div className="category-notes">
-        <section className="category-intro" aria-labelledby="category-brand-about">
-          <h2 id="category-brand-about">{h1} у Poli Valko</h2>
-          <div className="category-intro__text">
-            <p>
-              У цьому розділі зібрано продукцію бренду {brand.name} з категорії «{category.name}».
-              Замовляйте з доставкою Новою поштою по всій Україні або забирайте самовивозом у нашому
-              магазині в Бучі (ТК «Варшавський», вул. Депутатська, 1-В).
-            </p>
-            <p>
-              Переглянути весь розділ{" "}
-              <Link href={`/catalog/${category.slug}`}>«{category.name}»</Link> або всі товари
-              виробника <Link href={`/brands/${brand.slug}`}>{brand.name}</Link>.
-            </p>
-          </div>
-        </section>
+        <Suspense fallback={null}>
+          <FirstPageIntroOnly searchParams={searchParams}>
+            <section className="category-intro" aria-labelledby="category-brand-about">
+              <h2 id="category-brand-about">{h1} у Poli Valko</h2>
+              <div className="category-intro__text">
+                <p>
+                  У цьому розділі зібрано продукцію бренду {brand.name} з категорії «{category.name}».
+                  Замовляйте з доставкою Новою поштою по всій Україні або забирайте самовивозом у нашому
+                  магазині в Бучі (ТК «Варшавський», вул. Депутатська, 1-В).
+                </p>
+                <p>
+                  Переглянути весь розділ{" "}
+                  <Link href={`/catalog/${category.slug}`}>«{category.name}»</Link> або всі товари
+                  виробника <Link href={`/brands/${brand.slug}`}>{brand.name}</Link>.
+                </p>
+              </div>
+            </section>
+          </FirstPageIntroOnly>
+        </Suspense>
         {after}
       </div>
     </div>
   );
+}
+
+async function FirstPageUnfiltered({
+  basePath,
+  searchParams,
+  children,
+}: {
+  basePath: string;
+  searchParams: Promise<SearchParams>;
+  children: ReactNode;
+}) {
+  const { page, filtered } = listingIndexState(await searchParams, basePath);
+  return page === 1 && !filtered ? children : null;
+}
+
+async function FirstPageIntroOnly({
+  searchParams,
+  children,
+}: {
+  searchParams: Promise<SearchParams>;
+  children: ReactNode;
+}) {
+  return parsePage((await searchParams).page) === 1 ? children : null;
 }
 
 async function CategoryBrandListing({

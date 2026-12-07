@@ -1,5 +1,16 @@
 export type PricesStockFilter = 'all' | 'in' | 'low' | 'out'
 export type PricesPriceFilter = 'all' | 'zero' | 'sale' | 'below_cost'
+export type PricesSortKey =
+  | ''
+  | 'name_asc'
+  | 'name_desc'
+  | 'sku_asc'
+  | 'sku_desc'
+  | 'price_asc'
+  | 'price_desc'
+  | 'stock_asc'
+  | 'stock_desc'
+  | 'updated_desc'
 
 export type PricesFilterState = {
   q: string
@@ -7,6 +18,7 @@ export type PricesFilterState = {
   brand: string
   stock: PricesStockFilter
   price: PricesPriceFilter
+  sort: PricesSortKey
   page: number
   pageSize: number
 }
@@ -30,14 +42,38 @@ export const PRICES_PRICE_FILTER_OPTIONS: { value: PricesPriceFilter; label: str
   { value: 'below_cost', label: 'Нижче закупки' },
 ]
 
+export const PRICES_SORT_OPTIONS: { value: PricesSortKey; label: string }[] = [
+  { value: '', label: 'За замовчуванням' },
+  { value: 'name_asc', label: 'Назва (А → Я)' },
+  { value: 'name_desc', label: 'Назва (Я → А)' },
+  { value: 'sku_asc', label: 'Артикул (А → Я)' },
+  { value: 'price_asc', label: 'Ціна (спочатку дешевші)' },
+  { value: 'price_desc', label: 'Ціна (спочатку дорожчі)' },
+  { value: 'stock_desc', label: 'Залишок (більше → менше)' },
+  { value: 'stock_asc', label: 'Залишок (менше → більше)' },
+  { value: 'updated_desc', label: 'Нещодавно оновлені' },
+]
+
 const VALID_STOCKS = new Set<string>(['in', 'low', 'out'])
 const VALID_PRICES = new Set<string>(['zero', 'sale', 'below_cost'])
+const VALID_SORTS = new Set<string>([
+  'name_asc',
+  'name_desc',
+  'sku_asc',
+  'sku_desc',
+  'price_asc',
+  'price_desc',
+  'stock_asc',
+  'stock_desc',
+  'updated_desc',
+])
 const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export function readPricesFilterState(params: URLSearchParams): PricesFilterState {
   const rawCategory = params.get('categoryId')?.trim() ?? ''
   const rawStock = params.get('stock')?.trim().toLowerCase() ?? ''
   const rawPrice = params.get('price')?.trim().toLowerCase() ?? ''
+  const rawSort = params.get('sort')?.trim().toLowerCase() ?? ''
   const rawPageSize = Number(params.get('pageSize'))
   return {
     q: params.get('q')?.trim() ?? '',
@@ -45,6 +81,7 @@ export function readPricesFilterState(params: URLSearchParams): PricesFilterStat
     brand: (params.get('brand')?.trim() ?? '').slice(0, 200),
     stock: VALID_STOCKS.has(rawStock) ? (rawStock as PricesStockFilter) : 'all',
     price: VALID_PRICES.has(rawPrice) ? (rawPrice as PricesPriceFilter) : 'all',
+    sort: VALID_SORTS.has(rawSort) ? (rawSort as PricesSortKey) : '',
     page: Math.max(1, Number(params.get('page')) || 1),
     pageSize: VALID_PAGE_SIZES.has(rawPageSize) ? rawPageSize : PRICES_DEFAULT_PAGE_SIZE,
   }
@@ -59,8 +96,10 @@ export function countActivePriceFilters(state: Pick<PricesFilterState, 'category
   ].filter(Boolean).length
 }
 
-export function hasActivePriceFilters(state: Pick<PricesFilterState, 'q' | 'categoryId' | 'brand' | 'stock' | 'price'>): boolean {
-  return Boolean(state.q || countActivePriceFilters(state) > 0)
+export function hasActivePriceFilters(
+  state: Pick<PricesFilterState, 'q' | 'categoryId' | 'brand' | 'stock' | 'price'> & { sort?: PricesSortKey },
+): boolean {
+  return Boolean(state.q || state.sort || countActivePriceFilters(state) > 0)
 }
 
 export function patchPricesSearchParams(

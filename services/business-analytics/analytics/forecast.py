@@ -5,6 +5,7 @@ from math import ceil
 from statistics import mean, median
 from .learning import lag_regression
 from .register import unit_label
+from .search_utils import uk_sort_key
 
 VERSION = "weekly-8"
 WEEKS = 156
@@ -206,6 +207,9 @@ def weekly_series(snapshot):
         outages[row["org"], row["store"], row["product"]].update(
             range(max(0, until), min(WEEKS - 1, age) + 1)
         )
+    locations = snapshot.get("locations") or {}
+    categories = snapshot.get("categories") or {}
+    category_paths = snapshot.get("categoryPaths") or {}
     for row in snapshot["facts"]:
         age = (end - date.fromisoformat(row["day"])).days // 7
         if not 0 <= age < WEEKS:
@@ -216,15 +220,30 @@ def weekly_series(snapshot):
         series = [("sku", prod, unit, "qty"), ("category", cat, "грн", "amount")]
         if unit:
             series.append(("category", cat, unit, "qty"))
+        cat_name = categories.get(cat, cat)
+        cat_path = category_paths.get(cat) or cat_name
+        org_name = locations.get(org, org)
+        store_name = locations.get(store, store)
         for kind, key, measure, field in series:
             index = (kind, org, store, key, measure)
             meta[index] = {
                 "kind": kind,
                 "org": org,
                 "store": store,
+                "org_name": org_name,
+                "store_name": store_name,
                 "product": prod if kind == "sku" else None,
                 "category": cat,
-                "name": row["name"] if kind == "sku" else snapshot["categories"].get(cat, cat),
+                "category_name": cat_name,
+                "category_path": cat_path,
+                "name": row["name"] if kind == "sku" else cat_name,
+                "catalog_name": row.get("catalog_name", "") if kind == "sku" else "",
+                "sku": (row.get("sku") or "") if kind == "sku" else "",
+                "code": (row.get("code") or "") if kind == "sku" else "",
+                "navkolo_id": (row.get("navkolo_id") or "") if kind == "sku" else "",
+                "brand": (row.get("brand") or "") if kind == "sku" else "",
+                "variant_group": (row.get("variant_group") or "") if kind == "sku" else "",
+                "variant_label": (row.get("variant_label") or "") if kind == "sku" else "",
                 "unit": measure,
             }
             values = totals[index]
@@ -247,20 +266,39 @@ def build_models(snapshot, previous=None):
         for m in (previous or {}).get("models", [])
         if (previous or {}).get("version") == VERSION
     }
+    locations = snapshot.get("locations") or {}
+    categories = snapshot.get("categories") or {}
+    category_paths = snapshot.get("categoryPaths") or {}
     existing = {key[1:4] for key, _, _, _ in series if key[0] == "sku"}
     for stock in snapshot.get("stocks", []):
         org, store, prod = (stock[k] for k in ("org", "store", "product"))
         if (org, store, prod) not in existing:
             p = snapshot.get("stockMeta", {}).get(prod, {})
             unit = unit_label(p.get("unit") or "")
+            cat = p.get("category") or "unknown"
+            cat_name = p.get("category_name") or categories.get(cat, cat)
+            cat_path = category_paths.get(cat) or cat_name
+            navkolo_id = p.get("navkolo_id") or ""
+            code = navkolo_id.split(":", 1)[1] if navkolo_id.lower().startswith("dntrade-code:") else ""
             models.append(
                 dict(
                     kind="sku",
                     org=org,
                     store=store,
+                    org_name=locations.get(org, org),
+                    store_name=locations.get(store, store),
                     product=prod,
-                    category=p.get("category") or "unknown",
+                    category=cat,
+                    category_name=cat_name,
+                    category_path=cat_path,
                     name=p.get("name") or prod,
+                    catalog_name=p.get("catalog_name") or "",
+                    sku=p.get("sku") or "",
+                    code=code,
+                    navkolo_id=navkolo_id,
+                    brand=p.get("brand") or "",
+                    variant_group=p.get("variant_group") or "",
+                    variant_label=p.get("variant_label") or "",
                     unit=unit,
                     stockoutWeeks=0,
                     **fit([], 4),
@@ -275,7 +313,18 @@ def build_models(snapshot, previous=None):
         else:
             model = fit(values, 4 if key[0] == "sku" else 13)
         models.append(dict(meta, **model, signature=signature, stockoutWeeks=stockouts))
-    return sorted(models, key=lambda r: (r["kind"], r["name"], r["org"], r["store"], r["unit"]))
+    return sorted(
+        models,
+        key=lambda r: (
+            r["kind"],
+            uk_sort_key(r["name"]),
+            r["org"],
+            r["store"],
+            r["product"] or "",
+            r["category"] or "",
+            r["unit"],
+        ),
+    )
 
 
 def replenishment(model, stock, policy, start, today):

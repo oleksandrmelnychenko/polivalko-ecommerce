@@ -1,6 +1,6 @@
-import { IconClipboardList } from '@tabler/icons-react'
+import { IconClipboardList, IconFilterOff, IconSearch } from '@tabler/icons-react'
 import { SalesRegister } from '@/shared/sales/SalesRegister'
-import { Button, Stack, Text } from '@mantine/core'
+import { ActionIcon, Button, CloseButton, Stack, Text, TextInput, Tooltip } from '@mantine/core'
 import { useCallback, useMemo, useState } from 'react'
 import { useMediaQuery } from '@mantine/hooks'
 import { useSearchParams } from 'react-router-dom'
@@ -10,7 +10,10 @@ import { NETWORK_ERROR, problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { notifySummaryStale } from '@/shared/lib/events'
+import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { DataTable } from '@/shared/ui/data-table/DataTable'
+import type { DataTableSortingState } from '@/shared/ui/data-table/types'
+import { DateRangeFilter } from '@/shared/ui/DateRangeFilter'
 import { FilterBar } from '@/shared/ui/FilterBar'
 import { ListPage, ListPageBody } from '@/shared/ui/ListPage'
 import { notifyError } from '@/shared/ui/notify'
@@ -22,7 +25,7 @@ import { changeServiceRequestStatus, getServiceRequest, getServiceRequestCounts,
 import { RequestDetailPane } from '../components/RequestDetailPane'
 import { requestsColumns } from '../components/requestsColumns'
 import { RequestsStatusTabs } from '../components/RequestsStatusTabs'
-import { useRequestsState } from '../lib/useRequestsState'
+import { hasActiveRequestFilters, sortingToSort, sortToSorting, useRequestsState } from '../lib/useRequestsState'
 import '@/shared/ui/split/split.css'
 import '@/shared/sales/sales-list.css'
 import './requests.css'
@@ -34,10 +37,40 @@ export function RequestsPage() {
   const { can } = usePermissions()
   const canChange = can(PermissionKeys.Requests.ChangeStatus)
   const canViewOrders = can(PermissionKeys.Orders.View)
-  const { state, update } = useRequestsState()
-  const query = useMemo(() => ({ status: state.status || undefined, page: state.page, pageSize: state.pageSize }), [state])
-  const requests = useApiQuery(`requests:${JSON.stringify(query)}`, () => getServiceRequests(query), { keepPrevious: true })
-  const counts = useApiQuery('requests-counts', getServiceRequestCounts)
+  const { state, update, reset } = useRequestsState()
+  const countFilters = useMemo(
+    () => ({ q: state.q.trim() || undefined, from: state.from || undefined, to: state.to || undefined }),
+    [state.from, state.q, state.to],
+  )
+  const query = useMemo(
+    () => ({
+      ...countFilters,
+      status: state.status || undefined,
+      sort: state.sort === 'newest' ? undefined : state.sort,
+      page: state.page,
+      pageSize: state.pageSize,
+    }),
+    [countFilters, state.page, state.pageSize, state.sort, state.status],
+  )
+  const requests = useApiQuery(
+    `requests:${JSON.stringify(query)}`,
+    (signal) => getServiceRequests(query, signal),
+    { keepPrevious: true },
+  )
+  const counts = useApiQuery(
+    `requests-counts:${JSON.stringify(countFilters)}`,
+    (signal) => getServiceRequestCounts(countFilters, signal),
+    { keepPrevious: true },
+  )
+  const filtered = hasActiveRequestFilters(state)
+  const commitQ = useCallback((value: string) => update({ q: value }), [update])
+  const { text: searchText, changeText, clear: clearSearch, flush: flushSearch, cancel: cancelSearch } = useDebouncedSearch(
+    state.q,
+    commitQ,
+    300,
+  )
+  const sorting = useMemo(() => sortToSorting(state.sort), [state.sort])
+  const onSortingChange = useCallback((next: DataTableSortingState) => update({ sort: sortingToSort(next) }), [update])
   const [pending, setPending] = useState<{ id: string; status: RequestStatus } | null>(null)
   const [snapshot, setSnapshot] = useState<ServiceRequest | null>(null)
   const [params, setParams] = useSearchParams()
@@ -47,7 +80,7 @@ export function RequestsPage() {
   const failed = requests.status === 'error' || requests.status === 'forbidden'
   const rows = useMemo(() => (failed ? [] : (page?.items ?? [])), [failed, page])
   const local = rows.find((row) => row.id === pickedId) ?? (snapshot?.id === pickedId ? snapshot : null)
-  const lookup = useApiQuery(`request:${pickedId}`, () => getServiceRequest(pickedId!), { enabled: Boolean(pickedId && !local && requests.status !== 'forbidden') })
+  const lookup = useApiQuery(`request:${pickedId}`, (signal) => getServiceRequest(pickedId!, signal), { enabled: Boolean(pickedId && !local && requests.status !== 'forbidden') })
   const selected = local ?? (lookup.status === 'ready' && lookup.data?.id === pickedId ? lookup.data : null)
   const detail = selected ?? snapshot
   const compact = useMediaQuery('(max-width: 48em)')
@@ -105,8 +138,8 @@ export function RequestsPage() {
         Спробувати ще раз
       </Button>
     </Stack>
-  ) : state.status ? (
-    'Заявок з цим статусом немає.'
+  ) : filtered || state.status ? (
+    'За цими умовами заявок немає.'
   ) : (
     'Заявок немає. Вони приходять з форми на сторінці послуг.'
   )
@@ -115,13 +148,51 @@ export function RequestsPage() {
     <ListPage className="sales-list-page requests-list-page">
       <PageHeader title="Заявки на послуги" />
 
-      <RequestsStatusTabs status={state.status} counts={counts.status === 'ready' ? counts.data : undefined} onChange={(status) => update({ status })} />
+      <RequestsStatusTabs
+        status={state.status}
+        counts={counts.status === 'ready' ? counts.data : undefined}
+        onChange={(status) => {
+          flushSearch()
+          update({ status })
+        }}
+      />
 
       <SalesRegister title="Заявки на послуги" icon={IconClipboardList}>
         <FilterBar
-          label="Сторінки заявок"
+          label="Фільтри заявок"
+          activeCount={[state.from, state.to].filter(Boolean).length}
+          search={
+            <TextInput
+              className="app-filter-wide"
+              aria-label="Пошук заявок"
+              placeholder="Ім’я, телефон, послуга або коментар…"
+              value={searchText}
+              leftSection={<IconSearch size={16} stroke={1.7} />}
+              rightSection={searchText ? <CloseButton size="sm" aria-label="Очистити пошук" onClick={clearSearch} /> : null}
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(event) => changeText(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') flushSearch()
+              }}
+            />
+          }
           actions={
             <>
+              {filtered ? (
+                <Tooltip label="Скинути фільтри">
+                  <ActionIcon
+                    variant="default"
+                    aria-label="Скинути фільтри"
+                    onClick={() => {
+                      cancelSearch()
+                      reset()
+                    }}
+                  >
+                    <IconFilterOff size={17} stroke={1.7} />
+                  </ActionIcon>
+                </Tooltip>
+              ) : null}
               {page ? <span className="app-filter-summary">Знайдено: {countFormat.format(page.totalItems)}</span> : null}
               <Paginator
                 page={state.page}
@@ -134,7 +205,17 @@ export function RequestsPage() {
               />
             </>
           }
-        />
+        >
+          <DateRangeFilter
+            className="app-filter-range"
+            from={state.from}
+            to={state.to}
+            onChange={(range) => {
+              flushSearch()
+              update(range)
+            }}
+          />
+        </FilterBar>
 
         <ListPageBody>
           <DataTable
@@ -146,6 +227,9 @@ export function RequestsPage() {
             isFetching={requests.isFetching}
             minWidth={compact ? 255 : 670}
             height="100%"
+            manualSorting
+            sorting={sorting}
+            onSortingChange={onSortingChange}
             onRowClick={select}
             emptyText={emptyText}
           />

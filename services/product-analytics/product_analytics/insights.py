@@ -57,7 +57,7 @@ def build_insights(
     if stock_coverage:
         replenish = min(
             (row for row in products if row["stockDays"] is not None and row["stockDays"] <= 7),
-            key=lambda row: row["stockDays"], default=None,
+            key=lambda row: (row["stockDays"], row["productKey"]), default=None,
         )
         if replenish is not None:
             insights.append(insight(
@@ -69,10 +69,10 @@ def build_insights(
 
         if covers(first, through, to - timedelta(days=55), to):
             slow_before = (to - timedelta(days=56)).isoformat()
-            slow = max(
+            slow = min(
                 (row for row in products if row["stock"] is not None and row["stock"] > 0
                  and row["lastSaleDay"] is not None and row["lastSaleDay"] <= slow_before),
-                key=lambda row: row["stock"], default=None,
+                key=lambda row: (-row["stock"], row["productKey"]), default=None,
             )
             if slow is not None:
                 last_sale = date.fromisoformat(slow["lastSaleDay"])

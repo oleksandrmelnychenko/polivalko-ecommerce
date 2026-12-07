@@ -6,8 +6,28 @@ from uuid import UUID
 
 from .demand import ANNUAL_FORECAST_HISTORY_DAYS, FORECAST_HISTORY_DAYS, ZERO, covers, forecast, round_one, seasonality
 from .insights import build_insights
+from .search_utils import build_category_tree, expand_category_filter, prepare_query, score_record, uk_sort_key
 
 PAGE_SIZE = 20
+MAX_PAGE_SIZE = 200
+ALLOWED_SORTS = frozenset(
+    {
+        "relevance",
+        "net_desc",
+        "net_asc",
+        "units_desc",
+        "units_asc",
+        "name_asc",
+        "name_desc",
+        "sku_asc",
+        "sku_desc",
+        "stock_desc",
+        "stock_asc",
+        "cover_asc",
+        "cover_desc",
+        "trend_desc",
+    }
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,9 +44,20 @@ class Sale:
 
     @classmethod
     def read(cls, row: dict) -> "Sale":
+        raw_catalog_id = row.get("catalogProductId")
+        catalog_id = canonical_id(raw_catalog_id) or (str(raw_catalog_id).strip() if raw_catalog_id else None)
+        raw_key = str(row["productKey"])
+        product_key = canonical_id(raw_key) or raw_key
         return cls(
-            date.fromisoformat(row["day"]), row["productKey"], row["catalogProductId"], row["name"], row["sku"],
-            Decimal(row["soldUnits"]), Decimal(row["returnedUnits"]), Decimal(row["grossRevenue"]), Decimal(row["returnValue"]),
+            date.fromisoformat(row["day"]),
+            product_key,
+            catalog_id,
+            str(row.get("name") or ""),
+            str(row.get("sku") or ""),
+            Decimal(row["soldUnits"]),
+            Decimal(row["returnedUnits"]),
+            Decimal(row["grossRevenue"]),
+            Decimal(row["returnValue"]),
         )
 
     @property
@@ -41,13 +72,23 @@ def build_report(payload: dict) -> dict:
         return _build_report(payload)
 
 
+def _normalize_product_key(value: str | None) -> str | None:
+    if value is None:
+        return None
+    trimmed = value.strip()
+    if not trimmed:
+        return None
+    return canonical_id(trimmed) or trimmed
+
+
 def _build_report(payload: dict) -> dict:
     source = payload["source"]
     start = date.fromisoformat(payload["from"])
     end = date.fromisoformat(payload["to"])
     previous_start = date.fromisoformat(payload["previousFrom"])
     previous_end = start - timedelta(days=1)
-    product = payload["product"]
+    raw_product = payload.get("product")
+    product = _normalize_product_key(raw_product)
     sales = payload["sales"]
     ignored = sales["ignoredDocuments"]
     returns_available = sales["returnsAvailable"]
@@ -60,11 +101,37 @@ def _build_report(payload: dict) -> dict:
     comparable = reliable_demand and covers(first, through, start, end) and covers(first, through, previous_start, previous_end)
     recent_start = end - timedelta(days=27)
     stock_coverage = website and payload["currentEnd"] and covers(first, through, recent_start, end)
-    catalog = {item["id"]: item for item in payload["catalog"]}
+
+    catalog = {}
+    for item in payload["catalog"]:
+        raw_id = item.get("id")
+        cid = canonical_id(raw_id) or (str(raw_id).strip() if raw_id else None)
+        if cid:
+            catalog[cid] = item
+            catalog[cid.casefold()] = item
+
     rows = [row for row in map(Sale.read, sales["rows"]) if row.day <= end]
-    products = rank_products(rows, catalog, start, previous_start, recent_start, comparable, stock_coverage, product)
-    selected = next((row for row in products if row["productKey"] == product), None)
-    scope = rows if selected is None else [row for row in rows if row.product_key == selected["productKey"]]
+    products, search_meta = rank_products(
+        rows, catalog, start, previous_start, recent_start, comparable, stock_coverage, product, return_meta=True
+    )
+    selected = next(
+        (
+            row
+            for row in products
+            if product is not None
+            and (row["productKey"] == product or row["productKey"].casefold() == product.casefold())
+        ),
+        None,
+    )
+
+    product_not_found = product is not None and selected is None
+    if product_not_found:
+        scope = []
+    elif selected is None:
+        scope = rows
+    else:
+        scope = [row for row in rows if row.product_key == selected["productKey"]]
+
     current = [row for row in scope if row.day >= start]
     previous = [row for row in scope if previous_start <= row.day < start]
 
@@ -87,7 +154,7 @@ def _build_report(payload: dict) -> dict:
         demand[row.day] += row.sold if in_units else row.gross
 
     seasonal_cycle = None
-    if reliable_demand and first is not None and through is not None:
+    if not product_not_found and reliable_demand and first is not None and through is not None:
         seasonal_cycle = seasonality(demand, first, min(through, end))
     # The forecast is stated in units, so it exists for one product only.
     projections = None
@@ -95,13 +162,26 @@ def _build_report(payload: dict) -> dict:
         has_annual_history = covers(first, through, end - timedelta(days=ANNUAL_FORECAST_HISTORY_DAYS - 1), end)
         projections = forecast(demand, end, has_annual_history)
 
+    insight_products = [] if product_not_found else (products if selected is None else [selected])
     insights = build_insights(
-        metrics, products if selected is None else [selected], demand,
-        to=end, first=first, through=through, forecast=projections, stock_coverage=stock_coverage,
-        reliable_demand=reliable_demand, website=website, ignored_documents=ignored, returns_available=returns_available,
+        metrics,
+        insight_products,
+        demand,
+        to=end,
+        first=first,
+        through=through,
+        forecast=projections,
+        stock_coverage=stock_coverage and not product_not_found,
+        reliable_demand=reliable_demand,
+        website=website,
+        ignored_documents=ignored,
+        returns_available=returns_available,
         in_units=in_units,
     )
 
+    page_size = payload.get("pageSize")
+    sort = payload.get("sort")
+    category = payload.get("category")
     inventory = payload["inventory"]
     return {
         "source": source,
@@ -123,30 +203,73 @@ def _build_report(payload: dict) -> dict:
             "lowStockThreshold": Decimal(inventory["lowStockThreshold"]),
         },
         "metrics": metrics,
-        "trend": trend(current, start, end, first, through),
+        "trend": [] if product_not_found else trend(current, start, end, first, through),
         "seasonality": seasonal_cycle,
         "forecast": projections,
-        "products": product_page(products, previous_start, product, payload["search"], payload["page"]),
+        "products": product_page(
+            products,
+            previous_start,
+            product,
+            payload.get("search"),
+            payload.get("page", 1),
+            sort=sort,
+            page_size=page_size,
+            category=category,
+            meta=search_meta,
+            catalog_items=payload["catalog"],
+        ),
         "selectedProduct": selected,
         "insights": insights,
     }
 
 
+def _extract_meta(catalog_item: dict | None, has_previous_activity: bool = False) -> dict:
+    item = catalog_item or {}
+    return {
+        "rawName": item.get("rawName") or item.get("raw_name") or "",
+        "navkoloId": item.get("navkoloId") or item.get("navkolo_id") or "",
+        "code": item.get("code") or "",
+        "brand": item.get("brand") or "",
+        "category": item.get("category") or item.get("categoryName") or item.get("category_name") or "",
+        "categoryId": item.get("categoryId") or item.get("category_id") or "",
+        "categoryPath": item.get("categoryPath") or item.get("category_path") or "",
+        "variantGroup": item.get("variantGroup") or item.get("variant_group") or "",
+        "variantLabel": item.get("variantLabel") or item.get("variant_label") or "",
+        "slug": item.get("slug") or "",
+        "hasPreviousActivity": has_previous_activity,
+    }
+
+
 def rank_products(
-    rows: list[Sale], catalog: dict, start: date, previous_start: date, recent_start: date,
-    comparable: bool, stock_coverage: bool, selected: str | None,
-) -> list[dict]:
+    rows: list[Sale],
+    catalog: dict,
+    start: date,
+    previous_start: date,
+    recent_start: date,
+    comparable: bool,
+    stock_coverage: bool,
+    selected: str | None,
+    *,
+    return_meta: bool = False,
+):
     by_product: dict[str, list[Sale]] = defaultdict(list)
     for row in rows:
         by_product[row.product_key].append(row)
 
     products = []
+    search_meta: dict[str, dict] = {}
     # Products last sold before both periods stay in the ranking. The table leaves them out
     # (product_page); the signal about stock without recent sales must see them whatever period is shown.
     for key, group in by_product.items():
         latest = max(group, key=lambda row: row.day)
-        catalog_item = catalog.get(latest.catalog_id)
+        catalog_item = (
+            catalog.get(latest.catalog_id)
+            or (catalog.get(latest.catalog_id.casefold()) if latest.catalog_id else None)
+            or catalog.get(key)
+            or catalog.get(key.casefold())
+        )
         current = [row for row in group if row.day >= start]
+        previous_rows = [row for row in group if previous_start <= row.day < start]
         positive = [row for row in group if row.sold > 0]
         last_sale = max((row.day for row in positive), default=None)
         stock = Decimal(catalog_item["stock"]) if catalog_item is not None else None
@@ -158,30 +281,57 @@ def rank_products(
                 if net_sold > 0:
                     stock_days = round_one(stock * 28 / net_sold)
 
-        products.append({
-            "productKey": key,
-            "catalogProductId": catalog_item["id"] if catalog_item is not None else None,
-            "name": catalog_item["name"] if catalog_item is not None else latest.name,
-            "sku": catalog_item["sku"] if catalog_item is not None else latest.sku,
-            "soldUnits": sum((row.sold for row in current), ZERO),
-            "returnedUnits": sum((row.returned for row in current), ZERO),
-            "netRevenue": sum((row.net for row in current), ZERO),
-            "previousSoldUnits": sum((row.sold for row in group if previous_start <= row.day < start), ZERO) if comparable else None,
-            "stock": stock,
-            "stockDays": stock_days,
-            "abcClass": None,
-            "lastSaleDay": last_sale.isoformat() if last_sale is not None else None,
-        })
+        raw_name = catalog_item.get("name") if catalog_item is not None else latest.name
+        raw_sku = catalog_item.get("sku") if catalog_item is not None else latest.sku
+        products.append(
+            {
+                "productKey": key,
+                "catalogProductId": catalog_item["id"] if catalog_item is not None else None,
+                "name": str(raw_name or ""),
+                "sku": str(raw_sku or ""),
+                "soldUnits": sum((row.sold for row in current), ZERO),
+                "returnedUnits": sum((row.returned for row in current), ZERO),
+                "netRevenue": sum((row.net for row in current), ZERO),
+                "previousSoldUnits": sum((row.sold for row in previous_rows), ZERO) if comparable else None,
+                "stock": stock,
+                "stockDays": stock_days,
+                "abcClass": None,
+                "lastSaleDay": last_sale.isoformat() if last_sale is not None else None,
+            }
+        )
+        has_prev_activity = any(row.sold > 0 or row.returned > 0 or row.net != 0 for row in previous_rows)
+        search_meta[key] = _extract_meta(catalog_item, has_previous_activity=has_prev_activity)
 
-    products.sort(key=lambda row: (-row["netRevenue"], -row["soldUnits"], row["sku"].lower(), row["productKey"]))
-    selected_item = catalog.get(canonical_id(selected))
-    if selected_item is not None and all(row["productKey"] != selected for row in products):
-        products.append({
-            "productKey": selected_item["id"], "catalogProductId": selected_item["id"],
-            "name": selected_item["name"], "sku": selected_item["sku"], "soldUnits": ZERO, "returnedUnits": ZERO,
-            "netRevenue": ZERO, "previousSoldUnits": ZERO if comparable else None, "stock": Decimal(selected_item["stock"]),
-            "stockDays": None, "abcClass": None, "lastSaleDay": None,
-        })
+    # Insert an explicitly selected catalog product with zero sales BEFORE sorting so it
+    # lands in exact revenue/name order instead of trailing negative-net-revenue products.
+    selected_key = _normalize_product_key(selected)
+    selected_canonical = canonical_id(selected_key) or selected_key
+    selected_item = (
+        catalog.get(selected_canonical)
+        or (catalog.get(selected_canonical.casefold()) if selected_canonical else None)
+    )
+    if selected_item is not None:
+        item_key = canonical_id(selected_item.get("id")) or str(selected_item["id"])
+        if all(row["productKey"].casefold() != item_key.casefold() for row in products):
+            products.append(
+                {
+                    "productKey": item_key,
+                    "catalogProductId": selected_item["id"],
+                    "name": str(selected_item.get("name") or ""),
+                    "sku": str(selected_item.get("sku") or ""),
+                    "soldUnits": ZERO,
+                    "returnedUnits": ZERO,
+                    "netRevenue": ZERO,
+                    "previousSoldUnits": ZERO if comparable else None,
+                    "stock": Decimal(selected_item["stock"]),
+                    "stockDays": None,
+                    "abcClass": None,
+                    "lastSaleDay": None,
+                }
+            )
+            search_meta[item_key] = _extract_meta(selected_item, has_previous_activity=False)
+
+    products.sort(key=lambda row: (-row["netRevenue"], -row["soldUnits"], uk_sort_key(row["sku"]), row["productKey"]))
 
     positive_revenue = sum((row["netRevenue"] for row in products if row["netRevenue"] > 0), ZERO)
     cumulative = ZERO
@@ -191,6 +341,8 @@ def rank_products(
         share = cumulative / positive_revenue
         row["abcClass"] = "A" if share < Decimal("0.80") else "B" if share < Decimal("0.95") else "C"
         cumulative += row["netRevenue"]
+    if return_meta:
+        return products, search_meta
     return products
 
 
@@ -213,25 +365,222 @@ def trend(rows: list[Sale], start: date, end: date, first: date | None, through:
         if visible_from > visible_to:
             continue
         bucket = buckets[index]
-        result.append({
-            "from": visible_from.isoformat(), "to": visible_to.isoformat(),
-            "soldUnits": sum((row.sold for row in bucket), ZERO),
-            "returnedUnits": sum((row.returned for row in bucket), ZERO),
-            "netRevenue": sum((row.net for row in bucket), ZERO),
-        })
+        result.append(
+            {
+                "from": visible_from.isoformat(),
+                "to": visible_to.isoformat(),
+                "soldUnits": sum((row.sold for row in bucket), ZERO),
+                "returnedUnits": sum((row.returned for row in bucket), ZERO),
+                "netRevenue": sum((row.net for row in bucket), ZERO),
+            }
+        )
     return result
 
 
-def product_page(rows: list[dict], previous_start: date, product: str | None, search: str | None, page: int) -> dict:
-    search = search.lower() if search is not None else None
+def _row_search_fields(row: dict, meta: dict) -> list[tuple]:
+    return [
+        (row.get("sku"), 3.0, True),
+        (row.get("productKey"), 2.5, True),
+        (row.get("catalogProductId"), 2.5, True),
+        (meta.get("navkoloId"), 2.5, True),
+        (meta.get("code"), 2.5, True),
+        (row.get("name"), 2.2),
+        (meta.get("rawName"), 2.0),
+        (meta.get("brand"), 1.6),
+        (meta.get("variantLabel"), 1.4),
+        (meta.get("variantGroup"), 1.3),
+        (meta.get("category"), 1.3),
+        (meta.get("categoryPath"), 1.2),
+        (meta.get("slug"), 1.1),
+        (row.get("abcClass"), 1.0),
+    ]
+
+
+def _matches_category(meta: dict, category_raw: str | None, expanded_ids: set[str] | None) -> bool:
+    if not category_raw:
+        return True
+    target = category_raw.strip().casefold()
+    if not target:
+        return True
+    cid = str(meta.get("categoryId") or "").strip().casefold()
+    cname = str(meta.get("category") or "").strip().casefold()
+    cpath = str(meta.get("categoryPath") or "").strip().casefold()
+    if expanded_ids and cid and cid in expanded_ids:
+        return True
+    if cid == target or cname == target or cpath == target:
+        return True
+    if cpath:
+        segments = [seg.strip() for seg in cpath.split("/") if seg.strip()]
+        if target in segments:
+            return True
+    return False
+
+
+def _trend_value(row: dict) -> Decimal | None:
+    prev = row.get("previousSoldUnits")
+    if prev is None:
+        return None
+    sold = row["soldUnits"]
+    if prev > 0:
+        return (sold - prev) / prev
+    return sold - prev
+
+
+def _sort_products(rows: list[dict], sort_key: str, scores: dict[str, float]) -> None:
+    if sort_key == "relevance":
+        rows.sort(
+            key=lambda r: (
+                -scores.get(r["productKey"], 0.0),
+                -r["netRevenue"],
+                -r["soldUnits"],
+                uk_sort_key(r.get("sku")),
+                r["productKey"],
+            )
+        )
+    elif sort_key == "net_desc":
+        rows.sort(key=lambda r: (-r["netRevenue"], -r["soldUnits"], uk_sort_key(r.get("sku")), r["productKey"]))
+    elif sort_key == "net_asc":
+        rows.sort(key=lambda r: (r["netRevenue"], r["soldUnits"], uk_sort_key(r.get("sku")), r["productKey"]))
+    elif sort_key == "units_desc":
+        rows.sort(key=lambda r: (-r["soldUnits"], -r["netRevenue"], uk_sort_key(r.get("sku")), r["productKey"]))
+    elif sort_key == "units_asc":
+        rows.sort(key=lambda r: (r["soldUnits"], r["netRevenue"], uk_sort_key(r.get("sku")), r["productKey"]))
+    elif sort_key == "name_asc":
+        rows.sort(key=lambda r: (uk_sort_key(r.get("name")), uk_sort_key(r.get("sku")), r["productKey"]))
+    elif sort_key == "name_desc":
+        rows.sort(key=lambda r: (uk_sort_key(r.get("sku")), r["productKey"]))
+        rows.sort(key=lambda r: uk_sort_key(r.get("name")), reverse=True)
+    elif sort_key == "sku_asc":
+        rows.sort(key=lambda r: (uk_sort_key(r.get("sku")), uk_sort_key(r.get("name")), r["productKey"]))
+    elif sort_key == "sku_desc":
+        rows.sort(key=lambda r: (uk_sort_key(r.get("name")), r["productKey"]))
+        rows.sort(key=lambda r: uk_sort_key(r.get("sku")), reverse=True)
+    elif sort_key == "stock_desc":
+        rows.sort(
+            key=lambda r: (
+                r["stock"] is None,
+                -(r["stock"] or ZERO),
+                -r["netRevenue"],
+                uk_sort_key(r.get("name")),
+                r["productKey"],
+            )
+        )
+    elif sort_key == "stock_asc":
+        rows.sort(
+            key=lambda r: (
+                r["stock"] is None,
+                r["stock"] or ZERO,
+                -r["netRevenue"],
+                uk_sort_key(r.get("name")),
+                r["productKey"],
+            )
+        )
+    elif sort_key == "cover_asc":
+        rows.sort(
+            key=lambda r: (
+                r["stockDays"] is None,
+                r["stockDays"] or ZERO,
+                -r["netRevenue"],
+                uk_sort_key(r.get("name")),
+                r["productKey"],
+            )
+        )
+    elif sort_key == "cover_desc":
+        rows.sort(
+            key=lambda r: (
+                r["stockDays"] is None,
+                -(r["stockDays"] or ZERO),
+                -r["netRevenue"],
+                uk_sort_key(r.get("name")),
+                r["productKey"],
+            )
+        )
+    elif sort_key == "trend_desc":
+        rows.sort(
+            key=lambda r: (
+                _trend_value(r) is None,
+                -(_trend_value(r) or ZERO),
+                -r["netRevenue"],
+                uk_sort_key(r.get("name")),
+                r["productKey"],
+            )
+        )
+
+
+def product_page(
+    rows: list[dict],
+    previous_start: date,
+    product: str | None,
+    search: str | None,
+    page: int,
+    *,
+    sort: str | None = None,
+    page_size: int | None = None,
+    category: str | None = None,
+    meta: dict[str, dict] | None = None,
+    catalog_items: list[dict] | None = None,
+) -> dict:
+    meta = meta or {}
+    normalized_product = _normalize_product_key(product)
+    pq = prepare_query(search, max_len=120)
     previous_floor = previous_start.isoformat()
-    filtered = [row for row in rows
-        if (row["soldUnits"] > 0 or row["returnedUnits"] > 0 or (row["previousSoldUnits"] or ZERO) > 0
-            or (row["lastSaleDay"] is not None and row["lastSaleDay"] >= previous_floor) or row["productKey"] == product)
-        and (search is None or search in row["sku"].lower() or search in row["name"].lower())]
-    page = min(page, max(1, (len(filtered) + PAGE_SIZE - 1) // PAGE_SIZE))
-    offset = (page - 1) * PAGE_SIZE
-    return {"items": filtered[offset:offset + PAGE_SIZE], "page": page, "pageSize": PAGE_SIZE, "total": len(filtered)}
+
+    expanded_category_ids: set[str] | None = None
+    if category and category.strip() and catalog_items:
+        cat_rows = [
+            {
+                "id": item.get("categoryId") or item.get("category_id"),
+                "name": item.get("category") or item.get("categoryName") or item.get("category_name"),
+                "parent_id": item.get("parentCategoryId") or item.get("category_parent_id"),
+            }
+            for item in catalog_items
+            if item.get("categoryId") or item.get("category_id")
+        ]
+        if cat_rows:
+            names, descendants, paths = build_category_tree(cat_rows)
+            expanded_category_ids = expand_category_filter(category, names, descendants, paths)
+
+    filtered: list[dict] = []
+    scores: dict[str, float] = {}
+    for row in rows:
+        row_meta = meta.get(row["productKey"], {})
+        is_selected = normalized_product is not None and row["productKey"].casefold() == normalized_product.casefold()
+        active_in_window = (
+            row["soldUnits"] > 0
+            or row["returnedUnits"] > 0
+            or (row["previousSoldUnits"] or ZERO) > 0
+            or bool(row_meta.get("hasPreviousActivity"))
+            or (row["lastSaleDay"] is not None and row["lastSaleDay"] >= previous_floor)
+            or is_selected
+        )
+        if not active_in_window:
+            continue
+        if category and category.strip() and not _matches_category(row_meta, category, expanded_category_ids):
+            continue
+        if pq is not None:
+            score = score_record(pq, _row_search_fields(row, row_meta))
+            if score <= 0.0:
+                continue
+            scores[row["productKey"]] = score
+        filtered.append(row)
+
+    effective_sort = (sort or "").strip().lower() or ("relevance" if pq is not None else "net_desc")
+    if effective_sort not in ALLOWED_SORTS:
+        raise ValueError("Invalid report sort")
+    _sort_products(filtered, effective_sort, scores)
+
+    effective_size = PAGE_SIZE if page_size is None else max(1, min(MAX_PAGE_SIZE, int(page_size)))
+    total_pages = max(1, (len(filtered) + effective_size - 1) // effective_size)
+    safe_page = max(1, int(page or 1))
+    safe_page = min(safe_page, total_pages)
+    offset = (safe_page - 1) * effective_size
+    return {
+        "items": filtered[offset : offset + effective_size],
+        "page": safe_page,
+        "pageSize": effective_size,
+        "total": len(filtered),
+        "totalPages": total_pages,
+    }
 
 
 def optional_date(value: str | None) -> date | None:
@@ -239,10 +588,13 @@ def optional_date(value: str | None) -> date | None:
 
 
 def canonical_id(value: str | None) -> str | None:
-    if value is None or len(value) != 36:
+    if value is None or not isinstance(value, str):
+        return None
+    trimmed = value.strip()
+    if len(trimmed) != 36:
         return None
     try:
-        canonical = str(UUID(value))
+        canonical = str(UUID(trimmed))
     except ValueError:
         return None
-    return canonical if canonical == value.lower() else None
+    return canonical if canonical == trimmed.lower() else None

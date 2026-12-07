@@ -83,7 +83,7 @@ internal static class OrganizationRequisites
                     ORDER BY a.opening_day, a.id LIMIT 1) AS default_iban
             FROM accounting.references r
             WHERE r.kind = 'organization'
-            ORDER BY r.title
+            ORDER BY r.title, r.id
             """).ToListAsync(ct);
 
         var map = await ReadMapAsync(db, ct);

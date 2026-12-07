@@ -7,6 +7,7 @@ import { withCsrf } from '@/shared/api/csrf'
 import { problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
+import { smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { notifySuccess } from '@/shared/ui/notify'
 import { TableChip } from '@/shared/ui/TableChip'
 import {
@@ -347,7 +348,7 @@ function RecordManualPaymentModal({
               onChange={(e) => setDay(e.currentTarget.value)}
             />
           </Group>
-          <Select required searchable label="Одержувач коштів" placeholder="Оберіть ФОП або організацію"
+          <Select required searchable filter={smartOptionsFilter} label="Одержувач коштів" placeholder="Оберіть ФОП або організацію"
             data={organizations} value={orgId} onChange={(value) => { setOrgId(value); setAccountId(null) }} />
           <Select
             label="Спосіб зарахування"
@@ -368,6 +369,7 @@ function RecordManualPaymentModal({
             disabled={!orgId}
             required
             searchable
+            filter={smartOptionsFilter}
             value={selectedAccount?.id ?? null}
             onChange={setAccountId}
             data={matchingAccounts.map((a) => ({

@@ -1,3 +1,4 @@
+using System.Data;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -8,6 +9,7 @@ using PoliValko.Infrastructure.Audit;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Security;
 using PoliValko.Infrastructure.Security.Permissions;
+using PoliValko.Infrastructure.Text.Search;
 using PoliValko.Infrastructure.Web;
 using PoliValko.Navkolo.Features.SalesArchive;
 
@@ -40,30 +42,136 @@ internal static class DnTradeWorkFormsEndpoints
         route.RequirePermission(PermissionKeys.DnTradeArchiveImport).RequirePermission(PermissionKeys.DnTradeArchiveOriginal);
 
     private static async Task<IResult> List(PoliValkoDbContext db, string? section, string? status, Guid? sourceRecordId,
-        string? q, int page = 1, int pageSize = 25, CancellationToken ct = default)
+        string? q, string? type = null, DateOnly? from = null, DateOnly? to = null, string? sort = null,
+        int page = 1, int pageSize = 25, CancellationToken ct = default)
     {
+        section = string.IsNullOrWhiteSpace(section) ? null : section.Trim();
+        status = string.IsNullOrWhiteSpace(status) ? null : status.Trim();
+        type = string.IsNullOrWhiteSpace(type) ? null : type.Trim();
+        sort = string.IsNullOrWhiteSpace(sort) ? "updated_desc" : sort.Trim().ToLowerInvariant();
+
         if (section is not null && !DnTradeWorkFormValidation.IsSection(section)) return Invalid("section", "Невідомий розділ форми.");
         if (status is not null && !DnTradeWorkFormValidation.IsStatus(status)) return Invalid("status", "Невідомий стан форми.");
         if (sourceRecordId == Guid.Empty) return Invalid("sourceRecordId", "Некоректний запис архіву.");
+        if (from > to) return Invalid("to", "Кінцева дата має бути не раніше початкової.");
         if (pageSize is < 1 or > 100 || page < 1 || page - 1 > int.MaxValue / pageSize)
             return Invalid("page", "Некоректна сторінка або кількість записів на сторінці.");
         if (q is { Length: > 128 } || q?.Any(char.IsControl) == true) return Invalid("q", "Некоректний пошуковий запит.");
+        if (sort is not ("updated_desc" or "updated_asc" or "date_desc" or "date_asc" or "title_asc" or "title_desc"))
+            return Invalid("sort", "Допустимі значення: updated_desc, updated_asc, date_desc, date_asc, title_asc, title_desc.");
 
-        var forms = db.Set<DnTradeWorkForm>().AsNoTracking();
-        if (section is not null) forms = forms.Where(x => x.Section == section);
-        if (status is not null) forms = forms.Where(x => x.Status == status);
-        if (sourceRecordId is not null) forms = forms.Where(x => x.SourceRecordId == sourceRecordId);
-        if (!string.IsNullOrWhiteSpace(q))
+        List<DnTradeWorkFormItemDto> items;
+        int total;
+
+        if (string.IsNullOrWhiteSpace(q))
         {
-            var pattern = "%" + q.Trim().Replace("\\", "\\\\", StringComparison.Ordinal)
-                .Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal) + "%";
-            forms = forms.Where(x => EF.Functions.ILike(x.Title, pattern, "\\"));
+            var forms = db.Set<DnTradeWorkForm>().AsNoTracking();
+            if (section is not null) forms = forms.Where(x => x.Section == section);
+            if (status is not null) forms = forms.Where(x => x.Status == status);
+            if (type is not null) forms = forms.Where(x => x.Type == type);
+            if (sourceRecordId is not null) forms = forms.Where(x => x.SourceRecordId == sourceRecordId);
+            if (from is not null) forms = forms.Where(x => x.DocumentDate >= from);
+            if (to is not null) forms = forms.Where(x => x.DocumentDate <= to);
+
+            var ordered = sort switch
+            {
+                "updated_asc" => forms.OrderBy(x => x.UpdatedAt).ThenBy(x => x.Id),
+                "date_desc" => forms.OrderByDescending(x => x.DocumentDate.HasValue).ThenByDescending(x => x.DocumentDate).ThenByDescending(x => x.UpdatedAt).ThenBy(x => x.Id),
+                "date_asc" => forms.OrderByDescending(x => x.DocumentDate.HasValue).ThenBy(x => x.DocumentDate).ThenByDescending(x => x.UpdatedAt).ThenBy(x => x.Id),
+                "title_asc" => forms.OrderBy(x => x.Title.ToLower()).ThenBy(x => x.Id),
+                "title_desc" => forms.OrderByDescending(x => x.Title.ToLower()).ThenByDescending(x => x.Id),
+                _ => forms.OrderByDescending(x => x.UpdatedAt).ThenBy(x => x.Id),
+            };
+
+            await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+            total = await forms.CountAsync(ct);
+            items = await ordered.Skip((page - 1) * pageSize).Take(pageSize)
+                .Select(x => new DnTradeWorkFormItemDto(x.Id, x.Version, x.Section, x.Type, x.Status,
+                    x.Title, x.DocumentDate, x.SourceRecordId, x.CreatedAt, x.UpdatedAt)).ToListAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+        else
+        {
+            var trimmed = q.Trim();
+            var rawLower = trimmed.ToLowerInvariant();
+            var terms = SqlSearch.Build(trimmed, new SearchQueryOptions(MaxTokens: 6, EnableSynonyms: false, EnableBarcodeParsing: false, AllowSingleLetterFallback: true));
+            var requiredStems = terms.RequiredStems;
+            var altStems = terms.AltStems;
+            var translitStems = terms.TranslitStems;
+            var homoglyphStems = terms.HomoglyphStems;
+            var hasRequiredStems = requiredStems.Length > 0;
+            var normFrom = SqlSearch.NormalizeFrom;
+            var normTo = SqlSearch.NormalizeTo;
+            var homoFrom = SqlSearch.HomoglyphFrom;
+            var homoTo = SqlSearch.HomoglyphTo;
+
+            var sqlForms = db.Database.SqlQuery<DnTradeWorkFormItemDto>($"""
+                WITH base AS (
+                    SELECT
+                        w.id,
+                        w.version,
+                        w.section,
+                        w.type,
+                        w.status,
+                        w.title,
+                        w.document_date,
+                        w.source_record_id,
+                        w.created_at,
+                        w.updated_at,
+                        lower(concat_ws(' ',
+                            w.title,
+                            w.type,
+                            w.section,
+                            w.status,
+                            coalesce(w.data::text, '')
+                        )) AS raw_hay
+                    FROM integration.dntrade_work_forms w
+                    WHERE ({section}::text IS NULL OR w.section = {section}::text)
+                      AND ({status}::text IS NULL OR w.status = {status}::text)
+                      AND ({type}::text IS NULL OR w.type = {type}::text)
+                      AND ({sourceRecordId}::uuid IS NULL OR w.source_record_id = {sourceRecordId}::uuid)
+                      AND ({from}::date IS NULL OR w.document_date >= {from}::date)
+                      AND ({to}::date IS NULL OR w.document_date <= {to}::date)
+                )
+                SELECT b.id, b.version, b.section, b.type, b.status, b.title, b.document_date, b.source_record_id, b.created_at, b.updated_at
+                FROM base b
+                WHERE (
+                    strpos(b.raw_hay, {rawLower}) > 0
+                    OR ({hasRequiredStems} AND NOT EXISTS (
+                        SELECT 1 FROM unnest({requiredStems}) AS tok
+                        WHERE strpos(translate(b.raw_hay, {normFrom}, {normTo}), tok) = 0
+                    ))
+                    OR (cardinality({altStems}) > 0 AND NOT EXISTS (
+                        SELECT 1 FROM unnest({altStems}) AS tok
+                        WHERE strpos(translate(b.raw_hay, {normFrom}, {normTo}), tok) = 0
+                    ))
+                    OR (cardinality({translitStems}) > 0 AND NOT EXISTS (
+                        SELECT 1 FROM unnest({translitStems}) AS tok
+                        WHERE strpos(translate(b.raw_hay, {normFrom}, {normTo}), tok) = 0
+                    ))
+                    OR (cardinality({homoglyphStems}) > 0 AND NOT EXISTS (
+                        SELECT 1 FROM unnest({homoglyphStems}) AS tok
+                        WHERE strpos(translate(translate(b.raw_hay, {normFrom}, {normTo}), {homoFrom}, {homoTo}), tok) = 0
+                    ))
+                )
+                """);
+
+            var orderedSql = sort switch
+            {
+                "updated_asc" => sqlForms.OrderBy(x => x.UpdatedAt).ThenBy(x => x.Id),
+                "date_desc" => sqlForms.OrderByDescending(x => x.DocumentDate.HasValue).ThenByDescending(x => x.DocumentDate).ThenByDescending(x => x.UpdatedAt).ThenBy(x => x.Id),
+                "date_asc" => sqlForms.OrderByDescending(x => x.DocumentDate.HasValue).ThenBy(x => x.DocumentDate).ThenByDescending(x => x.UpdatedAt).ThenBy(x => x.Id),
+                "title_asc" => sqlForms.OrderBy(x => x.Title.ToLower()).ThenBy(x => x.Id),
+                "title_desc" => sqlForms.OrderByDescending(x => x.Title.ToLower()).ThenByDescending(x => x.Id),
+                _ => sqlForms.OrderByDescending(x => x.UpdatedAt).ThenBy(x => x.Id),
+            };
+
+            await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+            total = await sqlForms.CountAsync(ct);
+            items = await orderedSql.Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);
+            await tx.CommitAsync(ct);
         }
 
-        var total = await forms.CountAsync(ct);
-        var items = await forms.OrderByDescending(x => x.UpdatedAt).ThenBy(x => x.Id).Skip((page - 1) * pageSize).Take(pageSize)
-            .Select(x => new DnTradeWorkFormItemDto(x.Id, x.Version, x.Section, x.Type, x.Status,
-                x.Title, x.DocumentDate, x.SourceRecordId, x.CreatedAt, x.UpdatedAt)).ToListAsync(ct);
         return TypedResults.Ok(new DnTradeWorkFormPageDto(items, page, pageSize, total));
     }
 

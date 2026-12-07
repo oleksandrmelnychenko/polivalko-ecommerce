@@ -1,14 +1,17 @@
 import { DocTable } from './DocumentTable'
 import { FilterBar } from '@/shared/ui/FilterBar'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
-import { Alert, Button, Group, Menu, Select, Stack, Switch, Table, Text, TextInput } from '@mantine/core'
+import { Alert, Button, CloseButton, Group, Menu, Select, Stack, Switch, Table, Text, TextInput } from '@mantine/core'
 import { StockOperationRegister } from './StockOperations'
 import { IconArrowDownLeft, IconArrowsSort, IconBuilding, IconBuildingWarehouse, IconChecklist, IconChevronDown, IconDots, IconFiles, IconFilterOff, IconWallet, IconHistory, IconLink, IconLinkOff, IconPackage, IconPlus, IconSearch, IconListCheck, IconSettings, IconTruckDelivery } from '@tabler/icons-react'
 import type { components } from '@polivalko/shared/api/schema'
-import { Fragment, useMemo, useState } from 'react'
+import { ukCompare } from '@polivalko/shared/lib/searchEngine'
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
+import { smartOptionsFilter } from '@/shared/lib/smartSelect'
+import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { MetricLabel, MetricTrack } from '@/shared/ui/MetricCard'
 import { PageState } from '@/shared/ui/PageState'
@@ -39,22 +42,59 @@ const queues = [
   { id: 'settled', icon: IconChecklist, title: 'Закриті', empty: 'Повністю оплачених накладних ще немає' },
 ] as const
 
+const workplaceSortOptions = [
+  { value: 'day_desc', label: 'Дата: новіші спочатку' },
+  { value: 'day_asc', label: 'Дата: старіші спочатку' },
+  { value: 'number_asc', label: 'Номер (А → Я)' },
+  { value: 'number_desc', label: 'Номер (Я → А)' },
+  { value: 'partner_asc', label: 'Контрагент (А → Я)' },
+  { value: 'partner_desc', label: 'Контрагент (Я → А)' },
+  { value: 'total_desc', label: 'Сума: більші спочатку' },
+  { value: 'total_asc', label: 'Сума: менші спочатку' },
+]
+const validWorkplaceSorts = new Set(workplaceSortOptions.map((o) => o.value))
+
 export function Workplace() {
   const [params, setParams] = useSearchParams()
   const queue = queues.find((q) => q.id === params.get('queue')) ?? queues[0]
   const page = Math.max(1, Number(params.get('page')) || 1)
   const counts = useRegister<S['WorkCounts']>('work')
   const search = params.get('q') ?? ''
+  const rawSort = params.get('sort') ?? ''
+  const sortValue = validWorkplaceSorts.has(rawSort) ? rawSort : 'day_desc'
   const filter = new URLSearchParams({ queue: queue.id, page: String(page) })
   if (search) filter.set('q', search)
+  if (sortValue !== 'day_desc') filter.set('sort', sortValue)
   const docs = useRegister<Page<Doc>>('documents?' + filter)
   const totalCount = queues.reduce((sum, q) => sum + (counts.data?.[q.id] ?? 0), 0)
-  function updateList(nextQueue: typeof queue.id, nextSearch = search, nextPage = 1) {
-    const next = new URLSearchParams({ queue: nextQueue })
-    if (nextSearch) next.set('q', nextSearch)
-    if (nextPage > 1) next.set('page', String(nextPage))
-    setParams(next, { replace: nextQueue === queue.id && nextPage === page })
-  }
+  const updateList = useCallback(
+    (nextQueue: (typeof queues)[number]['id'], nextSearch = search, nextPage = 1, nextSort = sortValue) => {
+      const next = new URLSearchParams({ queue: nextQueue })
+      if (nextSearch.trim()) next.set('q', nextSearch.trim())
+      if (nextSort && nextSort !== 'day_desc') next.set('sort', nextSort)
+      if (nextPage > 1) next.set('page', String(nextPage))
+      setParams(next, { replace: true })
+    },
+    [search, setParams, sortValue],
+  )
+  const commitSearch = useCallback(
+    (nextQuery: string) => {
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev)
+          next.set('queue', queue.id)
+          next.delete('page')
+          if (nextQuery.trim()) next.set('q', nextQuery.trim())
+          else next.delete('q')
+          return next
+        },
+        { replace: true },
+      )
+    },
+    [queue.id, setParams],
+  )
+  const searchInput = useDebouncedSearch(search, commitSearch, 300)
+  const hasFilters = Boolean(searchInput.text.trim() || search || sortValue !== 'day_desc')
   return (
     <Stack gap="sm" className="ledger-workspace doc-register work-page">
       <PageHeader title="Черга оплат" />
@@ -65,7 +105,10 @@ export function Workplace() {
             key={q.id}
             className={q.id === queue.id ? 'metric-tile is-active' : 'metric-tile'}
             aria-pressed={q.id === queue.id}
-            onClick={() => updateList(q.id)}
+            onClick={() => {
+              searchInput.flush()
+              updateList(q.id, searchInput.text, 1, sortValue)
+            }}
           >
             <MetricLabel icon={q.icon}>{q.title}</MetricLabel>
             <strong>{counts.data?.[q.id]?.toLocaleString('uk-UA') ?? '—'}</strong>
@@ -77,23 +120,67 @@ export function Workplace() {
         <header className="ledger-card-head">
           <h2><MetricLabel icon={IconFiles}>{queue.title}</MetricLabel></h2>
         </header>
-        <FilterBar label="Пошук у черзі" search={<TextInput
-          type="search"
-          className="app-filter-wide" aria-label="Пошук документів" placeholder="Номер, контрагент, організація"
-          leftSection={<IconSearch size={16} />} maxLength={160} value={search}
-          onChange={event => updateList(queue.id, event.currentTarget.value)} />}
+        <FilterBar
+          label="Пошук у черзі"
+          search={
+            <>
+              <TextInput
+                className="app-filter-wide"
+                aria-label="Пошук документів"
+                placeholder="Номер, контрагент, організація"
+                leftSection={<IconSearch size={16} />}
+                rightSection={
+                  searchInput.text ? (
+                    <CloseButton size="sm" aria-label="Очистити пошук" onClick={searchInput.clear} />
+                  ) : undefined
+                }
+                maxLength={160}
+                value={searchInput.text}
+                onChange={(event) => searchInput.changeText(event.currentTarget.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') searchInput.flush()
+                }}
+              />
+              <Select
+                aria-label="Сортування"
+                w={215}
+                leftSection={<IconArrowsSort size={15} />}
+                allowDeselect={false}
+                data={workplaceSortOptions}
+                value={sortValue}
+                onChange={(v) => {
+                  searchInput.flush()
+                  updateList(queue.id, searchInput.text, 1, v || 'day_desc')
+                }}
+              />
+            </>
+          }
           actions={
             <>
-              {search && (
-                <Button variant="subtle" size="xs" leftSection={<IconFilterOff size={15} />} onClick={() => updateList(queue.id, '')}>
+              {hasFilters && (
+                <Button
+                  variant="subtle"
+                  size="xs"
+                  leftSection={<IconFilterOff size={15} />}
+                  onClick={() => {
+                    searchInput.clear()
+                    updateList(queue.id, '', 1, 'day_desc')
+                  }}
+                >
                   Скинути
                 </Button>
               )}
-              <Paginator page={page} pageSize={50} totalPages={docs.data && Math.ceil(docs.data.total / 50)}
-                isLoading={docs.isFetching} onPageChange={p => updateList(queue.id, search, p)}
-                onRefresh={() => { docs.reload(); counts.reload() }} />
+              <Paginator
+                page={page}
+                pageSize={50}
+                totalPages={docs.data && Math.ceil(docs.data.total / 50)}
+                isLoading={docs.isFetching}
+                onPageChange={(p) => updateList(queue.id, search, p, sortValue)}
+                onRefresh={() => { docs.reload(); counts.reload() }}
+              />
             </>
-          } />
+          }
+        />
         {counts.status === 'error' && (
           <Button variant="subtle" onClick={counts.reload}>
             Оновити лічильники
@@ -113,7 +200,7 @@ export function Workplace() {
             <PageState
               kind="empty"
               title={search ? 'Документів за цим запитом немає' : queue.empty}
-              action={search ? <Button variant="default" onClick={() => updateList(queue.id, '')}>Очистити пошук</Button> : undefined}
+              action={search ? <Button variant="default" onClick={searchInput.clear}>Очистити пошук</Button> : undefined}
             />
           )
         ) : (
@@ -132,14 +219,27 @@ export function InventoryPage() {
 
 type WarehouseSupplierOption = { id: string | null; title: string; productCount: number }
 
-const warehouseSortOptions = [
-  { value: 'name_asc', label: 'Назва (А → Я)' },
-  { value: 'name_desc', label: 'Назва (Я → А)' },
+const warehouseBaseSortOptions = [
+  { value: 'product_asc', label: 'Назва (А → Я)' },
+  { value: 'product_desc', label: 'Назва (Я → А)' },
   { value: 'qty_desc', label: 'Залишок: більше → менше' },
   { value: 'qty_asc', label: 'Залишок: менше → більше' },
   { value: 'sku_asc', label: 'Артикул (А → Я)' },
+  { value: 'sku_desc', label: 'Артикул (Я → А)' },
   { value: 'supplier_asc', label: 'Постачальник (А → Я)' },
+  { value: 'supplier_desc', label: 'Постачальник (Я → А)' },
 ]
+const validWarehouseSorts = new Set([...warehouseBaseSortOptions.map((o) => o.value), 'relevance'])
+
+function normalizeWarehouseSort(raw: string | null, hasQuery: boolean): string {
+  if (raw === 'name_asc') return 'product_asc'
+  if (raw === 'name_desc') return 'product_desc'
+  if (raw && validWarehouseSorts.has(raw)) {
+    if (raw === 'relevance' && !hasQuery) return 'product_asc'
+    return raw
+  }
+  return hasQuery ? 'relevance' : 'product_asc'
+}
 
 export function WarehouseBalances() {
   const [params, setParams] = useSearchParams()
@@ -163,14 +263,76 @@ export function WarehouseBalances() {
     'warehouse/suppliers' + (storeParam ? '?' + new URLSearchParams({ store: storeParam }) : ''),
   )
   const defaultWarehouse = useRegister<DefaultWarehouseSetting | null>('warehouse/default-shop-source')
-  const result = useRegister<Page<WarehouseRow>>('warehouse?' + params)
-  const page = Math.max(1, Number(params.get('page')) || 1)
+  const qParam = params.get('q') ?? ''
+  const hasQuery = Boolean(qParam.trim())
   const groupBySupplier = params.get('groupBy') === 'supplier'
-  const sortValue = params.get('sort') || 'name_asc'
+  const sortValue = normalizeWarehouseSort(params.get('sort'), hasQuery)
   const supplierParam = params.get('supplier')
   const stockParam = params.get('stock')
-  const hasFilteringParams = Boolean(params.get('q') || storeParam || supplierParam || stockParam)
-  const hasAnyFilter = Boolean(hasFilteringParams || params.get('sort') || groupBySupplier)
+
+  const apiParams = useMemo(() => {
+    const next = new URLSearchParams(params)
+    const rawSort = params.get('sort')
+    if (rawSort) {
+      const normalized = normalizeWarehouseSort(rawSort, hasQuery)
+      if (normalized === 'product_asc' && !hasQuery) next.delete('sort')
+      else next.set('sort', normalized)
+    }
+    return next
+  }, [hasQuery, params])
+
+  const result = useRegister<Page<WarehouseRow>>('warehouse?' + apiParams)
+  const page = Math.max(1, Number(params.get('page')) || 1)
+
+  const commitSearch = useCallback(
+    (nextQuery: string) => {
+      const trimmed = nextQuery.trim()
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev)
+          next.delete('page')
+          if (trimmed) next.set('q', trimmed)
+          else {
+            next.delete('q')
+            if (next.get('sort') === 'relevance') next.delete('sort')
+          }
+          return next
+        },
+        { replace: true },
+      )
+    },
+    [setParams],
+  )
+  const searchInput = useDebouncedSearch(qParam, commitSearch, 300)
+
+  // Clear stale supplier filter if switching store leaves a supplier not present in that store
+  useEffect(() => {
+    if (!supplierParam || suppliers.status !== 'ready' || !suppliers.data) return
+    const exists = suppliers.data.some((s) => (s.id ?? 'none') === supplierParam)
+    if (!exists) {
+      setParams(
+        (prev) => {
+          if (prev.get('supplier') !== supplierParam) return prev
+          const next = new URLSearchParams(prev)
+          next.delete('supplier')
+          next.delete('page')
+          return next
+        },
+        { replace: true },
+      )
+    }
+  }, [setParams, supplierParam, suppliers.data, suppliers.status])
+
+  const warehouseSortOptions = useMemo(
+    () =>
+      hasQuery || sortValue === 'relevance'
+        ? [{ value: 'relevance', label: 'За релевантністю' }, ...warehouseBaseSortOptions]
+        : warehouseBaseSortOptions,
+    [hasQuery, sortValue],
+  )
+
+  const hasFilteringParams = Boolean(qParam || storeParam || supplierParam || stockParam)
+  const hasAnyFilter = Boolean(searchInput.text.trim() || hasFilteringParams || params.get('sort') || groupBySupplier)
   const isEmpty = result.data?.total === 0 && !hasFilteringParams
   const showStoreFilter = (refs.data?.stores.length ?? 0) > 1 || Boolean(storeParam)
   const hasSetupMenuItems = canInitFromCatalog || canImport || canEdit
@@ -204,11 +366,20 @@ export function WarehouseBalances() {
     return groups
   }, [result.data?.items, groupBySupplier])
   function filter(key: string, value: string | null) {
-    const next = new URLSearchParams(params)
-    next.delete('page')
-    if (value) next.set(key, value)
-    else next.delete(key)
-    setParams(next, { replace: true })
+    if (key !== 'page') searchInput.flush()
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        if (key !== 'page') next.delete('page')
+        if (value) next.set(key, value)
+        else next.delete(key)
+        if (key === 'store' && prev.get('store') !== value) {
+          next.delete('supplier')
+        }
+        return next
+      },
+      { replace: true },
+    )
   }
   function renderWarehouseRow(r: WarehouseRow, showSupplierSub: boolean) {
     return (
@@ -334,12 +505,19 @@ export function WarehouseBalances() {
               <TextInput
                 className="app-filter-wide"
                 leftSection={<IconSearch size={16} />}
-                type="search"
+                rightSection={
+                  searchInput.text ? (
+                    <CloseButton size="sm" aria-label="Очистити пошук" onClick={searchInput.clear} />
+                  ) : undefined
+                }
                 aria-label="Пошук товару"
                 placeholder="Назва, артикул або постачальник"
                 maxLength={160}
-                value={params.get('q') ?? ''}
-                onChange={(e) => filter('q', e.currentTarget.value)}
+                value={searchInput.text}
+                onChange={(e) => searchInput.changeText(e.currentTarget.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') searchInput.flush()
+                }}
               />
               <Select
                 aria-label="Сортування"
@@ -348,14 +526,25 @@ export function WarehouseBalances() {
                 allowDeselect={false}
                 data={warehouseSortOptions}
                 value={sortValue}
-                onChange={(v) => filter('sort', !v || v === 'name_asc' ? null : v)}
+                onChange={(v) => {
+                  const defaultSort = hasQuery ? 'relevance' : 'product_asc'
+                  filter('sort', !v || v === defaultSort ? null : v)
+                }}
               />
             </>
           }
           actions={
             <>
               {hasAnyFilter && (
-                <Button variant="subtle" size="xs" leftSection={<IconFilterOff size={15} />} onClick={() => setParams(new URLSearchParams(), { replace: true })}>
+                <Button
+                  variant="subtle"
+                  size="xs"
+                  leftSection={<IconFilterOff size={15} />}
+                  onClick={() => {
+                    searchInput.clear()
+                    setParams(new URLSearchParams(), { replace: true })
+                  }}
+                >
                   Скинути
                 </Button>
               )}
@@ -364,7 +553,7 @@ export function WarehouseBalances() {
                 pageSize={50}
                 totalPages={result.data && Math.ceil(result.data.total / 50)}
                 isLoading={result.isFetching}
-                onPageChange={(p) => filter('page', String(p))}
+                onPageChange={(p) => filter('page', p > 1 ? String(p) : null)}
                 onRefresh={() => {
                   result.reload()
                   suppliers.reload()
@@ -378,6 +567,7 @@ export function WarehouseBalances() {
             placeholder="Усі постачальники"
             clearable
             searchable
+            filter={smartOptionsFilter}
             w={260}
             data={supplierOptions}
             value={supplierParam}
@@ -401,8 +591,9 @@ export function WarehouseBalances() {
               placeholder="Усі склади"
               clearable
               searchable
+              filter={smartOptionsFilter}
               w={210}
-              data={[...(refs.data?.stores ?? [])].sort((a, b) => a.title.localeCompare(b.title, 'uk')).map((s) => ({ value: s.id, label: s.title }))}
+              data={[...(refs.data?.stores ?? [])].sort((a, b) => ukCompare(a.title, b.title)).map((s) => ({ value: s.id, label: s.title }))}
               value={storeParam}
               onChange={(v) => filter('store', v)}
             />
@@ -444,7 +635,14 @@ export function WarehouseBalances() {
             title={hasFilteringParams ? 'За цими умовами позицій немає' : 'Проведених складських залишків поки немає'}
             action={
               hasFilteringParams ? (
-                <Button variant="default" leftSection={<IconFilterOff size={15} />} onClick={() => setParams(new URLSearchParams(), { replace: true })}>
+                <Button
+                  variant="default"
+                  leftSection={<IconFilterOff size={15} />}
+                  onClick={() => {
+                    searchInput.clear()
+                    setParams(new URLSearchParams(), { replace: true })
+                  }}
+                >
                   Скинути фільтри
                 </Button>
               ) : canInitFromCatalog ? (

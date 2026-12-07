@@ -5,6 +5,7 @@ import { useSearchParams } from 'react-router-dom'
 import { problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { DataTable } from '@/shared/ui/data-table/DataTable'
+import type { DataTableSortingState } from '@/shared/ui/data-table/types'
 import { ListPage, ListPageBody } from '@/shared/ui/ListPage'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
@@ -12,7 +13,7 @@ import { getRefunds, type RefundRow } from '../api/returnsApi'
 import { ReturnDetailPane } from '../components/ReturnDetailPane'
 import { ReturnsFilters } from '../components/ReturnsFilters'
 import { returnsColumns } from '../components/returnsColumns'
-import { hasActiveFilters, toRefundsQuery, useReturnsState } from '../lib/returnsState'
+import { hasActiveFilters, sortingToSort, sortToSorting, toRefundsQuery, useReturnsState } from '../lib/returnsState'
 import '@/shared/sales/sales-list.css'
 import './returns.css'
 
@@ -22,10 +23,12 @@ const countFormat = new Intl.NumberFormat('uk-UA')
 export function ReturnsPage() {
   const { state, update, reset } = useReturnsState()
   const query = useMemo(() => toRefundsQuery(state), [state])
-  const refunds = useApiQuery(`refunds:${JSON.stringify(query)}`, () => getRefunds(query), { keepPrevious: true })
+  const refunds = useApiQuery(`refunds:${JSON.stringify(query)}`, (signal) => getRefunds(query, signal), { keepPrevious: true })
   const filtered = hasActiveFilters(state)
   const [params, setParams] = useSearchParams()
   const pickedId = params.get('id')
+  const sorting = useMemo(() => sortToSorting(state.sort), [state.sort])
+  const onSortingChange = useCallback((next: DataTableSortingState) => update({ sort: sortingToSort(next) }), [update])
 
   const page = refunds.data
   const failed = refunds.status === 'error' || refunds.status === 'forbidden'
@@ -100,6 +103,9 @@ export function ReturnsPage() {
           isFetching={refunds.isFetching}
           minWidth={compact ? 250 : 650}
           height="100%"
+          manualSorting
+          sorting={sorting}
+          onSortingChange={onSortingChange}
           onRowClick={select}
           emptyText={emptyText}
         />

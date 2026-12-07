@@ -3,8 +3,10 @@ import {
   Alert,
   Badge,
   Button,
+  CloseButton,
   FileInput,
   Group,
+  Loader,
   Modal,
   NumberInput,
   Select,
@@ -16,10 +18,12 @@ import {
   TextInput,
 } from '@mantine/core'
 import {
+  IconArrowsSort,
   IconBuildingStore,
   IconCheck,
   IconClockExclamation,
   IconFileSpreadsheet,
+  IconFilterOff,
   IconPackage,
   IconPencil,
   IconPlus,
@@ -28,14 +32,17 @@ import {
   IconTrash,
   IconUpload,
 } from '@tabler/icons-react'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { problemMessage } from '@/shared/api/problem'
+import { serverPassthroughFilter } from '@/shared/lib/smartSelect'
+import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { notifyError, notifySuccess } from '@/shared/ui/notify'
 import { PageState } from '@/shared/ui/PageState'
+import { compareDirectional, useAccountingAsyncSelect } from './lib/accountingSearch'
 import { money, read, remove, save, uploadForm, useRegister } from './api'
 
 export type SupplierOfferRow = {
@@ -139,6 +146,18 @@ function marginLabel(purchase: number, retail: number | null): string | null {
   return `${pct >= 0 ? '+' : ''}${pct}%`
 }
 
+const offerSortOptions = [
+  { value: 'default', label: 'За замовчуванням (активні)' },
+  { value: 'name_asc', label: 'Товар (А → Я)' },
+  { value: 'name_desc', label: 'Товар (Я → А)' },
+  { value: 'sku_asc', label: 'Артикул (А → Я)' },
+  { value: 'price_asc', label: 'Закупка: дешевші спочатку' },
+  { value: 'price_desc', label: 'Закупка: дорожчі спочатку' },
+  { value: 'stock_desc', label: 'У постачальника: більше → менше' },
+  { value: 'stock_asc', label: 'У постачальника: менше → більше' },
+  { value: 'our_stock_desc', label: 'Наш склад: більше → менше' },
+]
+
 export function SupplierOffersPanel({
   partnerId,
   disabled = false,
@@ -150,8 +169,9 @@ export function SupplierOffersPanel({
 }) {
   const { can } = usePermissions()
   const canEdit = can(PermissionKeys.Accounting.Edit) && !disabled
-  const [search, setSearch] = useState('')
+  const [committedSearch, setCommittedSearch] = useState('')
   const [inStockOnly, setInStockOnly] = useState(false)
+  const [sort, setSort] = useState('default')
   const [editing, setEditing] = useState<SupplierOfferRow | 'new' | null>(null)
   const [importing, setImporting] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState<SupplierOfferRow | null>(null)
@@ -160,9 +180,15 @@ export function SupplierOffersPanel({
   const [touching, setTouching] = useState(false)
   const [error, setError] = useState('')
 
+  const commitSearch = useCallback((nextQuery: string) => {
+    setCommittedSearch(nextQuery.trim())
+  }, [])
+  const searchInput = useDebouncedSearch(committedSearch, commitSearch, 300)
+
   const params = new URLSearchParams()
-  if (search.trim()) params.set('q', search.trim())
+  if (committedSearch) params.set('q', committedSearch)
   if (inStockOnly) params.set('inStockOnly', 'true')
+  if (sort !== 'default') params.set('sort', sort)
   const qs = params.toString()
   const query = useRegister<SupplierOffersListDto>(`partners/${partnerId}/offers${qs ? `?${qs}` : ''}`)
   const shopSettingsQuery = useRegister<SupplierShopSettingsDto>(`partners/${partnerId}/shop-settings`)
@@ -252,6 +278,33 @@ export function SupplierOffersPanel({
 
   const data = query.data
   const shopSettings = shopSettingsQuery.data
+  const sortedItems = useMemo(() => {
+    const list = data?.items ?? []
+    if (sort === 'default' || list.length <= 1) return list
+    return [...list].sort((a, b) => {
+      switch (sort) {
+        case 'name_asc':
+          return compareDirectional(a.productName, b.productName, 'asc') || a.id.localeCompare(b.id)
+        case 'name_desc':
+          return compareDirectional(a.productName, b.productName, 'desc') || a.id.localeCompare(b.id)
+        case 'sku_asc':
+          return compareDirectional(a.sku, b.sku, 'asc') || compareDirectional(a.productName, b.productName, 'asc')
+        case 'price_asc':
+          return compareDirectional(a.purchasePrice, b.purchasePrice, 'asc') || compareDirectional(a.productName, b.productName, 'asc')
+        case 'price_desc':
+          return compareDirectional(a.purchasePrice, b.purchasePrice, 'desc') || compareDirectional(a.productName, b.productName, 'asc')
+        case 'stock_desc':
+          return compareDirectional(a.stockQuantity, b.stockQuantity, 'desc') || compareDirectional(a.productName, b.productName, 'asc')
+        case 'stock_asc':
+          return compareDirectional(a.stockQuantity, b.stockQuantity, 'asc') || compareDirectional(a.productName, b.productName, 'asc')
+        case 'our_stock_desc':
+          return compareDirectional(a.ourStock, b.ourStock, 'desc') || compareDirectional(a.productName, b.productName, 'asc')
+        default:
+          return 0
+      }
+    })
+  }, [data?.items, sort])
+  const hasFilters = Boolean(searchInput.text.trim() || committedSearch || inStockOnly || sort !== 'default')
 
   return (
     <Stack gap="sm">
@@ -317,19 +370,58 @@ export function SupplierOffersPanel({
 
       <Group gap="sm" align="center" wrap="wrap">
         <TextInput
-          style={{ flex: '1 1 260px' }}
+          style={{ flex: '1 1 240px' }}
           size="xs"
           leftSection={<IconSearch size={14} />}
+          rightSection={
+            searchInput.text ? (
+              <CloseButton size="xs" aria-label="Очистити пошук" onClick={searchInput.clear} />
+            ) : undefined
+          }
           placeholder="Пошук за назвою, SKU або кодом постачальника…"
-          value={search}
-          onChange={(e) => setSearch(e.currentTarget.value)}
+          value={searchInput.text}
+          onChange={(e) => searchInput.changeText(e.currentTarget.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') searchInput.flush()
+          }}
+        />
+        <Select
+          size="xs"
+          w={235}
+          aria-label="Сортування позицій прайсу"
+          leftSection={<IconArrowsSort size={14} />}
+          allowDeselect={false}
+          data={offerSortOptions}
+          value={sort}
+          onChange={(v) => {
+            searchInput.flush()
+            setSort(v || 'default')
+          }}
         />
         <Switch
           size="xs"
           label="Тільки в наявності"
           checked={inStockOnly}
-          onChange={(e) => setInStockOnly(e.currentTarget.checked)}
+          onChange={(e) => {
+            searchInput.flush()
+            setInStockOnly(e.currentTarget.checked)
+          }}
         />
+        {hasFilters && (
+          <Button
+            size="compact-xs"
+            variant="subtle"
+            leftSection={<IconFilterOff size={14} />}
+            onClick={() => {
+              searchInput.clear()
+              setCommittedSearch('')
+              setInStockOnly(false)
+              setSort('default')
+            }}
+          >
+            Скинути
+          </Button>
+        )}
       </Group>
 
       {error && <Alert color="red">{error}</Alert>}
@@ -337,7 +429,7 @@ export function SupplierOffersPanel({
       {!data ? (
         <PageState kind={query.status === 'ready' ? 'empty' : query.status} onRetry={query.reload} />
       ) : data.items.length === 0 ? (
-        search.trim() || inStockOnly ? (
+        committedSearch || inStockOnly ? (
           <Alert color="gray" variant="light">
             <Group justify="space-between" align="center" gap="xs" wrap="wrap">
               <Text size="sm">За обраними фільтрами позицій не знайдено.</Text>
@@ -345,7 +437,8 @@ export function SupplierOffersPanel({
                 size="compact-xs"
                 variant="default"
                 onClick={() => {
-                  setSearch('')
+                  searchInput.clear()
+                  setCommittedSearch('')
                   setInStockOnly(false)
                 }}
               >
@@ -376,7 +469,7 @@ export function SupplierOffersPanel({
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
-              {data.items.map((row) => {
+              {sortedItems.map((row) => {
                 const margin = marginLabel(row.purchasePrice, row.retailPrice)
                 const negativeMargin = row.retailPrice != null && row.purchasePrice >= row.retailPrice
                 const isDisabled = Boolean(row.isDisabled)
@@ -707,10 +800,9 @@ function OfferEditModal({
   onSaved: () => void
 }) {
   const [productId, setProductId] = useState<string | null>(initial?.productId ?? null)
-  const [productQuery, setProductQuery] = useState('')
-  const [options, setOptions] = useState<ProductLookupOption[]>(
+  const [selectedOption, setSelectedOption] = useState<ProductLookupOption | null>(
     initial
-      ? [{
+      ? {
           id: initial.productId,
           name: initial.productName,
           sku: initial.sku,
@@ -718,8 +810,8 @@ function OfferEditModal({
           unit: initial.unit || 'шт',
           retailPrice: initial.retailPrice,
           lastPurchasePrice: initial.purchasePrice,
-        }]
-      : [],
+        }
+      : null,
   )
   const [purchasePrice, setPurchasePrice] = useState<number | string>(initial?.purchasePrice ?? 0)
   const [stockQuantity, setStockQuantity] = useState<number | string>(initial?.stockQuantity ?? 0)
@@ -730,20 +822,23 @@ function OfferEditModal({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
-  useEffect(() => {
-    if (initial || productQuery.trim().length < 2) return
-    let active = true
-    const timer = setTimeout(async () => {
-      const res = await read<ProductLookupOption[]>(`products?search=${encodeURIComponent(productQuery.trim())}`)
-      if (active && res.response.ok && res.data) {
-        setOptions(res.data)
-      }
-    }, 200)
-    return () => {
-      active = false
-      clearTimeout(timer)
+  const searchProducts = useCallback(async (q: string, signal: AbortSignal) => {
+    const res = await read<ProductLookupOption[]>(`products?search=${encodeURIComponent(q)}`, { signal })
+    return res.response.ok && res.data ? res.data : []
+  }, [])
+  const productSearch = useAccountingAsyncSelect<ProductLookupOption>({
+    search: searchProducts,
+    minLength: 2,
+    debounceMs: 250,
+    enabled: !initial,
+  })
+  const options = useMemo(() => {
+    const list = [...productSearch.items]
+    if (selectedOption && !list.some((o) => o.id === selectedOption.id)) {
+      list.unshift(selectedOption)
     }
-  }, [initial, productQuery])
+    return list
+  }, [productSearch.items, selectedOption])
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
@@ -806,22 +901,32 @@ function OfferEditModal({
               label="Товар із каталогу"
               placeholder="Почніть вводити назву, артикул або штрихкод…"
               searchable
-              filter={({ options: opts }) => opts}
+              clearable
+              filter={serverPassthroughFilter}
+              rightSection={productSearch.loading ? <Loader size={14} /> : undefined}
               value={productId}
-              searchValue={productQuery}
-              onSearchChange={setProductQuery}
+              searchValue={productSearch.searchValue}
+              onSearchChange={productSearch.onSearchChange}
               data={options.map((o) => ({
                 value: o.id,
                 label: `${o.name} (${o.sku}${o.barcode ? ` · ${o.barcode}` : ''})`,
               }))}
-              onChange={(val) => {
+              onChange={(val, item) => {
                 setProductId(val)
-                const picked = options.find((o) => o.id === val)
+                const picked = options.find((o) => o.id === val) ?? null
+                setSelectedOption(picked)
+                productSearch.markSelectedLabel(item?.label ?? null)
                 if (picked?.lastPurchasePrice != null && (!purchasePrice || purchasePrice === 0)) {
                   setPurchasePrice(picked.lastPurchasePrice)
                 }
               }}
-              nothingFoundMessage={productQuery.trim().length < 2 ? 'Введіть мінімум 2 символи' : 'Нічого не знайдено'}
+              nothingFoundMessage={
+                productSearch.loading
+                  ? 'Пошук…'
+                  : productSearch.searchValue.trim().length < 2
+                    ? 'Введіть мінімум 2 символи'
+                    : 'Нічого не знайдено'
+              }
               required
             />
           )}

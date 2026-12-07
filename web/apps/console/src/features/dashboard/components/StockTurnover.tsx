@@ -1,13 +1,13 @@
-import { Button, Select, TextInput } from '@mantine/core'
+import { Button, CloseButton, Select, TextInput } from '@mantine/core'
 import { IconChevronDown, IconAdjustmentsHorizontal, IconSearch, IconShoppingCart } from '@tabler/icons-react'
-import { useDebouncedCallback } from '@mantine/hooks'
-import { useContext, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useId, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '@/features/auth'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { problemMessage } from '@/shared/api/problem'
 import { onConsoleEvent } from '@/shared/lib/events'
 import { dateRange, formatPrice, formatUnitLabel } from '@/shared/lib/salesFormat'
+import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { DocumentOverlayContext } from '@/shared/ui/DocumentLink'
 import { MetricLabel } from '@/shared/ui/MetricCard'
@@ -57,28 +57,33 @@ export function StockTurnover(props: StockTurnoverProps) {
 function StockReport({ days, account, purchasesOpen, openPurchases, closePurchases }: StockTurnoverProps & { account: string }) {
   const documentOpen = useContext(DocumentOverlayContext)
   const basket = useSupplierBasket(account)
-  const [draft, setDraft] = useState('')
   const [filtersOpen, setFiltersOpen] = useState(false)
   const filterPanel = useId()
   const [filters, setFilters] = useState({ page: 1, pageDays: days, stock: defaultStock, search: '', cover: '14', sort: 'purchase', seasonal: true })
   const changedFilters = [filters.stock !== defaultStock, filters.cover !== '14', filters.sort !== 'purchase', !filters.seasonal].filter(Boolean).length
-  const search = useDebouncedCallback((value: string) => {
+  const commitSearch = useCallback((value: string) => {
     setFilters(current => ({ ...current, search: value.trim(), page: 1 }))
-  }, 300)
+  }, [])
+  const search = useDebouncedSearch(filters.search, commitSearch, 300)
+  const hasAnyFilter = changedFilters > 0 || Boolean(filters.search || search.text.trim())
+  const resetFilters = () => {
+    search.clear()
+    setFilters({ page: 1, pageDays: days, stock: defaultStock, search: '', cover: '14', sort: 'purchase', seasonal: true })
+  }
   const params = new URLSearchParams({
     days: String(days), page: String(filters.pageDays === days ? filters.page : 1), stock: filters.stock, search: filters.search,
     coverDays: filters.cover, sort: filters.sort,
   })
   if (filters.seasonal) params.set('seasonal', '1')
   const forceRefresh = useRef(false)
-  const query = useApiQuery('stock-turnover?' + params, () => {
+  const query = useApiQuery('stock-turnover?' + params, (signal) => {
     const requestParams = new URLSearchParams(params)
     if (forceRefresh.current) {
       forceRefresh.current = false
       requestParams.set('refresh', '1')
     }
-    return getStockTurnover(requestParams)
-  })
+    return getStockTurnover(requestParams, signal)
+  }, { keepPrevious: true })
   const { reload } = query
   useEffect(() => onConsoleEvent('summary-stale', () => {
     forceRefresh.current = true
@@ -116,10 +121,23 @@ function StockReport({ days, account, purchasesOpen, openPurchases, closePurchas
         {report.unknownCount > 0 && <small>Товарів без підтвердженого обороту · {numberFormat.format(report.unknownCount)}.</small>}
       </div>}
       <div className="dash-product-tools dash-stock-search">
-        <TextInput size="sm" radius="xl" leftSection={<IconSearch size={16} />} aria-label="Пошук товарів із малим залишком" placeholder="Назва або артикул" maxLength={120} value={draft}
-          onChange={event => { const value = event.currentTarget.value; setDraft(value); search(value) }} />
+        <TextInput
+          size="sm"
+          radius="xl"
+          leftSection={<IconSearch size={16} />}
+          rightSection={search.text ? <CloseButton size="sm" aria-label="Очистити пошук" onClick={search.clear} /> : null}
+          aria-label="Пошук товарів із малим залишком"
+          placeholder="Назва або артикул"
+          maxLength={120}
+          value={search.text}
+          onChange={event => search.changeText(event.currentTarget.value)}
+          onKeyDown={event => { if (event.key === 'Enter') search.flush() }}
+        />
         <Button size="sm" variant="default" radius="xl" leftSection={<IconAdjustmentsHorizontal size={16} />} aria-controls={filterPanel}
           aria-expanded={filtersOpen} onClick={() => setFiltersOpen(open => !open)}>Фільтри{changedFilters > 0 && ' · ' + changedFilters}</Button>
+        {hasAnyFilter && (
+          <Button size="sm" variant="subtle" radius="xl" onClick={resetFilters}>Скинути фільтри</Button>
+        )}
       </div>
       <div className="dash-product-tools dash-stock-filters" id={filterPanel} hidden={!filtersOpen}>
         <Select size="sm" radius="xl" label="Доступність" aria-label="Доступність товарів" allowDeselect={false} value={filters.stock}

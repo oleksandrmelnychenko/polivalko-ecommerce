@@ -2,6 +2,7 @@ import { IconTags } from '@tabler/icons-react'
 import { CatalogSectionTitle } from './CatalogSectionTitle'
 import { MultiSelect, Text } from '@mantine/core'
 import { useMemo } from 'react'
+import { smartOptionsFilter } from '@/shared/lib/smartSelect'
 import type { Product } from '../api/catalogApi'
 import type { ProductLabel } from '../api/dictionariesApi'
 import { manualLabelOptions } from '../lib/labels'
@@ -39,6 +40,7 @@ export function ProductEditorLabels({ product, labels, value, onChange, error }:
             value={value}
             searchable
             clearable
+            filter={smartOptionsFilter}
             nothingFoundMessage={options.length ? 'Нічого не знайдено' : 'Ручних міток ще немає'}
             comboboxProps={{ withinPortal: true }}
             error={error}

@@ -2,6 +2,7 @@ import {
   Alert,
   Button,
   Checkbox,
+  CloseButton,
   Group,
   Select,
   Stack,
@@ -9,8 +10,8 @@ import {
   Text,
   TextInput,
 } from '@mantine/core'
-import { IconChecklist, IconFileText, IconAdjustmentsHorizontal, IconListCheck, IconPackage, IconSearch } from '@tabler/icons-react'
-import { useState } from 'react'
+import { IconAdjustmentsHorizontal, IconArrowsSort, IconChecklist, IconFileText, IconFilterOff, IconListCheck, IconPackage, IconSearch } from '@tabler/icons-react'
+import { useCallback, useMemo, useState } from 'react'
 import { FilterBar } from '@/shared/ui/FilterBar'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
@@ -21,10 +22,13 @@ import type { components } from '@polivalko/shared/api/schema'
 import { usePermissions } from '@/features/auth'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { problemMessage } from '@/shared/api/problem'
+import { smartOptionsFilter } from '@/shared/lib/smartSelect'
+import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
 import { Grid } from './RegisterTable'
 import { InactiveProductCards } from './InactiveProductCards'
+import { compareDirectional } from './lib/accountingSearch'
 import { save, useRegister, type Ref } from './api'
 
 type S = components['schemas']
@@ -50,20 +54,53 @@ const kinds: Record<string, string> = {
   unknown: 'Інший формат',
 }
 
+const inventorySortOptions = [
+  { value: 'position_asc', label: 'Порядок у звіті' },
+  { value: 'code_asc', label: 'Код (А → Я)' },
+  { value: 'title_asc', label: 'Товар (А → Я)' },
+  { value: 'title_desc', label: 'Товар (Я → А)' },
+  { value: 'qty_desc', label: 'Залишок: більше → менше' },
+  { value: 'qty_asc', label: 'Залишок: менше → більше' },
+  { value: 'status_asc', label: 'Стан звірки' },
+]
+const validInventorySorts = new Set(inventorySortOptions.map((o) => o.value))
+
 export function InventoryReview() {
   const [params, setParams] = useSearchParams()
   const reports = useRegister<S['InventoryReport'][]>('inventory-reports')
   const refs = useRegister<{ organizations: Ref[] }>('references')
   const report = reports.data?.find((r) => r.id === params.get('report')) ?? reports.data?.[0]
   const org = refs.data?.organizations.find((r) => r.id === params.get('org'))
+  const rawSort = params.get('sort') ?? ''
+  const sortValue = validInventorySorts.has(rawSort) ? rawSort : 'position_asc'
+  const updateFilter = useCallback(
+    (key: string, value: string | null) => {
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev)
+          next.set('view', 'inventory')
+          if (key !== 'page') next.delete('page')
+          if (value) next.set(key, value)
+          else next.delete(key)
+          return next
+        },
+        { replace: true },
+      )
+    },
+    [setParams],
+  )
+  const commitSearch = useCallback(
+    (nextQuery: string) => {
+      updateFilter('q', nextQuery.trim() || null)
+    },
+    [updateFilter],
+  )
+  const searchInput = useDebouncedSearch(params.get('q') ?? '', commitSearch, 300)
   function filter(key: string, value: string | null) {
-    const next = new URLSearchParams(params)
-    next.set('view', 'inventory')
-    next.delete('page')
-    if (value) next.set(key, value)
-    else next.delete(key)
-    setParams(next, { replace: true })
+    if (key !== 'page') searchInput.flush()
+    updateFilter(key, value)
   }
+  const hasFilters = Boolean(searchInput.text.trim() || params.get('q') || params.has('status') || params.has('amount') || sortValue !== 'position_asc')
   return (
     <Stack gap="sm" className="ledger-workspace doc-register inventory-review">
       <PageHeader title="Звірка складських залишків" />
@@ -73,6 +110,7 @@ export function InventoryReview() {
           <Select
             label="Вихідний звіт"
             searchable
+            filter={smartOptionsFilter}
             value={report?.id ?? null}
             data={(reports.data ?? []).map((r) => ({
               value: r.id,
@@ -85,6 +123,7 @@ export function InventoryReview() {
           <Select
             label="Організація для початкового залишку"
             searchable
+            filter={smartOptionsFilter}
             clearable
             placeholder="Оберіть організацію"
             value={org?.id ?? null}
@@ -92,15 +131,64 @@ export function InventoryReview() {
             onChange={(v) => filter('org', v)}
           />
         </div>
-        <FilterBar label="Фільтри звірки" activeCount={Number(params.has('status')) + Number(params.has('amount'))}
-          search={<TextInput className="app-filter-wide"
-          leftSection={<IconSearch size={16} />}
-          aria-label="Товар у звіті"
-          placeholder="Код або назва"
-          maxLength={160}
-          value={params.get('q') ?? ''}
-          onChange={(e) => filter('q', e.currentTarget.value)}
-        />}>
+        <FilterBar
+          label="Фільтри звірки"
+          activeCount={Number(params.has('status')) + Number(params.has('amount'))}
+          search={
+            <>
+              <TextInput
+                className="app-filter-wide"
+                leftSection={<IconSearch size={16} />}
+                rightSection={
+                  searchInput.text ? (
+                    <CloseButton size="sm" aria-label="Очистити пошук" onClick={searchInput.clear} />
+                  ) : undefined
+                }
+                aria-label="Товар у звіті"
+                placeholder="Код або назва"
+                maxLength={160}
+                value={searchInput.text}
+                onChange={(e) => searchInput.changeText(e.currentTarget.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') searchInput.flush()
+                }}
+              />
+              <Select
+                aria-label="Сортування"
+                w={220}
+                leftSection={<IconArrowsSort size={15} />}
+                allowDeselect={false}
+                data={inventorySortOptions}
+                value={sortValue}
+                onChange={(v) => filter('sort', !v || v === 'position_asc' ? null : v)}
+              />
+            </>
+          }
+          actions={
+            hasFilters ? (
+              <Button
+                variant="subtle"
+                size="xs"
+                aria-label="Скинути фільтри"
+                leftSection={<IconFilterOff size={15} />}
+                onClick={() => {
+                  searchInput.clear()
+                  setParams(
+                    (prev) => {
+                      const next = new URLSearchParams(prev)
+                      next.set('view', 'inventory')
+                      for (const key of ['q', 'status', 'amount', 'sort', 'page']) next.delete(key)
+                      return next
+                    },
+                    { replace: true },
+                  )
+                }}
+              >
+                Скинути
+              </Button>
+            ) : undefined
+          }
+        >
           <Select
             label="Стан звірки"
             value={params.get('status') ?? 'all'}
@@ -137,12 +225,13 @@ export function InventoryReview() {
       </section>
       {report ? (
         <InventoryRows
-          key={report.id + params.toString()}
+          key={report.id}
           report={report}
           org={org}
           params={params}
-          changePage={(p) => filter('page', String(p))}
-          changeStatus={value => filter('status', value)}
+          sort={sortValue}
+          changePage={(p) => filter('page', p > 1 ? String(p) : null)}
+          changeStatus={(value) => filter('status', value)}
         />
       ) : (
         <PageState
@@ -159,18 +248,22 @@ function InventoryRows({
   report,
   org,
   params,
+  sort,
   changePage,
   changeStatus,
 }: {
   report: S['InventoryReport']
   org?: Ref
   params: URLSearchParams
+  sort: string
   changeStatus: (value: string | null) => void
   changePage: (page: number) => void
 }) {
   const filter = new URLSearchParams(params)
   filter.delete('view')
   filter.delete('report')
+  if (sort !== 'position_asc') filter.set('sort', sort)
+  else filter.delete('sort')
   const url = 'inventory-reports/' + report.id
   const query = useRegister<S['InventoryPage']>(url + '?' + filter)
   const [selected, setSelected] = useState<number[]>([])
@@ -180,7 +273,28 @@ function InventoryRows({
   const [busy, setBusy] = useState(false)
   const { can } = usePermissions()
   const editable = !!org && can(PermissionKeys.Accounting.Opening)
-  const rows = query.data?.items ?? []
+  const rows = useMemo(() => {
+    const items = query.data?.items ?? []
+    if (sort === 'position_asc' || items.length <= 1) return items
+    return [...items].sort((a, b) => {
+      switch (sort) {
+        case 'code_asc':
+          return compareDirectional(a.code, b.code, 'asc') || a.position - b.position
+        case 'title_asc':
+          return compareDirectional(a.productName || a.title, b.productName || b.title, 'asc') || a.position - b.position
+        case 'title_desc':
+          return compareDirectional(a.productName || a.title, b.productName || b.title, 'desc') || a.position - b.position
+        case 'qty_desc':
+          return compareDirectional(a.quantity, b.quantity, 'desc') || a.position - b.position
+        case 'qty_asc':
+          return compareDirectional(a.quantity, b.quantity, 'asc') || a.position - b.position
+        case 'status_asc':
+          return compareDirectional(descriptions[a.status] ?? a.status, descriptions[b.status] ?? b.status, 'asc') || a.position - b.position
+        default:
+          return a.position - b.position
+      }
+    })
+  }, [query.data?.items, sort])
   const ready = rows.filter((r) => r.status === 'ready')
   const chosen = ready.filter((r) => selected.includes(r.position))
   function toggle(r: Row) {

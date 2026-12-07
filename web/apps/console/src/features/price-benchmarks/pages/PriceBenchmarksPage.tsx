@@ -16,7 +16,10 @@ import {
 import {
   IconAdjustmentsHorizontal,
   IconAlertTriangle,
+  IconArrowDown,
   IconArrowDownToArc,
+  IconArrowsSort,
+  IconArrowUp,
   IconCheck,
   IconChevronDown,
   IconChevronRight,
@@ -37,10 +40,12 @@ import {
 } from '@tabler/icons-react'
 import { Fragment, useCallback, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { compareSortableValues, searchRecords, ukCompare } from '@polivalko/shared/lib/searchEngine'
 import { usePermissions } from '@/features/auth'
 import { NETWORK_ERROR, problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
+import { smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { ListPage, ListPageBody } from '@/shared/ui/ListPage'
 import { notifyError, notifyInfo, notifySuccess } from '@/shared/ui/notify'
 import { PageHeader } from '@/shared/ui/PageHeader'
@@ -104,6 +109,43 @@ import './price-benchmarks.css'
 
 const qtyFmt = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 2 })
 const intFmt = new Intl.NumberFormat('uk-UA')
+
+type BenchmarkSortKey =
+  | 'name'
+  | 'stock'
+  | 'category_brand'
+  | 'purchase_cost'
+  | 'margin'
+  | 'our_price'
+  | 'market_min'
+  | 'diff_pct'
+  | 'recommended'
+  | 'draft_price'
+  | `site:${string}`
+
+type BenchmarkSortState = {
+  key: BenchmarkSortKey
+  dir: 'asc' | 'desc'
+}
+
+const MATRIX_SORT_OPTIONS = [
+  { value: 'name:asc', label: 'Назва: А → Я' },
+  { value: 'name:desc', label: 'Назва: Я → А' },
+  { value: 'stock:desc', label: 'Залишок: більше спочатку' },
+  { value: 'stock:asc', label: 'Залишок: менше спочатку' },
+  { value: 'purchase_cost:desc', label: 'Собівартість: спадання' },
+  { value: 'purchase_cost:asc', label: 'Собівартість: зростання' },
+  { value: 'margin:asc', label: 'Маржа %: найнижча спочатку' },
+  { value: 'margin:desc', label: 'Маржа %: найвища спочатку' },
+  { value: 'our_price:desc', label: 'Наша ціна: спадання' },
+  { value: 'our_price:asc', label: 'Наша ціна: зростання' },
+  { value: 'market_min:asc', label: 'Мін. ціна ринку: зростання' },
+  { value: 'market_min:desc', label: 'Мін. ціна ринку: спадання' },
+  { value: 'diff_pct:desc', label: 'Різниця з ринком %: дорожчі спочатку' },
+  { value: 'diff_pct:asc', label: 'Різниця з ринком %: дешевші спочатку' },
+  { value: 'recommended:desc', label: 'Рекомендована ціна: спадання' },
+  { value: 'recommended:asc', label: 'Рекомендована ціна: зростання' },
+]
 
 export function PriceBenchmarksPage() {
   const { can } = usePermissions()
@@ -183,13 +225,25 @@ export function PriceBenchmarksPage() {
     setConfigOverrides((prev) => ({ ...prev, [activeWorkspaceId]: next }))
   }
 
-  // Row selection, price drafts, filters, collapsed groups
+  // Row selection, price drafts, filters, sorting, collapsed groups
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
   const [drafts, setDrafts] = useState<Record<string, BenchmarkRowDraft>>({})
   const [searchText, setSearchText] = useState('')
   const [onlyLinkedFilter, setOnlyLinkedFilter] = useState(false)
   const [kpiFilter, setKpiFilter] = useState<KpiQuickFilter>('all')
+  const [sortState, setSortState] = useState<BenchmarkSortState | null>(null)
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set())
+  const [seenWorkspaceId, setSeenWorkspaceId] = useState<string | null>(activeWorkspaceId)
+
+  if (seenWorkspaceId !== activeWorkspaceId) {
+    setSeenWorkspaceId(activeWorkspaceId)
+    setSelectedIds(new Set())
+    setSearchText('')
+    setOnlyLinkedFilter(false)
+    setKpiFilter('all')
+    setSortState(null)
+    setCollapsedGroups(new Set())
+  }
 
   // Cell/action loading states & modals
   const [busyCells, setBusyCells] = useState<Set<string>>(() => new Set())
@@ -315,8 +369,7 @@ export function PriceBenchmarksPage() {
 
   // Filtered rows for display
   const filteredRows = useMemo(() => {
-    const q = searchText.trim().toLowerCase()
-    return allRows.filter((row) => {
+    const baseFiltered = allRows.filter((row) => {
       const info = rowEvaluations.get(row.productId)
       const market = info?.market
       const draft = drafts[row.productId]
@@ -342,12 +395,30 @@ export function PriceBenchmarksPage() {
         if (!m?.hasWarning) return false
       }
 
-      if (q) {
-        const hay = `${row.name} ${row.sku} ${row.brandName ?? ''} ${row.categoryName}`.toLowerCase()
-        if (!hay.includes(q)) return false
-      }
       return true
     })
+
+    if (!searchText.trim()) return baseFiltered
+    return searchRecords(baseFiltered, searchText, {
+      fields: [
+        { name: 'sku', weight: 10, isCode: true, value: (row) => row.sku },
+        { name: 'name', weight: 9, value: (row) => row.name },
+        {
+          name: 'competitorSku',
+          weight: 8,
+          isCode: true,
+          value: (row) => Object.values(row.links ?? {}).map((link) => link?.externalSku),
+        },
+        { name: 'brand', weight: 6, value: (row) => row.brandName },
+        {
+          name: 'competitorTitle',
+          weight: 6,
+          value: (row) => Object.values(row.links ?? {}).map((link) => link?.externalTitle),
+        },
+        { name: 'category', weight: 5, value: (row) => row.categoryName },
+        { name: 'parentCategory', weight: 4, value: (row) => row.parentCategoryName },
+      ],
+    }).map((hit) => hit.item)
   }, [
     activeFormula.minMarginPercent,
     activeFormula.minMarkupFixed,
@@ -358,6 +429,67 @@ export function PriceBenchmarksPage() {
     rowEvaluations,
     searchText,
   ])
+
+  const rowComparator = useMemo(() => {
+    if (!sortState) return undefined
+    const { key, dir } = sortState
+    const factor = dir === 'desc' ? -1 : 1
+
+    const getSortValue = (row: PriceBenchmarkRowDto): string | number | null => {
+      const info = rowEvaluations.get(row.productId)
+      const draft = drafts[row.productId]
+      const modified = isDraftModified(row, draft)
+
+      if (key.startsWith('site:')) {
+        const siteId = key.slice(5)
+        const cell = row.links?.[siteId]
+        return toFinitePositive(cell?.manualPriceOverride ?? cell?.price)
+      }
+
+      switch (key) {
+        case 'name':
+          return row.name
+        case 'stock':
+          return row.availableStock
+        case 'category_brand':
+          return `${row.categoryName ?? ''} ${row.brandName ?? ''}`.trim()
+        case 'purchase_cost':
+          return toFinitePositive(row.purchaseCost)
+        case 'margin': {
+          const margin = computeMarginInfo(
+            row.price,
+            row.purchaseCost,
+            activeFormula.minMarginPercent,
+            activeFormula.minMarkupFixed,
+          )
+          return margin ? margin.marginPct : null
+        }
+        case 'our_price':
+          return row.price
+        case 'market_min':
+          return info?.market.min ?? null
+        case 'diff_pct':
+          return info?.market.diffVsMinPct ?? null
+        case 'recommended':
+          return info?.evalResult.recommendedPrice ?? toFinitePositive(row.recommendedPrice)
+        case 'draft_price':
+          return modified && draft ? (parsePriceDraft(draft.priceInput) ?? row.price) : row.price
+        default:
+          return row.name
+      }
+    }
+
+    return (a: PriceBenchmarkRowDto, b: PriceBenchmarkRowDto) => {
+      const av = getSortValue(a)
+      const bv = getSortValue(b)
+      const aEmpty = av === null || av === undefined || av === '' || (typeof av === 'number' && Number.isNaN(av))
+      const bEmpty = bv === null || bv === undefined || bv === '' || (typeof bv === 'number' && Number.isNaN(bv))
+      if (aEmpty && bEmpty) return ukCompare(a.name, b.name)
+      if (aEmpty) return 1
+      if (bEmpty) return -1
+      return compareSortableValues(av, bv) * factor || ukCompare(a.name, b.name)
+    }
+  }, [activeFormula.minMarginPercent, activeFormula.minMarkupFixed, drafts, rowEvaluations, sortState])
 
   const resolvedColumns = useMemo(
     () => resolveTableColumns(activeTableConfig.columns, matrixSites),
@@ -376,6 +508,7 @@ export function PriceBenchmarksPage() {
         activeSiteIds,
         activeFormula.ignoreOutOfStockCompetitors,
         drafts,
+        rowComparator,
       ),
     [
       activeFormula.ignoreOutOfStockCompetitors,
@@ -383,8 +516,17 @@ export function PriceBenchmarksPage() {
       activeTableConfig.groupBy,
       drafts,
       filteredRows,
+      rowComparator,
     ],
   )
+
+  function toggleSort(key: BenchmarkSortKey, defaultDir: 'asc' | 'desc' = 'asc') {
+    setSortState((prev) =>
+      prev?.key === key
+        ? { key, dir: prev.dir === 'asc' ? 'desc' : 'asc' }
+        : { key, dir: defaultDir },
+    )
+  }
 
   const visibleSelectedCount = useMemo(
     () => filteredRows.reduce((acc, r) => acc + (selectedIds.has(r.productId) ? 1 : 0), 0),
@@ -408,7 +550,12 @@ export function PriceBenchmarksPage() {
     const nextParams = new URLSearchParams(searchParams)
     nextParams.set('workspace', nextId)
     setSelectedIds(new Set())
-    setSearchParams(nextParams)
+    setSearchText('')
+    setOnlyLinkedFilter(false)
+    setKpiFilter('all')
+    setSortState(null)
+    setCollapsedGroups(new Set())
+    setSearchParams(nextParams, { replace: true })
   }
 
   function toggleSelectAllVisible() {
@@ -662,7 +809,13 @@ export function PriceBenchmarksPage() {
       const nextParams = new URLSearchParams(searchParams)
       if (nextRemaining) nextParams.set('workspace', nextRemaining)
       else nextParams.delete('workspace')
-      setSearchParams(nextParams)
+      setSelectedIds(new Set())
+      setSearchText('')
+      setOnlyLinkedFilter(false)
+      setKpiFilter('all')
+      setSortState(null)
+      setCollapsedGroups(new Set())
+      setSearchParams(nextParams, { replace: true })
       workspacesQuery.reload()
     } catch {
       setWorkspaceModalError(NETWORK_ERROR)
@@ -1069,7 +1222,8 @@ export function PriceBenchmarksPage() {
           <Select
             aria-label="Збережена таблиця звірки"
             placeholder="Оберіть таблицю"
-            searchable={workspaces.length > 6}
+            searchable
+            filter={smartOptionsFilter}
             allowDeselect={false}
             w={265}
             value={activeWorkspaceId}
@@ -1137,6 +1291,31 @@ export function PriceBenchmarksPage() {
                 </ActionIcon>
               ) : null
             }
+          />
+
+          <Select
+            size="xs"
+            w={215}
+            clearable
+            searchable
+            filter={smartOptionsFilter}
+            aria-label="Сортування рядків матриці"
+            placeholder="Сортування…"
+            value={sortState && !sortState.key.startsWith('site:') ? `${sortState.key}:${sortState.dir}` : null}
+            data={MATRIX_SORT_OPTIONS}
+            onChange={(val) => {
+              if (!val) {
+                setSortState(null)
+                return
+              }
+              const idx = val.lastIndexOf(':')
+              if (idx > 0) {
+                setSortState({
+                  key: val.slice(0, idx) as BenchmarkSortKey,
+                  dir: val.slice(idx + 1) === 'desc' ? 'desc' : 'asc',
+                })
+              }
+            }}
           />
 
           <Switch
@@ -1258,10 +1437,27 @@ export function PriceBenchmarksPage() {
 
                     if (col.kind === 'site' && col.site) {
                       const site = col.site
+                      const siteSortKey: BenchmarkSortKey = `site:${site.id}`
+                      const isSiteSorted = sortState?.key === siteSortKey
+                      const SiteSortIcon = isSiteSorted
+                        ? sortState.dir === 'asc'
+                          ? IconArrowUp
+                          : IconArrowDown
+                        : IconArrowsSort
                       return (
-                        <th key={col.key} className={classes.join(' ')} style={stickyStyle}>
+                        <th
+                          key={col.key}
+                          className={classes.join(' ')}
+                          style={stickyStyle}
+                          aria-sort={isSiteSorted ? (sortState.dir === 'asc' ? 'ascending' : 'descending') : 'none'}
+                        >
                           <div className="pb-site-th-inner">
-                            <div className="pb-site-th-title">
+                            <button
+                              type="button"
+                              className="pb-th-sort-btn pb-site-th-title"
+                              onClick={() => toggleSort(siteSortKey, 'asc')}
+                              title={`Сортувати за ціною «${site.name}»`}
+                            >
                               <span
                                 className="pb-site-dot"
                                 style={{ backgroundColor: site.color || '#00a046' }}
@@ -1269,7 +1465,13 @@ export function PriceBenchmarksPage() {
                               <span className="pb-site-th-name" title={`${site.name} (${site.domain})`}>
                                 {site.name}
                               </span>
-                            </div>
+                              <SiteSortIcon
+                                size={12}
+                                stroke={1.8}
+                                aria-hidden="true"
+                                style={{ opacity: isSiteSorted ? 1 : 0.4 }}
+                              />
+                            </button>
                             {canMutate ? (
                               <Tooltip label={`Оновити всі ціни з ${site.name}`}>
                                 <ActionIcon
@@ -1290,11 +1492,93 @@ export function PriceBenchmarksPage() {
                       )
                     }
 
+                    const primarySort: { key: BenchmarkSortKey; defaultDir: 'asc' | 'desc' } | null =
+                      col.builtinKey === 'product'
+                        ? { key: 'name', defaultDir: 'asc' }
+                        : col.builtinKey === 'category_brand'
+                          ? { key: 'category_brand', defaultDir: 'asc' }
+                          : col.builtinKey === 'purchase_cost'
+                            ? { key: 'purchase_cost', defaultDir: 'desc' }
+                            : col.builtinKey === 'our_price'
+                              ? { key: 'our_price', defaultDir: 'desc' }
+                              : col.builtinKey === 'market_summary'
+                                ? { key: 'market_min', defaultDir: 'asc' }
+                                : col.builtinKey === 'recommended'
+                                  ? { key: 'recommended', defaultDir: 'desc' }
+                                  : col.builtinKey === 'draft_price'
+                                    ? { key: 'draft_price', defaultDir: 'desc' }
+                                    : null
+
+                    const secondarySort: { key: BenchmarkSortKey; label: string; defaultDir: 'asc' | 'desc' } | null =
+                      col.builtinKey === 'product'
+                        ? { key: 'stock', label: 'Залишок', defaultDir: 'desc' }
+                        : col.builtinKey === 'purchase_cost'
+                          ? { key: 'margin', label: 'Маржа %', defaultDir: 'asc' }
+                          : col.builtinKey === 'market_summary'
+                            ? { key: 'diff_pct', label: 'Різниця %', defaultDir: 'desc' }
+                            : null
+
+                    const isPrimarySorted = primarySort != null && sortState?.key === primarySort.key
+                    const isSecondarySorted = secondarySort != null && sortState?.key === secondarySort.key
+                    const PrimaryIcon = isPrimarySorted
+                      ? sortState.dir === 'asc'
+                        ? IconArrowUp
+                        : IconArrowDown
+                      : IconArrowsSort
+                    const SecondaryIcon = isSecondarySorted
+                      ? sortState.dir === 'asc'
+                        ? IconArrowUp
+                        : IconArrowDown
+                      : IconArrowsSort
+
                     // Built-in header; on 'our_price' also offer inline '+ Сайт' quick button if user wants to add a site column fast!
                     return (
-                      <th key={col.key} className={classes.join(' ')} style={stickyStyle}>
+                      <th
+                        key={col.key}
+                        className={classes.join(' ')}
+                        style={stickyStyle}
+                        aria-sort={
+                          isPrimarySorted || isSecondarySorted
+                            ? sortState?.dir === 'asc'
+                              ? 'ascending'
+                              : 'descending'
+                            : 'none'
+                        }
+                      >
                         <div className="pb-builtin-th-inner">
-                          <span>{col.label}</span>
+                          {primarySort ? (
+                            <button
+                              type="button"
+                              className="pb-th-sort-btn"
+                              onClick={() => toggleSort(primarySort.key, primarySort.defaultDir)}
+                            >
+                              <span>{col.label}</span>
+                              <PrimaryIcon
+                                size={13}
+                                stroke={1.8}
+                                aria-hidden="true"
+                                style={{ opacity: isPrimarySorted ? 1 : 0.4 }}
+                              />
+                            </button>
+                          ) : (
+                            <span>{col.label}</span>
+                          )}
+                          {secondarySort ? (
+                            <button
+                              type="button"
+                              className={`pb-th-sort-sub${isSecondarySorted ? ' is-active' : ''}`}
+                              onClick={() => toggleSort(secondarySort.key, secondarySort.defaultDir)}
+                              title={`Сортувати за: ${secondarySort.label}`}
+                            >
+                              <span>{secondarySort.label}</span>
+                              <SecondaryIcon
+                                size={11}
+                                stroke={1.8}
+                                aria-hidden="true"
+                                style={{ opacity: isSecondarySorted ? 1 : 0.5 }}
+                              />
+                            </button>
+                          ) : null}
                           {col.builtinKey === 'our_price' && canMutate ? (
                             unattachedSites.length > 0 ? (
                               <Menu position="bottom-start" shadow="md" withinPortal>

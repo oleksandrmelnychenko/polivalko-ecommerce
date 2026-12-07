@@ -28,7 +28,7 @@ export function CatalogScreen({ searchParams }: { searchParams: Promise<SearchPa
 }
 
 async function CatalogCategories({ searchParams }: { searchParams: Promise<SearchParams> }) {
-  const { page, filtered } = listingIndexState(await searchParams);
+  const { page, filtered } = listingIndexState(await searchParams, "/catalog");
   if (page > 1 || filtered) return null;
   const categories = await getCategoryTree();
   return <CategoryCards categories={categories} />;

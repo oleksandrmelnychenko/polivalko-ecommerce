@@ -1,7 +1,7 @@
 import { ActionIcon, Button, SegmentedControl, Skeleton, Tooltip } from '@mantine/core'
 import { DatePickerInput } from '@mantine/dates'
 import { IconDatabase, IconRefresh, IconSearch, IconX } from '@tabler/icons-react'
-import { useState } from 'react'
+import { useCallback } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
 import { problemMessage } from '@/shared/api/problem'
@@ -10,7 +10,13 @@ import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { kyivDay, shiftDay } from '@/shared/lib/kyivTime'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
-import { getProductAnalytics, type AnalyticsSource, type ProductAnalytics } from '../api/productAnalyticsApi'
+import {
+  getProductAnalytics,
+  PRODUCT_ANALYTICS_SORT_VALUES,
+  type AnalyticsSource,
+  type ProductAnalytics,
+  type ProductAnalyticsSort,
+} from '../api/productAnalyticsApi'
 import { AnalyticsInventory } from '../components/AnalyticsInventory'
 import { AnalyticsProducts } from '../components/AnalyticsProducts'
 import { AnalyticsReport } from '../components/AnalyticsReport'
@@ -22,6 +28,7 @@ const MIN_END = '2000-01-01'
 const CATALOG_ID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i
 const PERIODS = [30, 90, 180, 365] as const
 const PERIOD_OPTIONS = PERIODS.map((days) => String(days))
+const VALID_SORTS = new Set<string>(PRODUCT_ANALYTICS_SORT_VALUES)
 
 export function ProductAnalyticsPage() {
   const [params, setParams] = useSearchParams()
@@ -31,9 +38,8 @@ export function ProductAnalyticsPage() {
   const days = PERIODS.find((period) => String(period) === params.get('days')) ?? 90
   const product = params.get('product')?.trim() || undefined
   const search = params.get('search')?.trim().slice(0, 120) ?? ''
-  const [searchDraft, setSearchDraft] = useState(() => ({ search, text: search }))
-  const displayedSearch = searchDraft.search === search ? searchDraft.text : search
-  if (searchDraft.search !== search) setSearchDraft({ search, text: search })
+  const rawSort = params.get('sort') ?? ''
+  const sort: ProductAnalyticsSort = VALID_SORTS.has(rawSort) ? (rawSort as ProductAnalyticsSort) : 'net_desc'
   const rawEnd = params.get('end') ?? ''
   const yesterday = shiftDay(kyivDay(new Date()), -1)
   const parsedEnd = new Date(rawEnd)
@@ -41,24 +47,44 @@ export function ProductAnalyticsPage() {
   const rawPage = Number(params.get('page'))
   const page = Number.isInteger(rawPage) && rawPage > 0 ? Math.min(rawPage, 1_000_000) : 1
   const scope = JSON.stringify([source, days, end, product])
-  const query = useApiQuery(JSON.stringify([scope, search, page]), async () => {
-    const result = await getProductAnalytics({ source, days, end, product, search: search || undefined, page })
+  const query = useApiQuery(JSON.stringify([scope, search, sort, page]), async (signal) => {
+    const result = await getProductAnalytics(
+      { source, days, end, product, search: search || undefined, sort: sort === 'net_desc' ? undefined : sort, page },
+      signal,
+    )
     return { ...result, data: result.data ? { scope, report: result.data } : undefined }
   }, { keepPrevious: true })
   const report = query.data?.scope === scope ? query.data.report : undefined
-  const inventory = report && !report.selectedProduct ? <AnalyticsInventory inventory={report.inventory} /> : null
+  const inventory = report && !product && !report.selectedProduct ? <AnalyticsInventory inventory={report.inventory} /> : null
   const showProducts = Boolean(report && (report.trend.length || report.products.total || search))
 
-  function update(patch: Record<string, string | undefined>, replace = true) {
-    setParams((current) => {
-      const next = new URLSearchParams(current)
-      for (const [key, value] of Object.entries(patch)) {
-        if (value) next.set(key, value)
-        else next.delete(key)
-      }
-      return next
-    }, { replace })
-  }
+  const update = useCallback(
+    (patch: Record<string, string | undefined>, replace = true) => {
+      setParams((current) => {
+        const next = new URLSearchParams(current)
+        for (const [key, value] of Object.entries(patch)) {
+          if (value) next.set(key, value)
+          else next.delete(key)
+        }
+        return next
+      }, { replace })
+    },
+    [setParams],
+  )
+
+  const handleSearch = useCallback(
+    (value: string) => {
+      update({ search: value.trim() || undefined, page: undefined })
+    },
+    [update],
+  )
+
+  const handleSortChange = useCallback(
+    (nextSort: ProductAnalyticsSort) => {
+      update({ sort: nextSort === 'net_desc' ? undefined : nextSort, page: undefined })
+    },
+    [update],
+  )
 
   function selectProduct(key: string) {
     update({ product: key, source }, false)
@@ -133,17 +159,21 @@ export function ProductAnalyticsPage() {
           <div className="pa-report" aria-busy={query.isFetching || undefined}>
             <Coverage report={report} onSetEnd={(date) => update({ end: date, page: undefined })}
               onShowArchive={() => update({ source: 'dntrade', product: product && CATALOG_ID.test(product) ? product : undefined, page: undefined, search: undefined }, false)} />
-            {product && !report.selectedProduct ? <p className="pa-coverage" role="status">Товар за цим посиланням відсутній у вибраному джерелі. Показано загальний звіт.</p> : null}
+            {product && !report.selectedProduct ? (
+              <p className="pa-coverage" role="status">
+                Товар за цим посиланням відсутній у вибраному джерелі. Оберіть інший товар зі списку нижче або натисніть «Усі товари».
+              </p>
+            ) : null}
             <AnalyticsReport report={report} canOpenProduct={can(PermissionKeys.Catalog.ViewProducts)} onSelectProduct={selectProduct} />
             {showProducts && <AnalyticsProducts
               products={report.products}
               search={search}
-              draft={displayedSearch}
+              sort={sort}
               productKey={report.selectedProduct?.productKey}
               returnsAvailable={report.coverage.returnsAvailable}
               isFetching={query.isFetching}
-              onDraftChange={(text) => setSearchDraft({ search, text })}
-              onSearch={(value) => update({ search: value, page: undefined })}
+              onSearch={handleSearch}
+              onSortChange={handleSortChange}
               onPageChange={(value) => update({ page: value === 1 ? undefined : String(value) })}
               onSelect={selectProduct}
             />}

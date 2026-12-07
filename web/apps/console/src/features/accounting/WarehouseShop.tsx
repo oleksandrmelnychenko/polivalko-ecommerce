@@ -6,6 +6,7 @@ import type { components } from '@polivalko/shared/api/schema'
 import { IconBuildingStore, IconHistory, IconLink, IconLinkOff, IconPackage, IconTruckDelivery } from '@tabler/icons-react'
 import { usePermissions } from '@/features/auth'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
+import { smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { MetricLabel } from '@/shared/ui/MetricCard'
@@ -250,6 +251,7 @@ export function BulkShopSourceModal({
           <Select
             required
             searchable
+            filter={smartOptionsFilter}
             label="Організація"
             placeholder="Оберіть організацію"
             data={organizations.map((r) => ({ value: r.id, label: r.title }))}
@@ -260,6 +262,7 @@ export function BulkShopSourceModal({
           <Select
             required
             searchable
+            filter={smartOptionsFilter}
             label="Склад"
             placeholder="Оберіть склад"
             data={stores.map((r) => ({ value: r.id, label: r.title }))}
@@ -427,6 +430,7 @@ export function DefaultWarehouseModal({
           <Select
             required
             searchable
+            filter={smartOptionsFilter}
             label="Організація"
             placeholder="Оберіть організацію"
             data={organizations.map((r) => ({ value: r.id, label: r.title }))}
@@ -437,6 +441,7 @@ export function DefaultWarehouseModal({
           <Select
             required
             searchable
+            filter={smartOptionsFilter}
             label="Склад"
             placeholder="Оберіть склад"
             data={stores.map((r) => ({ value: r.id, label: r.title }))}
@@ -532,6 +537,7 @@ export function InitializeFromCatalogModal({
           <Select
             required
             searchable
+            filter={smartOptionsFilter}
             label="Організація"
             placeholder="Оберіть організацію"
             data={organizations.map((r) => ({ value: r.id, label: r.title }))}
@@ -542,6 +548,7 @@ export function InitializeFromCatalogModal({
           <Select
             required
             searchable
+            filter={smartOptionsFilter}
             label="Склад"
             placeholder="Оберіть склад"
             data={stores.map((r) => ({ value: r.id, label: r.title }))}

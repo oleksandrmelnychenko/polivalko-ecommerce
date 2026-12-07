@@ -1,12 +1,14 @@
-import { ActionIcon, Alert, Button, Checkbox, Group, Menu, Modal, Select, Stack, Table, Text, TextInput, Textarea, Title } from '@mantine/core'
-import { IconChevronDown, IconFileInvoice, IconFilePencil, IconPackage, IconPlus, IconRotateClockwise, IconSearch, IconTrash } from '@tabler/icons-react'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { ActionIcon, Alert, Button, Checkbox, CloseButton, Group, Loader, Menu, Modal, Select, Stack, Table, Text, TextInput, Textarea, Title } from '@mantine/core'
+import { IconArrowsSort, IconChevronDown, IconFileInvoice, IconFilePencil, IconFilterOff, IconPackage, IconPlus, IconRotateClockwise, IconSearch, IconTrash } from '@tabler/icons-react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import type { components } from '@polivalko/shared/api/schema'
+import { ukCompare } from '@polivalko/shared/lib/searchEngine'
 import { usePermissions } from '@/features/auth'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { problemMessage } from '@/shared/api/problem'
-import { useApiQuery } from '@/shared/api/useApiQuery'
+import { serverPassthroughFilter, smartOptionsFilter } from '@/shared/lib/smartSelect'
+import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { DOCUMENTS_PATH, DocumentLink } from '@/shared/ui/DocumentLink'
 import { FilterBar } from '@/shared/ui/FilterBar'
@@ -26,8 +28,9 @@ import {
   type AccountingProductLookup,
   type ScanOutcome,
 } from './BarcodeScannerBar'
+import { applyDateRangeChange, normalizeDateRange, useAccountingAsyncSelect } from './lib/accountingSearch'
 import { conflictsWithShopReservation } from './lib/stockImpact'
-import { formatKopecks, money, remove, save, stockOperationNames, useRegister, writeOffReasons, type Doc, type Page, type Ref } from './api'
+import { formatKopecks, money, read, remove, save, statusNames, stockOperationNames, useRegister, writeOffReasons, type Doc, type Page, type Ref } from './api'
 
 type S = components['schemas']
 type StockLineState = S['StockOperationState']['lines'][number] & {
@@ -104,6 +107,18 @@ const copy: Record<StockKind, { title: string; heading: string; create: string; 
   },
 }
 
+const stockOpBaseSortOptions = [
+  { value: 'day_desc', label: 'Дата: новіші спочатку' },
+  { value: 'day_asc', label: 'Дата: старіші спочатку' },
+  { value: 'number_asc', label: 'Номер (А → Я)' },
+  { value: 'number_desc', label: 'Номер (Я → А)' },
+]
+const stockOpIncomeSortOptions = [
+  ...stockOpBaseSortOptions,
+  { value: 'total_desc', label: 'Сума: більші спочатку' },
+  { value: 'total_asc', label: 'Сума: менші спочатку' },
+]
+
 // Journal of one kind of stock operation with drafts first-class, like the invoice journals.
 export function StockOperationRegister({ kind }: { kind: StockKind }) {
   const [params, setParams] = useSearchParams()
@@ -111,21 +126,63 @@ export function StockOperationRegister({ kind }: { kind: StockKind }) {
   const [purchase, setPurchase] = useState(false)
   const { can } = usePermissions()
   const text = copy[kind]
+  const refs = useRegister<{ stores: Ref[] }>('references')
+  const stores = useMemo(() => [...(refs.data?.stores ?? [])].sort((a, b) => ukCompare(a.title, b.title)), [refs.data?.stores])
+  const dateRange = normalizeDateRange(params.get('from'), params.get('to'))
+  const sortOptions = kind === 'income' ? stockOpIncomeSortOptions : stockOpBaseSortOptions
+  const rawSort = params.get('sort') ?? ''
+  const sortValue = sortOptions.some((o) => o.value === rawSort) ? rawSort : 'day_desc'
+  const storeParam = params.get('store')
+  const statusParam = params.get('status')
   const filter = new URLSearchParams({ register: kind, page: params.get('page') ?? '1' })
-  for (const key of ['q', 'status']) if (params.get(key)) filter.set(key, params.get(key)!)
+  if (params.get('q')) filter.set('q', params.get('q')!)
+  if (statusParam) filter.set('status', statusParam)
+  if (dateRange.from) filter.set('from', dateRange.from)
+  if (dateRange.to) filter.set('to', dateRange.to)
+  if (storeParam) filter.set('store', storeParam)
+  if (sortValue !== 'day_desc') filter.set('sort', sortValue)
   const query = useRegister<Page<Doc>>('documents?' + filter)
   const drafts = useRegister<Page<Doc>>('documents?' + new URLSearchParams({ register: kind, status: 'draft' }))
-  const draftsOnly = params.get('status') === 'draft'
+  const draftsOnly = statusParam === 'draft'
   const page = Math.max(1, Number(params.get('page')) || 1)
+  const updateParams = useCallback(
+    (patch: Record<string, string | null>, resetPage = true) => {
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev)
+          if (resetPage) next.delete('page')
+          for (const [k, v] of Object.entries(patch)) {
+            if (v) next.set(k, v)
+            else next.delete(k)
+          }
+          return next
+        },
+        { replace: true },
+      )
+    },
+    [setParams],
+  )
+  const commitSearch = useCallback(
+    (nextQuery: string) => {
+      updateParams({ q: nextQuery.trim() || null })
+    },
+    [updateParams],
+  )
+  const searchInput = useDebouncedSearch(params.get('q') ?? '', commitSearch, 300)
   function change(key: string, value: string) {
-    const next = new URLSearchParams(params)
-    next.delete('page')
-    if (value) next.set(key, value)
-    else next.delete(key)
-    setParams(next, { replace: true })
+    if (key !== 'page') searchInput.flush()
+    updateParams({ [key]: value || null }, key !== 'page')
   }
   const showDrafts = draftsOnly || !!drafts.data?.total
   const canEdit = can(PermissionKeys.Accounting.Edit)
+  function changeDate(field: 'from' | 'to', value: string) {
+    searchInput.flush()
+    const nextRange = applyDateRangeChange(dateRange.from, dateRange.to, field, value)
+    updateParams({ from: nextRange.from || null, to: nextRange.to || null })
+  }
+  const showStoreFilter = stores.length > 1 || Boolean(storeParam)
+  const activeExtraCount = [dateRange.from, dateRange.to, statusParam, showStoreFilter ? storeParam : null].filter(Boolean).length
+  const hasFilters = Boolean(searchInput.text.trim() || params.get('q') || activeExtraCount > 0 || sortValue !== 'day_desc')
   return (
     <Stack gap="sm" className="ledger-workspace doc-register">
       <PageHeader title={text.title} actions={showDrafts || canEdit ? (
@@ -164,11 +221,105 @@ export function StockOperationRegister({ kind }: { kind: StockKind }) {
           <h2><MetricLabel icon={documentIcon({ entityType: 'stockOperation', kind } as Doc)}>{text.heading}</MetricLabel></h2>
           {query.data && <span className="ledger-count">Записів · {query.data.total.toLocaleString('uk-UA')}</span>}
         </header>
-        <FilterBar label="Пошук операцій"
-          search={<TextInput aria-label="Пошук" maxLength={160} className="app-filter-wide" leftSection={<IconSearch size={16} />}
-            placeholder="Номер або організація" value={params.get('q') ?? ''} onChange={(e) => change('q', e.currentTarget.value)} />}
-          actions={<Paginator page={page} pageSize={50} totalPages={query.data && Math.ceil(query.data.total / 50)}
-            isLoading={query.isFetching} onPageChange={(p) => change('page', String(p))} onRefresh={() => { query.reload(); drafts.reload() }} />} />
+        <FilterBar
+          label="Фільтри операцій"
+          activeCount={activeExtraCount}
+          search={
+            <>
+              <TextInput
+                aria-label="Пошук"
+                maxLength={160}
+                className="app-filter-wide"
+                leftSection={<IconSearch size={16} />}
+                rightSection={
+                  searchInput.text ? (
+                    <CloseButton size="sm" aria-label="Очистити пошук" onClick={searchInput.clear} />
+                  ) : undefined
+                }
+                placeholder="Номер або організація"
+                value={searchInput.text}
+                onChange={(e) => searchInput.changeText(e.currentTarget.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') searchInput.flush()
+                }}
+              />
+              <Select
+                aria-label="Сортування"
+                w={215}
+                leftSection={<IconArrowsSort size={15} />}
+                allowDeselect={false}
+                data={sortOptions}
+                value={sortValue}
+                onChange={(v) => change('sort', !v || v === 'day_desc' ? '' : v)}
+              />
+            </>
+          }
+          actions={
+            <>
+              {hasFilters && (
+                <Button
+                  variant="subtle"
+                  size="xs"
+                  aria-label="Скинути фільтри"
+                  leftSection={<IconFilterOff size={15} />}
+                  onClick={() => {
+                    searchInput.clear()
+                    updateParams({ q: null, from: null, to: null, store: null, status: null, sort: null, page: null }, false)
+                  }}
+                >
+                  Скинути
+                </Button>
+              )}
+              <Paginator
+                page={page}
+                pageSize={50}
+                totalPages={query.data && Math.ceil(query.data.total / 50)}
+                isLoading={query.isFetching}
+                onPageChange={(p) => change('page', p > 1 ? String(p) : '')}
+                onRefresh={() => { query.reload(); drafts.reload() }}
+              />
+            </>
+          }
+        >
+          <TextInput
+            type="date"
+            label="З дати"
+            value={dateRange.from}
+            max={dateRange.to || undefined}
+            onChange={(e) => changeDate('from', e.currentTarget.value)}
+          />
+          <TextInput
+            type="date"
+            label="До дати"
+            value={dateRange.to}
+            min={dateRange.from || undefined}
+            onChange={(e) => changeDate('to', e.currentTarget.value)}
+          />
+          {showStoreFilter && (
+            <Select
+              label="Склад"
+              clearable
+              searchable
+              filter={smartOptionsFilter}
+              placeholder="Усі склади"
+              data={stores.map(option)}
+              value={storeParam}
+              onChange={(v) => change('store', v ?? '')}
+            />
+          )}
+          <Select
+            label="Статус"
+            clearable
+            placeholder="Усі"
+            data={[
+              { value: 'draft', label: statusNames.draft },
+              { value: 'posted', label: statusNames.posted },
+              { value: 'cancelled', label: statusNames.cancelled },
+            ]}
+            value={statusParam}
+            onChange={(v) => change('status', v ?? '')}
+          />
+        </FilterBar>
         {query.data ? (
           query.data.total ? (
             <Grid columns={['Номер', 'Дата', 'Організація', 'Стан документа', ...(kind === 'income' ? ['Сума'] : [])]}>
@@ -182,7 +333,7 @@ export function StockOperationRegister({ kind }: { kind: StockKind }) {
                 </Table.Tr>
               ))}
             </Grid>
-          ) : <PageState kind="empty" title={params.has('q') || draftsOnly ? 'Записів за цими умовами немає' : text.empty} />
+          ) : <PageState kind="empty" title={hasFilters ? 'Записів за цими умовами немає' : text.empty} />
         ) : <PageState kind={query.status === 'ready' ? 'empty' : query.status} onRetry={query.reload} />}
       </section>
       {create && <StockOperationForm kind={kind} onClose={() => setCreate(false)}
@@ -206,7 +357,6 @@ function StockOperationForm({ kind, initial, onClose, onSaved }: { kind: StockKi
   const [lines, setLines] = useState<LineInput[]>(initial?.lines ?? [])
   const linesRef = useRef<LineInput[]>(lines)
   const [scanFlash, setScanFlash] = useState<{ productId: string; seq: number } | null>(null)
-  const [productTerm, setProductTerm] = useState('')
   const [opened, setOpened] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -215,8 +365,16 @@ function StockOperationForm({ kind, initial, onClose, onSaved }: { kind: StockKi
   const stores = refs.data?.stores ?? []
   const effectiveOrg = org ?? (organizations.length === 1 ? organizations[0].id : null)
   const effectiveStore = store ?? (kind !== 'transfer' && stores.length === 1 ? stores[0].id : null)
-  const products = useApiQuery('stock-operation-products:' + productTerm,
-    () => searchAccountingProducts(productTerm), { enabled: productTerm.trim().length >= 2 })
+  const searchProducts = useCallback(async (q: string, signal: AbortSignal) => {
+    const res = await searchAccountingProducts(q, signal)
+    return res.response.ok && res.data ? res.data : []
+  }, [])
+  const productSearch = useAccountingAsyncSelect<AccountingProductLookup>({
+    search: searchProducts,
+    minLength: 2,
+    debounceMs: 250,
+    clearInputOnSelect: true,
+  })
 
   useEffect(() => {
     linesRef.current = lines
@@ -336,9 +494,9 @@ function StockOperationForm({ kind, initial, onClose, onSaved }: { kind: StockKi
         <Stack gap="sm">
           <section className="ledger-form-block draft-details">
             <TextInput required type="date" label="Дата" value={day} onChange={(e) => setDay(e.currentTarget.value)} />
-            <Select required searchable label="Організація" placeholder="Оберіть організацію"
+            <Select required searchable filter={smartOptionsFilter} label="Організація" placeholder="Оберіть організацію"
               data={organizations.map(option)} value={effectiveOrg} onChange={setOrg} />
-            <Select required searchable label={kind === 'transfer' ? 'Склад-відправник' : 'Склад'} placeholder="Оберіть склад"
+            <Select required searchable filter={smartOptionsFilter} label={kind === 'transfer' ? 'Склад-відправник' : 'Склад'} placeholder="Оберіть склад"
               data={stores.map(option)} value={effectiveStore} onChange={(v) => {
                 setStore(v)
                 if (kind === 'transfer' && v) {
@@ -350,6 +508,7 @@ function StockOperationForm({ kind, initial, onClose, onSaved }: { kind: StockKi
               <Select
                 required
                 searchable
+                filter={smartOptionsFilter}
                 label="Склад-отримувач"
                 placeholder="Оберіть склад-отримувач"
                 data={(refs.data?.stores ?? []).filter((s) => s.id !== effectiveStore).map(option)}
@@ -380,18 +539,36 @@ function StockOperationForm({ kind, initial, onClose, onSaved }: { kind: StockKi
               disabled={busy}
               onScanned={handleScannedProduct}
             />
-            <Select label="Додати товар" placeholder="Назва, артикул або штрихкод від двох символів" leftSection={<IconSearch size={16} />}
-              disabled={lines.length >= 250} searchable filter={({ options }) => options} value={null} searchValue={productTerm} onSearchChange={setProductTerm}
-              data={products.data?.filter((p) => !lines.some((l) => l.productId === p.id))
-                .map((p) => ({ value: p.id, label: p.name + ' · ' + p.sku })) ?? []}
+            <Select
+              label="Додати товар"
+              placeholder="Назва, артикул або штрихкод від двох символів"
+              leftSection={<IconSearch size={16} />}
+              rightSection={productSearch.loading ? <Loader size={14} /> : undefined}
+              disabled={lines.length >= 250}
+              searchable
+              filter={serverPassthroughFilter}
+              value={null}
+              searchValue={productSearch.searchValue}
+              onSearchChange={productSearch.onSearchChange}
+              nothingFoundMessage={
+                productSearch.loading
+                  ? 'Пошук…'
+                  : productSearch.searchValue.trim().length < 2
+                    ? 'Введіть щонайменше 2 символи'
+                    : 'Нічого не знайдено'
+              }
+              data={productSearch.items
+                .filter((p) => !lines.some((l) => l.productId === p.id))
+                .map((p) => ({ value: p.id, label: p.name + ' · ' + p.sku }))}
               onChange={(value, item) => {
                 if (value && item) {
-                  const picked = products.data?.find((p) => p.id === value)
+                  const picked = productSearch.items.find((p) => p.id === value)
                   const defaultPrice = kind === 'income' && picked ? formatPriceInput(picked.lastPurchasePrice) : ''
                   setLines((l) => [...l, { productId: value, title: item.label, quantity: kind === 'recount' ? '' : '1', price: defaultPrice }])
-                  setProductTerm('')
+                  productSearch.markSelectedLabel(item.label)
                 }
-              }} />
+              }}
+            />
             {refs.status === 'error' && <Button variant="subtle" onClick={refs.reload}>Повторити завантаження складів і організацій</Button>}
             {kind === 'recount' && <Text size="sm" c="dimmed">Облікову кількість консоль запам’ятає під час збереження чернетки.</Text>}
             {lines.length > 0 && <ol className="draft-line-list" data-quantity-only={!showCostPrice || undefined}>
@@ -459,9 +636,26 @@ export function StockOperationActions({
   const url = 'stock-operations/' + doc.id
   const query = useRegister<State>(url)
   const [action, updateAction] = useState<'post' | 'edit' | 'delete' | 'unpost' | 'identify' | null>(null)
-  const [partnerSearch, setPartnerSearch] = useState('')
-  const [supplierId, setSupplierId] = useState<string | null>(null)
-  const partners = useRegister<Page<Ref>>('partners?q=' + encodeURIComponent(partnerSearch), action === 'identify')
+  const [selectedSupplier, setSelectedSupplier] = useState<Ref | null>(null)
+  const searchSuppliers = useCallback(async (q: string, signal: AbortSignal) => {
+    const res = await read<Page<Ref>>('partners?q=' + encodeURIComponent(q), { signal })
+    return res.response.ok && res.data ? res.data.items : []
+  }, [])
+  const supplierSearch = useAccountingAsyncSelect<Ref>({
+    search: searchSuppliers,
+    minLength: 1,
+    debounceMs: 250,
+    enabled: action === 'identify',
+    fetchWhenEmpty: true,
+  })
+  const supplierOptions = useMemo(() => {
+    const opts = supplierSearch.items.map((r) => ({ value: r.id, label: r.title }))
+    if (selectedSupplier && !opts.some((o) => o.value === selectedSupplier.id)) {
+      opts.unshift({ value: selectedSupplier.id, label: selectedSupplier.title })
+    }
+    return opts
+  }, [selectedSupplier, supplierSearch.items])
+  const supplierId = selectedSupplier?.id ?? null
   const [deleteRevision, setDeleteRevision] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -606,8 +800,22 @@ export function StockOperationActions({
       {action === 'identify' && <Modal opened title="Постачальник прийнятого товару" onClose={() => { if (!busy) setAction(null) }}>
         <Stack>
           <Text size="sm">Після підтвердження сума приймання увійде до боргу перед обраним постачальником.</Text>
-          <Select label="Постачальник" searchable filter={({ options }) => options} searchValue={partnerSearch} onSearchChange={setPartnerSearch}
-            value={supplierId} onChange={setSupplierId} data={(partners.data?.items ?? []).map(r => ({ value:r.id, label:r.title }))} />
+          <Select
+            label="Постачальник"
+            searchable
+            clearable
+            filter={serverPassthroughFilter}
+            rightSection={supplierSearch.loading ? <Loader size={14} /> : undefined}
+            searchValue={supplierSearch.searchValue}
+            onSearchChange={supplierSearch.onSearchChange}
+            value={supplierId}
+            onChange={(val, item) => {
+              setSelectedSupplier(val && item ? { id: val, title: item.label } : null)
+              supplierSearch.markSelectedLabel(item?.label ?? null)
+            }}
+            data={supplierOptions}
+            nothingFoundMessage={supplierSearch.loading ? 'Пошук…' : 'Постачальників не знайдено'}
+          />
           {error && <Alert color="red">{error}</Alert>}
           <Group justify="end">
             <Button variant="default" disabled={busy} onClick={() => setAction(null)}>Скасувати</Button>

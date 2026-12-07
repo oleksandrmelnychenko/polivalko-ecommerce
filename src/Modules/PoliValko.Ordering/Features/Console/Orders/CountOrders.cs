@@ -17,7 +17,7 @@ internal static class CountOrders
         CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
-        var filter = ConsoleOrderFilter.Parse(query.Q, null, query.PaymentStatus, query.Delivery, query.From, query.To, null, errors);
+        var filter = ConsoleOrderFilter.Parse(query.Q, null, query.PaymentStatus, query.Delivery, query.From, query.To, null, errors, query.PaymentMethod);
         if (errors.Count > 0)
         {
             return TypedResults.ValidationProblem(errors);

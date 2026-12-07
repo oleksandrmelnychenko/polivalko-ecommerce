@@ -1,7 +1,9 @@
-import { Alert, Button, Group, Modal, Stack, Table, Text, Textarea, TextInput } from '@mantine/core'
-import { useRef, useState, type FormEvent } from 'react'
+import { Alert, Button, CloseButton, Group, Modal, Stack, Table, Text, Textarea, TextInput } from '@mantine/core'
+import { IconSearch } from '@tabler/icons-react'
+import { useCallback, useRef, useState, type FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { problemMessage } from '@/shared/api/problem'
+import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { DocumentLink } from '@/shared/ui/DocumentLink'
 import { PageState } from '@/shared/ui/PageState'
 import { notifySuccess } from '@/shared/ui/notify'
@@ -30,14 +32,35 @@ export function SupplierReturnHistory({ receipt }: { receipt: SupplierReceipt })
 }
 
 export function SupplierReceiptPicker({ onPick, onClose }: { onPick: (id: string) => void; onClose: () => void }) {
-  const [term, setTerm] = useState('')
+  const [committedTerm, setCommittedTerm] = useState('')
   const [page, setPage] = useState(1)
-  const query = useRegister<Page<Doc>>('documents?' + new URLSearchParams({ register: 'in', queue: 'postedPurchases', q: term, page: String(page) }))
+  const commitSearch = useCallback((nextQuery: string) => {
+    setCommittedTerm(nextQuery.trim())
+    setPage(1)
+  }, [])
+  const searchInput = useDebouncedSearch(committedTerm, commitSearch, 300)
+  const query = useRegister<Page<Doc>>(
+    'documents?' + new URLSearchParams({ register: 'in', queue: 'postedPurchases', q: committedTerm, page: String(page) }),
+  )
   const choices = query.data?.items ?? []
   return <Modal opened onClose={onClose} title="Оберіть прибуткову накладну" size="lg">
     <Stack>
-      <TextInput label="Пошук поставки" placeholder="Номер або постачальник" value={term} maxLength={160}
-        onChange={e => { setTerm(e.currentTarget.value); setPage(1) }} />
+      <TextInput
+        label="Пошук поставки"
+        placeholder="Номер або постачальник"
+        leftSection={<IconSearch size={16} />}
+        rightSection={
+          searchInput.text ? (
+            <CloseButton size="sm" aria-label="Очистити пошук" onClick={searchInput.clear} />
+          ) : undefined
+        }
+        value={searchInput.text}
+        maxLength={160}
+        onChange={(e) => searchInput.changeText(e.currentTarget.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') searchInput.flush()
+        }}
+      />
       {!query.data ? <PageState kind={query.status === 'ready' ? 'empty' : query.status} onRetry={query.reload} /> :
         choices.length ? <Grid columns={['Прибуткова накладна', 'Постачальник', 'Дата', 'Сума']}>
           {choices.map(d => <Table.Tr key={d.id}>

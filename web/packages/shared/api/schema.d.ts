@@ -37,6 +37,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/categories/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Алгоритмічний пошук видимих категорій та груп каталогу */
+        get: operations["SearchCategories"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/categories/{slug}": {
         parameters: {
             query?: never;
@@ -5597,6 +5614,13 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
+        BrandSearchHitDto: {
+            name: string;
+            slug: null | string;
+            logoUrl: null | string;
+            /** Format: int32 */
+            productCount: number;
+        };
         BrandSummaryDto: {
             name: string;
             slug: string;
@@ -5685,6 +5709,12 @@ export interface components {
             imageUrl: null | string;
             description: null | string;
         };
+        CategoryFacet: {
+            slug: string;
+            name: string;
+            /** Format: int32 */
+            count: number;
+        };
         CategoryNodeDto: {
             /** Format: uuid */
             id: string;
@@ -5699,6 +5729,17 @@ export interface components {
             id: string;
             slug: string;
             name: string;
+        };
+        CategorySearchHitDto: {
+            /** Format: uuid */
+            id: string;
+            slug: string;
+            name: string;
+            path: string;
+            parentName: null | string;
+            /** Format: int32 */
+            productCount: number;
+            imageUrl: null | string;
         };
         ChangeCustomerPasswordRequest: {
             currentPassword: null | string;
@@ -6275,6 +6316,9 @@ export interface components {
             orders: components["schemas"]["SearchOrderHitDto"][];
             products: components["schemas"]["SearchProductHitDto"][];
             customers: components["schemas"]["SearchCustomerHitDto"][];
+            categories?: null | components["schemas"]["SearchCategoryHitDto"][];
+            partners?: null | components["schemas"]["SearchPartnerHitDto"][];
+            documents?: null | components["schemas"]["SearchDocumentHitDto"][];
         };
         ConsoleServiceDirectionDto: {
             code: string;
@@ -8691,6 +8735,12 @@ export interface components {
             /** Format: int32 */
             inStockCount: number;
             attributes: components["schemas"]["AttributeFacet"][];
+            /**
+             * Format: int32
+             * @default 0
+             */
+            onSaleCount: number;
+            categories?: null | components["schemas"]["CategoryFacet"][];
         };
         ProductImageDto: {
             url: string;
@@ -8761,6 +8811,9 @@ export interface components {
             totalPages: number;
             facets: components["schemas"]["ProductFacets"];
             approximate: boolean;
+            matchedCategories?: null | components["schemas"]["CategorySearchHitDto"][];
+            matchedBrands?: null | components["schemas"]["BrandSearchHitDto"][];
+            correctedQuery?: null | string;
         };
         ProductStorefrontSnapshot: {
             displayName: null | string;
@@ -9396,11 +9449,34 @@ export interface components {
             /** Format: int32 */
             defaultLeadTimeDays?: null | number;
         };
+        SearchCategoryHitDto: {
+            /** Format: uuid */
+            id: string;
+            slug: string;
+            name: string;
+            path: string;
+            parentName: null | string;
+            /** Format: int32 */
+            productCount: number;
+            isVisible: boolean;
+        };
         SearchCustomerHitDto: {
             phone: string;
             name: string;
             /** Format: int32 */
             orders: number;
+        };
+        SearchDocumentHitDto: {
+            /** Format: uuid */
+            id: string;
+            entityType: string;
+            kind: null | string;
+            number: null | string;
+            /** Format: date */
+            day: null | string;
+            partnerTitle: null | string;
+            total: null | string;
+            status: null | string;
         };
         SearchOrderHitDto: {
             number: string;
@@ -9410,6 +9486,14 @@ export interface components {
             total: components["schemas"]["MoneyDto"];
             /** Format: date-time */
             createdAt: string;
+        };
+        SearchPartnerHitDto: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            category: null | string;
+            note: null | string;
+            sourceId: null | string;
         };
         SearchProductHitDto: {
             /** Format: uuid */
@@ -10368,6 +10452,29 @@ export interface operations {
             };
         };
     };
+    SearchCategories: {
+        parameters: {
+            query?: {
+                q?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CategorySearchHitDto"][];
+                };
+            };
+        };
+    };
     GetCategory: {
         parameters: {
             query?: never;
@@ -10402,12 +10509,12 @@ export interface operations {
     SearchProducts: {
         parameters: {
             query?: {
-                /** @description Пошук за назвою або точним артикулом */
+                /** @description Пошук за всіма полями товару, артикулом, штрихкодом, брендом, категорією та характеристиками */
                 q?: string;
                 /** @description Slug категорії; включає підкатегорії */
                 category?: string;
-                /** @description Бренди через кому, точний збіг */
-                brand?: string;
+                /** @description Бренди (через кому або повторенням параметра), регістронезалежно */
+                brand?: string[];
                 /** @description Slug сторінки бренду: лише товари цього бренду, у будь-якому написанні */
                 brandPage?: string;
                 inStock?: boolean;
@@ -10417,7 +10524,7 @@ export interface operations {
                 priceMax?: number;
                 /** @description Характеристики у форматі Назва:Значення; кілька значень однієї назви — АБО, різні назви — І */
                 f?: string[];
-                /** @description Типово — активний режим вітрини. seasonal | stock_cover | name_asc | name_desc | price_asc | price_desc */
+                /** @description Типово — активний режим вітрини. seasonal | stock_cover | relevance | name_asc | name_desc | price_asc | price_desc */
                 sort?: string;
                 page?: number;
                 pageSize?: number;
@@ -10882,6 +10989,7 @@ export interface operations {
         parameters: {
             query?: {
                 q?: string;
+                limit?: number;
             };
             header?: never;
             path?: never;
@@ -10905,6 +11013,8 @@ export interface operations {
             query?: {
                 settlementRef?: string;
                 q?: string;
+                type?: string;
+                limit?: number;
             };
             header?: never;
             path?: never;
@@ -11629,7 +11739,11 @@ export interface operations {
     };
     ConsoleListUsers: {
         parameters: {
-            query?: never;
+            query?: {
+                q?: string;
+                role?: string;
+                locked?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -12841,6 +12955,10 @@ export interface operations {
             query?: {
                 q?: string;
                 page?: number;
+                pageSize?: number;
+                limit?: number;
+                role?: string;
+                sort?: string;
             };
             header?: never;
             path?: never;
@@ -13171,6 +13289,17 @@ export interface operations {
                 to?: string;
                 queue?: string;
                 page?: number;
+                pageSize?: number;
+                orgId?: string;
+                org?: string;
+                storeId?: string;
+                store?: string;
+                paymentStatus?: string;
+                sourceAccount?: string;
+                minAmount?: number;
+                maxAmount?: number;
+                type?: string;
+                sort?: string;
             };
             header?: never;
             path?: never;
@@ -13255,6 +13384,7 @@ export interface operations {
                 ids?: string;
                 orgId?: string;
                 storeId?: string;
+                limit?: number;
             };
             header?: never;
             path?: never;
@@ -13293,10 +13423,11 @@ export interface operations {
     };
     ConsoleAccountingProductHistory: {
         parameters: {
-            query: {
-                account: string;
-                productRef: string;
+            query?: {
+                account?: string;
+                productRef?: string;
                 page?: number;
+                pageSize?: number;
             };
             header?: never;
             path?: never;
@@ -13731,6 +13862,13 @@ export interface operations {
                 sort?: string;
                 groupBy?: string;
                 page?: number;
+                pageSize?: number;
+                orgId?: string;
+                categoryId?: string;
+                brand?: string;
+                visible?: boolean;
+                shopLinked?: boolean;
+                includeArchived?: boolean;
             };
             header?: never;
             path?: never;
@@ -13771,6 +13909,14 @@ export interface operations {
         parameters: {
             query?: {
                 store?: string;
+                orgId?: string;
+                stock?: string;
+                categoryId?: string;
+                q?: string;
+                brand?: string;
+                visible?: boolean;
+                shopLinked?: boolean;
+                includeArchived?: boolean;
             };
             header?: never;
             path?: never;
@@ -14103,6 +14249,7 @@ export interface operations {
                 org: string;
                 store: string;
                 page?: number;
+                pageSize?: number;
             };
             header?: never;
             path: {
@@ -14563,6 +14710,8 @@ export interface operations {
                 status?: string;
                 amount?: string;
                 page?: number;
+                pageSize?: number;
+                sort?: string;
             };
             header?: never;
             path: {
@@ -14652,6 +14801,8 @@ export interface operations {
                 org?: string;
                 direction?: string;
                 page?: number;
+                pageSize?: number;
+                sort?: string;
             };
             header?: never;
             path?: never;
@@ -15444,6 +15595,7 @@ export interface operations {
         parameters: {
             query?: {
                 page?: number;
+                pageSize?: number;
             };
             header?: never;
             path?: never;
@@ -15588,6 +15740,8 @@ export interface operations {
                 to?: string;
                 q?: string;
                 page?: number;
+                pageSize?: number;
+                sort?: string;
             };
             header?: never;
             path?: never;
@@ -16221,6 +16375,7 @@ export interface operations {
         parameters: {
             query?: {
                 page?: number;
+                pageSize?: number;
             };
             header?: never;
             path: {
@@ -16638,6 +16793,9 @@ export interface operations {
             query?: {
                 q?: string;
                 inStockOnly?: boolean;
+                page?: number;
+                pageSize?: number;
+                sort?: string;
             };
             header?: never;
             path: {
@@ -17863,6 +18021,7 @@ export interface operations {
             query: {
                 month: string;
                 page?: number;
+                pageSize?: number;
             };
             header?: never;
             path: {
@@ -18079,7 +18238,9 @@ export interface operations {
     };
     ConsolePosCategories: {
         parameters: {
-            query?: never;
+            query?: {
+                q?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -18125,6 +18286,7 @@ export interface operations {
                 inStockOnly?: boolean;
                 page?: number;
                 pageSize?: number;
+                sort?: string;
             };
             header?: never;
             path?: never;
@@ -18656,7 +18818,7 @@ export interface operations {
     ConsoleOrderWaybills: {
         parameters: {
             query?: {
-                refresh?: boolean;
+                refresh?: string;
             };
             header?: never;
             path: {
@@ -18952,6 +19114,10 @@ export interface operations {
                 search?: string;
                 page?: number;
                 end?: string;
+                sort?: string;
+                pageSize?: number;
+                category?: string;
+                q?: string;
             };
             header?: never;
             path?: never;
@@ -19130,6 +19296,10 @@ export interface operations {
         parameters: {
             query?: {
                 page?: number;
+                pageSize?: number;
+                q?: string;
+                isGuest?: boolean;
+                sort?: string;
             };
             header?: never;
             path?: never;
@@ -19144,6 +19314,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PagedResponseOfConsoleOpenCart"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
                 };
             };
             /** @description Unauthorized */
@@ -19173,6 +19352,11 @@ export interface operations {
                 search?: string;
                 page?: number;
                 pageSize?: number;
+                from?: string;
+                to?: string;
+                device?: string;
+                isGuest?: boolean;
+                sort?: string;
             };
             header?: never;
             path?: never;
@@ -19187,6 +19371,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConsoleShopActivityResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
                 };
             };
             /** @description Unauthorized */
@@ -19222,6 +19415,7 @@ export interface operations {
                 page?: number;
                 pageSize?: number;
                 shortage?: boolean;
+                paymentMethod?: string;
             };
             header?: never;
             path?: never;
@@ -19339,6 +19533,7 @@ export interface operations {
                 from?: string;
                 to?: string;
                 shortage?: boolean;
+                paymentMethod?: string;
             };
             header?: never;
             path?: never;
@@ -19395,6 +19590,7 @@ export interface operations {
                 to?: string;
                 sort?: string;
                 shortage?: boolean;
+                paymentMethod?: string;
             };
             header?: never;
             path?: never;
@@ -20747,6 +20943,13 @@ export interface operations {
                 price?: string;
                 /** @description auto | warehouse_only | force_in_stock | force_out_of_stock */
                 availabilityMode?: string;
+                /** @description relevance | name_asc | name_desc | sku_asc | sku_desc | price_asc | price_desc | stock_asc | stock_desc | total_stock_asc | total_stock_desc | updated_desc | updated_asc | created_desc | created_asc | category_asc | category_desc | visible_asc | visible_desc (або базова колонка + sortDir) */
+                sort?: string;
+                /** @description asc | desc */
+                sortDir?: string;
+                priceMin?: number;
+                priceMax?: number;
+                warehouseStoreId?: string;
             };
             header?: never;
             path?: never;
@@ -21697,6 +21900,7 @@ export interface operations {
         parameters: {
             query?: {
                 categoryId?: string;
+                q?: string;
             };
             header?: never;
             path?: never;
@@ -21735,7 +21939,12 @@ export interface operations {
     };
     ConsoleListCategories: {
         parameters: {
-            query?: never;
+            query?: {
+                q?: string;
+                visible?: boolean;
+                parentId?: string;
+                sort?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -22002,7 +22211,10 @@ export interface operations {
     };
     ConsoleListCollections: {
         parameters: {
-            query?: never;
+            query?: {
+                q?: string;
+                visible?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -22200,7 +22412,10 @@ export interface operations {
     };
     ConsoleListRedirects: {
         parameters: {
-            query?: never;
+            query?: {
+                q?: string;
+                isAutomatic?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -22336,7 +22551,12 @@ export interface operations {
     };
     ConsoleListAttributeDefinitions: {
         parameters: {
-            query?: never;
+            query?: {
+                q?: string;
+                kind?: string;
+                filterView?: string;
+                sort?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -22350,6 +22570,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AttributeDefinitionDto"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
                 };
             };
             /** @description Unauthorized */
@@ -22592,7 +22821,10 @@ export interface operations {
     };
     ConsoleListBrands: {
         parameters: {
-            query?: never;
+            query?: {
+                q?: string;
+                sort?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -22861,7 +23093,10 @@ export interface operations {
     };
     ConsoleListLabels: {
         parameters: {
-            query?: never;
+            query?: {
+                q?: string;
+                active?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -23656,6 +23891,7 @@ export interface operations {
             query?: {
                 search?: string;
                 onlyLinked?: boolean;
+                sort?: string;
             };
             header?: never;
             path: {
@@ -23672,6 +23908,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PriceBenchmarkMatrixDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
                 };
             };
             /** @description Unauthorized */
@@ -24423,6 +24668,7 @@ export interface operations {
         parameters: {
             query?: {
                 job?: string;
+                status?: string;
             };
             header?: never;
             path?: never;
@@ -24598,6 +24844,11 @@ export interface operations {
                 q?: string;
                 page?: number;
                 pageSize?: number;
+                from?: string;
+                to?: string;
+                actor?: string;
+                action?: string;
+                sort?: string;
             };
             header?: never;
             path?: never;
@@ -24612,6 +24863,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PagedResponseOfAuditEntryDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
                 };
             };
             /** @description Unauthorized */
@@ -24640,6 +24900,11 @@ export interface operations {
                 status?: components["schemas"]["ServiceRequestStatus"];
                 page?: number;
                 pageSize?: number;
+                q?: string;
+                direction?: string;
+                from?: string;
+                to?: string;
+                sort?: string;
             };
             header?: never;
             path?: never;
@@ -24937,13 +25202,15 @@ export interface operations {
     ConsoleListRefunds: {
         parameters: {
             query?: {
-                /** @description Номер замовлення або телефон покупця */
+                /** @description Номер замовлення, покупець, телефон, товар, причина або виконавець */
                 q?: string;
                 from?: string;
                 to?: string;
                 status?: components["schemas"]["RefundStatus"];
                 page?: number;
                 pageSize?: number;
+                channel?: string;
+                sort?: string;
             };
             header?: never;
             path?: never;
@@ -24992,12 +25259,14 @@ export interface operations {
     ConsoleListAccounts: {
         parameters: {
             query?: {
-                /** @description Email, ім'я або телефон */
+                /** @description Email, ім'я, телефон або збережена адреса */
                 q?: string;
                 /** @description all | confirmed | unconfirmed | locked */
                 status?: string;
                 page?: number;
                 pageSize?: number;
+                /** @description newest | oldest | name_asc | name_desc | email_asc | email_desc */
+                sort?: string;
             };
             header?: never;
             path?: never;
@@ -26767,6 +27036,8 @@ export interface operations {
             query?: {
                 page?: number;
                 pageSize?: number;
+                q?: string;
+                status?: string;
             };
             header?: never;
             path?: never;
@@ -26781,6 +27052,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PagedResponseOfAccountOrderListItemDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
                 };
             };
             /** @description Unauthorized */

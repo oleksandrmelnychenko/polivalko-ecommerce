@@ -7,6 +7,7 @@ import { useRegister } from '@/shared/api/accounting'
 import { withCsrf } from '@/shared/api/csrf'
 import { fieldErrors, problemMessage } from '@/shared/api/problem'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
+import { smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { TableChip } from '@/shared/ui/TableChip'
 import { notifySuccess } from '@/shared/ui/notify'
@@ -331,6 +332,7 @@ function FiscalRegisterModal({
             label="Організація (ФОП)"
             placeholder="Оберіть ФОП"
             searchable
+            filter={smartOptionsFilter}
             clearable
             disabled={!!busy}
             value={orgId}

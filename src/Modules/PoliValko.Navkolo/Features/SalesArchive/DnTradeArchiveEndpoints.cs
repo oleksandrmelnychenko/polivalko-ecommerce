@@ -50,8 +50,17 @@ internal static class DnTradeArchiveEndpoints
     }
 
     private static async Task<IResult> List(PoliValkoDbContext db, string? sourceAccount, string? entityType, string? storeId,
-        DateOnly? from, DateOnly? to, string? q, int page = 1, int pageSize = 50, CancellationToken ct = default)
+        DateOnly? from, DateOnly? to, string? q, string? status = null, string? organizationId = null, string? documentType = null,
+        string? sort = null, int page = 1, int pageSize = 50, CancellationToken ct = default)
     {
+        sourceAccount = string.IsNullOrWhiteSpace(sourceAccount) ? null : sourceAccount.Trim();
+        entityType = string.IsNullOrWhiteSpace(entityType) ? null : entityType.Trim();
+        storeId = string.IsNullOrWhiteSpace(storeId) ? null : storeId.Trim();
+        status = string.IsNullOrWhiteSpace(status) ? null : status.Trim();
+        organizationId = string.IsNullOrWhiteSpace(organizationId) ? null : organizationId.Trim();
+        documentType = string.IsNullOrWhiteSpace(documentType) ? null : documentType.Trim();
+        sort = string.IsNullOrWhiteSpace(sort) ? "newest" : sort.Trim().ToLowerInvariant();
+
         if (sourceAccount is not null && !DnTradeArchiveInput.IsAccount(sourceAccount))
             return Invalid("sourceAccount", "Вкажіть ідентифікатор джерела з літер a–z, цифр або дефіса (до 64 символів).");
         if (entityType is not null && !DnTradeArchiveInput.IsEntityType(entityType))
@@ -61,23 +70,46 @@ internal static class DnTradeArchiveEndpoints
             return Invalid("page", "Некоректна сторінка або кількість записів на сторінці.");
         if (storeId is { Length: > 200 } || storeId?.Any(char.IsControl) == true) return Invalid("storeId", "Некоректний склад.");
         if (q is { Length: > 128 } || q?.Any(char.IsControl) == true) return Invalid("q", "Некоректний пошуковий запит.");
+        if (sort is not ("newest" or "oldest" or "total_desc" or "total_asc" or "source_id_asc"))
+            return Invalid("sort", "Допустимі значення: newest, oldest, total_desc, total_asc, source_id_asc.");
 
         var records = db.Set<DnTradeArchiveRecord>().AsNoTracking();
         if (sourceAccount is not null) records = records.Where(x => x.SourceAccount == sourceAccount);
         if (entityType is not null) records = records.Where(x => x.EntityType == entityType);
-        if (!string.IsNullOrWhiteSpace(storeId)) records = records.Where(x => x.StoreIds.Contains(storeId));
+        if (storeId is not null) records = records.Where(x => x.StoreIds.Contains(storeId));
+        if (status is not null) records = records.Where(x => x.Status != null && x.Status.ToLower() == status.ToLower());
+        if (organizationId is not null) records = records.Where(x => x.OrganizationId == organizationId);
+        if (documentType is not null) records = records.Where(x => x.DocumentType != null && x.DocumentType.ToLower() == documentType.ToLower());
         if (from is not null) records = records.Where(x => x.SourceDay >= from);
         if (to is not null) records = records.Where(x => x.SourceDay <= to);
         if (!string.IsNullOrWhiteSpace(q))
         {
-            var pattern = "%" + q.Trim().Replace("\\", "\\\\", StringComparison.Ordinal)
-                .Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal) + "%";
-            records = records.Where(x => EF.Functions.ILike(x.SourceId, pattern, "\\") || EF.Functions.ILike(x.EntityType, pattern, "\\") ||
-                (x.DocumentType != null && EF.Functions.ILike(x.DocumentType, pattern, "\\")));
+            var tokens = q.Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            foreach (var token in tokens.Take(6))
+            {
+                var pattern = SqlLike.Contains(token);
+                records = records.Where(x =>
+                    EF.Functions.ILike(x.SourceId, pattern, SqlLike.Escape)
+                    || EF.Functions.ILike(x.EntityType, pattern, SqlLike.Escape)
+                    || EF.Functions.ILike(x.SourceAccount, pattern, SqlLike.Escape)
+                    || (x.DocumentType != null && EF.Functions.ILike(x.DocumentType, pattern, SqlLike.Escape))
+                    || (x.Status != null && EF.Functions.ILike(x.Status, pattern, SqlLike.Escape))
+                    || (x.OrganizationId != null && EF.Functions.ILike(x.OrganizationId, pattern, SqlLike.Escape))
+                    || (x.ParentSourceId != null && EF.Functions.ILike(x.ParentSourceId, pattern, SqlLike.Escape))
+                    || EF.Functions.ILike(x.Payload, pattern, SqlLike.Escape));
+            }
         }
 
         var total = await records.CountAsync(ct);
-        var items = await records.OrderByDescending(x => x.SourceDay.HasValue).ThenByDescending(x => x.SourceDay).ThenBy(x => x.Id)
+        var ordered = sort switch
+        {
+            "oldest" => records.OrderByDescending(x => x.SourceDay.HasValue).ThenBy(x => x.SourceDay).ThenBy(x => x.Id),
+            "total_desc" => records.OrderByDescending(x => x.Total.HasValue).ThenByDescending(x => x.Total).ThenByDescending(x => x.SourceDay).ThenBy(x => x.Id),
+            "total_asc" => records.OrderByDescending(x => x.Total.HasValue).ThenBy(x => x.Total).ThenByDescending(x => x.SourceDay).ThenBy(x => x.Id),
+            "source_id_asc" => records.OrderBy(x => x.SourceId).ThenBy(x => x.Id),
+            _ => records.OrderByDescending(x => x.SourceDay.HasValue).ThenByDescending(x => x.SourceDay).ThenBy(x => x.Id),
+        };
+        var items = await ordered
             .Skip((page - 1) * pageSize).Take(pageSize)
             .Select(x => new DnTradeArchiveItemDto(x.Id, x.SourceAccount, x.EntityType, x.SourceId, x.SourceDate, x.DocumentType,
                 x.OrganizationId, x.StoreIds, x.Status, x.Currency, x.Total)).ToListAsync(ct);

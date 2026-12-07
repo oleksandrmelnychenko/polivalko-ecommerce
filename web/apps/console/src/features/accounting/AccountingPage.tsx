@@ -1,8 +1,8 @@
 import { DocTable, DocumentStatus, PartnerLink, documentIcon } from './DocumentTable'
 import { TableChip } from '@/shared/ui/TableChip'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
-import { Button, Group, Menu, Select, Stack, Table, Text, TextInput } from '@mantine/core'
-import { IconArrowBackUp, IconBarcode, IconBox, IconChevronDown, IconFileInvoice, IconFilePencil, IconFiles, IconFilterOff, IconLink, IconPackageExport, IconPackageImport, IconPlus, IconPrinter, IconQrcode, IconSearch } from '@tabler/icons-react'
+import { Button, CloseButton, Group, Menu, Select, Stack, Table, Text, TextInput } from '@mantine/core'
+import { IconArrowBackUp, IconArrowsSort, IconBarcode, IconBox, IconChevronDown, IconFileInvoice, IconFilePencil, IconFiles, IconFilterOff, IconLink, IconPackageExport, IconPackageImport, IconPlus, IconPrinter, IconQrcode, IconSearch } from '@tabler/icons-react'
 import { FilterBar } from '@/shared/ui/FilterBar'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { MetricLabel } from '@/shared/ui/MetricCard'
@@ -10,9 +10,11 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 import { useCallback, useContext, useState } from 'react'
 import { usePermissions } from '@/features/auth'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
+import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { useRouteModal } from '@/shared/lib/useRouteModal'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
+import { applyDateRangeChange, normalizeDateRange } from './lib/accountingSearch'
 import { EditRegister } from './EditRegister'
 import { Balances } from './Balances'
 import { ProductHistory } from './ProductHistory'
@@ -260,6 +262,19 @@ function DocumentDetails({ card, reload, onDeleted, onDialogChange }: { card: Ca
   )
 }
 
+const registerSortOptions = [
+  { value: 'day_desc', label: 'Дата: новіші спочатку' },
+  { value: 'day_asc', label: 'Дата: старіші спочатку' },
+  { value: 'number_asc', label: 'Номер (А → Я)' },
+  { value: 'number_desc', label: 'Номер (Я → А)' },
+  { value: 'partner_asc', label: 'Контрагент (А → Я)' },
+  { value: 'partner_desc', label: 'Контрагент (Я → А)' },
+  { value: 'total_desc', label: 'Сума: більші спочатку' },
+  { value: 'total_asc', label: 'Сума: менші спочатку' },
+]
+
+const validRegisterSorts = new Set(registerSortOptions.map((o) => o.value))
+
 function Register({ section }: { section: string }) {
   const [params, setParams] = useSearchParams()
   const [edit, setEdit] = useState(false)
@@ -270,8 +285,17 @@ function Register({ section }: { section: string }) {
   const supplier = section === 'supplier-returns'
   const editableKind = supplier ? 'supplierReturn' : returns ? 'customerReturn' : direction
   const title = supplier ? 'Повернення постачальникам' : returns ? 'Повернення' : direction === 'in' ? 'Прибуткові накладні' : direction === 'out' ? 'Видаткові накладні' : 'Документи'
+  const dateRange = normalizeDateRange(params.get('from'), params.get('to'))
+  const rawSort = params.get('sort') ?? ''
+  const sortValue = validRegisterSorts.has(rawSort) ? rawSort : 'day_desc'
   const filter = new URLSearchParams(params)
   filter.delete('source')
+  if (dateRange.from) filter.set('from', dateRange.from)
+  else filter.delete('from')
+  if (dateRange.to) filter.set('to', dateRange.to)
+  else filter.delete('to')
+  if (sortValue !== 'day_desc') filter.set('sort', sortValue)
+  else filter.delete('sort')
   if (supplier) filter.set('register', 'supplierReturn')
   else if (returns) filter.set('register', 'customerReturn')
   else if (direction) filter.set('register', direction)
@@ -281,13 +305,40 @@ function Register({ section }: { section: string }) {
   const drafts = useRegister<Page<Doc>>('documents?' + new URLSearchParams({ register: editableKind ?? 'in', status: 'draft' }), !!editableKind)
   const draftsOnly = params.get('status') === 'draft'
   const page = Math.max(1, Number(params.get('page')) || 1)
+  const updateParams = useCallback(
+    (patch: Record<string, string | null>, resetPage = true) => {
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev)
+          if (resetPage) next.delete('page')
+          for (const [k, v] of Object.entries(patch)) {
+            if (v) next.set(k, v)
+            else next.delete(k)
+          }
+          return next
+        },
+        { replace: true },
+      )
+    },
+    [setParams],
+  )
+  const commitSearch = useCallback(
+    (nextQuery: string) => {
+      updateParams({ q: nextQuery.trim() || null })
+    },
+    [updateParams],
+  )
+  const searchInput = useDebouncedSearch(params.get('q') ?? '', commitSearch, 300)
   function change(key: string, value: string) {
-    const next = new URLSearchParams(params)
-    next.delete('page')
-    if (value) next.set(key, value)
-    else next.delete(key)
-    setParams(next, { replace: true })
+    if (key !== 'page') searchInput.flush()
+    updateParams({ [key]: value || null }, key !== 'page')
   }
+  function changeDate(field: 'from' | 'to', value: string) {
+    searchInput.flush()
+    const nextRange = applyDateRangeChange(dateRange.from, dateRange.to, field, value)
+    updateParams({ from: nextRange.from || null, to: nextRange.to || null })
+  }
+  const hasFilters = Boolean(searchInput.text.trim() || params.get('q') || dateRange.from || dateRange.to || params.get('status') || sortValue !== 'day_desc')
   const createLabel = supplier ? 'Повернення постачальнику' : returns ? 'Оформити повернення' : direction === 'in' ? 'Прийняти товар' : 'Оформити продаж'
   return (
     <Stack gap="sm" className="ledger-workspace doc-register" data-invoice={direction ?? (supplier ? 'in' : undefined)}>
@@ -310,53 +361,71 @@ function Register({ section }: { section: string }) {
         <header className="ledger-card-head"><h2><MetricLabel icon={returns || supplier ? IconArrowBackUp : direction === 'out' ? IconPackageExport : direction === 'in' ? IconPackageImport : IconFiles}>{supplier ? 'Документи повернення постачальникам' : returns ? 'Повернення від покупців' : direction === 'in' ? 'Надходження від постачальників' : direction ? 'Відвантаження покупцям' : 'Реєстр документів'}</MetricLabel></h2>
           {query.data && <span className="ledger-count">Записів · {query.data.total.toLocaleString('uk-UA')}</span>}
         </header>
-        <FilterBar label="Фільтри документів" activeCount={['from', 'to', 'status'].filter((key) => params.has(key)).length}
+        <FilterBar label="Фільтри документів" activeCount={[dateRange.from, dateRange.to, params.get('status')].filter(Boolean).length}
           actions={
             <>
-              {(['q', 'from', 'to', 'status'].some((key) => params.has(key))) && (
+              {hasFilters && (
                 <Button
                   variant="subtle"
                   size="xs"
                   aria-label="Скинути фільтри"
                   leftSection={<IconFilterOff size={15} />}
                   onClick={() => {
-                    const next = new URLSearchParams(params)
-                    for (const key of ['q', 'from', 'to', 'status', 'page']) next.delete(key)
-                    setParams(next, { replace: true })
+                    searchInput.clear()
+                    updateParams({ q: null, from: null, to: null, status: null, sort: null, page: null }, false)
                   }}
                 >
                   Скинути
                 </Button>
               )}
               <Paginator page={page} pageSize={50} totalPages={query.data && Math.ceil(query.data.total / 50)}
-                isLoading={query.isFetching} onPageChange={(p) => change('page', String(p))} onRefresh={query.reload} />
+                isLoading={query.isFetching} onPageChange={(p) => change('page', p > 1 ? String(p) : '')} onRefresh={query.reload} />
             </>
           }
           search={
-            <TextInput
-              aria-label="Пошук"
-              maxLength={160}
-              className="app-filter-wide"
-              leftSection={<IconSearch size={16} />}
-              placeholder={direction === 'in' || supplier ? 'Номер, постачальник, організація' : direction === 'out' ? 'Номер, покупець, організація' : 'Номер, контрагент, організація'}
-              value={params.get('q') ?? ''}
-              onChange={(e) => change('q', e.currentTarget.value)}
-            />
+            <>
+              <TextInput
+                aria-label="Пошук"
+                maxLength={160}
+                className="app-filter-wide"
+                leftSection={<IconSearch size={16} />}
+                rightSection={
+                  searchInput.text ? (
+                    <CloseButton size="sm" aria-label="Очистити пошук" onClick={searchInput.clear} />
+                  ) : undefined
+                }
+                placeholder={direction === 'in' || supplier ? 'Номер, постачальник, організація' : direction === 'out' ? 'Номер, покупець, організація' : 'Номер, контрагент, організація'}
+                value={searchInput.text}
+                onChange={(e) => searchInput.changeText(e.currentTarget.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') searchInput.flush()
+                }}
+              />
+              <Select
+                aria-label="Сортування"
+                w={215}
+                leftSection={<IconArrowsSort size={15} />}
+                allowDeselect={false}
+                data={registerSortOptions}
+                value={sortValue}
+                onChange={(v) => change('sort', !v || v === 'day_desc' ? '' : v)}
+              />
+            </>
           }
         >
           <TextInput
             type="date"
             label="З дати"
-            value={params.get('from') ?? ''}
-            max={params.get('to') ?? undefined}
-            onChange={(e) => change('from', e.currentTarget.value)}
+            value={dateRange.from}
+            max={dateRange.to || undefined}
+            onChange={(e) => changeDate('from', e.currentTarget.value)}
           />
           <TextInput
             type="date"
             label="До дати"
-            value={params.get('to') ?? ''}
-            min={params.get('from') ?? undefined}
-            onChange={(e) => change('to', e.currentTarget.value)}
+            value={dateRange.to}
+            min={dateRange.from || undefined}
+            onChange={(e) => changeDate('to', e.currentTarget.value)}
           />
           <Select
             label="Статус"

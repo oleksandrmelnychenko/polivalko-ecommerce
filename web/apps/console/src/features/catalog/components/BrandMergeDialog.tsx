@@ -1,8 +1,10 @@
 import { Alert, Button, Select, Stack } from '@mantine/core'
 import { IconAlertCircle } from '@tabler/icons-react'
 import { useMemo, useState, type FormEvent } from 'react'
+import { ukCompare } from '@polivalko/shared/lib/searchEngine'
 import { withCsrf } from '@/shared/api/csrf'
 import { NETWORK_ERROR, problemMessage } from '@/shared/api/problem'
+import { createSmartOptionsFilter } from '@/shared/lib/smartSelect'
 import { AppModal, AppModalFooter } from '@/shared/ui/AppModal'
 import { mergeBrand, type Brand } from '../api/dictionariesApi'
 
@@ -29,10 +31,15 @@ export function BrandMergeDialog({ source, brands, onMerged, onClose }: BrandMer
     () =>
       brands
         .filter((brand) => brand.id !== source?.id)
-        .sort((a, b) => a.name.localeCompare(b.name, 'uk'))
+        .sort((a, b) => ukCompare(a.name, b.name))
         .map((brand) => ({ value: brand.id, label: `${brand.name} · ${brand.productCount} тов.` })),
     [brands, source],
   )
+  const brandFilter = useMemo(() => {
+    const meta = new Map<string, string>()
+    for (const brand of brands) meta.set(brand.id, brand.slug)
+    return createSmartOptionsFilter(meta)
+  }, [brands])
   const target = brands.find((brand) => brand.id === targetId) ?? null
 
   async function submit(event: FormEvent) {
@@ -71,6 +78,7 @@ export function BrandMergeDialog({ source, brands, onMerged, onClose }: BrandMer
             data={options}
             value={targetId}
             searchable
+            filter={brandFilter}
             nothingFoundMessage="Нічого не знайдено"
             comboboxProps={{ withinPortal: true }}
             onChange={setTargetId}

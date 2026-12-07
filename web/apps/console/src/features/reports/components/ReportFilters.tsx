@@ -193,6 +193,8 @@ export function ReportFilters({ state, report, canAccounting, onChange }: Report
             <DateRangeFilter
               label="Період"
               className="rep-range-picker"
+              min="2020-01-01"
+              max={today}
               from={state.from ?? ''}
               to={state.to ?? ''}
               onChange={({ from, to }) => {
@@ -200,8 +202,9 @@ export function ReportFilters({ state, report, canAccounting, onChange }: Report
                   onChange({ ...state, preset: 'today', date: undefined, from: undefined, to: undefined })
                   return
                 }
-                const nextFrom = from || to
-                const nextTo = to || from
+                const a = from || to
+                const b = to || from
+                const [nextFrom, nextTo] = a <= b ? [a, b] : [b, a]
                 onChange({ ...state, preset: 'custom', date: undefined, from: nextFrom, to: nextTo })
               }}
             />

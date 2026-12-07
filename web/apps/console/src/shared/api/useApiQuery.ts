@@ -25,7 +25,11 @@ export type ApiQuery<T> = {
 
 export type ApiQueryOptions = { enabled?: boolean; keepPrevious?: boolean }
 
-export function useApiQuery<T>(key: string, load: () => Promise<ApiResult<T>>, options: ApiQueryOptions = {}): ApiQuery<T> {
+export function useApiQuery<T>(
+  key: string,
+  load: (signal: AbortSignal) => Promise<ApiResult<T>>,
+  options: ApiQueryOptions = {},
+): ApiQuery<T> {
   const enabled = options.enabled ?? true
   const keepPrevious = options.keepPrevious ?? false
   const [nonce, setNonce] = useState(0)
@@ -36,9 +40,10 @@ export function useApiQuery<T>(key: string, load: () => Promise<ApiResult<T>>, o
   useEffect(() => {
     if (!enabled) return undefined
     let cancelled = false
-    fetchData()
+    const controller = new AbortController()
+    fetchData(controller.signal)
       .then(({ data, error, response }) => {
-        if (cancelled) return
+        if (cancelled || controller.signal.aborted) return
         if (response.ok) {
           setState({ attempt: current, key, status: 'ready', data })
           return
@@ -52,10 +57,12 @@ export function useApiQuery<T>(key: string, load: () => Promise<ApiResult<T>>, o
         }))
       })
       .catch(() => {
-        if (!cancelled) setState((previous) => ({ attempt: current, key, status: 'error', data: previous.key === key ? previous.data : undefined }))
+        if (cancelled || controller.signal.aborted) return
+        setState((previous) => ({ attempt: current, key, status: 'error', data: previous.key === key ? previous.data : undefined }))
       })
     return () => {
       cancelled = true
+      controller.abort()
     }
   }, [current, enabled, key])
 

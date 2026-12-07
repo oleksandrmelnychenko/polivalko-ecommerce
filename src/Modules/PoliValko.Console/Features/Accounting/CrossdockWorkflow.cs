@@ -248,7 +248,7 @@ internal static class CrossdockWorkflow
         var offerPrices = await db.Database.SqlQuery<SupplierPriceRow>($"""
             SELECT product_id, purchase_price, is_disabled
             FROM accounting.supplier_offers
-            WHERE partner_id = {supplier.Id} AND product_id = ANY({productIds})
+            WHERE partner_id = {supplier.Id} AND NOT is_disabled AND product_id = ANY({productIds})
             """).ToDictionaryAsync(r => r.ProductId, ct);
 
         var lastCosts = await db.Database.SqlQuery<LastCostRow>($"""

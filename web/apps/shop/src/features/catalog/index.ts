@@ -30,3 +30,10 @@ export type {
   CategoryBrandSeedEntry,
 } from "./lib/category-brand-seo";
 export type { SearchParams } from "./lib/listing-params";
+export type {
+  BrandSearchHit,
+  CategoryFacet,
+  CategorySearchHit,
+  ExtendedProductFacets,
+  ExtendedProductSearch,
+} from "./lib/search-types";

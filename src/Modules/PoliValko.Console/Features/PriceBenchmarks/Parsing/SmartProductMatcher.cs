@@ -257,7 +257,7 @@ public sealed class SmartProductMatcher
         // 2. Brand + Model Code Token Match -> 0.85 - 0.95 (unless hard dimension conflict)
         var sharedModels = IntersectModelCodes(ext, cand);
         var effectiveExtBrand = ext.Brand
-            ?? (cand.Brand is not null && ext.LowerTitle.Contains(cand.Brand, StringComparison.Ordinal) ? cand.Brand : null);
+            ?? (cand.Brand is not null && ContainsWholeWord(ext.LowerTitle, cand.Brand) ? cand.Brand : null);
         var brandMatches = effectiveExtBrand is not null
             && cand.Brand is not null
             && string.Equals(effectiveExtBrand, cand.Brand, StringComparison.Ordinal);
@@ -406,7 +406,32 @@ public sealed class SmartProductMatcher
 
         return matches
             .OrderByDescending(m => m.Length)
+            .ThenBy(m => m, StringComparer.Ordinal)
             .ToList();
+    }
+
+    private static bool ContainsWholeWord(string haystack, string needle)
+    {
+        if (string.IsNullOrEmpty(needle) || string.IsNullOrEmpty(haystack))
+        {
+            return false;
+        }
+
+        var idx = 0;
+        while ((idx = haystack.IndexOf(needle, idx, StringComparison.Ordinal)) >= 0)
+        {
+            var leftOk = idx == 0 || !char.IsLetterOrDigit(haystack[idx - 1]);
+            var rightIdx = idx + needle.Length;
+            var rightOk = rightIdx >= haystack.Length || !char.IsLetterOrDigit(haystack[rightIdx]);
+            if (leftOk && rightOk)
+            {
+                return true;
+            }
+
+            idx += needle.Length;
+        }
+
+        return false;
     }
 
     private static SpecComparison CompareSpecs(IrrigationSpecs a, IrrigationSpecs b)

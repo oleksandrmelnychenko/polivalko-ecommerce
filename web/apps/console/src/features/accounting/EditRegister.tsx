@@ -1,14 +1,15 @@
-import { ActionIcon, Alert, Button, Checkbox, Group, SegmentedControl, Select, Stack, Text, TextInput, Tooltip } from '@mantine/core'
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { ActionIcon, Alert, Button, Checkbox, Group, Loader, SegmentedControl, Select, Stack, Text, TextInput, Tooltip } from '@mantine/core'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { problemMessage } from '@/shared/api/problem'
-import { useApiQuery } from '@/shared/api/useApiQuery'
+import { serverPassthroughFilter, smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { notifySuccess } from '@/shared/ui/notify'
 import { IconArrowBackUp, IconCheck, IconFileInvoice, IconPackage, IconPackageExport, IconSearch, IconTrash, IconUser } from '@tabler/icons-react'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { MetricLabel } from '@/shared/ui/MetricCard'
+import { useAccountingAsyncSelect } from './lib/accountingSearch'
 import { formatKopecks, read, save, useRegister, type Page, type Partner, type Ref } from './api'
 import {
   BarcodeScannerBar,
@@ -89,8 +90,6 @@ export function EditRegister({ kind, initial, template, provisional = false, onC
   const [org, setOrg] = useState<string | null>(initial?.org ?? template?.org ?? null)
   const [store, setStore] = useState<string | null>(initial?.store ?? template?.store ?? null)
   const [partner, setPartner] = useState<Ref | null>(initial?.partner ?? template?.partner ?? null)
-  const [term, setTerm] = useState(initial?.partner.title ?? template?.partner.title ?? '')
-  const [productTerm, setProductTerm] = useState('')
   const [lines, setLines] = useState<LineInput[]>(initial?.lines ?? template?.lines ?? [])
   const linesRef = useRef<LineInput[]>(lines)
   const [productMeta, setProductMeta] = useState<Record<string, ProductPriceMeta>>({})
@@ -108,7 +107,18 @@ export function EditRegister({ kind, initial, template, provisional = false, onC
   const [busy, setBusy] = useState(false)
   const [busyAction, setBusyAction] = useState<'save' | 'post' | null>(null)
   const [error, setError] = useState('')
-  const partners = useRegister<Page<Partner>>('partners?q=' + encodeURIComponent(term), !person)
+  const searchPartners = useCallback(async (q: string, signal: AbortSignal) => {
+    const res = await read<Page<Partner>>('partners?q=' + encodeURIComponent(q), { signal })
+    return res.response.ok && res.data ? res.data.items : []
+  }, [])
+  const partnerSearch = useAccountingAsyncSelect<Partner>({
+    search: searchPartners,
+    minLength: 1,
+    debounceMs: 250,
+    enabled: !person,
+    initialLabel: initial?.partner.title ?? template?.partner.title ?? '',
+    fetchWhenEmpty: true,
+  })
   const refs = useRegister<{ organizations: Ref[]; stores: Ref[] }>('references', !person)
   const organizations = refs.data?.organizations ?? []
   const stores = refs.data?.stores ?? []
@@ -118,13 +128,25 @@ export function EditRegister({ kind, initial, template, provisional = false, onC
     () => (outgoing && effectiveOrg && effectiveStore ? { orgId: effectiveOrg, storeId: effectiveStore } : undefined),
     [outgoing, effectiveOrg, effectiveStore],
   )
-  const products = useApiQuery(
-    `register-products:${productTerm}:${stockScope?.orgId ?? ''}:${stockScope?.storeId ?? ''}`,
-    () => searchAccountingProducts(productTerm, undefined, stockScope),
-    { enabled: !person && productTerm.trim().length >= 2 },
+  const searchProducts = useCallback(
+    async (q: string, signal: AbortSignal) => {
+      const res = await searchAccountingProducts(q, signal, stockScope)
+      return res.response.ok && res.data ? res.data : []
+    },
+    [stockScope],
   )
-  const candidates = partners.data?.items.map(option) ?? []
-  if (partner && !candidates.some((p) => p.value === partner.id)) candidates.unshift(option(partner))
+  const productSearch = useAccountingAsyncSelect<AccountingProductLookup>({
+    search: searchProducts,
+    minLength: 2,
+    debounceMs: 250,
+    enabled: !person,
+    clearInputOnSelect: true,
+  })
+  const candidates = useMemo(() => {
+    const list = partnerSearch.items.map(option)
+    if (partner && !list.some((p) => p.value === partner.id)) list.unshift(option(partner))
+    return list
+  }, [partner, partnerSearch.items])
 
   useEffect(() => {
     linesRef.current = lines
@@ -408,22 +430,28 @@ export function EditRegister({ kind, initial, template, provisional = false, onC
                   <Select
                     searchable
                     required
-                    filter={({ options }) => options}
+                    filter={serverPassthroughFilter}
+                    rightSection={partnerSearch.loading ? <Loader size={14} /> : undefined}
                     label={outgoing || customerReturn ? 'Покупець' : 'Постачальник'}
                     className="draft-partner"
                     disabled={initial?.agreed}
                     placeholder={kind === 'in' ? 'Оберіть постачальника' : 'Оберіть покупця'}
-                    searchValue={term}
-                    onSearchChange={setTerm}
+                    searchValue={partnerSearch.searchValue}
+                    onSearchChange={partnerSearch.onSearchChange}
+                    nothingFoundMessage={partnerSearch.loading ? 'Пошук…' : 'Контрагентів не знайдено'}
                     data={candidates}
                     value={partner?.id ?? null}
-                    onChange={(value, item) => setPartner(value && item ? { id: value, title: item.label } : null)}
+                    onChange={(value, item) => {
+                      setPartner(value && item ? { id: value, title: item.label } : null)
+                      partnerSearch.markSelectedLabel(item?.label ?? null)
+                    }}
                   />
                   <Select
                     required
                     label="Організація"
                     placeholder="Оберіть організацію"
                     searchable
+                    filter={smartOptionsFilter}
                     data={organizations.map(option)}
                     value={effectiveOrg}
                     onChange={setOrg}
@@ -431,6 +459,7 @@ export function EditRegister({ kind, initial, template, provisional = false, onC
                   <Select
                     required
                     searchable
+                    filter={smartOptionsFilter}
                     label={outgoing ? 'Склад відвантаження' : customerReturn ? 'Склад приймання' : 'Склад'}
                     placeholder="Оберіть склад"
                     data={stores.map(option)}
@@ -451,21 +480,29 @@ export function EditRegister({ kind, initial, template, provisional = false, onC
                 label="Додати товар"
                 placeholder="Назва, артикул або штрихкод від двох символів"
                 leftSection={<IconSearch size={16} />}
+                rightSection={productSearch.loading ? <Loader size={14} /> : undefined}
                 disabled={initial?.agreed || lines.length >= 250}
                 searchable
-                filter={({ options }) => options}
+                filter={serverPassthroughFilter}
                 value={null}
-                searchValue={productTerm}
-                onSearchChange={setProductTerm}
-                data={products.data?.map((p) => {
+                searchValue={productSearch.searchValue}
+                onSearchChange={productSearch.onSearchChange}
+                nothingFoundMessage={
+                  productSearch.loading
+                    ? 'Пошук…'
+                    : productSearch.searchValue.trim().length < 2
+                      ? 'Введіть щонайменше 2 символи'
+                      : 'Нічого не знайдено'
+                }
+                data={productSearch.items.map((p) => {
                   const base = p.name + ' · ' + p.sku
                   if (!outgoing || p.warehouseStock == null) return { value: p.id, label: base }
                   const free = Math.max(0, p.warehouseStock - (p.reservedStock ?? 0))
                   return { value: p.id, label: `${base} · склад: ${qtyFmt.format(free)} ${p.unit}` }
-                }) ?? []}
+                })}
                 onChange={(value, item) => {
                   if (value && item) {
-                    const picked = products.data?.find((p) => p.id === value)
+                    const picked = productSearch.items.find((p) => p.id === value)
                     if (picked) rememberMeta(picked)
                     const cleanTitle = picked ? picked.name + ' · ' + picked.sku : item.label
                     setLines((l) => {
@@ -488,7 +525,7 @@ export function EditRegister({ kind, initial, template, provisional = false, onC
                       ]
                     })
                     setScanFlash((prev) => ({ productId: value, seq: (prev?.seq ?? 0) + 1 }))
-                    setProductTerm('')
+                    productSearch.markSelectedLabel(item.label)
                   }
                 }}
               />

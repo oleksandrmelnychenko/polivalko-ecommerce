@@ -42,7 +42,7 @@ export async function getOrderPaymentAccounts() {
 
 export function getOrderWaybills(number: string, refresh: boolean) {
   return api.GET('/api/v1/console/orders/{number}/waybills', {
-    params: { path: { number }, query: { refresh } }, cache: 'no-store',
+    params: { path: { number }, query: refresh ? { refresh: 'true' } : undefined }, cache: 'no-store',
   })
 }
 

@@ -6,6 +6,7 @@ import type { components } from '@polivalko/shared/api/schema'
 import { usePermissions } from '@/features/auth'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { problemMessage } from '@/shared/api/problem'
+import { smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { notifySuccess } from '@/shared/ui/notify'
 import { PageState } from '@/shared/ui/PageState'
 import { DocumentLink } from '@/shared/ui/DocumentLink'
@@ -870,6 +871,7 @@ export function PaymentForm({
             placeholder="Оберіть касу або рахунок"
             required
             searchable
+            filter={smartOptionsFilter}
             value={selectedAccount?.id ?? null}
             onChange={(v) => setAccountId(v)}
             data={groupMoneyAccountOptions(activeAccounts, {

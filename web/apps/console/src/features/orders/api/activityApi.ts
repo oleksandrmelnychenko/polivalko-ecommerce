@@ -7,11 +7,21 @@ export type ShopActivityItem = components['schemas']['ConsoleShopActivityItem']
 export type ShopActivitySummary = components['schemas']['ConsoleShopActivitySummary']
 export type ShopActivityTopProduct = components['schemas']['ConsoleShopActivityTopProduct']
 export type OpenCartRow = components['schemas']['ConsoleOpenCart']
-
-export function getShopActivity(query: ShopActivityQuery) {
-  return api.GET('/api/v1/console/orders/activity', { params: { query }, cache: 'no-store' })
+export type OpenCartsQuery = {
+  page: number
+  pageSize?: number
+  q?: string
 }
 
-export function getOpenCarts(page: number) {
-  return api.GET('/api/v1/console/orders/open-carts', { params: { query: { page } }, cache: 'no-store' })
+export function getShopActivity(query: ShopActivityQuery, signal?: AbortSignal) {
+  return api.GET('/api/v1/console/orders/activity', { params: { query }, cache: 'no-store', signal })
+}
+
+export function getOpenCarts(query: number | OpenCartsQuery, signal?: AbortSignal) {
+  const paramsQuery = typeof query === 'number' ? { page: query } : query
+  return api.GET('/api/v1/console/orders/open-carts', {
+    params: { query: paramsQuery as NonNullable<paths['/api/v1/console/orders/open-carts']['get']['parameters']['query']> },
+    cache: 'no-store',
+    signal,
+  })
 }

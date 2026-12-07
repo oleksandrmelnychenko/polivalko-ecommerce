@@ -255,7 +255,7 @@ internal static partial class SupplierReturns
             // The register_product_lines trigger indexes new documents only.
             await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO accounting.product_document_lines(document_id,position,source_account,product_ref)
-                SELECT {draft.Id},n::int,'polivalko-native',p->'product'->>'id'
+                SELECT {draft.Id},n::int,'polivalko-native',lower(p->'product'->>'id')
                 FROM jsonb_array_elements({details}::jsonb->'products') WITH ORDINALITY AS v(p,n)
                 """,ct);
         }

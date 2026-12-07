@@ -17,6 +17,7 @@ internal static class ListAddresses
             .Where(a => a.CustomerId == customerId)
             .OrderByDescending(a => a.IsDefault)
             .ThenBy(a => a.CreatedAt)
+            .ThenBy(a => a.Id)
             .ToListAsync(ct);
         return TypedResults.Ok(addresses.Select(AddressMapping.ToDto).ToList());
     }

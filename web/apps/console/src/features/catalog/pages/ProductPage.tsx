@@ -18,7 +18,7 @@ import { getBrands, getLabels } from '../api/dictionariesApi'
 import { ProductEditorForm } from '../components/ProductEditorForm'
 import { ProductEditorImages } from '../components/ProductEditorImages'
 import { ProductEditorNavkolo } from '../components/ProductEditorNavkolo'
-import { consoleCategoryOptions } from '../lib/categoryTree'
+import { categorySearchMeta, consoleCategoryOptions } from '../lib/categoryTree'
 import { productName } from '../lib/productFilters'
 import { withUniqueImages } from '../lib/productImages'
 import '../components/catalog.css'
@@ -33,6 +33,7 @@ export function ProductPage() {
   const brandsQuery = useApiQuery('catalog-brands', () => getBrands())
   const labelsQuery = useApiQuery('catalog-labels', () => getLabels())
   const categories = useMemo(() => consoleCategoryOptions(categoriesQuery.data ?? []), [categoriesQuery.data])
+  const categoryMeta = useMemo(() => categorySearchMeta(categoriesQuery.data ?? []), [categoriesQuery.data])
   const brands = brandsQuery.status === 'ready' ? (brandsQuery.data ?? null) : null
   const labels = labelsQuery.status === 'ready' ? (labelsQuery.data ?? null) : null
   const dictionariesSettled = brandsQuery.status !== 'loading' && labelsQuery.status !== 'loading' && categoriesQuery.status !== 'loading'
@@ -136,6 +137,7 @@ export function ProductPage() {
             formId={FORM_ID}
             product={data}
             categories={categories}
+            categoryMeta={categoryMeta}
             brands={brands}
             labels={labels}
             readOnly={readOnly}

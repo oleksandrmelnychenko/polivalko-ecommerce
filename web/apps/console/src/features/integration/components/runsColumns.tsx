@@ -43,7 +43,7 @@ export function runsColumns({ titles, onExpand }: RunsColumnsContext): DataTable
     {
       id: 'status',
       header: 'Результат',
-      accessor: (row) => runStatusLabel[row.status],
+      accessor: (row) => runStatusLabel[row.status] ?? row.status,
       width: 200,
       cell: (row) => <TableChip dot tone={runStatusTone[row.status]} value={runStatusLabel[row.status] ?? row.status} />,
     },

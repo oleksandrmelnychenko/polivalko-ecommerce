@@ -4,6 +4,7 @@ import { IconPlus, IconTrash, IconListDetails } from '@tabler/icons-react'
 import { useMemo, type Dispatch, type SetStateAction } from 'react'
 import { isBarcodeAttribute, isGlobalGtin } from '@polivalko/shared/lib/gtin'
 import { isValidEan13 } from '@/shared/lib/barcodes'
+import { smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { getAttributeNames, type ProductAttribute } from '../api/catalogApi'
 import { newAttributeRow, type AttributeRow } from '../lib/attributeRows'
@@ -42,6 +43,7 @@ export function ProductEditorAttributes({ attributes, setAttributes, categoryId,
                 aria-label={`Назва характеристики ${index + 1}`}
                 value={attribute.name}
                 data={suggestions}
+                filter={smartOptionsFilter}
                 maxLength={100}
                 limit={12}
                 comboboxProps={{ withinPortal: true }}

@@ -12,7 +12,7 @@ import {
 test('readPricesFilterState sanitizes invalid URL params and preserves valid filters', () => {
   const validCategory = '11111111-2222-3333-4444-555555555555'
   const valid = readPricesFilterState(
-    new URLSearchParams(`q=%20Алеана%20&categoryId=${validCategory}&brand=Алеана&stock=low&price=below_cost&page=3&pageSize=100`),
+    new URLSearchParams(`q=%20Алеана%20&categoryId=${validCategory}&brand=Алеана&stock=low&price=below_cost&sort=price_desc&page=3&pageSize=100`),
   )
   assert.deepEqual(valid, {
     q: 'Алеана',
@@ -20,6 +20,7 @@ test('readPricesFilterState sanitizes invalid URL params and preserves valid fil
     brand: 'Алеана',
     stock: 'low',
     price: 'below_cost',
+    sort: 'price_desc',
     page: 3,
     pageSize: 100,
   })
@@ -27,22 +28,23 @@ test('readPricesFilterState sanitizes invalid URL params and preserves valid fil
   assert.equal(hasActivePriceFilters(valid), true)
 
   const invalid = readPricesFilterState(
-    new URLSearchParams('categoryId=not-a-guid&stock=bogus&price=bogus&page=-2'),
+    new URLSearchParams('categoryId=not-a-guid&stock=bogus&price=bogus&sort=bogus&page=-2'),
   )
   assert.equal(invalid.categoryId, '')
   assert.equal(invalid.stock, 'all')
   assert.equal(invalid.price, 'all')
+  assert.equal(invalid.sort, '')
   assert.equal(invalid.page, 1)
   assert.equal(countActivePriceFilters(invalid), 0)
   assert.equal(hasActivePriceFilters(invalid), false)
 })
 
-test('resetPricesFilterParams clears all filters and page while keeping pageSize', () => {
-  const params = new URLSearchParams('q=вазон&brand=Алеана&stock=in&price=sale&page=4&pageSize=100')
+test('resetPricesFilterParams clears all filters, sort and page while keeping pageSize', () => {
+  const params = new URLSearchParams('q=вазон&brand=Алеана&stock=in&price=sale&sort=price_asc&page=4&pageSize=100')
   const reset = resetPricesFilterParams(params)
   assert.equal(reset.toString(), 'pageSize=100')
 
-  const defaultReset = resetPricesFilterParams(new URLSearchParams('brand=Алеана&stock=in'))
+  const defaultReset = resetPricesFilterParams(new URLSearchParams('brand=Алеана&stock=in&sort=name_desc'))
   assert.equal(defaultReset.toString(), '')
 })
 

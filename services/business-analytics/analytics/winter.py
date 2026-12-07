@@ -11,28 +11,37 @@ from .source import production
 from .weekly_offers import add_weekly_offers
 
 SALES = f"""
-WITH sales AS (
+WITH RECURSIVE cat_tree AS (
+    SELECT id, name, parent_id, ARRAY[name::text] AS ancestors
+    FROM catalog.categories WHERE parent_id IS NULL
+    UNION ALL
+    SELECT c.id, c.name, c.parent_id, ct.ancestors || c.name::text
+    FROM catalog.categories c JOIN cat_tree ct ON c.parent_id = ct.id
+    WHERE NOT (c.name::text = ANY(ct.ancestors))
+), sales AS (
     SELECT d.id, d.day, d.source_account, d.details, d.total, {ORG} AS org, d.native_store_id
     FROM accounting.documents d
 """ + INDEPENDENT_RECEIPTS + f"""
     UNION ALL
     SELECT d.id, d.day, d.source_account, d.details, d.total, {ORG} AS org, d.native_store_id
     FROM accounting.documents d
-    WHERE d.entity_type='invoice' AND lower(d.kind) IN ('out','3','sale','salesinvoice','outgoinginvoice')
-      AND lower(d.status) IN ('active','активна','активний','posted')
-      AND lower(d.currency) IN ('980','uah') AND {BODY_ACTIVE} AND {BODY_IN_HRYVNIA}
-      AND coalesce(lower(d.details->>'type'),'out') IN ('out','3','sale','salesinvoice','outgoinginvoice')
+    WHERE d.entity_type='invoice' AND lower(btrim(d.kind)) IN ('out','3','sale','salesinvoice','outgoinginvoice','видаткова накладна','видаткованакладна')
+      AND lower(btrim(d.status)) IN ('active','активна','активний','posted')
+      AND lower(btrim(d.currency)) IN ('980','uah') AND {BODY_ACTIVE} AND {BODY_IN_HRYVNIA}
+      AND coalesce(lower(btrim(d.details->>'type')),'out') IN ('out','3','sale','salesinvoice','outgoinginvoice','видаткова накладна','видаткованакладна')
       AND d.day >= %s AND d.day < %s
 ), lines AS (
     SELECT d.id, d.day, d.source_account, d.total, d.org, d.details->>'date' AS stamp,
            {STORE} AS store, {UNIT} AS unit, l AS item,
-           coalesce(nullif(l#>>'{{product,category,title}}',''), cat.name) AS category
+           coalesce(nullif(l#>>'{{product,category,title}}',''), cat.name) AS category,
+           coalesce(cat.ancestors, ARRAY[nullif(l#>>'{{product,category,title}}','')]) AS category_ancestors
     FROM sales d CROSS JOIN LATERAL jsonb_array_elements(
         CASE WHEN jsonb_typeof(d.details->'products')='array' THEN d.details->'products' ELSE '[]'::jsonb END
     ) l
     LEFT JOIN LATERAL (
-        SELECT c.name
+        SELECT c.name, ct.ancestors
         FROM catalog.products p JOIN catalog.categories c ON c.id=p.category_id
+        LEFT JOIN cat_tree ct ON ct.id=c.id
         WHERE (d.source_account='polivalko-native' AND lower(p.id::text)=lower(l#>>'{{product,id}}'))
            OR (d.source_account='valko-dntrade' AND (
                  lower(p.navkolo_id)=lower(l#>>'{{product,id}}')
@@ -41,9 +50,11 @@ WITH sales AS (
         ORDER BY p.id LIMIT 1
     ) cat ON true
 ), soil_baskets AS (
-    SELECT id FROM lines WHERE category='Грунти та добавки' GROUP BY id
+    SELECT id FROM lines
+    WHERE category='Грунти та добавки' OR 'Грунти та добавки' = ANY(category_ancestors)
+    GROUP BY id
 )
-SELECT l.id::text, l.day, l.source_account AS account, l.total, l.category,
+SELECT l.id::text, l.day, l.source_account AS account, l.total, l.category, l.category_ancestors,
        l.org, l.stamp, l.store, l.unit,
        l.item#>>'{{product,id}}' AS product_id, l.item#>>'{{product,code}}' AS code,
        l.item->>'quantity' AS quantity, l.item->>'total' AS amount, l.item->>'cogs_total' AS cost
@@ -116,7 +127,11 @@ def summarize(rows, start, end, margins, margin_account):
         total = number(first["total"])
         if total is None or total < 0:
             continue
-        kit = any(row["category"] in ("Горщики", "Насіння") for row in lines)
+        kit = any(
+            row["category"] in ("Горщики", "Насіння")
+            or bool({"Горщики", "Насіння"} & set(row.get("category_ancestors") or ()))
+            for row in lines
+        )
         group = weeks[first["day"] - timedelta(days=first["day"].weekday())]["kit" if kit else "soil"]
         group["count"] += 1
         group["sales"] += total

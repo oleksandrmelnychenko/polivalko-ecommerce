@@ -27,11 +27,11 @@ type ProfitReport = { available: false } | { available: true; start: string; thr
   net: number; profit: number; matches: number; lossCount: number; page: number;
   rows: { code: string; name: string; net: number; cost: number; profit: number; share: number | null; margin: number | null }[] }
 
-export const getProductProfit = (params: URLSearchParams) =>
-  readBusiness<ProfitReport>('documents', 'analysis=product-profit&' + params)
+export const getProductProfit = (params: URLSearchParams, signal?: AbortSignal) =>
+  readBusiness<ProfitReport>('documents', 'analysis=product-profit&' + params, signal)
 
-export const getDocumentSales = (days: number, refresh = false) =>
-  readBusiness<DocumentSales>('documents', 'analysis=dashboard&days=' + days + (refresh ? '&refresh=1' : ''))
+export const getDocumentSales = (days: number, refresh = false, signal?: AbortSignal) =>
+  readBusiness<DocumentSales>('documents', 'analysis=dashboard&days=' + days + (refresh ? '&refresh=1' : ''), signal)
 
 export type SupplierDelivery = {
   id: string; number: string | null; day: string; eta: string | null; unit: string
@@ -113,8 +113,8 @@ type StockTurnoverReport = {
   ))[]
 }
 
-export const getStockTurnover = (params: URLSearchParams) =>
-  readBusiness<StockTurnoverReport>('documents', 'analysis=stock-turnover&' + params)
+export const getStockTurnover = (params: URLSearchParams, signal?: AbortSignal) =>
+  readBusiness<StockTurnoverReport>('documents', 'analysis=stock-turnover&' + params, signal)
 
 export type SupplierStockSummary = {
   id: string
@@ -174,8 +174,8 @@ export type SupplierStockReport = {
   products: SupplierStockProduct[]
 }
 
-export const getSupplierStock = (params: URLSearchParams) =>
-  readBusiness<SupplierStockReport>('documents', 'analysis=supplier-stock&' + params)
+export const getSupplierStock = (params: URLSearchParams, signal?: AbortSignal) =>
+  readBusiness<SupplierStockReport>('documents', 'analysis=supplier-stock&' + params, signal)
 
 export type ClientSuggestion = {
   id: string; name: string; sku: string; unit: string; quantity: number; available: number; price: number; amount: number

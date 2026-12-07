@@ -13,16 +13,18 @@ internal static class GetCategory
         ISettingsStore settings,
         CancellationToken ct)
     {
+        var normalizedSlug = slug.Trim();
         var categories = await CategoryQueries.LoadVisibleCategoriesAsync(db, ct);
-        var category = categories.FirstOrDefault(c => c.Slug == slug);
+        var category = categories.FirstOrDefault(c => string.Equals(c.Slug, normalizedSlug, StringComparison.OrdinalIgnoreCase));
         if (category is null)
         {
-            return CategoryQueries.CategoryNotFound(slug);
+            return CategoryQueries.CategoryNotFound(normalizedSlug);
         }
 
         var byId = categories.ToDictionary(c => c.Id);
         var breadcrumbs = new List<CategoryRefDto>();
-        for (var parentId = category.ParentId; parentId is { } id && byId.TryGetValue(id, out var parent); parentId = parent.ParentId)
+        var visited = new HashSet<Guid> { category.Id };
+        for (var parentId = category.ParentId; parentId is { } id && visited.Add(id) && byId.TryGetValue(id, out var parent); parentId = parent.ParentId)
         {
             breadcrumbs.Insert(0, CategoryQueries.ToRef(parent));
         }

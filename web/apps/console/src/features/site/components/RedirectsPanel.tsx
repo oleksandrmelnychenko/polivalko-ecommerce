@@ -114,9 +114,36 @@ export function RedirectsPanel() {
         { label: 'Створені вручну', icon: IconPencil, count: rows.filter(row => !row.isAutomatic).length, total: rows.length },
       ]} />}
       <SiteRecordWorkspace
-        title="Адреси" parameter="id" loading={redirects.isLoading} refreshing={redirects.isFetching} refresh={redirects.reload} empty={emptyText}
+        title="Адреси"
+        parameter="id"
+        loading={redirects.isLoading}
+        refreshing={redirects.isFetching}
+        refresh={redirects.reload}
+        empty={emptyText}
+        searchPlaceholder="Пошук за старою або новою адресою…"
+        filterParam="kind"
+        filterOptions={[
+          { value: 'all', label: 'Усі' },
+          { value: 'auto', label: 'Автоматичні' },
+          { value: 'manual', label: 'Вручну' },
+        ]}
+        sortOptions={[
+          { key: 'fromPath', label: 'Стара адреса' },
+          { key: 'toPath', label: 'Нова адреса' },
+          { key: 'createdAt', label: 'Дата створення', descending: true },
+        ]}
         rows={rows.map(row => ({
-          id: row.id, name: row.fromPath, detail: '→ ' + row.toPath, icon: <IconArrowsRightLeft size={16} />,
+          id: row.id,
+          name: row.fromPath,
+          detail: '→ ' + row.toPath,
+          icon: <IconArrowsRightLeft size={16} />,
+          searchText: [row.fromPath, row.toPath],
+          filterKey: row.isAutomatic ? 'auto' : 'manual',
+          sortValues: {
+            fromPath: row.fromPath,
+            toPath: row.toPath,
+            createdAt: Date.parse(row.createdAt),
+          },
         }))}
       >
         {id => {

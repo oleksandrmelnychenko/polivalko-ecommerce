@@ -1,9 +1,10 @@
-import { Accordion, Group, Stack, Text } from '@mantine/core'
-import { IconShoppingCart } from '@tabler/icons-react'
+import { Accordion, CloseButton, Group, Stack, Text, TextInput } from '@mantine/core'
+import { IconSearch, IconShoppingCart } from '@tabler/icons-react'
 import { formatDateTime, formatMoney } from '@polivalko/shared/lib/format'
-import { useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useApiQuery } from '@/shared/api/useApiQuery'
+import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { PageState } from '@/shared/ui/PageState'
@@ -13,19 +14,59 @@ import { useSalesRefresh } from '../lib/useSalesRefresh'
 
 export function OpenCartsList({ onNavigate }: { onNavigate?: () => void }) {
   const [page, setPage] = useState(1)
-  const carts = useApiQuery('open-carts:' + page, () => getOpenCarts(page), { keepPrevious: true })
+  const [pageSize, setPageSize] = useState(20)
+  const [q, setQ] = useState('')
+  const commitQ = useCallback((next: string) => {
+    setQ(next.trim())
+    setPage(1)
+  }, [])
+  const { text, changeText, clear, flush } = useDebouncedSearch(q, commitQ, 250)
+  const query = useMemo(() => ({ page, pageSize, q: q || undefined }), [page, pageSize, q])
+  const carts = useApiQuery(
+    `open-carts:${JSON.stringify(query)}`,
+    (signal) => getOpenCarts(query, signal),
+    { keepPrevious: true },
+  )
   useSalesRefresh(() => { if (!carts.isFetching) carts.reload() })
   const data = carts.data
 
   return (
     <Stack gap="sm">
-      <Group justify="space-between" className="orders-carts-toolbar">
-        <Text size="sm">{data ? `Кошиків: ${data.totalItems}` : 'Завантаження…'}</Text>
-        <Paginator page={page} pageSize={20} totalPages={data?.totalPages} isLoading={carts.isFetching}
-          onPageChange={setPage} onRefresh={carts.reload} />
+      <Group justify="space-between" wrap="wrap" gap="xs" className="orders-carts-toolbar">
+        <Group gap="xs" wrap="wrap" style={{ flex: '1 1 240px' }}>
+          <TextInput
+            size="xs"
+            radius="xl"
+            style={{ flex: '1 1 220px', maxWidth: 320 }}
+            aria-label="Пошук відкритих кошиків"
+            placeholder="Покупець, телефон, гість або товар…"
+            leftSection={<IconSearch size={14} />}
+            rightSection={text ? <CloseButton size="xs" aria-label="Очистити пошук" onClick={clear} /> : null}
+            value={text}
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(e) => changeText(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') flush()
+            }}
+          />
+          <Text size="sm">{data ? `Кошиків: ${data.totalItems}` : 'Завантаження…'}</Text>
+        </Group>
+        <Paginator
+          page={page}
+          pageSize={pageSize}
+          totalPages={data?.totalPages}
+          isLoading={carts.isFetching}
+          onPageChange={setPage}
+          onPageSizeChange={(next) => {
+            setPageSize(next)
+            setPage(1)
+          }}
+          onRefresh={carts.reload}
+        />
       </Group>
       {carts.status !== 'ready' ? <PageState kind={carts.status} onRetry={carts.reload} /> :
-        !data?.items.length ? <Text className="orders-carts-empty" size="sm">{page === 1 ? 'Відкритих кошиків поки немає.' : 'На цій сторінці вже немає кошиків.'}</Text> :
+        !data?.items.length ? <Text className="orders-carts-empty" size="sm">{q ? 'За цим запитом відкритих кошиків не знайдено.' : page === 1 ? 'Відкритих кошиків поки немає.' : 'На цій сторінці вже немає кошиків.'}</Text> :
         <Accordion variant="separated">
           {data.items.map(cart => {
             const ownerTitle = cart.isGuest

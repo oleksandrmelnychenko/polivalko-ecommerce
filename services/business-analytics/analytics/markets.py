@@ -9,10 +9,32 @@ from time import monotonic
 from .invoices import INDEPENDENT_RECEIPTS, PARENT_REF, currency_valid
 from .nova_poshta import read_history, sender_api_key
 from .register import kind_of
+from .search_utils import prepare_query, score_record, uk_sort_key
 from .settlements import address_fields, resolve
 from .shipments import ShipmentIndex, keys as shipment_keys
 from .source import production
 
+
+MARKET_SORTS = frozenset(
+    {
+        "net_desc",
+        "net_asc",
+        "amount_desc",
+        "amount_asc",
+        "orders_desc",
+        "count_desc",
+        "count_asc",
+        "returns_desc",
+        "returns_asc",
+        "lastpurchase_desc",
+        "lastpurchase_asc",
+        "name_asc",
+        "name_desc",
+        "relevance",
+    }
+)
+DEFAULT_PAGE_SIZE = 25
+MAX_PAGE_SIZE = 200
 
 REGIONS = {
     "05": "Вінницька", "07": "Волинська", "09": "Луганська", "12": "Дніпропетровська",
@@ -24,18 +46,69 @@ REGIONS = {
     "71": "Черкаська", "74": "Чернігівська", "77": "Чернівецька",
 }
 NAMES = {name.casefold(): code for code, name in REGIONS.items()}
-NAMES.update({"київ": "30", "севастополь": "40", "крим": "43", "автономна республіка крим": "43"})
+NAMES.update({
+    # Ukrainian city & republic short forms
+    "київ": "30",
+    "севастополь": "40",
+    "крим": "43",
+    "автономна республіка крим": "43",
+    # Russian oblast & special city aliases common in legacy DNTrade records
+    "винницкая": "05",
+    "винница": "05",
+    "волынская": "07",
+    "луганская": "09",
+    "днепропетровская": "12",
+    "днепр": "12",
+    "днепропетровск": "12",
+    "донецкая": "14",
+    "житомирская": "18",
+    "закарпатская": "21",
+    "запорожская": "23",
+    "запорожье": "23",
+    "ивано-франковская": "26",
+    "киев": "30",
+    "г. киев": "30",
+    "город киев": "30",
+    "киевская": "32",
+    "кировоградская": "35",
+    "г. севастополь": "40",
+    "город севастополь": "40",
+    "крым": "43",
+    "ар крым": "43",
+    "автономная республика крым": "43",
+    "львовская": "46",
+    "львов": "46",
+    "николаевская": "48",
+    "николаев": "48",
+    "одесская": "51",
+    "одесса": "51",
+    "полтавская": "53",
+    "ровенская": "56",
+    "ровно": "56",
+    "сумская": "59",
+    "тернопольская": "61",
+    "харьковская": "63",
+    "харьков": "63",
+    "херсонская": "65",
+    "хмельницкая": "68",
+    "черкасская": "71",
+    "черниговская": "74",
+    "черновицкая": "77",
+})
 
 
 def region_code(raw, city=None):
-    value = (raw or "").strip().casefold().replace("’", "'")
+    value = (raw or "").strip().casefold().replace("’", "'").replace("ʼ", "'").replace("ё", "е")
     if value.startswith("ua-") and value[3:] in REGIONS:
         code = value[3:]
+    elif value.startswith("ua") and len(value) == 4 and value[2:] in REGIONS:
+        code = value[2:]
+    elif value in REGIONS:
+        code = value
     else:
-        code = NAMES.get(value.removesuffix(" область").removesuffix(" обл.").removesuffix(" обл").strip())
+        cleaned = value.removesuffix(" область").removesuffix(" обл.").removesuffix(" обл").strip()
+        code = NAMES.get(cleaned)
     return resolve(code, city, not value)[0] if city else code
-
-
 
 
 DELIVERY_CITY, DELIVERY_REGION = address_fields("shipping_address")
@@ -43,7 +116,7 @@ BUYER_CITY, BUYER_REGION = address_fields("buyer_address")
 
 
 # A customer return, however the source names it. kind_of decides the same in Python.
-REFUND = """ (d.entity_type='customerReturn' OR lower(coalesce(d.kind,'')) IN ('back','7','return')
+REFUND = """ (d.entity_type='customerReturn' OR lower(btrim(coalesce(d.kind,''))) IN ('back','7','return','customerreturn','поверненнятовару')
          OR coalesce(d.details->>'type','')='7')"""
 DOCUMENTS = """
 WITH returned AS NOT MATERIALIZED (
@@ -65,14 +138,18 @@ WITH returned AS NOT MATERIALIZED (
  UNION ALL SELECT d.*,true FROM returned r CROSS JOIN LATERAL (
    SELECT p.* FROM accounting.documents p WHERE p.source_account=r.account AND lower(p.source_id)=r.ref
      AND p.entity_type IN ('invoice','receipt') AND p.day < %s
-     AND lower(coalesce(p.kind,'')) NOT IN ('back','7','return') OFFSET 0) d
+     AND lower(btrim(coalesce(p.kind,''))) NOT IN ('back','7','return','customerreturn','поверненнятовару') OFFSET 0) d
 ), identities AS (
  SELECT source_account,lower(source_id) AS ref,min(coalesce(merged_into,id)::text)::uuid AS id FROM accounting.partners
  GROUP BY 1,2 HAVING count(*)=1
 ), selected AS (
  SELECT d.source_account AS account,d.entity_type,d.kind,d.status,d.currency,d.details->>'type' AS raw_kind,
         d.details->>'status' AS raw_status,d.details->>'currency_iso' AS raw_currency,
-        p.id::text AS partner,p.title AS name,d.total,d.day,d.earlier,
+        p.id::text AS partner,p.title AS name,
+        p.source_id AS partner_source_id,
+        coalesce(nullif(p.details->>'phone',''),nullif(p.details#>>'{contact,phone}',''),nullif(p.details#>>'{contacts,phone}','')) AS partner_phone,
+        coalesce(nullif(p.details->>'edrpou',''),nullif(p.details->>'code','')) AS partner_edrpou,
+        d.total,d.day,d.earlier,
         lower(d.source_id) AS ref,lower(""" + PARENT_REF + """) AS parent,""" + REFUND + """ AS refund,
         coalesce(nullif(profile#>>'{address,region,title}',''),nullif(profile#>>'{address,region}',''),
                  nullif(profile#>>'{region,title}',''),nullif(profile->>'region',''),profile->>'oblast') AS partner_region,
@@ -103,12 +180,12 @@ WITH returned AS NOT MATERIALIZED (
      OR (d.details#>'{partner,address}') ?| array['katottg','region','city']
    THEN d.details->'partner' ELSE p.details END AS profile) buyer_profile
  LEFT JOIN accounting.documents o ON o.entity_type='order' AND o.source_account=d.source_account
-     AND o.source_id=coalesce(nullif(d.parent_ref,''), CASE WHEN jsonb_typeof(d.details->'parent_document')='string'
-          THEN nullif(d.details->>'parent_document','') END)
+     AND lower(o.source_id)=lower(coalesce(nullif(d.parent_ref,''), CASE WHEN jsonb_typeof(d.details->'parent_document')='string'
+          THEN nullif(d.details->>'parent_document','') END))
      AND (lower(d.parent_kind) IN ('order','customerorder','замовлення клієнта')
           OR (nullif(d.parent_kind,'') IS NULL AND NOT EXISTS (
               SELECT 1 FROM accounting.documents other WHERE other.source_account=o.source_account
-              AND other.source_id=o.source_id AND other.entity_type<>'order')))
+              AND lower(other.source_id)=lower(o.source_id) AND other.entity_type<>'order')))
 ), addresses AS (
  SELECT s.*, coalesce(nullif(delivery->>'delivery_address',''), direct_address) AS shipping_address
  FROM selected s
@@ -133,10 +210,11 @@ SELECT account,entity_type,kind,status,currency,raw_kind,raw_status,raw_currency
        nullif(trim(shipping_address),'') IS NOT NULL AS has_delivery_address,
        nullif(trim(buyer_address),'') IS NOT NULL AS has_buyer_address,
        order_number,waybill,order_ref,link,earlier,
+       partner_source_id,partner_phone,partner_edrpou,
        count(*) AS count,sum(abs(total)) FILTER (WHERE abs(total)<=1e15) AS amount,
        max(day) FILTER (WHERE abs(total)<=1e15) AS last_day,
        count(*) FILTER (WHERE total IS NULL OR abs(total)>1e15) AS invalid
-FROM linked GROUP BY 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21
+FROM linked GROUP BY 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24
 """
 WEB = """
 SELECT s.area AS region,s.name AS city,
@@ -145,7 +223,7 @@ FROM ordering.orders o LEFT JOIN delivery.np_settlements s
   ON o.delivery_method IN ('NovaPoshta','NovaPoshtaCourier','nova_poshta','nova_poshta_courier') AND s.ref=o.settlement_ref
 WHERE o.created_at >= (%s::date::timestamp AT TIME ZONE 'Europe/Kyiv')
   AND o.created_at < (%s::date::timestamp AT TIME ZONE 'Europe/Kyiv')
-  AND o.status IN ('Paid','Shipped','ReadyForPickup','Completed')
+  AND o.status IN ('Confirmed','Paid','Shipped','ReadyForPickup','Completed')
 GROUP BY 1,2
 """
 
@@ -191,8 +269,17 @@ class Geography:
 
     def report(self):
         return dict(withAddress=self.with_address, unknown=self.regions.get(None, bucket()), regions=[
-            dict(code="UA"+code, name=name, settlements=list(self.places[code].values()),
-                 **self.regions.get(code, bucket())) for code, name in REGIONS.items()])
+            dict(
+                code="UA" + code,
+                name=name,
+                settlements=sorted(
+                    self.places[code].values(),
+                    key=lambda s: (-s["amount"], -s["count"], uk_sort_key(s["name"]), s["code"]),
+                ),
+                **self.regions.get(code, bucket()),
+            )
+            for code, name in REGIONS.items()
+        ])
 
 
 def location(region, city):
@@ -208,6 +295,17 @@ def summarize(headers, web, shipments=None, carrier=None):
     purchases_with_key = 0
     breakdown = dict(invoices=0, receipts=0, returns=0)
     names, invalid = {}, 0
+    partner_meta = defaultdict(
+        lambda: dict(
+            source_ids=set(),
+            phones=set(),
+            edrpous=set(),
+            region_codes=set(),
+            places=set(),
+            orders=set(),
+            waybills=set(),
+        )
+    )
     # Where each sale that has a return was counted. Sales come first so that a return finds its sale.
     sold = defaultdict(set)
     for row in headers:
@@ -228,7 +326,7 @@ def summarize(headers, web, shipments=None, carrier=None):
             continue
         breakdown[{"sale": "invoices", "receipt": "receipts", "return": "returns"}[kind]] += count
         key = row["partner"]
-        names[key] = row["name"]
+        names[key] = row["name"] or ""
         values = count, row["amount"], kind == "return", row["last_day"]
         add(buyers[key], *values)
         match = shipments.match(row)
@@ -275,15 +373,40 @@ def summarize(headers, web, shipments=None, carrier=None):
             # A return rarely repeats the delivery address. Subtract it where its sale was added,
             # otherwise the region keeps the returned amount and "region unknown" goes negative.
             delivery, = sold[link]
-        known, _ = regions.record(*delivery, *values, has_address=row.get("has_delivery_address"))
-        registered.record(*buyer, *values, has_address=row.get("has_buyer_address"))
-        combined.record(*(delivery if known else buyer), *values,
-                        has_address=row.get("has_delivery_address") or row.get("has_buyer_address"))
+        known, deliv_place = regions.record(*delivery, *values, has_address=row.get("has_delivery_address"))
+        reg_code, reg_place = registered.record(*buyer, *values, has_address=row.get("has_buyer_address"))
+        comb_code, comb_place = combined.record(*(delivery if known else buyer), *values,
+                                                has_address=row.get("has_delivery_address") or row.get("has_buyer_address"))
+        if key:
+            meta = partner_meta[key]
+            if row.get("partner_source_id"):
+                meta["source_ids"].add(str(row["partner_source_id"]))
+            if row.get("partner_phone"):
+                meta["phones"].add(str(row["partner_phone"]))
+            if row.get("partner_edrpou"):
+                meta["edrpous"].add(str(row["partner_edrpou"]))
+            if row.get("order_number"):
+                meta["orders"].add(str(row["order_number"]))
+            if row.get("waybill"):
+                meta["waybills"].add(str(row["waybill"]))
+            for rcode in (known, reg_code, comb_code):
+                if rcode and rcode in REGIONS:
+                    meta["region_codes"].add(rcode)
+                    meta["places"].add(REGIONS[rcode])
+                    meta["places"].add("UA" + rcode)
+            for place_obj in (deliv_place, reg_place, comb_place):
+                if place_obj:
+                    meta["places"].add(place_obj.name)
+            for raw_loc in (delivery[0], delivery[1], buyer[0], buyer[1]):
+                if raw_loc:
+                    meta["places"].add(str(raw_loc))
     for row in web:
         online.record(row["region"], row["city"], row["count"], row["amount"])
 
-    ordered = sorted((dict(id=k, name=names[k], **v) for k,v in buyers.items() if k),
-                     key=lambda r: (-r["amount"], -r["count"], r["id"]))
+    ordered = sorted(
+        (dict(id=k, name=names[k], **v) for k, v in buyers.items() if k),
+        key=lambda r: (-r["amount"], -r["count"], uk_sort_key(r["name"]), r["id"]),
+    )
     if carrier is not None:
         status = dict(status=carrier.status, months=carrier.months)
         if carrier.status == "complete":
@@ -292,7 +415,8 @@ def summarize(headers, web, shipments=None, carrier=None):
     return dict(partners=ordered, unlinked=buyers.get(None, bucket()), excluded=invalid,
                 documents=regions.report(), registered=registered.report(), online=online.report(),
                 combined=combined.report(), documentCounts=breakdown,
-                shipmentLinks=dict(linkage, purchasesWithKey=purchases_with_key, senderRegisterConfigured=bool(sender_api_key())))
+                shipmentLinks=dict(linkage, purchasesWithKey=purchases_with_key, senderRegisterConfigured=bool(sender_api_key())),
+                _partnerMeta=dict(partner_meta))
 
 
 _lock = Lock()
@@ -326,10 +450,24 @@ def log_coverage(year, data):
         data["shipmentLinks"]["mappedByRegion"].get("UA32",0))
 
 
-def markets(year, today, page=1, search="", include_carrier=False):
+def _partner_search_fields(partner, meta):
+    return [
+        (partner.get("name"), 2.4),
+        (partner.get("id"), 2.2, True),
+        (" ".join(sorted(meta.get("source_ids") or ())), 2.2, True),
+        (" ".join(sorted(meta.get("phones") or ())), 2.0, True),
+        (" ".join(sorted(meta.get("edrpous") or ())), 2.0, True),
+        (" ".join(sorted(meta.get("waybills") or ())), 2.4, True),
+        (" ".join(sorted(meta.get("orders") or ())), 2.2, True),
+        (" ".join(sorted(meta.get("places") or ())), 1.8),
+    ]
+
+
+def markets(year, today, page=1, search="", include_carrier=False, sort=None, page_size=DEFAULT_PAGE_SIZE,
+            region=None, refresh=False):
     cache = _carrier_cache if include_carrier else _cache
     with (_carrier_lock if include_carrier else _lock):
-        item = cache.get(year)
+        item = None if refresh else cache.get(year)
         if not item or item[0] <= monotonic() or item[1] != today:
             bounds = date(year, 1, 1), min(date(year+1, 1, 1), today + timedelta(days=1))
             with production() as conn:
@@ -359,6 +497,72 @@ def markets(year, today, page=1, search="", include_carrier=False):
             cache[year] = monotonic() + ttl, today, data
         else:
             data = item[2]
-    buyers = [r for r in data["partners"] if search.casefold() in r["name"].casefold()]
-    return dict(data, year=year, through=str(min(today, date(year, 12, 31))), partnerCount=len(data["partners"]), matches=len(buyers),
-                partners=buyers[(page-1)*25:page*25])
+
+    partner_meta = data.get("_partnerMeta") or {}
+    region_filter = region_code(region) if region and str(region).strip() else None
+    pq = prepare_query(search, max_len=160)
+
+    buyers = []
+    scores = {}
+    for r in data["partners"]:
+        meta = partner_meta.get(r["id"], {})
+        if region and str(region).strip():
+            codes = meta.get("region_codes") or set()
+            if region_filter:
+                if region_filter not in codes:
+                    continue
+            else:
+                continue
+        if pq is not None:
+            s = score_record(pq, _partner_search_fields(r, meta))
+            if s <= 0.0:
+                continue
+            scores[r["id"]] = s
+        buyers.append(r)
+
+    effective_sort = (sort or "").strip().lower() or ("relevance" if pq is not None else "net_desc")
+    if effective_sort not in MARKET_SORTS:
+        raise ValueError("Невідоме сортування контрагентів")
+
+    if effective_sort == "relevance":
+        buyers.sort(key=lambda r: (-scores.get(r["id"], 0.0), -r["amount"], -r["count"], uk_sort_key(r["name"]), r["id"]))
+    elif effective_sort in ("net_asc", "amount_asc"):
+        buyers.sort(key=lambda r: (r["amount"], r["count"], uk_sort_key(r["name"]), r["id"]))
+    elif effective_sort in ("orders_desc", "count_desc"):
+        buyers.sort(key=lambda r: (-r["count"], -r["amount"], uk_sort_key(r["name"]), r["id"]))
+    elif effective_sort == "count_asc":
+        buyers.sort(key=lambda r: (r["count"], r["amount"], uk_sort_key(r["name"]), r["id"]))
+    elif effective_sort == "returns_desc":
+        buyers.sort(key=lambda r: (-r["returns"], -r["amount"], uk_sort_key(r["name"]), r["id"]))
+    elif effective_sort == "returns_asc":
+        buyers.sort(key=lambda r: (r["returns"], r["amount"], uk_sort_key(r["name"]), r["id"]))
+    elif effective_sort == "lastpurchase_desc":
+        buyers.sort(key=lambda r: (r["lastPurchase"] is None, uk_sort_key(r["name"]), r["id"]))
+        buyers.sort(key=lambda r: (r["lastPurchase"] is not None, r["lastPurchase"] or ""), reverse=True)
+    elif effective_sort == "lastpurchase_asc":
+        buyers.sort(key=lambda r: (r["lastPurchase"] is None, r["lastPurchase"] or "", uk_sort_key(r["name"]), r["id"]))
+    elif effective_sort == "name_asc":
+        buyers.sort(key=lambda r: (uk_sort_key(r["name"]), -r["amount"], r["id"]))
+    elif effective_sort == "name_desc":
+        buyers.sort(key=lambda r: (-r["amount"], r["id"]))
+        buyers.sort(key=lambda r: uk_sort_key(r["name"]), reverse=True)
+    else:  # "net_desc" or "amount_desc"
+        buyers.sort(key=lambda r: (-r["amount"], -r["count"], uk_sort_key(r["name"]), r["id"]))
+
+    effective_size = DEFAULT_PAGE_SIZE if page_size is None else max(1, min(MAX_PAGE_SIZE, int(page_size)))
+    total_pages = max(1, (len(buyers) + effective_size - 1) // effective_size)
+    safe_page = min(max(1, int(page or 1)), total_pages)
+
+    # Strip internal _partnerMeta so no address/contact/phone leaves the service!
+    public_data = {k: v for k, v in data.items() if k != "_partnerMeta"}
+    return dict(
+        public_data,
+        year=year,
+        through=str(min(today, date(year, 12, 31))),
+        partnerCount=len(data["partners"]),
+        matches=len(buyers),
+        page=safe_page,
+        pageSize=effective_size,
+        totalPages=total_pages,
+        partners=buyers[(safe_page - 1) * effective_size : safe_page * effective_size],
+    )

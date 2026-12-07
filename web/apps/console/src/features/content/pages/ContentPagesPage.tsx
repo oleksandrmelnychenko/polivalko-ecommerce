@@ -24,10 +24,12 @@ export function ContentPagesPage() {
       ]} />}
       <SiteRecordWorkspace
         title="Текстові сторінки" parameter="page" refresh={pages.reload} refreshing={pages.isFetching} loading={pages.isLoading}
+        searchPlaceholder="Пошук сторінки, адреси або SEO…"
         empty={failed ? <ListError problem={pages.problem} onRetry={pages.reload} /> : 'Текстових сторінок ще немає.'}
         rows={items.map(page => ({
           id: page.slug, name: page.title, icon: <IconFileText size={16} />,
           detail: <>/{page.slug} · {shortWhen(page.updatedAt)}</>,
+          searchText: [page.title, page.slug, page.seoTitle, page.seoDescription],
           sortValues: { title: page.title, updatedAt: Date.parse(page.updatedAt) },
         }))}
         sortOptions={[{ key: 'title', label: 'Назва' }, { key: 'updatedAt', label: 'Дата оновлення', descending: true }]}

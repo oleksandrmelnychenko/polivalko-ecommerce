@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using PoliValko.Catalog.Domain;
 using PoliValko.Catalog.Persistence;
 using PoliValko.Infrastructure.Persistence;
+using PoliValko.Infrastructure.Text.Search;
 using PoliValko.Infrastructure.Web;
 
 namespace PoliValko.Catalog.Features.Storefront;
@@ -50,7 +51,8 @@ internal static class BrandPages
                 g.Sum(c => c.Count),
                 g.Max(c => c.Product > c.Price ? c.Product : c.Price)))
             .OrderByDescending(p => p.ProductCount)
-            .ThenBy(p => p.Brand.Name, StringComparer.CurrentCultureIgnoreCase)
+            .ThenBy(p => p.Brand.Name, UkrainianSort.NaturalIgnoreCase)
+            .ThenBy(p => p.Brand.Id)
             .ToList();
     }
 
@@ -62,16 +64,21 @@ internal static class BrandPages
 
     public static async Task<Results<Ok<BrandPageDto>, ProblemHttpResult>> GetAsync(string slug, PoliValkoDbContext db, CancellationToken ct)
     {
+        var normalized = slug.Trim();
         var pages = await LoadAsync(db, await CatalogVisibility.ProductsAsync(db, ct), ct);
-        var page = pages.FirstOrDefault(p => p.Brand.Slug == slug);
-        if (page is null) return NotFound(slug);
+        var page = pages.FirstOrDefault(p => string.Equals(p.Brand.Slug, normalized, StringComparison.OrdinalIgnoreCase));
+        if (page is null) return NotFound(normalized);
         return TypedResults.Ok(new BrandPageDto(
             page.Brand.Name, page.Brand.Slug, page.Brand.Description, page.Brand.LogoUrl, page.ProductCount, page.UpdatedAt));
     }
 
     /// <summary>The spellings of a brand page's brand on products, or null when the brand has no page.</summary>
-    public static async Task<IReadOnlyList<string>?> NamesAsync(PoliValkoDbContext db, IQueryable<Product> visibleProducts, string slug, CancellationToken ct) =>
-        (await LoadAsync(db, visibleProducts, ct)).FirstOrDefault(p => p.Brand.Slug == slug)?.Names;
+    public static async Task<IReadOnlyList<string>?> NamesAsync(PoliValkoDbContext db, IQueryable<Product> visibleProducts, string slug, CancellationToken ct)
+    {
+        var normalized = slug.Trim();
+        return (await LoadAsync(db, visibleProducts, ct))
+            .FirstOrDefault(p => string.Equals(p.Brand.Slug, normalized, StringComparison.OrdinalIgnoreCase))?.Names;
+    }
 
     /// <summary>The page slug for a product's brand, or null when the brand has no page.</summary>
     public static async Task<string?> SlugForAsync(PoliValkoDbContext db, IQueryable<Product> visibleProducts, string? brand, CancellationToken ct)

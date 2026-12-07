@@ -1,3 +1,4 @@
+using System.Data;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -6,6 +7,7 @@ using PoliValko.Infrastructure.Audit;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Security;
 using PoliValko.Infrastructure.Security.Permissions;
+using PoliValko.Infrastructure.Text.Search;
 
 namespace PoliValko.Console.Features.Accounting;
 
@@ -44,25 +46,292 @@ internal static class InventoryReview
             FROM accounting.inventory_review({id},{org}::uuid) r LEFT JOIN catalog.products p ON p.id=r.product_id
             """);
 
-    private static async Task<IResult> Rows(Guid id,Guid? org,string? q,string? status,string? amount,PoliValkoDbContext db,int page=1,CancellationToken ct=default)
+    private sealed record InventoryRowScored(
+        int Position,
+        string? Code,
+        string? Title,
+        string? Unit,
+        string? QuantityText,
+        decimal? Quantity,
+        decimal? Booked,
+        Guid? ProductId,
+        string? ProductName,
+        Guid? StoreId,
+        string Status,
+        Guid? OpeningId,
+        Guid? OpeningOrgId,
+        string SortTitle,
+        int SearchRank,
+        float FuzzyScore)
     {
-        if (page is <1 or >1000000 || q is {Length:>160} || amount is not (null or "positive" or "zero" or "negative")) return Results.BadRequest();
-        var rows=Review(db,id,org);
-        if (amount=="positive") rows=rows.Where(r=>r.Quantity>0);
-        if (amount=="zero") rows=rows.Where(r=>r.Quantity==0);
-        if (amount=="negative") rows=rows.Where(r=>r.Quantity<0);
-        if (!string.IsNullOrWhiteSpace(q))
+        public InventoryRow ToDto() => new(
+            Position, Code, Title, Unit, QuantityText, Quantity, Booked, ProductId, ProductName, StoreId, Status, OpeningId, OpeningOrgId);
+    }
+
+    private static async Task<IResult> Rows(
+        Guid id,
+        Guid? org,
+        string? q,
+        string? status,
+        string? amount,
+        PoliValkoDbContext db,
+        int page = 1,
+        int? pageSize = null,
+        string? sort = null,
+        CancellationToken ct = default)
+    {
+        status = AccountingSearch.NullIfBlank(status);
+        amount = AccountingSearch.NullIfBlank(amount);
+        sort = AccountingSearch.NullIfBlank(sort)?.ToLowerInvariant();
+
+        if (page is < 1 or > 1_000_000 || q is { Length: > 160 } ||
+            amount is not (null or "positive" or "zero" or "negative") ||
+            status is not (null or "review" or "ready" or "confirmed" or "reference" or "incomplete" or "store" or "duplicate" or "unmatched" or "quantity" or "difference" or "reserved" or "existing") ||
+            sort is not (null or "position_asc" or "code_asc" or "title_asc" or "title_desc" or "qty_desc" or "qty_asc" or "status_asc" or "relevance"))
+            return Results.BadRequest();
+
+        var size = AccountingSearch.ClampPageSize(pageSize);
+        var search = AccountingSearch.Build(q, enableBarcodeParsing: true);
+
+        IQueryable<InventoryRowScored> rows;
+        if (!search.HasQuery)
         {
-            var term=q.Trim().ToLowerInvariant();
-            rows=rows.Where(r=>(r.Code!=null && r.Code.ToLower().Contains(term)) || (r.Title!=null && r.Title.ToLower().Contains(term))
-                || (r.ProductName!=null && r.ProductName.ToLower().Contains(term)));
+            rows = db.Database.SqlQuery<InventoryRowScored>($"""
+                SELECT r."position", r.code, r.title, r.unit, r.quantity_text, r.quantity, r.booked, r.product_id,
+                       coalesce(nullif(p.display_name, ''), r.product_name) AS product_name,
+                       r.store_id, r.status, r.opening_id, r.opening_org_id,
+                       coalesce(nullif(p.display_name, ''), r.product_name, r.title, '') AS sort_title,
+                       0::int AS search_rank,
+                       0::real AS fuzzy_score
+                FROM accounting.inventory_review({id}, {org}::uuid) r
+                LEFT JOIN catalog.products p ON p.id = r.product_id
+                WHERE ({amount}::text IS NULL
+                       OR ({amount}::text = 'positive' AND r.quantity > 0)
+                       OR ({amount}::text = 'zero' AND r.quantity = 0)
+                       OR ({amount}::text = 'negative' AND r.quantity < 0))
+                """);
         }
-        var counts=await rows.GroupBy(r=>r.Status).Select(g=>new InventoryCount(g.Key,g.Count())).ToListAsync(ct);
-        if (status=="review") rows=rows.Where(r=>r.Status!="ready" && r.Status!="confirmed" && r.Status!="reference");
-        else if (status!=null) rows=rows.Where(r=>r.Status==status);
-        var items=await rows.OrderBy(r=>r.Position).Skip((page-1)*50).Take(50).ToListAsync(ct);
-        var total=counts.Where(c=>status==null || c.Status==status || (status=="review" && c.Status is not ("ready" or "confirmed" or "reference"))).Sum(c=>c.Count);
-        return Results.Ok(new InventoryPage(items,total,counts));
+        else
+        {
+            var lower = search.Lower;
+            var layoutAlt = search.LayoutAlt;
+            var compactCode = search.CompactCode;
+            var altCompactCode = search.AltCompactCode;
+            var homoglyphCompact = search.HomoglyphCompactCode;
+            var barcodeCandidates = search.BarcodeCandidates;
+            var barcodeAttrNames = SearchBarcodeParser.BarcodeAttributeNames;
+            var codeAttrNames = SearchBarcodeParser.CodeAttributeNames;
+            var barcodeAndCodeAttrNames = AccountingSearch.BarcodeAndCodeAttributeNames;
+            var normFrom = SqlSearch.NormalizeFrom;
+            var normTo = SqlSearch.NormalizeTo;
+            var homoglyphFrom = SqlSearch.HomoglyphFrom;
+            var homoglyphTo = SqlSearch.HomoglyphTo;
+            var tokens = search.Tokens;
+            var rawTokens = search.RawTokens;
+            var altTokens = search.AltTokens;
+            var homoglyphTokens = search.HomoglyphTokens;
+            var translitTokens = search.TranslitTokens;
+            var hasTokens = search.HasTokens;
+            var hasRawTokens = search.HasRawTokens;
+            var hasAltTokens = search.HasAltTokens;
+            var hasHomoglyphTokens = search.HasHomoglyphTokens;
+            var hasTranslitTokens = search.HasTranslitTokens;
+            var hasBarcodes = search.HasBarcodes;
+            var hasFallbackLiteral = search.HasFallbackLiteral;
+            var isBarcodeOnlyIntent = search.IsBarcodeOnlyIntent;
+            var allowFuzzy = search.AllowFuzzy;
+            var fuzzyTerm = search.FuzzyTerm;
+            var altFuzzyTerm = search.AltFuzzyTerm;
+            var fuzzyThreshold = search.FuzzyThreshold;
+
+            rows = db.Database.SqlQuery<InventoryRowScored>($"""
+                WITH RECURSIVE cat_path AS (
+                    SELECT c.id, c.name::text AS path_text, 0 AS depth
+                    FROM catalog.categories c
+                    WHERE c.parent_id IS NULL
+                    UNION ALL
+                    SELECT c.id, cp.path_text || ' ' || c.name, cp.depth + 1
+                    FROM catalog.categories c
+                    JOIN cat_path cp ON cp.id = c.parent_id
+                    WHERE cp.depth < 16
+                ),
+                prepared AS (
+                    SELECT r."position", r.code, r.title, r.unit, r.quantity_text, r.quantity, r.booked, r.product_id,
+                           coalesce(nullif(p.display_name, ''), r.product_name) AS product_name,
+                           r.store_id, r.status, r.opening_id, r.opening_org_id,
+                           coalesce(nullif(p.display_name, ''), r.product_name, r.title, '') AS sort_title,
+                           lower(trim(coalesce(r.code, ''))) AS code_norm,
+                           lower(trim(coalesce(p.sku, ''))) AS sku_norm,
+                           translate(lower(coalesce(nullif(p.display_name, ''), r.product_name, r.title, '')), {normFrom}, {normTo}) AS sort_title_norm,
+                           regexp_replace(lower(concat_ws(' ', coalesce(r.code, ''), coalesce(p.sku, ''))), '[^a-zа-яіїєґ0-9]+', '', 'g') AS codes_compact,
+                           (r.product_id IS NOT NULL AND EXISTS (
+                               SELECT 1 FROM catalog.product_attributes a
+                               WHERE a.product_id = r.product_id
+                                 AND lower(trim(a.name)) = ANY({barcodeAttrNames})
+                                 AND (
+                                     replace(lower(trim(a.value)), ' ', '') = ANY({barcodeCandidates})
+                                     OR (length(replace(trim(a.value), ' ', '')) = 15
+                                         AND left(replace(lower(trim(a.value)), ' ', ''), 13) = ANY({barcodeCandidates}))
+                                     OR (length(replace(trim(a.value), ' ', '')) = 15
+                                         AND length(trim(coalesce(p.sku, ''))) BETWEEN 3 AND 6
+                                         AND left(replace(lower(trim(a.value)), ' ', ''), length(trim(coalesce(p.sku, '')))) = lower(trim(coalesce(p.sku, '')))
+                                         AND EXISTS (
+                                             SELECT 1 FROM unnest({barcodeCandidates}) AS bc
+                                             WHERE length(bc) >= 12
+                                               AND substr(replace(lower(trim(a.value)), ' ', ''), length(trim(coalesce(p.sku, ''))) + 1) = left(bc, 15 - length(trim(coalesce(p.sku, ''))))
+                                         ))
+                                 )
+                           )) AS exact_barcode,
+                           (
+                               lower(trim(coalesce(r.code, ''))) = {lower}
+                               OR (nullif(trim(r.code), '') IS NOT NULL AND replace(lower(trim(r.code)), ' ', '') = ANY({barcodeCandidates}))
+                               OR (p.id IS NOT NULL AND (
+                                   lower(trim(p.sku)) = {lower}
+                                   OR lower(trim(p.sku)) = ANY({barcodeCandidates})
+                                   OR lower(trim(p.navkolo_id)) = {lower}
+                                   OR lower(trim(p.navkolo_id)) = 'dntrade-code:' || {lower}
+                                   OR ({compactCode} <> '' AND regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g') = {compactCode})
+                                   OR ({altCompactCode} <> '' AND regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g') = {altCompactCode})
+                                   OR ({homoglyphCompact} <> '' AND translate(regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g'), {homoglyphFrom}, {homoglyphTo}) = {homoglyphCompact})
+                                   OR EXISTS (
+                                       SELECT 1 FROM catalog.product_attributes a
+                                       WHERE a.product_id = p.id
+                                         AND lower(trim(a.name)) = ANY({codeAttrNames})
+                                         AND (
+                                             replace(lower(trim(a.value)), ' ', '') = ANY({barcodeCandidates})
+                                             OR ({compactCode} <> '' AND regexp_replace(lower(a.value), '[^a-zа-яіїєґ0-9]+', '', 'g') = {compactCode})
+                                             OR ({altCompactCode} <> '' AND regexp_replace(lower(a.value), '[^a-zа-яіїєґ0-9]+', '', 'g') = {altCompactCode})
+                                             OR ({homoglyphCompact} <> '' AND translate(regexp_replace(lower(a.value), '[^a-zа-яіїєґ0-9]+', '', 'g'), {homoglyphFrom}, {homoglyphTo}) = {homoglyphCompact})
+                                         )
+                                   )
+                               ))
+                           ) AS exact_code,
+                           translate(lower(concat_ws(' ',
+                               coalesce(r.code, ''),
+                               coalesce(r.title, ''),
+                               coalesce(r.product_name, ''),
+                               coalesce(p.name, ''),
+                               coalesce(p.display_name, ''),
+                               coalesce(p.sku, ''),
+                               coalesce(p.brand, ''),
+                               coalesce(cp.path_text, cat.name, '')
+                           )), {normFrom}, {normTo}) AS primary_text,
+                           translate(lower(concat_ws(' ',
+                               coalesce(r.code, ''),
+                               coalesce(r.title, ''),
+                               coalesce(r.product_name, ''),
+                               coalesce(r.unit, ''),
+                               coalesce(p.name, ''),
+                               coalesce(p.display_name, ''),
+                               coalesce(p.sku, ''),
+                               coalesce(p.brand, ''),
+                               coalesce(p.navkolo_id, ''),
+                               coalesce(cp.path_text, cat.name, ''),
+                               coalesce((SELECT string_agg(a.name || ' ' || a.value, ' ') FROM catalog.product_attributes a WHERE a.product_id = r.product_id), '')
+                           )), {normFrom}, {normTo}) AS full_text
+                    FROM accounting.inventory_review({id}, {org}::uuid) r
+                    LEFT JOIN catalog.products p ON p.id = r.product_id
+                    LEFT JOIN catalog.categories cat ON cat.id = p.category_id
+                    LEFT JOIN cat_path cp ON cp.id = p.category_id
+                    WHERE ({amount}::text IS NULL
+                           OR ({amount}::text = 'positive' AND r.quantity > 0)
+                           OR ({amount}::text = 'zero' AND r.quantity = 0)
+                           OR ({amount}::text = 'negative' AND r.quantity < 0))
+                ),
+                scored AS (
+                    SELECT pr.*,
+                           (
+                               strpos(pr.code_norm, {lower}) = 1
+                               OR strpos(pr.sku_norm, {lower}) = 1
+                               OR strpos(pr.sort_title_norm, {lower}) = 1
+                               OR ({layoutAlt} <> '' AND strpos(pr.sort_title_norm, {layoutAlt}) = 1)
+                           ) AS prefix_match,
+                           (
+                               ({hasTokens} AND NOT EXISTS (SELECT 1 FROM unnest({tokens}) AS tok WHERE strpos(pr.primary_text, tok) = 0))
+                               OR ({hasRawTokens} AND NOT EXISTS (SELECT 1 FROM unnest({rawTokens}) AS tok WHERE strpos(pr.primary_text, tok) = 0))
+                           ) AS primary_tokens_match,
+                           (
+                               ({hasTokens} AND NOT EXISTS (SELECT 1 FROM unnest({tokens}) AS tok WHERE strpos(pr.full_text, tok) = 0))
+                               OR ({hasRawTokens} AND NOT EXISTS (SELECT 1 FROM unnest({rawTokens}) AS tok WHERE strpos(pr.full_text, tok) = 0))
+                               OR (({hasFallbackLiteral} OR {isBarcodeOnlyIntent}) AND strpos(pr.full_text, {lower}) > 0)
+                               OR ({isBarcodeOnlyIntent} AND {hasBarcodes} AND EXISTS (SELECT 1 FROM unnest({barcodeCandidates}) AS bc WHERE length(bc) >= 6 AND strpos(pr.full_text, bc) > 0))
+                           ) AS all_tokens_match,
+                           ({hasAltTokens} AND NOT EXISTS (SELECT 1 FROM unnest({altTokens}) AS tok WHERE strpos(pr.full_text, tok) = 0)) AS alt_tokens_match,
+                           ({hasHomoglyphTokens} AND NOT EXISTS (SELECT 1 FROM unnest({homoglyphTokens}) AS tok WHERE strpos(translate(pr.full_text, {homoglyphFrom}, {homoglyphTo}), tok) = 0)) AS homoglyph_tokens_match,
+                           ({hasTranslitTokens} AND NOT EXISTS (SELECT 1 FROM unnest({translitTokens}) AS tok WHERE strpos(pr.full_text, tok) = 0)) AS translit_tokens_match,
+                           (
+                               ({compactCode} <> '' AND length({compactCode}) >= 2 AND strpos(pr.codes_compact, {compactCode}) > 0)
+                               OR ({altCompactCode} <> '' AND length({altCompactCode}) >= 2 AND strpos(pr.codes_compact, {altCompactCode}) > 0)
+                               OR ({homoglyphCompact} <> '' AND length({homoglyphCompact}) >= 2 AND strpos(translate(pr.codes_compact, {homoglyphFrom}, {homoglyphTo}), {homoglyphCompact}) > 0)
+                               OR (pr.product_id IS NOT NULL AND EXISTS (
+                                   SELECT 1 FROM catalog.product_attributes a
+                                   WHERE a.product_id = pr.product_id
+                                     AND lower(trim(a.name)) = ANY({barcodeAndCodeAttrNames})
+                                     AND (
+                                         EXISTS (
+                                             SELECT 1 FROM unnest({barcodeCandidates}) AS bc
+                                             WHERE length(bc) >= 3 AND strpos(replace(lower(a.value), ' ', ''), bc) > 0
+                                         )
+                                         OR ({homoglyphCompact} <> '' AND length({homoglyphCompact}) >= 3 AND strpos(translate(regexp_replace(lower(a.value), '[^a-zа-яіїєґ0-9]+', '', 'g'), {homoglyphFrom}, {homoglyphTo}), {homoglyphCompact}) > 0)
+                                     )
+                               ))
+                           ) AS code_partial_match,
+                           GREATEST(
+                               CASE WHEN {fuzzyTerm} <> '' THEN word_similarity({fuzzyTerm}, pr.primary_text) ELSE 0::real END,
+                               CASE WHEN {altFuzzyTerm} <> '' THEN word_similarity({altFuzzyTerm}, pr.primary_text) ELSE 0::real END
+                           ) AS fuzzy_score
+                    FROM prepared pr
+                )
+                SELECT s."position", s.code, s.title, s.unit, s.quantity_text, s.quantity, s.booked, s.product_id,
+                       s.product_name, s.store_id, s.status, s.opening_id, s.opening_org_id, s.sort_title,
+                       CASE
+                           WHEN s.exact_barcode THEN 6
+                           WHEN s.exact_code THEN 5
+                           WHEN s.prefix_match THEN 4
+                           WHEN s.primary_tokens_match THEN 3
+                           WHEN s.all_tokens_match THEN 2
+                           WHEN s.alt_tokens_match OR s.homoglyph_tokens_match OR s.translit_tokens_match OR s.code_partial_match THEN 1
+                           ELSE 0
+                       END::int AS search_rank,
+                       s.fuzzy_score
+                FROM scored s
+                WHERE s.exact_barcode
+                   OR s.exact_code
+                   OR s.prefix_match
+                   OR s.primary_tokens_match
+                   OR s.all_tokens_match
+                   OR s.alt_tokens_match
+                   OR s.homoglyph_tokens_match
+                   OR s.translit_tokens_match
+                   OR s.code_partial_match
+                   OR ({allowFuzzy} AND s.fuzzy_score >= {fuzzyThreshold})
+                """);
+        }
+
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+        var counts = await rows.GroupBy(r => r.Status).Select(g => new InventoryCount(g.Key, g.Count())).ToListAsync(ct);
+
+        var filtered = rows;
+        if (status == "review") filtered = filtered.Where(r => r.Status != "ready" && r.Status != "confirmed" && r.Status != "reference");
+        else if (status != null) filtered = filtered.Where(r => r.Status == status);
+
+        var effectiveSort = sort ?? (search.HasQuery ? "relevance" : "position_asc");
+        IOrderedQueryable<InventoryRowScored> ordered = effectiveSort switch
+        {
+            "code_asc" => filtered.OrderBy(r => r.Code == null).ThenBy(r => r.Code).ThenBy(r => r.Position),
+            "title_asc" => filtered.OrderBy(r => r.SortTitle).ThenBy(r => r.Position),
+            "title_desc" => filtered.OrderByDescending(r => r.SortTitle).ThenBy(r => r.Position),
+            "qty_desc" => filtered.OrderBy(r => r.Quantity == null).ThenByDescending(r => r.Quantity).ThenBy(r => r.Position),
+            "qty_asc" => filtered.OrderBy(r => r.Quantity == null).ThenBy(r => r.Quantity).ThenBy(r => r.Position),
+            "status_asc" => filtered.OrderBy(r => r.Status).ThenBy(r => r.Position),
+            "relevance" => filtered.OrderByDescending(r => r.SearchRank).ThenByDescending(r => r.FuzzyScore).ThenBy(r => r.Position),
+            _ => filtered.OrderBy(r => r.Position),
+        };
+
+        var items = (await ordered.Skip((page - 1) * size).Take(size).ToListAsync(ct)).Select(r => r.ToDto()).ToList();
+        var total = counts.Where(c => status == null || c.Status == status || (status == "review" && c.Status is not ("ready" or "confirmed" or "reference"))).Sum(c => c.Count);
+        await tx.CommitAsync(ct);
+        return Results.Ok(new InventoryPage(items, total, counts));
     }
 
     private static async Task<IResult> Confirm(Guid id,ConfirmInventory input,PoliValkoDbContext db,IAuditLog audit,CancellationToken ct)

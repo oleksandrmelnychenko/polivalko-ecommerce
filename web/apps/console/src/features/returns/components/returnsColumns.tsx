@@ -25,12 +25,26 @@ export function returnsColumns(select: (row: RefundRow) => void, compact: boolea
     },
   ]
   if (!compact) columns.push(
-    { id: 'created', header: 'Оформлено', width: 178, cell: (row) => <span className="return-number">{shortWhen(row.createdAt)}</span> },
+    {
+      id: 'created',
+      header: 'Оформлено',
+      width: 178,
+      accessor: (row) => row.createdAt,
+      enableSorting: true,
+      sortDescFirst: true,
+      cell: (row) => <span className="return-number">{shortWhen(row.createdAt)}</span>,
+    },
     { id: 'method', header: 'Спосіб', width: 136, cell: (row) => methodLabel(row.method) },
     { id: 'status', header: 'Стан', width: 142, cell: statusChip },
   )
   columns.push({
-    id: 'amount', header: 'Сума', align: 'right', width: compact ? 125 : 145,
+    id: 'amount',
+    header: 'Сума',
+    align: 'right',
+    width: compact ? 125 : 145,
+    accessor: (row) => Number(row.amount.value),
+    enableSorting: true,
+    sortDescFirst: true,
     cell: (row) => <span className="return-amount"><Money value={row.amount} />{compact && statusChip(row)}</span>,
   })
   return columns

@@ -18,7 +18,7 @@ internal static class ListOrders
         CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
-        var filter = ConsoleOrderFilter.Parse(query.Q, query.Status, query.PaymentStatus, query.Delivery, query.From, query.To, query.Sort, errors);
+        var filter = ConsoleOrderFilter.Parse(query.Q, query.Status, query.PaymentStatus, query.Delivery, query.From, query.To, query.Sort, errors, query.PaymentMethod);
         if (errors.Count > 0)
         {
             return TypedResults.ValidationProblem(errors);
@@ -61,7 +61,8 @@ internal static class ListOrders
 
         var items = rows.Select(r =>
             {
-                var shortageQty = r.Status == OrderStatus.Cancelled || !reservationsByOrder.TryGetValue(r.Id, out var orderRes)
+                var shortageQty = r.Status is OrderStatus.Cancelled or OrderStatus.Shipped or OrderStatus.Completed
+                    || !reservationsByOrder.TryGetValue(r.Id, out var orderRes)
                     ? 0
                     : orderRes.Where(x => !x.Released && !x.Consumed).Sum(x => x.ShortageQuantity);
                 return new ConsoleOrderListItemDto(

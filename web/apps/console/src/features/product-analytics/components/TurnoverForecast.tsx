@@ -83,7 +83,7 @@ export function TurnoverForecast() {
         onChange={value => {
           const next = new URLSearchParams(params)
           next.set('horizon', value)
-          setParams(next)
+          setParams(next, { replace: true })
         }} />}>
       {report?.lastDocument && <div className="turnover-source">
         <span>Останній документ <time dateTime={report.lastDocument}>{dayLabel.format(new Date(report.lastDocument + 'T00:00:00Z'))}</time></span>

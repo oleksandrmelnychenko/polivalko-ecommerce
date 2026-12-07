@@ -8,6 +8,8 @@ public interface ICatalogReporting
 
     Task<IReadOnlyList<ProductSearchHit>> SearchProductsAsync(string term, int limit, CancellationToken ct);
 
+    Task<IReadOnlyList<CategorySearchHit>> SearchCategoriesAsync(string term, int limit, CancellationToken ct);
+
     Task<IReadOnlyList<AnalyticsCatalogProduct>> GetAnalyticsProductsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct);
 
     Task<AnalyticsCatalogInventory> GetAnalyticsInventoryAsync(CancellationToken ct);

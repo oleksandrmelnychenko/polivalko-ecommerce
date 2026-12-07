@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import socket
 from contextlib import contextmanager
 from decimal import Decimal
@@ -7,10 +8,42 @@ from functools import partial
 from ipaddress import ip_address
 from pathlib import Path
 
-import psycopg
-from psycopg.conninfo import conninfo_to_dict
-from psycopg.rows import dict_row
-from psycopg.types.json import set_json_loads
+try:
+    import psycopg
+    from psycopg.conninfo import conninfo_to_dict
+    from psycopg.rows import dict_row
+    from psycopg.types.json import set_json_loads
+except ImportError:  # pragma: no cover -- fallback for minimal environments without psycopg
+    class _MissingPsycopg:
+        @staticmethod
+        def connect(*args, **kwargs):
+            raise RuntimeError("psycopg is required for direct PostgreSQL connections")
+
+    psycopg = _MissingPsycopg()
+    dict_row = None
+
+    def set_json_loads(*args, **kwargs):
+        return None
+
+    _CONNINFO_PAIR_RE = re.compile(r"([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*(?:'((?:\\.|[^'])*)'|(\S+))")
+
+    def conninfo_to_dict(conninfo):
+        result = {}
+        pos = 0
+        text = conninfo.strip()
+        while pos < len(text):
+            while pos < len(text) and text[pos].isspace():
+                pos += 1
+            if pos >= len(text):
+                break
+            match = _CONNINFO_PAIR_RE.match(text, pos)
+            if not match:
+                raise ValueError("Invalid libpq connection string")
+            key = match.group(1)
+            val = match.group(2).replace("\\'", "'").replace("\\\\", "\\") if match.group(2) is not None else match.group(3)
+            result[key] = val
+            pos = match.end()
+        return result
 
 
 def hosted():
@@ -135,11 +168,24 @@ def archived_rows(conn, query, params):
                 envelope, raw = payload, payload["raw"]
             else:
                 envelope, raw = {}, payload
+            partner_raw = raw.get("partner")
+            partner_title = row.get("partner_title") or (
+                partner_raw.get("title") if isinstance(partner_raw, dict) else None
+            )
+            delivery_raw = raw.get("delivery")
+            ttn = (
+                raw.get("delivery_ttn")
+                or (delivery_raw.get("delivery_ttn") if isinstance(delivery_raw, dict) else None)
+                or raw.get("ttn")
+                or raw.get("tracking_number")
+            )
             yield dict(row, code=envelope.get("providerTypeCode"), requested=envelope.get("requestedStatus"),
                        raw_status=raw.get("status"), raw_kind=raw.get("type"), external=raw.get("external_id"),
                        client=raw.get("client_external_id"), raw_currency=raw.get("currency_iso"),
                        number=str(raw["number"]) if raw.get("number") is not None else None,
                        parent_document=raw.get("parent_document"),
+                       partner_title=partner_title,
+                       ttn=ttn,
                        products=None if row["entity"] == "order" else raw.get("products"))
         if len(batch) < limit:
             return
@@ -154,9 +200,11 @@ LEFT JOIN (
     GROUP BY l.code HAVING count(DISTINCT lower(trim(l.unit)))=1
 ) u ON u.navkolo_id=p.navkolo_id
 """
+CATEGORIES = "SELECT id::text AS id, name, parent_id::text AS parent_id FROM catalog.categories"
 CATALOG = """
 SELECT p.id::text AS id, p.navkolo_id, p.sku, coalesce(nullif(p.display_name,''),p.name) AS name,
-       p.category_id::text AS category, c.name AS category_name, u.unit
+       p.name AS catalog_name, p.brand, p.variant_group, p.variant_label,
+       p.category_id::text AS category, c.name AS category_name, c.parent_id::text AS category_parent_id, u.unit
 FROM catalog.products p LEFT JOIN catalog.categories c ON c.id=p.category_id
 """ + INVENTORY_UNITS
 REFERENCES = (
@@ -168,7 +216,7 @@ REFERENCES = (
 ARCHIVE_SQL = """
 SELECT r.id::text, r.source_account AS account, r.source_id AS ref, r.entity_type AS entity,
        r.day AS day, r.kind AS kind, r.status, r.currency, r.total, r.store_ids, r.organization_id AS org,
-       r.parent_ref AS parent, r.details AS payload
+       r.parent_ref AS parent, r.partner_title, r.details AS payload
 FROM accounting.documents r
 WHERE r.native_partner_id IS NULL AND r.entity_type IN ('invoice','receipt','customerReturn','order') AND DAY_FILTER
 """
@@ -178,7 +226,9 @@ SELECT id::text, source_account AS account,source_id AS ref,entity_type AS entit
        native_org_id::text AS org, ARRAY[native_store_id::text] AS store_ids,
        coalesce(nullif(parent_ref,''), CASE WHEN details->>'origin'='pos' AND kind='out' THEN nullif(details#>>'{pos,orderId}','') END) AS parent,
        CASE WHEN details->>'origin'='pos' THEN nullif(details#>>'{pos,orderId}','') END AS pos_order,
-       number, details->'products' AS products
+       number, partner_title,
+       coalesce(nullif(details->>'delivery_ttn',''),nullif(details#>>'{delivery,delivery_ttn}',''),nullif(details->>'ttn','')) AS ttn,
+       details->'products' AS products
 FROM accounting.documents WHERE native_partner_id IS NOT NULL AND kind IN ('out','customerReturn') AND day <= %s
 """
 WEB = """
@@ -268,13 +318,15 @@ def read_register(as_of):
     from .register import reconcile
 
     with production() as conn:
+        categories_rows = conn.execute(CATEGORIES).fetchall()
         catalog = conn.execute(CATALOG).fetchall()
         refs = conn.execute(REFERENCES).fetchall()
         native = conn.execute(NATIVE, (as_of,)).fetchall()
         from itertools import chain
 
         source = reconcile(chain(archived_rows(conn, ARCHIVE, (as_of,)), native),
-                           conn.execute(WEB, (as_of, as_of)), catalog, refs, as_of)
+                           conn.execute(WEB, (as_of, as_of)), catalog, refs, as_of,
+                           categories_rows=categories_rows)
         source["stocks"] = conn.execute(STOCK).fetchall()
         stocked = {s["product"] for s in source["stocks"]}
         source["stockMeta"] = {p["id"]: p for p in catalog if p["id"] in stocked}

@@ -9,6 +9,8 @@ export function customersColumns(select: (row: Customer) => void, compact: boole
     {
       id: 'customer',
       header: 'Покупець',
+      accessor: (row) => row.name,
+      enableSorting: true,
       fill: true,
       width: compact ? 145 : 260,
       minWidth: compact ? 125 : 200,

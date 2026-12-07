@@ -1,8 +1,9 @@
 import { ActionIcon, CloseButton, Select, TextInput, Tooltip } from '@mantine/core'
-import { useDebouncedCallback } from '@mantine/hooks'
 import { IconFilterOff, IconSearch } from '@tabler/icons-react'
-import { useState, type ReactNode } from 'react'
+import { useCallback, type ReactNode } from 'react'
 import type { StaffRole } from '@/shared/auth/permissionsApi'
+import { smartOptionsFilter } from '@/shared/lib/smartSelect'
+import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { FilterBar } from '@/shared/ui/FilterBar'
 import { sortRoles } from '../lib/roleText'
 import type { StaffFilters as Filters } from '../lib/useStaffFilters'
@@ -22,22 +23,11 @@ type StaffFiltersProps = {
 }
 
 export function StaffFilters({ filters, filtered, roles, update, reset, actions }: StaffFiltersProps) {
-  const [text, setText] = useState(filters.q)
-  const [seenQ, setSeenQ] = useState(filters.q)
-  const commitSearch = useDebouncedCallback((value: string) => update({ q: value }), 250)
-
-  if (seenQ !== filters.q) {
-    setSeenQ(filters.q)
-    setText(filters.q)
-  }
-
-  function changeText(value: string) {
-    setText(value)
-    commitSearch(value)
-  }
+  const commitSearch = useCallback((value: string) => update({ q: value }), [update])
+  const search = useDebouncedSearch(filters.q, commitSearch, 250)
 
   function resetAll() {
-    commitSearch.cancel()
+    search.cancel()
     reset()
   }
 
@@ -51,15 +41,15 @@ export function StaffFilters({ filters, filtered, roles, update, reset, actions 
         <TextInput
           className="app-filter-wide"
           label="Пошук"
-          placeholder="Ім'я або email…"
-          value={text}
+          placeholder="Ім'я, email або роль…"
+          value={search.text}
           leftSection={<IconSearch size={16} stroke={1.7} />}
-          rightSection={text ? <CloseButton size="sm" aria-label="Очистити пошук" onClick={() => changeText('')} /> : null}
+          rightSection={search.text ? <CloseButton size="sm" aria-label="Очистити пошук" onClick={search.clear} /> : null}
           autoComplete="off"
           spellCheck={false}
-          onChange={(event) => changeText(event.currentTarget.value)}
+          onChange={(event) => search.changeText(event.currentTarget.value)}
           onKeyDown={(event) => {
-            if (event.key === 'Enter') commitSearch.flush()
+            if (event.key === 'Enter') search.flush()
           }}
         />
       }
@@ -76,8 +66,31 @@ export function StaffFilters({ filters, filtered, roles, update, reset, actions 
         </>
       }
     >
-      <Select label="Роль" placeholder="Будь-яка" data={roleOptions} value={filters.role || null} clearable onChange={(value) => update({ role: value })} />
-      <Select label="Доступ" placeholder="Будь-який" data={ACCESS_OPTIONS} value={filters.access || null} clearable onChange={(value) => update({ access: value })} />
+      <Select
+        label="Роль"
+        placeholder="Будь-яка"
+        searchable
+        filter={smartOptionsFilter}
+        data={roleOptions}
+        value={filters.role || null}
+        clearable
+        onChange={(value) => {
+          search.flush()
+          update({ role: value })
+        }}
+      />
+      <Select
+        label="Доступ"
+        placeholder="Будь-який"
+        filter={smartOptionsFilter}
+        data={ACCESS_OPTIONS}
+        value={filters.access || null}
+        clearable
+        onChange={(value) => {
+          search.flush()
+          update({ access: value })
+        }}
+      />
     </FilterBar>
   )
 }

@@ -11,7 +11,7 @@ export type Totals = {
 }
 export type Option = { value: string; label: string }
 type Group = Totals & { id: string }
-export type Paged<T> = { rows: T[]; total: number; page: number }
+export type Paged<T> = { rows: T[]; total: number; page: number; pageSize?: number }
 export type BusinessReport = {
   asOf: string
   start: string

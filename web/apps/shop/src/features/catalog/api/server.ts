@@ -2,7 +2,9 @@ import "server-only";
 import { cache } from "react";
 import { cacheLife, cacheTag } from "next/cache";
 import { api } from "@polivalko/shared/api/server";
+import type { operations } from "@polivalko/shared/api/schema";
 import { loaded } from "@/shared/lib/api-result";
+import type { ExtendedProductSearch } from "../lib/search-types";
 
 export async function getCategoryTree() {
   "use cache";
@@ -26,7 +28,7 @@ export async function getCategory(slug: string) {
 export type ProductQuery = {
   q?: string;
   category?: string;
-  brand?: string;
+  brand?: string | string[];
   /** Slug of a brand page: its products in any spelling of the brand. */
   brandPage?: string;
   inStock?: boolean;
@@ -37,6 +39,7 @@ export type ProductQuery = {
   sort?: string;
   page?: number;
   pageSize?: number;
+  includeFacets?: boolean;
 };
 
 export const PAGE_SIZE = 24;
@@ -54,7 +57,7 @@ async function storefrontMode() {
 
 const currentMode = cache(() => storefrontMode());
 
-export async function searchProducts(query: ProductQuery) {
+export async function searchProducts(query: ProductQuery): Promise<ExtendedProductSearch | null> {
   return searchSortedProducts({ query, modeRevision: query.sort ? undefined : await currentMode() });
 }
 
@@ -68,20 +71,23 @@ export async function summarizeProducts(query: Omit<ProductQuery, "sort" | "page
 
 /** How many products are on sale now, by the query the menu uses to show «Акції»; null when the catalog did not answer. */
 export async function countSaleProducts(): Promise<number | null> {
-  return summarizeProducts({ onSale: true }).then((result) => result?.totalItems ?? null, () => null);
+  return summarizeProducts({ onSale: true, includeFacets: false }).then((result) => result?.totalItems ?? null, () => null);
 }
 
 // Include the effective mode and revision in the cache key, including after a scheduled expiry.
-async function searchSortedProducts({ query }: { query: ProductQuery; modeRevision?: string }) {
+async function searchSortedProducts({ query }: { query: ProductQuery; modeRevision?: string }): Promise<ExtendedProductSearch | null> {
   "use cache";
   cacheLife("minutes");
   cacheTag("catalog", "products", "stock");
+  const paramsQuery = { pageSize: PAGE_SIZE, ...query } as unknown as NonNullable<
+    operations["SearchProducts"]["parameters"]["query"]
+  >;
   const { data, response } = await api.GET("/api/v1/products", {
-    params: { query: { pageSize: PAGE_SIZE, ...query } },
+    params: { query: paramsQuery },
   });
   if (response.status === 404 || response.status === 400) return null;
   if (!data) throw new Error("API: не вдалося завантажити товари");
-  return data;
+  return data as ExtendedProductSearch;
 }
 
 export async function getBrandPages() {

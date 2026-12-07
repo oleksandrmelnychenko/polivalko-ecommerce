@@ -43,8 +43,8 @@ export function OrdersPage() {
   const { state, params, update, reset } = useOrdersState()
   const listQuery = useMemo(() => toListQuery(state), [state])
   const countsQuery = useMemo(() => toApiFilters(state), [state])
-  const orders = useApiQuery(`orders:${JSON.stringify(listQuery)}`, () => getOrders(listQuery), { keepPrevious: true })
-  const counts = useApiQuery(`orders-counts:${JSON.stringify(countsQuery)}`, () => getOrderCounts(countsQuery), { keepPrevious: true })
+  const orders = useApiQuery(`orders:${JSON.stringify(listQuery)}`, (signal) => getOrders(listQuery, signal), { keepPrevious: true })
+  const counts = useApiQuery(`orders-counts:${JSON.stringify(countsQuery)}`, (signal) => getOrderCounts(countsQuery, signal), { keepPrevious: true })
   const filtered = hasActiveFilters(state)
   const canChangeStatus = can(PermissionKeys.Orders.ChangeStatus)
 

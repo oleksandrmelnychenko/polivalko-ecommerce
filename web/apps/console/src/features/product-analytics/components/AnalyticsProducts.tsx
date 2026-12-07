@@ -1,45 +1,132 @@
-import { Button, CloseButton, TextInput } from '@mantine/core'
-import { IconArrowUpRight, IconSearch } from '@tabler/icons-react'
+import { CloseButton, Group, Select, TextInput } from '@mantine/core'
+import { IconArrowDown, IconArrowsSort, IconArrowUp, IconArrowUpRight, IconSearch } from '@tabler/icons-react'
 import type { FormEvent } from 'react'
+import { smartOptionsFilter } from '@/shared/lib/smartSelect'
+import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { TableChip } from '@/shared/ui/TableChip'
-import type { ProductAnalytics } from '../api/productAnalyticsApi'
+import type { ProductAnalytics, ProductAnalyticsSort } from '../api/productAnalyticsApi'
 import { dateLabel, formatAmount, formatChange, formatDays, formatPrice, formatUnits } from '../lib/format'
 import { AnalyticsCard } from './AnalyticsCard'
+
+const SORT_OPTIONS: { value: ProductAnalyticsSort; label: string }[] = [
+  { value: 'net_desc', label: 'Виручка: спадання' },
+  { value: 'net_asc', label: 'Виручка: зростання' },
+  { value: 'units_desc', label: 'Продано: спадання' },
+  { value: 'units_asc', label: 'Продано: зростання' },
+  { value: 'trend_desc', label: 'Зміна попиту: спадання' },
+  { value: 'name_asc', label: 'Назва: А → Я' },
+  { value: 'name_desc', label: 'Назва: Я → А' },
+  { value: 'sku_asc', label: 'Артикул: А → Я' },
+  { value: 'sku_desc', label: 'Артикул: Я → А' },
+  { value: 'stock_desc', label: 'Залишок: більше спочатку' },
+  { value: 'stock_asc', label: 'Залишок: менше спочатку' },
+  { value: 'cover_asc', label: 'Запас (дні): менше спочатку' },
+  { value: 'cover_desc', label: 'Запас (дні): більше спочатку' },
+]
 
 type Props = {
   products: ProductAnalytics['products']
   search: string
-  draft: string
+  sort: ProductAnalyticsSort
   productKey: string | undefined
   returnsAvailable: boolean
   isFetching: boolean
-  onDraftChange: (value: string) => void
   onSearch: (value: string) => void
+  onSortChange: (sort: ProductAnalyticsSort) => void
   onPageChange: (page: number) => void
   onSelect: (key: string) => void
 }
 
-export function AnalyticsProducts({ products, search, draft, productKey, returnsAvailable, isFetching, onDraftChange, onSearch, onPageChange, onSelect }: Props) {
+export function AnalyticsProducts({ products, search, sort, productKey, returnsAvailable, isFetching, onSearch, onSortChange, onPageChange, onSelect }: Props) {
+  const debounced = useDebouncedSearch(search, onSearch, 300)
+
+  function handleSortClick(asc: ProductAnalyticsSort, desc: ProductAnalyticsSort, defaultDir: 'asc' | 'desc' = 'desc') {
+    debounced.flush()
+    if (sort === desc) onSortChange(asc)
+    else if (sort === asc) onSortChange(desc)
+    else onSortChange(defaultDir === 'desc' ? desc : asc)
+  }
+
+  function renderSortButton(label: string, asc: ProductAnalyticsSort, desc: ProductAnalyticsSort, defaultDir: 'asc' | 'desc' = 'desc') {
+    const isAsc = sort === asc
+    const isDesc = sort === desc
+    const Icon = isAsc ? IconArrowUp : isDesc ? IconArrowDown : IconArrowsSort
+    return (
+      <button
+        type="button"
+        className="ba-sort-btn"
+        onClick={() => handleSortClick(asc, desc, defaultDir)}
+        aria-label={`Сортувати за полем «${label}»`}
+      >
+        <span>{label}</span>
+        <Icon size={14} stroke={1.8} aria-hidden="true" style={{ opacity: isAsc || isDesc ? 1 : 0.45 }} />
+      </button>
+    )
+  }
+
   return (
     <AnalyticsCard
       id="analytics-products"
       title="Товари за виручкою"
       description={`Товарів у списку: ${formatAmount(products.total)}. Виберіть товар, щоб відкрити його звіт.`}
-      actions={<ProductSearch value={draft} onChange={onDraftChange} onSearch={onSearch} />}
+      actions={
+        <Group gap="xs" wrap="wrap">
+          <ProductSearch
+            value={debounced.text}
+            onChange={debounced.changeText}
+            onClear={debounced.clear}
+            onFlush={debounced.flush}
+          />
+          <Select
+            size="sm"
+            aria-label="Сортування товарів"
+            allowDeselect={false}
+            searchable
+            filter={smartOptionsFilter}
+            value={sort}
+            data={SORT_OPTIONS}
+            onChange={(value) => {
+              debounced.flush()
+              if (value) onSortChange(value as ProductAnalyticsSort)
+            }}
+            style={{ width: 220 }}
+          />
+        </Group>
+      }
     >
       {products.items.length > 0 ? (
         <div className="pa-table-scroll" tabIndex={0} role="region" aria-label="Товари за виручкою">
           <table className="pa-table pa-products-table">
             <thead>
               <tr>
-                <th scope="col">Товар</th>
-                <th scope="col">Продано</th>
-                <th scope="col">{returnsAvailable ? 'Чиста виручка' : 'Виручка'}</th>
-                <th scope="col" title="Зміна кількості продажів проти попереднього періоду">Зміна попиту</th>
+                <th scope="col" aria-sort={sort === 'name_asc' ? 'ascending' : sort === 'name_desc' ? 'descending' : 'none'}>
+                  {renderSortButton('Товар', 'name_asc', 'name_desc', 'asc')}
+                </th>
+                <th scope="col" aria-sort={sort === 'units_asc' ? 'ascending' : sort === 'units_desc' ? 'descending' : 'none'}>
+                  {renderSortButton('Продано', 'units_asc', 'units_desc', 'desc')}
+                </th>
+                <th scope="col" aria-sort={sort === 'net_asc' ? 'ascending' : sort === 'net_desc' ? 'descending' : 'none'}>
+                  {renderSortButton(returnsAvailable ? 'Чиста виручка' : 'Виручка', 'net_asc', 'net_desc', 'desc')}
+                </th>
+                <th scope="col" title="Зміна кількості продажів проти попереднього періоду" aria-sort={sort === 'trend_desc' ? 'descending' : 'none'}>
+                  <button
+                    type="button"
+                    className="ba-sort-btn"
+                    onClick={() => { debounced.flush(); onSortChange('trend_desc') }}
+                    aria-label="Сортувати за зміною попиту"
+                  >
+                    <span>Зміна попиту</span>
+                    {sort === 'trend_desc' ? <IconArrowDown size={14} stroke={1.8} aria-hidden="true" /> : <IconArrowsSort size={14} stroke={1.8} aria-hidden="true" style={{ opacity: 0.45 }} />}
+                  </button>
+                </th>
                 <th scope="col" title="ABC-клас за часткою у виручці">ABC</th>
-                <th scope="col">Залишок сайту зараз</th>
-                <th scope="col">Запас на</th>
+                <th scope="col" aria-sort={sort === 'stock_asc' ? 'ascending' : sort === 'stock_desc' ? 'descending' : 'none'}>
+                  {renderSortButton('Залишок сайту зараз', 'stock_asc', 'stock_desc', 'desc')}
+                </th>
+                <th scope="col" aria-sort={sort === 'cover_asc' ? 'ascending' : sort === 'cover_desc' ? 'descending' : 'none'}>
+                  {renderSortButton('Запас на', 'cover_asc', 'cover_desc', 'asc')}
+                </th>
                 <th scope="col">Останній продаж</th>
               </tr>
             </thead>
@@ -82,15 +169,10 @@ export function AnalyticsProducts({ products, search, draft, productKey, returns
   )
 }
 
-function ProductSearch({ value, onChange, onSearch }: { value: string; onChange: (value: string) => void; onSearch: (value: string) => void }) {
+function ProductSearch({ value, onChange, onClear, onFlush }: { value: string; onChange: (value: string) => void; onClear: () => void; onFlush: () => void }) {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    onSearch(value.trim())
-  }
-
-  function clear() {
-    onChange('')
-    onSearch('')
+    onFlush()
   }
 
   return (
@@ -99,13 +181,12 @@ function ProductSearch({ value, onChange, onSearch }: { value: string; onChange:
         aria-label="Назва або артикул"
         placeholder="Назва або артикул…"
         leftSection={<IconSearch size={16} stroke={1.7} />}
-        rightSection={value ? <CloseButton aria-label="Очистити пошук" onClick={clear} /> : null}
+        rightSection={value ? <CloseButton aria-label="Очистити пошук" onClick={onClear} /> : null}
         rightSectionPointerEvents={value ? 'all' : 'none'}
         maxLength={120}
         value={value}
         onChange={(event) => onChange(event.currentTarget.value)}
       />
-      <Button type="submit" variant="default">Знайти</Button>
     </form>
   )
 }

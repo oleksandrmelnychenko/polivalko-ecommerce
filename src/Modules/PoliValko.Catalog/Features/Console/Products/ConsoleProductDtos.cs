@@ -47,7 +47,93 @@ public sealed record ConsoleProductQuery(
     [FromQuery(Name = "pageSize")] int? PageSize,
     [FromQuery(Name = "archived")] bool? Archived = null,
     [property: Description("zero | sale | below_cost")] [FromQuery(Name = "price")] string? Price = null,
-    [property: Description("auto | warehouse_only | force_in_stock | force_out_of_stock")] [FromQuery(Name = "availabilityMode")] string? AvailabilityMode = null);
+    [property: Description("auto | warehouse_only | force_in_stock | force_out_of_stock")] [FromQuery(Name = "availabilityMode")] string? AvailabilityMode = null,
+    [property: Description("relevance | name_asc | name_desc | sku_asc | sku_desc | price_asc | price_desc | stock_asc | stock_desc | total_stock_asc | total_stock_desc | updated_desc | updated_asc | created_desc | created_asc | category_asc | category_desc | visible_asc | visible_desc (або базова колонка + sortDir)")] [FromQuery(Name = "sort")] string? Sort = null,
+    [property: Description("asc | desc")] [FromQuery(Name = "sortDir")] string? SortDir = null,
+    [FromQuery(Name = "priceMin")] decimal? PriceMin = null,
+    [FromQuery(Name = "priceMax")] decimal? PriceMax = null,
+    [FromQuery(Name = "warehouseStoreId")] Guid? WarehouseStoreId = null);
+
+public static class ConsoleProductSort
+{
+    public const string Relevance = "relevance";
+    public const string NameAsc = "name_asc";
+    public const string NameDesc = "name_desc";
+    public const string SkuAsc = "sku_asc";
+    public const string SkuDesc = "sku_desc";
+    public const string PriceAsc = "price_asc";
+    public const string PriceDesc = "price_desc";
+    public const string StockAsc = "stock_asc";
+    public const string StockDesc = "stock_desc";
+    public const string TotalStockAsc = "total_stock_asc";
+    public const string TotalStockDesc = "total_stock_desc";
+    public const string UpdatedDesc = "updated_desc";
+    public const string UpdatedAsc = "updated_asc";
+    public const string CreatedDesc = "created_desc";
+    public const string CreatedAsc = "created_asc";
+    public const string CategoryAsc = "category_asc";
+    public const string CategoryDesc = "category_desc";
+    public const string VisibleAsc = "visible_asc";
+    public const string VisibleDesc = "visible_desc";
+
+    public static readonly string[] All =
+    [
+        Relevance, NameAsc, NameDesc, SkuAsc, SkuDesc, PriceAsc, PriceDesc,
+        StockAsc, StockDesc, TotalStockAsc, TotalStockDesc,
+        UpdatedDesc, UpdatedAsc, CreatedDesc, CreatedAsc,
+        CategoryAsc, CategoryDesc, VisibleAsc, VisibleDesc,
+    ];
+
+    public static bool TryResolve(string? rawSort, string? rawDir, bool hasQuery, out string resolved, out string? errorField)
+    {
+        errorField = null;
+        var dir = string.IsNullOrWhiteSpace(rawDir) ? null : rawDir.Trim().ToLowerInvariant();
+        if (dir is not (null or "asc" or "desc"))
+        {
+            resolved = NameAsc;
+            errorField = "sortDir";
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(rawSort))
+        {
+            resolved = hasQuery ? Relevance : (dir == "desc" ? NameDesc : NameAsc);
+            return true;
+        }
+
+        var key = rawSort.Trim().ToLowerInvariant();
+        if (All.Contains(key))
+        {
+            resolved = key;
+            return true;
+        }
+
+        var suffix = dir ?? (key is "updated" or "updated_at" or "created" or "created_at" ? "desc" : "asc");
+        var mapped = key switch
+        {
+            "name" => suffix == "desc" ? NameDesc : NameAsc,
+            "sku" => suffix == "desc" ? SkuDesc : SkuAsc,
+            "price" => suffix == "desc" ? PriceDesc : PriceAsc,
+            "stock" or "available" => suffix == "desc" ? StockDesc : StockAsc,
+            "total_stock" or "totalstock" => suffix == "desc" ? TotalStockDesc : TotalStockAsc,
+            "updated" or "updated_at" or "updatedat" => suffix == "asc" ? UpdatedAsc : UpdatedDesc,
+            "created" or "created_at" or "createdat" => suffix == "asc" ? CreatedAsc : CreatedDesc,
+            "category" or "category_name" => suffix == "desc" ? CategoryDesc : CategoryAsc,
+            "visible" or "is_visible" => suffix == "desc" ? VisibleDesc : VisibleAsc,
+            _ => null,
+        };
+
+        if (mapped is null)
+        {
+            resolved = NameAsc;
+            errorField = "sort";
+            return false;
+        }
+
+        resolved = mapped;
+        return true;
+    }
+}
 
 public sealed record SetProductsVisibilityRequest(IReadOnlyList<Guid>? ProductIds, bool? Visible);
 

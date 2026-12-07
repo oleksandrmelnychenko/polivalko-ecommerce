@@ -33,6 +33,7 @@ import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEve
 import { withCsrf } from '@/shared/api/csrf'
 import { fieldErrors, NETWORK_ERROR, problemMessage } from '@/shared/api/problem'
 import { generateInternalEan13, isValidEan13, renderBarcodeSvg } from '@/shared/lib/barcodes'
+import { createSmartOptionsFilter, smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { notifyError, notifySuccess } from '@/shared/ui/notify'
 import { RichTextField } from '@/shared/ui/RichTextField'
 import {
@@ -80,6 +81,7 @@ function sanitizeOptional(value: string): string | null {
 export function CreateProductModal({
   opened,
   categories,
+  categoryMeta,
   brands,
   labels,
   defaultCategoryId,
@@ -88,12 +90,17 @@ export function CreateProductModal({
 }: {
   opened: boolean
   categories: CategoryOption[]
+  categoryMeta?: ReadonlyMap<string, string | readonly string[]>
   brands: Option[] | null
   labels: Option[] | null
   defaultCategoryId?: string | null
   onClose: () => void
   onCreated: (id: string, options?: { keepAdding?: boolean }) => void
 }) {
+  const categoryFilter = useMemo(
+    () => (categoryMeta ? createSmartOptionsFilter(categoryMeta) : smartOptionsFilter),
+    [categoryMeta],
+  )
   const [name, setName] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [sku, setSku] = useState('')
@@ -511,6 +518,7 @@ export function CreateProductModal({
                   <Select
                     required
                     searchable
+                    filter={categoryFilter}
                     label="Категорія"
                     placeholder="Оберіть категорію…"
                     data={categories}
@@ -524,6 +532,7 @@ export function CreateProductModal({
                   <Select
                     searchable
                     clearable
+                    filter={smartOptionsFilter}
                     label="Бренд"
                     placeholder={brands ? 'Оберіть бренд…' : 'Завантаження…'}
                     data={brands ?? []}
@@ -724,6 +733,7 @@ export function CreateProductModal({
                     value={labelIds}
                     searchable
                     clearable
+                    filter={smartOptionsFilter}
                     nothingFoundMessage={labels.length ? 'Нічого не знайдено' : 'Ручних міток ще немає'}
                     comboboxProps={{ withinPortal: true }}
                     onChange={setLabelIds}

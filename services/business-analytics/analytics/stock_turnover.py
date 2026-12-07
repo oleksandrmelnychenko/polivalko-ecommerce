@@ -9,6 +9,7 @@ from time import monotonic
 from .dashboard import cached_dashboard, dashboard as _dashboard_impl
 from .purchase_season import history, profiles
 from .register import identifier
+from .search_utils import build_category_tree, expand_category_filter, prepare_query, score_record, uk_sort_key
 from .source import INVENTORY_UNITS, production
 from .supplier_orders import DOCUMENTS, REGISTER, incoming_by_product, register_entries, schedule, unit_label
 from .supplier_prices import RECEIPT_PRICES, index_receipts, latest_purchase, supplier_budget
@@ -23,16 +24,61 @@ THRESHOLD = 3
 PAGE_SIZE = 25
 PURCHASE_PAGE_SIZE = 100
 SUPPLIER_PAGE_SIZE = 50
+MAX_PAGE_SIZE = 200
 DEFAULT_COVER_DAYS = 14
 COVER_OPTIONS = (7, DEFAULT_COVER_DAYS, 30)
+
+STOCK_SORTS = frozenset(
+    {
+        "purchase",
+        "turnover",
+        "relevance",
+        "name_asc",
+        "name_desc",
+        "sku_asc",
+        "sku_desc",
+        "stock_desc",
+        "stock_asc",
+        "net_desc",
+        "net_asc",
+    }
+)
+SUPPLIER_STOCK_SORTS = STOCK_SORTS | {"stock"}
+
+_PURCHASE_PRIORITY = {
+    "buy": 0,
+    "supply-review": 1,
+    "season-review": 1,
+    "reserves": 1,
+    "cost": 2,
+    "price": 3,
+    "units": 4,
+    "sales": 4,
+    "covered": 5,
+    "incoming": 5,
+    "no-demand": 6,
+}
+
 CATALOG = """
+WITH RECURSIVE cat_tree AS (
+    SELECT id, name, parent_id, name::text AS path, ARRAY[id::text] AS ancestors
+    FROM catalog.categories WHERE parent_id IS NULL
+    UNION ALL
+    SELECT c.id, c.name, c.parent_id, ct.path || ' / ' || c.name, ct.ancestors || c.id::text
+    FROM catalog.categories c JOIN cat_tree ct ON c.parent_id = ct.id
+    WHERE NOT (c.id::text = ANY(ct.ancestors))
+)
 SELECT p.id::text, p.navkolo_id AS external, p.sku, coalesce(nullif(p.display_name,''),p.name) AS name,
-       p.category_id::text AS category,
+       p.name AS catalog_name, p.brand, p.variant_group, p.variant_label,
+       p.category_id::text AS category, c.name AS category_name, c.parent_id::text AS category_parent_id,
+       coalesce(ct.path, c.name) AS category_path, ct.ancestors AS category_ancestors,
        p.is_visible AND NOT p.is_archived AS visible, s.quantity AS on_hand, s.reserved_quantity AS reserved, u.unit,
        (s.warehouse_org_id IS NOT NULL OR s.warehouse_store_id IS NOT NULL) AS bound,
        lower(org.source_id) AS org,lower(store.source_id) AS store,
        s.warehouse_org_id::text AS native_org,s.warehouse_store_id::text AS native_store
 FROM catalog.products p LEFT JOIN catalog.product_stock s ON s.product_id=p.id
+LEFT JOIN catalog.categories c ON c.id=p.category_id
+LEFT JOIN cat_tree ct ON ct.id=p.category_id
 LEFT JOIN accounting.references org ON org.id=s.warehouse_org_id AND org.source_account='valko-dntrade' AND org.kind='organization'
 LEFT JOIN accounting.references store ON store.id=s.warehouse_store_id AND store.source_account='valko-dntrade' AND store.kind='store'
 """ + INVENTORY_UNITS
@@ -127,9 +173,27 @@ def _evaluate_catalog(report, catalog, cover_days=DEFAULT_COVER_DAYS, supplier_d
     by_id = {p["id"]: p for p in catalog}
     by_external = defaultdict(set)
     for p in catalog:
-        external = identifier(p["external"])
+        external = identifier(p.get("external"))
         if external:
             by_external[external].add(p["id"])
+
+    # Build Python fallback category hierarchy when SQL cat_tree is not populated (e.g. unit tests)
+    cat_entries = [
+        {
+            "id": p.get("category"),
+            "name": p.get("category_name") or p.get("category"),
+            "parent_id": p.get("category_parent_id"),
+        }
+        for p in catalog
+        if p.get("category")
+    ]
+    cat_names, _, cat_paths = build_category_tree(cat_entries)
+    cat_parents = {}
+    for entry in cat_entries:
+        cid = entry["id"]
+        if cid and (cid not in cat_parents or entry["parent_id"] is not None):
+            cat_parents[cid] = entry["parent_id"]
+
     # The sales period ends before the day of the plan; deliveries and prices are judged on that day.
     today = today or date.fromisoformat(report["through"])
     incoming, source = incoming_by_product(supplier_docs, register or {}, by_external)
@@ -176,7 +240,7 @@ def _evaluate_catalog(report, catalog, cover_days=DEFAULT_COVER_DAYS, supplier_d
         if not p["visible"] or p["on_hand"] is None or p["reserved"] is None:
             continue
         available = p["on_hand"] - p["reserved"]
-        external = identifier(p["external"])
+        external = identifier(p.get("external"))
         imported = external.startswith("dntrade-code:") and len(external) > len("dntrade-code:")
         identified = p["id"] in matched or (imported and len(by_external[external]) == 1)
         known = identified and p["id"] not in ambiguous and p["id"] not in incomplete_ids
@@ -197,17 +261,58 @@ def _evaluate_catalog(report, catalog, cover_days=DEFAULT_COVER_DAYS, supplier_d
                 plan.update(purchaseStatus="season-review", historicalDemand=upcoming["rate"] * cover_days,
                             historicalSeasons=upcoming["years"])
         purchase = latest_purchase(receipts.get(p["id"]), plan["unit"], plan["buyQuantity"])
-        entry = dict(id=p["id"], name=p["name"], sku=p["sku"], onHand=p["on_hand"], reserved=p["reserved"],
-                     available=available, net=net, share=net/period_net if net is not None and period_net>0 else None,
-                     supply=supply, season=season, lastPurchase=purchase, **plan)
+
+        cat_id = p.get("category")
+        cat_name = p.get("category_name") or (cat_names.get(cat_id) if cat_id else None)
+        cat_path = p.get("category_path") or (cat_paths.get(cat_id) if cat_id else None) or cat_name
+        raw_ancestors = p.get("category_ancestors")
+        if raw_ancestors:
+            ancestors = list(raw_ancestors)
+        elif cat_id:
+            ancestors = []
+            seen_anc = set()
+            curr = cat_id
+            while curr and curr not in seen_anc:
+                seen_anc.add(curr)
+                ancestors.append(curr)
+                curr = cat_parents.get(curr)
+            ancestors.reverse()
+        else:
+            ancestors = []
+
+        entry = dict(
+            id=p["id"],
+            name=p.get("name") or "",
+            sku=p.get("sku") or "",
+            external=p.get("external") or "",
+            catalogName=p.get("catalog_name") or "",
+            brand=p.get("brand") or "",
+            variantGroup=p.get("variant_group") or "",
+            variantLabel=p.get("variant_label") or "",
+            category=cat_id,
+            categoryName=cat_name,
+            categoryPath=cat_path,
+            categoryAncestors=ancestors,
+            onHand=p["on_hand"],
+            reserved=p["reserved"],
+            available=available,
+            net=net,
+            share=net / period_net if net is not None and period_net > 0 else None,
+            supply=supply,
+            season=season,
+            lastPurchase=purchase,
+            **plan,
+        )
         all_rows.append(dict(entry, soldQty=sold_qty))
         if low_or_risk:
             rows.append(entry)
-    rows.sort(key=lambda r: (r["net"] is None, -(r["net"] or 0), r["available"], r["name"], r["id"]))
-    all_rows.sort(key=lambda r: (r["net"] is None, -(r["net"] or 0), r["available"], r["name"], r["id"]))
+
+    rows.sort(key=lambda r: (r["net"] is None, -(r["net"] or Decimal(0)), r["available"], uk_sort_key(r["name"]), r["id"]))
+    all_rows.sort(key=lambda r: (r["net"] is None, -(r["net"] or Decimal(0)), r["available"], uk_sort_key(r["name"]), r["id"]))
     known = [r["net"] for r in rows if r["net"] is not None]
     subtotal = sum(known, Decimal(0)) if known or not rows else None
     out = sum(r["available"] <= 0 for r in rows)
+    low = sum(0 < r["available"] <= THRESHOLD for r in rows)
     result = dict(start=report["start"], through=report["through"], asOf=str(today), periodNet=period_net, threshold=THRESHOLD,
                   coverDays=cover_days, buyCount=sum(r["purchaseStatus"] == "buy" for r in rows),
                   incompleteSales=report["incompleteProducts"],
@@ -216,7 +321,7 @@ def _evaluate_catalog(report, catalog, cover_days=DEFAULT_COVER_DAYS, supplier_d
                   supplierSource=source, supplierBudget=supplier_budget(rows, today),
                   withOrders=sum(bool(r["supply"]["orders"]) for r in rows),
                   withDatedSupply=sum(r["supply"]["within"] > 0 for r in rows),
-                  total=len(rows), outCount=out, lowCount=len(rows)-out, unknownCount=len(rows)-len(known),
+                  total=len(rows), outCount=out, lowCount=low, unknownCount=len(rows)-len(known),
                   net=subtotal, share=subtotal/period_net if subtotal is not None and period_net>0 else None, rows=rows)
     return result, all_rows
 
@@ -330,31 +435,215 @@ def _cached_stock(through, days, cover_days, seasonal, refresh):
         return _compute_stock(through, days, cover_days, seasonal, refresh)
 
 
-def stock_page(through, days, page, stock, search, cover_days=DEFAULT_COVER_DAYS, sort="turnover", seasonal=False, refresh=False):
+def _row_search_fields(row, extra_fields=()):
+    purchase = row.get("lastPurchase") or {}
+    supply = row.get("supply") or {}
+    order_numbers = " ".join(str(o.get("number") or "") for o in (supply.get("orders") or ()) if o.get("number"))
+    fields = [
+        (row.get("sku"), 3.0, True),
+        (row.get("external"), 2.8, True),
+        (row.get("id"), 2.4, True),
+        (row.get("name"), 2.2),
+        (row.get("catalogName"), 2.0),
+        (row.get("brand"), 1.6),
+        (row.get("variantLabel"), 1.4),
+        (row.get("variantGroup"), 1.3),
+        (row.get("categoryName"), 1.4),
+        (row.get("categoryPath"), 1.3),
+        (purchase.get("supplier"), 1.6),
+        (purchase.get("number"), 2.0, True),
+        (order_numbers, 2.0, True),
+    ]
+    if extra_fields:
+        fields.extend(extra_fields)
+    return fields
+
+
+def _matches_category_row(row, category_filter, expanded_ids):
+    if not category_filter:
+        return True
+    target = category_filter.strip().casefold()
+    if not target:
+        return True
+    cat_id = str(row.get("category") or "").strip().casefold()
+    cat_name = str(row.get("categoryName") or "").strip().casefold()
+    cat_path = str(row.get("categoryPath") or "").strip().casefold()
+    ancestors = [str(a).strip().casefold() for a in (row.get("categoryAncestors") or ()) if a]
+    if expanded_ids and (cat_id in expanded_ids or any(a in expanded_ids for a in ancestors)):
+        return True
+    if cat_id == target or cat_name == target or cat_path == target or target in ancestors:
+        return True
+    if cat_path and target in [seg.strip() for seg in cat_path.split("/") if seg.strip()]:
+        return True
+    return False
+
+
+def _expand_row_categories(rows, category_filter):
+    if not category_filter or not category_filter.strip():
+        return None
+    cat_names = {}
+    parents = {}
+    for r in rows:
+        anc = list(r.get("categoryAncestors") or ())
+        cid = r.get("category")
+        if cid:
+            cat_names.setdefault(str(cid), str(r.get("categoryName") or cid))
+        if anc:
+            path_parts = [p.strip() for p in str(r.get("categoryPath") or "").split("/")] if r.get("categoryPath") else []
+            for idx, aid in enumerate(anc):
+                if idx < len(path_parts) and path_parts[idx]:
+                    cat_names.setdefault(str(aid), path_parts[idx])
+                else:
+                    cat_names.setdefault(str(aid), str(aid))
+                parents.setdefault(str(aid), str(anc[idx - 1]) if idx > 0 else None)
+    if not cat_names:
+        return None
+    names, descendants, paths = build_category_tree(cat_names, parents)
+    return expand_category_filter(category_filter, names, descendants, paths)
+
+
+def _sort_stock_rows(rows, sort_key, scores):
+    if sort_key == "relevance":
+        rows.sort(
+            key=lambda r: (
+                -scores.get(r["id"], 0.0),
+                r["net"] is None,
+                -(r["net"] or Decimal(0)),
+                r["available"],
+                uk_sort_key(r.get("name")),
+                r["id"],
+            )
+        )
+    elif sort_key == "purchase":
+        rows.sort(
+            key=lambda r: (
+                _PURCHASE_PRIORITY[r["purchaseStatus"]],
+                -(r["priorityProfit"] or Decimal(0)),
+                r["net"] is None,
+                -(r["net"] or Decimal(0)),
+                r["available"],
+                uk_sort_key(r.get("name")),
+                r["id"],
+            )
+        )
+    elif sort_key in ("stock", "stock_asc"):
+        rows.sort(
+            key=lambda r: (
+                r["available"],
+                r["net"] is None,
+                -(r["net"] or Decimal(0)),
+                uk_sort_key(r.get("name")),
+                r["id"],
+            )
+        )
+    elif sort_key == "stock_desc":
+        rows.sort(
+            key=lambda r: (
+                -r["available"],
+                r["net"] is None,
+                -(r["net"] or Decimal(0)),
+                uk_sort_key(r.get("name")),
+                r["id"],
+            )
+        )
+    elif sort_key == "name_asc":
+        rows.sort(key=lambda r: (uk_sort_key(r.get("name")), uk_sort_key(r.get("sku")), r["id"]))
+    elif sort_key == "name_desc":
+        rows.sort(key=lambda r: (uk_sort_key(r.get("sku")), r["id"]))
+        rows.sort(key=lambda r: uk_sort_key(r.get("name")), reverse=True)
+    elif sort_key == "sku_asc":
+        rows.sort(key=lambda r: (uk_sort_key(r.get("sku")), uk_sort_key(r.get("name")), r["id"]))
+    elif sort_key == "sku_desc":
+        rows.sort(key=lambda r: (uk_sort_key(r.get("name")), r["id"]))
+        rows.sort(key=lambda r: uk_sort_key(r.get("sku")), reverse=True)
+    elif sort_key == "net_asc":
+        rows.sort(
+            key=lambda r: (
+                r["net"] is None,
+                r["net"] or Decimal(0),
+                r["available"],
+                uk_sort_key(r.get("name")),
+                r["id"],
+            )
+        )
+    else:  # "turnover" or "net_desc"
+        rows.sort(
+            key=lambda r: (
+                r["net"] is None,
+                -(r["net"] or Decimal(0)),
+                r["available"],
+                uk_sort_key(r.get("name")),
+                r["id"],
+            )
+        )
+
+
+def _matches_stock_filter(row, stock):
+    if stock == "all":
+        return True
+    if stock in ("buy", "season-review", "supply-review"):
+        return row["purchaseStatus"] == stock
+    if stock == "ordered":
+        return bool(row["supply"]["orders"])
+    if stock == "out":
+        return row["available"] <= 0
+    if stock == "low":
+        return 0 < row["available"] <= THRESHOLD
+    if stock == "in-stock":
+        return row["available"] > THRESHOLD
+    return True
+
+
+def stock_page(through, days, page, stock, search, cover_days=DEFAULT_COVER_DAYS, sort="turnover", seasonal=False,
+               refresh=False, category="", page_size=None):
     # Today's sales are not finished. Counted as a whole day they would lower a 7-day rate, and the
     # purchase need with it, by up to a seventh until closing time.
     result, _ = _cached_stock(through, days, cover_days, seasonal, refresh)
-    term = search.casefold().strip()
-    searched = [r for r in result["rows"] if term in r["name"].casefold() or term in r["sku"].casefold()]
+    pq = prepare_query(search, max_len=160)
+    category_clean = (category or "").strip()
+    expanded_cats = _expand_row_categories(result["rows"], category_clean) if category_clean else None
+
+    searched = []
+    scores = {}
+    for r in result["rows"]:
+        if category_clean and not _matches_category_row(r, category_clean, expanded_cats):
+            continue
+        if pq is not None:
+            s = score_record(pq, _row_search_fields(r))
+            if s <= 0.0:
+                continue
+            scores[r["id"]] = s
+        searched.append(r)
+
     # The filter labels count what the search leaves; the turnover header above them keeps every product.
-    counts = dict(all=len(searched), buy=sum(r["purchaseStatus"] == "buy" for r in searched),
-                  supplyReview=sum(r["purchaseStatus"] == "supply-review" for r in searched),
-                  seasonReview=sum(r["purchaseStatus"] == "season-review" for r in searched),
-                  ordered=sum(bool(r["supply"]["orders"]) for r in searched),
-                  out=sum(r["available"] <= 0 for r in searched), low=sum(r["available"] > 0 for r in searched))
-    filtered = [r for r in searched
-                if stock == "all" or (stock in ("buy", "season-review", "supply-review") and r["purchaseStatus"] == stock)
-                or (stock == "ordered" and r["supply"]["orders"])
-                or (stock == "low" and r["available"] > 0) or (stock == "out" and r["available"] <= 0)]
-    if sort == "purchase":
-        priority = {"buy": 0, "supply-review": 1, "season-review": 1, "reserves": 1, "cost": 2, "price": 3,
-                    "units": 4, "sales": 4, "covered": 5, "incoming": 5, "no-demand": 6}
-        # The existing turnover order breaks ties and orders positions requiring review.
-        filtered.sort(key=lambda r: (priority[r["purchaseStatus"]], -(r["priorityProfit"] or 0)))
-    page_size = PURCHASE_PAGE_SIZE if stock == "buy" else PAGE_SIZE
-    page = min(page, max(1, (len(filtered) + page_size - 1) // page_size))
-    return dict(result, counts=counts, matches=len(filtered), page=page, pageSize=page_size,
-                rows=filtered[(page-1)*page_size:page*page_size])
+    counts = dict(
+        all=len(searched),
+        buy=sum(r["purchaseStatus"] == "buy" for r in searched),
+        supplyReview=sum(r["purchaseStatus"] == "supply-review" for r in searched),
+        seasonReview=sum(r["purchaseStatus"] == "season-review" for r in searched),
+        ordered=sum(bool(r["supply"]["orders"]) for r in searched),
+        out=sum(r["available"] <= 0 for r in searched),
+        low=sum(0 < r["available"] <= THRESHOLD for r in searched),
+    )
+    filtered = [r for r in searched if _matches_stock_filter(r, stock)]
+    effective_sort = (sort or "").strip().lower() or ("relevance" if pq is not None else "turnover")
+    if effective_sort not in STOCK_SORTS:
+        raise ValueError("Невідоме сортування залишків")
+    _sort_stock_rows(filtered, effective_sort, scores)
+
+    default_size = PURCHASE_PAGE_SIZE if stock == "buy" else PAGE_SIZE
+    effective_size = default_size if page_size is None else max(1, min(MAX_PAGE_SIZE, int(page_size)))
+    total_pages = max(1, (len(filtered) + effective_size - 1) // effective_size)
+    safe_page = min(max(1, int(page or 1)), total_pages)
+    return dict(
+        result,
+        counts=counts,
+        matches=len(filtered),
+        page=safe_page,
+        pageSize=effective_size,
+        totalPages=total_pages,
+        rows=filtered[(safe_page - 1) * effective_size : safe_page * effective_size],
+    )
 
 
 def _supplier_key(row):
@@ -366,33 +655,23 @@ def _supplier_key(row):
     return "__none__", None
 
 
-def _matches_stock_filter(row, stock):
-    if stock == "all":
-        return True
-    if stock in ("buy", "season-review", "supply-review"):
-        return row["purchaseStatus"] == stock
-    if stock == "out":
-        return row["available"] <= 0
-    if stock == "low":
-        return 0 < row["available"] <= THRESHOLD
-    if stock == "in-stock":
-        return row["available"] > THRESHOLD
-    return True
-
-
-def supplier_stock_page(through, days, page=1, supplier="", stock="all", search="", cover_days=DEFAULT_COVER_DAYS,
-                        sort="purchase", seasonal=True, refresh=False):
-    result, all_rows = _cached_stock(through, days, cover_days, seasonal, refresh)
-    term = search.casefold().strip()
-    groups = {}
-    for row in all_rows:
-        sid, sname = _supplier_key(row)
-        group = groups.setdefault(sid, dict(
-            id=sid, name=sname, productCount=0, inStockCount=0, lowCount=0, outCount=0,
-            buyCount=0, seasonReviewCount=0, buyAmount=Decimal(0), unpriced=0,
-            periodNet=Decimal(0), periodUnits=Decimal(0), lastReceiptDay=None, _rows=[],
-        ))
-        group["_rows"].append(row)
+def _summarize_supplier_group(sid, sname, rows):
+    group = dict(
+        id=sid,
+        name=sname,
+        productCount=0,
+        inStockCount=0,
+        lowCount=0,
+        outCount=0,
+        buyCount=0,
+        seasonReviewCount=0,
+        buyAmount=Decimal(0),
+        unpriced=0,
+        periodNet=Decimal(0),
+        periodUnits=Decimal(0),
+        lastReceiptDay=None,
+    )
+    for row in rows:
         group["productCount"] += 1
         if row["available"] <= 0:
             group["outCount"] += 1
@@ -411,38 +690,84 @@ def supplier_stock_page(through, days, page=1, supplier="", stock="all", search=
             group["seasonReviewCount"] += 1
         if row["net"] is not None:
             group["periodNet"] += row["net"]
-        if row["soldQty"] is not None and row["soldQty"] > 0:
+        if row.get("soldQty") is not None and row["soldQty"] > 0:
             group["periodUnits"] += row["soldQty"]
         day = (row.get("lastPurchase") or {}).get("day")
         if day and (group["lastReceiptDay"] is None or day > group["lastReceiptDay"]):
             group["lastReceiptDay"] = day
+    return group
+
+
+def supplier_stock_page(through, days, page=1, supplier="", stock="all", search="", cover_days=DEFAULT_COVER_DAYS,
+                        sort="purchase", seasonal=False, refresh=False, category="", page_size=None):
+    result, all_rows = _cached_stock(through, days, cover_days, seasonal, refresh)
+    pq = prepare_query(search, max_len=160)
+    category_clean = (category or "").strip()
+    expanded_cats = _expand_row_categories(all_rows, category_clean) if category_clean else None
+
+    grouped_rows = defaultdict(list)
+    supplier_names = {}
+    for row in all_rows:
+        sid, sname = _supplier_key(row)
+        supplier_names[sid] = sname
+        grouped_rows[sid].append(row)
 
     suppliers_list = []
-    for g in groups.values():
-        supplier_match = not term or (g["name"] and term in g["name"].casefold())
-        matching_rows = g["_rows"] if supplier_match else [
-            r for r in g["_rows"] if term in r["name"].casefold() or term in (r["sku"] or "").casefold()
+    scores = {}
+    for sid, raw_rows in grouped_rows.items():
+        sname = supplier_names[sid]
+        extra_supplier_fields = [
+            (sname, 2.2),
+            (sid if sid != "__none__" else "", 1.8, True),
         ]
-        if term and not matching_rows:
+        matching_rows = []
+        best_group_score = 0.0
+        for r in raw_rows:
+            if category_clean and not _matches_category_row(r, category_clean, expanded_cats):
+                continue
+            if pq is not None:
+                # Unified scoring across BOTH supplier fields and product fields so combined
+                # multi-token queries like "Hunter клапан" match supplier+product seamlessly!
+                s = score_record(pq, _row_search_fields(r, extra_supplier_fields))
+                if s <= 0.0:
+                    continue
+                scores[r["id"]] = s
+                if s > best_group_score:
+                    best_group_score = s
+            matching_rows.append(r)
+        if (pq is not None or category_clean) and not matching_rows:
             continue
-        suppliers_list.append((g, matching_rows))
+        summary_group = _summarize_supplier_group(sid, sname, matching_rows)
+        suppliers_list.append((summary_group, matching_rows, best_group_score))
 
-    suppliers_list.sort(key=lambda pair: (
-        pair[0]["id"] == "__none__",
-        -pair[0]["buyAmount"],
-        -pair[0]["buyCount"],
-        -pair[0]["periodNet"],
-        -pair[0]["productCount"],
-        pair[0]["name"] or "",
-    ))
+    suppliers_list.sort(
+        key=lambda item: (
+            item[0]["id"] == "__none__",
+            -item[2] if pq is not None else 0.0,
+            -item[0]["buyAmount"],
+            -item[0]["buyCount"],
+            -item[0]["periodNet"],
+            -item[0]["productCount"],
+            uk_sort_key(item[0]["name"]),
+            item[0]["id"],
+        )
+    )
 
-    selected_id = supplier.strip()
+    selected_id = (supplier or "").strip()
     selected_rows = []
     if selected_id:
-        for g, mrows in suppliers_list:
-            if g["id"] == selected_id:
+        selected_cf = selected_id.casefold()
+        found = False
+        for g, mrows, _ in suppliers_list:
+            if g["id"].casefold() == selected_cf:
+                selected_id = g["id"]
                 selected_rows = mrows
+                found = True
                 break
+        # If an active search/category eliminated the previously selected supplier, switch cleanly to the first hit.
+        if not found and (pq is not None or category_clean) and suppliers_list:
+            selected_id = suppliers_list[0][0]["id"]
+            selected_rows = suppliers_list[0][1]
     elif suppliers_list:
         selected_id = suppliers_list[0][0]["id"]
         selected_rows = suppliers_list[0][1]
@@ -452,24 +777,23 @@ def supplier_stock_page(through, days, page=1, supplier="", stock="all", search=
         buy=sum(r["purchaseStatus"] == "buy" for r in selected_rows),
         seasonReview=sum(r["purchaseStatus"] == "season-review" for r in selected_rows),
         supplyReview=sum(r["purchaseStatus"] == "supply-review" for r in selected_rows),
+        ordered=sum(bool(r["supply"]["orders"]) for r in selected_rows),
         out=sum(r["available"] <= 0 for r in selected_rows),
         low=sum(0 < r["available"] <= THRESHOLD for r in selected_rows),
         inStock=sum(r["available"] > THRESHOLD for r in selected_rows),
     )
 
     filtered = [r for r in selected_rows if _matches_stock_filter(r, stock)]
-    if sort == "purchase":
-        priority = {"buy": 0, "supply-review": 1, "season-review": 1, "reserves": 1, "cost": 2, "price": 3,
-                    "units": 4, "sales": 4, "covered": 5, "incoming": 5, "no-demand": 6}
-        filtered.sort(key=lambda r: (priority[r["purchaseStatus"]], -(r["priorityProfit"] or 0), -(r["net"] or 0), r["name"]))
-    elif sort == "stock":
-        filtered.sort(key=lambda r: (r["available"], -(r["net"] or 0), r["name"]))
-    else:
-        filtered.sort(key=lambda r: (r["net"] is None, -(r["net"] or 0), r["available"], r["name"]))
+    effective_sort = (sort or "").strip().lower() or ("relevance" if pq is not None else "purchase")
+    if effective_sort not in SUPPLIER_STOCK_SORTS:
+        raise ValueError("Невідоме сортування товарів постачальника")
+    _sort_stock_rows(filtered, effective_sort, scores)
 
-    page = min(page, max(1, (len(filtered) + SUPPLIER_PAGE_SIZE - 1) // SUPPLIER_PAGE_SIZE))
-    page_rows = filtered[(page - 1) * SUPPLIER_PAGE_SIZE : page * SUPPLIER_PAGE_SIZE]
-    supplier_summaries = [{k: v for k, v in g.items() if k != "_rows"} for g, _ in suppliers_list]
+    effective_size = SUPPLIER_PAGE_SIZE if page_size is None else max(1, min(MAX_PAGE_SIZE, int(page_size)))
+    total_pages = max(1, (len(filtered) + effective_size - 1) // effective_size)
+    safe_page = min(max(1, int(page or 1)), total_pages)
+    page_rows = filtered[(safe_page - 1) * effective_size : safe_page * effective_size]
+    supplier_summaries = [g for g, _, _ in suppliers_list]
 
     return dict(
         start=result["start"],
@@ -483,20 +807,21 @@ def supplier_stock_page(through, days, page=1, supplier="", stock="all", search=
         incompleteSales=result["incompleteSales"],
         supplierBudget=result["supplierBudget"],
         summary=dict(
-            supplierCount=sum(1 for g in groups.values() if g["id"] != "__none__"),
-            totalProducts=len(all_rows),
-            buyCount=sum(g["buyCount"] for g in groups.values()),
-            seasonReviewCount=sum(g["seasonReviewCount"] for g in groups.values()),
-            buyAmount=sum((g["buyAmount"] for g in groups.values()), Decimal(0)),
-            outCount=sum(g["outCount"] for g in groups.values()),
-            lowCount=sum(g["lowCount"] for g in groups.values()),
-            inStockCount=sum(g["inStockCount"] for g in groups.values()),
+            supplierCount=sum(1 for g in supplier_summaries if g["id"] != "__none__"),
+            totalProducts=sum(g["productCount"] for g in supplier_summaries),
+            buyCount=sum(g["buyCount"] for g in supplier_summaries),
+            seasonReviewCount=sum(g["seasonReviewCount"] for g in supplier_summaries),
+            buyAmount=sum((g["buyAmount"] for g in supplier_summaries), Decimal(0)),
+            outCount=sum(g["outCount"] for g in supplier_summaries),
+            lowCount=sum(g["lowCount"] for g in supplier_summaries),
+            inStockCount=sum(g["inStockCount"] for g in supplier_summaries),
         ),
         suppliers=supplier_summaries,
         selectedSupplier=selected_id or None,
         counts=counts,
         matches=len(filtered),
-        page=page,
-        pageSize=SUPPLIER_PAGE_SIZE,
+        page=safe_page,
+        pageSize=effective_size,
+        totalPages=total_pages,
         products=page_rows,
     )

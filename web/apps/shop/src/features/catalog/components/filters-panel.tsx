@@ -2,8 +2,22 @@
 
 import { useId, useState, type ReactNode } from "react";
 import { AdjustmentsIcon } from "@polivalko/shared/ui/icons";
+import { countActiveFilters } from "./listing-active-filters";
+import { useListingNavigation } from "./listing-navigation";
 
-export function FiltersPanel({ active, children, compact }: { active: number; children: ReactNode; compact: boolean }) {
+export function FiltersPanel({
+  children,
+  compact,
+  saleOnly = false,
+  lockBrand = false,
+}: {
+  children: ReactNode;
+  compact: boolean;
+  saleOnly?: boolean;
+  lockBrand?: boolean;
+}) {
+  const { selection } = useListingNavigation();
+  const active = countActiveFilters(selection, { saleOnly, lockBrand });
   const [open, setOpen] = useState(false);
   const id = useId();
   return (

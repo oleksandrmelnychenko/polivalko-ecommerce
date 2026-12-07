@@ -1,11 +1,14 @@
-import { Button, Loader, SegmentedControl } from '@mantine/core'
-import { useState } from 'react'
+import { Button, CloseButton, Loader, SegmentedControl, Select, TextInput } from '@mantine/core'
+import { useCallback, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { compareSortableValues, ukCompare } from '@polivalko/shared/lib/searchEngine'
 import { useApiQuery } from '@/shared/api/useApiQuery'
+import { smartOptionsFilter } from '@/shared/lib/smartSelect'
+import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { ReportYears } from './ReportYears'
 import { readBusiness } from '../api/businessAnalytics'
 import { dateRange } from '../lib/format'
-import { IconFileInvoice, IconMap2, IconMapPin, IconMapPinOff, IconReceipt2, IconSearch, IconShoppingBag, IconUsers, IconWallet } from '@tabler/icons-react'
+import { IconArrowDown, IconArrowsSort, IconArrowUp, IconFileInvoice, IconMap2, IconMapPin, IconMapPinOff, IconReceipt2, IconSearch, IconShoppingBag, IconUsers, IconWallet } from '@tabler/icons-react'
 import { MetricLabel, MetricTile, MetricTrack } from '@/shared/ui/MetricCard'
 import { formatValue } from './BusinessForecast'
 import shapes from './ukraineRegions.json'
@@ -158,30 +161,101 @@ export function BuyerMarkets() {
   return <ReportYears report="markets">{(year, years) => <MarketReport year={year} years={years} />}</ReportYears>
 }
 
+type PartnerSortKey = 'name' | 'count' | 'returns' | 'amount' | 'lastPurchase'
+const PARTNER_SORT_COLS: { key: PartnerSortKey; label: string; defaultDir: 'asc' | 'desc' }[] = [
+  { key: 'name', label: 'Контрагент', defaultDir: 'asc' },
+  { key: 'count', label: 'Покупок', defaultDir: 'desc' },
+  { key: 'returns', label: 'Повернень', defaultDir: 'desc' },
+  { key: 'amount', label: 'Чистий оборот, грн', defaultDir: 'desc' },
+  { key: 'lastPurchase', label: 'Остання покупка', defaultDir: 'desc' },
+]
+const VALID_PARTNER_SORTS = new Set<string>(PARTNER_SORT_COLS.map(c => c.key))
+
+function parsePartnerSort(raw: string): { key: PartnerSortKey; dir: 'asc' | 'desc' } | null {
+  if (!raw) return null
+  const idx = raw.lastIndexOf('_')
+  if (idx <= 0) return null
+  const key = raw.slice(0, idx)
+  const dir = raw.slice(idx + 1)
+  if (!VALID_PARTNER_SORTS.has(key) || (dir !== 'asc' && dir !== 'desc')) return null
+  return { key: key as PartnerSortKey, dir }
+}
+
 function MarketReport({ year, years }: { year: number; years: number[] }) {
   const [params, setParams] = useSearchParams()
   const rawSource = params.get('source')
   const regionCode = params.get('region') ?? ''
   const metric: Metric = params.get('metric') === 'amount' ? 'amount' : 'count'
-  function changeParam(key: string, value: string) {
-    const next = new URLSearchParams(params)
-    if (key === 'year' || key === 'partnerSearch') next.delete('partnerPage')
-    if (value) next.set(key, value)
-    else next.delete(key)
-    setParams(next, { replace: key === 'partnerSearch' })
-  }
+  const rawPartnerSort = params.get('partnerSort') ?? ''
+  const partnerSort = parsePartnerSort(rawPartnerSort)
+
+  const changeParam = useCallback(
+    (key: string, value: string) => {
+      setParams(
+        (current) => {
+          const next = new URLSearchParams(current)
+          if (key === 'year' || key === 'partnerSearch' || key === 'carrier' || key === 'partnerSort') {
+            next.delete('partnerPage')
+          }
+          if (value) next.set(key, value)
+          else next.delete(key)
+          return next
+        },
+        { replace: true },
+      )
+    },
+    [setParams],
+  )
+
   const search = (params.get('partnerSearch') ?? '').slice(0, 120)
+  const commitPartnerSearch = useCallback(
+    (value: string) => {
+      changeParam('partnerSearch', value.trim().slice(0, 120))
+    },
+    [changeParam],
+  )
+  const partnerSearchInput = useDebouncedSearch(search, commitPartnerSearch, 300)
+
   const page = Math.max(1, Math.trunc(Number(params.get('partnerPage'))) || 1)
   const args = new URLSearchParams({ analysis: 'markets', year: String(year), page: String(page), search })
   const withCarrier = params.get('carrier') === 'nova-poshta'
   if (withCarrier) args.set('carrier', 'nova-poshta')
-  const query = useApiQuery('markets-' + args, () => readBusiness<Markets>('documents', args.toString()), { keepPrevious: true })
+  if (partnerSort) args.set('sort', `${partnerSort.key}_${partnerSort.dir}`)
+  const query = useApiQuery('markets-' + args, (signal) => readBusiness<Markets>('documents', args.toString(), signal), { keepPrevious: true })
   const failed = query.status === 'error' || query.status === 'forbidden'
   const data = !failed && query.data?.year === year && Boolean(query.data.shipmentLinks?.novaPoshta) === withCarrier ? query.data : undefined
   const carrier = data?.shipmentLinks?.novaPoshta
   const source = (rawSource === 'combined' && data?.combined) || rawSource === 'documents' || rawSource === 'registered' || rawSource === 'online'
     ? rawSource : bestCoveredSource(data)
   const geography = data?.[source]
+  const regionOptions = useMemo(
+    () => (geography?.regions ?? []).map(r => ({ value: r.code, label: r.name })),
+    [geography?.regions],
+  )
+  const sortedPartners = useMemo(() => {
+    const list = data?.partners ?? []
+    if (!partnerSort) return list
+    const factor = partnerSort.dir === 'desc' ? -1 : 1
+    return [...list].sort((a, b) => {
+      const av = a[partnerSort.key]
+      const bv = b[partnerSort.key]
+      const aEmpty = av === null || av === undefined || av === ''
+      const bEmpty = bv === null || bv === undefined || bv === ''
+      if (aEmpty && bEmpty) return ukCompare(a.name, b.name)
+      if (aEmpty) return 1
+      if (bEmpty) return -1
+      return compareSortableValues(av, bv) * factor || ukCompare(a.name, b.name)
+    })
+  }, [data?.partners, partnerSort])
+
+  function togglePartnerSort(key: PartnerSortKey, defaultDir: 'asc' | 'desc') {
+    partnerSearchInput.flush()
+    if (partnerSort?.key === key) {
+      changeParam('partnerSort', `${key}_${partnerSort.dir === 'asc' ? 'desc' : 'asc'}`)
+    } else {
+      changeParam('partnerSort', `${key}_${defaultDir}`)
+    }
+  }
   return <div className="buyer-markets">
     <section className="pa-card" aria-labelledby="market-map-title">
       <header className="market-header">
@@ -195,10 +269,22 @@ function MarketReport({ year, years }: { year: number; years: number[] }) {
           <label>Джерело адреси<select value={source} onChange={e => changeParam('source', e.target.value)}>
             {Object.entries(sourceNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select></label>
-          <label>Регіон<select aria-label="Регіон карти" value={geography?.regions.some(r => r.code === regionCode) ? regionCode : ''}
-            disabled={!geography} onChange={e => changeParam('region', e.target.value)}>
-            <option value="">Уся Україна</option>{geography?.regions.map(r => <option key={r.code} value={r.code}>{r.name}</option>)}
-          </select></label>
+          <Select
+            size="sm"
+            radius="xl"
+            searchable
+            clearable
+            filter={smartOptionsFilter}
+            label="Регіон"
+            aria-label="Регіон карти"
+            placeholder="Уся Україна"
+            nothingFoundMessage="Область не знайдено"
+            disabled={!geography}
+            value={geography?.regions.some(r => r.code === regionCode) ? regionCode : null}
+            data={regionOptions}
+            onChange={val => changeParam('region', val ?? '')}
+            style={{ minWidth: 210 }}
+          />
           <SegmentedControl aria-label="Показник карти" value={metric} onChange={v => changeParam('metric', v)}
             data={[{ value: 'count', label: 'Кількість покупок' }, { value: 'amount', label: 'Сума, грн' }]} />
         </div>
@@ -230,13 +316,27 @@ function MarketReport({ year, years }: { year: number; years: number[] }) {
     <section className="pa-card" aria-labelledby="market-partners-title">
       <header className="market-header">
         <h2 id="market-partners-title"><MetricLabel icon={IconUsers}>Покупки контрагентів</MetricLabel></h2>
-        <label className="market-search"><IconSearch size={16} aria-hidden="true" />
-          <input type="search" aria-label="Пошук контрагента" placeholder="Знайти контрагента…" value={search} maxLength={120}
-            onChange={e => changeParam('partnerSearch', e.target.value)} /></label>
+        <TextInput
+          size="sm"
+          radius="xl"
+          aria-label="Пошук контрагента"
+          placeholder="Знайти контрагента…"
+          maxLength={120}
+          leftSection={<IconSearch size={16} aria-hidden="true" />}
+          rightSection={
+            partnerSearchInput.text ? (
+              <CloseButton size="sm" aria-label="Очистити пошук" onClick={partnerSearchInput.clear} />
+            ) : null
+          }
+          value={partnerSearchInput.text}
+          onChange={e => partnerSearchInput.changeText(e.currentTarget.value)}
+          onKeyDown={e => { if (e.key === 'Enter') partnerSearchInput.flush() }}
+          style={{ minWidth: 230 }}
+        />
       </header>
       <div className="market-body">
         {failed ? <p>Рейтинг контрагентів недоступний.</p>
-          : query.isFetching || !data ? <div role="status" className="market-status"><Loader size={16} />Завантажуємо покупки…</div>
+          : !data ? <div role="status" className="market-status"><Loader size={16} />Завантажуємо покупки…</div>
           : <>
             <ul className="market-stats" aria-label="Підсумки покупок контрагентів">
               <MetricTile icon={IconFileInvoice} label="Контрагентів із документами"><strong>{formatValue(data.partnerCount)}</strong></MetricTile>
@@ -244,9 +344,19 @@ function MarketReport({ year, years }: { year: number; years: number[] }) {
               <MetricTile icon={IconWallet} label="Їхній чистий оборот"><strong>{money.format(data.unlinked.amount)} ₴</strong></MetricTile>
             </ul>
             {data.excluded > 0 && <p>Документи з непідтвердженою сумою, валютою або статусом · {formatValue(data.excluded)}.</p>}
-            {data.partners.length > 0 ? <div className="ba-table"><table aria-label="Рейтинг контрагентів за чистим оборотом"><thead><tr>
-              <th>Контрагент</th><th>Покупок</th><th>Повернень</th><th>Чистий оборот, грн</th><th>Остання покупка</th></tr></thead>
-              <tbody>{data.partners.map(p => <tr key={p.id}><th scope="row"><Link to={'/finance/partners/' + p.id} state={{ marketSearch: params.toString() }}>{p.name}</Link></th>
+            {sortedPartners.length > 0 ? <div className="ba-table" aria-busy={query.isFetching || undefined}><table aria-label="Рейтинг контрагентів за чистим оборотом"><thead><tr>
+              {PARTNER_SORT_COLS.map(col => {
+                const active = partnerSort?.key === col.key
+                const Icon = active ? (partnerSort.dir === 'asc' ? IconArrowUp : IconArrowDown) : IconArrowsSort
+                return <th key={col.key} scope="col" aria-sort={active ? (partnerSort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                  <button type="button" className="ba-sort-btn" onClick={() => togglePartnerSort(col.key, col.defaultDir)}>
+                    <span>{col.label}</span>
+                    <Icon size={13} stroke={1.8} aria-hidden="true" style={{ opacity: active ? 1 : 0.45 }} />
+                  </button>
+                </th>
+              })}
+            </tr></thead>
+              <tbody>{sortedPartners.map(p => <tr key={p.id}><th scope="row"><Link to={'/finance/partners/' + p.id} state={{ marketSearch: params.toString() }}>{p.name}</Link></th>
                 <td>{formatValue(p.count)}</td><td>{formatValue(p.returns)}</td><td>{money.format(p.amount)}</td><td>{p.lastPurchase ?? '—'}</td></tr>)}</tbody>
             </table></div> : <p role="status">{search ? 'За цим пошуком контрагентів не знайдено.' : 'За цей рік немає покупок із прив’язкою до контрагента.'}</p>}
             {data.matches > 25 && <nav className="market-pages" aria-label="Сторінки контрагентів">

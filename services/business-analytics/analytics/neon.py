@@ -7,8 +7,15 @@ import ssl
 from contextlib import contextmanager
 from decimal import Decimal
 
-from pg8000 import dbapi
-from websocket import create_connection
+try:
+    from pg8000 import dbapi
+except ImportError:  # pragma: no cover -- only needed when connecting over Neon WebSockets
+    dbapi = None
+
+try:
+    from websocket import create_connection
+except ImportError:  # pragma: no cover -- only needed when connecting over Neon WebSockets
+    create_connection = None
 
 
 class FrameStream(io.RawIOBase):

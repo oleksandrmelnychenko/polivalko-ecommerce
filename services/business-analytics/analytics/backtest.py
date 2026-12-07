@@ -12,7 +12,20 @@ from collections import defaultdict
 from datetime import date, timedelta
 from pathlib import Path
 
-import simplejson as json
+try:
+    import simplejson as json
+except ImportError:  # pragma: no cover -- fallback for minimal test environments
+    import json
+    from decimal import Decimal
+
+    _stdlib_load = json.load
+
+    def _compat_load(fp, *args, use_decimal=False, **kwargs):
+        if use_decimal:
+            kwargs.setdefault("parse_float", Decimal)
+        return _stdlib_load(fp, *args, **kwargs)
+
+    json.load = _compat_load
 
 from .forecast import fit, predict, weekly_series
 

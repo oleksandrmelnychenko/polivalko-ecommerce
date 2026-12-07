@@ -4,6 +4,7 @@ import { useRef, useState, type FormEvent } from 'react'
 import { withCsrf } from '@/shared/api/csrf'
 import { fieldErrors, problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
+import { smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { ListPage, ListPageBody } from '@/shared/ui/ListPage'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
@@ -255,6 +256,7 @@ function ConnectionForm({ initial, onSaved }: { initial: NavkoloConnection; onSa
                       label="Склад"
                       placeholder="Спочатку перевірте підключення"
                       searchable
+                      filter={smartOptionsFilter}
                       value={storeId}
                       data={stores.map((s) => ({ value: s.id, label: s.name }))}
                       disabled={!!busy || !stores.length || clearKey}
@@ -266,6 +268,7 @@ function ConnectionForm({ initial, onSaved }: { initial: NavkoloConnection; onSa
                         label="Статус скасування в Навколо"
                         placeholder="Оберіть після перевірки підключення"
                         searchable
+                        filter={smartOptionsFilter}
                         value={cancellationStatusId}
                         data={statuses.map((s) => ({ value: String(s.id), label: s.name }))}
                         disabled={!!busy || !statuses.length || clearKey}

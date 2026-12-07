@@ -1,3 +1,4 @@
+using System.Data;
 using System.Globalization;
 using System.IO.Compression;
 using System.Text;
@@ -13,6 +14,7 @@ using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Security;
 using PoliValko.Infrastructure.Security.Permissions;
 using PoliValko.Infrastructure.Storefront;
+using PoliValko.Infrastructure.Text.Search;
 
 namespace PoliValko.Console.Features.Accounting;
 
@@ -349,70 +351,366 @@ internal static class SupplierOffers
         return Results.Ok(new TouchSupplierOffersResult(touched, now));
     }
 
+    private sealed record SupplierOfferScoredRow(
+        Guid Id,
+        Guid PartnerId,
+        string PartnerTitle,
+        Guid ProductId,
+        string ProductName,
+        string Sku,
+        string? Barcode,
+        string? Unit,
+        decimal? RetailPrice,
+        decimal OurStock,
+        string? SupplierSku,
+        string? SupplierName,
+        decimal PurchasePrice,
+        decimal StockQuantity,
+        int? LeadTimeDays,
+        string? Note,
+        DateTimeOffset UpdatedAt,
+        bool IsDisabled,
+        bool IsStale,
+        int SearchRank,
+        float FuzzyScore)
+    {
+        public SupplierOfferRow ToDto() => new(
+            Id, PartnerId, PartnerTitle, ProductId, ProductName, Sku, Barcode, Unit, RetailPrice, OurStock,
+            SupplierSku, SupplierName, PurchasePrice, StockQuantity, LeadTimeDays, Note, UpdatedAt, IsDisabled, IsStale);
+    }
+
     private static async Task<IResult> ListPartnerOffers(
         Guid partnerId,
         PoliValkoDbContext db,
         TimeProvider time,
         string? q = null,
         bool inStockOnly = false,
+        int? page = null,
+        int? pageSize = null,
+        string? sort = null,
         CancellationToken ct = default)
     {
+        sort = AccountingSearch.NullIfBlank(sort)?.ToLowerInvariant();
+        if (sort == "default") sort = null;
+        if (q is { Length: > 160 }) return Invalid("Занадто довгий пошуковий запит.");
+        if (page is < 1 or > 1_000_000) return Invalid("Некоректний номер сторінки.");
+        if (sort is not (null or "name_asc" or "name_desc" or "sku_asc" or "sku_desc" or "price_asc" or "price_desc" or "stock_desc" or "stock_asc" or "our_stock_desc" or "updated_desc" or "relevance"))
+            return Invalid("Невідоме сортування.");
+
+        var now = time.GetUtcNow();
+        var barcodeAttrNames = SearchBarcodeParser.BarcodeAttributeNames;
+        var unitAttrNames = AccountingSearch.UnitAttributeNames;
+        var search = AccountingSearch.Build(q, enableBarcodeParsing: true);
+
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         var partner = await LoadPartnerAsync(db, partnerId, ct);
         if (partner is null) return Results.NotFound();
-        if (q is { Length: > 160 }) return Invalid("Занадто довгий пошуковий запит.");
         var effectivePartnerId = partner.MergedInto ?? partner.Id;
-        var term = (q ?? "").Trim().ToLowerInvariant();
-        var now = time.GetUtcNow();
+        var effectivePartnerTitle = partner.MergedInto is null
+            ? partner.Title
+            : (await LoadPartnerAsync(db, effectivePartnerId, ct))?.Title ?? partner.Title;
 
-        var items = await db.Database.SqlQuery<SupplierOfferRow>($"""
-            SELECT o.id,
-                   o.partner_id,
-                   pt.title AS partner_title,
-                   o.product_id,
-                   coalesce(nullif(p.display_name, ''), p.name) AS product_name,
-                   p.sku,
-                   (SELECT nullif(trim(a.value), '')
-                    FROM catalog.product_attributes a
-                    WHERE a.product_id = p.id
-                      AND lower(trim(a.name)) IN ('штрихкод', 'штрих-код', 'barcode', 'ean', 'gtin')
-                    ORDER BY a.sort_order, a.id
-                    LIMIT 1) AS barcode,
-                   (SELECT nullif(trim(a.value), '')
-                    FROM catalog.product_attributes a
-                    WHERE a.product_id = p.id
-                      AND lower(trim(a.name)) IN ('одиниця виміру', 'од. виміру', 'одиниця', 'unit')
-                    ORDER BY a.sort_order, a.id
-                    LIMIT 1) AS unit,
-                   pp.amount AS retail_price,
-                   coalesce((SELECT sum(w.quantity) FROM accounting.warehouse_stock w WHERE w.product_id = p.id),
-                            coalesce(ps.quantity, 0)) AS our_stock,
-                   o.supplier_sku,
-                   o.supplier_name,
-                   o.purchase_price,
-                   o.stock_quantity,
-                   o.lead_time_days,
-                   o.note,
-                   o.updated_at,
-                   o.is_disabled,
-                   (ss.freshness_days IS NOT NULL AND o.updated_at < {now} - make_interval(days => ss.freshness_days)) AS is_stale
-            FROM accounting.supplier_offers o
-            JOIN accounting.partners pt ON pt.id = o.partner_id
-            LEFT JOIN accounting.supplier_shop_settings ss ON ss.partner_id = o.partner_id
-            JOIN catalog.products p ON p.id = o.product_id
-            LEFT JOIN catalog.product_prices pp ON pp.product_id = p.id
-            LEFT JOIN catalog.product_stock ps ON ps.product_id = p.id
-            WHERE o.partner_id = {effectivePartnerId}
-              AND NOT p.is_archived
-              AND ({!inStockOnly} OR o.stock_quantity > 0)
-              AND ({term} = ''
-                   OR strpos(lower(p.name), {term}) > 0
-                   OR strpos(lower(coalesce(p.display_name, '')), {term}) > 0
-                   OR strpos(lower(p.sku), {term}) > 0
-                   OR strpos(lower(coalesce(o.supplier_sku, '')), {term}) > 0
-                   OR strpos(lower(coalesce(o.supplier_name, '')), {term}) > 0)
-            ORDER BY o.is_disabled ASC, (o.stock_quantity > 0) DESC, coalesce(nullif(p.display_name, ''), p.name), o.id
-            LIMIT 500
-            """).ToListAsync(ct);
+        IQueryable<SupplierOfferScoredRow> rows;
+        if (!search.HasQuery)
+        {
+            rows = db.Database.SqlQuery<SupplierOfferScoredRow>($"""
+                SELECT o.id,
+                       o.partner_id,
+                       pt.title AS partner_title,
+                       o.product_id,
+                       coalesce(nullif(p.display_name, ''), p.name) AS product_name,
+                       p.sku,
+                       (SELECT nullif(trim(a.value), '')
+                        FROM catalog.product_attributes a
+                        WHERE a.product_id = p.id
+                          AND lower(trim(a.name)) = ANY({barcodeAttrNames})
+                        ORDER BY a.sort_order, a.id
+                        LIMIT 1) AS barcode,
+                       (SELECT nullif(trim(a.value), '')
+                        FROM catalog.product_attributes a
+                        WHERE a.product_id = p.id
+                          AND lower(trim(a.name)) = ANY({unitAttrNames})
+                        ORDER BY a.sort_order, a.id
+                        LIMIT 1) AS unit,
+                       pp.amount AS retail_price,
+                       coalesce((SELECT sum(w.quantity) FROM accounting.warehouse_stock w WHERE w.product_id = p.id),
+                                coalesce(ps.quantity, 0)) AS our_stock,
+                       o.supplier_sku,
+                       o.supplier_name,
+                       o.purchase_price,
+                       o.stock_quantity,
+                       o.lead_time_days,
+                       o.note,
+                       o.updated_at,
+                       o.is_disabled,
+                       (ss.freshness_days IS NOT NULL AND o.updated_at < {now} - make_interval(days => ss.freshness_days)) AS is_stale,
+                       0::int AS search_rank,
+                       0::real AS fuzzy_score
+                FROM accounting.supplier_offers o
+                JOIN accounting.partners pt ON pt.id = o.partner_id
+                LEFT JOIN accounting.supplier_shop_settings ss ON ss.partner_id = o.partner_id
+                JOIN catalog.products p ON p.id = o.product_id
+                LEFT JOIN catalog.product_prices pp ON pp.product_id = p.id
+                LEFT JOIN catalog.product_stock ps ON ps.product_id = p.id
+                WHERE o.partner_id = {effectivePartnerId}
+                  AND NOT p.is_archived
+                  AND ({!inStockOnly} OR (o.stock_quantity > 0 AND NOT o.is_disabled))
+                """);
+        }
+        else
+        {
+            var lower = search.Lower;
+            var layoutAlt = search.LayoutAlt;
+            var compactCode = search.CompactCode;
+            var altCompactCode = search.AltCompactCode;
+            var homoglyphCompact = search.HomoglyphCompactCode;
+            var barcodeCandidates = search.BarcodeCandidates;
+            var codeAttrNames = SearchBarcodeParser.CodeAttributeNames;
+            var barcodeAndCodeAttrNames = AccountingSearch.BarcodeAndCodeAttributeNames;
+            var normFrom = SqlSearch.NormalizeFrom;
+            var normTo = SqlSearch.NormalizeTo;
+            var homoglyphFrom = SqlSearch.HomoglyphFrom;
+            var homoglyphTo = SqlSearch.HomoglyphTo;
+            var tokens = search.Tokens;
+            var rawTokens = search.RawTokens;
+            var altTokens = search.AltTokens;
+            var homoglyphTokens = search.HomoglyphTokens;
+            var translitTokens = search.TranslitTokens;
+            var hasTokens = search.HasTokens;
+            var hasRawTokens = search.HasRawTokens;
+            var hasAltTokens = search.HasAltTokens;
+            var hasHomoglyphTokens = search.HasHomoglyphTokens;
+            var hasTranslitTokens = search.HasTranslitTokens;
+            var hasFallbackLiteral = search.HasFallbackLiteral;
+            var allowFuzzy = search.AllowFuzzy;
+            var fuzzyTerm = search.FuzzyTerm;
+            var altFuzzyTerm = search.AltFuzzyTerm;
+            var fuzzyThreshold = search.FuzzyThreshold;
+
+            rows = db.Database.SqlQuery<SupplierOfferScoredRow>($"""
+                WITH RECURSIVE cat_path AS (
+                    SELECT c.id, c.name::text AS path_text, 0 AS depth
+                    FROM catalog.categories c
+                    WHERE c.parent_id IS NULL
+                    UNION ALL
+                    SELECT c.id, cp.path_text || ' ' || c.name, cp.depth + 1
+                    FROM catalog.categories c
+                    JOIN cat_path cp ON cp.id = c.parent_id
+                    WHERE cp.depth < 16
+                ),
+                prepared AS (
+                    SELECT o.id,
+                           o.partner_id,
+                           pt.title AS partner_title,
+                           o.product_id,
+                           coalesce(nullif(p.display_name, ''), p.name) AS product_name,
+                           p.sku,
+                           (SELECT nullif(trim(a.value), '')
+                            FROM catalog.product_attributes a
+                            WHERE a.product_id = p.id
+                              AND lower(trim(a.name)) = ANY({barcodeAttrNames})
+                            ORDER BY a.sort_order, a.id
+                            LIMIT 1) AS barcode,
+                           (SELECT nullif(trim(a.value), '')
+                            FROM catalog.product_attributes a
+                            WHERE a.product_id = p.id
+                              AND lower(trim(a.name)) = ANY({unitAttrNames})
+                            ORDER BY a.sort_order, a.id
+                            LIMIT 1) AS unit,
+                           pp.amount AS retail_price,
+                           coalesce((SELECT sum(w.quantity) FROM accounting.warehouse_stock w WHERE w.product_id = p.id),
+                                    coalesce(ps.quantity, 0)) AS our_stock,
+                           o.supplier_sku,
+                           o.supplier_name,
+                           o.purchase_price,
+                           o.stock_quantity,
+                           o.lead_time_days,
+                           o.note,
+                           o.updated_at,
+                           o.is_disabled,
+                           (ss.freshness_days IS NOT NULL AND o.updated_at < {now} - make_interval(days => ss.freshness_days)) AS is_stale,
+                           translate(lower(coalesce(nullif(p.display_name, ''), p.name)), {normFrom}, {normTo}) AS name_norm,
+                           lower(trim(p.sku)) AS sku_lower,
+                           regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g') AS sku_compact,
+                           regexp_replace(lower(coalesce(o.supplier_sku, '')), '[^a-zа-яіїєґ0-9]+', '', 'g') AS sup_sku_compact,
+                           EXISTS (
+                               SELECT 1 FROM catalog.product_attributes a
+                               WHERE a.product_id = p.id
+                                 AND lower(trim(a.name)) = ANY({barcodeAttrNames})
+                                 AND (
+                                     replace(lower(trim(a.value)), ' ', '') = ANY({barcodeCandidates})
+                                     OR (length(replace(trim(a.value), ' ', '')) = 15
+                                         AND left(replace(lower(trim(a.value)), ' ', ''), 13) = ANY({barcodeCandidates}))
+                                     OR (length(replace(trim(a.value), ' ', '')) = 15
+                                         AND length(trim(p.sku)) BETWEEN 3 AND 6
+                                         AND left(replace(lower(trim(a.value)), ' ', ''), length(trim(p.sku))) = lower(trim(p.sku))
+                                         AND EXISTS (
+                                             SELECT 1 FROM unnest({barcodeCandidates}) AS bc
+                                             WHERE length(bc) >= 12
+                                               AND substr(replace(lower(trim(a.value)), ' ', ''), length(trim(p.sku)) + 1) = left(bc, 15 - length(trim(p.sku)))
+                                         ))
+                                 )
+                           ) AS exact_barcode,
+                           (
+                               lower(trim(p.sku)) = {lower}
+                               OR lower(trim(p.sku)) = ANY({barcodeCandidates})
+                               OR lower(trim(p.navkolo_id)) = {lower}
+                               OR lower(trim(p.navkolo_id)) = 'dntrade-code:' || {lower}
+                               OR lower(trim(coalesce(o.supplier_sku, ''))) = {lower}
+                               OR (nullif(trim(o.supplier_sku), '') IS NOT NULL AND replace(lower(trim(o.supplier_sku)), ' ', '') = ANY({barcodeCandidates}))
+                               OR ({compactCode} <> '' AND (regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g') = {compactCode}
+                                   OR regexp_replace(lower(coalesce(o.supplier_sku, '')), '[^a-zа-яіїєґ0-9]+', '', 'g') = {compactCode}))
+                               OR ({altCompactCode} <> '' AND (regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g') = {altCompactCode}
+                                   OR regexp_replace(lower(coalesce(o.supplier_sku, '')), '[^a-zа-яіїєґ0-9]+', '', 'g') = {altCompactCode}))
+                               OR ({homoglyphCompact} <> '' AND (translate(regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g'), {homoglyphFrom}, {homoglyphTo}) = {homoglyphCompact}
+                                   OR translate(regexp_replace(lower(coalesce(o.supplier_sku, '')), '[^a-zа-яіїєґ0-9]+', '', 'g'), {homoglyphFrom}, {homoglyphTo}) = {homoglyphCompact}))
+                               OR EXISTS (
+                                   SELECT 1 FROM catalog.product_attributes a
+                                   WHERE a.product_id = p.id
+                                     AND lower(trim(a.name)) = ANY({codeAttrNames})
+                                     AND (
+                                         replace(lower(trim(a.value)), ' ', '') = ANY({barcodeCandidates})
+                                         OR ({compactCode} <> '' AND regexp_replace(lower(a.value), '[^a-zа-яіїєґ0-9]+', '', 'g') = {compactCode})
+                                         OR ({altCompactCode} <> '' AND regexp_replace(lower(a.value), '[^a-zа-яіїєґ0-9]+', '', 'g') = {altCompactCode})
+                                         OR ({homoglyphCompact} <> '' AND translate(regexp_replace(lower(a.value), '[^a-zа-яіїєґ0-9]+', '', 'g'), {homoglyphFrom}, {homoglyphTo}) = {homoglyphCompact})
+                                     )
+                               )
+                           ) AS exact_code,
+                           translate(lower(concat_ws(' ',
+                               p.name,
+                               coalesce(p.display_name, ''),
+                               p.sku,
+                               coalesce(p.brand, ''),
+                               coalesce(cp.path_text, cat.name, ''),
+                               coalesce(o.supplier_sku, ''),
+                               coalesce(o.supplier_name, '')
+                           )), {normFrom}, {normTo}) AS primary_text,
+                           translate(lower(concat_ws(' ',
+                               p.name,
+                               coalesce(p.display_name, ''),
+                               p.sku,
+                               coalesce(p.brand, ''),
+                               p.navkolo_id,
+                               p.slug,
+                               coalesce(p.variant_group, ''),
+                               coalesce(p.variant_label, ''),
+                               coalesce(cp.path_text, cat.name, ''),
+                               coalesce(o.supplier_sku, ''),
+                               coalesce(o.supplier_name, ''),
+                               coalesce(o.note, ''),
+                               coalesce((SELECT string_agg(a.name || ' ' || a.value, ' ') FROM catalog.product_attributes a WHERE a.product_id = p.id), '')
+                           )), {normFrom}, {normTo}) AS full_text
+                    FROM accounting.supplier_offers o
+                    JOIN accounting.partners pt ON pt.id = o.partner_id
+                    LEFT JOIN accounting.supplier_shop_settings ss ON ss.partner_id = o.partner_id
+                    JOIN catalog.products p ON p.id = o.product_id
+                    LEFT JOIN catalog.categories cat ON cat.id = p.category_id
+                    LEFT JOIN cat_path cp ON cp.id = p.category_id
+                    LEFT JOIN catalog.product_prices pp ON pp.product_id = p.id
+                    LEFT JOIN catalog.product_stock ps ON ps.product_id = p.id
+                    WHERE o.partner_id = {effectivePartnerId}
+                      AND NOT p.is_archived
+                      AND ({!inStockOnly} OR (o.stock_quantity > 0 AND NOT o.is_disabled))
+                ),
+                scored AS (
+                    SELECT pr.*,
+                           (
+                               strpos(pr.sku_lower, {lower}) = 1
+                               OR strpos(pr.name_norm, {lower}) = 1
+                               OR ({layoutAlt} <> '' AND strpos(pr.name_norm, {layoutAlt}) = 1)
+                           ) AS prefix_match,
+                           (
+                               ({hasTokens} AND NOT EXISTS (SELECT 1 FROM unnest({tokens}) AS tok WHERE strpos(pr.primary_text, tok) = 0))
+                               OR ({hasRawTokens} AND NOT EXISTS (SELECT 1 FROM unnest({rawTokens}) AS tok WHERE strpos(pr.primary_text, tok) = 0))
+                           ) AS primary_tokens_match,
+                           (
+                               ({hasTokens} AND NOT EXISTS (SELECT 1 FROM unnest({tokens}) AS tok WHERE strpos(pr.full_text, tok) = 0))
+                               OR ({hasRawTokens} AND NOT EXISTS (SELECT 1 FROM unnest({rawTokens}) AS tok WHERE strpos(pr.full_text, tok) = 0))
+                               OR ({hasFallbackLiteral} AND strpos(pr.full_text, {lower}) > 0)
+                           ) AS all_tokens_match,
+                           ({hasAltTokens} AND NOT EXISTS (SELECT 1 FROM unnest({altTokens}) AS tok WHERE strpos(pr.full_text, tok) = 0)) AS alt_tokens_match,
+                           ({hasHomoglyphTokens} AND NOT EXISTS (SELECT 1 FROM unnest({homoglyphTokens}) AS tok WHERE strpos(translate(pr.full_text, {homoglyphFrom}, {homoglyphTo}), tok) = 0)) AS homoglyph_tokens_match,
+                           ({hasTranslitTokens} AND NOT EXISTS (SELECT 1 FROM unnest({translitTokens}) AS tok WHERE strpos(pr.full_text, tok) = 0)) AS translit_tokens_match,
+                           (
+                               ({compactCode} <> '' AND length({compactCode}) >= 2 AND (strpos(pr.sku_compact, {compactCode}) > 0 OR strpos(pr.sup_sku_compact, {compactCode}) > 0))
+                               OR ({altCompactCode} <> '' AND length({altCompactCode}) >= 2 AND (strpos(pr.sku_compact, {altCompactCode}) > 0 OR strpos(pr.sup_sku_compact, {altCompactCode}) > 0))
+                               OR ({homoglyphCompact} <> '' AND length({homoglyphCompact}) >= 2 AND (strpos(translate(pr.sku_compact, {homoglyphFrom}, {homoglyphTo}), {homoglyphCompact}) > 0 OR strpos(translate(pr.sup_sku_compact, {homoglyphFrom}, {homoglyphTo}), {homoglyphCompact}) > 0))
+                               OR EXISTS (
+                                   SELECT 1 FROM catalog.product_attributes a
+                                   WHERE a.product_id = pr.product_id
+                                     AND lower(trim(a.name)) = ANY({barcodeAndCodeAttrNames})
+                                     AND (
+                                         EXISTS (
+                                             SELECT 1 FROM unnest({barcodeCandidates}) AS bc
+                                             WHERE length(bc) >= 3 AND strpos(replace(lower(a.value), ' ', ''), bc) > 0
+                                         )
+                                         OR ({homoglyphCompact} <> '' AND length({homoglyphCompact}) >= 3 AND strpos(translate(regexp_replace(lower(a.value), '[^a-zа-яіїєґ0-9]+', '', 'g'), {homoglyphFrom}, {homoglyphTo}), {homoglyphCompact}) > 0)
+                                     )
+                               )
+                           ) AS code_partial_match,
+                           GREATEST(
+                               CASE WHEN {fuzzyTerm} <> '' THEN word_similarity({fuzzyTerm}, pr.primary_text) ELSE 0::real END,
+                               CASE WHEN {altFuzzyTerm} <> '' THEN word_similarity({altFuzzyTerm}, pr.primary_text) ELSE 0::real END
+                           ) AS fuzzy_score
+                    FROM prepared pr
+                )
+                SELECT s.id, s.partner_id, s.partner_title, s.product_id, s.product_name, s.sku, s.barcode, s.unit,
+                       s.retail_price, s.our_stock, s.supplier_sku, s.supplier_name, s.purchase_price, s.stock_quantity,
+                       s.lead_time_days, s.note, s.updated_at, s.is_disabled, s.is_stale,
+                       CASE
+                           WHEN s.exact_barcode THEN 6
+                           WHEN s.exact_code THEN 5
+                           WHEN s.prefix_match THEN 4
+                           WHEN s.primary_tokens_match THEN 3
+                           WHEN s.all_tokens_match THEN 2
+                           WHEN s.alt_tokens_match OR s.homoglyph_tokens_match OR s.translit_tokens_match OR s.code_partial_match THEN 1
+                           ELSE 0
+                       END::int AS search_rank,
+                       s.fuzzy_score
+                FROM scored s
+                WHERE s.exact_barcode
+                   OR s.exact_code
+                   OR s.prefix_match
+                   OR s.primary_tokens_match
+                   OR s.all_tokens_match
+                   OR s.alt_tokens_match
+                   OR s.homoglyph_tokens_match
+                   OR s.translit_tokens_match
+                   OR s.code_partial_match
+                   OR ({allowFuzzy} AND s.fuzzy_score >= {fuzzyThreshold})
+                """);
+        }
+
+        var effectiveSort = sort ?? (search.HasQuery ? "relevance" : null);
+        IOrderedQueryable<SupplierOfferScoredRow> ordered = effectiveSort switch
+        {
+            "name_asc" => rows.OrderBy(x => x.ProductName).ThenBy(x => x.Id),
+            "name_desc" => rows.OrderByDescending(x => x.ProductName).ThenByDescending(x => x.Id),
+            "sku_asc" => rows.OrderBy(x => x.Sku).ThenBy(x => x.ProductName).ThenBy(x => x.Id),
+            "sku_desc" => rows.OrderByDescending(x => x.Sku).ThenBy(x => x.ProductName).ThenByDescending(x => x.Id),
+            "price_asc" => rows.OrderBy(x => x.PurchasePrice).ThenBy(x => x.ProductName).ThenBy(x => x.Id),
+            "price_desc" => rows.OrderByDescending(x => x.PurchasePrice).ThenBy(x => x.ProductName).ThenByDescending(x => x.Id),
+            "stock_desc" => rows.OrderByDescending(x => x.StockQuantity).ThenBy(x => x.IsDisabled).ThenBy(x => x.ProductName).ThenBy(x => x.Id),
+            "stock_asc" => rows.OrderBy(x => x.StockQuantity).ThenBy(x => x.IsDisabled).ThenBy(x => x.ProductName).ThenBy(x => x.Id),
+            "our_stock_desc" => rows.OrderByDescending(x => x.OurStock).ThenBy(x => x.ProductName).ThenBy(x => x.Id),
+            "updated_desc" => rows.OrderByDescending(x => x.UpdatedAt).ThenBy(x => x.ProductName).ThenByDescending(x => x.Id),
+            "relevance" => rows.OrderByDescending(x => x.SearchRank).ThenByDescending(x => x.FuzzyScore).ThenBy(x => x.IsDisabled).ThenByDescending(x => x.StockQuantity > 0).ThenBy(x => x.ProductName).ThenBy(x => x.Id),
+            _ => rows.OrderBy(x => x.IsDisabled).ThenByDescending(x => x.StockQuantity > 0).ThenBy(x => x.ProductName).ThenBy(x => x.Id),
+        };
+
+        List<SupplierOfferRow> items;
+        if (page.HasValue || pageSize.HasValue)
+        {
+            var effectivePage = page ?? 1;
+            var effectivePageSize = AccountingSearch.ClampPageSize(pageSize);
+            items = (await ordered.Skip((effectivePage - 1) * effectivePageSize).Take(effectivePageSize).ToListAsync(ct))
+                .Select(r => r.ToDto())
+                .ToList();
+        }
+        else
+        {
+            items = (await ordered.ToListAsync(ct)).Select(r => r.ToDto()).ToList();
+        }
 
         var stats = await db.Database.SqlQuery<PartnerOfferStats>($"""
             SELECT count(*)::int AS total_count,
@@ -423,9 +721,11 @@ internal static class SupplierOffers
             WHERE o.partner_id = {effectivePartnerId} AND NOT p.is_archived
             """).SingleAsync(ct);
 
+        await tx.CommitAsync(ct);
+
         return Results.Ok(new SupplierOffersListDto(
             effectivePartnerId,
-            partner.Title,
+            effectivePartnerTitle,
             stats.TotalCount,
             stats.InStockCount,
             stats.LastUpdatedAt,
@@ -520,6 +820,8 @@ internal static class SupplierOffers
 
         await storefront.InvalidateAsync(StorefrontInvalidationTags, ct);
 
+        var barcodeAttrNames = SearchBarcodeParser.BarcodeAttributeNames;
+        var unitAttrNames = AccountingSearch.UnitAttributeNames;
         var row = await db.Database.SqlQuery<SupplierOfferRow>($"""
             SELECT o.id,
                    o.partner_id,
@@ -530,13 +832,13 @@ internal static class SupplierOffers
                    (SELECT nullif(trim(a.value), '')
                     FROM catalog.product_attributes a
                     WHERE a.product_id = p.id
-                      AND lower(trim(a.name)) IN ('штрихкод', 'штрих-код', 'barcode', 'ean', 'gtin')
+                      AND lower(trim(a.name)) = ANY({barcodeAttrNames})
                     ORDER BY a.sort_order, a.id
                     LIMIT 1) AS barcode,
                    (SELECT nullif(trim(a.value), '')
                     FROM catalog.product_attributes a
                     WHERE a.product_id = p.id
-                      AND lower(trim(a.name)) IN ('одиниця виміру', 'од. виміру', 'одиниця', 'unit')
+                      AND lower(trim(a.name)) = ANY({unitAttrNames})
                     ORDER BY a.sort_order, a.id
                     LIMIT 1) AS unit,
                    pp.amount AS retail_price,
@@ -587,7 +889,7 @@ internal static class SupplierOffers
     }
 
     private sealed record CatalogMatchRow(Guid Id, string Name, string Sku, string? Barcode);
-    private sealed record ExistingPartnerOffer(Guid ProductId, string? SupplierSku);
+    private sealed record ExistingPartnerOffer(Guid ProductId, string? SupplierSku, decimal StockQuantity);
     private sealed record ParsedImportRow(int RowNumber, string? Code, string? Barcode, string? Name, decimal? Price, decimal? Stock);
 
     private static async Task<IResult> ImportPartnerOffersFile(
@@ -649,6 +951,7 @@ internal static class SupplierOffers
         if (parsedRows.Count > MaxImportRows)
             return Invalid($"Занадто багато рядків у файлі (максимум {MaxImportRows}).");
 
+        var barcodeAttrNames = SearchBarcodeParser.BarcodeAttributeNames;
         var catalog = await db.Database.SqlQuery<CatalogMatchRow>($"""
             SELECT p.id,
                    coalesce(nullif(p.display_name, ''), p.name) AS name,
@@ -656,23 +959,26 @@ internal static class SupplierOffers
                    (SELECT nullif(trim(a.value), '')
                     FROM catalog.product_attributes a
                     WHERE a.product_id = p.id
-                      AND lower(trim(a.name)) IN ('штрихкод', 'штрих-код', 'barcode', 'ean', 'gtin')
+                      AND lower(trim(a.name)) = ANY({barcodeAttrNames})
                     ORDER BY a.sort_order, a.id
                     LIMIT 1) AS barcode
             FROM catalog.products p
             WHERE NOT p.is_archived
+            ORDER BY p.id
             """).ToListAsync(ct);
 
         var existingOffers = await db.Database.SqlQuery<ExistingPartnerOffer>($"""
-            SELECT product_id, supplier_sku FROM accounting.supplier_offers WHERE partner_id = {partner.Id}
+            SELECT product_id, supplier_sku, stock_quantity FROM accounting.supplier_offers WHERE partner_id = {partner.Id} ORDER BY product_id
             """).ToListAsync(ct);
 
         var byProductId = catalog.ToDictionary(c => c.Id);
         var bySupplierSku = new Dictionary<string, CatalogMatchRow>(StringComparer.OrdinalIgnoreCase);
         var existingSet = new HashSet<Guid>();
+        var existingPositiveStockSet = new HashSet<Guid>();
         foreach (var ex in existingOffers)
         {
             existingSet.Add(ex.ProductId);
+            if (ex.StockQuantity > 0) existingPositiveStockSet.Add(ex.ProductId);
             if (!string.IsNullOrWhiteSpace(ex.SupplierSku) && byProductId.TryGetValue(ex.ProductId, out var prod))
                 bySupplierSku.TryAdd(ex.SupplierSku.Trim(), prod);
         }
@@ -736,7 +1042,7 @@ internal static class SupplierOffers
 
         var createdCount = matchedByProduct.Keys.Count(id => !existingSet.Contains(id));
         var updatedCount = matchedByProduct.Count - createdCount;
-        var zeroedCount = zeroMissing ? existingSet.Count(id => !matchedByProduct.ContainsKey(id)) : 0;
+        var zeroedCount = zeroMissing ? existingPositiveStockSet.Count(id => !matchedByProduct.ContainsKey(id)) : 0;
 
         if (!dryRun && (matchedByProduct.Count > 0 || zeroedCount > 0))
         {
@@ -876,7 +1182,7 @@ internal static class SupplierOffers
             JOIN accounting.partners pt ON pt.id = o.partner_id AND pt.merged_into IS NULL
             LEFT JOIN accounting.supplier_shop_settings ss ON ss.partner_id = o.partner_id
             WHERE o.product_id = ANY({uniqueIds})
-            ORDER BY o.product_id, o.is_disabled ASC, (o.stock_quantity > 0) DESC, o.purchase_price ASC, pt.title
+            ORDER BY o.product_id, o.is_disabled ASC, (o.stock_quantity > 0) DESC, o.purchase_price ASC, pt.title, o.partner_id, o.id
             """).ToListAsync(ct);
 
         var grouped = rows

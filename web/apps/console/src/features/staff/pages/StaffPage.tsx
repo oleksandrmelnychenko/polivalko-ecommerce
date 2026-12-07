@@ -37,15 +37,19 @@ export function StaffPage() {
   const { can, isSuperuser } = usePermissions()
   const users = useApiQuery('staff-users', () => getStaffUsers())
   const roles = useApiQuery('staff-roles', () => getRoles())
-  const { filters, filtered, update, reset } = useStaffFilters()
+  const roleList = useMemo(() => roles.data ?? [], [roles.data])
+  const rolesById = useMemo(() => new Map(roleList.map((role) => [role.id, role])), [roleList])
+  const validRoleIds = useMemo(
+    () => (roles.data ? new Set(roles.data.map((role) => role.id)) : undefined),
+    [roles.data],
+  )
+  const { filters, filtered, update, reset } = useStaffFilters(validRoleIds)
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [ownPassword, setOwnPassword] = useState(false)
   const [lockTarget, setLockTarget] = useState<StaffUser | null>(null)
   const [lockFailure, setLockFailure] = useState<Failure | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
 
-  const roleList = useMemo(() => roles.data ?? [], [roles.data])
-  const rolesById = useMemo(() => new Map(roleList.map((role) => [role.id, role])), [roleList])
   const selfEmail = me?.email ?? ''
   const canOpenRoles = can(PermissionKeys.Staff.ManageRoles)
   const setUsers = users.setData

@@ -16,9 +16,13 @@ import {
 } from '@mantine/core'
 import { useDebouncedCallback } from '@mantine/hooks'
 import { formatMoney } from '@polivalko/shared/lib/format'
+import { searchRecords, ukCompare } from '@polivalko/shared/lib/searchEngine'
 import {
   IconAlertTriangle,
   IconArrowBackUp,
+  IconArrowDown,
+  IconArrowsSort,
+  IconArrowUp,
   IconCheck,
   IconFilterOff,
   IconListCheck,
@@ -33,6 +37,7 @@ import type { components } from '@polivalko/shared/api/schema'
 import { withCsrf } from '@/shared/api/csrf'
 import { NETWORK_ERROR, fieldErrors, problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
+import { createSmartOptionsFilter, smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { AppModal, AppModalFooter } from '@/shared/ui/AppModal'
 import { FilterBar } from '@/shared/ui/FilterBar'
 import { ListPage, ListPageBody } from '@/shared/ui/ListPage'
@@ -48,7 +53,7 @@ import {
   type ProductsQuery,
 } from '../api/catalogApi'
 import { getBrands } from '../api/dictionariesApi'
-import { consoleCategoryOptions } from '../lib/categoryTree'
+import { categorySearchMeta, consoleCategoryOptions, descendantIds } from '../lib/categoryTree'
 import {
   computeFormulaPrice,
   computeMarginMetrics,
@@ -67,6 +72,7 @@ import {
 } from '../lib/priceAdjustment'
 import {
   PRICES_PRICE_FILTER_OPTIONS,
+  PRICES_SORT_OPTIONS,
   PRICES_STOCK_OPTIONS,
   countActivePriceFilters,
   hasActivePriceFilters,
@@ -74,6 +80,7 @@ import {
   readPricesFilterState,
   resetPricesFilterParams,
   withCurrentOption,
+  type PricesSortKey,
 } from '../lib/priceFilters'
 import { productHref, productName } from '../lib/productFilters'
 import './prices-page.css'
@@ -186,13 +193,13 @@ function resolveNextOldPrice(row: ProductRow, draft: RowDraft, nextPrice: number
 export function PricesPage() {
   const [params, setParams] = useSearchParams()
   const filterState = useMemo(() => readPricesFilterState(params), [params])
-  const { q, categoryId, brand, stock: stockFilter, price: priceFilter, page: pageNum, pageSize } = filterState
+  const { q, categoryId, brand, stock: stockFilter, price: priceFilter, sort, page: pageNum, pageSize } = filterState
 
   const [searchInput, setSearchInput] = useState(q)
   const [seenQ, setSeenQ] = useState(q)
   if (seenQ !== q) {
     setSeenQ(q)
-    setSearchInput(q)
+    if (q !== searchInput.trim()) setSearchInput(q)
   }
   const [showChangedOnlyRaw, setShowChangedOnly] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
@@ -225,21 +232,37 @@ export function PricesPage() {
     if (brand) next.brand = brand
     if (stockFilter !== 'all') next.stock = stockFilter
     if (priceFilter !== 'all') next.price = priceFilter
+    if (sort) next.sort = sort
     return next
-  }, [brand, categoryId, pageNum, pageSize, priceFilter, q, stockFilter])
+  }, [brand, categoryId, pageNum, pageSize, priceFilter, q, sort, stockFilter])
 
-  const productsQuery = useApiQuery(`catalog-prices:${JSON.stringify(query)}`, () => getProducts(query), {
-    keepPrevious: true,
-  })
+  const productsQuery = useApiQuery(
+    `catalog-prices:${JSON.stringify(query)}`,
+    (signal) => getProducts(query, signal),
+    { keepPrevious: true },
+  )
   const categoriesQuery = useApiQuery('catalog-categories', () => getCategories())
   const brandsQuery = useApiQuery('catalog-brands', () => getBrands())
 
   const categoryOptions = useMemo(() => consoleCategoryOptions(categoriesQuery.data ?? []), [categoriesQuery.data])
+  const categoryFilter = useMemo(
+    () => createSmartOptionsFilter(categorySearchMeta(categoriesQuery.data ?? [])),
+    [categoriesQuery.data],
+  )
+  const categoryNameSet = useMemo(() => {
+    if (!categoryId) return null
+    const ids = descendantIds(categoriesQuery.data ?? [], categoryId)
+    const names = new Set<string>()
+    for (const c of categoriesQuery.data ?? []) {
+      if (ids.has(c.id)) names.add(c.name.trim().toLowerCase())
+    }
+    return names
+  }, [categoriesQuery.data, categoryId])
   const brandOptions = useMemo(
     () =>
       (brandsQuery.data ?? [])
         .slice()
-        .sort((a, b) => a.name.localeCompare(b.name, 'uk'))
+        .sort((a, b) => ukCompare(a.name, b.name))
         .map((item) => ({ value: item.name, label: item.name })),
     [brandsQuery.data],
   )
@@ -273,13 +296,66 @@ export function PricesPage() {
   }, [totalDirtyCount])
 
   const displayedRows = useMemo(() => {
-    if (showChangedOnly) {
-      return allPendingEntries
-        .map((entry) => entry.snapshot)
-        .sort((a, b) => productName(a).localeCompare(productName(b), 'uk'))
+    if (!showChangedOnly) return serverRows
+    let rows = allPendingEntries.map((entry) => entry.snapshot)
+    if (categoryNameSet) {
+      rows = rows.filter((row) => categoryNameSet.has((row.categoryName ?? '').trim().toLowerCase()))
     }
-    return serverRows
-  }, [allPendingEntries, serverRows, showChangedOnly])
+    if (stockFilter !== 'all') {
+      rows = rows.filter((row) => {
+        const avail = row.availableQuantity ?? row.stock
+        if (stockFilter === 'in') return avail > 0
+        if (stockFilter === 'low') return avail > 0 && avail <= 3
+        return avail <= 0
+      })
+    }
+    if (priceFilter !== 'all') {
+      rows = rows.filter((row) => {
+        const current = rowCurrentPrice(row)
+        const old = rowCurrentOldPrice(row)
+        const cost = rowLastPurchasePrice(row)
+        if (priceFilter === 'zero') return current <= 0
+        if (priceFilter === 'sale') return old !== null && old > current
+        return cost !== null && current < cost
+      })
+    }
+    const term = searchInput.trim()
+    if (term) {
+      rows = searchRecords(rows, term, {
+        fields: [
+          { name: 'name', weight: 10, value: (row) => [row.displayName, row.name] },
+          { name: 'sku', weight: 12, isCode: true, value: (row) => row.sku },
+          { name: 'category', weight: 5, value: (row) => row.categoryName },
+        ],
+      }).map((hit) => hit.item)
+    }
+    if (!sort && term) return rows
+    const sorted = [...rows]
+    sorted.sort((a, b) => {
+      switch (sort) {
+        case 'name_desc':
+          return ukCompare(productName(b), productName(a))
+        case 'sku_asc':
+          return ukCompare(a.sku, b.sku)
+        case 'sku_desc':
+          return ukCompare(b.sku, a.sku)
+        case 'price_asc':
+          return rowCurrentPrice(a) - rowCurrentPrice(b) || ukCompare(productName(a), productName(b))
+        case 'price_desc':
+          return rowCurrentPrice(b) - rowCurrentPrice(a) || ukCompare(productName(a), productName(b))
+        case 'stock_asc':
+          return (a.availableQuantity ?? a.stock) - (b.availableQuantity ?? b.stock) || ukCompare(productName(a), productName(b))
+        case 'stock_desc':
+          return (b.availableQuantity ?? b.stock) - (a.availableQuantity ?? a.stock) || ukCompare(productName(a), productName(b))
+        case 'updated_desc':
+          return (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '') || ukCompare(productName(a), productName(b))
+        case 'name_asc':
+        default:
+          return ukCompare(productName(a), productName(b))
+      }
+    })
+    return sorted
+  }, [allPendingEntries, categoryNameSet, priceFilter, searchInput, serverRows, showChangedOnly, sort, stockFilter])
 
   function updateParams(patch: Record<string, string | number | null>) {
     const mergedPatch =
@@ -287,12 +363,12 @@ export function PricesPage() {
         ? { ...patch, q: searchInput.trim() }
         : patch
     setSelected(new Set())
-    setParams((prev) => patchPricesSearchParams(prev, mergedPatch))
+    setParams((prev) => patchPricesSearchParams(prev, mergedPatch), { replace: true })
   }
 
   const commitSearch = useDebouncedCallback((value: string) => {
     setSelected(new Set())
-    setParams((prev) => patchPricesSearchParams(prev, { q: value.trim(), page: 1 }))
+    setParams((prev) => patchPricesSearchParams(prev, { q: value.trim(), page: 1 }), { replace: true })
   }, 350)
 
   function handleSearchChange(value: string) {
@@ -304,7 +380,7 @@ export function PricesPage() {
     commitSearch.cancel()
     setSearchInput('')
     setSelected(new Set())
-    setParams((prev) => patchPricesSearchParams(prev, { q: null, page: 1 }))
+    setParams((prev) => patchPricesSearchParams(prev, { q: null, page: 1 }), { replace: true })
   }
 
   function changeFilter(patch: Record<string, string | number | null>) {
@@ -316,7 +392,28 @@ export function PricesPage() {
     commitSearch.cancel()
     setSearchInput('')
     setSelected(new Set())
-    setParams((prev) => resetPricesFilterParams(prev))
+    setParams((prev) => resetPricesFilterParams(prev), { replace: true })
+  }
+
+  function toggleHeaderSort(ascKey: PricesSortKey, descKey: PricesSortKey, descFirst = false) {
+    const nextSort: PricesSortKey = descFirst
+      ? sort === descKey
+        ? ascKey
+        : sort === ascKey
+          ? ''
+          : descKey
+      : sort === ascKey
+        ? descKey
+        : sort === descKey
+          ? ''
+          : ascKey
+    changeFilter({ sort: nextSort || null, page: 1 })
+  }
+
+  function sortIcon(ascKey: PricesSortKey, descKey: PricesSortKey) {
+    if (sort === ascKey) return <IconArrowUp size={13} stroke={2} aria-hidden="true" />
+    if (sort === descKey) return <IconArrowDown size={13} stroke={2} aria-hidden="true" />
+    return <IconArrowsSort size={13} stroke={1.6} style={{ opacity: 0.45 }} aria-hidden="true" />
   }
 
   const activeFilterCount = countActivePriceFilters(filterState)
@@ -778,15 +875,14 @@ export function PricesPage() {
       />
 
       <FilterBar
-        activeCount={activeFilterCount}
+        activeCount={activeFilterCount + (sort ? 1 : 0)}
         search={
           <TextInput
             className="app-filter-wide"
             label="Пошук"
-            placeholder="Назва або артикул…"
+            placeholder={showChangedOnly ? 'Пошук серед змінених товарів…' : 'Назва, артикул, бренд або штрихкод…'}
             leftSection={<IconSearch size={16} stroke={1.7} />}
             value={searchInput}
-            disabled={showChangedOnly}
             autoComplete="off"
             spellCheck={false}
             onChange={(e) => handleSearchChange(e.currentTarget.value)}
@@ -794,7 +890,7 @@ export function PricesPage() {
               if (e.key === 'Enter') commitSearch.flush()
             }}
             rightSection={
-              searchInput && !showChangedOnly ? (
+              searchInput ? (
                 <CloseButton size="sm" aria-label="Очистити пошук" onClick={clearSearch} />
               ) : null
             }
@@ -802,7 +898,7 @@ export function PricesPage() {
         }
         actions={
           <>
-            {!showChangedOnly && hasFilters ? (
+            {hasFilters ? (
               <Tooltip label="Скинути фільтри">
                 <ActionIcon variant="default" aria-label="Скинути фільтри" onClick={resetFilters}>
                   <IconFilterOff size={17} stroke={1.7} />
@@ -812,7 +908,10 @@ export function PricesPage() {
             {page && !showChangedOnly ? (
               <span className="app-filter-summary">Товарів: {countFormat.format(page.totalItems)}</span>
             ) : showChangedOnly ? (
-              <span className="app-filter-summary">У чернетці: {countFormat.format(totalDirtyCount)}</span>
+              <span className="app-filter-summary">
+                У чернетці: {countFormat.format(displayedRows.length)}
+                {displayedRows.length !== totalDirtyCount ? ` з ${countFormat.format(totalDirtyCount)}` : ''}
+              </span>
             ) : null}
             {!showChangedOnly ? (
               <Paginator
@@ -835,8 +934,8 @@ export function PricesPage() {
           value={categoryId || null}
           searchable
           clearable
+          filter={categoryFilter}
           nothingFoundMessage="Нічого не знайдено"
-          disabled={showChangedOnly}
           onChange={(val) => changeFilter({ categoryId: val, page: 1 })}
         />
         <Select
@@ -846,8 +945,8 @@ export function PricesPage() {
           value={brand || null}
           searchable
           clearable
+          filter={smartOptionsFilter}
           nothingFoundMessage="Нічого не знайдено"
-          disabled={showChangedOnly}
           onChange={(val) => changeFilter({ brand: val, page: 1 })}
         />
         <Select
@@ -855,7 +954,6 @@ export function PricesPage() {
           data={PRICES_STOCK_OPTIONS}
           value={stockFilter}
           allowDeselect={false}
-          disabled={showChangedOnly}
           onChange={(val) => changeFilter({ stock: val ?? 'all', page: 1 })}
         />
         <Select
@@ -863,8 +961,14 @@ export function PricesPage() {
           data={PRICES_PRICE_FILTER_OPTIONS}
           value={priceFilter}
           allowDeselect={false}
-          disabled={showChangedOnly}
           onChange={(val) => changeFilter({ price: val ?? 'all', page: 1 })}
+        />
+        <Select
+          label="Сортування"
+          data={PRICES_SORT_OPTIONS}
+          value={sort}
+          allowDeselect={false}
+          onChange={(val) => changeFilter({ sort: val || null, page: 1 })}
         />
       </FilterBar>
 
@@ -997,10 +1101,37 @@ export function PricesPage() {
                     onChange={toggleAllVisible}
                   />
                 </th>
-                <th>Товар</th>
-                <th className="num">Залишок</th>
+                <th aria-sort={sort === 'name_asc' ? 'ascending' : sort === 'name_desc' ? 'descending' : 'none'}>
+                  <button
+                    type="button"
+                    style={{ background: 'none', border: 0, padding: 0, font: 'inherit', color: 'inherit', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                    onClick={() => toggleHeaderSort('name_asc', 'name_desc')}
+                  >
+                    <span>Товар</span>
+                    {sortIcon('name_asc', 'name_desc')}
+                  </button>
+                </th>
+                <th className="num" aria-sort={sort === 'stock_asc' ? 'ascending' : sort === 'stock_desc' ? 'descending' : 'none'}>
+                  <button
+                    type="button"
+                    style={{ background: 'none', border: 0, padding: 0, font: 'inherit', color: 'inherit', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                    onClick={() => toggleHeaderSort('stock_asc', 'stock_desc', true)}
+                  >
+                    <span>Залишок</span>
+                    {sortIcon('stock_asc', 'stock_desc')}
+                  </button>
+                </th>
                 <th className="num">Закупка / Маржа</th>
-                <th className="num">Поточна ціна</th>
+                <th className="num" aria-sort={sort === 'price_asc' ? 'ascending' : sort === 'price_desc' ? 'descending' : 'none'}>
+                  <button
+                    type="button"
+                    style={{ background: 'none', border: 0, padding: 0, font: 'inherit', color: 'inherit', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                    onClick={() => toggleHeaderSort('price_asc', 'price_desc')}
+                  >
+                    <span>Поточна ціна</span>
+                    {sortIcon('price_asc', 'price_desc')}
+                  </button>
+                </th>
                 <th className="num">Нова ціна, грн</th>
                 <th className="num">Стара (перекреслена), грн</th>
                 <th className="num">Зміна</th>

@@ -4,6 +4,7 @@ import {
   Autocomplete,
   Badge,
   Button,
+  CloseButton,
   Group,
   Menu,
   Modal,
@@ -21,27 +22,33 @@ import {
 import {
   IconArrowDown,
   IconArrowUp,
+  IconArrowsSort,
   IconCalendarRepeat,
   IconCheck,
   IconChevronDown,
   IconChevronRight,
   IconDots,
   IconDownload,
+  IconFilterOff,
   IconPencil,
   IconPlus,
   IconPrinter,
   IconReceipt,
   IconRotateClockwise,
+  IconSearch,
   IconTarget,
   IconTrash,
   IconTrendingUp,
   IconUserDollar,
 } from '@tabler/icons-react'
-import { Fragment, useMemo, useState, type FormEvent } from 'react'
+import { searchRecords, ukCompare } from '@polivalko/shared/lib/searchEngine'
+import { Fragment, useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
 import { problemMessage } from '@/shared/api/problem'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
+import { smartOptionsFilter } from '@/shared/lib/smartSelect'
+import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { DocumentLink } from '@/shared/ui/DocumentLink'
 import { MetricLabel } from '@/shared/ui/MetricCard'
@@ -49,6 +56,14 @@ import { notifyInfo, notifySuccess } from '@/shared/ui/notify'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
 import { TableChip } from '@/shared/ui/TableChip'
+import {
+  applyDateRangeChange,
+  compareDirectional,
+  normalizeDateRange,
+  parseDecimalValue,
+  utcMonthRange,
+  utcQuarterRange,
+} from './lib/accountingSearch'
 import { groupMoneyAccountOptions, type MoneyAccountRow } from './MoneyAccounts'
 import { Grid } from './RegisterTable'
 import { money, remove, save, useRegister, type Ref } from './api'
@@ -134,38 +149,36 @@ function todayKyiv() {
   return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date())
 }
 
-function monthRange(year: number, monthIndex: number) {
-  const from = `${year}-${String(monthIndex + 1).padStart(2, '0')}-01`
-  const lastDay = new Date(year, monthIndex + 1, 0).getDate()
-  const to = `${year}-${String(monthIndex + 1).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`
-  return { from, to }
-}
-
 function currentMonthRange() {
   const [y, m] = todayKyiv().split('-').map(Number)
-  return monthRange(y, m - 1)
+  return utcMonthRange(y, m - 1)
 }
 
 function prevMonthRange() {
   const [y, m] = todayKyiv().split('-').map(Number)
-  return m === 1 ? monthRange(y - 1, 11) : monthRange(y, m - 2)
+  return m === 1 ? utcMonthRange(y - 1, 11) : utcMonthRange(y, m - 2)
 }
 
 function currentQuarterRange() {
   const [y, m] = todayKyiv().split('-').map(Number)
-  const qStart = Math.floor((m - 1) / 3) * 3
-  const qEnd = qStart + 2
-  const lastDay = new Date(y, qEnd + 1, 0).getDate()
-  return {
-    from: `${y}-${String(qStart + 1).padStart(2, '0')}-01`,
-    to: `${y}-${String(qEnd + 1).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`,
-  }
+  return utcQuarterRange(y, m)
 }
 
 function currentYearRange() {
   const [y] = todayKyiv().split('-').map(Number)
   return { from: `${y}-01-01`, to: `${y}-12-31` }
 }
+
+const expenseRowSortOptions = [
+  { value: 'default', label: 'Порядок конструктора' },
+  { value: 'actual_desc', label: 'Факт: більші спочатку' },
+  { value: 'actual_asc', label: 'Факт: менші спочатку' },
+  { value: 'plan_desc', label: 'План: більші спочатку' },
+  { value: 'title_asc', label: 'Назва (А → Я)' },
+  { value: 'title_desc', label: 'Назва (Я → А)' },
+  { value: 'count_desc', label: 'Операцій: більше → менше' },
+]
+const validExpenseRowSorts = new Set(expenseRowSortOptions.map((o) => o.value))
 
 function formatDayUk(iso: string) {
   const [y, m, d] = iso.split('-')
@@ -216,10 +229,13 @@ export function ExpensesPage() {
   const [params, setParams] = useSearchParams()
   const mode = params.get('tab') === 'builder' ? 'builder' : 'report'
   const defRange = useMemo(() => currentMonthRange(), [])
-  const from = params.get('from') || defRange.from
-  const to = params.get('to') || defRange.to
+  const normalizedRange = normalizeDateRange(params.get('from') || defRange.from, params.get('to') || defRange.to)
+  const from = normalizedRange.from || defRange.from
+  const to = normalizedRange.to || defRange.to
   const org = params.get('org') || ''
   const sourceFilter = params.get('sourceFilter') || ''
+  const rawSort = params.get('sort') || ''
+  const sortValue = validExpenseRowSorts.has(rawSort) ? rawSort : 'default'
 
   const [showZero, setShowZero] = useState(false)
   const [showArchivedCats, setShowArchivedCats] = useState(false)
@@ -256,6 +272,7 @@ export function ExpensesPage() {
   const refsQuery = useRegister<{ organizations: Ref[] }>('references')
 
   const accounts = useMemo(() => (accountsQuery.data ?? []).filter((a) => !a.isArchived), [accountsQuery.data])
+  const orgAccounts = useMemo(() => (org ? accounts.filter((a) => a.orgId === org) : accounts), [accounts, org])
   const spendAccounts = useMemo(() => (canSpendFromAccount ? accounts : []), [canSpendFromAccount, accounts])
   const categories = useMemo(() => categoriesQuery.data ?? [], [categoriesQuery.data])
   const activeCategories = useMemo(() => categories.filter((c) => !c.isArchived), [categories])
@@ -267,13 +284,47 @@ export function ExpensesPage() {
     return Array.from(set)
   }, [categories])
 
-  function updateParams(patch: Record<string, string | null>) {
-    const next = new URLSearchParams(params)
-    for (const [key, value] of Object.entries(patch)) {
-      if (value) next.set(key, value)
-      else next.delete(key)
+  const updateParams = useCallback(
+    (patch: Record<string, string | null>) => {
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev)
+          for (const [key, value] of Object.entries(patch)) {
+            if (value) next.set(key, value)
+            else next.delete(key)
+          }
+          return next
+        },
+        { replace: true },
+      )
+    },
+    [setParams],
+  )
+
+  const commitSearch = useCallback(
+    (nextQuery: string) => {
+      updateParams({ q: nextQuery.trim() || null })
+    },
+    [updateParams],
+  )
+  const searchInput = useDebouncedSearch(params.get('q') ?? '', commitSearch, 300)
+  const activeQuery = searchInput.text.trim()
+
+  // Clear stale account sourceFilter if switching org leaves an account from a different org
+  useEffect(() => {
+    if (!org || !sourceFilter || sourceFilter === DIRECT_CASH || accountsQuery.status !== 'ready') return
+    if (!accounts.some((a) => a.id === sourceFilter && a.orgId === org)) {
+      updateParams({ sourceFilter: null })
     }
-    setParams(next, { replace: true })
+  }, [accounts, accountsQuery.status, org, sourceFilter, updateParams])
+
+  function changeDate(field: 'from' | 'to', value: string) {
+    searchInput.flush()
+    const nextRange = applyDateRangeChange(from, to, field, value)
+    updateParams({
+      from: nextRange.from || null,
+      to: nextRange.to || null,
+    })
   }
 
   function reloadAll() {
@@ -337,13 +388,58 @@ export function ExpensesPage() {
   const hasAnyExpenses = Number(report?.grandTotal ?? 0) > 0
   const effectiveShowZero = showZero || !hasAnyExpenses
 
+  const filterAndSortExpenseRows = useCallback(
+    (rows: ExpenseReportRow[], includePlanInNonZero: boolean) => {
+      const base = activeQuery
+        ? rows
+        : rows.filter((r) => effectiveShowZero || Number(r.actual) > 0 || (includePlanInNonZero && Number(r.monthlyPlan) > 0))
+      const matched = activeQuery
+        ? searchRecords(base, activeQuery, {
+            fields: [
+              { name: 'title', weight: 10, value: (r) => r.title },
+              { name: 'txReference', weight: 8, value: (r) => r.transactions.map((t) => t.reference) },
+              { name: 'groupName', weight: 7, value: (r) => r.groupName },
+              { name: 'txNote', weight: 6, value: (r) => r.transactions.map((t) => t.note) },
+              { name: 'txAccount', weight: 6, value: (r) => r.transactions.map((t) => t.accountTitle) },
+              { name: 'defaultAccount', weight: 5, value: (r) => r.defaultAccountTitle },
+              { name: 'txCategory', weight: 5, value: (r) => r.transactions.map((t) => t.categoryText) },
+            ],
+            tieBreaker: (a, b) => ukCompare(a.title, b.title),
+          }).map((m) => m.item)
+        : base
+      if (sortValue === 'default' || matched.length <= 1) return matched
+      return [...matched].sort((a, b) => {
+        switch (sortValue) {
+          case 'actual_desc':
+            return compareDirectional(parseDecimalValue(a.actual), parseDecimalValue(b.actual), 'desc') || ukCompare(a.title, b.title)
+          case 'actual_asc':
+            return compareDirectional(parseDecimalValue(a.actual), parseDecimalValue(b.actual), 'asc') || ukCompare(a.title, b.title)
+          case 'plan_desc':
+            return compareDirectional(parseDecimalValue(a.monthlyPlan), parseDecimalValue(b.monthlyPlan), 'desc') || ukCompare(a.title, b.title)
+          case 'title_asc':
+            return compareDirectional(a.title, b.title, 'asc')
+          case 'title_desc':
+            return compareDirectional(a.title, b.title, 'desc')
+          case 'count_desc':
+            return compareDirectional(a.transactionCount, b.transactionCount, 'desc') || ukCompare(a.title, b.title)
+          default:
+            return 0
+        }
+      })
+    },
+    [activeQuery, effectiveShowZero, sortValue],
+  )
+
   const visibleOperating = useMemo(
-    () => operatingRows.filter((r) => effectiveShowZero || Number(r.actual) > 0 || Number(r.monthlyPlan) > 0),
-    [operatingRows, effectiveShowZero],
+    () => filterAndSortExpenseRows(operatingRows, true),
+    [filterAndSortExpenseRows, operatingRows],
   )
   const visibleOwnerDraw = useMemo(
-    () => ownerDrawRows.filter((r) => effectiveShowZero || Number(r.actual) > 0),
-    [ownerDrawRows, effectiveShowZero],
+    () => filterAndSortExpenseRows(ownerDrawRows, false),
+    [filterAndSortExpenseRows, ownerDrawRows],
+  )
+  const hasReportFilters = Boolean(
+    activeQuery || params.get('q') || org || sourceFilter || sortValue !== 'default' || from !== defRange.from || to !== defRange.to,
   )
 
   const recurringRows = useMemo(() => operatingRows.filter((r) => r.isRecurring && !r.isArchived), [operatingRows])
@@ -461,11 +557,29 @@ export function ExpensesPage() {
             <div className="exp-period-filters">
               <TextInput
                 size="xs"
+                label="Пошук"
+                placeholder="Стаття, група, підстава, коментар, рахунок…"
+                leftSection={<IconSearch size={14} />}
+                rightSection={
+                  searchInput.text ? (
+                    <CloseButton size="xs" aria-label="Очистити пошук" onClick={searchInput.clear} />
+                  ) : undefined
+                }
+                style={{ minWidth: 230, flex: '1 1 230px' }}
+                maxLength={160}
+                value={searchInput.text}
+                onChange={(e) => searchInput.changeText(e.currentTarget.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') searchInput.flush()
+                }}
+              />
+              <TextInput
+                size="xs"
                 type="date"
                 label="З дати"
                 value={from}
                 max={to}
-                onChange={(e) => updateParams({ from: e.currentTarget.value || null })}
+                onChange={(e) => changeDate('from', e.currentTarget.value)}
               />
               <TextInput
                 size="xs"
@@ -473,7 +587,7 @@ export function ExpensesPage() {
                 label="До дати"
                 value={to}
                 min={from}
-                onChange={(e) => updateParams({ to: e.currentTarget.value || null })}
+                onChange={(e) => changeDate('to', e.currentTarget.value)}
               />
               {organizations.length > 1 && (
                 <Select
@@ -482,10 +596,22 @@ export function ExpensesPage() {
                   placeholder="Усі ФОПи"
                   clearable
                   searchable
+                  filter={smartOptionsFilter}
                   w={200}
                   value={org || null}
                   data={organizations.map((o) => ({ value: o.id, label: o.title }))}
-                  onChange={(v) => updateParams({ org: v })}
+                  onChange={(v) => {
+                    searchInput.flush()
+                    const keepSource =
+                      !sourceFilter ||
+                      sourceFilter === DIRECT_CASH ||
+                      !v ||
+                      accounts.some((a) => a.id === sourceFilter && a.orgId === v)
+                    updateParams({
+                      org: v,
+                      ...(keepSource ? {} : { sourceFilter: null }),
+                    })
+                  }}
                 />
               )}
               <Select
@@ -494,13 +620,43 @@ export function ExpensesPage() {
                 placeholder="Усі (каси, рахунки й необоротні)"
                 clearable
                 searchable
+                filter={smartOptionsFilter}
                 w={240}
                 value={sourceFilter || null}
-                data={groupMoneyAccountOptions(accounts, {
+                data={groupMoneyAccountOptions(orgAccounts, {
                   directCash: { value: DIRECT_CASH, label: DIRECT_CASH_LABEL },
                 })}
-                onChange={(v) => updateParams({ sourceFilter: v })}
+                onChange={(v) => {
+                  searchInput.flush()
+                  updateParams({ sourceFilter: v })
+                }}
               />
+              <Select
+                size="xs"
+                label="Сортування"
+                w={210}
+                leftSection={<IconArrowsSort size={14} />}
+                allowDeselect={false}
+                value={sortValue}
+                data={expenseRowSortOptions}
+                onChange={(v) => {
+                  searchInput.flush()
+                  updateParams({ sort: !v || v === 'default' ? null : v })
+                }}
+              />
+              {hasReportFilters && (
+                <Button
+                  size="xs"
+                  variant="subtle"
+                  leftSection={<IconFilterOff size={14} />}
+                  onClick={() => {
+                    searchInput.clear()
+                    updateParams({ q: null, from: null, to: null, org: null, sourceFilter: null, sort: null })
+                  }}
+                >
+                  Скинути
+                </Button>
+              )}
             </div>
           </section>
 
@@ -746,6 +902,8 @@ export function ExpensesPage() {
                                             <Select
                                               size="xs"
                                               w={190}
+                                              searchable
+                                              filter={smartOptionsFilter}
                                               placeholder="Змінити статтю"
                                               disabled={assigningTxId === tx.id}
                                               value={row.categoryId}
@@ -1137,6 +1295,7 @@ function QuickExpenseStrip({
             label="Швидка витрата · Стаття"
             placeholder="Оберіть статтю"
             searchable
+            filter={smartOptionsFilter}
             required
             value={categoryId}
             onChange={(val) => {
@@ -1165,6 +1324,7 @@ function QuickExpenseStrip({
             label="Джерело оплати"
             placeholder="Оберіть джерело"
             searchable
+            filter={smartOptionsFilter}
             required
             allowDeselect={false}
             value={effectiveSource}
@@ -1493,6 +1653,7 @@ function CategoryEditorModal({
             placeholder="Обирати щоразу вручну"
             clearable
             searchable
+            filter={smartOptionsFilter}
             value={defaultAccountId}
             onChange={setDefaultAccountId}
             data={groupMoneyAccountOptions(accounts, { showOrg: true })}
@@ -1653,6 +1814,7 @@ function ExpenseEntryModal({
                 placeholder="Оберіть статтю"
                 required
                 searchable
+                filter={smartOptionsFilter}
                 value={categoryId}
                 onChange={(val) => {
                   setCategoryId(val)
@@ -1685,6 +1847,7 @@ function ExpenseEntryModal({
               label="Джерело оплати (каса, рахунок або необоротні)"
               required
               searchable
+              filter={smartOptionsFilter}
               allowDeselect={false}
               value={accountId ?? DIRECT_CASH}
               onChange={setAccountId}

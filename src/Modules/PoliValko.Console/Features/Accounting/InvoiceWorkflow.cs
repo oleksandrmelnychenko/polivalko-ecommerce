@@ -1,8 +1,10 @@
+using System.Data;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using PoliValko.Catalog.Contracts;
@@ -11,6 +13,7 @@ using PoliValko.Infrastructure.Outbox;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Security;
 using PoliValko.Infrastructure.Security.Permissions;
+using PoliValko.Infrastructure.Text.Search;
 
 namespace PoliValko.Console.Features.Accounting;
 
@@ -32,6 +35,21 @@ public sealed record WarehouseBalance(Guid OrgId, Guid StoreId, string Organizat
     decimal? ShopQuantity, decimal? Reserved, Guid? SourceOrgId, Guid? SourceStoreId, string? SourceOrganization, string? SourceStore, bool Visible,
     string? ImageUrl = null, Guid? SupplierId = null, string? Supplier = null);
 public sealed record WarehouseSupplierOption(Guid? Id, string Title, int ProductCount);
+public sealed record WarehouseQuery(
+    [FromQuery(Name = "q")] string? Q = null,
+    [FromQuery(Name = "store")] Guid? Store = null,
+    [FromQuery(Name = "supplier")] string? Supplier = null,
+    [FromQuery(Name = "stock")] string? Stock = null,
+    [FromQuery(Name = "sort")] string? Sort = null,
+    [FromQuery(Name = "groupBy")] string? GroupBy = null,
+    [FromQuery(Name = "page")] int? Page = null,
+    [FromQuery(Name = "pageSize")] int? PageSize = null,
+    [FromQuery(Name = "orgId")] Guid? OrgId = null,
+    [FromQuery(Name = "categoryId")] Guid? CategoryId = null,
+    [FromQuery(Name = "brand")] string? Brand = null,
+    [FromQuery(Name = "visible")] bool? Visible = null,
+    [FromQuery(Name = "shopLinked")] bool? ShopLinked = null,
+    [FromQuery(Name = "includeArchived")] bool? IncludeArchived = null);
 public sealed record StockOpening(Guid Id, Guid OrgId, Guid StoreId, Guid ProductId, decimal Quantity, DateOnly Day, string Reference);
 public sealed record PartnerPosition(string Organization, string Currency, string Receivable, string Payable);
 internal sealed record NativeInvoice(Guid Id, string Status, string Kind, DateOnly Day, decimal Total, Guid OrgId, Guid StoreId);
@@ -92,165 +110,478 @@ internal static class InvoiceWorkflow
             WHERE d.partner_id={id} ORDER BY org.title,d.currency,org.id
             """).ToListAsync(ct);
 
+    private sealed record WarehouseScoredRow(
+        Guid OrgId, Guid StoreId, string Organization, string Store, Guid ProductId, string Product, string Sku,
+        decimal Quantity, decimal Opening, decimal? ShopQuantity, decimal? Reserved, Guid? SourceOrgId, Guid? SourceStoreId,
+        string? SourceOrganization, string? SourceStore, bool Visible, string? ImageUrl, Guid? SupplierId, string? Supplier,
+        int SearchRank, float FuzzyScore)
+    {
+        public WarehouseBalance ToDto() => new(OrgId, StoreId, Organization, Store, ProductId, Product, Sku, Quantity, Opening,
+            ShopQuantity, Reserved, SourceOrgId, SourceStoreId, SourceOrganization, SourceStore, Visible, ImageUrl, SupplierId, Supplier);
+    }
+
+    private static IQueryable<WarehouseScoredRow> BuildWarehouseQuery(
+        PoliValkoDbContext db,
+        AccountingSearchInput search,
+        Guid? store,
+        Guid? orgId,
+        Guid? categoryId,
+        string? brand,
+        bool? visible,
+        bool? shopLinked,
+        string? stock,
+        bool includeArchived,
+        bool filterNoSupplier,
+        Guid? supplierGuid)
+    {
+        if (!search.HasQuery)
+        {
+            return db.Database.SqlQuery<WarehouseScoredRow>($"""
+                WITH RECURSIVE cat_descendants AS (
+                    SELECT c.id, 0 AS depth
+                    FROM catalog.categories c
+                    WHERE {categoryId}::uuid IS NOT NULL AND c.id = {categoryId}::uuid
+                    UNION ALL
+                    SELECT child.id, d.depth + 1
+                    FROM catalog.categories child
+                    JOIN cat_descendants d ON child.parent_id = d.id
+                    WHERE d.depth < 16
+                ),
+                latest_in AS (
+                    SELECT DISTINCT ON (dl.catalog_id)
+                        dl.catalog_id AS product_id,
+                        coalesce(pt_main.id, pt.id) AS supplier_id,
+                        coalesce(pt_main.title, pt.title) AS supplier
+                    FROM accounting.documents d
+                    JOIN accounting.document_lines dl ON dl.document_id = d.id
+                    LEFT JOIN accounting.partners pt ON pt.id = d.native_partner_id
+                        OR (d.native_partner_id IS NULL AND pt.source_account = d.source_account AND lower(pt.source_id) = lower(d.partner_ref))
+                    LEFT JOIN accounting.partner_merges pm ON pm.duplicate_id = pt.id
+                    LEFT JOIN accounting.partners pt_main ON pt_main.id = pm.main_id
+                    WHERE d.entity_type = 'invoice'
+                      AND d.kind = 'in'
+                      AND coalesce(d.status, '') NOT IN ('cancelled', 'deleted')
+                      AND dl.catalog_id IS NOT NULL
+                      AND coalesce(pt_main.id, pt.id) IS NOT NULL
+                      AND coalesce(pt_main.title, pt.title) IS NOT NULL
+                    ORDER BY dl.catalog_id, d.day DESC NULLS LAST, d.id DESC
+                ),
+                offer_sup AS (
+                    SELECT DISTINCT ON (o.product_id)
+                        o.product_id,
+                        coalesce(pt_main.id, pt.id) AS supplier_id,
+                        coalesce(pt_main.title, pt.title) AS supplier
+                    FROM accounting.supplier_offers o
+                    JOIN accounting.partners pt ON pt.id = o.partner_id
+                    LEFT JOIN accounting.partner_merges pm ON pm.duplicate_id = pt.id
+                    LEFT JOIN accounting.partners pt_main ON pt_main.id = pm.main_id
+                    WHERE NOT o.is_disabled
+                    ORDER BY o.product_id, (o.stock_quantity > 0) DESC, o.purchase_price ASC, o.id
+                )
+                SELECT w.org_id, w.store_id, org.title AS organization, s.title AS store,
+                    p.id AS product_id, coalesce(nullif(p.display_name, ''), p.name) AS product, p.sku, w.quantity,
+                    coalesce(op.quantity, 0) AS opening, c.quantity AS shop_quantity, c.reserved_quantity AS reserved,
+                    c.warehouse_org_id AS source_org_id, c.warehouse_store_id AS source_store_id,
+                    so.title AS source_organization, ss.title AS source_store, p.is_visible AS visible,
+                    (SELECT img.url FROM catalog.product_images img WHERE img.product_id = p.id ORDER BY img.sort_order, img.id LIMIT 1) AS image_url,
+                    coalesce(li.supplier_id, os.supplier_id) AS supplier_id,
+                    coalesce(li.supplier, os.supplier) AS supplier,
+                    0::int AS search_rank,
+                    0::real AS fuzzy_score
+                FROM accounting.warehouse_stock w
+                JOIN catalog.products p ON p.id = w.product_id
+                JOIN accounting.references org ON org.id = w.org_id
+                JOIN accounting.references s ON s.id = w.store_id
+                LEFT JOIN accounting.stock_openings op ON op.org_id = w.org_id AND op.store_id = w.store_id AND op.product_id = w.product_id
+                LEFT JOIN catalog.product_stock c ON c.product_id = w.product_id
+                LEFT JOIN accounting.references so ON so.id = c.warehouse_org_id
+                LEFT JOIN accounting.references ss ON ss.id = c.warehouse_store_id
+                LEFT JOIN latest_in li ON li.product_id = w.product_id
+                LEFT JOIN offer_sup os ON os.product_id = w.product_id
+                WHERE ({includeArchived} OR NOT p.is_archived)
+                  AND ({store}::uuid IS NULL OR w.store_id = {store}::uuid)
+                  AND ({orgId}::uuid IS NULL OR w.org_id = {orgId}::uuid)
+                  AND ({categoryId}::uuid IS NULL OR p.category_id IN (SELECT id FROM cat_descendants))
+                  AND ({brand}::text IS NULL OR lower(trim(coalesce(p.brand, ''))) = lower({brand}::text))
+                  AND ({visible}::boolean IS NULL OR p.is_visible = {visible}::boolean)
+                  AND ({shopLinked}::boolean IS NULL OR coalesce(c.warehouse_org_id = w.org_id AND c.warehouse_store_id = w.store_id, false) = {shopLinked}::boolean)
+                  AND ({stock}::text IS NULL OR ({stock}::text = 'in_stock' AND w.quantity > 0) OR ({stock}::text = 'zero' AND w.quantity <= 0))
+                  AND (NOT {filterNoSupplier} OR coalesce(li.supplier_id, os.supplier_id) IS NULL)
+                  AND ({supplierGuid}::uuid IS NULL OR coalesce(li.supplier_id, os.supplier_id) = {supplierGuid}::uuid)
+                """);
+        }
+
+        var lower = search.Lower;
+        var layoutAlt = search.LayoutAlt;
+        var compactCode = search.CompactCode;
+        var altCompactCode = search.AltCompactCode;
+        var homoglyphCompact = search.HomoglyphCompactCode;
+        var barcodeCandidates = search.BarcodeCandidates;
+        var barcodeAttrNames = SearchBarcodeParser.BarcodeAttributeNames;
+        var codeAttrNames = SearchBarcodeParser.CodeAttributeNames;
+        var barcodeAndCodeAttrNames = AccountingSearch.BarcodeAndCodeAttributeNames;
+        var normFrom = SqlSearch.NormalizeFrom;
+        var normTo = SqlSearch.NormalizeTo;
+        var homoglyphFrom = SqlSearch.HomoglyphFrom;
+        var homoglyphTo = SqlSearch.HomoglyphTo;
+        var tokens = search.Tokens;
+        var rawTokens = search.RawTokens;
+        var altTokens = search.AltTokens;
+        var homoglyphTokens = search.HomoglyphTokens;
+        var translitTokens = search.TranslitTokens;
+        var hasTokens = search.HasTokens;
+        var hasRawTokens = search.HasRawTokens;
+        var hasAltTokens = search.HasAltTokens;
+        var hasHomoglyphTokens = search.HasHomoglyphTokens;
+        var hasTranslitTokens = search.HasTranslitTokens;
+        var hasFallbackLiteral = search.HasFallbackLiteral;
+        var allowFuzzy = search.AllowFuzzy;
+        var fuzzyTerm = search.FuzzyTerm;
+        var altFuzzyTerm = search.AltFuzzyTerm;
+        var fuzzyThreshold = search.FuzzyThreshold;
+
+        return db.Database.SqlQuery<WarehouseScoredRow>($"""
+            WITH RECURSIVE cat_descendants AS (
+                SELECT c.id, 0 AS depth
+                FROM catalog.categories c
+                WHERE {categoryId}::uuid IS NOT NULL AND c.id = {categoryId}::uuid
+                UNION ALL
+                SELECT child.id, d.depth + 1
+                FROM catalog.categories child
+                JOIN cat_descendants d ON child.parent_id = d.id
+                WHERE d.depth < 16
+            ),
+            cat_path AS (
+                SELECT c.id, c.name::text AS path_text, 0 AS depth
+                FROM catalog.categories c
+                WHERE c.parent_id IS NULL
+                UNION ALL
+                SELECT c.id, cp.path_text || ' ' || c.name, cp.depth + 1
+                FROM catalog.categories c
+                JOIN cat_path cp ON cp.id = c.parent_id
+                WHERE cp.depth < 16
+            ),
+            latest_in AS (
+                SELECT DISTINCT ON (dl.catalog_id)
+                    dl.catalog_id AS product_id,
+                    coalesce(pt_main.id, pt.id) AS supplier_id,
+                    coalesce(pt_main.title, pt.title) AS supplier
+                FROM accounting.documents d
+                JOIN accounting.document_lines dl ON dl.document_id = d.id
+                LEFT JOIN accounting.partners pt ON pt.id = d.native_partner_id
+                    OR (d.native_partner_id IS NULL AND pt.source_account = d.source_account AND lower(pt.source_id) = lower(d.partner_ref))
+                LEFT JOIN accounting.partner_merges pm ON pm.duplicate_id = pt.id
+                LEFT JOIN accounting.partners pt_main ON pt_main.id = pm.main_id
+                WHERE d.entity_type = 'invoice'
+                  AND d.kind = 'in'
+                  AND coalesce(d.status, '') NOT IN ('cancelled', 'deleted')
+                  AND dl.catalog_id IS NOT NULL
+                  AND coalesce(pt_main.id, pt.id) IS NOT NULL
+                  AND coalesce(pt_main.title, pt.title) IS NOT NULL
+                ORDER BY dl.catalog_id, d.day DESC NULLS LAST, d.id DESC
+            ),
+            offer_sup AS (
+                SELECT DISTINCT ON (o.product_id)
+                    o.product_id,
+                    coalesce(pt_main.id, pt.id) AS supplier_id,
+                    coalesce(pt_main.title, pt.title) AS supplier
+                FROM accounting.supplier_offers o
+                JOIN accounting.partners pt ON pt.id = o.partner_id
+                LEFT JOIN accounting.partner_merges pm ON pm.duplicate_id = pt.id
+                LEFT JOIN accounting.partners pt_main ON pt_main.id = pm.main_id
+                WHERE NOT o.is_disabled
+                ORDER BY o.product_id, (o.stock_quantity > 0) DESC, o.purchase_price ASC, o.id
+            ),
+            prepared AS (
+                SELECT w.org_id, w.store_id, org.title AS organization, s.title AS store,
+                    p.id AS product_id, coalesce(nullif(p.display_name, ''), p.name) AS product, p.sku, w.quantity,
+                    coalesce(op.quantity, 0) AS opening, c.quantity AS shop_quantity, c.reserved_quantity AS reserved,
+                    c.warehouse_org_id AS source_org_id, c.warehouse_store_id AS source_store_id,
+                    so.title AS source_organization, ss.title AS source_store, p.is_visible AS visible,
+                    (SELECT img.url FROM catalog.product_images img WHERE img.product_id = p.id ORDER BY img.sort_order, img.id LIMIT 1) AS image_url,
+                    coalesce(li.supplier_id, os.supplier_id) AS supplier_id,
+                    coalesce(li.supplier, os.supplier) AS supplier,
+                    translate(lower(coalesce(nullif(p.display_name, ''), p.name)), {normFrom}, {normTo}) AS name_norm,
+                    lower(trim(p.sku)) AS sku_lower,
+                    regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g') AS sku_compact,
+                    EXISTS (
+                        SELECT 1 FROM catalog.product_attributes a
+                        WHERE a.product_id = p.id
+                          AND lower(trim(a.name)) = ANY({barcodeAttrNames})
+                          AND (
+                              replace(lower(trim(a.value)), ' ', '') = ANY({barcodeCandidates})
+                              OR (length(replace(trim(a.value), ' ', '')) = 15
+                                  AND left(replace(lower(trim(a.value)), ' ', ''), 13) = ANY({barcodeCandidates}))
+                              OR (length(replace(trim(a.value), ' ', '')) = 15
+                                  AND length(trim(p.sku)) BETWEEN 3 AND 6
+                                  AND left(replace(lower(trim(a.value)), ' ', ''), length(trim(p.sku))) = lower(trim(p.sku))
+                                  AND EXISTS (
+                                      SELECT 1 FROM unnest({barcodeCandidates}) AS bc
+                                      WHERE length(bc) >= 12
+                                        AND substr(replace(lower(trim(a.value)), ' ', ''), length(trim(p.sku)) + 1) = left(bc, 15 - length(trim(p.sku)))
+                                  ))
+                          )
+                    ) AS exact_barcode,
+                    (
+                        lower(trim(p.sku)) = {lower}
+                        OR lower(trim(p.sku)) = ANY({barcodeCandidates})
+                        OR lower(trim(p.navkolo_id)) = {lower}
+                        OR lower(trim(p.navkolo_id)) = 'dntrade-code:' || {lower}
+                        OR lower(p.slug) = {lower}
+                        OR ({compactCode} <> '' AND regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g') = {compactCode})
+                        OR ({altCompactCode} <> '' AND regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g') = {altCompactCode})
+                        OR ({homoglyphCompact} <> '' AND translate(regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g'), {homoglyphFrom}, {homoglyphTo}) = {homoglyphCompact})
+                        OR EXISTS (
+                            SELECT 1 FROM catalog.product_attributes a
+                            WHERE a.product_id = p.id
+                              AND lower(trim(a.name)) = ANY({codeAttrNames})
+                              AND (
+                                  replace(lower(trim(a.value)), ' ', '') = ANY({barcodeCandidates})
+                                  OR ({compactCode} <> '' AND regexp_replace(lower(a.value), '[^a-zа-яіїєґ0-9]+', '', 'g') = {compactCode})
+                                  OR ({altCompactCode} <> '' AND regexp_replace(lower(a.value), '[^a-zа-яіїєґ0-9]+', '', 'g') = {altCompactCode})
+                                  OR ({homoglyphCompact} <> '' AND translate(regexp_replace(lower(a.value), '[^a-zа-яіїєґ0-9]+', '', 'g'), {homoglyphFrom}, {homoglyphTo}) = {homoglyphCompact})
+                              )
+                        )
+                        OR EXISTS (
+                            SELECT 1 FROM accounting.supplier_offers sup_off
+                            WHERE sup_off.product_id = p.id
+                              AND nullif(trim(sup_off.supplier_sku), '') IS NOT NULL
+                              AND (
+                                  replace(lower(trim(sup_off.supplier_sku)), ' ', '') = ANY({barcodeCandidates})
+                                  OR ({compactCode} <> '' AND regexp_replace(lower(sup_off.supplier_sku), '[^a-zа-яіїєґ0-9]+', '', 'g') = {compactCode})
+                                  OR ({altCompactCode} <> '' AND regexp_replace(lower(sup_off.supplier_sku), '[^a-zа-яіїєґ0-9]+', '', 'g') = {altCompactCode})
+                                  OR ({homoglyphCompact} <> '' AND translate(regexp_replace(lower(sup_off.supplier_sku), '[^a-zа-яіїєґ0-9]+', '', 'g'), {homoglyphFrom}, {homoglyphTo}) = {homoglyphCompact})
+                              )
+                        )
+                    ) AS exact_code,
+                    translate(lower(concat_ws(' ',
+                        p.name,
+                        coalesce(p.display_name, ''),
+                        p.sku,
+                        coalesce(p.brand, ''),
+                        coalesce(cp.path_text, cat.name, ''),
+                        coalesce(li.supplier, os.supplier, '')
+                    )), {normFrom}, {normTo}) AS primary_text,
+                    translate(lower(concat_ws(' ',
+                        p.name,
+                        coalesce(p.display_name, ''),
+                        p.sku,
+                        coalesce(p.brand, ''),
+                        p.navkolo_id,
+                        p.slug,
+                        coalesce(p.variant_group, ''),
+                        coalesce(p.variant_label, ''),
+                        coalesce(cp.path_text, cat.name, ''),
+                        coalesce(li.supplier, os.supplier, ''),
+                        org.title,
+                        s.title,
+                        coalesce((SELECT string_agg(a.name || ' ' || a.value, ' ') FROM catalog.product_attributes a WHERE a.product_id = p.id), ''),
+                        coalesce((SELECT string_agg(l.name, ' ') FROM catalog.product_label_links pl JOIN catalog.product_labels l ON l.id = pl.label_id WHERE pl.product_id = p.id), ''),
+                        coalesce((SELECT string_agg(coalesce(sup_off.supplier_sku, '') || ' ' || coalesce(sup_off.supplier_name, ''), ' ') FROM accounting.supplier_offers sup_off WHERE sup_off.product_id = p.id), '')
+                    )), {normFrom}, {normTo}) AS full_text
+                FROM accounting.warehouse_stock w
+                JOIN catalog.products p ON p.id = w.product_id
+                LEFT JOIN catalog.categories cat ON cat.id = p.category_id
+                LEFT JOIN cat_path cp ON cp.id = p.category_id
+                JOIN accounting.references org ON org.id = w.org_id
+                JOIN accounting.references s ON s.id = w.store_id
+                LEFT JOIN accounting.stock_openings op ON op.org_id = w.org_id AND op.store_id = w.store_id AND op.product_id = w.product_id
+                LEFT JOIN catalog.product_stock c ON c.product_id = w.product_id
+                LEFT JOIN accounting.references so ON so.id = c.warehouse_org_id
+                LEFT JOIN accounting.references ss ON ss.id = c.warehouse_store_id
+                LEFT JOIN latest_in li ON li.product_id = w.product_id
+                LEFT JOIN offer_sup os ON os.product_id = w.product_id
+                WHERE ({includeArchived} OR NOT p.is_archived)
+                  AND ({store}::uuid IS NULL OR w.store_id = {store}::uuid)
+                  AND ({orgId}::uuid IS NULL OR w.org_id = {orgId}::uuid)
+                  AND ({categoryId}::uuid IS NULL OR p.category_id IN (SELECT id FROM cat_descendants))
+                  AND ({brand}::text IS NULL OR lower(trim(coalesce(p.brand, ''))) = lower({brand}::text))
+                  AND ({visible}::boolean IS NULL OR p.is_visible = {visible}::boolean)
+                  AND ({shopLinked}::boolean IS NULL OR coalesce(c.warehouse_org_id = w.org_id AND c.warehouse_store_id = w.store_id, false) = {shopLinked}::boolean)
+                  AND ({stock}::text IS NULL OR ({stock}::text = 'in_stock' AND w.quantity > 0) OR ({stock}::text = 'zero' AND w.quantity <= 0))
+                  AND (NOT {filterNoSupplier} OR coalesce(li.supplier_id, os.supplier_id) IS NULL)
+                  AND ({supplierGuid}::uuid IS NULL OR coalesce(li.supplier_id, os.supplier_id) = {supplierGuid}::uuid)
+            ),
+            scored AS (
+                SELECT pr.*,
+                    (
+                        strpos(pr.sku_lower, {lower}) = 1
+                        OR strpos(pr.name_norm, {lower}) = 1
+                        OR ({layoutAlt} <> '' AND strpos(pr.name_norm, {layoutAlt}) = 1)
+                    ) AS prefix_match,
+                    (
+                        ({hasTokens} AND NOT EXISTS (SELECT 1 FROM unnest({tokens}) AS tok WHERE strpos(pr.primary_text, tok) = 0))
+                        OR ({hasRawTokens} AND NOT EXISTS (SELECT 1 FROM unnest({rawTokens}) AS tok WHERE strpos(pr.primary_text, tok) = 0))
+                    ) AS primary_tokens_match,
+                    (
+                        ({hasTokens} AND NOT EXISTS (SELECT 1 FROM unnest({tokens}) AS tok WHERE strpos(pr.full_text, tok) = 0))
+                        OR ({hasRawTokens} AND NOT EXISTS (SELECT 1 FROM unnest({rawTokens}) AS tok WHERE strpos(pr.full_text, tok) = 0))
+                        OR ({hasFallbackLiteral} AND strpos(pr.full_text, {lower}) > 0)
+                    ) AS all_tokens_match,
+                    ({hasAltTokens} AND NOT EXISTS (SELECT 1 FROM unnest({altTokens}) AS tok WHERE strpos(pr.full_text, tok) = 0)) AS alt_tokens_match,
+                    ({hasHomoglyphTokens} AND NOT EXISTS (SELECT 1 FROM unnest({homoglyphTokens}) AS tok WHERE strpos(translate(pr.full_text, {homoglyphFrom}, {homoglyphTo}), tok) = 0)) AS homoglyph_tokens_match,
+                    ({hasTranslitTokens} AND NOT EXISTS (SELECT 1 FROM unnest({translitTokens}) AS tok WHERE strpos(pr.full_text, tok) = 0)) AS translit_tokens_match,
+                    (
+                        ({compactCode} <> '' AND length({compactCode}) >= 2 AND strpos(pr.sku_compact, {compactCode}) > 0)
+                        OR ({altCompactCode} <> '' AND length({altCompactCode}) >= 2 AND strpos(pr.sku_compact, {altCompactCode}) > 0)
+                        OR ({homoglyphCompact} <> '' AND length({homoglyphCompact}) >= 2 AND strpos(translate(pr.sku_compact, {homoglyphFrom}, {homoglyphTo}), {homoglyphCompact}) > 0)
+                        OR EXISTS (
+                            SELECT 1 FROM catalog.product_attributes a
+                            WHERE a.product_id = pr.product_id
+                              AND lower(trim(a.name)) = ANY({barcodeAndCodeAttrNames})
+                              AND (
+                                  EXISTS (
+                                      SELECT 1 FROM unnest({barcodeCandidates}) AS bc
+                                      WHERE length(bc) >= 3 AND strpos(replace(lower(a.value), ' ', ''), bc) > 0
+                                  )
+                                  OR ({homoglyphCompact} <> '' AND length({homoglyphCompact}) >= 3 AND strpos(translate(regexp_replace(lower(a.value), '[^a-zа-яіїєґ0-9]+', '', 'g'), {homoglyphFrom}, {homoglyphTo}), {homoglyphCompact}) > 0)
+                              )
+                        )
+                        OR EXISTS (
+                            SELECT 1 FROM accounting.supplier_offers sup_off
+                            WHERE sup_off.product_id = pr.product_id
+                              AND nullif(trim(sup_off.supplier_sku), '') IS NOT NULL
+                              AND (
+                                  ({compactCode} <> '' AND length({compactCode}) >= 3 AND strpos(regexp_replace(lower(sup_off.supplier_sku), '[^a-zа-яіїєґ0-9]+', '', 'g'), {compactCode}) > 0)
+                                  OR ({altCompactCode} <> '' AND length({altCompactCode}) >= 3 AND strpos(regexp_replace(lower(sup_off.supplier_sku), '[^a-zа-яіїєґ0-9]+', '', 'g'), {altCompactCode}) > 0)
+                                  OR ({homoglyphCompact} <> '' AND length({homoglyphCompact}) >= 3 AND strpos(translate(regexp_replace(lower(sup_off.supplier_sku), '[^a-zа-яіїєґ0-9]+', '', 'g'), {homoglyphFrom}, {homoglyphTo}), {homoglyphCompact}) > 0)
+                              )
+                        )
+                    ) AS code_partial_match,
+                    GREATEST(
+                        CASE WHEN {fuzzyTerm} <> '' THEN word_similarity({fuzzyTerm}, pr.primary_text) ELSE 0::real END,
+                        CASE WHEN {altFuzzyTerm} <> '' THEN word_similarity({altFuzzyTerm}, pr.primary_text) ELSE 0::real END
+                    ) AS fuzzy_score
+                FROM prepared pr
+            )
+            SELECT s.org_id, s.store_id, s.organization, s.store, s.product_id, s.product, s.sku, s.quantity, s.opening,
+                s.shop_quantity, s.reserved, s.source_org_id, s.source_store_id, s.source_organization, s.source_store,
+                s.visible, s.image_url, s.supplier_id, s.supplier,
+                CASE
+                    WHEN s.exact_barcode THEN 6
+                    WHEN s.exact_code THEN 5
+                    WHEN s.prefix_match THEN 4
+                    WHEN s.primary_tokens_match THEN 3
+                    WHEN s.all_tokens_match THEN 2
+                    WHEN s.alt_tokens_match OR s.homoglyph_tokens_match OR s.translit_tokens_match OR s.code_partial_match THEN 1
+                    ELSE 0
+                END::int AS search_rank,
+                s.fuzzy_score
+            FROM scored s
+            WHERE s.exact_barcode
+               OR s.exact_code
+               OR s.prefix_match
+               OR s.primary_tokens_match
+               OR s.all_tokens_match
+               OR s.alt_tokens_match
+               OR s.homoglyph_tokens_match
+               OR s.translit_tokens_match
+               OR s.code_partial_match
+               OR ({allowFuzzy} AND s.fuzzy_score >= {fuzzyThreshold})
+            """);
+    }
+
     private static async Task<IResult> Warehouse(
         PoliValkoDbContext db,
-        string? q,
-        Guid? store,
-        string? supplier = null,
-        string? stock = null,
-        string? sort = null,
-        string? groupBy = null,
-        int page = 1,
+        [AsParameters] WarehouseQuery query,
         CancellationToken ct = default)
     {
-        if (page is < 1 or > 1_000_000 || q is { Length: > 160 }) return Results.BadRequest();
-        if (stock is not (null or "" or "in_stock" or "zero")) return Results.BadRequest();
-        if (sort is not (null or "" or "name_asc" or "name_desc" or "qty_desc" or "qty_asc" or "sku_asc" or "supplier_asc")) return Results.BadRequest();
-        if (groupBy is not (null or "" or "supplier")) return Results.BadRequest();
+        var q = query.Q;
+        var store = query.Store;
+        var supplier = AccountingSearch.NullIfBlank(query.Supplier);
+        var stock = AccountingSearch.NullIfBlank(query.Stock)?.ToLowerInvariant();
+        var sort = AccountingSearch.NullIfBlank(query.Sort)?.ToLowerInvariant();
+        var groupBy = AccountingSearch.NullIfBlank(query.GroupBy)?.ToLowerInvariant();
+        var page = query.Page ?? 1;
+        var pageSize = query.PageSize;
+        var orgId = query.OrgId;
+        var categoryId = query.CategoryId;
+        var brand = AccountingSearch.NullIfBlank(query.Brand);
+        var visible = query.Visible;
+        var shopLinked = query.ShopLinked;
+        var includeArchived = query.IncludeArchived == true;
+
+        if (page is < 1 or > 1_000_000 || q is { Length: > 160 } || brand is { Length: > 160 }) return Results.BadRequest();
+        if (stock is not (null or "in_stock" or "zero")) return Results.BadRequest();
+        if (sort is not (null or "product_asc" or "product_desc" or "name_asc" or "name_desc" or "sku_asc" or "sku_desc" or "qty_desc" or "qty_asc" or "supplier_asc" or "supplier_desc" or "relevance"))
+            return Results.BadRequest();
+        if (groupBy is not (null or "supplier")) return Results.BadRequest();
 
         Guid? supplierGuid = null;
         var filterNoSupplier = false;
-        if (!string.IsNullOrWhiteSpace(supplier))
+        if (supplier is not null)
         {
-            if (supplier == "none") filterNoSupplier = true;
+            if (string.Equals(supplier, "none", StringComparison.OrdinalIgnoreCase)) filterNoSupplier = true;
             else if (Guid.TryParse(supplier, out var parsed)) supplierGuid = parsed;
             else return Results.BadRequest();
         }
 
-        var term = q?.Trim().ToLowerInvariant() ?? "";
-        var rows = db.Database.SqlQuery<WarehouseBalance>($"""
-            WITH latest_in AS (
-                SELECT DISTINCT ON (dl.catalog_id)
-                    dl.catalog_id AS product_id,
-                    coalesce(pt_main.id, pt.id) AS supplier_id,
-                    coalesce(pt_main.title, pt.title) AS supplier
-                FROM accounting.documents d
-                JOIN accounting.document_lines dl ON dl.document_id = d.id
-                LEFT JOIN accounting.partners pt ON pt.id = d.native_partner_id
-                    OR (d.native_partner_id IS NULL AND pt.source_account = d.source_account AND lower(pt.source_id) = lower(d.partner_ref))
-                LEFT JOIN accounting.partner_merges pm ON pm.duplicate_id = pt.id
-                LEFT JOIN accounting.partners pt_main ON pt_main.id = pm.main_id
-                WHERE d.entity_type = 'invoice'
-                  AND d.kind = 'in'
-                  AND coalesce(d.status, '') NOT IN ('cancelled', 'deleted')
-                  AND dl.catalog_id IS NOT NULL
-                  AND coalesce(pt_main.id, pt.id) IS NOT NULL
-                  AND coalesce(pt_main.title, pt.title) IS NOT NULL
-                ORDER BY dl.catalog_id, d.day DESC NULLS LAST, d.id DESC
-            ),
-            offer_sup AS (
-                SELECT DISTINCT ON (o.product_id)
-                    o.product_id,
-                    coalesce(pt_main.id, pt.id) AS supplier_id,
-                    coalesce(pt_main.title, pt.title) AS supplier
-                FROM accounting.supplier_offers o
-                JOIN accounting.partners pt ON pt.id = o.partner_id
-                LEFT JOIN accounting.partner_merges pm ON pm.duplicate_id = pt.id
-                LEFT JOIN accounting.partners pt_main ON pt_main.id = pm.main_id
-                ORDER BY o.product_id, (o.stock_quantity > 0) DESC, o.purchase_price ASC, o.id
-            )
-            SELECT w.org_id, w.store_id, org.title AS organization, s.title AS store,
-                p.id AS product_id, coalesce(nullif(p.display_name, ''), p.name) AS product, p.sku, w.quantity,
-                coalesce(o.quantity, 0) AS opening, c.quantity AS shop_quantity, c.reserved_quantity AS reserved,
-                c.warehouse_org_id AS source_org_id, c.warehouse_store_id AS source_store_id,
-                so.title AS source_organization, ss.title AS source_store, p.is_visible AS visible,
-                (SELECT img.url FROM catalog.product_images img WHERE img.product_id = p.id ORDER BY img.sort_order, img.id LIMIT 1) AS image_url,
-                coalesce(li.supplier_id, os.supplier_id) AS supplier_id,
-                coalesce(li.supplier, os.supplier) AS supplier
-            FROM accounting.warehouse_stock w
-            JOIN catalog.products p ON p.id = w.product_id
-            JOIN accounting.references org ON org.id = w.org_id
-            JOIN accounting.references s ON s.id = w.store_id
-            LEFT JOIN accounting.stock_openings o USING(org_id, store_id, product_id)
-            LEFT JOIN catalog.product_stock c ON c.product_id = w.product_id
-            LEFT JOIN accounting.references so ON so.id = c.warehouse_org_id
-            LEFT JOIN accounting.references ss ON ss.id = c.warehouse_store_id
-            LEFT JOIN latest_in li ON li.product_id = w.product_id
-            LEFT JOIN offer_sup os ON os.product_id = w.product_id
-            WHERE ({store}::uuid IS NULL OR w.store_id = {store}::uuid)
-              AND ({term} = ''
-                   OR strpos(lower(p.name), {term}) > 0
-                   OR strpos(lower(coalesce(p.display_name, '')), {term}) > 0
-                   OR strpos(lower(p.sku), {term}) > 0
-                   OR strpos(lower(coalesce(li.supplier, os.supplier, '')), {term}) > 0)
-            """);
-
-        if (stock == "in_stock") rows = rows.Where(r => r.Quantity > 0);
-        else if (stock == "zero") rows = rows.Where(r => r.Quantity <= 0);
-
-        if (filterNoSupplier) rows = rows.Where(r => r.Supplier == null);
-        else if (supplierGuid is { } sid) rows = rows.Where(r => r.SupplierId == sid);
+        var size = AccountingSearch.ClampPageSize(pageSize);
+        var search = AccountingSearch.Build(q, enableBarcodeParsing: true);
+        var rows = BuildWarehouseQuery(db, search, store, orgId, categoryId, brand, visible, shopLinked, stock, includeArchived, filterNoSupplier, supplierGuid);
 
         var grouped = groupBy == "supplier";
-        IOrderedQueryable<WarehouseBalance> ordered = (grouped, sort) switch
+        var effectiveSort = sort ?? (search.HasQuery ? "relevance" : "product_asc");
+        IOrderedQueryable<WarehouseScoredRow> ordered = (grouped, effectiveSort) switch
         {
-            (true, "qty_desc") => rows.OrderBy(r => r.Supplier == null).ThenBy(r => r.Supplier).ThenByDescending(r => r.Quantity).ThenBy(r => r.Product),
-            (true, "qty_asc") => rows.OrderBy(r => r.Supplier == null).ThenBy(r => r.Supplier).ThenBy(r => r.Quantity).ThenBy(r => r.Product),
-            (true, "name_desc") => rows.OrderBy(r => r.Supplier == null).ThenBy(r => r.Supplier).ThenByDescending(r => r.Product),
-            (true, "sku_asc") => rows.OrderBy(r => r.Supplier == null).ThenBy(r => r.Supplier).ThenBy(r => r.Sku).ThenBy(r => r.Product),
-            (true, _) => rows.OrderBy(r => r.Supplier == null).ThenBy(r => r.Supplier).ThenBy(r => r.Product),
-            (false, "name_desc") => rows.OrderByDescending(r => r.Product),
+            (true, "qty_desc") => rows.OrderBy(r => r.Supplier == null).ThenBy(r => r.Supplier).ThenBy(r => r.SupplierId).ThenByDescending(r => r.Quantity).ThenBy(r => r.Product),
+            (true, "qty_asc") => rows.OrderBy(r => r.Supplier == null).ThenBy(r => r.Supplier).ThenBy(r => r.SupplierId).ThenBy(r => r.Quantity).ThenBy(r => r.Product),
+            (true, "name_desc" or "product_desc") => rows.OrderBy(r => r.Supplier == null).ThenBy(r => r.Supplier).ThenBy(r => r.SupplierId).ThenByDescending(r => r.Product),
+            (true, "sku_asc") => rows.OrderBy(r => r.Supplier == null).ThenBy(r => r.Supplier).ThenBy(r => r.SupplierId).ThenBy(r => r.Sku).ThenBy(r => r.Product),
+            (true, "sku_desc") => rows.OrderBy(r => r.Supplier == null).ThenBy(r => r.Supplier).ThenBy(r => r.SupplierId).ThenByDescending(r => r.Sku).ThenBy(r => r.Product),
+            (true, "supplier_desc") => rows.OrderBy(r => r.Supplier == null).ThenByDescending(r => r.Supplier).ThenByDescending(r => r.SupplierId).ThenBy(r => r.Product),
+            (true, "relevance") => rows.OrderBy(r => r.Supplier == null).ThenBy(r => r.Supplier).ThenBy(r => r.SupplierId).ThenByDescending(r => r.SearchRank).ThenByDescending(r => r.FuzzyScore).ThenBy(r => r.Product),
+            (true, _) => rows.OrderBy(r => r.Supplier == null).ThenBy(r => r.Supplier).ThenBy(r => r.SupplierId).ThenBy(r => r.Product),
+            (false, "name_desc" or "product_desc") => rows.OrderByDescending(r => r.Product),
             (false, "qty_desc") => rows.OrderByDescending(r => r.Quantity).ThenBy(r => r.Product),
             (false, "qty_asc") => rows.OrderBy(r => r.Quantity).ThenBy(r => r.Product),
             (false, "sku_asc") => rows.OrderBy(r => r.Sku).ThenBy(r => r.Product),
-            (false, "supplier_asc") => rows.OrderBy(r => r.Supplier == null).ThenBy(r => r.Supplier).ThenBy(r => r.Product),
+            (false, "sku_desc") => rows.OrderByDescending(r => r.Sku).ThenBy(r => r.Product),
+            (false, "supplier_asc") => rows.OrderBy(r => r.Supplier == null).ThenBy(r => r.Supplier).ThenBy(r => r.SupplierId).ThenBy(r => r.Product),
+            (false, "supplier_desc") => rows.OrderBy(r => r.Supplier == null).ThenByDescending(r => r.Supplier).ThenByDescending(r => r.SupplierId).ThenBy(r => r.Product),
+            (false, "relevance") => rows.OrderByDescending(r => r.SearchRank).ThenByDescending(r => r.FuzzyScore).ThenBy(r => r.Product),
             _ => rows.OrderBy(r => r.Product),
         };
         ordered = ordered.ThenBy(r => r.ProductId).ThenBy(r => r.OrgId).ThenBy(r => r.StoreId);
 
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         var total = await rows.CountAsync(ct);
-        var items = await ordered.Skip((page - 1) * 50).Take(50).ToListAsync(ct);
+        var items = (await ordered.Skip((page - 1) * size).Take(size).ToListAsync(ct)).Select(r => r.ToDto()).ToList();
+        await tx.CommitAsync(ct);
         return Results.Ok(new RegisterPage<WarehouseBalance>(items, total));
     }
 
-    private static async Task<IResult> WarehouseSuppliers(PoliValkoDbContext db, Guid? store, CancellationToken ct = default)
+    private static async Task<IResult> WarehouseSuppliers(
+        PoliValkoDbContext db,
+        Guid? store = null,
+        Guid? orgId = null,
+        string? stock = null,
+        Guid? categoryId = null,
+        string? q = null,
+        string? brand = null,
+        bool? visible = null,
+        bool? shopLinked = null,
+        bool includeArchived = false,
+        CancellationToken ct = default)
     {
-        var items = await db.Database.SqlQuery<WarehouseSupplierOption>($"""
-            WITH latest_in AS (
-                SELECT DISTINCT ON (dl.catalog_id)
-                    dl.catalog_id AS product_id,
-                    coalesce(pt_main.id, pt.id) AS supplier_id,
-                    coalesce(pt_main.title, pt.title) AS supplier
-                FROM accounting.documents d
-                JOIN accounting.document_lines dl ON dl.document_id = d.id
-                LEFT JOIN accounting.partners pt ON pt.id = d.native_partner_id
-                    OR (d.native_partner_id IS NULL AND pt.source_account = d.source_account AND lower(pt.source_id) = lower(d.partner_ref))
-                LEFT JOIN accounting.partner_merges pm ON pm.duplicate_id = pt.id
-                LEFT JOIN accounting.partners pt_main ON pt_main.id = pm.main_id
-                WHERE d.entity_type = 'invoice'
-                  AND d.kind = 'in'
-                  AND coalesce(d.status, '') NOT IN ('cancelled', 'deleted')
-                  AND dl.catalog_id IS NOT NULL
-                  AND coalesce(pt_main.id, pt.id) IS NOT NULL
-                  AND coalesce(pt_main.title, pt.title) IS NOT NULL
-                ORDER BY dl.catalog_id, d.day DESC NULLS LAST, d.id DESC
-            ),
-            offer_sup AS (
-                SELECT DISTINCT ON (o.product_id)
-                    o.product_id,
-                    coalesce(pt_main.id, pt.id) AS supplier_id,
-                    coalesce(pt_main.title, pt.title) AS supplier
-                FROM accounting.supplier_offers o
-                JOIN accounting.partners pt ON pt.id = o.partner_id
-                LEFT JOIN accounting.partner_merges pm ON pm.duplicate_id = pt.id
-                LEFT JOIN accounting.partners pt_main ON pt_main.id = pm.main_id
-                ORDER BY o.product_id, (o.stock_quantity > 0) DESC, o.purchase_price ASC, o.id
-            ),
-            resolved AS (
-                SELECT coalesce(li.supplier_id, os.supplier_id) AS id,
-                       coalesce(li.supplier, os.supplier) AS title
-                FROM accounting.warehouse_stock w
-                LEFT JOIN latest_in li ON li.product_id = w.product_id
-                LEFT JOIN offer_sup os ON os.product_id = w.product_id
-                WHERE ({store}::uuid IS NULL OR w.store_id = {store}::uuid)
-            )
-            SELECT id,
-                   coalesce(title, 'Без постачальника') AS title,
-                   count(*)::int AS product_count
-            FROM resolved
-            GROUP BY id, title
-            ORDER BY (title IS NULL), title, id
-            """).ToListAsync(ct);
+        stock = AccountingSearch.NullIfBlank(stock)?.ToLowerInvariant();
+        brand = AccountingSearch.NullIfBlank(brand);
+        if (q is { Length: > 160 } || brand is { Length: > 160 } || stock is not (null or "in_stock" or "zero"))
+            return Results.BadRequest();
+
+        var search = AccountingSearch.Build(q, enableBarcodeParsing: true);
+        var rows = BuildWarehouseQuery(db, search, store, orgId, categoryId, brand, visible, shopLinked, stock, includeArchived, filterNoSupplier: false, supplierGuid: null);
+        var grouped = await rows
+            .GroupBy(r => new { r.SupplierId, r.Supplier })
+            .Select(g => new { g.Key.SupplierId, g.Key.Supplier, Count = g.Count() })
+            .ToListAsync(ct);
+
+        var items = grouped
+            .Select(g => new WarehouseSupplierOption(g.SupplierId, g.Supplier ?? "Без постачальника", g.Count))
+            .OrderBy(x => x.Id == null)
+            .ThenBy(x => x.Title, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(x => x.Id)
+            .ToList();
         return Results.Ok(items);
     }
 
@@ -319,11 +650,12 @@ internal static class InvoiceWorkflow
         db.Database.SqlQuery<StockImpact>($"""
             WITH items AS (
                 SELECT d.id,d.kind,d.status,d.native_org_id,d.native_store_id,d.details->'catalogFallback' AS fallback,
-                    (v->'product'->>'id')::uuid AS product_id,
-                    max(v->'product'->>'title') AS title,sum((v->>'quantity')::numeric) AS qty
-                FROM accounting.documents d CROSS JOIN LATERAL jsonb_array_elements(d.details->'products') v
+                    (v.val->'product'->>'id')::uuid AS product_id,
+                    min(v.ordinality) AS line_pos,
+                    max(v.val->'product'->>'title') AS title,sum((v.val->>'quantity')::numeric) AS qty
+                FROM accounting.documents d CROSS JOIN LATERAL jsonb_array_elements(d.details->'products') WITH ORDINALITY AS v(val, ordinality)
                 WHERE d.id={id} AND d.native_partner_id IS NOT NULL
-                GROUP BY d.id,(v->'product'->>'id')::uuid
+                GROUP BY d.id,(v.val->'product'->>'id')::uuid
             )
             SELECT i.product_id,i.title,
                 coalesce(m.resulting_quantity-m.delta,
@@ -348,7 +680,7 @@ internal static class InvoiceWorkflow
             LEFT JOIN catalog.product_stock s_any ON s_any.product_id=i.product_id
             LEFT JOIN accounting.stock_movements m ON m.document_id=i.id
                 AND m.store_id=i.native_store_id AND m.product_id=i.product_id AND NOT m.is_reversal
-            ORDER BY i.product_id
+            ORDER BY i.line_pos, i.product_id
             """).ToListAsync(ct);
 
     private static async Task<IResult> State(Guid id, PoliValkoDbContext db, CancellationToken ct)

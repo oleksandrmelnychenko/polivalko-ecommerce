@@ -1,5 +1,6 @@
-import { Alert, Button, Group, Select, Table, Text, TextInput } from '@mantine/core'
+import { Alert, Button, CloseButton, Group, Select, Table, Text, TextInput } from '@mantine/core'
 import {
+  IconArrowsSort,
   IconBuilding,
   IconArrowMerge,
   IconChevronRight,
@@ -16,10 +17,13 @@ import {
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import type { components } from '@polivalko/shared/api/schema'
+import { searchRecords, ukCompare } from '@polivalko/shared/lib/searchEngine'
 import { usePermissions } from '@/features/auth'
 import { problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
+import { smartOptionsFilter } from '@/shared/lib/smartSelect'
+import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { useRouteModal } from '@/shared/lib/useRouteModal'
 import { FilterBar } from '@/shared/ui/FilterBar'
 import { MetricLabel } from '@/shared/ui/MetricCard'
@@ -32,6 +36,7 @@ import { TableChip } from '@/shared/ui/TableChip'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { normalizePageSize } from '@/shared/ui/paginator/pageSize'
 import { EditRegister } from './EditRegister'
+import { compareDirectional } from './lib/accountingSearch'
 import { duplicateKey, partnerRole } from './lib/partnerNames'
 import { namesToClean, PARTNER_NAMES_CHANGED, PartnerNameCleanup, PartnerNameEditor } from './PartnerNames'
 import { PartnerDocuments } from './PartnerDocuments'
@@ -55,17 +60,27 @@ const checks = [
 ]
 const kindLabel = (kind: Partner['kind']) =>
   ({ juridical: 'Юридична особа', individual: 'Фізична особа' })[kind ?? ''] ?? (kind || '—')
-const normalize = (text: string) => text.trim().replace(/\s+/g, ' ').toLocaleLowerCase('uk-UA')
 
-async function loadDirectory() {
-  const first = await read<Page<Partner>>('partners')
+const partnerBaseSortOptions = [
+  { value: 'title_asc', label: 'Назва (А → Я)' },
+  { value: 'title_desc', label: 'Назва (Я → А)' },
+  { value: 'category_asc', label: 'Категорія (А → Я)' },
+  { value: 'category_desc', label: 'Категорія (Я → А)' },
+  { value: 'kind_asc', label: 'Вид (А → Я)' },
+  { value: 'kind_desc', label: 'Вид (Я → А)' },
+]
+const validPartnerSorts = new Set([...partnerBaseSortOptions.map((o) => o.value), 'relevance'])
+
+async function loadDirectory(signal?: AbortSignal) {
+  const first = await read<Page<Partner>>('partners', { signal })
   if (!first.data) return { ...first, data: undefined }
   const records = new Map(first.data.items.map((row) => [row.id, row]))
-  const pages = Math.ceil(first.data.total / 50)
+  const batchSize = first.data.items.length || 50
+  const pages = Math.ceil(first.data.total / batchSize)
   for (let page = 2; page <= pages; page += 4) {
     const batch = await Promise.all(
       Array.from({ length: Math.min(4, pages - page + 1) }, (_, index) =>
-        read<Page<Partner>>('partners?page=' + (page + index)),
+        read<Page<Partner>>('partners?page=' + (page + index), { signal }),
       ),
     )
     for (const result of batch) {
@@ -96,7 +111,7 @@ function DirectoryList() {
   const [cleaning, setCleaning] = useState(false)
   const [merging, setMerging] = useState<Partner[] | null>(null)
   const { can } = usePermissions()
-  const query = useApiQuery('partner-directory', loadDirectory)
+  const query = useApiQuery('partner-directory', loadDirectory, { keepPrevious: true })
   const { reload } = query
   useEffect(() => {
     window.addEventListener(PARTNER_NAMES_CHANGED, reload)
@@ -107,7 +122,45 @@ function DirectoryList() {
   const kind = list.get('kind') ?? ''
   const role = list.get('role') ?? ''
   const check = list.get('check') ?? ''
+  const rawSort = list.get('sort') ?? ''
   const size = normalizePageSize(list.get('pageSize'))
+
+  const update = useCallback(
+    (values: Record<string, string>) => {
+      const next = new URLSearchParams(window.location.search)
+      if (!('page' in values)) next.delete('page')
+      for (const [key, value] of Object.entries(values)) {
+        if (value) next.set(key, value)
+        else next.delete(key)
+      }
+      navigate({ pathname: directory, search: next.toString() }, { replace: true })
+    },
+    [navigate],
+  )
+  const commitSearch = useCallback(
+    (nextQuery: string) => {
+      const trimmed = nextQuery.trim()
+      update(trimmed ? { q: trimmed } : { q: '', ...(rawSort === 'relevance' ? { sort: '' } : {}) })
+    },
+    [rawSort, update],
+  )
+  const searchInput = useDebouncedSearch(search, commitSearch, 300)
+  const activeQuery = searchInput.text.trim()
+  const sortValue = validPartnerSorts.has(rawSort)
+    ? rawSort === 'relevance' && !activeQuery
+      ? 'title_asc'
+      : rawSort
+    : activeQuery
+      ? 'relevance'
+      : 'title_asc'
+  const partnerSortOptions = useMemo(
+    () =>
+      activeQuery || sortValue === 'relevance'
+        ? [{ value: 'relevance', label: 'За релевантністю' }, ...partnerBaseSortOptions]
+        : partnerBaseSortOptions,
+    [activeQuery, sortValue],
+  )
+
   const rows = useMemo(() => query.data ?? [], [query.data])
   const keys = useMemo(() => new Map(rows.map((row) => [row.id, duplicateKey(row.title)])), [rows])
   const distinct = useRegister<DistinctPair[]>('partners/distinct')
@@ -128,9 +181,11 @@ function DirectoryList() {
   }, [rows, keys])
   const unclean = useMemo(() => new Set(namesToClean(rows).map(({ row }) => row.id)), [rows])
   // A card is a likely duplicate while another card has the same name and nobody confirmed they are different.
-  const duplicate = (row: Partner) =>
-    (byKey.get(keys.get(row.id) ?? '') ?? []).some((other) => other.id !== row.id && !namesakes.has(row.id + ':' + other.id))
-  const group = (row: Partner) => filtered.filter((r) => keys.get(r.id) === keys.get(row.id) && duplicate(r))
+  const duplicate = useCallback(
+    (row: Partner) =>
+      (byKey.get(keys.get(row.id) ?? '') ?? []).some((other) => other.id !== row.id && !namesakes.has(row.id + ':' + other.id)),
+    [byKey, keys, namesakes],
+  )
   const [markingDistinct, setMarkingDistinct] = useState<string | null>(null)
   async function markDistinct(cards: Partner[]) {
     setMarkingDistinct(cards[0].id)
@@ -151,37 +206,64 @@ function DirectoryList() {
         .filter((row) => activeRoleTab === 'all' || partnerRole(row.category) === activeRoleTab)
         .flatMap((row) => (row.category ? [row.category] : [])),
     ),
-  ].sort((a, b) => a.localeCompare(b, 'uk'))
+  ].sort((a, b) => ukCompare(a, b))
   const kinds = [...new Set(rows.flatMap((row) => (row.kind ? [row.kind] : [])))].sort((a, b) =>
-    kindLabel(a).localeCompare(kindLabel(b), 'uk'),
+    ukCompare(kindLabel(a), kindLabel(b)),
   )
   const title = role === 'supplier' ? 'Постачальники' : role === 'client' ? 'Клієнти' : 'Контрагенти'
-  const term = normalize(search)
-  const filtered = rows.filter(
-    (row) =>
-      (!kind || row.kind === kind) &&
-      (!category || row.category === category) &&
-      (!role || partnerRole(row.category) === role) &&
-      (check !== 'cleanup' || unclean.has(row.id)) &&
-      (check !== 'duplicates' || duplicate(row)) &&
-      (!term || [row.title, row.sourceId, row.note ?? '', row.sourceTitle ?? ''].some((text) => normalize(text).includes(term))),
-  )
-  if (check === 'duplicates')
-    filtered.sort((a, b) => (keys.get(a.id) ?? '').localeCompare(keys.get(b.id) ?? '', 'uk') || a.title.localeCompare(b.title, 'uk'))
+  const filtered = useMemo(() => {
+    const base = rows.filter(
+      (row) =>
+        (!kind || row.kind === kind) &&
+        (!category || row.category === category) &&
+        (!role || partnerRole(row.category) === role) &&
+        (check !== 'cleanup' || unclean.has(row.id)) &&
+        (check !== 'duplicates' || duplicate(row)),
+    )
+    const matched = activeQuery
+      ? searchRecords(base, activeQuery, {
+          fields: [
+            { name: 'title', weight: 10, value: (row) => row.title },
+            { name: 'sourceId', weight: 9, isCode: true, value: (row) => row.sourceId },
+            { name: 'sourceTitle', weight: 7, value: (row) => row.sourceTitle },
+            { name: 'note', weight: 5, value: (row) => row.note },
+            { name: 'category', weight: 4, value: (row) => row.category },
+            { name: 'kind', weight: 3, value: (row) => [row.kind, kindLabel(row.kind)] },
+          ],
+          tieBreaker: (a, b) => ukCompare(a.title, b.title) || a.id.localeCompare(b.id),
+        }).map((m) => m.item)
+      : [...base]
+
+    if (check === 'duplicates' && !rawSort) {
+      return matched.sort(
+        (a, b) => ukCompare(keys.get(a.id), keys.get(b.id)) || ukCompare(a.title, b.title) || a.id.localeCompare(b.id),
+      )
+    }
+    if (sortValue === 'relevance') return matched
+    return matched.sort((a, b) => {
+      switch (sortValue) {
+        case 'title_desc':
+          return compareDirectional(a.title, b.title, 'desc') || a.id.localeCompare(b.id)
+        case 'category_asc':
+          return compareDirectional(a.category, b.category, 'asc') || ukCompare(a.title, b.title) || a.id.localeCompare(b.id)
+        case 'category_desc':
+          return compareDirectional(a.category, b.category, 'desc') || ukCompare(a.title, b.title) || a.id.localeCompare(b.id)
+        case 'kind_asc':
+          return compareDirectional(kindLabel(a.kind), kindLabel(b.kind), 'asc') || ukCompare(a.title, b.title) || a.id.localeCompare(b.id)
+        case 'kind_desc':
+          return compareDirectional(kindLabel(a.kind), kindLabel(b.kind), 'desc') || ukCompare(a.title, b.title) || a.id.localeCompare(b.id)
+        case 'title_asc':
+        default:
+          return compareDirectional(a.title, b.title, 'asc') || a.id.localeCompare(b.id)
+      }
+    })
+  }, [activeQuery, category, check, duplicate, keys, kind, rawSort, role, rows, sortValue, unclean])
+  const group = (row: Partner) => filtered.filter((r) => keys.get(r.id) === keys.get(row.id) && duplicate(r))
   const pages = Math.max(1, Math.ceil(filtered.length / size))
   const requestedPage = Math.trunc(Number(list.get('page'))) || 1
   const page = Math.min(pages, Math.max(1, requestedPage))
   const visible = filtered.slice((page - 1) * size, page * size)
-
-  function update(values: Record<string, string>) {
-    const next = new URLSearchParams(window.location.search)
-    next.delete('page')
-    for (const [key, value] of Object.entries(values)) {
-      if (value) next.set(key, value)
-      else next.delete(key)
-    }
-    navigate({ pathname: directory, search: next.toString() }, { replace: true })
-  }
+  const hasFilters = Boolean(kind || category || activeQuery || search || check || rawSort)
 
   return (
     <div className="partners-workspace ledger-workspace partner-directory doc-register">
@@ -205,25 +287,52 @@ function DirectoryList() {
       <FilterBar
         activeCount={[kind, category, check].filter(Boolean).length}
         search={
-          <TextInput
-            className="app-filter-wide"
-            type="search"
-            aria-label="Пошук контрагента"
-            placeholder="Назва, опис або код…"
-            value={search}
-            leftSection={<IconSearch size={16} stroke={1.7} />}
-            onChange={(e) => update({ q: e.currentTarget.value })}
-          />
+          <>
+            <TextInput
+              className="app-filter-wide"
+              aria-label="Пошук контрагента"
+              placeholder="Назва, код, примітка, категорія…"
+              value={searchInput.text}
+              leftSection={<IconSearch size={16} stroke={1.7} />}
+              rightSection={
+                searchInput.text ? (
+                  <CloseButton size="sm" aria-label="Очистити пошук" onClick={searchInput.clear} />
+                ) : undefined
+              }
+              onChange={(e) => searchInput.changeText(e.currentTarget.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') searchInput.flush()
+              }}
+            />
+            <Select
+              aria-label="Сортування"
+              w={215}
+              leftSection={<IconArrowsSort size={15} />}
+              allowDeselect={false}
+              data={partnerSortOptions}
+              value={sortValue}
+              onChange={(v) => {
+                searchInput.flush()
+                const defaultSort = activeQuery ? 'relevance' : 'title_asc'
+                update({ sort: !v || v === defaultSort ? '' : v })
+              }}
+            />
+          </>
         }
         actions={
           <>
-            {(kind || category || search || check) && (
+            {hasFilters && (
               <Button
                 variant="subtle"
+                size="xs"
                 aria-label="Скинути фільтри"
-                onClick={() => update({ q: '', kind: '', category: '', check: '' })}
+                leftSection={<IconFilterOff size={15} />}
+                onClick={() => {
+                  searchInput.clear()
+                  update({ q: '', kind: '', category: '', check: '', sort: '' })
+                }}
               >
-                <IconFilterOff size={17} />
+                Скинути
               </Button>
             )}
             {query.data && (
@@ -234,7 +343,7 @@ function DirectoryList() {
               pageSize={size}
               totalPages={pages}
               isLoading={query.isFetching}
-              onPageChange={(n) => update({ page: String(n) })}
+              onPageChange={(n) => update({ page: n > 1 ? String(n) : '' })}
               onPageSizeChange={(n) => update({ pageSize: String(n) })}
               onRefresh={query.reload}
             />
@@ -247,7 +356,10 @@ function DirectoryList() {
           clearable
           value={check || null}
           data={checks}
-          onChange={(value) => update({ check: value ?? '' })}
+          onChange={(value) => {
+            searchInput.flush()
+            update({ check: value ?? '' })
+          }}
         />
         <Select
           label="Вид"
@@ -255,16 +367,23 @@ function DirectoryList() {
           clearable
           value={kind || null}
           data={kinds.map((value) => ({ value, label: kindLabel(value) }))}
-          onChange={(value) => update({ kind: value ?? '' })}
+          onChange={(value) => {
+            searchInput.flush()
+            update({ kind: value ?? '' })
+          }}
         />
         <Select
           label="Категорія"
           placeholder="Усі категорії"
           searchable
+          filter={smartOptionsFilter}
           clearable
           value={category || null}
           data={categories}
-          onChange={(value) => update({ category: value ?? '' })}
+          onChange={(value) => {
+            searchInput.flush()
+            update({ category: value ?? '' })
+          }}
         />
       </FilterBar>
         {query.status !== 'ready' ? (

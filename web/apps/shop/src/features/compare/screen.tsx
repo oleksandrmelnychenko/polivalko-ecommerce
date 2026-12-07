@@ -61,6 +61,20 @@ function ComparisonGroups({ selectedGroup }: { selectedGroup: string }) {
     else groups.set(group.key, { ...group, products: [product] });
   });
   const active = groups.get(selectedGroup) ?? [...groups.values()][0];
+  const activeKey = active?.key ?? "";
+  const selectedMissing = Boolean(selectedGroup) && !groups.has(selectedGroup);
+  const [trackedGroupKey, setTrackedGroupKey] = useState(activeKey);
+  if (activeKey !== trackedGroupKey) {
+    setTrackedGroupKey(activeKey);
+    if (onlyDifferences) setOnlyDifferences(false);
+  }
+  useEffect(() => {
+    if (!hydrated || !selectedMissing) return;
+    const url = new URL(window.location.href);
+    if (activeKey) url.searchParams.set("group", activeKey);
+    else url.searchParams.delete("group");
+    window.history.replaceState(null, "", url);
+  }, [hydrated, selectedMissing, activeKey]);
   const products = active?.products ?? [];
   const productCount = products.length;
   useEffect(() => {

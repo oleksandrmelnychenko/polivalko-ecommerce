@@ -16,6 +16,7 @@ internal static class ListRoles
             .OrderByDescending(r => r.IsSuperuser)
             .ThenByDescending(r => r.IsSystem)
             .ThenBy(r => r.DisplayName)
+            .ThenBy(r => r.Id)
             .Select(r => new StaffRoleDto(
                 r.Id,
                 r.DisplayName,

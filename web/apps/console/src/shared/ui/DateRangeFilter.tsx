@@ -10,6 +10,8 @@ export type DateRange = { from: string; to: string }
 type DateRangeFilterProps = {
   from: string
   to: string
+  min?: string
+  max?: string
   label?: string
   className?: string
   onChange: (range: DateRange) => void
@@ -17,10 +19,14 @@ type DateRangeFilterProps = {
 
 const EMPTY: DateRange = { from: '', to: '' }
 
-export function DateRangeFilter({ from, to, label = 'Період', className, onChange }: DateRangeFilterProps) {
+export function DateRangeFilter({ from, to, min, max, label = 'Період', className, onChange }: DateRangeFilterProps) {
   const [opened, setOpened] = useState(false)
   const [draft, setDraft] = useState<DateRange>({ from, to })
-  const invalid = Boolean(draft.from && draft.to && draft.from > draft.to)
+  const invalid = Boolean(
+    (draft.from && draft.to && draft.from > draft.to) ||
+    (min && ((draft.from && draft.from < min) || (draft.to && draft.to < min))) ||
+    (max && ((draft.from && draft.from > max) || (draft.to && draft.to > max))),
+  )
   const selected = Boolean(from || to)
   const summary = selected ? rangeText(from, to) : 'Увесь період'
 
@@ -44,7 +50,16 @@ export function DateRangeFilter({ from, to, label = 'Період', className, o
           onClick={() => changeOpened(!opened)}
           rightSection={
             selected ? (
-              <CloseButton size="sm" aria-label="Скинути період" onClick={() => onChange(EMPTY)} />
+              <CloseButton
+                size="sm"
+                aria-label="Скинути період"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  setDraft(EMPTY)
+                  setOpened(false)
+                  onChange(EMPTY)
+                }}
+              />
             ) : (
               <IconCalendar aria-hidden="true" size={15} stroke={1.6} />
             )
@@ -69,6 +84,8 @@ export function DateRangeFilter({ from, to, label = 'Період', className, o
             className="app-date-range-calendar"
             attributes={{ month: { role: 'grid' } }}
             defaultDate={draft.to || draft.from || undefined}
+            minDate={min || undefined}
+            maxDate={max || undefined}
             presets={buildPresets()}
             size="sm"
             type="range"
@@ -79,7 +96,8 @@ export function DateRangeFilter({ from, to, label = 'Період', className, o
             <TextInput
               label="Від"
               type="date"
-              max={draft.to || undefined}
+              min={min || undefined}
+              max={draft.to || max || undefined}
               value={draft.from}
               onChange={(event) => setDraft({ ...draft, from: event.currentTarget.value })}
               data-autofocus
@@ -87,14 +105,17 @@ export function DateRangeFilter({ from, to, label = 'Період', className, o
             <TextInput
               label="До"
               type="date"
-              min={draft.from || undefined}
+              min={draft.from || min || undefined}
+              max={max || undefined}
               value={draft.to}
               onChange={(event) => setDraft({ ...draft, to: event.currentTarget.value })}
             />
           </div>
           {invalid ? (
             <span className="app-date-range-error" role="alert">
-              Дата «Від» має бути не пізніше дати «До»
+              {draft.from && draft.to && draft.from > draft.to
+                ? 'Дата «Від» має бути не пізніше дати «До»'
+                : 'Дата виходить за допустимі межі періоду'}
             </span>
           ) : null}
           <Group justify="space-between" gap={8} wrap="nowrap">

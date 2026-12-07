@@ -51,8 +51,11 @@ export function AppDateInput({
   }
 
   function emit(next: string) {
-    setEmitted(next)
-    onChange?.(next)
+    let clamped = next
+    if (clamped && minDay && clamped < minDay) clamped = minDay
+    if (clamped && maxDay && clamped > maxDay) clamped = maxDay
+    setEmitted(clamped)
+    onChange?.(clamped)
   }
 
   return (

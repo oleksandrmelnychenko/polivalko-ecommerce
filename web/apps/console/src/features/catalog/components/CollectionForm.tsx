@@ -1,6 +1,6 @@
-import { ActionIcon, Alert, Button, Group, NumberInput, SimpleGrid, Switch, Text, TextInput, Tooltip } from '@mantine/core'
+import { ActionIcon, Alert, Button, CloseButton, Group, NumberInput, SimpleGrid, Switch, Text, TextInput, Tooltip } from '@mantine/core'
 import { IconAdjustmentsHorizontal, IconAlertCircle, IconArrowDown, IconArrowUp, IconPackages, IconPlus, IconSearch, IconX } from '@tabler/icons-react'
-import { useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { formatMoney } from '@polivalko/shared/lib/format'
 import { usePermissions } from '@/features/auth'
 import { withCsrf } from '@/shared/api/csrf'
@@ -39,10 +39,13 @@ export function CollectionForm({ formId, collection, error, onBusy, onSaved, onD
   const [pristine] = useState(snapshot)
   useReportDirty(snapshot !== pristine, onDirty)
   const [query, setQuery] = useState('')
+  const [onlyVisible, setOnlyVisible] = useState(true)
   const [found, setFound] = useState<ProductRow[] | null>(null)
   const [searching, setSearching] = useState(false)
   const [searchError, setSearchError] = useState<string | null>(null)
   const canSearch = can(PermissionKeys.Catalog.ViewProducts)
+  const searchControllerRef = useRef<AbortController | null>(null)
+  const searchGenRef = useRef(0)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [formError, setFormError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -61,24 +64,72 @@ export function CollectionForm({ formId, collection, error, onBusy, onSaved, onD
     })
   }
 
-  async function search(event: FormEvent) {
-    event.preventDefault()
-    if (!canSearch || searching) return
-    setSearching(true)
-    setSearchError(null)
-    try {
-      const { data, error, response } = await getProducts({ q: query.trim() || undefined, visible: true, pageSize: 20 })
-      if (data) {
-        setFound(data.items)
-      } else {
+  const runSearch = useCallback(
+    async (rawTerm: string, visibleOnly: boolean) => {
+      if (!canSearch) return
+      searchControllerRef.current?.abort()
+      const controller = new AbortController()
+      searchControllerRef.current = controller
+      const gen = ++searchGenRef.current
+      setSearching(true)
+      setSearchError(null)
+      try {
+        const { data, error, response } = await getProducts(
+          { q: rawTerm.trim() || undefined, visible: visibleOnly ? true : undefined, archived: false, pageSize: 30 },
+          controller.signal,
+        )
+        if (controller.signal.aborted || gen !== searchGenRef.current) return
+        if (data) {
+          setFound(data.items)
+        } else {
+          setFound(null)
+          setSearchError(response.status === 403 ? SEARCH_FORBIDDEN : problemMessage(error, 'Не вдалося знайти товари. Спробуйте ще раз.'))
+        }
+      } catch (err) {
+        if (controller.signal.aborted || gen !== searchGenRef.current) return
+        if (err instanceof DOMException && err.name === 'AbortError') return
         setFound(null)
-        setSearchError(response.status === 403 ? SEARCH_FORBIDDEN : problemMessage(error, 'Не вдалося знайти товари. Спробуйте ще раз.'))
+        setSearchError(NETWORK_ERROR)
+      } finally {
+        if (!controller.signal.aborted && gen === searchGenRef.current) {
+          setSearching(false)
+        }
       }
-    } catch {
+    },
+    [canSearch],
+  )
+
+  function handleQueryChange(next: string) {
+    setQuery(next)
+    if (!next.trim()) {
+      searchControllerRef.current?.abort()
+      searchGenRef.current++
       setFound(null)
-      setSearchError(NETWORK_ERROR)
+      setSearchError(null)
+      setSearching(false)
     }
-    setSearching(false)
+  }
+
+  useEffect(() => {
+    if (!canSearch) return undefined
+    const trimmed = query.trim()
+    if (!trimmed) {
+      searchControllerRef.current?.abort()
+      searchGenRef.current++
+      return undefined
+    }
+    const timer = window.setTimeout(() => {
+      void runSearch(trimmed, onlyVisible)
+    }, 250)
+    return () => {
+      window.clearTimeout(timer)
+      searchControllerRef.current?.abort()
+    }
+  }, [canSearch, onlyVisible, query, runSearch])
+
+  function search(event: FormEvent) {
+    event.preventDefault()
+    void runSearch(query, onlyVisible)
   }
 
   async function submit(event: FormEvent) {
@@ -197,17 +248,35 @@ export function CollectionForm({ formId, collection, error, onBusy, onSaved, onD
             <TextInput
               style={{ flex: 1 }}
               aria-label="Знайти товар"
-              placeholder="Назва або артикул"
+              placeholder="Назва, артикул, бренд або штрихкод"
               leftSection={<IconSearch size={16} stroke={1.7} />}
+              rightSection={
+                query ? (
+                  <CloseButton
+                    size="sm"
+                    aria-label="Очистити пошук"
+                    onClick={() => handleQueryChange('')}
+                  />
+                ) : null
+              }
               value={query}
               autoComplete="off"
+              spellCheck={false}
               disabled={!canSearch}
-              onChange={(event) => setQuery(event.currentTarget.value)}
+              onChange={(event) => handleQueryChange(event.currentTarget.value)}
             />
             <Button type="submit" variant="default" loading={searching} disabled={!canSearch}>
               Знайти
             </Button>
           </Group>
+          <Switch
+            mt="xs"
+            size="xs"
+            label="Шукати лише видимі на вітрині"
+            checked={onlyVisible}
+            disabled={!canSearch}
+            onChange={(event) => setOnlyVisible(event.currentTarget.checked)}
+          />
         </form>
         {!canSearch || searchError ? (
           <Text size="sm" c={canSearch ? 'red' : 'dimmed'} mt="xs" role={canSearch ? 'alert' : undefined}>
@@ -228,7 +297,10 @@ export function CollectionForm({ formId, collection, error, onBusy, onSaved, onD
                   <ProductThumb url={item.imageUrl} size={32} />
                   <span className="app-cell-stack catalog-pick-main">
                     <span className="app-cell-title">{productName(item)}</span>
-                    <span className="app-cell-sub catalog-code">{item.sku}</span>
+                    <span className="app-cell-sub catalog-code">
+                      {item.sku}
+                      {item.isVisible ? '' : ' · прихований'}
+                    </span>
                   </span>
                   <Button
                     size="xs"

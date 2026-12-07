@@ -38,8 +38,8 @@ internal static class OrganizationTaxProfiles
         if (!await AccountingEntry.Organizations(db).AnyAsync(o => o.Id == orgId.ToString(), ct)) return Results.NotFound();
         var rows = Rows(db, orgId);
         return Results.Ok(asOf is DateOnly day
-            ? await rows.Where(r => r.EffectiveFrom <= day).OrderByDescending(r => r.EffectiveFrom).Take(1).ToListAsync(ct)
-            : await rows.OrderByDescending(r => r.EffectiveFrom).ToListAsync(ct));
+            ? await rows.Where(r => r.EffectiveFrom <= day).OrderByDescending(r => r.EffectiveFrom).ThenByDescending(r => r.Id).Take(1).ToListAsync(ct)
+            : await rows.OrderByDescending(r => r.EffectiveFrom).ThenByDescending(r => r.Id).ToListAsync(ct));
     }
 
     private static async Task<IResult> CashReview(Guid orgId, DateOnly month, PoliValkoDbContext db, CancellationToken ct)

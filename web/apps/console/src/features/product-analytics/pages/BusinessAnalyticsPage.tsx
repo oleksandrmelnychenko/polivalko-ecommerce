@@ -1,13 +1,14 @@
 import { DocumentLink } from '@/shared/ui/DocumentLink'
-import { useDebouncedCallback } from '@mantine/hooks'
-import { Button, Loader, SegmentedControl } from '@mantine/core'
-import { IconAdjustmentsHorizontal, IconBuildingWarehouse, IconCategory, IconChartLine, IconChartPie, IconCoins, IconFileInvoice, IconReceiptRefund, IconRefresh, IconReportMoney, IconWallet } from '@tabler/icons-react'
+import { Button, CloseButton, Loader, SegmentedControl, Select, TextInput } from '@mantine/core'
+import { IconAdjustmentsHorizontal, IconBuildingWarehouse, IconCategory, IconChartLine, IconChartPie, IconCoins, IconFileInvoice, IconReceiptRefund, IconRefresh, IconReportMoney, IconSearch, IconWallet } from '@tabler/icons-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { kyivDay } from '@/shared/lib/kyivTime'
+import { smartOptionsFilter } from '@/shared/lib/smartSelect'
+import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { AnalyticsChart } from '../components/AnalyticsChart'
@@ -33,21 +34,29 @@ import { nextReportParams } from '../lib/reportParams'
 import './product-analytics.css'
 import './business-analytics.css'
 
-function ProductSearch({ value, onSearch, placeholder }: { value: string; onSearch: (value: string) => void; placeholder?: string }) {
-  const [text, setText] = useState(value)
-  const [previous, setPrevious] = useState(value)
-  const search = useDebouncedCallback(onSearch, 300)
-  if (previous !== value) {
-    setPrevious(value)
-    setText(value)
-  }
+function ProductSearch({ value, onSearch, placeholder, showLabel = true }: { value: string; onSearch: (value: string) => void; placeholder?: string; showLabel?: boolean }) {
+  const search = useDebouncedSearch(value, onSearch, 300)
   return (
-    <label>Пошук товару
-      <input type="search" placeholder={placeholder} value={text} maxLength={120} onChange={(event) => {
-        setText(event.currentTarget.value)
-        search(event.currentTarget.value)
-      }} onKeyDown={(event) => { if (event.key === 'Enter') search.flush() }} />
-    </label>
+    <TextInput
+      className="ba-search-field"
+      size="sm"
+      radius="xl"
+      label={showLabel ? 'Пошук товару' : undefined}
+      aria-label="Пошук товару"
+      placeholder={placeholder ?? 'Назва або артикул…'}
+      maxLength={120}
+      leftSection={<IconSearch size={15} stroke={1.7} />}
+      rightSection={
+        search.text ? (
+          <CloseButton size="sm" aria-label="Очистити пошук" onClick={search.clear} />
+        ) : null
+      }
+      value={search.text}
+      onChange={(event) => search.changeText(event.currentTarget.value)}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') search.flush()
+      }}
+    />
   )
 }
 
@@ -67,16 +76,17 @@ function Grid({ headings, children }: { headings: string[]; children: ReactNode 
     </div>
   )
 }
-function Pager({ total, page, change }: { total: number; page: number; change: (n: number) => void }) {
-  return total > 40 || page > 1 ? (
+function Pager({ total, page, pageSize = 40, change }: { total: number; page: number; pageSize?: number; change: (n: number) => void }) {
+  const effectiveSize = pageSize > 0 ? pageSize : 40
+  return total > effectiveSize || page > 1 ? (
     <div className="ba-controls ba-pager">
       <Button variant="default" disabled={page <= 1} onClick={() => change(page - 1)}>
         Назад
       </Button>
       <span>
-        {page} / {Math.max(1, Math.ceil(total / 40))}
+        {page} / {Math.max(1, Math.ceil(total / effectiveSize))}
       </span>
-      <Button variant="default" disabled={page * 40 >= total} onClick={() => change(page + 1)}>
+      <Button variant="default" disabled={page * effectiveSize >= total} onClick={() => change(page + 1)}>
         Далі
       </Button>
     </div>
@@ -135,17 +145,17 @@ export function BusinessAnalyticsPage() {
   // Hosted instances build the same business day at different wall-clock times.
   const updated = status.data?.policiesWritable ? status.data.updated ?? '' : kyivDay(new Date())
   const reportKey = reportParams.toString()
-  const report = useApiQuery(reportKey + updated, () => readBusiness<BusinessReport>('report', reportKey), {
+  const report = useApiQuery(reportKey + updated, (signal) => readBusiness<BusinessReport>('report', reportKey, signal), {
     keepPrevious: true,
     enabled: usesReport && tab !== 'demand',
   })
   const forecastKey = forecastParams.toString()
-  const forecast = useApiQuery(forecastKey + updated, () => readBusiness<Projection>('forecast', forecastKey), {
+  const forecast = useApiQuery(forecastKey + updated, (signal) => readBusiness<Projection>('forecast', forecastKey, signal), {
     enabled: tab === 'demand',
     keepPrevious: true,
   })
   const docKey = docParams.toString()
-  const docs = useApiQuery(docKey + updated, () => readBusiness<Paged<DocumentRow>>('documents', docKey), {
+  const docs = useApiQuery(docKey + updated, (signal) => readBusiness<Paged<DocumentRow>>('documents', docKey, signal), {
     enabled: showDocs && can(PermissionKeys.Accounting.View) && tab !== 'demand' && usesReport,
   })
   const reloadStatus = status.reload
@@ -158,7 +168,7 @@ export function BusinessAnalyticsPage() {
   }, [reloadStatus, status.data?.state])
 
   function update(changes: Record<string, string>) {
-    setParams(nextReportParams(params, tab, changes))
+    setParams(nextReportParams(params, tab, changes), { replace: true })
     setDocPage(1)
   }
   const assortment = tab === 'assortment'
@@ -167,6 +177,16 @@ export function BusinessAnalyticsPage() {
   const f = forecast.data
   const view = tab === 'demand' ? f : r
   const query = tab === 'demand' ? forecast : report
+  const currentFrom = params.get('from') ?? r?.start ?? ''
+  const currentTo = params.get('to') ?? r?.end ?? ''
+  const filterKeys = tab === 'demand' ? ['org', 'store', 'category', 'product', 'search'] : ['from', 'to', 'org', 'store', 'category', 'product', 'search', 'sort']
+  const hasActiveFilters = filterKeys.some((key) => params.has(key))
+  const resetAllFilters = () =>
+    update(
+      tab === 'demand'
+        ? { org: '', store: '', category: '', product: '', search: '' }
+        : { from: '', to: '', org: '', store: '', category: '', product: '', search: '', sort: '' },
+    )
   const label = (key: 'store' | 'org' | 'category', id: string) =>
     view?.options?.[key].find((x) => x.value === id)?.label ?? id
   const changePage = (n: number) => update({ page: String(n) })
@@ -247,8 +267,8 @@ export function BusinessAnalyticsPage() {
                 {assortment && <div className="assortment-filter-head">
                   <MetricLabel icon={IconAdjustmentsHorizontal}>Фільтри звіту</MetricLabel>
                   {runStatus}
-                  {['from', 'to', 'org', 'store', 'category', 'product', 'search'].some(key => params.has(key)) &&
-                    <Button size="xs" variant="default" onClick={() => update({ from: '', to: '', org: '', store: '', category: '', product: '', search: '' })}>Скинути фільтри</Button>}
+                  {hasActiveFilters &&
+                    <Button size="xs" variant="default" onClick={resetAllFilters}>Скинути фільтри</Button>}
                 </div>}
                 {tab !== 'demand' && r && (
                   <>
@@ -274,35 +294,53 @@ export function BusinessAnalyticsPage() {
                       Від
                       <input
                         type="date"
-                        value={params.get('from') ?? r.start}
-                        max={r.end}
-                        onChange={(e) => update({ from: e.target.value })}
+                        value={currentFrom}
+                        max={currentTo || r.asOf}
+                        onChange={(e) => {
+                          const nextFrom = e.target.value
+                          if (nextFrom && currentTo && nextFrom > currentTo) {
+                            update({ from: currentTo, to: nextFrom })
+                          } else {
+                            update({ from: nextFrom })
+                          }
+                        }}
                       />
                     </label>
                     <label>
                       До
                       <input
                         type="date"
-                        value={params.get('to') ?? r.end}
-                        min={r.start}
+                        value={currentTo}
+                        min={currentFrom || undefined}
                         max={r.asOf}
-                        onChange={(e) => update({ to: e.target.value })}
+                        onChange={(e) => {
+                          const nextTo = e.target.value
+                          if (currentFrom && nextTo && nextTo < currentFrom) {
+                            update({ from: nextTo, to: currentFrom })
+                          } else {
+                            update({ to: nextTo })
+                          }
+                        }}
                       />
                     </label>
                   </>
                 )}
                 {(['org', 'store', 'category'] as const).map((k, i) => (
-                  <label key={k}>
-                    {['Організація', 'Склад', 'Категорія'][i]}
-                    <select value={params.get(k) ?? ''} onChange={(e) => update({ [k]: e.target.value, product: '' })}>
-                      <option value="">Усі</option>
-                      {view.options?.[k].map((o) => (
-                        <option key={o.value} value={o.value}>
-                          {o.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  <Select
+                    key={k}
+                    className="ba-select-field"
+                    size="sm"
+                    radius="xl"
+                    searchable
+                    clearable
+                    filter={smartOptionsFilter}
+                    label={['Організація', 'Склад', 'Категорія'][i]}
+                    placeholder="Усі"
+                    nothingFoundMessage="Нічого не знайдено"
+                    value={params.get(k) || null}
+                    data={view.options?.[k] ?? []}
+                    onChange={(val) => update({ [k]: val ?? '', product: '' })}
+                  />
                 ))}
                 {tab !== 'overview' && !assortment && (
                   <ProductSearch key={tab} value={params.get('search') ?? ''} onSearch={(search) => update({ search })} />
@@ -310,6 +348,11 @@ export function BusinessAnalyticsPage() {
                 {params.get('product') && (
                   <Button variant="default" onClick={() => update({ product: '' })}>
                     Скинути вибір товару
+                  </Button>
+                )}
+                {!assortment && hasActiveFilters && (
+                  <Button size="sm" variant="default" onClick={resetAllFilters}>
+                    Скинути фільтри
                   </Button>
                 )}
               </div>
@@ -412,7 +455,8 @@ export function BusinessAnalyticsPage() {
               {assortment && r && (
                 <AssortmentReport report={r} loading={report.isFetching} selectedProduct={params.get('product')}
                   selectProduct={product => update({ product })} pager={<Pager {...r.products} change={changePage} />}
-                  search={<ProductSearch value={params.get('search') ?? ''} onSearch={search => update({ search })} placeholder="Назва або артикул…" />} />
+                  sort={params.get('sort') ?? ''} onSort={sort => update({ sort })}
+                  search={<ProductSearch showLabel={false} value={params.get('search') ?? ''} onSearch={search => update({ search })} placeholder="Назва або артикул…" />} />
               )}
               {tab === 'demand' && f && (
                 <DemandForecastReport

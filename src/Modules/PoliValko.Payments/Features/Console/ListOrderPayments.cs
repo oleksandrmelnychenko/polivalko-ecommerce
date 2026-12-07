@@ -15,6 +15,7 @@ internal static class ListOrderPayments
             .AsNoTracking()
             .Where(p => p.OrderNumber == number)
             .OrderBy(p => p.CreatedAt)
+            .ThenBy(p => p.Id)
             .Select(p => new
             {
                 Payment = p,

@@ -5,8 +5,9 @@ import { downloadFile } from '@/shared/api/download'
 import type { ApiResult } from '@/shared/api/useApiQuery'
 import type { ConsoleOrder } from './orderDetailApi'
 
-export type OrdersQuery = NonNullable<paths['/api/v1/console/orders']['get']['parameters']['query']> & {
+export type OrdersQuery = Omit<NonNullable<paths['/api/v1/console/orders']['get']['parameters']['query']>, 'sort'> & {
   shortage?: boolean
+  sort?: string
 }
 export type OrderCountsQuery = NonNullable<paths['/api/v1/console/orders/counts']['get']['parameters']['query']> & {
   shortage?: boolean
@@ -24,9 +25,10 @@ export function getOrders(query: OrdersQuery, signal?: AbortSignal) {
   })
 }
 
-export function getOrderCounts(query: OrderCountsQuery) {
+export function getOrderCounts(query: OrderCountsQuery, signal?: AbortSignal) {
   return api.GET('/api/v1/console/orders/counts', {
     params: { query: query as NonNullable<paths['/api/v1/console/orders/counts']['get']['parameters']['query']> },
+    signal,
   })
 }
 

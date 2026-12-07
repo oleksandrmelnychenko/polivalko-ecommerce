@@ -1,8 +1,8 @@
 import { ActionIcon, CloseButton, Select, Switch, TextInput, Tooltip } from '@mantine/core'
-import { useDebouncedCallback } from '@mantine/hooks'
 import { IconFilterOff, IconSearch } from '@tabler/icons-react'
-import { useState, type ReactNode } from 'react'
+import { useCallback, type ReactNode } from 'react'
 import { deliveryMethodLabel, paymentStatusLabel } from '@polivalko/shared/lib/labels'
+import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { DateRangeFilter } from '@/shared/ui/DateRangeFilter'
 import { FilterBar } from '@/shared/ui/FilterBar'
 import type { OrdersState } from '../lib/orderFilters'
@@ -20,23 +20,16 @@ type OrdersFiltersProps = {
 }
 
 export function OrdersFilters({ state, filtered, update, reset, actions }: OrdersFiltersProps) {
-  const [text, setText] = useState(state.q)
-  const [seenQ, setSeenQ] = useState(state.q)
-  const commitSearch = useDebouncedCallback((value: string) => update({ q: value }), 350)
+  const commitQ = useCallback((value: string) => update({ q: value }), [update])
+  const { text, changeText, clear, flush, cancel } = useDebouncedSearch(state.q, commitQ, 300)
 
-  if (seenQ !== state.q) {
-    setSeenQ(state.q)
-    setText(state.q)
-  }
-
-  function changeText(value: string) {
-    setText(value)
-    commitSearch(value)
+  function updateWithSearch(patch: OrdersPatch) {
+    flush()
+    update(patch)
   }
 
   function resetAll() {
-    commitSearch.cancel()
-    setText('')
+    cancel()
     reset()
   }
 
@@ -49,15 +42,15 @@ export function OrdersFilters({ state, filtered, update, reset, actions }: Order
         <TextInput
           className="app-filter-wide"
           aria-label="Пошук замовлень"
-          placeholder="Номер, телефон або ім’я покупця…"
+          placeholder="Номер, телефон, ім’я, ТТН або товар…"
           value={text}
           leftSection={<IconSearch size={16} stroke={1.7} />}
-          rightSection={text ? <CloseButton size="sm" aria-label="Очистити пошук" onClick={() => changeText('')} /> : null}
+          rightSection={text ? <CloseButton size="sm" aria-label="Очистити пошук" onClick={clear} /> : null}
           autoComplete="off"
           spellCheck={false}
           onChange={(event) => changeText(event.currentTarget.value)}
           onKeyDown={(event) => {
-            if (event.key === 'Enter') commitSearch.flush()
+            if (event.key === 'Enter') flush()
           }}
         />
       }
@@ -80,7 +73,7 @@ export function OrdersFilters({ state, filtered, update, reset, actions }: Order
         data={PAYMENT_OPTIONS}
         value={state.paymentStatus || null}
         clearable
-        onChange={(value) => update({ paymentStatus: value })}
+        onChange={(value) => updateWithSearch({ paymentStatus: value })}
       />
       <Select
         label="Отримання"
@@ -88,15 +81,15 @@ export function OrdersFilters({ state, filtered, update, reset, actions }: Order
         data={DELIVERY_OPTIONS}
         value={state.delivery || null}
         clearable
-        onChange={(value) => update({ delivery: value })}
+        onChange={(value) => updateWithSearch({ delivery: value })}
       />
-      <DateRangeFilter className="app-filter-range" from={state.from} to={state.to} onChange={(range) => update(range)} />
+      <DateRangeFilter className="app-filter-range" from={state.from} to={state.to} onChange={(range) => updateWithSearch(range)} />
       <Switch
         pt={22}
         size="xs"
         label="Потребують дозабору"
         checked={state.shortage === 'true'}
-        onChange={(e) => update({ shortage: e.currentTarget.checked ? 'true' : null })}
+        onChange={(e) => updateWithSearch({ shortage: e.currentTarget.checked ? 'true' : null })}
       />
     </FilterBar>
   )

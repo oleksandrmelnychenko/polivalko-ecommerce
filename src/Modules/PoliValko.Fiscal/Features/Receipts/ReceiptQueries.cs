@@ -15,7 +15,7 @@ internal static class ReceiptQueries
             receipts = receipts.Where(r => r.Status == ReceiptStatus.Issued);
         }
 
-        var rows = await receipts.OrderBy(r => r.CreatedAt).ToListAsync(ct);
+        var rows = await receipts.OrderBy(r => r.CreatedAt).ThenBy(r => r.Id).ToListAsync(ct);
         return rows.Select(r => new ReceiptDto(
                 r.Id, r.Kind, r.Status, MoneyDto.Hryvnia(r.Amount), r.PaymentType, r.Provider, r.FiscalCode, r.Url, r.CreatedAt, r.IssuedAt, r.Error))
             .ToList();

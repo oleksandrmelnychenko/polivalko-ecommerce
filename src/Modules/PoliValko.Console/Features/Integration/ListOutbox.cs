@@ -13,6 +13,7 @@ internal static class ListOutbox
             .AsNoTracking()
             .Where(m => m.Status == OutboxStatus.Failed || (m.Status == OutboxStatus.Pending && m.Attempts > 0))
             .OrderByDescending(m => m.OccurredAt)
+            .ThenByDescending(m => m.Id)
             .Take(100)
             .Select(m => new OutboxMessageDto(m.Id, m.Type, m.OccurredAt, m.Status, m.Attempts, m.NextAttemptAt, m.LastError))
             .ToListAsync(ct));

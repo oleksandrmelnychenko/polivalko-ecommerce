@@ -1,19 +1,16 @@
 import { ActionIcon, Skeleton, Text, TextInput } from '@mantine/core'
+import { searchCategoryTree } from '@polivalko/shared/lib/searchEngine'
 import { categoryIcon } from '@polivalko/shared/ui/category-icon'
-import { IconCategory, IconCheck, IconChevronDown, IconChevronRight, IconLayoutGrid, IconSearch, IconX, type Icon } from '@tabler/icons-react'
-import { useMemo, useState } from 'react'
+import { IconCategory, IconCheck, IconChevronDown, IconChevronRight, IconLayoutGrid, IconSearch, IconX } from '@tabler/icons-react'
+import { createElement, useMemo, useState } from 'react'
 import type { PosCategory } from './posApi'
 
 const countFormat = new Intl.NumberFormat('uk-UA')
 
-function PosCategoryGlyph({ icon: Glyph }: { icon: Icon }) {
-  return <Glyph size={16} stroke={1.7} aria-hidden="true" />
-}
-
 function PosCategoryMark({ category }: { category: PosCategory }) {
   return (
     <span className="pos-cat-mark" aria-hidden="true">
-      <PosCategoryGlyph icon={categoryIcon(category.name, true)} />
+      {createElement(categoryIcon(category.name, true), { size: 16, stroke: 1.7, 'aria-hidden': true })}
     </span>
   )
 }
@@ -76,11 +73,14 @@ export function PosCategoriesSidebar({
     return set
   }, [categories, selectedCategoryId])
 
-  const normalizedFilter = filterTerm.trim().toLowerCase()
-  const filteredFlat = useMemo(() => {
-    if (!normalizedFilter) return null
-    return categories.filter((c) => c.name.toLowerCase().includes(normalizedFilter))
-  }, [categories, normalizedFilter])
+  const trimmedFilter = filterTerm.trim()
+  const filteredMatches = useMemo(() => {
+    if (!trimmedFilter) return null
+    return searchCategoryTree(
+      categories.map((c) => ({ ...c, slug: c.slug })),
+      trimmedFilter,
+    ).matches
+  }, [categories, trimmedFilter])
 
   const toggleExpand = (id: string) => {
     setExpanded((prev) => ({ ...prev, [id]: !prev[id] }))
@@ -184,13 +184,13 @@ export function PosCategoriesSidebar({
               <Skeleton key={i} height={32} radius="md" />
             ))}
           </div>
-        ) : filteredFlat ? (
-          filteredFlat.length === 0 ? (
+        ) : filteredMatches ? (
+          filteredMatches.length === 0 ? (
             <Text size="xs" c="dimmed" p="xs">
               Категорій не знайдено.
             </Text>
           ) : (
-            filteredFlat.map((cat) => {
+            filteredMatches.map(({ item: cat, breadcrumb }) => {
               const isSelected = selectedCategoryId === cat.id
               return (
                 <div key={cat.id} className="pos-cat-row" data-active={isSelected || undefined}>
@@ -198,10 +198,18 @@ export function PosCategoriesSidebar({
                     type="button"
                     className="pos-cat-btn"
                     aria-pressed={isSelected}
+                    title={breadcrumb ? `${breadcrumb} / ${cat.name}` : cat.name}
                     onClick={() => onSelectCategory(cat.id)}
                   >
                     {cat.parentId ? <PosCategoryMark category={cat} /> : null}
-                    <span className="pos-cat-name">{cat.name}</span>
+                    <span className="pos-cat-name">
+                      <span>{cat.name}</span>
+                      {breadcrumb ? (
+                        <span style={{ display: 'block', fontSize: 11, opacity: 0.68, fontWeight: 400 }}>
+                          {breadcrumb}
+                        </span>
+                      ) : null}
+                    </span>
                     {isSelected ? <IconCheck size={14} stroke={2} className="pos-cat-check" aria-hidden="true" /> : null}
                     <span className="pos-cat-count">{countFormat.format(cat.totalProductCount)}</span>
                   </button>

@@ -70,7 +70,7 @@ test("a listing page past the last one redirects to the last page and keeps the 
 
   const asked = calls[0].searchParams;
   assert.equal(calls[0].pathname, "/api/v1/products");
-  assert.deepEqual([asked.get("category"), asked.get("brand"), asked.get("f"), asked.get("sort"), asked.get("page")], ["hoses", "Gardena", "Довжина:20 м", "price_desc", "4"]);
+  assert.deepEqual([asked.get("category"), asked.get("brand"), asked.get("f"), asked.get("sort"), asked.get("page"), asked.get("includeFacets")], ["hoses", "Gardena", "Довжина:20 м", "price_desc", "4", "false"]);
 
   const catalog = await proxy(page("/catalog?brand=Gardena&page=4"));
   assert.equal(catalog.status, 307);
@@ -78,6 +78,15 @@ test("a listing page past the last one redirects to the last page and keeps the 
   assert.deepEqual(Object.fromEntries(new URL(catalog.headers.get("location")).searchParams), { brand: "Gardena", page: "2" });
   assert.equal(calls[1].searchParams.has("category"), false);
   assert.equal(calls[1].searchParams.get("brand"), "Gardena");
+
+  const catBrand = await proxy(page("/catalog/shlanhy/cellfast?page=5&inStock=true"));
+  assert.equal(catBrand.status, 307);
+  const catBrandTarget = new URL(catBrand.headers.get("location"));
+  assert.equal(catBrandTarget.pathname, "/catalog/shlanhy/cellfast");
+  assert.deepEqual(Object.fromEntries(catBrandTarget.searchParams), { inStock: "true", page: "2" });
+  assert.equal(calls[2].searchParams.get("category"), "shlanhy");
+  assert.equal(calls[2].searchParams.get("brandPage"), "cellfast");
+  assert.equal(calls[2].searchParams.get("includeFacets"), "false");
 
   api(() => json({ totalPages: 1 }));
   const toFirst = await proxy(page("/search?q=%20шланг%20&page=3"));

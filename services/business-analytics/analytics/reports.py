@@ -7,16 +7,125 @@ from operator import itemgetter
 
 from .forecast import replenishment
 from .register import unit_label
+from .search_utils import build_category_tree, expand_category_filter, prepare_query, score_record, uk_sort_key
+
+DEFAULT_PAGE_SIZE = 40
+MAX_PAGE_SIZE = 200
+MAX_SEARCH_LEN = 160
+
+REPORT_SORTS = frozenset(
+    {
+        "net_desc",
+        "net_asc",
+        "name_asc",
+        "name_desc",
+        "sku_asc",
+        "sku_desc",
+        "unit_asc",
+        "unit_desc",
+        "qty_desc",
+        "qty_asc",
+        "sold_desc",
+        "sold_asc",
+        "returned_desc",
+        "returned_asc",
+        "price_desc",
+        "price_asc",
+        "profit_desc",
+        "profit_asc",
+        "coverage_desc",
+        "coverage_asc",
+        "margin_desc",
+        "relevance",
+    }
+)
+DOCUMENT_SORTS = frozenset(
+    {
+        "day_desc",
+        "day_asc",
+        "amount_desc",
+        "amount_asc",
+        "net_desc",
+        "net_asc",
+        "number_asc",
+        "number_desc",
+        "relevance",
+    }
+)
+FORECAST_SORTS = frozenset(
+    {
+        "order_desc",
+        "name_asc",
+        "name_desc",
+        "sku_asc",
+        "sku_desc",
+        "forecast_desc",
+        "relevance",
+    }
+)
+
+
+def _strict_int(value, default, *, min_value=1, max_value=1000000):
+    if value is None:
+        return default
+    if isinstance(value, int) and not isinstance(value, bool):
+        num = value
+    elif isinstance(value, str):
+        if not value or not value.strip():
+            return default
+        if not (value.isascii() and value.isdigit()):
+            raise ValueError("Невірне ціле число")
+        num = int(value)
+    else:
+        raise ValueError("Невірне ціле число")
+    if num < min_value or (max_value is not None and num > max_value):
+        raise ValueError("Значення поза допустимим діапазоном")
+    return num
+
+
+def _category_context(snapshot):
+    categories = snapshot.get("categories") or {}
+    parents = snapshot.get("categoryParents") or {}
+    names, descendants, paths = build_category_tree(categories, parents)
+    for cid, cpath in (snapshot.get("categoryPaths") or {}).items():
+        if cpath:
+            paths[cid] = cpath
+    return names, descendants, paths
+
+
+def _clean_search(query):
+    raw = query.get("search")
+    if raw is None:
+        raw = query.get("q")
+    if raw is None:
+        return ""
+    text = str(raw).strip()
+    if len(text) > MAX_SEARCH_LEN:
+        text = text[:MAX_SEARCH_LEN].strip()
+    return text
 
 
 def window(snapshot, query):
     # A link built from today's date can ask for a day the snapshot does not cover yet, for example
-    # before the nightly refresh. The report then ends where the data ends and says so in "end".
-    end = min(date.fromisoformat(query.get("to") or snapshot["asOf"]), date.fromisoformat(snapshot["asOf"]))
-    start = date.fromisoformat(query.get("from") or str(end.replace(month=1, day=1)))
-    if start > end or start.year < 1900:
+    # before the nightly refresh. Clamping "to" to asOf handles ranges overlapping yesterday, while
+    # a single-day "today" query (from == to == asOf + 1) yields an empty window instead of 400.
+    as_of = date.fromisoformat(snapshot["asOf"])
+    raw_to = str(query.get("to") or "").strip()
+    raw_from = str(query.get("from") or "").strip()
+    requested_to = date.fromisoformat(raw_to) if raw_to else as_of
+    requested_from = (
+        date.fromisoformat(raw_from)
+        if raw_from
+        else min(requested_to, as_of).replace(month=1, day=1)
+    )
+    if requested_from > requested_to or requested_from.year < 1900:
         raise ValueError("Перевірте дати періоду")
-    return start, end
+    if requested_from == requested_to == as_of + timedelta(days=1):
+        return requested_from, requested_to
+    end = min(requested_to, as_of)
+    if requested_from > end:
+        raise ValueError("Перевірте дати періоду")
+    return requested_from, end
 
 
 def prev_year(day, closing=False):
@@ -30,15 +139,42 @@ def prev_year(day, closing=False):
     return result
 
 
-def matches(row, query):
-    return all(not query.get(k) or query[k] == row.get(k) for k in ("org", "store", "category", "product"))
+def matches(row, query, category_ids=None):
+    for key in ("org", "store", "product"):
+        raw = query.get(key)
+        if raw is not None and str(raw).strip():
+            if str(row.get(key) or "").strip().casefold() != str(raw).strip().casefold():
+                return False
+    cat_filter = query.get("category") or query.get("categoryId")
+    if cat_filter is not None and str(cat_filter).strip():
+        row_cat = str(row.get("category") or "").strip().casefold()
+        if category_ids is not None:
+            if row_cat not in category_ids:
+                return False
+        elif row_cat != str(cat_filter).strip().casefold():
+            return False
+    return True
 
 
-def page(rows, query):
-    n = int(query.get("page", 1))
-    if not 1 <= n <= 1000000:
-        raise ValueError("Невірна сторінка")
-    return {"rows": rows[(n - 1) * 40 : n * 40], "total": len(rows), "page": n}
+def page(rows, query, default_size=DEFAULT_PAGE_SIZE):
+    n = _strict_int(query.get("page"), 1, min_value=1, max_value=1000000)
+    raw_size = query.get("pageSize")
+    if raw_size is None or (isinstance(raw_size, str) and not raw_size.strip()):
+        raw_size = query.get("limit")
+    if raw_size is None or (isinstance(raw_size, str) and not raw_size.strip()):
+        size = default_size
+    else:
+        size = min(MAX_PAGE_SIZE, _strict_int(raw_size, default_size, min_value=1, max_value=1000000))
+    total = len(rows)
+    total_pages = max(1, (total + size - 1) // size)
+    n = min(n, total_pages)
+    return {
+        "rows": rows[(n - 1) * size : n * size],
+        "total": total,
+        "page": n,
+        "pageSize": size,
+        "totalPages": total_pages,
+    }
 
 
 def aggregate(rows):
@@ -81,15 +217,88 @@ def dimension_options(snapshot, rows):
     options = {}
     for field, values in keys.items():
         labels = snapshot["categories" if field == "category" else "locations"]
-        options[field] = sorted((dict(value=k, label=labels.get(k, k)) for k in values),
-                                key=lambda item: item["label"])
+        options[field] = sorted(
+            (dict(value=k, label=labels.get(k, k)) for k in values),
+            key=lambda item: (uk_sort_key(item["label"]), item["value"]),
+        )
     return options
+
+
+def _sort_report_products(products, sort_key, scores):
+    if sort_key == "relevance":
+        products.sort(
+            key=lambda r: (
+                -scores.get((r["id"], r["unit"]), 0.0),
+                -(r["net"] or Decimal(0)),
+                uk_sort_key(r["name"]),
+                r["id"],
+                r["unit"],
+            )
+        )
+    elif sort_key == "net_desc":
+        products.sort(key=lambda r: (-(r["net"] or Decimal(0)), uk_sort_key(r["name"]), r["id"], r["unit"]))
+    elif sort_key == "net_asc":
+        products.sort(key=lambda r: (r["net"] or Decimal(0), uk_sort_key(r["name"]), r["id"], r["unit"]))
+    elif sort_key == "name_asc":
+        products.sort(key=lambda r: (uk_sort_key(r["name"]), uk_sort_key(r["sku"]), r["id"], r["unit"]))
+    elif sort_key == "name_desc":
+        products.sort(key=lambda r: (uk_sort_key(r["sku"]), r["id"], r["unit"]))
+        products.sort(key=lambda r: uk_sort_key(r["name"]), reverse=True)
+    elif sort_key == "sku_asc":
+        products.sort(key=lambda r: (uk_sort_key(r["sku"]), uk_sort_key(r["name"]), r["id"], r["unit"]))
+    elif sort_key == "sku_desc":
+        products.sort(key=lambda r: (uk_sort_key(r["name"]), r["id"], r["unit"]))
+        products.sort(key=lambda r: uk_sort_key(r["sku"]), reverse=True)
+    elif sort_key in ("qty_desc", "sold_desc"):
+        products.sort(key=lambda r: (-r["sold"], -(r["net"] or Decimal(0)), uk_sort_key(r["name"]), r["id"], r["unit"]))
+    elif sort_key in ("qty_asc", "sold_asc"):
+        products.sort(key=lambda r: (r["sold"], r["net"] or Decimal(0), uk_sort_key(r["name"]), r["id"], r["unit"]))
+    elif sort_key == "unit_asc":
+        products.sort(key=lambda r: (uk_sort_key(r["unit"]), uk_sort_key(r["name"]), r["id"]))
+    elif sort_key == "unit_desc":
+        products.sort(key=lambda r: (uk_sort_key(r["name"]), r["id"]))
+        products.sort(key=lambda r: uk_sort_key(r["unit"]), reverse=True)
+    elif sort_key == "returned_desc":
+        products.sort(key=lambda r: (-r["returned"], -(r["net"] or Decimal(0)), uk_sort_key(r["name"]), r["id"], r["unit"]))
+    elif sort_key == "returned_asc":
+        products.sort(key=lambda r: (r["returned"], r["net"] or Decimal(0), uk_sort_key(r["name"]), r["id"], r["unit"]))
+    elif sort_key == "price_desc":
+        products.sort(key=lambda r: (r["price"] is None, -(r["price"] or Decimal(0)), uk_sort_key(r["name"]), r["id"], r["unit"]))
+    elif sort_key == "price_asc":
+        products.sort(key=lambda r: (r["price"] is None, r["price"] or Decimal(0), uk_sort_key(r["name"]), r["id"], r["unit"]))
+    elif sort_key == "profit_desc":
+        products.sort(key=lambda r: (r["profit"] is None, -(r["profit"] or Decimal(0)), uk_sort_key(r["name"]), r["id"], r["unit"]))
+    elif sort_key == "profit_asc":
+        products.sort(key=lambda r: (r["profit"] is None, r["profit"] or Decimal(0), uk_sort_key(r["name"]), r["id"], r["unit"]))
+    elif sort_key == "coverage_desc":
+        products.sort(key=lambda r: (r["coverage"] is None, -(r["coverage"] or Decimal(0)), uk_sort_key(r["name"]), r["id"], r["unit"]))
+    elif sort_key == "coverage_asc":
+        products.sort(key=lambda r: (r["coverage"] is None, r["coverage"] or Decimal(0), uk_sort_key(r["name"]), r["id"], r["unit"]))
+    elif sort_key == "margin_desc":
+        def margin_of(row):
+            if row["profit"] is None or not row["net"] or row["net"] <= 0:
+                return None
+            return row["profit"] / row["net"]
+
+        products.sort(
+            key=lambda r: (
+                margin_of(r) is None,
+                -(margin_of(r) or Decimal(0)),
+                -(r["net"] or Decimal(0)),
+                uk_sort_key(r["name"]),
+                r["id"],
+                r["unit"],
+            )
+        )
 
 
 def report(snapshot, q):
     start, end = window(snapshot, q)
+    cat_names, cat_descendants, cat_paths = _category_context(snapshot)
+    cat_filter = q.get("category") or q.get("categoryId")
+    cat_ids = expand_category_filter(cat_filter, cat_names, cat_descendants, cat_paths)
     facts = snapshot["facts"]
-    scoped = [r for r in facts if matches(r, q)]
+    scoped = [r for r in facts if matches(r, q, cat_ids)]
     current_start, current_end = str(start), str(end)
     previous_start, previous_end = str(prev_year(start)), str(prev_year(end, closing=True))
     rows = [r for r in scoped if current_start <= r["day"] <= current_end]
@@ -108,30 +317,61 @@ def report(snapshot, q):
             }
         )
         day = (day.replace(day=28) + timedelta(days=4)).replace(day=1)
+
+    search_text = _clean_search(q)
+    pq = prepare_query(search_text, max_len=MAX_SEARCH_LEN)
+    raw_sort = str(q.get("sort") or "").strip().lower()
+    if raw_sort and raw_sort not in REPORT_SORTS:
+        raise ValueError("Невідоме сортування звіту")
+    effective_sort = raw_sort or ("relevance" if pq is not None else "net_desc")
+
     products = []
+    scores = {}
     for (product, unit), items in group(rows, lambda r: (r["product"], unit_label(r["unit"]))).items():
         sold = sum(r["qty"] for r in items if not r["refund"])
         stats = aggregate(items)
-        products.append(
-            dict(
-                id=product,
-                name=items[0]["name"],
-                sku=items[0]["sku"],
-                unit=unit,
-                sold=sold,
-                returned=sum(r["qty"] for r in items if r["refund"]),
-                price=stats["gross"] / sold if sold else None,
-                **stats,
-            )
+        first = items[0]
+        cat_id = first.get("category") or ""
+        cat_name = first.get("category_name") or cat_names.get(cat_id, "")
+        cat_path = cat_paths.get(cat_id) or cat_name
+        entry = dict(
+            id=product,
+            name=first.get("name") or "",
+            sku=first.get("sku") or "",
+            unit=unit,
+            sold=sold,
+            returned=sum(r["qty"] for r in items if r["refund"]),
+            price=stats["gross"] / sold if sold else None,
+            **stats,
         )
-    search = q.get("search", "").casefold()
-    products = [r for r in products if search in (r["name"] + " " + r["sku"]).casefold()]
-    products.sort(key=lambda r: (-r["net"], r["name"], r["id"]))
+        if pq is not None:
+            fields = [
+                (entry["sku"], 3.0, True),
+                (first.get("code"), 2.8, True),
+                (first.get("navkolo_id"), 2.6, True),
+                (entry["id"], 2.4, True),
+                (entry["name"], 2.2),
+                (first.get("catalog_name"), 2.0),
+                (first.get("brand"), 1.6),
+                (first.get("variant_label"), 1.4),
+                (first.get("variant_group"), 1.3),
+                (cat_name, 1.3),
+                (cat_path, 1.2),
+            ]
+            score = score_record(pq, fields)
+            if score <= 0.0:
+                continue
+            scores[(product, unit)] = score
+        products.append(entry)
+
+    _sort_report_products(products, effective_sort, scores)
+
     contributions = {}
     for dim in ("store", "category"):
+        labels = snapshot["categories" if dim == "category" else "locations"]
         contributions[dim] = sorted(
             [dict(id=k, **aggregate(v)) for k, v in group(rows, itemgetter(dim)).items()],
-            key=lambda r: -r["net"],
+            key=lambda r: (-(r["net"] or Decimal(0)), uk_sort_key(labels.get(r["id"], r["id"])), r["id"]),
         )
     annual = defaultdict(lambda: defaultdict(Decimal))
     for r in scoped:
@@ -145,7 +385,7 @@ def report(snapshot, q):
             seasonal[category].append([1200 * values[m] / total for m in range(1, 13)])
     heatmap = []
     period_categories = group(rows, itemgetter("category"))
-    for cat in sorted(period_categories.keys() | seasonal.keys()):
+    for cat in sorted(period_categories.keys() | seasonal.keys(), key=lambda c: (uk_sort_key(cat_names.get(c, c)), c)):
         items = period_categories[cat]
         by_month = group(items, lambda r: int(r["day"][5:7]))
         years = len(seasonal[cat])
@@ -158,8 +398,10 @@ def report(snapshot, q):
                     for i in range(12)
                 ],
                 # A period longer than a year repeats calendar months. Show a typical month, not their sum.
-                "months": [aggregate(by_month[m])["net"] / len({r["day"][:4] for r in by_month[m]}) if by_month[m] else None
-                           for m in range(1, 13)],
+                "months": [
+                    aggregate(by_month[m])["net"] / len({r["day"][:4] for r in by_month[m]}) if by_month[m] else None
+                    for m in range(1, 13)
+                ],
             }
         )
     coverage = []
@@ -199,28 +441,92 @@ def report(snapshot, q):
 
 def documents(snapshot, q):
     start, end = window(snapshot, q)
+    cat_names, cat_descendants, cat_paths = _category_context(snapshot)
+    cat_filter = q.get("category") or q.get("categoryId")
+    cat_ids = expand_category_filter(cat_filter, cat_names, cat_descendants, cat_paths)
+    origin_filter = str(q.get("origin") or "").strip().casefold()
+
+    search_text = _clean_search(q)
+    pq = prepare_query(search_text, max_len=MAX_SEARCH_LEN)
+    raw_sort = str(q.get("sort") or "").strip().lower()
+    if raw_sort and raw_sort not in DOCUMENT_SORTS and raw_sort not in REPORT_SORTS:
+        raise ValueError("Невідоме сортування документів")
+    if raw_sort in DOCUMENT_SORTS:
+        effective_sort = raw_sort
+    else:
+        effective_sort = "relevance" if pq is not None else "day_desc"
+
     by_doc = group(
-        (r for r in snapshot["facts"] if matches(r, q) and str(start) <= r["day"] <= str(end)),
+        (
+            r
+            for r in snapshot["facts"]
+            if matches(r, q, cat_ids)
+            and str(start) <= r["day"] <= str(end)
+            and (not origin_filter or str(r.get("origin") or "").strip().casefold() == origin_filter)
+        ),
         lambda r: r["doc"],
     )
     audits = {a["doc"]: a for a in snapshot["audits"]}
     data = []
+    scores = {}
     for doc, rows in by_doc.items():
         audit = audits.get(doc, {})
         first = rows[0]
-        data.append(
-            {
-                "id": doc,
-                "day": first["day"],
-                "number": first["number"],
-                "origin": first["origin"],
-                "selected": aggregate(rows)["net"],
-                "recorded": audit.get("recorded"),
-                "difference": audit.get("difference"),
-                "invalid": audit.get("invalid", 0),
-            }
-        )
-    data.sort(key=lambda r: (r["day"], r["id"]), reverse=True)
+        entry = {
+            "id": doc,
+            "day": first["day"],
+            "number": first.get("number") or "",
+            "origin": first.get("origin") or "",
+            "selected": aggregate(rows)["net"],
+            "recorded": audit.get("recorded"),
+            "difference": audit.get("difference"),
+            "invalid": audit.get("invalid", 0),
+        }
+        if pq is not None:
+            partners = " ".join(dict.fromkeys(str(r.get("partner") or "") for r in rows if r.get("partner")))
+            ttns = " ".join(dict.fromkeys(str(r.get("ttn") or "") for r in rows if r.get("ttn")))
+            names = " ".join(dict.fromkeys(str(r.get("name") or "") for r in rows if r.get("name")))
+            raw_names = " ".join(dict.fromkeys(str(r.get("catalog_name") or "") for r in rows if r.get("catalog_name")))
+            skus = " ".join(dict.fromkeys(str(r.get("sku") or "") for r in rows if r.get("sku")))
+            codes = " ".join(
+                dict.fromkeys(
+                    v for r in rows for v in (r.get("code"), r.get("navkolo_id")) if v
+                )
+            )
+            fields = [
+                (entry["number"], 3.0, True),
+                (entry["id"], 2.6, True),
+                (ttns, 2.6, True),
+                (skus, 2.2, True),
+                (codes, 2.0, True),
+                (partners, 2.0),
+                (names, 1.8),
+                (raw_names, 1.6),
+                (entry["origin"], 1.4),
+            ]
+            score = score_record(pq, fields)
+            if score <= 0.0:
+                continue
+            scores[doc] = score
+        data.append(entry)
+
+    if effective_sort == "relevance":
+        data.sort(key=lambda r: (r["day"], r["id"]), reverse=True)
+        data.sort(key=lambda r: -scores.get(r["id"], 0.0))
+    elif effective_sort == "day_desc":
+        data.sort(key=lambda r: (r["day"], r["id"]), reverse=True)
+    elif effective_sort == "day_asc":
+        data.sort(key=lambda r: (r["day"], r["id"]))
+    elif effective_sort in ("amount_desc", "net_desc"):
+        data.sort(key=lambda r: (r["selected"] is None, -(r["selected"] or Decimal(0)), r["day"], r["id"]))
+    elif effective_sort in ("amount_asc", "net_asc"):
+        data.sort(key=lambda r: (r["selected"] is None, r["selected"] or Decimal(0), r["day"], r["id"]))
+    elif effective_sort == "number_asc":
+        data.sort(key=lambda r: (uk_sort_key(r["number"]), r["day"], r["id"]))
+    elif effective_sort == "number_desc":
+        data.sort(key=lambda r: (r["day"], r["id"]), reverse=True)
+        data.sort(key=lambda r: uk_sort_key(r["number"]), reverse=True)
+
     return page(data, q)
 
 
@@ -228,23 +534,87 @@ def policy_key(row):
     return json.dumps([row["org"], row["store"], row["product"], unit_label(row["unit"])], ensure_ascii=False)
 
 
+def _forecast_total(row):
+    weeks = row.get("weeks") or []
+    return sum((w.get("value", 0) or 0) for w in weeks) if weeks else None
+
+
+def _forecast_tie(row):
+    return (
+        uk_sort_key(row.get("name")),
+        row.get("org") or "",
+        row.get("store") or "",
+        row.get("product") or "",
+        row.get("category") or "",
+        row.get("unit") or "",
+    )
+
+
 def forecasts(snapshot, q, policies, today):
+    kind = str(q.get("kind") or "sku").strip()
+    if kind not in ("sku", "category"):
+        raise ValueError("Невідомий тип прогнозу")
+
+    raw_sort = str(q.get("sort") or "").strip().lower()
+    if raw_sort and raw_sort not in FORECAST_SORTS:
+        raise ValueError("Невідоме сортування прогнозу")
+
+    search_text = _clean_search(q)
+    pq = prepare_query(search_text, max_len=MAX_SEARCH_LEN)
+    effective_sort = raw_sort or ("relevance" if pq is not None else "order_desc")
+
+    cat_names, cat_descendants, cat_paths = _category_context(snapshot)
+    cat_filter = q.get("category") or q.get("categoryId")
+    cat_ids = expand_category_filter(cat_filter, cat_names, cat_descendants, cat_paths)
+    locations = snapshot.get("locations") or {}
+    stock_meta = snapshot.get("stockMeta") or {}
+
     start = date.fromisoformat(snapshot["asOf"]) + timedelta(days=1)
     stocks = {(s["org"], s["store"], s["product"]): s for s in snapshot["stocks"]}
     units = defaultdict(set)
     for model in snapshot["models"]:
         if model["kind"] == "sku":
             units[model["org"], model["store"], model["product"]].add(unit_label(model["unit"]))
+
     rows = []
+    scores = {}
     for m in snapshot["models"]:
-        if (
-            not matches(m, q)
-            or m["kind"] != q.get("kind", "sku")
-            or q.get("search", "").casefold() not in m["name"].casefold()
-        ):
+        if m["kind"] != kind or not matches(m, q, cat_ids):
             continue
         row = {k: v for k, v in m.items() if k != "signature"}
         row["unit"] = unit_label(row["unit"])
+        prod_meta = stock_meta.get(row.get("product") or "", {}) if kind == "sku" else {}
+        sku_val = row.get("sku") or prod_meta.get("sku") or ""
+        if kind == "sku" and "sku" not in row:
+            row["sku"] = sku_val
+        cat_id = row.get("category") or ""
+        cat_name = row.get("category_name") or cat_names.get(cat_id, "")
+        cat_path = row.get("category_path") or cat_paths.get(cat_id) or cat_name
+        org_name = row.get("org_name") or locations.get(row.get("org"), "")
+        store_name = row.get("store_name") or locations.get(row.get("store"), "")
+
+        if pq is not None:
+            fields = [
+                (sku_val, 3.0, True),
+                (row.get("code"), 2.8, True),
+                (row.get("navkolo_id") or prod_meta.get("navkolo_id"), 2.6, True),
+                (row.get("product"), 2.4, True),
+                (row.get("name"), 2.2),
+                (row.get("catalog_name") or prod_meta.get("catalog_name"), 2.0),
+                (row.get("brand") or prod_meta.get("brand"), 1.6),
+                (row.get("variant_label") or prod_meta.get("variant_label"), 1.4),
+                (row.get("variant_group") or prod_meta.get("variant_group"), 1.3),
+                (cat_name, 1.4),
+                (cat_path, 1.3),
+                (org_name, 1.2),
+                (store_name, 1.2),
+            ]
+            score = score_record(pq, fields)
+            if score <= 0.0:
+                continue
+            row_key = (row["org"], row["store"], row.get("product"), row.get("category"), row["unit"])
+            scores[row_key] = score
+
         if row["kind"] == "sku":
             key = (row["org"], row["store"], row["product"])
             policy = policies.get(policy_key(row))
@@ -256,13 +626,57 @@ def forecasts(snapshot, q, policies, today):
                     reason="Звірте одиниці виміру цього товару зі складським залишком",
                 )
         rows.append(row)
-    if q.get("kind", "sku") == "sku":
-        rows.sort(key=lambda r: (r["purchase"]["order"] is None, -(r["purchase"]["order"] or 0),
-                                 not r["weeks"], r["name"]))
+
+    def _row_score(r):
+        return scores.get((r["org"], r["store"], r.get("product"), r.get("category"), r["unit"]), 0.0)
+
+    if effective_sort == "relevance":
+        if kind == "sku":
+            rows.sort(
+                key=lambda r: (
+                    -_row_score(r),
+                    r["purchase"]["order"] is None,
+                    -(r["purchase"]["order"] or 0),
+                    not r["weeks"],
+                    *_forecast_tie(r),
+                )
+            )
+        else:
+            rows.sort(key=lambda r: (-_row_score(r), not r["weeks"], *_forecast_tie(r)))
+    elif effective_sort == "name_asc":
+        rows.sort(key=_forecast_tie)
+    elif effective_sort == "name_desc":
+        rows.sort(key=lambda r: _forecast_tie(r)[1:])
+        rows.sort(key=lambda r: uk_sort_key(r.get("name")), reverse=True)
+    elif effective_sort == "sku_asc":
+        rows.sort(key=lambda r: (uk_sort_key(r.get("sku")), *_forecast_tie(r)))
+    elif effective_sort == "sku_desc":
+        rows.sort(key=_forecast_tie)
+        rows.sort(key=lambda r: uk_sort_key(r.get("sku")), reverse=True)
+    elif effective_sort == "forecast_desc":
+        rows.sort(key=lambda r: (_forecast_total(r) is None, -(_forecast_total(r) or 0), *_forecast_tie(r)))
+    elif kind == "sku":
+        rows.sort(
+            key=lambda r: (
+                r["purchase"]["order"] is None,
+                -(r["purchase"]["order"] or 0),
+                not r["weeks"],
+                *_forecast_tie(r),
+            )
+        )
     else:
-        rows.sort(key=lambda r: (not r["weeks"], r["name"]))
-    coverage = dict(ready=sum(bool(r["weeks"]) for r in rows),
-                    regression=sum(r["model"] in ("ridge", "ridgeRecent") for r in rows),
-                    intermittent=sum(r["model"] == "intermittent" for r in rows))
-    return dict(asOf=snapshot["asOf"], start=str(start), version=snapshot["version"], coverage=coverage,
-                options=dimension_options(snapshot, snapshot["models"]), **page(rows, q))
+        rows.sort(key=lambda r: (not r["weeks"], *_forecast_tie(r)))
+
+    coverage = dict(
+        ready=sum(bool(r["weeks"]) for r in rows),
+        regression=sum(r["model"] in ("ridge", "ridgeRecent") for r in rows),
+        intermittent=sum(r["model"] == "intermittent" for r in rows),
+    )
+    return dict(
+        asOf=snapshot["asOf"],
+        start=str(start),
+        version=snapshot["version"],
+        coverage=coverage,
+        options=dimension_options(snapshot, snapshot["models"]),
+        **page(rows, q),
+    )

@@ -120,7 +120,7 @@ export function getCatalogBrands() {
   return api.GET('/api/v1/console/catalog/brands')
 }
 
-export function searchCatalogProducts(q: string) {
+export function searchCatalogProducts(q: string, signal?: AbortSignal) {
   return api.GET('/api/v1/console/catalog/products', {
     params: {
       query: {
@@ -130,6 +130,7 @@ export function searchCatalogProducts(q: string) {
         archived: false,
       },
     },
+    signal,
   })
 }
 

@@ -26,9 +26,9 @@ import { CreateProductModal } from '../components/CreateProductModal'
 import { ProductsTabs } from '../components/ProductsTabs'
 import { ProductsTiles } from '../components/ProductsTiles'
 import { ProductsViewToggle } from '../components/ProductsViewToggle'
-import { consoleCategoryOptions } from '../lib/categoryTree'
+import { categorySearchMeta, consoleCategoryOptions } from '../lib/categoryTree'
 import { manualLabelOptions, sortLabels } from '../lib/labels'
-import { activeTab, hasActiveFilters, productHref, productName, tabPatch, toProductsQuery, type ProductsTab } from '../lib/productFilters'
+import { activeTab, hasActiveFilters, productHref, productName, productSortToSorting, sortingToProductSort, tabPatch, toProductsQuery, type ProductsTab } from '../lib/productFilters'
 import { useProductsState } from '../lib/useProductsState'
 import { useProductsView } from '../lib/useProductsView'
 import '../components/catalog.css'
@@ -63,12 +63,14 @@ export function ProductsPage() {
   const [view, setView] = useProductsView()
   const compactList = useMediaQuery('(max-width: 44em)')
   const query = useMemo(() => toProductsQuery(state), [state])
-  const products = useApiQuery(`catalog-products:${JSON.stringify(query)}`, () => getProducts(query), { keepPrevious: true })
+  const products = useApiQuery(`catalog-products:${JSON.stringify(query)}`, (signal) => getProducts(query, signal), { keepPrevious: true })
   const counts = useApiQuery('catalog-products-counts', () => getProductCounts())
   const categoriesQuery = useApiQuery('catalog-categories', () => getCategories())
   const brandsQuery = useApiQuery('catalog-brands', () => getBrands())
   const labelsQuery = useApiQuery('catalog-labels', () => getLabels())
   const categories = useMemo(() => consoleCategoryOptions(categoriesQuery.data ?? []), [categoriesQuery.data])
+  const categoryMeta = useMemo(() => categorySearchMeta(categoriesQuery.data ?? []), [categoriesQuery.data])
+  const sorting = useMemo(() => productSortToSorting(state.sort), [state.sort])
   const brandOptions = useMemo(
     () =>
       brandsQuery.status === 'ready' && brandsQuery.data
@@ -198,7 +200,27 @@ export function ProductsPage() {
         title="Товари"
         actions={
           <>
-          <Button variant={state.archived ? 'filled' : 'default'} aria-pressed={Boolean(state.archived)} leftSection={<IconArchive size={16} />} onClick={() => update({ archived: state.archived ? null : 'true', page: 1 })}>Архів</Button>
+          <Button
+            variant={state.archived ? 'filled' : 'default'}
+            aria-pressed={Boolean(state.archived)}
+            leftSection={<IconArchive size={16} />}
+            onClick={() =>
+              update(
+                state.archived
+                  ? { archived: null, page: 1 }
+                  : {
+                      archived: 'true',
+                      fill: null,
+                      newDays: null,
+                      hiddenWithStock: null,
+                      ...(state.stock === 'out' ? { stock: null } : {}),
+                      page: 1,
+                    },
+              )
+            }
+          >
+            Архів
+          </Button>
           <Can permission={PermissionKeys.Catalog.EditProducts}>
             <Button leftSection={<IconPlus size={16} />} onClick={() => setCreating(true)}>Новий товар</Button>
           </Can>
@@ -210,6 +232,7 @@ export function ProductsPage() {
       <CreateProductModal
         opened={creating}
         categories={categories}
+        categoryMeta={categoryMeta}
         brands={brandOptions}
         labels={manualLabels}
         defaultCategoryId={state.categoryId || null}
@@ -226,6 +249,7 @@ export function ProductsPage() {
       <ProductsFilters
         state={state}
         categories={categories}
+        categoryMeta={categoryMeta}
         brands={brandOptions}
         labels={labelFilterOptions}
         filtered={filtered}
@@ -269,6 +293,8 @@ export function ProductsPage() {
             minWidth={0}
             height="100%"
             manualSorting
+            sorting={sorting}
+            onSortingChange={(next) => update({ sort: sortingToProductSort(next) })}
             onRowClick={onRowClick}
             selection={tableSelection}
             emptyText={emptyText}
@@ -303,6 +329,7 @@ export function ProductsPage() {
         action={selected.size > 0 ? bulkAction : null}
         count={selected.size}
         categories={categories}
+        categoryMeta={categoryMeta}
         brands={brandOptions ? [{ value: NO_BRAND, label: 'Без бренду (прибрати бренд)' }, ...brandOptions] : []}
         labels={manualLabels ?? []}
         busy={bulkBusy}

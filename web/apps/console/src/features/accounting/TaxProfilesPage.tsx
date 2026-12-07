@@ -6,6 +6,7 @@ import type { components } from '@polivalko/shared/api/schema'
 import { usePermissions } from '@/features/auth'
 import { problemMessage } from '@/shared/api/problem'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
+import { smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
 import { notifySuccess } from '@/shared/ui/notify'
@@ -71,17 +72,34 @@ export function TaxProfilesPage({ income = false }: { income?: boolean }) {
       />
       {refs.status !== 'ready' ? <PageState kind={refs.status} onRetry={refs.reload} /> :
         <Group align="end" gap="sm" wrap="wrap">
-          <Select label="Організація (ФОП)" searchable placeholder="Оберіть організацію"
+          <Select
+            label="Організація (ФОП)"
+            searchable
+            filter={smartOptionsFilter}
+            placeholder="Оберіть організацію"
             allowDeselect={false}
             style={{ minWidth: 280 }}
             data={organizations.map((r) => ({ value: r.id, label: r.title }))}
-            value={organization?.id ?? null} onChange={(id) => {
+            value={organization?.id ?? null}
+            onChange={(id) => {
               const next = new URLSearchParams(params)
               if (id) next.set('org', id); else next.delete('org')
-              setParams(next)
-            }} />
-          {income && <TextInput type="month" label="Звітний місяць" value={effectiveMonth}
-            onChange={(e) => { const next = new URLSearchParams(params); next.set('month', e.currentTarget.value); setParams(next) }} />}
+              setParams(next, { replace: true })
+            }}
+          />
+          {income && (
+            <TextInput
+              type="month"
+              label="Звітний місяць"
+              value={effectiveMonth}
+              onChange={(e) => {
+                const next = new URLSearchParams(params)
+                if (e.currentTarget.value) next.set('month', e.currentTarget.value)
+                else next.delete('month')
+                setParams(next, { replace: true })
+              }}
+            />
+          )}
         </Group>}
       {organization && (income
         ? effectiveMonth && <TaxIncomeRegister key={organization.id + effectiveMonth} orgId={organization.id} orgName={organization.title} month={effectiveMonth} />

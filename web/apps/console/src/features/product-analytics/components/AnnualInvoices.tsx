@@ -1,8 +1,9 @@
 import { DocumentLink } from '@/shared/ui/DocumentLink'
-import { Button, Loader, SegmentedControl } from '@mantine/core'
-import { IconArrowUpRight, IconCalendarStats, IconChartBar, IconChartLine, IconCheckbox, IconCoins, IconFileInvoice, IconListCheck, IconRefresh, IconTable } from '@tabler/icons-react'
-import { useState } from 'react'
+import { Button, CloseButton, Group, Loader, SegmentedControl, TextInput } from '@mantine/core'
+import { IconArrowUpRight, IconCalendarStats, IconChartBar, IconChartLine, IconCheckbox, IconCoins, IconFileInvoice, IconListCheck, IconRefresh, IconSearch, IconTable } from '@tabler/icons-react'
+import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { searchRecords } from '@polivalko/shared/lib/searchEngine'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { ReportYears } from './ReportYears'
 import { readBusiness } from '../api/businessAnalytics'
@@ -63,14 +64,33 @@ export function AnnualInvoices() {
 function InvoiceReport({ year, years }: { year: number; years: number[] }) {
   const [, setParams] = useSearchParams()
   const [series, setSeries] = useState<(typeof chartSeries)[number]['value']>('documentNet')
+  const [issueSearch, setIssueSearch] = useState('')
+  const [issueKind, setIssueKind] = useState<'all' | 'invoices' | 'receipts'>('all')
   const result = useApiQuery('invoices-' + year, () => readBusiness<Annual>('documents', 'year=' + year))
   const failed = result.status === 'error' || result.status === 'forbidden'
   const report = failed ? undefined : result.data
   const total = report?.total
   const count = total ? total.documents + total.cashDocuments : 0
   const issues = total ? total.discrepancies + total.cashDiscrepancies : 0
-  const cashIssues = report?.cashIssues ?? []
-  const listed = report ? [...report.issues, ...cashIssues] : []
+  const cashIssues = useMemo(() => report?.cashIssues ?? [], [report?.cashIssues])
+  const listed = useMemo(() => (report ? [...report.issues, ...cashIssues] : []), [cashIssues, report])
+  const filteredIssues = useMemo(() => {
+    const byKind =
+      issueKind === 'all'
+        ? listed
+        : issueKind === 'receipts'
+          ? listed.filter((item) => Boolean(item.receipt))
+          : listed.filter((item) => !item.receipt)
+    if (!issueSearch.trim()) return byKind
+    return searchRecords(byKind, issueSearch, {
+      fields: [
+        { name: 'number', weight: 10, isCode: true, value: (item) => item.number },
+        { name: 'reason', weight: 8, value: (item) => item.reason },
+        { name: 'day', weight: 6, isCode: true, value: (item) => item.day },
+        { name: 'kind', weight: 4, value: (item) => (item.receipt ? 'Касовий чек' : 'Накладна') },
+      ],
+    }).map((hit) => hit.item)
+  }, [issueKind, issueSearch, listed])
   const empty = total && !count && !total.lineDocuments
   const end = report?.through ?? `${year}-12-31`
   const partial = end < `${year}-12-31`
@@ -82,7 +102,7 @@ function InvoiceReport({ year, years }: { year: number; years: number[] }) {
           <h2 id="annual-title"><MetricLabel icon={IconFileInvoice}>Оборот за документами продажу</MetricLabel></h2>
         </header>
         <div className="annual-controls">
-          <label>Рік <select value={year} onChange={(event) => setParams({ tab: 'invoices', year: event.currentTarget.value })}>
+          <label>Рік <select value={year} onChange={(event) => setParams({ tab: 'invoices', year: event.currentTarget.value }, { replace: true })}>
             {years.map(value => <option key={value}>{value}</option>)}
           </select></label>
           <Button variant="default" leftSection={<IconRefresh size={15} />} disabled={result.isFetching} onClick={result.reload}>Звірити ще раз</Button>
@@ -120,15 +140,51 @@ function InvoiceReport({ year, years }: { year: number; years: number[] }) {
           </table></div>
         </section>
         {(listed.length > 0 || total.cashDiscrepancies > 0) && <section className="pa-card">
-          <header><h3><MetricLabel icon={IconChartBar}>Документи для перевірки</MetricLabel></h3><span>Показано {formatValue(listed.length)} із {formatValue(issues)}</span></header>
+          <header>
+            <h3><MetricLabel icon={IconChartBar}>Документи для перевірки</MetricLabel></h3>
+            <span>Показано {formatValue(filteredIssues.length)} із {formatValue(listed.length)} (усього {formatValue(issues)})</span>
+          </header>
           {/* The list holds at most 50 invoices or returns and 50 receipts; the counts above cover all of them. */}
           {total.cashDiscrepancies > cashIssues.length && <p>Касових чеків із розбіжностями — {formatValue(total.cashDiscrepancies)}{cashIssues.length > 0 ? `; у списку перші ${cashIssues.length}` : '; у списку їх немає'}.</p>}
-          {listed.length > 0 && <ul className="annual-issues">{listed.map(item => <li key={item.id}>
-            <div>{item.inRegister ? <Button component={DocumentLink} id={item.id} size="xs" variant="default" rightSection={<IconArrowUpRight size={14} />}>{item.number}</Button> : <strong>{item.number}</strong>}
-              {item.receipt && <span>Касовий чек</span>}<time dateTime={item.day}>{item.day}</time></div>
-            <div><span>У реєстрі <b>{formatValue(item.header)} грн</b></span><span>За рядками <b>{formatValue(item.lines)} грн</b></span></div>
-            <p>{item.reason}</p>
-          </li>)}</ul>}
+          {listed.length > 0 && <>
+            <Group gap="xs" wrap="wrap" px="sm" pb="xs">
+              <TextInput
+                size="xs"
+                radius="xl"
+                style={{ flex: '1 1 220px' }}
+                aria-label="Пошук документів для перевірки"
+                placeholder="Номер, дата або причина розбіжності…"
+                leftSection={<IconSearch size={14} />}
+                rightSection={issueSearch ? <CloseButton size="xs" aria-label="Очистити пошук" onClick={() => setIssueSearch('')} /> : null}
+                value={issueSearch}
+                onChange={(e) => setIssueSearch(e.currentTarget.value)}
+              />
+              {cashIssues.length > 0 && (
+                <SegmentedControl
+                  size="xs"
+                  aria-label="Тип документів із розбіжностями"
+                  value={issueKind}
+                  onChange={(v) => setIssueKind(v === 'receipts' ? 'receipts' : v === 'invoices' ? 'invoices' : 'all')}
+                  data={[
+                    { value: 'all', label: 'Усі' },
+                    { value: 'invoices', label: 'Накладні' },
+                    { value: 'receipts', label: 'Чеки' },
+                  ]}
+                />
+              )}
+              {(issueSearch || issueKind !== 'all') && (
+                <Button size="xs" variant="subtle" radius="xl" onClick={() => { setIssueSearch(''); setIssueKind('all') }}>
+                  Скинути
+                </Button>
+              )}
+            </Group>
+            {filteredIssues.length > 0 ? <ul className="annual-issues">{filteredIssues.map(item => <li key={item.id}>
+              <div>{item.inRegister ? <Button component={DocumentLink} id={item.id} size="xs" variant="default" rightSection={<IconArrowUpRight size={14} />}>{item.number}</Button> : <strong>{item.number}</strong>}
+                {item.receipt && <span>Касовий чек</span>}<time dateTime={item.day}>{item.day}</time></div>
+              <div><span>У реєстрі <b>{formatValue(item.header)} грн</b></span><span>За рядками <b>{formatValue(item.lines)} грн</b></span></div>
+              <p>{item.reason}</p>
+            </li>)}</ul> : <p role="status">За цим пошуком документів із розбіжностями не знайдено.</p>}
+          </>}
         </section>}
       </>}
     </div>

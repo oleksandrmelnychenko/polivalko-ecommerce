@@ -386,8 +386,15 @@ internal static class GetSalesReport
             {
                 foreach (var excluded in orderData.Orders.Where(o => posLinkedOrderIds.Contains(o.OrderId)))
                 {
-                    metrics.PosLinkedPickupOrders++;
-                    metrics.PosLinkedPickupRevenue += excluded.Total;
+                    var excludedRecognized = IsRecognized(excluded.Status);
+                    if (excludedRecognized)
+                    {
+                        metrics.PosLinkedPickupOrders++;
+                    }
+                    if (excludedRecognized || excluded.CountRevenueWhenCancelled)
+                    {
+                        metrics.PosLinkedPickupRevenue += excluded.Total;
+                    }
                 }
             }
 
@@ -422,7 +429,10 @@ internal static class GetSalesReport
                     onlineChannel.Orders++;
                     if (!string.IsNullOrWhiteSpace(order.CustomerPhone))
                     {
-                        uniqueOnlinePhones.Add(order.CustomerPhone);
+                        var phoneKey = PhoneNumber.TryNormalizeUa(order.CustomerPhone, out var normalizedPhone)
+                            ? normalizedPhone
+                            : order.CustomerPhone.Trim();
+                        uniqueOnlinePhones.Add(phoneKey);
                     }
 
                     var dayAcc = GetOrAdd(metrics.Days, day);
@@ -524,7 +534,7 @@ internal static class GetSalesReport
                 .ToList();
 
             var wholesaleDocIds = parsedDocs.Where(d => !d.IsPos).Select(d => d.Id).ToArray();
-            var wholesalePayments = new Dictionary<Guid, (decimal Cash, decimal Bank)>();
+            var wholesalePayments = new Dictionary<Guid, (decimal Cash, decimal Bank, decimal Card)>();
             if (wholesaleDocIds.Length > 0)
             {
                 var payRows = await db.Database.SqlQuery<WholesalePaymentRow>($"""
@@ -546,6 +556,10 @@ internal static class GetSalesReport
                     else if (row.Method == "bank")
                     {
                         currentPair.Bank += row.Amount;
+                    }
+                    else if (row.Method is "card" or "terminal" or "card_pos" or "pos")
+                    {
+                        currentPair.Card += row.Amount;
                     }
 
                     wholesalePayments[row.DocumentId] = currentPair;
@@ -1007,9 +1021,11 @@ internal static class GetSalesReport
                     externalIds.Add(line.ExternalId.ToLowerInvariant());
                 }
 
-                if (string.IsNullOrEmpty(line.Code) && string.IsNullOrEmpty(line.ExternalId) && !string.IsNullOrEmpty(line.Sku))
+                if (!string.IsNullOrEmpty(line.Sku))
                 {
                     skus.Add(line.Sku);
+                    skus.Add(line.Sku.ToUpperInvariant());
+                    skus.Add(line.Sku.ToLowerInvariant());
                 }
             }
         }
@@ -1104,7 +1120,7 @@ internal static class GetSalesReport
                 catalogMatches.ByExternalId.TryGetValue(line.ExternalId, out match);
             }
 
-            if (match is null && string.IsNullOrEmpty(line.Code) && string.IsNullOrEmpty(line.ExternalId) && !string.IsNullOrEmpty(line.Sku))
+            if (match is null && !string.IsNullOrEmpty(line.Sku))
             {
                 var skuCandidates = catalogMatches.BySku[line.Sku].ToList();
                 if (skuCandidates.Count == 1)
@@ -1289,13 +1305,13 @@ internal static class GetSalesReport
                 if (createdAt is null)
                 {
                     var rootCreatedAt = TryReadText(raw, "createdAt") ?? TryReadText(raw, "created_at");
-                    if (!string.IsNullOrEmpty(rootCreatedAt) && TryParseInstantTimestamp(rootCreatedAt, out var parsedRootCreatedAt))
+                    if (!string.IsNullOrEmpty(rootCreatedAt))
                     {
-                        createdAt = parsedRootCreatedAt;
+                        ParseDocumentDateStamp(rootCreatedAt, isNative, out createdAt, out localClockHour);
                     }
                 }
 
-                if (createdAt is null)
+                if (createdAt is null && localClockHour is null)
                 {
                     var dateStamp = TryReadText(raw, "date")
                         ?? TryReadText(raw, "document_date")
@@ -1723,7 +1739,7 @@ internal static class GetSalesReport
     private static void AllocateDocumentPayments(
         ParsedAccountingDoc doc,
         bool isReturn,
-        Dictionary<Guid, (decimal Cash, decimal Bank)> wholesalePayments,
+        Dictionary<Guid, (decimal Cash, decimal Bank, decimal Card)> wholesalePayments,
         Dictionary<string, PaymentAccumulator> paymentMethods)
     {
         var sign = isReturn ? -1m : 1m;
@@ -1773,14 +1789,16 @@ internal static class GetSalesReport
             return;
         }
 
-        var (paidCashRaw, paidBankRaw) = wholesalePayments.GetValueOrDefault(doc.Id);
-        if (paidCashRaw > 0m || paidBankRaw > 0m)
+        var (paidCashRaw, paidBankRaw, paidCardRaw) = wholesalePayments.GetValueOrDefault(doc.Id);
+        if (paidCashRaw > 0m || paidBankRaw > 0m || paidCardRaw > 0m)
         {
             var remaining = doc.Total;
             var allocatedCash = Math.Min(Math.Max(0m, paidCashRaw), Math.Max(0m, remaining));
             remaining -= allocatedCash;
             var allocatedBank = Math.Min(Math.Max(0m, paidBankRaw), Math.Max(0m, remaining));
             remaining -= allocatedBank;
+            var allocatedCard = Math.Min(Math.Max(0m, paidCardRaw), Math.Max(0m, remaining));
+            remaining -= allocatedCard;
 
             if (allocatedCash > 0m)
             {
@@ -1793,6 +1811,13 @@ internal static class GetSalesReport
             {
                 var acc = GetOrAdd(paymentMethods, "bank_transfer");
                 acc.Amount += sign * allocatedBank;
+                if (!isReturn) acc.Orders++;
+            }
+
+            if (allocatedCard > 0m)
+            {
+                var acc = GetOrAdd(paymentMethods, "card_pos");
+                acc.Amount += sign * allocatedCard;
                 if (!isReturn) acc.Orders++;
             }
 

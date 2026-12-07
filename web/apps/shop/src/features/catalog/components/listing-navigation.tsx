@@ -1,13 +1,33 @@
 "use client";
 
-import { createContext, useContext, useOptimistic, useTransition, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useOptimistic, useRef, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { hrefFor, type Parsed } from "../lib/listing-params";
+import { hrefFor, priceOrder, type Parsed } from "../lib/listing-params";
+
+export const CLEARED_FILTERS: Partial<Parsed> = {
+  category: undefined,
+  brands: [],
+  attrs: [],
+  inStock: false,
+  onSale: false,
+  priceMin: undefined,
+  priceMax: undefined,
+  page: 1,
+};
+
+type ApplyOptions = {
+  resetPage?: boolean;
+  scroll?: boolean;
+};
 
 type ListingState = {
+  basePath: string;
+  fixed: Record<string, string>;
   selection: Parsed;
   pending: boolean;
-  apply: (patch: Partial<Parsed>) => void;
+  apply: (patch: Partial<Parsed>, options?: ApplyOptions) => void;
+  clearAll: () => void;
+  hrefForPatch: (patch: Partial<Parsed>) => string;
 };
 
 const Navigation = createContext<ListingState | null>(null);
@@ -21,18 +41,45 @@ export function ListingNavigation({ basePath, fixed, parsed, children }: {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [selection, setSelection] = useOptimistic(parsed);
+  const latestRef = useRef<Parsed>(parsed);
 
-  function apply(patch: Partial<Parsed>) {
-    const next = { ...selection, ...patch, page: 1 };
-    const href = hrefFor(basePath, fixed, next, {});
-    if (href === hrefFor(basePath, fixed, selection, {})) return;
-    startTransition(() => {
-      setSelection(next);
-      router.push(href, { scroll: false });
-    });
-  }
+  useEffect(() => {
+    latestRef.current = parsed;
+  }, [parsed]);
 
-  return <Navigation.Provider value={{ selection, pending, apply }}>{children}</Navigation.Provider>;
+  const apply = useCallback(
+    (patch: Partial<Parsed>, options?: ApplyOptions) => {
+      const current = latestRef.current;
+      const merged: Parsed = {
+        ...current,
+        ...patch,
+        page: options?.resetPage === false ? (patch.page ?? current.page) : 1,
+      };
+      const [priceMin, priceMax] = priceOrder(merged.priceMin, merged.priceMax);
+      const next: Parsed = { ...merged, priceMin, priceMax };
+      const href = hrefFor(basePath, fixed, next, {});
+      if (href === hrefFor(basePath, fixed, current, {})) return;
+      latestRef.current = next;
+      startTransition(() => {
+        setSelection(next);
+        router.push(href, { scroll: options?.scroll ?? false });
+      });
+    },
+    [basePath, fixed, router, setSelection],
+  );
+
+  const clearAll = useCallback(() => apply(CLEARED_FILTERS), [apply]);
+
+  const hrefForPatch = useCallback(
+    (patch: Partial<Parsed>) => hrefFor(basePath, fixed, selection, patch),
+    [basePath, fixed, selection],
+  );
+
+  return (
+    <Navigation.Provider value={{ basePath, fixed, selection, pending, apply, clearAll, hrefForPatch }}>
+      {children}
+    </Navigation.Provider>
+  );
 }
 
 export function useListingNavigation() {

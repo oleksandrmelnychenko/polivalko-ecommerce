@@ -9,10 +9,12 @@ internal sealed record ConsoleOrderFilter(
     string? Q,
     OrderStatus? Status,
     PaymentStatus? PaymentStatus,
+    PaymentMethod? PaymentMethod,
     DeliveryMethod? Delivery,
     DateOnly? From,
     DateOnly? To,
-    string Sort)
+    string Sort,
+    bool HasExplicitSort)
 {
     public static ConsoleOrderFilter Parse(
         string? q,
@@ -22,7 +24,8 @@ internal sealed record ConsoleOrderFilter(
         DateOnly? from,
         DateOnly? to,
         string? sort,
-        Dictionary<string, string[]> errors)
+        Dictionary<string, string[]> errors,
+        string? paymentMethod = null)
     {
         if (!QueryEnum.TryParse<OrderStatus>(status, out var parsedStatus))
         {
@@ -32,6 +35,22 @@ internal sealed record ConsoleOrderFilter(
         if (!QueryEnum.TryParse<PaymentStatus>(paymentStatus, out var parsedPayment))
         {
             errors["paymentStatus"] = [$"Допустимі значення: {QueryEnum.Allowed<PaymentStatus>()}."];
+        }
+
+        PaymentMethod? parsedPaymentMethod = null;
+        if (!string.IsNullOrWhiteSpace(paymentMethod))
+        {
+            var trimmedPm = paymentMethod.Trim();
+            parsedPaymentMethod = PaymentCodes.Parse(trimmedPm.ToLowerInvariant());
+            if (parsedPaymentMethod is null && QueryEnum.TryParse<PaymentMethod>(trimmedPm, out var enumPm))
+            {
+                parsedPaymentMethod = enumPm;
+            }
+
+            if (parsedPaymentMethod is null)
+            {
+                errors["paymentMethod"] = [$"Допустимі значення: {PaymentCodes.Card}, {PaymentCodes.CashOnDelivery}, {PaymentCodes.PayOnPickup}, {PaymentCodes.BankTransfer}."];
+            }
         }
 
         DeliveryMethod? parsedDelivery = null;
@@ -49,10 +68,11 @@ internal sealed record ConsoleOrderFilter(
             errors["from"] = ["Дата «з» не може бути пізнішою за дату «по»."];
         }
 
+        var hasExplicitSort = !string.IsNullOrWhiteSpace(sort);
         var parsedSort = ConsoleOrderSorts.Newest;
-        if (!string.IsNullOrWhiteSpace(sort))
+        if (hasExplicitSort)
         {
-            var known = ConsoleOrderSorts.All.FirstOrDefault(s => string.Equals(s, sort.Trim(), StringComparison.OrdinalIgnoreCase));
+            var known = ConsoleOrderSorts.All.FirstOrDefault(s => string.Equals(s, sort!.Trim(), StringComparison.OrdinalIgnoreCase));
             if (known is null)
             {
                 errors["sort"] = [$"Допустимі значення: {string.Join(", ", ConsoleOrderSorts.All)}."];
@@ -63,7 +83,7 @@ internal sealed record ConsoleOrderFilter(
             }
         }
 
-        return new ConsoleOrderFilter(q, parsedStatus, parsedPayment, parsedDelivery, from, to, parsedSort);
+        return new ConsoleOrderFilter(q, parsedStatus, parsedPayment, parsedPaymentMethod, parsedDelivery, from, to, parsedSort, hasExplicitSort);
     }
 
     public IQueryable<Order> Apply(IQueryable<Order> orders, bool byStatus = true)
@@ -80,6 +100,11 @@ internal sealed record ConsoleOrderFilter(
             orders = orders.Where(o => o.PaymentStatus == payment);
             // An order cancelled before it was paid keeps "pending", but nobody waits for that payment any more.
             if (payment == Contracts.PaymentStatus.Pending) orders = orders.Where(o => o.Status != OrderStatus.Cancelled);
+        }
+
+        if (PaymentMethod is { } paymentMethod)
+        {
+            orders = orders.Where(o => o.PaymentMethod == paymentMethod);
         }
 
         if (Delivery is { } delivery)
@@ -102,11 +127,23 @@ internal sealed record ConsoleOrderFilter(
         return orders;
     }
 
-    public IQueryable<Order> ApplySort(IQueryable<Order> orders) => Sort switch
+    public IQueryable<Order> ApplySort(IQueryable<Order> orders)
     {
-        ConsoleOrderSorts.Oldest => orders.OrderBy(o => o.CreatedAt).ThenBy(o => o.Id),
-        ConsoleOrderSorts.TotalDesc => orders.OrderByDescending(o => o.Total).ThenByDescending(o => o.CreatedAt).ThenByDescending(o => o.Id),
-        ConsoleOrderSorts.TotalAsc => orders.OrderBy(o => o.Total).ThenByDescending(o => o.CreatedAt).ThenByDescending(o => o.Id),
-        _ => orders.OrderByDescending(o => o.CreatedAt).ThenByDescending(o => o.Id),
-    };
+        if ((Sort == ConsoleOrderSorts.Relevance || !HasExplicitSort) && !string.IsNullOrWhiteSpace(Q))
+        {
+            return orders.OrderByRelevance(Q);
+        }
+
+        return Sort switch
+        {
+            ConsoleOrderSorts.Oldest => orders.OrderBy(o => o.CreatedAt).ThenBy(o => o.Id),
+            ConsoleOrderSorts.TotalDesc => orders.OrderByDescending(o => o.Total).ThenByDescending(o => o.CreatedAt).ThenByDescending(o => o.Id),
+            ConsoleOrderSorts.TotalAsc => orders.OrderBy(o => o.Total).ThenByDescending(o => o.CreatedAt).ThenByDescending(o => o.Id),
+            ConsoleOrderSorts.NumberAsc => orders.OrderBy(o => o.Number).ThenBy(o => o.Id),
+            ConsoleOrderSorts.NumberDesc => orders.OrderByDescending(o => o.Number).ThenByDescending(o => o.Id),
+            ConsoleOrderSorts.CustomerAsc => orders.OrderBy(o => o.CustomerName.ToLower()).ThenByDescending(o => o.CreatedAt).ThenBy(o => o.Id),
+            ConsoleOrderSorts.CustomerDesc => orders.OrderByDescending(o => o.CustomerName.ToLower()).ThenByDescending(o => o.CreatedAt).ThenByDescending(o => o.Id),
+            _ => orders.OrderByDescending(o => o.CreatedAt).ThenByDescending(o => o.Id),
+        };
+    }
 }

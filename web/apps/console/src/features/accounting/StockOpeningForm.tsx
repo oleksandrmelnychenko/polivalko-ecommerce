@@ -1,19 +1,22 @@
-import { Alert, Button, Group, Select, Stack, TextInput } from '@mantine/core'
-import { useState, type FormEvent } from 'react'
+import { Alert, Button, Group, Loader, Select, Stack, TextInput } from '@mantine/core'
+import { useCallback, useMemo, useState, type FormEvent } from 'react'
 import { IconBox, IconClipboardList, IconBuildingWarehouse } from '@tabler/icons-react'
+import type { components } from '@polivalko/shared/api/schema'
+import { api } from '@/shared/api/client'
+import { serverPassthroughFilter, smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { MetricLabel } from '@/shared/ui/MetricCard'
-import { getProducts } from '@/features/catalog/api/catalogApi'
 import { problemMessage } from '@/shared/api/problem'
-import { useApiQuery } from '@/shared/api/useApiQuery'
+import { useAccountingAsyncSelect } from './lib/accountingSearch'
 import { save, useRegister, type Ref } from './api'
+
+type CatalogProductRow = components['schemas']['ConsoleProductListItemDto']
 
 export function StockOpeningForm({ close, saved }: { close: () => void; saved: () => void }) {
   const [dialog, setDialog] = useState<'open' | 'closed' | 'saved'>('open')
   const [id] = useState(() => crypto.randomUUID())
   const [orgId, setOrg] = useState<string | null>(null)
   const [storeId, setStore] = useState<string | null>(null)
-  const [term, setTerm] = useState('')
   const [product, setProduct] = useState<Ref | null>(null)
   const [quantity, setQuantity] = useState('')
   const [reference, setReference] = useState('')
@@ -25,12 +28,26 @@ export function StockOpeningForm({ close, saved }: { close: () => void; saved: (
   const stores = refs.data?.stores ?? []
   const effectiveOrgId = orgId ?? (organizations.length === 1 ? organizations[0].id : null)
   const effectiveStoreId = storeId ?? (stores.length === 1 ? stores[0].id : null)
-  const products = useApiQuery('opening-products:' + term, () => getProducts({ q: term, page: 1, pageSize: 25 }), {
-    enabled: term.trim().length >= 2,
+  const searchCatalogProducts = useCallback(async (q: string, signal: AbortSignal): Promise<CatalogProductRow[]> => {
+    const res = await api.GET('/api/v1/console/catalog/products', {
+      params: { query: { q, page: 1, pageSize: 25 } },
+      signal,
+    })
+    return res.response.ok && res.data ? res.data.items : []
+  }, [])
+  const productSearch = useAccountingAsyncSelect<CatalogProductRow>({
+    search: searchCatalogProducts,
+    minLength: 2,
+    debounceMs: 250,
   })
-  const items = (products.data?.items ?? []).map((p) => ({ value: p.id, label: (p.displayName || p.name) + ' · ' + p.sku }))
-  if (product && !items.some((i) => i.value === product.id)) items.unshift({ value: product.id, label: product.title })
-  const options = (refs: Ref[]) => refs.map((r) => ({ value: r.id, label: r.title }))
+  const items = useMemo(() => {
+    const list = productSearch.items.map((p) => ({ value: p.id, label: (p.displayName || p.name) + ' · ' + p.sku }))
+    if (product && !list.some((i) => i.value === product.id)) {
+      list.unshift({ value: product.id, label: product.title })
+    }
+    return list
+  }, [product, productSearch.items])
+  const options = (refsList: Ref[]) => refsList.map((r) => ({ value: r.id, label: r.title }))
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (busy || !effectiveOrgId || !effectiveStoreId || !product) return
@@ -73,11 +90,21 @@ export function StockOpeningForm({ close, saved }: { close: () => void; saved: (
             <Select
               label="Організація"
               required
+              searchable
+              filter={smartOptionsFilter}
               data={options(organizations)}
               value={effectiveOrgId}
               onChange={setOrg}
             />
-            <Select label="Склад" required data={options(stores)} value={effectiveStoreId} onChange={setStore} />
+            <Select
+              label="Склад"
+              required
+              searchable
+              filter={smartOptionsFilter}
+              data={options(stores)}
+              value={effectiveStoreId}
+              onChange={setStore}
+            />
             {refs.status === 'error' && <Button variant="default" onClick={refs.reload}>Повторити завантаження складів</Button>}
           </section>
           <section className="ledger-form-block">
@@ -86,12 +113,25 @@ export function StockOpeningForm({ close, saved }: { close: () => void; saved: (
               label="Товар"
               required
               searchable
-              placeholder="Назва або артикул"
-              searchValue={term}
-              onSearchChange={setTerm}
+              clearable
+              filter={serverPassthroughFilter}
+              rightSection={productSearch.loading ? <Loader size={14} /> : undefined}
+              placeholder="Назва, артикул або штрихкод від двох символів"
+              searchValue={productSearch.searchValue}
+              onSearchChange={productSearch.onSearchChange}
+              nothingFoundMessage={
+                productSearch.loading
+                  ? 'Пошук…'
+                  : productSearch.searchValue.trim().length < 2
+                    ? 'Введіть щонайменше 2 символи'
+                    : 'Нічого не знайдено'
+              }
               data={items}
               value={product?.id ?? null}
-              onChange={(v, item) => setProduct(v && item ? { id: v, title: item.label } : null)}
+              onChange={(v, item) => {
+                setProduct(v && item ? { id: v, title: item.label } : null)
+                productSearch.markSelectedLabel(item?.label ?? null)
+              }}
             />
             <Group>
               <TextInput

@@ -41,6 +41,7 @@ internal static class GetAttributeDetails
         List<AttributeValueUsageDto> values = names.Count == 0
             ? []
             : (await db.Set<ProductAttribute>().AsNoTracking()
+                    .Join(db.Set<Product>().AsNoTracking().Where(p => !p.IsArchived), a => a.ProductId, p => p.Id, (a, _) => a)
                     .Where(a => names.Contains(a.Name))
                     .GroupBy(a => a.Value.Trim())
                     .Select(g => new { Value = g.Key, Count = g.Select(a => a.ProductId).Distinct().Count() })
@@ -65,6 +66,7 @@ internal static class GetAttributeDetails
                 c.IsVisible))
             .OrderBy(c => c.ParentName ?? string.Empty, UkOrder)
             .ThenBy(c => c.Name, UkOrder)
+            .ThenBy(c => c.Id)
             .ToList();
 
         return TypedResults.Ok(new AttributeDetailsDto(definition.Id, values.Count, values.Take(MaxValues).ToList(), filters));

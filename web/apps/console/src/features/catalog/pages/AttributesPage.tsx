@@ -22,7 +22,7 @@ import { EditorDrawerFooter } from '../components/EditorDrawerFooter'
 import { listEmptyText } from '../components/ListEmpty'
 import { ListSearch } from '../components/ListSearch'
 import { attributeIcon } from '../lib/attributeIcons'
-import { ATTRIBUTE_KIND_OPTIONS, matchesAttribute, sortAttributes } from '../lib/attributes'
+import { ATTRIBUTE_KIND_OPTIONS, searchAttributes, sortAttributes } from '../lib/attributes'
 import { useEditorDrawer } from '../lib/useEditorDrawer'
 import { useListParams } from '../lib/useListParams'
 import '../components/catalog.css'
@@ -36,6 +36,8 @@ const USAGE_OPTIONS = [
   { value: 'filters', label: 'Є фільтром' },
   { value: 'unused', label: 'Без товарів' },
 ]
+const VALID_KINDS = new Set<string>(ATTRIBUTE_KIND_OPTIONS.map((option) => option.value))
+const VALID_USAGES = new Set<string>(USAGE_OPTIONS.map((option) => option.value))
 const SELECT_KEYS = ['id'] as const
 const countFormat = new Intl.NumberFormat('uk-UA')
 
@@ -57,18 +59,18 @@ export function AttributesPage() {
   const { open, current } = drawer
 
   const all = useMemo(() => sortAttributes(attributes.data ?? []), [attributes.data])
-  const rows = useMemo(
-    () =>
-      all.filter(
-        (row) =>
-          matchesAttribute(row, values.q) &&
-          (!values.kind || row.kind === values.kind) &&
-          (values.usage !== 'filters' || row.categoryCount > 0) &&
-          (values.usage !== 'unused' || row.productCount === 0),
-      ),
-    [all, values.kind, values.q, values.usage],
-  )
-  const filtered = Boolean(values.q || values.kind || values.usage)
+  const activeKind = VALID_KINDS.has(values.kind) ? values.kind : ''
+  const activeUsage = VALID_USAGES.has(values.usage) ? values.usage : ''
+  const rows = useMemo(() => {
+    const byFacet = all.filter(
+      (row) =>
+        (!activeKind || row.kind === activeKind) &&
+        (activeUsage !== 'filters' || row.categoryCount > 0) &&
+        (activeUsage !== 'unused' || row.productCount === 0),
+    )
+    return values.q ? searchAttributes(byFacet, values.q) : byFacet
+  }, [all, activeKind, activeUsage, values.q])
+  const filtered = Boolean(values.q || activeKind || activeUsage)
   const nextSortOrder = all.length ? Math.max(...all.map((row) => row.sortOrder)) + 10 : 10
 
   const { values: picked, set: pick } = useListParams(SELECT_KEYS)
@@ -117,8 +119,8 @@ export function AttributesPage() {
       />
 
       <FilterBar
-        activeCount={[values.kind, values.usage].filter(Boolean).length}
-        search={<ListSearch value={values.q} placeholder="Назва або синонім…" onChange={(q) => set({ q })} />}
+        activeCount={[activeKind, activeUsage].filter(Boolean).length}
+        search={<ListSearch value={values.q} placeholder="Назва, синонім або одиниця…" onChange={(q) => set({ q })} />}
         actions={
           <>
             {filtered ? (
@@ -141,8 +143,8 @@ export function AttributesPage() {
           </>
         }
       >
-        <Select label="Тип" placeholder="Усі типи" data={ATTRIBUTE_KIND_OPTIONS} value={values.kind || null} clearable onChange={(kind) => set({ kind })} />
-        <Select label="Використання" placeholder="Усі" data={USAGE_OPTIONS} value={values.usage || null} clearable onChange={(usage) => set({ usage })} />
+        <Select label="Тип" placeholder="Усі типи" data={ATTRIBUTE_KIND_OPTIONS} value={activeKind || null} clearable onChange={(kind) => set({ kind })} />
+        <Select label="Використання" placeholder="Усі" data={USAGE_OPTIONS} value={activeUsage || null} clearable onChange={(usage) => set({ usage })} />
       </FilterBar>
 
       <ListPageBody>

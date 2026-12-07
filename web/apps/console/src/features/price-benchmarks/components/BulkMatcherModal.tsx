@@ -4,6 +4,7 @@ import {
   Badge,
   Button,
   Checkbox,
+  CloseButton,
   Group,
   Loader,
   Popover,
@@ -23,8 +24,10 @@ import {
   IconSwitchHorizontal,
   IconX,
 } from '@tabler/icons-react'
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
+import { compareSortableValues, searchRecords, ukCompare } from '@polivalko/shared/lib/searchEngine'
 import { problemMessage } from '@/shared/api/problem'
+import { createSmartOptionsFilter, smartOptionsFilter, useAsyncSelectSearch } from '@/shared/lib/smartSelect'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { notifySuccess } from '@/shared/ui/notify'
 import {
@@ -40,7 +43,7 @@ import type {
   ProductMatchCandidateDto,
 } from '../api/types'
 import { formatMoneyCompact } from '../lib/formulaEngine'
-import { buildCategoryOptions } from '../lib/tableLayout'
+import { buildCategoryFilterMeta, buildCategoryOptions } from '../lib/tableLayout'
 
 type AssignedProduct = {
   productId: string
@@ -61,21 +64,17 @@ function ProductAssignPopover({
   onAssign: (next: AssignedProduct | null) => void
 }) {
   const [opened, setOpened] = useState(false)
-  const [query, setQuery] = useState('')
-  const [searching, setSearching] = useState(false)
-  const [searchHits, setSearchHits] = useState<CatalogProductListItemDto[]>([])
-
-  async function runSearch(q: string) {
-    setSearching(true)
-    try {
-      const res = await searchCatalogProducts(q)
-      setSearchHits(res.data?.items ?? [])
-    } catch {
-      setSearchHits([])
-    } finally {
-      setSearching(false)
-    }
-  }
+  const searchProducts = useCallback(async (q: string, signal: AbortSignal) => {
+    const res = await searchCatalogProducts(q, signal)
+    return res.data?.items ?? []
+  }, [])
+  const catalogSearch = useAsyncSelectSearch<CatalogProductListItemDto>({
+    search: searchProducts,
+    debounceMs: 250,
+    minLength: 1,
+    fetchWhenEmpty: true,
+    enabled: opened,
+  })
 
   return (
     <Popover opened={opened} onChange={setOpened} position="bottom-start" width={380} shadow="md" withinPortal>
@@ -85,13 +84,7 @@ function ProductAssignPopover({
           variant="light"
           color={assigned ? 'gray' : 'brand'}
           leftSection={<IconSwitchHorizontal size={12} />}
-          onClick={() => {
-            const nextOpen = !opened
-            setOpened(nextOpen)
-            if (nextOpen && searchHits.length === 0) {
-              void runSearch('')
-            }
-          }}
+          onClick={() => setOpened((prev) => !prev)}
         >
           {assigned ? 'Змінити' : 'Підібрати товар'}
         </Button>
@@ -102,16 +95,22 @@ function ProductAssignPopover({
             size="xs"
             placeholder="Пошук у нашому каталозі за назвою або SKU..."
             leftSection={<IconSearch size={13} />}
-            rightSection={searching ? <Loader size={12} /> : null}
-            value={query}
-            onChange={(e) => {
-              const val = e.currentTarget.value
-              setQuery(val)
-              void runSearch(val)
-            }}
+            rightSection={
+              catalogSearch.loading ? (
+                <Loader size={12} />
+              ) : catalogSearch.query ? (
+                <CloseButton
+                  size="xs"
+                  aria-label="Очистити пошук"
+                  onClick={() => catalogSearch.onSearchChange('')}
+                />
+              ) : null
+            }
+            value={catalogSearch.query}
+            onChange={(e) => catalogSearch.onSearchChange(e.currentTarget.value)}
           />
 
-          {candidates.length > 0 && !query.trim() ? (
+          {candidates.length > 0 && !catalogSearch.query.trim() ? (
             <div>
               <Text size="xs" fw={700} c="dimmed" mb={4}>
                 Автоматичні кандидати
@@ -147,7 +146,7 @@ function ProductAssignPopover({
               Товари каталогу
             </Text>
             <div className="pb-candidate-list">
-              {searchHits.map((hit) => {
+              {catalogSearch.items.map((hit) => {
                 const hitPrice = Number(String(hit.price.value).replace(',', '.')) || 0
                 const hitTitle = hit.displayName || hit.name
                 return (
@@ -176,7 +175,11 @@ function ProductAssignPopover({
                   </button>
                 )
               })}
-              {!searching && searchHits.length === 0 ? (
+              {catalogSearch.error ? (
+                <Text size="xs" c="red" py={6} ta="center">
+                  {catalogSearch.error}
+                </Text>
+              ) : !catalogSearch.loading && catalogSearch.items.length === 0 ? (
                 <Text size="xs" c="dimmed" py={6} ta="center">
                   Нічого не знайдено
                 </Text>
@@ -214,6 +217,17 @@ export type BulkMatcherModalProps = {
   onLinksSaved: () => void
 }
 
+type BulkSort = 'confidence_desc' | 'confidence_asc' | 'price_asc' | 'price_desc' | 'name_asc' | 'name_desc'
+
+const BULK_SORT_OPTIONS: { value: BulkSort; label: string }[] = [
+  { value: 'confidence_desc', label: 'Точність: спочатку вища' },
+  { value: 'confidence_asc', label: 'Точність: спочатку нижча' },
+  { value: 'price_asc', label: 'Ціна: від меншої' },
+  { value: 'price_desc', label: 'Ціна: від більшої' },
+  { value: 'name_asc', label: 'Назва: А → Я' },
+  { value: 'name_desc', label: 'Назва: Я → А' },
+]
+
 export function BulkMatcherModal({
   opened,
   workspaceId,
@@ -225,6 +239,22 @@ export function BulkMatcherModal({
 }: BulkMatcherModalProps) {
   const [siteId, setSiteId] = useState<string | null>(() => sites[0]?.id ?? null)
   const [categoryId, setCategoryId] = useState<string | null>(() => defaultCategoryId)
+  const [seenOpened, setSeenOpened] = useState(opened)
+  const [seenDefaultCat, setSeenDefaultCat] = useState(defaultCategoryId)
+
+  if (opened && (!seenOpened || seenDefaultCat !== defaultCategoryId)) {
+    setSeenOpened(true)
+    setSeenDefaultCat(defaultCategoryId)
+    setCategoryId(defaultCategoryId)
+    if (!siteId || !sites.some((s) => s.id === siteId)) {
+      setSiteId(sites[0]?.id ?? null)
+    }
+  } else if (!opened && seenOpened) {
+    setSeenOpened(false)
+  } else if (!siteId && sites.length > 0) {
+    setSiteId(sites[0]!.id)
+  }
+
   const [inputMode, setInputMode] = useState<'url' | 'raw'>('url')
   const [sourceUrl, setSourceUrl] = useState('')
   const [rawContent, setRawContent] = useState('')
@@ -238,8 +268,13 @@ export function BulkMatcherModal({
   const [checkedUrls, setCheckedUrls] = useState<Set<string>>(() => new Set())
   const [confidenceFilter, setConfidenceFilter] = useState<'all' | 'high' | 'matched'>('all')
   const [searchFilter, setSearchFilter] = useState('')
+  const [sortOrder, setSortOrder] = useState<BulkSort>('confidence_desc')
 
   const categoryOptions = useMemo(() => buildCategoryOptions(categories), [categories])
+  const categoryFilter = useMemo(
+    () => createSmartOptionsFilter(buildCategoryFilterMeta(categoryOptions)),
+    [categoryOptions],
+  )
   const siteOptions = useMemo(() => sites.map((s) => ({ value: s.id, label: `${s.name} (${s.domain})` })), [sites])
 
   async function handleDiscover() {
@@ -297,18 +332,47 @@ export function BulkMatcherModal({
   }
 
   const filteredItems = useMemo(() => {
-    const q = searchFilter.trim().toLowerCase()
-    return discovered.filter((item) => {
+    const byConfidence = discovered.filter((item) => {
       const assigned = assignments[item.externalUrl]
       if (confidenceFilter === 'high' && (!assigned || assigned.confidence < 0.75)) return false
       if (confidenceFilter === 'matched' && !assigned) return false
-      if (q) {
-        const hay = `${item.externalTitle} ${item.externalSku ?? ''} ${assigned?.name ?? ''} ${assigned?.sku ?? ''}`.toLowerCase()
-        if (!hay.includes(q)) return false
-      }
       return true
     })
-  }, [assignments, confidenceFilter, discovered, searchFilter])
+
+    const matched = searchFilter.trim()
+      ? searchRecords(byConfidence, searchFilter, {
+          fields: [
+            { name: 'extSku', weight: 10, isCode: true, value: (item) => item.externalSku },
+            { name: 'ourSku', weight: 10, isCode: true, value: (item) => assignments[item.externalUrl]?.sku },
+            { name: 'extTitle', weight: 9, value: (item) => item.externalTitle },
+            { name: 'ourName', weight: 8, value: (item) => assignments[item.externalUrl]?.name },
+          ],
+        }).map((hit) => hit.item)
+      : byConfidence
+
+    const [field, dir] = sortOrder.split('_') as ['confidence' | 'price' | 'name', 'asc' | 'desc']
+    const factor = dir === 'desc' ? -1 : 1
+    return [...matched].sort((a, b) => {
+      const av =
+        field === 'confidence'
+          ? (assignments[a.externalUrl]?.confidence ?? -1)
+          : field === 'price'
+            ? a.price
+            : a.externalTitle
+      const bv =
+        field === 'confidence'
+          ? (assignments[b.externalUrl]?.confidence ?? -1)
+          : field === 'price'
+            ? b.price
+            : b.externalTitle
+      const aEmpty = av === null || av === undefined || av === ''
+      const bEmpty = bv === null || bv === undefined || bv === ''
+      if (aEmpty && bEmpty) return ukCompare(a.externalTitle, b.externalTitle)
+      if (aEmpty) return 1
+      if (bEmpty) return -1
+      return compareSortableValues(av, bv) * factor || ukCompare(a.externalTitle, b.externalTitle)
+    })
+  }, [assignments, confidenceFilter, discovered, searchFilter, sortOrder])
 
   const readySelectedItems = useMemo(
     () =>
@@ -402,6 +466,8 @@ export function BulkMatcherModal({
             <Select
               label="Цільовий сайт конкурента"
               placeholder="Оберіть сайт"
+              searchable
+              filter={smartOptionsFilter}
               data={siteOptions}
               value={siteId}
               onChange={setSiteId}
@@ -411,6 +477,7 @@ export function BulkMatcherModal({
               placeholder="Усі товари поточної таблиці"
               clearable
               searchable
+              filter={categoryFilter}
               data={categoryOptions.map((c) => ({ value: c.value, label: c.label }))}
               value={categoryId}
               onChange={setCategoryId}
@@ -481,11 +548,16 @@ export function BulkMatcherModal({
         {discovered.length > 0 ? (
           <>
             <Group justify="space-between" wrap="wrap" gap={8}>
-              <Group gap={8}>
+              <Group gap={8} wrap="wrap">
                 <TextInput
                   size="xs"
                   w={240}
                   leftSection={<IconSearch size={14} />}
+                  rightSection={
+                    searchFilter ? (
+                      <CloseButton size="xs" aria-label="Очистити фільтр" onClick={() => setSearchFilter('')} />
+                    ) : null
+                  }
                   placeholder="Фільтр у результатах..."
                   value={searchFilter}
                   onChange={(e) => setSearchFilter(e.currentTarget.value)}
@@ -499,6 +571,16 @@ export function BulkMatcherModal({
                     { value: 'matched', label: 'З парою' },
                     { value: 'high', label: 'Точність ≥ 75%' },
                   ]}
+                />
+                <Select
+                  size="xs"
+                  w={195}
+                  aria-label="Сортування результатів"
+                  allowDeselect={false}
+                  filter={smartOptionsFilter}
+                  value={sortOrder}
+                  data={BULK_SORT_OPTIONS}
+                  onChange={(v) => { if (v) setSortOrder(v as BulkSort) }}
                 />
               </Group>
 

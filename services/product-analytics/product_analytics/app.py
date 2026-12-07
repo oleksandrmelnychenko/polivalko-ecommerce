@@ -5,15 +5,39 @@ import logging
 from datetime import date
 from decimal import Decimal, DecimalException
 
-import simplejson
+try:
+    import simplejson
+except ImportError:  # pragma: no cover -- fallback for minimal test environments without simplejson
+    simplejson = None
 
-from .report import build_report
+from .report import ALLOWED_SORTS, MAX_PAGE_SIZE, build_report
 
 MAX_REQUEST_BYTES = 64 * 1024 * 1024
 REPORT_PATH = "/v1/product-analytics"
 HEALTH_PATH = "/health/live"
 REPORT_WINDOWS = (30, 90, 180, 365)
 LOGGER = logging.getLogger(__name__)
+
+
+def _encode_json_fallback(value):
+    if isinstance(value, Decimal):
+        if not value.is_finite():
+            raise ValueError("Non-finite JSON number")
+        return format(value, "f")
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return json.dumps(value, ensure_ascii=False, allow_nan=False)
+    if isinstance(value, dict):
+        items = (f"{json.dumps(str(k), ensure_ascii=False)}:{_encode_json_fallback(v)}" for k, v in value.items())
+        return "{" + ",".join(items) + "}"
+    if isinstance(value, (list, tuple)):
+        return "[" + ",".join(_encode_json_fallback(v) for v in value) + "]"
+    return json.dumps(value, ensure_ascii=False, allow_nan=False)
+
+
+def _dumps_json(payload):
+    if simplejson is not None:
+        return simplejson.dumps(payload, ensure_ascii=False, use_decimal=True, separators=(",", ":"))
+    return _encode_json_fallback(payload)
 
 
 class RequestError(Exception):
@@ -63,10 +87,20 @@ def _read_payload(environ):
         raise ValueError("Invalid report dates")
     if type(payload.get("page")) is not int or payload["page"] < 1 or type(payload.get("currentEnd")) is not bool:
         raise ValueError("Invalid report filters")
-    for name, limit in (("product", 512), ("search", 120)):
+    for name, limit in (("product", 512), ("search", 120), ("category", 200)):
         value = payload.get(name)
         if value is not None and (not isinstance(value, str) or len(value) > limit):
             raise ValueError("Invalid report filter")
+    page_size = payload.get("pageSize")
+    if page_size is not None and (type(page_size) is not int or not 1 <= page_size <= MAX_PAGE_SIZE):
+        raise ValueError("Invalid report pageSize")
+    sort = payload.get("sort")
+    if sort is not None:
+        if not isinstance(sort, str):
+            raise ValueError("Invalid report sort")
+        normalized_sort = sort.strip().lower()
+        if normalized_sort and normalized_sort not in ALLOWED_SORTS:
+            raise ValueError("Invalid report sort")
     if not isinstance(payload.get("catalog"), list) or not isinstance(payload.get("inventory"), dict):
         raise ValueError("Invalid catalog snapshot")
     sales = payload.get("sales")
@@ -76,7 +110,7 @@ def _read_payload(environ):
 
 
 def _response(start_response, status, payload, *, allow=None):
-    body = simplejson.dumps(payload, ensure_ascii=False, use_decimal=True, separators=(",", ":")).encode("utf-8")
+    body = _dumps_json(payload).encode("utf-8")
     headers = [
         ("Content-Type", "application/json; charset=utf-8"),
         ("Content-Length", str(len(body))),

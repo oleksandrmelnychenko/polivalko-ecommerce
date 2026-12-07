@@ -3,14 +3,16 @@ import { CatalogSectionTitle } from './CatalogSectionTitle'
 import { RichTextField } from '@/shared/ui/RichTextField'
 import { SeoSnippetFields } from '@/shared/ui/site/SeoSnippetFields'
 import { htmlToSnippetText } from '@/shared/ui/site/seoSnippetText'
-import { ActionIcon, Alert, Badge, Button, Group, Modal, NumberInput, Select, SimpleGrid, Stack, Switch, Text, TextInput } from '@mantine/core'
+import { ActionIcon, Alert, Badge, Button, Group, Loader, Modal, NumberInput, Select, SimpleGrid, Stack, Switch, Text, TextInput } from '@mantine/core'
 import { IconAlertCircle, IconBuildingStore, IconAlignLeft, IconSearch, IconBarcode, IconChartHistogram, IconExternalLink, IconPencil, IconPlus, IconPrinter, IconSparkles, IconTruckDelivery } from '@tabler/icons-react'
-import { useEffect, useMemo, useState, type ReactNode, type FormEvent } from 'react'
+import { useCallback, useMemo, useState, type ReactNode, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { isBarcodeAttribute } from '@polivalko/shared/lib/gtin'
+import { ukCompare } from '@polivalko/shared/lib/searchEngine'
 import { usePermissions } from '@/features/auth'
 import { read as readAccounting, save as saveAccounting, useRegister, type Page, type Partner } from '@/shared/api/accounting'
 import { generateInternalEan13, renderBarcodeSvg } from '@/shared/lib/barcodes'
+import { createSmartOptionsFilter, serverPassthroughFilter, smartOptionsFilter, useAsyncSelectSearch } from '@/shared/lib/smartSelect'
 import { useReportDirty } from '@/shared/lib/useReportDirty'
 import { withCsrf } from '@/shared/api/csrf'
 import { fieldErrors, NETWORK_ERROR, problemMessage } from '@/shared/api/problem'
@@ -48,6 +50,7 @@ type ProductEditorFormProps = {
   formId: string
   product: Product
   categories: CategoryOption[]
+  categoryMeta?: ReadonlyMap<string, string | readonly string[]>
   brands: Brand[] | null
   labels: ProductLabel[] | null
   disabled: boolean
@@ -100,7 +103,7 @@ function editorSnapshot(fields: Fields, description: string, attributes: Attribu
   return JSON.stringify({ fields, description, attributes: filledAttributes(attributes), labelIds })
 }
 
-export function ProductEditorForm({ gallery, formId, product, categories, brands, labels, readOnly, disabled, onBusy, onDirty, onSaved }: ProductEditorFormProps) {
+export function ProductEditorForm({ gallery, formId, product, categories, categoryMeta, brands, labels, readOnly, disabled, onBusy, onDirty, onSaved }: ProductEditorFormProps) {
   const { can } = usePermissions()
   const [start] = useState(() => ({
     product,
@@ -181,8 +184,12 @@ export function ProductEditorForm({ gallery, formId, product, categories, brands
   const categoryData = categories.some((option) => option.value === product.categoryId)
     ? categories
     : [{ value: product.categoryId, label: 'Поточна категорія' }, ...categories]
+  const categoryFilter = useMemo(
+    () => (categoryMeta ? createSmartOptionsFilter(categoryMeta) : smartOptionsFilter),
+    [categoryMeta],
+  )
   const brandData = useMemo(() => {
-    const names = [...(brands ?? [])].sort((a, b) => a.name.localeCompare(b.name, 'uk')).map((brand) => ({ value: brand.name, label: brand.name }))
+    const names = [...(brands ?? [])].sort((a, b) => ukCompare(a.name, b.name)).map((brand) => ({ value: brand.name, label: brand.name }))
     const current = fields.brand.trim()
     return current && !names.some((option) => option.value === current) ? [{ value: current, label: `${current} (немає в довіднику)` }, ...names] : names
   }, [brands, fields.brand])
@@ -283,6 +290,7 @@ export function ProductEditorForm({ gallery, formId, product, categories, brands
                 value={fields.categoryId}
                 allowDeselect={false}
                 searchable
+                filter={categoryFilter}
                 nothingFoundMessage="Нічого не знайдено"
                 error={errors.categoryId}
                 onChange={(value) => set('categoryId', value ?? product.categoryId)}
@@ -297,6 +305,7 @@ export function ProductEditorForm({ gallery, formId, product, categories, brands
                   value={fields.brand.trim() || null}
                   searchable
                   clearable
+                  filter={smartOptionsFilter}
                   nothingFoundMessage="Немає в довіднику брендів"
                   error={errors.brand}
                   onChange={(value) => set('brand', value ?? '')}
@@ -621,9 +630,8 @@ function QuickProductSupplierOfferModal({
   onSaved: () => void
 }) {
   const [partnerId, setPartnerId] = useState<string | null>(initial?.partnerId ?? null)
-  const [partnerQuery, setPartnerQuery] = useState('')
-  const [partners, setPartners] = useState<Array<{ id: string; title: string }>>(
-    initial ? [{ id: initial.partnerId, title: initial.partnerTitle }] : [],
+  const [selectedPartner, setSelectedPartner] = useState<{ id: string; title: string } | null>(
+    initial ? { id: initial.partnerId, title: initial.partnerTitle } : null,
   )
   const [purchasePrice, setPurchasePrice] = useState<number | string>(initial?.purchasePrice ?? 0)
   const [stockQuantity, setStockQuantity] = useState<number | string>(initial?.stockQuantity ?? 1)
@@ -633,21 +641,29 @@ function QuickProductSupplierOfferModal({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
-  useEffect(() => {
-    if (initial) return
-    let active = true
-    const timer = setTimeout(async () => {
-      const qs = partnerQuery.trim() ? `?q=${encodeURIComponent(partnerQuery.trim())}` : ''
-      const res = await readAccounting<Page<Partner>>(`partners${qs}`)
-      if (active && res.response.ok && res.data) {
-        setPartners(res.data.items.map((p) => ({ id: p.id, title: p.title })))
-      }
-    }, 180)
-    return () => {
-      active = false
-      clearTimeout(timer)
+  const searchPartners = useCallback(async (q: string, signal: AbortSignal) => {
+    const qs = new URLSearchParams({ role: 'supplier', pageSize: '50' })
+    if (q) qs.set('q', q)
+    const res = await readAccounting<Page<Partner>>(`partners?${qs.toString()}`, { signal })
+    if (!res.response.ok || !res.data) {
+      throw new Error(problemMessage(res.error, 'Не вдалося завантажити постачальників.'))
     }
-  }, [initial, partnerQuery])
+    return res.data.items.map((p) => ({ id: p.id, title: p.title }))
+  }, [])
+
+  const partnerSearch = useAsyncSelectSearch({
+    search: searchPartners,
+    enabled: !initial,
+    fetchWhenEmpty: true,
+    debounceMs: 200,
+  })
+
+  const partnerOptions = useMemo(() => {
+    const map = new Map<string, string>()
+    if (selectedPartner) map.set(selectedPartner.id, selectedPartner.title)
+    for (const p of partnerSearch.items) map.set(p.id, p.title)
+    return Array.from(map, ([value, label]) => ({ value, label }))
+  }, [partnerSearch.items, selectedPartner])
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -706,15 +722,25 @@ function QuickProductSupplierOfferModal({
           {!initial && (
             <Select
               label="Постачальник"
-              placeholder="Пошук контрагента…"
+              placeholder="Пошук постачальника…"
               searchable
-              filter={({ options: opts }) => opts}
+              filter={serverPassthroughFilter}
               value={partnerId}
-              searchValue={partnerQuery}
-              onSearchChange={setPartnerQuery}
-              data={partners.map((p) => ({ value: p.id, label: p.title }))}
-              onChange={setPartnerId}
-              nothingFoundMessage="Контрагентів не знайдено"
+              searchValue={partnerSearch.query}
+              onSearchChange={partnerSearch.onSearchChange}
+              data={partnerOptions}
+              rightSection={partnerSearch.loading ? <Loader size={14} /> : undefined}
+              error={partnerSearch.error || undefined}
+              onChange={(value, option) => {
+                setPartnerId(value)
+                if (value && option) {
+                  setSelectedPartner({ id: value, title: option.label })
+                  partnerSearch.suppressNextLabelSearch(option.label)
+                } else {
+                  setSelectedPartner(null)
+                }
+              }}
+              nothingFoundMessage={partnerSearch.loading ? 'Пошук…' : 'Постачальників не знайдено'}
               required
             />
           )}

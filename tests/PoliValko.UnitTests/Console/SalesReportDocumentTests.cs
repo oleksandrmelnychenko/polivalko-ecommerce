@@ -184,6 +184,7 @@ public sealed class SalesReportDocumentTests
     [InlineData("valko-dntrade", """{"date":"2026-12-05T23:15:00Z"}""", 23)]
     [InlineData("valko-dntrade", """{"date":"05.12.2026 09:40:00"}""", 9)]
     [InlineData("valko-dntrade", """{"date":"2026-12-05T16:10:00+02:00"}""", 16)]
+    [InlineData("valko-dntrade", """{"created_at":"2026-12-05T23:15:00Z"}""", 23)]
     [InlineData("polivalko-native", """{"pos":{"createdAt":"2026-12-05T12:00:00Z"}}""", 14)]
     public void Resolves_kyiv_document_hour_for_naive_and_utc_timestamps(string sourceAccount, string detailsJson, int expectedHour)
     {

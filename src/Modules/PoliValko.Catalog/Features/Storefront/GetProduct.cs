@@ -21,17 +21,18 @@ internal static class GetProduct
         TimeProvider time,
         CancellationToken ct)
     {
+        var normalizedSlug = slug.Trim().ToLowerInvariant();
         var visibleProducts = await CatalogVisibility.ProductsAsync(db, ct);
         var row = await visibleProducts
             .AsNoTracking()
             .AsSplitQuery()
-            .Where(p => p.Slug == slug && p.IsVisible)
+            .Where(p => p.Slug == normalizedSlug && p.IsVisible)
             .Join(db.Set<Category>(), p => p.CategoryId, c => c.Id, (p, c) => new
             {
                 p.Id,
                 p.Slug,
                 p.Sku,
-                Name = p.DisplayName ?? p.Name,
+                Name = p.DisplayName != null && p.DisplayName.Trim() != "" ? p.DisplayName : p.Name,
                 p.Brand,
                 p.DescriptionHtml,
                 p.Price.Amount,
@@ -93,6 +94,7 @@ internal static class GetProduct
 
         var variants = variantRows
             .OrderBy(v => v.Label, CategoryQueries.NaturalOrder)
+            .ThenBy(v => v.Id)
             .Select(v =>
             {
                 summaries.TryGetValue(v.Id, out var variantSummary);

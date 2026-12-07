@@ -94,7 +94,7 @@ async function heroCategories(banners: Banner[]): Promise<Pick<HeroData, "catego
   const tree = await getCategoryTree().catch(() => []);
   const entries = await Promise.all(slugs.map(async (slug) => {
     const children = findCategory(tree, slug)?.children.slice(0, 3) ?? [];
-    const products = await Promise.all(children.map(child => searchProducts({ category: child.slug, inStock: true, pageSize: 1 }).catch(() => null)));
+    const products = await Promise.all(children.map(child => searchProducts({ category: child.slug, inStock: true, pageSize: 1, includeFacets: false }).catch(() => null)));
     return { slug, subsections: categorySubsections(children, products), featured: catalogFeature(products[0]?.items[0]) };
   }));
   return {
@@ -104,7 +104,7 @@ async function heroCategories(banners: Banner[]): Promise<Pick<HeroData, "catego
 }
 
 async function heroStoreFeatured(): Promise<HeroFeatured | undefined> {
-  const result = await searchProducts({ category: "vse-dlia-vidpochynku", q: "меблів", inStock: true, pageSize: 1 }).catch(() => null);
+  const result = await searchProducts({ category: "vse-dlia-vidpochynku", q: "меблів", inStock: true, pageSize: 1, includeFacets: false }).catch(() => null);
   return catalogFeature(result?.items[0]);
 }
 
@@ -119,7 +119,7 @@ function catalogFeature(product: ProductListItem | undefined): HeroFeatured | un
 
 async function heroDeals(): Promise<HeroDeals | undefined> {
   try {
-    return saleDeals(await searchProducts({ onSale: true, inStock: true, sort: "price_asc", pageSize: 12 }));
+    return saleDeals(await searchProducts({ onSale: true, inStock: true, sort: "price_asc", pageSize: 12, includeFacets: false }));
   } catch {
     return undefined;
   }

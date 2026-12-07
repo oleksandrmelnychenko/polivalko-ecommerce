@@ -29,9 +29,11 @@ internal static class TaxIncomeRegister
             .RequirePermission(PermissionKeys.AccountingEdit).Produces<Guid>();
     }
 
-    private static async Task<IResult> List(Guid orgId, DateOnly month, PoliValkoDbContext db, CancellationToken ct, int page = 1)
+    private static async Task<IResult> List(Guid orgId, DateOnly month, PoliValkoDbContext db, CancellationToken ct, int page = 1, int? pageSize = null)
     {
-        if (month.Day != 1 || month == new DateOnly(9999, 12, 1) || page is < 1 or > 1_000_000) return Results.BadRequest();
+        var size = pageSize ?? 50;
+        if (month.Day != 1 || month == new DateOnly(9999, 12, 1) || page is < 1 or > 1_000_000 || size is < 1 or > 200) return Results.BadRequest();
+        var offset = (page - 1) * size;
         var end = month.AddMonths(1);
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         if (!await AccountingEntry.Organizations(db).AnyAsync(o => o.Id == orgId.ToString(), ct)) return Results.NotFound();
@@ -47,7 +49,7 @@ internal static class TaxIncomeRegister
             SELECT id,day,kind,account,currency,amount::text AS amount,reference,source_id,order_number,document_id,
                    rule,treatment,proof,revision FROM accounting.tax_income_reporting
             WHERE org_id={orgId} AND day>={month} AND day<{end}
-            ORDER BY day DESC,id DESC LIMIT 50 OFFSET {(page-1)*50}
+            ORDER BY day DESC,id DESC LIMIT {size} OFFSET {offset}
             """).ToListAsync(ct);
         var closure = await ReadClosure(db, orgId, month, ct);
         await tx.CommitAsync(ct);

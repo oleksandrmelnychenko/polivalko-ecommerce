@@ -30,7 +30,7 @@ export function OrderCustomersTab({ onOpenAccount }: { onOpenAccount: (account: 
   const canViewOrders = can(PermissionKeys.Orders.View)
   const { state, update } = useCustomersState()
   const query = useMemo(() => toCustomersQuery(state), [state])
-  const customers = useApiQuery(`customers:${JSON.stringify(query)}`, () => getCustomers(query), { keepPrevious: true })
+  const customers = useApiQuery(`customers:${JSON.stringify(query)}`, (signal) => getCustomers(query, signal), { keepPrevious: true })
   const { id, setId } = useCustomerSelection()
   const compact = useMediaQuery('(max-width: 48em)')
 

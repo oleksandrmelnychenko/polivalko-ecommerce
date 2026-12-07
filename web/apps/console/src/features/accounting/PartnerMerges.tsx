@@ -1,11 +1,13 @@
-import { Alert, Button, Checkbox, Group, Radio, Select, Stack, Text } from '@mantine/core'
+import { Alert, Button, Checkbox, Group, Loader, Radio, Select, Stack, Text } from '@mantine/core'
 import { IconArrowMerge } from '@tabler/icons-react'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { problemMessage } from '@/shared/api/problem'
+import { serverPassthroughFilter } from '@/shared/lib/smartSelect'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { MetricLabel } from '@/shared/ui/MetricCard'
+import { useAccountingAsyncSelect } from './lib/accountingSearch'
 import { PARTNER_NAMES_CHANGED } from './PartnerNames'
-import { read, save, useRegister, type Page, type Partner } from './api'
+import { read, save, type Page, type Partner } from './api'
 
 const describe = (p: Partner) => [p.title, p.note, p.category, p.sourceId].filter(Boolean).join(' · ')
 
@@ -34,8 +36,16 @@ export function PartnerMergeDialog({ initial, mainId, close, saved }: {
   const [chosenMain, setMain] = useState<string | null>(mainId ?? null)
   const main = chosenMain ?? busiest ?? null
   const [skipped, setSkipped] = useState<Set<string>>(new Set())
-  const [term, setTerm] = useState('')
-  const search = useRegister<Page<Partner>>('partners?q=' + encodeURIComponent(term.trim()), term.trim().length >= 2)
+  const searchPartners = useCallback(async (q: string, signal: AbortSignal) => {
+    const res = await read<Page<Partner>>('partners?q=' + encodeURIComponent(q), { signal })
+    return res.response.ok && res.data ? res.data.items : []
+  }, [])
+  const partnerSearch = useAccountingAsyncSelect<Partner>({
+    search: searchPartners,
+    minLength: 2,
+    debounceMs: 250,
+    clearInputOnSelect: true,
+  })
   const [opened, setOpened] = useState(true)
   const [done, setDone] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -103,16 +113,25 @@ export function PartnerMergeDialog({ initial, mainId, close, saved }: {
           placeholder="Почніть вводити назву або код"
           searchable
           clearable
+          filter={serverPassthroughFilter}
+          rightSection={partnerSearch.loading ? <Loader size={14} /> : undefined}
           value={null}
-          searchValue={term}
-          onSearchChange={setTerm}
-          nothingFoundMessage={term.trim().length < 2 ? 'Введіть щонайменше 2 символи' : 'Нічого не знайдено'}
-          data={(search.data?.items ?? []).filter((p) => !cards.some((c) => c.id === p.id))
+          searchValue={partnerSearch.searchValue}
+          onSearchChange={partnerSearch.onSearchChange}
+          nothingFoundMessage={
+            partnerSearch.loading
+              ? 'Пошук…'
+              : partnerSearch.searchValue.trim().length < 2
+                ? 'Введіть щонайменше 2 символи'
+                : 'Нічого не знайдено'
+          }
+          data={partnerSearch.items
+            .filter((p) => !cards.some((c) => c.id === p.id))
             .map((p) => ({ value: p.id, label: describe(p) }))}
-          onChange={(id) => {
-            const card = search.data?.items.find((p) => p.id === id)
+          onChange={(id, item) => {
+            const card = partnerSearch.items.find((p) => p.id === id)
             if (card) setCards((all) => [...all, card])
-            setTerm('')
+            partnerSearch.markSelectedLabel(item?.label ?? null)
           }}
         />
         {mainCard && duplicates.length > 0 && (

@@ -1,12 +1,19 @@
+import { CloseButton, TextInput } from '@mantine/core'
 import {
+  IconArrowDown,
+  IconArrowsSort,
+  IconArrowUp,
   IconBuildingStore,
   IconCreditCard,
   IconListCheck,
   IconPackage,
+  IconSearch,
 } from '@tabler/icons-react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { formatPrice, plural } from '@polivalko/shared/lib/format'
 import { orderStatusLabel } from '@polivalko/shared/lib/labels'
+import { compareSortableValues, searchRecords, ukCompare } from '@polivalko/shared/lib/searchEngine'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { OrderStatusChip } from '@/shared/ui/StatusChip'
 import { moneyAmount, moneyAmountOrNull, type SalesReport } from '../api/reportsApi'
@@ -20,6 +27,7 @@ import {
 import { ReportDelta } from './ReportDelta'
 
 const ZERO_UUID = '00000000-0000-0000-0000-000000000000'
+type TopProductSortKey = 'name' | 'quantity' | 'revenue' | 'delta'
 
 type ReportBreakdownsProps = {
   report: SalesReport
@@ -30,10 +38,87 @@ type ReportBreakdownsProps = {
 
 export function ReportBreakdowns({ report, canOrders, canCatalog, onSelectChannel }: ReportBreakdownsProps) {
   const comparing = report.compare !== 'none' && report.previous !== null
+  const [productSearch, setProductSearch] = useState('')
+  const [productSort, setProductSort] = useState<{ key: TopProductSortKey; dir: 'asc' | 'desc' }>({
+    key: 'revenue',
+    dir: 'desc',
+  })
   const channels = [...report.byChannel].sort((a, b) => moneyAmount(b.netRevenue) - moneyAmount(a.netRevenue))
   const payments = [...report.byPaymentMethod].sort((a, b) => moneyAmount(b.amount) - moneyAmount(a.amount))
   const statuses = [...report.byOrderStatus].sort((a, b) => b.orders - a.orders)
   const canFilterChannel = report.channel === 'all' && channels.length > 1
+
+  const displayedTopProducts = useMemo(() => {
+    const base =
+      report.topProducts.length > 5 && productSearch.trim()
+        ? searchRecords(report.topProducts, productSearch, {
+            fields: [
+              { name: 'sku', weight: 10, isCode: true, value: (p) => p.sku },
+              { name: 'name', weight: 9, value: (p) => p.name },
+            ],
+          }).map((hit) => hit.item)
+        : report.topProducts
+
+    const factor = productSort.dir === 'desc' ? -1 : 1
+    const getVal = (p: SalesReport['topProducts'][number]): string | number | null => {
+      switch (productSort.key) {
+        case 'name':
+          return p.name
+        case 'quantity':
+          return p.quantity
+        case 'revenue':
+          return moneyAmount(p.revenue)
+        case 'delta': {
+          const prev = moneyAmountOrNull(p.compareRevenue)
+          return prev == null ? null : moneyAmount(p.revenue) - prev
+        }
+      }
+    }
+
+    return [...base].sort((a, b) => {
+      const av = getVal(a)
+      const bv = getVal(b)
+      const aEmpty = av === null || av === undefined || av === ''
+      const bEmpty = bv === null || bv === undefined || bv === ''
+      if (aEmpty && bEmpty) return ukCompare(a.name, b.name)
+      if (aEmpty) return 1
+      if (bEmpty) return -1
+      return compareSortableValues(av, bv) * factor || ukCompare(a.name, b.name)
+    })
+  }, [productSearch, productSort, report.topProducts])
+
+  function toggleTopProductSort(key: TopProductSortKey, defaultDir: 'asc' | 'desc') {
+    setProductSort((prev) =>
+      prev.key === key
+        ? { key, dir: prev.dir === 'asc' ? 'desc' : 'asc' }
+        : { key, dir: defaultDir },
+    )
+  }
+
+  function renderProductSortBtn(key: TopProductSortKey, label: string, defaultDir: 'asc' | 'desc') {
+    const active = productSort.key === key
+    const Icon = active ? (productSort.dir === 'asc' ? IconArrowUp : IconArrowDown) : IconArrowsSort
+    return (
+      <button
+        type="button"
+        onClick={() => toggleTopProductSort(key, defaultDir)}
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 4,
+          border: 0,
+          padding: 0,
+          background: 'transparent',
+          color: 'inherit',
+          font: 'inherit',
+          cursor: 'pointer',
+        }}
+      >
+        <span>{label}</span>
+        <Icon size={13} stroke={1.8} aria-hidden="true" style={{ opacity: active ? 1 : 0.45 }} />
+      </button>
+    )
+  }
 
   return (
     <div className="rep-breakdowns-grid">
@@ -203,7 +288,11 @@ export function ReportBreakdowns({ report, canOrders, canCatalog, onSelectChanne
             <MetricLabel icon={IconPackage}>Топ товарів за період</MetricLabel>
           </h2>
           {report.topProducts.length > 0 ? (
-            <span className="rep-muted">Топ {report.topProducts.length}</span>
+            <span className="rep-muted">
+              {productSearch.trim() && report.topProducts.length > 5
+                ? `${displayedTopProducts.length} із ${report.topProducts.length}`
+                : `Топ ${report.topProducts.length}`}
+            </span>
           ) : null}
         </header>
         <div className="rep-card-body is-flush">
@@ -212,48 +301,84 @@ export function ReportBreakdowns({ report, canOrders, canCatalog, onSelectChanne
               <p className="rep-empty-note">Проданих товарів за вибраний період немає.</p>
             </div>
           ) : (
-            <div className="rep-table-scroll">
-              <table className="rep-table">
-                <thead>
-                  <tr>
-                    <th scope="col">Товар</th>
-                    <th scope="col" className="is-num">К-сть</th>
-                    <th scope="col" className="is-num">Виручка</th>
-                    {comparing ? <th scope="col" className="is-num">Зміна</th> : null}
-                  </tr>
-                </thead>
-                <tbody>
-                  {report.topProducts.map((product, index) => {
-                    const revenue = moneyAmount(product.revenue)
-                    const prevRevenue = comparing ? moneyAmountOrNull(product.compareRevenue) : null
-                    const hasProductLink = canCatalog && Boolean(product.productId) && product.productId !== ZERO_UUID
-                    return (
-                      <tr key={hasProductLink ? product.productId : `${product.sku || 'item'}-${index}`}>
-                        <td>
-                          <div className="rep-product-cell">
-                            {hasProductLink ? (
-                              <Link className="rep-product-link" to={`/catalog/products/${product.productId}`}>
-                                {product.name}
-                              </Link>
-                            ) : (
-                              <span className="rep-product-name">{product.name}</span>
-                            )}
-                            {product.sku ? <span className="rep-product-sku">{product.sku}</span> : null}
-                          </div>
-                        </td>
-                        <td className="is-num">{numberFormat.format(product.quantity)}</td>
-                        <td className="is-num is-strong">{formatPrice(revenue)}</td>
+            <>
+              {report.topProducts.length > 5 ? (
+                <div style={{ padding: '8px 14px 4px' }}>
+                  <TextInput
+                    size="xs"
+                    radius="xl"
+                    aria-label="Швидкий пошук серед топ товарів"
+                    placeholder="Пошук за назвою або артикулом…"
+                    leftSection={<IconSearch size={14} />}
+                    rightSection={
+                      productSearch ? (
+                        <CloseButton size="xs" aria-label="Очистити пошук" onClick={() => setProductSearch('')} />
+                      ) : null
+                    }
+                    value={productSearch}
+                    onChange={(e) => setProductSearch(e.currentTarget.value)}
+                  />
+                </div>
+              ) : null}
+              {displayedTopProducts.length === 0 ? (
+                <div className="rep-card-body">
+                  <p className="rep-empty-note">За цим пошуком товарів у топі немає.</p>
+                </div>
+              ) : (
+                <div className="rep-table-scroll">
+                  <table className="rep-table">
+                    <thead>
+                      <tr>
+                        <th scope="col" aria-sort={productSort.key === 'name' ? (productSort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                          {renderProductSortBtn('name', 'Товар', 'asc')}
+                        </th>
+                        <th scope="col" className="is-num" aria-sort={productSort.key === 'quantity' ? (productSort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                          {renderProductSortBtn('quantity', 'К-сть', 'desc')}
+                        </th>
+                        <th scope="col" className="is-num" aria-sort={productSort.key === 'revenue' ? (productSort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                          {renderProductSortBtn('revenue', 'Виручка', 'desc')}
+                        </th>
                         {comparing ? (
-                          <td className="is-num">
-                            <ReportDelta current={revenue} previous={prevRevenue} kind="money" compact />
-                          </td>
+                          <th scope="col" className="is-num" aria-sort={productSort.key === 'delta' ? (productSort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                            {renderProductSortBtn('delta', 'Зміна', 'desc')}
+                          </th>
                         ) : null}
                       </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
+                    </thead>
+                    <tbody>
+                      {displayedTopProducts.map((product, index) => {
+                        const revenue = moneyAmount(product.revenue)
+                        const prevRevenue = comparing ? moneyAmountOrNull(product.compareRevenue) : null
+                        const hasProductLink = canCatalog && Boolean(product.productId) && product.productId !== ZERO_UUID
+                        return (
+                          <tr key={hasProductLink ? product.productId : `${product.sku || 'item'}-${index}`}>
+                            <td>
+                              <div className="rep-product-cell">
+                                {hasProductLink ? (
+                                  <Link className="rep-product-link" to={`/catalog/products/${product.productId}`}>
+                                    {product.name}
+                                  </Link>
+                                ) : (
+                                  <span className="rep-product-name">{product.name}</span>
+                                )}
+                                {product.sku ? <span className="rep-product-sku">{product.sku}</span> : null}
+                              </div>
+                            </td>
+                            <td className="is-num">{numberFormat.format(product.quantity)}</td>
+                            <td className="is-num is-strong">{formatPrice(revenue)}</td>
+                            {comparing ? (
+                              <td className="is-num">
+                                <ReportDelta current={revenue} previous={prevRevenue} kind="money" compact />
+                              </td>
+                            ) : null}
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
           )}
         </div>
       </section>

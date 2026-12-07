@@ -20,7 +20,7 @@ export async function proxy(request: NextRequest) {
   return markStreamingMetadata(request) ?? NextResponse.next();
 }
 
-const LISTINGS = [/^\/catalog(\/[^/]+)?$/, /^\/brands\/[^/]+$/, /^\/sale$/, /^\/search$/];
+const LISTINGS = [/^\/catalog(\/[^/]+){0,2}$/, /^\/brands\/[^/]+$/, /^\/sale$/, /^\/search$/];
 
 /**
  * Next.js strips its RSC headers and the _rsc parameter before the proxy runs, so a client navigation
@@ -36,6 +36,7 @@ export const config = {
   matcher: [
     { source: "/catalog", has: [{ type: "query", key: "page" }] },
     { source: "/catalog/:slug", has: [{ type: "query", key: "page" }] },
+    { source: "/catalog/:slug/:brand", has: [{ type: "query", key: "page" }] },
     { source: "/brands/:slug", has: [{ type: "query", key: "page" }] },
     { source: "/sale", has: [{ type: "query", key: "page" }] },
     { source: "/search", has: [{ type: "query", key: "page" }] },

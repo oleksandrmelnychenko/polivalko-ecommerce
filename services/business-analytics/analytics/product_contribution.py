@@ -6,11 +6,29 @@ from threading import Lock
 from time import monotonic
 
 from .register import number
+from .search_utils import prepare_query, score_record, uk_sort_key
 from .source import production
+
+PROFIT_SORTS = frozenset(
+    {"profit", "lowest", "margin", "sales", "relevance", "name_asc", "name_desc", "code_asc", "code_desc"}
+)
+DEFAULT_PAGE_SIZE = 25
+MAX_PAGE_SIZE = 200
 
 
 def turnover_ranking(products, period_net):
-    rows = sorted(products, key=lambda p: (-p["net"], p["name"], p["sku"], p["account"], p["code"] or ""))
+    rows = sorted(
+        products,
+        key=lambda p: (
+            -p["net"],
+            uk_sort_key(p.get("name")),
+            uk_sort_key(p.get("sku")),
+            p.get("account") or "",
+            p.get("code") or "",
+            p.get("catalogId") or "",
+            p.get("productRef") or "",
+        ),
+    )
     positive = sum(p["net"] for p in rows if p["net"] > 0)
     cumulative = Decimal(0)
     for net, tied in groupby(rows, key=lambda p: p["net"]):
@@ -79,7 +97,7 @@ def clear_cache():
         _cached = None
 
 
-def profit_page(today, page, sort, search, account="", code=""):
+def profit_page(today, page, sort, search, account="", code="", page_size=DEFAULT_PAGE_SIZE):
     global _cached
     with _lock:
         if _cached is None or _cached[0] != today or _cached[1] <= monotonic():
@@ -90,11 +108,69 @@ def profit_page(today, page, sort, search, account="", code=""):
     if not report:
         return {"available": False}
     products = report["products"]
-    term = search.strip().casefold()
-    matches = [p for p in products if (not code or (account == report["account"] and code.casefold() == p["code"].casefold()))
-               and (term in p["name"].casefold() or term in p["code"].casefold())]
-    field = {"profit": "profit", "lowest": "profit", "margin": "margin", "sales": "net"}[sort]
-    direction = 1 if sort == "lowest" else -1
-    matches.sort(key=lambda p: (p[field] is None, direction * (p[field] or 0), p["code"]))
-    return dict(available=True, **{k: v for k,v in report.items() if k != "products"},
-                total=len(products), matches=len(matches), page=page, rows=matches[(page-1)*25:page*25])
+    account_clean = (account or "").strip().casefold()
+    code_clean = (code or "").strip().casefold()
+    report_account = str(report.get("account") or "").strip().casefold()
+    pq = prepare_query(search, max_len=160)
+
+    matches = []
+    scores = {}
+    for p in products:
+        if code_clean and not (account_clean == report_account and code_clean == str(p.get("code") or "").strip().casefold()):
+            continue
+        if pq is not None:
+            fields = [
+                (p.get("code"), 3.0, True),
+                (p.get("sku"), 2.8, True),
+                (p.get("name"), 2.2),
+                (p.get("brand"), 1.6),
+                (p.get("category"), 1.4),
+            ]
+            s = score_record(pq, fields)
+            if s <= 0.0:
+                continue
+            scores[p["code"]] = s
+        matches.append(p)
+
+    effective_sort = (sort or "").strip().lower() or ("relevance" if pq is not None else "profit")
+    if effective_sort not in PROFIT_SORTS:
+        raise ValueError("Невідоме сортування рейтингу товарів")
+
+    if effective_sort == "relevance":
+        matches.sort(
+            key=lambda p: (
+                -scores.get(p["code"], 0.0),
+                p["profit"] is None,
+                -(p["profit"] or Decimal(0)),
+                uk_sort_key(p.get("name")),
+                p["code"],
+            )
+        )
+    elif effective_sort == "name_asc":
+        matches.sort(key=lambda p: (uk_sort_key(p.get("name")), p["code"]))
+    elif effective_sort == "name_desc":
+        matches.sort(key=lambda p: p["code"])
+        matches.sort(key=lambda p: uk_sort_key(p.get("name")), reverse=True)
+    elif effective_sort == "code_asc":
+        matches.sort(key=lambda p: (uk_sort_key(p.get("code")), uk_sort_key(p.get("name"))))
+    elif effective_sort == "code_desc":
+        matches.sort(key=lambda p: uk_sort_key(p.get("name")))
+        matches.sort(key=lambda p: uk_sort_key(p.get("code")), reverse=True)
+    else:
+        field = {"profit": "profit", "lowest": "profit", "margin": "margin", "sales": "net"}[effective_sort]
+        direction = 1 if effective_sort == "lowest" else -1
+        matches.sort(key=lambda p: (p[field] is None, direction * (p[field] or 0), uk_sort_key(p.get("name")), p["code"]))
+
+    effective_size = DEFAULT_PAGE_SIZE if page_size is None else max(1, min(MAX_PAGE_SIZE, int(page_size)))
+    total_pages = max(1, (len(matches) + effective_size - 1) // effective_size)
+    safe_page = min(max(1, int(page or 1)), total_pages)
+    return dict(
+        available=True,
+        **{k: v for k, v in report.items() if k != "products"},
+        total=len(products),
+        matches=len(matches),
+        page=safe_page,
+        pageSize=effective_size,
+        totalPages=total_pages,
+        rows=matches[(safe_page - 1) * effective_size : safe_page * effective_size],
+    )

@@ -5,8 +5,9 @@ import { hrefFor, parseListingParams, toQuery, type SearchParams } from "./lib/l
 
 /**
  * A listing page past the last one (an old link, fewer products now) answers a 307 to the last page,
- * before the prebuilt shell can answer 200. src/proxy.ts calls it for document requests to /catalog, /catalog/<slug>,
- * /brands/<slug>, /sale and /search; undefined lets the page render. Only pages after the first pay for the extra API request.
+ * before the prebuilt shell can answer 200. src/proxy.ts calls it for document requests to /catalog,
+ * /catalog/<slug>, /catalog/<slug>/<brand>, /brands/<slug>, /sale and /search; undefined lets the page render.
+ * Only pages after the first pay for the extra API request.
  */
 export async function redirectPastLastPage(request: NextRequest) {
   const { pathname, searchParams } = request.nextUrl;
@@ -14,15 +15,24 @@ export async function redirectPastLastPage(request: NextRequest) {
   const parsed = parseListingParams(sp, pathname);
   if (parsed.page <= 1) return undefined;
 
-  // The same base and fixed parameters as the search and category screens, so the API sees the page's own query.
+  // The same base and fixed parameters as the search, category, brand and category×brand screens, so the API sees the page's own query.
   const search = pathname === "/search";
   const q = first(sp.q)?.trim() ?? "";
   if (search && !q) return undefined;
-  const [, section, slug] = pathname.split("/");
+  const [, section, slug, sub] = pathname.split("/");
   const segment = slug ? safeDecode(slug) : undefined;
-  const base = search ? { q } : pathname === "/sale" ? { onSale: true } : section === "brands" ? { brandPage: segment } : { category: segment };
+  const subSegment = sub ? safeDecode(sub) : undefined;
+  const base = search
+    ? { q }
+    : pathname === "/sale"
+      ? { onSale: true }
+      : section === "brands"
+        ? { brandPage: segment }
+        : section === "catalog" && segment && subSegment
+          ? { category: segment, brandPage: subSegment }
+          : { category: segment };
 
-  const totalPages = await countPages(toQuery(base, parsed));
+  const totalPages = await countPages({ ...toQuery(base, parsed), includeFacets: false });
   if (totalPages === undefined) return undefined;
   const lastPage = Math.max(totalPages, 1);
   if (parsed.page <= lastPage) return undefined;

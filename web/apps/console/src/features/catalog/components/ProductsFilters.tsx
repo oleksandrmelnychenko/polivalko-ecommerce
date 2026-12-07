@@ -1,10 +1,11 @@
 import { ActionIcon, Button, CloseButton, Group, Pill, Popover, Select, SimpleGrid, Text, TextInput, Tooltip } from '@mantine/core'
-import { useDebouncedCallback } from '@mantine/hooks'
 import { IconAdjustmentsHorizontal, IconFilterOff, IconSearch } from '@tabler/icons-react'
-import { useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useMemo, useState, type ReactNode } from 'react'
+import { createSmartOptionsFilter, smartOptionsFilter } from '@/shared/lib/smartSelect'
+import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { PRODUCT_AVAILABILITY_MODE_OPTIONS } from '../api/catalogApi'
 import type { CategoryOption } from '../lib/categoryTree'
-import { FILL_OPTIONS, STOCK_OPTIONS, VISIBLE_OPTIONS, type ProductsState } from '../lib/productFilters'
+import { FILL_OPTIONS, PRICE_OPTIONS, PRODUCT_SORT_OPTIONS, STOCK_OPTIONS, VISIBLE_OPTIONS, type ProductsState } from '../lib/productFilters'
 import type { ProductsPatch } from '../lib/useProductsState'
 
 type Option = { value: string; label: string }
@@ -12,6 +13,7 @@ type Option = { value: string; label: string }
 type ProductsFiltersProps = {
   state: ProductsState
   categories: CategoryOption[]
+  categoryMeta?: ReadonlyMap<string, readonly string[]>
   brands: Option[] | null
   labels: Option[] | null
   filtered: boolean
@@ -28,40 +30,41 @@ function findLabel(options: readonly Option[] | null | undefined, value: string,
   return options?.find((option) => option.value === value)?.label ?? fallback
 }
 
-export function ProductsFilters({ state, categories, brands, labels, filtered, update, reset, actions }: ProductsFiltersProps) {
-  const [text, setText] = useState(state.q)
-  const [seenQ, setSeenQ] = useState(state.q)
+export function ProductsFilters({ state, categories, categoryMeta, brands, labels, filtered, update, reset, actions }: ProductsFiltersProps) {
   const [moreOpen, setMoreOpen] = useState(false)
-  const commitSearch = useDebouncedCallback((value: string) => update({ q: value }), 250)
+  const commitQ = useCallback((value: string) => update({ q: value }), [update])
+  const search = useDebouncedSearch(state.q, commitQ, 250)
+  const categoryFilter = useMemo(() => createSmartOptionsFilter(categoryMeta), [categoryMeta])
 
-  if (seenQ !== state.q) {
-    setSeenQ(state.q)
-    setText(state.q)
-  }
-
-  function changeText(value: string) {
-    setText(value)
-    commitSearch(value)
-  }
+  const updateAfterFlush = useCallback(
+    (patch: ProductsPatch) => {
+      search.flush()
+      update(patch)
+    },
+    [search, update],
+  )
 
   function resetAll() {
-    commitSearch.cancel()
+    search.cancel()
     setMoreOpen(false)
     reset()
   }
 
   function resetSecondary() {
-    update({ brand: null, labelId: null, fill: null, stock: null, visible: null, availabilityMode: null })
+    updateAfterFlush({ brand: null, labelId: null, fill: null, stock: null, visible: null, availabilityMode: null, price: null, sort: null })
   }
 
-  const secondaryCount = [state.brand, state.labelId, state.fill, state.stock, state.visible, state.availabilityMode].filter(Boolean).length
+  const secondaryCount = [state.brand, state.labelId, state.fill, state.stock, state.visible, state.availabilityMode, state.price, state.sort].filter(Boolean).length
 
   const activeChips = useMemo(() => {
     const chips: { key: string; label: string; clear: () => void }[] = []
+    if (state.archived) {
+      chips.push({ key: 'archived', label: 'Архівні товари', clear: () => update({ archived: null }) })
+    }
     if (state.categoryId) {
       chips.push({
         key: 'category',
-        label: `Категорія: ${findLabel(categories, state.categoryId, 'Обрана').replace(/^[—\s]+/, '')}`,
+        label: `Категорія: ${findLabel(categories, state.categoryId, 'Обрана').replace(/^[·—\s]+/, '')}`,
         clear: () => update({ categoryId: null }),
       })
     }
@@ -87,8 +90,28 @@ export function ProductsFilters({ state, categories, brands, labels, filtered, u
         clear: () => update({ availabilityMode: null }),
       })
     }
+    if (state.price) {
+      chips.push({
+        key: 'price',
+        label: `Ціна: ${findLabel(PRICE_OPTIONS, state.price, state.price)}`,
+        clear: () => update({ price: null }),
+      })
+    }
+    if (state.newDays) {
+      chips.push({ key: 'newDays', label: `Нові за ${state.newDays} дн.`, clear: () => update({ newDays: null }) })
+    }
+    if (state.hiddenWithStock) {
+      chips.push({ key: 'hiddenWithStock', label: 'Приховані в наявності', clear: () => update({ hiddenWithStock: null }) })
+    }
+    if (state.sort) {
+      chips.push({
+        key: 'sort',
+        label: `Сортування: ${findLabel(PRODUCT_SORT_OPTIONS, state.sort, state.sort)}`,
+        clear: () => update({ sort: null }),
+      })
+    }
     return chips
-  }, [categories, labels, state.availabilityMode, state.brand, state.categoryId, state.fill, state.labelId, state.stock, state.visible, update])
+  }, [categories, labels, state.archived, state.availabilityMode, state.brand, state.categoryId, state.fill, state.hiddenWithStock, state.labelId, state.newDays, state.price, state.sort, state.stock, state.visible, update])
 
   return (
     <div className="products-toolbar" role="search" aria-label="Пошук і фільтри товарів">
@@ -98,14 +121,14 @@ export function ProductsFilters({ state, categories, brands, labels, filtered, u
             className="products-toolbar-search"
             aria-label="Пошук товарів"
             placeholder="Пошук по всіх полях: назва, артикул, штрихкод, бренд, категорія, опис, характеристики…"
-            value={text}
+            value={search.text}
             leftSection={<IconSearch size={16} stroke={1.7} />}
-            rightSection={text ? <CloseButton size="sm" aria-label="Очистити пошук" onClick={() => changeText('')} /> : null}
+            rightSection={search.text ? <CloseButton size="sm" aria-label="Очистити пошук" onClick={search.clear} /> : null}
             autoComplete="off"
             spellCheck={false}
-            onChange={(event) => changeText(event.currentTarget.value)}
+            onChange={(event) => search.changeText(event.currentTarget.value)}
             onKeyDown={(event) => {
-              if (event.key === 'Enter') commitSearch.flush()
+              if (event.key === 'Enter') search.flush()
             }}
           />
 
@@ -117,8 +140,9 @@ export function ProductsFilters({ state, categories, brands, labels, filtered, u
             value={state.categoryId || null}
             searchable
             clearable
+            filter={categoryFilter}
             nothingFoundMessage="Нічого не знайдено"
-            onChange={(value) => update({ categoryId: value })}
+            onChange={(value) => updateAfterFlush({ categoryId: value })}
           />
 
           <Popover
@@ -145,7 +169,7 @@ export function ProductsFilters({ state, categories, brands, labels, filtered, u
             </Popover.Target>
             <Popover.Dropdown className="products-filters-popover">
               <Group justify="space-between" mb="xs">
-                <Text size="sm" fw={600}>Додаткові фільтри</Text>
+                <Text size="sm" fw={600}>Додаткові фільтри та сортування</Text>
                 {secondaryCount > 0 ? (
                   <Button size="compact-xs" variant="subtle" color="gray" onClick={resetSecondary}>
                     Очистити ({secondaryCount})
@@ -161,9 +185,10 @@ export function ProductsFilters({ state, categories, brands, labels, filtered, u
                     value={state.brand || null}
                     searchable
                     clearable
+                    filter={smartOptionsFilter}
                     comboboxProps={{ withinPortal: false }}
                     nothingFoundMessage="Нічого не знайдено"
-                    onChange={(value) => update({ brand: value })}
+                    onChange={(value) => updateAfterFlush({ brand: value })}
                   />
                 ) : null}
                 {labels ? (
@@ -172,9 +197,12 @@ export function ProductsFilters({ state, categories, brands, labels, filtered, u
                     placeholder="Будь-яка"
                     data={withCurrent(labels, state.labelId, 'Видалена мітка')}
                     value={state.labelId || null}
+                    searchable
                     clearable
+                    filter={smartOptionsFilter}
                     comboboxProps={{ withinPortal: false }}
-                    onChange={(value) => update({ labelId: value })}
+                    nothingFoundMessage="Нічого не знайдено"
+                    onChange={(value) => updateAfterFlush({ labelId: value })}
                   />
                 ) : null}
                 <Select
@@ -184,7 +212,7 @@ export function ProductsFilters({ state, categories, brands, labels, filtered, u
                   value={state.fill || null}
                   clearable
                   comboboxProps={{ withinPortal: false }}
-                  onChange={(value) => update({ fill: value })}
+                  onChange={(value) => updateAfterFlush({ fill: value })}
                 />
                 <Select
                   label="Залишок"
@@ -193,7 +221,16 @@ export function ProductsFilters({ state, categories, brands, labels, filtered, u
                   value={state.stock || null}
                   clearable
                   comboboxProps={{ withinPortal: false }}
-                  onChange={(value) => update({ stock: value })}
+                  onChange={(value) => updateAfterFlush({ stock: value })}
+                />
+                <Select
+                  label="Ціна"
+                  placeholder="Будь-яка"
+                  data={PRICE_OPTIONS}
+                  value={state.price || null}
+                  clearable
+                  comboboxProps={{ withinPortal: false }}
+                  onChange={(value) => updateAfterFlush({ price: value })}
                 />
                 <Select
                   label="На сайті"
@@ -202,7 +239,7 @@ export function ProductsFilters({ state, categories, brands, labels, filtered, u
                   value={state.visible || null}
                   clearable
                   comboboxProps={{ withinPortal: false }}
-                  onChange={(value) => update({ visible: value })}
+                  onChange={(value) => updateAfterFlush({ visible: value })}
                 />
                 <Select
                   label="Режим наявності"
@@ -211,7 +248,16 @@ export function ProductsFilters({ state, categories, brands, labels, filtered, u
                   value={state.availabilityMode || null}
                   clearable
                   comboboxProps={{ withinPortal: false }}
-                  onChange={(value) => update({ availabilityMode: value })}
+                  onChange={(value) => updateAfterFlush({ availabilityMode: value })}
+                />
+                <Select
+                  label="Сортування"
+                  placeholder={state.q ? 'За релевантністю' : 'Назва (А → Я)'}
+                  data={PRODUCT_SORT_OPTIONS}
+                  value={state.sort || null}
+                  clearable
+                  comboboxProps={{ withinPortal: false }}
+                  onChange={(value) => updateAfterFlush({ sort: value })}
                 />
               </SimpleGrid>
               <Group justify="flex-end" mt="sm">

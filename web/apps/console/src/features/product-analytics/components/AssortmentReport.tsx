@@ -1,6 +1,7 @@
 import { SegmentedControl } from '@mantine/core'
-import { IconBox, IconCalendarStats, IconCoins, IconFileInvoice, IconReceiptRefund } from '@tabler/icons-react'
-import { useState, type ReactNode } from 'react'
+import { IconArrowDown, IconArrowsSort, IconArrowUp, IconBox, IconCalendarStats, IconCoins, IconFileInvoice, IconReceiptRefund } from '@tabler/icons-react'
+import { useMemo, useState, type ReactNode } from 'react'
+import { compareSortableValues, ukCompare } from '@polivalko/shared/lib/searchEngine'
 import { cleanProductName } from '@/shared/lib/cleanProductName'
 import { formatUnitLabel } from '@/shared/lib/salesFormat'
 import { MetricLabel } from '@/shared/ui/MetricCard'
@@ -9,9 +10,20 @@ import { formatValue as fmt } from './BusinessForecast'
 import './assortment-report.css'
 
 const months = ['Січ', 'Лют', 'Бер', 'Кві', 'Тра', 'Чер', 'Лип', 'Сер', 'Вер', 'Жов', 'Лис', 'Гру']
+type AssortmentSortKey = 'name' | 'sku' | 'unit' | 'sold' | 'returned' | 'price' | 'net' | 'profit' | 'coverage'
 // Profit covers only lines whose cost is known, so it is always shown next to the share of the amount it covers.
-const columns = ['Товар', 'Артикул', 'Одиниця', 'Продано', 'Повернено', 'Середня ціна, грн', 'Оборот, грн',
-  'Прибуток за відомою собівартістю, грн', 'Собівартість відома, % суми']
+const columns: { key: AssortmentSortKey; label: string; defaultDir: 'asc' | 'desc' }[] = [
+  { key: 'name', label: 'Товар', defaultDir: 'asc' },
+  { key: 'sku', label: 'Артикул', defaultDir: 'asc' },
+  { key: 'unit', label: 'Одиниця', defaultDir: 'asc' },
+  { key: 'sold', label: 'Продано', defaultDir: 'desc' },
+  { key: 'returned', label: 'Повернено', defaultDir: 'desc' },
+  { key: 'price', label: 'Середня ціна, грн', defaultDir: 'desc' },
+  { key: 'net', label: 'Оборот, грн', defaultDir: 'desc' },
+  { key: 'profit', label: 'Прибуток за відомою собівартістю, грн', defaultDir: 'desc' },
+  { key: 'coverage', label: 'Собівартість відома, % суми', defaultDir: 'desc' },
+]
+const VALID_SORT_KEYS = new Set<string>(columns.map(c => c.key))
 const metrics = [
   { field: 'net', label: 'Чистий оборот', icon: IconCoins },
   { field: 'returns', label: 'Сума повернень', icon: IconReceiptRefund },
@@ -23,15 +35,54 @@ type Props = {
   loading: boolean
   selectedProduct: string | null
   selectProduct: (id: string) => void
+  sort: string
+  onSort: (sort: string) => void
   search: ReactNode
   pager: ReactNode
 }
 
-export function AssortmentReport({ report, loading, selectedProduct, selectProduct, search, pager }: Props) {
+function parseSort(raw: string): { key: AssortmentSortKey; dir: 'asc' | 'desc' } | null {
+  if (!raw) return null
+  const idx = raw.lastIndexOf('_')
+  if (idx <= 0) return null
+  const key = raw.slice(0, idx)
+  const dir = raw.slice(idx + 1)
+  if (!VALID_SORT_KEYS.has(key) || (dir !== 'asc' && dir !== 'desc')) return null
+  return { key: key as AssortmentSortKey, dir }
+}
+
+export function AssortmentReport({ report, loading, selectedProduct, selectProduct, sort, onSort, search, pager }: Props) {
   const [mode, setMode] = useState<'months' | 'indices'>('months')
   const categoryNames = new Map(report.options.category.map(c => [c.value, c.label]))
   const rows = report.heatmap
   const hasValues = rows.some(row => row[mode].some(value => value != null))
+  const parsedSort = parseSort(sort)
+
+  const sortedProducts = useMemo(() => {
+    const items = report.products.rows
+    if (!parsedSort) return items
+    const { key, dir } = parsedSort
+    const factor = dir === 'desc' ? -1 : 1
+    return [...items].sort((a, b) => {
+      const av = key === 'name' ? cleanProductName(a.name) : key === 'unit' ? formatUnitLabel(a.unit) : a[key]
+      const bv = key === 'name' ? cleanProductName(b.name) : key === 'unit' ? formatUnitLabel(b.unit) : b[key]
+      const aEmpty = av === null || av === undefined || av === ''
+      const bEmpty = bv === null || bv === undefined || bv === ''
+      if (aEmpty && bEmpty) return ukCompare(a.name, b.name)
+      if (aEmpty) return 1
+      if (bEmpty) return -1
+      return compareSortableValues(av, bv) * factor || ukCompare(a.name, b.name)
+    })
+  }, [parsedSort, report.products.rows])
+
+  function toggleSort(key: AssortmentSortKey, defaultDir: 'asc' | 'desc') {
+    if (parsedSort?.key === key) {
+      const nextDir = parsedSort.dir === 'asc' ? 'desc' : 'asc'
+      onSort(`${key}_${nextDir}`)
+    } else {
+      onSort(`${key}_${defaultDir}`)
+    }
+  }
 
   return <div className="assortment-report" aria-busy={loading}>
     {loading && <p className="assortment-updating" role="status">Оновлюємо звіт…</p>}
@@ -80,9 +131,18 @@ export function AssortmentReport({ report, loading, selectedProduct, selectProdu
         <h2 id="assortment-products-title"><MetricLabel icon={IconBox}>Товари за чистим оборотом</MetricLabel></h2>
         <div className="assortment-search">{search}</div>
       </header>
-      {report.products.rows.length ? <div className="assortment-scroll assortment-products" tabIndex={0} role="region" aria-labelledby="assortment-products-title">
-        <table><thead><tr>{columns.map(column => <th key={column} scope="col">{column}</th>)}</tr></thead>
-          <tbody>{report.products.rows.map(p => <tr key={JSON.stringify([p.id, p.unit])} data-selected={p.id === selectedProduct || undefined}>
+      {sortedProducts.length ? <div className="assortment-scroll assortment-products" tabIndex={0} role="region" aria-labelledby="assortment-products-title">
+        <table><thead><tr>{columns.map(column => {
+          const active = parsedSort?.key === column.key
+          const Icon = active ? (parsedSort.dir === 'asc' ? IconArrowUp : IconArrowDown) : IconArrowsSort
+          return <th key={column.key} scope="col" aria-sort={active ? (parsedSort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+            <button type="button" className="ba-sort-btn" onClick={() => toggleSort(column.key, column.defaultDir)}>
+              <span>{column.label}</span>
+              <Icon size={13} stroke={1.8} aria-hidden="true" style={{ opacity: active ? 1 : 0.45 }} />
+            </button>
+          </th>
+        })}</tr></thead>
+          <tbody>{sortedProducts.map(p => <tr key={JSON.stringify([p.id, p.unit])} data-selected={p.id === selectedProduct || undefined}>
             <th scope="row"><button type="button" onClick={() => selectProduct(p.id)}>{cleanProductName(p.name)}</button></th>
             <td>{p.sku || '—'}</td><td>{formatUnitLabel(p.unit)}</td><td>{fmt(p.sold)}</td><td>{fmt(p.returned)}</td>
             <td>{fmt(p.price)}</td><td className="assortment-net">{fmt(p.net)}</td><td>{fmt(p.profit)}</td>

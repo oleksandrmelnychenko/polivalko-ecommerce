@@ -8,6 +8,7 @@ import { withCsrf } from '@/shared/api/csrf'
 import { fieldErrors, problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
+import { smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { ListPage, ListPageBody } from '@/shared/ui/ListPage'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
@@ -772,6 +773,7 @@ function GatewaysForm({
                       placeholder="Не зараховувати автоматично"
                       clearable
                       searchable
+                      filter={smartOptionsFilter}
                       disabled={!!busy}
                       value={settlementAccountId}
                       onChange={setSettlementAccountId}

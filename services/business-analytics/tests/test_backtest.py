@@ -7,7 +7,10 @@ from decimal import Decimal
 from pathlib import Path
 from unittest import TestCase
 
-import simplejson as json
+try:
+    import simplejson as json
+except ImportError:
+    from analytics.server import json
 
 from analytics.backtest import backtest, main
 

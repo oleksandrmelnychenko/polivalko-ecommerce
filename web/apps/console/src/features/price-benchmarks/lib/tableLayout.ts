@@ -16,6 +16,9 @@ import {
   type BenchmarkRowDraft,
 } from './formulaEngine'
 
+const ukCollator = new Intl.Collator('uk', { numeric: true, sensitivity: 'base' })
+const ukCompare = (a: string, b: string) => ukCollator.compare(a, b)
+
 export type BuiltinColumnKey =
   | 'product'
   | 'category_brand'
@@ -256,9 +259,13 @@ export function groupBenchmarkRows(
   siteIds: readonly string[],
   ignoreOutOfStock: boolean,
   drafts: Readonly<Record<string, BenchmarkRowDraft>>,
+  rowComparator?: (a: PriceBenchmarkRowDto, b: PriceBenchmarkRowDto) => number,
 ): BenchmarkRowGroup[] {
+  const sortRows = (list: PriceBenchmarkRowDto[]) =>
+    rowComparator ? [...list].sort(rowComparator) : [...list]
+
   if (groupBy === 'none') {
-    return [buildGroup('__all__', 'Усі товари', null, [...rows], siteIds, ignoreOutOfStock, drafts)]
+    return [buildGroup('__all__', 'Усі товари', null, sortRows([...rows]), siteIds, ignoreOutOfStock, drafts)]
   }
 
   const buckets = new Map<string, { label: string; sublabel: string | null; rows: PriceBenchmarkRowDto[] }>()
@@ -280,9 +287,9 @@ export function groupBenchmarkRows(
   }
 
   return [...buckets.entries()]
-    .sort((a, b) => a[1].label.localeCompare(b[1].label, 'uk'))
+    .sort((a, b) => ukCompare(a[1].label, b[1].label))
     .map(([key, bucket]) =>
-      buildGroup(key, bucket.label, bucket.sublabel, bucket.rows, siteIds, ignoreOutOfStock, drafts),
+      buildGroup(key, bucket.label, bucket.sublabel, sortRows(bucket.rows), siteIds, ignoreOutOfStock, drafts),
     )
 }
 
@@ -305,7 +312,7 @@ function buildGroup(
   for (const row of rows) {
     const stats = computeMarketStats(row, siteIds, ignoreOutOfStock)
     if (stats.totalLinked > 0) linkedCount++
-    if (stats.position === 'cheaper') cheaperCount++
+    if (stats.position === 'cheaper' || stats.position === 'equal') cheaperCount++
     if (stats.position === 'pricier') pricierCount++
 
     const draft = drafts[row.productId]
@@ -340,6 +347,7 @@ export type CategoryTreeOption = {
   name: string
   depth: number
   parentId: string | null
+  path: string
 }
 
 export function buildCategoryOptions(categories: readonly CatalogCategoryDto[]): CategoryTreeOption[] {
@@ -355,21 +363,27 @@ export function buildCategoryOptions(categories: readonly CatalogCategoryDto[]):
 
   const out: CategoryTreeOption[] = []
   const visited = new Set<string>()
-  const walk = (parentId: string | null, depth: number) => {
-    const children = (byParent.get(parentId) ?? []).slice().sort((a, b) => a.name.localeCompare(b.name, 'uk'))
+  const walk = (parentId: string | null, depth: number, ancestors: readonly string[]) => {
+    const children = (byParent.get(parentId) ?? []).slice().sort((a, b) => ukCompare(a.name, b.name))
     for (const child of children) {
       if (visited.has(child.id)) continue
       visited.add(child.id)
+      const nextPath = [...ancestors, child.name]
       out.push({
         value: child.id,
         name: child.name,
         depth,
         parentId: child.parentId ?? null,
+        path: nextPath.join(' / '),
         label: `${'· '.repeat(depth)}${child.name}${!child.isVisible ? ' (прихована)' : ''}`,
       })
-      walk(child.id, depth + 1)
+      walk(child.id, depth + 1, nextPath)
     }
   }
-  walk(null, 0)
+  walk(null, 0, [])
   return out
+}
+
+export function buildCategoryFilterMeta(options: readonly CategoryTreeOption[]): Map<string, string[]> {
+  return new Map(options.map((c) => [c.value, [c.name, c.path]]))
 }

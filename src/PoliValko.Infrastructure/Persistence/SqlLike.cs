@@ -11,5 +11,7 @@ public static class SqlLike
 
     public static string Contains(string term) => $"%{EscapePattern(term)}%";
 
+    public static string StartsWith(string term) => $"{EscapePattern(term)}%";
+
     public static string Digits(string term) => new(term.Where(char.IsAsciiDigit).ToArray());
 }

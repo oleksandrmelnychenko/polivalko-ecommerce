@@ -3,7 +3,9 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using PoliValko.Catalog.Contracts;
 using PoliValko.Catalog.Domain;
+using PoliValko.Catalog.Persistence;
 using PoliValko.Infrastructure.Persistence;
+using PoliValko.Infrastructure.Text.Search;
 using PoliValko.SharedKernel;
 
 namespace PoliValko.Catalog.Features.Console.Products;
@@ -13,17 +15,37 @@ internal static class ListProducts
     public static async Task<Results<Ok<PagedResponse<ConsoleProductListItemDto>>, ValidationProblem>> HandleAsync(
         [AsParameters] ConsoleProductQuery query,
         PoliValkoDbContext db,
+        CatalogSearchIndex searchIndex,
         TimeProvider time,
         CancellationToken ct)
     {
         var now = time.GetUtcNow();
+        var archived = query.Archived == true;
+        var hasQuery = !string.IsNullOrWhiteSpace(query.Q);
         var errors = new Dictionary<string, string[]>();
-        var products = db.Set<Product>().AsNoTracking().Where(p => p.IsArchived == (query.Archived == true));
+
+        if (!ConsoleProductSort.TryResolve(query.Sort, query.SortDir, hasQuery, out var sort, out var sortErrorField))
+        {
+            errors[sortErrorField!] = sortErrorField == "sortDir"
+                ? ["Допустимі значення: asc, desc."]
+                : [$"Допустимі значення: {string.Join(", ", ConsoleProductSort.All)}."];
+        }
+
+        if (query.PriceMin is < 0m)
+        {
+            errors["priceMin"] = ["Мінімальна ціна не може бути від'ємною."];
+        }
+
+        if (query.PriceMax is < 0m)
+        {
+            errors["priceMax"] = ["Максимальна ціна не може бути від'ємною."];
+        }
+
+        var products = db.Set<Product>().AsNoTracking().Where(p => p.IsArchived == archived);
         switch (query.Stock?.Trim().ToLowerInvariant())
         {
             case null or "":
                 break;
-            // What can still be sold: stock on hand minus reservations, as the storefront and the reports count it.
             case ProductStockFilters.In:
                 products = products.Where(p => p.Stock.Quantity - p.Stock.ReservedQuantity > 0);
                 break;
@@ -47,7 +69,7 @@ internal static class ListProducts
                 products = products.Where(p => p.Price.Amount <= 0);
                 break;
             case "sale":
-                products = products.Where(p => p.Price.OldAmount != null && p.Price.OldAmount > p.Price.Amount);
+                products = products.Where(p => p.Price.Amount > 0m && p.Price.OldAmount != null && p.Price.OldAmount > p.Price.Amount);
                 break;
             case "below_cost":
             {
@@ -67,7 +89,7 @@ internal static class ListProducts
                 break;
         }
 
-        if (products.WithFill(query.Fill) is { } filled)
+        if (await products.WithFillAsync(db, archived, query.Fill, ct) is { } filled)
         {
             products = filled;
         }
@@ -119,17 +141,26 @@ internal static class ListProducts
             return TypedResults.ValidationProblem(errors);
         }
 
-        List<Guid>? rankedIds = null;
-        if (!string.IsNullOrWhiteSpace(query.Q))
+        var priceMin = query.PriceMin;
+        var priceMax = query.PriceMax;
+        if (priceMin is { } pMin && priceMax is { } pMax && pMin > pMax)
         {
-            rankedIds = await ConsoleProductSearch.FindRankedIdsAsync(db, query.Q, query.Archived == true, limit: null, ct);
-            if (rankedIds.Count == 0)
-            {
-                var emptyPage = PageRequest.From(query.Page, query.PageSize);
-                return TypedResults.Ok(PagedResponse<ConsoleProductListItemDto>.Create([], emptyPage, 0));
-            }
+            (priceMin, priceMax) = (pMax, pMin);
+        }
 
-            products = products.Where(p => rankedIds.Contains(p.Id));
+        if (priceMin is { } min)
+        {
+            products = products.Where(p => p.Price.Amount >= min);
+        }
+
+        if (priceMax is { } max)
+        {
+            products = products.Where(p => p.Price.Amount <= max);
+        }
+
+        if (query.WarehouseStoreId is { } storeId)
+        {
+            products = products.Where(p => p.Stock.WarehouseStoreId == storeId);
         }
 
         if (query.CategoryId is { } categoryId)
@@ -161,28 +192,141 @@ internal static class ListProducts
         }
 
         var page = PageRequest.From(query.Page, query.PageSize);
-        if (rankedIds is not null)
+        List<Guid>? rankedIds = null;
+
+        if (hasQuery)
         {
-            var allowed = (await products.Select(p => p.Id).ToListAsync(ct)).ToHashSet();
-            var ordered = rankedIds.Where(allowed.Contains).ToList();
-            var pageIds = ordered.Skip(page.Skip).Take(page.PageSize).ToList();
-            if (pageIds.Count == 0)
+            var allowedIds = (await products.Select(p => p.Id).ToListAsync(ct)).ToHashSet();
+            if (allowedIds.Count == 0)
             {
-                return TypedResults.Ok(PagedResponse<ConsoleProductListItemDto>.Create([], page, ordered.Count));
+                return TypedResults.Ok(PagedResponse<ConsoleProductListItemDto>.Create([], page, 0));
             }
 
-            var projected = await ConsoleProductQueries.ProjectListItemsAsync(
-                db,
-                db.Set<Product>().AsNoTracking().Where(p => pageIds.Contains(p.Id)),
-                now,
-                ct);
-            var byId = projected.ToDictionary(item => item.Id);
-            var rankedItems = pageIds.Where(byId.ContainsKey).Select(id => byId[id]).ToList();
-            return TypedResults.Ok(PagedResponse<ConsoleProductListItemDto>.Create(rankedItems, page, ordered.Count));
+            rankedIds = await ConsoleProductSearch.FindRankedIdsAsync(db, searchIndex, query.Q!, archived, allowedIds, limit: null, ct);
+            if (rankedIds.Count == 0)
+            {
+                return TypedResults.Ok(PagedResponse<ConsoleProductListItemDto>.Create([], page, 0));
+            }
+
+            products = products.Where(p => rankedIds.Contains(p.Id));
         }
 
+        // Relevance sort when search is active
+        if (sort == ConsoleProductSort.Relevance && rankedIds is not null)
+        {
+            var pageIds = rankedIds.Skip(page.Skip).Take(page.PageSize).ToList();
+            return TypedResults.Ok(await LoadOrderedPageAsync(db, pageIds, rankedIds.Count, page, now, ct));
+        }
+
+        // Ukrainian natural collation sorts (Name, Sku, Category, Visible)
+        if (sort is ConsoleProductSort.NameAsc or ConsoleProductSort.NameDesc
+            or ConsoleProductSort.SkuAsc or ConsoleProductSort.SkuDesc
+            or ConsoleProductSort.CategoryAsc or ConsoleProductSort.CategoryDesc
+            or ConsoleProductSort.VisibleAsc or ConsoleProductSort.VisibleDesc
+            or ConsoleProductSort.Relevance)
+        {
+            var keys = await products
+                .Join(db.Set<Category>(), p => p.CategoryId, c => c.Id, (p, c) => new
+                {
+                    p.Id,
+                    p.DisplayName,
+                    p.Name,
+                    p.Sku,
+                    p.IsVisible,
+                    CategoryName = c.Name,
+                })
+                .ToListAsync(ct);
+
+            IEnumerable<Guid> orderedIds = sort switch
+            {
+                ConsoleProductSort.NameDesc => keys
+                    .OrderByDescending(k => UkrainianSort.EffectiveTitle(k.DisplayName, k.Name), UkrainianSort.NaturalIgnoreCase)
+                    .ThenBy(k => k.Id)
+                    .Select(k => k.Id),
+                ConsoleProductSort.SkuAsc => keys
+                    .OrderBy(k => k.Sku, UkrainianSort.NaturalIgnoreCase)
+                    .ThenBy(k => k.Id)
+                    .Select(k => k.Id),
+                ConsoleProductSort.SkuDesc => keys
+                    .OrderByDescending(k => k.Sku, UkrainianSort.NaturalIgnoreCase)
+                    .ThenBy(k => k.Id)
+                    .Select(k => k.Id),
+                ConsoleProductSort.CategoryAsc => keys
+                    .OrderBy(k => k.CategoryName, UkrainianSort.NaturalIgnoreCase)
+                    .ThenBy(k => UkrainianSort.EffectiveTitle(k.DisplayName, k.Name), UkrainianSort.NaturalIgnoreCase)
+                    .ThenBy(k => k.Id)
+                    .Select(k => k.Id),
+                ConsoleProductSort.CategoryDesc => keys
+                    .OrderByDescending(k => k.CategoryName, UkrainianSort.NaturalIgnoreCase)
+                    .ThenBy(k => UkrainianSort.EffectiveTitle(k.DisplayName, k.Name), UkrainianSort.NaturalIgnoreCase)
+                    .ThenBy(k => k.Id)
+                    .Select(k => k.Id),
+                ConsoleProductSort.VisibleAsc => keys
+                    .OrderBy(k => k.IsVisible)
+                    .ThenBy(k => UkrainianSort.EffectiveTitle(k.DisplayName, k.Name), UkrainianSort.NaturalIgnoreCase)
+                    .ThenBy(k => k.Id)
+                    .Select(k => k.Id),
+                ConsoleProductSort.VisibleDesc => keys
+                    .OrderByDescending(k => k.IsVisible)
+                    .ThenBy(k => UkrainianSort.EffectiveTitle(k.DisplayName, k.Name), UkrainianSort.NaturalIgnoreCase)
+                    .ThenBy(k => k.Id)
+                    .Select(k => k.Id),
+                _ => keys
+                    .OrderBy(k => UkrainianSort.EffectiveTitle(k.DisplayName, k.Name), UkrainianSort.NaturalIgnoreCase)
+                    .ThenBy(k => k.Id)
+                    .Select(k => k.Id),
+            };
+
+            var pageIds = orderedIds.Skip(page.Skip).Take(page.PageSize).ToList();
+            return TypedResults.Ok(await LoadOrderedPageAsync(db, pageIds, keys.Count, page, now, ct));
+        }
+
+        // Database numeric / timestamp sorts — all with deterministic Id tie-breaker
         var total = await products.CountAsync(ct);
-        var items = await ConsoleProductQueries.ProjectListItemsAsync(db, products.OrderBy(p => p.DisplayName ?? p.Name).ThenBy(p => p.Id).Skip(page.Skip).Take(page.PageSize), now, ct);
-        return TypedResults.Ok(PagedResponse<ConsoleProductListItemDto>.Create(items, page, total));
+        if (total == 0)
+        {
+            return TypedResults.Ok(PagedResponse<ConsoleProductListItemDto>.Create([], page, 0));
+        }
+
+        IOrderedQueryable<Product> orderedQuery = sort switch
+        {
+            ConsoleProductSort.PriceAsc => products.OrderBy(p => p.Price.Amount).ThenBy(p => p.Id),
+            ConsoleProductSort.PriceDesc => products.OrderByDescending(p => p.Price.Amount).ThenBy(p => p.Id),
+            ConsoleProductSort.StockAsc => products.OrderBy(p => p.Stock.Quantity - p.Stock.ReservedQuantity).ThenBy(p => p.Id),
+            ConsoleProductSort.StockDesc => products.OrderByDescending(p => p.Stock.Quantity - p.Stock.ReservedQuantity).ThenBy(p => p.Id),
+            ConsoleProductSort.TotalStockAsc => products.OrderBy(p => p.Stock.Quantity).ThenBy(p => p.Id),
+            ConsoleProductSort.TotalStockDesc => products.OrderByDescending(p => p.Stock.Quantity).ThenBy(p => p.Id),
+            ConsoleProductSort.UpdatedAsc => products.OrderBy(p => p.UpdatedAt).ThenBy(p => p.Id),
+            ConsoleProductSort.UpdatedDesc => products.OrderByDescending(p => p.UpdatedAt).ThenBy(p => p.Id),
+            ConsoleProductSort.CreatedAsc => products.OrderBy(p => p.CreatedAt).ThenBy(p => p.Id),
+            ConsoleProductSort.CreatedDesc => products.OrderByDescending(p => p.CreatedAt).ThenBy(p => p.Id),
+            _ => products.OrderBy(p => p.DisplayName ?? p.Name).ThenBy(p => p.Id),
+        };
+
+        var sqlPageIds = await orderedQuery.Skip(page.Skip).Take(page.PageSize).Select(p => p.Id).ToListAsync(ct);
+        return TypedResults.Ok(await LoadOrderedPageAsync(db, sqlPageIds, total, page, now, ct));
+    }
+
+    private static async Task<PagedResponse<ConsoleProductListItemDto>> LoadOrderedPageAsync(
+        PoliValkoDbContext db,
+        List<Guid> pageIds,
+        int total,
+        PageRequest page,
+        DateTimeOffset now,
+        CancellationToken ct)
+    {
+        if (pageIds.Count == 0)
+        {
+            return PagedResponse<ConsoleProductListItemDto>.Create([], page, total);
+        }
+
+        var projected = await ConsoleProductQueries.ProjectListItemsAsync(
+            db,
+            db.Set<Product>().AsNoTracking().Where(p => pageIds.Contains(p.Id)),
+            now,
+            ct);
+        var byId = projected.ToDictionary(item => item.Id);
+        var orderedItems = pageIds.Where(byId.ContainsKey).Select(id => byId[id]).ToList();
+        return PagedResponse<ConsoleProductListItemDto>.Create(orderedItems, page, total);
     }
 }

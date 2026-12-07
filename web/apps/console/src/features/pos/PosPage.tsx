@@ -2,6 +2,7 @@ import {
   ActionIcon,
   Alert,
   Button,
+  CloseButton,
   Group,
   Modal,
   NumberInput,
@@ -13,6 +14,7 @@ import {
   TextInput,
   Tooltip,
 } from '@mantine/core'
+import { searchRecords } from '@polivalko/shared/lib/searchEngine'
 import {
   IconArrowBackUp,
   IconBarcode,
@@ -33,6 +35,7 @@ import {
   IconPlus,
   IconPrinter,
   IconRefresh,
+  IconSearch,
   IconShoppingBag,
   IconShoppingCart,
   IconTrash,
@@ -587,6 +590,10 @@ export function PosPage() {
 
   const scannerRef = useRef<HTMLInputElement>(null)
   const scannerWrapRef = useRef<HTMLDivElement>(null)
+  const catalogGenRef = useRef(0)
+  const loadMoreControllerRef = useRef<AbortController | null>(null)
+  const [recentSearch, setRecentSearch] = useState('')
+  const [recentFilter, setRecentFilter] = useState<'all' | 'cash' | 'card' | 'returned' | 'no_fiscal'>('all')
 
   // Listen to Header PRRO changes.
   useEffect(() => {
@@ -651,9 +658,14 @@ export function PosPage() {
   // Load visual product catalog for selected category / search / warehouse.
   useEffect(() => {
     if (contextQuery.status !== 'ready') return
+    const gen = ++catalogGenRef.current
+    loadMoreControllerRef.current?.abort()
+    loadMoreControllerRef.current = null
+
     const controller = new AbortController()
     const trimmed = query.trim()
     const timer = window.setTimeout(async () => {
+      setCatalogLoadingMore(false)
       setCatalogLoading(true)
       try {
         const res = await getPosCatalog(
@@ -668,7 +680,7 @@ export function PosPage() {
           },
           controller.signal,
         )
-        if (!controller.signal.aborted && res.data) {
+        if (!controller.signal.aborted && gen === catalogGenRef.current && res.data) {
           setCatalogItems(res.data.items)
           setCatalogTotal(res.data.total)
           setCatalogPage(1)
@@ -676,7 +688,7 @@ export function PosPage() {
       } catch {
         // Ignore aborted catalog requests.
       } finally {
-        if (!controller.signal.aborted) setCatalogLoading(false)
+        if (!controller.signal.aborted && gen === catalogGenRef.current) setCatalogLoading(false)
       }
     }, trimmed ? 160 : 0)
 
@@ -696,19 +708,26 @@ export function PosPage() {
 
   const handleLoadMoreCatalog = async () => {
     if (catalogLoadingMore || catalogItems.length >= catalogTotal) return
+    const gen = catalogGenRef.current
+    loadMoreControllerRef.current?.abort()
+    const controller = new AbortController()
+    loadMoreControllerRef.current = controller
     setCatalogLoadingMore(true)
     try {
       const nextPage = catalogPage + 1
-      const res = await getPosCatalog({
-        categoryId: selectedCategoryId,
-        q: query.trim() || undefined,
-        storeId: effectiveStoreId,
-        orgId: effectiveRegister?.orgId ?? null,
-        inStockOnly,
-        page: nextPage,
-        pageSize: 36,
-      })
-      if (res.data) {
+      const res = await getPosCatalog(
+        {
+          categoryId: selectedCategoryId,
+          q: query.trim() || undefined,
+          storeId: effectiveStoreId,
+          orgId: effectiveRegister?.orgId ?? null,
+          inStockOnly,
+          page: nextPage,
+          pageSize: 36,
+        },
+        controller.signal,
+      )
+      if (!controller.signal.aborted && gen === catalogGenRef.current && res.data) {
         setCatalogItems((prev) => {
           const seen = new Set(prev.map((x) => x.id))
           const fresh = res.data!.items.filter((x) => !seen.has(x.id))
@@ -717,8 +736,15 @@ export function PosPage() {
         setCatalogTotal(res.data.total)
         setCatalogPage(nextPage)
       }
+    } catch {
+      // Ignore aborted load-more requests.
     } finally {
-      setCatalogLoadingMore(false)
+      if (loadMoreControllerRef.current === controller) {
+        loadMoreControllerRef.current = null
+      }
+      if (!controller.signal.aborted && gen === catalogGenRef.current) {
+        setCatalogLoadingMore(false)
+      }
     }
   }
 
@@ -1694,7 +1720,25 @@ export function PosPage() {
   }
 
   const shiftBadge = shiftLabel(shift?.status)
-  const recentSales = context?.recentSales ?? []
+  const recentSales = useMemo(() => context?.recentSales ?? [], [context?.recentSales])
+  const filteredRecentSales = useMemo(() => {
+    const byFilter = recentSales.filter((sale) => {
+      if (recentFilter === 'cash') return sale.cashAmount > 0
+      if (recentFilter === 'card') return sale.cardAmount > 0
+      if (recentFilter === 'returned') return sale.returns.length > 0
+      if (recentFilter === 'no_fiscal') return !sale.fiscalReceipt?.fiscalCode && (sale.issueFiscalReceipt || Boolean(sale.fiscalError))
+      return true
+    })
+    const q = recentSearch.trim()
+    if (!q) return byFilter
+    return searchRecords(byFilter, q, {
+      fields: [
+        { name: 'number', weight: 10, isCode: true, value: (s) => [s.number, s.orderNumber, s.fiscalReceipt?.fiscalCode] },
+        { name: 'items', weight: 7, value: (s) => s.lines.flatMap((l) => [l.name, l.sku]) },
+        { name: 'org', weight: 4, value: (s) => [s.organization, s.store] },
+      ],
+    }).map((hit) => hit.item)
+  }, [recentFilter, recentSales, recentSearch])
 
   return (
     <>
@@ -2016,8 +2060,41 @@ export function PosPage() {
                   Проведених касових продажів поки немає.
                 </Text>
               ) : (
+                <>
+                  <Group gap="xs" mb="xs" wrap="wrap">
+                    <TextInput
+                      size="xs"
+                      style={{ flex: '1 1 200px' }}
+                      placeholder="Пошук чека за номером, кодом Checkbox, товаром або SKU…"
+                      leftSection={<IconSearch size={14} />}
+                      rightSection={
+                        recentSearch ? (
+                          <CloseButton size="xs" aria-label="Очистити пошук чеків" onClick={() => setRecentSearch('')} />
+                        ) : null
+                      }
+                      value={recentSearch}
+                      onChange={(e) => setRecentSearch(e.currentTarget.value)}
+                    />
+                    <SegmentedControl
+                      size="xs"
+                      value={recentFilter}
+                      onChange={(v) => setRecentFilter(v as 'all' | 'cash' | 'card' | 'returned' | 'no_fiscal')}
+                      data={[
+                        { value: 'all', label: 'Усі' },
+                        { value: 'cash', label: 'Готівка' },
+                        { value: 'card', label: 'Картка' },
+                        { value: 'returned', label: 'Повернення' },
+                        { value: 'no_fiscal', label: 'Без чека' },
+                      ]}
+                    />
+                  </Group>
+                  {filteredRecentSales.length === 0 ? (
+                    <Text size="xs" c="dimmed">
+                      За цими умовами чеків не знайдено.
+                    </Text>
+                  ) : (
                 <div className="pos-recent-list">
-                  {recentSales.map((sale) => {
+                  {filteredRecentSales.map((sale) => {
                     const remainingTotalQty = sale.lines.reduce((acc, l) => acc + l.remainingQuantity, 0)
                     const hasReturns = sale.returns.length > 0
                     const fullyReturned = remainingTotalQty <= 0 && sale.lines.length > 0
@@ -2191,6 +2268,8 @@ export function PosPage() {
                     )
                   })}
                 </div>
+                  )}
+                </>
               )}
             </section>
             )}
@@ -3124,6 +3203,20 @@ export function PosPage() {
             <TextInput
               placeholder="Введіть назву, бренд або артикул товару…"
               leftSection={<IconBarcode size={16} />}
+              rightSection={
+                bindQuery ? (
+                  <CloseButton
+                    size="sm"
+                    aria-label="Очистити пошук товару"
+                    onClick={() => {
+                      setBindQuery('')
+                      setBindResults([])
+                      setBindLoading(false)
+                      setBindError('')
+                    }}
+                  />
+                ) : null
+              }
               value={bindQuery}
               onChange={(e) => {
                 const next = e.currentTarget.value

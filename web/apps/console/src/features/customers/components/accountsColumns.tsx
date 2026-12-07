@@ -15,6 +15,8 @@ export function accountsColumns(select: (row: AccountRow) => void, compact: bool
     {
       id: 'account',
       header: 'Покупець',
+      accessor: (row) => row.name || row.email,
+      enableSorting: true,
       fill: true,
       width: compact ? 145 : 260,
       minWidth: compact ? 125 : 200,
@@ -45,6 +47,9 @@ export function accountsColumns(select: (row: AccountRow) => void, compact: bool
     {
       id: 'createdAt',
       header: 'Зареєстровано',
+      accessor: (row) => row.createdAt,
+      enableSorting: true,
+      sortDescFirst: true,
       width: 150,
       cell: (row) => <span className="app-split-item-meta">{shortWhen(row.createdAt)}</span>,
     },

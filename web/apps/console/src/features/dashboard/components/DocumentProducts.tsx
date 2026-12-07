@@ -1,11 +1,13 @@
-import { Button, Pagination, Select, TextInput } from '@mantine/core'
+import { Button, CloseButton, Pagination, Select, TextInput } from '@mantine/core'
 import { IconArrowLeft, IconChartBar, IconChartPie, IconChevronDown, IconSearch } from '@tabler/icons-react'
-import { useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
+import { searchRecords, ukCompare } from '@polivalko/shared/lib/searchEngine'
 import { PurchaseInvoices } from './PurchaseInvoices'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { TableChip } from '@/shared/ui/TableChip'
 import { dateRange, formatAmount, formatPrice } from '@/shared/lib/salesFormat'
+import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { DashboardState } from './DashboardSkeleton'
 import { getProductProfit, type DocumentSales } from '../api/dashboardApi'
@@ -46,17 +48,39 @@ function PeriodProducts({ data, open }: { data: DocumentSales; open: (p: Product
   const [limit, setLimit] = useState(batch)
   const [search, setSearch] = useState('')
   const [order, setOrder] = useState(data.products.some(p => p.profit != null) ? 'profit' : 'highest')
-  const term = search.trim().toLowerCase()
   const withProfit = data.products.filter(p => p.profit != null).length
-  const matches = data.products.filter(p => [p.name, p.sku, p.code].some(s => s?.toLowerCase().includes(term)))
-  if (order === 'lowest') matches.reverse()
-  const metric = order === 'margin' ? 'margin' : 'profit'
-  if (['profit', 'loss', 'margin'].includes(order)) matches.sort((a,b) => {
-    const left = a[metric], right = b[metric]
-    if (left == null || right == null) return Number(left == null) - Number(right == null)
-    return order === 'loss' ? left - right : right - left
-  })
-  const visible = matches.slice(0,limit)
+  const effectiveOrder = withProfit === 0 && ['profit', 'loss', 'margin'].includes(order) ? 'highest' : order
+
+  const matches = useMemo(() => {
+    const filtered = search.trim()
+      ? searchRecords(data.products, search, {
+          fields: [
+            { name: 'sku', weight: 10, isCode: true, value: p => p.sku },
+            { name: 'code', weight: 10, isCode: true, value: p => p.code },
+            { name: 'name', weight: 9, value: p => p.name },
+          ],
+        }).map(hit => hit.item)
+      : [...data.products]
+
+    if (effectiveOrder === 'lowest') {
+      filtered.sort((a, b) => a.net - b.net || ukCompare(a.name, b.name))
+    } else if (effectiveOrder === 'highest') {
+      if (search.trim()) {
+        filtered.sort((a, b) => b.net - a.net || ukCompare(a.name, b.name))
+      }
+    } else if (effectiveOrder === 'profit' || effectiveOrder === 'loss' || effectiveOrder === 'margin') {
+      const metric = effectiveOrder === 'margin' ? 'margin' : 'profit'
+      filtered.sort((a, b) => {
+        const left = a[metric]
+        const right = b[metric]
+        if (left == null || right == null) return Number(left == null) - Number(right == null)
+        return (effectiveOrder === 'loss' ? left - right : right - left) || ukCompare(a.name, b.name)
+      })
+    }
+    return filtered
+  }, [data.products, effectiveOrder, search])
+
+  const visible = matches.slice(0, limit)
   return <>
     <ProductReportOverview value={formatPrice(data.products.reduce((net, product) => net + product.net, 0))}
       label={data.incompleteProducts ? 'Чиста виручка за підтвердженими товарними рядками' : 'Чиста виручка від продажу товарів'}
@@ -77,13 +101,21 @@ function PeriodProducts({ data, open }: { data: DocumentSales; open: (p: Product
       </CalculationInfo>
     </div>
     <div className="dash-product-tools">
-      <TextInput size="sm" radius="xl" leftSection={<IconSearch size={16} />} aria-label="Пошук товару за період" placeholder="Назва, код або артикул" value={search}
-        onChange={e => {setSearch(e.currentTarget.value); setLimit(batch)}} />
-      <Select size="sm" radius="xl" aria-label="Сортування товарів за період" allowDeselect={false} value={order}
+      <TextInput
+        size="sm"
+        radius="xl"
+        leftSection={<IconSearch size={16} />}
+        rightSection={search ? <CloseButton size="sm" aria-label="Очистити пошук" onClick={() => { setSearch(''); setLimit(batch) }} /> : null}
+        aria-label="Пошук товару за період"
+        placeholder="Назва, код або артикул"
+        value={search}
+        onChange={e => { setSearch(e.currentTarget.value); setLimit(batch) }}
+      />
+      <Select size="sm" radius="xl" aria-label="Сортування товарів за період" allowDeselect={false} value={effectiveOrder}
         data={[{value:'highest', label:'Найбільша виручка'}, {value:'lowest', label:'Найменша виручка'},
           ...(withProfit ? [{value:'profit',label:'Найбільший прибуток'}, {value:'loss',label:'Найменший прибуток'},
             {value:'margin',label:'Найвища маржа'}] : [])]}
-        onChange={v => {setOrder(v ?? 'highest'); setLimit(batch)}} />
+        onChange={v => { setOrder(v ?? 'highest'); setLimit(batch) }} />
     </div>
     <div className="dash-product-count" aria-live="polite"><span>Показано <b>{formatAmount(visible.length)} із {formatAmount(matches.length)}</b></span>
       <span>З відомим прибутком <b>{formatAmount(withProfit)} із {formatAmount(data.products.length)}</b></span></div>
@@ -131,10 +163,16 @@ function PeriodProducts({ data, open }: { data: DocumentSales; open: (p: Product
 function HistoricalProfit({ picked, clear }: { picked: Product | null; clear: () => void }) {
   const [page, setPage] = useState(1)
   const [sort, setSort] = useState('profit')
-  const [search, setSearch] = useState('')
-  const params = new URLSearchParams({page:String(page), sort, search})
-  if (picked?.code) {params.set('code',picked.code); params.set('account',picked.account)}
-  const query = useApiQuery('product-profit?' + params, () => getProductProfit(params))
+  const [committedSearch, setCommittedSearch] = useState('')
+  const handleCommitSearch = useCallback((next: string) => {
+    setCommittedSearch(next.trim())
+    setPage(1)
+  }, [])
+  const search = useDebouncedSearch(committedSearch, handleCommitSearch, 300)
+
+  const params = new URLSearchParams({ page: String(page), sort, search: committedSearch })
+  if (picked?.code) { params.set('code', picked.code); params.set('account', picked.account) }
+  const query = useApiQuery('product-profit?' + params, (signal) => getProductProfit(params, signal), { keepPrevious: true })
   const report = query.data
   const totals = report?.available && <section className="dash-profit-totals">
     <header><h3>Загалом у звіті DNTrade</h3><span>{dateRange(report.start, report.through)}</span></header>
@@ -151,12 +189,22 @@ function HistoricalProfit({ picked, clear }: { picked: Product | null; clear: ()
       <Button size="xs" radius="xl" variant="default" leftSection={<IconArrowLeft size={14} />} onClick={clear}>Усі товари</Button>
     </header>}
     {!picked && <div className="dash-product-tools">
-      <TextInput size="sm" radius="xl" leftSection={<IconSearch size={16} />} aria-label="Пошук у звіті про прибуток" placeholder="Назва або код" maxLength={160} value={search}
-        onChange={e => {setSearch(e.currentTarget.value); setPage(1)}} />
+      <TextInput
+        size="sm"
+        radius="xl"
+        leftSection={<IconSearch size={16} />}
+        rightSection={search.text ? <CloseButton size="sm" aria-label="Очистити пошук" onClick={search.clear} /> : null}
+        aria-label="Пошук у звіті про прибуток"
+        placeholder="Назва або код"
+        maxLength={160}
+        value={search.text}
+        onChange={e => search.changeText(e.currentTarget.value)}
+        onKeyDown={e => { if (e.key === 'Enter') search.flush() }}
+      />
       <Select size="sm" radius="xl" aria-label="Сортування товарів у звіті" allowDeselect={false} value={sort}
         data={[{value:'profit',label:'Найбільший прибуток'}, {value:'lowest',label:'Найменший прибуток'},
           {value:'margin',label:'Найвища маржа'}, {value:'sales',label:'Найбільші продажі'}]}
-        onChange={v => {setSort(v ?? 'profit'); setPage(1)}} />
+        onChange={v => { search.flush(); setSort(v ?? 'profit'); setPage(1) }} />
     </div>}
     {query.status !== 'ready' ? <DashboardState kind={query.status} onRetry={query.reload} /> :
       !report?.available ? <p className="dash-rank-empty">Звіт DNTrade про валовий прибуток ще недоступний.</p> : <>

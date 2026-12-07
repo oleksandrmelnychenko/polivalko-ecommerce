@@ -34,10 +34,11 @@ public sealed record ConsoleAccountDetailsDto(
 public sealed record SetAccountLockRequest(bool? Locked);
 
 public sealed record ConsoleAccountQuery(
-    [property: Description("Email, ім'я або телефон")] [FromQuery(Name = "q")] string? Q,
+    [property: Description("Email, ім'я, телефон або збережена адреса")] [FromQuery(Name = "q")] string? Q,
     [property: Description("all | confirmed | unconfirmed | locked")] [FromQuery(Name = "status")] string? Status,
     [FromQuery(Name = "page")] int? Page,
-    [FromQuery(Name = "pageSize")] int? PageSize);
+    [FromQuery(Name = "pageSize")] int? PageSize,
+    [property: Description("newest | oldest | name_asc | name_desc | email_asc | email_desc")] [FromQuery(Name = "sort")] string? Sort = null);
 
 public static class ConsoleAccountStatuses
 {
@@ -47,4 +48,16 @@ public static class ConsoleAccountStatuses
     public const string Locked = "locked";
 
     public static readonly IReadOnlyList<string> Values = [All, Confirmed, Unconfirmed, Locked];
+}
+
+public static class ConsoleAccountSorts
+{
+    public const string Newest = "newest";
+    public const string Oldest = "oldest";
+    public const string NameAsc = "name_asc";
+    public const string NameDesc = "name_desc";
+    public const string EmailAsc = "email_asc";
+    public const string EmailDesc = "email_desc";
+
+    public static readonly IReadOnlyList<string> All = [Newest, Oldest, NameAsc, NameDesc, EmailAsc, EmailDesc];
 }

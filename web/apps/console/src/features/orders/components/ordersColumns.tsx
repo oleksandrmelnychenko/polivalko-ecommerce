@@ -13,8 +13,11 @@ import { orderHref, SORT_COLUMN } from '../lib/orderFilters'
 
 export const ordersColumns: DataTableColumn<OrderRow>[] = [
   {
-    id: 'number',
+    id: SORT_COLUMN.number,
     header: 'Номер',
+    accessor: (row) => row.number,
+    enableSorting: true,
+    sortDescFirst: true,
     // A click on the number copies it; the bag icon and the rest of the row open the order.
     cell: (row) => (
       <span className="orders-number app-cell-code">
@@ -34,8 +37,10 @@ export const ordersColumns: DataTableColumn<OrderRow>[] = [
     cell: (row) => <time className="orders-date" dateTime={row.createdAt}>{formatDateTime(row.createdAt)}</time>,
   },
   {
-    id: 'customer',
+    id: SORT_COLUMN.customer,
     header: 'Покупець',
+    accessor: (row) => row.customerName,
+    enableSorting: true,
     cell: (row) => (
       <div className="orders-customer">
         <span className="app-cell-title" title={row.customerName}>{row.customerName}</span>

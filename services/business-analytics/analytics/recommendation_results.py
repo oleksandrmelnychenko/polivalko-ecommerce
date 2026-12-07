@@ -6,6 +6,7 @@ from decimal import Decimal, ROUND_HALF_UP
 
 from .purchase_cost import LINES, ORG, PurchaseBook, checked_purchases, reconcile_original
 from .register import identifier, number
+from .search_utils import uk_sort_key
 from .source import production
 from .supplier_orders import unit_label
 
@@ -34,7 +35,8 @@ LEFT JOIN accounting.references org ON org.id=d.native_org_id AND org.source_acc
 LEFT JOIN accounting.references store ON store.id=d.native_store_id AND store.source_account='valko-dntrade' AND store.kind='store'
 WHERE (o.offered_at >= (%s::date::timestamp AT TIME ZONE 'Europe/Kyiv')
        AND o.offered_at < (%s::date::timestamp AT TIME ZONE 'Europe/Kyiv'))
-   OR (o.status='fulfilled' AND o.changed_at >= (%s::date::timestamp AT TIME ZONE 'Europe/Kyiv'))
+   OR (o.status='fulfilled' AND o.changed_at >= (%s::date::timestamp AT TIME ZONE 'Europe/Kyiv')
+       AND o.changed_at < (%s::date::timestamp AT TIME ZONE 'Europe/Kyiv'))
 ORDER BY sold_day DESC NULLS LAST,d.number,d.id
 """
 
@@ -138,14 +140,15 @@ def breakdown(cohort, invoices, dimension, labels, since):
         invoices_by_id[invoice[dimension]].append(invoice)
     rows = [dict(id=key, **labels[key], **results_for(offers_by_id[key], invoices_by_id[key], since))
             for key in offers_by_id.keys() | invoices_by_id.keys()]
-    return sorted(rows, key=lambda r: (-r["turnover"], r["name"].casefold(), r["id"]))
+    return sorted(rows, key=lambda r: (-r["turnover"], uk_sort_key(r.get("name")), r["id"]))
 
 
 def recommendation_results(today):
     start = today-timedelta(days=89)
+    end_exclusive = today + timedelta(days=1)
     with production() as conn:
-        rows = conn.execute(JOURNAL, (start,start,today+timedelta(days=1),start)).fetchall()
-        sales = [r for r in rows if r["invoice_id"] and r["sold_day"] >= start]
+        rows = conn.execute(JOURNAL, (start, start, end_exclusive, start, end_exclusive)).fetchall()
+        sales = [r for r in rows if r["invoice_id"] and r["sold_day"] is not None and start <= r["sold_day"] <= today]
         book = receipt_book(conn, sales)
     customers = {r["client"]: {"name": r["client_name"] or r["client"]} for r in rows}
     products = {r["product"]: {"name": r["product_name"] or r["product"], "sku": r["sku"]} for r in rows}
@@ -157,10 +160,11 @@ def recommendation_results(today):
                              turnover=doc["total"], profit=profit, estimated=estimated,
                              client=doc["client"], product=doc["product"]))
     periods = []
+    today_iso = str(today)
     for days in PERIODS:
         since = today-timedelta(days=days-1)
         cohort = [r for r in rows if since <= r["offered_day"] <= today]
-        sales_period = [i for i in invoices if i["soldDay"] >= str(since)]
+        sales_period = [i for i in invoices if str(since) <= i["soldDay"] <= today_iso]
         periods.append(dict(days=days, start=str(since), **results_for(cohort, sales_period, since),
                             customers=breakdown(cohort, sales_period, "client", customers, since),
                             products=breakdown(cohort, sales_period, "product", products, since)))

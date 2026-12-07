@@ -11,6 +11,16 @@ namespace PoliValko.Ordering.Features.Console.Customers;
 
 internal static class ListCustomers
 {
+    private sealed record NameSortedCustomerRow(
+        string Phone,
+        string Name,
+        string? Email,
+        int Orders,
+        decimal TotalSpent,
+        DateTimeOffset FirstOrderAt,
+        DateTimeOffset LastOrderAt,
+        string LastOrderNumber);
+
     public static async Task<Results<Ok<PagedResponse<ConsoleCustomerDto>>, ValidationProblem>> HandleAsync(
         [AsParameters] ConsoleCustomerQuery query,
         PoliValkoDbContext db,
@@ -31,25 +41,164 @@ internal static class ListCustomers
             sort = known;
         }
 
-        var customers = db.Set<Order>().AsNoTracking()
-            .OfCustomersMatching(query.Q)
+        var page = PageRequest.From(query.Page, query.PageSize);
+        var matchingOrders = db.Set<Order>().AsNoTracking().OfCustomersMatching(query.Q);
+
+        if (sort is ConsoleCustomerSorts.NameAsc or ConsoleCustomerSorts.NameDesc)
+        {
+            var hasFilter = !string.IsNullOrWhiteSpace(query.Q);
+            string[] matchingPhones = [];
+            int totalByName;
+            if (hasFilter)
+            {
+                matchingPhones = await matchingOrders
+                    .Select(o => o.CustomerPhone)
+                    .Distinct()
+                    .ToArrayAsync(ct);
+                totalByName = matchingPhones.Length;
+                if (totalByName == 0)
+                {
+                    return TypedResults.Ok(PagedResponse<ConsoleCustomerDto>.Create([], page, 0));
+                }
+            }
+            else
+            {
+                totalByName = await matchingOrders
+                    .Select(o => o.CustomerPhone)
+                    .Distinct()
+                    .CountAsync(ct);
+                if (totalByName == 0)
+                {
+                    return TypedResults.Ok(PagedResponse<ConsoleCustomerDto>.Create([], page, 0));
+                }
+            }
+
+            var cancelledStatus = OrderStatus.Cancelled.ToString();
+            var nameRows = sort == ConsoleCustomerSorts.NameAsc
+                ? await db.Database.SqlQuery<NameSortedCustomerRow>($"""
+                    WITH agg AS (
+                        SELECT
+                            o.customer_phone AS phone,
+                            count(*)::int AS orders,
+                            coalesce(sum(CASE WHEN o.status <> {cancelledStatus} THEN o.total - o.refunded_amount ELSE 0 END), 0) AS total_spent,
+                            min(o.created_at) AS first_order_at,
+                            max(o.created_at) AS last_order_at
+                        FROM ordering.orders o
+                        WHERE ({hasFilter} = false OR o.customer_phone = ANY({matchingPhones}))
+                        GROUP BY o.customer_phone
+                    ),
+                    latest AS (
+                        SELECT DISTINCT ON (o.customer_phone)
+                            o.customer_phone AS phone,
+                            o.customer_name AS name,
+                            (
+                                SELECT o2.customer_email
+                                FROM ordering.orders o2
+                                WHERE o2.customer_phone = o.customer_phone
+                                  AND nullif(btrim(o2.customer_email), '') IS NOT NULL
+                                ORDER BY o2.created_at DESC, o2.id DESC
+                                LIMIT 1
+                            ) AS email,
+                            o.number AS last_order_number
+                        FROM ordering.orders o
+                        WHERE ({hasFilter} = false OR o.customer_phone = ANY({matchingPhones}))
+                        ORDER BY o.customer_phone, o.created_at DESC, o.id DESC
+                    )
+                    SELECT
+                        a.phone,
+                        l.name,
+                        l.email,
+                        a.orders,
+                        a.total_spent,
+                        a.first_order_at,
+                        a.last_order_at,
+                        l.last_order_number
+                    FROM agg a
+                    JOIN latest l ON l.phone = a.phone
+                    ORDER BY lower(l.name) ASC, a.last_order_at DESC, a.phone ASC
+                    LIMIT {page.PageSize} OFFSET {page.Skip}
+                    """).ToListAsync(ct)
+                : await db.Database.SqlQuery<NameSortedCustomerRow>($"""
+                    WITH agg AS (
+                        SELECT
+                            o.customer_phone AS phone,
+                            count(*)::int AS orders,
+                            coalesce(sum(CASE WHEN o.status <> {cancelledStatus} THEN o.total - o.refunded_amount ELSE 0 END), 0) AS total_spent,
+                            min(o.created_at) AS first_order_at,
+                            max(o.created_at) AS last_order_at
+                        FROM ordering.orders o
+                        WHERE ({hasFilter} = false OR o.customer_phone = ANY({matchingPhones}))
+                        GROUP BY o.customer_phone
+                    ),
+                    latest AS (
+                        SELECT DISTINCT ON (o.customer_phone)
+                            o.customer_phone AS phone,
+                            o.customer_name AS name,
+                            (
+                                SELECT o2.customer_email
+                                FROM ordering.orders o2
+                                WHERE o2.customer_phone = o.customer_phone
+                                  AND nullif(btrim(o2.customer_email), '') IS NOT NULL
+                                ORDER BY o2.created_at DESC, o2.id DESC
+                                LIMIT 1
+                            ) AS email,
+                            o.number AS last_order_number
+                        FROM ordering.orders o
+                        WHERE ({hasFilter} = false OR o.customer_phone = ANY({matchingPhones}))
+                        ORDER BY o.customer_phone, o.created_at DESC, o.id DESC
+                    )
+                    SELECT
+                        a.phone,
+                        l.name,
+                        l.email,
+                        a.orders,
+                        a.total_spent,
+                        a.first_order_at,
+                        a.last_order_at,
+                        l.last_order_number
+                    FROM agg a
+                    JOIN latest l ON l.phone = a.phone
+                    ORDER BY lower(l.name) DESC, a.last_order_at DESC, a.phone ASC
+                    LIMIT {page.PageSize} OFFSET {page.Skip}
+                    """).ToListAsync(ct);
+
+            var nameItems = nameRows.Select(r => new ConsoleCustomerDto(
+                r.Phone,
+                r.Name,
+                r.Email,
+                r.Orders,
+                MoneyDto.Hryvnia(r.TotalSpent),
+                r.FirstOrderAt,
+                r.LastOrderAt,
+                r.LastOrderNumber)).ToList();
+
+            return TypedResults.Ok(PagedResponse<ConsoleCustomerDto>.Create(nameItems, page, totalByName));
+        }
+
+        var customers = matchingOrders
             .GroupBy(o => o.CustomerPhone)
             .Select(g => new
             {
                 Phone = g.Key,
                 Orders = g.Count(),
-
                 TotalSpent = g.Sum(o => o.Status != OrderStatus.Cancelled ? o.Total - o.RefundedAmount : 0m),
                 FirstOrderAt = g.Min(o => o.CreatedAt),
                 LastOrderAt = g.Max(o => o.CreatedAt),
             });
 
-        var page = PageRequest.From(query.Page, query.PageSize);
         var total = await customers.CountAsync(ct);
         var sorted = sort switch
         {
-            ConsoleCustomerSorts.TotalSpent => customers.OrderByDescending(c => c.TotalSpent).ThenByDescending(c => c.LastOrderAt),
-            ConsoleCustomerSorts.Orders => customers.OrderByDescending(c => c.Orders).ThenByDescending(c => c.LastOrderAt),
+            ConsoleCustomerSorts.TotalSpent or ConsoleCustomerSorts.SpentDesc =>
+                customers.OrderByDescending(c => c.TotalSpent).ThenByDescending(c => c.LastOrderAt),
+            ConsoleCustomerSorts.SpentAsc =>
+                customers.OrderBy(c => c.TotalSpent).ThenByDescending(c => c.LastOrderAt),
+            ConsoleCustomerSorts.Orders or ConsoleCustomerSorts.OrdersDesc =>
+                customers.OrderByDescending(c => c.Orders).ThenByDescending(c => c.LastOrderAt),
+            ConsoleCustomerSorts.OrdersAsc =>
+                customers.OrderBy(c => c.Orders).ThenByDescending(c => c.LastOrderAt),
+            ConsoleCustomerSorts.LastOrderAsc =>
+                customers.OrderBy(c => c.LastOrderAt),
             _ => customers.OrderByDescending(c => c.LastOrderAt),
         };
         var rows = await sorted.ThenBy(c => c.Phone).Skip(page.Skip).Take(page.PageSize).ToListAsync(ct);

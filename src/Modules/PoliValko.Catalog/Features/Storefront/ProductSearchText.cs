@@ -1,25 +1,14 @@
 using Microsoft.EntityFrameworkCore;
 using PoliValko.Catalog.Domain;
-using PoliValko.SharedKernel;
+using PoliValko.Infrastructure.Persistence;
+using PoliValko.Infrastructure.Text.Search;
 
 namespace PoliValko.Catalog.Features.Storefront;
 
 internal static class ProductSearchText
 {
-    private const string Escape = "\\";
     private const int MaxWords = 6;
-    private const int MinStemLength = 4;
-
-    private static readonly string[] Endings =
-    [
-        "ами", "ями", "ові", "еві", "єві", "ого", "ому", "ими", "іми",
-        "ах", "ях", "ам", "ям", "ів", "їв", "ом", "ем", "єм", "ою", "ею", "єю",
-        "ий", "ій", "ої", "их", "іх", "им", "ім", "ую", "юю",
-        "а", "я", "о", "е", "є", "и", "і", "ї", "у", "ю", "ь", "й",
-    ];
-
     private static readonly char[] Apostrophes = ['\'', '’', 'ʼ', '`'];
-
     private static readonly char[] Edges = ['.', ',', ';', ':', '!', '?', '(', ')', '[', ']', '«', '»', '"', '“', '”'];
 
     public static IReadOnlyList<string> Words(string term)
@@ -30,49 +19,33 @@ internal static class ProductSearchText
             .Distinct()
             .Take(MaxWords)
             .ToList();
-        return words.Count > 0 ? words : [term.ToLowerInvariant()];
+        return words.Count > 0 ? words : [term.Trim().ToLowerInvariant()];
     }
 
-    public static string Stem(string word)
-    {
-        if (!word.All(c => IsCyrillic(c) || Apostrophes.Contains(c)))
-        {
-            return word;
-        }
-
-        foreach (var ending in Endings)
-        {
-            if (word.Length - ending.Length >= MinStemLength && word.EndsWith(ending, StringComparison.Ordinal))
-            {
-                return word[..^ending.Length];
-            }
-        }
-
-        return word;
-    }
+    public static string Stem(string word) => SearchStemmer.Stem(word);
 
     public static IQueryable<Product> Matching(IQueryable<Product> products, string term, IReadOnlyList<string> words)
     {
+        var termLower = term.Trim().ToLowerInvariant();
         foreach (var word in words)
         {
-            // Apostrophes become wildcards, so a word of punctuation alone would match every product.
             if (!word.Any(char.IsLetterOrDigit))
             {
-                products = products.Where(p => p.Sku == term);
+                products = products.Where(p => p.Sku.ToLower() == termLower);
                 continue;
             }
 
             var pattern = Like(Stem(word));
-            products = IsLatin(word)
-                ? products.Where(p => p.Sku == term
-                    || EF.Functions.ILike(p.Name, pattern, Escape)
-                    || (p.DisplayName != null && EF.Functions.ILike(p.DisplayName, pattern, Escape))
-                    || (p.Brand != null && EF.Functions.ILike(p.Brand, pattern, Escape))
-                    || EF.Functions.ILike(p.Slug, pattern, Escape))
-                : products.Where(p => p.Sku == term
-                    || EF.Functions.ILike(p.Name, pattern, Escape)
-                    || (p.DisplayName != null && EF.Functions.ILike(p.DisplayName, pattern, Escape))
-                    || (p.Brand != null && EF.Functions.ILike(p.Brand, pattern, Escape)));
+            products = SearchTextNormalizer.IsPureLatinToken(word)
+                ? products.Where(p => p.Sku.ToLower() == termLower
+                    || EF.Functions.ILike(p.Name, pattern, SqlLike.Escape)
+                    || (p.DisplayName != null && EF.Functions.ILike(p.DisplayName, pattern, SqlLike.Escape))
+                    || (p.Brand != null && EF.Functions.ILike(p.Brand, pattern, SqlLike.Escape))
+                    || EF.Functions.ILike(p.Slug, pattern, SqlLike.Escape))
+                : products.Where(p => p.Sku.ToLower() == termLower
+                    || EF.Functions.ILike(p.Name, pattern, SqlLike.Escape)
+                    || (p.DisplayName != null && EF.Functions.ILike(p.DisplayName, pattern, SqlLike.Escape))
+                    || (p.Brand != null && EF.Functions.ILike(p.Brand, pattern, SqlLike.Escape)));
         }
 
         return products;
@@ -80,7 +53,7 @@ internal static class ProductSearchText
 
     private static string Like(string text)
     {
-        var escaped = CategoryQueries.EscapeLike(text);
+        var escaped = SqlLike.EscapePattern(text);
         foreach (var apostrophe in Apostrophes)
         {
             escaped = escaped.Replace(apostrophe, '_');
@@ -88,9 +61,4 @@ internal static class ProductSearchText
 
         return $"%{escaped}%";
     }
-
-    private static bool IsLatin(string word) =>
-        word.Any(char.IsAsciiLetter) && word.All(c => char.IsAsciiLetterOrDigit(c) || c == '-');
-
-    private static bool IsCyrillic(char c) => c is >= 'а' and <= 'я' or 'є' or 'і' or 'ї' or 'ґ';
 }

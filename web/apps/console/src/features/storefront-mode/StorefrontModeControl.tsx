@@ -1,10 +1,11 @@
-import { ActionIcon, Alert, Button, Group, SegmentedControl, Select, Text, TextInput, Tooltip } from '@mantine/core'
+import { ActionIcon, Alert, Button, CloseButton, Group, SegmentedControl, Select, Text, TextInput, Tooltip } from '@mantine/core'
 import { useDebouncedValue } from '@mantine/hooks'
 import { IconArrowDown, IconArrowUp, IconBuildingStore, IconChevronDown, IconGripVertical, IconInfoCircle, IconPackage, IconPlus, IconSearch, IconX } from '@tabler/icons-react'
 import { useEffect, useState } from 'react'
 import type { components } from '@polivalko/shared/api/schema'
 import { formatMoney } from '@polivalko/shared/lib/format'
 import { thumb } from '@polivalko/shared/lib/images'
+import { searchRecords } from '@polivalko/shared/lib/searchEngine'
 import { api } from '@/shared/api/client'
 import { withCsrf } from '@/shared/api/csrf'
 import { useApiQuery } from '@/shared/api/useApiQuery'
@@ -27,9 +28,18 @@ const maxPins = 12
 const count = new Intl.NumberFormat('uk-UA')
 function previewRows(data: components['schemas']['StorefrontPreviewDto'] | Product[] | null | undefined, term = '') {
   if (!Array.isArray(data)) return data?.items ?? []
-  const query = term.toLocaleLowerCase('uk-UA')
-  return data.filter(product => !query || [product.name, product.sku].some(value => value?.toLocaleLowerCase('uk-UA').includes(query)))
-    .map(product => ({ product, season: '', source: '' }))
+  const trimmed = term.trim()
+  const matched = trimmed
+    ? searchRecords(data, trimmed, {
+        fields: [
+          { name: 'sku', weight: 10, isCode: true, value: (product) => product.sku },
+          { name: 'name', weight: 8, value: (product) => product.name },
+          { name: 'brand', weight: 6, value: (product) => product.brand },
+          { name: 'slug', weight: 4, value: (product) => product.slug },
+        ],
+      }).map((hit) => hit.item)
+    : data
+  return matched.map((product) => ({ product, season: '', source: '' }))
 }
 function ProductInfo({ product }: { product: Product }) {
   return <>
@@ -90,19 +100,29 @@ function ModeEditor({ initial, onClose, onSaved }: { initial: Setting; onClose: 
   const [targetId, setTargetId] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [term] = useDebouncedValue(search.trim(), 250)
-  const results = useApiQuery('storefront-search:' + term, () => api.GET('/api/v1/products',
-    { params: { query: { q: term, sort: 'seasonal', pageSize: 8 } } }), { enabled: Boolean(term) })
+  const results = useApiQuery(
+    'storefront-search:' + term,
+    (signal) =>
+      api.GET('/api/v1/products', {
+        params: { query: { q: term, sort: 'relevance', pageSize: 8, includeFacets: false } },
+        signal,
+      }),
+    { enabled: Boolean(term), keepPrevious: true },
+  )
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [lookup, setLookup] = useState('')
   const [found] = useDebouncedValue(lookup.trim(), 250)
   // Reordering the same pins only changes their positions, not the automatic selections.
-  const preview = useApiQuery(['storefront-preview', today, mode, month, [...pins].sort().join(',')].join(':'), () =>
-    api.GET('/api/v1/console/catalog/storefront-mode/preview', { params: { query: { mode, month, pinned: pins } }, cache: 'no-store' }))
+  const preview = useApiQuery(['storefront-preview', today, mode, month, [...pins].sort().join(',')].join(':'), (signal) =>
+    api.GET('/api/v1/console/catalog/storefront-mode/preview', { params: { query: { mode, month, pinned: pins } }, cache: 'no-store', signal }))
   // The same order narrowed to what a name or an article finds. The catalog above stays loaded: saving depends on it.
-  const lookedUp = useApiQuery(['storefront-lookup', today, mode, month, found].join(':'), () =>
-    api.GET('/api/v1/console/catalog/storefront-mode/preview', { params: { query: { mode, month, q: found } }, cache: 'no-store' }),
-    { enabled: Boolean(found) })
+  const lookedUp = useApiQuery(
+    ['storefront-lookup', today, mode, month, found].join(':'),
+    (signal) =>
+      api.GET('/api/v1/console/catalog/storefront-mode/preview', { params: { query: { mode, month, q: found } }, cache: 'no-store', signal }),
+    { enabled: Boolean(found), keepPrevious: true },
+  )
   const searching = Boolean(lookup.trim())
   const shown = searching ? lookedUp : preview
   // Saving waits for the catalog preview, so its failure is shown even while a search is open.
@@ -176,14 +196,22 @@ function ModeEditor({ initial, onClose, onSaved }: { initial: Setting; onClose: 
       <section className="storefront-mode-card" aria-label="Вибір товарів">
         <Group justify="space-between" gap="xs"><h3>Закріплені товари</h3><TableChip tone="product" value={pins.length + ' із ' + maxPins} /></Group>
         <Text size="sm" c="dimmed" mb="xs">Закріплені товари показуються першими. Решту місць заповнює обраний режим.</Text>
-        <TextInput aria-label="Пошук товару для вітрини" placeholder="Назва або артикул товару" radius="xl" leftSection={<IconSearch size={16} />}
-          value={search} onChange={event => setSearch(event.currentTarget.value)} />
-        {search.trim() && term === search.trim() && (results.status !== 'ready' ? <PageState kind={results.status} onRetry={results.reload} /> :
+        <TextInput
+          aria-label="Пошук товару для вітрини"
+          placeholder="Назва, бренд або артикул товару"
+          radius="xl"
+          leftSection={<IconSearch size={16} />}
+          rightSection={search ? <CloseButton size="sm" aria-label="Очистити пошук" onClick={() => setSearch('')} /> : null}
+          value={search}
+          onChange={(event) => setSearch(event.currentTarget.value)}
+        />
+        {search.trim() && (results.status === 'error' || results.status === 'forbidden' ? <PageState kind={results.status} onRetry={results.reload} /> :
+          results.status === 'loading' && !results.data ? <PageState kind="loading" /> :
           results.data?.items.length ? <ul className="storefront-search-results">{results.data.items.map(product =>
             <li key={product.id}><ProductInfo product={product} />{pins.includes(product.id) ? <TableChip tone="success" value="Закріплено" />
               : <Button variant="default" radius="xl" size="compact-xs" aria-label={'Додати ' + product.name} leftSection={<IconPlus size={14} />}
                 disabled={busy || pins.length >= maxPins} onClick={() => setPins([...pins, product.id])}>Додати</Button>}</li>)}</ul>
-          : <Text size="sm" role="status">Товарів за цим пошуком немає.</Text>)}
+          : term === search.trim() ? <Text size="sm" role="status">Товарів за цим пошуком немає.</Text> : null)}
       </section>
       <section className="storefront-mode-card" aria-label="Попередній перегляд каталогу">
         <Group justify="space-between" gap="xs"><h3>{searching ? 'Знайдені товари' : Array.isArray(preview.data) ? 'Перші 12 товарів у каталозі' : 'Перші 48 товарів у каталозі'}</h3>
@@ -208,8 +236,17 @@ function ModeEditor({ initial, onClose, onSaved }: { initial: Setting; onClose: 
             setSelectedMonth(value === currentMonth ? null : value)
           }}
         />
-        <TextInput label="Пошук у каталозі" aria-label="Пошук товару в перегляді" placeholder="Назва або артикул товару" radius="xl"
-          leftSection={<IconSearch size={16} />} value={lookup} maxLength={128} onChange={event => setLookup(event.currentTarget.value)} />
+        <TextInput
+          label="Пошук у каталозі"
+          aria-label="Пошук товару в перегляді"
+          placeholder="Назва, бренд або артикул товару"
+          radius="xl"
+          leftSection={<IconSearch size={16} />}
+          rightSection={lookup ? <CloseButton size="sm" aria-label="Очистити пошук" onClick={() => setLookup('')} /> : null}
+          value={lookup}
+          maxLength={128}
+          onChange={(event) => setLookup(event.currentTarget.value)}
+        />
         </div>
         {missingSections.length > 0 && <Alert color="orange" mt="xs" title={'Розділів із сезонних правил немає в каталозі · ' + missingSections.length}>
           {missingSections.join('; ')}. Розділ перейменовано або прибрано, тож його товари лишилися без сезонних правил — правила треба оновити.</Alert>}

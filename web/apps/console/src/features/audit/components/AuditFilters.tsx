@@ -1,7 +1,10 @@
 import { ActionIcon, CloseButton, Select, TextInput, Tooltip } from '@mantine/core'
-import { useDebouncedCallback } from '@mantine/hooks'
 import { IconFilterOff, IconInfoCircle, IconSearch } from '@tabler/icons-react'
-import { useState, type ReactNode } from 'react'
+import { useCallback, type ReactNode } from 'react'
+import { kyivDay } from '@/shared/lib/kyivTime'
+import { smartOptionsFilter } from '@/shared/lib/smartSelect'
+import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
+import { DateRangeFilter } from '@/shared/ui/DateRangeFilter'
 import { FilterBar } from '@/shared/ui/FilterBar'
 import type { AuditPatch, AuditState } from '../lib/auditFilters'
 import { ENTITY_TYPE_OPTIONS } from '@/shared/audit/auditLabels'
@@ -16,30 +19,22 @@ type AuditFiltersProps = {
 }
 
 export function AuditFilters({ state, update, reset, actions }: AuditFiltersProps) {
-  const [text, setText] = useState(state.q)
-  const [seenQ, setSeenQ] = useState(state.q)
-  const commitSearch = useDebouncedCallback((value: string) => update({ q: value }), 350)
-
-  if (seenQ !== state.q) {
-    setSeenQ(state.q)
-    setText(state.q)
-  }
-
-  function changeText(value: string) {
-    setText(value)
-    commitSearch(value)
-  }
+  const commitSearch = useCallback((value: string) => update({ q: value }), [update])
+  const search = useDebouncedSearch(state.q, commitSearch, 350)
+  const today = kyivDay(new Date())
 
   function resetAll() {
-    commitSearch.cancel()
+    search.cancel()
     reset()
   }
 
-  const filtered = Boolean(state.q || state.entityType)
+  const hasRange = Boolean(state.from || state.to)
+  const activeCount = (state.entityType ? 1 : 0) + (hasRange ? 1 : 0)
+  const filtered = Boolean(state.q || state.entityType || hasRange || state.sort !== 'at_desc')
 
   return (
     <FilterBar
-      activeCount={state.entityType ? 1 : 0}
+      activeCount={activeCount}
       search={
         <TextInput
           className="app-filter-wide"
@@ -52,15 +47,15 @@ export function AuditFilters({ state, update, reset, actions }: AuditFiltersProp
             </span>
           }
           placeholder="Код об’єкта, ім’я або дія"
-          value={text}
+          value={search.text}
           leftSection={<IconSearch size={16} stroke={1.7} />}
-          rightSection={text ? <CloseButton size="sm" aria-label="Очистити пошук" onClick={() => changeText('')} /> : null}
+          rightSection={search.text ? <CloseButton size="sm" aria-label="Очистити пошук" onClick={search.clear} /> : null}
           autoComplete="off"
           spellCheck={false}
           aria-describedby="audit-search-help"
-          onChange={(event) => changeText(event.currentTarget.value)}
+          onChange={(event) => search.changeText(event.currentTarget.value)}
           onKeyDown={(event) => {
-            if (event.key === 'Enter') commitSearch.flush()
+            if (event.key === 'Enter') search.flush()
           }}
         />
       }
@@ -80,7 +75,29 @@ export function AuditFilters({ state, update, reset, actions }: AuditFiltersProp
         </>
       }
     >
-      <Select label="Об'єкт" placeholder="Усі" data={ENTITY_TYPE_OPTIONS} value={state.entityType || null} clearable onChange={(value) => update({ entityType: value })} />
+      <Select
+        label="Об'єкт"
+        placeholder="Усі"
+        searchable
+        filter={smartOptionsFilter}
+        data={ENTITY_TYPE_OPTIONS}
+        value={state.entityType || null}
+        clearable
+        onChange={(value) => {
+          search.flush()
+          update({ entityType: value })
+        }}
+      />
+      <DateRangeFilter
+        label="Період"
+        from={state.from}
+        to={state.to}
+        max={today}
+        onChange={({ from, to }) => {
+          search.flush()
+          update({ from: from || null, to: to || null })
+        }}
+      />
     </FilterBar>
   )
 }

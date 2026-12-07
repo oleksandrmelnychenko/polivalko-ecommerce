@@ -63,4 +63,26 @@ public sealed class PosSearchParserTests
 
         PosSearchParser.FoldHomoglyphs("irriteс 32 х 1").ShouldBe("irritec 32 x 1");
     }
+
+    [Fact]
+    public void Spaced_text_with_digits_unit_measures_and_transliteration_keep_full_search_signals()
+    {
+        var spacedDigits = PosSearchParser.Parse("шланг 12345678");
+        spacedDigits.IsBarcodeOnlyIntent.ShouldBeFalse();
+        spacedDigits.Tokens.ShouldContain("шланг");
+        spacedDigits.Tokens.ShouldContain("12345678");
+
+        var measured = PosSearchParser.Parse("шланг 30 м");
+        measured.Tokens.ShouldContain("шланг");
+        measured.Tokens.ShouldContain("30");
+
+        var dimension = PosSearchParser.Parse("труба 20х25");
+        dimension.Tokens.ShouldContain("труб");
+        dimension.Tokens.ShouldContain("20");
+        dimension.Tokens.ShouldContain("25");
+
+        var translit = PosSearchParser.Parse("shlang");
+        translit.TranslitTokens.ShouldNotBeNull();
+        translit.TranslitTokens.ShouldContain("шланг");
+    }
 }

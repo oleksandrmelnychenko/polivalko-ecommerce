@@ -15,6 +15,10 @@ internal static class CatalogEndpoints
             .WithName("GetCategoryTree")
             .WithSummary("Дерево видимих категорій");
 
+        group.MapGet("/categories/search", SearchCategories.HandleAsync)
+            .WithName("SearchCategories")
+            .WithSummary("Алгоритмічний пошук видимих категорій та груп каталогу");
+
         group.MapGet("/categories/{slug}", GetCategory.HandleAsync)
             .WithName("GetCategory")
             .WithSummary("Категорія з хлібними крихтами та підкатегоріями")

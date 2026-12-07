@@ -10,6 +10,7 @@ using PoliValko.Infrastructure.Audit;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Security;
 using PoliValko.Infrastructure.Security.Permissions;
+using PoliValko.Infrastructure.Text.Search;
 using PoliValko.Infrastructure.Web;
 
 namespace PoliValko.Console.Features.PriceBenchmarks;
@@ -298,6 +299,7 @@ internal static class PriceBenchmarkEndpoints
         var entities = await db.Set<PriceBenchmarkWorkspace>().AsNoTracking()
             .OrderByDescending(w => w.UpdatedAt)
             .ThenBy(w => w.Name)
+            .ThenBy(w => w.Id)
             .ToListAsync(ct);
 
         var items = entities.Select(w =>
@@ -432,14 +434,25 @@ internal static class PriceBenchmarkEndpoints
         return TypedResults.NoContent();
     }
 
-    private static async Task<Results<Ok<PriceBenchmarkMatrixDto>, ProblemHttpResult>> GetWorkspaceMatrixAsync(
+    private static async Task<Results<Ok<PriceBenchmarkMatrixDto>, ValidationProblem, ProblemHttpResult>> GetWorkspaceMatrixAsync(
         Guid workspaceId,
         PoliValkoDbContext db,
         ICatalogBenchmarkProducts catalogProducts,
         string? search = null,
         bool onlyLinked = false,
+        string? sort = null,
         CancellationToken ct = default)
     {
+        var hasExplicitSort = !string.IsNullOrWhiteSpace(sort);
+        var normalizedSort = hasExplicitSort ? sort!.Trim().ToLowerInvariant() : "default";
+        if (normalizedSort is not (
+            "default" or "relevance" or "name_asc" or "name_desc" or "sku_asc" or "sku_desc"
+            or "price_asc" or "price_desc" or "stock_desc" or "stock_asc"
+            or "cost_asc" or "cost_desc" or "recommended_asc" or "recommended_desc"))
+        {
+            return Invalid("sort", "Допустимі значення: relevance, name_asc, name_desc, sku_asc, sku_desc, price_asc, price_desc, stock_desc, stock_asc, cost_asc, cost_desc, recommended_asc, recommended_desc.");
+        }
+
         var workspaceEntity = await db.Set<PriceBenchmarkWorkspace>().AsNoTracking()
             .FirstOrDefaultAsync(w => w.Id == workspaceId, ct);
         if (workspaceEntity is null)
@@ -486,18 +499,6 @@ internal static class PriceBenchmarkEndpoints
                 ExcludedProductIds: scope.ExcludedProductIds),
             ct);
 
-        if (!string.IsNullOrWhiteSpace(search))
-        {
-            var term = search.Trim();
-            products = products
-                .Where(p =>
-                    p.Name.Contains(term, StringComparison.OrdinalIgnoreCase)
-                    || p.Sku.Contains(term, StringComparison.OrdinalIgnoreCase)
-                    || (p.BrandName?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)
-                    || p.CategoryName.Contains(term, StringComparison.OrdinalIgnoreCase))
-                .ToList();
-        }
-
         var productIds = products.Select(p => p.ProductId).ToArray();
         var links = productIds.Length == 0 || activeSiteIdArray.Length == 0
             ? []
@@ -518,6 +519,80 @@ internal static class PriceBenchmarkEndpoints
         }
 
         var purchaseCosts = await PurchaseCostLookup.GetLatestPurchaseCostsAsync(db, productIds, ct);
+
+        Dictionary<Guid, int>? relevanceOrder = null;
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim();
+            var docs = products.Select(p =>
+            {
+                purchaseCosts.TryGetValue(p.ProductId, out var cost);
+                var productLinks = linksByProduct.GetValueOrDefault(p.ProductId) ?? [];
+                var secondaryCodes = new List<string>();
+                if (!string.IsNullOrWhiteSpace(p.NavkoloId))
+                {
+                    secondaryCodes.Add(p.NavkoloId);
+                }
+
+                foreach (var link in productLinks)
+                {
+                    if (!string.IsNullOrWhiteSpace(link.ExternalSku))
+                    {
+                        secondaryCodes.Add(link.ExternalSku);
+                    }
+                }
+
+                var fields = new List<SearchFieldInput>
+                {
+                    new(SearchFieldKind.DisplayName, p.Name),
+                    new(SearchFieldKind.Code, p.Sku),
+                    new(SearchFieldKind.Code, p.NavkoloId),
+                    new(SearchFieldKind.Slug, p.Slug),
+                    new(SearchFieldKind.Brand, p.BrandName),
+                    new(SearchFieldKind.CategoryDirect, p.CategoryName),
+                    new(SearchFieldKind.CategoryAncestors, p.ParentCategoryName),
+                    new(SearchFieldKind.Supplier, cost?.SupplierName),
+                };
+
+                foreach (var link in productLinks)
+                {
+                    if (!string.IsNullOrWhiteSpace(link.ExternalTitle))
+                    {
+                        fields.Add(new SearchFieldInput(SearchFieldKind.Other, link.ExternalTitle));
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(link.ExternalSku))
+                    {
+                        fields.Add(new SearchFieldInput(SearchFieldKind.Code, link.ExternalSku));
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(link.ProductUrl))
+                    {
+                        fields.Add(new SearchFieldInput(SearchFieldKind.Slug, link.ProductUrl));
+                    }
+                }
+
+                return new SearchDocumentInput<Guid>(
+                    Key: p.ProductId,
+                    SortTitle: p.Name,
+                    PrimaryCode: p.Sku,
+                    Slug: p.Slug,
+                    Barcodes: p.Barcodes,
+                    SecondaryCodes: secondaryCodes,
+                    Fields: fields);
+            }).ToList();
+
+            var searchResult = AnalyticalSearchScorer.Search(docs, term);
+            relevanceOrder = new Dictionary<Guid, int>(searchResult.Hits.Count);
+            for (var i = 0; i < searchResult.Hits.Count; i++)
+            {
+                relevanceOrder[searchResult.Hits[i].Key] = i;
+            }
+
+            products = products
+                .Where(p => relevanceOrder.ContainsKey(p.ProductId))
+                .ToList();
+        }
 
         var rows = new List<PriceBenchmarkRowDto>(products.Count);
         var linkedProductsCount = 0;
@@ -552,7 +627,7 @@ internal static class PriceBenchmarkEndpoints
                 }
             }
 
-            if (cellMap.Count > 0)
+            if (offerInputs.Count > 0)
             {
                 linkedProductsCount++;
             }
@@ -611,6 +686,27 @@ internal static class PriceBenchmarkEndpoints
                 formulaResult.RecommendedOldPrice,
                 cellMap));
         }
+
+        rows = normalizedSort switch
+        {
+            "relevance" when relevanceOrder is not null =>
+                rows.OrderBy(r => relevanceOrder[r.ProductId]).ThenBy(r => r.Name, UkrainianSort.NaturalIgnoreCase).ThenBy(r => r.ProductId).ToList(),
+            "default" when relevanceOrder is not null =>
+                rows.OrderBy(r => relevanceOrder[r.ProductId]).ThenBy(r => r.Name, UkrainianSort.NaturalIgnoreCase).ThenBy(r => r.ProductId).ToList(),
+            "name_asc" => rows.OrderBy(r => r.Name, UkrainianSort.NaturalIgnoreCase).ThenBy(r => r.ProductId).ToList(),
+            "name_desc" => rows.OrderByDescending(r => r.Name, UkrainianSort.NaturalIgnoreCase).ThenBy(r => r.ProductId).ToList(),
+            "sku_asc" => rows.OrderBy(r => r.Sku, UkrainianSort.NaturalIgnoreCase).ThenBy(r => r.ProductId).ToList(),
+            "sku_desc" => rows.OrderByDescending(r => r.Sku, UkrainianSort.NaturalIgnoreCase).ThenBy(r => r.ProductId).ToList(),
+            "price_asc" => rows.OrderBy(r => r.Price).ThenBy(r => r.Name, UkrainianSort.NaturalIgnoreCase).ThenBy(r => r.ProductId).ToList(),
+            "price_desc" => rows.OrderByDescending(r => r.Price).ThenBy(r => r.Name, UkrainianSort.NaturalIgnoreCase).ThenBy(r => r.ProductId).ToList(),
+            "stock_desc" => rows.OrderByDescending(r => r.AvailableStock).ThenBy(r => r.Name, UkrainianSort.NaturalIgnoreCase).ThenBy(r => r.ProductId).ToList(),
+            "stock_asc" => rows.OrderBy(r => r.AvailableStock).ThenBy(r => r.Name, UkrainianSort.NaturalIgnoreCase).ThenBy(r => r.ProductId).ToList(),
+            "cost_asc" => rows.OrderBy(r => r.PurchaseCost.HasValue ? 0 : 1).ThenBy(r => r.PurchaseCost ?? 0m).ThenBy(r => r.Name, UkrainianSort.NaturalIgnoreCase).ThenBy(r => r.ProductId).ToList(),
+            "cost_desc" => rows.OrderBy(r => r.PurchaseCost.HasValue ? 0 : 1).ThenByDescending(r => r.PurchaseCost ?? 0m).ThenBy(r => r.Name, UkrainianSort.NaturalIgnoreCase).ThenBy(r => r.ProductId).ToList(),
+            "recommended_asc" => rows.OrderBy(r => r.RecommendedPrice.HasValue ? 0 : 1).ThenBy(r => r.RecommendedPrice ?? 0m).ThenBy(r => r.Name, UkrainianSort.NaturalIgnoreCase).ThenBy(r => r.ProductId).ToList(),
+            "recommended_desc" => rows.OrderBy(r => r.RecommendedPrice.HasValue ? 0 : 1).ThenByDescending(r => r.RecommendedPrice ?? 0m).ThenBy(r => r.Name, UkrainianSort.NaturalIgnoreCase).ThenBy(r => r.ProductId).ToList(),
+            _ => rows,
+        };
 
         var summary = new PriceBenchmarkMatrixSummaryDto(
             TotalProducts: rows.Count,

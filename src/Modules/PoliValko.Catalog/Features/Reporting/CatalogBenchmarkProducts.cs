@@ -1,25 +1,15 @@
 using Microsoft.EntityFrameworkCore;
 using PoliValko.Catalog.Contracts;
 using PoliValko.Catalog.Domain;
+using PoliValko.Catalog.Persistence;
 using PoliValko.Infrastructure.Persistence;
+using PoliValko.Infrastructure.Text.Search;
 
 namespace PoliValko.Catalog.Features.Reporting;
 
-internal sealed class CatalogBenchmarkProducts(PoliValkoDbContext db) : ICatalogBenchmarkProducts
+internal sealed class CatalogBenchmarkProducts(PoliValkoDbContext db, CatalogSearchIndex searchIndex) : ICatalogBenchmarkProducts
 {
-    private static readonly string[] BarcodeAttributeNames =
-    [
-        "штрихкод",
-        "штрих-код",
-        "barcode",
-        "ean",
-        "ean-13",
-        "ean13",
-        "gtin",
-        "gtin-13",
-        "gtin13",
-        "upc",
-    ];
+    private static readonly string[] BarcodeAttributeNames = SearchBarcodeParser.BarcodeAttributeNames;
 
     public async Task<IReadOnlyList<CatalogBenchmarkProductRow>> QueryProductsAsync(
         CatalogBenchmarkFilter filter,
@@ -118,17 +108,37 @@ internal sealed class CatalogBenchmarkProducts(PoliValkoDbContext db) : ICatalog
                     && (!onlyVisible || p.IsVisible)));
         }
 
+        Dictionary<Guid, int>? searchOrder = null;
         if (!string.IsNullOrWhiteSpace(filter.Search))
         {
-            var pattern = SqlLike.Contains(filter.Search.Trim());
-            query = query.Where(p =>
-                EF.Functions.ILike(p.Name, pattern, SqlLike.Escape)
-                || (p.DisplayName != null && EF.Functions.ILike(p.DisplayName, pattern, SqlLike.Escape))
-                || EF.Functions.ILike(p.Sku, pattern, SqlLike.Escape)
-                || (p.Brand != null && EF.Functions.ILike(p.Brand, pattern, SqlLike.Escape)));
+            var allowedIds = (await query.Select(p => p.Id).ToListAsync(ct)).ToHashSet();
+            if (allowedIds.Count == 0)
+            {
+                return [];
+            }
+
+            var searchResult = await searchIndex.SearchConsoleProductsAsync(db, filter.Search, archived: false, allowedIds, limit: null, ct);
+            if (searchResult.Hits.Count == 0)
+            {
+                return [];
+            }
+
+            var rankedIds = searchResult.Hits.Select(static h => h.Key).ToArray();
+            searchOrder = rankedIds.Select((id, idx) => (id, idx)).ToDictionary(x => x.id, x => x.idx);
+            query = query.Where(p => rankedIds.Contains(p.Id));
         }
 
-        return await MaterializeRowsAsync(query, categories, brands, ct);
+        var rows = await MaterializeRowsAsync(query, categories, brands, ct);
+        if (searchOrder is not null)
+        {
+            return rows
+                .OrderBy(r => searchOrder.GetValueOrDefault(r.ProductId, int.MaxValue))
+                .ThenBy(r => r.Name, UkrainianSort.NaturalIgnoreCase)
+                .ThenBy(r => r.ProductId)
+                .ToList();
+        }
+
+        return rows;
     }
 
     public async Task<IReadOnlyList<CatalogBenchmarkProductRow>> GetProductsByIdsAsync(
@@ -247,7 +257,10 @@ internal sealed class CatalogBenchmarkProducts(PoliValkoDbContext db) : ICatalog
                 barcodes));
         }
 
-        return rows;
+        return rows
+            .OrderBy(r => r.Name, UkrainianSort.NaturalIgnoreCase)
+            .ThenBy(r => r.ProductId)
+            .ToList();
     }
 
     private async Task<Dictionary<Guid, CategoryNode>> LoadCategoriesAsync(CancellationToken ct)

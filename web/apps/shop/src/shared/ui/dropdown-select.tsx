@@ -2,8 +2,16 @@
 
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { CheckIcon, ChevronDownIcon, SearchIcon } from "@polivalko/shared/ui/icons";
+import { createSearchIndex } from "@polivalko/shared/lib/searchEngine";
+import { HighlightText } from "./highlight-text";
 
-export type DropdownOption<T extends string | number> = { value: T; label: string; group?: string; };
+export type DropdownOption<T extends string | number> = {
+  value: T;
+  label: string;
+  group?: string;
+  code?: string;
+  keywords?: string;
+};
 
 type DropdownSelectProps<T extends string | number> = {
   value: T;
@@ -43,15 +51,45 @@ export function DropdownSelect<T extends string | number>({
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const search = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const selected = options.find((option) => option.value === value);
 
+  const searchIndex = useMemo(
+    () =>
+      searchable
+        ? createSearchIndex(options, [
+            { name: "code", weight: 10, isCode: true, value: (o) => o.code },
+            { name: "label", weight: 8, value: (o) => o.label },
+            { name: "group", weight: 4, value: (o) => o.group },
+            { name: "keywords", weight: 3, value: (o) => o.keywords },
+          ])
+        : null,
+    [options, searchable],
+  );
+
+  const trimmedQuery = query.trim();
   const visible = useMemo(() => {
-    const needle = query.trim().toLocaleLowerCase("uk");
-    return needle ? options.filter((option) => option.label.toLocaleLowerCase("uk").includes(needle)) : options;
-  }, [options, query]);
+    if (!searchable || !trimmedQuery || !searchIndex) return options;
+    return searchIndex.search(trimmedQuery).map((hit) => hit.item);
+  }, [options, searchable, trimmedQuery, searchIndex]);
+
+  const safeActive = visible.length > 0 ? Math.min(Math.max(active, 0), visible.length - 1) : -1;
+
+  function scrollOptionIntoList(index: number) {
+    const list = listRef.current;
+    const item = document.getElementById(`${base}-option-${index}`);
+    if (!list || !item) return;
+    const itemTop = item.offsetTop;
+    const itemBottom = itemTop + item.offsetHeight;
+    if (itemTop < list.scrollTop) {
+      list.scrollTop = itemTop;
+    } else if (itemBottom > list.scrollTop + list.clientHeight) {
+      list.scrollTop = itemBottom - list.clientHeight;
+    }
+  }
 
   useEffect(() => {
     if (!open) return undefined;
@@ -65,8 +103,11 @@ export function DropdownSelect<T extends string | number>({
   useEffect(() => {
     if (!open) return;
     if (searchable) search.current?.focus();
-    document.getElementById(`${base}-option-${active}`)?.scrollIntoView({ block: "nearest" });
-  }, [open, active, searchable, base]);
+    const initialIndex = Math.max(0, options.findIndex((option) => option.value === value));
+    requestAnimationFrame(() => scrollOptionIntoList(initialIndex));
+    // Focus & initial scroll only when opening the popup, never on hover.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   function show() {
     if (disabled) return;
@@ -81,27 +122,35 @@ export function DropdownSelect<T extends string | number>({
   }
 
   function choose(index: number) {
+    if (index < 0 || index >= visible.length) return;
     const option = visible[index];
     hide(true);
     if (option && option.value !== value) onChange(option.value);
   }
 
+  function moveActive(nextIndex: number) {
+    if (visible.length === 0) return;
+    const clamped = Math.min(Math.max(nextIndex, 0), visible.length - 1);
+    setActive(clamped);
+    scrollOptionIntoList(clamped);
+  }
+
   function navigate(event: KeyboardEvent<HTMLElement>) {
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      setActive((index) => Math.min(index + 1, visible.length - 1));
+      if (visible.length > 0) moveActive(safeActive + 1);
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
-      setActive((index) => Math.max(index - 1, 0));
+      if (visible.length > 0) moveActive(safeActive - 1);
     } else if (event.key === "Home" && !searchable) {
       event.preventDefault();
-      setActive(0);
+      if (visible.length > 0) moveActive(0);
     } else if (event.key === "End" && !searchable) {
       event.preventDefault();
-      setActive(visible.length - 1);
+      if (visible.length > 0) moveActive(visible.length - 1);
     } else if (event.key === "Enter" || (event.key === " " && !searchable)) {
       event.preventDefault();
-      choose(active);
+      if (safeActive >= 0) choose(safeActive);
     } else if (event.key === "Escape") {
       event.preventDefault();
       hide(true);
@@ -122,7 +171,8 @@ export function DropdownSelect<T extends string | number>({
   }
 
   const listId = `${base}-list`;
-  const activeId = open && visible.length > 0 ? `${base}-option-${active}` : undefined;
+  const activeId = open && safeActive >= 0 ? `${base}-option-${safeActive}` : undefined;
+  const showGroups = !trimmedQuery;
 
   return (
     <div ref={root} className={["dsel", `dsel--${variant}`, className].filter(Boolean).join(" ")} data-open={open || undefined}>
@@ -176,11 +226,11 @@ export function DropdownSelect<T extends string | number>({
               />
             </div>
           )}
-          <ul id={listId} role="listbox" aria-labelledby={label ? `${base}-label` : base} className="dsel__list">
+          <ul ref={listRef} id={listId} role="listbox" aria-labelledby={label ? `${base}-label` : base} className="dsel__list">
             {visible.length === 0 && <li className="dsel__empty">Нічого не знайдено</li>}
             {visible.map((option, index) => (
               <Fragment key={String(option.value)}>
-                {option.group && option.group !== visible[index - 1]?.group && (
+                {showGroups && option.group && option.group !== visible[index - 1]?.group && (
                   <li className="dsel__group" role="presentation">
                     {option.group}
                   </li>
@@ -189,11 +239,13 @@ export function DropdownSelect<T extends string | number>({
                   id={`${base}-option-${index}`}
                   role="option"
                   aria-selected={option.value === value}
-                  data-active={index === active || undefined}
+                  data-active={index === safeActive || undefined}
                   onPointerEnter={() => setActive(index)}
                   onClick={() => choose(index)}
                 >
-                  <span>{option.label}</span>
+                  <span>
+                    {searchable && trimmedQuery ? <HighlightText text={option.label} query={trimmedQuery} /> : option.label}
+                  </span>
                   {option.value === value && <CheckIcon />}
                 </li>
               </Fragment>

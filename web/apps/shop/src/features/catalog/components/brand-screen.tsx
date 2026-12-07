@@ -1,12 +1,10 @@
 import { Suspense, type ReactNode } from "react";
-import Link from "next/link";
 import type { BrandPage, BrandSummary } from "@polivalko/shared/api/types";
-import { countProducts } from "@polivalko/shared/lib/format";
-import { ArrowRightIcon } from "@polivalko/shared/ui/icons";
 import { breadcrumbJsonLd, itemListJsonLd, JsonLd } from "@/features/seo";
 import { Breadcrumbs } from "@/shared/ui/breadcrumbs";
 import { introParagraphs } from "../lib/category-intro";
 import { parsePage, type SearchParams } from "../lib/listing-params";
+import { BrandsDirectory } from "./brands-directory";
 import { CatalogListing } from "./catalog-listing";
 import { ListingSkeleton } from "./listing-skeleton";
 
@@ -91,6 +89,13 @@ async function FirstPageOnly({ searchParams, children }: { searchParams: Promise
 }
 
 export function BrandsScreen({ brands }: { brands: BrandSummary[] }) {
+  const items = brands.map((brand) => ({
+    slug: brand.slug,
+    name: brand.name,
+    productCount: brand.productCount,
+    logo: directoryLogo(brand),
+  }));
+
   return (
     <div className="container brands-page">
       <JsonLd data={breadcrumbJsonLd([BRANDS])} />
@@ -99,26 +104,9 @@ export function BrandsScreen({ brands }: { brands: BrandSummary[] }) {
       <header className="page-head">
         <h1>Бренди</h1>
       </header>
-      <ul className="brand-list">
-        {brands.map((brand) => {
-          const logo = directoryLogo(brand);
-          return (
-            <li key={brand.slug}>
-              <Link href={brandPath(brand.slug)} prefetch={false}>
-                <span className="brand-list__mark">
-                  {logo
-                    ? <img src={logo} alt={brand.name} width={144} height={44} loading="lazy" decoding="async" />
-                    : brand.name}
-                </span>
-                <span className="brand-list__meta">
-                  {countProducts(brand.productCount)}
-                  <ArrowRightIcon aria-hidden="true" />
-                </span>
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
+      <Suspense fallback={null}>
+        <BrandsDirectory items={items} />
+      </Suspense>
     </div>
   );
 }

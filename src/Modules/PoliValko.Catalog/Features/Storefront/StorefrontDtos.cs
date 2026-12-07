@@ -72,6 +72,23 @@ public sealed record ProductDetailsDto(
 
 public sealed record BrandFacet(string Name, int Count);
 
+public sealed record CategoryFacet(string Slug, string Name, int Count);
+
+public sealed record CategorySearchHitDto(
+    Guid Id,
+    string Slug,
+    string Name,
+    string Path,
+    string? ParentName,
+    int ProductCount,
+    string? ImageUrl);
+
+public sealed record BrandSearchHitDto(
+    string Name,
+    string? Slug,
+    string? LogoUrl,
+    int ProductCount);
+
 public sealed record AttributeValueFacet(string Value, int Count);
 
 public sealed record AttributeFacet(string Name, IReadOnlyList<AttributeValueFacet> Values);
@@ -81,7 +98,9 @@ public sealed record ProductFacets(
     MoneyDto? PriceMin,
     MoneyDto? PriceMax,
     int InStockCount,
-    IReadOnlyList<AttributeFacet> Attributes);
+    IReadOnlyList<AttributeFacet> Attributes,
+    int OnSaleCount = 0,
+    IReadOnlyList<CategoryFacet>? Categories = null);
 
 public sealed record ProductSearchResponse(
     IReadOnlyList<ProductListItemDto> Items,
@@ -90,7 +109,10 @@ public sealed record ProductSearchResponse(
     int TotalItems,
     int TotalPages,
     ProductFacets Facets,
-    bool Approximate);
+    bool Approximate,
+    IReadOnlyList<CategorySearchHitDto>? MatchedCategories = null,
+    IReadOnlyList<BrandSearchHitDto>? MatchedBrands = null,
+    string? CorrectedQuery = null);
 
 public sealed record PhotoCreditDto(string Credit, string Url);
 
@@ -124,16 +146,16 @@ public sealed record BrandPageDto(string Name, string Slug, string? Description,
 public sealed record RedirectDto(string From, string To);
 
 public sealed record ProductSearchQuery(
-    [property: Description("Пошук за назвою або точним артикулом")] [FromQuery(Name = "q")] string? Q,
+    [property: Description("Пошук за всіма полями товару, артикулом, штрихкодом, брендом, категорією та характеристиками")] [FromQuery(Name = "q")] string? Q,
     [property: Description("Slug категорії; включає підкатегорії")] [FromQuery(Name = "category")] string? Category,
-    [property: Description("Бренди через кому, точний збіг")] [FromQuery(Name = "brand")] string? Brand,
+    [property: Description("Бренди (через кому або повторенням параметра), регістронезалежно")] [FromQuery(Name = "brand")] string[]? Brand,
     [property: Description("Slug сторінки бренду: лише товари цього бренду, у будь-якому написанні")] [FromQuery(Name = "brandPage")] string? BrandPage,
     [FromQuery(Name = "inStock")] bool? InStock,
     [property: Description("Лише товари зі старою ціною, більшою за поточну")] [FromQuery(Name = "onSale")] bool? OnSale,
     [FromQuery(Name = "priceMin")] decimal? PriceMin,
     [FromQuery(Name = "priceMax")] decimal? PriceMax,
     [property: Description("Характеристики у форматі Назва:Значення; кілька значень однієї назви — АБО, різні назви — І")] [FromQuery(Name = "f")] string[]? F,
-    [property: Description("Типово — активний режим вітрини. seasonal | stock_cover | name_asc | name_desc | price_asc | price_desc")] [FromQuery(Name = "sort")] string? Sort,
+    [property: Description("Типово — активний режим вітрини. seasonal | stock_cover | relevance | name_asc | name_desc | price_asc | price_desc")] [FromQuery(Name = "sort")] string? Sort,
     [FromQuery(Name = "page")] int? Page,
     [FromQuery(Name = "pageSize")] int? PageSize,
     [FromQuery(Name = "includeFacets")] bool? IncludeFacets = null);
@@ -142,11 +164,12 @@ public static class ProductSort
 {
     public const string Seasonal = "seasonal";
     public const string StockCover = "stock_cover";
+    public const string Relevance = "relevance";
     public static bool IsMode(string? mode) => mode is Seasonal or StockCover;
     public const string NameAsc = "name_asc";
     public const string NameDesc = "name_desc";
     public const string PriceAsc = "price_asc";
     public const string PriceDesc = "price_desc";
 
-    public static readonly string[] All = [Seasonal, StockCover, NameAsc, NameDesc, PriceAsc, PriceDesc];
+    public static readonly string[] All = [Seasonal, StockCover, Relevance, NameAsc, NameDesc, PriceAsc, PriceDesc];
 }

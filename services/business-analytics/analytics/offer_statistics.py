@@ -2,25 +2,26 @@
 from collections import Counter
 from datetime import timedelta
 
-from .invoices import BODY_ACTIVE, BODY_IN_HRYVNIA, PARENT_REF
+from .invoices import BODY_ACTIVE, BODY_IN_HRYVNIA, PARENT_BODY_ACTIVE, PARENT_REF
 from .register import identifier
+from .search_utils import uk_sort_key
 
 
 # A receipt attached to a posted sales invoice describes the same sale.
 SALES = """
-    lower(d.status) IN ('active','активна','активний','posted')
-    AND lower(d.currency) IN ('980','uah') AND BODY_ACTIVE AND BODY_IN_HRYVNIA
-    AND ((d.entity_type='invoice' AND lower(d.kind) IN ('out','3','sale','salesinvoice','outgoinginvoice')
-          AND coalesce(lower(d.details->>'type'),'out') IN ('out','3','sale','salesinvoice','outgoinginvoice'))
-      OR (d.entity_type='receipt' AND lower(d.kind) IN ('cash','6','receipt','salereceipt','salebyreceipt')
+    lower(btrim(d.status)) IN ('active','активна','активний','posted')
+    AND lower(btrim(d.currency)) IN ('980','uah') AND BODY_ACTIVE AND BODY_IN_HRYVNIA
+    AND ((d.entity_type='invoice' AND lower(btrim(d.kind)) IN ('out','3','sale','salesinvoice','outgoinginvoice','видаткова накладна','видаткованакладна')
+          AND coalesce(lower(btrim(d.details->>'type')),'out') IN ('out','3','sale','salesinvoice','outgoinginvoice','видаткова накладна','видаткованакладна'))
+      OR (d.entity_type='receipt' AND lower(btrim(d.kind)) IN ('cash','6','receipt','salereceipt','salebyreceipt','продаж по чеку','продажа по чеку','продажпочеку','продажапочеку')
           AND NOT EXISTS (
             SELECT 1 FROM accounting.documents i WHERE i.source_account=d.source_account
               AND lower(i.source_id)=lower(PARENT_REF) AND i.entity_type='invoice'
-              AND lower(i.kind) IN ('out','3','sale','salesinvoice','outgoinginvoice')
-              AND lower(i.status) IN ('active','активна','активний','posted')))
-      OR ((d.entity_type='customerReturn' AND lower(coalesce(d.kind,'back')) IN ('back','7','return','customerreturn'))
-          OR (d.entity_type='invoice' AND lower(d.kind) IN ('back','7','return','customerreturn'))))
-""".replace("PARENT_REF", PARENT_REF).replace("BODY_ACTIVE", BODY_ACTIVE).replace("BODY_IN_HRYVNIA", BODY_IN_HRYVNIA)
+              AND lower(btrim(i.kind)) IN ('out','3','sale','salesinvoice','outgoinginvoice','видаткова накладна','видаткованакладна')
+              AND lower(btrim(i.status)) IN ('active','активна','активний','posted') AND PARENT_BODY_ACTIVE))
+      OR ((d.entity_type='customerReturn' AND lower(btrim(coalesce(d.kind,'back'))) IN ('back','7','return','customerreturn','поверненнятовару'))
+          OR (d.entity_type='invoice' AND lower(btrim(d.kind)) IN ('back','7','return','customerreturn','поверненнятовару'))))
+""".replace("PARENT_REF", PARENT_REF).replace("PARENT_BODY_ACTIVE", PARENT_BODY_ACTIVE).replace("BODY_ACTIVE", BODY_ACTIVE).replace("BODY_IN_HRYVNIA", BODY_IN_HRYVNIA)
 HISTORY = """
 WITH documents AS (
     SELECT d.id,d.source_account,d.details,d.day,true AS personal,
@@ -57,12 +58,22 @@ SELECT ref,
 FROM baskets WHERE nullif(ref,'') IS NOT NULL GROUP BY ref
 """
 CATALOG = """
+WITH RECURSIVE cat_tree AS (
+    SELECT id, name, parent_id, ARRAY[name::text] AS ancestors
+    FROM catalog.categories WHERE parent_id IS NULL
+    UNION ALL
+    SELECT c.id, c.name, c.parent_id, ct.ancestors || c.name::text
+    FROM catalog.categories c JOIN cat_tree ct ON c.parent_id = ct.id
+    WHERE NOT (c.name::text = ANY(ct.ancestors))
+)
 SELECT p.id::text,p.navkolo_id,p.name,p.sku,c.name AS category,price.amount AS price,
        s.quantity-s.reserved_quantity AS available
 FROM catalog.products p JOIN catalog.product_prices price ON price.product_id=p.id
 JOIN catalog.product_stock s ON s.product_id=p.id JOIN catalog.categories c ON c.id=p.category_id
+LEFT JOIN cat_tree ct ON ct.id=c.id
 WHERE NOT p.is_archived AND price.amount>0 AND s.quantity-s.reserved_quantity>0
-  AND (NOT %s OR c.name IN ('Hunter','Irritec','Капельний полив','Труби/Фумка/Крани','Шланги'))
+  AND (NOT %s OR c.name IN ('Hunter','Irritec','Капельний полив','Труби/Фумка/Крани','Шланги')
+       OR ct.ancestors && ARRAY['Hunter','Irritec','Капельний полив','Труби/Фумка/Крани','Шланги']::text[])
 """
 
 
@@ -117,9 +128,9 @@ def rank(catalog, history, today):
         if score:
             scored.append((score, item))
     if scored:
-        scored.sort(key=lambda entry: (-entry[0], entry[1]["name"], entry[1]["id"]))
+        scored.sort(key=lambda entry: (-entry[0], uk_sort_key(entry[1].get("name")), entry[1]["id"]))
         return "statistics", [item for _, item in scored[:3]]
-    fallback = sorted((item for item, _ in items), key=lambda item: (item["name"], item["id"]))[:3]
+    fallback = sorted((item for item, _ in items), key=lambda item: (uk_sort_key(item.get("name")), item["id"]))[:3]
     for item in fallback:
         item["reason"] = "Доступна позиція каталогу. Даних для статистичної рекомендації бракує."
     return "catalog", fallback

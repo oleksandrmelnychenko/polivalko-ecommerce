@@ -26,30 +26,31 @@ ARCHIVE_LINES = ARCHIVE_SQL.replace("DAY_FILTER", """r.day BETWEEN %s AND %s
   AND r.entity_type IN ('invoice','customerReturn')""")
 
 # The accounting projection fills parent_ref from parent_document.external_id or import envelope.
-# The parent can also arrive as a plain identifier or as an object with only an id.
-PARENT_REF = """coalesce(nullif(d.parent_ref,''), CASE jsonb_typeof(d.details->'parent_document')
-    WHEN 'string' THEN nullif(d.details->>'parent_document','') WHEN 'number' THEN d.details->>'parent_document'
-    WHEN 'object' THEN nullif(d.details#>>'{parent_document,id}','') END)"""
+# The parent can also arrive as a plain identifier or as an object with external_id or id.
+PARENT_REF = """coalesce(nullif(btrim(d.parent_ref),''), CASE jsonb_typeof(d.details->'parent_document')
+    WHEN 'string' THEN nullif(btrim(d.details->>'parent_document'),'') WHEN 'number' THEN d.details->>'parent_document'
+    WHEN 'object' THEN coalesce(nullif(btrim(d.details#>>'{parent_document,external_id}'),''), nullif(btrim(d.details#>>'{parent_document,id}'),'')) END)"""
 
 # The register's status and currency come from the document header. A sales invoice is also checked
 # against its own body (kind_of, currency_valid), so a receipt gets the same two checks.
 BODY_ACTIVE = ("lower(btrim(coalesce(d.details->>'status',''))) NOT IN ("
                + ",".join(f"'{status}'" for status in sorted(INACTIVE)) + ")")
+PARENT_BODY_ACTIVE = BODY_ACTIVE.replace("d.details", "i.details")
 BODY_IN_HRYVNIA = "lower(btrim(coalesce(d.details->>'currency_iso',''))) IN ('','0','uah','980')"
 
 # Receipts that are sales of their own. A reader that reports what it leaves out checks the body
 # currency of each row itself (body_in_hryvnia); every other reader takes INDEPENDENT_RECEIPTS.
 INDEPENDENT_RECEIPT_ROWS = """
-WHERE d.entity_type='receipt' AND lower(d.kind) IN ('cash','6','receipt','salereceipt','salebyreceipt')
-  AND lower(d.status) IN ('active','активна','активний','posted') AND lower(d.currency) IN ('uah','980')
+WHERE d.entity_type='receipt' AND lower(btrim(d.kind)) IN ('cash','6','receipt','salereceipt','salebyreceipt','продаж по чеку','продажа по чеку','продажпочеку','продажапочеку')
+  AND lower(btrim(d.status)) IN ('active','активна','активний','posted') AND lower(btrim(d.currency)) IN ('uah','980')
   AND d.day >= %s AND d.day < %s AND BODY_ACTIVE
   AND NOT EXISTS (
       SELECT 1 FROM accounting.documents i
       WHERE i.source_account=d.source_account AND lower(i.source_id)=lower(PARENT_REF)
-        AND i.entity_type='invoice' AND lower(i.kind) IN ('out','3','sale','salesinvoice','outgoinginvoice')
-        AND lower(i.status) IN ('active','активна','активний','posted')
+        AND i.entity_type='invoice' AND lower(btrim(i.kind)) IN ('out','3','sale','salesinvoice','outgoinginvoice','видаткова накладна','видаткованакладна')
+        AND lower(btrim(i.status)) IN ('active','активна','активний','posted') AND PARENT_BODY_ACTIVE
   )
-""".replace("PARENT_REF", PARENT_REF).replace("BODY_ACTIVE", BODY_ACTIVE)
+""".replace("PARENT_REF", PARENT_REF).replace("PARENT_BODY_ACTIVE", PARENT_BODY_ACTIVE).replace("BODY_ACTIVE", BODY_ACTIVE)
 # Sum the cash register in PostgreSQL so annual charts do not need to transfer
 # every receipt or wait for the assortment and forecast models to finish.
 INDEPENDENT_RECEIPTS = INDEPENDENT_RECEIPT_ROWS + "  AND " + BODY_IN_HRYVNIA + "\n"
@@ -124,7 +125,7 @@ def read_years(today):
             SELECT DISTINCT extract(year FROM created_at AT TIME ZONE 'Europe/Kyiv')::int AS year FROM ordering.orders
             WHERE created_at >= (%s::date::timestamp AT TIME ZONE 'Europe/Kyiv')
               AND created_at < (%s::date::timestamp AT TIME ZONE 'Europe/Kyiv')
-              AND status IN ('Paid','Shipped','ReadyForPickup','Completed')""", bounds)
+              AND status IN ('Confirmed','Paid','Shipped','ReadyForPickup','Completed')""", bounds)
         markets = years | {r["year"] for r in web}
     return dict(invoices=sorted(years, reverse=True), markets=sorted(markets, reverse=True))
 

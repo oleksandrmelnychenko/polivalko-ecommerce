@@ -1,22 +1,26 @@
-import { Alert, Badge, Button, Group, Menu, Modal, SegmentedControl, Select, Stack, Switch, Table, Text, TextInput, Textarea } from '@mantine/core'
+import { Alert, Badge, Button, CloseButton, Group, Menu, Modal, SegmentedControl, Select, Stack, Switch, Table, Text, TextInput, Textarea } from '@mantine/core'
 import {
   IconArrowDownLeft,
   IconArrowUpRight,
   IconArrowsLeftRight,
+  IconArrowsSort,
   IconBuildingBank,
   IconCash,
   IconChevronDown,
   IconDots,
+  IconFilterOff,
   IconPencil,
   IconPlus,
   IconRotateClockwise,
   IconSearch,
 } from '@tabler/icons-react'
-import { useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useMemo, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { problemMessage } from '@/shared/api/problem'
+import { smartOptionsFilter } from '@/shared/lib/smartSelect'
+import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { FilterBar } from '@/shared/ui/FilterBar'
 import { MetricLabel } from '@/shared/ui/MetricCard'
@@ -26,6 +30,7 @@ import { PageState } from '@/shared/ui/PageState'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { TableChip } from '@/shared/ui/TableChip'
 import { groupMoneyAccountOptions, sortMoneyAccounts } from '@/shared/lib/moneyAccounts'
+import { applyDateRangeChange, compareDirectional, normalizeDateRange, parseDecimalValue } from './lib/accountingSearch'
 import { Grid } from './RegisterTable'
 export { groupMoneyAccountOptions, sortMoneyAccounts }
 import { UnallocatedMoney } from './UnallocatedMoney'
@@ -79,6 +84,15 @@ function sumMoney(values: string[]) {
   return total.toFixed(2)
 }
 
+const moneyTxSortOptions = [
+  { value: 'day_desc', label: 'Дата: новіші спочатку' },
+  { value: 'day_asc', label: 'Дата: старіші спочатку' },
+  { value: 'amount_desc', label: 'Сума: більші спочатку' },
+  { value: 'amount_asc', label: 'Сума: менші спочатку' },
+  { value: 'account_asc', label: 'Рахунок (А → Я)' },
+]
+const validMoneyTxSorts = new Set(moneyTxSortOptions.map((o) => o.value))
+
 export function MoneyAccountsPage() {
   const { can } = usePermissions()
   const [params, setParams] = useSearchParams()
@@ -114,11 +128,17 @@ export function MoneyAccountsPage() {
   )
 
   const page = Math.max(1, Number(params.get('page')) || 1)
+  const dateRange = normalizeDateRange(params.get('from'), params.get('to'))
+  const rawSort = params.get('sort') ?? ''
+  const sortValue = validMoneyTxSorts.has(rawSort) ? rawSort : 'day_desc'
   const txFilter = new URLSearchParams()
-  for (const key of ['accountId', 'kind', 'from', 'to', 'q']) {
+  for (const key of ['accountId', 'kind', 'q']) {
     const val = params.get(key)
     if (val) txFilter.set(key, val)
   }
+  if (dateRange.from) txFilter.set('from', dateRange.from)
+  if (dateRange.to) txFilter.set('to', dateRange.to)
+  if (sortValue !== 'day_desc') txFilter.set('sort', sortValue)
   txFilter.set('page', String(page))
   const txQuery = useRegister<Page<MoneyTransactionRow>>('money-transactions?' + txFilter)
 
@@ -139,13 +159,80 @@ export function MoneyAccountsPage() {
     txQuery.reload()
   }
 
+  const updateAsOf = useCallback(
+    (nextAsOf: string) => {
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev)
+          if (nextAsOf) next.set('asOf', nextAsOf)
+          else next.delete('asOf')
+          return next
+        },
+        { replace: true },
+      )
+    },
+    [setParams],
+  )
+
+  const updateTxParams = useCallback(
+    (patch: Record<string, string | null>, resetPage = true) => {
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev)
+          if (resetPage) next.delete('page')
+          for (const [key, value] of Object.entries(patch)) {
+            if (value) next.set(key, value)
+            else next.delete(key)
+          }
+          return next
+        },
+        { replace: true },
+      )
+    },
+    [setParams],
+  )
+
+  const commitSearch = useCallback(
+    (nextQuery: string) => {
+      updateTxParams({ q: nextQuery.trim() || null })
+    },
+    [updateTxParams],
+  )
+  const searchInput = useDebouncedSearch(params.get('q') ?? '', commitSearch, 300)
+
   function updateFilter(key: string, value: string) {
-    const next = new URLSearchParams(window.location.search)
-    next.delete('page')
-    if (value) next.set(key, value)
-    else next.delete(key)
-    setParams(next, { replace: true })
+    searchInput.flush()
+    updateTxParams({ [key]: value || null })
   }
+
+  function changeDate(field: 'from' | 'to', value: string) {
+    searchInput.flush()
+    const nextRange = applyDateRangeChange(dateRange.from, dateRange.to, field, value)
+    updateTxParams({ from: nextRange.from || null, to: nextRange.to || null })
+  }
+
+  const displayedTx = useMemo(() => {
+    const items = txQuery.data?.items ?? []
+    if (sortValue === 'day_desc' || items.length <= 1) return items
+    return [...items].sort((a, b) => {
+      switch (sortValue) {
+        case 'day_asc':
+          return compareDirectional(a.day, b.day, 'asc') || compareDirectional(a.createdAt, b.createdAt, 'asc')
+        case 'amount_desc':
+          return compareDirectional(parseDecimalValue(a.amount), parseDecimalValue(b.amount), 'desc') || compareDirectional(a.day, b.day, 'desc')
+        case 'amount_asc':
+          return compareDirectional(parseDecimalValue(a.amount), parseDecimalValue(b.amount), 'asc') || compareDirectional(a.day, b.day, 'desc')
+        case 'account_asc':
+          return compareDirectional(a.accountTitle, b.accountTitle, 'asc') || compareDirectional(a.day, b.day, 'desc')
+        default:
+          return 0
+      }
+    })
+  }, [sortValue, txQuery.data?.items])
+
+  const hasTxFilters = Boolean(
+    searchInput.text.trim() || params.get('q') || params.has('accountId') || params.has('kind') || dateRange.from || dateRange.to || sortValue !== 'day_desc',
+  )
 
   async function confirmDeleteTx() {
     if (!deletingTx || busyDelete) return
@@ -229,10 +316,10 @@ export function MoneyAccountsPage() {
           aria-label="Залишки на кінець дня"
           w={165}
           value={balanceDay}
-          onChange={(e) => updateFilter('asOf', e.currentTarget.value)}
+          onChange={(e) => updateAsOf(e.currentTarget.value)}
         />
         {balanceDay ? (
-          <Button size="compact-xs" variant="subtle" onClick={() => updateFilter('asOf', '')}>
+          <Button size="compact-xs" variant="subtle" onClick={() => updateAsOf('')}>
             Поточні залишки
           </Button>
         ) : (
@@ -291,7 +378,7 @@ export function MoneyAccountsPage() {
             }
             action={
               balanceDay ? (
-                <Button variant="default" onClick={() => updateFilter('asOf', '')}>
+                <Button variant="default" onClick={() => updateAsOf('')}>
                   Показати поточні залишки
                 </Button>
               ) : canEdit ? (
@@ -353,37 +440,69 @@ export function MoneyAccountsPage() {
         </header>
         <FilterBar
           label="Фільтри операцій"
-          activeCount={['accountId', 'kind', 'from', 'to'].filter((k) => params.has(k)).length}
+          activeCount={[params.get('accountId'), params.get('kind'), dateRange.from, dateRange.to].filter(Boolean).length}
           actions={
-            <Paginator
-              page={page}
-              pageSize={50}
-              totalPages={txQuery.data && Math.ceil(txQuery.data.total / 50)}
-              isLoading={txQuery.isFetching}
-              onPageChange={(p) => {
-                const next = new URLSearchParams(window.location.search)
-                next.set('page', String(p))
-                setParams(next, { replace: true })
-              }}
-              onRefresh={reloadAll}
-            />
+            <>
+              {hasTxFilters && (
+                <Button
+                  variant="subtle"
+                  size="xs"
+                  aria-label="Скинути фільтри"
+                  leftSection={<IconFilterOff size={15} />}
+                  onClick={() => {
+                    searchInput.clear()
+                    updateTxParams({ q: null, accountId: null, kind: null, from: null, to: null, sort: null, page: null }, false)
+                  }}
+                >
+                  Скинути
+                </Button>
+              )}
+              <Paginator
+                page={page}
+                pageSize={50}
+                totalPages={txQuery.data && Math.ceil(txQuery.data.total / 50)}
+                isLoading={txQuery.isFetching}
+                onPageChange={(p) => updateTxParams({ page: p > 1 ? String(p) : null }, false)}
+                onRefresh={reloadAll}
+              />
+            </>
           }
           search={
-            <TextInput
-              className="app-filter-wide"
-              aria-label="Пошук операцій"
-              maxLength={160}
-              leftSection={<IconSearch size={16} />}
-              placeholder="Підстава, категорія, рахунок, коментар"
-              value={params.get('q') ?? ''}
-              onChange={(e) => updateFilter('q', e.currentTarget.value)}
-            />
+            <>
+              <TextInput
+                className="app-filter-wide"
+                aria-label="Пошук операцій"
+                maxLength={160}
+                leftSection={<IconSearch size={16} />}
+                rightSection={
+                  searchInput.text ? (
+                    <CloseButton size="sm" aria-label="Очистити пошук" onClick={searchInput.clear} />
+                  ) : undefined
+                }
+                placeholder="Підстава, категорія, рахунок, коментар"
+                value={searchInput.text}
+                onChange={(e) => searchInput.changeText(e.currentTarget.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') searchInput.flush()
+                }}
+              />
+              <Select
+                aria-label="Сортування"
+                w={215}
+                leftSection={<IconArrowsSort size={15} />}
+                allowDeselect={false}
+                data={moneyTxSortOptions}
+                value={sortValue}
+                onChange={(v) => updateFilter('sort', !v || v === 'day_desc' ? '' : v)}
+              />
+            </>
           }
         >
           <Select
             label="Каса або рахунок"
             clearable
             searchable
+            filter={smartOptionsFilter}
             placeholder="Усі"
             value={params.get('accountId')}
             onChange={(v) => updateFilter('accountId', v ?? '')}
@@ -400,16 +519,16 @@ export function MoneyAccountsPage() {
           <TextInput
             type="date"
             label="З дати"
-            value={params.get('from') ?? ''}
-            max={params.get('to') ?? undefined}
-            onChange={(e) => updateFilter('from', e.currentTarget.value)}
+            value={dateRange.from}
+            max={dateRange.to || undefined}
+            onChange={(e) => changeDate('from', e.currentTarget.value)}
           />
           <TextInput
             type="date"
             label="До дати"
-            value={params.get('to') ?? ''}
-            min={params.get('from') ?? undefined}
-            onChange={(e) => updateFilter('to', e.currentTarget.value)}
+            value={dateRange.to}
+            min={dateRange.from || undefined}
+            onChange={(e) => changeDate('to', e.currentTarget.value)}
           />
         </FilterBar>
         {txQuery.status !== 'ready' ? (
@@ -418,7 +537,7 @@ export function MoneyAccountsPage() {
           <PageState kind="empty" title="Операцій за обраними фільтрами немає" />
         ) : (
           <Grid columns={['Дата', 'Каса / рахунок', 'Тип', 'Категорія й підстава', 'Сума', 'Автор', ...(canPost ? ['Дії'] : [])]}>
-            {txQuery.data.items.map((tx) => {
+            {displayedTx.map((tx) => {
               const inflow = Number(tx.amount) >= 0
               return (
                 <Table.Tr key={tx.id}>
@@ -592,6 +711,7 @@ function AccountEditorModal({ initial, close, saved }: { initial?: MoneyAccountR
                 placeholder="Оберіть організацію"
                 required
                 searchable
+                filter={smartOptionsFilter}
                 value={effectiveOrg}
                 onChange={setOrgId}
                 data={orgs.map((o) => ({ value: o.id, label: o.title }))}
@@ -733,6 +853,7 @@ function ManualTxModal({ accounts, close, saved }: { accounts: MoneyAccountRow[]
               placeholder="Оберіть статтю з конструктора"
               clearable
               searchable
+              filter={smartOptionsFilter}
               value={expenseCategoryId}
               onChange={(val) => {
                 setExpenseCategoryId(val)
@@ -759,6 +880,7 @@ function ManualTxModal({ accounts, close, saved }: { accounts: MoneyAccountRow[]
             label="Каса або рахунок"
             required
             searchable
+            filter={smartOptionsFilter}
             value={accountId}
             onChange={setAccountId}
             data={groupMoneyAccountOptions(accounts, { showBalance: true })}
@@ -865,6 +987,7 @@ function TransferModal({ accounts, close, saved }: { accounts: MoneyAccountRow[]
             label="Звідки списати"
             required
             searchable
+            filter={smartOptionsFilter}
             value={fromAccountId}
             onChange={(nextFromId) => {
               setFrom(nextFromId)
@@ -880,6 +1003,7 @@ function TransferModal({ accounts, close, saved }: { accounts: MoneyAccountRow[]
             label="Куди зарахувати"
             required
             searchable
+            filter={smartOptionsFilter}
             value={toAcc?.id ?? null}
             onChange={setTo}
             data={groupMoneyAccountOptions(destinations, { showBalance: true })}

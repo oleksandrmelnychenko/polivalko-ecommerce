@@ -4,6 +4,7 @@ from decimal import Decimal, ROUND_HALF_UP
 
 from .purchase_cost import ORG, STORE, UNIT, timestamp
 from .register import identifier
+from .search_utils import uk_sort_key
 from .supplier_orders import unit_label
 
 
@@ -103,8 +104,11 @@ def latest_purchase(entries, unit, buy_quantity):
 def supplier_budget(rows, through):
     groups = {}
     # A price is old when its receipt is more than a year before the plan. The calendar year is no
-    # measure: on 2 January a receipt of 30 December is three days old. The console compares the same text.
-    year_ago = f"{through.year - 1:04d}{through.isoformat()[4:]}"
+    # measure: on 2 January a receipt of 30 December is three days old. Leap day maps to Feb 28.
+    try:
+        year_ago = through.replace(year=through.year - 1).isoformat()
+    except ValueError:
+        year_ago = through.replace(year=through.year - 1, day=28).isoformat()
     historical_count, historical_amount = 0, Decimal(0)
     for row in rows:
         if row["buyQuantity"] is None:
@@ -125,7 +129,20 @@ def supplier_budget(rows, through):
                                    unit=row["unit"], unitPrice=purchase.get("unitPrice") if amount is not None else None,
                                    amount=amount, season=row.get("season"), priceDay=purchase.get("day") if amount is not None else None,
                                    receiptId=purchase.get("documentId") if amount is not None else None))
-    suppliers = sorted(groups.values(), key=lambda g: (not g["id"], -g["subtotal"], g["name"] or "", g["id"] or ""))
+    for group in groups.values():
+        group["items"].sort(
+            key=lambda i: (
+                i["amount"] is None,
+                -(i["amount"] or Decimal(0)),
+                uk_sort_key(i.get("name")),
+                uk_sort_key(i.get("sku")),
+                i["id"],
+            )
+        )
+    suppliers = sorted(
+        groups.values(),
+        key=lambda g: (not g["id"], -g["subtotal"], uk_sort_key(g.get("name")), g["id"] or ""),
+    )
     return dict(subtotal=sum((g["subtotal"] for g in suppliers), Decimal(0)),
                 historicalCount=historical_count, historicalAmount=historical_amount,
                 unpriced=sum(g["unpriced"] for g in suppliers), suppliers=suppliers)

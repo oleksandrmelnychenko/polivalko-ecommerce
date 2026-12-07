@@ -5,6 +5,7 @@ using PoliValko.Catalog.Domain;
 using PoliValko.Catalog.Persistence;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Storefront;
+using PoliValko.Infrastructure.Text.Search;
 using PoliValko.Infrastructure.Web;
 using PoliValko.SharedKernel;
 
@@ -43,7 +44,7 @@ internal static class ConsoleProductQueries
                 p.Stock.AvailabilityMode,
                 p.IsVisible,
                 p.Images.OrderBy(i => i.SortOrder).Select(i => i.Url).FirstOrDefault(),
-                p.DescriptionHtml != null && !ProductFillFilters.EmptyDescriptions.Contains(p.DescriptionHtml.Trim()),
+                p.DescriptionHtml,
                 p.UpdatedAt,
                 p.CreatedAt))
             .ToListAsync(ct);
@@ -180,7 +181,7 @@ internal static class ConsoleProductQueries
         string AvailabilityMode,
         bool IsVisible,
         string? ImageUrl,
-        bool HasDescription,
+        string? DescriptionHtml,
         DateTimeOffset UpdatedAt,
         DateTimeOffset CreatedAt)
     {
@@ -188,7 +189,8 @@ internal static class ConsoleProductQueries
             IReadOnlyList<ConsoleProductLabelDto> labels,
             string? warehouseStoreTitle,
             LastCostRow? lastCost) =>
-            new(Id, Sku, Name, DisplayName, Slug, CategoryName, MoneyDto.Hryvnia(Price), Stock, IsVisible, ImageUrl, HasDescription, UpdatedAt, labels,
+            new(Id, Sku, Name, DisplayName, Slug, CategoryName, MoneyDto.Hryvnia(Price), Stock, IsVisible, ImageUrl,
+                SearchTextNormalizer.StripHtml(DescriptionHtml).Length > 0, UpdatedAt, labels,
                 ReservedQuantity, Math.Max(0m, Stock - ReservedQuantity), WarehouseOrgId, WarehouseStoreId, warehouseStoreTitle,
                 OldPrice is { } old ? MoneyDto.Hryvnia(old) : null, PriceUpdatedAt, AvailabilityMode,
                 lastCost is { } cost ? MoneyDto.Hryvnia(cost.Price) : null, lastCost?.Day);

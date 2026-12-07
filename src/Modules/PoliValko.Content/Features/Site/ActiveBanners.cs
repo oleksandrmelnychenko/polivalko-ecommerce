@@ -20,6 +20,7 @@ internal sealed class ActiveBanners(PoliValkoDbContext db, IMemoryCache cache)
                 .Where(b => b.IsActive)
                 .OrderBy(b => b.SortOrder)
                 .ThenBy(b => b.Title)
+                .ThenBy(b => b.Id)
                 .ToListAsync(ct);
             cache.Set(CacheKey, active, CacheDuration);
         }

@@ -4,10 +4,11 @@ import { useMemo, useState, type FormEvent } from 'react'
 import { withCsrf } from '@/shared/api/csrf'
 import { fieldErrors, NETWORK_ERROR, problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
+import { createSmartOptionsFilter } from '@/shared/lib/smartSelect'
 import { useReportDirty } from '@/shared/lib/useReportDirty'
 import { getAttributeNames, saveCategory, type ConsoleCategory } from '../api/catalogApi'
 import type { AttributeDefinition } from '../api/dictionariesApi'
-import { descendantIds, MAX_CATEGORY_FILTERS, orderCategories } from '../lib/categoryTree'
+import { categorySearchMeta, descendantIds, MAX_CATEGORY_FILTERS, orderCategories } from '../lib/categoryTree'
 import { categoryIcon } from '../lib/categoryIcons'
 import { SeoSnippetFields } from '@/shared/ui/site/SeoSnippetFields'
 import { CatalogSectionTitle } from './CatalogSectionTitle'
@@ -72,6 +73,14 @@ export function CategoryForm({ formId, category, focusFilters, all, attributes, 
       .filter((c) => !excluded.has(c.id))
       .map((c) => ({ value: c.id, label: `${'· '.repeat(c.depth)}${c.name}` }))
   }, [all, category])
+  const parentFilter = useMemo(() => createSmartOptionsFilter(categorySearchMeta(all)), [all])
+  const attrFilter = useMemo(() => {
+    const meta = new Map<string, readonly string[]>()
+    for (const attribute of attributes ?? []) {
+      meta.set(attribute.name, [...attribute.aliases, attribute.unit ?? ''])
+    }
+    return createSmartOptionsFilter(meta)
+  }, [attributes])
 
   const usage = useMemo(() => new Map((names.data ?? []).map((entry) => [entry.name.toLowerCase(), entry.productCount])), [names.data])
   const filterOptions = useMemo(() => {
@@ -145,6 +154,7 @@ export function CategoryForm({ formId, category, focusFilters, all, attributes, 
                 data={parents}
                 value={fields.parentId}
                 searchable
+                filter={parentFilter}
                 nothingFoundMessage="Нічого не знайдено"
                 error={errors.parentId || undefined}
                 onChange={(value) => set('parentId', value)}
@@ -196,6 +206,7 @@ export function CategoryForm({ formId, category, focusFilters, all, attributes, 
               searchable
               clearable
               hidePickedOptions
+              filter={attrFilter}
               nothingFoundMessage="Немає в довіднику характеристик"
               comboboxProps={{ withinPortal: true }}
               error={errors.filterAttributes || (unknownFilters.length ? `Немає в довіднику: ${unknownFilters.join(', ')}. Додайте їх у «Характеристики» або приберіть.` : undefined)}

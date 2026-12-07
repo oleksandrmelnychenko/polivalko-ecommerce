@@ -8,26 +8,83 @@ from threading import Event, Lock, Thread
 from time import monotonic
 from urllib.parse import parse_qs
 
-import simplejson as json
+try:
+    import simplejson as json
+except ImportError:  # pragma: no cover -- fallback for minimal test environments without simplejson
+    import json as _stdlib_json
+
+    def _encode_fallback(value):
+        if isinstance(value, Decimal):
+            if not value.is_finite():
+                raise ValueError("Non-finite JSON number")
+            return format(value, "f")
+        if value is None or isinstance(value, (bool, int, float, str)):
+            return _stdlib_json.dumps(value, ensure_ascii=False, allow_nan=False)
+        if isinstance(value, dict):
+            items = (f"{_stdlib_json.dumps(str(k), ensure_ascii=False)}:{_encode_fallback(v)}" for k, v in value.items())
+            return "{" + ",".join(items) + "}"
+        if isinstance(value, (list, tuple)):
+            return "[" + ",".join(_encode_fallback(v) for v in value) + "]"
+        return _stdlib_json.dumps(value, ensure_ascii=False, allow_nan=False)
+
+    class _JsonCompat:
+        @staticmethod
+        def dumps(obj, *args, **kwargs):
+            return _encode_fallback(obj)
+
+        @staticmethod
+        def dump(obj, fp, *args, **kwargs):
+            fp.write(_encode_fallback(obj))
+
+        @staticmethod
+        def loads(s, *args, use_decimal=False, **kwargs):
+            if use_decimal:
+                kwargs.setdefault("parse_float", Decimal)
+            return _stdlib_json.loads(s, *args, **kwargs)
+
+        @staticmethod
+        def load(fp, *args, use_decimal=False, **kwargs):
+            if use_decimal:
+                kwargs.setdefault("parse_float", Decimal)
+            return _stdlib_json.load(fp, *args, **kwargs)
+
+    json = _JsonCompat()
+
 from .customer_recommendations import clear_cache as clear_recommendations_cache, customer_recommendations
 from .recommendation_results import recommendation_results
 
 from .forecast import VERSION, build_models
 from .register import KYIV
-from .reports import documents, forecasts, policy_key, report
+from .reports import DOCUMENT_SORTS, FORECAST_SORTS, REPORT_SORTS, documents, forecasts, policy_key, report
 from .source import hosted, read_register
 from .invoices import clear_cache as clear_years_cache, read_year, report_years
 from .dashboard import clear_cache as clear_dashboard_cache, dashboard
-from .stock_turnover import COVER_OPTIONS, DEFAULT_COVER_DAYS, clear_cache as clear_stock_cache, stock_page, supplier_stock_page
-from .product_contribution import clear_cache as clear_profit_cache, profit_page
+from .stock_turnover import (
+    COVER_OPTIONS,
+    DEFAULT_COVER_DAYS,
+    STOCK_SORTS,
+    SUPPLIER_STOCK_SORTS,
+    clear_cache as clear_stock_cache,
+    stock_page,
+    supplier_stock_page,
+)
+from .product_contribution import PROFIT_SORTS, clear_cache as clear_profit_cache, profit_page
 from .turnover import clear_cache as clear_turnover_cache, forecast_months, history_for
-from .markets import clear_cache as clear_markets_cache, markets
+from .markets import MARKET_SORTS, clear_cache as clear_markets_cache, markets
 from .order_waybills import order_waybills
 from .winter import winter
 from .offers import generate
 from .shipments import check_shipment_sources
 
 logger = logging.getLogger(__name__)
+
+_REPORT_PARAMS = frozenset(
+    {"from", "to", "org", "store", "category", "categoryId", "product", "page", "pageSize", "limit", "search", "sort", "refresh"}
+)
+_DOCUMENT_SNAPSHOT_PARAMS = _REPORT_PARAMS | {"origin"}
+_FORECAST_PARAMS = frozenset(
+    {"kind", "org", "store", "category", "categoryId", "product", "page", "pageSize", "limit", "search", "sort", "refresh"}
+)
 
 
 def _sqlstate(exc):
@@ -47,11 +104,48 @@ def clear_caches():
     clear_years_cache()
 
 
+def _parse_query(env, *, max_fields=25):
+    parsed = parse_qs(env.get("QUERY_STRING", ""), keep_blank_values=True, max_num_fields=max_fields)
+    q = {}
+    for k, values in parsed.items():
+        val = values[-1]
+        if val.strip() == "":
+            continue
+        q[k] = val
+    if "q" in q and "search" not in q:
+        q["search"] = q.pop("q")
+    return q
+
+
+def _strict_int(raw, default=None, *, min_value=None, max_value=None):
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return default
+    if not isinstance(raw, str) or not (raw.isascii() and raw.isdigit()):
+        raise ValueError("Очікується ціле невід'ємне число")
+    value = int(raw)
+    if min_value is not None and value < min_value:
+        raise ValueError("Значення менше допустимого")
+    if max_value is not None and value > max_value:
+        raise ValueError("Значення більше допустимого")
+    return value
+
+
+def _parse_page_size(q):
+    raw = q.get("pageSize") if "pageSize" in q else q.get("limit")
+    if raw is None:
+        return None
+    val = _strict_int(raw, min_value=1, max_value=1000000)
+    return min(200, val)
+
+
 def _parse_refresh(q):
     raw = q.get("refresh")
-    if raw is None or raw in ("0", "false"):
+    if raw is None:
         return False
-    if raw in ("1", "true"):
+    low = raw.strip().lower()
+    if low in ("", "0", "false"):
+        return False
+    if low in ("1", "true"):
         return True
     raise ValueError("Некоректний параметр оновлення")
 
@@ -255,11 +349,12 @@ service = Service()
 def dispatch(env):
     route = (env["REQUEST_METHOD"], env["PATH_INFO"])
     if route[0] == "GET" and route[1].startswith("/order-waybills/"):
-        args = parse_qs(env.get("QUERY_STRING", ""), max_num_fields=1)
-        if args not in ({}, {"refresh": ["true"]}, {"refresh": ["false"]}):
+        q = _parse_query(env, max_fields=3)
+        if set(q) - {"refresh"}:
             raise ValueError("Invalid waybill request")
+        refresh = _parse_refresh(q)
         try:
-            return order_waybills(route[1].removeprefix("/order-waybills/"), now().date(), args.get("refresh") == ["true"])
+            return order_waybills(route[1].removeprefix("/order-waybills/"), now().date(), refresh)
         except Exception as exc:
             logger.error("Order shipment lookup unavailable (%s)", type(exc).__name__)
             return 503, {"title": "Не вдалося перевірити ТТН замовлення"}
@@ -288,8 +383,6 @@ def dispatch(env):
         elif totals["documents"] or totals["cashDocuments"]:
             result = "matched"
         logging.getLogger("gunicorn.error").info("Annual invoice check completed (year=%s, result=%s)", year, result)
-        # Verify the forecast's independent monthly input against the annual check
-        # on rollout. A forecast failure must not change the annual check result.
         try:
             today = now().date()
             history, latest = history_for(today)
@@ -324,122 +417,212 @@ def dispatch(env):
     if route == ("PUT", "/policy"):
         if hosted():
             return 503, {"title": "Збереження умов закупівлі потребує постійного приватного сховища"}
-        size = int(env.get("CONTENT_LENGTH") or 0)
+        raw_len = env.get("CONTENT_LENGTH") or "0"
+        size = _strict_int(raw_len, 0, min_value=0, max_value=16384)
         if not 0 < size <= 16384:
             return 400, {"title": "Перевірте розмір налаштувань"}
         return 200, service.set_policy(json.loads(env["wsgi.input"].read(size), use_decimal=True))
     if route in (("GET", "/winter"), ("POST", "/offer-draft")):
-        args = {k: v[-1] for k, v in parse_qs(env.get("QUERY_STRING", ""), max_num_fields=3).items()}
+        args = _parse_query(env, max_fields=6)
         today = now().date()
         try:
             if route[1] == "/winter":
-                year = int(args.get("year", today.year if today.month >= 11 else today.year-1))
+                if set(args) - {"year", "refresh"}:
+                    raise ValueError("Перевірте параметри зимового звіту")
+                _parse_refresh(args)
+                default_year = today.year if today.month >= 11 else today.year - 1
+                year = _strict_int(args.get("year"), default_year, min_value=2000, max_value=today.year)
                 return 200, winter(year, today)
+            if set(args) - {"partner", "focus", "method"}:
+                raise ValueError("Перевірте параметри чернетки пропозиції")
             return generate(args.get("partner", ""), args.get("focus", "general"), args.get("method", "auto"), today)
         except (ValueError, TypeError):
             raise
         except Exception as exc:
             logger.error("Sales report unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
             return 503, {"title": "Не вдалося прочитати дані продажів"}
+
     handlers = {"/report": report, "/documents": documents}
     if route[0] != "GET" or route[1] not in (*handlers, "/forecast"):
         return 404, {"title": "Операцію не знайдено"}
-    q = {k: v[-1] for k, v in parse_qs(env.get("QUERY_STRING", ""), max_num_fields=20).items()}
-    if route[1] == "/documents" and q.get("analysis") == "recommendation-results":
-        if set(q) != {"analysis"}:
-            raise ValueError("Звіт охоплює 7, 30 і 90 днів")
-        try:
-            return 200, recommendation_results(now().date())
-        except Exception as exc:
-            logger.error("Recommendation results unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
-            return 503, {"title": "Не вдалося звірити пропозиції з проведеними накладними"}
-    if route[1] == "/documents" and q.get("analysis") == "customer-recommendations":
-        days = int(q.get("days", 30))
-        if set(q) - {"analysis", "days"} or days not in (7, 30, 90):
-            raise ValueError("Виберіть 7, 30 або 90 днів")
-        try:
-            return 200, customer_recommendations(now().date(), days)
-        except Exception as exc:
-            logger.error("Customer recommendations unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
-            return 503, {"title": "Не вдалося прочитати історію покупок клієнтів"}
-    if route[1] == "/documents" and q.get("analysis") == "product-profit":
-        page, sort = int(q.get("page", 1)), q.get("sort", "profit")
-        if (set(q) - {"analysis", "page", "sort", "search", "account", "code"} or not 1 <= page <= 1000000
-                or sort not in ("profit", "lowest", "margin", "sales") or any(len(q.get(k, "")) > 160 for k in ("search", "account", "code"))
-                or bool(q.get("account")) != bool(q.get("code"))):
-            raise ValueError("Перевірте параметри рейтингу товарів")
-        try:
-            return 200, profit_page(now().date(), page, sort, q.get("search", ""), q.get("account", ""), q.get("code", ""))
-        except Exception as exc:
-            logger.error("Product gross profit report unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
-            return 503, {"title": "Не вдалося прочитати й звірити звіт про валовий прибуток"}
-    if route[1] == "/documents" and q.get("analysis") == "supplier-stock":
-        days, page = int(q.get("days", 30)), int(q.get("page", 1))
-        supplier, stock, search = q.get("supplier", ""), q.get("stock", "all"), q.get("search", "")
-        cover_days, sort = int(q.get("coverDays", DEFAULT_COVER_DAYS)), q.get("sort", "purchase")
+    q = _parse_query(env, max_fields=25)
+    if route[1] == "/documents" and "analysis" in q:
+        analysis = q["analysis"]
         refresh = _parse_refresh(q)
-        if (set(q) - {"analysis", "days", "page", "supplier", "stock", "search", "sort", "coverDays", "seasonal", "refresh"}
-                or days not in (7, 30, 90) or q.get("seasonal", "1") not in ("0", "1")
-                or cover_days not in COVER_OPTIONS or sort not in ("purchase", "turnover", "stock")
-                or not 1 <= page <= 1000000
-                or stock not in ("all", "buy", "season-review", "supply-review", "out", "low", "in-stock")
-                or len(search) > 160 or len(supplier) > 160):
-            raise ValueError("Перевірте параметри постачальників і залишків")
-        try:
-            return 200, supplier_stock_page(now().date(), days, page, supplier, stock, search, cover_days, sort,
-                                            q.get("seasonal", "1") == "1", refresh=refresh)
-        except Exception as exc:
-            logger.error("Supplier stock unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
-            return 503, {"title": "Не вдалося сформувати товари й закупівлі за постачальниками"}
-    if route[1] == "/documents" and q.get("analysis") == "stock-turnover":
-        days, page = int(q.get("days",30)), int(q.get("page",1))
-        stock, search = q.get("stock","all"), q.get("search","")
-        cover_days, sort = int(q.get("coverDays", DEFAULT_COVER_DAYS)), q.get("sort", "turnover")
-        refresh = _parse_refresh(q)
-        if (set(q) - {"analysis","days","page","stock","search","sort","coverDays","seasonal","refresh"} or days not in (7,30,90)
-                or q.get("seasonal", "0") not in ("0", "1")
-                or cover_days not in COVER_OPTIONS or sort not in ("purchase","turnover") or not 1 <= page <= 1000000
-                or stock not in ("all","out","low","buy","ordered","season-review","supply-review") or len(search) > 160):
-            raise ValueError("Перевірте період, стан залишку та параметри списку")
-        try:
+        if analysis == "recommendation-results":
+            if set(q) - {"analysis", "refresh"}:
+                raise ValueError("Звіт охоплює 7, 30 і 90 днів")
+            try:
+                return 200, recommendation_results(now().date())
+            except Exception as exc:
+                logger.error("Recommendation results unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
+                return 503, {"title": "Не вдалося звірити пропозиції з проведеними накладними"}
+        if analysis == "customer-recommendations":
+            if set(q) - {"analysis", "days", "refresh"}:
+                raise ValueError("Виберіть 7, 30 або 90 днів")
+            days = _strict_int(q.get("days"), 30)
+            if days not in (7, 30, 90):
+                raise ValueError("Виберіть 7, 30 або 90 днів")
             if refresh:
-                return 200, stock_page(now().date(), days, page, stock, search, cover_days, sort, q.get("seasonal") == "1", refresh=True)
-            return 200, stock_page(now().date(), days, page, stock, search, cover_days, sort, q.get("seasonal") == "1")
-        except Exception as exc:
-            logger.error("Stock turnover unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
-            return 503, {"title": "Не вдалося звірити наявність товарів із продажами"}
-    if route[1] == "/documents" and q.get("analysis") == "dashboard":
-        days = int(q.get("days", 30))
-        refresh = _parse_refresh(q)
-        if set(q) - {"analysis", "days", "refresh"} or days not in (7, 30, 90):
-            raise ValueError("Виберіть 7, 30 або 90 днів")
-        try:
-            return 200, (dashboard(now().date(), days, refresh=True) if refresh else dashboard(now().date(), days))
-        except Exception as exc:
-            logger.error("Sales dashboard unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
-            return 503, {"title": "Не вдалося прочитати показники за документами продажу"}
-    if route[1] == "/documents" and q == {"analysis": "years"}:
-        try:
-            return 200, report_years(now().date())
-        except Exception as exc:
-            logger.error("Sales years unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
-            return 503, {"title": "Не вдалося завантажити роки продажів"}
-    if route[1] == "/documents" and q.get("analysis") == "markets":
-        today = now().date()
-        year, page = int(q.get("year", today.year)), int(q.get("page", 1))
-        if (set(q) - {"analysis", "year", "page", "search", "carrier"} or q.get("carrier") not in (None, "nova-poshta")
-                or not 1900 <= year <= today.year
-                or not 1 <= page <= 1000000 or len(q.get("search", "")) > 120):
-            raise ValueError("Перевірте рік, номер сторінки та пошук")
-        try:
-            return 200, markets(year, today, page, q.get("search", ""), include_carrier="carrier" in q)
-        except Exception as exc:
-            logger.error("Buyer geography unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
-            return 503, {"title": "Не вдалося прочитати продажі за контрагентами та регіонами"}
+                clear_recommendations_cache()
+            try:
+                return 200, customer_recommendations(now().date(), days)
+            except Exception as exc:
+                logger.error("Customer recommendations unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
+                return 503, {"title": "Не вдалося прочитати історію покупок клієнтів"}
+        if analysis == "product-profit":
+            allowed = {"analysis", "page", "pageSize", "limit", "sort", "search", "account", "code", "refresh"}
+            if set(q) - allowed:
+                raise ValueError("Перевірте параметри рейтингу товарів")
+            page_num = _strict_int(q.get("page"), 1, min_value=1, max_value=1000000)
+            page_size = _parse_page_size(q)
+            search = q.get("search", "")
+            account = q.get("account", "")
+            code = q.get("code", "")
+            sort = q.get("sort", "relevance" if search.strip() else "profit")
+            if (sort not in PROFIT_SORTS
+                    or any(len(val) > 160 for val in (search, account, code))
+                    or bool(account) != bool(code)):
+                raise ValueError("Перевірте параметри рейтингу товарів")
+            if refresh:
+                clear_profit_cache()
+            try:
+                kwargs = {"page_size": page_size} if page_size is not None else {}
+                return 200, profit_page(now().date(), page_num, sort, search, account, code, **kwargs)
+            except Exception as exc:
+                logger.error("Product gross profit report unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
+                return 503, {"title": "Не вдалося прочитати й звірити звіт про валовий прибуток"}
+        if analysis == "supplier-stock":
+            allowed = {
+                "analysis", "days", "page", "pageSize", "limit", "supplier", "stock",
+                "search", "sort", "coverDays", "seasonal", "category", "categoryId", "refresh",
+            }
+            if set(q) - allowed:
+                raise ValueError("Перевірте параметри постачальників і залишків")
+            days = _strict_int(q.get("days"), 30)
+            page_num = _strict_int(q.get("page"), 1, min_value=1, max_value=1000000)
+            page_size = _parse_page_size(q)
+            supplier = q.get("supplier", "")
+            stock = q.get("stock", "all")
+            search = q.get("search", "")
+            category = q.get("category") or q.get("categoryId") or ""
+            cover_days = _strict_int(q.get("coverDays"), DEFAULT_COVER_DAYS)
+            seasonal_raw = q.get("seasonal", "0")
+            sort = q.get("sort", "relevance" if search.strip() else "purchase")
+            if (days not in (7, 30, 90) or seasonal_raw not in ("0", "1")
+                    or cover_days not in COVER_OPTIONS or sort not in SUPPLIER_STOCK_SORTS
+                    or stock not in ("all", "buy", "season-review", "supply-review", "ordered", "out", "low", "in-stock")
+                    or len(search) > 160 or len(supplier) > 160 or len(category) > 160):
+                raise ValueError("Перевірте параметри постачальників і залишків")
+            try:
+                kwargs = {"refresh": refresh}
+                if category:
+                    kwargs["category"] = category
+                if page_size is not None:
+                    kwargs["page_size"] = page_size
+                return 200, supplier_stock_page(
+                    now().date(), days, page_num, supplier, stock, search, cover_days, sort,
+                    seasonal_raw == "1", **kwargs,
+                )
+            except Exception as exc:
+                logger.error("Supplier stock unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
+                return 503, {"title": "Не вдалося сформувати товари й закупівлі за постачальниками"}
+        if analysis == "stock-turnover":
+            allowed = {
+                "analysis", "days", "page", "pageSize", "limit", "stock",
+                "search", "sort", "coverDays", "seasonal", "category", "categoryId", "refresh",
+            }
+            if set(q) - allowed:
+                raise ValueError("Перевірте період, стан залишку та параметри списку")
+            days = _strict_int(q.get("days"), 30)
+            page_num = _strict_int(q.get("page"), 1, min_value=1, max_value=1000000)
+            page_size = _parse_page_size(q)
+            stock = q.get("stock", "all")
+            search = q.get("search", "")
+            category = q.get("category") or q.get("categoryId") or ""
+            cover_days = _strict_int(q.get("coverDays"), DEFAULT_COVER_DAYS)
+            seasonal_raw = q.get("seasonal", "0")
+            sort = q.get("sort", "relevance" if search.strip() else "turnover")
+            if (days not in (7, 30, 90) or seasonal_raw not in ("0", "1")
+                    or cover_days not in COVER_OPTIONS or sort not in STOCK_SORTS
+                    or stock not in ("all", "out", "low", "in-stock", "buy", "ordered", "season-review", "supply-review")
+                    or len(search) > 160 or len(category) > 160):
+                raise ValueError("Перевірте період, стан залишку та параметри списку")
+            try:
+                kwargs = {}
+                if refresh:
+                    kwargs["refresh"] = True
+                if category:
+                    kwargs["category"] = category
+                if page_size is not None:
+                    kwargs["page_size"] = page_size
+                return 200, stock_page(
+                    now().date(), days, page_num, stock, search, cover_days, sort, seasonal_raw == "1", **kwargs
+                )
+            except Exception as exc:
+                logger.error("Stock turnover unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
+                return 503, {"title": "Не вдалося звірити наявність товарів із продажами"}
+        if analysis == "dashboard":
+            if set(q) - {"analysis", "days", "refresh"}:
+                raise ValueError("Виберіть 7, 30 або 90 днів")
+            days = _strict_int(q.get("days"), 30)
+            if days not in (7, 30, 90):
+                raise ValueError("Виберіть 7, 30 або 90 днів")
+            try:
+                return 200, (dashboard(now().date(), days, refresh=True) if refresh else dashboard(now().date(), days))
+            except Exception as exc:
+                logger.error("Sales dashboard unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
+                return 503, {"title": "Не вдалося прочитати показники за документами продажу"}
+        if analysis == "years":
+            if set(q) - {"analysis", "refresh"}:
+                raise ValueError("Перевірте параметри списку років")
+            if refresh:
+                clear_years_cache()
+            try:
+                return 200, report_years(now().date())
+            except Exception as exc:
+                logger.error("Sales years unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
+                return 503, {"title": "Не вдалося завантажити роки продажів"}
+        if analysis == "markets":
+            allowed = {"analysis", "year", "page", "pageSize", "limit", "search", "carrier", "sort", "region", "refresh"}
+            if set(q) - allowed:
+                raise ValueError("Перевірте рік, номер сторінки та пошук")
+            today = now().date()
+            year = _strict_int(q.get("year"), today.year, min_value=1900, max_value=today.year)
+            page_num = _strict_int(q.get("page"), 1, min_value=1, max_value=1000000)
+            page_size = _parse_page_size(q)
+            search = q.get("search", "")
+            region = q.get("region")
+            sort = q.get("sort").strip().lower() if q.get("sort") is not None else None
+            if (q.get("carrier") not in (None, "nova-poshta")
+                    or len(search) > 160
+                    or (region is not None and len(region) > 120)
+                    or (sort is not None and sort not in MARKET_SORTS)):
+                raise ValueError("Перевірте рік, номер сторінки та пошук")
+            try:
+                kwargs = {"include_carrier": "carrier" in q}
+                if sort is not None:
+                    kwargs["sort"] = sort
+                if page_size is not None:
+                    kwargs["page_size"] = page_size
+                if region is not None:
+                    kwargs["region"] = region
+                if refresh:
+                    kwargs["refresh"] = True
+                return 200, markets(year, today, page_num, search, **kwargs)
+            except Exception as exc:
+                logger.error("Buyer geography unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
+                return 503, {"title": "Не вдалося прочитати продажі за контрагентами та регіонами"}
+        raise ValueError("Невідомий тип аналізу")
     if route[1] == "/forecast" and q.get("kind") == "turnover":
-        horizon = int(q.get("horizon", 6))
-        if set(q) - {"kind", "horizon"} or horizon not in (3, 6, 12):
+        if set(q) - {"kind", "horizon", "refresh"}:
             raise ValueError("Виберіть горизонт у 3, 6 або 12 місяців")
+        refresh = _parse_refresh(q)
+        horizon = _strict_int(q.get("horizon"), 6)
+        if horizon not in (3, 6, 12):
+            raise ValueError("Виберіть горизонт у 3, 6 або 12 місяців")
+        if refresh:
+            clear_turnover_cache()
         today = now().date()
         try:
             history, latest = history_for(today)
@@ -447,16 +630,51 @@ def dispatch(env):
         except Exception as exc:
             logger.error("Turnover forecast unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
             return 503, {"title": "Не вдалося розрахувати прогноз за виробничими документами"}
+
     if route[1] == "/documents" and "year" in q:
-        year = int(q["year"])
-        today = now().date()
-        if set(q) != {"year"} or not 1900 <= year <= today.year:
+        if set(q) - {"year", "refresh"}:
             raise ValueError("Виберіть поточний або минулий рік")
+        _parse_refresh(q)
+        today = now().date()
+        year = _strict_int(q["year"], min_value=1900, max_value=today.year)
         try:
             return 200, read_year(year, today)
         except Exception as exc:
             logger.error("Production invoice reconciliation failed (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
             return 503, {"title": "Не вдалося прочитати виробничі накладні за вибраний рік"}
+
+    # Validate query parameters before falling through to snapshot reports/documents/forecasts.
+    _parse_refresh(q)
+    if route[1] == "/forecast":
+        if set(q) - _FORECAST_PARAMS:
+            raise ValueError("Перевірте параметри прогнозу")
+        if "kind" in q and q["kind"] not in ("sku", "category"):
+            raise ValueError("Невідомий тип прогнозу")
+        if "sort" in q and q["sort"].strip().lower() not in FORECAST_SORTS:
+            raise ValueError("Невідоме сортування прогнозу")
+        if len(q.get("search", "")) > 160:
+            raise ValueError("Занадто довгий пошуковий запит")
+        _parse_page_size(q)
+        _strict_int(q.get("page"), 1, min_value=1, max_value=1000000)
+    elif route[1] == "/report":
+        if set(q) - _REPORT_PARAMS:
+            raise ValueError("Перевірте параметри звіту")
+        if "sort" in q and q["sort"].strip().lower() not in REPORT_SORTS:
+            raise ValueError("Невідоме сортування звіту")
+        if len(q.get("search", "")) > 160:
+            raise ValueError("Занадто довгий пошуковий запит")
+        _parse_page_size(q)
+        _strict_int(q.get("page"), 1, min_value=1, max_value=1000000)
+    elif route[1] == "/documents":
+        if set(q) - _DOCUMENT_SNAPSHOT_PARAMS:
+            raise ValueError("Перевірте параметри реєстру документів")
+        if "sort" in q and q["sort"].strip().lower() not in (DOCUMENT_SORTS | REPORT_SORTS):
+            raise ValueError("Невідоме сортування документів")
+        if len(q.get("search", "")) > 160:
+            raise ValueError("Занадто довгий пошуковий запит")
+        _parse_page_size(q)
+        _strict_int(q.get("page"), 1, min_value=1, max_value=1000000)
+
     snapshot = service.current(models=route[1] == "/forecast")
     if not snapshot or (route[1] == "/forecast" and hosted() and not snapshot.get("modelsReady")):
         return 503, {"title": service.status.get("error") or "Очікуємо першу звірку з виробничою БД"}

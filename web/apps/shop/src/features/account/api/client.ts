@@ -1,6 +1,6 @@
 import type { CsrfHeaders, SaveAddressRequest } from "@/features/customer";
 import { browserApi } from "@polivalko/shared/api/browser";
-import type { components } from "@polivalko/shared/api/schema";
+import type { components, operations } from "@polivalko/shared/api/schema";
 
 type S = components["schemas"];
 
@@ -36,8 +36,25 @@ export function deleteAddress(headers: CsrfHeaders, id: string) {
   return browserApi.DELETE("/api/v1/account/addresses/{id}", { headers, params: { path: { id } } });
 }
 
-export function getOrders(page: number) {
-  return browserApi.GET("/api/v1/account/orders", { cache: "no-store", params: { query: { page, pageSize: 10 } } });
+export type AccountOrdersQuery = {
+  q?: string;
+  status?: string;
+  signal?: AbortSignal;
+};
+
+export function getOrders(page: number, options: AccountOrdersQuery = {}) {
+  const query = {
+    page,
+    pageSize: 10,
+    ...(options.q ? { q: options.q } : {}),
+    ...(options.status ? { status: options.status } : {}),
+  } as unknown as NonNullable<operations["AccountListOrders"]["parameters"]["query"]>;
+
+  return browserApi.GET("/api/v1/account/orders", {
+    cache: "no-store",
+    params: { query },
+    signal: options.signal,
+  });
 }
 
 export function getOrder(number: string) {

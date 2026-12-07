@@ -291,7 +291,7 @@ export function formatShare(percent: number): string {
 }
 
 export function asKyivNoon(isoDay: string): Date {
-  return new Date(`${isoDay}T12:00:00+02:00`)
+  return new Date(`${isoDay}T12:00:00Z`)
 }
 
 export function formatDayShort(isoDay: string): string {

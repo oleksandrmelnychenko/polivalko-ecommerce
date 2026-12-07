@@ -11,10 +11,11 @@ import { problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { DataTable } from '@/shared/ui/data-table/DataTable'
+import type { DataTableSortingState } from '@/shared/ui/data-table/types'
 import { ListPageBody } from '@/shared/ui/ListPage'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { getAccounts, type AccountRow } from '../api/accountsApi'
-import { toAccountsQuery, useAccountsState } from '../lib/accountsState'
+import { sortingToSort, sortToSorting, toAccountsQuery, useAccountsState } from '../lib/accountsState'
 import { AccountDetailPane, type PendingAccountAction } from './AccountDetailPane'
 import { accountsColumns } from './accountsColumns'
 import { AccountsFilters } from './AccountsFilters'
@@ -28,9 +29,11 @@ export function AccountsTab() {
   const canViewOrders = can(PermissionKeys.Orders.View)
   const { state, update } = useAccountsState()
   const query = useMemo(() => toAccountsQuery(state), [state])
-  const accounts = useApiQuery(`accounts:${JSON.stringify(query)}`, () => getAccounts(query), { keepPrevious: true })
+  const accounts = useApiQuery(`accounts:${JSON.stringify(query)}`, (signal) => getAccounts(query, signal), { keepPrevious: true })
   const { id, setId } = useCustomerSelection()
   const compact = useMediaQuery('(max-width: 48em)')
+  const sorting = useMemo(() => sortToSorting(state.sort), [state.sort])
+  const onSortingChange = useCallback((next: DataTableSortingState) => update({ sort: sortingToSort(next) }), [update])
 
   const page = accounts.data
   const failed = accounts.status === 'error' || accounts.status === 'forbidden'
@@ -97,6 +100,9 @@ export function AccountsTab() {
             isFetching={accounts.isFetching}
             minWidth={compact ? 245 : 710}
             height="100%"
+            manualSorting
+            sorting={sorting}
+            onSortingChange={onSortingChange}
             onRowClick={select}
             emptyText={emptyText}
           />

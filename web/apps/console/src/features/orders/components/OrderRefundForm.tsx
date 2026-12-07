@@ -3,6 +3,7 @@ import { IconAlertTriangle, IconInfoCircle, IconMinus, IconPlus, IconReceiptRefu
 import { formatMoney } from '@polivalko/shared/lib/format'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { groupMoneyAccountOptions } from '@/shared/lib/moneyAccounts'
+import { smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { getOrderPaymentAccounts, type ConsoleOrder } from '../api/orderDetailApi'
 import type { OrderRefundState } from '../lib/useRefund'
 
@@ -123,6 +124,7 @@ export function OrderRefundForm({ order, refund, onCancel }: { order: ConsoleOrd
           placeholder="Оберіть активну касу або рахунок"
           required
           searchable
+          filter={smartOptionsFilter}
           disabled={locked}
           value={accountId}
           onChange={setAccountId}

@@ -3,6 +3,7 @@ import {
   Badge,
   Button,
   Group,
+  Loader,
   Modal,
   NumberInput,
   SegmentedControl,
@@ -12,13 +13,16 @@ import {
   Text,
   TextInput,
 } from '@mantine/core'
+import { searchRecords, ukCompare } from '@polivalko/shared/lib/searchEngine'
 import { IconTruckDelivery } from '@tabler/icons-react'
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { problemMessage } from '@/shared/api/problem'
+import { serverPassthroughFilter } from '@/shared/lib/smartSelect'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { notifySuccess } from '@/shared/ui/notify'
 import { PageState } from '@/shared/ui/PageState'
-import { money, save, useRegister, type Page, type Partner } from './api'
+import { useAccountingAsyncSelect } from './lib/accountingSearch'
+import { money, read, save, useRegister, type Page, type Partner } from './api'
 
 type DropshipSupplierOption = {
   partnerId: string
@@ -90,7 +94,7 @@ export function DropshipModal({
   onPosted: () => void
 }) {
   const preview = useRegister<DropshipPreviewDto>(`documents/${documentId}/dropship-preview`)
-  const suppliersQuery = useRegister<Page<Partner>>('partners?limit=200')
+  const suppliersQuery = useRegister<Page<Partner>>('partners?role=supplier&pageSize=100')
   const [busy, setBusy] = useState(false)
   const data = preview.data
 
@@ -108,7 +112,7 @@ export function DropshipModal({
           key={data.revision}
           documentId={documentId}
           data={data}
-          allPartners={(suppliersQuery.data?.items ?? []).filter((p) => !p.mergedInto)}
+          initialSuppliers={(suppliersQuery.data?.items ?? []).filter((p) => !p.mergedInto)}
           busy={busy}
           setBusy={setBusy}
           onReloadPreview={preview.reload}
@@ -120,10 +124,139 @@ export function DropshipModal({
   )
 }
 
+function DropshipSupplierSelect({
+  line,
+  value,
+  initialSuppliers,
+  onSelect,
+}: {
+  line: DropshipPreviewLine
+  value: string | null
+  initialSuppliers: Partner[]
+  onSelect: (partnerId: string | null) => void
+}) {
+  const [dropdownOpened, setDropdownOpened] = useState(false)
+  const [selectedCache, setSelectedCache] = useState<{ value: string; label: string } | null>(null)
+
+  const pricelistOptions = useMemo(
+    () =>
+      line.suppliers.map((s) => ({
+        value: s.partnerId,
+        label: s.hasPricelist
+          ? `${s.partnerTitle} · ${qtyFmt.format(s.stockQuantity)} ${line.unit} · ${money(s.purchasePrice.toFixed(2), 'UAH')}`
+          : `${s.partnerTitle} (остання закупка ${money(s.purchasePrice.toFixed(2), 'UAH')})`,
+        partnerTitle: s.partnerTitle,
+      })),
+    [line.suppliers, line.unit],
+  )
+  const pricelistIds = useMemo(() => new Set(line.suppliers.map((s) => s.partnerId)), [line.suppliers])
+
+  const initialLabel = useMemo(() => {
+    if (!value) return ''
+    const fromPricelist = pricelistOptions.find((o) => o.value === value)
+    if (fromPricelist) return fromPricelist.label
+    const fromInitial = initialSuppliers.find((p) => p.id === value)
+    return fromInitial?.title ?? ''
+  }, [initialSuppliers, pricelistOptions, value])
+
+  const searchSuppliers = useCallback(async (q: string, signal: AbortSignal) => {
+    const qs = new URLSearchParams({ role: 'supplier', pageSize: '100' })
+    if (q) qs.set('q', q)
+    const res = await read<Page<Partner>>('partners?' + qs.toString(), { signal })
+    return res.response.ok && res.data ? res.data.items.filter((p) => !p.mergedInto) : []
+  }, [])
+
+  const supplierSearch = useAccountingAsyncSelect<Partner>({
+    search: searchSuppliers,
+    minLength: 1,
+    debounceMs: 250,
+    enabled: dropdownOpened,
+    initialLabel,
+    fetchWhenEmpty: true,
+  })
+
+  const activeQuery = supplierSearch.query.trim()
+
+  const supplierOptions = useMemo(() => {
+    const filteredPricelist = activeQuery
+      ? searchRecords(pricelistOptions, activeQuery, {
+          fields: [
+            { name: 'title', weight: 10, value: (o) => o.partnerTitle },
+            { name: 'label', weight: 6, value: (o) => o.label },
+          ],
+        }).map((m) => ({ value: m.item.value, label: m.item.label }))
+      : pricelistOptions.map((o) => ({ value: o.value, label: o.label }))
+
+    const remotePool = dropdownOpened && (supplierSearch.items.length > 0 || activeQuery)
+      ? supplierSearch.items
+      : initialSuppliers
+
+    const otherPartners = [...remotePool]
+      .filter((p) => !pricelistIds.has(p.id))
+      .sort((a, b) => {
+        if (activeQuery) return 0
+        const aSup = a.category === 'Постачальники' ? 0 : 1
+        const bSup = b.category === 'Постачальники' ? 0 : 1
+        return aSup - bSup || ukCompare(a.title, b.title)
+      })
+      .map((p) => ({ value: p.id, label: p.title }))
+
+    if (
+      value &&
+      !filteredPricelist.some((o) => o.value === value) &&
+      !otherPartners.some((o) => o.value === value)
+    ) {
+      const preserved =
+        selectedCache?.value === value
+          ? selectedCache
+          : pricelistOptions.find((o) => o.value === value)
+            ? { value, label: pricelistOptions.find((o) => o.value === value)!.label }
+            : initialSuppliers.find((p) => p.id === value)
+              ? { value, label: initialSuppliers.find((p) => p.id === value)!.title }
+              : null
+      if (preserved) {
+        otherPartners.unshift({ value: preserved.value, label: preserved.label })
+      }
+    }
+
+    return [
+      ...(filteredPricelist.length > 0
+        ? [{ group: 'Є в прайсі / історії закупівель', items: filteredPricelist }]
+        : []),
+      ...(otherPartners.length > 0
+        ? [{ group: 'Інші постачальники', items: otherPartners }]
+        : []),
+    ]
+  }, [activeQuery, dropdownOpened, initialSuppliers, pricelistIds, pricelistOptions, selectedCache, supplierSearch.items, value])
+
+  return (
+    <Select
+      size="xs"
+      searchable
+      clearable
+      filter={serverPassthroughFilter}
+      rightSection={supplierSearch.loading ? <Loader size={12} /> : undefined}
+      placeholder="Оберіть постачальника…"
+      value={value}
+      searchValue={supplierSearch.searchValue}
+      onSearchChange={supplierSearch.onSearchChange}
+      onDropdownOpen={() => setDropdownOpened(true)}
+      onDropdownClose={() => setDropdownOpened(false)}
+      nothingFoundMessage={supplierSearch.loading ? 'Пошук…' : 'Постачальників не знайдено'}
+      data={supplierOptions}
+      onChange={(val, item) => {
+        setSelectedCache(val && item ? { value: val, label: item.label } : null)
+        supplierSearch.markSelectedLabel(item?.label ?? null)
+        onSelect(val)
+      }}
+    />
+  )
+}
+
 function DropshipModalForm({
   documentId,
   data,
-  allPartners,
+  initialSuppliers,
   busy,
   setBusy,
   onReloadPreview,
@@ -132,7 +265,7 @@ function DropshipModalForm({
 }: {
   documentId: string
   data: DropshipPreviewDto
-  allPartners: Partner[]
+  initialSuppliers: Partner[]
   busy: boolean
   setBusy: (v: boolean) => void
   onReloadPreview: () => void
@@ -297,34 +430,6 @@ function DropshipModalForm({
                 const fromWarehouse = Math.max(0, line.requestedQty - draft.dropshipQty)
                 const afterStock = line.warehouseAvailable + draft.dropshipQty - line.requestedQty
 
-                const pricelistIds = new Set(line.suppliers.map((s) => s.partnerId))
-                const otherPartners = [...allPartners]
-                  .filter((p) => !pricelistIds.has(p.id))
-                  .sort((a, b) => {
-                    const aSup = a.category === 'Постачальники' ? 0 : 1
-                    const bSup = b.category === 'Постачальники' ? 0 : 1
-                    return aSup - bSup || a.title.localeCompare(b.title, 'uk')
-                  })
-                const supplierOptions = [
-                  ...(line.suppliers.length > 0
-                    ? [{
-                        group: 'Є в прайсі / історії закупівель',
-                        items: line.suppliers.map((s) => ({
-                          value: s.partnerId,
-                          label: s.hasPricelist
-                            ? `${s.partnerTitle} · ${qtyFmt.format(s.stockQuantity)} ${line.unit} · ${money(s.purchasePrice.toFixed(2), 'UAH')}`
-                            : `${s.partnerTitle} (остання закупка ${money(s.purchasePrice.toFixed(2), 'UAH')})`,
-                        })),
-                      }]
-                    : []),
-                  ...(otherPartners.length > 0
-                    ? [{
-                        group: 'Інші постачальники та контрагенти',
-                        items: otherPartners.map((p) => ({ value: p.id, label: p.title })),
-                      }]
-                    : []),
-                ]
-
                 return (
                   <Table.Tr key={line.productId}>
                     <Table.Td>
@@ -352,14 +457,11 @@ function DropshipModalForm({
                       )}
                     </Table.Td>
                     <Table.Td>
-                      <Select
-                        size="xs"
-                        searchable
-                        clearable
-                        placeholder="Оберіть постачальника…"
+                      <DropshipSupplierSelect
+                        line={line}
                         value={draft.supplierPartnerId}
-                        data={supplierOptions}
-                        onChange={(val) => {
+                        initialSuppliers={initialSuppliers}
+                        onSelect={(val) => {
                           const picked = line.suppliers.find((s) => s.partnerId === val)
                           setDrafts((prev) => {
                             const cur = prev[line.productId] ?? draft

@@ -6,6 +6,7 @@ import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { usePermissions } from '@/features/auth'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { problemMessage } from '@/shared/api/problem'
+import { smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { Grid } from './RegisterTable'
 import { money, save, useRegister } from './api'
 import type { MoneyAccountRow } from './MoneyAccounts'
@@ -68,7 +69,7 @@ export function UnallocatedMoney({ accounts, onAllocated }: { accounts: MoneyAcc
     <Modal opened={Boolean(selected)} onClose={() => { if (!busy) setSelected(null) }} title="Рознести операцію на рахунок">
       {selected && <Stack>
         <Text>{selected.document} · {selected.day} · {hryvnia(selected.amount)}</Text>
-        <Select label="Каса або рахунок" placeholder="Оберіть рахунок за первинним документом" required searchable
+        <Select label="Каса або рахунок" placeholder="Оберіть рахунок за первинним документом" required searchable filter={smartOptionsFilter}
           value={accountId} onChange={setAccountId} data={options.map(a => ({value:a.id,label:a.title + ' · ' + a.organization}))}/>
         {!options.length && <Text size="sm">Потрібен активний рахунок, відкритий на дату цієї операції.</Text>}
         {error && <Alert color="red">{error}</Alert>}

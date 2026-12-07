@@ -5,7 +5,8 @@ import { thumb } from "@/shared/lib/images";
 import type { MenuCategory } from "../lib/menu-category";
 
 export function containsCategory(category: MenuCategory, pathname: string): boolean {
-  return pathname === `/catalog/${category.slug}` || category.children.some(child => containsCategory(child, pathname));
+  const prefix = `/catalog/${category.slug}`;
+  return pathname === prefix || pathname.startsWith(`${prefix}/`) || category.children.some((child) => containsCategory(child, pathname));
 }
 
 export function CategoryPicture({ category }: { category: MenuCategory }) {

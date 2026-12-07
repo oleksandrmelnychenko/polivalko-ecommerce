@@ -1,3 +1,4 @@
+using System.Data;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -36,19 +37,29 @@ internal static class AcquiringStatements
             .Produces<RegisterPage<PayoutHistoryRow>>();
     }
 
-    private static async Task<IResult> History(Guid id, PoliValkoDbContext db, CancellationToken ct, int page = 1)
+    private static async Task<IResult> History(Guid id, PoliValkoDbContext db, CancellationToken ct, int page = 1, int? pageSize = null)
     {
         if (page is < 1 or > 1_000_000) return Results.BadRequest();
+        var size = pageSize ?? 50;
+        if (size is < 1 or > 200) return Results.BadRequest();
+        var offset = (page - 1) * size;
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         var rows = await db.Database.SqlQuery<PayoutHistoryRow>($"""
             SELECT s.id,s.reference,s.day,s.net,count(*)::int AS lines,
                 coalesce(-sum(t.amount) FILTER (WHERE t.kind='expense'),0) AS fees,
                 coalesce(string_agg(DISTINCT o.number,', ' ORDER BY o.number),'') AS orders
             FROM accounting.payout_statements s JOIN accounting.payout_lines l ON l.statement_id=s.id
             JOIN accounting.money_transactions t ON t.id=l.transaction_id LEFT JOIN ordering.orders o ON o.id=t.order_id
-            WHERE s.account_id={id} GROUP BY s.id ORDER BY s.day DESC,s.reference LIMIT 50 OFFSET {(page-1)*50}
+            WHERE s.account_id={id} GROUP BY s.id ORDER BY s.day DESC,s.reference,s.id DESC LIMIT {size} OFFSET {offset}
             """).ToListAsync(ct);
-        var count = await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM accounting.payout_statements WHERE account_id={id}").SingleAsync(ct);
-        return Results.Ok(new RegisterPage<PayoutHistoryRow>(rows,count));
+        var count = await db.Database.SqlQuery<int>($"""
+            SELECT count(DISTINCT s.id)::int AS "Value"
+            FROM accounting.payout_statements s
+            JOIN accounting.payout_lines l ON l.statement_id=s.id
+            JOIN accounting.money_transactions t ON t.id=l.transaction_id
+            WHERE s.account_id={id}
+            """).SingleAsync(ct);
+        return Results.Ok(new RegisterPage<PayoutHistoryRow>(rows, count));
     }
 
     private static List<Batch> Parse(string? csv)

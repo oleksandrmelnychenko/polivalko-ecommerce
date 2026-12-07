@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using PoliValko.Delivery.Contracts;
 using PoliValko.Delivery.Domain;
@@ -12,8 +13,42 @@ internal sealed class NovaPoshtaDbDirectory(PoliValkoDbContext db) : IDeliveryDi
 
     public const int MinQueryLength = 2;
 
-    public async ValueTask<IReadOnlyList<Settlement>> SearchSettlementsAsync(string? query, int limit, CancellationToken ct) =>
-        await SearchSettlements(db.Set<NpSettlement>().AsNoTracking(), query, limit).ToListAsync(ct);
+    private sealed record FuzzySettlementRow(string Ref, string Name, string Area);
+
+    public async ValueTask<IReadOnlyList<Settlement>> SearchSettlementsAsync(string? query, int limit, CancellationToken ct)
+    {
+        var results = await SearchSettlements(db.Set<NpSettlement>().AsNoTracking(), query, limit).ToListAsync(ct);
+        var (primary, variants) = NovaPoshtaSearchHelper.ExpandSettlementTerms(query);
+        var cappedLimit = Math.Max(limit, 0);
+
+        if (results.Count == 0 && cappedLimit > 0 && primary.Length >= 3)
+        {
+            var fuzzyTerm = variants.Length > 0 ? variants[0] : primary;
+            var fuzzyRows = await db.Database.SqlQuery<FuzzySettlementRow>($"""
+                SELECT s.ref, s.name, s.area
+                FROM delivery.np_settlements s
+                WHERE s.is_active = true
+                  AND s.active_warehouse_count > 0
+                  AND (
+                      word_similarity({primary}, s.search_name) >= 0.45
+                      OR word_similarity({fuzzyTerm}, s.search_name) >= 0.45
+                  )
+                ORDER BY
+                    GREATEST(word_similarity({primary}, s.search_name), word_similarity({fuzzyTerm}, s.search_name)) DESC,
+                    s.active_warehouse_count DESC,
+                    s.name ASC,
+                    s.ref ASC
+                LIMIT {cappedLimit}
+                """).ToListAsync(ct);
+
+            foreach (var row in fuzzyRows)
+            {
+                results.Add(new Settlement(row.Ref, row.Name, row.Area));
+            }
+        }
+
+        return results;
+    }
 
     public async ValueTask<Settlement?> FindSettlementAsync(string reference, CancellationToken ct) =>
         await db.Set<NpSettlement>()
@@ -41,7 +76,7 @@ internal sealed class NovaPoshtaDbDirectory(PoliValkoDbContext db) : IDeliveryDi
 
     internal static IQueryable<Settlement> SearchSettlements(IQueryable<NpSettlement> source, string? query, int limit)
     {
-        var term = NovaPoshtaText.Normalize(query);
+        var (term, variants) = NovaPoshtaSearchHelper.ExpandSettlementTerms(query);
         var active = source.Where(s => s.IsActive && s.ActiveWarehouseCount > 0);
 
         IQueryable<NpSettlement> found;
@@ -50,16 +85,44 @@ internal sealed class NovaPoshtaDbDirectory(PoliValkoDbContext db) : IDeliveryDi
             found = active
                 .OrderByDescending(s => s.ActiveWarehouseCount)
                 .ThenBy(s => s.Name)
+                .ThenBy(s => s.Ref)
                 .Take(Math.Clamp(limit, 0, PopularLimit));
         }
         else
         {
-            var pattern = NovaPoshtaText.EscapeLike(term) + "%";
+            var prefixPattern = NovaPoshtaText.EscapeLike(term) + "%";
+            var containsPattern = "%" + NovaPoshtaText.EscapeLike(term) + "%";
+
+            Expression<Func<NpSettlement, bool>> matchPred = s =>
+                EF.Functions.Like(s.SearchName, prefixPattern, SqlLike.Escape)
+                || EF.Functions.Like(s.SearchName, containsPattern, SqlLike.Escape)
+                || EF.Functions.ILike(s.Area, containsPattern, SqlLike.Escape);
+
+            foreach (var variant in variants)
+            {
+                var varPrefix = NovaPoshtaText.EscapeLike(variant) + "%";
+                var varContains = "%" + NovaPoshtaText.EscapeLike(variant) + "%";
+                matchPred = NovaPoshtaSearchHelper.OrElse(
+                    matchPred,
+                    s => EF.Functions.Like(s.SearchName, varPrefix, SqlLike.Escape)
+                        || EF.Functions.Like(s.SearchName, varContains, SqlLike.Escape)
+                        || EF.Functions.ILike(s.Area, varContains, SqlLike.Escape));
+            }
+
+            var hasVariants = variants.Length > 0;
             found = active
-                .Where(s => EF.Functions.Like(s.SearchName, pattern, "\\"))
-                .OrderBy(s => s.SearchName == term ? 0 : 1)
+                .Where(matchPred)
+                .OrderBy(s =>
+                    s.SearchName == term || (hasVariants && variants.Contains(s.SearchName))
+                        ? 0
+                        : EF.Functions.Like(s.SearchName, prefixPattern, SqlLike.Escape)
+                            ? 1
+                            : EF.Functions.Like(s.SearchName, containsPattern, SqlLike.Escape)
+                                ? 2
+                                : 3)
                 .ThenByDescending(s => s.ActiveWarehouseCount)
                 .ThenBy(s => s.Name)
+                .ThenBy(s => s.Ref)
                 .Take(Math.Max(limit, 0));
         }
 
@@ -68,17 +131,45 @@ internal sealed class NovaPoshtaDbDirectory(PoliValkoDbContext db) : IDeliveryDi
 
     internal static IQueryable<Warehouse> WarehousesIn(IQueryable<NpWarehouse> source, string settlementRef, string? query)
     {
-        var term = NovaPoshtaText.Normalize(query);
         var warehouses = source.Where(w => w.SettlementRef == settlementRef && w.IsActive);
-        if (term.Length > 0)
+        var tokens = NovaPoshtaSearchHelper.ExpandWarehouseTokens(query);
+
+        foreach (var (_, variants, exactNum) in tokens)
         {
-            warehouses = warehouses.Where(w => w.SearchText.Contains(term));
+            Expression<Func<NpWarehouse, bool>>? tokenPred = null;
+            foreach (var variant in variants)
+            {
+                var pattern = SqlLike.Contains(variant);
+                Expression<Func<NpWarehouse, bool>> pred = w => EF.Functions.Like(w.SearchText, pattern, SqlLike.Escape);
+                tokenPred = tokenPred is null ? pred : NovaPoshtaSearchHelper.OrElse(tokenPred, pred);
+            }
+
+            if (exactNum is { } num)
+            {
+                Expression<Func<NpWarehouse, bool>> numPred = w => w.Number == num;
+                tokenPred = tokenPred is null ? numPred : NovaPoshtaSearchHelper.OrElse(tokenPred, numPred);
+            }
+
+            if (tokenPred is not null)
+            {
+                warehouses = warehouses.Where(tokenPred);
+            }
         }
 
-        return warehouses
-            .OrderBy(w => w.Type == WarehouseType.Branch ? 0 : 1)
-            .ThenBy(w => w.Number)
-            .ThenBy(w => w.Name)
-            .Select(w => new Warehouse(w.Ref, w.SettlementRef, w.Number, w.Name, w.Address, w.Type));
+        var exactNumber = NovaPoshtaSearchHelper.ExtractWarehouseNumber(query);
+        IOrderedQueryable<NpWarehouse> ordered = exactNumber is { } wantedNumber
+            ? warehouses
+                .OrderBy(w => w.Number == wantedNumber ? 0 : 1)
+                .ThenBy(w => w.Type == WarehouseType.Branch ? 0 : 1)
+                .ThenBy(w => w.Number)
+                .ThenBy(w => w.Name)
+                .ThenBy(w => w.Ref)
+            : warehouses
+                .OrderBy(w => w.Type == WarehouseType.Branch ? 0 : 1)
+                .ThenBy(w => w.Number)
+                .ThenBy(w => w.Name)
+                .ThenBy(w => w.Ref);
+
+        return ordered.Select(w => new Warehouse(w.Ref, w.SettlementRef, w.Number, w.Name, w.Address, w.Type));
     }
 }

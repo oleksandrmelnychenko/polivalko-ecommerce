@@ -4,7 +4,7 @@ import { CatalogScreen } from "@/features/catalog/server";
 import { seoMetadata } from "@/features/seo";
 
 export async function generateMetadata({ searchParams }: PageProps<"/catalog">): Promise<Metadata> {
-  const { page, filtered } = listingIndexState(await searchParams);
+  const { page, filtered } = listingIndexState(await searchParams, "/catalog");
   const paged = page > 1 && !filtered;
   return seoMetadata({
     title: paged ? `Каталог товарів для саду — стор. ${page}` : "Каталог товарів для поливу, саду й городу",

@@ -1,6 +1,7 @@
 import { Alert, Button, Select, Stack, Text } from '@mantine/core'
 import { IconAlertCircle } from '@tabler/icons-react'
-import { useState, type FormEvent } from 'react'
+import { useMemo, useState, type FormEvent } from 'react'
+import { createSmartOptionsFilter, smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { AppModal, AppModalFooter } from '@/shared/ui/AppModal'
 import { PRODUCT_AVAILABILITY_MODE_OPTIONS } from '../api/catalogApi'
 
@@ -14,6 +15,7 @@ type ProductsBulkDialogProps = {
   action: BulkAction | null
   count: number
   categories: Option[]
+  categoryMeta?: ReadonlyMap<string, string | readonly string[]>
   brands: Option[]
   labels: Option[]
   busy: boolean
@@ -30,9 +32,13 @@ const COPY: Record<BulkAction, { title: string; field: string; placeholder: stri
   availabilityMode: { title: 'Режим наявності на сайті', field: 'Режим наявності', placeholder: 'Оберіть режим', submit: 'Застосувати режим', empty: 'Немає режимів.' },
 }
 
-export function ProductsBulkDialog({ action, count, categories, brands, labels, busy, error, onSubmit, onClose }: ProductsBulkDialogProps) {
+export function ProductsBulkDialog({ action, count, categories, categoryMeta, brands, labels, busy, error, onSubmit, onClose }: ProductsBulkDialogProps) {
   const [value, setValue] = useState<string | null>(null)
   const [seenAction, setSeenAction] = useState(action)
+  const categoryFilter = useMemo(
+    () => (categoryMeta ? createSmartOptionsFilter(categoryMeta) : smartOptionsFilter),
+    [categoryMeta],
+  )
 
   if (seenAction !== action) {
     setSeenAction(action)
@@ -74,6 +80,7 @@ export function ProductsBulkDialog({ action, count, categories, brands, labels, 
             data={data}
             value={value}
             searchable
+            filter={action === 'category' ? categoryFilter : smartOptionsFilter}
             nothingFoundMessage={data.length ? 'Нічого не знайдено' : copy.empty}
             comboboxProps={{ withinPortal: true }}
             onChange={setValue}

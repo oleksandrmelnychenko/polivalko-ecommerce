@@ -1,8 +1,9 @@
+import type { SortingState } from '@tanstack/react-table'
 import { useCallback, useMemo } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
 import { useApiQuery } from '@/shared/api/useApiQuery'
-import { getAudit, type AuditEntry } from '@/shared/audit/auditApi'
+import { getAudit, type AuditEntry, type AuditQuery } from '@/shared/audit/auditApi'
 import { getPermissionCatalog } from '@/shared/auth/permissionsApi'
 import { isPermissionKey, PERMISSION_LABELS } from '@/shared/auth/permissionKeys'
 import { DataTable } from '@/shared/ui/data-table/DataTable'
@@ -14,18 +15,33 @@ import { AUDIT_COLUMNS } from '../components/auditColumns'
 import { AuditEntryPane } from '../components/AuditEntryPane'
 import { AuditFilters } from '../components/AuditFilters'
 import { ListError } from '../components/ListError'
-import { toAuditQuery, useAuditState } from '../lib/auditFilters'
+import { toAuditQuery, useAuditState, type AuditSort } from '../lib/auditFilters'
 import '@/shared/ui/split/split.css'
 import './audit.css'
 
 const getRowId = (row: AuditEntry) => row.id
 const countFormat = new Intl.NumberFormat('uk-UA')
 
+function sortToSorting(sort: AuditSort): SortingState {
+  const idx = sort.lastIndexOf('_')
+  return [{ id: sort.slice(0, idx), desc: sort.slice(idx + 1) === 'desc' }]
+}
+
+function sortingToSort(sorting: SortingState): AuditSort {
+  const first = sorting[0]
+  if (!first) return 'at_desc'
+  const dir = first.desc ? 'desc' : 'asc'
+  if (first.id === 'action' || first.id === 'actor' || first.id === 'at') {
+    return `${first.id}_${dir}` as AuditSort
+  }
+  return 'at_desc'
+}
+
 export function AuditPage() {
   const { can } = usePermissions()
   const { state, update, reset } = useAuditState()
   const query = useMemo(() => toAuditQuery(state), [state])
-  const audit = useApiQuery(`audit:${JSON.stringify(query)}`, () => getAudit(query), { keepPrevious: true })
+  const audit = useApiQuery(`audit:${JSON.stringify(query)}`, () => getAudit(query as AuditQuery), { keepPrevious: true })
   const catalog = useApiQuery('permission-catalog', () => getPermissionCatalog())
   const [params, setParams] = useSearchParams()
   const pickedId = params.get('id')
@@ -38,9 +54,16 @@ export function AuditPage() {
   const page = audit.data
   const failed = audit.status === 'error' || audit.status === 'forbidden'
   const rows = useMemo(() => (failed ? [] : (page?.items ?? [])), [failed, page])
-  const filtered = Boolean(state.q || state.entityType)
+  const filtered = Boolean(state.q || state.entityType || state.from || state.to)
   const selected = rows.find((row) => row.id === pickedId) ?? rows[0] ?? null
   const selectedId = selected?.id ?? null
+  const sorting = useMemo(() => sortToSorting(state.sort), [state.sort])
+  const handleSortingChange = useCallback(
+    (next: SortingState) => {
+      update({ sort: sortingToSort(next) })
+    },
+    [update],
+  )
 
   const select = useCallback(
     (entry: AuditEntry) =>
@@ -106,6 +129,8 @@ export function AuditPage() {
               getRowId={getRowId}
               isLoading={audit.isLoading}
               isFetching={audit.isFetching}
+              sorting={sorting}
+              onSortingChange={handleSortingChange}
               minWidth={600}
               height="100%"
               onRowClick={select}

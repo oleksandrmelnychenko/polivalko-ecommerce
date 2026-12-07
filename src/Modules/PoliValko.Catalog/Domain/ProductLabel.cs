@@ -18,7 +18,7 @@ public sealed class ProductLabel
 
     public bool AppliesTo(decimal amount, decimal? oldAmount, DateTimeOffset createdAt, bool linked, DateTimeOffset now) => Kind switch
     {
-        LabelKind.Sale => oldAmount is { } old && old > amount,
+        LabelKind.Sale => amount > 0m && oldAmount is { } old && old > amount,
         LabelKind.New => NewDays is { } days && createdAt >= now.AddDays(-days),
         _ => linked,
     };

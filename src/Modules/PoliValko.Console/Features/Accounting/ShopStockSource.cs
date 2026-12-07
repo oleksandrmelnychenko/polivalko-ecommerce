@@ -1,3 +1,4 @@
+using System.Data;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using PoliValko.Catalog.Contracts;
@@ -17,9 +18,12 @@ public sealed record InitializeWarehouseRequest(Guid OrgId, Guid StoreId, DateOn
 
 internal static class ShopStockSource
 {
-    internal static async Task<IResult> Movements(Guid id, Guid org, Guid store, PoliValkoDbContext db, int page = 1, CancellationToken ct = default)
+    internal static async Task<IResult> Movements(Guid id, Guid org, Guid store, PoliValkoDbContext db, int page = 1, int? pageSize = null, CancellationToken ct = default)
     {
         if (page is < 1 or > 1000000) return Results.BadRequest();
+        var size = pageSize ?? 50;
+        if (size is < 1 or > 200) return Results.BadRequest();
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         var rows = db.Database.SqlQuery<WarehouseMovement>($"""
             SELECT o.id,o.day,'opening' AS kind,o.reference,o.quantity AS change,o.quantity AS balance,NULL::timestamptz AS recorded_at
             FROM accounting.stock_openings o WHERE o.org_id={org} AND o.store_id={store} AND o.product_id={id}
@@ -35,9 +39,16 @@ internal static class ShopStockSource
             WHERE r.org_id={org} AND r.store_id={store} AND r.product_id={id}
             """);
         // Newest first in posting order, so each balance follows from the row below it; the opening stays at the bottom.
-        return Results.Ok(new RegisterPage<WarehouseMovement>(await rows.OrderBy(r => r.RecordedAt == null)
-            .ThenByDescending(r => r.RecordedAt).ThenBy(r => r.Id)
-            .Skip((page - 1) * 50).Take(50).ToListAsync(ct), await rows.CountAsync(ct)));
+        var total = await rows.CountAsync(ct);
+        var items = await rows.OrderBy(r => r.RecordedAt == null)
+            .ThenByDescending(r => r.RecordedAt)
+            .ThenBy(r => r.Kind == "storno" ? 0 : 1)
+            .ThenByDescending(r => r.Id)
+            .ThenBy(r => r.Kind)
+            .ThenBy(r => r.Change)
+            .ThenBy(r => r.Balance)
+            .Skip((page - 1) * size).Take(size).ToListAsync(ct);
+        return Results.Ok(new RegisterPage<WarehouseMovement>(items, total));
     }
 
     internal static async Task<IResult> Connect(Guid id, ConnectWarehouse request, ICatalogWarehouseSource sources, CancellationToken ct)

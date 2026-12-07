@@ -19,7 +19,7 @@ internal static class ExportOrders
         CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
-        var filter = ConsoleOrderFilter.Parse(query.Q, query.Status, query.PaymentStatus, query.Delivery, query.From, query.To, query.Sort, errors);
+        var filter = ConsoleOrderFilter.Parse(query.Q, query.Status, query.PaymentStatus, query.Delivery, query.From, query.To, query.Sort, errors, query.PaymentMethod);
         if (errors.Count > 0)
         {
             return TypedResults.ValidationProblem(errors);

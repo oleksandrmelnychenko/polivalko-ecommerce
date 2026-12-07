@@ -1,5 +1,6 @@
 import { useMemo, useState, type CSSProperties } from 'react'
 import { Checkbox, Table } from '@mantine/core'
+import { compareSortableValues } from '@polivalko/shared/lib/searchEngine'
 import { useTable, type ColumnDef, type OnChangeFn, type RowData, type SortingState } from '@tanstack/react-table'
 import { DataTableBody } from './DataTableBody'
 import { DataTableHeaderCell } from './DataTableHeaderCell'
@@ -55,9 +56,9 @@ export function DataTable<TData extends RowData>({
   const pageRowIds = useMemo(() => data.map((row, index) => getRowId(row, index)), [data, getRowId])
 
   const tableColumns = useMemo<ColumnDef<DataTableFeatures, TData, unknown>[]>(() => {
-    const regular = columns.map((column) => toColumnDef(column, labels))
+    const regular = columns.map((column) => toColumnDef(column, labels, manualSorting))
     return selection ? [createSelectColumn<TData>(selection, pageRowIds, labels), ...regular] : regular
-  }, [columns, labels, pageRowIds, selection])
+  }, [columns, labels, manualSorting, pageRowIds, selection])
 
   const handleSortingChange: OnChangeFn<SortingState> = (updater) => {
     const next = typeof updater === 'function' ? updater(sorting) : updater
@@ -150,7 +151,11 @@ export function DataTable<TData extends RowData>({
   )
 }
 
-function toColumnDef<TData extends RowData>(column: DataTableColumn<TData>, labels: DataTableLabels): ColumnDef<DataTableFeatures, TData, unknown> {
+function toColumnDef<TData extends RowData>(
+  column: DataTableColumn<TData>,
+  labels: DataTableLabels,
+  manualSorting: boolean,
+): ColumnDef<DataTableFeatures, TData, unknown> {
   const meta: DataTableColumnMeta = {
     align: column.align ?? 'left',
     className: column.className,
@@ -162,8 +167,10 @@ function toColumnDef<TData extends RowData>(column: DataTableColumn<TData>, labe
     header: () => column.header,
     accessorFn: column.accessor ?? (() => null),
     cell: (context) => (column.cell ? column.cell(context.row.original) : formatCellValue(context.getValue(), labels)),
-    enableSorting: column.enableSorting ?? Boolean(column.accessor),
+    enableSorting: column.enableSorting ?? (!manualSorting && Boolean(column.accessor)),
     sortDescFirst: column.sortDescFirst,
+    sortUndefined: 'last',
+    sortFn: (rowA, rowB, columnId) => compareSortableValues(rowA.getValue(columnId), rowB.getValue(columnId)),
     maxSize: column.maxWidth,
     minSize: column.minWidth,
     size: column.width,

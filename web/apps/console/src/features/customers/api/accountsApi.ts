@@ -9,14 +9,19 @@ export type AccountRow = S['ConsoleAccountDto']
 export type AccountDetails = S['ConsoleAccountDetailsDto']
 export type AccountAddress = S['CustomerAddressDto']
 export type AccountOrder = S['ConsoleAccountOrderDto']
-export type AccountsQuery = NonNullable<paths['/api/v1/console/accounts']['get']['parameters']['query']>
-
-export function getAccounts(query: AccountsQuery) {
-  return api.GET('/api/v1/console/accounts', { params: { query } })
+export type AccountsQuery = NonNullable<paths['/api/v1/console/accounts']['get']['parameters']['query']> & {
+  sort?: string
 }
 
-export function getAccount(id: string) {
-  return api.GET('/api/v1/console/accounts/{id}', { params: { path: { id } } })
+export function getAccounts(query: AccountsQuery, signal?: AbortSignal) {
+  return api.GET('/api/v1/console/accounts', {
+    params: { query: query as NonNullable<paths['/api/v1/console/accounts']['get']['parameters']['query']> },
+    signal,
+  })
+}
+
+export function getAccount(id: string, signal?: AbortSignal) {
+  return api.GET('/api/v1/console/accounts/{id}', { params: { path: { id } }, signal })
 }
 
 export function lockAccount(headers: CsrfHeaders, id: string, locked: boolean) {

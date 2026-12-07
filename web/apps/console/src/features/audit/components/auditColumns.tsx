@@ -8,6 +8,8 @@ export const AUDIT_COLUMNS: DataTableColumn<AuditEntry>[] = [
   {
     id: 'action',
     header: 'Подія',
+    accessor: (row) => actionText(row.action),
+    enableSorting: true,
     fill: true,
     width: 340,
     minWidth: 240,
@@ -29,12 +31,17 @@ export const AUDIT_COLUMNS: DataTableColumn<AuditEntry>[] = [
   {
     id: 'actor',
     header: 'Хто',
+    accessor: (row) => row.actor,
+    enableSorting: true,
     width: 180,
     cell: (row) => <span className="app-split-item-meta audit-ellipsis">{row.actor}</span>,
   },
   {
     id: 'at',
     header: 'Коли',
+    accessor: (row) => row.at,
+    enableSorting: true,
+    sortDescFirst: true,
     width: 160,
     cell: (row) => <span className="app-split-item-meta">{shortWhen(row.at)}</span>,
   },

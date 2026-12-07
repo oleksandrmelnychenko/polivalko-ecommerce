@@ -19,6 +19,8 @@ import {
   IconWorld,
 } from '@tabler/icons-react'
 import { useMemo, useState } from 'react'
+import { ukCompare } from '@polivalko/shared/lib/searchEngine'
+import { createSmartOptionsFilter, smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import type {
   CatalogBrandDto,
@@ -28,7 +30,12 @@ import type {
   UpsertPriceBenchmarkWorkspaceRequest,
 } from '../api/types'
 import { DEFAULT_FORMULA } from '../lib/formulaEngine'
-import { DEFAULT_TABLE_CONFIG, buildCategoryOptions, reconcileColumnLayout } from '../lib/tableLayout'
+import {
+  DEFAULT_TABLE_CONFIG,
+  buildCategoryFilterMeta,
+  buildCategoryOptions,
+  reconcileColumnLayout,
+} from '../lib/tableLayout'
 
 export type WorkspaceEditorModalProps = {
   opened: boolean
@@ -78,10 +85,14 @@ export function WorkspaceEditorModal({
   const [confirmDelete, setConfirmDelete] = useState(false)
 
   const categoryOptions = useMemo(() => buildCategoryOptions(categories), [categories])
+  const categoryFilter = useMemo(
+    () => createSmartOptionsFilter(buildCategoryFilterMeta(categoryOptions)),
+    [categoryOptions],
+  )
   const brandOptions = useMemo(
     () =>
       [...brands]
-        .sort((a, b) => a.name.localeCompare(b.name, 'uk'))
+        .sort((a, b) => ukCompare(a.name, b.name))
         .map((b) => ({ value: b.id, label: b.name })),
     [brands],
   )
@@ -289,6 +300,7 @@ export function WorkspaceEditorModal({
             placeholder="Усі категорії"
             searchable
             clearable
+            filter={categoryFilter}
             data={categoryOptions.map((c) => ({ value: c.value, label: c.label }))}
             value={categoryId}
             onChange={setCategoryId}
@@ -298,6 +310,7 @@ export function WorkspaceEditorModal({
             placeholder="Усі бренди"
             searchable
             clearable
+            filter={smartOptionsFilter}
             data={brandOptions}
             value={brandIds}
             onChange={setBrandIds}

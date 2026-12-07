@@ -10,6 +10,7 @@ using PoliValko.Infrastructure.Audit;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Security;
 using PoliValko.Infrastructure.Security.Permissions;
+using PoliValko.SharedKernel;
 
 namespace PoliValko.Console.Features.Accounting;
 
@@ -187,19 +188,6 @@ internal static class ExpenseConstructor
             .Produces<string>();
     }
 
-    private static DateOnly TodayKyiv()
-    {
-        try
-        {
-            var tz = TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv");
-            return DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, tz));
-        }
-        catch (TimeZoneNotFoundException)
-        {
-            return DateOnly.FromDateTime(DateTime.UtcNow);
-        }
-    }
-
     private static string Money(decimal value) => value.ToString("0.00", CultureInfo.InvariantCulture);
 
     private static IQueryable<ExpenseCategoryRow> CategoryRows(PoliValkoDbContext db) =>
@@ -230,6 +218,7 @@ internal static class ExpenseConstructor
             .OrderBy(c => c.IsOwnerDraw)
             .ThenBy(c => c.SortOrder)
             .ThenBy(c => c.Title)
+            .ThenBy(c => c.Id)
             .ToListAsync(ct);
         return Results.Ok(items);
     }
@@ -727,6 +716,7 @@ internal static class ExpenseConstructor
 
     private static async Task<IResult> GetReport(
         PoliValkoDbContext db,
+        TimeProvider time,
         DateOnly? from = null,
         DateOnly? to = null,
         Guid? org = null,
@@ -734,12 +724,15 @@ internal static class ExpenseConstructor
         string? source = null,
         CancellationToken ct = default)
     {
-        var today = TodayKyiv();
+        var today = KyivTime.Today(time);
         var start = from ?? new DateOnly(today.Year, today.Month, 1);
         var end = to ?? new DateOnly(today.Year, today.Month, DateTime.DaysInMonth(today.Year, today.Month));
         if (end < start) return Results.BadRequest(new { title = "Дата завершення не може бути меншою за дату початку." });
-        if (source is not (null or "" or "account" or "direct_cash"))
+        var normalizedSource = string.IsNullOrWhiteSpace(source) ? null : source.Trim().ToLowerInvariant();
+        if (normalizedSource is not (null or "account" or "direct_cash" or "stock_writeoff"))
             return Results.BadRequest(new { title = "Некоректний фільтр джерела витрат." });
+        if (accountId is not null && normalizedSource is "direct_cash" or "stock_writeoff")
+            return Results.BadRequest(new { title = "Не можна одночасно вказати рахунок і позарахункове джерело витрат." });
 
         string? singleMonth = start.Day == 1 &&
                               start.Year == end.Year &&
@@ -752,10 +745,12 @@ internal static class ExpenseConstructor
             .OrderBy(c => c.IsOwnerDraw)
             .ThenBy(c => c.SortOrder)
             .ThenBy(c => c.Title)
+            .ThenBy(c => c.Id)
             .ToListAsync(ct);
 
-        var includeAccounts = source != "direct_cash";
-        var includeDirect = source != "account" && accountId is null;
+        var includeAccounts = normalizedSource is null or "account";
+        var includeDirectCash = normalizedSource is null or "direct_cash" && accountId is null;
+        var includeWriteOffs = normalizedSource is null or "stock_writeoff" && accountId is null;
 
         var txs = new List<ExpenseRawTx>();
         if (includeAccounts)
@@ -778,7 +773,7 @@ internal static class ExpenseConstructor
             txs.AddRange(accountTxs);
         }
 
-        if (includeDirect)
+        if (includeDirectCash)
         {
             var directTxs = await db.Database.SqlQuery<ExpenseRawTx>($"""
                 SELECT d.id, d.day, 'direct_cash'::text AS source, NULL::uuid AS account_id,
@@ -794,7 +789,10 @@ internal static class ExpenseConstructor
                 ORDER BY d.day DESC, d.created_at DESC, d.id DESC
                 """).ToListAsync(ct);
             txs.AddRange(directTxs);
+        }
 
+        if (includeWriteOffs)
+        {
             var writeOffTxs = await db.Database.SqlQuery<ExpenseRawTx>($"""
                 SELECT d.id, d.day, 'stock_writeoff'::text AS source, NULL::uuid AS account_id,
                     'Товар зі складу (собівартість)'::text AS account_title,
@@ -827,7 +825,10 @@ internal static class ExpenseConstructor
             txs.AddRange(writeOffTxs);
         }
 
-        txs.Sort((a, b) => b.Day.CompareTo(a.Day));
+        txs = txs
+            .OrderByDescending(t => t.Day)
+            .ThenByDescending(t => t.Id)
+            .ToList();
 
         var salesRevenue = await db.Database.SqlQuery<decimal>($"""
             SELECT coalesce(sum(CASE WHEN d.kind = 'customerReturn' THEN -d.total ELSE d.total END), 0) AS "Value"

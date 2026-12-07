@@ -24,8 +24,26 @@ public sealed class CatalogFacetsTests(ApiFactory api)
         filtered!.TotalItems.ShouldBe(2);
         filtered.Facets.Brands.ShouldBe([new BrandFacet("Florovit", 2), new BrandFacet("Agrecol", 1)]);
         filtered.Facets.PriceMin.ShouldBe(new MoneyDto("100.00", "UAH"));
-        filtered.Facets.PriceMax.ShouldBe(new MoneyDto("300.00", "UAH"));
+        filtered.Facets.PriceMax.ShouldBe(new MoneyDto("200.00", "UAH"));
         filtered.Facets.InStockCount.ShouldBe(2);
+        filtered.Facets.OnSaleCount.ShouldBe(1);
+        filtered.Facets.Categories.ShouldNotBeNull();
+        filtered.Facets.Categories!.ShouldContain(c => c.Slug == "vse-dlia-roslyn" && c.Count == 2);
+
+        // Repeated brand query params & case-insensitive brand matching
+        var multiBrand = await _client.GetFromJsonAsync<ProductSearchResponse>($"/api/v1/products?q={token}&brand=florovit&brand=AGRECOL", TestJson.Options, Ct);
+        multiBrand!.TotalItems.ShouldBe(3);
+
+        // Reversed priceMin > priceMax swaps gracefully; negative price returns 400; blank f= : returns 400
+        var swapped = await _client.GetFromJsonAsync<ProductSearchResponse>($"/api/v1/products?q={token}&priceMin=250&priceMax=150", TestJson.Options, Ct);
+        swapped!.TotalItems.ShouldBe(1);
+        (await _client.GetAsync($"/api/v1/products?q={token}&priceMin=-10", Ct)).StatusCode.ShouldBe(System.Net.HttpStatusCode.BadRequest);
+        (await _client.GetAsync($"/api/v1/products?q={token}&f=%20:%20", Ct)).StatusCode.ShouldBe(System.Net.HttpStatusCode.BadRequest);
+
+        // Search with category selected keeps disjunctive category facets available
+        var searchWithCat = await _client.GetFromJsonAsync<ProductSearchResponse>($"/api/v1/products?q={token}&category=vse-dlia-roslyn", TestJson.Options, Ct);
+        searchWithCat!.Facets.Categories.ShouldNotBeNull();
+        searchWithCat.Facets.Categories!.ShouldContain(c => c.Slug == "vse-dlia-roslyn" && c.Count == 3);
 
         var first = await _client.GetFromJsonAsync<ProductSearchResponse>($"/api/v1/products?q={token}&brand=Florovit&pageSize=1&includeFacets=false", TestJson.Options, Ct);
         first!.Items.ShouldHaveSingleItem().Id.ShouldBe(filtered.Items[0].Id);

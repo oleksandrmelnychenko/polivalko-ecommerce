@@ -1,0 +1,1231 @@
+export type TextRange = {
+  start: number;
+  end: number;
+};
+
+export type SearchField<T> = {
+  name: string;
+  weight?: number;
+  isCode?: boolean;
+  value: (item: T) => string | readonly (string | null | undefined)[] | null | undefined;
+};
+
+export type SearchOptions<T> = {
+  fields: readonly SearchField<T>[];
+  requireAllTokens?: boolean;
+  allowPartialFallback?: boolean;
+  tieBreaker?: (a: T, b: T) => number;
+  limit?: number;
+};
+
+export type SearchMatch<T> = {
+  item: T;
+  score: number;
+  matchedFields: string[];
+  exact: boolean;
+  approximate: boolean;
+};
+
+export type CategoryTreeNodeLike = {
+  id: string;
+  parentId?: string | null;
+  name: string;
+  slug?: string | null;
+  code?: string | null;
+  description?: string | null;
+  seoTitle?: string | null;
+  seoDescription?: string | null;
+  extra?: readonly (string | null | undefined)[] | null;
+};
+
+export type CategoryTreeMatch<T extends CategoryTreeNodeLike> = {
+  item: T;
+  score: number;
+  breadcrumb: string;
+  ancestorNames: string[];
+  ancestorIds: string[];
+  depth: number;
+};
+
+export type CategoryTreeSearchResult<T extends CategoryTreeNodeLike> = {
+  matches: CategoryTreeMatch<T>[];
+  directMatchIds: Set<string>;
+  visibleIds: Set<string>;
+  breadcrumbById: Map<string, string>;
+};
+
+export const ukCollator = new Intl.Collator("uk", {
+  numeric: true,
+  sensitivity: "base",
+});
+
+export function ukCompare(a: string | null | undefined, b: string | null | undefined): number {
+  const sa = (a ?? "").trim();
+  const sb = (b ?? "").trim();
+  if (!sa && !sb) return 0;
+  if (!sa) return 1;
+  if (!sb) return -1;
+  return ukCollator.compare(sa, sb);
+}
+
+export function compareSortableValues(
+  a: unknown,
+  b: unknown,
+): number {
+  const aEmpty = a === null || a === undefined || a === "" || (typeof a === "number" && Number.isNaN(a));
+  const bEmpty = b === null || b === undefined || b === "" || (typeof b === "number" && Number.isNaN(b));
+  if (aEmpty && bEmpty) return 0;
+  if (aEmpty) return 1;
+  if (bEmpty) return -1;
+
+  if (typeof a === "number" && typeof b === "number") {
+    return a - b;
+  }
+  if (typeof a === "boolean" && typeof b === "boolean") {
+    return Number(a) - Number(b);
+  }
+  if (a instanceof Date && b instanceof Date) {
+    return a.getTime() - b.getTime();
+  }
+  return ukCollator.compare(String(a), String(b));
+}
+
+const CYRILLIC_FOLD: Record<string, string> = {
+  "є": "е",
+  "ё": "е",
+  "э": "е",
+  "і": "и",
+  "ї": "и",
+  "ы": "и",
+  "ґ": "г",
+  "ў": "у",
+  "ъ": "",
+};
+
+const LATIN_EXTRA_FOLD: Record<string, string> = {
+  "ß": "ss",
+  "ł": "l",
+  "ø": "o",
+  "æ": "ae",
+  "œ": "oe",
+  "đ": "d",
+};
+
+const HOMOGLYPH_TO_LATIN: Record<string, string> = {
+  "а": "a",
+  "в": "b",
+  "с": "c",
+  "е": "e",
+  "є": "e",
+  "ё": "e",
+  "э": "e",
+  "н": "h",
+  "і": "i",
+  "ї": "i",
+  "к": "k",
+  "м": "m",
+  "о": "o",
+  "р": "p",
+  "т": "t",
+  "х": "x",
+  "у": "y",
+};
+
+const QWERTY_TO_UK: Record<string, string> = {
+  q: "й", w: "ц", e: "у", r: "к", t: "е", y: "н", u: "г", i: "ш", o: "щ", p: "з",
+  "[": "х", "]": "ї", a: "ф", s: "і", d: "в", f: "а", g: "п", h: "р", j: "о", k: "л",
+  l: "д", ";": "ж", "'": "є", z: "я", x: "ч", c: "с", v: "м", b: "и", n: "т", m: "ь",
+  ",": "б", ".": "ю", "`": "'",
+};
+
+const QWERTY_TO_RU: Record<string, string> = {
+  ...QWERTY_TO_UK,
+  s: "ы",
+  "]": "ъ",
+  "'": "э",
+  "`": "ё",
+};
+
+const CYR_TO_QWERTY: Record<string, string> = {};
+for (const [k, v] of Object.entries(QWERTY_TO_UK)) {
+  CYR_TO_QWERTY[v] = k;
+}
+CYR_TO_QWERTY["ы"] = "s";
+CYR_TO_QWERTY["ъ"] = "]";
+CYR_TO_QWERTY["э"] = "'";
+CYR_TO_QWERTY["ё"] = "`";
+CYR_TO_QWERTY["ґ"] = "u";
+
+const CYR_TO_LAT_PRIMARY: Record<string, string> = {
+  "а": "a", "б": "b", "в": "v", "г": "g", "ґ": "g", "д": "d", "е": "e", "є": "ye", "ё": "e",
+  "ж": "zh", "з": "z", "и": "i", "і": "i", "ї": "yi", "й": "y", "к": "k", "л": "l", "м": "m",
+  "н": "n", "о": "o", "п": "p", "р": "r", "с": "s", "т": "t", "у": "u", "ф": "f", "х": "h",
+  "ц": "ts", "ч": "ch", "ш": "sh", "щ": "shch", "ь": "", "ъ": "", "ю": "yu", "я": "ya",
+  "ы": "y", "э": "e",
+};
+
+const CYR_TO_LAT_ALT: Record<string, string> = {
+  ...CYR_TO_LAT_PRIMARY,
+  "г": "h",
+  "и": "y",
+  "х": "kh",
+  "ц": "c",
+  "к": "c",
+  "в": "w",
+  "є": "e",
+  "ї": "i",
+};
+
+const LAT_TO_CYR_DIGRAPHS: readonly [string, string][] = [
+  ["shch", "щ"],
+  ["sch", "щ"],
+  ["zh", "ж"],
+  ["kh", "х"],
+  ["ts", "ц"],
+  ["tz", "ц"],
+  ["ch", "ч"],
+  ["sh", "ш"],
+  ["yu", "ю"],
+  ["iu", "ю"],
+  ["ya", "я"],
+  ["ia", "я"],
+  ["ye", "е"],
+  ["ie", "е"],
+  ["yi", "и"],
+  ["ph", "ф"],
+  ["ck", "к"],
+  ["qu", "кв"],
+  ["oo", "у"],
+  ["ee", "и"],
+  ["th", "т"],
+];
+
+const LAT_TO_CYR_SINGLE: Record<string, string> = {
+  a: "а", b: "б", c: "к", d: "д", e: "е", f: "ф", g: "г", h: "г", i: "и", j: "дж",
+  k: "к", l: "л", m: "м", n: "н", o: "о", p: "п", q: "к", r: "р", s: "с", t: "т",
+  u: "у", v: "в", w: "в", x: "кс", y: "и", z: "з",
+};
+
+const LAT_TO_CYR_ALT: Record<string, string> = {
+  ...LAT_TO_CYR_SINGLE,
+  c: "с",
+  h: "х",
+  j: "й",
+  y: "й",
+};
+
+const UNIT_CANONICAL: Record<string, string> = {
+  "мм": "mm",
+  "mm": "mm",
+  "см": "cm",
+  "cm": "cm",
+  "м": "m",
+  "m": "m",
+  "кг": "kg",
+  "kg": "kg",
+  "г": "g",
+  "гр": "g",
+  "g": "g",
+  "л": "l",
+  "l": "l",
+  "мл": "ml",
+  "ml": "ml",
+  "шт": "pcs",
+  "pcs": "pcs",
+  "бар": "bar",
+  "bar": "bar",
+  "атм": "bar",
+  "вт": "w",
+  "w": "w",
+  "квт": "kw",
+  "kw": "kw",
+  "в": "v",
+  "v": "v",
+};
+
+const PHONETIC_BRAND_ALIASES: Record<string, readonly string[]> = {
+  "гардена": ["gardena"],
+  "гарден": ["gardena"],
+  "хантер": ["hunter"],
+  "гантер": ["hunter"],
+  "реинберд": ["rainbird", "rain"],
+  "реин": ["rain"],
+  "фискарс": ["fiskars"],
+  "целфаст": ["cellfast"],
+  "целлфаст": ["cellfast"],
+  "селфаст": ["cellfast"],
+  "клабер": ["claber"],
+  "клебер": ["claber"],
+  "керхер": ["karcher"],
+  "кархер": ["karcher"],
+  "грюнтек": ["gruntek"],
+  "грунтек": ["gruntek"],
+  "брадас": ["bradas"],
+  "штил": ["stihl"],
+  "хускварна": ["husqvarna"],
+  "педроло": ["pedrollo"],
+  "педролло": ["pedrollo"],
+  "спрут": ["sprut"],
+  "акватика": ["aquatica"],
+  "иритек": ["irritec"],
+  "ирритек": ["irritec"],
+  "униделта": ["unidelta"],
+  "престо": ["presto"],
+  "бош": ["bosch"],
+  "макита": ["makita"],
+  "девалт": ["dewalt"],
+  "осмокот": ["osmocote"],
+  "плантафол": ["plantafol"],
+  "мастер": ["master"],
+  "яра": ["yara"],
+  "баиер": ["bayer"],
+  "сингента": ["syngenta"],
+  "удобрение": ["добрив"],
+  "удобрения": ["добрив"],
+  "семена": ["насин"],
+  "опрыскивател": ["обприскувач"],
+  "оприскивател": ["обприскувач"],
+  "капелн": ["крапелн"],
+  "дождевател": ["дощувач"],
+  "газон": ["газон", "hazon"],
+  "фитинг": ["фитинг", "fiting"],
+};
+
+const FRACTION_MAP: Record<string, string> = {
+  "½": "1/2",
+  "¼": "1/4",
+  "¾": "3/4",
+  "⅓": "1/3",
+  "⅔": "2/3",
+  "⅛": "1/8",
+  "⅜": "3/8",
+  "⅝": "5/8",
+  "⅞": "7/8",
+};
+
+const CYRILLIC_RE = /[\u0400-\u04ff]/;
+const LATIN_RE = /[a-z]/;
+
+function foldChar(ch: string): string {
+  if (ch in CYRILLIC_FOLD) return CYRILLIC_FOLD[ch];
+  if (ch in LATIN_EXTRA_FOLD) return LATIN_EXTRA_FOLD[ch];
+  if (ch in FRACTION_MAP) return FRACTION_MAP[ch];
+  if (!CYRILLIC_RE.test(ch)) {
+    const stripped = ch.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    if (stripped) return stripped;
+  }
+  return ch;
+}
+
+export function normalizeSearchText(input: string | null | undefined): string {
+  if (!input) return "";
+  // Separate numero/hash signs before NFKC (since NFKC turns "№" into "No")
+  let s = input
+    .replace(/№\s*/g, " № ")
+    .replace(/#\s*(\d)/g, " # $1")
+    .normalize("NFKC")
+    .toLocaleLowerCase("uk");
+
+  // Remove intra-word apostrophes so м'яч == мяч, кам'янець == камянець
+  s = s.replace(/([a-z\u0400-\u04ff])['’`ʼʹˈ]([a-z\u0400-\u04ff])/gi, "$1$2");
+
+  // Standardize quotes, dashes, fraction slashes, dimensions, decimals
+  s = s
+    .replace(/[″“”„«»]/g, '"')
+    .replace(/[–—−]/g, "-")
+    .replace(/[\u2044\u2215]/g, "/")
+    .replace(/(\d),(\d)/g, "$1.$2")
+    .replace(/(\d)\s*[×*хx]\s*(\d)/gi, "$1x$2")
+    .replace(/[ø⌀]\s*(\d)/gi, "$1");
+
+  let out = "";
+  for (let i = 0; i < s.length; i++) {
+    out += foldChar(s[i]);
+  }
+  return out.replace(/\s+/g, " ").trim();
+}
+
+export function foldHomoglyphs(input: string): string {
+  let out = "";
+  const lower = input.toLowerCase();
+  for (let i = 0; i < lower.length; i++) {
+    const ch = lower[i];
+    out += HOMOGLYPH_TO_LATIN[ch] ?? ch;
+  }
+  return out;
+}
+
+export function compactCode(input: string | null | undefined): string {
+  if (!input) return "";
+  const norm = normalizeSearchText(input);
+  return foldHomoglyphs(norm).replace(/[^a-z0-9\u0400-\u04ff]/g, "");
+}
+
+export function normalizeUnits(normalizedText: string): string[] {
+  const extras: string[] = [];
+  const regex = /(\d+(?:\.\d+)?)\s*(мм|mm|см|cm|кг|kg|мл|ml|гр|шт|pcs|бар|bar|атм|квт|kw|вт|м|m|г|g|л|l|в|v|w)(?![a-z\u0400-\u04ff])/gi;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(normalizedText)) !== null) {
+    const num = match[1];
+    const unitKey = match[2].toLowerCase();
+    const canon = UNIT_CANONICAL[unitKey];
+    if (canon) {
+      extras.push(`${num}${canon}`);
+      // Cross-unit equivalence: 500ml <-> 0.5l, 1000g <-> 1kg
+      const val = Number(num);
+      if (Number.isFinite(val) && val > 0) {
+        if (canon === "ml" && val >= 100) extras.push(`${Number((val / 1000).toFixed(3))}l`);
+        else if (canon === "l" && val < 10) extras.push(`${Math.round(val * 1000)}ml`);
+        else if (canon === "g" && val >= 100) extras.push(`${Number((val / 1000).toFixed(3))}kg`);
+        else if (canon === "kg" && val < 10) extras.push(`${Math.round(val * 1000)}g`);
+      }
+    }
+  }
+  // Fractions with optional inches: 1/2" <-> 1/2
+  const fracRegex = /(\d+\/\d+)"?/g;
+  while ((match = fracRegex.exec(normalizedText)) !== null) {
+    extras.push(match[1]);
+    extras.push(`${match[1]}"`);
+  }
+  return extras;
+}
+
+export function tokenizeSearch(normalizedText: string): string[] {
+  if (!normalizedText) return [];
+  const raw = normalizedText.match(/[a-z0-9\u0400-\u04ff]+(?:[./][a-z0-9\u0400-\u04ff]+)*"?/gi) ?? [];
+  const seen = new Set<string>();
+  const tokens: string[] = [];
+
+  const push = (t: string) => {
+    if (t && !seen.has(t)) {
+      seen.add(t);
+      tokens.push(t);
+    }
+  };
+
+  for (const tok of raw) {
+    const clean = tok.replace(/^"+|"+$/g, "");
+    if (tok.endsWith('"') && /^\d+\/\d+"$/.test(tok)) {
+      push(tok);
+      push(clean);
+    } else {
+      push(clean);
+    }
+    // Split glued number+unit like "25мм" -> "25", "мм", "25mm"
+    const glued = clean.match(/^(\d+(?:\.\d+)?)([a-z\u0400-\u04ff]+)$/i);
+    if (glued) {
+      const unitKey = glued[2].toLowerCase();
+      const canon = UNIT_CANONICAL[unitKey];
+      if (canon) {
+        push(`${glued[1]}${canon}`);
+        push(glued[1]);
+        push(canon);
+      }
+    }
+    // Split dimension like "20x25" -> "20", "25"
+    if (/^\d+x\d+$/i.test(clean)) {
+      const parts = clean.toLowerCase().split("x");
+      for (const p of parts) push(p);
+    }
+  }
+
+  for (const unitTok of normalizeUnits(normalizedText)) {
+    push(unitTok);
+  }
+  return tokens;
+}
+
+export function cyrillicToLatin(text: string): string[] {
+  const norm = text.toLocaleLowerCase("uk");
+  if (!CYRILLIC_RE.test(norm)) return [];
+  let p = "";
+  let a = "";
+  for (let i = 0; i < norm.length; i++) {
+    const ch = norm[i];
+    p += CYR_TO_LAT_PRIMARY[ch] ?? ch;
+    a += CYR_TO_LAT_ALT[ch] ?? ch;
+  }
+  return p === a ? [p] : [p, a];
+}
+
+export function latinToCyrillic(text: string): string[] {
+  const norm = text.toLowerCase();
+  if (!LATIN_RE.test(norm)) return [];
+
+  const convert = (singleMap: Record<string, string>) => {
+    let out = "";
+    let i = 0;
+    while (i < norm.length) {
+      let matched = false;
+      for (const [lat, cyr] of LAT_TO_CYR_DIGRAPHS) {
+        if (norm.startsWith(lat, i)) {
+          out += cyr;
+          i += lat.length;
+          matched = true;
+          break;
+        }
+      }
+      if (!matched) {
+        const ch = norm[i];
+        out += singleMap[ch] ?? ch;
+        i++;
+      }
+    }
+    return normalizeSearchText(out);
+  };
+
+  const primary = convert(LAT_TO_CYR_SINGLE);
+  const alt = convert(LAT_TO_CYR_ALT);
+  return primary === alt ? [primary] : [primary, alt];
+}
+
+export function flipKeyboardLayout(text: string): string[] {
+  if (!text) return [];
+  const lower = text.toLocaleLowerCase("uk");
+  const results = new Set<string>();
+
+  if (LATIN_RE.test(lower) || /[\[\];',.`]/.test(lower)) {
+    let uk = "";
+    let ru = "";
+    for (let i = 0; i < lower.length; i++) {
+      const ch = lower[i];
+      uk += QWERTY_TO_UK[ch] ?? ch;
+      ru += QWERTY_TO_RU[ch] ?? ch;
+    }
+    const normUk = normalizeSearchText(uk);
+    const normRu = normalizeSearchText(ru);
+    if (normUk && normUk !== normalizeSearchText(lower)) results.add(normUk);
+    if (normRu && normRu !== normalizeSearchText(lower)) results.add(normRu);
+  }
+
+  if (CYRILLIC_RE.test(lower)) {
+    let lat = "";
+    for (let i = 0; i < lower.length; i++) {
+      const ch = lower[i];
+      lat += CYR_TO_QWERTY[ch] ?? ch;
+    }
+    const normLat = normalizeSearchText(lat);
+    if (normLat && normLat !== normalizeSearchText(lower)) results.add(normLat);
+  }
+
+  return Array.from(results);
+}
+
+export function damerauLevenshtein(a: string, b: string, maxDistance: number): number {
+  const lenA = a.length;
+  const lenB = b.length;
+  if (Math.abs(lenA - lenB) > maxDistance) return maxDistance + 1;
+  if (a === b) return 0;
+  if (lenA === 0) return lenB;
+  if (lenB === 0) return lenA;
+
+  let prevPrev = new Int32Array(lenB + 1);
+  let prev = new Int32Array(lenB + 1);
+  let curr = new Int32Array(lenB + 1);
+
+  for (let j = 0; j <= lenB; j++) prev[j] = j;
+
+  for (let i = 1; i <= lenA; i++) {
+    curr[0] = i;
+    let rowMin = i;
+    const chA = a.charCodeAt(i - 1);
+
+    for (let j = 1; j <= lenB; j++) {
+      const chB = b.charCodeAt(j - 1);
+      const cost = chA === chB ? 0 : 1;
+      let val = prev[j] + 1; // deletion
+      const ins = curr[j - 1] + 1; // insertion
+      const sub = prev[j - 1] + cost; // substitution
+      if (ins < val) val = ins;
+      if (sub < val) val = sub;
+
+      if (
+        i > 1 &&
+        j > 1 &&
+        chA === b.charCodeAt(j - 2) &&
+        a.charCodeAt(i - 2) === chB
+      ) {
+        const trans = prevPrev[j - 2] + 1;
+        if (trans < val) val = trans;
+      }
+
+      curr[j] = val;
+      if (val < rowMin) rowMin = val;
+    }
+
+    if (rowMin > maxDistance) return maxDistance + 1;
+
+    const tmp = prevPrev;
+    prevPrev = prev;
+    prev = curr;
+    curr = tmp;
+  }
+
+  return prev[lenB];
+}
+
+function maxFuzzyEdits(len: number): number {
+  if (len <= 3) return 0;
+  if (len <= 6) return 1;
+  return 2;
+}
+
+type PreparedQueryToken = {
+  raw: string;
+  norm: string;
+  compact: string;
+  variants: string[];
+  layoutVariants: string[];
+  aliasVariants: string[];
+  isNumeric: boolean;
+};
+
+type PreparedQuery = {
+  raw: string;
+  norm: string;
+  compact: string;
+  tokens: PreparedQueryToken[];
+  fullLayoutVariants: string[];
+};
+
+function prepareQuery(rawQuery: string): PreparedQuery {
+  const trimmed = rawQuery.trim();
+  const norm = normalizeSearchText(trimmed);
+  const compact = compactCode(trimmed);
+  const fullLayoutVariants = flipKeyboardLayout(trimmed);
+
+  // Preserve original raw whitespace chunks so layout flip sees punctuation like ',' and '.' in "uhf,ks"
+  const rawChunks = trimmed.split(/\s+/).filter(Boolean);
+  const tokenMap = new Map<string, PreparedQueryToken>();
+
+  const registerToken = (rawChunk: string, normTok: string) => {
+    if (!normTok || tokenMap.has(normTok)) return;
+    const variants = new Set<string>();
+    const layoutVariants = new Set<string>();
+    const aliasVariants = new Set<string>();
+
+    // Transliteration in both directions
+    for (const v of cyrillicToLatin(normTok)) {
+      if (v && v !== normTok) variants.add(v);
+    }
+    for (const v of latinToCyrillic(normTok)) {
+      if (v && v !== normTok) variants.add(v);
+    }
+    const homo = foldHomoglyphs(normTok);
+    if (homo && homo !== normTok) variants.add(homo);
+
+    // Keyboard layout flips from rawChunk (preserving , . [ ] ; ')
+    for (const flipped of flipKeyboardLayout(rawChunk)) {
+      for (const ft of tokenizeSearch(flipped)) {
+        if (ft && ft !== normTok) {
+          layoutVariants.add(ft);
+          for (const tv of cyrillicToLatin(ft)) if (tv) layoutVariants.add(tv);
+          for (const tv of latinToCyrillic(ft)) if (tv) layoutVariants.add(tv);
+        }
+      }
+    }
+
+    // Phonetic / RU-UK domain aliases
+    const aliasHit = PHONETIC_BRAND_ALIASES[normTok];
+    if (aliasHit) {
+      for (const al of aliasHit) aliasVariants.add(al);
+    } else if (normTok.length >= 4) {
+      for (const [key, vals] of Object.entries(PHONETIC_BRAND_ALIASES)) {
+        if (key.startsWith(normTok) || normTok.startsWith(key)) {
+          for (const al of vals) aliasVariants.add(al);
+        }
+      }
+    }
+
+    tokenMap.set(normTok, {
+      raw: rawChunk,
+      norm: normTok,
+      compact: compactCode(rawChunk),
+      variants: Array.from(variants),
+      layoutVariants: Array.from(layoutVariants),
+      aliasVariants: Array.from(aliasVariants),
+      isNumeric: /^\d+(?:\.\d+)?$/.test(normTok),
+    });
+  };
+
+  for (const chunk of rawChunks) {
+    const chunkNorm = normalizeSearchText(chunk);
+    const subTokens = tokenizeSearch(chunkNorm);
+    if (subTokens.length === 0) {
+      // Pure punctuation like "][" might flip to Cyrillic letters!
+      const flipped = flipKeyboardLayout(chunk);
+      for (const f of flipped) {
+        for (const ft of tokenizeSearch(f)) {
+          registerToken(chunk, ft);
+        }
+      }
+      continue;
+    }
+    // Keep only the primary token per raw chunk unless it's a glued unit or fraction;
+    // avoid turning "25мм" into 3 mandatory tokens when user typed 1 token.
+    const primary = subTokens[0];
+    registerToken(chunk, primary);
+    // Attach any canonical unit equivalents (e.g. 25mm, 0.5l) as variants of the primary token
+    const entry = tokenMap.get(primary);
+    if (entry && subTokens.length > 1) {
+      for (let i = 1; i < subTokens.length; i++) {
+        const extra = subTokens[i];
+        if (extra && extra !== primary && !entry.variants.includes(extra)) {
+          // Only add full unit canonical forms like 25mm / 0.5l (not bare "m")
+          if (/\d/.test(extra) && /[a-z]/.test(extra)) {
+            entry.variants.push(extra);
+          }
+        }
+      }
+    }
+  }
+
+  // Merge adjacent number + unit tokens in query (e.g. "25 мм" -> also match "25mm")
+  const tokens = Array.from(tokenMap.values());
+  for (let i = 0; i < tokens.length - 1; i++) {
+    const cur = tokens[i];
+    const nxt = tokens[i + 1];
+    if (cur.isNumeric && nxt.norm in UNIT_CANONICAL) {
+      const combined = `${cur.norm}${UNIT_CANONICAL[nxt.norm]}`;
+      if (!cur.variants.includes(combined)) cur.variants.push(combined);
+      if (!nxt.variants.includes(combined)) nxt.variants.push(combined);
+    }
+  }
+
+  return {
+    raw: trimmed,
+    norm,
+    compact,
+    tokens,
+    fullLayoutVariants,
+  };
+}
+
+type PreparedFieldValue = {
+  fieldName: string;
+  weight: number;
+  isCode: boolean;
+  norm: string;
+  compact: string;
+  tokens: string[];
+  latinTokens: string[];
+};
+
+type TokenMatchScore = {
+  multiplier: number;
+  exact: boolean;
+  approximate: boolean;
+};
+
+function scoreTokenAgainstField(
+  qTok: PreparedQueryToken,
+  field: PreparedFieldValue,
+): TokenMatchScore | null {
+  if (!field.norm) return null;
+
+  // 1. Exact code match (SKU, barcode, external code, warehouse number)
+  if (field.isCode && qTok.compact.length >= 2) {
+    if (field.compact === qTok.compact) {
+      return { multiplier: 1.35, exact: true, approximate: false };
+    }
+    if (field.compact.startsWith(qTok.compact)) {
+      return { multiplier: 1.15, exact: false, approximate: false };
+    }
+    if (qTok.compact.length >= 3 && field.compact.includes(qTok.compact)) {
+      return { multiplier: 0.9, exact: false, approximate: false };
+    }
+  }
+
+  // 2. Direct token checks (exact > prefix > substring)
+  for (const ft of field.tokens) {
+    if (ft === qTok.norm) {
+      return { multiplier: 1.0, exact: true, approximate: false };
+    }
+  }
+  for (const ft of field.tokens) {
+    if (ft.startsWith(qTok.norm)) {
+      // Exact numeric token "5" shouldn't get high prefix score on "50" compared to exact "5"
+      const mult = qTok.isNumeric ? 0.65 : 0.9;
+      return { multiplier: mult, exact: false, approximate: false };
+    }
+  }
+  if (qTok.norm.length >= 2 && field.norm.includes(qTok.norm)) {
+    const mult = qTok.isNumeric ? 0.45 : 0.72;
+    return { multiplier: mult, exact: false, approximate: false };
+  }
+
+  // 3. Transliteration, homoglyphs, canonical units, aliases
+  for (const v of qTok.variants) {
+    for (const ft of field.tokens) {
+      if (ft === v) return { multiplier: 0.88, exact: false, approximate: false };
+      if (ft.startsWith(v)) return { multiplier: 0.8, exact: false, approximate: false };
+    }
+    for (const lt of field.latinTokens) {
+      if (lt === v) return { multiplier: 0.85, exact: false, approximate: false };
+      if (lt.startsWith(v)) return { multiplier: 0.78, exact: false, approximate: false };
+    }
+    if (v.length >= 3 && field.norm.includes(v)) {
+      return { multiplier: 0.68, exact: false, approximate: false };
+    }
+  }
+
+  for (const al of qTok.aliasVariants) {
+    for (const ft of field.tokens) {
+      if (ft === al || ft.startsWith(al)) {
+        return { multiplier: 0.82, exact: false, approximate: false };
+      }
+    }
+    if (al.length >= 3 && field.norm.includes(al)) {
+      return { multiplier: 0.7, exact: false, approximate: false };
+    }
+  }
+
+  // 4. Keyboard layout flip variants (qwerty <-> йцукен)
+  for (const lv of qTok.layoutVariants) {
+    for (const ft of field.tokens) {
+      if (ft === lv) return { multiplier: 0.86, exact: false, approximate: true };
+      if (ft.startsWith(lv)) return { multiplier: 0.78, exact: false, approximate: true };
+    }
+    if (lv.length >= 3 && field.norm.includes(lv)) {
+      return { multiplier: 0.65, exact: false, approximate: true };
+    }
+  }
+
+  // 5. Compact code match on non-code fields (e.g. "MP-100" inside product title matching "мр100")
+  if (qTok.compact.length >= 3 && field.compact.includes(qTok.compact)) {
+    return { multiplier: 0.76, exact: false, approximate: false };
+  }
+
+  // 6. Bounded Damerau-Levenshtein fuzzy (including first-letter typos & prefix fuzzy)
+  const fuzzyCandidates = [qTok.norm, ...qTok.variants, ...qTok.layoutVariants];
+  let bestFuzzy = 0;
+
+  for (const cand of fuzzyCandidates) {
+    const maxEdits = maxFuzzyEdits(cand.length);
+    if (maxEdits === 0) continue;
+
+    for (const ft of field.tokens) {
+      if (ft.length < 3) continue;
+      // Full-token edit distance
+      if (Math.abs(ft.length - cand.length) <= maxEdits) {
+        const d = damerauLevenshtein(cand, ft, maxEdits);
+        if (d <= maxEdits) {
+          const mult = d === 1 ? 0.58 : 0.42;
+          if (mult > bestFuzzy) bestFuzzy = mult;
+        }
+      }
+      // Prefix fuzzy for longer words (e.g. "гаредн" -> "gardena")
+      if (ft.length > cand.length && cand.length >= 4) {
+        const prefixSlice = ft.slice(0, cand.length);
+        const d = damerauLevenshtein(cand, prefixSlice, 1);
+        if (d <= 1) {
+          const mult = 0.52;
+          if (mult > bestFuzzy) bestFuzzy = mult;
+        }
+      }
+    }
+  }
+
+  if (bestFuzzy > 0) {
+    return { multiplier: bestFuzzy, exact: false, approximate: true };
+  }
+
+  return null;
+}
+
+function prepareFieldsForItem<T>(
+  item: T,
+  fields: readonly SearchField<T>[],
+): PreparedFieldValue[] {
+  const prepared: PreparedFieldValue[] = [];
+  for (const field of fields) {
+    const rawVal = field.value(item);
+    if (rawVal === null || rawVal === undefined) continue;
+    const parts = Array.isArray(rawVal)
+      ? rawVal.filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+      : typeof rawVal === "string" && rawVal.trim().length > 0
+        ? [rawVal]
+        : [];
+    if (parts.length === 0) continue;
+
+    const joined = parts.join(" ");
+    const norm = normalizeSearchText(joined);
+    if (!norm) continue;
+    const tokens = tokenizeSearch(norm);
+    const latinSet = new Set<string>();
+    for (const t of tokens) {
+      for (const lv of cyrillicToLatin(t)) {
+        if (lv) latinSet.add(lv);
+      }
+    }
+
+    prepared.push({
+      fieldName: field.name,
+      weight: field.weight ?? 1,
+      isCode: Boolean(field.isCode),
+      norm,
+      compact: compactCode(joined),
+      tokens,
+      latinTokens: Array.from(latinSet),
+    });
+  }
+  return prepared;
+}
+
+function evaluatePreparedItem<T>(
+  item: T,
+  preparedFields: readonly PreparedFieldValue[],
+  pq: PreparedQuery,
+  requireAllTokens: boolean,
+): SearchMatch<T> | null {
+  if (pq.tokens.length === 0) {
+    return { item, score: 1, matchedFields: [], exact: true, approximate: false };
+  }
+
+  let totalScore = 0;
+  let matchedCount = 0;
+  let allExact = true;
+  let anyApprox = false;
+  const matchedFields = new Set<string>();
+
+  // Whole-query exact/prefix bonus (e.g., exact SKU or exact phrase)
+  for (const field of preparedFields) {
+    if (field.isCode && pq.compact.length >= 2) {
+      if (field.compact === pq.compact) {
+        totalScore += field.weight * 25;
+        matchedFields.add(field.fieldName);
+      } else if (field.compact.startsWith(pq.compact)) {
+        totalScore += field.weight * 12;
+        matchedFields.add(field.fieldName);
+      }
+    }
+    if (pq.norm.length >= 2) {
+      if (field.norm === pq.norm) {
+        totalScore += field.weight * 18;
+        matchedFields.add(field.fieldName);
+      } else if (field.norm.startsWith(pq.norm)) {
+        totalScore += field.weight * 8;
+        matchedFields.add(field.fieldName);
+      } else if (pq.tokens.length > 1 && field.norm.includes(pq.norm)) {
+        totalScore += field.weight * 5;
+        matchedFields.add(field.fieldName);
+      }
+    }
+    for (const flv of pq.fullLayoutVariants) {
+      if (flv.length >= 2 && field.norm.includes(flv)) {
+        totalScore += field.weight * 4;
+        matchedFields.add(field.fieldName);
+      }
+    }
+  }
+
+  for (const qTok of pq.tokens) {
+    let bestScore = 0;
+    let bestField: string | null = null;
+    let bestExact = false;
+    let bestApprox = false;
+
+    for (const field of preparedFields) {
+      const hit = scoreTokenAgainstField(qTok, field);
+      if (!hit) continue;
+      const weighted = field.weight * 10 * hit.multiplier;
+      if (weighted > bestScore) {
+        bestScore = weighted;
+        bestField = field.fieldName;
+        bestExact = hit.exact;
+        bestApprox = hit.approximate;
+      }
+    }
+
+    if (bestField === null) {
+      if (requireAllTokens) return null;
+      allExact = false;
+    } else {
+      matchedCount++;
+      totalScore += bestScore;
+      matchedFields.add(bestField);
+      if (!bestExact) allExact = false;
+      if (bestApprox) anyApprox = true;
+    }
+  }
+
+  if (matchedCount === 0) return null;
+
+  const coverageRatio = matchedCount / pq.tokens.length;
+  totalScore *= coverageRatio * coverageRatio;
+
+  return {
+    item,
+    score: Math.round(totalScore * 100) / 100,
+    matchedFields: Array.from(matchedFields),
+    exact: allExact && matchedCount === pq.tokens.length,
+    approximate: anyApprox || matchedCount < pq.tokens.length,
+  };
+}
+
+export function scoreRecord<T>(
+  item: T,
+  query: string,
+  fields: readonly SearchField<T>[],
+  requireAllTokens = true,
+): SearchMatch<T> | null {
+  const pq = prepareQuery(query);
+  if (pq.tokens.length === 0) {
+    return { item, score: 1, matchedFields: [], exact: true, approximate: false };
+  }
+  const preparedFields = prepareFieldsForItem(item, fields);
+  return evaluatePreparedItem(item, preparedFields, pq, requireAllTokens);
+}
+
+export type SearchIndex<T> = {
+  search: (
+    query: string,
+    options?: Omit<SearchOptions<T>, "fields">,
+  ) => SearchMatch<T>[];
+};
+
+export function createSearchIndex<T>(
+  items: readonly T[],
+  fields: readonly SearchField<T>[],
+): SearchIndex<T> {
+  const entries = items.map((item) => ({
+    item,
+    fields: prepareFieldsForItem(item, fields),
+  }));
+
+  return {
+    search(query, options) {
+      const pq = prepareQuery(query);
+      const requireAll = options?.requireAllTokens ?? true;
+      const allowPartialFallback = options?.allowPartialFallback ?? false;
+      const tieBreaker = options?.tieBreaker;
+      const limit = options?.limit;
+
+      if (pq.tokens.length === 0) {
+        const all = entries.map((e) => ({
+          item: e.item,
+          score: 1,
+          matchedFields: [] as string[],
+          exact: true,
+          approximate: false,
+        }));
+        return limit !== undefined ? all.slice(0, limit) : all;
+      }
+
+      const run = (strict: boolean): SearchMatch<T>[] => {
+        const out: SearchMatch<T>[] = [];
+        for (const entry of entries) {
+          const hit = evaluatePreparedItem(entry.item, entry.fields, pq, strict);
+          if (hit) out.push(hit);
+        }
+        out.sort((a, b) => {
+          if (b.score !== a.score) return b.score - a.score;
+          if (a.exact !== b.exact) return a.exact ? -1 : 1;
+          if (a.approximate !== b.approximate) return a.approximate ? 1 : -1;
+          return tieBreaker ? tieBreaker(a.item, b.item) : 0;
+        });
+        return limit !== undefined ? out.slice(0, limit) : out;
+      };
+
+      const strictHits = run(requireAll);
+      if (strictHits.length > 0 || !requireAll || !allowPartialFallback || pq.tokens.length <= 1) {
+        return strictHits;
+      }
+      return run(false);
+    },
+  };
+}
+
+export function searchRecords<T>(
+  items: readonly T[],
+  query: string,
+  options: SearchOptions<T>,
+): SearchMatch<T>[] {
+  return createSearchIndex(items, options.fields).search(query, options);
+}
+
+/**
+ * Returns sorted, merged UTF-16 character ranges in the original `text` that match `query`
+ * (supporting case/diacritic/apostrophe/UK-RU folding, keyboard layout flips, and transliteration).
+ */
+export function getHighlightRanges(text: string, query: string): TextRange[] {
+  if (!text || !query.trim()) return [];
+  const pq = prepareQuery(query);
+  if (pq.tokens.length === 0) return [];
+
+  // Map each normalized character back to its original UTF-16 span in `text`
+  const normChars: string[] = [];
+  const origStarts: number[] = [];
+  const origEnds: number[] = [];
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    // Skip intra-word apostrophes so indices bridge cleanly across them
+    if (
+      /['’`ʼʹˈ]/.test(ch) &&
+      i > 0 &&
+      i < text.length - 1 &&
+      /[a-z\u0400-\u04ff]/i.test(text[i - 1]) &&
+      /[a-z\u0400-\u04ff]/i.test(text[i + 1])
+    ) {
+      continue;
+    }
+    const folded = foldChar(ch.normalize("NFKC").toLocaleLowerCase("uk"));
+    for (let k = 0; k < folded.length; k++) {
+      normChars.push(folded[k]);
+      origStarts.push(i);
+      origEnds.push(i + 1);
+    }
+  }
+
+  const foldedText = normChars.join("");
+  const rawRanges: TextRange[] = [];
+
+  const needles = new Set<string>();
+  for (const tok of pq.tokens) {
+    if (tok.norm.length >= 1) needles.add(tok.norm);
+    for (const v of tok.variants) if (v.length >= 2) needles.add(v);
+    for (const lv of tok.layoutVariants) if (lv.length >= 2) needles.add(lv);
+    for (const al of tok.aliasVariants) if (al.length >= 2) needles.add(al);
+  }
+
+  for (const needle of needles) {
+    let idx = foldedText.indexOf(needle);
+    while (idx !== -1) {
+      const start = origStarts[idx];
+      const end = origEnds[idx + needle.length - 1];
+      if (start !== undefined && end !== undefined && end > start) {
+        rawRanges.push({ start, end });
+      }
+      idx = foldedText.indexOf(needle, idx + 1);
+    }
+  }
+
+  if (rawRanges.length === 0) return [];
+  rawRanges.sort((a, b) => a.start - b.start || a.end - b.end);
+
+  const merged: TextRange[] = [rawRanges[0]];
+  for (let i = 1; i < rawRanges.length; i++) {
+    const prev = merged[merged.length - 1];
+    const cur = rawRanges[i];
+    if (cur.start <= prev.end) {
+      if (cur.end > prev.end) prev.end = cur.end;
+    } else {
+      merged.push({ ...cur });
+    }
+  }
+  return merged;
+}
+
+/**
+ * Hierarchy-aware category/group search.
+ * Builds full ancestor breadcrumbs (cycle-safe), matches tokens across both node fields and ancestor paths,
+ * and returns ranked matches + `visibleIds` (matches + their ancestors) so trees stay structurally intact.
+ */
+export function searchCategoryTree<T extends CategoryTreeNodeLike>(
+  nodes: readonly T[],
+  query: string,
+  options?: {
+    tieBreaker?: (a: T, b: T) => number;
+    limit?: number;
+  },
+): CategoryTreeSearchResult<T> {
+  const byId = new Map<string, T>();
+  for (const node of nodes) {
+    byId.set(node.id, node);
+  }
+
+  type Enriched = {
+    item: T;
+    ancestorIds: string[];
+    ancestorNames: string[];
+    breadcrumb: string;
+    depth: number;
+  };
+
+  const enriched: Enriched[] = [];
+  const breadcrumbById = new Map<string, string>();
+
+  for (const node of nodes) {
+    const ancestorIds: string[] = [];
+    const ancestorNames: string[] = [];
+    const visited = new Set<string>([node.id]);
+    let curParentId = node.parentId ?? null;
+    while (curParentId && !visited.has(curParentId)) {
+      const parent = byId.get(curParentId);
+      if (!parent) break;
+      visited.add(parent.id);
+      ancestorIds.unshift(parent.id);
+      ancestorNames.unshift(parent.name);
+      curParentId = parent.parentId ?? null;
+    }
+    const breadcrumb = ancestorNames.length > 0 ? ancestorNames.join(" / ") : "";
+    breadcrumbById.set(node.id, breadcrumb);
+    enriched.push({
+      item: node,
+      ancestorIds,
+      ancestorNames,
+      breadcrumb,
+      depth: ancestorIds.length,
+    });
+  }
+
+  const trimmed = query.trim();
+  if (!trimmed) {
+    const allIds = new Set(nodes.map((n) => n.id));
+    return {
+      matches: enriched.map((e) => ({
+        item: e.item,
+        score: 1,
+        breadcrumb: e.breadcrumb,
+        ancestorNames: e.ancestorNames,
+        ancestorIds: e.ancestorIds,
+        depth: e.depth,
+      })),
+      directMatchIds: allIds,
+      visibleIds: allIds,
+      breadcrumbById,
+    };
+  }
+
+  const hits = searchRecords(enriched, trimmed, {
+    fields: [
+      { name: "code", weight: 10, isCode: true, value: (e) => e.item.code },
+      { name: "name", weight: 9, value: (e) => e.item.name },
+      { name: "slug", weight: 6, value: (e) => e.item.slug },
+      { name: "path", weight: 5, value: (e) => e.ancestorNames },
+      { name: "seo", weight: 3, value: (e) => [e.item.seoTitle, e.item.seoDescription] },
+      { name: "description", weight: 2.5, value: (e) => e.item.description },
+      { name: "extra", weight: 3, value: (e) => e.item.extra },
+    ],
+    tieBreaker: options?.tieBreaker
+      ? (a, b) => options.tieBreaker!(a.item, b.item)
+      : (a, b) => a.depth - b.depth || ukCompare(a.item.name, b.item.name),
+    limit: options?.limit,
+  });
+
+  const directMatchIds = new Set<string>();
+  const visibleIds = new Set<string>();
+  const matches: CategoryTreeMatch<T>[] = hits.map((hit) => {
+    directMatchIds.add(hit.item.item.id);
+    visibleIds.add(hit.item.item.id);
+    for (const aid of hit.item.ancestorIds) {
+      visibleIds.add(aid);
+    }
+    return {
+      item: hit.item.item,
+      score: hit.score,
+      breadcrumb: hit.item.breadcrumb,
+      ancestorNames: hit.item.ancestorNames,
+      ancestorIds: hit.item.ancestorIds,
+      depth: hit.item.depth,
+    };
+  });
+
+  return {
+    matches,
+    directMatchIds,
+    visibleIds,
+    breadcrumbById,
+  };
+}

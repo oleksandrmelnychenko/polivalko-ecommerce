@@ -8,7 +8,7 @@ import { NavFallback } from "./nav-fallback";
 
 export async function HeaderNav() {
   await connection();
-  const [categories, sale, services] = await Promise.all([getCategoryTree().catch(() => null), summarizeProducts({ onSale: true }).catch(() => null), getServiceLinks()]);
+  const [categories, sale, services] = await Promise.all([getCategoryTree().catch(() => null), summarizeProducts({ onSale: true, includeFacets: false }).catch(() => null), getServiceLinks()]);
   if (!categories) return <NavFallback />;
   const hasSale = Boolean(sale && sale.totalItems > 0);
   const links = hasSale ? [saleLink, ...pageLinks] : pageLinks;

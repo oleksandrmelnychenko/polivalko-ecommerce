@@ -66,10 +66,10 @@ export function WinterSales() {
   function change(field: string, value: string) {
     const next = new URLSearchParams(params)
     if (field === 'season') next.delete('week')
-    next.set(field,value)
-    setParams(next)
+    next.set(field, value)
+    setParams(next, { replace: true })
   }
-  const offers = useRegister<Offer[]>('offers?from=' + (week?.start ?? '') + '&to=' + (week?.end ?? ''), !!week)
+  const offers = useRegister<Offer[]>('offers?from=' + (week?.start ?? '') + '&to=' + (week?.end ?? ''), !!week, { keepPrevious: true })
   const rows = (offers.data ?? []).filter(o => o.focus === 'irrigation')
   const shipped = rows.filter(o => o.shipments > 0)
   return <div className="winter-stack winter-sales">
@@ -114,7 +114,7 @@ export function WinterSales() {
             <MetricTile icon={IconPercentage} label="Конверсія"><strong>{rows.length ? Math.round(100*shipped.length/rows.length) + '%' : '—'}</strong></MetricTile>
             <MetricTile icon={IconWallet} label="За накладними"><strong>{uah(shipped.reduce((sum,o) => sum+o.shipped,0))}</strong></MetricTile>
           </ul>
-          <div className="winter-ledger"><OfferLedger rows={rows} changed={() => { offers.reload(); result.reload() }} /></div>
+          <div className="winter-ledger"><OfferLedger showFocusFilter={false} rows={rows} changed={() => { offers.reload(); result.reload() }} /></div>
         </> : <p className="winter-status" role="status">{offers.isFetching ? 'Завантаження розрахунків…' : 'Не вдалося прочитати реєстр розрахунків.'}
           {!offers.isFetching && <Button variant="default" radius="xl" onClick={offers.reload}>Повторити</Button>}</p>}
       </AnalyticsCard>

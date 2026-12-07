@@ -266,12 +266,24 @@ test('draft helpers and sticky table column reconciliation calculate offsets acc
   assert.equal(draftCol?.shadowEdge, 'right')
 
   const groups = groupBenchmarkRows(
-    [row, makeRow({ productId: 'prod-2', categoryId: 'cat-2', categoryName: 'Крапельна стрічка', price: 850 })],
+    [
+      row,
+      makeRow({ productId: 'prod-2', categoryId: 'cat-2', categoryName: 'Крапельна стрічка', price: 890 }),
+      makeRow({ productId: 'prod-3', categoryId: 'cat-2', categoryName: 'Крапельна стрічка', price: 850 }),
+    ],
     'category',
     ['s1', 's2'],
     true,
     { 'prod-1': { priceInput: '899', oldPriceMode: 'unchanged', oldPriceInput: '' } },
+    (a, b) => a.price - b.price,
   )
   assert.equal(groups.length, 2)
   assert.equal(groups.find((g) => g.key === 'cat-1')?.draftCount, 1)
+  const cat2 = groups.find((g) => g.key === 'cat-2')
+  // Both cheaper (850 < 890) and equal (890 == 890) count in cheaperCount, matching KPI strip
+  assert.equal(cat2?.cheaperCount, 2)
+  assert.deepEqual(
+    cat2?.rows.map((r) => r.productId),
+    ['prod-3', 'prod-2'],
+  )
 })

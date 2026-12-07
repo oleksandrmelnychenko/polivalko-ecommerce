@@ -7,7 +7,7 @@ export async function generateMetadata({ params, searchParams }: PageProps<"/bra
   const [{ slug }, sp] = await Promise.all([params, searchParams]);
   const brand = await getBrandPage(slug);
   if (!brand) return { title: "Сторінку не знайдено", robots: null }; // Next.js adds noindex to the 404 itself
-  const { page, filtered } = listingIndexState(sp);
+  const { page, filtered } = listingIndexState(sp, `/brands/${slug}`);
   const paged = page > 1 && !filtered;
   return seoMetadata({
     title: brandSeoTitle(brand.name, paged ? page : 1),

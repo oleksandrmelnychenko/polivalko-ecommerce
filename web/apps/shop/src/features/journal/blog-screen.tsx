@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { breadcrumbJsonLd, itemListJsonLd, JsonLd, seoMetadata } from "@/features/seo";
 import { Breadcrumbs } from "@/shared/ui/breadcrumbs";
@@ -28,7 +29,9 @@ export default function BlogPage() {
         )}
       />
       <Breadcrumbs current="Блог" />
-      <BlogIndex items={articles.map(({ slug, title, category, intro, readingMinutes, image }) => ({ slug, title, category, intro, readingMinutes, image }))} />
+      <Suspense fallback={null}>
+        <BlogIndex items={articles.map(({ slug, title, category, intro, readingMinutes, image }) => ({ slug, title, category, intro, readingMinutes, image }))} />
+      </Suspense>
     </div>
   );
 }
