@@ -639,17 +639,54 @@ a.console-crumb-section:focus-visible {
 }
 
 .mantine-AppShell-navbar.console-sidebar {
-  background: #fcfcfd;
-  border-inline-end: 1px solid var(--app-line);
-  border-radius: 0 var(--app-panel-radius) var(--app-panel-radius) 0;
-  height: calc(100dvh - var(--app-shell-header-offset) - 12px);
-  margin-block: 6px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  height: calc(100dvh - var(--app-shell-header-offset));
+  margin-block: 0;
+  overflow-x: hidden;
   overflow-y: auto;
-  padding: 10px 10px 16px;
+  padding: 10px 8px 16px 10px;
+}
+
+.mantine-AppShell-navbar.console-sidebar::-webkit-scrollbar {
+  width: 4px;
+}
+
+.mantine-AppShell-navbar.console-sidebar::-webkit-scrollbar-button {
+  display: none;
+}
+
+.mantine-AppShell-navbar.console-sidebar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.mantine-AppShell-navbar.console-sidebar::-webkit-scrollbar-thumb {
+  background: rgb(25 25 32 / 14%);
+  border-radius: 999px;
+}
+
+.mantine-AppShell-navbar.console-sidebar:hover::-webkit-scrollbar-thumb {
+  background: rgb(25 25 32 / 24%);
+}
+
+.mantine-AppShell-navbar.console-sidebar::-webkit-scrollbar-thumb:hover {
+  background: rgb(25 25 32 / 38%);
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .mantine-AppShell-navbar.console-sidebar {
+    scrollbar-color: rgb(25 25 32 / 18%) transparent;
+    scrollbar-width: thin;
+  }
 }
 
 .console-sidebar .console-mobile-link {
   min-height: 38px;
+}
+
+.console-sidebar .console-mobile-link:not(.is-active):hover {
+  background: rgb(25 25 32 / 5%);
 }
 
 .console-sidebar .console-mobile-link:focus-visible {
