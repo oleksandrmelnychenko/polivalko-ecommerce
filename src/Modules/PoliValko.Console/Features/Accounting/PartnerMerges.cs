@@ -115,6 +115,9 @@ internal static class PartnerMerges
                 so AS (UPDATE accounting.sales_offers SET partner_id={id} WHERE partner_id={duplicate} RETURNING id),
                 ro AS (UPDATE accounting.recommendation_offers SET partner_id={id} WHERE partner_id={duplicate} RETURNING id),
                 off AS (UPDATE accounting.settlement_offsets SET partner_id={id} WHERE partner_id={duplicate} RETURNING id),
+                pdr AS (UPDATE accounting.pos_debt_repayments SET partner_id={id} WHERE partner_id={duplicate} RETURNING id),
+                pcr AS (UPDATE accounting.pos_client_reminders SET partner_id={id} WHERE partner_id={duplicate} RETURNING id),
+                gc AS (UPDATE accounting.gift_certificates SET buyer_partner_id={id} WHERE buyer_partner_id={duplicate} RETURNING id),
                 p AS (UPDATE accounting.partners SET merged_into={id} WHERE id={duplicate} RETURNING id)
                 INSERT INTO accounting.partner_merges(duplicate_id,main_id,moved)
                 SELECT p.id,{id},jsonb_build_object(
@@ -124,7 +127,10 @@ internal static class PartnerMerges
                     'openings',(SELECT coalesce(jsonb_agg(id),'[]') FROM o),
                     'salesOffers',(SELECT coalesce(jsonb_agg(id),'[]') FROM so),
                     'recommendationOffers',(SELECT coalesce(jsonb_agg(id),'[]') FROM ro),
-                    'settlementOffsets',(SELECT coalesce(jsonb_agg(id),'[]') FROM off))
+                    'settlementOffsets',(SELECT coalesce(jsonb_agg(id),'[]') FROM off),
+                    'posDebtRepayments',(SELECT coalesce(jsonb_agg(id),'[]') FROM pdr),
+                    'posClientReminders',(SELECT coalesce(jsonb_agg(id),'[]') FROM pcr),
+                    'giftCertificates',(SELECT coalesce(jsonb_agg(id),'[]') FROM gc))
                 FROM p
                 """, ct);
             audit.Record("accounting.partner_merged", "Partner", duplicate.ToString(), new { MainId = id });
@@ -196,6 +202,12 @@ internal static class PartnerMerges
                 AND id IN (SELECT (jsonb_array_elements_text(moved->'recommendationOffers'))::uuid FROM m)),
             off AS (UPDATE accounting.settlement_offsets SET partner_id={id} WHERE partner_id={mainId}
                 AND id IN (SELECT (jsonb_array_elements_text(coalesce(moved->'settlementOffsets','[]'::jsonb)))::uuid FROM m)),
+            pdr AS (UPDATE accounting.pos_debt_repayments SET partner_id={id} WHERE partner_id={mainId}
+                AND id IN (SELECT (jsonb_array_elements_text(coalesce(moved->'posDebtRepayments','[]'::jsonb)))::uuid FROM m)),
+            pcr AS (UPDATE accounting.pos_client_reminders SET partner_id={id} WHERE partner_id={mainId}
+                AND id IN (SELECT (jsonb_array_elements_text(coalesce(moved->'posClientReminders','[]'::jsonb)))::uuid FROM m)),
+            gc AS (UPDATE accounting.gift_certificates SET buyer_partner_id={id} WHERE buyer_partner_id={mainId}
+                AND id IN (SELECT (jsonb_array_elements_text(coalesce(moved->'giftCertificates','[]'::jsonb)))::uuid FROM m)),
             p AS (UPDATE accounting.partners SET merged_into=NULL WHERE id={id})
             DELETE FROM accounting.partner_merges WHERE duplicate_id={id}
             """, ct);

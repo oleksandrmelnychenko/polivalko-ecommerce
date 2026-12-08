@@ -161,6 +161,17 @@ export function parseListingParams(sp: SearchParams, path = "", options: ParseLi
 
 export type Parsed = ReturnType<typeof parseListingParams>;
 
+export function countActiveFilters(p: Parsed, options: { saleOnly?: boolean; lockBrand?: boolean } = {}): number {
+  let count = 0;
+  if (p.category) count += 1;
+  if (p.inStock) count += 1;
+  if (p.onSale && !options.saleOnly) count += 1;
+  if (p.priceMin || p.priceMax) count += 1;
+  if (!options.lockBrand) count += p.brands.length;
+  count += p.attrs.length;
+  return count;
+}
+
 export function toQuery(base: ProductQuery, p: Parsed): ProductQuery {
   const [priceMin, priceMax] = priceOrder(p.priceMin, p.priceMax);
   return {

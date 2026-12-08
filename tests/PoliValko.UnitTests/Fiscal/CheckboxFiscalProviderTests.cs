@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 using PoliValko.Fiscal.Configuration;
+using PoliValko.Fiscal.Contracts;
 using PoliValko.Fiscal.Features.Settings;
 using PoliValko.Fiscal.Integrations.Checkbox;
 using PoliValko.Fiscal.Integrations.Providers;
@@ -23,6 +24,8 @@ public sealed class CheckboxFiscalProviderTests
     private const string OpenShift = "POST /api/v1/shifts";
     private const string CloseShift = "POST /api/v1/shifts/close";
     private const string Sell = "POST /api/v1/receipts/sell";
+    private const string ServiceReceipt = "POST /api/v1/receipts/service";
+    private const string CreateReport = "POST /api/v1/reports";
     private static readonly string ReceiptState = $"GET /api/v1/receipts/{ReceiptId}";
 
     private static string ShiftState(Guid id) => $"GET /api/v1/shifts/{id}";
@@ -140,6 +143,85 @@ public sealed class CheckboxFiscalProviderTests
 
         issued.FiscalCode.ShouldBe("FC-3");
         handler.Requests.ShouldBe([SignIn, CurrentShift, CloseShift, ShiftState(ShiftId), ShiftState(ShiftId), OpenShift, Sell, ReceiptState]);
+    }
+
+    [Fact]
+    public async Task Service_receipt_sends_signed_cash_kopecks_for_deposit_and_withdrawal()
+    {
+        foreach (var signedAmount in new[] { 250.50m, -120.25m })
+        {
+            var handler = new ScriptedHandler()
+                .On(SignIn, Token)
+                .On(CurrentShift, (HttpStatusCode.OK, Shift(ShiftId, "OPENED", Now.AddHours(-1))))
+                .On(ServiceReceipt, (HttpStatusCode.Created, "{}"))
+                .On(ReceiptState, (HttpStatusCode.OK, Receipt("DONE", "SVC-1")));
+
+            var issued = await Provider(handler).IssueServiceReceiptAsync(ReceiptId, signedAmount, Ct);
+
+            issued.FiscalCode.ShouldBe("SVC-1");
+            handler.Requests.ShouldBe([SignIn, CurrentShift, ServiceReceipt, ReceiptState]);
+
+            using var body = JsonDocument.Parse(handler.Bodies[ServiceReceipt]);
+            body.RootElement.GetProperty("id").GetGuid().ShouldBe(ReceiptId);
+            var payment = body.RootElement.GetProperty("payment");
+            payment.GetProperty("type").GetString().ShouldBe("CASH");
+            payment.GetProperty("value").GetInt64().ShouldBe((long)(signedAmount * 100m));
+        }
+    }
+
+    [Fact]
+    public async Task X_report_requires_open_shift_and_fetches_serial_and_plain_text()
+    {
+        var reportId = Guid.Parse("44444444-4444-4444-8444-444444444444");
+        var reportTextRoute = $"GET /api/v1/reports/{reportId}/text";
+        var handler = new ScriptedHandler()
+            .On(SignIn, Token)
+            .On(CurrentShift, (HttpStatusCode.OK, Shift(ShiftId, "OPENED", Now.AddHours(-1))))
+            .On(CreateReport, (HttpStatusCode.Created, $$"""{"id":"{{reportId}}","serial":42,"created_at":"{{Now:O}}"}"""))
+            .On(reportTextRoute, (HttpStatusCode.OK, "=== X-ЗВІТ #42 ==="));
+
+        var report = await Provider(handler).CreateXReportAsync(Ct);
+
+        report.ReportId.ShouldBe(reportId);
+        report.Serial.ShouldBe(42);
+        report.Text.ShouldBe("=== X-ЗВІТ #42 ===");
+        handler.Requests.ShouldBe([SignIn, CurrentShift, CreateReport, reportTextRoute]);
+
+        var closedHandler = new ScriptedHandler()
+            .On(SignIn, Token)
+            .On(CurrentShift, (HttpStatusCode.NotFound, """{"message":"No shift"}"""));
+        await Should.ThrowAsync<InvalidOperationException>(() => Provider(closedHandler).CreateXReportAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Pos_receipt_supports_up_to_four_payment_lines_including_certificate_and_postpaid()
+    {
+        var handler = new ScriptedHandler()
+            .On(SignIn, Token)
+            .On(CurrentShift, (HttpStatusCode.OK, Shift(ShiftId, "OPENED", Now.AddHours(-1))))
+            .On(Sell, (HttpStatusCode.Created, "{}"))
+            .On(ReceiptState, (HttpStatusCode.OK, Receipt("DONE", "FC-4PAY")));
+
+        var req = new PosReceiptRequest(
+            ReceiptId,
+            "Чек POS-4PAY",
+            [new PosReceiptGood("SKU-1", "Добриво", 1m, 1000m)],
+            [
+                new PosReceiptPayment("CASH", 200m, "Готівка"),
+                new PosReceiptPayment("CASHLESS", 300m, "Картка"),
+                new PosReceiptPayment("CASHLESS", 400m, "Подарунковий сертифікат"),
+                new PosReceiptPayment("CASHLESS", 100m, "Післяплата (борг)"),
+            ]);
+
+        var issued = await Provider(handler).IssuePosAsync(req, Ct);
+        issued.FiscalCode.ShouldBe("FC-4PAY");
+
+        using var body = JsonDocument.Parse(handler.Bodies[Sell]);
+        var payments = body.RootElement.GetProperty("payments");
+        payments.GetArrayLength().ShouldBe(4);
+        payments[0].GetProperty("value").GetInt64().ShouldBe(20000);
+        payments[2].GetProperty("label").GetString().ShouldBe("Подарунковий сертифікат");
+        payments[3].GetProperty("label").GetString().ShouldBe("Післяплата (борг)");
     }
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider

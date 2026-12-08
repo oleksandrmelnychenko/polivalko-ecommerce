@@ -1,4 +1,5 @@
 import type { components } from '@polivalko/shared/api/schema'
+import type { Partner } from '@/shared/api/accounting'
 export { read, remove, save, uploadForm, useRegister, ACCOUNTING_DOCUMENT_CHANGED, type Page, type Partner } from '@/shared/api/accounting'
 type S = components['schemas']
 export type Doc = S['DocumentRow']
@@ -6,7 +7,7 @@ export type Card = S['DocumentCard']
 export type Balance = S['BalanceRow']
 export type Report = S['BalanceReport']
 export type Ref = S['RegisterReference']
-export type PartnerCard = S['PartnerCard']
+export type PartnerCard = Omit<S['PartnerCard'], 'partner'> & { partner: Partner }
 export function currencyLabel(currency: string | null | undefined) {
   return currency ? ({ '980': 'грн', UAH: 'грн', '840': 'USD', '978': 'EUR' }[currency] ?? currency) : ''
 }
@@ -86,9 +87,14 @@ export function kindName(d: { entityType: string | null; kind: string | null }) 
       }[d.kind ?? ''] ?? d.kind
     )
   return (
-    { receipt: 'Чек', customerReturn: 'Повернення', cashOrder: 'Касовий ордер', bankPayment: 'Банківський платіж' }[
-      d.entityType ?? ''
-    ] ??
+    {
+      receipt: 'Чек',
+      customerReturn: 'Повернення',
+      cashOrder: 'Касовий ордер',
+      bankPayment: 'Банківський платіж',
+      order: 'Замовлення',
+      debtAdjustment: 'Коригування боргу',
+    }[d.entityType ?? ''] ??
     d.entityType ??
     'Документ'
   )

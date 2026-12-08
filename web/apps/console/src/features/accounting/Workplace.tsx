@@ -14,8 +14,8 @@ import { smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { PartnerDetailLink } from '@/shared/ui/DocumentLink'
-import { MetricLabel, MetricTrack } from '@/shared/ui/MetricCard'
 import { PageState } from '@/shared/ui/PageState'
+import { ScreenTabs } from '@/shared/ui/ScreenTabs'
 import { Grid } from './RegisterTable'
 import { StockOpeningForm } from './StockOpeningForm'
 import './warehouse.css'
@@ -67,7 +67,6 @@ export function Workplace() {
   if (search) filter.set('q', search)
   if (sortValue !== 'day_desc') filter.set('sort', sortValue)
   const docs = useRegister<Page<Doc>>('documents?' + filter)
-  const totalCount = queues.reduce((sum, q) => sum + (counts.data?.[q.id] ?? 0), 0)
   const updateList = useCallback(
     (nextQueue: (typeof queues)[number]['id'], nextSearch = search, nextPage = 1, nextSort = sortValue) => {
       const next = new URLSearchParams({ queue: nextQueue })
@@ -99,24 +98,28 @@ export function Workplace() {
   return (
     <Stack gap="sm" className="ledger-workspace doc-register work-page">
       <PageHeader title="Черга оплат" />
-      <nav aria-label="Черги документів" className="work-queues" data-cols="3">
-        {queues.map((q) => (
-          <button
-            type="button"
-            key={q.id}
-            className={q.id === queue.id ? 'metric-tile is-active' : 'metric-tile'}
-            aria-pressed={q.id === queue.id}
-            onClick={() => {
-              searchInput.flush()
-              updateList(q.id, searchInput.text, 1, sortValue)
-            }}
-          >
-            <MetricLabel icon={q.icon}>{q.title}</MetricLabel>
-            <strong>{counts.data?.[q.id]?.toLocaleString('uk-UA') ?? '—'}</strong>
-            <MetricTrack value={counts.data?.[q.id] ?? 0} max={totalCount} />
-          </button>
-        ))}
-      </nav>
+      <ScreenTabs<(typeof queues)[number]['id']>
+        label="Черги документів"
+        variant="pills"
+        value={queue.id}
+        onChange={(nextId) => {
+          searchInput.flush()
+          updateList(nextId, searchInput.text, 1, sortValue)
+        }}
+        tabs={queues.map((q) => {
+          const Icon = q.icon
+          return {
+            value: q.id,
+            label: (
+              <>
+                <Icon size={15} stroke={1.7} aria-hidden="true" />
+                <span>{q.title}</span>
+              </>
+            ),
+            count: counts.data ? counts.data[q.id] : null,
+          }
+        })}
+      />
       <section className="ledger-card work-documents" aria-label={queue.title}>
         <FilterBar
           label="Пошук у черзі"

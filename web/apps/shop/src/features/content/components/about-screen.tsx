@@ -1,7 +1,19 @@
+import { Suspense } from "react";
 import Link from "next/link";
+import { connection } from "next/server";
 import { ArrowRightIcon, PinIcon } from "@polivalko/shared/ui/icons";
 import { aboutPageJsonLd, breadcrumbJsonLd, JsonLd, seoMetadata } from "@/features/seo";
 import { Breadcrumbs } from "@/shared/ui/breadcrumbs";
+import { getContacts } from "../api/server";
+
+const FALLBACK_STORE_HOURS = "Пн–Сб 09:00–18:00, Нд 10:00–17:00";
+
+async function StoreHours() {
+  await connection();
+  const contacts = await getContacts().catch(() => null);
+  const schedule = (contacts?.schedule?.trim() || FALLBACK_STORE_HOURS).replace(/\.+$/, "");
+  return <>{schedule}</>;
+}
 
 const ABOUT_DESCRIPTION =
   "Садовий центр Poli Valko у Бучі (ТК «Варшавський»): 4 900+ товарів для поливу, саду й городу, монтаж автополиву та озеленення по Київщині.";
@@ -37,7 +49,11 @@ export default function AboutPage() {
             </p>
             <p>
               Наш офлайн-магазин розташований за адресою: м. Буча, вул. Депутатська, 1-В, ТК «Варшавський», фасадний
-              ряд, приміщення №8–12. Працюємо щодня: Пн–Сб 09:00–18:00, Нд 10:00–17:00.
+              ряд, приміщення №8–12. Графік роботи:{" "}
+              <Suspense fallback={FALLBACK_STORE_HOURS}>
+                <StoreHours />
+              </Suspense>
+              .
             </p>
             <Link href="/contacts#store"><PinIcon /> Де нас знайти та графік роботи</Link>
           </div>

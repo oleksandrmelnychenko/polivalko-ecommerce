@@ -123,7 +123,8 @@ internal static class GetSalesReport
         string Origin,
         string DetailsJson,
         bool HasParentInvoice,
-        bool HasParentReceipt);
+        bool HasParentReceipt,
+        string? ParentDetailsJson = null);
 
     private sealed record WholesalePaymentRow(
         Guid DocumentId,
@@ -197,7 +198,7 @@ internal static class GetSalesReport
         public decimal NetRevenue => GrossRevenue - Refunds;
     }
 
-    private sealed class PaymentAccumulator
+    internal sealed class PaymentAccumulator
     {
         public decimal Amount;
         public int Orders;
@@ -966,27 +967,28 @@ internal static class GetSalesReport
                        )
                        ELSE false
                    END AS has_parent_invoice,
-                   CASE
-                       WHEN d.entity_type = 'customerReturn' THEN EXISTS (
-                           SELECT 1
-                           FROM accounting.documents r
-                           WHERE r.source_account = d.source_account
-                             AND lower(r.source_id) = lower(coalesce(
-                                 nullif(btrim(d.parent_ref), ''),
-                                 CASE jsonb_typeof(d.details->'parent_document')
-                                     WHEN 'string' THEN nullif(btrim(d.details->>'parent_document'), '')
-                                     WHEN 'number' THEN d.details->>'parent_document'
-                                     WHEN 'object' THEN nullif(coalesce(
-                                         nullif(btrim(d.details->'parent_document'->>'external_id'), ''),
-                                         btrim(d.details->'parent_document'->>'id')
-                                     ), '')
-                                 END
-                             ))
-                             AND r.entity_type = 'receipt'
-                       )
-                       ELSE false
-                   END AS has_parent_receipt
+                   parent_rcpt.details_json IS NOT NULL AS has_parent_receipt,
+                   parent_rcpt.details_json AS parent_details_json
             FROM accounting.documents d
+            LEFT JOIN LATERAL (
+                SELECT r.details::text AS details_json
+                FROM accounting.documents r
+                WHERE d.entity_type = 'customerReturn'
+                  AND r.source_account = d.source_account
+                  AND lower(r.source_id) = lower(coalesce(
+                      nullif(btrim(d.parent_ref), ''),
+                      CASE jsonb_typeof(d.details->'parent_document')
+                          WHEN 'string' THEN nullif(btrim(d.details->>'parent_document'), '')
+                          WHEN 'number' THEN d.details->>'parent_document'
+                          WHEN 'object' THEN nullif(coalesce(
+                              nullif(btrim(d.details->'parent_document'->>'external_id'), ''),
+                              btrim(d.details->'parent_document'->>'id')
+                          ), '')
+                      END
+                  ))
+                  AND r.entity_type = 'receipt'
+                LIMIT 1
+            ) parent_rcpt ON true
             WHERE d.day >= {from}
               AND d.day <= {to}
               AND d.entity_type IN ('invoice', 'customerReturn', 'receipt')
@@ -1467,6 +1469,18 @@ internal static class GetSalesReport
                 {
                     ExtractDocumentPayments(raw, isPos, out cashAmount, out cardAmount, out bankAmount, out explicitPaymentMethod);
                 }
+            }
+
+            if (isReturn && isPos
+                && cashAmount == 0m && cardAmount == 0m && bankAmount == 0m
+                && explicitPaymentMethod is null
+                && !string.IsNullOrWhiteSpace(row.ParentDetailsJson))
+            {
+                explicitPaymentMethod = ResolveParentReceiptPaymentMethod(row.ParentDetailsJson);
+            }
+
+            if (hasRaw)
+            {
 
                 if (createdAt is null)
                 {
@@ -1695,7 +1709,7 @@ internal static class GetSalesReport
 
         cashAmount = FirstPositiveDecimal(raw, "cashAmount", "cash_amount", "cash_sum", "cashSum", "sum_cash", "cash");
         cardAmount = FirstPositiveDecimal(raw, "cardAmount", "card_amount", "card_sum", "cardSum", "sum_card",
-            "non_cash_sum", "non_cash", "cashless_sum", "terminal_sum", "card", "terminal");
+            "non_cash_sum", "non_cash", "cashless_sum", "cashless", "terminal_sum", "card", "terminal");
         bankAmount = FirstPositiveDecimal(raw, "bankAmount", "bank_amount", "bank_sum", "bankSum", "iban_sum");
 
         if (cashAmount > 0m || cardAmount > 0m || bankAmount > 0m)
@@ -1728,6 +1742,28 @@ internal static class GetSalesReport
         if (!string.IsNullOrEmpty(singleType))
         {
             explicitMethod = MapExternalPaymentType(singleType, isPos);
+        }
+    }
+
+    private static string? ResolveParentReceiptPaymentMethod(string parentDetailsJson)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(parentDetailsJson);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return null;
+            var raw = root.TryGetProperty("raw", out var rawEl) && rawEl.ValueKind == JsonValueKind.Object ? rawEl : root;
+
+            ExtractDocumentPayments(raw, isPos: true, out var cash, out var card, out var bank, out var explicitMethod);
+            if (cash > 0m && card == 0m && bank == 0m) return "cash";
+            if (card > 0m && cash == 0m && bank == 0m) return "card_pos";
+            if (bank > 0m && cash == 0m && card == 0m) return "bank_transfer";
+            if (cash == 0m && card == 0m && bank == 0m) return explicitMethod;
+            return null;
+        }
+        catch (JsonException)
+        {
+            return null;
         }
     }
 
@@ -1904,7 +1940,7 @@ internal static class GetSalesReport
         return new ParsedDocLine(catalogProductId, externalId, code, sku, name, parsedQty, parsedTotal);
     }
 
-    private static void AllocateDocumentPayments(
+    internal static void AllocateDocumentPayments(
         ParsedAccountingDoc doc,
         bool isReturn,
         Dictionary<Guid, (decimal Cash, decimal Bank, decimal Card)> wholesalePayments,
@@ -1915,32 +1951,41 @@ internal static class GetSalesReport
         {
             if (doc.CashAmount > 0m || doc.CardAmount > 0m || doc.BankAmount > 0m)
             {
-                if (doc.CashAmount > 0m)
-                {
-                    var acc = GetOrAdd(paymentMethods, "cash");
-                    acc.Amount += sign * doc.CashAmount;
-                    if (!isReturn) acc.Orders++;
-                }
+                // DNTrade stores cash tendered BEFORE customer change; allocate non-cash tenders first,
+                // then cap cash to the remaining receipt total so change never produces negative "other".
+                var remaining = doc.Total;
+                var allocatedCard = Math.Min(doc.CardAmount, Math.Max(0m, remaining));
+                remaining -= allocatedCard;
+                var allocatedBank = Math.Min(doc.BankAmount, Math.Max(0m, remaining));
+                remaining -= allocatedBank;
+                var allocatedCash = Math.Min(doc.CashAmount, Math.Max(0m, remaining));
+                remaining -= allocatedCash;
 
-                if (doc.CardAmount > 0m)
+                if (allocatedCard > 0m)
                 {
                     var acc = GetOrAdd(paymentMethods, "card_pos");
-                    acc.Amount += sign * doc.CardAmount;
+                    acc.Amount += sign * allocatedCard;
                     if (!isReturn) acc.Orders++;
                 }
 
-                if (doc.BankAmount > 0m)
+                if (allocatedBank > 0m)
                 {
                     var acc = GetOrAdd(paymentMethods, "bank_transfer");
-                    acc.Amount += sign * doc.BankAmount;
+                    acc.Amount += sign * allocatedBank;
                     if (!isReturn) acc.Orders++;
                 }
 
-                var residual = doc.Total - doc.CashAmount - doc.CardAmount - doc.BankAmount;
-                if (residual != 0m)
+                if (allocatedCash > 0m)
+                {
+                    var acc = GetOrAdd(paymentMethods, "cash");
+                    acc.Amount += sign * allocatedCash;
+                    if (!isReturn) acc.Orders++;
+                }
+
+                if (remaining > 0m)
                 {
                     var acc = GetOrAdd(paymentMethods, "other");
-                    acc.Amount += sign * residual;
+                    acc.Amount += sign * remaining;
                 }
 
                 return;

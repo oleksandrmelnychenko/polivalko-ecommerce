@@ -69,7 +69,8 @@ public sealed record PosRecentReturnDto(
     bool IssueFiscalReceipt,
     PosFiscalReceiptDto? FiscalReceipt,
     string? FiscalError,
-    List<PosReturnLineDto> Lines);
+    List<PosReturnLineDto> Lines,
+    decimal DebtOffsetAmount = 0m);
 
 public sealed record PosRecentSaleDto(
     Guid DocumentId,
@@ -94,7 +95,14 @@ public sealed record PosRecentSaleDto(
     PosFiscalReceiptDto? FiscalReceipt,
     string? FiscalError,
     List<PosRecentSaleLineDto> Lines,
-    List<PosRecentReturnDto> Returns);
+    List<PosRecentReturnDto> Returns,
+    Guid? PartnerId = null,
+    string? PartnerPhone = null,
+    decimal DebtAmount = 0m,
+    string? GiftCertificateCode = null,
+    decimal GiftCertificateAmount = 0m,
+    Guid? ShiftId = null,
+    decimal CurrentDue = 0m);
 
 public sealed record PosContextDto(
     List<PosRegisterContextDto> Registers,
@@ -156,7 +164,11 @@ public sealed record CreatePosSaleRequest(
     Guid? BankAccountId = null,
     string? Comment = null,
     [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] decimal DiscountPercent = 0m,
-    string? OrderNumber = null);
+    string? OrderNumber = null,
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] decimal DebtAmount = 0m,
+    string? GiftCertificateCode = null,
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] decimal GiftCertificateAmount = 0m,
+    Guid? ShiftId = null);
 
 public sealed record PosFiscalReceiptDto(
     string ProviderReceiptId,
@@ -189,7 +201,12 @@ public sealed record PosSaleResultDto(
     string? OrganizationTaxId = null,
     string? OrderNumber = null,
     DateTimeOffset? CreatedAt = null,
-    List<PosReturnLineDto>? Lines = null);
+    List<PosReturnLineDto>? Lines = null,
+    string? PartnerPhone = null,
+    decimal DebtAmount = 0m,
+    string? GiftCertificateCode = null,
+    decimal GiftCertificateAmount = 0m,
+    Guid? ShiftId = null);
 
 public sealed record PosReturnLineRequest(
     Guid ProductId,
@@ -201,7 +218,8 @@ public sealed record CreatePosReturnRequest(
     [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] decimal CashAmount,
     [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] decimal CardAmount,
     bool IssueFiscalReceipt = true,
-    string? Reason = null);
+    string? Reason = null,
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] decimal DebtOffsetAmount = 0m);
 
 public sealed record PosReturnResultDto(
     Guid DocumentId,
@@ -225,7 +243,8 @@ public sealed record PosReturnResultDto(
     DateTimeOffset? CreatedAt,
     List<PosReturnLineDto> Lines,
     PosFiscalReceiptDto? FiscalReceipt,
-    string? FiscalError);
+    string? FiscalError,
+    decimal DebtOffsetAmount = 0m);
 
 public static class PosEndpoints
 {
@@ -238,7 +257,8 @@ public static class PosEndpoints
 
     private sealed record OrgAccountRow(Guid Id, Guid OrgId, string Title, string Kind);
     private sealed record StoreRow(Guid Id, string Title);
-    private sealed record PartnerInfoRow(Guid Id, string Title, string SourceId);
+    private sealed record PartnerInfoRow(Guid Id, string Title, string SourceId, string? Phone = null);
+    private sealed record GiftCertificateLockRow(Guid Id, string Code, decimal RemainingAmount, string Status, DateOnly? ExpiresOn);
     private sealed record ProductCatalogRow(Guid Id, string Name, string Sku);
     private sealed record WarehouseStockCandidate(Guid OrgId, Guid ProductId, decimal Quantity);
     private sealed record CatalogStockRow(Guid ProductId, decimal Quantity, decimal ReservedQuantity, Guid? WarehouseOrgId, Guid? WarehouseStoreId);
@@ -266,7 +286,9 @@ public static class PosEndpoints
         string Organization,
         Guid StoreId,
         string StoreTitle,
+        Guid PartnerId,
         string PartnerTitle,
+        string? PartnerPhone,
         string? ParentRef,
         string Details);
 
@@ -447,6 +469,11 @@ public static class PosEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status502BadGateway);
 
+        PosClientsAndDebtEndpoints.Map(group);
+        PosRemindersEndpoints.Map(group);
+        PosOperationsEndpoints.Map(group);
+        PosGiftCertificatesEndpoints.Map(group);
+
         return console;
     }
 
@@ -509,7 +536,8 @@ public static class PosEndpoints
         var defaultWh = await warehouseSource.GetDefaultWarehouseAsync(ct);
         Guid? defaultStoreId = defaultWh?.StoreId;
         string? defaultStoreTitle = defaultWh?.Store;
-        Guid? defaultStockOrgId = defaultWh?.OrgId;
+        Guid? defaultStockOrgId = defaultWh?.OrgId
+            ?? await ResolveFallbackOrgIdAsync(db, registers, accounts, ct);
 
         if (defaultStoreId is null && stores.Count > 0)
         {
@@ -521,7 +549,7 @@ public static class PosEndpoints
         }
 
         var walkIn = await db.Database.SqlQuery<PartnerInfoRow>($"""
-            SELECT id, title, source_id
+            SELECT id, title, source_id, phone
             FROM accounting.partners
             WHERE merged_into IS NULL AND lower(trim(title)) = lower({WalkInPartnerName})
             ORDER BY id
@@ -1368,6 +1396,16 @@ public static class PosEndpoints
             return ValidationError("cashAmount", "Сума готівки має бути невід’ємною, до копійки.");
         if (req.CardAmount < 0 || decimal.Round(req.CardAmount, 2) != req.CardAmount)
             return ValidationError("cardAmount", "Сума карткою має бути невід’ємною, до копійки.");
+        if (req.DebtAmount < 0 || decimal.Round(req.DebtAmount, 2) != req.DebtAmount)
+            return ValidationError("debtAmount", "Сума в борг має бути невід’ємною, до копійки.");
+        if (req.GiftCertificateAmount < 0 || decimal.Round(req.GiftCertificateAmount, 2) != req.GiftCertificateAmount)
+            return ValidationError("giftCertificateAmount", "Сума сертифікату має бути невід’ємною, до копійки.");
+        var certCode = string.IsNullOrWhiteSpace(req.GiftCertificateCode) ? null : req.GiftCertificateCode.Trim().ToUpperInvariant();
+        if (req.GiftCertificateAmount > 0m && certCode is null)
+            return ValidationError("giftCertificateCode", "Вкажіть код подарункового сертифікату.");
+        if (req.GiftCertificateAmount == 0m) certCode = null;
+        if (req.DebtAmount > 0m && (req.PartnerId is null || req.PartnerId == Guid.Empty))
+            return ValidationError("partnerId", "Продаж у борг можливий лише для контрагента, внесеного в базу. Оберіть клієнта за телефоном або назвою.");
         if (req.Comment is { Length: > 500 })
             return ValidationError("comment", "Коментар має бути до 500 символів.");
 
@@ -1394,8 +1432,9 @@ public static class PosEndpoints
         var discountAmount = Math.Max(0m, subtotal - total);
         if (total <= 0m)
             return ValidationError("lines", "Сума продажу має бути більшою за 0.");
-        if (req.CashAmount + req.CardAmount != total)
-            return ValidationError("payment", $"Сума оплати ({req.CashAmount + req.CardAmount:F2} грн) має дорівнювати сумі чека ({total:F2} грн).");
+        var settledTotal = req.CashAmount + req.CardAmount + req.DebtAmount + req.GiftCertificateAmount;
+        if (settledTotal != total)
+            return ValidationError("payment", $"Сума оплати ({settledTotal:F2} грн) має дорівнювати сумі чека ({total:F2} грн).");
 
         var registers = await fiscalPos.ListPosRegistersAsync(ct);
         PosRegisterInfo? register = null;
@@ -1414,8 +1453,19 @@ public static class PosEndpoints
 
         var defaultWh = await warehouseSource.GetDefaultWarehouseAsync(ct);
         var sellingOrgId = register?.OrgId ?? req.OrgId ?? defaultWh?.OrgId;
+        if (register is null && (sellingOrgId is null || sellingOrgId == Guid.Empty))
+        {
+            sellingOrgId = await ResolveFallbackOrgIdAsync(db, registers, activeAccounts: null, ct);
+        }
+
         if (sellingOrgId is not { } orgId || orgId == Guid.Empty)
-            return ValidationError("orgId", "Для обраного ПРРО не вказано організацію (ФОП). Прив’яжіть ФОП у налаштуваннях ПРРО.");
+        {
+            return ValidationError(
+                "orgId",
+                register is not null
+                    ? "Для обраного ПРРО не вказано організацію (ФОП). Прив’яжіть ФОП у налаштуваннях ПРРО."
+                    : "Не вдалося визначити організацію (ФОП) для продажу. Прив’яжіть ФОП у налаштуваннях ПРРО або оберіть склад за замовчуванням.");
+        }
 
         var orgTaxIds = await LoadOrgTaxIdsAsync(db, ct);
         var now = time.GetUtcNow();
@@ -1447,6 +1497,9 @@ public static class PosEndpoints
                     || existing.StoreId != req.StoreId
                     || existingResult.CashAmount != req.CashAmount
                     || existingResult.CardAmount != req.CardAmount
+                    || existingResult.DebtAmount != req.DebtAmount
+                    || existingResult.GiftCertificateAmount != req.GiftCertificateAmount
+                    || !string.Equals(existingResult.GiftCertificateCode, certCode, StringComparison.OrdinalIgnoreCase)
                     || existingResult.RegisterId != register?.Id
                     || existingResult.IssueFiscalReceipt != req.IssueFiscalReceipt
                     || existingResult.DiscountPercent != req.DiscountPercent
@@ -1565,6 +1618,34 @@ public static class PosEndpoints
             var partner = await ResolveOrCreatePartnerAsync(db, req.PartnerId, audit, ct);
             if (partner is null)
                 return ValidationError("partnerId", "Обраного контрагента не знайдено.");
+            if (req.DebtAmount > 0m && string.Equals(partner.Title.Trim(), WalkInPartnerName, StringComparison.OrdinalIgnoreCase))
+                return ValidationError("partnerId", "Продаж у борг заборонено для «Кінцевого споживача». Оберіть клієнта з бази.");
+
+            GiftCertificateLockRow? redeemedCert = null;
+            if (req.GiftCertificateAmount > 0m && certCode is not null)
+            {
+                redeemedCert = (await db.Database.SqlQuery<GiftCertificateLockRow>($"""
+                    SELECT id, code, remaining_amount, status, expires_on
+                    FROM accounting.gift_certificates
+                    WHERE lower(code) = lower({certCode})
+                    FOR UPDATE
+                    """).ToListAsync(ct)).SingleOrDefault();
+                if (redeemedCert is null)
+                    return ValidationError("giftCertificateCode", $"Подарунковий сертифікат «{certCode}» не знайдено.");
+                if (redeemedCert.Status == "cancelled")
+                    return Conflict($"Сертифікат «{redeemedCert.Code}» анульовано.");
+                if (redeemedCert.Status == "redeemed" || redeemedCert.RemainingAmount <= 0m)
+                    return Conflict($"Сертифікат «{redeemedCert.Code}» уже повністю використано.");
+                if (redeemedCert.ExpiresOn is { } certExp && certExp < today)
+                    return Conflict($"Термін дії сертифікату «{redeemedCert.Code}» закінчився ({certExp:dd.MM.yyyy}).");
+                if (req.GiftCertificateAmount > redeemedCert.RemainingAmount)
+                    return Conflict($"Сума списання ({req.GiftCertificateAmount:F2} грн) перевищує залишок сертифікату «{redeemedCert.Code}» ({redeemedCert.RemainingAmount:F2} грн).");
+                certCode = redeemedCert.Code;
+            }
+
+            var resolvedShiftId = req.ShiftId is { } explicitShift && explicitShift != Guid.Empty
+                ? explicitShift
+                : await PosOperationsEndpoints.FindOpenShiftIdAsync(db, orgId, req.StoreId, register?.Id, ct);
 
             var distinctProductIds = computedLines.Select(l => l.ProductId).Distinct().ToArray();
             var products = await db.Database.SqlQuery<ProductCatalogRow>($"""
@@ -1732,8 +1813,12 @@ public static class PosEndpoints
                     registerId = register?.Id,
                     registerLabel = register?.Label,
                     fiscalNumber = register?.FiscalNumber,
+                    shiftId = resolvedShiftId,
                     cashAmount = req.CashAmount,
                     cardAmount = req.CardAmount,
+                    debtAmount = req.DebtAmount,
+                    giftCertificateCode = certCode,
+                    giftCertificateAmount = req.GiftCertificateAmount,
                     cashAccountId = cashAccount?.Id,
                     bankAccountId = bankAccount?.Id,
                     subtotal,
@@ -1827,6 +1912,23 @@ public static class PosEndpoints
                     "Оплата від клієнта", $"{number} (Картка)", staffName, ct);
             }
 
+            if (redeemedCert is not null && req.GiftCertificateAmount > 0m)
+            {
+                var nextRemaining = redeemedCert.RemainingAmount - req.GiftCertificateAmount;
+                var nextStatus = nextRemaining == 0m ? "redeemed" : "active";
+                await db.Database.ExecuteSqlAsync($"""
+                    UPDATE accounting.gift_certificates
+                    SET remaining_amount = {nextRemaining}, status = {nextStatus}
+                    WHERE id = {redeemedCert.Id}
+                    """, ct);
+
+                var redemptionId = Guid.CreateVersion7(now);
+                await db.Database.ExecuteSqlAsync($"""
+                    INSERT INTO accounting.gift_certificate_redemptions(id, certificate_id, sale_document_id, amount, redeemed_at, redeemed_by)
+                    VALUES ({redemptionId}, {redeemedCert.Id}, {req.Id}, {req.GiftCertificateAmount}, {now}, {staffName})
+                    """, ct);
+            }
+
             // Mark linked online pickup order as Completed + Paid without re-triggering stock consumption or duplicate fiscal receipt.
             if (pickupOrder is not null)
             {
@@ -1862,6 +1964,10 @@ public static class PosEndpoints
                 total,
                 req.CashAmount,
                 req.CardAmount,
+                req.DebtAmount,
+                giftCertificateCode = certCode,
+                req.GiftCertificateAmount,
+                shiftId = resolvedShiftId,
                 orgId,
                 req.StoreId,
                 registerId = register?.Id,
@@ -1909,7 +2015,12 @@ public static class PosEndpoints
                 OrganizationTaxId: orgTaxIds.GetValueOrDefault(orgId),
                 OrderNumber: pickupOrder?.Number,
                 CreatedAt: now,
-                Lines: resultLines);
+                Lines: resultLines,
+                PartnerPhone: partner.Phone,
+                DebtAmount: req.DebtAmount,
+                GiftCertificateCode: certCode,
+                GiftCertificateAmount: req.GiftCertificateAmount,
+                ShiftId: resolvedShiftId);
         }
 
         if (!req.IssueFiscalReceipt || register is null)
@@ -1918,7 +2029,8 @@ public static class PosEndpoints
         }
 
         var (fiscalReceipt, fiscalError) = await TryIssueAndPersistFiscalReceiptAsync(
-            db, fiscalPos, audit, req.Id, number, register, receiptGoods, req.CashAmount, req.CardAmount, isReturn: false, ct);
+            db, fiscalPos, audit, req.Id, number, register, receiptGoods,
+            req.CashAmount, req.CardAmount, req.GiftCertificateAmount, req.DebtAmount, isReturn: false, ct);
 
         return Results.Ok(committedResult with
         {
@@ -1962,7 +2074,8 @@ public static class PosEndpoints
             return Conflict("У документі відсутні товарні позиції для фіскалізації.");
 
         var (fiscalReceipt, fiscalError) = await TryIssueAndPersistFiscalReceiptAsync(
-            db, fiscalPos, audit, id, existing.Number, register, goods, current.CashAmount, current.CardAmount, isReturn: false, ct);
+            db, fiscalPos, audit, id, existing.Number, register, goods,
+            current.CashAmount, current.CardAmount, current.GiftCertificateAmount, current.DebtAmount, isReturn: false, ct);
 
         return Results.Ok(current with
         {
@@ -1997,6 +2110,8 @@ public static class PosEndpoints
             return ValidationError("cashAmount", "Сума готівки має бути невід’ємною, до копійки.");
         if (req.CardAmount < 0 || decimal.Round(req.CardAmount, 2) != req.CardAmount)
             return ValidationError("cardAmount", "Сума карткою має бути невід’ємною, до копійки.");
+        if (req.DebtOffsetAmount < 0 || decimal.Round(req.DebtOffsetAmount, 2) != req.DebtOffsetAmount)
+            return ValidationError("debtOffsetAmount", "Сума списання боргу має бути невід’ємною, до копійки.");
         if (req.Reason is { Length: > 500 })
             return ValidationError("reason", "Причина повернення має бути до 500 символів.");
 
@@ -2038,6 +2153,7 @@ public static class PosEndpoints
                 if (existingResult.SaleDocumentId != id
                     || existingResult.CashAmount != req.CashAmount
                     || existingResult.CardAmount != req.CardAmount
+                    || existingResult.DebtOffsetAmount != req.DebtOffsetAmount
                     || existingResult.IssueFiscalReceipt != req.IssueFiscalReceipt
                     || !existingPairs.SequenceEqual(requestedPairs))
                 {
@@ -2177,12 +2293,48 @@ public static class PosEndpoints
             var returnTotal = returnLines.Sum(l => l.Total);
             if (returnTotal <= 0m)
                 return ValidationError("lines", "Сума повернення має бути більшою за 0.");
-            if (req.CashAmount + req.CardAmount != returnTotal)
-                return ValidationError("payment", $"Сума повернення коштів ({req.CashAmount + req.CardAmount:F2} грн) має дорівнювати сумі позицій ({returnTotal:F2} грн).");
+            var returnSettled = req.CashAmount + req.CardAmount + req.DebtOffsetAmount;
+            if (returnSettled != returnTotal)
+                return ValidationError("payment", $"Сума повернення ({returnSettled:F2} грн) має дорівнювати сумі позицій ({returnTotal:F2} грн).");
             if (priorPosReturnedTotal + externalRefundedAmount + returnTotal > sale.Total)
             {
                 var remainingPaid = Math.Max(0m, sale.Total - priorPosReturnedTotal - externalRefundedAmount);
-                return Conflict($"Сума повернення ({returnTotal:F2} грн) перевищує залишок сплаченої суми за чеком ({remainingPaid:F2} грн).");
+                return Conflict($"Сума повернення ({returnTotal:F2} грн) перевищує залишок за чеком ({remainingPaid:F2} грн).");
+            }
+
+            var currentSaleDue = await db.Database.SqlQuery<decimal>($"""
+                SELECT coalesce(due, 0) AS "Value"
+                FROM accounting.invoice_operations
+                WHERE id = {id}
+                """).SingleOrDefaultAsync(ct);
+
+            if (req.DebtOffsetAmount > currentSaleDue)
+            {
+                return Conflict($"Сума списання боргу ({req.DebtOffsetAmount:F2} грн) перевищує поточний залишок боргу за чеком ({currentSaleDue:F2} грн).");
+            }
+
+            var moneyRefund = req.CashAmount + req.CardAmount;
+            if (moneyRefund > 0m)
+            {
+                var actualPaidOnSale = await db.Database.SqlQuery<decimal>($"""
+                    SELECT (
+                        coalesce((SELECT sum(amount) FROM accounting.invoice_payments WHERE document_id = {id}), 0)
+                        + coalesce((SELECT sum(amount) FROM accounting.gift_certificate_redemptions WHERE sale_document_id = {id}), 0)
+                    ) AS "Value"
+                    """).SingleAsync(ct);
+
+                var priorMoneyRefunded = priorReturnRows.Sum(pr =>
+                {
+                    var pm = ParsePosMetadata(pr.Details);
+                    return pm.CashAmount + pm.CardAmount;
+                });
+
+                var maxMoneyRefundable = Math.Max(0m, actualPaidOnSale - priorMoneyRefunded - externalRefundedAmount);
+                if (moneyRefund > maxMoneyRefundable)
+                {
+                    return Conflict(
+                        $"Неможливо повернути {moneyRefund:F2} грн коштами: за цим чеком фактично сплачено (за вирахуванням попередніх повернень) лише {maxMoneyRefundable:F2} грн. Неоплачену частину ({currentSaleDue:F2} грн) спишіть із боргу.");
+                }
             }
 
             var saleRegisterId = ExtractPosGuid(sale.Details, "registerId");
@@ -2328,6 +2480,7 @@ public static class PosEndpoints
             }
 
             Guid? syncedOrderRefundId = syncedOrderRefundLines.Count > 0 ? req.Id : null;
+            var returnShiftId = await PosOperationsEndpoints.FindOpenShiftIdAsync(db, sale.OrgId, sale.StoreId, chosenRegister?.Id, ct);
 
             var detailsJson = JsonSerializer.Serialize(new
             {
@@ -2338,6 +2491,7 @@ public static class PosEndpoints
                 {
                     saleDocumentId = id,
                     saleNumber = sale.Number,
+                    shiftId = returnShiftId,
                     orderId = linkedOrder?.Id ?? saleOrderId,
                     orderNumber = linkedOrder?.Number ?? ExtractPosString(sale.Details, "orderNumber"),
                     orderRefundId = syncedOrderRefundId,
@@ -2346,6 +2500,7 @@ public static class PosEndpoints
                     fiscalNumber = chosenRegister?.FiscalNumber,
                     cashAmount = req.CashAmount,
                     cardAmount = req.CardAmount,
+                    debtOffsetAmount = req.DebtOffsetAmount,
                     cashAccountId = cashAccount?.Id,
                     bankAccountId = bankAccount?.Id,
                     issueFiscalReceipt = req.IssueFiscalReceipt,
@@ -2496,6 +2651,22 @@ public static class PosEndpoints
                 pendingRefundLink = null;
             }
 
+            if (req.DebtOffsetAmount > 0m)
+            {
+                var offsetId = Guid.CreateVersion7(now);
+                await SettlementOperationKeys.ReserveAsync(db, "offset", offsetId, ct);
+                await db.Database.ExecuteSqlAsync($"""
+                    INSERT INTO accounting.settlement_offsets(
+                        id, org_id, partner_id, day, amount,
+                        receivable_document_id, payable_document_id,
+                        is_automatic, note, created_by)
+                    VALUES(
+                        {offsetId}, {sale.OrgId}, {sale.PartnerId}, {today}, {req.DebtOffsetAmount},
+                        {id}, {req.Id}, false,
+                        {$"Залік повернення {returnNumber} у рахунок боргу за {sale.Number}"}, {staffName})
+                    """, ct);
+            }
+
             audit.Record("pos.return_completed", "AccountingDocument", req.Id.ToString(), new
             {
                 saleDocumentId = id,
@@ -2504,6 +2675,7 @@ public static class PosEndpoints
                 total = returnTotal,
                 req.CashAmount,
                 req.CardAmount,
+                req.DebtOffsetAmount,
                 orgId = sale.OrgId,
                 storeId = sale.StoreId,
                 registerId = chosenRegister?.Id,
@@ -2542,7 +2714,8 @@ public static class PosEndpoints
                 now,
                 returnLines,
                 FiscalReceipt: null,
-                FiscalError: null);
+                FiscalError: null,
+                DebtOffsetAmount: req.DebtOffsetAmount);
         }
 
         if (!req.IssueFiscalReceipt || chosenRegister is null)
@@ -2551,7 +2724,8 @@ public static class PosEndpoints
         }
 
         var (fiscalReceipt, fiscalError) = await TryIssueAndPersistFiscalReceiptAsync(
-            db, fiscalPos, audit, req.Id, returnNumber, chosenRegister, receiptGoods, req.CashAmount, req.CardAmount, isReturn: true, ct);
+            db, fiscalPos, audit, req.Id, returnNumber, chosenRegister, receiptGoods,
+            req.CashAmount, req.CardAmount, 0m, req.DebtOffsetAmount, isReturn: true, ct);
 
         return Results.Ok(committedResult with
         {
@@ -2595,7 +2769,8 @@ public static class PosEndpoints
             return Conflict("У документі повернення відсутні товарні позиції для фіскалізації.");
 
         var (fiscalReceipt, fiscalError) = await TryIssueAndPersistFiscalReceiptAsync(
-            db, fiscalPos, audit, id, existing.Number, register, goods, current.CashAmount, current.CardAmount, isReturn: true, ct);
+            db, fiscalPos, audit, id, existing.Number, register, goods,
+            current.CashAmount, current.CardAmount, 0m, current.DebtOffsetAmount, isReturn: true, ct);
 
         return Results.Ok(current with
         {
@@ -2678,12 +2853,16 @@ public static class PosEndpoints
         IReadOnlyList<PosReceiptGood> goods,
         decimal cashAmount,
         decimal cardAmount,
+        decimal giftCertificateAmount,
+        decimal debtAmount,
         bool isReturn,
         CancellationToken ct)
     {
-        var payments = new List<PosReceiptPayment>(2);
+        var payments = new List<PosReceiptPayment>(4);
         if (cashAmount > 0) payments.Add(new PosReceiptPayment("CASH", cashAmount, "Готівка"));
         if (cardAmount > 0) payments.Add(new PosReceiptPayment("CASHLESS", cardAmount, "Картка"));
+        if (giftCertificateAmount > 0) payments.Add(new PosReceiptPayment("CASHLESS", giftCertificateAmount, "Подарунковий сертифікат"));
+        if (debtAmount > 0) payments.Add(new PosReceiptPayment("CASHLESS", debtAmount, "Післяоплата (борг)"));
 
         var request = new PosReceiptRequest(
             documentId,
@@ -2755,7 +2934,7 @@ public static class PosEndpoints
         }
     }
 
-    private static async Task<Dictionary<Guid, string?>> LoadOrgTaxIdsAsync(PoliValkoDbContext db, CancellationToken ct)
+    internal static async Task<Dictionary<Guid, string?>> LoadOrgTaxIdsAsync(PoliValkoDbContext db, CancellationToken ct)
     {
         var json = await db.Set<PlatformSetting>().AsNoTracking()
             .Where(s => s.Key == OrganizationRequisites.Key)
@@ -2784,9 +2963,11 @@ public static class PosEndpoints
             SELECT d.id, d.number, d.day, d.total,
                    d.native_org_id AS org_id, d.organization,
                    d.native_store_id AS store_id, coalesce(s.title, '') AS store_title,
-                   d.partner_title, d.parent_ref, d.details::text AS details
+                   d.native_partner_id AS partner_id, d.partner_title, p.phone AS partner_phone,
+                   d.parent_ref, d.details::text AS details
             FROM accounting.documents d
             LEFT JOIN accounting.references s ON s.id = d.native_store_id
+            LEFT JOIN accounting.partners p ON p.id = d.native_partner_id
             WHERE d.source_account = 'polivalko-native'
               AND d.entity_type = 'invoice'
               AND d.kind = 'out'
@@ -2796,6 +2977,42 @@ public static class PosEndpoints
             LIMIT 30
             """).ToListAsync(ct);
 
+        return await HydrateRecentSalesAsync(db, sales, orgTaxIds, ct);
+    }
+
+    internal static async Task<List<PosRecentSaleDto>> LoadSalesByIdsAsync(
+        PoliValkoDbContext db,
+        IReadOnlyList<Guid> saleIds,
+        Dictionary<Guid, string?> orgTaxIds,
+        CancellationToken ct)
+    {
+        if (saleIds.Count == 0) return [];
+        var idArray = saleIds.ToArray();
+        var sales = await db.Database.SqlQuery<RecentPosDocRow>($"""
+            SELECT d.id, d.number, d.day, d.total,
+                   d.native_org_id AS org_id, d.organization,
+                   d.native_store_id AS store_id, coalesce(s.title, '') AS store_title,
+                   d.native_partner_id AS partner_id, d.partner_title, p.phone AS partner_phone,
+                   d.parent_ref, d.details::text AS details
+            FROM accounting.documents d
+            LEFT JOIN accounting.references s ON s.id = d.native_store_id
+            LEFT JOIN accounting.partners p ON p.id = d.native_partner_id
+            WHERE d.id = ANY({idArray})
+            """).ToListAsync(ct);
+
+        var orderMap = saleIds
+            .Select((id, idx) => (id, idx))
+            .ToDictionary(x => x.id, x => x.idx);
+        sales = sales.OrderBy(s => orderMap.GetValueOrDefault(s.Id, int.MaxValue)).ToList();
+        return await HydrateRecentSalesAsync(db, sales, orgTaxIds, ct);
+    }
+
+    private static async Task<List<PosRecentSaleDto>> HydrateRecentSalesAsync(
+        PoliValkoDbContext db,
+        List<RecentPosDocRow> sales,
+        Dictionary<Guid, string?> orgTaxIds,
+        CancellationToken ct)
+    {
         if (sales.Count == 0) return [];
 
         var saleIdRefs = sales.Select(s => s.Id.ToString().ToLowerInvariant()).ToArray();
@@ -2803,7 +3020,8 @@ public static class PosEndpoints
             SELECT d.id, d.number, d.day, d.total,
                    d.native_org_id AS org_id, d.organization,
                    d.native_store_id AS store_id, coalesce(s.title, '') AS store_title,
-                   d.partner_title, d.parent_ref, d.details::text AS details
+                   d.native_partner_id AS partner_id, d.partner_title, NULL::text AS partner_phone,
+                   d.parent_ref, d.details::text AS details
             FROM accounting.documents d
             LEFT JOIN accounting.references s ON s.id = d.native_store_id
             WHERE d.source_account = 'polivalko-native'
@@ -2815,6 +3033,13 @@ public static class PosEndpoints
               AND d.details->>'origin' = 'pos'
             ORDER BY CASE WHEN (d.details->'pos'->>'createdAt') ~ '^[0-9][0-9][0-9][0-9]-' THEN (d.details->'pos'->>'createdAt')::timestamptz END DESC NULLS LAST, d.day DESC, d.id DESC
             """).ToListAsync(ct);
+
+        var saleIdGuids = sales.Select(s => s.Id).ToArray();
+        var duesBySale = (await db.Database.SqlQuery<SaleDueRow>($"""
+            SELECT id, coalesce(due, 0) AS due
+            FROM accounting.invoice_operations
+            WHERE id = ANY({saleIdGuids})
+            """).ToListAsync(ct)).ToDictionary(x => x.Id, x => x.Due);
 
         var returnsBySale = returns
             .Where(r => r.ParentRef is not null && Guid.TryParse(r.ParentRef, out _))
@@ -2851,7 +3076,8 @@ public static class PosEndpoints
                     retMeta.IssueFiscalReceipt,
                     retMeta.FiscalReceipt,
                     retMeta.FiscalError,
-                    retLines));
+                    retLines,
+                    DebtOffsetAmount: retMeta.DebtOffsetAmount));
             }
 
             var saleMeta = ParsePosMetadata(sale.Details);
@@ -2907,13 +3133,72 @@ public static class PosEndpoints
                 saleMeta.FiscalReceipt,
                 saleMeta.FiscalError,
                 saleLineDtos,
-                returnDtos));
+                returnDtos,
+                PartnerId: sale.PartnerId,
+                PartnerPhone: sale.PartnerPhone,
+                DebtAmount: saleMeta.DebtAmount,
+                GiftCertificateCode: saleMeta.GiftCertificateCode,
+                GiftCertificateAmount: saleMeta.GiftCertificateAmount,
+                ShiftId: saleMeta.ShiftId,
+                CurrentDue: Math.Max(0m, duesBySale.GetValueOrDefault(sale.Id, 0m))));
         }
 
         return result;
     }
 
-    private static async Task<AccountLockInfo?> ResolveMoneyAccountAsync(
+    private static async Task<Guid?> ResolveFallbackOrgIdAsync(
+        PoliValkoDbContext db,
+        IReadOnlyList<PosRegisterInfo> registers,
+        IReadOnlyList<OrgAccountRow>? activeAccounts,
+        CancellationToken ct)
+    {
+        var fromRegister = registers.FirstOrDefault(r => r.ActiveInPos && r.Enabled && r.OrgId is { } id && id != Guid.Empty)?.OrgId
+            ?? registers.FirstOrDefault(r => r.Enabled && r.OrgId is { } id && id != Guid.Empty)?.OrgId
+            ?? registers.FirstOrDefault(r => r.OrgId is { } id && id != Guid.Empty)?.OrgId;
+        if (fromRegister is { } regOrgId)
+        {
+            return regOrgId;
+        }
+
+        var orgIds = await db.Database.SqlQuery<Guid>($"""
+            SELECT id AS "Value"
+            FROM accounting.references
+            WHERE kind = 'organization'
+            ORDER BY title, id
+            LIMIT 2
+            """).ToListAsync(ct);
+        if (orgIds.Count == 1)
+        {
+            return orgIds[0];
+        }
+
+        if (activeAccounts is not null)
+        {
+            var firstAccOrg = activeAccounts.FirstOrDefault(a => a.OrgId != Guid.Empty)?.OrgId;
+            if (firstAccOrg is { } accOrg)
+            {
+                return accOrg;
+            }
+        }
+        else
+        {
+            var accOrgs = await db.Database.SqlQuery<Guid>($"""
+                SELECT org_id AS "Value"
+                FROM accounting.money_accounts
+                WHERE NOT is_archived
+                ORDER BY title, id
+                LIMIT 1
+                """).ToListAsync(ct);
+            if (accOrgs.Count == 1 && accOrgs[0] != Guid.Empty)
+            {
+                return accOrgs[0];
+            }
+        }
+
+        return null;
+    }
+
+    internal static async Task<AccountLockInfo?> ResolveMoneyAccountAsync(
         PoliValkoDbContext db,
         Guid orgId,
         string kind,
@@ -2948,14 +3233,14 @@ public static class PosEndpoints
         if (requestedPartnerId is { } pid && pid != Guid.Empty)
         {
             return await db.Database.SqlQuery<PartnerInfoRow>($"""
-                SELECT id, title, source_id
+                SELECT id, title, source_id, phone
                 FROM accounting.partners
                 WHERE id = {pid} AND merged_into IS NULL
                 """).SingleOrDefaultAsync(ct);
         }
 
         var existing = await db.Database.SqlQuery<PartnerInfoRow>($"""
-            SELECT id, title, source_id
+            SELECT id, title, source_id, phone
             FROM accounting.partners
             WHERE merged_into IS NULL AND lower(trim(title)) = lower({WalkInPartnerName})
             ORDER BY id
@@ -2966,7 +3251,7 @@ public static class PosEndpoints
         await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended('pos.walkin.partner', 0))", ct);
 
         existing = await db.Database.SqlQuery<PartnerInfoRow>($"""
-            SELECT id, title, source_id
+            SELECT id, title, source_id, phone
             FROM accounting.partners
             WHERE merged_into IS NULL AND lower(trim(title)) = lower({WalkInPartnerName})
             ORDER BY id
@@ -2980,7 +3265,7 @@ public static class PosEndpoints
             VALUES ({newId}, 'polivalko-native', {newId.ToString()}, {WalkInPartnerName}, 'individual', jsonb_build_object('origin', 'pos'))
             """, ct);
         audit.Record("accounting.partner_created", "AccountingPartner", newId.ToString(), new { origin = "pos", title = WalkInPartnerName });
-        return new PartnerInfoRow(newId, WalkInPartnerName, newId.ToString());
+        return new PartnerInfoRow(newId, WalkInPartnerName, newId.ToString(), null);
     }
 
     private static async Task RecordPosMoneyMovementAsync(
@@ -3071,9 +3356,16 @@ public static class PosEndpoints
                   AND details->>'origin' = 'pos'
                 """).SingleOrDefaultAsync(ct);
 
+    private sealed record SaleDueRow(Guid Id, decimal Due);
+
     private sealed record ParsedPosMetadata(
         decimal CashAmount,
         decimal CardAmount,
+        decimal DebtAmount,
+        decimal DebtOffsetAmount,
+        string? GiftCertificateCode,
+        decimal GiftCertificateAmount,
+        Guid? ShiftId,
         decimal Subtotal,
         decimal DiscountPercent,
         decimal DiscountAmount,
@@ -3089,6 +3381,11 @@ public static class PosEndpoints
     {
         decimal cashAmount = 0;
         decimal cardAmount = 0;
+        decimal debtAmount = 0;
+        decimal debtOffsetAmount = 0;
+        string? giftCertificateCode = null;
+        decimal giftCertificateAmount = 0;
+        Guid? shiftId = null;
         decimal subtotal = 0;
         decimal discountPercent = 0;
         decimal discountAmount = 0;
@@ -3106,6 +3403,13 @@ public static class PosEndpoints
         {
             if (posEl.TryGetProperty("cashAmount", out var ca) && ca.TryGetDecimal(out var cashVal)) cashAmount = cashVal;
             if (posEl.TryGetProperty("cardAmount", out var cd) && cd.TryGetDecimal(out var cardVal)) cardAmount = cardVal;
+            if (posEl.TryGetProperty("debtAmount", out var dbValEl) && dbValEl.TryGetDecimal(out var debtVal)) debtAmount = debtVal;
+            if (posEl.TryGetProperty("debtOffsetAmount", out var doValEl) && doValEl.TryGetDecimal(out var debtOffVal)) debtOffsetAmount = debtOffVal;
+            if (posEl.TryGetProperty("giftCertificateCode", out var gcc) && gcc.ValueKind == JsonValueKind.String)
+                giftCertificateCode = gcc.GetString();
+            if (posEl.TryGetProperty("giftCertificateAmount", out var gca) && gca.TryGetDecimal(out var gcaVal)) giftCertificateAmount = gcaVal;
+            if (posEl.TryGetProperty("shiftId", out var shEl) && shEl.ValueKind == JsonValueKind.String && Guid.TryParse(shEl.GetString(), out var shGuid))
+                shiftId = shGuid;
             if (posEl.TryGetProperty("subtotal", out var sub) && sub.TryGetDecimal(out var subVal)) subtotal = subVal;
             if (posEl.TryGetProperty("discountPercent", out var dp) && dp.TryGetDecimal(out var dpVal)) discountPercent = dpVal;
             if (posEl.TryGetProperty("discountAmount", out var da) && da.TryGetDecimal(out var daVal)) discountAmount = daVal;
@@ -3135,6 +3439,11 @@ public static class PosEndpoints
         return new ParsedPosMetadata(
             cashAmount,
             cardAmount,
+            debtAmount,
+            debtOffsetAmount,
+            giftCertificateCode,
+            giftCertificateAmount,
+            shiftId,
             subtotal,
             discountPercent,
             discountAmount,
@@ -3178,7 +3487,11 @@ public static class PosEndpoints
             OrganizationTaxId: orgTaxId,
             OrderNumber: meta.OrderNumber,
             CreatedAt: meta.CreatedAt,
-            Lines: lines);
+            Lines: lines,
+            DebtAmount: meta.DebtAmount,
+            GiftCertificateCode: meta.GiftCertificateCode,
+            GiftCertificateAmount: meta.GiftCertificateAmount,
+            ShiftId: meta.ShiftId);
     }
 
     private static PosReturnResultDto ToReturnResult(ExistingPosDocRow doc, string saleNumber, string storeTitle, string? orgTaxId)
@@ -3216,7 +3529,8 @@ public static class PosEndpoints
             meta.CreatedAt,
             lines,
             meta.FiscalReceipt,
-            meta.FiscalError);
+            meta.FiscalError,
+            DebtOffsetAmount: meta.DebtOffsetAmount);
     }
 
     private static string? ExtractPosString(string detailsJson, string propertyName)
@@ -3306,30 +3620,32 @@ public static class PosEndpoints
                 l.Price))
             .ToList();
 
-    private static DateOnly KyivToday(TimeProvider time)
+    internal static DateTimeOffset ToKyivTime(DateTimeOffset utc)
     {
-        var utcNow = time.GetUtcNow();
         try
         {
             var tz = TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv");
-            return DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(utcNow, tz).DateTime);
+            return TimeZoneInfo.ConvertTime(utc, tz);
         }
         catch (TimeZoneNotFoundException)
         {
-            return DateOnly.FromDateTime(utcNow.UtcDateTime);
+            return utc;
         }
     }
 
-    private static bool IsProviderFailure(Exception ex, CancellationToken ct) =>
+    internal static DateOnly KyivToday(TimeProvider time) =>
+        DateOnly.FromDateTime(ToKyivTime(time.GetUtcNow()).DateTime);
+
+    internal static bool IsProviderFailure(Exception ex, CancellationToken ct) =>
         ex is HttpRequestException or JsonException or InvalidOperationException or TimeoutException or CryptographicException
         || ex is OperationCanceledException && !ct.IsCancellationRequested;
 
-    private static IResult ValidationError(string field, string message) =>
+    internal static IResult ValidationError(string field, string message) =>
         Results.ValidationProblem(new Dictionary<string, string[]> { [field] = [message] });
 
-    private static IResult Conflict(string detail) =>
+    internal static IResult Conflict(string detail) =>
         Results.Problem(detail: detail, statusCode: StatusCodes.Status409Conflict);
 
-    private static IResult ProviderError(string title, string detail) =>
+    internal static IResult ProviderError(string title, string detail) =>
         Problems.Create(StatusCodes.Status502BadGateway, "fiscal.checkbox_error", title, detail);
 }

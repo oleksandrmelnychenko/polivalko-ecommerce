@@ -1,6 +1,6 @@
 import { AppShell, Burger, Tooltip } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
-import { IconChevronRight, IconLayoutSidebarLeftCollapse, IconLayoutSidebarLeftExpand } from '@tabler/icons-react'
+import { IconChevronRight, IconLayoutSidebar } from '@tabler/icons-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { Can, usePermissions } from '@/features/auth'
@@ -50,7 +50,7 @@ export function ConsoleHeader({
   const canSwitchFiscalRegisters = canAny([PermissionKeys.Settings.SwitchFiscalRegisters, PermissionKeys.Settings.ManagePayments])
   const brandTo = cashierOnly ? null : (firstAllowedPath ?? '/')
   const showSectionCrumb = Boolean(!isPos && activeSection && activeItem && activeSection.label !== activeItem.label)
-  const toggleLabel = sidebarCollapsed ? 'Закріпити меню' : 'Згорнути меню в іконки'
+  const toggleLabel = sidebarCollapsed ? 'Показати меню' : 'Сховати меню'
 
   return (
     <AppShell.Header className="console-header">
@@ -69,17 +69,12 @@ export function ConsoleHeader({
                 <Tooltip label={toggleLabel} openDelay={350}>
                   <button
                     type="button"
-                    className={`console-sidebar-toggle${!sidebarCollapsed ? ' is-pinned' : ''}`}
+                    className="console-sidebar-toggle"
                     onClick={onToggleSidebar}
                     aria-label={toggleLabel}
                     aria-expanded={!sidebarCollapsed}
-                    aria-pressed={!sidebarCollapsed}
                   >
-                    {sidebarCollapsed ? (
-                      <IconLayoutSidebarLeftExpand size={19} stroke={1.7} aria-hidden="true" />
-                    ) : (
-                      <IconLayoutSidebarLeftCollapse size={19} stroke={1.7} aria-hidden="true" />
-                    )}
+                    <IconLayoutSidebar size={20} stroke={1.7} aria-hidden="true" />
                   </button>
                 </Tooltip>
               ) : null}

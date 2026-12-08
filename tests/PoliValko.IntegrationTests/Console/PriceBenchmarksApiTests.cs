@@ -402,15 +402,26 @@ public sealed class PriceBenchmarksApiTests(ApiFactory api)
         noCsrfResp.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await noCsrfResp.ProblemCodeAsync()).ShouldBe("auth.csrf_invalid");
 
-        // Staff user with ONLY ProductsView can GET but cannot POST
+        // Staff user with ONLY ProductsView cannot view purchase costs/margins or mutate price benchmarks
         var admin = await Staff.AdminAsync(api);
         var viewer = await TestRoles.LoginWithPermissionsAsync(api, admin, PermissionKeys.ProductsView);
         (await viewer.GetAsync("/api/v1/console/price-benchmarks/sites", Ct))
-            .StatusCode.ShouldBe(HttpStatusCode.OK);
+            .StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await viewer.GetAsync("/api/v1/console/price-benchmarks/workspaces", Ct))
+            .StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await viewer.PostAsJsonAsync(
+            "/api/v1/console/price-benchmarks/sites",
+            new UpsertPriceBenchmarkSiteRequest("Forbidden", "https://example.com"),
+            Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+
+        // Staff user with ProductsEdit can GET benchmarks but cannot mutate (requires CatalogImportRun)
+        var editor = await TestRoles.LoginWithPermissionsAsync(api, admin, PermissionKeys.ProductsEdit);
+        (await editor.GetAsync("/api/v1/console/price-benchmarks/sites", Ct))
+            .StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await editor.GetAsync("/api/v1/console/price-benchmarks/workspaces", Ct))
             .StatusCode.ShouldBe(HttpStatusCode.OK);
 
-        var forbidden = await viewer.PostAsJsonAsync(
+        var forbidden = await editor.PostAsJsonAsync(
             "/api/v1/console/price-benchmarks/sites",
             new UpsertPriceBenchmarkSiteRequest("Forbidden", "https://example.com"),
             Ct);

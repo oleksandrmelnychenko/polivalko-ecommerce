@@ -1,0 +1,1313 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+using PoliValko.Console.Features.Accounting;
+using PoliValko.Fiscal.Contracts;
+using PoliValko.Infrastructure.Audit;
+using PoliValko.Infrastructure.Persistence;
+using PoliValko.Infrastructure.Security;
+using PoliValko.Infrastructure.Security.Permissions;
+
+namespace PoliValko.Console.Features.Pos;
+
+public sealed record PosCashOperationDto(
+    Guid Id,
+    Guid? ShiftId,
+    Guid? RegisterId,
+    Guid OrgId,
+    string Organization,
+    Guid StoreId,
+    string Store,
+    Guid CashAccountId,
+    string CashAccountTitle,
+    Guid? CounterpartyAccountId,
+    string? CounterpartyAccountTitle,
+    string Kind,
+    decimal Amount,
+    string Reason,
+    DateOnly Day,
+    DateTimeOffset CreatedAt,
+    string CreatedBy,
+    string? FiscalReceiptId,
+    string? FiscalCode,
+    string? FiscalUrl,
+    string? FiscalError);
+
+public sealed record PosXReportDto(
+    Guid? ShiftId,
+    string ScopeLabel,
+    DateTimeOffset GeneratedAt,
+    DateTimeOffset? PeriodFrom,
+    DateTimeOffset? PeriodTo,
+    Guid OrgId,
+    string Organization,
+    string? OrganizationTaxId,
+    Guid? StoreId,
+    string? Store,
+    Guid? RegisterId,
+    string? RegisterLabel,
+    decimal OpeningCash,
+    int SalesCount,
+    decimal SalesGross,
+    decimal DiscountsTotal,
+    decimal SalesTotal,
+    decimal SalesCash,
+    decimal SalesCard,
+    decimal SalesDebt,
+    decimal SalesCertificate,
+    int ReturnsCount,
+    decimal ReturnsTotal,
+    decimal ReturnsCash,
+    decimal ReturnsCard,
+    int DebtRepaymentsCount,
+    decimal DebtRepaymentsTotal,
+    decimal DebtRepaymentsCash,
+    decimal DebtRepaymentsCard,
+    int CertificateSalesCount,
+    decimal CertificateSalesTotal,
+    decimal CertificateSalesCash,
+    decimal CertificateSalesCard,
+    int CashInCount,
+    decimal CashInTotal,
+    int CashOutCount,
+    decimal CashOutTotal,
+    decimal NetCashReceipts,
+    decimal NetCardReceipts,
+    decimal ExpectedCashInDrawer,
+    List<PosCashOperationDto> CashOperations,
+    string? CheckboxReportText = null,
+    long? CheckboxReportSerial = null,
+    string? CheckboxReportError = null);
+
+public sealed record PosStoreShiftDto(
+    Guid Id,
+    Guid? RegisterId,
+    string? RegisterLabel,
+    Guid OrgId,
+    string Organization,
+    Guid StoreId,
+    string Store,
+    Guid? CashAccountId,
+    Guid? BankAccountId,
+    string Status,
+    DateTimeOffset OpenedAt,
+    string OpenedBy,
+    decimal OpeningCash,
+    string? OpeningNote,
+    DateTimeOffset? ClosedAt,
+    string? ClosedBy,
+    decimal? ExpectedClosingCash,
+    decimal? ClosingCash,
+    decimal? CashDifference,
+    string? ClosingNote,
+    Guid? CheckboxShiftId,
+    PosXReportDto? ClosingReport);
+
+public sealed record PosCounterpartyAccountDto(
+    Guid Id,
+    string Title,
+    string Kind);
+
+public sealed record PosStoreShiftStateDto(
+    PosStoreShiftDto? CurrentShift,
+    PosXReportDto LiveReport,
+    decimal SuggestedOpeningCash,
+    decimal? CashAccountCurrentBalance,
+    List<PosStoreShiftDto> RecentClosedShifts,
+    List<PosCounterpartyAccountDto> OrgAccounts);
+
+public sealed record OpenPosStoreShiftRequest(
+    Guid Id,
+    Guid OrgId,
+    Guid StoreId,
+    Guid? RegisterId,
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] decimal OpeningCash,
+    string? OpeningNote = null,
+    bool OpenCheckboxShift = true,
+    bool ServiceDepositInCheckbox = false);
+
+public sealed record ClosePosStoreShiftRequest(
+    Guid ShiftId,
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] decimal ClosingCash,
+    string? ClosingNote = null,
+    bool CloseCheckboxShift = true);
+
+public sealed record CreatePosCashOperationRequest(
+    Guid Id,
+    Guid OrgId,
+    Guid StoreId,
+    Guid? RegisterId,
+    string Kind,
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] decimal Amount,
+    string Reason,
+    Guid? CashAccountId = null,
+    Guid? CounterpartyAccountId = null,
+    bool IssueFiscalReceipt = true);
+
+public sealed record PosSalesSearchPageDto(
+    List<PosRecentSaleDto> Items,
+    int Total,
+    int Page,
+    int PageSize);
+
+internal static class PosOperationsEndpoints
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    private sealed record ShiftRawRow(
+        Guid Id,
+        Guid? RegisterId,
+        Guid OrgId,
+        string Organization,
+        Guid StoreId,
+        string Store,
+        Guid? CashAccountId,
+        Guid? BankAccountId,
+        string Status,
+        DateTimeOffset OpenedAt,
+        string OpenedBy,
+        decimal OpeningCash,
+        string? OpeningNote,
+        DateTimeOffset? ClosedAt,
+        string? ClosedBy,
+        decimal? ExpectedClosingCash,
+        decimal? ClosingCash,
+        decimal? CashDifference,
+        string? ClosingNote,
+        Guid? CheckboxShiftId,
+        string? ClosingSnapshot);
+
+    private sealed record SalesAggRow(
+        int Count,
+        decimal Gross,
+        decimal Discounts,
+        decimal Total,
+        decimal Cash,
+        decimal Card,
+        decimal Debt,
+        decimal Certificate);
+
+    private sealed record SimpleMoneyAggRow(int Count, decimal Total, decimal Cash, decimal Card);
+
+    private sealed record CashOpRawRow(
+        Guid Id,
+        Guid? ShiftId,
+        Guid? RegisterId,
+        Guid OrgId,
+        string Organization,
+        Guid StoreId,
+        string Store,
+        Guid CashAccountId,
+        string CashAccountTitle,
+        Guid? CounterpartyAccountId,
+        string? CounterpartyAccountTitle,
+        string Kind,
+        decimal Amount,
+        string Reason,
+        DateOnly Day,
+        DateTimeOffset CreatedAt,
+        string CreatedBy,
+        string? FiscalReceiptId,
+        string? FiscalCode,
+        string? FiscalUrl,
+        string? FiscalError);
+
+    internal static void Map(RouteGroupBuilder group)
+    {
+        group.MapGet("/store-shift", GetStoreShiftStateAsync)
+            .WithName("ConsolePosGetStoreShift")
+            .WithSummary("Поточна касова зміна із залишками, live X-звітом, історією останніх закритих змін та рахунками ФОПа.")
+            .Produces<PosStoreShiftStateDto>();
+
+        group.MapPost("/store-shift/open", OpenStoreShiftAsync)
+            .WithName("ConsolePosOpenStoreShift")
+            .WithSummary("Відкрити касову зміну із фіксацією початкового залишку готівки та опційним відкриттям зміни Checkbox.")
+            .RequirePermission(PermissionKeys.AccountingPay)
+            .Produces<PosStoreShiftStateDto>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        group.MapPost("/store-shift/close", CloseStoreShiftAsync)
+            .WithName("ConsolePosCloseStoreShift")
+            .WithSummary("Закрити касову зміну із фіксацією фактичного залишку готівки, розбіжності та опційним Z-звітом Checkbox.")
+            .RequirePermission(PermissionKeys.AccountingPay)
+            .Produces<PosStoreShiftDto>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        group.MapGet("/x-report", GetXReportAsync)
+            .WithName("ConsolePosGetXReport")
+            .WithSummary("Сформувати X-звіт по готівковому та безготівковому розрахунку для зведення каси (плюс опційний X-звіт Checkbox).")
+            .Produces<PosXReportDto>();
+
+        group.MapGet("/cash-operations", ListCashOperationsAsync)
+            .WithName("ConsolePosListCashOperations")
+            .WithSummary("Список службових внесень і вилучень готівки в касі.")
+            .Produces<List<PosCashOperationDto>>();
+
+        group.MapPost("/cash-operations", CreateCashOperationAsync)
+            .WithName("ConsolePosCreateCashOperation")
+            .WithSummary("Внесення готівки в касу або вилучення готівки з каси (з проведенням по обліку та службовим чеком Checkbox).")
+            .RequirePermission(PermissionKeys.AccountingPay)
+            .Produces<PosCashOperationDto>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        group.MapPost("/cash-operations/{id:guid}/fiscalize", RetryCashOperationFiscalizeAsync)
+            .WithName("ConsolePosRetryCashOperationFiscalize")
+            .WithSummary("Повторити проведення службового чека Checkbox для внесення/вилучення готівки.")
+            .RequirePermission(PermissionKeys.AccountingPay)
+            .Produces<PosCashOperationDto>()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        group.MapGet("/sales", SearchSalesAsync)
+            .WithName("ConsolePosSearchSales")
+            .WithSummary("Повноцінний пошук по всіх чеках продажів (номер, дата, фіскальний код, клієнт/телефон, товар) для повернення й повторного друку.")
+            .Produces<PosSalesSearchPageDto>();
+    }
+
+    internal static async Task<Guid?> FindOpenShiftIdAsync(
+        PoliValkoDbContext db,
+        Guid orgId,
+        Guid? storeId,
+        Guid? registerId,
+        CancellationToken ct)
+    {
+        return await db.Database.SqlQuery<Guid?>($"""
+            SELECT id AS "Value"
+            FROM accounting.pos_shifts
+            WHERE status = 'open'
+              AND org_id = {orgId}
+              AND ({storeId}::uuid IS NULL OR store_id = {storeId}::uuid)
+              AND (
+                  ({registerId}::uuid IS NOT NULL AND register_id = {registerId}::uuid)
+                  OR ({registerId}::uuid IS NULL AND register_id IS NULL)
+                  OR register_id IS NULL
+              )
+            ORDER BY (register_id IS NOT DISTINCT FROM {registerId}::uuid) DESC, opened_at DESC
+            LIMIT 1
+            """).SingleOrDefaultAsync(ct);
+    }
+
+    private static async Task<IResult> GetStoreShiftStateAsync(
+        PoliValkoDbContext db,
+        IFiscalPosService fiscalPos,
+        TimeProvider time,
+        Guid orgId,
+        Guid storeId,
+        Guid? registerId = null,
+        CancellationToken ct = default)
+    {
+        if (orgId == Guid.Empty || storeId == Guid.Empty)
+            return PosEndpoints.ValidationError("scope", "Оберіть організацію (ФОП) та склад.");
+
+        var state = await BuildStoreShiftStateAsync(db, fiscalPos, time, orgId, storeId, registerId, ct);
+        return Results.Ok(state);
+    }
+
+    private static async Task<IResult> OpenStoreShiftAsync(
+        OpenPosStoreShiftRequest req,
+        HttpContext http,
+        PoliValkoDbContext db,
+        IFiscalPosService fiscalPos,
+        IAuditLog audit,
+        TimeProvider time,
+        CancellationToken ct)
+    {
+        if (req.Id == Guid.Empty)
+            return PosEndpoints.ValidationError("id", "Некоректний ідентифікатор зміни.");
+        if (req.OrgId == Guid.Empty)
+            return PosEndpoints.ValidationError("orgId", "Оберіть організацію (ФОП).");
+        if (req.StoreId == Guid.Empty)
+            return PosEndpoints.ValidationError("storeId", "Оберіть склад.");
+        if (req.OpeningCash < 0m || decimal.Round(req.OpeningCash, 2) != req.OpeningCash)
+            return PosEndpoints.ValidationError("openingCash", "Початковий залишок готівки має бути невід’ємним, до копійки.");
+        var note = string.IsNullOrWhiteSpace(req.OpeningNote) ? null : req.OpeningNote.Trim();
+        if (note is { Length: > 500 })
+            return PosEndpoints.ValidationError("openingNote", "Коментар має бути до 500 символів.");
+
+        var registers = await fiscalPos.ListPosRegistersAsync(ct);
+        var register = req.RegisterId is { } rid && rid != Guid.Empty
+            ? registers.SingleOrDefault(r => r.Id == rid)
+            : null;
+        if (req.RegisterId is { } checkRid && checkRid != Guid.Empty && register is null)
+            return PosEndpoints.ValidationError("registerId", "Обраний ПРРО не знайдено.");
+
+        Guid? checkboxShiftId = null;
+        if (req.OpenCheckboxShift && register is { Enabled: true })
+        {
+            try
+            {
+                var cbStatus = await fiscalPos.OpenShiftAsync(register.Id, ct);
+                checkboxShiftId = cbStatus.ShiftId;
+                if (req.ServiceDepositInCheckbox && req.OpeningCash > 0m)
+                {
+                    await fiscalPos.IssueServiceReceiptAsync(register.Id, Guid.CreateVersion7(), req.OpeningCash, ct);
+                }
+            }
+            catch (Exception ex) when (PosEndpoints.IsProviderFailure(ex, ct))
+            {
+                return PosEndpoints.ProviderError("Не вдалося відкрити зміну в Checkbox", ex.Message);
+            }
+        }
+
+        var now = time.GetUtcNow();
+        var today = PosEndpoints.KyivToday(time);
+        var staffName = http.User.StaffName();
+
+        await using (var tx = await db.Database.BeginTransactionAsync(ct))
+        {
+            var existingOpen = await db.Database.SqlQuery<Guid?>($"""
+                SELECT id AS "Value"
+                FROM accounting.pos_shifts
+                WHERE status = 'open'
+                  AND org_id = {req.OrgId}
+                  AND store_id = {req.StoreId}
+                  AND coalesce(register_id, '00000000-0000-0000-0000-000000000000'::uuid) = coalesce({register?.Id}::uuid, '00000000-0000-0000-0000-000000000000'::uuid)
+                FOR UPDATE
+                """).SingleOrDefaultAsync(ct);
+
+            if (existingOpen is { } openId)
+            {
+                if (openId == req.Id)
+                {
+                    await tx.CommitAsync(ct);
+                    return Results.Ok(await BuildStoreShiftStateAsync(db, fiscalPos, time, req.OrgId, req.StoreId, register?.Id, ct));
+                }
+
+                return PosEndpoints.Conflict("Касову зміну для цієї каси вже відкрито. Спочатку закрийте поточну зміну.");
+            }
+
+            var cashAcc = await PosEndpoints.ResolveMoneyAccountAsync(db, req.OrgId, "cash", null, today, ct);
+            var bankAcc = await PosEndpoints.ResolveMoneyAccountAsync(db, req.OrgId, "bank", null, today, ct);
+
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO accounting.pos_shifts(
+                    id, register_id, org_id, store_id, cash_account_id, bank_account_id,
+                    status, opened_at, opened_by, opening_cash, opening_note, checkbox_shift_id)
+                VALUES (
+                    {req.Id}, {register?.Id}, {req.OrgId}, {req.StoreId}, {cashAcc?.Id}, {bankAcc?.Id},
+                    'open', {now}, {staffName}, {req.OpeningCash}, {note}, {checkboxShiftId})
+                """, ct);
+
+            audit.Record("pos.store_shift_opened", "PosShift", req.Id.ToString(), new
+            {
+                req.OrgId,
+                req.StoreId,
+                registerId = register?.Id,
+                req.OpeningCash,
+                checkboxShiftId,
+            });
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+
+        return Results.Ok(await BuildStoreShiftStateAsync(db, fiscalPos, time, req.OrgId, req.StoreId, register?.Id, ct));
+    }
+
+    private static async Task<IResult> CloseStoreShiftAsync(
+        ClosePosStoreShiftRequest req,
+        HttpContext http,
+        PoliValkoDbContext db,
+        IFiscalPosService fiscalPos,
+        IAuditLog audit,
+        TimeProvider time,
+        CancellationToken ct)
+    {
+        if (req.ShiftId == Guid.Empty)
+            return PosEndpoints.ValidationError("shiftId", "Некоректний ідентифікатор зміни.");
+        if (req.ClosingCash < 0m || decimal.Round(req.ClosingCash, 2) != req.ClosingCash)
+            return PosEndpoints.ValidationError("closingCash", "Фактичний залишок готівки має бути невід’ємним, до копійки.");
+        var note = string.IsNullOrWhiteSpace(req.ClosingNote) ? null : req.ClosingNote.Trim();
+        if (note is { Length: > 500 })
+            return PosEndpoints.ValidationError("closingNote", "Коментар має бути до 500 символів.");
+
+        var registers = await fiscalPos.ListPosRegistersAsync(ct);
+        var registersById = registers.ToDictionary(r => r.Id);
+
+        var raw = await LoadShiftByIdAsync(db, req.ShiftId, forUpdate: false, ct);
+        if (raw is null) return Results.NotFound();
+        if (raw.Status == "closed")
+            return Results.Ok(ToShiftDto(raw, registersById));
+
+        if (req.CloseCheckboxShift && raw.RegisterId is { } rid && registersById.TryGetValue(rid, out var reg) && reg.Enabled)
+        {
+            try
+            {
+                await fiscalPos.CloseShiftAsync(reg.Id, ct);
+            }
+            catch (Exception ex) when (PosEndpoints.IsProviderFailure(ex, ct))
+            {
+                return PosEndpoints.ProviderError("Не вдалося закрити зміну Checkbox (Z-звіт)", ex.Message);
+            }
+        }
+
+        var now = time.GetUtcNow();
+        var staffName = http.User.StaffName();
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var locked = await LoadShiftByIdAsync(db, req.ShiftId, forUpdate: true, ct);
+        if (locked is null) return Results.NotFound();
+        if (locked.Status == "closed")
+        {
+            await tx.CommitAsync(ct);
+            return Results.Ok(ToShiftDto(locked, registersById));
+        }
+
+        var report = await BuildXReportAsync(
+            db, fiscalPos, time, locked.OrgId, locked.StoreId, locked.RegisterId,
+            locked, day: null, includeCheckbox: false, ct);
+        var expected = report.ExpectedCashInDrawer;
+        var diff = decimal.Round(req.ClosingCash - expected, 2, MidpointRounding.AwayFromZero);
+        var closingReport = report with { PeriodTo = now, ScopeLabel = $"Z-звіт закриття зміни ({locked.OpenedAt.ToLocalTime():dd.MM.yyyy HH:mm})" };
+        var snapshotJson = JsonSerializer.Serialize(closingReport, Json);
+
+        await db.Database.ExecuteSqlAsync($"""
+            UPDATE accounting.pos_shifts
+            SET status = 'closed',
+                closed_at = {now},
+                closed_by = {staffName},
+                expected_closing_cash = {expected},
+                closing_cash = {req.ClosingCash},
+                cash_difference = {diff},
+                closing_note = {note},
+                closing_snapshot = {snapshotJson}::jsonb
+            WHERE id = {req.ShiftId}
+            """, ct);
+
+        audit.Record("pos.store_shift_closed", "PosShift", req.ShiftId.ToString(), new
+        {
+            locked.OrgId,
+            locked.StoreId,
+            locked.RegisterId,
+            locked.OpeningCash,
+            expectedClosingCash = expected,
+            closingCash = req.ClosingCash,
+            cashDifference = diff,
+            salesTotal = report.SalesTotal,
+            returnsTotal = report.ReturnsTotal,
+            debtRepaymentsTotal = report.DebtRepaymentsTotal,
+            certificateSalesTotal = report.CertificateSalesTotal,
+        });
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+
+        var closed = await LoadShiftByIdAsync(db, req.ShiftId, forUpdate: false, ct);
+        return Results.Ok(ToShiftDto(closed!, registersById));
+    }
+
+    private static async Task<IResult> GetXReportAsync(
+        PoliValkoDbContext db,
+        IFiscalPosService fiscalPos,
+        TimeProvider time,
+        Guid orgId,
+        Guid? storeId = null,
+        Guid? registerId = null,
+        DateOnly? day = null,
+        bool includeCheckbox = false,
+        CancellationToken ct = default)
+    {
+        if (orgId == Guid.Empty)
+            return PosEndpoints.ValidationError("orgId", "Оберіть організацію (ФОП).");
+
+        ShiftRawRow? openShift = null;
+        if (day is null)
+        {
+            openShift = await FindOpenShiftRawAsync(db, orgId, storeId, registerId, ct);
+        }
+
+        var report = await BuildXReportAsync(db, fiscalPos, time, orgId, storeId, registerId, openShift, day, includeCheckbox, ct);
+        return Results.Ok(report);
+    }
+
+    private static async Task<IResult> ListCashOperationsAsync(
+        PoliValkoDbContext db,
+        Guid? shiftId = null,
+        Guid? orgId = null,
+        int limit = 30,
+        CancellationToken ct = default)
+    {
+        var take = Math.Clamp(limit, 1, 100);
+        var rows = await db.Database.SqlQuery<CashOpRawRow>($"""
+            SELECT
+                c.id, c.shift_id, c.register_id, c.org_id, o.title AS organization,
+                c.store_id, s.title AS store,
+                c.cash_account_id, ca.title AS cash_account_title,
+                c.counterparty_account_id, cp.title AS counterparty_account_title,
+                c.kind, c.amount, c.reason, c.day, c.created_at, c.created_by,
+                c.fiscal_receipt_id, c.fiscal_code, c.fiscal_url, c.fiscal_error
+            FROM accounting.pos_cash_operations c
+            JOIN accounting.references o ON o.id = c.org_id
+            JOIN accounting.references s ON s.id = c.store_id
+            JOIN accounting.money_accounts ca ON ca.id = c.cash_account_id
+            LEFT JOIN accounting.money_accounts cp ON cp.id = c.counterparty_account_id
+            WHERE ({shiftId}::uuid IS NULL OR c.shift_id = {shiftId}::uuid)
+              AND ({orgId}::uuid IS NULL OR c.org_id = {orgId}::uuid)
+            ORDER BY c.created_at DESC, c.id DESC
+            LIMIT {take}
+            """).ToListAsync(ct);
+
+        return Results.Ok(rows.Select(ToCashOpDto).ToList());
+    }
+
+    private static async Task<IResult> CreateCashOperationAsync(
+        CreatePosCashOperationRequest req,
+        HttpContext http,
+        PoliValkoDbContext db,
+        IFiscalPosService fiscalPos,
+        IAuditLog audit,
+        TimeProvider time,
+        CancellationToken ct)
+    {
+        if (req.Id == Guid.Empty)
+            return PosEndpoints.ValidationError("id", "Некоректний ідентифікатор операції.");
+        if (req.OrgId == Guid.Empty)
+            return PosEndpoints.ValidationError("orgId", "Оберіть організацію (ФОП).");
+        if (req.StoreId == Guid.Empty)
+            return PosEndpoints.ValidationError("storeId", "Оберіть склад.");
+        if (req.Kind is not ("cash_in" or "cash_out"))
+            return PosEndpoints.ValidationError("kind", "Оберіть тип операції: внесення або вилучення готівки.");
+        if (req.Amount <= 0m || decimal.Round(req.Amount, 2) != req.Amount)
+            return PosEndpoints.ValidationError("amount", "Сума має бути більшою за 0, до копійки.");
+        var reason = req.Reason?.Trim() ?? "";
+        if (reason.Length is 0 or > 300)
+            return PosEndpoints.ValidationError("reason", "Вкажіть підставу або коментар (до 300 символів).");
+
+        var registers = await fiscalPos.ListPosRegistersAsync(ct);
+        PosRegisterInfo? register = null;
+        if (req.RegisterId is { } rid && rid != Guid.Empty)
+        {
+            register = registers.SingleOrDefault(r => r.Id == rid);
+            if (register is null)
+                return PosEndpoints.ValidationError("registerId", "Обраний ПРРО не знайдено.");
+            if (req.IssueFiscalReceipt && !register.Enabled)
+                return PosEndpoints.ValidationError("registerId", $"ПРРО «{register.Label}» вимкнено.");
+        }
+        else if (req.IssueFiscalReceipt)
+        {
+            register = registers.FirstOrDefault(r => r.OrgId == req.OrgId && r.ActiveInPos && r.Enabled)
+                ?? registers.FirstOrDefault(r => r.OrgId == req.OrgId && r.Enabled);
+        }
+
+        var now = time.GetUtcNow();
+        var today = PosEndpoints.KyivToday(time);
+        var staffName = http.User.StaffName();
+        var isCashIn = req.Kind == "cash_in";
+
+        CashOpRawRow committedRow;
+        await using (var tx = await db.Database.BeginTransactionAsync(ct))
+        {
+            var existing = await LoadCashOpAsync(db, req.Id, ct);
+            if (existing is not null)
+            {
+                if (existing.Kind != req.Kind || existing.Amount != req.Amount || existing.OrgId != req.OrgId)
+                    return PosEndpoints.Conflict("Операцію з цим ідентифікатором уже проведено з іншими реквізитами.");
+                await tx.CommitAsync(ct);
+                return Results.Ok(ToCashOpDto(existing));
+            }
+
+            var cashAccount = await PosEndpoints.ResolveMoneyAccountAsync(db, req.OrgId, "cash", req.CashAccountId, today, ct);
+            if (cashAccount is null)
+                return PosEndpoints.Conflict($"У організації не знайдено активної готівкової каси на дату {today:yyyy-MM-dd}.");
+
+            AccountLockInfo? counterparty = null;
+            if (req.CounterpartyAccountId is { } cpId && cpId != Guid.Empty)
+            {
+                if (cpId == cashAccount.Id)
+                    return PosEndpoints.ValidationError("counterpartyAccountId", "Оберіть інший рахунок/касу для переміщення.");
+                counterparty = await MoneyAccounts.LoadAccountAsync(db, cpId, forUpdate: true, ct);
+                if (counterparty is null || counterparty.IsArchived || counterparty.OrgId != req.OrgId || counterparty.OpeningDay > today)
+                    return PosEndpoints.Conflict("Обраний кореспондуючий рахунок недоступний для цієї організації.");
+            }
+
+            var shiftId = await FindOpenShiftIdAsync(db, req.OrgId, req.StoreId, register?.Id, ct);
+            var txId = Guid.CreateVersion7(now);
+            var reference = (isCashIn ? $"ВНЕСЕННЯ: {reason}" : $"ВИЛУЧЕННЯ: {reason}");
+            if (reference.Length > 150) reference = reference[..150];
+
+            if (counterparty is not null)
+            {
+                var transferPairId = Guid.CreateVersion7(now);
+                await SettlementOperationKeys.ReserveAsync(db, "transfer", transferPairId, ct);
+                var otherTxId = Guid.CreateVersion7(now);
+                var fromAcc = isCashIn ? counterparty : cashAccount;
+                var toAcc = isCashIn ? cashAccount : counterparty;
+                var outNote = $"На: {toAcc.Title} · {reason}";
+                var inNote = $"З: {fromAcc.Title} · {reason}";
+                if (outNote.Length > 300) outNote = outNote[..300];
+                if (inNote.Length > 300) inNote = inNote[..300];
+
+                await db.Database.ExecuteSqlAsync($"""
+                    INSERT INTO accounting.money_transactions(id, account_id, day, kind, amount, category, reference, note, transfer_pair_id, created_by, transfer_memo)
+                    VALUES
+                        ({(isCashIn ? otherTxId : txId)}, {fromAcc.Id}, {today}, 'transfer_out', {-req.Amount}, 'Переказ / інкасація (POS)', {reference}, {outNote}, {transferPairId}, {staffName}, {reason}),
+                        ({(isCashIn ? txId : otherTxId)}, {toAcc.Id}, {today}, 'transfer_in', {req.Amount}, 'Переказ / інкасація (POS)', {reference}, {inNote}, {transferPairId}, {staffName}, {reason})
+                    """, ct);
+            }
+            else
+            {
+                var txKind = isCashIn ? "income" : "expense";
+                var signedAmt = isCashIn ? req.Amount : -req.Amount;
+                var category = isCashIn ? "Службове внесення (POS)" : "Вилучення готівки (POS)";
+                await db.Database.ExecuteSqlAsync($"""
+                    INSERT INTO accounting.money_transactions(id, account_id, day, kind, amount, category, reference, note, created_by)
+                    VALUES ({txId}, {cashAccount.Id}, {today}, {txKind}, {signedAmt}, {category}, {reference}, {reason}, {staffName})
+                    """, ct);
+            }
+
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO accounting.pos_cash_operations(
+                    id, shift_id, register_id, org_id, store_id, cash_account_id, counterparty_account_id,
+                    kind, amount, reason, day, created_at, created_by, money_transaction_id)
+                VALUES (
+                    {req.Id}, {shiftId}, {register?.Id}, {req.OrgId}, {req.StoreId}, {cashAccount.Id}, {counterparty?.Id},
+                    {req.Kind}, {req.Amount}, {reason}, {today}, {now}, {staffName}, {txId})
+                """, ct);
+
+            audit.Record(isCashIn ? "pos.cash_deposited" : "pos.cash_withdrawn", "PosCashOperation", req.Id.ToString(), new
+            {
+                req.OrgId,
+                req.StoreId,
+                shiftId,
+                req.Amount,
+                reason,
+                counterpartyAccountId = counterparty?.Id,
+            });
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+
+            committedRow = (await LoadCashOpAsync(db, req.Id, ct))!;
+        }
+
+        if (!req.IssueFiscalReceipt || register is null)
+        {
+            return Results.Ok(ToCashOpDto(committedRow));
+        }
+
+        var updated = await TryFiscalizeCashOpAsync(db, fiscalPos, audit, committedRow, register, ct);
+        return Results.Ok(ToCashOpDto(updated));
+    }
+
+    private static async Task<IResult> RetryCashOperationFiscalizeAsync(
+        Guid id,
+        PoliValkoDbContext db,
+        IFiscalPosService fiscalPos,
+        IAuditLog audit,
+        CancellationToken ct)
+    {
+        var row = await LoadCashOpAsync(db, id, ct);
+        if (row is null) return Results.NotFound();
+        if (!string.IsNullOrWhiteSpace(row.FiscalCode))
+            return Results.Ok(ToCashOpDto(row));
+
+        var registers = await fiscalPos.ListPosRegistersAsync(ct);
+        var register = row.RegisterId is { } rid
+            ? registers.SingleOrDefault(r => r.Id == rid)
+            : registers.FirstOrDefault(r => r.OrgId == row.OrgId && r.ActiveInPos && r.Enabled)
+              ?? registers.FirstOrDefault(r => r.OrgId == row.OrgId && r.Enabled);
+        if (register is null)
+            return PosEndpoints.Conflict("ПРРО для службового чека не знайдено.");
+
+        var updated = await TryFiscalizeCashOpAsync(db, fiscalPos, audit, row, register, ct);
+        return Results.Ok(ToCashOpDto(updated));
+    }
+
+    private static async Task<IResult> SearchSalesAsync(
+        PoliValkoDbContext db,
+        string? q = null,
+        DateOnly? from = null,
+        DateOnly? to = null,
+        string? filter = "all",
+        int page = 1,
+        int pageSize = 30,
+        CancellationToken ct = default)
+    {
+        if (q is { Length: > 160 })
+            return PosEndpoints.ValidationError("q", "Запит задовгий.");
+
+        var normalizedPage = Math.Clamp(page, 1, 10_000);
+        var normalizedSize = Math.Clamp(pageSize, 1, 100);
+        var offset = (normalizedPage - 1) * normalizedSize;
+        var normalizedFilter = (filter ?? "all").Trim().ToLowerInvariant();
+        var term = q?.Trim() ?? "";
+        var rawDigits = new string(term.Where(char.IsDigit).ToArray());
+        var hasQuery = term.Length > 0;
+        var hasDigits = rawDigits.Length >= 3;
+        var textPattern = hasQuery ? $"%{term}%" : "";
+        var digitsPattern = hasDigits ? $"%{rawDigits}%" : "";
+
+        var orgTaxIds = await PosEndpoints.LoadOrgTaxIdsAsync(db, ct);
+
+        var total = await db.Database.SqlQuery<int>($"""
+            SELECT count(*)::int AS "Value"
+            FROM accounting.documents d
+            LEFT JOIN accounting.partners p ON p.id = d.native_partner_id
+            WHERE d.source_account = 'polivalko-native'
+              AND d.entity_type = 'invoice'
+              AND d.kind = 'out'
+              AND d.status = 'posted'
+              AND d.details->>'origin' = 'pos'
+              AND ({from}::date IS NULL OR d.day >= {from}::date)
+              AND ({to}::date IS NULL OR d.day <= {to}::date)
+              AND (
+                  {normalizedFilter} = 'all'
+                  OR ({normalizedFilter} = 'cash' AND coalesce((d.details->'pos'->>'cashAmount')::numeric, 0) > 0)
+                  OR ({normalizedFilter} = 'card' AND coalesce((d.details->'pos'->>'cardAmount')::numeric, 0) > 0)
+                  OR ({normalizedFilter} = 'debt' AND coalesce((d.details->'pos'->>'debtAmount')::numeric, 0) > 0)
+                  OR ({normalizedFilter} = 'certificate' AND coalesce((d.details->'pos'->>'giftCertificateAmount')::numeric, 0) > 0)
+                  OR ({normalizedFilter} = 'returned' AND EXISTS (
+                      SELECT 1 FROM accounting.documents r
+                      WHERE r.source_account = 'polivalko-native'
+                        AND r.parent_kind = 'invoice'
+                        AND lower(r.parent_ref) = lower(d.id::text)
+                        AND r.entity_type = 'customerReturn'
+                        AND r.status = 'posted'
+                  ))
+                  OR ({normalizedFilter} = 'no_fiscal'
+                      AND nullif(coalesce(d.details->'fiscalReceipt'->>'fiscalCode', ''), '') IS NULL
+                      AND (coalesce((d.details->'pos'->>'issueFiscalReceipt')::boolean, false) OR nullif(coalesce(d.details->>'fiscalError', ''), '') IS NOT NULL))
+              )
+              AND (
+                  NOT {hasQuery}
+                  OR d.number ILIKE {textPattern}
+                  OR d.partner_title ILIKE {textPattern}
+                  OR d.organization ILIKE {textPattern}
+                  OR coalesce(p.phone, '') ILIKE {textPattern}
+                  OR ({hasDigits} AND p.phone_digits IS NOT NULL AND p.phone_digits LIKE {digitsPattern})
+                  OR coalesce(d.details->'pos'->>'orderNumber', '') ILIKE {textPattern}
+                  OR coalesce(d.details->'pos'->>'giftCertificateCode', '') ILIKE {textPattern}
+                  OR coalesce(d.details->'fiscalReceipt'->>'fiscalCode', '') ILIKE {textPattern}
+                  OR coalesce(d.details->>'products', '') ILIKE {textPattern}
+              )
+            """).SingleAsync(ct);
+
+        if (total == 0)
+        {
+            return Results.Ok(new PosSalesSearchPageDto([], 0, normalizedPage, normalizedSize));
+        }
+
+        var saleIds = await db.Database.SqlQuery<Guid>($"""
+            SELECT d.id AS "Value"
+            FROM accounting.documents d
+            LEFT JOIN accounting.partners p ON p.id = d.native_partner_id
+            WHERE d.source_account = 'polivalko-native'
+              AND d.entity_type = 'invoice'
+              AND d.kind = 'out'
+              AND d.status = 'posted'
+              AND d.details->>'origin' = 'pos'
+              AND ({from}::date IS NULL OR d.day >= {from}::date)
+              AND ({to}::date IS NULL OR d.day <= {to}::date)
+              AND (
+                  {normalizedFilter} = 'all'
+                  OR ({normalizedFilter} = 'cash' AND coalesce((d.details->'pos'->>'cashAmount')::numeric, 0) > 0)
+                  OR ({normalizedFilter} = 'card' AND coalesce((d.details->'pos'->>'cardAmount')::numeric, 0) > 0)
+                  OR ({normalizedFilter} = 'debt' AND coalesce((d.details->'pos'->>'debtAmount')::numeric, 0) > 0)
+                  OR ({normalizedFilter} = 'certificate' AND coalesce((d.details->'pos'->>'giftCertificateAmount')::numeric, 0) > 0)
+                  OR ({normalizedFilter} = 'returned' AND EXISTS (
+                      SELECT 1 FROM accounting.documents r
+                      WHERE r.source_account = 'polivalko-native'
+                        AND r.parent_kind = 'invoice'
+                        AND lower(r.parent_ref) = lower(d.id::text)
+                        AND r.entity_type = 'customerReturn'
+                        AND r.status = 'posted'
+                  ))
+                  OR ({normalizedFilter} = 'no_fiscal'
+                      AND nullif(coalesce(d.details->'fiscalReceipt'->>'fiscalCode', ''), '') IS NULL
+                      AND (coalesce((d.details->'pos'->>'issueFiscalReceipt')::boolean, false) OR nullif(coalesce(d.details->>'fiscalError', ''), '') IS NOT NULL))
+              )
+              AND (
+                  NOT {hasQuery}
+                  OR d.number ILIKE {textPattern}
+                  OR d.partner_title ILIKE {textPattern}
+                  OR d.organization ILIKE {textPattern}
+                  OR coalesce(p.phone, '') ILIKE {textPattern}
+                  OR ({hasDigits} AND p.phone_digits IS NOT NULL AND p.phone_digits LIKE {digitsPattern})
+                  OR coalesce(d.details->'pos'->>'orderNumber', '') ILIKE {textPattern}
+                  OR coalesce(d.details->'pos'->>'giftCertificateCode', '') ILIKE {textPattern}
+                  OR coalesce(d.details->'fiscalReceipt'->>'fiscalCode', '') ILIKE {textPattern}
+                  OR coalesce(d.details->>'products', '') ILIKE {textPattern}
+              )
+            ORDER BY CASE WHEN (d.details->'pos'->>'createdAt') ~ '^[0-9][0-9][0-9][0-9]-' THEN (d.details->'pos'->>'createdAt')::timestamptz END DESC NULLS LAST, d.day DESC, d.id DESC
+            LIMIT {normalizedSize} OFFSET {offset}
+            """).ToListAsync(ct);
+
+        var items = await PosEndpoints.LoadSalesByIdsAsync(db, saleIds, orgTaxIds, ct);
+        return Results.Ok(new PosSalesSearchPageDto(items, total, normalizedPage, normalizedSize));
+    }
+
+    private static async Task<CashOpRawRow> TryFiscalizeCashOpAsync(
+        PoliValkoDbContext db,
+        IFiscalPosService fiscalPos,
+        IAuditLog audit,
+        CashOpRawRow row,
+        PosRegisterInfo register,
+        CancellationToken ct)
+    {
+        var signed = row.Kind == "cash_in" ? row.Amount : -row.Amount;
+        try
+        {
+            var issued = await fiscalPos.IssueServiceReceiptAsync(register.Id, row.Id, signed, ct);
+            await db.Database.ExecuteSqlAsync($"""
+                UPDATE accounting.pos_cash_operations
+                SET fiscal_receipt_id = {issued.ProviderReceiptId},
+                    fiscal_code = {issued.FiscalCode},
+                    fiscal_url = {issued.ReceiptUrl},
+                    fiscal_error = NULL
+                WHERE id = {row.Id}
+                """, ct);
+
+            audit.Record("pos.cash_op_fiscalized", "PosCashOperation", row.Id.ToString(), new
+            {
+                register.Id,
+                issued.ProviderReceiptId,
+                issued.FiscalCode,
+                issued.IsStub,
+            });
+            await db.SaveChangesAsync(ct);
+        }
+        catch (Exception ex) when (PosEndpoints.IsProviderFailure(ex, ct))
+        {
+            var message = string.IsNullOrWhiteSpace(ex.Message)
+                ? "Checkbox не відповів. Операцію в обліку збережено — повторіть службовий чек."
+                : ex.Message;
+            try
+            {
+                await db.Database.ExecuteSqlAsync($"""
+                    UPDATE accounting.pos_cash_operations
+                    SET fiscal_error = {message}
+                    WHERE id = {row.Id}
+                    """, ct);
+            }
+            catch
+            {
+                // Keep operational error.
+            }
+        }
+
+        return (await LoadCashOpAsync(db, row.Id, ct))!;
+    }
+
+    private static async Task<PosStoreShiftStateDto> BuildStoreShiftStateAsync(
+        PoliValkoDbContext db,
+        IFiscalPosService fiscalPos,
+        TimeProvider time,
+        Guid orgId,
+        Guid storeId,
+        Guid? registerId,
+        CancellationToken ct)
+    {
+        var registers = await fiscalPos.ListPosRegistersAsync(ct);
+        var registersById = registers.ToDictionary(r => r.Id);
+
+        var openShift = await FindOpenShiftRawAsync(db, orgId, storeId, registerId, ct);
+        var liveReport = await BuildXReportAsync(db, fiscalPos, time, orgId, storeId, registerId, openShift, day: null, includeCheckbox: false, ct);
+
+        var recentClosedRaw = await db.Database.SqlQuery<ShiftRawRow>($"""
+            SELECT
+                s.id, s.register_id, s.org_id, o.title AS organization,
+                s.store_id, st.title AS store, s.cash_account_id, s.bank_account_id,
+                s.status, s.opened_at, s.opened_by, s.opening_cash, s.opening_note,
+                s.closed_at, s.closed_by, s.expected_closing_cash, s.closing_cash,
+                s.cash_difference, s.closing_note, s.checkbox_shift_id,
+                s.closing_snapshot::text AS closing_snapshot
+            FROM accounting.pos_shifts s
+            JOIN accounting.references o ON o.id = s.org_id
+            JOIN accounting.references st ON st.id = s.store_id
+            WHERE s.status = 'closed'
+              AND s.org_id = {orgId}
+              AND s.store_id = {storeId}
+            ORDER BY s.closed_at DESC NULLS LAST, s.opened_at DESC
+            LIMIT 10
+            """).ToListAsync(ct);
+
+        var orgAccounts = await db.Database.SqlQuery<PosCounterpartyAccountDto>($"""
+            SELECT id, title, kind
+            FROM accounting.money_accounts
+            WHERE org_id = {orgId} AND NOT is_archived
+            ORDER BY kind, title, id
+            """).ToListAsync(ct);
+
+        var cashBalance = await db.Database.SqlQuery<decimal?>($"""
+            SELECT round(a.opening_balance + coalesce(sum(t.amount), 0), 2) AS "Value"
+            FROM accounting.money_accounts a
+            LEFT JOIN accounting.money_transactions t ON t.account_id = a.id
+            WHERE a.org_id = {orgId} AND a.kind = 'cash' AND NOT a.is_archived
+            GROUP BY a.id, a.opening_balance, a.title
+            ORDER BY a.title, a.id
+            LIMIT 1
+            """).SingleOrDefaultAsync(ct);
+
+        var suggestedOpening = recentClosedRaw.FirstOrDefault()?.ClosingCash
+            ?? (cashBalance is { } cb && cb > 0m ? cb : 0m);
+
+        return new PosStoreShiftStateDto(
+            openShift is not null ? ToShiftDto(openShift, registersById) : null,
+            liveReport,
+            suggestedOpening,
+            cashBalance,
+            recentClosedRaw.Select(r => ToShiftDto(r, registersById)).ToList(),
+            orgAccounts);
+    }
+
+    private static async Task<PosXReportDto> BuildXReportAsync(
+        PoliValkoDbContext db,
+        IFiscalPosService fiscalPos,
+        TimeProvider time,
+        Guid orgId,
+        Guid? storeId,
+        Guid? registerId,
+        ShiftRawRow? shift,
+        DateOnly? day,
+        bool includeCheckbox,
+        CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        var today = day ?? PosEndpoints.KyivToday(time);
+        var orgTitle = await db.Database.SqlQuery<string>(
+            $"SELECT title AS \"Value\" FROM accounting.references WHERE id = {orgId}").SingleOrDefaultAsync(ct) ?? "";
+        string? storeTitle = null;
+        if (storeId is { } sid && sid != Guid.Empty)
+        {
+            storeTitle = await db.Database.SqlQuery<string>(
+                $"SELECT title AS \"Value\" FROM accounting.references WHERE id = {sid}").SingleOrDefaultAsync(ct);
+        }
+
+        var orgTaxIds = await PosEndpoints.LoadOrgTaxIdsAsync(db, ct);
+        var registers = await fiscalPos.ListPosRegistersAsync(ct);
+        var register = (shift?.RegisterId ?? registerId) is { } rid && rid != Guid.Empty
+            ? registers.SingleOrDefault(r => r.Id == rid)
+            : null;
+
+        var useShiftScope = shift is not null && day is null;
+        var shiftId = useShiftScope ? shift!.Id : (Guid?)null;
+        var shiftIdText = shiftId?.ToString() ?? "";
+        var shiftOpenedAt = useShiftScope ? shift!.OpenedAt : (DateTimeOffset?)null;
+        var openingCash = useShiftScope ? shift!.OpeningCash : 0m;
+
+        // Sales aggregation
+        var salesAgg = await db.Database.SqlQuery<SalesAggRow>($"""
+            SELECT
+                count(*)::int AS count,
+                coalesce(sum(coalesce((d.details->'pos'->>'subtotal')::numeric, d.total)), 0) AS gross,
+                coalesce(sum(coalesce((d.details->'pos'->>'discountAmount')::numeric, 0)), 0) AS discounts,
+                coalesce(sum(d.total), 0) AS total,
+                coalesce(sum(coalesce((d.details->'pos'->>'cashAmount')::numeric, 0)), 0) AS cash,
+                coalesce(sum(coalesce((d.details->'pos'->>'cardAmount')::numeric, 0)), 0) AS card,
+                coalesce(sum(coalesce((d.details->'pos'->>'debtAmount')::numeric, 0)), 0) AS debt,
+                coalesce(sum(coalesce((d.details->'pos'->>'giftCertificateAmount')::numeric, 0)), 0) AS certificate
+            FROM accounting.documents d
+            WHERE d.source_account = 'polivalko-native'
+              AND d.entity_type = 'invoice'
+              AND d.kind = 'out'
+              AND d.status = 'posted'
+              AND d.details->>'origin' = 'pos'
+              AND d.native_org_id = {orgId}
+              AND ({storeId}::uuid IS NULL OR d.native_store_id = {storeId}::uuid)
+              AND (
+                  ({useShiftScope} AND (
+                      lower(coalesce(d.details->'pos'->>'shiftId', '')) = lower({shiftIdText})
+                      OR (
+                          nullif(coalesce(d.details->'pos'->>'shiftId', ''), '') IS NULL
+                          AND (d.details->'pos'->>'createdAt') ~ '^[0-9][0-9][0-9][0-9]-'
+                          AND (d.details->'pos'->>'createdAt')::timestamptz >= {shiftOpenedAt}
+                      )
+                  ))
+                  OR (NOT {useShiftScope} AND d.day = {today})
+              )
+            """).SingleAsync(ct);
+
+        // Returns aggregation
+        var returnsAgg = await db.Database.SqlQuery<SimpleMoneyAggRow>($"""
+            SELECT
+                count(*)::int AS count,
+                coalesce(sum(d.total), 0) AS total,
+                coalesce(sum(coalesce((d.details->'pos'->>'cashAmount')::numeric, 0)), 0) AS cash,
+                coalesce(sum(coalesce((d.details->'pos'->>'cardAmount')::numeric, 0)), 0) AS card
+            FROM accounting.documents d
+            WHERE d.source_account = 'polivalko-native'
+              AND d.entity_type = 'customerReturn'
+              AND d.kind = 'customerReturn'
+              AND d.status = 'posted'
+              AND d.details->>'origin' = 'pos'
+              AND d.native_org_id = {orgId}
+              AND ({storeId}::uuid IS NULL OR d.native_store_id = {storeId}::uuid)
+              AND (
+                  ({useShiftScope} AND (
+                      lower(coalesce(d.details->'pos'->>'shiftId', '')) = lower({shiftIdText})
+                      OR (
+                          nullif(coalesce(d.details->'pos'->>'shiftId', ''), '') IS NULL
+                          AND (d.details->'pos'->>'createdAt') ~ '^[0-9][0-9][0-9][0-9]-'
+                          AND (d.details->'pos'->>'createdAt')::timestamptz >= {shiftOpenedAt}
+                      )
+                  ))
+                  OR (NOT {useShiftScope} AND d.day = {today})
+              )
+            """).SingleAsync(ct);
+
+        // Debt repayments aggregation
+        var debtRepayAgg = await db.Database.SqlQuery<SimpleMoneyAggRow>($"""
+            SELECT
+                count(*)::int AS count,
+                coalesce(sum(total_amount), 0) AS total,
+                coalesce(sum(cash_amount), 0) AS cash,
+                coalesce(sum(card_amount), 0) AS card
+            FROM accounting.pos_debt_repayments
+            WHERE org_id = {orgId}
+              AND ({storeId}::uuid IS NULL OR store_id IS NULL OR store_id = {storeId}::uuid)
+              AND (
+                  ({useShiftScope} AND (shift_id = {shiftId}::uuid OR (shift_id IS NULL AND created_at >= {shiftOpenedAt})))
+                  OR (NOT {useShiftScope} AND day = {today})
+              )
+            """).SingleAsync(ct);
+
+        // Gift certificate sales aggregation
+        var certSalesAgg = await db.Database.SqlQuery<SimpleMoneyAggRow>($"""
+            SELECT
+                count(*)::int AS count,
+                coalesce(sum(nominal_amount), 0) AS total,
+                coalesce(sum(cash_amount), 0) AS cash,
+                coalesce(sum(card_amount), 0) AS card
+            FROM accounting.gift_certificates
+            WHERE status <> 'cancelled'
+              AND org_id = {orgId}
+              AND ({storeId}::uuid IS NULL OR store_id = {storeId}::uuid)
+              AND (
+                  ({useShiftScope} AND (shift_id = {shiftId}::uuid OR (shift_id IS NULL AND created_at >= {shiftOpenedAt})))
+                  OR (NOT {useShiftScope} AND issued_day = {today})
+              )
+            """).SingleAsync(ct);
+
+        // Service cash operations
+        var cashOpsRaw = await db.Database.SqlQuery<CashOpRawRow>($"""
+            SELECT
+                c.id, c.shift_id, c.register_id, c.org_id, o.title AS organization,
+                c.store_id, s.title AS store,
+                c.cash_account_id, ca.title AS cash_account_title,
+                c.counterparty_account_id, cp.title AS counterparty_account_title,
+                c.kind, c.amount, c.reason, c.day, c.created_at, c.created_by,
+                c.fiscal_receipt_id, c.fiscal_code, c.fiscal_url, c.fiscal_error
+            FROM accounting.pos_cash_operations c
+            JOIN accounting.references o ON o.id = c.org_id
+            JOIN accounting.references s ON s.id = c.store_id
+            JOIN accounting.money_accounts ca ON ca.id = c.cash_account_id
+            LEFT JOIN accounting.money_accounts cp ON cp.id = c.counterparty_account_id
+            WHERE c.org_id = {orgId}
+              AND ({storeId}::uuid IS NULL OR c.store_id = {storeId}::uuid)
+              AND (
+                  ({useShiftScope} AND (c.shift_id = {shiftId}::uuid OR (c.shift_id IS NULL AND c.created_at >= {shiftOpenedAt})))
+                  OR (NOT {useShiftScope} AND c.day = {today})
+              )
+            ORDER BY c.created_at DESC, c.id DESC
+            """).ToListAsync(ct);
+
+        var cashInOps = cashOpsRaw.Where(x => x.Kind == "cash_in").ToList();
+        var cashOutOps = cashOpsRaw.Where(x => x.Kind == "cash_out").ToList();
+        var cashInTotal = cashInOps.Sum(x => x.Amount);
+        var cashOutTotal = cashOutOps.Sum(x => x.Amount);
+
+        var netCashReceipts = salesAgg.Cash + debtRepayAgg.Cash + certSalesAgg.Cash - returnsAgg.Cash;
+        var netCardReceipts = salesAgg.Card + debtRepayAgg.Card + certSalesAgg.Card - returnsAgg.Card;
+        var expectedCashInDrawer = openingCash + netCashReceipts + cashInTotal - cashOutTotal;
+
+        string? cbText = null;
+        long? cbSerial = null;
+        string? cbError = null;
+        if (includeCheckbox && register is { Enabled: true })
+        {
+            try
+            {
+                var cbReport = await fiscalPos.CreateXReportAsync(register.Id, ct);
+                cbText = cbReport.Text;
+                cbSerial = cbReport.Serial;
+            }
+            catch (Exception ex) when (PosEndpoints.IsProviderFailure(ex, ct))
+            {
+                cbError = ex.Message;
+            }
+        }
+
+        var scopeLabel = useShiftScope
+            ? $"Поточна зміна (з {PosEndpoints.ToKyivTime(shift!.OpenedAt):dd.MM.yyyy HH:mm})"
+            : $"Зведення за {today:dd.MM.yyyy}";
+
+        return new PosXReportDto(
+            shiftId,
+            scopeLabel,
+            now,
+            shiftOpenedAt,
+            null,
+            orgId,
+            orgTitle,
+            orgTaxIds.GetValueOrDefault(orgId),
+            storeId,
+            storeTitle,
+            register?.Id,
+            register?.Label,
+            openingCash,
+            salesAgg.Count,
+            salesAgg.Gross,
+            salesAgg.Discounts,
+            salesAgg.Total,
+            salesAgg.Cash,
+            salesAgg.Card,
+            salesAgg.Debt,
+            salesAgg.Certificate,
+            returnsAgg.Count,
+            returnsAgg.Total,
+            returnsAgg.Cash,
+            returnsAgg.Card,
+            debtRepayAgg.Count,
+            debtRepayAgg.Total,
+            debtRepayAgg.Cash,
+            debtRepayAgg.Card,
+            certSalesAgg.Count,
+            certSalesAgg.Total,
+            certSalesAgg.Cash,
+            certSalesAgg.Card,
+            cashInOps.Count,
+            cashInTotal,
+            cashOutOps.Count,
+            cashOutTotal,
+            netCashReceipts,
+            netCardReceipts,
+            expectedCashInDrawer,
+            cashOpsRaw.Select(ToCashOpDto).ToList(),
+            cbText,
+            cbSerial,
+            cbError);
+    }
+
+    private static Task<ShiftRawRow?> FindOpenShiftRawAsync(
+        PoliValkoDbContext db,
+        Guid orgId,
+        Guid? storeId,
+        Guid? registerId,
+        CancellationToken ct) =>
+        db.Database.SqlQuery<ShiftRawRow>($"""
+            SELECT
+                s.id, s.register_id, s.org_id, o.title AS organization,
+                s.store_id, st.title AS store, s.cash_account_id, s.bank_account_id,
+                s.status, s.opened_at, s.opened_by, s.opening_cash, s.opening_note,
+                s.closed_at, s.closed_by, s.expected_closing_cash, s.closing_cash,
+                s.cash_difference, s.closing_note, s.checkbox_shift_id,
+                s.closing_snapshot::text AS closing_snapshot
+            FROM accounting.pos_shifts s
+            JOIN accounting.references o ON o.id = s.org_id
+            JOIN accounting.references st ON st.id = s.store_id
+            WHERE s.status = 'open'
+              AND s.org_id = {orgId}
+              AND ({storeId}::uuid IS NULL OR s.store_id = {storeId}::uuid)
+              AND (
+                  ({registerId}::uuid IS NOT NULL AND s.register_id = {registerId}::uuid)
+                  OR ({registerId}::uuid IS NULL AND s.register_id IS NULL)
+                  OR s.register_id IS NULL
+              )
+            ORDER BY (s.register_id IS NOT DISTINCT FROM {registerId}::uuid) DESC, s.opened_at DESC
+            LIMIT 1
+            """).SingleOrDefaultAsync(ct);
+
+    private static Task<ShiftRawRow?> LoadShiftByIdAsync(PoliValkoDbContext db, Guid id, bool forUpdate, CancellationToken ct) =>
+        forUpdate
+            ? db.Database.SqlQuery<ShiftRawRow>($"""
+                SELECT
+                    s.id, s.register_id, s.org_id, o.title AS organization,
+                    s.store_id, st.title AS store, s.cash_account_id, s.bank_account_id,
+                    s.status, s.opened_at, s.opened_by, s.opening_cash, s.opening_note,
+                    s.closed_at, s.closed_by, s.expected_closing_cash, s.closing_cash,
+                    s.cash_difference, s.closing_note, s.checkbox_shift_id,
+                    s.closing_snapshot::text AS closing_snapshot
+                FROM accounting.pos_shifts s
+                JOIN accounting.references o ON o.id = s.org_id
+                JOIN accounting.references st ON st.id = s.store_id
+                WHERE s.id = {id}
+                FOR UPDATE OF s
+                """).SingleOrDefaultAsync(ct)
+            : db.Database.SqlQuery<ShiftRawRow>($"""
+                SELECT
+                    s.id, s.register_id, s.org_id, o.title AS organization,
+                    s.store_id, st.title AS store, s.cash_account_id, s.bank_account_id,
+                    s.status, s.opened_at, s.opened_by, s.opening_cash, s.opening_note,
+                    s.closed_at, s.closed_by, s.expected_closing_cash, s.closing_cash,
+                    s.cash_difference, s.closing_note, s.checkbox_shift_id,
+                    s.closing_snapshot::text AS closing_snapshot
+                FROM accounting.pos_shifts s
+                JOIN accounting.references o ON o.id = s.org_id
+                JOIN accounting.references st ON st.id = s.store_id
+                WHERE s.id = {id}
+                """).SingleOrDefaultAsync(ct);
+
+    private static Task<CashOpRawRow?> LoadCashOpAsync(PoliValkoDbContext db, Guid id, CancellationToken ct) =>
+        db.Database.SqlQuery<CashOpRawRow>($"""
+            SELECT
+                c.id, c.shift_id, c.register_id, c.org_id, o.title AS organization,
+                c.store_id, s.title AS store,
+                c.cash_account_id, ca.title AS cash_account_title,
+                c.counterparty_account_id, cp.title AS counterparty_account_title,
+                c.kind, c.amount, c.reason, c.day, c.created_at, c.created_by,
+                c.fiscal_receipt_id, c.fiscal_code, c.fiscal_url, c.fiscal_error
+            FROM accounting.pos_cash_operations c
+            JOIN accounting.references o ON o.id = c.org_id
+            JOIN accounting.references s ON s.id = c.store_id
+            JOIN accounting.money_accounts ca ON ca.id = c.cash_account_id
+            LEFT JOIN accounting.money_accounts cp ON cp.id = c.counterparty_account_id
+            WHERE c.id = {id}
+            """).SingleOrDefaultAsync(ct);
+
+    private static PosStoreShiftDto ToShiftDto(ShiftRawRow row, Dictionary<Guid, PosRegisterInfo> registersById)
+    {
+        PosXReportDto? snapshot = null;
+        if (!string.IsNullOrWhiteSpace(row.ClosingSnapshot))
+        {
+            try
+            {
+                snapshot = JsonSerializer.Deserialize<PosXReportDto>(row.ClosingSnapshot, Json);
+            }
+            catch
+            {
+                snapshot = null;
+            }
+        }
+
+        string? regLabel = row.RegisterId is { } rid && registersById.TryGetValue(rid, out var r) ? r.Label : null;
+        return new PosStoreShiftDto(
+            row.Id,
+            row.RegisterId,
+            regLabel,
+            row.OrgId,
+            row.Organization,
+            row.StoreId,
+            row.Store,
+            row.CashAccountId,
+            row.BankAccountId,
+            row.Status,
+            row.OpenedAt,
+            row.OpenedBy,
+            row.OpeningCash,
+            row.OpeningNote,
+            row.ClosedAt,
+            row.ClosedBy,
+            row.ExpectedClosingCash,
+            row.ClosingCash,
+            row.CashDifference,
+            row.ClosingNote,
+            row.CheckboxShiftId,
+            snapshot);
+    }
+
+    private static PosCashOperationDto ToCashOpDto(CashOpRawRow r) =>
+        new(
+            r.Id, r.ShiftId, r.RegisterId, r.OrgId, r.Organization,
+            r.StoreId, r.Store, r.CashAccountId, r.CashAccountTitle,
+            r.CounterpartyAccountId, r.CounterpartyAccountTitle,
+            r.Kind, r.Amount, r.Reason, r.Day, r.CreatedAt, r.CreatedBy,
+            r.FiscalReceiptId, r.FiscalCode, r.FiscalUrl, r.FiscalError);
+}

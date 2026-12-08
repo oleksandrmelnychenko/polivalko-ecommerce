@@ -1,11 +1,19 @@
 import { ActionIcon, CloseButton, Select, TextInput, Tooltip } from '@mantine/core'
-import { IconFilterOff, IconSearch } from '@tabler/icons-react'
+import { IconAlertTriangle, IconArrowBackUp, IconCheck, IconClock, IconFilterOff, IconSearch } from '@tabler/icons-react'
 import { useCallback, type ReactNode } from 'react'
 import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { DateRangeFilter } from '@/shared/ui/DateRangeFilter'
 import { FilterBar } from '@/shared/ui/FilterBar'
+import { ScreenTabs } from '@/shared/ui/ScreenTabs'
 import { STATUS_OPTIONS } from '../lib/returnsLabels'
 import type { ReturnsPatch, ReturnsState } from '../lib/returnsState'
+
+const STATUS_ICONS = {
+  '': IconArrowBackUp,
+  pending: IconClock,
+  succeeded: IconCheck,
+  failed: IconAlertTriangle,
+} as const
 
 const CHANNEL_OPTIONS = [
   { value: 'card', label: 'На картку' },
@@ -38,11 +46,24 @@ export function ReturnsFilters({ state, filtered, update, reset, actions }: Retu
 
   return (
     <>
-      <div className="return-statuses" role="group" aria-label="Стан повернення">
-        {[{ value: '', label: 'Усі повернення' }, ...STATUS_OPTIONS].map(({ value, label }) => (
-          <button key={value} type="button" aria-pressed={state.status === value} onClick={() => updateWithSearch({ status: value })}>{label}</button>
-        ))}
-      </div>
+      <ScreenTabs<string>
+        label="Стан повернення"
+        variant="pills"
+        value={state.status}
+        onChange={(status) => updateWithSearch({ status })}
+        tabs={[{ value: '', label: 'Усі повернення' }, ...STATUS_OPTIONS].map(({ value, label }) => {
+          const Icon = STATUS_ICONS[value as keyof typeof STATUS_ICONS] ?? IconArrowBackUp
+          return {
+            value,
+            label: (
+              <>
+                <Icon size={15} stroke={1.7} aria-hidden="true" />
+                <span>{label}</span>
+              </>
+            ),
+          }
+        })}
+      />
       <FilterBar
         activeCount={activeCount}
         search={

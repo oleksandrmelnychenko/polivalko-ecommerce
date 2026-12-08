@@ -301,6 +301,97 @@ public sealed class PosCheckoutTests(ApiFactory api)
         }
     }
 
+    [Fact]
+    public async Task Pos_stub_register_without_keys_and_org_fallback_work_for_sale_and_return()
+    {
+        using var admin = await Staff.AdminAsync(api);
+        var suffix = Guid.NewGuid().ToString("N")[..8];
+
+        try
+        {
+            await api.WithDbAsync(db => db.Set<PlatformSetting>()
+                .Where(s => s.Key == "fiscal.checkbox.v1" || s.Key == "fiscal.registers.v1" || s.Key == "catalog.default_warehouse.v1")
+                .ExecuteDeleteAsync(Ct));
+
+            var orgRef = await (await admin.PostAsJsonAsync($"{AccountingRoot}/references/organizations",
+                new ReferenceRequest($"ФОП Стаб {suffix}"), Ct)).ReadAsync<RegisterReference>();
+            var storeRef = await (await admin.PostAsJsonAsync($"{AccountingRoot}/references/stores",
+                new ReferenceRequest($"Склад Стаб {suffix}"), Ct)).ReadAsync<RegisterReference>();
+            var orgId = Guid.Parse(orgRef.Id);
+            var storeId = Guid.Parse(storeRef.Id);
+
+            var openDay = new DateOnly(2025, 1, 1);
+            var cashAcc = await (await admin.PostAsJsonAsync($"{AccountingRoot}/accounts",
+                new CreateMoneyAccountRequest(orgId, $"Каса Стаб {suffix}", "cash", null, 0m, openDay), Ct)).ReadAsync<MoneyAccountRow>();
+            var bankAcc = await (await admin.PostAsJsonAsync($"{AccountingRoot}/accounts",
+                new CreateMoneyAccountRequest(orgId, $"Банк Стаб {suffix}", "bank", "UA213223130000026007233566009", 0m, openDay), Ct)).ReadAsync<MoneyAccountRow>();
+
+            // Save keyless register with Enabled=true in Stub mode, then activate in POS.
+            var initialRegs = await admin.ReadAsync<FiscalRegistersDto>(RegistersRoot);
+            var stubRegId = Guid.NewGuid();
+            var saved = await (await admin.PutAsJsonAsync($"{RegistersRoot}/{stubRegId}", new SaveFiscalRegisterRequest(
+                initialRegs.Revision, orgId, $"Тестова каса {suffix}", IsEcommerce: false, ActiveInPos: false, Enabled: true,
+                null, null, null, ClearKeys: false), Ct)).ReadAsync<FiscalRegistersDto>();
+            saved.Registers.Single(r => r.Id == stubRegId).Enabled.ShouldBeTrue();
+
+            var activated = await (await admin.PutAsJsonAsync($"{RegistersRoot}/active",
+                new SetActivePosRegistersRequest(saved.Revision, [stubRegId]), Ct)).ReadAsync<FiscalRegistersDto>();
+            activated.Registers.Single(r => r.Id == stubRegId).ActiveInPos.ShouldBeTrue();
+
+            // Without catalog.default_warehouse.v1, /pos/context still resolves defaultStockOrgId via fallback.
+            var ctx = await admin.ReadAsync<PosContextDto>($"{PosRoot}/context");
+            ctx.DefaultStockOrgId.ShouldBe(orgId);
+
+            var product = await api.AddProductAsync("ruchnyi-instrument", $"Товар Стаб {suffix}", 150m, stock: 10);
+            (await admin.PostAsJsonAsync($"{AccountingRoot}/warehouse/openings",
+                new StockOpening(Guid.NewGuid(), orgId, storeId, product.Id, 10m, openDay, $"Оп {suffix}"), Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+            (await admin.PostAsJsonAsync($"{AccountingRoot}/warehouse/shop-source/bulk",
+                new ConnectWarehouseBulk(orgId, storeId, OverwriteExisting: true), Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+            // 1. Non-fiscal sale with registerId=null and orgId=null succeeds via org fallback (no 400).
+            var nonFiscalId = Guid.NewGuid();
+            var nonFiscalSale = await (await admin.PostAsJsonAsync($"{PosRoot}/sales", new CreatePosSaleRequest(
+                nonFiscalId, null, storeId, [new PosSaleLineRequest(product.Id, 1m, 150m)],
+                CashAmount: 150m, CardAmount: 0m, IssueFiscalReceipt: false), Ct)).ReadAsync<PosSaleResultDto>();
+            nonFiscalSale.OrgId.ShouldBe(orgId);
+            nonFiscalSale.FiscalReceipt.ShouldBeNull();
+
+            // 2. Stub fiscal sale (mixed cash + card) issues TEST-* receipt and updates stock + money.
+            var saleId = Guid.NewGuid();
+            var stubSale = await (await admin.PostAsJsonAsync($"{PosRoot}/sales", new CreatePosSaleRequest(
+                saleId, stubRegId, storeId, [new PosSaleLineRequest(product.Id, 2m, 150m)],
+                CashAmount: 100m, CardAmount: 200m, IssueFiscalReceipt: true), Ct)).ReadAsync<PosSaleResultDto>();
+            stubSale.FiscalError.ShouldBeNull();
+            stubSale.FiscalReceipt.ShouldNotBeNull();
+            stubSale.FiscalReceipt!.IsStub.ShouldBeTrue();
+            stubSale.FiscalReceipt.FiscalCode.ShouldStartWith("TEST-");
+
+            // 3. Stub fiscal return issues TEST-RET-* receipt and restores stock + refunds money.
+            var retId = Guid.NewGuid();
+            var stubReturn = await (await admin.PostAsJsonAsync($"{PosRoot}/sales/{saleId}/return", new CreatePosReturnRequest(
+                retId, [new PosReturnLineRequest(product.Id, 1m)],
+                CashAmount: 50m, CardAmount: 100m, IssueFiscalReceipt: true, Reason: "Тест повернення"), Ct)).ReadAsync<PosReturnResultDto>();
+            stubReturn.FiscalError.ShouldBeNull();
+            stubReturn.FiscalReceipt.ShouldNotBeNull();
+            stubReturn.FiscalReceipt!.IsStub.ShouldBeTrue();
+            stubReturn.FiscalReceipt.FiscalCode.ShouldStartWith("TEST-RET-");
+
+            var afterStock = (await admin.ReadAsync<RegisterPage<WarehouseBalance>>($"{AccountingRoot}/warehouse?store={storeId}")).Items
+                .Single(w => w.ProductId == product.Id);
+            afterStock.Quantity.ShouldBe(8m); // 10 - 1 - 2 + 1
+
+            var accounts = await admin.ReadAsync<List<MoneyAccountRow>>($"{AccountingRoot}/accounts?org={orgId}");
+            accounts.Single(a => a.Id == cashAcc.Id).Balance.ShouldBe("200.00"); // 150 + 100 - 50
+            accounts.Single(a => a.Id == bankAcc.Id).Balance.ShouldBe("100.00"); // 200 - 100
+        }
+        finally
+        {
+            await api.WithDbAsync(db => db.Set<PlatformSetting>()
+                .Where(s => s.Key == "fiscal.checkbox.v1" || s.Key == "fiscal.registers.v1" || s.Key == "catalog.default_warehouse.v1")
+                .ExecuteDeleteAsync(Ct));
+        }
+    }
+
     private sealed class FakePosCheckbox : HttpMessageHandler
     {
         private Guid? _shiftId;

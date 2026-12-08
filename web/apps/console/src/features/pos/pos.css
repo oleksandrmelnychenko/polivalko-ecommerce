@@ -1524,3 +1524,753 @@
     grid-template-columns: minmax(0, 1fr) auto;
   }
 }
+
+/* ============================================================================
+   POS Operations Toolbar Pills (Shift, X-Report, Cash Ops, Debts, Certificates)
+   ============================================================================ */
+
+.pos-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+
+.pos-ops-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  flex: none;
+}
+
+.pos-toolbar-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--app-line);
+  background: white;
+  color: var(--brand-ink);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+
+.pos-toolbar-pill:hover {
+  border-color: #1f5e0e;
+  background: #f5faf4;
+  color: #1f5e0e;
+}
+
+.pos-toolbar-pill.is-shift-open {
+  border-color: #b7dfc0;
+  background: #edf8ef;
+  color: #1c5310;
+}
+
+.pos-toolbar-pill.is-shift-open:hover {
+  border-color: #1f5e0e;
+  background: #e1f3e4;
+}
+
+.pos-toolbar-pill.is-shift-closed {
+  border-color: var(--mantine-color-orange-3);
+  background: var(--mantine-color-orange-0);
+  color: var(--mantine-color-orange-9);
+}
+
+.pos-toolbar-pill.is-warn {
+  border-color: var(--mantine-color-orange-3);
+  background: #fff9f0;
+  color: var(--mantine-color-orange-9);
+}
+
+.pos-toolbar-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--mantine-color-orange-6);
+  color: white;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.pos-reminders-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--mantine-color-red-6);
+  color: white;
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.pos-reminder-alert-strip {
+  margin-top: 7px;
+  padding: 5px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--mantine-color-orange-3);
+  background: var(--mantine-color-orange-0);
+  color: var(--mantine-color-orange-9);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pos-reminder-alert-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+/* ============================================================================
+   Client Phone Lookup & Fixed Discount Box (Right Checkout Rail)
+   ============================================================================ */
+
+.pos-client-box {
+  position: relative;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--app-line);
+  background: var(--mantine-color-gray-0);
+}
+
+.pos-client-trigger-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.pos-client-search-wrap {
+  position: relative;
+}
+
+.pos-client-dropdown {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 60;
+  background: white;
+  border: 1px solid var(--app-line);
+  border-radius: 10px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 4px;
+}
+
+.pos-client-dropdown-empty {
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pos-client-option {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 7px 9px;
+  border-radius: 7px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  font: inherit;
+  color: var(--brand-ink);
+}
+
+.pos-client-option:hover {
+  background: #f1f6f0;
+}
+
+.pos-client-option-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.pos-client-selected {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.pos-client-selected-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.pos-client-selected-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.pos-client-selected-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--brand-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pos-client-selected-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.pos-client-phone-text {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--mantine-color-dimmed);
+}
+
+.pos-client-alerts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.pos-client-alert-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.pos-client-alert-pill.is-debt {
+  background: var(--mantine-color-orange-0);
+  border-color: var(--mantine-color-orange-3);
+  color: var(--mantine-color-orange-9);
+}
+
+.pos-client-alert-pill.is-debt:hover {
+  background: var(--mantine-color-orange-1);
+}
+
+.pos-client-alert-pill.is-reminder {
+  background: var(--mantine-color-red-0);
+  border-color: var(--mantine-color-red-3);
+  color: var(--mantine-color-red-9);
+}
+
+.pos-client-alert-pill.is-reminder:hover {
+  background: var(--mantine-color-red-1);
+}
+
+/* ============================================================================
+   Gift Certificate & Debt Checkout Controls (Right Rail)
+   ============================================================================ */
+
+.pos-cert-box {
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px dashed var(--app-line);
+  background: #fbfcfa;
+}
+
+.pos-cert-trigger {
+  border: 0;
+  background: transparent;
+  padding: 2px 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--mantine-color-teal-8);
+  cursor: pointer;
+}
+
+.pos-cert-trigger:hover {
+  color: var(--mantine-color-teal-9);
+  text-decoration: underline;
+}
+
+.pos-cert-applied {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 2px;
+}
+
+.pos-debt-checkout-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 9px;
+  border: 1px solid var(--mantine-color-orange-3);
+  background: #fffaf3;
+}
+
+.pos-debt-summary-strip {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--mantine-color-orange-9);
+}
+
+.pos-debt-summary-strip strong {
+  font-size: 16px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ============================================================================
+   Debt Repayment Modal (2-column layout)
+   ============================================================================ */
+
+.pos-debt-layout {
+  display: grid;
+  grid-template-columns: 310px minmax(0, 1fr);
+  gap: 14px;
+  min-height: 460px;
+}
+
+.pos-debt-left {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-right: 1px solid var(--app-line);
+  padding-right: 12px;
+  min-height: 0;
+}
+
+.pos-debt-right {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+  max-height: 68vh;
+  overflow-y: auto;
+  padding-right: 2px;
+  scrollbar-width: thin;
+}
+
+.pos-debt-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 58vh;
+  overflow-y: auto;
+  padding-right: 2px;
+  scrollbar-width: thin;
+}
+
+.pos-debt-row {
+  width: 100%;
+  border: 1px solid var(--app-line);
+  border-radius: 10px;
+  background: white;
+  padding: 9px 10px;
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.pos-debt-row:hover {
+  border-color: #1f5e0e;
+  background: #f8fbf7;
+}
+
+.pos-debt-row[data-active='true'] {
+  border-color: #1f5e0e;
+  background: #eef6ec;
+  box-shadow: inset 0 0 0 1px #1f5e0e;
+}
+
+.pos-debt-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--brand-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pos-debt-meta {
+  font-size: 11.5px;
+  color: var(--mantine-color-dimmed);
+  margin-top: 2px;
+}
+
+.pos-debt-amount {
+  font-size: 14px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--mantine-color-orange-8);
+  white-space: nowrap;
+}
+
+.pos-debt-client-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--mantine-color-gray-0);
+  border: 1px solid var(--app-line);
+}
+
+.pos-debt-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pos-debt-doc-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--app-line);
+  background: white;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.pos-debt-doc-row > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pos-debt-doc-row small {
+  color: var(--mantine-color-dimmed);
+  font-size: 11.5px;
+  line-height: 1.3;
+}
+
+.pos-debt-doc-row:hover {
+  border-color: var(--mantine-color-teal-4);
+  background: #f8fbf7;
+}
+
+.pos-debt-doc-row[data-active='true'],
+.pos-debt-doc-row[data-selected='true'] {
+  border-color: var(--mantine-color-teal-5);
+  background: var(--mantine-color-teal-0);
+}
+
+.pos-debt-doc-due {
+  font-size: 13.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--mantine-color-orange-8);
+  white-space: nowrap;
+}
+
+.pos-debt-form-card {
+  padding: 12px 14px;
+  border-radius: 11px;
+  border: 1px solid var(--app-line);
+  background: #fbfcfa;
+}
+
+.pos-debt-history-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px dashed var(--app-line);
+  background: white;
+}
+
+.pos-debt-empty {
+  padding: 36px 16px;
+  text-align: center;
+  border: 1px dashed var(--app-line);
+  border-radius: 11px;
+  color: var(--mantine-color-dimmed);
+}
+
+/* ============================================================================
+   Reminders Panel & Editor
+   ============================================================================ */
+
+.pos-reminder-row {
+  border: 1px solid var(--app-line);
+  border-radius: 11px;
+  padding: 10px 12px;
+  background: white;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.pos-reminder-row[data-urgency='overdue'] {
+  border-color: var(--mantine-color-red-3);
+  background: #fffafa;
+}
+
+.pos-reminder-row[data-urgency='today'] {
+  border-color: var(--mantine-color-orange-3);
+  background: #fffcf5;
+}
+
+.pos-reminder-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.pos-reminder-phone {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: #1f5e0e;
+  text-decoration: none;
+}
+
+.pos-reminder-phone:hover {
+  text-decoration: underline;
+}
+
+.pos-reminder-suggestions {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px;
+  border: 1px solid var(--app-line);
+  border-radius: 8px;
+  background: var(--mantine-color-gray-0);
+  max-height: 150px;
+  overflow-y: auto;
+}
+
+.pos-reminder-suggestion-btn {
+  width: 100%;
+  border: 0;
+  background: white;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+}
+
+.pos-reminder-suggestion-btn:hover {
+  background: #edf6eb;
+}
+
+/* ============================================================================
+   Shift Balances, X-Report & Cash Operations Modal
+   ============================================================================ */
+
+.pos-shift-panel {
+  padding: 12px 14px;
+  border-radius: 11px;
+  border: 1px solid var(--app-line);
+  background: var(--mantine-color-gray-0);
+}
+
+.pos-x-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.pos-x-kpi {
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--app-line);
+  background: white;
+}
+
+.pos-x-kpi span {
+  display: block;
+  font-size: 11px;
+  color: var(--mantine-color-dimmed);
+}
+
+.pos-x-kpi strong {
+  display: block;
+  margin-top: 2px;
+  font-size: 16px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--brand-ink);
+}
+
+.pos-x-kpi.is-highlight {
+  border-color: #b7dfc0;
+  background: #edf8ef;
+}
+
+.pos-x-kpi.is-highlight strong {
+  color: #1c5310;
+}
+
+.pos-x-report-sheet {
+  border: 1px solid var(--app-line);
+  border-radius: 11px;
+  background: white;
+  padding: 12px 14px;
+}
+
+.pos-x-report-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--app-line);
+  margin-bottom: 10px;
+}
+
+.pos-x-table {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pos-x-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 110px 110px 120px;
+  gap: 8px;
+  padding: 5px 6px;
+  border-radius: 6px;
+  align-items: center;
+}
+
+.pos-x-row > span:not(:first-child),
+.pos-x-row > strong:not(:first-child) {
+  text-align: right;
+}
+
+.pos-x-row.is-head {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--mantine-color-dimmed);
+  border-bottom: 1px solid var(--app-line);
+  border-radius: 0;
+}
+
+.pos-x-row.is-sub {
+  color: var(--mantine-color-dimmed);
+  font-size: 12px;
+}
+
+.pos-x-row.is-total {
+  margin-top: 4px;
+  padding-top: 7px;
+  border-top: 1px solid var(--app-line);
+  background: #f5faf4;
+  font-weight: 700;
+  color: #1c5310;
+}
+
+.pos-cb-xreport {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: #14191e;
+  color: #e6edf3;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.4;
+  max-height: 280px;
+  overflow: auto;
+  white-space: pre;
+}
+
+@media (max-width: 900px) {
+  .pos-debt-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pos-debt-left {
+    border-right: 0;
+    border-bottom: 1px solid var(--app-line);
+    padding-right: 0;
+    padding-bottom: 12px;
+  }
+
+  .pos-x-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .pos-x-row {
+    grid-template-columns: minmax(0, 1fr) 82px 82px 90px;
+    font-size: 11.5px;
+  }
+}

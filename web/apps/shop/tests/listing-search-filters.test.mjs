@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { test } from "node:test";
-import { loadShared, loadShop } from "./helpers/load-ts.mjs";
+import { loadShared, loadShop, shopSrc } from "./helpers/load-ts.mjs";
 
 const {
+  countActiveFilters,
   hrefFor,
   listingIndexState,
   listingSorts,
@@ -188,4 +191,30 @@ test("shared searchEngine matches diacritics, translit, layout, multi-token ware
 
   const sortedUk = ["Ірис", "Єнот", "Айстра", "Їжак", "Ґрунт"].sort(ukCompare);
   assert.deepEqual(sortedUk, ["Айстра", "Ґрунт", "Єнот", "Ірис", "Їжак"]);
+});
+
+test("countActiveFilters lives in shared listing-params and client boundaries stay clean", () => {
+  const parsed = parseListingParams(
+    {
+      category: "shlanhy",
+      brand: ["Hunter", "Cellfast"],
+      f: ["Діаметр:16 мм"],
+      inStock: "true",
+      onSale: "true",
+      priceMin: "100",
+    },
+    "/search",
+  );
+  assert.equal(countActiveFilters(parsed), 7);
+  assert.equal(countActiveFilters(parsed, { saleOnly: true }), 6);
+  assert.equal(countActiveFilters(parsed, { lockBrand: true }), 5);
+
+  const activeFiltersSrc = readFileSync(resolve(shopSrc, "features/catalog/components/listing-active-filters.tsx"), "utf8");
+  assert.equal(/export\s+(?:function|const)\s+countActiveFilters\b/.test(activeFiltersSrc), false);
+
+  const catalogListingSrc = readFileSync(resolve(shopSrc, "features/catalog/components/catalog-listing.tsx"), "utf8");
+  assert.match(catalogListingSrc, /import\s*\{[^}]*\bcountActiveFilters\b[^}]*\}\s*from\s*"\.\.\/lib\/listing-params"/);
+
+  const inCartSrc = readFileSync(resolve(shopSrc, "features/cart/components/in-cart-button.tsx"), "utf8");
+  assert.match(inCartSrc, /^"use client";/);
 });

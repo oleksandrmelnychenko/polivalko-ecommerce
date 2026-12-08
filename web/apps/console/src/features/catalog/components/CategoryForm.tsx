@@ -23,7 +23,7 @@ type CategoryFormProps = {
   attributes: AttributeDefinition[] | null
   error: string | null
   onBusy: (busy: boolean) => void
-  onSaved: () => void
+  onSaved: (saved?: ConsoleCategory) => void
   onDirty?: (dirty: boolean) => void
 }
 
@@ -60,7 +60,7 @@ export function CategoryForm({ formId, category, focusFilters, all, attributes, 
     seoTitle: category?.seoTitle ?? '',
     seoDescription: category?.seoDescription ?? '',
   }))
-  const [pristine] = useState(() => JSON.stringify(fields))
+  const [pristine, setPristine] = useState(() => JSON.stringify(fields))
   useReportDirty(JSON.stringify(fields) !== pristine, onDirty)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [formError, setFormError] = useState<string | null>(null)
@@ -124,10 +124,12 @@ export function CategoryForm({ formId, category, focusFilters, all, attributes, 
           seoDescription: orNull(fields.seoDescription),
         }),
       )
-      if (result.data) {
+      if (result.response.ok) {
+        setPristine(JSON.stringify(fields))
+        onDirty?.(false)
         setBusy(false)
         onBusy(false)
-        onSaved()
+        onSaved(result.data)
         return
       }
       setErrors(fieldErrors(result.error))

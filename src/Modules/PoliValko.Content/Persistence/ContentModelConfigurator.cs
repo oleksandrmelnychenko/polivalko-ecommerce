@@ -58,7 +58,7 @@ internal sealed class ContentModelConfigurator : IModelConfigurator
             {
                 Id = SiteContacts.SingletonId,
                 Address = "м. Буча, вул. Депутатська, 1-В, ТК «Варшавський», фасадний ряд, приміщення №8",
-                Schedule = "Пн–Сб 09:00–17:30, Нд — вихідний",
+                Schedule = "Пн–Сб 09:00–18:00, Нд 10:00–17:00",
                 UpdatedAt = Seeded,
             });
         });

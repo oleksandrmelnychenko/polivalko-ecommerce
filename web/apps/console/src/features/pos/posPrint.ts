@@ -1,0 +1,396 @@
+import QRCode from 'qrcode'
+import { printHtmlDocument } from '@/shared/lib/barcodes'
+import type {
+  PosCashOperation,
+  PosDebtRepayment,
+  PosFiscalReceipt,
+  PosGiftCertificate,
+  PosReturnLine,
+  PosStoreShift,
+  PosXReport,
+} from './posApi'
+
+export type ThermalWidth = '58mm' | '80mm'
+
+export type ThermalReceiptPayload = {
+  isReturn: boolean
+  number: string
+  day: string
+  createdAt: string | null
+  organization: string
+  organizationTaxId: string | null
+  store: string
+  partnerTitle?: string | null
+  partnerPhone?: string | null
+  lines: PosReturnLine[]
+  subtotal: number
+  discountPercent: number
+  discountAmount: number
+  total: number
+  cashAmount: number
+  cardAmount: number
+  debtAmount?: number
+  giftCertificateCode?: string | null
+  giftCertificateAmount?: number
+  changeDue?: number
+  orderNumber?: string | null
+  saleNumber?: string | null
+  reason?: string | null
+  fiscalReceipt: PosFiscalReceipt | null
+}
+
+export function formatPosMoney(value: number): string {
+  return new Intl.NumberFormat('uk-UA', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(value)
+}
+
+export function formatPosQty(value: number): string {
+  return new Intl.NumberFormat('uk-UA', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 3,
+  }).format(value)
+}
+
+export function formatPosDateTime(day: string | null | undefined, iso: string | null | undefined): string {
+  if (iso) {
+    const parsed = new Date(iso)
+    if (!Number.isNaN(parsed.getTime())) {
+      return new Intl.DateTimeFormat('uk-UA', {
+        timeZone: 'Europe/Kyiv',
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      }).format(parsed)
+    }
+  }
+  if (!day) return '—'
+  const parts = day.split('-')
+  return parts.length === 3 ? `${parts[2]}.${parts[1]}.${parts[0]}` : day
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+function safeHttpUrl(raw: string | null | undefined): string | null {
+  if (!raw) return null
+  try {
+    const parsed = new URL(raw)
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return parsed.toString()
+  } catch {
+    // Ignore malformed URLs.
+  }
+  return null
+}
+
+async function makeQrSvg(value: string | null | undefined): Promise<string> {
+  if (!value) return ''
+  try {
+    return await QRCode.toString(value, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' })
+  } catch {
+    return ''
+  }
+}
+
+function wrapThermalDocument(title: string, width: ThermalWidth, bodyHtml: string): string {
+  const paperWidthMm = width === '58mm' ? 58 : 80
+  const contentWidthMm = width === '58mm' ? 52 : 72
+  const fontSizePx = width === '58mm' ? 10 : 11.5
+  const qrSizeMm = width === '58mm' ? 28 : 34
+
+  return `<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8" />
+  <title>${escapeHtml(title)}</title>
+  <style>
+    @page { size: ${paperWidthMm}mm auto; margin: 0; }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; background: #fff; color: #000;
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: ${fontSizePx}px; line-height: 1.32;
+      -webkit-print-color-adjust: exact; print-color-adjust: exact;
+    }
+    .receipt { width: ${contentWidthMm}mm; margin: 0 auto; padding: 3mm 1mm 6mm; }
+    .center { text-align: center; }
+    .bold { font-weight: 700; }
+    .muted { color: #333; }
+    .small { font-size: ${Math.max(8, fontSizePx - 1.5)}px; word-break: break-all; }
+    .title { font-size: ${fontSizePx + 1.5}px; font-weight: 700; margin: 4px 0 2px; letter-spacing: 0.02em; }
+    .big-code { font-size: ${fontSizePx + 4}px; font-weight: 700; letter-spacing: 0.08em; margin: 6px 0; }
+    .sep { border-top: 1px dashed #000; margin: 5px 0; }
+    .item { margin-bottom: 4px; }
+    .item-name { word-break: break-word; }
+    .item-calc, .row { display: flex; justify-content: space-between; gap: 6px; font-variant-numeric: tabular-nums; }
+    .total { display: flex; justify-content: space-between; gap: 6px; font-size: ${fontSizePx + 2.5}px; font-weight: 700; margin: 4px 0; font-variant-numeric: tabular-nums; }
+    .qr { width: ${qrSizeMm}mm; height: ${qrSizeMm}mm; margin: 5px auto 3px; }
+    .qr svg { width: 100%; height: 100%; display: block; }
+    .pre { white-space: pre-wrap; font-size: ${Math.max(8, fontSizePx - 1.5)}px; margin: 4px 0; }
+    .footer { margin-top: 6px; text-align: center; font-size: ${Math.max(8.5, fontSizePx - 1)}px; }
+  </style>
+</head>
+<body><div class="receipt">${bodyHtml}</div></body>
+</html>`
+}
+
+async function renderFiscalBlock(fiscalReceipt: PosFiscalReceipt | null): Promise<string> {
+  if (!fiscalReceipt) return ''
+  const qrUrl = safeHttpUrl(fiscalReceipt.receiptUrl)
+  const qrSvg = await makeQrSvg(qrUrl)
+  return `
+    <div class="sep"></div>
+    <div class="fiscal">
+      <div class="center bold">ПРРО Checkbox${fiscalReceipt.isStub ? ' (ТЕСТ)' : ''}</div>
+      ${fiscalReceipt.fiscalNumber ? `<div class="center muted">ФН ПРРО: ${escapeHtml(fiscalReceipt.fiscalNumber)}</div>` : ''}
+      <div class="center">Фіскальний код: <strong>${escapeHtml(fiscalReceipt.fiscalCode ?? fiscalReceipt.providerReceiptId)}</strong></div>
+      ${qrSvg ? `<div class="qr">${qrSvg}</div>` : ''}
+      ${qrUrl ? `<div class="center muted small">${escapeHtml(qrUrl)}</div>` : ''}
+    </div>`
+}
+
+export async function printThermalReceipt(payload: ThermalReceiptPayload, width: ThermalWidth): Promise<void> {
+  const title = payload.isReturn
+    ? payload.fiscalReceipt ? 'ФІСКАЛЬНИЙ ЧЕК ПОВЕРНЕННЯ' : 'ЧЕК ПОВЕРНЕННЯ'
+    : payload.fiscalReceipt ? 'ФІСКАЛЬНИЙ ЧЕК' : payload.debtAmount && payload.debtAmount > 0 ? 'НАКЛАДНА (В БОРГ)' : 'ТОВАРНИЙ ЧЕК'
+
+  const linesHtml = payload.lines
+    .map(
+      (line) => `
+      <div class="item">
+        <div class="item-name">${escapeHtml(line.name)}</div>
+        <div class="item-calc">
+          <span>${escapeHtml(formatPosQty(line.quantity))} × ${escapeHtml(formatPosMoney(line.price))}</span>
+          <strong>${escapeHtml(formatPosMoney(line.total))} ₴</strong>
+        </div>
+      </div>`,
+    )
+    .join('')
+
+  const discountHtml =
+    !payload.isReturn && payload.discountPercent > 0 && payload.discountAmount > 0
+      ? `
+      <div class="row"><span>Сума без знижки</span><span>${escapeHtml(formatPosMoney(payload.subtotal))} ₴</span></div>
+      <div class="row"><span>Знижка ${escapeHtml(String(payload.discountPercent))}%</span><span>−${escapeHtml(formatPosMoney(payload.discountAmount))} ₴</span></div>`
+      : ''
+
+  const paymentRows: string[] = []
+  if (payload.cashAmount > 0) {
+    paymentRows.push(`<div class="row"><span>Готівка</span><span>${escapeHtml(formatPosMoney(payload.cashAmount))} ₴</span></div>`)
+  }
+  if (payload.cardAmount > 0) {
+    paymentRows.push(`<div class="row"><span>Картка</span><span>${escapeHtml(formatPosMoney(payload.cardAmount))} ₴</span></div>`)
+  }
+  if (payload.giftCertificateAmount && payload.giftCertificateAmount > 0) {
+    paymentRows.push(
+      `<div class="row"><span>Сертифікат${payload.giftCertificateCode ? ` ${escapeHtml(payload.giftCertificateCode)}` : ''}</span><span>${escapeHtml(formatPosMoney(payload.giftCertificateAmount))} ₴</span></div>`,
+    )
+  }
+  if (payload.debtAmount && payload.debtAmount > 0) {
+    paymentRows.push(
+      `<div class="row bold"><span>${payload.isReturn ? 'Списання боргу' : 'У БОРГ'}</span><span>${escapeHtml(formatPosMoney(payload.debtAmount))} ₴</span></div>`,
+    )
+  }
+  if (payload.changeDue && payload.changeDue > 0) {
+    paymentRows.push(`<div class="row"><span>Решта</span><span>${escapeHtml(formatPosMoney(payload.changeDue))} ₴</span></div>`)
+  }
+
+  const fiscalHtml = await renderFiscalBlock(payload.fiscalReceipt)
+
+  const body = `
+    <div class="center bold">${escapeHtml(payload.organization)}</div>
+    ${payload.organizationTaxId ? `<div class="center">ІПН / ЄДРПОУ: ${escapeHtml(payload.organizationTaxId)}</div>` : ''}
+    ${payload.store ? `<div class="center muted">${escapeHtml(payload.store)}</div>` : ''}
+    <div class="sep"></div>
+    <div class="center title">${escapeHtml(title)}</div>
+    <div class="row"><span>Чек №</span><strong>${escapeHtml(payload.number)}</strong></div>
+    <div class="row"><span>Дата</span><span>${escapeHtml(formatPosDateTime(payload.day, payload.createdAt))}</span></div>
+    ${payload.partnerTitle && payload.partnerTitle !== 'Кінцевий споживач' ? `<div class="row"><span>Клієнт</span><span>${escapeHtml(payload.partnerTitle)}</span></div>` : ''}
+    ${payload.partnerPhone ? `<div class="row"><span>Тел.</span><span>${escapeHtml(payload.partnerPhone)}</span></div>` : ''}
+    ${payload.orderNumber ? `<div class="row"><span>Самовивіз</span><span>#${escapeHtml(payload.orderNumber)}</span></div>` : ''}
+    ${payload.saleNumber ? `<div class="row"><span>До чека</span><span>${escapeHtml(payload.saleNumber)}</span></div>` : ''}
+    ${payload.reason ? `<div class="small muted">Причина: ${escapeHtml(payload.reason)}</div>` : ''}
+    <div class="sep"></div>
+    ${linesHtml}
+    <div class="sep"></div>
+    ${discountHtml}
+    <div class="total">
+      <span>${payload.isReturn ? 'ДО ПОВЕРНЕННЯ' : 'ДО СПЛАТИ'}</span>
+      <span>${escapeHtml(formatPosMoney(payload.total))} ₴</span>
+    </div>
+    ${paymentRows.join('')}
+    ${fiscalHtml}
+    <div class="sep"></div>
+    <div class="footer">${payload.isReturn ? 'Повернення оформлено' : 'Дякуємо за покупку!'}</div>
+  `
+
+  printHtmlDocument(wrapThermalDocument(payload.number, width, body))
+}
+
+export async function printDebtRepaymentReceipt(repayment: PosDebtRepayment, width: ThermalWidth): Promise<void> {
+  const fiscalHtml = await renderFiscalBlock(repayment.fiscalReceipt)
+  const allocHtml = repayment.allocations
+    .map(
+      (a) => `<div class="row"><span>${escapeHtml(a.number)}</span><span>${escapeHtml(formatPosMoney(a.amount))} ₴</span></div>`,
+    )
+    .join('')
+
+  const body = `
+    <div class="center bold">${escapeHtml(repayment.organization)}</div>
+    ${repayment.organizationTaxId ? `<div class="center">ІПН / ЄДРПОУ: ${escapeHtml(repayment.organizationTaxId)}</div>` : ''}
+    <div class="sep"></div>
+    <div class="center title">${repayment.fiscalReceipt ? 'ФІСКАЛЬНИЙ ЧЕК ПОГАШЕННЯ БОРГУ' : 'КВИТАНЦІЯ ПОГАШЕННЯ БОРГУ'}</div>
+    <div class="row"><span>№</span><strong>${escapeHtml(repayment.number)}</strong></div>
+    <div class="row"><span>Дата</span><span>${escapeHtml(formatPosDateTime(repayment.day, repayment.createdAt))}</span></div>
+    <div class="row"><span>Клієнт</span><strong>${escapeHtml(repayment.partnerTitle)}</strong></div>
+    ${repayment.partnerPhone ? `<div class="row"><span>Тел.</span><span>${escapeHtml(repayment.partnerPhone)}</span></div>` : ''}
+    <div class="sep"></div>
+    <div class="bold">Зараховано за документами:</div>
+    ${allocHtml}
+    <div class="sep"></div>
+    <div class="total"><span>СПЛАЧЕНО</span><span>${escapeHtml(formatPosMoney(repayment.totalAmount))} ₴</span></div>
+    ${repayment.cashAmount > 0 ? `<div class="row"><span>Готівка</span><span>${escapeHtml(formatPosMoney(repayment.cashAmount))} ₴</span></div>` : ''}
+    ${repayment.cardAmount > 0 ? `<div class="row"><span>Картка</span><span>${escapeHtml(formatPosMoney(repayment.cardAmount))} ₴</span></div>` : ''}
+    ${repayment.note ? `<div class="small muted">Коментар: ${escapeHtml(repayment.note)}</div>` : ''}
+    ${fiscalHtml}
+    <div class="sep"></div>
+    <div class="footer">Касир: ${escapeHtml(repayment.createdBy)}</div>
+  `
+  printHtmlDocument(wrapThermalDocument(repayment.number, width, body))
+}
+
+export function printXReportReceipt(
+  report: PosXReport,
+  width: ThermalWidth,
+  closedShift?: PosStoreShift | null,
+): void {
+  const isZ = Boolean(closedShift && closedShift.status === 'closed')
+  const title = isZ ? 'Z-ЗВІТ ЗАКРИТТЯ ЗМІНИ' : 'X-ЗВІТ (ЗВЕДЕННЯ КАСИ)'
+
+  const cashOpsHtml = report.cashOperations.length > 0
+    ? `<div class="sep"></div><div class="bold">Операції з готівкою:</div>` +
+      report.cashOperations
+        .map(
+          (op) => `<div class="row"><span>${op.kind === 'cash_in' ? '+ ' : '− '}${escapeHtml(op.reason)}</span><span>${escapeHtml(formatPosMoney(op.amount))} ₴</span></div>`,
+        )
+        .join('')
+    : ''
+
+  const closeSection = isZ && closedShift
+    ? `
+      <div class="sep"></div>
+      <div class="row"><span>Очікувано в касі</span><strong>${escapeHtml(formatPosMoney(closedShift.expectedClosingCash ?? report.expectedCashInDrawer))} ₴</strong></div>
+      <div class="row"><span>Фактично в касі</span><strong>${escapeHtml(formatPosMoney(closedShift.closingCash ?? 0))} ₴</strong></div>
+      <div class="row bold"><span>Різниця</span><span>${(closedShift.cashDifference ?? 0) >= 0 ? '+' : ''}${escapeHtml(formatPosMoney(closedShift.cashDifference ?? 0))} ₴</span></div>
+      ${closedShift.closingNote ? `<div class="small muted">Примітка: ${escapeHtml(closedShift.closingNote)}</div>` : ''}`
+    : ''
+
+  const checkboxBlock = report.checkboxReportText
+    ? `<div class="sep"></div><div class="center bold">ПРРО CHECKBOX X-ЗВІТ</div><pre class="pre">${escapeHtml(report.checkboxReportText)}</pre>`
+    : ''
+
+  const body = `
+    <div class="center bold">${escapeHtml(report.organization)}</div>
+    ${report.organizationTaxId ? `<div class="center">ІПН / ЄДРПОУ: ${escapeHtml(report.organizationTaxId)}</div>` : ''}
+    ${report.store ? `<div class="center muted">${escapeHtml(report.store)}</div>` : ''}
+    <div class="sep"></div>
+    <div class="center title">${title}</div>
+    <div class="center small muted">${escapeHtml(report.scopeLabel)}</div>
+    <div class="row"><span>Сформовано</span><span>${escapeHtml(formatPosDateTime(null, report.generatedAt))}</span></div>
+    <div class="sep"></div>
+    <div class="row"><span>Залишок на відкритті</span><strong>${escapeHtml(formatPosMoney(report.openingCash))} ₴</strong></div>
+    <div class="sep"></div>
+    <div class="bold">ПРОДАЖІ (${report.salesCount} чек.)</div>
+    <div class="row"><span>Готівка</span><span>${escapeHtml(formatPosMoney(report.salesCash))} ₴</span></div>
+    <div class="row"><span>Картка (безготівка)</span><span>${escapeHtml(formatPosMoney(report.salesCard))} ₴</span></div>
+    ${report.salesCertificate > 0 ? `<div class="row"><span>Сертифікатами</span><span>${escapeHtml(formatPosMoney(report.salesCertificate))} ₴</span></div>` : ''}
+    ${report.salesDebt > 0 ? `<div class="row"><span>У борг</span><span>${escapeHtml(formatPosMoney(report.salesDebt))} ₴</span></div>` : ''}
+    ${report.discountsTotal > 0 ? `<div class="row"><span>Знижки</span><span>−${escapeHtml(formatPosMoney(report.discountsTotal))} ₴</span></div>` : ''}
+    <div class="row bold"><span>Разом продажів</span><span>${escapeHtml(formatPosMoney(report.salesTotal))} ₴</span></div>
+    ${report.returnsCount > 0 ? `
+      <div class="sep"></div>
+      <div class="bold">ПОВЕРНЕННЯ (${report.returnsCount})</div>
+      <div class="row"><span>Готівка</span><span>−${escapeHtml(formatPosMoney(report.returnsCash))} ₴</span></div>
+      <div class="row"><span>Картка</span><span>−${escapeHtml(formatPosMoney(report.returnsCard))} ₴</span></div>
+      <div class="row bold"><span>Разом повернень</span><span>−${escapeHtml(formatPosMoney(report.returnsTotal))} ₴</span></div>` : ''}
+    ${report.debtRepaymentsCount > 0 ? `
+      <div class="sep"></div>
+      <div class="bold">ПОГАШЕННЯ БОРГІВ (${report.debtRepaymentsCount})</div>
+      <div class="row"><span>Готівка</span><span>+${escapeHtml(formatPosMoney(report.debtRepaymentsCash))} ₴</span></div>
+      <div class="row"><span>Картка</span><span>+${escapeHtml(formatPosMoney(report.debtRepaymentsCard))} ₴</span></div>` : ''}
+    ${report.certificateSalesCount > 0 ? `
+      <div class="sep"></div>
+      <div class="bold">ПРОДАЖ СЕРТИФІКАТІВ (${report.certificateSalesCount})</div>
+      <div class="row"><span>Готівка</span><span>+${escapeHtml(formatPosMoney(report.certificateSalesCash))} ₴</span></div>
+      <div class="row"><span>Картка</span><span>+${escapeHtml(formatPosMoney(report.certificateSalesCard))} ₴</span></div>` : ''}
+    <div class="sep"></div>
+    <div class="row"><span>Внесення готівки (${report.cashInCount})</span><span>+${escapeHtml(formatPosMoney(report.cashInTotal))} ₴</span></div>
+    <div class="row"><span>Вилучення готівки (${report.cashOutCount})</span><span>−${escapeHtml(formatPosMoney(report.cashOutTotal))} ₴</span></div>
+    ${cashOpsHtml}
+    <div class="sep"></div>
+    <div class="row bold"><span>Безготівка (картка) разом</span><span>${escapeHtml(formatPosMoney(report.netCardReceipts))} ₴</span></div>
+    <div class="row bold"><span>Готівка виручка (чиста)</span><span>${escapeHtml(formatPosMoney(report.netCashReceipts))} ₴</span></div>
+    <div class="total"><span>В КАСІ ГОТІВКИ</span><span>${escapeHtml(formatPosMoney(report.expectedCashInDrawer))} ₴</span></div>
+    ${closeSection}
+    ${checkboxBlock}
+    <div class="sep"></div>
+    <div class="footer">Poli-Valko POS</div>
+  `
+  printHtmlDocument(wrapThermalDocument(title, width, body))
+}
+
+export function printCashOperationSlip(op: PosCashOperation, width: ThermalWidth): void {
+  const title = op.kind === 'cash_in' ? 'СЛУЖБОВЕ ВНЕСЕННЯ ГОТІВКИ' : 'ВИЛУЧЕННЯ ГОТІВКИ З КАСИ'
+  const body = `
+    <div class="center bold">${escapeHtml(op.organization)}</div>
+    <div class="center muted">${escapeHtml(op.store)}</div>
+    <div class="sep"></div>
+    <div class="center title">${title}</div>
+    <div class="row"><span>Дата</span><span>${escapeHtml(formatPosDateTime(op.day, op.createdAt))}</span></div>
+    <div class="row"><span>Каса</span><span>${escapeHtml(op.cashAccountTitle)}</span></div>
+    ${op.counterpartyAccountTitle ? `<div class="row"><span>${op.kind === 'cash_in' ? 'З рахунку' : 'На рахунок'}</span><span>${escapeHtml(op.counterpartyAccountTitle)}</span></div>` : ''}
+    <div class="sep"></div>
+    <div class="total"><span>СУМА</span><span>${op.kind === 'cash_in' ? '+' : '−'}${escapeHtml(formatPosMoney(op.amount))} ₴</span></div>
+    <div class="small">Підстава: ${escapeHtml(op.reason)}</div>
+    ${op.fiscalCode ? `<div class="sep"></div><div class="center">Чек ПРРО: <strong>${escapeHtml(op.fiscalCode)}</strong></div>` : ''}
+    <div class="sep"></div>
+    <div class="footer">Касир: ${escapeHtml(op.createdBy)}</div>
+  `
+  printHtmlDocument(wrapThermalDocument(title, width, body))
+}
+
+export async function printGiftCertificateReceipt(cert: PosGiftCertificate, width: ThermalWidth): Promise<void> {
+  const codeQr = await makeQrSvg(cert.code)
+  const fiscalHtml = await renderFiscalBlock(cert.fiscalReceipt)
+
+  const body = `
+    <div class="center bold">${escapeHtml(cert.organization)}</div>
+    ${cert.organizationTaxId ? `<div class="center">ІПН / ЄДРПОУ: ${escapeHtml(cert.organizationTaxId)}</div>` : ''}
+    <div class="center muted">${escapeHtml(cert.store)}</div>
+    <div class="sep"></div>
+    <div class="center title">ПОДАРУНКОВИЙ СЕРТИФІКАТ</div>
+    <div class="center big-code">${escapeHtml(cert.code)}</div>
+    ${codeQr ? `<div class="qr">${codeQr}</div>` : ''}
+    <div class="sep"></div>
+    <div class="total"><span>НОМІНАЛ</span><span>${escapeHtml(formatPosMoney(cert.nominalAmount))} ₴</span></div>
+    <div class="row"><span>Дата видачі</span><span>${escapeHtml(formatPosDateTime(cert.issuedDay, cert.createdAt))}</span></div>
+    ${cert.expiresOn ? `<div class="row"><span>Дійсний до</span><strong>${escapeHtml(formatPosDateTime(cert.expiresOn, null))}</strong></div>` : '<div class="row"><span>Термін дії</span><span>Безстроковий</span></div>'}
+    ${cert.recipientName ? `<div class="row"><span>Отримувач</span><span>${escapeHtml(cert.recipientName)}</span></div>` : ''}
+    ${cert.buyerName ? `<div class="row"><span>Покупець</span><span>${escapeHtml(cert.buyerName)}</span></div>` : ''}
+    ${cert.cashAmount > 0 ? `<div class="row"><span>Сплачено готівкою</span><span>${escapeHtml(formatPosMoney(cert.cashAmount))} ₴</span></div>` : ''}
+    ${cert.cardAmount > 0 ? `<div class="row"><span>Сплачено карткою</span><span>${escapeHtml(formatPosMoney(cert.cardAmount))} ₴</span></div>` : ''}
+    ${fiscalHtml}
+    <div class="sep"></div>
+    <div class="footer">Пред’явіть цей код на касі при оплаті!</div>
+  `
+  printHtmlDocument(wrapThermalDocument(`Сертифікат ${cert.code}`, width, body))
+}

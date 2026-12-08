@@ -1,34 +1,49 @@
 .site-metrics {
-  display: grid;
+  display: flex;
   flex: none;
-  gap: clamp(8px, 1.15vw, 18px);
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin: 0 0 12px;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 10px;
 }
+
 .site-metric {
+  align-items: center;
   background: white;
-  border: 1px solid rgb(24 24 40 / 4%);
-  border-radius: var(--app-panel-radius);
-  box-shadow: var(--app-card-shadow);
-  display: grid;
-  align-content: start;
-  gap: 10px;
-  padding: var(--app-metric-inset);
+  border: 1px solid var(--mantine-color-gray-2);
+  border-radius: 999px;
+  display: inline-flex;
+  gap: 7px;
+  height: 34px;
+  padding: 0 12px;
+  white-space: nowrap;
 }
-.site-metric dd {
-  color: var(--brand-ink);
-  font: 500 clamp(24px, 2.5vw, 38px)/1.1 var(--font-mono);
-  letter-spacing: -.06em;
+
+.site-metric dt {
+  align-items: center;
+  color: var(--mantine-color-gray-8);
+  display: inline-flex;
+  font-size: 13px;
+  font-weight: 500;
+  gap: 6px;
   margin: 0;
 }
-.site-metric small { color: var(--mantine-color-gray-7); font-size: 12px; letter-spacing: 0; }
-.site-seo-workspace .site-metrics { margin: 0; }
-@media (max-width: 40em) {
-  .site-metrics { gap: 6px; }
-  .site-metric { align-content: stretch; gap: 6px; }
-  .site-metric .metric-label { align-items: flex-start; flex-direction: column; font-size: 12px; }
-  .site-metric .metric-label svg { padding: 5px; }
-  .site-metric dd { align-self: end; font-size: 21px; }
-  .site-metric .metric-track { align-self: end; }
-  .site-metric small { font-size: 10px; }
+
+.site-metric dd {
+  background: var(--mantine-color-gray-1);
+  border-radius: 999px;
+  color: var(--brand-ink);
+  font: 600 11.5px/18px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  margin: 0;
+  padding: 0 7px;
+}
+
+.site-metric small {
+  color: var(--mantine-color-gray-6);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.site-seo-workspace .site-metrics {
+  margin: 0;
 }

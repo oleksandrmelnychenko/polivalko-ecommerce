@@ -1,18 +1,26 @@
 import { DocumentLink } from '@/shared/ui/DocumentLink'
-import { Button, CloseButton, Select, Stack, Table, Text, TextInput, Title } from '@mantine/core'
+import { Button, CloseButton, Group, Loader, Select, Stack, Table, Text, TextInput, Title } from '@mantine/core'
 import { IconArrowsSort, IconChevronRight, IconFilterOff, IconSearch } from '@tabler/icons-react'
 import { searchRecords } from '@polivalko/shared/lib/searchEngine'
 import { useCallback, useMemo } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import type { components } from '@polivalko/shared/api/schema'
+import { serverPassthroughFilter } from '@/shared/lib/smartSelect'
 import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { FilterBar } from '@/shared/ui/FilterBar'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
-import { applyDateRangeChange, compareDirectional, normalizeDateRange, parseDecimalValue } from './lib/accountingSearch'
+import {
+  applyDateRangeChange,
+  compareDirectional,
+  normalizeDateRange,
+  parseDecimalValue,
+  useAccountingAsyncSelect,
+} from './lib/accountingSearch'
+import type { AccountingProductLookup } from './BarcodeScannerBar'
 import { Grid } from './RegisterTable'
-import { kindName, money, statusNames, useRegister, type Page } from './api'
+import { kindName, money, read, statusNames, useRegister, type Page } from './api'
 
 const historySortOptions = [
   { value: 'day_desc', label: 'Дата: новіші спочатку' },
@@ -46,6 +54,9 @@ export function ProductHistory() {
           ? 'Документ'
           : 'Назад'
       : 'Склад'
+  const account = (params.get('account') ?? '').trim()
+  const productRef = (params.get('productRef') ?? '').trim()
+  const hasTarget = Boolean(account && productRef)
   const dateRange = normalizeDateRange(params.get('from'), params.get('to'))
   const statusParam = params.get('status') ?? ''
   const rawSort = params.get('sort') ?? ''
@@ -63,7 +74,29 @@ export function ProductHistory() {
     return next
   }, [dateRange.from, dateRange.to, params, sortValue])
 
-  const data = useRegister<Page<components['schemas']['ProductMovement']>>('product-history?' + apiParams)
+  const data = useRegister<Page<components['schemas']['ProductMovement']>>(
+    'product-history?' + apiParams,
+    hasTarget,
+  )
+
+  const searchProducts = useCallback(async (q: string, signal: AbortSignal) => {
+    const res = await read<AccountingProductLookup[]>('products?search=' + encodeURIComponent(q), { signal })
+    return res.response.ok && res.data ? res.data : []
+  }, [])
+  const productPicker = useAccountingAsyncSelect<AccountingProductLookup>({
+    search: searchProducts,
+    minLength: 2,
+    debounceMs: 250,
+    enabled: !hasTarget,
+  })
+  const pickerOptions = useMemo(
+    () =>
+      productPicker.items.map((item) => ({
+        value: item.id,
+        label: item.sku ? `${item.name} (${item.sku})` : item.name,
+      })),
+    [productPicker.items],
+  )
 
   const updateParams = useCallback(
     (patch: Record<string, string | null>, resetPage = true) => {
@@ -195,6 +228,55 @@ export function ProductHistory() {
       }
     />
   )
+  if (!hasTarget) {
+    return (
+      <Stack gap="sm" className="ledger-workspace">
+        {header}
+        <section className="ledger-card" aria-label="Вибір товару для перегляду історії">
+          <Stack gap="md" p="md" maw={560}>
+            <div>
+              <Title order={2}>Оберіть товар</Title>
+              <Text size="sm" c="dimmed" mt={4}>
+                Знайдіть товар за назвою, артикулом або штрихкодом, щоб переглянути всі його надходження, продажі та складські рухи.
+              </Text>
+            </div>
+            <Select
+              label="Пошук товару"
+              placeholder="Введіть назву, артикул або штрихкод…"
+              searchable
+              clearable
+              filter={serverPassthroughFilter}
+              searchValue={productPicker.searchValue}
+              onSearchChange={productPicker.onSearchChange}
+              data={pickerOptions}
+              value={null}
+              leftSection={<IconSearch size={16} />}
+              rightSection={productPicker.loading ? <Loader size={14} /> : undefined}
+              nothingFoundMessage={
+                productPicker.loading
+                  ? 'Пошук…'
+                  : productPicker.searchValue.trim().length < 2
+                    ? 'Введіть щонайменше 2 символи'
+                    : 'Товарів не знайдено'
+              }
+              onChange={(selectedId) => {
+                if (!selectedId) return
+                const picked = productPicker.items.find((item) => item.id === selectedId)
+                productPicker.markSelectedLabel(picked ? (picked.sku ? `${picked.name} (${picked.sku})` : picked.name) : '')
+                setParams({ account: 'polivalko-native', productRef: selectedId })
+              }}
+            />
+            <Group>
+              <Button component={Link} to="/warehouse/stock" variant="default" size="xs">
+                Перейти до залишків
+              </Button>
+            </Group>
+          </Stack>
+        </section>
+      </Stack>
+    )
+  }
+
   if (!result) {
     return (
       <>

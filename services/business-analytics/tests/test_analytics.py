@@ -13,7 +13,7 @@ from analytics.neon import FrameStream
 from analytics.register import apply_inventory_cost, reconcile, unit_label
 from analytics.reports import documents, forecasts, policy_key, report
 from analytics.server import PolicyConflict, Service, app, load, now, save, service
-from analytics.source import ARCHIVE, COST_EVENTS, NATIVE, OUTAGES, archived_rows, production, target
+from analytics.source import ARCHIVE, COST_EVENTS, NATIVE, OUTAGES, WEB, archived_rows, production, target
 
 DAY = date(2026, 11, 19)
 PRODUCT = {
@@ -657,6 +657,17 @@ class ConnectionTests(unittest.TestCase):
         self.assertIn("COALESCE(m.store_id,d.native_store_id)", OUTAGES)
         self.assertIn("WHERE d.status='posted' AND NOT m.is_reversal", OUTAGES)
         self.assertIn("accounting.order_returns", OUTAGES)
+
+    def test_web_refund_branch_requires_eligible_parent_order(self):
+        parts = WEB.split("UNION ALL")
+        self.assertEqual(len(parts), 2)
+        sales_branch, refunds_branch = parts
+        self.assertEqual(WEB.count("%s"), 2)
+        for branch in (sales_branch, refunds_branch):
+            self.assertIn("o.status IN ('Confirmed','Paid','Shipped','ReadyForPickup','Completed')", branch)
+            self.assertIn("o.status='Cancelled'", branch)
+            self.assertIn("ordering.order_status_changes h WHERE h.order_id=o.id AND h.\"to\"='Paid'", branch)
+        self.assertIn("r.status='Succeeded'", refunds_branch)
         for code, expected in (("2009", "шт"), ("301", "кг"), ("0166", "л"), ("0006", "м"),
                                ("0055", "м²"), ("0113", "м³"), ("2006", "уп"), ("2007", "компл"), ("0304", "г")):
             self.assertEqual(unit_label(code), expected)

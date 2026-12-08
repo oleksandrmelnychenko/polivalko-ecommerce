@@ -1,3 +1,4 @@
+using PoliValko.Catalog.Contracts;
 using PoliValko.Delivery.Contracts;
 using PoliValko.Navkolo.Contracts;
 using PoliValko.Ordering.Contracts;
@@ -12,6 +13,7 @@ internal static class SyncJobTitles
         [NavkoloJobs.PriceStock] = "Navkolo: ціни й залишки",
         [NavkoloJobs.Catalog] = "Navkolo: каталог",
         [NavkoloJobs.Import] = "Імпорт каталогу з файлу",
+        [CatalogJobs.SupplierFreshness] = "Постачальники: актуальність залишків",
         [DeliveryJobs.NovaPoshtaDirectory] = "Нова пошта: довідник",
         [PaymentJobs.Reconcile] = "Звірка оплат",
         [OrderingJobs.ExpireUnpaid] = "Скасування прострочених замовлень",

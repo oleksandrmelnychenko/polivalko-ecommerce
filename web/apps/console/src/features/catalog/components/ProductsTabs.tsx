@@ -20,7 +20,7 @@ export function ProductsTabs({ value, counts, onChange }: ProductsTabsProps) {
     ),
     count: counts?.[key] ?? null,
   }))
-  return <ScreenTabs<ProductsTab> label="Вибірка товарів" tabs={tabs} value={value} onChange={onChange} />
+  return <ScreenTabs<ProductsTab> label="Вибірка товарів" variant="pills" tabs={tabs} value={value} onChange={onChange} />
 }
 
 const selections = [

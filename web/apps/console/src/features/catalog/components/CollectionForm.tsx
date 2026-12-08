@@ -29,8 +29,8 @@ type Fields = { title: string; code: string; sortOrder: number | string; isVisib
 export function CollectionForm({ formId, collection, error, onBusy, onSaved, onDirty }: CollectionFormProps) {
   const { can } = usePermissions()
   const [fields, setFields] = useState<Fields>(() => ({
-    title: collection?.title ?? 'Рекомендовані товари',
-    code: collection?.code ?? 'recommended',
+    title: collection?.title ?? '',
+    code: collection?.code ?? '',
     sortOrder: collection?.sortOrder ?? 1,
     isVisible: collection?.isVisible ?? true,
   }))
@@ -172,6 +172,7 @@ export function CollectionForm({ formId, collection, error, onBusy, onSaved, onD
         <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="sm">
           <TextInput
             label="Назва добірки"
+            placeholder="Рекомендовані товари"
             required
             maxLength={200}
             value={fields.title}
@@ -181,6 +182,7 @@ export function CollectionForm({ formId, collection, error, onBusy, onSaved, onD
           />
           <TextInput
             label="Код (латиницею)"
+            placeholder="recommended"
             required
             maxLength={50}
             spellCheck={false}

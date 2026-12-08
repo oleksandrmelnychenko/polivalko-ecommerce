@@ -28,8 +28,7 @@ internal static class PriceBenchmarkEndpoints
             .WithTags("Console")
             .RequireStaff(
                 PermissionKeys.CatalogImportRun,
-                PermissionKeys.ProductsEdit,
-                PermissionKeys.ProductsView);
+                PermissionKeys.ProductsEdit);
 
         group.MapGet("/sites", ListSitesAsync)
             .WithName("ConsoleListPriceBenchmarkSites")

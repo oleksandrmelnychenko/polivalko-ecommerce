@@ -45,6 +45,7 @@ export function FiscalRegistersSection({
   const [editing, setEditing] = useState<{ mode: 'edit'; register: FiscalRegister } | { mode: 'new'; presetOrg?: OrgRef } | null>(null)
 
   const registers = data.registers
+  const isStub = stubAvailable || data.stubAvailable === true || data.provider?.toLowerCase() === 'stub'
   const connectedOrgIds = new Set(registers.map((r) => r.orgId).filter((id): id is string => !!id))
   const missingOrgs = organizations.filter((o) => !connectedOrgIds.has(o.id))
   const hasEnabled = registers.some((r) => r.enabled)
@@ -65,9 +66,9 @@ export function FiscalRegistersSection({
         }
       >
         <Stack gap="md">
-          {stubAvailable && !hasEnabled ? (
+          {isStub && !hasEnabled ? (
             <p className="settings-muted" style={{ margin: 0 }}>
-              На цьому сервері, доки жодну касу не ввімкнено, працює тестова заглушка: чеки з номером TEST-…
+              На цьому сервері працює тестовий режим (Stub): ПРРО можна ввімкнути без ключів Checkbox, чеки видаватимуться з номером TEST-…
             </p>
           ) : null}
 
@@ -94,8 +95,15 @@ export function FiscalRegistersSection({
                         {reg.activeInPos && reg.enabled ? (
                           <TableChip dot tone="success" value="Активний на касі" />
                         ) : null}
+                        {reg.enabled && !hasKeys && isStub ? (
+                          <TableChip dot tone="warning" value="Тест (Stub)" />
+                        ) : null}
                         {!reg.enabled ? (
-                          <TableChip dot tone="neutral" value={hasKeys ? 'Вимкнено' : 'Потрібні ключі'} />
+                          <TableChip
+                            dot
+                            tone={!hasKeys && isStub ? 'warning' : 'neutral'}
+                            value={hasKeys ? 'Вимкнено' : isStub ? 'Тест (Stub)' : 'Потрібні ключі'}
+                          />
                         ) : null}
                       </div>
                       <div className="fiscal-register-meta">
@@ -151,6 +159,7 @@ export function FiscalRegistersSection({
       {editing ? (
         <FiscalRegisterModal
           revision={data.revision}
+          stubAvailable={isStub}
           initial={editing.mode === 'edit' ? editing.register : undefined}
           presetOrg={editing.mode === 'new' ? editing.presetOrg : undefined}
           organizations={organizations}
@@ -168,6 +177,7 @@ export function FiscalRegistersSection({
 
 function FiscalRegisterModal({
   revision,
+  stubAvailable,
   initial,
   presetOrg,
   organizations,
@@ -175,6 +185,7 @@ function FiscalRegisterModal({
   onSaved,
 }: {
   revision: string | null
+  stubAvailable: boolean
   initial?: FiscalRegister
   presetOrg?: OrgRef
   organizations: OrgRef[]
@@ -358,6 +369,11 @@ function FiscalRegisterModal({
 
           <Switch
             label="Увімкнути цей ПРРО Checkbox"
+            description={
+              stubAvailable && !hasSavedKeys && !licenseKey && !cashierLogin && !cashierPassword
+                ? 'У тестовому режимі (Stub) ключі Checkbox не обов’язкові — чеки формуються як TEST-…'
+                : undefined
+            }
             checked={enabled}
             disabled={!!busy || clearKeys}
             onChange={(e) => {

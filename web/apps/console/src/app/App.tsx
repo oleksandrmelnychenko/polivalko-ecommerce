@@ -22,12 +22,12 @@ export function App() {
   const overlayRoute = overlayMatch?.route
   const overlayId = overlayMatch?.match.params.id
   const background = overlayRoute ? location.state?.documentBackground ?? overlayRoute.path.replace('/:id', '') : location
-  return (
-    <DocumentOverlayContext.Provider value={Boolean(overlayRoute)}>
-      <Routes location={background}>
-        <Route path="/login" element={<LoginPage />} />
-        <Route element={<ProtectedRoute />}>
-          <Route element={<ConsoleLayout overlay={overlayRoute && overlayId ? (
+  const overlayContent =
+    overlayRoute && overlayId ? (
+      <Routes location={location}>
+        <Route
+          path="*"
+          element={
             <OverlayRouteContext.Provider
               value={{
                 section: overlayRoute.path === DOCUMENTS_PATH + '/:id' ? 'documents' : 'partners',
@@ -37,7 +37,16 @@ export function App() {
             >
               <ConsoleRouteElement route={overlayRoute} />
             </OverlayRouteContext.Provider>
-          ) : null} />}>
+          }
+        />
+      </Routes>
+    ) : null
+  return (
+    <DocumentOverlayContext.Provider value={Boolean(overlayRoute)}>
+      <Routes location={background}>
+        <Route path="/login" element={<LoginPage />} />
+        <Route element={<ProtectedRoute />}>
+          <Route element={<ConsoleLayout overlay={overlayContent} />}>
             {consoleRoutes.map((route) => (
               <Route key={route.path} path={route.path} element={<ConsoleRouteElement route={route} />} />
             ))}

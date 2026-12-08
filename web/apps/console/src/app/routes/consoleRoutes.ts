@@ -71,7 +71,7 @@ export const consoleRoutes: readonly ConsoleRoute[] = [
     path: '/catalog/price-benchmarks',
     title: 'Звірка цін',
     permissionKey: PermissionKeys.Catalog.RunImport,
-    alsoAllowedBy: [PermissionKeys.Catalog.EditProducts, PermissionKeys.Catalog.ViewProducts],
+    alsoAllowedBy: [PermissionKeys.Catalog.EditProducts],
     page: Pages.PriceBenchmarksPage,
   },
   { path: '/catalog/products/:id', title: 'Товар', permissionKey: PermissionKeys.Catalog.ViewProducts, page: Pages.ProductPage },

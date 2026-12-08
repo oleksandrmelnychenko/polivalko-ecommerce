@@ -37,6 +37,38 @@
   padding: var(--dash-gap);
 }
 
+.dash-mobile-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dash-mobile-period {
+  width: 100%;
+}
+
+.dash-mobile-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dash-mobile-actions .mantine-Button-root {
+  flex: 0 1 auto;
+  height: 30px;
+  min-height: 30px;
+  padding-inline: 10px;
+}
+
+.dash-mobile-actions .mantine-Button-label {
+  align-items: center;
+  display: inline-flex;
+  gap: 5px;
+}
+
 .dash-insights {
   display: flex;
   flex-direction: column;
@@ -1158,20 +1190,34 @@ a.dash-queue-item:focus-visible {
   }
 
   .dash-toolbar-actions {
+    flex: 0 1 auto;
     gap: 4px;
+    max-width: 100%;
+    min-width: 0;
   }
 
   .dash-toolbar-actions .mantine-SegmentedControl-root {
-    flex: 0 0 auto;
+    flex: 0 1 auto;
+    max-width: 100%;
     min-width: 0;
   }
 
   .dash-toolbar-actions .mantine-SegmentedControl-label {
-    padding-inline: 8px;
+    padding-inline: 6px;
   }
 
   .dash-kpis .metric-tile { gap: 10px; }
   .dash-queue-item { gap: 10px; }
+}
+
+@media (max-width: 36em) {
+  .dash-toolbar-actions {
+    gap: 3px;
+  }
+
+  .dash-toolbar-actions .mantine-SegmentedControl-label {
+    padding-inline: 5px;
+  }
 }
 
 .dash-chart-axis text.money,

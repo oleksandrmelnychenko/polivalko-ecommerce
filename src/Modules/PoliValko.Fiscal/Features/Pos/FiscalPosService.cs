@@ -76,16 +76,44 @@ internal sealed class FiscalPosService(
         return new PosReceiptResult(issued.ProviderReceiptId, issued.FiscalCode, issued.Url, IsStub: false);
     }
 
+    public async Task<PosReceiptResult> IssueServiceReceiptAsync(Guid registerId, Guid receiptId, decimal signedCashAmount, CancellationToken ct)
+    {
+        var (_, keys, useStub) = await ResolveAsync(registerId, ct);
+        if (useStub)
+        {
+            var suffix = receiptId.ToString("N")[..10].ToUpperInvariant();
+            var prefix = signedCashAmount >= 0 ? "TEST-IN-" : "TEST-OUT-";
+            return new PosReceiptResult($"stub-srv-{receiptId:N}", $"{prefix}{suffix}", null, IsStub: true);
+        }
+
+        var issued = await CreateProvider(keys!).IssueServiceReceiptAsync(receiptId, signedCashAmount, ct);
+        return new PosReceiptResult(issued.ProviderReceiptId, issued.FiscalCode, issued.Url, IsStub: false);
+    }
+
+    public async Task<PosXReportResult> CreateXReportAsync(Guid registerId, CancellationToken ct)
+    {
+        var (register, keys, useStub) = await ResolveAsync(registerId, ct);
+        if (useStub)
+        {
+            var now = time.GetUtcNow();
+            var stubText = $"X-ЗВІТ (ТЕСТ ПРРО)\nКаса: {register.Label}\nДата: {now:dd.MM.yyyy HH:mm}\n--- Сформовано в тестовому режимі ---";
+            return new PosXReportResult(Guid.CreateVersion7(), 1, now, stubText, IsStub: true);
+        }
+
+        var report = await CreateProvider(keys!).CreateXReportAsync(ct);
+        return new PosXReportResult(report.ReportId, report.Serial, report.CreatedAt, report.Text, IsStub: false);
+    }
+
     public async Task<PosShiftStatus> GetShiftStatusAsync(Guid registerId, CancellationToken ct)
     {
         var (register, keys, useStub) = await ResolveAsync(registerId, ct);
         if (useStub)
         {
-            return new PosShiftStatus(register.Id, "OPENED", null, time.GetUtcNow(), IsStub: true);
+            return new PosShiftStatus(register.Id, "OPENED", null, time.GetUtcNow(), IsStub: true, CashBalance: null);
         }
 
         var status = await CreateProvider(keys!).GetShiftStatusAsync(ct);
-        return new PosShiftStatus(register.Id, status.Status, status.ShiftId, status.OpenedAt, IsStub: false);
+        return new PosShiftStatus(register.Id, status.Status, status.ShiftId, status.OpenedAt, IsStub: false, status.CashBalance);
     }
 
     public async Task<PosShiftStatus> OpenShiftAsync(Guid registerId, CancellationToken ct)
@@ -93,11 +121,11 @@ internal sealed class FiscalPosService(
         var (register, keys, useStub) = await ResolveAsync(registerId, ct);
         if (useStub)
         {
-            return new PosShiftStatus(register.Id, "OPENED", Guid.CreateVersion7(), time.GetUtcNow(), IsStub: true);
+            return new PosShiftStatus(register.Id, "OPENED", Guid.CreateVersion7(), time.GetUtcNow(), IsStub: true, CashBalance: 0m);
         }
 
         var status = await CreateProvider(keys!).OpenShiftAsync(ct);
-        return new PosShiftStatus(register.Id, status.Status, status.ShiftId, status.OpenedAt, IsStub: false);
+        return new PosShiftStatus(register.Id, status.Status, status.ShiftId, status.OpenedAt, IsStub: false, status.CashBalance);
     }
 
     public async Task<PosShiftStatus> CloseShiftAsync(Guid registerId, CancellationToken ct)
@@ -105,11 +133,11 @@ internal sealed class FiscalPosService(
         var (register, keys, useStub) = await ResolveAsync(registerId, ct);
         if (useStub)
         {
-            return new PosShiftStatus(register.Id, "CLOSED", null, null, IsStub: true);
+            return new PosShiftStatus(register.Id, "CLOSED", null, null, IsStub: true, CashBalance: 0m);
         }
 
         var status = await CreateProvider(keys!).CloseShiftAsync(ct);
-        return new PosShiftStatus(register.Id, status.Status, status.ShiftId, status.OpenedAt, IsStub: false);
+        return new PosShiftStatus(register.Id, status.Status, status.ShiftId, status.OpenedAt, IsStub: false, status.CashBalance);
     }
 
     private async Task<(StoredFiscalRegister Register, CheckboxKeys? Keys, bool UseStub)> ResolveAsync(Guid registerId, CancellationToken ct)

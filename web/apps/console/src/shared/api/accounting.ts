@@ -6,7 +6,10 @@ import { useApiQuery, type ApiResult } from '@/shared/api/useApiQuery'
 
 export type Page<T> = { total: number; items: T[] }
 type S = components['schemas']
-export type Partner = S['PartnerRow']
+export type Partner = S['PartnerRow'] & {
+  phone?: string | null
+  discountPercent?: number
+}
 export type MoneyAccountRow = {
   id: string
   orgId: string

@@ -198,7 +198,7 @@ export function IntegrationPage() {
       <PageHeader
         title="Інтеграції"
         actions={
-          <Button variant="default" leftSection={<IconRefresh size={16} stroke={1.8} />} loading={refreshing} onClick={refresh}>
+          <Button size="xs" variant="default" leftSection={<IconRefresh size={16} stroke={1.8} />} loading={refreshing} onClick={refresh}>
             Оновити
           </Button>
         }

@@ -1,3 +1,5 @@
+"use client";
+
 import { CircleCheckIcon } from "@polivalko/shared/ui/icons";
 import { useCart } from "./cart-provider";
 

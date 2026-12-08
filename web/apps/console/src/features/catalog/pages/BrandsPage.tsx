@@ -1,6 +1,5 @@
 import { ActionIcon, Button, Tooltip } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
-import { MetricLabel, MetricTrack } from '@/shared/ui/MetricCard'
 import { ScreenTabs } from '@/shared/ui/ScreenTabs'
 import { IconPackage, IconPackageOff, IconPhotoOff, IconCertificate, IconArrowMerge, IconFilterOff, IconPlus, IconRefresh } from '@tabler/icons-react'
 import { useCallback, useMemo, useState } from 'react'
@@ -189,13 +188,18 @@ export function BrandsPage() {
 
       <ScreenTabs
         label="Вибірка брендів"
+        variant="pills"
         value={activeUsage}
         onChange={(usage) => set({ usage })}
-        tabs={USAGE_OPTIONS.map(({ value, label, icon }) => ({
+        tabs={USAGE_OPTIONS.map(({ value, label, icon: Icon }) => ({
           value,
-          label: <MetricLabel icon={icon}>{label}</MetricLabel>,
+          label: (
+            <>
+              <Icon size={15} stroke={1.7} aria-hidden="true" />
+              <span>{label}</span>
+            </>
+          ),
           count: brands.data ? usageCounts[value] : null,
-          footer: <MetricTrack value={usageCounts[value]} max={all.length} />,
         }))}
       />
 

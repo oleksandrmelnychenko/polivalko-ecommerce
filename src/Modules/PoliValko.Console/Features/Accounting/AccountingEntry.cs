@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using PoliValko.Infrastructure.Audit;
@@ -6,7 +7,18 @@ using PoliValko.Infrastructure.Persistence;
 
 namespace PoliValko.Console.Features.Accounting;
 
-public sealed record NewPartner(Guid Id, string Title, string Kind, string? Category = null);
+public sealed record NewPartner(
+    Guid Id,
+    string Title,
+    string Kind,
+    string? Category = null,
+    string? Phone = null,
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] decimal DiscountPercent = 0m,
+    string? Note = null);
+public sealed record UpdatePartnerProfileRequest(
+    string? Phone,
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] decimal DiscountPercent,
+    string? Note = null);
 public sealed record NewLine(Guid ProductId, decimal Quantity, decimal Price);
 public sealed record NewDraft(Guid Id, Guid PartnerId, string Kind, string Number, DateOnly Day,
     string OrganizationId, string StoreId, List<NewLine>? Lines,
@@ -168,23 +180,77 @@ internal static class AccountingEntry
         return Results.Ok(applied);
     }
 
+    internal static (string? Phone, string? Digits) NormalizePhone(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return (null, null);
+        var trimmed = raw.Trim();
+        var digits = new string(trimmed.Where(char.IsDigit).ToArray());
+        if (digits.Length == 0) return (null, null);
+        if (digits.Length == 10 && digits[0] == '0') digits = "38" + digits;
+        else if (digits.Length == 9) digits = "380" + digits;
+        return (trimmed, digits);
+    }
+
+    internal static async Task<IResult> UpdatePartnerProfile(Guid id, UpdatePartnerProfileRequest input, PoliValkoDbContext db, IAuditLog audit, CancellationToken ct)
+    {
+        if (id == Guid.Empty) return Invalid("Некоректний ідентифікатор контрагента.");
+        if (input.Phone is { Length: > 32 }) return Invalid("Номер телефону має містити до 32 символів.");
+        if (input.DiscountPercent is < 0m or > 50m || decimal.Round(input.DiscountPercent, 2) != input.DiscountPercent)
+            return Invalid("Фіксована знижка має бути від 0% до 50% (до 2 знаків після коми).");
+        var note = string.IsNullOrWhiteSpace(input.Note) ? null : input.Note.Trim();
+        if (note is { Length: > 500 }) return Invalid("Опис має бути до 500 символів.");
+        var (phone, phoneDigits) = NormalizePhone(input.Phone);
+        if (!string.IsNullOrWhiteSpace(input.Phone) && (phoneDigits is null || phoneDigits.Length < 7 || phoneDigits.Length > 20))
+            return Invalid("Вкажіть коректний номер телефону (від 7 до 20 цифр).");
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var updated = await db.Database.ExecuteSqlAsync($"""
+            UPDATE accounting.partners
+            SET phone = {phone},
+                phone_digits = {phoneDigits},
+                discount_percent = {input.DiscountPercent},
+                note = coalesce({note}, note)
+            WHERE id = {id} AND merged_into IS NULL
+            """, ct);
+        if (updated == 0) return Results.NotFound();
+
+        audit.Record("accounting.partner_profile_updated", "AccountingPartner", id.ToString(), new
+        {
+            phone,
+            discountPercent = input.DiscountPercent,
+            note,
+        });
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return Results.Ok(id);
+    }
+
     internal static async Task<IResult> CreatePartner(NewPartner input, PoliValkoDbContext db, IAuditLog audit, CancellationToken ct)
     {
         var category = string.IsNullOrWhiteSpace(input.Category) ? null : input.Category.Trim();
+        var note = string.IsNullOrWhiteSpace(input.Note) ? null : input.Note.Trim();
         if (input.Id == Guid.Empty || string.IsNullOrWhiteSpace(input.Title) || input.Title.Length > 300 ||
-            input.Kind is not ("juridical" or "individual") || category is { Length: > 120 })
+            input.Kind is not ("juridical" or "individual") || category is { Length: > 120 } || note is { Length: > 500 })
             return Invalid("Перевірте назву та вид контрагента.");
+        if (input.Phone is { Length: > 32 })
+            return Invalid("Номер телефону має містити до 32 символів.");
+        if (input.DiscountPercent is < 0m or > 50m || decimal.Round(input.DiscountPercent, 2) != input.DiscountPercent)
+            return Invalid("Фіксована знижка має бути від 0% до 50% (до 2 знаків після коми).");
+        var (phone, phoneDigits) = NormalizePhone(input.Phone);
+        if (!string.IsNullOrWhiteSpace(input.Phone) && (phoneDigits is null || phoneDigits.Length < 7 || phoneDigits.Length > 20))
+            return Invalid("Вкажіть коректний номер телефону (від 7 до 20 цифр).");
+
         var title = input.Title.Trim();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var inserted = category == null
             ? await db.Database.ExecuteSqlAsync($"""
-                INSERT INTO accounting.partners(id,source_account,source_id,title,kind,details)
-                VALUES ({input.Id},'polivalko-native',{input.Id.ToString()},{title},{input.Kind},jsonb_build_object('origin','console'))
+                INSERT INTO accounting.partners(id,source_account,source_id,title,kind,note,phone,phone_digits,discount_percent,details)
+                VALUES ({input.Id},'polivalko-native',{input.Id.ToString()},{title},{input.Kind},{note},{phone},{phoneDigits},{input.DiscountPercent},jsonb_build_object('origin','console'))
                 ON CONFLICT (id) DO NOTHING
                 """, ct)
             : await db.Database.ExecuteSqlAsync($"""
-                INSERT INTO accounting.partners(id,source_account,source_id,title,kind,details)
-                VALUES ({input.Id},'polivalko-native',{input.Id.ToString()},{title},{input.Kind},
+                INSERT INTO accounting.partners(id,source_account,source_id,title,kind,note,phone,phone_digits,discount_percent,details)
+                VALUES ({input.Id},'polivalko-native',{input.Id.ToString()},{title},{input.Kind},{note},{phone},{phoneDigits},{input.DiscountPercent},
                     jsonb_build_object('origin','console','category',jsonb_build_object('title',{category})))
                 ON CONFLICT (id) DO NOTHING
                 """, ct);
@@ -193,10 +259,11 @@ internal static class AccountingEntry
             var matches = await db.Database.SqlQuery<int>($"""
                 SELECT 1 AS "Value" FROM accounting.partners WHERE id={input.Id} AND source_account='polivalko-native'
                 AND title={title} AND kind={input.Kind} AND details->'category'->>'title' IS NOT DISTINCT FROM {category}
+                AND phone IS NOT DISTINCT FROM {phone} AND discount_percent = {input.DiscountPercent}
                 """).AnyAsync(ct);
             return matches ? Results.Ok(input.Id) : Results.Conflict();
         }
-        audit.Record("accounting.partner_created", "AccountingPartner", input.Id.ToString());
+        audit.Record("accounting.partner_created", "AccountingPartner", input.Id.ToString(), new { title, category, phone, input.DiscountPercent });
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return Results.Ok(input.Id);
@@ -366,7 +433,7 @@ internal static class AccountingEntry
                 return Results.Problem(detail: "Виберіть організацію та склад, до яких прив’язано залишок товару.", statusCode: 409);
         }
         var partner = await db.Database.SqlQuery<PartnerRow>($"""
-            SELECT id,title,kind,source_account,source_id,NULL::text AS category,source_title,note,merged_into
+            SELECT id,title,kind,source_account,source_id,NULL::text AS category,source_title,note,merged_into,phone,discount_percent
             FROM accounting.partners WHERE id={input.PartnerId} AND merged_into IS NULL
             """).SingleOrDefaultAsync(ct);
         var org = await Organizations(db).SingleOrDefaultAsync(x => x.Id == input.OrganizationId, ct);

@@ -14,36 +14,44 @@ import {
   TextInput,
   Tooltip,
 } from '@mantine/core'
-import { searchRecords } from '@polivalko/shared/lib/searchEngine'
 import {
   IconArrowBackUp,
+  IconArrowsExchange,
   IconBarcode,
+  IconBell,
+  IconBellRinging,
   IconBuildingWarehouse,
   IconCash,
   IconCheck,
   IconChevronDown,
+  IconChevronLeft,
+  IconChevronRight,
   IconChevronUp,
   IconCreditCard,
   IconDiscount,
   IconExternalLink,
   IconFileInvoice,
+  IconGift,
   IconHistory,
   IconLayoutGrid,
   IconLink,
+  IconLock,
+  IconLockOpen,
   IconMinus,
   IconPackage,
   IconPlus,
   IconPrinter,
   IconRefresh,
+  IconReportMoney,
   IconSearch,
   IconShoppingBag,
   IconShoppingCart,
   IconTrash,
   IconVolume,
   IconVolumeOff,
+  IconWallet,
   IconX,
 } from '@tabler/icons-react'
-import QRCode from 'qrcode'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
@@ -51,7 +59,6 @@ import { withCsrf } from '@/shared/api/csrf'
 import { fieldErrors, problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
-import { printHtmlDocument } from '@/shared/lib/barcodes'
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog'
 import { DocumentLink } from '@/shared/ui/DocumentLink'
 import { LeaveGuard } from '@/shared/ui/LeaveGuard'
@@ -70,32 +77,58 @@ import {
   getPosContext,
   getPosPickupOrder,
   getPosShift,
+  getPosStoreShift,
+  listPosDebtors,
+  listPosReminders,
+  lookupPosCertificate,
   lookupPosProducts,
   openPosShift,
   retryPosFiscalize,
   retryPosReturnFiscalize,
+  searchPosSales,
   type PosCategory,
-  type PosFiscalReceipt,
+  type PosClient,
+  type PosGiftCertificate,
   type PosLookupItem,
   type PosPickupOrder,
   type PosRecentReturn,
   type PosRecentSale,
   type PosRegisterContext,
-  type PosReturnLine,
   type PosReturnResult,
   type PosSaleResult,
+  type PosSalesSearchPage,
   type PosShiftStatus,
+  type PosStoreShiftState,
 } from './posApi'
 import { parseBarcodeScan } from './barcodeScanner'
+import {
+  formatPosDateTime,
+  formatPosMoney,
+  formatPosQty,
+  printThermalReceipt,
+  type ThermalWidth,
+} from './posPrint'
+import { parsePosNumberInput, toPosDiscount, toPosMoney } from './posNumberInput'
 import { playScanError, playScanSuccess } from './posSound'
 import { PosCatalogGrid } from './PosCatalogGrid'
 import { PosCategoriesSidebar } from './PosCategoriesSidebar'
+import { PosClientPhoneCard } from './PosClientPhoneCard'
+import { PosDebtRepaymentModal } from './PosDebtRepaymentModal'
+import { PosGiftCertificatesModal } from './PosGiftCertificatesModal'
+import {
+  PosReminderEditorModal,
+  PosRemindersPanel,
+  type ReminderDraftSeed,
+} from './PosRemindersPanel'
+import { PosShiftAndCashModal, type ShiftModalTab } from './PosShiftAndCashModal'
 import { PosTerminalCard, type PosTerminalHandle } from './PosTerminalCard'
 import { useBarcodeScanner, useSearchInputScanner } from './useBarcodeScanner'
 import './pos.css'
 
-type PaymentMode = 'cash' | 'card' | 'mixed'
-type ThermalWidth = '58mm' | '80mm'
+type PaymentMode = 'cash' | 'card' | 'mixed' | 'debt'
+type ReturnPayMode = 'cash' | 'card' | 'mixed'
+type CenterTab = 'catalog' | 'recent' | 'reminders'
+type SalesFilter = 'all' | 'cash' | 'card' | 'debt' | 'certificate' | 'returned' | 'no_fiscal'
 
 type CartItem = {
   productId: string
@@ -107,28 +140,6 @@ type CartItem = {
   quantity: number
   stock: number
   imageUrl: string | null
-}
-
-type ThermalReceiptPayload = {
-  isReturn: boolean
-  number: string
-  day: string
-  createdAt: string | null
-  organization: string
-  organizationTaxId: string | null
-  store: string
-  lines: PosReturnLine[]
-  subtotal: number
-  discountPercent: number
-  discountAmount: number
-  total: number
-  cashAmount: number
-  cardAmount: number
-  changeDue?: number
-  orderNumber?: string | null
-  saleNumber?: string | null
-  reason?: string | null
-  fiscalReceipt: PosFiscalReceipt | null
 }
 
 function roundMoney(value: number): number {
@@ -155,263 +166,12 @@ function computeLineTotal(quantity: number, unitPrice: number): number {
   return Math.floor((qtyMilli * priceKop + 500) / 1000) / 100
 }
 
-function formatMoney(value: number): string {
-  return new Intl.NumberFormat('uk-UA', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(value)
-}
-
-function formatQty(value: number): string {
-  return new Intl.NumberFormat('uk-UA', {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 3,
-  }).format(value)
-}
-
-function formatReceiptDateTime(day: string, createdAt: string | null): string {
-  if (createdAt) {
-    const parsed = new Date(createdAt)
-    if (!Number.isNaN(parsed.getTime())) {
-      return new Intl.DateTimeFormat('uk-UA', {
-        timeZone: 'Europe/Kyiv',
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      }).format(parsed)
-    }
-  }
-  const parts = day.split('-')
-  return parts.length === 3 ? `${parts[2]}.${parts[1]}.${parts[0]}` : day
-}
+const formatMoney = formatPosMoney
+const formatQty = formatPosQty
+const formatReceiptDateTime = formatPosDateTime
 
 function newOperationId(): string {
   return crypto.randomUUID()
-}
-
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
-}
-
-function safeHttpUrl(raw: string | null | undefined): string | null {
-  if (!raw) return null
-  try {
-    const parsed = new URL(raw)
-    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
-      return parsed.toString()
-    }
-  } catch {
-    // Ignore malformed URLs.
-  }
-  return null
-}
-
-async function printThermalReceipt(payload: ThermalReceiptPayload, width: ThermalWidth): Promise<void> {
-  const paperWidthMm = width === '58mm' ? 58 : 80
-  const contentWidthMm = width === '58mm' ? 52 : 72
-  const fontSizePx = width === '58mm' ? 10 : 11.5
-  const qrSizeMm = width === '58mm' ? 28 : 34
-
-  const qrUrl = safeHttpUrl(payload.fiscalReceipt?.receiptUrl)
-  let qrSvg = ''
-  if (qrUrl) {
-    try {
-      qrSvg = await QRCode.toString(qrUrl, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' })
-    } catch {
-      qrSvg = ''
-    }
-  }
-
-  const title = payload.isReturn
-    ? payload.fiscalReceipt
-      ? 'ФІСКАЛЬНИЙ ЧЕК ПОВЕРНЕННЯ'
-      : 'ЧЕК ПОВЕРНЕННЯ'
-    : payload.fiscalReceipt
-      ? 'ФІСКАЛЬНИЙ ЧЕК'
-      : 'ТОВАРНИЙ ЧЕК'
-
-  const linesHtml = payload.lines
-    .map(
-      (line) => `
-      <div class="item">
-        <div class="item-name">${escapeHtml(line.name)}</div>
-        <div class="item-calc">
-          <span>${escapeHtml(formatQty(line.quantity))} × ${escapeHtml(formatMoney(line.price))}</span>
-          <strong>${escapeHtml(formatMoney(line.total))} ₴</strong>
-        </div>
-      </div>`,
-    )
-    .join('')
-
-  const discountHtml =
-    !payload.isReturn && payload.discountPercent > 0 && payload.discountAmount > 0
-      ? `
-      <div class="row">
-        <span>Сума без знижки</span>
-        <span>${escapeHtml(formatMoney(payload.subtotal))} ₴</span>
-      </div>
-      <div class="row">
-        <span>Знижка ${escapeHtml(String(payload.discountPercent))}%</span>
-        <span>−${escapeHtml(formatMoney(payload.discountAmount))} ₴</span>
-      </div>`
-      : ''
-
-  const paymentRows: string[] = []
-  if (payload.cashAmount > 0) {
-    paymentRows.push(
-      `<div class="row"><span>Готівка</span><span>${escapeHtml(formatMoney(payload.cashAmount))} ₴</span></div>`,
-    )
-  }
-  if (payload.cardAmount > 0) {
-    paymentRows.push(
-      `<div class="row"><span>Картка</span><span>${escapeHtml(formatMoney(payload.cardAmount))} ₴</span></div>`,
-    )
-  }
-  if (payload.changeDue && payload.changeDue > 0) {
-    paymentRows.push(
-      `<div class="row"><span>Решта</span><span>${escapeHtml(formatMoney(payload.changeDue))} ₴</span></div>`,
-    )
-  }
-
-  const fiscalHtml = payload.fiscalReceipt
-    ? `
-      <div class="sep"></div>
-      <div class="fiscal">
-        <div class="center bold">ПРРО Checkbox${payload.fiscalReceipt.isStub ? ' (ТЕСТ)' : ''}</div>
-        ${
-          payload.fiscalReceipt.fiscalNumber
-            ? `<div class="center muted">ФН ПРРО: ${escapeHtml(payload.fiscalReceipt.fiscalNumber)}</div>`
-            : ''
-        }
-        <div class="center">Фіскальний код: <strong>${escapeHtml(
-          payload.fiscalReceipt.fiscalCode ?? payload.fiscalReceipt.providerReceiptId,
-        )}</strong></div>
-        ${qrSvg ? `<div class="qr">${qrSvg}</div>` : ''}
-        ${qrUrl ? `<div class="center muted small">${escapeHtml(qrUrl)}</div>` : ''}
-      </div>`
-    : ''
-
-  const html = `<!doctype html>
-<html lang="uk">
-<head>
-  <meta charset="utf-8" />
-  <title>${escapeHtml(payload.number)}</title>
-  <style>
-    @page {
-      size: ${paperWidthMm}mm auto;
-      margin: 0;
-    }
-    * { box-sizing: border-box; }
-    html, body {
-      margin: 0;
-      padding: 0;
-      background: #fff;
-      color: #000;
-      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: ${fontSizePx}px;
-      line-height: 1.32;
-      -webkit-print-color-adjust: exact;
-      print-color-adjust: exact;
-    }
-    .receipt {
-      width: ${contentWidthMm}mm;
-      margin: 0 auto;
-      padding: 3mm 1mm 6mm;
-    }
-    .center { text-align: center; }
-    .bold { font-weight: 700; }
-    .muted { color: #333; }
-    .small { font-size: ${Math.max(8, fontSizePx - 1.5)}px; word-break: break-all; }
-    .title {
-      font-size: ${fontSizePx + 1.5}px;
-      font-weight: 700;
-      margin: 4px 0 2px;
-      letter-spacing: 0.02em;
-    }
-    .sep {
-      border-top: 1px dashed #000;
-      margin: 5px 0;
-    }
-    .item {
-      margin-bottom: 4px;
-    }
-    .item-name {
-      word-break: break-word;
-    }
-    .item-calc {
-      display: flex;
-      justify-content: space-between;
-      gap: 6px;
-      font-variant-numeric: tabular-nums;
-    }
-    .row {
-      display: flex;
-      justify-content: space-between;
-      gap: 6px;
-      font-variant-numeric: tabular-nums;
-    }
-    .total {
-      display: flex;
-      justify-content: space-between;
-      gap: 6px;
-      font-size: ${fontSizePx + 2.5}px;
-      font-weight: 700;
-      margin: 4px 0;
-      font-variant-numeric: tabular-nums;
-    }
-    .qr {
-      width: ${qrSizeMm}mm;
-      height: ${qrSizeMm}mm;
-      margin: 5px auto 3px;
-    }
-    .qr svg {
-      width: 100%;
-      height: 100%;
-      display: block;
-    }
-    .footer {
-      margin-top: 6px;
-      text-align: center;
-      font-size: ${Math.max(8.5, fontSizePx - 1)}px;
-    }
-  </style>
-</head>
-<body>
-  <div class="receipt">
-    <div class="center bold">${escapeHtml(payload.organization)}</div>
-    ${payload.organizationTaxId ? `<div class="center">ІПН / ЄДРПОУ: ${escapeHtml(payload.organizationTaxId)}</div>` : ''}
-    ${payload.store ? `<div class="center muted">${escapeHtml(payload.store)}</div>` : ''}
-    <div class="sep"></div>
-    <div class="center title">${escapeHtml(title)}</div>
-    <div class="row"><span>Чек №</span><strong>${escapeHtml(payload.number)}</strong></div>
-    <div class="row"><span>Дата</span><span>${escapeHtml(formatReceiptDateTime(payload.day, payload.createdAt))}</span></div>
-    ${payload.orderNumber ? `<div class="row"><span>Самовивіз</span><span>#${escapeHtml(payload.orderNumber)}</span></div>` : ''}
-    ${payload.saleNumber ? `<div class="row"><span>До чека</span><span>${escapeHtml(payload.saleNumber)}</span></div>` : ''}
-    ${payload.reason ? `<div class="small muted">Причина: ${escapeHtml(payload.reason)}</div>` : ''}
-    <div class="sep"></div>
-    ${linesHtml}
-    <div class="sep"></div>
-    ${discountHtml}
-    <div class="total">
-      <span>${payload.isReturn ? 'ДО ПОВЕРНЕННЯ' : 'ДО СПЛАТИ'}</span>
-      <span>${escapeHtml(formatMoney(payload.total))} ₴</span>
-    </div>
-    ${paymentRows.join('')}
-    ${fiscalHtml}
-    <div class="sep"></div>
-    <div class="footer">${payload.isReturn ? 'Повернення оформлено' : 'Дякуємо за покупку!'}</div>
-  </div>
-</body>
-</html>`
-
-  printHtmlDocument(html)
 }
 
 function shiftLabel(status: string | undefined): { text: string; tone: 'success' | 'warning' | 'neutral' } {
@@ -430,12 +190,38 @@ function shiftLabel(status: string | undefined): { text: string; tone: 'success'
   }
 }
 
-function paymentSummaryText(cashAmount: number, cardAmount: number): string {
-  if (cashAmount > 0 && cardAmount > 0) {
-    return `Готівка ${formatMoney(cashAmount)} + Картка ${formatMoney(cardAmount)} ₴`
+function parseMoneyFieldValue(val: string | number): number | '' | null {
+  if (val === '') return ''
+  if (typeof val === 'number') return Number.isFinite(val) ? val : null
+  const normalized = val.replace(/\s+/g, '').replace(',', '.').trim()
+  if (!normalized) return ''
+  const parsed = Number(normalized)
+  return Number.isFinite(parsed) ? parsed : null
+}
+
+function paymentSummaryText(
+  cashAmount: number,
+  cardAmount: number,
+  debtAmount = 0,
+  giftCertificateAmount = 0,
+  giftCertificateCode?: string | null,
+): string {
+  const parts: string[] = []
+  if (cashAmount > 0) parts.push(`Готівка ${formatMoney(cashAmount)} ₴`)
+  if (cardAmount > 0) parts.push(`Картка ${formatMoney(cardAmount)} ₴`)
+  if (giftCertificateAmount > 0) {
+    parts.push(`Сертифікат${giftCertificateCode ? ` ${giftCertificateCode}` : ''} ${formatMoney(giftCertificateAmount)} ₴`)
   }
-  if (cashAmount > 0) return `Готівка ${formatMoney(cashAmount)} ₴`
-  return `Картка ${formatMoney(cardAmount)} ₴`
+  if (debtAmount > 0) parts.push(`У борг ${formatMoney(debtAmount)} ₴`)
+  return parts.length > 0 ? parts.join(' + ') : '0,00 ₴'
+}
+
+function returnPaymentSummaryText(cashAmount: number, cardAmount: number, debtOffsetAmount = 0): string {
+  const parts: string[] = []
+  if (cashAmount > 0) parts.push(`Готівка ${formatMoney(cashAmount)} ₴`)
+  if (cardAmount > 0) parts.push(`Картка ${formatMoney(cardAmount)} ₴`)
+  if (debtOffsetAmount > 0) parts.push(`Списання боргу ${formatMoney(debtOffsetAmount)} ₴`)
+  return parts.length > 0 ? parts.join(' + ') : '0,00 ₴'
 }
 
 function pickupOrderBlockReason(order: PosPickupOrder): string | null {
@@ -484,13 +270,39 @@ export function PosPage() {
 
   const [cart, setCart] = useState<CartItem[]>([])
   const [saleId, setSaleId] = useState<string>(() => newOperationId())
+  const [selectedClient, setSelectedClient] = useState<PosClient | null>(null)
+  const [forceClientSearchNonce, setForceClientSearchNonce] = useState(0)
   const [discountPercent, setDiscountPercent] = useState<number>(0)
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('cash')
   const [cashTendered, setCashTendered] = useState<number | ''>('')
   const [mixedCash, setMixedCash] = useState<number>(0)
+  const [mixedDraft, setMixedDraft] = useState<{ field: 'cash' | 'card'; value: number | '' } | null>(null)
+  const [debtPrepayCash, setDebtPrepayCash] = useState<number>(0)
+  const [debtPrepayCard, setDebtPrepayCard] = useState<number>(0)
+  const [certPanelOpen, setCertPanelOpen] = useState(false)
+  const [certCodeInput, setCertCodeInput] = useState('')
+  const [certLookupLoading, setCertLookupLoading] = useState(false)
+  const [certLookupError, setCertLookupError] = useState('')
+  const [appliedCert, setAppliedCert] = useState<PosGiftCertificate | null>(null)
   const [issueFiscalReceipt, setIssueFiscalReceipt] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState('')
+
+  // POS Operations & Modals state
+  const [debtModalOpen, setDebtModalOpen] = useState(false)
+  const [debtModalPartnerId, setDebtModalPartnerId] = useState<string | null>(null)
+  const [shiftModalOpen, setShiftModalOpen] = useState(false)
+  const [shiftModalTab, setShiftModalTab] = useState<ShiftModalTab>('shift')
+  const [certModalOpen, setCertModalOpen] = useState(false)
+  const [reminderModalOpen, setReminderModalOpen] = useState(false)
+  const [reminderModalSeed, setReminderModalSeed] = useState<ReminderDraftSeed | null>(null)
+  const [remindersFilterQuery, setRemindersFilterQuery] = useState('')
+  const [remindersRefreshNonce, setRemindersRefreshNonce] = useState(0)
+  const [dueRemindersCount, setDueRemindersCount] = useState(0)
+  const [reminderBannerDismissed, setReminderBannerDismissed] = useState(false)
+  const [debtorsCount, setDebtorsCount] = useState(0)
+  const [storeShiftState, setStoreShiftState] = useState<PosStoreShiftState | null>(null)
+  const [opsRefreshNonce, setOpsRefreshNonce] = useState(0)
 
   // Online pickup handoff state (?orderId=...)
   const [pickupOrder, setPickupOrder] = useState<PosPickupOrder | null>(null)
@@ -511,8 +323,9 @@ export function PosPage() {
   const [returnTarget, setReturnTarget] = useState<PosRecentSale | null>(null)
   const [returnId, setReturnId] = useState<string>(() => newOperationId())
   const [returnQtyMap, setReturnQtyMap] = useState<Record<string, number>>({})
-  const [returnPayMode, setReturnPayMode] = useState<PaymentMode>('cash')
+  const [returnPayMode, setReturnPayMode] = useState<ReturnPayMode>('cash')
   const [returnMixedCash, setReturnMixedCash] = useState<number>(0)
+  const [returnMixedDraft, setReturnMixedDraft] = useState<{ field: 'cash' | 'card'; value: number | '' } | null>(null)
   const [returnReason, setReturnReason] = useState('')
   const [returnFiscal, setReturnFiscal] = useState(true)
   const [returnSubmitting, setReturnSubmitting] = useState(false)
@@ -523,7 +336,7 @@ export function PosPage() {
   // Cashier catalog & categories state
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null)
   const [inStockOnly, setInStockOnly] = useState(false)
-  const [centerTab, setCenterTab] = useState<'catalog' | 'recent'>('catalog')
+  const [centerTab, setCenterTab] = useState<CenterTab>('catalog')
   const [catalogItems, setCatalogItems] = useState<PosLookupItem[]>([])
   const [catalogTotal, setCatalogTotal] = useState(0)
   const [catalogPage, setCatalogPage] = useState(1)
@@ -594,7 +407,13 @@ export function PosPage() {
   const catalogGenRef = useRef(0)
   const loadMoreControllerRef = useRef<AbortController | null>(null)
   const [recentSearch, setRecentSearch] = useState('')
-  const [recentFilter, setRecentFilter] = useState<'all' | 'cash' | 'card' | 'returned' | 'no_fiscal'>('all')
+  const [recentFilter, setRecentFilter] = useState<SalesFilter>('all')
+  const [recentFrom, setRecentFrom] = useState('')
+  const [recentTo, setRecentTo] = useState('')
+  const [recentPage, setRecentPage] = useState(1)
+  const [salesPage, setSalesPage] = useState<PosSalesSearchPage | null>(null)
+  const [salesLoading, setSalesLoading] = useState(false)
+  const [salesRefreshNonce, setSalesRefreshNonce] = useState(0)
 
   // Listen to Header PRRO changes.
   useEffect(() => {
@@ -625,12 +444,89 @@ export function PosPage() {
     return selectableRegisters[0]
   }, [selectableRegisters, selectedRegisterId])
 
+  const effectiveOrgId = effectiveRegister?.orgId ?? context?.defaultStockOrgId ?? null
   const effectiveStoreId = selectedStoreId ?? context?.defaultStoreId ?? context?.stores[0]?.id ?? null
 
   const refreshPosData = useCallback(() => {
     reloadContext()
     setCatalogRefreshNonce((n) => n + 1)
+    setOpsRefreshNonce((n) => n + 1)
+    setSalesRefreshNonce((n) => n + 1)
+    setRemindersRefreshNonce((n) => n + 1)
   }, [reloadContext])
+
+  // Keep top-bar POS badges (store shift cash balance, open debtors count, due reminders count) fresh.
+  useEffect(() => {
+    if (contextQuery.status !== 'ready') return
+    const controller = new AbortController()
+    void listPosReminders({ scope: 'due' }, controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted && res.data) {
+          setDueRemindersCount(res.data.overdueCount + res.data.todayCount)
+        }
+      })
+      .catch(() => {})
+    void listPosDebtors(undefined, undefined, controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted && res.data) {
+          setDebtorsCount(res.data.length)
+        }
+      })
+      .catch(() => {})
+    if (effectiveOrgId && effectiveStoreId) {
+      void getPosStoreShift(effectiveOrgId, effectiveStoreId, effectiveRegister?.id ?? null, controller.signal)
+        .then((res) => {
+          if (!controller.signal.aborted && res.data) {
+            setStoreShiftState(res.data)
+          }
+        })
+        .catch(() => {})
+    }
+    return () => controller.abort()
+  }, [contextQuery.status, effectiveOrgId, effectiveStoreId, effectiveRegister?.id, opsRefreshNonce])
+
+  // Server-side full receipt history search when "Чеки" tab is open.
+  useEffect(() => {
+    if (contextQuery.status !== 'ready' || centerTab !== 'recent') return
+    const controller = new AbortController()
+    const timer = window.setTimeout(async () => {
+      setSalesLoading(true)
+      try {
+        const res = await searchPosSales(
+          {
+            q: recentSearch,
+            from: recentFrom || undefined,
+            to: recentTo || undefined,
+            filter: recentFilter,
+            page: recentPage,
+            pageSize: 20,
+          },
+          controller.signal,
+        )
+        if (!controller.signal.aborted && res.data) {
+          setSalesPage(res.data)
+        }
+      } catch {
+        // Ignore aborted searches.
+      } finally {
+        if (!controller.signal.aborted) setSalesLoading(false)
+      }
+    }, recentSearch.trim() ? 180 : 0)
+
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [
+    contextQuery.status,
+    centerTab,
+    recentSearch,
+    recentFrom,
+    recentTo,
+    recentFilter,
+    recentPage,
+    salesRefreshNonce,
+  ])
 
   const categoryPath = useMemo<PosCategory[]>(() => {
     if (!selectedCategoryId) return []
@@ -674,7 +570,7 @@ export function PosPage() {
             categoryId: selectedCategoryId,
             q: trimmed || undefined,
             storeId: effectiveStoreId,
-            orgId: effectiveRegister?.orgId ?? null,
+            orgId: effectiveOrgId,
             inStockOnly,
             page: 1,
             pageSize: 36,
@@ -702,7 +598,7 @@ export function PosPage() {
     selectedCategoryId,
     query,
     effectiveStoreId,
-    effectiveRegister?.orgId,
+    effectiveOrgId,
     inStockOnly,
     catalogRefreshNonce,
   ])
@@ -721,7 +617,7 @@ export function PosPage() {
           categoryId: selectedCategoryId,
           q: query.trim() || undefined,
           storeId: effectiveStoreId,
-          orgId: effectiveRegister?.orgId ?? null,
+          orgId: effectiveOrgId,
           inStockOnly,
           page: nextPage,
           pageSize: 36,
@@ -785,9 +681,9 @@ export function PosPage() {
   useEffect(() => {
     pickupLookupContextRef.current = {
       storeId: effectiveStoreId,
-      orgId: effectiveRegister?.orgId ?? null,
+      orgId: effectiveOrgId,
     }
-  }, [effectiveStoreId, effectiveRegister?.orgId])
+  }, [effectiveStoreId, effectiveOrgId])
 
   // Load online pickup order when ?orderId= is present.
   useEffect(() => {
@@ -942,7 +838,7 @@ export function PosPage() {
     const timer = window.setTimeout(async () => {
       setLookupLoading(true)
       try {
-        const res = await lookupPosProducts(trimmed, effectiveStoreId, effectiveRegister?.orgId ?? null, controller.signal)
+        const res = await lookupPosProducts(trimmed, effectiveStoreId, effectiveOrgId, controller.signal)
         if (!controller.signal.aborted && res.data) {
           setLookupResults(res.data)
           setHighlightedIdx(0)
@@ -959,7 +855,7 @@ export function PosPage() {
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [query, effectiveStoreId, effectiveRegister?.orgId])
+  }, [query, effectiveStoreId, effectiveOrgId])
 
   const addItemToCart = useCallback(
     (item: PosLookupItem, options?: { keepSearch?: boolean; quantity?: number }) => {
@@ -1025,13 +921,13 @@ export function PosPage() {
       setLookupLoading(true)
       try {
         // Backend PosSearchParser handles UPC-A/EAN-13 leading-zero variants, GS1, layout flip, compact SKU, and stems.
-        let res = await lookupPosProducts(displayCode, effectiveStoreId, effectiveRegister?.orgId ?? null)
+        let res = await lookupPosProducts(displayCode, effectiveStoreId, effectiveOrgId)
         let items = res.data ?? []
         let matchedQty = 1
 
         // Fallback for weighted EAN-13 scale labels (20..29): look up by PLU and apply parsed weight.
         if (items.length === 0 && parsed.format === 'SCALE' && parsed.scalePlu) {
-          res = await lookupPosProducts(parsed.scalePlu, effectiveStoreId, effectiveRegister?.orgId ?? null)
+          res = await lookupPosProducts(parsed.scalePlu, effectiveStoreId, effectiveOrgId)
           items = res.data ?? []
           if (items.length > 0 && parsed.scaleWeightKg && parsed.scaleWeightKg > 0) {
             matchedQty = parsed.scaleWeightKg
@@ -1092,7 +988,7 @@ export function PosPage() {
     },
     [
       addItemToCart,
-      effectiveRegister?.orgId,
+      effectiveOrgId,
       effectiveStoreId,
       highlightedIdx,
       lookupOpen,
@@ -1123,7 +1019,16 @@ export function PosPage() {
   })
 
   useBarcodeScanner({
-    enabled: contextQuery.status === 'ready' && !completedSale && !returnTarget && !completedReturn && !bindModalOpen,
+    enabled:
+      contextQuery.status === 'ready' &&
+      !completedSale &&
+      !returnTarget &&
+      !completedReturn &&
+      !bindModalOpen &&
+      !debtModalOpen &&
+      !shiftModalOpen &&
+      !certModalOpen &&
+      !reminderModalOpen,
     onScan: handleHardwareBarcodeScan,
   })
 
@@ -1137,7 +1042,7 @@ export function PosPage() {
     const timer = window.setTimeout(async () => {
       setBindLoading(true)
       try {
-        const res = await lookupPosProducts(trimmed, effectiveStoreId, effectiveRegister?.orgId ?? null, controller.signal)
+        const res = await lookupPosProducts(trimmed, effectiveStoreId, effectiveOrgId, controller.signal)
         if (!controller.signal.aborted && res.data) {
           setBindResults(res.data)
         }
@@ -1152,7 +1057,7 @@ export function PosPage() {
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [bindModalOpen, bindQuery, effectiveRegister?.orgId, effectiveStoreId])
+  }, [bindModalOpen, bindQuery, effectiveOrgId, effectiveStoreId])
 
   const openBindBarcodeModal = useCallback(() => {
     setBindQuery('')
@@ -1205,6 +1110,76 @@ export function PosPage() {
     setCart((prev) => prev.filter((item) => item.productId !== productId))
   }
 
+  const handleSelectClient = useCallback(
+    (client: PosClient | null) => {
+      setSelectedClient(client)
+      setSubmitError('')
+      if (client) {
+        setDiscountPercent(client.discountPercent)
+      } else {
+        setDiscountPercent(0)
+        if (paymentMode === 'debt') {
+          setPaymentMode('cash')
+          setDebtPrepayCash(0)
+          setDebtPrepayCard(0)
+          setIssueFiscalReceipt(true)
+        }
+      }
+    },
+    [paymentMode],
+  )
+
+  const handleLookupCertificate = useCallback(async () => {
+    const code = certCodeInput.trim()
+    if (!code || certLookupLoading) return
+    setCertLookupLoading(true)
+    setCertLookupError('')
+    try {
+      const res = await lookupPosCertificate(code)
+      if (!res.data) {
+        setCertLookupError(problemMessage(res.error, 'Сертифікат із таким кодом не знайдено.'))
+        return
+      }
+      if (!res.data.usable) {
+        setCertLookupError(res.data.blockReason || 'Сертифікат недійсний або вже використаний.')
+        return
+      }
+      setAppliedCert(res.data.certificate)
+      setCertCodeInput(res.data.certificate.code)
+      setCertPanelOpen(false)
+      notifySuccess(
+        `Сертифікат ${res.data.certificate.code} застосовано (доступно ${formatMoney(res.data.certificate.remainingAmount)} ₴).`,
+      )
+    } finally {
+      setCertLookupLoading(false)
+    }
+  }, [certCodeInput, certLookupLoading])
+
+  const openDebtModal = useCallback((partnerId?: string | null) => {
+    setDebtModalPartnerId(partnerId ?? null)
+    setDebtModalOpen(true)
+  }, [])
+
+  const openShiftModal = useCallback((initial: ShiftModalTab) => {
+    setShiftModalTab(initial)
+    setShiftModalOpen(true)
+  }, [])
+
+  const openReminderForSale = useCallback((sale: Pick<PosRecentSale, 'documentId' | 'number' | 'partnerId' | 'partnerTitle' | 'partnerPhone'> & { lines: { name: string }[] | null }) => {
+    const isWalkIn = !sale.partnerId || sale.partnerId === context?.walkInPartnerId
+    const topItems = (sale.lines ?? []).slice(0, 3).map((l) => l.name).join(', ')
+    setReminderModalSeed({
+      partnerId: isWalkIn ? null : sale.partnerId,
+      clientName: isWalkIn ? '' : sale.partnerTitle,
+      phone: sale.partnerPhone ?? '',
+      title: 'Повторне внесення / обробка',
+      note: topItems ? `Покупка за чеком ${sale.number}: ${topItems}` : `Покупка за чеком ${sale.number}`,
+      saleDocumentId: sale.documentId,
+      saleNumber: sale.number,
+    })
+    setReminderModalOpen(true)
+  }, [context?.walkInPartnerId])
+
   const normalizedDiscount = useMemo(
     () => (Number.isFinite(discountPercent) ? Math.min(50, Math.max(0, roundMoney(discountPercent))) : 0),
     [discountPercent],
@@ -1228,25 +1203,49 @@ export function PosPage() {
 
   const discountAmount = useMemo(() => roundMoney(Math.max(0, subtotal - grandTotal)), [subtotal, grandTotal])
 
+  const giftCertificateAmount = useMemo(() => {
+    if (!appliedCert || grandTotal <= 0) return 0
+    return roundMoney(Math.min(grandTotal, Math.max(0, appliedCert.remainingAmount)))
+  }, [appliedCert, grandTotal])
+
+  const remainingAfterCert = useMemo(
+    () => roundMoney(Math.max(0, grandTotal - giftCertificateAmount)),
+    [grandTotal, giftCertificateAmount],
+  )
+
   const cashAmount = useMemo(() => {
-    if (paymentMode === 'cash') return grandTotal
+    if (remainingAfterCert <= 0) return 0
+    if (paymentMode === 'cash') return remainingAfterCert
     if (paymentMode === 'card') return 0
-    return Math.min(grandTotal, Math.max(0, roundMoney(mixedCash)))
-  }, [paymentMode, grandTotal, mixedCash])
+    if (paymentMode === 'mixed') return Math.min(remainingAfterCert, Math.max(0, roundMoney(mixedCash)))
+    return Math.min(remainingAfterCert, Math.max(0, roundMoney(debtPrepayCash)))
+  }, [paymentMode, remainingAfterCert, mixedCash, debtPrepayCash])
 
   const cardAmount = useMemo(() => {
-    if (paymentMode === 'card') return grandTotal
+    if (remainingAfterCert <= 0) return 0
+    if (paymentMode === 'card') return remainingAfterCert
     if (paymentMode === 'cash') return 0
-    return roundMoney(Math.max(0, grandTotal - cashAmount))
-  }, [paymentMode, grandTotal, cashAmount])
+    if (paymentMode === 'mixed') return roundMoney(Math.max(0, remainingAfterCert - cashAmount))
+    const maxCard = roundMoney(Math.max(0, remainingAfterCert - cashAmount))
+    return Math.min(maxCard, Math.max(0, roundMoney(debtPrepayCard)))
+  }, [paymentMode, remainingAfterCert, cashAmount, debtPrepayCard])
 
-  const tenderedNumeric = typeof cashTendered === 'number' && Number.isFinite(cashTendered) ? cashTendered : grandTotal
-  const changeDue = paymentMode === 'cash' ? roundMoney(tenderedNumeric - grandTotal) : 0
-  const isCashShort = paymentMode === 'cash' && cashTendered !== '' && tenderedNumeric < grandTotal
+  const debtAmount = useMemo(() => {
+    if (paymentMode !== 'debt' || remainingAfterCert <= 0) return 0
+    return roundMoney(Math.max(0, remainingAfterCert - cashAmount - cardAmount))
+  }, [paymentMode, remainingAfterCert, cashAmount, cardAmount])
 
+  const tenderedNumeric =
+    typeof cashTendered === 'number' && Number.isFinite(cashTendered) ? cashTendered : remainingAfterCert
+  const changeDue =
+    paymentMode === 'cash' && remainingAfterCert > 0 ? roundMoney(tenderedNumeric - remainingAfterCert) : 0
+  const isCashShort =
+    paymentMode === 'cash' && remainingAfterCert > 0 && cashTendered !== '' && tenderedNumeric < remainingAfterCert
+
+  const debtNeedsClient = debtAmount > 0 && !selectedClient
   const pickupBlockedReason = pickupOrder ? pickupOrderBlockReason(pickupOrder) : null
-  const missingCashAccount = cashAmount > 0 && !!effectiveRegister && !effectiveRegister.cashAccountId
-  const missingBankAccount = cardAmount > 0 && !!effectiveRegister && !effectiveRegister.bankAccountId
+  const missingCashAccount = cashAmount > 0 && !!effectiveRegister?.orgId && !effectiveRegister.cashAccountId
+  const missingBankAccount = cardAmount > 0 && !!effectiveRegister?.orgId && !effectiveRegister.bankAccountId
   const effectiveFiscal = issueFiscalReceipt && !!effectiveRegister
   const canCheckout =
     canSell &&
@@ -1255,6 +1254,7 @@ export function PosPage() {
     grandTotal > 0 &&
     !!effectiveStoreId &&
     !isCashShort &&
+    !debtNeedsClient &&
     !missingCashAccount &&
     !missingBankAccount &&
     !pickupBlockedReason &&
@@ -1276,8 +1276,9 @@ export function PosPage() {
         createPosSale(headers, {
           id: saleId,
           registerId: effectiveRegister?.id ?? null,
-          orgId: effectiveRegister?.orgId ?? context?.defaultStockOrgId ?? null,
+          orgId: effectiveOrgId,
           storeId: effectiveStoreId,
+          partnerId: selectedClient?.id ?? null,
           lines: cart.map((item) => ({
             productId: item.productId,
             quantity: item.quantity,
@@ -1285,6 +1286,10 @@ export function PosPage() {
           })),
           cashAmount,
           cardAmount,
+          debtAmount,
+          giftCertificateCode: giftCertificateAmount > 0 ? appliedCert?.code ?? null : null,
+          giftCertificateAmount,
+          shiftId: storeShiftState?.currentShift?.id ?? null,
           issueFiscalReceipt: issueFiscalReceipt && !!effectiveRegister,
           cashAccountId: cashAmount > 0 ? effectiveRegister?.cashAccountId ?? null : null,
           bankAccountId: cardAmount > 0 ? effectiveRegister?.bankAccountId ?? null : null,
@@ -1303,12 +1308,17 @@ export function PosPage() {
       }
 
       const sale = result.data
-      setCompletedSale({ result: sale, changeDue: paymentMode === 'cash' ? Math.max(0, changeDue) : 0 })
+      setCompletedSale({
+        result: sale,
+        changeDue: paymentMode === 'cash' && remainingAfterCert > 0 ? Math.max(0, changeDue) : 0,
+      })
       refreshPosData()
       if (sale.fiscalReceipt?.fiscalCode) {
         notifySuccess(`Продаж ${sale.number} проведено · Чек ${sale.fiscalReceipt.fiscalCode}`)
       } else if (sale.fiscalError) {
         notifyError(`Продаж ${sale.number} збережено, але Checkbox повернув помилку.`)
+      } else if (sale.debtAmount > 0) {
+        notifySuccess(`Продаж ${sale.number} проведено в борг (${formatMoney(sale.debtAmount)} ₴).`)
       } else {
         notifySuccess(`Продаж ${sale.number} проведено.`)
       }
@@ -1327,14 +1337,20 @@ export function PosPage() {
     effectiveStoreId,
     saleId,
     effectiveRegister,
-    context?.defaultStockOrgId,
+    effectiveOrgId,
+    selectedClient?.id,
     cart,
     cashAmount,
     cardAmount,
+    debtAmount,
+    giftCertificateAmount,
+    appliedCert?.code,
+    storeShiftState?.currentShift?.id,
     issueFiscalReceipt,
     normalizedDiscount,
     pickupOrder?.number,
     paymentMode,
+    remainingAfterCert,
     changeDue,
     refreshPosData,
     refreshShift,
@@ -1344,9 +1360,19 @@ export function PosPage() {
     setCompletedSale(null)
     setCart([])
     setSaleId(newOperationId())
+    setSelectedClient(null)
     setDiscountPercent(0)
+    setPaymentMode('cash')
     setCashTendered('')
     setMixedCash(0)
+    setMixedDraft(null)
+    setDebtPrepayCash(0)
+    setDebtPrepayCard(0)
+    setAppliedCert(null)
+    setCertCodeInput('')
+    setCertLookupError('')
+    setCertPanelOpen(false)
+    setIssueFiscalReceipt(true)
     setSubmitError('')
     setQuery('')
     clearPickupOrder(false)
@@ -1356,7 +1382,17 @@ export function PosPage() {
   // Keyboard shortcuts: F9 to checkout, Enter on completed modal for new sale.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (returnTarget || completedReturn) return
+      if (
+        returnTarget ||
+        completedReturn ||
+        debtModalOpen ||
+        shiftModalOpen ||
+        certModalOpen ||
+        reminderModalOpen ||
+        bindModalOpen
+      ) {
+        return
+      }
       if (event.key === 'F9') {
         event.preventDefault()
         if (!completedSale && canCheckout) {
@@ -1372,7 +1408,20 @@ export function PosPage() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [completedSale, canCheckout, handleCheckout, retryingFiscal, startNewSale, returnTarget, completedReturn])
+  }, [
+    completedSale,
+    canCheckout,
+    handleCheckout,
+    retryingFiscal,
+    startNewSale,
+    returnTarget,
+    completedReturn,
+    debtModalOpen,
+    shiftModalOpen,
+    certModalOpen,
+    reminderModalOpen,
+    bindModalOpen,
+  ])
 
   const handleRetryFiscal = async () => {
     if (!completedSale || retryingFiscal) return
@@ -1443,7 +1492,7 @@ export function PosPage() {
         initialQtys[line.productId] = line.remainingQuantity
       }
     }
-    const defaultMode: PaymentMode =
+    const defaultMode: ReturnPayMode =
       sale.cashAmount > 0 && sale.cardAmount === 0
         ? 'cash'
         : sale.cardAmount > 0 && sale.cashAmount === 0
@@ -1454,14 +1503,17 @@ export function PosPage() {
     const initialReturnTotal = roundMoney(
       sale.lines.reduce((acc, line) => acc + computeLineTotal(line.remainingQuantity, line.price), 0),
     )
+    const initialDebtOffset = roundMoney(Math.min(initialReturnTotal, Math.max(0, sale.currentDue ?? 0)))
+    const initialMoneyRefund = roundMoney(Math.max(0, initialReturnTotal - initialDebtOffset))
 
     setReturnTarget(sale)
     setReturnId(newOperationId())
     setReturnQtyMap(initialQtys)
     setReturnPayMode(defaultMode)
-    setReturnMixedCash(defaultMode === 'mixed' ? roundMoney(Math.min(initialReturnTotal, sale.cashAmount)) : 0)
+    setReturnMixedCash(defaultMode === 'mixed' ? roundMoney(Math.min(initialMoneyRefund, sale.cashAmount)) : 0)
+    setReturnMixedDraft(null)
     setReturnReason('')
-    setReturnFiscal(sale.issueFiscalReceipt && (!!sale.registerId || selectableRegisters.length > 0))
+    setReturnFiscal(initialMoneyRefund > 0 && sale.issueFiscalReceipt && (!!sale.registerId || selectableRegisters.length > 0))
     setReturnError('')
   }
 
@@ -1485,17 +1537,29 @@ export function PosPage() {
     [returnSelectedLines],
   )
 
+  const returnDebtOffsetAmount = useMemo(() => {
+    const due = Math.max(0, returnTarget?.currentDue ?? 0)
+    return roundMoney(Math.min(returnTotal, due))
+  }, [returnTarget?.currentDue, returnTotal])
+
+  const returnMoneyRefundTotal = useMemo(
+    () => roundMoney(Math.max(0, returnTotal - returnDebtOffsetAmount)),
+    [returnTotal, returnDebtOffsetAmount],
+  )
+
   const returnCashAmount = useMemo(() => {
-    if (returnPayMode === 'cash') return returnTotal
+    if (returnMoneyRefundTotal <= 0) return 0
+    if (returnPayMode === 'cash') return returnMoneyRefundTotal
     if (returnPayMode === 'card') return 0
-    return Math.min(returnTotal, Math.max(0, roundMoney(returnMixedCash)))
-  }, [returnPayMode, returnTotal, returnMixedCash])
+    return Math.min(returnMoneyRefundTotal, Math.max(0, roundMoney(returnMixedCash)))
+  }, [returnPayMode, returnMoneyRefundTotal, returnMixedCash])
 
   const returnCardAmount = useMemo(() => {
-    if (returnPayMode === 'card') return returnTotal
+    if (returnMoneyRefundTotal <= 0) return 0
+    if (returnPayMode === 'card') return returnMoneyRefundTotal
     if (returnPayMode === 'cash') return 0
-    return roundMoney(Math.max(0, returnTotal - returnCashAmount))
-  }, [returnPayMode, returnTotal, returnCashAmount])
+    return roundMoney(Math.max(0, returnMoneyRefundTotal - returnCashAmount))
+  }, [returnPayMode, returnMoneyRefundTotal, returnCashAmount])
 
   const canSubmitReturn =
     canSell &&
@@ -1519,6 +1583,7 @@ export function PosPage() {
           lines: linesToReturn,
           cashAmount: returnCashAmount,
           cardAmount: returnCardAmount,
+          debtOffsetAmount: returnDebtOffsetAmount,
           issueFiscalReceipt: returnFiscal,
           reason: returnReason.trim() || null,
         }),
@@ -1578,6 +1643,7 @@ export function PosPage() {
   }
 
   const handlePrintSaleResult = (sale: PosSaleResult, change: number, width: ThermalWidth) => {
+    const isWalkIn = sale.partnerId === context?.walkInPartnerId
     void printThermalReceipt(
       {
         isReturn: false,
@@ -1587,6 +1653,8 @@ export function PosPage() {
         organization: sale.organization,
         organizationTaxId: sale.organizationTaxId,
         store: sale.store,
+        partnerTitle: isWalkIn ? null : sale.partnerTitle,
+        partnerPhone: sale.partnerPhone,
         lines: sale.lines ?? [],
         subtotal: sale.subtotal || sale.total,
         discountPercent: sale.discountPercent,
@@ -1594,6 +1662,9 @@ export function PosPage() {
         total: sale.total,
         cashAmount: sale.cashAmount,
         cardAmount: sale.cardAmount,
+        debtAmount: sale.debtAmount,
+        giftCertificateCode: sale.giftCertificateCode,
+        giftCertificateAmount: sale.giftCertificateAmount,
         changeDue: change,
         orderNumber: sale.orderNumber,
         fiscalReceipt: sale.fiscalReceipt,
@@ -1603,6 +1674,7 @@ export function PosPage() {
   }
 
   const handlePrintRecentSale = (sale: PosRecentSale, width: ThermalWidth) => {
+    const isWalkIn = !sale.partnerId || sale.partnerId === context?.walkInPartnerId
     void printThermalReceipt(
       {
         isReturn: false,
@@ -1612,6 +1684,8 @@ export function PosPage() {
         organization: sale.organization,
         organizationTaxId: sale.organizationTaxId,
         store: sale.store,
+        partnerTitle: isWalkIn ? null : sale.partnerTitle,
+        partnerPhone: sale.partnerPhone,
         lines: sale.lines.map((l) => ({
           productId: l.productId,
           name: l.name,
@@ -1626,6 +1700,9 @@ export function PosPage() {
         total: sale.total,
         cashAmount: sale.cashAmount,
         cardAmount: sale.cardAmount,
+        debtAmount: sale.debtAmount,
+        giftCertificateCode: sale.giftCertificateCode,
+        giftCertificateAmount: sale.giftCertificateAmount,
         orderNumber: sale.orderNumber,
         fiscalReceipt: sale.fiscalReceipt,
       },
@@ -1650,6 +1727,7 @@ export function PosPage() {
         total: ret.total,
         cashAmount: ret.cashAmount,
         cardAmount: ret.cardAmount,
+        debtAmount: ret.debtOffsetAmount ?? 0,
         saleNumber: ret.saleNumber,
         reason: ret.reason,
         fiscalReceipt: ret.fiscalReceipt,
@@ -1675,6 +1753,7 @@ export function PosPage() {
         total: ret.total,
         cashAmount: ret.cashAmount,
         cardAmount: ret.cardAmount,
+        debtAmount: ret.debtOffsetAmount ?? 0,
         saleNumber: sale.number,
         reason: ret.reason,
         fiscalReceipt: ret.fiscalReceipt,
@@ -1722,24 +1801,11 @@ export function PosPage() {
 
   const shiftBadge = shiftLabel(shift?.status)
   const recentSales = useMemo(() => context?.recentSales ?? [], [context?.recentSales])
-  const filteredRecentSales = useMemo(() => {
-    const byFilter = recentSales.filter((sale) => {
-      if (recentFilter === 'cash') return sale.cashAmount > 0
-      if (recentFilter === 'card') return sale.cardAmount > 0
-      if (recentFilter === 'returned') return sale.returns.length > 0
-      if (recentFilter === 'no_fiscal') return !sale.fiscalReceipt?.fiscalCode && (sale.issueFiscalReceipt || Boolean(sale.fiscalError))
-      return true
-    })
-    const q = recentSearch.trim()
-    if (!q) return byFilter
-    return searchRecords(byFilter, q, {
-      fields: [
-        { name: 'number', weight: 10, isCode: true, value: (s) => [s.number, s.orderNumber, s.fiscalReceipt?.fiscalCode] },
-        { name: 'items', weight: 7, value: (s) => s.lines.flatMap((l) => [l.name, l.sku]) },
-        { name: 'org', weight: 4, value: (s) => [s.organization, s.store] },
-      ],
-    }).map((hit) => hit.item)
-  }, [recentFilter, recentSales, recentSearch])
+  const displayedSales = salesPage?.items ?? recentSales
+  const displayedSalesTotal = salesPage?.total ?? recentSales.length
+  const totalSalesPages = Math.max(1, Math.ceil(displayedSalesTotal / 20))
+  const currentStoreShift = storeShiftState?.currentShift ?? null
+  const expectedDrawerCash = storeShiftState?.liveReport.expectedCashInDrawer ?? null
 
   return (
     <>
@@ -1747,17 +1813,19 @@ export function PosPage() {
         title="Каса (POS)"
         actions={
           context && context.stores.length > 0 ? (
-            <Select
-              size="xs"
-              radius="xl"
-              w={195}
-              aria-label="Склад відвантаження"
-              leftSection={<IconBuildingWarehouse size={15} />}
-              value={effectiveStoreId}
-              onChange={(value) => setSelectedStoreId(value)}
-              data={context.stores.map((s) => ({ value: s.id, label: s.title }))}
-              allowDeselect={false}
-            />
+            <div className="pos-header-actions">
+              <Select
+                size="xs"
+                radius="xl"
+                w={180}
+                aria-label="Склад відвантаження"
+                leftSection={<IconBuildingWarehouse size={15} />}
+                value={effectiveStoreId}
+                onChange={(value) => setSelectedStoreId(value)}
+                data={context.stores.map((s) => ({ value: s.id, label: s.title }))}
+                allowDeselect={false}
+              />
+            </div>
           ) : null
         }
       />
@@ -1777,8 +1845,75 @@ export function PosPage() {
             }}
           />
 
-          {/* Center column: Pickup Banner + Scanner/Search + Visual Product Grid / Recent Sales */}
+          {/* Center column: POS Operations Bar + Pickup Banner + Scanner/Search + Visual Product Grid / Recent Sales */}
           <div className="pos-center-col">
+            <div className="pos-ops-bar" role="toolbar" aria-label="Операції каси">
+              <Tooltip
+                label={
+                  currentStoreShift
+                    ? `Зміна відкрита · очікувана готівка в касі: ${formatMoney(expectedDrawerCash ?? currentStoreShift.openingCash)} ₴`
+                    : 'Відкрити касову зміну із залишком коштів'
+                }
+              >
+                <button
+                  type="button"
+                  className={`pos-toolbar-pill ${currentStoreShift ? 'is-shift-open' : 'is-shift-closed'}`}
+                  onClick={() => openShiftModal('shift')}
+                >
+                  {currentStoreShift ? <IconLockOpen size={14} /> : <IconLock size={14} />}
+                  <span>
+                    {currentStoreShift
+                      ? `Зміна · ${formatMoney(expectedDrawerCash ?? currentStoreShift.openingCash)} ₴`
+                      : 'Відкрити зміну'}
+                  </span>
+                </button>
+              </Tooltip>
+
+              <Tooltip label="X-звіт по готівковому та безготівковому розрахунку">
+                <button
+                  type="button"
+                  className="pos-toolbar-pill"
+                  onClick={() => openShiftModal('xreport')}
+                >
+                  <IconReportMoney size={14} />
+                  <span>X-звіт</span>
+                </button>
+              </Tooltip>
+
+              <Tooltip label="Внесення або вилучення готівки з каси">
+                <button
+                  type="button"
+                  className="pos-toolbar-pill"
+                  onClick={() => openShiftModal('cash')}
+                >
+                  <IconArrowsExchange size={13} />
+                  <span>Внес./Вил.</span>
+                </button>
+              </Tooltip>
+
+              <Tooltip label="Вікно погашення боргу клієнтів">
+                <button
+                  type="button"
+                  className={`pos-toolbar-pill${debtorsCount > 0 ? ' is-warn' : ''}`}
+                  onClick={() => openDebtModal(selectedClient?.id ?? null)}
+                >
+                  <IconWallet size={14} />
+                  <span>Борги</span>
+                  {debtorsCount > 0 ? <span className="pos-toolbar-badge">{debtorsCount}</span> : null}
+                </button>
+              </Tooltip>
+
+              <Tooltip label="Продаж та реєстр подарункових сертифікатів">
+                <button
+                  type="button"
+                  className="pos-toolbar-pill"
+                  onClick={() => setCertModalOpen(true)}
+                >
+                  <IconGift size={14} />
+                  <span>Сертифікати</span>
+                </button>
+              </Tooltip>
+            </div>
             {pickupLoading && orderIdParam ? (
               <Alert color="blue" variant="light" p="xs">
                 <Text size="xs">Завантаження замовлення #{orderIdParam} для самовивозу…</Text>
@@ -1949,7 +2084,7 @@ export function PosPage() {
                 <SegmentedControl
                   size="xs"
                   value={centerTab}
-                  onChange={(value) => setCenterTab(value as 'catalog' | 'recent')}
+                  onChange={(value) => setCenterTab(value as CenterTab)}
                   data={[
                     {
                       value: 'catalog',
@@ -1965,13 +2100,55 @@ export function PosPage() {
                       label: (
                         <Group gap={5} wrap="nowrap">
                           <IconHistory size={14} />
-                          <span>Чеки ({recentSales.length})</span>
+                          <span>Чеки ({displayedSalesTotal})</span>
+                        </Group>
+                      ),
+                    },
+                    {
+                      value: 'reminders',
+                      label: (
+                        <Group gap={5} wrap="nowrap">
+                          {dueRemindersCount > 0 ? <IconBellRinging size={14} /> : <IconBell size={14} />}
+                          <span>Нагадування</span>
+                          {dueRemindersCount > 0 ? (
+                            <span className="pos-reminders-badge">{dueRemindersCount}</span>
+                          ) : null}
                         </Group>
                       ),
                     },
                   ]}
                 />
               </div>
+
+              {dueRemindersCount > 0 && centerTab !== 'reminders' && !reminderBannerDismissed ? (
+                <div className="pos-reminder-alert-strip">
+                  <div className="pos-reminder-alert-text">
+                    <IconBellRinging size={14} />
+                    <span>
+                      Сьогодні є <strong>{dueRemindersCount}</strong> нагадувань клієнтам про повторне внесення / обробку
+                    </span>
+                  </div>
+                  <Group gap={4} wrap="nowrap">
+                    <Button
+                      size="compact-xs"
+                      variant="light"
+                      color="orange"
+                      onClick={() => setCenterTab('reminders')}
+                    >
+                      Переглянути
+                    </Button>
+                    <ActionIcon
+                      size="xs"
+                      variant="subtle"
+                      color="gray"
+                      aria-label="Сховати повідомлення"
+                      onClick={() => setReminderBannerDismissed(true)}
+                    >
+                      <IconX size={13} />
+                    </ActionIcon>
+                  </Group>
+                </div>
+              ) : null}
 
               {scanFeedback ? (
                 <div
@@ -2035,19 +2212,31 @@ export function PosPage() {
                   onLoadMore={() => void handleLoadMoreCatalog()}
                 />
               </section>
+            ) : centerTab === 'reminders' ? (
+              <PosRemindersPanel
+                canEdit={canSell}
+                initialFilterQuery={remindersFilterQuery}
+                onCountChanged={setDueRemindersCount}
+                onRequestCreateWithSeed={(seed) => {
+                  setReminderModalSeed(seed)
+                  setReminderModalOpen(true)
+                }}
+                refreshNonce={remindersRefreshNonce}
+              />
             ) : (
             <section className="pos-card pos-recent-card">
               <div className="pos-card-head">
                 <h2 className="pos-card-title">
                   <IconHistory size={18} />
-                  Останні касові продажі ({recentSales.length})
+                  Історія чеків ({displayedSalesTotal})
                 </h2>
                 <Tooltip label="Оновити список">
                   <ActionIcon
                     size="sm"
                     variant="subtle"
                     color="gray"
-                    aria-label="Оновити останні продажі"
+                    loading={salesLoading}
+                    aria-label="Оновити чеки"
                     onClick={() => refreshPosData()}
                   >
                     <IconRefresh size={14} />
@@ -2055,220 +2244,349 @@ export function PosPage() {
                 </Tooltip>
               </div>
 
-              {recentSales.length === 0 ? (
+              <Stack gap={6} mb="xs">
+                <Group gap="xs" wrap="wrap">
+                  <TextInput
+                    size="xs"
+                    style={{ flex: '1 1 220px' }}
+                    placeholder="Номер чека, код Checkbox, телефон, клієнт, товар, SKU…"
+                    leftSection={<IconSearch size={14} />}
+                    rightSection={
+                      recentSearch ? (
+                        <CloseButton
+                          size="xs"
+                          aria-label="Очистити пошук чеків"
+                          onClick={() => {
+                            setRecentSearch('')
+                            setRecentPage(1)
+                          }}
+                        />
+                      ) : null
+                    }
+                    value={recentSearch}
+                    onChange={(e) => {
+                      setRecentSearch(e.currentTarget.value)
+                      setRecentPage(1)
+                    }}
+                  />
+                  <TextInput
+                    size="xs"
+                    type="date"
+                    w={130}
+                    aria-label="Дата від"
+                    value={recentFrom}
+                    onChange={(e) => {
+                      setRecentFrom(e.currentTarget.value)
+                      setRecentPage(1)
+                    }}
+                  />
+                  <TextInput
+                    size="xs"
+                    type="date"
+                    w={130}
+                    aria-label="Дата до"
+                    value={recentTo}
+                    onChange={(e) => {
+                      setRecentTo(e.currentTarget.value)
+                      setRecentPage(1)
+                    }}
+                  />
+                  {(recentFrom || recentTo) ? (
+                    <Button
+                      size="compact-xs"
+                      variant="subtle"
+                      color="gray"
+                      onClick={() => {
+                        setRecentFrom('')
+                        setRecentTo('')
+                        setRecentPage(1)
+                      }}
+                    >
+                      Скинути дати
+                    </Button>
+                  ) : null}
+                </Group>
+
+                <SegmentedControl
+                  size="xs"
+                  value={recentFilter}
+                  onChange={(v) => {
+                    setRecentFilter(v as SalesFilter)
+                    setRecentPage(1)
+                  }}
+                  data={[
+                    { value: 'all', label: 'Усі' },
+                    { value: 'cash', label: 'Готівка' },
+                    { value: 'card', label: 'Картка' },
+                    { value: 'debt', label: 'У борг' },
+                    { value: 'certificate', label: 'Сертифікат' },
+                    { value: 'returned', label: 'Повернення' },
+                    { value: 'no_fiscal', label: 'Без ПРРО' },
+                  ]}
+                />
+              </Stack>
+
+              {salesLoading && displayedSales.length === 0 ? (
+                <Text size="xs" c="dimmed">Завантаження історії чеків…</Text>
+              ) : displayedSales.length === 0 ? (
                 <Text size="xs" c="dimmed">
-                  Проведених касових продажів поки немає.
+                  За цими умовами чеків не знайдено.
                 </Text>
               ) : (
                 <>
-                  <Group gap="xs" mb="xs" wrap="wrap">
-                    <TextInput
-                      size="xs"
-                      style={{ flex: '1 1 200px' }}
-                      placeholder="Пошук чека за номером, кодом Checkbox, товаром або SKU…"
-                      leftSection={<IconSearch size={14} />}
-                      rightSection={
-                        recentSearch ? (
-                          <CloseButton size="xs" aria-label="Очистити пошук чеків" onClick={() => setRecentSearch('')} />
-                        ) : null
-                      }
-                      value={recentSearch}
-                      onChange={(e) => setRecentSearch(e.currentTarget.value)}
-                    />
-                    <SegmentedControl
-                      size="xs"
-                      value={recentFilter}
-                      onChange={(v) => setRecentFilter(v as 'all' | 'cash' | 'card' | 'returned' | 'no_fiscal')}
-                      data={[
-                        { value: 'all', label: 'Усі' },
-                        { value: 'cash', label: 'Готівка' },
-                        { value: 'card', label: 'Картка' },
-                        { value: 'returned', label: 'Повернення' },
-                        { value: 'no_fiscal', label: 'Без чека' },
-                      ]}
-                    />
-                  </Group>
-                  {filteredRecentSales.length === 0 ? (
-                    <Text size="xs" c="dimmed">
-                      За цими умовами чеків не знайдено.
-                    </Text>
-                  ) : (
-                <div className="pos-recent-list">
-                  {filteredRecentSales.map((sale) => {
-                    const remainingTotalQty = sale.lines.reduce((acc, l) => acc + l.remainingQuantity, 0)
-                    const hasReturns = sale.returns.length > 0
-                    const fullyReturned = remainingTotalQty <= 0 && sale.lines.length > 0
-                    return (
-                      <div key={sale.documentId} className="pos-recent-sale">
-                        <div className="pos-recent-head">
-                          <div style={{ minWidth: 0 }}>
-                            <Group gap={6} wrap="wrap">
-                              <DocumentLink id={sale.documentId} className="pos-recent-num">
-                                {sale.number}
-                              </DocumentLink>
-                              {sale.fiscalReceipt?.fiscalCode ? (
-                                <TableChip
-                                  tone="success"
-                                  value={`Чек ${sale.fiscalReceipt.fiscalCode}`}
-                                />
-                              ) : sale.issueFiscalReceipt || sale.fiscalError ? (
-                                <TableChip tone="warning" value="Чек не видано" />
-                              ) : (
-                                <TableChip tone="neutral" value="Без ПРРО" />
-                              )}
-                              {sale.discountPercent > 0 ? (
-                                <TableChip tone="source" value={`Знижка ${sale.discountPercent}%`} />
-                              ) : null}
-                              {sale.orderNumber ? (
-                                <TableChip tone="document" value={`Самовивіз #${sale.orderNumber}`} />
-                              ) : null}
-                              {fullyReturned ? (
-                                <TableChip tone="danger" value="Повернено повністю" />
-                              ) : hasReturns ? (
-                                <TableChip tone="warning" value="Часткове повернення" />
-                              ) : null}
-                            </Group>
-                            <div className="pos-recent-meta">
-                              <span>{formatReceiptDateTime(sale.day, sale.createdAt)}</span>
-                              <span>· {sale.organization}</span>
-                              <span>· {paymentSummaryText(sale.cashAmount, sale.cardAmount)}</span>
-                            </div>
-                          </div>
-                          <div className="pos-recent-sum">{formatMoney(sale.total)} ₴</div>
-                        </div>
-
-                        {sale.lines.length > 0 ? (
-                          <div className="pos-recent-items">
-                            {sale.lines.map((line) => (
-                              <div key={`${sale.documentId}-${line.productId}`} className="pos-recent-item-line">
-                                <span>
-                                  {line.name} ({formatQty(line.quantity)} × {formatMoney(line.price)} ₴)
-                                  {line.returnedQuantity > 0
-                                    ? ` · повернено ${formatQty(line.returnedQuantity)}`
-                                    : ''}
-                                </span>
-                                <span>{formatMoney(line.total)} ₴</span>
-                              </div>
-                            ))}
-                          </div>
-                        ) : null}
-
-                        <div className="pos-recent-actions">
-                          <Group gap={6} wrap="wrap">
-                            <Button
-                              size="compact-xs"
-                              variant="default"
-                              leftSection={<IconPrinter size={13} />}
-                              onClick={() => handlePrintRecentSale(sale, '58mm')}
-                            >
-                              58 мм
-                            </Button>
-                            <Button
-                              size="compact-xs"
-                              variant="default"
-                              leftSection={<IconPrinter size={13} />}
-                              onClick={() => handlePrintRecentSale(sale, '80mm')}
-                            >
-                              80 мм
-                            </Button>
-                            {sale.fiscalReceipt?.receiptUrl ? (
-                              <Button
-                                component="a"
-                                href={sale.fiscalReceipt.receiptUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                size="compact-xs"
-                                variant="subtle"
-                                color="teal"
-                                rightSection={<IconExternalLink size={12} />}
-                              >
-                                Checkbox
-                              </Button>
-                            ) : !sale.fiscalReceipt?.fiscalCode && (sale.issueFiscalReceipt || sale.fiscalError) && canSell ? (
-                              <Button
-                                size="compact-xs"
-                                variant="light"
-                                color="orange"
-                                leftSection={<IconRefresh size={13} />}
-                                loading={retryingRecentId === sale.documentId}
-                                onClick={() => void handleRetryRecentSaleFiscal(sale.documentId)}
-                              >
-                                Повторити чек
-                              </Button>
-                            ) : null}
-                          </Group>
-
-                          {canSell && !fullyReturned ? (
-                            <Button
-                              size="compact-xs"
-                              variant="light"
-                              color="orange"
-                              leftSection={<IconArrowBackUp size={13} />}
-                              onClick={() => openReturnModal(sale)}
-                            >
-                              Повернення
-                            </Button>
-                          ) : null}
-                        </div>
-
-                        {sale.returns.map((ret) => (
-                          <div key={ret.documentId} className="pos-recent-return">
-                            <div className="pos-recent-return-head">
+                  <div className="pos-recent-list">
+                    {displayedSales.map((sale) => {
+                      const remainingTotalQty = sale.lines.reduce((acc, l) => acc + l.remainingQuantity, 0)
+                      const hasReturns = sale.returns.length > 0
+                      const fullyReturned = remainingTotalQty <= 0 && sale.lines.length > 0
+                      const isNamedClient = Boolean(sale.partnerId && sale.partnerId !== context.walkInPartnerId)
+                      return (
+                        <div key={sale.documentId} className="pos-recent-sale">
+                          <div className="pos-recent-head">
+                            <div style={{ minWidth: 0 }}>
                               <Group gap={6} wrap="wrap">
-                                <DocumentLink id={ret.documentId} className="pos-recent-num">
-                                  ↩ {ret.number}
+                                <DocumentLink id={sale.documentId} className="pos-recent-num">
+                                  {sale.number}
                                 </DocumentLink>
-                                <Text size="xs" c="dimmed">
-                                  {formatReceiptDateTime(ret.day, ret.createdAt)} ·{' '}
-                                  {paymentSummaryText(ret.cashAmount, ret.cardAmount)}
-                                </Text>
-                                {ret.fiscalReceipt?.fiscalCode ? (
-                                  <TableChip tone="success" value={`Чек ${ret.fiscalReceipt.fiscalCode}`} />
-                                ) : ret.issueFiscalReceipt || ret.fiscalError ? (
-                                  <TableChip tone="warning" value="Чек повернення не видано" />
+                                {sale.fiscalReceipt?.fiscalCode ? (
+                                  <TableChip
+                                    tone="success"
+                                    value={`Чек ${sale.fiscalReceipt.fiscalCode}`}
+                                  />
+                                ) : sale.issueFiscalReceipt || sale.fiscalError ? (
+                                  <TableChip tone="warning" value="Чек не видано" />
+                                ) : (
+                                  <TableChip tone="neutral" value="Без ПРРО" />
+                                )}
+                                {sale.debtAmount > 0 ? (
+                                  <TableChip tone="warning" value={`Борг ${formatMoney(sale.debtAmount)} ₴`} />
+                                ) : null}
+                                {sale.giftCertificateAmount > 0 ? (
+                                  <TableChip
+                                    tone="source"
+                                    value={`Сертифікат ${sale.giftCertificateCode ?? ''} · ${formatMoney(sale.giftCertificateAmount)} ₴`}
+                                  />
+                                ) : null}
+                                {sale.discountPercent > 0 ? (
+                                  <TableChip tone="source" value={`Знижка ${sale.discountPercent}%`} />
+                                ) : null}
+                                {sale.orderNumber ? (
+                                  <TableChip tone="document" value={`Самовивіз #${sale.orderNumber}`} />
+                                ) : null}
+                                {fullyReturned ? (
+                                  <TableChip tone="danger" value="Повернено повністю" />
+                                ) : hasReturns ? (
+                                  <TableChip tone="warning" value="Часткове повернення" />
                                 ) : null}
                               </Group>
-                              <Group gap={6} wrap="wrap">
-                                <Text size="xs" fw={700} c="orange.9" style={{ fontVariantNumeric: 'tabular-nums' }}>
-                                  −{formatMoney(ret.total)} ₴
-                                </Text>
+                              <div className="pos-recent-meta">
+                                <span>{formatReceiptDateTime(sale.day, sale.createdAt)}</span>
+                                {isNamedClient ? (
+                                  <span>
+                                    · <strong>{sale.partnerTitle}</strong>
+                                    {sale.partnerPhone ? ` (${sale.partnerPhone})` : ''}
+                                  </span>
+                                ) : null}
+                                <span>· {sale.organization}</span>
+                                <span>
+                                  · {paymentSummaryText(
+                                    sale.cashAmount,
+                                    sale.cardAmount,
+                                    sale.debtAmount,
+                                    sale.giftCertificateAmount,
+                                    sale.giftCertificateCode,
+                                  )}
+                                </span>
+                              </div>
+                            </div>
+                            <div className="pos-recent-sum">{formatMoney(sale.total)} ₴</div>
+                          </div>
+
+                          {sale.lines.length > 0 ? (
+                            <div className="pos-recent-items">
+                              {sale.lines.map((line) => (
+                                <div key={`${sale.documentId}-${line.productId}`} className="pos-recent-item-line">
+                                  <span>
+                                    {line.name} ({formatQty(line.quantity)} × {formatMoney(line.price)} ₴)
+                                    {line.returnedQuantity > 0
+                                      ? ` · повернено ${formatQty(line.returnedQuantity)}`
+                                      : ''}
+                                  </span>
+                                  <span>{formatMoney(line.total)} ₴</span>
+                                </div>
+                              ))}
+                            </div>
+                          ) : null}
+
+                          <div className="pos-recent-actions">
+                            <Group gap={6} wrap="wrap">
+                              <Button
+                                size="compact-xs"
+                                variant="default"
+                                leftSection={<IconPrinter size={13} />}
+                                onClick={() => handlePrintRecentSale(sale, '58mm')}
+                              >
+                                58 мм
+                              </Button>
+                              <Button
+                                size="compact-xs"
+                                variant="default"
+                                leftSection={<IconPrinter size={13} />}
+                                onClick={() => handlePrintRecentSale(sale, '80mm')}
+                              >
+                                80 мм
+                              </Button>
+                              {sale.fiscalReceipt?.receiptUrl ? (
+                                <Button
+                                  component="a"
+                                  href={sale.fiscalReceipt.receiptUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  size="compact-xs"
+                                  variant="subtle"
+                                  color="teal"
+                                  rightSection={<IconExternalLink size={12} />}
+                                >
+                                  Checkbox
+                                </Button>
+                              ) : !sale.fiscalReceipt?.fiscalCode && (sale.issueFiscalReceipt || sale.fiscalError) && canSell ? (
                                 <Button
                                   size="compact-xs"
-                                  variant="default"
-                                  leftSection={<IconPrinter size={12} />}
-                                  onClick={() => handlePrintRecentReturn(sale, ret, '58mm')}
+                                  variant="light"
+                                  color="orange"
+                                  leftSection={<IconRefresh size={13} />}
+                                  loading={retryingRecentId === sale.documentId}
+                                  onClick={() => void handleRetryRecentSaleFiscal(sale.documentId)}
                                 >
-                                  58 мм
+                                  Повторити чек
                                 </Button>
-                                <Button
-                                  size="compact-xs"
-                                  variant="default"
-                                  leftSection={<IconPrinter size={12} />}
-                                  onClick={() => handlePrintRecentReturn(sale, ret, '80mm')}
-                                >
-                                  80 мм
-                                </Button>
-                                {!ret.fiscalReceipt?.fiscalCode && (ret.issueFiscalReceipt || ret.fiscalError) && canSell ? (
+                              ) : null}
+                              {canSell ? (
+                                <Tooltip label="Створити нагадування клієнту по цьому чеку">
                                   <Button
                                     size="compact-xs"
-                                    variant="light"
-                                    color="orange"
-                                    leftSection={<IconRefresh size={12} />}
-                                    loading={retryingRecentId === ret.documentId}
-                                    onClick={() => void handleRetryRecentReturnFiscal(ret.documentId)}
+                                    variant="subtle"
+                                    color="teal"
+                                    leftSection={<IconBell size={13} />}
+                                    onClick={() => openReminderForSale(sale)}
                                   >
-                                    Повторити чек
+                                    Нагадати
                                   </Button>
-                                ) : null}
-                              </Group>
-                            </div>
+                                </Tooltip>
+                              ) : null}
+                            </Group>
+
+                            <Group gap={6} wrap="wrap">
+                              {sale.debtAmount > 0 && sale.partnerId && canSell ? (
+                                <Button
+                                  size="compact-xs"
+                                  variant="light"
+                                  color="teal"
+                                  leftSection={<IconWallet size={13} />}
+                                  onClick={() => openDebtModal(sale.partnerId)}
+                                >
+                                  Погасити борг
+                                </Button>
+                              ) : null}
+                              {canSell && !fullyReturned ? (
+                                <Button
+                                  size="compact-xs"
+                                  variant="light"
+                                  color="orange"
+                                  leftSection={<IconArrowBackUp size={13} />}
+                                  onClick={() => openReturnModal(sale)}
+                                >
+                                  Повернення
+                                </Button>
+                              ) : null}
+                            </Group>
                           </div>
-                        ))}
-                      </div>
-                    )
-                  })}
-                </div>
-                  )}
+
+                          {sale.returns.map((ret) => (
+                            <div key={ret.documentId} className="pos-recent-return">
+                              <div className="pos-recent-return-head">
+                                <Group gap={6} wrap="wrap">
+                                  <DocumentLink id={ret.documentId} className="pos-recent-num">
+                                    ↩ {ret.number}
+                                  </DocumentLink>
+                                  <Text size="xs" c="dimmed">
+                                    {formatReceiptDateTime(ret.day, ret.createdAt)} ·{' '}
+                                    {returnPaymentSummaryText(ret.cashAmount, ret.cardAmount, ret.debtOffsetAmount ?? 0)}
+                                  </Text>
+                                  {ret.fiscalReceipt?.fiscalCode ? (
+                                    <TableChip tone="success" value={`Чек ${ret.fiscalReceipt.fiscalCode}`} />
+                                  ) : ret.issueFiscalReceipt || ret.fiscalError ? (
+                                    <TableChip tone="warning" value="Чек повернення не видано" />
+                                  ) : null}
+                                </Group>
+                                <Group gap={6} wrap="wrap">
+                                  <Text size="xs" fw={700} c="orange.9" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                                    −{formatMoney(ret.total)} ₴
+                                  </Text>
+                                  <Button
+                                    size="compact-xs"
+                                    variant="default"
+                                    leftSection={<IconPrinter size={12} />}
+                                    onClick={() => handlePrintRecentReturn(sale, ret, '58mm')}
+                                  >
+                                    58 мм
+                                  </Button>
+                                  <Button
+                                    size="compact-xs"
+                                    variant="default"
+                                    leftSection={<IconPrinter size={12} />}
+                                    onClick={() => handlePrintRecentReturn(sale, ret, '80mm')}
+                                  >
+                                    80 мм
+                                  </Button>
+                                  {!ret.fiscalReceipt?.fiscalCode && (ret.issueFiscalReceipt || ret.fiscalError) && canSell ? (
+                                    <Button
+                                      size="compact-xs"
+                                      variant="light"
+                                      color="orange"
+                                      leftSection={<IconRefresh size={12} />}
+                                      loading={retryingRecentId === ret.documentId}
+                                      onClick={() => void handleRetryRecentReturnFiscal(ret.documentId)}
+                                    >
+                                      Повторити чек
+                                    </Button>
+                                  ) : null}
+                                </Group>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )
+                    })}
+                  </div>
+
+                  {totalSalesPages > 1 ? (
+                    <Group justify="space-between" align="center" mt="sm" pt="xs" style={{ borderTop: '1px solid var(--app-line)' }}>
+                      <Text size="xs" c="dimmed">
+                        Сторінка {recentPage} з {totalSalesPages} · усього {displayedSalesTotal} чеків
+                      </Text>
+                      <Group gap={6}>
+                        <Button
+                          size="compact-xs"
+                          variant="default"
+                          leftSection={<IconChevronLeft size={13} />}
+                          disabled={recentPage <= 1 || salesLoading}
+                          onClick={() => setRecentPage((p) => Math.max(1, p - 1))}
+                        >
+                          Назад
+                        </Button>
+                        <Button
+                          size="compact-xs"
+                          variant="default"
+                          rightSection={<IconChevronRight size={13} />}
+                          disabled={recentPage >= totalSalesPages || salesLoading}
+                          onClick={() => setRecentPage((p) => Math.min(totalSalesPages, p + 1))}
+                        >
+                          Далі
+                        </Button>
+                      </Group>
+                    </Group>
+                  ) : null}
                 </>
               )}
             </section>
@@ -2292,9 +2610,14 @@ export function PosPage() {
                     leftSection={<IconTrash size={13} />}
                     onClick={() => {
                       setCart([])
-                      setDiscountPercent(0)
+                      setDiscountPercent(selectedClient?.discountPercent ?? 0)
                       setCashTendered('')
                       setMixedCash(0)
+                      setDebtPrepayCash(0)
+                      setDebtPrepayCard(0)
+                      setAppliedCert(null)
+                      setCertCodeInput('')
+                      setCertLookupError('')
                       setSaleId(newOperationId())
                       setSubmitError('')
                       clearPickupOrder(false)
@@ -2366,7 +2689,8 @@ export function PosPage() {
                                 decimalScale={3}
                                 value={item.quantity}
                                 onChange={(val) => {
-                                  if (typeof val === 'number') updateCartQty(item.productId, val)
+                                  const parsed = parsePosNumberInput(val)
+                                  if (typeof parsed === 'number' && parsed > 0) updateCartQty(item.productId, parsed)
                                 }}
                                 className="pos-qty-input"
                                 aria-label={`Кількість ${item.name}`}
@@ -2386,11 +2710,11 @@ export function PosPage() {
                               hideControls
                               min={0.01}
                               decimalScale={2}
-                              fixedDecimalScale
                               suffix=" ₴"
                               value={item.price}
                               onChange={(val) => {
-                                if (typeof val === 'number') updateCartPrice(item.productId, val)
+                                const parsed = parsePosNumberInput(val)
+                                if (typeof parsed === 'number' && parsed > 0) updateCartPrice(item.productId, parsed)
                               }}
                               className="pos-price-input pos-price-input-compact"
                               aria-label={`Ціна ${item.name}`}
@@ -2407,11 +2731,20 @@ export function PosPage() {
                     <div>
                       <div className="pos-cart-total-label">Разом до сплати</div>
                       <Text size="xs" c="dimmed">
-                        {pickupOrder ? `${pickupOrder.customerName} (#${pickupOrder.number})` : context.walkInPartnerTitle}
+                        {selectedClient
+                          ? `${selectedClient.title}${selectedClient.phone ? ` · ${selectedClient.phone}` : ''}`
+                          : pickupOrder
+                            ? `${pickupOrder.customerName} (#${pickupOrder.number})`
+                            : context.walkInPartnerTitle}
                       </Text>
                       {discountAmount > 0 ? (
                         <div className="pos-discount-saving">
                           Знижка {normalizedDiscount}%: −{formatMoney(discountAmount)} ₴
+                        </div>
+                      ) : null}
+                      {giftCertificateAmount > 0 && appliedCert ? (
+                        <div className="pos-discount-saving">
+                          Сертифікат {appliedCert.code}: −{formatMoney(giftCertificateAmount)} ₴
                         </div>
                       ) : null}
                     </div>
@@ -2429,16 +2762,37 @@ export function PosPage() {
             <section className="pos-card pos-payment-card">
               <div className="pos-card-head pos-card-head-tight">
                 <h2 className="pos-card-title">
-                  {paymentMode === 'card' ? <IconCreditCard size={17} /> : <IconCash size={17} />}
+                  {paymentMode === 'card' ? (
+                    <IconCreditCard size={17} />
+                  ) : paymentMode === 'debt' ? (
+                    <IconWallet size={17} />
+                  ) : (
+                    <IconCash size={17} />
+                  )}
                   Оплата
                 </h2>
                 <Text size="sm" fw={700} style={{ fontVariantNumeric: 'tabular-nums' }}>
-                  {formatMoney(grandTotal)} ₴
+                  {giftCertificateAmount > 0
+                    ? `${formatMoney(remainingAfterCert)} ₴ + серт.`
+                    : `${formatMoney(grandTotal)} ₴`}
                 </Text>
               </div>
 
               <div className="pos-payment-body">
                 <Stack gap={6}>
+                  {/* Client Phone Lookup & Fixed Discount */}
+                  <PosClientPhoneCard
+                    selectedClient={selectedClient}
+                    canEditClients={canSell}
+                    onSelectClient={handleSelectClient}
+                    onOpenDebtRepayment={(partnerId) => openDebtModal(partnerId)}
+                    onOpenClientReminders={(client) => {
+                      setRemindersFilterQuery(client.phone || client.title)
+                      setCenterTab('reminders')
+                    }}
+                    forceOpenNonce={forceClientSearchNonce}
+                  />
+
                   {/* POS Discount control */}
                   <div className="pos-discount-box">
                     <div className="pos-discount-row">
@@ -2447,6 +2801,11 @@ export function PosPage() {
                         <Text size="xs" fw={600}>
                           Знижка %
                         </Text>
+                        {selectedClient && selectedClient.discountPercent > 0 ? (
+                          <Text size="xs" c="teal.7" fw={600}>
+                            (клієнт {selectedClient.discountPercent}%)
+                          </Text>
+                        ) : null}
                       </Group>
                       <div className="pos-discount-pills">
                         {[0, 5, 10].map((pct) => (
@@ -2471,11 +2830,7 @@ export function PosPage() {
                           aria-label="Знижка у відсотках"
                           value={discountPercent}
                           onChange={(val) => {
-                            if (val === '') {
-                              setDiscountPercent(0)
-                            } else if (typeof val === 'number' && Number.isFinite(val)) {
-                              setDiscountPercent(Math.min(50, Math.max(0, roundMoney(val))))
-                            }
+                            setDiscountPercent(toPosDiscount(val))
                           }}
                         />
                       </div>
@@ -2487,107 +2842,318 @@ export function PosPage() {
                     ) : null}
                   </div>
 
-                  <SegmentedControl
-                    size="xs"
-                    fullWidth
-                    value={paymentMode}
-                    onChange={(value) => {
-                      const next = value as PaymentMode
-                      setPaymentMode(next)
-                      if (next === 'mixed') {
-                        setMixedCash(roundMoney(grandTotal / 2))
-                      }
-                    }}
-                    data={[
-                      { value: 'cash', label: 'Готівка' },
-                      { value: 'card', label: 'Картка' },
-                      { value: 'mixed', label: 'Змішана' },
-                    ]}
-                  />
-
-                  {paymentMode === 'cash' ? (
-                    <div className="pos-cash-block">
-                      <div className="pos-cash-input-row">
-                        <NumberInput
-                          size="xs"
-                          label="Отримано готівкою"
-                          placeholder={formatMoney(grandTotal)}
-                          min={0}
-                          decimalScale={2}
-                          suffix=" ₴"
-                          value={cashTendered}
-                          onChange={(val) => setCashTendered(typeof val === 'number' ? val : '')}
-                        />
-                        <div className="pos-change-box" data-short={isCashShort}>
-                          <span className="pos-change-label">{isCashShort ? 'Не вистачає' : 'Решта'}</span>
-                          <span className="pos-change-value">
-                            {formatMoney(Math.abs(changeDue))} ₴
-                          </span>
+                  {/* Gift Certificate redemption strip */}
+                  <div className="pos-cert-box">
+                    {appliedCert ? (
+                      <div className="pos-cert-applied">
+                        <div style={{ minWidth: 0 }}>
+                          <Group gap={5} wrap="nowrap">
+                            <IconGift size={14} color="var(--mantine-color-teal-7)" />
+                            <Text size="xs" fw={700} c="teal.9" truncate>
+                              Сертифікат {appliedCert.code}
+                            </Text>
+                          </Group>
+                          <Text size="xs" c="teal.8" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                            Списується {formatMoney(giftCertificateAmount)} ₴ · залишок після чека:{' '}
+                            {formatMoney(Math.max(0, appliedCert.remainingAmount - giftCertificateAmount))} ₴
+                          </Text>
                         </div>
+                        <ActionIcon
+                          size="xs"
+                          variant="subtle"
+                          color="gray"
+                          aria-label="Прибрати сертифікат"
+                          onClick={() => {
+                            setAppliedCert(null)
+                            setCertCodeInput('')
+                            setCertLookupError('')
+                          }}
+                        >
+                          <IconX size={13} />
+                        </ActionIcon>
                       </div>
-                      <div className="pos-quick-bills">
-                        <Button size="compact-xs" variant="default" onClick={() => setCashTendered(grandTotal)}>
-                          Точно
+                    ) : certPanelOpen ? (
+                      <Stack gap={5}>
+                        <Group gap={5} wrap="nowrap">
+                          <TextInput
+                            size="xs"
+                            style={{ flex: 1 }}
+                            placeholder="Код сертифікату (PV-…)"
+                            leftSection={<IconGift size={14} />}
+                            value={certCodeInput}
+                            onChange={(e) => {
+                              setCertCodeInput(e.currentTarget.value.toUpperCase())
+                              setCertLookupError('')
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault()
+                                void handleLookupCertificate()
+                              }
+                            }}
+                          />
+                          <Button
+                            size="compact-xs"
+                            color="teal"
+                            loading={certLookupLoading}
+                            disabled={!certCodeInput.trim()}
+                            onClick={() => void handleLookupCertificate()}
+                          >
+                            ОК
+                          </Button>
+                          <ActionIcon
+                            size="xs"
+                            variant="subtle"
+                            color="gray"
+                            aria-label="Закрити поле сертифікату"
+                            onClick={() => {
+                              setCertPanelOpen(false)
+                              setCertLookupError('')
+                            }}
+                          >
+                            <IconX size={13} />
+                          </ActionIcon>
+                        </Group>
+                        {certLookupError ? (
+                          <Text size="xs" c="red.7">
+                            {certLookupError}
+                          </Text>
+                        ) : null}
+                      </Stack>
+                    ) : (
+                      <Group justify="space-between" align="center" gap={6} wrap="nowrap">
+                        <button
+                          type="button"
+                          className="pos-cert-trigger"
+                          onClick={() => setCertPanelOpen(true)}
+                        >
+                          <IconGift size={14} />
+                          <span>Подарунковий сертифікат</span>
+                        </button>
+                        <Button
+                          size="compact-xs"
+                          variant="subtle"
+                          color="gray"
+                          onClick={() => setCertModalOpen(true)}
+                        >
+                          Реєстр / Продати
                         </Button>
-                        {Array.from(
-                          new Set(
-                            [50, 100, 200, 500, 1000]
-                              .map((step) => Math.ceil(grandTotal / step) * step)
-                              .filter((val) => val > grandTotal),
-                          ),
-                        )
-                          .sort((a, b) => a - b)
-                          .slice(0, 4)
-                          .map((bill) => (
-                            <Button key={bill} size="compact-xs" variant="default" onClick={() => setCashTendered(bill)}>
-                              {bill} ₴
-                            </Button>
-                          ))}
-                      </div>
-                    </div>
-                  ) : null}
+                      </Group>
+                    )}
+                  </div>
 
-                  {paymentMode === 'mixed' ? (
-                    <Group grow align="flex-start" gap="xs">
-                      <NumberInput
+                  {appliedCert && remainingAfterCert <= 0 && grandTotal > 0 ? (
+                    <Alert color="teal" variant="light" p="xs">
+                      <Text size="xs" fw={600}>
+                        Чек повністю оплачується подарунковим сертифікатом {appliedCert.code} (
+                        {formatMoney(giftCertificateAmount)} ₴). Доплата не потрібна.
+                      </Text>
+                    </Alert>
+                  ) : (
+                    <>
+                      <SegmentedControl
                         size="xs"
-                        label="Готівка"
-                        min={0}
-                        max={grandTotal}
-                        decimalScale={2}
-                        fixedDecimalScale
-                        suffix=" ₴"
-                        value={cashAmount}
-                        onChange={(val) => {
-                          const num = val === '' ? 0 : typeof val === 'number' ? val : null
-                          if (num !== null) setMixedCash(Math.min(grandTotal, Math.max(0, roundMoney(num))))
-                        }}
-                      />
-                      <NumberInput
-                        size="xs"
-                        label="Картка"
-                        min={0}
-                        max={grandTotal}
-                        decimalScale={2}
-                        fixedDecimalScale
-                        suffix=" ₴"
-                        value={cardAmount}
-                        onChange={(val) => {
-                          const num = val === '' ? 0 : typeof val === 'number' ? val : null
-                          if (num !== null) {
-                            const nextCard = Math.min(grandTotal, Math.max(0, roundMoney(num)))
-                            setMixedCash(roundMoney(Math.max(0, grandTotal - nextCard)))
+                        fullWidth
+                        value={paymentMode}
+                        onChange={(value) => {
+                          const next = value as PaymentMode
+                          setPaymentMode(next)
+                          setMixedDraft(null)
+                          if (next === 'mixed') {
+                            setMixedCash(roundMoney(remainingAfterCert / 2))
+                          }
+                          if (next === 'debt') {
+                            setDebtPrepayCash(0)
+                            setDebtPrepayCard(0)
+                            setIssueFiscalReceipt(false)
+                          } else if (paymentMode === 'debt') {
+                            setIssueFiscalReceipt(true)
                           }
                         }}
+                        data={[
+                          { value: 'cash', label: 'Готівка' },
+                          { value: 'card', label: 'Картка' },
+                          { value: 'mixed', label: 'Змішана' },
+                          { value: 'debt', label: 'В борг' },
+                        ]}
                       />
-                    </Group>
-                  ) : null}
+
+                      {paymentMode === 'cash' ? (
+                        <div className="pos-cash-block">
+                          <div className="pos-cash-input-row">
+                            <NumberInput
+                              size="xs"
+                              label="Отримано готівкою"
+                              placeholder={formatMoney(remainingAfterCert)}
+                              min={0}
+                              decimalScale={2}
+                              suffix=" ₴"
+                              value={cashTendered}
+                              onChange={(val) => {
+                                const parsed = parsePosNumberInput(val)
+                                if (parsed !== null) setCashTendered(parsed)
+                              }}
+                            />
+                            <div className="pos-change-box" data-short={isCashShort}>
+                              <span className="pos-change-label">{isCashShort ? 'Не вистачає' : 'Решта'}</span>
+                              <span className="pos-change-value">
+                                {formatMoney(Math.abs(changeDue))} ₴
+                              </span>
+                            </div>
+                          </div>
+                          <div className="pos-quick-bills">
+                            <Button
+                              size="compact-xs"
+                              variant="default"
+                              onClick={() => setCashTendered(remainingAfterCert)}
+                            >
+                              Точно
+                            </Button>
+                            {Array.from(
+                              new Set(
+                                [50, 100, 200, 500, 1000]
+                                  .map((step) => Math.ceil(remainingAfterCert / step) * step)
+                                  .filter((val) => val > remainingAfterCert),
+                              ),
+                            )
+                              .sort((a, b) => a - b)
+                              .slice(0, 4)
+                              .map((bill) => (
+                                <Button
+                                  key={bill}
+                                  size="compact-xs"
+                                  variant="default"
+                                  onClick={() => setCashTendered(bill)}
+                                >
+                                  {bill} ₴
+                                </Button>
+                              ))}
+                          </div>
+                        </div>
+                      ) : null}
+
+                      {paymentMode === 'mixed' ? (
+                        <Group grow align="flex-start" gap="xs">
+                          <NumberInput
+                            size="xs"
+                            label="Готівка"
+                            min={0}
+                            max={remainingAfterCert}
+                            allowNegative={false}
+                            decimalScale={2}
+                            suffix=" ₴"
+                            value={mixedDraft?.field === 'cash' ? mixedDraft.value : cashAmount}
+                            onChange={(val) => {
+                              const parsed = parseMoneyFieldValue(val)
+                              if (parsed === null) return
+                              setMixedDraft({ field: 'cash', value: parsed })
+                              setMixedCash(parsed === '' ? 0 : Math.min(remainingAfterCert, Math.max(0, roundMoney(parsed))))
+                            }}
+                            onBlur={() => setMixedDraft(null)}
+                          />
+                          <NumberInput
+                            size="xs"
+                            label="Картка"
+                            min={0}
+                            max={remainingAfterCert}
+                            allowNegative={false}
+                            decimalScale={2}
+                            suffix=" ₴"
+                            value={mixedDraft?.field === 'card' ? mixedDraft.value : cardAmount}
+                            onChange={(val) => {
+                              const parsed = parseMoneyFieldValue(val)
+                              if (parsed === null) return
+                              setMixedDraft({ field: 'card', value: parsed })
+                              const nextCard = parsed === '' ? 0 : Math.min(remainingAfterCert, Math.max(0, roundMoney(parsed)))
+                              setMixedCash(roundMoney(Math.max(0, remainingAfterCert - nextCard)))
+                            }}
+                            onBlur={() => setMixedDraft(null)}
+                          />
+                        </Group>
+                      ) : null}
+
+                      {paymentMode === 'debt' ? (
+                        <div className="pos-debt-checkout-box">
+                          {!selectedClient ? (
+                            <Alert color="orange" variant="light" p="xs">
+                              <Stack gap={6}>
+                                <Text size="xs" fw={600}>
+                                  Продаж у борг доступний лише для контрагента, внесеного в базу.
+                                </Text>
+                                <div>
+                                  <Button
+                                    size="compact-xs"
+                                    color="orange"
+                                    onClick={() => setForceClientSearchNonce((n) => n + 1)}
+                                  >
+                                    Обрати клієнта по телефону
+                                  </Button>
+                                </div>
+                              </Stack>
+                            </Alert>
+                          ) : null}
+
+                          <div className="pos-debt-summary-strip">
+                            <span>Запишеться в борг:</span>
+                            <strong>{formatMoney(debtAmount)} ₴</strong>
+                          </div>
+
+                          <Group grow align="flex-start" gap="xs">
+                            <NumberInput
+                              size="xs"
+                              label="Аванс готівкою"
+                              min={0}
+                              max={remainingAfterCert}
+                              decimalScale={2}
+                              suffix=" ₴"
+                              value={debtPrepayCash}
+                              onChange={(val) => {
+                                setDebtPrepayCash(Math.min(remainingAfterCert, toPosMoney(val)))
+                              }}
+                            />
+                            <NumberInput
+                              size="xs"
+                              label="Аванс карткою"
+                              min={0}
+                              max={Math.max(0, remainingAfterCert - cashAmount)}
+                              decimalScale={2}
+                              suffix=" ₴"
+                              value={debtPrepayCard}
+                              onChange={(val) => {
+                                const cap = roundMoney(Math.max(0, remainingAfterCert - cashAmount))
+                                setDebtPrepayCard(Math.min(cap, toPosMoney(val)))
+                              }}
+                            />
+                          </Group>
+
+                          {(debtPrepayCash > 0 || debtPrepayCard > 0) ? (
+                            <Button
+                              size="compact-xs"
+                              variant="subtle"
+                              color="gray"
+                              onClick={() => {
+                                setDebtPrepayCash(0)
+                                setDebtPrepayCard(0)
+                              }}
+                            >
+                              Усе в борг (0 ₴ зараз)
+                            </Button>
+                          ) : null}
+
+                          <Text size="xs" c="dimmed">
+                            Фіскальний чек Checkbox за замовчуванням вимкнено для продажу в борг — він видається при
+                            погашенні боргу (можна змінити в блоці ПРРО нижче).
+                          </Text>
+                        </div>
+                      ) : null}
+                    </>
+                  )}
 
                   {cardAmount > 0 ? (
                     <PosTerminalCard
                       ref={terminalRef}
                       saleId={saleId}
-                      orgId={effectiveRegister?.orgId ?? context?.defaultStockOrgId ?? null}
+                      orgId={effectiveOrgId}
                       cardAmount={cardAmount}
                       disabled={submitting}
                       onManualCheckout={() => void handleCheckout(true)}
@@ -2621,7 +3187,7 @@ export function PosPage() {
                           </span>
                           <span className="pos-prro-summary-right">
                             <span className="pos-prro-pill" data-active={effectiveFiscal || undefined}>
-                              {effectiveFiscal ? 'ПРРО' : 'Без ПРРО'}
+                              {effectiveFiscal ? (shift?.isStub ? 'ПРРО · Тест' : 'ПРРО') : 'Без ПРРО'}
                             </span>
                             {effectiveRegister ? (
                               <span className="pos-prro-shift-pill" data-tone={shiftBadge.tone}>
@@ -2682,27 +3248,36 @@ export function PosPage() {
                                 </Group>
 
                                 {canManageShift ? (
-                                  shift?.status === 'OPENED' ? (
+                                  <Group gap={6}>
                                     <Button
                                       size="compact-xs"
-                                      variant="light"
-                                      color="orange"
-                                      loading={shiftBusy}
-                                      onClick={() => setConfirmCloseShift(true)}
+                                      variant="default"
+                                      onClick={() => openShiftModal('shift')}
                                     >
-                                      Закрити зміну (Z-звіт)
+                                      Зміна / X-звіт
                                     </Button>
-                                  ) : (
-                                    <Button
-                                      size="compact-xs"
-                                      variant="light"
-                                      color="teal"
-                                      loading={shiftBusy}
-                                      onClick={() => void handleOpenShift()}
-                                    >
-                                      Відкрити зміну
-                                    </Button>
-                                  )
+                                    {shift?.status === 'OPENED' ? (
+                                      <Button
+                                        size="compact-xs"
+                                        variant="light"
+                                        color="orange"
+                                        loading={shiftBusy}
+                                        onClick={() => setConfirmCloseShift(true)}
+                                      >
+                                        Закрити ПРРО
+                                      </Button>
+                                    ) : (
+                                      <Button
+                                        size="compact-xs"
+                                        variant="light"
+                                        color="teal"
+                                        loading={shiftBusy}
+                                        onClick={() => void handleOpenShift()}
+                                      >
+                                        Відкрити ПРРО
+                                      </Button>
+                                    )}
+                                  </Group>
                                 ) : null}
                               </div>
                             ) : null}
@@ -2791,8 +3366,25 @@ export function PosPage() {
               </div>
               <div>
                 <span>Оплата</span>
-                <strong>{paymentSummaryText(completedSale.result.cashAmount, completedSale.result.cardAmount)}</strong>
+                <strong>
+                  {paymentSummaryText(
+                    completedSale.result.cashAmount,
+                    completedSale.result.cardAmount,
+                    completedSale.result.debtAmount,
+                    completedSale.result.giftCertificateAmount,
+                    completedSale.result.giftCertificateCode,
+                  )}
+                </strong>
               </div>
+              {completedSale.result.partnerId !== context?.walkInPartnerId ? (
+                <div>
+                  <span>Клієнт</span>
+                  <strong>
+                    {completedSale.result.partnerTitle}
+                    {completedSale.result.partnerPhone ? ` · ${completedSale.result.partnerPhone}` : ''}
+                  </strong>
+                </div>
+              ) : null}
               <div>
                 <span>ФОП</span>
                 <strong>{completedSale.result.organization}</strong>
@@ -2801,6 +3393,22 @@ export function PosPage() {
                 <span>Склад</span>
                 <strong>{completedSale.result.store}</strong>
               </div>
+              {completedSale.result.debtAmount > 0 ? (
+                <div>
+                  <span>У борг</span>
+                  <strong style={{ color: 'var(--mantine-color-orange-8)' }}>
+                    {formatMoney(completedSale.result.debtAmount)} ₴
+                  </strong>
+                </div>
+              ) : null}
+              {completedSale.result.giftCertificateAmount > 0 ? (
+                <div>
+                  <span>Сертифікат</span>
+                  <strong>
+                    {completedSale.result.giftCertificateCode} (−{formatMoney(completedSale.result.giftCertificateAmount)} ₴)
+                  </strong>
+                </div>
+              ) : null}
               {completedSale.result.discountPercent > 0 ? (
                 <div>
                   <span>Знижка</span>
@@ -2891,6 +3499,17 @@ export function PosPage() {
               >
                 80 мм
               </Button>
+              {canSell ? (
+                <Button
+                  variant="light"
+                  color="teal"
+                  size="sm"
+                  leftSection={<IconBellRinging size={15} />}
+                  onClick={() => openReminderForSale(completedSale.result)}
+                >
+                  + Нагадування клієнту
+                </Button>
+              ) : null}
             </Group>
 
             <Group justify="space-between" mt="xs">
@@ -2925,10 +3544,17 @@ export function PosPage() {
       >
         {returnTarget ? (
           <Stack gap="md">
-            <Text size="xs" c="dimmed">
-              ФОП: <strong>{returnTarget.organization}</strong> · Склад: <strong>{returnTarget.store}</strong> ·
-              Оплата продажу: {paymentSummaryText(returnTarget.cashAmount, returnTarget.cardAmount)}
-            </Text>
+              <Text size="xs" c="dimmed">
+                ФОП: <strong>{returnTarget.organization}</strong> · Склад: <strong>{returnTarget.store}</strong> ·
+                Оплата продажу:{' '}
+                {paymentSummaryText(
+                  returnTarget.cashAmount,
+                  returnTarget.cardAmount,
+                  returnTarget.debtAmount,
+                  returnTarget.giftCertificateAmount,
+                  returnTarget.giftCertificateCode,
+                )}
+              </Text>
 
             <div className="pos-return-lines">
               {returnSelectedLines.map((line) => (
@@ -2948,7 +3574,8 @@ export function PosPage() {
                     decimalScale={3}
                     value={returnQtyMap[line.productId] ?? 0}
                     onChange={(val) => {
-                      const num = val === '' ? 0 : typeof val === 'number' ? val : 0
+                      const parsed = parsePosNumberInput(val)
+                      const num = typeof parsed === 'number' ? parsed : 0
                       setReturnQtyMap((prev) => ({
                         ...prev,
                         [line.productId]: Math.min(line.remainingQuantity, Math.max(0, roundQty(num))),
@@ -2967,57 +3594,78 @@ export function PosPage() {
               <strong>{formatMoney(returnTotal)} ₴</strong>
             </div>
 
-            <Stack gap="xs">
-              <Text size="xs" fw={600}>
-                Спосіб повернення коштів
-              </Text>
-              <SegmentedControl
-                fullWidth
-                value={returnPayMode}
-                onChange={(val) => {
-                  const next = val as PaymentMode
-                  setReturnPayMode(next)
-                  if (next === 'mixed') setReturnMixedCash(roundMoney(returnTotal / 2))
-                }}
-                data={[
-                  { value: 'cash', label: 'Готівка' },
-                  { value: 'card', label: 'Картка' },
-                  { value: 'mixed', label: 'Змішана' },
-                ]}
-              />
+            {returnDebtOffsetAmount > 0 ? (
+              <Alert color="orange" variant="light" p="xs">
+                <Text size="xs" fw={600}>
+                  За цим чеком є несплачений борг ({formatMoney(returnTarget.currentDue ?? 0)} ₴):{' '}
+                  <strong>{formatMoney(returnDebtOffsetAmount)} ₴</strong> буде списано з боргу клієнта
+                  {returnMoneyRefundTotal > 0
+                    ? `, а до повернення коштами — ${formatMoney(returnMoneyRefundTotal)} ₴.`
+                    : '. Гроші з каси не видаються.'}
+                </Text>
+              </Alert>
+            ) : null}
 
-              {returnPayMode === 'mixed' ? (
-                <Group grow align="flex-start">
-                  <NumberInput
-                    label="Готівка"
-                    min={0}
-                    max={returnTotal}
-                    decimalScale={2}
-                    fixedDecimalScale
-                    suffix=" ₴"
-                    value={returnCashAmount}
+            <Stack gap="xs">
+              {returnMoneyRefundTotal > 0 ? (
+                <>
+                  <Text size="xs" fw={600}>
+                    Спосіб повернення коштів ({formatMoney(returnMoneyRefundTotal)} ₴)
+                  </Text>
+                  <SegmentedControl
+                    fullWidth
+                    value={returnPayMode}
                     onChange={(val) => {
-                      const num = val === '' ? 0 : typeof val === 'number' ? val : null
-                      if (num !== null) setReturnMixedCash(Math.min(returnTotal, Math.max(0, roundMoney(num))))
+                      const next = val as ReturnPayMode
+                      setReturnPayMode(next)
+                      setReturnMixedDraft(null)
+                      if (next === 'mixed') setReturnMixedCash(roundMoney(returnMoneyRefundTotal / 2))
                     }}
+                    data={[
+                      { value: 'cash', label: 'Готівка' },
+                      { value: 'card', label: 'Картка' },
+                      { value: 'mixed', label: 'Змішана' },
+                    ]}
                   />
-                  <NumberInput
-                    label="Картка"
-                    min={0}
-                    max={returnTotal}
-                    decimalScale={2}
-                    fixedDecimalScale
-                    suffix=" ₴"
-                    value={returnCardAmount}
-                    onChange={(val) => {
-                      const num = val === '' ? 0 : typeof val === 'number' ? val : null
-                      if (num !== null) {
-                        const nextCard = Math.min(returnTotal, Math.max(0, roundMoney(num)))
-                        setReturnMixedCash(roundMoney(Math.max(0, returnTotal - nextCard)))
-                      }
-                    }}
-                  />
-                </Group>
+
+                  {returnPayMode === 'mixed' ? (
+                    <Group grow align="flex-start">
+                      <NumberInput
+                        label="Готівка"
+                        min={0}
+                        max={returnMoneyRefundTotal}
+                        allowNegative={false}
+                        decimalScale={2}
+                        suffix=" ₴"
+                        value={returnMixedDraft?.field === 'cash' ? returnMixedDraft.value : returnCashAmount}
+                        onChange={(val) => {
+                          const parsed = parseMoneyFieldValue(val)
+                          if (parsed === null) return
+                          setReturnMixedDraft({ field: 'cash', value: parsed })
+                          setReturnMixedCash(parsed === '' ? 0 : Math.min(returnMoneyRefundTotal, Math.max(0, roundMoney(parsed))))
+                        }}
+                        onBlur={() => setReturnMixedDraft(null)}
+                      />
+                      <NumberInput
+                        label="Картка"
+                        min={0}
+                        max={returnMoneyRefundTotal}
+                        allowNegative={false}
+                        decimalScale={2}
+                        suffix=" ₴"
+                        value={returnMixedDraft?.field === 'card' ? returnMixedDraft.value : returnCardAmount}
+                        onChange={(val) => {
+                          const parsed = parseMoneyFieldValue(val)
+                          if (parsed === null) return
+                          setReturnMixedDraft({ field: 'card', value: parsed })
+                          const nextCard = parsed === '' ? 0 : Math.min(returnMoneyRefundTotal, Math.max(0, roundMoney(parsed)))
+                          setReturnMixedCash(roundMoney(Math.max(0, returnMoneyRefundTotal - nextCard)))
+                        }}
+                        onBlur={() => setReturnMixedDraft(null)}
+                      />
+                    </Group>
+                  ) : null}
+                </>
               ) : null}
 
               <TextInput
@@ -3082,8 +3730,14 @@ export function PosPage() {
                 <strong>{formatMoney(completedReturn.total)} ₴</strong>
               </div>
               <div>
-                <span>Повернуто коштів</span>
-                <strong>{paymentSummaryText(completedReturn.cashAmount, completedReturn.cardAmount)}</strong>
+                <span>Повернення / залік</span>
+                <strong>
+                  {returnPaymentSummaryText(
+                    completedReturn.cashAmount,
+                    completedReturn.cardAmount,
+                    completedReturn.debtOffsetAmount ?? 0,
+                  )}
+                </strong>
               </div>
               <div>
                 <span>ФОП</span>
@@ -3291,6 +3945,74 @@ export function PosPage() {
         confirmLabel="Закрити зміну"
         danger
         busy={shiftBusy}
+      />
+
+      {/* Debt Repayment Modal */}
+      <PosDebtRepaymentModal
+        opened={debtModalOpen}
+        initialPartnerId={debtModalPartnerId}
+        activeRegister={effectiveRegister}
+        allRegisters={selectableRegisters}
+        storeId={effectiveStoreId}
+        canPay={canSell}
+        onClose={() => setDebtModalOpen(false)}
+        onRepaid={() => {
+          refreshPosData()
+          if (effectiveRegister) refreshShift()
+        }}
+      />
+
+      {/* Store Shift, X-Report & Cash In/Out Modal */}
+      <PosShiftAndCashModal
+        opened={shiftModalOpen}
+        initialTab={shiftModalTab}
+        orgId={effectiveOrgId}
+        storeId={effectiveStoreId}
+        register={effectiveRegister}
+        canManageShift={canManageShift}
+        onClose={() => setShiftModalOpen(false)}
+        onChanged={() => {
+          refreshPosData()
+          if (effectiveRegister) refreshShift()
+        }}
+      />
+
+      {/* Gift Certificates Modal */}
+      <PosGiftCertificatesModal
+        opened={certModalOpen}
+        orgId={effectiveOrgId}
+        storeId={effectiveStoreId}
+        register={effectiveRegister}
+        selectedClient={selectedClient}
+        canSell={canSell}
+        canCancel={can(PermissionKeys.Accounting.Post)}
+        onClose={() => setCertModalOpen(false)}
+        onSold={() => {
+          refreshPosData()
+          if (effectiveRegister) refreshShift()
+        }}
+        onApplyToCart={(cert) => {
+          setAppliedCert(cert)
+          setCertCodeInput(cert.code)
+          setCertPanelOpen(false)
+          setCertLookupError('')
+          setCertModalOpen(false)
+          notifySuccess(`Сертифікат ${cert.code} додано до оплати чека (${formatMoney(cert.remainingAmount)} ₴).`)
+        }}
+      />
+
+      {/* Quick Reminder Create Modal (from completed sale, recent sale, or Reminders panel) */}
+      <PosReminderEditorModal
+        opened={reminderModalOpen}
+        seed={reminderModalSeed}
+        onClose={() => {
+          setReminderModalOpen(false)
+          setReminderModalSeed(null)
+        }}
+        onSaved={() => {
+          setRemindersRefreshNonce((n) => n + 1)
+          setOpsRefreshNonce((n) => n + 1)
+        }}
       />
 
       <LeaveGuard

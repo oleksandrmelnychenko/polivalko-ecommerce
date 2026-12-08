@@ -12,7 +12,6 @@ import { ConfirmDialog } from '@/shared/ui/ConfirmDialog'
 import { DataTable } from '@/shared/ui/data-table/DataTable'
 import type { DataTableColumn } from '@/shared/ui/data-table/types'
 import { FilterBar } from '@/shared/ui/FilterBar'
-import { MetricLabel, MetricTrack } from '@/shared/ui/MetricCard'
 import { ScreenTabs } from '@/shared/ui/ScreenTabs'
 import { ListPage, ListPageBody } from '@/shared/ui/ListPage'
 import { notifyError, notifySuccess } from '@/shared/ui/notify'
@@ -174,11 +173,21 @@ export function LabelsPage() {
 
       <ScreenTabs
         label="Вибірка міток"
+        variant="pills"
         value={selection.value}
         onChange={(show) => set({ show, id: null })}
-        tabs={selections.map(({ value, title, icon, matches }) => {
+        tabs={selections.map(({ value, title, icon: Icon, matches }) => {
           const count = labels.data ? all.filter(matches).length : null
-          return { value, label: <MetricLabel icon={icon}>{title}</MetricLabel>, count, footer: <MetricTrack value={count ?? 0} max={all.length} /> }
+          return {
+            value,
+            label: (
+              <>
+                <Icon size={15} stroke={1.7} aria-hidden="true" />
+                <span>{title}</span>
+              </>
+            ),
+            count,
+          }
         })}
       />
 

@@ -141,7 +141,7 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         label: 'Звірка цін',
         path: '/catalog/price-benchmarks',
         permissionKey: PermissionKeys.Catalog.RunImport,
-        alsoAllowedBy: [PermissionKeys.Catalog.EditProducts, PermissionKeys.Catalog.ViewProducts],
+        alsoAllowedBy: [PermissionKeys.Catalog.EditProducts],
         icon: IconArrowsDiff,
       },
       { id: 'categories', label: 'Категорії', path: '/catalog/categories', permissionKey: PermissionKeys.Catalog.ManageCategories, icon: IconCategory },

@@ -39,6 +39,14 @@ public sealed record PosShiftStatus(
     string Status,
     Guid? ShiftId,
     DateTimeOffset? OpenedAt,
+    bool IsStub,
+    decimal? CashBalance = null);
+
+public sealed record PosXReportResult(
+    Guid? ReportId,
+    long? Serial,
+    DateTimeOffset CreatedAt,
+    string? Text,
     bool IsStub);
 
 public interface IFiscalPosService
@@ -48,6 +56,10 @@ public interface IFiscalPosService
     Task<PosReceiptResult> IssuePosReceiptAsync(Guid registerId, PosReceiptRequest request, CancellationToken ct);
 
     Task<PosReceiptResult> IssueReturnReceiptAsync(Guid registerId, PosReceiptRequest request, CancellationToken ct);
+
+    Task<PosReceiptResult> IssueServiceReceiptAsync(Guid registerId, Guid receiptId, decimal signedCashAmount, CancellationToken ct);
+
+    Task<PosXReportResult> CreateXReportAsync(Guid registerId, CancellationToken ct);
 
     Task<PosShiftStatus> GetShiftStatusAsync(Guid registerId, CancellationToken ct);
 

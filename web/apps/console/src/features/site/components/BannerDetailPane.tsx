@@ -2,7 +2,7 @@ import { ActionIcon, Button, Tooltip } from '@mantine/core'
 import { IconDeviceDesktop, IconDeviceMobile, IconExternalLink, IconPhoto, IconPencil, IconTrash } from '@tabler/icons-react'
 import type { ReactNode } from 'react'
 import { formatDateTime } from '@polivalko/shared/lib/format'
-import { siteUrl } from '@/shared/lib/siteUrl'
+import { resolveSiteImageUrl, siteUrl } from '@/shared/lib/siteUrl'
 import type { Banner } from '../api/siteApi'
 import { periodLabel } from '../lib/period'
 import { BannerStateChip } from './BannerStateChip'
@@ -65,14 +65,14 @@ export function BannerDetailPane({ banner, index, count, busy, onEdit, onDelete,
         </div>
         <div className="site-banner-stage">
           <figure className="site-banner-desktop">
-            <img src={banner.imageUrl} alt="" />
+            <img src={resolveSiteImageUrl(banner.imageUrl)} alt="" />
             <figcaption>
               <IconDeviceDesktop size={13} stroke={1.8} aria-hidden="true" />
               Комп&apos;ютер
             </figcaption>
           </figure>
           <figure className="site-banner-phone">
-            <img src={banner.mobileImageUrl ?? banner.imageUrl} alt="" />
+            <img src={resolveSiteImageUrl(banner.mobileImageUrl ?? banner.imageUrl)} alt="" />
             <figcaption>
               <IconDeviceMobile size={13} stroke={1.8} aria-hidden="true" />
               {banner.mobileImageUrl ? 'Телефон' : 'Телефон, те саме фото'}

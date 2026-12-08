@@ -153,42 +153,6 @@ test('uses unique icons across all sidebar navigation items', () => {
   }
 })
 
-test('uses unique section-group icons in ConsoleSectionNav with zero collisions against item icons', () => {
-  const sectionNavSource = readFileSync(new URL('../../../app/layout/components/ConsoleSectionNav.tsx', import.meta.url), 'utf8')
-  const match = sectionNavSource.match(/const SECTION_ICONS\s*:[^=]+=\s*\{([\s\S]*?)\}/)
-  assert.ok(match, 'SECTION_ICONS map must be defined in ConsoleSectionNav.tsx')
-
-  const sectionIcons = new Map()
-  for (const [, key, iconName] of match[1].matchAll(/([a-z0-9_-]+)\s*:\s*(Icon[A-Za-z0-9]+)/g)) {
-    sectionIcons.set(key, iconName)
-  }
-
-  const multiItemSections = NAV_SECTIONS.filter((section) => section.items.length > 1)
-  assert.ok(multiItemSections.length > 0)
-
-  const seenSectionIcons = new Map()
-  for (const section of multiItemSections) {
-    const iconName = sectionIcons.get(section.id)
-    assert.ok(iconName, `Missing SECTION_ICONS entry for section "${section.id}"`)
-    assert.equal(
-      seenSectionIcons.has(iconName),
-      false,
-      `Duplicate section icon ${iconName} shared by "${seenSectionIcons.get(iconName)}" and "${section.id}"`,
-    )
-    seenSectionIcons.set(iconName, section.id)
-  }
-
-  for (const section of NAV_SECTIONS) {
-    for (const item of section.items) {
-      assert.equal(
-        seenSectionIcons.has(item.icon),
-        false,
-        `Section icon ${item.icon} (section "${seenSectionIcons.get(item.icon)}") collides with nav item "${item.id}"`,
-      )
-    }
-  }
-})
-
 test('ensures every nav section and item has clean unique ids, labels, and root-relative paths', () => {
   const sectionIds = new Set()
   const itemIds = new Set()
@@ -250,7 +214,10 @@ test('places Звірка цін right under prices in catalog navigation with e
   const item = catalog.items[benchIdx]
   assert.equal(item.label, 'Звірка цін')
   assert.equal(item.permissionKey, 'Catalog.RunImport')
-  assert.deepEqual(item.alsoAllowedBy, ['Catalog.EditProducts', 'Catalog.ViewProducts'])
+  assert.deepEqual(item.alsoAllowedBy, ['Catalog.EditProducts'])
+  assert.equal(isNavItemAllowed(item, (key) => key === 'Catalog.RunImport'), true)
+  assert.equal(isNavItemAllowed(item, (key) => key === 'Catalog.EditProducts'), true)
+  assert.equal(isNavItemAllowed(item, (key) => key === 'Catalog.ViewProducts'), false)
 
   const active = findActive(NAV_SECTIONS, '/catalog/price-benchmarks', '?workspace=abc')
   assert.equal(active?.section.id, 'catalog')

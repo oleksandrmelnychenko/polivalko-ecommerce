@@ -1,0 +1,460 @@
+using System.Net;
+using System.Net.Http.Json;
+using Microsoft.EntityFrameworkCore;
+using PoliValko.Console.Features.Accounting;
+using PoliValko.Console.Features.Pos;
+using PoliValko.Fiscal.Features.Settings;
+using PoliValko.Infrastructure.Security.Permissions;
+using PoliValko.Infrastructure.Settings;
+
+namespace PoliValko.IntegrationTests;
+
+[Collection("Payment settings")]
+public sealed class PosOperationsAndLoyaltyTests(ApiFactory api)
+{
+    private const string AccountingRoot = "/api/v1/console/accounting";
+    private const string RegistersRoot = "/api/v1/console/settings/fiscal/registers";
+    private const string PosRoot = "/api/v1/console/pos";
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Full_pos_lifecycle_clients_debt_reminders_shift_xreport_cash_ops_and_gift_certificates()
+    {
+        using var admin = await Staff.AdminAsync(api);
+        var suffix = Guid.NewGuid().ToString("N")[..8];
+
+        try
+        {
+            // 1. Setup FOP, Warehouse, Cash/Bank accounts, and a Stub Checkbox register.
+            var orgRef = await (await admin.PostAsJsonAsync($"{AccountingRoot}/references/organizations",
+                new ReferenceRequest($"ФОП Каса Плюс {suffix}"), Ct)).ReadAsync<RegisterReference>();
+            var storeRef = await (await admin.PostAsJsonAsync($"{AccountingRoot}/references/stores",
+                new ReferenceRequest($"Магазин Буча {suffix}"), Ct)).ReadAsync<RegisterReference>();
+
+            var orgId = Guid.Parse(orgRef.Id);
+            var storeId = Guid.Parse(storeRef.Id);
+            var openDay = new DateOnly(2025, 1, 1);
+
+            var cashAcc = await (await admin.PostAsJsonAsync($"{AccountingRoot}/accounts",
+                new CreateMoneyAccountRequest(orgId, $"Каса готівка {suffix}", "cash", null, 1000m, openDay), Ct)).ReadAsync<MoneyAccountRow>();
+            var bankAcc = await (await admin.PostAsJsonAsync($"{AccountingRoot}/accounts",
+                new CreateMoneyAccountRequest(orgId, $"IBAN {suffix}", "bank", "UA213223130000026007233566001", 0m, openDay), Ct)).ReadAsync<MoneyAccountRow>();
+            var safeAcc = await (await admin.PostAsJsonAsync($"{AccountingRoot}/accounts",
+                new CreateMoneyAccountRequest(orgId, $"Сейф {suffix}", "cash", null, 0m, openDay), Ct)).ReadAsync<MoneyAccountRow>();
+
+            var initialRegs = await admin.ReadAsync<FiscalRegistersDto>(RegistersRoot);
+            var regId = Guid.NewGuid();
+            await (await admin.PutAsJsonAsync($"{RegistersRoot}/{regId}", new SaveFiscalRegisterRequest(
+                initialRegs.Revision, orgId, $"ПРРО Тест {suffix}", IsEcommerce: false, ActiveInPos: true, Enabled: true,
+                LicenseKey: null, CashierLogin: null, CashierPassword: null, ClearKeys: false), Ct)).ReadAsync<FiscalRegistersDto>();
+
+            var product = await api.AddProductAsync("ruchnyi-instrument", $"Добриво Газон {suffix}", 500m, stock: 20);
+            (await admin.PostAsJsonAsync($"{AccountingRoot}/warehouse/openings",
+                new StockOpening(Guid.NewGuid(), orgId, storeId, product.Id, 20m, openDay, $"Оп {suffix}"), Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+            // 2. Open POS Store Shift with 500 UAH opening float.
+            var shiftId = Guid.NewGuid();
+            var openedShiftState = await (await admin.PostAsJsonAsync($"{PosRoot}/store-shift/open",
+                new OpenPosStoreShiftRequest(shiftId, orgId, storeId, regId, OpeningCash: 500m, OpeningNote: "Розмінна каса", OpenCheckboxShift: true, ServiceDepositInCheckbox: false), Ct))
+                .ReadAsync<PosStoreShiftStateDto>();
+
+            openedShiftState.CurrentShift.ShouldNotBeNull();
+            openedShiftState.CurrentShift!.Id.ShouldBe(shiftId);
+            openedShiftState.CurrentShift.Status.ShouldBe("open");
+            openedShiftState.CurrentShift.OpeningCash.ShouldBe(500m);
+            openedShiftState.LiveReport.ExpectedCashInDrawer.ShouldBe(500m);
+
+            // Duplicate open shift on same register/store returns 409 Conflict.
+            var dupShiftResp = await admin.PostAsJsonAsync($"{PosRoot}/store-shift/open",
+                new OpenPosStoreShiftRequest(Guid.NewGuid(), orgId, storeId, regId, OpeningCash: 200m), Ct);
+            dupShiftResp.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+
+            // 3. Create Client with phone and fixed 10% discount, verify phone lookup & profile update.
+            var phoneDigits = $"38067{Random.Shared.Next(1000000, 9999999)}";
+            var clientId = Guid.NewGuid();
+            var createdClient = await (await admin.PostAsJsonAsync($"{PosRoot}/clients",
+                new CreatePosClientRequest(clientId, $"Іваненко Сад {suffix}", $"+{phoneDigits}", DiscountPercent: 10m, Kind: "individual", Note: "Постійний"), Ct))
+                .ReadAsync<PosClientDto>();
+
+            createdClient.Id.ShouldBe(clientId);
+            createdClient.Phone.ShouldBe($"+{phoneDigits}");
+            createdClient.DiscountPercent.ShouldBe(10m);
+
+            var lookupByLastDigits = await admin.ReadAsync<List<PosClientDto>>($"{PosRoot}/clients/lookup?q={phoneDigits[^7..]}");
+            lookupByLastDigits.ShouldContain(c => c.Id == clientId && c.DiscountPercent == 10m);
+
+            var updatedClient = await (await admin.PutAsJsonAsync($"{PosRoot}/clients/{clientId}",
+                new UpdatePosClientRequest($"+{phoneDigits}", DiscountPercent: 7m, Note: "Оновлено"), Ct))
+                .ReadAsync<PosClientDto>();
+            updatedClient.DiscountPercent.ShouldBe(7m);
+
+            // 4. Credit/debt sale rejected when no partner selected (walk-in).
+            var walkInDebtResp = await admin.PostAsJsonAsync($"{PosRoot}/sales",
+                new CreatePosSaleRequest(
+                    Guid.NewGuid(), regId, storeId,
+                    [new PosSaleLineRequest(product.Id, 1m, 500m)],
+                    CashAmount: 0m, CardAmount: 0m, IssueFiscalReceipt: false,
+                    PartnerId: null, DebtAmount: 500m), Ct);
+            walkInDebtResp.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+
+            // 5. Credit/debt sale for registered client: 2 x 500 = 1000, 10% discount => 900 total; 200 cash prepay + 700 debt, NO fiscal receipt.
+            var debtSaleId = Guid.NewGuid();
+            var debtSale = await (await admin.PostAsJsonAsync($"{PosRoot}/sales",
+                new CreatePosSaleRequest(
+                    debtSaleId, regId, storeId,
+                    [new PosSaleLineRequest(product.Id, 2m, 500m)],
+                    CashAmount: 200m, CardAmount: 0m,
+                    IssueFiscalReceipt: false,
+                    PartnerId: clientId,
+                    DiscountPercent: 10m,
+                    DebtAmount: 700m,
+                    ShiftId: shiftId), Ct))
+                .ReadAsync<PosSaleResultDto>();
+
+            debtSale.Total.ShouldBe(900m);
+            debtSale.CashAmount.ShouldBe(200m);
+            debtSale.DebtAmount.ShouldBe(700m);
+            debtSale.PartnerId.ShouldBe(clientId);
+            debtSale.FiscalReceipt.ShouldBeNull();
+
+            // Verify debtor appears in /pos/debts and /pos/debts/{clientId}.
+            var debtors = await admin.ReadAsync<List<PosDebtorDto>>($"{PosRoot}/debts?q={Uri.EscapeDataString(suffix)}");
+            var debtor = debtors.ShouldHaveSingleItem();
+            debtor.PartnerId.ShouldBe(clientId);
+            debtor.TotalDebt.ShouldBe(700m);
+
+            var debtDetail = await admin.ReadAsync<PosPartnerDebtDetailDto>($"{PosRoot}/debts/{clientId}");
+            debtDetail.OpenItems.ShouldHaveSingleItem().Due.ShouldBe(700m);
+
+            // 6. Repay 700 UAH debt (300 cash + 400 card) WITH Checkbox fiscal receipt (stub).
+            var repayId = Guid.NewGuid();
+            var repayment = await (await admin.PostAsJsonAsync($"{PosRoot}/debts/{clientId}/repay",
+                new RepayPosDebtRequest(
+                    repayId, orgId, storeId, regId,
+                    CashAmount: 300m, CardAmount: 400m,
+                    IssueFiscalReceipt: true,
+                    Note: "Повне погашення боргу"), Ct))
+                .ReadAsync<PosDebtRepaymentDto>();
+
+            repayment.TotalAmount.ShouldBe(700m);
+            repayment.CashAmount.ShouldBe(300m);
+            repayment.CardAmount.ShouldBe(400m);
+            repayment.FiscalError.ShouldBeNull();
+            repayment.FiscalReceipt.ShouldNotBeNull();
+            repayment.FiscalReceipt!.FiscalCode.ShouldStartWith("TEST-");
+            repayment.Allocations.ShouldHaveSingleItem().Amount.ShouldBe(700m);
+
+            var afterRepayDetail = await admin.ReadAsync<PosPartnerDebtDetailDto>($"{PosRoot}/debts/{clientId}");
+            afterRepayDetail.OpenItems.ShouldBeEmpty();
+            afterRepayDetail.RecentRepayments.ShouldContain(r => r.Id == repayId);
+
+            // 7. Gift Certificate: Sell 1000 UAH certificate (600 cash + 400 card), lookup, then redeem 500 UAH in POS sale.
+            var certId = Guid.NewGuid();
+            var certCode = $"PV-TEST-{suffix.ToUpperInvariant()}";
+            var soldCert = await (await admin.PostAsJsonAsync($"{PosRoot}/certificates",
+                new CreatePosGiftCertificateRequest(
+                    certId, certCode, NominalAmount: 1000m, orgId, storeId, regId,
+                    CashAmount: 600m, CardAmount: 400m, IssueFiscalReceipt: true,
+                    BuyerPartnerId: clientId, BuyerName: createdClient.Title, BuyerPhone: createdClient.Phone,
+                    RecipientName: "Отримувач Тест", ExpiresOn: DateOnly.FromDateTime(DateTime.UtcNow.AddMonths(6))), Ct))
+                .ReadAsync<PosGiftCertificateDto>();
+
+            soldCert.Code.ShouldBe(certCode);
+            soldCert.RemainingAmount.ShouldBe(1000m);
+            soldCert.Status.ShouldBe("active");
+            soldCert.FiscalReceipt.ShouldNotBeNull();
+
+            var certLookup = await admin.ReadAsync<PosGiftCertificateLookupDto>($"{PosRoot}/certificates/lookup?code={Uri.EscapeDataString(certCode)}");
+            certLookup.Usable.ShouldBeTrue();
+            certLookup.Certificate.RemainingAmount.ShouldBe(1000m);
+
+            // Redeem 500 UAH of the 1000 UAH certificate on a 1000 UAH sale (500 cert + 500 card).
+            var certSaleId = Guid.NewGuid();
+            var certSale = await (await admin.PostAsJsonAsync($"{PosRoot}/sales",
+                new CreatePosSaleRequest(
+                    certSaleId, regId, storeId,
+                    [new PosSaleLineRequest(product.Id, 2m, 500m)],
+                    CashAmount: 0m, CardAmount: 500m,
+                    IssueFiscalReceipt: true,
+                    PartnerId: clientId,
+                    GiftCertificateCode: certCode,
+                    GiftCertificateAmount: 500m,
+                    ShiftId: shiftId), Ct))
+                .ReadAsync<PosSaleResultDto>();
+
+            certSale.GiftCertificateCode.ShouldBe(certCode);
+            certSale.GiftCertificateAmount.ShouldBe(500m);
+            certSale.CardAmount.ShouldBe(500m);
+            certSale.FiscalReceipt.ShouldNotBeNull();
+
+            // Verify certificate remaining balance dropped to 500 and invoice_operations has 0 due (no phantom debt).
+            var certAfter = await admin.ReadAsync<PosGiftCertificateLookupDto>($"{PosRoot}/certificates/lookup?code={Uri.EscapeDataString(certCode)}");
+            certAfter.Certificate.RemainingAmount.ShouldBe(500m);
+            certAfter.Certificate.Status.ShouldBe("active");
+
+            var clientDebtAfterCert = await admin.ReadAsync<PosPartnerDebtDetailDto>($"{PosRoot}/debts/{clientId}");
+            clientDebtAfterCert.OpenItems.ShouldBeEmpty();
+
+            // 8. Cash Operations: Cash In (+150 UAH) and Cash Out (-250 UAH encashment to safe).
+            var cashInOp = await (await admin.PostAsJsonAsync($"{PosRoot}/cash-operations",
+                new CreatePosCashOperationRequest(
+                    Guid.NewGuid(), orgId, storeId, regId, "cash_in", 150m, "Розмінна монета",
+                    CashAccountId: cashAcc.Id, CounterpartyAccountId: null, IssueFiscalReceipt: true), Ct))
+                .ReadAsync<PosCashOperationDto>();
+            cashInOp.Kind.ShouldBe("cash_in");
+            cashInOp.FiscalCode.ShouldStartWith("TEST-IN-");
+
+            var cashOutOp = await (await admin.PostAsJsonAsync($"{PosRoot}/cash-operations",
+                new CreatePosCashOperationRequest(
+                    Guid.NewGuid(), orgId, storeId, regId, "cash_out", 250m, "Інкасація в сейф",
+                    CashAccountId: cashAcc.Id, CounterpartyAccountId: safeAcc.Id, IssueFiscalReceipt: true), Ct))
+                .ReadAsync<PosCashOperationDto>();
+            cashOutOp.Kind.ShouldBe("cash_out");
+            cashOutOp.CounterpartyAccountId.ShouldBe(safeAcc.Id);
+            cashOutOp.FiscalCode.ShouldStartWith("TEST-OUT-");
+
+            // 9. Client Treatment Reminders: create due today, list, complete + auto-create next, snooze next.
+            var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv")).DateTime);
+            var remId = Guid.NewGuid();
+            var createdRem = await (await admin.PostAsJsonAsync($"{PosRoot}/reminders",
+                new CreatePosReminderRequest(
+                    remId, clientId, createdClient.Title, createdClient.Phone,
+                    "Повторне внесення добрив для газону",
+                    RemindOn: today, IntervalDays: 14,
+                    Note: "25 г/м² після покосу",
+                    SaleDocumentId: debtSaleId, SaleNumber: debtSale.Number), Ct))
+                .ReadAsync<PosClientReminderDto>();
+
+            createdRem.Status.ShouldBe("pending");
+            createdRem.DaysUntil.ShouldBe(0);
+
+            var dueReminders = await admin.ReadAsync<PosRemindersSummaryDto>($"{PosRoot}/reminders?scope=due&q={Uri.EscapeDataString(suffix)}");
+            dueReminders.TodayCount.ShouldBeGreaterThanOrEqualTo(1);
+            dueReminders.Items.ShouldContain(r => r.Id == remId);
+
+            var completedRem = await (await admin.PostAsJsonAsync($"{PosRoot}/reminders/{remId}/complete",
+                new CompletePosReminderRequest(CreateNext: true, NextIntervalDays: 14), Ct))
+                .ReadAsync<CompletePosReminderResultDto>();
+
+            completedRem.Completed.Status.ShouldBe("done");
+            completedRem.NextReminder.ShouldNotBeNull();
+            completedRem.NextReminder!.RemindOn.ShouldBe(today.AddDays(14));
+
+            var snoozed = await (await admin.PostAsJsonAsync($"{PosRoot}/reminders/{completedRem.NextReminder.Id}/snooze",
+                new SnoozePosReminderRequest(AddDays: 3), Ct))
+                .ReadAsync<PosClientReminderDto>();
+            snoozed.RemindOn.ShouldBe(today.AddDays(17));
+
+            // 10. X-Report & Full Sales History Search.
+            var xReport = await admin.ReadAsync<PosXReportDto>($"{PosRoot}/x-report?orgId={orgId}&storeId={storeId}&registerId={regId}&includeCheckbox=true");
+            // Expected cash in drawer:
+            // Opening (500) + SalesCash (200) + DebtRepayCash (300) + CertSaleCash (600) + CashIn (150) - CashOut (250) = 1500
+            xReport.OpeningCash.ShouldBe(500m);
+            xReport.SalesCount.ShouldBe(2);
+            xReport.SalesCash.ShouldBe(200m);
+            xReport.SalesCard.ShouldBe(500m);
+            xReport.SalesDebt.ShouldBe(700m);
+            xReport.SalesCertificate.ShouldBe(500m);
+            xReport.DebtRepaymentsCash.ShouldBe(300m);
+            xReport.DebtRepaymentsCard.ShouldBe(400m);
+            xReport.CertificateSalesCash.ShouldBe(600m);
+            xReport.CertificateSalesCard.ShouldBe(400m);
+            xReport.CashInTotal.ShouldBe(150m);
+            xReport.CashOutTotal.ShouldBe(250m);
+            xReport.ExpectedCashInDrawer.ShouldBe(1500m);
+            xReport.NetCardReceipts.ShouldBe(1300m); // 500 + 400 + 400
+            xReport.CheckboxReportText.ShouldNotBeNullOrWhiteSpace();
+
+            var debtSalesSearch = await admin.ReadAsync<PosSalesSearchPageDto>($"{PosRoot}/sales?filter=debt&q={Uri.EscapeDataString(phoneDigits[^7..])}");
+            debtSalesSearch.Items.ShouldContain(s => s.DocumentId == debtSaleId && s.DebtAmount == 700m);
+
+            var certSalesSearch = await admin.ReadAsync<PosSalesSearchPageDto>($"{PosRoot}/sales?filter=certificate&q={Uri.EscapeDataString(suffix)}");
+            certSalesSearch.Items.ShouldContain(s => s.DocumentId == certSaleId && s.GiftCertificateAmount == 500m);
+
+            // 11. Close Store Shift with actual cash 1495 UAH (-5 UAH shortage) and verify closing snapshot.
+            var closedShift = await (await admin.PostAsJsonAsync($"{PosRoot}/store-shift/close",
+                new ClosePosStoreShiftRequest(shiftId, ClosingCash: 1495m, ClosingNote: "Нестача 5 грн", CloseCheckboxShift: true), Ct))
+                .ReadAsync<PosStoreShiftDto>();
+
+            closedShift.Status.ShouldBe("closed");
+            closedShift.ExpectedClosingCash.ShouldBe(1500m);
+            closedShift.ClosingCash.ShouldBe(1495m);
+            closedShift.CashDifference.ShouldBe(-5m);
+            closedShift.ClosingReport.ShouldNotBeNull();
+
+            // Verify next suggested opening cash equals previous closing cash (1495).
+            var afterCloseState = await admin.ReadAsync<PosStoreShiftStateDto>($"{PosRoot}/store-shift?orgId={orgId}&storeId={storeId}&registerId={regId}");
+            afterCloseState.CurrentShift.ShouldBeNull();
+            afterCloseState.SuggestedOpeningCash.ShouldBe(1495m);
+            afterCloseState.RecentClosedShifts.ShouldContain(s => s.Id == shiftId);
+
+            // 12. Verify fiscalized POS debt repayment (PAY-*) cannot be deleted from Accounting UI.
+            var debtPayId = await api.WithDbAsync(db => db.Database.SqlQuery<Guid>(
+                $"SELECT id AS \"Value\" FROM accounting.invoice_payments WHERE document_id = {debtSaleId} AND reference LIKE 'PAY-%' LIMIT 1").SingleAsync(Ct));
+            var delDebtPayResp = await admin.DeleteAsync($"{AccountingRoot}/payments/{debtPayId}", Ct);
+            delDebtPayResp.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        }
+        finally
+        {
+            await api.WithDbAsync(db => db.Set<PlatformSetting>()
+                .Where(s => s.Key == "fiscal.checkbox.v1" || s.Key == "fiscal.registers.v1" || s.Key == "catalog.default_warehouse.v1")
+                .ExecuteDeleteAsync(Ct));
+        }
+    }
+
+    [Fact]
+    public async Task Debt_sale_return_offsets_open_debt_blocks_cash_overrefund_and_cert_cancel_reconciles_cashbox()
+    {
+        using var admin = await Staff.AdminAsync(api);
+        var suffix = Guid.NewGuid().ToString("N")[..8];
+
+        try
+        {
+            var orgRef = await (await admin.PostAsJsonAsync($"{AccountingRoot}/references/organizations",
+                new ReferenceRequest($"ФОП Повернення Борг {suffix}"), Ct)).ReadAsync<RegisterReference>();
+            var storeRef = await (await admin.PostAsJsonAsync($"{AccountingRoot}/references/stores",
+                new ReferenceRequest($"Склад Борг {suffix}"), Ct)).ReadAsync<RegisterReference>();
+            var orgId = Guid.Parse(orgRef.Id);
+            var storeId = Guid.Parse(storeRef.Id);
+            var openDay = new DateOnly(2025, 1, 1);
+
+            var cashAcc = await (await admin.PostAsJsonAsync($"{AccountingRoot}/accounts",
+                new CreateMoneyAccountRequest(orgId, $"Каса {suffix}", "cash", null, 1000m, openDay), Ct)).ReadAsync<MoneyAccountRow>();
+            var initialRegs = await admin.ReadAsync<FiscalRegistersDto>(RegistersRoot);
+            var regId = Guid.NewGuid();
+            await (await admin.PutAsJsonAsync($"{RegistersRoot}/{regId}", new SaveFiscalRegisterRequest(
+                initialRegs.Revision, orgId, $"ПРРО {suffix}", false, true, true, null, null, null, false), Ct)).ReadAsync<FiscalRegistersDto>();
+
+            var product = await api.AddProductAsync("ruchnyi-instrument", $"Насіння {suffix}", 500m, stock: 10);
+            (await admin.PostAsJsonAsync($"{AccountingRoot}/warehouse/openings",
+                new StockOpening(Guid.NewGuid(), orgId, storeId, product.Id, 10m, openDay, $"Оп {suffix}"), Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+            var client = await (await admin.PostAsJsonAsync($"{PosRoot}/clients",
+                new CreatePosClientRequest(Guid.NewGuid(), $"Клієнт Борг {suffix}", $"+38050{Random.Shared.Next(1000000, 9999999)}", 0m), Ct))
+                .ReadAsync<PosClientDto>();
+
+            // Sell 2 x 500 = 1000: 200 cash prepay + 800 debt.
+            var saleId = Guid.NewGuid();
+            await (await admin.PostAsJsonAsync($"{PosRoot}/sales",
+                new CreatePosSaleRequest(
+                    saleId, regId, storeId,
+                    [new PosSaleLineRequest(product.Id, 2m, 500m)],
+                    CashAmount: 200m, CardAmount: 0m,
+                    IssueFiscalReceipt: false,
+                    PartnerId: client.Id,
+                    DebtAmount: 800m), Ct)).ReadAsync<PosSaleResultDto>();
+
+            // Attempting to refund 500 UAH cash when only 200 UAH was paid MUST be rejected (409 Conflict).
+            var overCashReturnResp = await admin.PostAsJsonAsync($"{PosRoot}/sales/{saleId}/return",
+                new CreatePosReturnRequest(
+                    Guid.NewGuid(), [new PosReturnLineRequest(product.Id, 1m)],
+                    CashAmount: 500m, CardAmount: 0m, IssueFiscalReceipt: false, DebtOffsetAmount: 0m), Ct);
+            overCashReturnResp.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+
+            // Return 1 item (500 UAH) offsetting debt (500 debt offset, 0 cash).
+            var ret1 = await (await admin.PostAsJsonAsync($"{PosRoot}/sales/{saleId}/return",
+                new CreatePosReturnRequest(
+                    Guid.NewGuid(), [new PosReturnLineRequest(product.Id, 1m)],
+                    CashAmount: 0m, CardAmount: 0m, IssueFiscalReceipt: false, Reason: "Списання з боргу", DebtOffsetAmount: 500m), Ct))
+                .ReadAsync<PosReturnResultDto>();
+            ret1.DebtOffsetAmount.ShouldBe(500m);
+
+            var debtAfterRet1 = await admin.ReadAsync<PosPartnerDebtDetailDto>($"{PosRoot}/debts/{client.Id}");
+            debtAfterRet1.OpenItems.ShouldHaveSingleItem().Due.ShouldBe(300m);
+
+            var accountsAfterRet1 = await admin.ReadAsync<List<MoneyAccountRow>>($"{AccountingRoot}/accounts?org={orgId}");
+            accountsAfterRet1.Single(a => a.Id == cashAcc.Id).Balance.ShouldBe("1200.00"); // 1000 opening + 200 prepay
+
+            // Return 2nd item (500 UAH): 300 remaining debt offset + 200 cash prepay refund.
+            var ret2 = await (await admin.PostAsJsonAsync($"{PosRoot}/sales/{saleId}/return",
+                new CreatePosReturnRequest(
+                    Guid.NewGuid(), [new PosReturnLineRequest(product.Id, 1m)],
+                    CashAmount: 200m, CardAmount: 0m, IssueFiscalReceipt: false, Reason: "Повне повернення", DebtOffsetAmount: 300m), Ct))
+                .ReadAsync<PosReturnResultDto>();
+            ret2.DebtOffsetAmount.ShouldBe(300m);
+            ret2.CashAmount.ShouldBe(200m);
+
+            var debtAfterRet2 = await admin.ReadAsync<PosPartnerDebtDetailDto>($"{PosRoot}/debts/{client.Id}");
+            debtAfterRet2.OpenItems.ShouldBeEmpty();
+
+            var accountsAfterRet2 = await admin.ReadAsync<List<MoneyAccountRow>>($"{AccountingRoot}/accounts?org={orgId}");
+            accountsAfterRet2.Single(a => a.Id == cashAcc.Id).Balance.ShouldBe("1000.00"); // back to exact opening 1000
+
+            // Gift certificate cancel reconciles cashbox balance back to exact 1000.00.
+            var certId = Guid.NewGuid();
+            await (await admin.PostAsJsonAsync($"{PosRoot}/certificates",
+                new CreatePosGiftCertificateRequest(
+                    certId, $"PV-CXL-{suffix.ToUpperInvariant()}", 500m, orgId, storeId, regId,
+                    CashAmount: 500m, CardAmount: 0m, IssueFiscalReceipt: false), Ct)).ReadAsync<PosGiftCertificateDto>();
+
+            var accountsAfterCertSell = await admin.ReadAsync<List<MoneyAccountRow>>($"{AccountingRoot}/accounts?org={orgId}");
+            accountsAfterCertSell.Single(a => a.Id == cashAcc.Id).Balance.ShouldBe("1500.00");
+
+            var cancelledCert = await (await admin.PostAsync($"{PosRoot}/certificates/{certId}/cancel", null, Ct))
+                .ReadAsync<PosGiftCertificateDto>();
+            cancelledCert.Status.ShouldBe("cancelled");
+            cancelledCert.RemainingAmount.ShouldBe(0m);
+
+            var accountsAfterCertCancel = await admin.ReadAsync<List<MoneyAccountRow>>($"{AccountingRoot}/accounts?org={orgId}");
+            accountsAfterCertCancel.Single(a => a.Id == cashAcc.Id).Balance.ShouldBe("1000.00");
+        }
+        finally
+        {
+            await api.WithDbAsync(db => db.Set<PlatformSetting>()
+                .Where(s => s.Key == "fiscal.checkbox.v1" || s.Key == "fiscal.registers.v1" || s.Key == "catalog.default_warehouse.v1")
+                .ExecuteDeleteAsync(Ct));
+        }
+    }
+
+    [Fact]
+    public async Task Pos_new_endpoints_enforce_permissions_and_partner_merge_preserves_pos_records()
+    {
+        using var admin = await Staff.AdminAsync(api);
+        var suffix = Guid.NewGuid().ToString("N")[..8];
+
+        // 1. AccountingView-only user cannot mutate clients, reminders, store shifts, cash ops, debts, or certificates.
+        using var viewOnly = await TestRoles.LoginWithPermissionsAsync(api, admin, PermissionKeys.AccountingView);
+        (await viewOnly.GetAsync($"{PosRoot}/clients/lookup?q=test", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await viewOnly.GetAsync($"{PosRoot}/debts", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await viewOnly.GetAsync($"{PosRoot}/reminders", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await viewOnly.GetAsync($"{PosRoot}/certificates", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        (await viewOnly.PostAsJsonAsync($"{PosRoot}/clients",
+            new CreatePosClientRequest(Guid.NewGuid(), "Blocked", null, 0m), Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await viewOnly.PostAsJsonAsync($"{PosRoot}/reminders",
+            new CreatePosReminderRequest(Guid.NewGuid(), null, "Blocked", null, "Test"), Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await viewOnly.PostAsJsonAsync($"{PosRoot}/store-shift/open",
+            new OpenPosStoreShiftRequest(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), null, 0m), Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await viewOnly.PostAsJsonAsync($"{PosRoot}/cash-operations",
+            new CreatePosCashOperationRequest(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), null, "cash_in", 10m, "Test"), Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await viewOnly.PostAsJsonAsync($"{PosRoot}/debts/{Guid.NewGuid()}/repay",
+            new RepayPosDebtRequest(Guid.NewGuid(), Guid.NewGuid(), null, null, 10m, 0m), Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await viewOnly.PostAsJsonAsync($"{PosRoot}/certificates",
+            new CreatePosGiftCertificateRequest(Guid.NewGuid(), null, 100m, Guid.NewGuid(), Guid.NewGuid(), null, 100m, 0m), Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+
+        // 2. Partner merge moves POS reminders and unmerge restores them cleanly.
+        var mainClient = await (await admin.PostAsJsonAsync($"{PosRoot}/clients",
+            new CreatePosClientRequest(Guid.NewGuid(), $"Основний Клієнт {suffix}", null, 5m), Ct)).ReadAsync<PosClientDto>();
+        var dupClient = await (await admin.PostAsJsonAsync($"{PosRoot}/clients",
+            new CreatePosClientRequest(Guid.NewGuid(), $"Дубль Клієнт {suffix}", null, 0m), Ct)).ReadAsync<PosClientDto>();
+
+        var remId = Guid.NewGuid();
+        await (await admin.PostAsJsonAsync($"{PosRoot}/reminders",
+            new CreatePosReminderRequest(remId, dupClient.Id, dupClient.Title, null, $"Обробка {suffix}"), Ct))
+            .ReadAsync<PosClientReminderDto>();
+
+        (await admin.PostAsJsonAsync($"{AccountingRoot}/partners/{mainClient.Id}/merge",
+            new PartnerMerge([dupClient.Id]), Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        var movedOwner = await api.WithDbAsync(db => db.Database.SqlQuery<Guid?>(
+            $"SELECT partner_id AS \"Value\" FROM accounting.pos_client_reminders WHERE id = {remId}").SingleAsync(Ct));
+        movedOwner.ShouldBe(mainClient.Id);
+
+        (await admin.PostAsync($"{AccountingRoot}/partners/{dupClient.Id}/unmerge", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        var restoredOwner = await api.WithDbAsync(db => db.Database.SqlQuery<Guid?>(
+            $"SELECT partner_id AS \"Value\" FROM accounting.pos_client_reminders WHERE id = {remId}").SingleAsync(Ct));
+        restoredOwner.ShouldBe(dupClient.Id);
+    }
+}

@@ -2,7 +2,7 @@
 
 import { useId, useState, type ReactNode } from "react";
 import { AdjustmentsIcon } from "@polivalko/shared/ui/icons";
-import { countActiveFilters } from "./listing-active-filters";
+import { countActiveFilters } from "../lib/listing-params";
 import { useListingNavigation } from "./listing-navigation";
 
 export function FiltersPanel({

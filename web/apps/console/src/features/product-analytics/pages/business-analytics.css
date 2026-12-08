@@ -31,8 +31,8 @@
   gap: 5px;
   font-size: 0.85rem;
 }
-.ba-controls input,
-.ba-controls select {
+.ba-controls input:not(.mantine-Input-input),
+.ba-controls select:not(.mantine-Input-input) {
   max-width: 240px;
   min-height: 34px;
   padding: 3px 8px;
@@ -185,7 +185,7 @@
 .ba-page .pa-filters.ba-controls .ba-select-field .mantine-Select-label,
 .ba-page .pa-filters.ba-controls .ba-search-field .mantine-TextInput-label { font-size: 0.85rem; font-weight: 550; margin-bottom: 5px; }
 .ba-page .pa-filters.ba-controls .ba-search-field { flex: 1 1 200px; min-width: 170px; }
-.ba-page .pa-filters.ba-controls :is(input,select) { width: 100%; min-width: 0; max-width: none; border-radius: 999px; padding-inline: 12px; min-height: 36px; font-weight: 400; }
+.ba-page .pa-filters.ba-controls :is(input, select):not(.mantine-Input-input) { width: 100%; min-width: 0; max-width: none; border-radius: 999px; padding-inline: 12px; min-height: 36px; font-weight: 400; }
 .ba-page .pa-filters.ba-controls .mantine-Input-input { border-radius: 999px; min-height: 36px; }
 .ba-page .pa-filters.ba-controls input[type='date'] { font-family: var(--font-mono); }
 .ba-sort-btn {

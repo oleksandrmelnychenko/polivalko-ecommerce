@@ -1,0 +1,690 @@
+import {
+  ActionIcon,
+  Alert,
+  Button,
+  CloseButton,
+  Group,
+  Modal,
+  NumberInput,
+  SegmentedControl,
+  Select,
+  Stack,
+  Switch,
+  Text,
+  TextInput,
+  Tooltip,
+} from '@mantine/core'
+import {
+  IconCheck,
+  IconExternalLink,
+  IconPrinter,
+  IconRefresh,
+  IconSearch,
+  IconWallet,
+} from '@tabler/icons-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { withCsrf } from '@/shared/api/csrf'
+import { problemMessage } from '@/shared/api/problem'
+import { DocumentLink } from '@/shared/ui/DocumentLink'
+import { TableChip } from '@/shared/ui/TableChip'
+import { notifyError, notifySuccess } from '@/shared/ui/notify'
+import {
+  getPosPartnerDebtDetail,
+  listPosDebtors,
+  repayPosDebt,
+  retryPosRepaymentFiscalize,
+  type PosDebtRepayment,
+  type PosDebtor,
+  type PosPartnerDebtDetail,
+  type PosRegisterContext,
+} from './posApi'
+import { formatPosDateTime, formatPosMoney, printDebtRepaymentReceipt } from './posPrint'
+import { toPosMoney } from './posNumberInput'
+
+type PayMode = 'cash' | 'card' | 'mixed'
+
+type PosDebtRepaymentModalProps = {
+  opened: boolean
+  initialPartnerId: string | null
+  activeRegister: PosRegisterContext | null
+  allRegisters: PosRegisterContext[]
+  storeId: string | null
+  canPay: boolean
+  onClose: () => void
+  onRepaid: () => void
+}
+
+function roundMoney(v: number): number {
+  return Math.round((v + Number.EPSILON) * 100) / 100
+}
+
+export function PosDebtRepaymentModal({
+  opened,
+  initialPartnerId,
+  activeRegister,
+  allRegisters,
+  storeId,
+  canPay,
+  onClose,
+  onRepaid,
+}: PosDebtRepaymentModalProps) {
+  const [search, setSearch] = useState('')
+  const [debtors, setDebtors] = useState<PosDebtor[]>([])
+  const [loadingDebtors, setLoadingDebtors] = useState(false)
+  const [selectedPartnerId, setSelectedPartnerId] = useState<string | null>(null)
+  const [detail, setDetail] = useState<PosPartnerDebtDetail | null>(null)
+  const [loadingDetail, setLoadingDetail] = useState(false)
+
+  // Repayment form state
+  const [repayId, setRepayId] = useState<string>(() => crypto.randomUUID())
+  const [selectedOrgId, setSelectedOrgId] = useState<string | null>(null)
+  const [selectedItemKey, setSelectedItemKey] = useState<string>('auto')
+  const [amount, setAmount] = useState<number | string>(0)
+  const [payMode, setPayMode] = useState<PayMode>('cash')
+  const [mixedCash, setMixedCash] = useState<number>(0)
+  const [mixedDraft, setMixedDraft] = useState<{ field: 'cash' | 'card'; value: number | string } | null>(null)
+  const [issueFiscal, setIssueFiscal] = useState(true)
+  const [note, setNote] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [submitError, setSubmitError] = useState('')
+  const [lastRepayment, setLastRepayment] = useState<PosDebtRepayment | null>(null)
+  const [retryingId, setRetryingId] = useState<string | null>(null)
+
+  const loadDebtors = useCallback(async (q: string) => {
+    setLoadingDebtors(true)
+    try {
+      const res = await listPosDebtors(q)
+      if (res.data) {
+        setDebtors(res.data)
+      }
+    } finally {
+      setLoadingDebtors(false)
+    }
+  }, [])
+
+  const loadDetail = useCallback(async (partnerId: string) => {
+    setLoadingDetail(true)
+    setSubmitError('')
+    try {
+      const res = await getPosPartnerDebtDetail(partnerId)
+      if (res.data) {
+        setDetail(res.data)
+        const firstOrg =
+          res.data.openItems.find((i) => i.orgId === activeRegister?.orgId)?.orgId ??
+          res.data.openItems[0]?.orgId ??
+          null
+        setSelectedOrgId(firstOrg)
+        setSelectedItemKey('auto')
+        const orgDue = firstOrg
+          ? roundMoney(res.data.openItems.filter((i) => i.orgId === firstOrg).reduce((s, i) => s + i.due, 0))
+          : 0
+        setAmount(orgDue)
+        setMixedCash(roundMoney(orgDue / 2))
+        setRepayId(crypto.randomUUID())
+        setNote('')
+      }
+    } finally {
+      setLoadingDetail(false)
+    }
+  }, [activeRegister?.orgId])
+
+  const [prevOpenKey, setPrevOpenKey] = useState<string>('')
+  const openKey = opened ? `open:${initialPartnerId ?? ''}` : 'closed'
+  if (openKey !== prevOpenKey) {
+    setPrevOpenKey(openKey)
+    if (opened) {
+      setLastRepayment(null)
+      setSubmitError('')
+      if (initialPartnerId) {
+        setSelectedPartnerId(initialPartnerId)
+      }
+    }
+  }
+
+  useEffect(() => {
+    if (!opened) return
+    const timer = window.setTimeout(() => {
+      void loadDebtors(search)
+    }, search.trim() ? 150 : 0)
+    return () => window.clearTimeout(timer)
+  }, [opened, search, loadDebtors])
+
+  useEffect(() => {
+    if (!opened || !initialPartnerId) return
+    const timer = window.setTimeout(() => {
+      void loadDetail(initialPartnerId)
+    }, 0)
+    return () => window.clearTimeout(timer)
+  }, [opened, initialPartnerId, loadDetail])
+
+  const orgOptions = useMemo(() => {
+    if (!detail) return []
+    const map = new Map<string, { title: string; due: number }>()
+    for (const item of detail.openItems) {
+      const prev = map.get(item.orgId)
+      map.set(item.orgId, {
+        title: item.organization,
+        due: roundMoney((prev?.due ?? 0) + item.due),
+      })
+    }
+    return [...map.entries()].map(([id, info]) => ({
+      value: id,
+      label: `${info.title} (борг ${formatPosMoney(info.due)} ₴)`,
+      due: info.due,
+    }))
+  }, [detail])
+
+  const orgOpenItems = useMemo(
+    () => (detail ? detail.openItems.filter((i) => i.orgId === selectedOrgId) : []),
+    [detail, selectedOrgId],
+  )
+
+  const maxRepayable = useMemo(() => {
+    if (selectedItemKey === 'auto') {
+      return roundMoney(orgOpenItems.reduce((s, i) => s + i.due, 0))
+    }
+    const found = orgOpenItems.find((i) => `${i.itemKind}:${i.itemId}` === selectedItemKey)
+    return found ? found.due : 0
+  }, [orgOpenItems, selectedItemKey])
+
+  const matchingRegister = useMemo(() => {
+    if (!selectedOrgId) return activeRegister
+    if (activeRegister && activeRegister.orgId === selectedOrgId && activeRegister.enabled) return activeRegister
+    return (
+      allRegisters.find((r) => r.orgId === selectedOrgId && r.activeInPos && r.enabled) ??
+      allRegisters.find((r) => r.orgId === selectedOrgId && r.enabled) ??
+      null
+    )
+  }, [activeRegister, allRegisters, selectedOrgId])
+
+  const clampedAmount = Math.min(maxRepayable, toPosMoney(amount))
+  const cashAmount = payMode === 'cash' ? clampedAmount : payMode === 'card' ? 0 : Math.min(clampedAmount, Math.max(0, roundMoney(mixedCash)))
+  const cardAmount = payMode === 'card' ? clampedAmount : payMode === 'cash' ? 0 : roundMoney(Math.max(0, clampedAmount - cashAmount))
+
+  const handleSelectOrg = (nextOrgId: string | null) => {
+    setSelectedOrgId(nextOrgId)
+    setSelectedItemKey('auto')
+    setMixedDraft(null)
+    const due = nextOrgId && detail
+      ? roundMoney(detail.openItems.filter((i) => i.orgId === nextOrgId).reduce((s, i) => s + i.due, 0))
+      : 0
+    setAmount(due)
+    setMixedCash(roundMoney(due / 2))
+  }
+
+  const handleSelectItem = (key: string) => {
+    setSelectedItemKey(key)
+    setMixedDraft(null)
+    if (key === 'auto') {
+      const total = roundMoney(orgOpenItems.reduce((s, i) => s + i.due, 0))
+      setAmount(total)
+      setMixedCash(roundMoney(total / 2))
+    } else {
+      const found = orgOpenItems.find((i) => `${i.itemKind}:${i.itemId}` === key)
+      if (found) {
+        setAmount(found.due)
+        setMixedCash(roundMoney(found.due / 2))
+      }
+    }
+  }
+
+  const handleRepay = async () => {
+    if (!selectedPartnerId || !selectedOrgId || clampedAmount <= 0 || submitting || !canPay) return
+    setSubmitting(true)
+    setSubmitError('')
+    try {
+      const [itemKind, itemId] = selectedItemKey === 'auto' ? [null, null] : selectedItemKey.split(':')
+      const res = await withCsrf((headers) =>
+        repayPosDebt(headers, selectedPartnerId, {
+          id: repayId,
+          orgId: selectedOrgId,
+          storeId,
+          registerId: matchingRegister?.id ?? null,
+          cashAmount,
+          cardAmount,
+          issueFiscalReceipt: issueFiscal && Boolean(matchingRegister),
+          cashAccountId: cashAmount > 0 ? matchingRegister?.cashAccountId ?? null : null,
+          bankAccountId: cardAmount > 0 ? matchingRegister?.bankAccountId ?? null : null,
+          targetDocumentId: itemKind === 'invoice' ? itemId : null,
+          targetOpeningId: itemKind === 'opening' ? itemId : null,
+          note: note.trim() || null,
+        }),
+      )
+      if (!res.data) {
+        const msg = problemMessage(res.error, 'Не вдалося провести погашення боргу.')
+        setSubmitError(msg)
+        notifyError(msg)
+        return
+      }
+      setLastRepayment(res.data)
+      if (res.data.fiscalReceipt?.fiscalCode) {
+        notifySuccess(`Борг погашено (${formatPosMoney(res.data.totalAmount)} ₴) · Чек ${res.data.fiscalReceipt.fiscalCode}`)
+      } else if (res.data.fiscalError) {
+        notifyError(`Погашення збережено, але Checkbox повернув помилку.`)
+      } else {
+        notifySuccess(`Борг погашено: ${formatPosMoney(res.data.totalAmount)} ₴.`)
+      }
+      onRepaid()
+      await Promise.all([loadDebtors(search), loadDetail(selectedPartnerId)])
+    } catch {
+      const msg = 'Немає зв’язку із сервером. Спробуйте повторити.'
+      setSubmitError(msg)
+      notifyError(msg)
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const handleRetryFiscal = async (repaymentId: string) => {
+    if (retryingId) return
+    setRetryingId(repaymentId)
+    try {
+      const res = await withCsrf((headers) => retryPosRepaymentFiscalize(headers, repaymentId))
+      if (res.data) {
+        if (lastRepayment?.id === repaymentId) setLastRepayment(res.data)
+        if (selectedPartnerId) await loadDetail(selectedPartnerId)
+        if (res.data.fiscalReceipt?.fiscalCode) {
+          notifySuccess(`Фіскальний чек видано: ${res.data.fiscalReceipt.fiscalCode}`)
+        } else if (res.data.fiscalError) {
+          notifyError(res.data.fiscalError)
+        }
+      } else {
+        notifyError(problemMessage(res.error, 'Не вдалося повторити фіскалізацію.'))
+      }
+    } finally {
+      setRetryingId(null)
+    }
+  }
+
+  const totalDebtAll = useMemo(() => roundMoney(debtors.reduce((s, d) => s + d.totalDebt, 0)), [debtors])
+
+  return (
+    <Modal
+      opened={opened}
+      onClose={onClose}
+      title={
+        <Group gap="xs">
+          <IconWallet size={19} />
+          <Text fw={700}>Погашення боргу контрагентів</Text>
+          {debtors.length > 0 ? (
+            <TableChip tone="warning" value={`Боржників: ${debtors.length} · ${formatPosMoney(totalDebtAll)} ₴`} />
+          ) : null}
+        </Group>
+      }
+      size="min(1080px, 96vw)"
+      radius="lg"
+      centered
+    >
+      <div className="pos-debt-layout">
+        {/* Left: Debtors directory */}
+        <div className="pos-debt-left">
+          <Group gap={6} mb="xs" wrap="nowrap">
+            <TextInput
+              size="xs"
+              style={{ flex: 1 }}
+              placeholder="Пошук за ім’ям або телефоном…"
+              leftSection={<IconSearch size={14} />}
+              rightSection={search ? <CloseButton size="xs" onClick={() => setSearch('')} /> : null}
+              value={search}
+              onChange={(e) => setSearch(e.currentTarget.value)}
+            />
+            <Tooltip label="Оновити список боржників">
+              <ActionIcon size="sm" variant="default" loading={loadingDebtors} onClick={() => void loadDebtors(search)}>
+                <IconRefresh size={14} />
+              </ActionIcon>
+            </Tooltip>
+          </Group>
+
+          <div className="pos-debt-list">
+            {loadingDebtors && debtors.length === 0 ? (
+              <Text size="xs" c="dimmed" p="sm">Завантаження боржників…</Text>
+            ) : debtors.length === 0 ? (
+              <Text size="xs" c="dimmed" p="sm">
+                {search.trim() ? 'За цим запитом боржників не знайдено.' : 'Відкритих боргів контрагентів немає.'}
+              </Text>
+            ) : (
+              debtors.map((d) => (
+                <button
+                  key={d.partnerId}
+                  type="button"
+                  className="pos-debt-row"
+                  data-active={selectedPartnerId === d.partnerId || undefined}
+                  onClick={() => {
+                    setSelectedPartnerId(d.partnerId)
+                    setLastRepayment(null)
+                    void loadDetail(d.partnerId)
+                  }}
+                >
+                  <div style={{ minWidth: 0 }}>
+                    <div className="pos-debt-name">{d.partnerTitle}</div>
+                    <div className="pos-debt-meta">
+                      {d.phone || 'Без телефону'} · Док.: {d.openItemsCount}
+                      {d.oldestDay ? ` · з ${formatPosDateTime(d.oldestDay, null)}` : ''}
+                    </div>
+                  </div>
+                  <div className="pos-debt-amount">{formatPosMoney(d.totalDebt)} ₴</div>
+                </button>
+              ))
+            )}
+          </div>
+        </div>
+
+        {/* Right: Selected partner debt & repayment form */}
+        <div className="pos-debt-right">
+          {!selectedPartnerId ? (
+            <div className="pos-debt-empty">
+              <IconWallet size={30} stroke={1.4} />
+              <Text size="sm" fw={600} mt={6}>Оберіть контрагента зліва</Text>
+              <Text size="xs" c="dimmed">
+                Побачите всі відкриті накладні в борг і зможете прийняти часткову або повну оплату.
+              </Text>
+            </div>
+          ) : loadingDetail && !detail ? (
+            <Text size="xs" c="dimmed" p="md">Завантаження боргів контрагента…</Text>
+          ) : detail ? (
+            <Stack gap="sm">
+              <div className="pos-debt-client-head">
+                <div>
+                  <Text fw={700} size="sm">{detail.client.title}</Text>
+                  <Text size="xs" c="dimmed">
+                    {detail.client.phone || 'Без телефону'}
+                    {detail.client.discountPercent > 0 ? ` · Знижка ${detail.client.discountPercent}%` : ''}
+                  </Text>
+                </div>
+                <div style={{ textAlign: 'right' }}>
+                  <Text size="xs" c="dimmed">Загальний борг</Text>
+                  <Text fw={700} size="md" c={detail.client.totalDebt > 0 ? 'red.7' : 'teal.7'} ff="monospace">
+                    {formatPosMoney(detail.client.totalDebt)} ₴
+                  </Text>
+                </div>
+              </div>
+
+              {lastRepayment ? (
+                <Alert color="teal" variant="light" p="xs" title={`Погашення ${lastRepayment.number} проведено`}>
+                  <Stack gap={6}>
+                    <Text size="xs">
+                      Сплачено: <strong>{formatPosMoney(lastRepayment.totalAmount)} ₴</strong>
+                      {lastRepayment.fiscalReceipt?.fiscalCode ? ` · Чек Checkbox: ${lastRepayment.fiscalReceipt.fiscalCode}` : ''}
+                    </Text>
+                    {lastRepayment.fiscalError ? (
+                      <Text size="xs" c="orange.8">{lastRepayment.fiscalError}</Text>
+                    ) : null}
+                    <Group gap={6} wrap="wrap">
+                      <Button size="compact-xs" variant="default" leftSection={<IconPrinter size={13} />} onClick={() => void printDebtRepaymentReceipt(lastRepayment, '58mm')}>
+                        Квитанція 58 мм
+                      </Button>
+                      <Button size="compact-xs" variant="default" leftSection={<IconPrinter size={13} />} onClick={() => void printDebtRepaymentReceipt(lastRepayment, '80mm')}>
+                        80 мм
+                      </Button>
+                      {lastRepayment.fiscalReceipt?.receiptUrl ? (
+                        <Button
+                          component="a"
+                          href={lastRepayment.fiscalReceipt.receiptUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          size="compact-xs"
+                          variant="subtle"
+                          color="teal"
+                          rightSection={<IconExternalLink size={12} />}
+                        >
+                          Checkbox
+                        </Button>
+                      ) : !lastRepayment.fiscalReceipt?.fiscalCode && (lastRepayment.issueFiscalReceipt || lastRepayment.fiscalError) ? (
+                        <Button
+                          size="compact-xs"
+                          color="orange"
+                          variant="light"
+                          loading={retryingId === lastRepayment.id}
+                          onClick={() => void handleRetryFiscal(lastRepayment.id)}
+                        >
+                          Повторити чек ПРРО
+                        </Button>
+                      ) : null}
+                    </Group>
+                  </Stack>
+                </Alert>
+              ) : null}
+
+              {detail.openItems.length === 0 ? (
+                <Alert color="teal" variant="light" p="xs">
+                  <Text size="xs">У цього контрагента немає відкритих боргів — усе погашено.</Text>
+                </Alert>
+              ) : (
+                <div className="pos-debt-form-card">
+                  <Stack gap="xs">
+                    {orgOptions.length > 1 ? (
+                      <Select
+                        size="xs"
+                        label="Організація (ФОП)"
+                        data={orgOptions}
+                        value={selectedOrgId}
+                        onChange={handleSelectOrg}
+                        allowDeselect={false}
+                      />
+                    ) : orgOptions[0] ? (
+                      <Text size="xs" c="dimmed">
+                        Організація: <strong>{orgOptions[0].label}</strong>
+                      </Text>
+                    ) : null}
+
+                    {/* Open documents table */}
+                    <div className="pos-debt-items-list">
+                      <button
+                        type="button"
+                        className="pos-debt-doc-row"
+                        data-active={selectedItemKey === 'auto' || undefined}
+                        onClick={() => handleSelectItem('auto')}
+                      >
+                        <div>
+                          <strong>Автоматично (від найстарішої накладної)</strong>
+                          <small>Розподілить платіж по {orgOpenItems.length} відкритим документам</small>
+                        </div>
+                        <span className="pos-debt-doc-due">
+                          {formatPosMoney(orgOpenItems.reduce((s, i) => s + i.due, 0))} ₴
+                        </span>
+                      </button>
+                      {orgOpenItems.map((item) => {
+                        const key = `${item.itemKind}:${item.itemId}`
+                        return (
+                          <button
+                            key={key}
+                            type="button"
+                            className="pos-debt-doc-row"
+                            data-active={selectedItemKey === key || undefined}
+                            onClick={() => handleSelectItem(key)}
+                          >
+                            <div>
+                              <Group gap={6}>
+                                {item.itemKind === 'invoice' ? (
+                                  <DocumentLink id={item.itemId} onClick={(e) => e.stopPropagation()}>
+                                    {item.number}
+                                  </DocumentLink>
+                                ) : (
+                                  <strong>{item.number}</strong>
+                                )}
+                                <Text size="xs" c="dimmed">{formatPosDateTime(item.day, null)}</Text>
+                              </Group>
+                              <small>
+                                Сума {formatPosMoney(item.total)} ₴ · Сплачено {formatPosMoney(item.paid)} ₴
+                              </small>
+                            </div>
+                            <span className="pos-debt-doc-due">{formatPosMoney(item.due)} ₴</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+
+                    <Group align="flex-end" gap="xs" wrap="wrap">
+                      <NumberInput
+                        size="xs"
+                        style={{ flex: '1 1 160px' }}
+                        label="Сума погашення"
+                        min={0.01}
+                        max={maxRepayable}
+                        allowNegative={false}
+                        decimalScale={2}
+                        suffix=" ₴"
+                        value={amount}
+                        onChange={(v) => {
+                          setAmount(v)
+                          setMixedDraft(null)
+                          if (payMode === 'mixed') setMixedCash(roundMoney(Math.min(maxRepayable, toPosMoney(v)) / 2))
+                        }}
+                      />
+                      <Button size="compact-xs" variant="default" onClick={() => { setAmount(maxRepayable); setMixedDraft(null); setMixedCash(roundMoney(maxRepayable / 2)) }}>
+                        Повний ({formatPosMoney(maxRepayable)} ₴)
+                      </Button>
+                      <Button size="compact-xs" variant="default" onClick={() => { const h = roundMoney(maxRepayable / 2); setAmount(h); setMixedDraft(null); setMixedCash(roundMoney(h / 2)) }}>
+                        50%
+                      </Button>
+                    </Group>
+
+                    <SegmentedControl
+                      size="xs"
+                      fullWidth
+                      value={payMode}
+                      onChange={(v) => {
+                        const next = v as PayMode
+                        setPayMode(next)
+                        setMixedDraft(null)
+                        if (next === 'mixed') setMixedCash(roundMoney(clampedAmount / 2))
+                      }}
+                      data={[
+                        { value: 'cash', label: 'Готівка' },
+                        { value: 'card', label: 'Картка' },
+                        { value: 'mixed', label: 'Змішана' },
+                      ]}
+                    />
+
+                    {payMode === 'mixed' ? (
+                      <Group grow gap="xs">
+                        <NumberInput
+                          size="xs"
+                          label="Готівка"
+                          min={0}
+                          max={clampedAmount}
+                          allowNegative={false}
+                          decimalScale={2}
+                          suffix=" ₴"
+                          value={mixedDraft?.field === 'cash' ? mixedDraft.value : cashAmount}
+                          onChange={(v) => {
+                            setMixedDraft({ field: 'cash', value: v })
+                            setMixedCash(Math.min(clampedAmount, toPosMoney(v)))
+                          }}
+                          onBlur={() => setMixedDraft(null)}
+                        />
+                        <NumberInput
+                          size="xs"
+                          label="Картка"
+                          min={0}
+                          max={clampedAmount}
+                          allowNegative={false}
+                          decimalScale={2}
+                          suffix=" ₴"
+                          value={mixedDraft?.field === 'card' ? mixedDraft.value : cardAmount}
+                          onChange={(v) => {
+                            setMixedDraft({ field: 'card', value: v })
+                            const c = Math.min(clampedAmount, toPosMoney(v))
+                            setMixedCash(roundMoney(Math.max(0, clampedAmount - c)))
+                          }}
+                          onBlur={() => setMixedDraft(null)}
+                        />
+                      </Group>
+                    ) : null}
+
+                    <TextInput
+                      size="xs"
+                      label="Коментар (необов’язково)"
+                      placeholder="Напр.: часткове погашення за добрива…"
+                      maxLength={500}
+                      value={note}
+                      onChange={(e) => setNote(e.currentTarget.value)}
+                    />
+
+                    <Switch
+                      size="xs"
+                      checked={issueFiscal && Boolean(matchingRegister)}
+                      disabled={!matchingRegister}
+                      onChange={(e) => setIssueFiscal(e.currentTarget.checked)}
+                      label={
+                        matchingRegister
+                          ? `Видати фіскальний чек Checkbox (${matchingRegister.label})`
+                          : 'Для цього ФОПа не налаштовано ПРРО Checkbox'
+                      }
+                    />
+
+                    {submitError ? (
+                      <Alert color="red" variant="light" p="xs">
+                        <Text size="xs">{submitError}</Text>
+                      </Alert>
+                    ) : null}
+
+                    <Button
+                      fullWidth
+                      color="teal"
+                      leftSection={<IconCheck size={16} />}
+                      loading={submitting}
+                      disabled={!canPay || clampedAmount <= 0 || !selectedOrgId}
+                      onClick={() => void handleRepay()}
+                    >
+                      Прийняти оплату боргу ({formatPosMoney(clampedAmount)} ₴)
+                    </Button>
+                  </Stack>
+                </div>
+              )}
+
+              {/* Recent repayments history */}
+              {detail.recentRepayments.length > 0 ? (
+                <div>
+                  <Text size="xs" fw={700} c="dimmed" mb={6}>
+                    Останні погашення ({detail.recentRepayments.length})
+                  </Text>
+                  <Stack gap={6}>
+                    {detail.recentRepayments.slice(0, 6).map((rep) => (
+                      <div key={rep.id} className="pos-debt-history-row">
+                        <div>
+                          <Group gap={6}>
+                            <Text size="xs" fw={700} ff="monospace">{rep.number}</Text>
+                            <Text size="xs" c="dimmed">{formatPosDateTime(rep.day, rep.createdAt)}</Text>
+                            {rep.fiscalReceipt?.fiscalCode ? (
+                              <TableChip tone="success" value={`Чек ${rep.fiscalReceipt.fiscalCode}`} />
+                            ) : rep.fiscalError ? (
+                              <TableChip tone="warning" value="Чек не видано" />
+                            ) : null}
+                          </Group>
+                          <Text size="xs" c="dimmed">
+                            {rep.cashAmount > 0 ? `Готівка ${formatPosMoney(rep.cashAmount)} ₴` : ''}
+                            {rep.cashAmount > 0 && rep.cardAmount > 0 ? ' + ' : ''}
+                            {rep.cardAmount > 0 ? `Картка ${formatPosMoney(rep.cardAmount)} ₴` : ''}
+                            {rep.allocations.length > 0 ? ` · ${rep.allocations.map((a) => a.number).join(', ')}` : ''}
+                          </Text>
+                        </div>
+                        <Group gap={4} wrap="nowrap">
+                          <Text size="xs" fw={700} ff="monospace">{formatPosMoney(rep.totalAmount)} ₴</Text>
+                          <Button size="compact-xs" variant="default" onClick={() => void printDebtRepaymentReceipt(rep, '58mm')}>
+                            58 мм
+                          </Button>
+                          {!rep.fiscalReceipt?.fiscalCode && (rep.issueFiscalReceipt || rep.fiscalError) ? (
+                            <Button
+                              size="compact-xs"
+                              variant="light"
+                              color="orange"
+                              loading={retryingId === rep.id}
+                              onClick={() => void handleRetryFiscal(rep.id)}
+                            >
+                              ПРРО
+                            </Button>
+                          ) : null}
+                        </Group>
+                      </div>
+                    ))}
+                  </Stack>
+                </div>
+              ) : null}
+            </Stack>
+          ) : null}
+        </div>
+      </div>
+    </Modal>
+  )
+}

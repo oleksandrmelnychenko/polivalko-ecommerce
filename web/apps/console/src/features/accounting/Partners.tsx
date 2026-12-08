@@ -1,12 +1,14 @@
-import { Alert, Button, CloseButton, Group, Select, Table, Text, TextInput } from '@mantine/core'
+import { Alert, Button, CloseButton, Group, NumberInput, Select, Stack, Table, Text, TextInput } from '@mantine/core'
 import {
   IconArrowsSort,
   IconBuilding,
   IconArrowMerge,
   IconChevronRight,
+  IconDiscount,
   IconFileDescription,
   IconFilterOff,
   IconPencil,
+  IconPhone,
   IconPlus,
   IconSparkles,
   IconScale,
@@ -225,6 +227,7 @@ function DirectoryList() {
       ? searchRecords(base, activeQuery, {
           fields: [
             { name: 'title', weight: 10, value: (row) => row.title },
+            { name: 'phone', weight: 10, isCode: true, value: (row) => row.phone ?? '' },
             { name: 'sourceId', weight: 9, isCode: true, value: (row) => row.sourceId },
             { name: 'sourceTitle', weight: 7, value: (row) => row.sourceTitle },
             { name: 'note', weight: 5, value: (row) => row.note },
@@ -293,7 +296,7 @@ function DirectoryList() {
             <TextInput
               className="app-filter-wide"
               aria-label="Пошук контрагента"
-              placeholder="Назва, код, примітка, категорія…"
+              placeholder="Назва, телефон, код, примітка, категорія…"
               value={searchInput.text}
               leftSection={<IconSearch size={16} stroke={1.7} />}
               rightSection={
@@ -397,6 +400,8 @@ function DirectoryList() {
             <thead>
               <tr>
                 <th scope="col">Контрагент</th>
+                <th scope="col">Телефон</th>
+                <th scope="col">Знижка</th>
                 <th scope="col">Категорія</th>
                 <th scope="col">Вид</th>
               </tr>
@@ -427,6 +432,20 @@ function DirectoryList() {
                           Це різні
                         </Button>
                       </>
+                    )}
+                  </td>
+                  <td data-label="Телефон">
+                    {row.phone ? (
+                      <Text size="xs" ff="monospace" style={{ whiteSpace: 'nowrap' }}>{row.phone}</Text>
+                    ) : (
+                      <Text size="xs" c="dimmed">—</Text>
+                    )}
+                  </td>
+                  <td data-label="Знижка">
+                    {row.discountPercent && row.discountPercent > 0 ? (
+                      <TableChip tone="success" value={`${row.discountPercent}%`} />
+                    ) : (
+                      <Text size="xs" c="dimmed">—</Text>
                     )}
                   </td>
                   <td data-label="Категорія">
@@ -477,11 +496,12 @@ function PartnerProfile({ id, overlayState }: { id: string; overlayState?: unkno
   const navigate = useNavigate()
   const [operationOpen, setOperationOpen] = useState(false)
   const [renaming, setRenaming] = useState(false)
+  const [editingProfile, setEditingProfile] = useState(false)
   const [merging, setMerging] = useState(false)
   const [unmerging, setUnmerging] = useState<string | null>(null)
   const [mergeError, setMergeError] = useState('')
   const [balanceTick, setBalanceTick] = useState(0)
-  const dialog = operationOpen || renaming || merging
+  const dialog = operationOpen || renaming || editingProfile || merging
   const [params] = useSearchParams()
   async function undoDistinct(other: string) {
     if (unmerging) return
@@ -542,10 +562,19 @@ function PartnerProfile({ id, overlayState }: { id: string; overlayState?: unkno
               {partner.category && (
                 <TableChip tone={partner.category === 'Постачальники' ? 'document' : 'neutral'} value={partner.category} />
               )}
+              {partner.phone && (
+                <TableChip tone="neutral" value={partner.phone} />
+              )}
+              {partner.discountPercent && partner.discountPercent > 0 ? (
+                <TableChip tone="success" value={`Знижка ${partner.discountPercent}%`} />
+              ) : null}
             </div>
             {partner.note && <Text size="sm" className="partner-note">{partner.note}</Text>}
             {can(PermissionKeys.Accounting.Edit) && !partner.mergedInto && (
               <>
+                <Button size="xs" variant="default" leftSection={<IconPhone size={14} />} onClick={() => setEditingProfile(true)}>
+                  Телефон і знижка
+                </Button>
                 <Button size="xs" variant="default" leftSection={<IconPencil size={14} />} onClick={() => setRenaming(true)}>
                   Змінити назву
                 </Button>
@@ -716,7 +745,112 @@ function PartnerProfile({ id, overlayState }: { id: string; overlayState?: unkno
           }}
         />
       )}
+      {editingProfile && partner && (
+        <PartnerLoyaltyEditor
+          partner={partner}
+          close={() => setEditingProfile(false)}
+          saved={() => {
+            setEditingProfile(false)
+            window.dispatchEvent(new Event(PARTNER_NAMES_CHANGED))
+            detail.reload()
+          }}
+        />
+      )}
     </div>
+    </AppEditorModal>
+  )
+}
+
+function PartnerLoyaltyEditor({ partner, close, saved }: { partner: Partner; close: () => void; saved: () => void }) {
+  const [phone, setPhone] = useState(partner.phone ?? '')
+  const [discount, setDiscount] = useState<number | string>(partner.discountPercent ?? 0)
+  const [opened, setOpened] = useState(true)
+  const [done, setDone] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const numericDiscount = (() => {
+    const num = typeof discount === 'number' ? discount : Number(String(discount).replace(',', '.').replace('%', '').trim())
+    return Number.isFinite(num) ? Math.min(50, Math.max(0, Math.round(num * 100) / 100)) : 0
+  })()
+
+  async function submit() {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const normalized = numericDiscount
+      const res = await save(`partners/${partner.id}/profile`, {
+        phone: phone.trim() || null,
+        discountPercent: normalized,
+      }, 'PUT')
+      if (!res.response.ok) {
+        setError(problemMessage(res.error, 'Не вдалося зберегти телефон і знижку.'))
+        return
+      }
+      setDone(true)
+      setOpened(false)
+    } catch {
+      setError('Немає зв’язку із сервером. Спробуйте ще раз.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <AppEditorModal
+      opened={opened}
+      size="compact"
+      className="ledger-editor"
+      onClose={() => { if (!busy) setOpened(false) }}
+      onExitTransitionEnd={done ? saved : close}
+      title={<MetricLabel icon={IconDiscount}>Телефон і знижка · {partner.title}</MetricLabel>}
+      footer={
+        <Group gap="xs">
+          <Button variant="default" disabled={busy} onClick={() => setOpened(false)}>Скасувати</Button>
+          <Button loading={busy} onClick={() => void submit()}>Зберегти</Button>
+        </Group>
+      }
+    >
+      <Stack gap="sm" className="ledger-form-block">
+        <TextInput
+          label="Телефон клієнта"
+          placeholder="+380 67 123 45 67"
+          description="За номером телефону каса автоматично підтягне клієнта та його знижку"
+          leftSection={<IconPhone size={15} />}
+          maxLength={32}
+          value={phone}
+          onChange={(e) => setPhone(e.currentTarget.value)}
+        />
+        <Stack gap={6}>
+          <NumberInput
+            label="Фіксована знижка в касі, %"
+            min={0}
+            max={50}
+            allowNegative={false}
+            decimalScale={2}
+            suffix="%"
+            leftSection={<IconDiscount size={15} />}
+            value={discount}
+            onChange={setDiscount}
+          />
+          <Group gap={6}>
+            {[0, 3, 5, 7, 10, 15].map((pct) => (
+              <Button
+                key={pct}
+                type="button"
+                size="compact-xs"
+                variant={numericDiscount === pct ? 'filled' : 'default'}
+                color={pct === 0 ? 'gray' : 'teal'}
+                onClick={() => setDiscount(pct)}
+              >
+                {pct}%
+              </Button>
+            ))}
+          </Group>
+        </Stack>
+        {error && <Alert color="red" role="alert">{error}</Alert>}
+      </Stack>
     </AppEditorModal>
   )
 }

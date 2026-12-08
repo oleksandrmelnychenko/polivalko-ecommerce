@@ -140,7 +140,7 @@
 }
 
 .pa-metrics {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
 }
 
 .pa-model-grid {
@@ -152,6 +152,7 @@
 }
 
 .pa-metric {
+  container-type: inline-size;
   display: grid;
   align-content: start;
   gap: 5px;
@@ -172,12 +173,13 @@
 }
 
 .pa-metric strong {
-  font-size: clamp(19px, 2vw, 31px);
+  font-size: clamp(17px, 9cqi, 28px);
   font-variant-numeric: tabular-nums;
   font-weight: 650;
   letter-spacing: -0.04em;
   line-height: 1.25;
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
+  white-space: nowrap;
 }
 
 .pa-metric small,
@@ -511,7 +513,7 @@
 .pa-product-workspace .pa-coverage:not([data-attention]) { background: white; }
 .pa-product-workspace .pa-coverage > svg { background: var(--app-ground); border-radius: 50%; box-sizing: content-box; padding: 7px; }
 .pa-product-workspace .pa-coverage[data-attention] { border-color: #f1e0bd; }
-.pa-product-workspace .pa-metric { display: flex; flex-direction: column; padding: var(--app-metric-inset); gap: 7px; }
+.pa-product-workspace .pa-metric { container-type: inline-size; display: flex; flex-direction: column; padding: var(--app-metric-inset); gap: 7px; }
 .pa-product-workspace .pa-metric::after {
   content: '';
   display: block;
@@ -524,8 +526,10 @@
 .pa-product-workspace .pa-metric small:last-child { padding-bottom: 6px; }
 .pa-product-workspace .pa-metric strong {
   margin: 5px 0 1px;
-  font: 500 clamp(20px, 2.2vw, 35px)/1.2 var(--font-mono);
+  font: 500 clamp(17px, 9cqi, 28px)/1.2 var(--font-mono);
   letter-spacing: -.055em;
+  overflow-wrap: normal;
+  white-space: nowrap;
 }
 .pa-product-workspace :is(.pa-change, .pa-inventory strong, .pa-chart-readout strong, .pa-chart-axis, .pa-table td, .pa-product-link small, .pa-period-options, .mantine-DatePickerInput-input) { font-family: var(--font-mono); }
 .pa-product-workspace .pa-card-header { border-bottom: 1px dashed var(--app-line); align-items: center; }

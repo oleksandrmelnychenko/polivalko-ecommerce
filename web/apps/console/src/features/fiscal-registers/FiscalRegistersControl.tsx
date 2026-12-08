@@ -6,6 +6,7 @@ import { usePermissions } from '@/features/auth'
 import {
   FISCAL_REGISTERS_CHANGED_EVENT,
   getFiscalRegisters,
+  getFiscalSettings,
   notifyFiscalRegistersChanged,
   setActivePosFiscalRegisters,
   type FiscalRegister,
@@ -67,6 +68,14 @@ export function FiscalRegistersControl() {
   const { can } = usePermissions()
   const canManagePayments = can(PermissionKeys.Settings.ManagePayments)
   const query = useApiQuery('fiscal-registers-header', () => getFiscalRegisters())
+  const needsFiscalFallback =
+    canManagePayments &&
+    Boolean(query.data) &&
+    query.data?.stubAvailable === undefined &&
+    query.data?.provider === undefined
+  const fiscalFallback = useApiQuery('fiscal-settings-header', () => getFiscalSettings(), {
+    enabled: needsFiscalFallback,
+  })
   const [opened, setOpened] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [error, setError] = useState('')
@@ -88,6 +97,12 @@ export function FiscalRegistersControl() {
   }, [reload])
 
   const registers = query.data?.registers ?? []
+  const isStub = Boolean(
+    query.data?.stubAvailable ||
+    query.data?.provider?.toLowerCase() === 'stub' ||
+    fiscalFallback.data?.stubAvailable ||
+    fiscalFallback.data?.provider?.toLowerCase() === 'stub',
+  )
   const summary = computeSummary(registers)
   const initialLoading = !query.data && query.status === 'loading'
   const queryFailed = query.status === 'error' || query.status === 'forbidden'
@@ -201,11 +216,14 @@ export function FiscalRegistersControl() {
       <Popover.Dropdown className="fiscal-popover" style={{ maxWidth: 'calc(100vw - 24px)' }}>
         <div className="fiscal-popover-head">
           <h4 className="fiscal-popover-title">Активні ПРРО (Checkbox)</h4>
-          <TableChip
-            dot
-            tone={summary.activeUnique.length > 0 ? 'success' : 'neutral'}
-            value={`Активних: ${summary.activeUnique.length}`}
-          />
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            {isStub ? <TableChip tone="warning" value="Тест (Stub)" /> : null}
+            <TableChip
+              dot
+              tone={summary.activeUnique.length > 0 ? 'success' : 'neutral'}
+              value={`Активних: ${summary.activeUnique.length}`}
+            />
+          </div>
         </div>
 
         {error ? (
@@ -269,7 +287,9 @@ export function FiscalRegistersControl() {
         ) : (
           <div className="fiscal-pos-list">
             {registers.map((reg) => {
-              const canToggle = reg.enabled && reg.hasLicenseKey && reg.hasPassword && !!reg.cashierLogin
+              const hasKeys = reg.hasLicenseKey && reg.hasPassword && !!reg.cashierLogin
+              const isStubOnly = isStub && !hasKeys
+              const canToggle = reg.enabled && (hasKeys || isStub)
               const isOnlyActive = reg.activeInPos && summary.activePos.length === 1
               return (
                 <div key={reg.id} className="fiscal-pos-row" data-active={reg.activeInPos && canToggle}>
@@ -280,12 +300,21 @@ export function FiscalRegistersControl() {
                     </strong>
                     <small>
                       {reg.organization ?? 'ФОП не вказано'}
-                      {reg.fiscalNumber ? ` · ФН ${reg.fiscalNumber}` : canToggle ? '' : ' · потрібні ключі'}
+                      {reg.fiscalNumber
+                        ? ` · ФН ${reg.fiscalNumber}`
+                        : isStubOnly
+                          ? ' · Тест (Stub)'
+                          : canToggle
+                            ? ''
+                            : !reg.enabled && hasKeys
+                              ? ' · вимкнено'
+                              : ' · потрібні ключі'}
                     </small>
                   </div>
                   <div className="fiscal-pos-controls">
                     {canToggle ? (
                       <>
+                        {isStubOnly && isOnlyActive ? <TableChip tone="warning" value="Тест (Stub)" /> : null}
                         {!isOnlyActive ? (
                           <Button
                             size="compact-xs"
@@ -306,7 +335,10 @@ export function FiscalRegistersControl() {
                         />
                       </>
                     ) : (
-                      <TableChip tone="neutral" value="Без ключів" />
+                      <TableChip
+                        tone={isStubOnly ? 'warning' : 'neutral'}
+                        value={isStubOnly ? 'Тест (Stub)' : hasKeys ? 'Вимкнено' : 'Без ключів'}
+                      />
                     )}
                   </div>
                 </div>

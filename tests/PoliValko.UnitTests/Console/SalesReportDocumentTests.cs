@@ -23,7 +23,8 @@ public sealed class SalesReportDocumentTests
         string origin = "",
         string detailsJson = "{}",
         bool hasParentInvoice = false,
-        bool hasParentReceipt = false) =>
+        bool hasParentReceipt = false,
+        string? parentDetailsJson = null) =>
         new(
             Guid.NewGuid(),
             sourceAccount,
@@ -42,7 +43,8 @@ public sealed class SalesReportDocumentTests
             origin,
             detailsJson,
             hasParentInvoice,
-            hasParentReceipt);
+            hasParentReceipt,
+            parentDetailsJson);
 
     [Theory]
     [InlineData("active")]
@@ -260,5 +262,90 @@ public sealed class SalesReportDocumentTests
             detailsJson: """{"payment_type":"безготівковий"}"""));
         cardReceipt.ShouldNotBeNull();
         cardReceipt.ExplicitPaymentMethod.ShouldBe("card_pos");
+    }
+
+    [Fact]
+    public void Pos_cash_receipt_with_change_caps_cash_to_total_without_negative_other()
+    {
+        var parsed = GetSalesReport.ClassifyAndParseAccountingDoc(MakeRow(
+            entityType: "receipt",
+            kind: "cash",
+            total: 410m,
+            detailsJson: """{"payment_type":"cash","cash":500,"cashless":0}"""));
+
+        parsed.ShouldNotBeNull();
+        parsed.IsPos.ShouldBeTrue();
+        parsed.CashAmount.ShouldBe(500m);
+        parsed.CardAmount.ShouldBe(0m);
+
+        var methods = new Dictionary<string, GetSalesReport.PaymentAccumulator>(StringComparer.Ordinal);
+        GetSalesReport.AllocateDocumentPayments(parsed, isReturn: false, [], methods);
+
+        methods.ShouldContainKey("cash");
+        methods["cash"].Amount.ShouldBe(410m);
+        methods["cash"].Orders.ShouldBe(1);
+        methods.ShouldNotContainKey("other");
+    }
+
+    [Fact]
+    public void Pos_mixed_dntrade_receipt_with_cash_and_cashless_allocates_card_first_and_strips_cash_change()
+    {
+        var exactMixed = GetSalesReport.ClassifyAndParseAccountingDoc(MakeRow(
+            entityType: "receipt",
+            kind: "cash",
+            total: 750m,
+            detailsJson: """{"payment_type":"mixed","cash":250,"cashless":500}"""));
+
+        exactMixed.ShouldNotBeNull();
+        exactMixed.CashAmount.ShouldBe(250m);
+        exactMixed.CardAmount.ShouldBe(500m);
+
+        var methods = new Dictionary<string, GetSalesReport.PaymentAccumulator>(StringComparer.Ordinal);
+        GetSalesReport.AllocateDocumentPayments(exactMixed, isReturn: false, [], methods);
+
+        methods["card_pos"].Amount.ShouldBe(500m);
+        methods["card_pos"].Orders.ShouldBe(1);
+        methods["cash"].Amount.ShouldBe(250m);
+        methods["cash"].Orders.ShouldBe(1);
+        methods.ShouldNotContainKey("other");
+
+        // Mixed receipt where customer handed 300 UAH cash for the 250 UAH cash portion (50 UAH change)
+        var mixedWithChange = GetSalesReport.ClassifyAndParseAccountingDoc(MakeRow(
+            entityType: "receipt",
+            kind: "cash",
+            total: 750m,
+            detailsJson: """{"payment_type":"mixed","cash":300,"cashless":500}"""));
+
+        mixedWithChange.ShouldNotBeNull();
+        var changeMethods = new Dictionary<string, GetSalesReport.PaymentAccumulator>(StringComparer.Ordinal);
+        GetSalesReport.AllocateDocumentPayments(mixedWithChange, isReturn: false, [], changeMethods);
+
+        changeMethods["card_pos"].Amount.ShouldBe(500m);
+        changeMethods["cash"].Amount.ShouldBe(250m);
+        changeMethods.ShouldNotContainKey("other");
+    }
+
+    [Fact]
+    public void Pos_return_without_payment_type_inherits_single_method_from_parent_receipt()
+    {
+        var parsed = GetSalesReport.ClassifyAndParseAccountingDoc(MakeRow(
+            entityType: "customerReturn",
+            kind: "back",
+            total: -180m,
+            hasParentReceipt: true,
+            detailsJson: """{"payment_type":null}""",
+            parentDetailsJson: """{"payment_type":"cashless","cash":0,"cashless":180}"""));
+
+        parsed.ShouldNotBeNull();
+        parsed.IsReturn.ShouldBeTrue();
+        parsed.IsPos.ShouldBeTrue();
+        parsed.ExplicitPaymentMethod.ShouldBe("card_pos");
+
+        var methods = new Dictionary<string, GetSalesReport.PaymentAccumulator>(StringComparer.Ordinal);
+        GetSalesReport.AllocateDocumentPayments(parsed, isReturn: true, [], methods);
+
+        methods["card_pos"].Amount.ShouldBe(-180m);
+        methods["card_pos"].Orders.ShouldBe(0);
+        methods.ShouldNotContainKey("other");
     }
 }

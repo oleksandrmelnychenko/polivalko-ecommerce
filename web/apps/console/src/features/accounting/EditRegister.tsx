@@ -1,4 +1,4 @@
-import { ActionIcon, Alert, Button, Checkbox, Group, Loader, SegmentedControl, Select, Stack, Text, TextInput, Tooltip } from '@mantine/core'
+import { ActionIcon, Alert, Button, Checkbox, Group, Loader, NumberInput, SegmentedControl, Select, Stack, Text, TextInput, Tooltip } from '@mantine/core'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
@@ -82,8 +82,11 @@ export function EditRegister({ kind, initial, template, provisional = false, onC
   const [id] = useState(() => initial?.id ?? crypto.randomUUID())
   const [title, setTitle] = useState(initial?.number ?? '')
   const [awaiting, setAwaiting] = useState(initial?.provisional ?? provisional)
-  const [partnerKind, setPartnerKind] = useState('juridical')
+  const [partnerKind, setPartnerKind] = useState('individual')
   const [partnerRole, setPartnerRole] = useState<PartnerRoleOption>(() => initialPartnerRole(location.search))
+  const [partnerPhone, setPartnerPhone] = useState('')
+  const [partnerDiscount, setPartnerDiscount] = useState<number | string>(0)
+  const [partnerNote, setPartnerNote] = useState('')
   const [day, setDay] = useState(
     () => initial?.day ?? new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date()),
   )
@@ -265,7 +268,18 @@ export function EditRegister({ kind, initial, template, provisional = false, onC
     setError('')
     try {
       const body = person
-        ? { id, title, kind: partnerKind, category: PARTNER_ROLE_CATEGORY[partnerRole] }
+        ? {
+            id,
+            title,
+            kind: partnerKind,
+            category: PARTNER_ROLE_CATEGORY[partnerRole],
+            phone: partnerPhone.trim() || null,
+            discountPercent: (() => {
+              const num = typeof partnerDiscount === 'number' ? partnerDiscount : Number(String(partnerDiscount).replace(',', '.').replace('%', '').trim())
+              return Number.isFinite(num) ? Math.min(50, Math.max(0, Math.round(num * 100) / 100)) : 0
+            })(),
+            note: partnerNote.trim() || null,
+          }
         : {
             id,
             partnerId: partner?.id,
@@ -413,9 +427,50 @@ export function EditRegister({ kind, initial, template, provisional = false, onC
                   value={partnerKind}
                   onChange={(v) => v && setPartnerKind(v)}
                   data={[
-                    { value: 'juridical', label: 'Юридична особа' },
                     { value: 'individual', label: 'Фізична особа' },
+                    { value: 'juridical', label: 'Юридична особа' },
                   ]}
+                />
+                <TextInput
+                  label="Телефон"
+                  placeholder="+380 67 123 45 67"
+                  description="За цим номером у Касі автоматично підтягнеться клієнт і його знижка"
+                  maxLength={32}
+                  value={partnerPhone}
+                  onChange={(e) => setPartnerPhone(e.currentTarget.value)}
+                />
+                <Stack gap={4}>
+                  <NumberInput
+                    label="Фіксована знижка в касі, %"
+                    min={0}
+                    max={50}
+                    allowNegative={false}
+                    decimalScale={2}
+                    suffix="%"
+                    value={partnerDiscount}
+                    onChange={setPartnerDiscount}
+                  />
+                  <Group gap={6}>
+                    {[0, 3, 5, 7, 10, 15].map((pct) => (
+                      <Button
+                        key={pct}
+                        type="button"
+                        size="compact-xs"
+                        variant={Number(String(partnerDiscount).replace(',', '.')) === pct ? 'filled' : 'default'}
+                        color={pct === 0 ? 'gray' : 'teal'}
+                        onClick={() => setPartnerDiscount(pct)}
+                      >
+                        {pct}%
+                      </Button>
+                    ))}
+                  </Group>
+                </Stack>
+                <TextInput
+                  label="Примітка (необов’язково)"
+                  placeholder="Напр.: постійний клієнт, адреса ділянки…"
+                  maxLength={500}
+                  value={partnerNote}
+                  onChange={(e) => setPartnerNote(e.currentTarget.value)}
                 />
               </>
             ) : (

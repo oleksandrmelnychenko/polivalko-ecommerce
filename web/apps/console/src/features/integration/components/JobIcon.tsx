@@ -1,4 +1,13 @@
-import { IconCreditCard, IconCurrencyHryvnia, IconFileImport, IconPackages, IconRefresh, IconTruckDelivery } from '@tabler/icons-react'
+import {
+  IconBuildingStore,
+  IconClockHour4,
+  IconCreditCard,
+  IconCurrencyHryvnia,
+  IconFileImport,
+  IconPackages,
+  IconRefresh,
+  IconTruckDelivery,
+} from '@tabler/icons-react'
 
 const icons: Record<string, typeof IconRefresh> = {
   'navkolo.price-stock': IconCurrencyHryvnia,
@@ -6,6 +15,8 @@ const icons: Record<string, typeof IconRefresh> = {
   'navkolo.import': IconFileImport,
   'novaposhta.directory': IconTruckDelivery,
   'payments.reconcile': IconCreditCard,
+  'catalog.supplier-freshness': IconBuildingStore,
+  'ordering.expire-unpaid': IconClockHour4,
 }
 
 export function JobIcon({ job, size }: { job: string; size: number }) {

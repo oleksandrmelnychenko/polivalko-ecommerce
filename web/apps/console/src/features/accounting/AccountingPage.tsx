@@ -319,6 +319,19 @@ const registerSortOptions = [
 
 const validRegisterSorts = new Set(registerSortOptions.map((o) => o.value))
 
+const documentTypeOptions = [
+  { value: 'invoice', label: 'Накладна' },
+  { value: 'receipt', label: 'Чек' },
+  { value: 'customerReturn', label: 'Повернення покупця' },
+  { value: 'supplierReturn', label: 'Повернення постачальнику' },
+  { value: 'stockOperation', label: 'Складська операція' },
+  { value: 'bankPayment', label: 'Банківський платіж' },
+  { value: 'cashOrder', label: 'Касовий ордер' },
+  { value: 'order', label: 'Замовлення' },
+  { value: 'debtAdjustment', label: 'Коригування боргу' },
+]
+const validDocumentTypes = new Set(documentTypeOptions.map((o) => o.value))
+
 function Register({ section }: { section: string }) {
   const [params, setParams] = useSearchParams()
   const [edit, setEdit] = useState(false)
@@ -332,6 +345,8 @@ function Register({ section }: { section: string }) {
   const dateRange = normalizeDateRange(params.get('from'), params.get('to'))
   const rawSort = params.get('sort') ?? ''
   const sortValue = validRegisterSorts.has(rawSort) ? rawSort : 'day_desc'
+  const rawType = section === 'documents' ? (params.get('type') ?? '') : ''
+  const typeValue = validDocumentTypes.has(rawType) ? rawType : ''
   const filter = new URLSearchParams(params)
   filter.delete('source')
   if (dateRange.from) filter.set('from', dateRange.from)
@@ -340,6 +355,8 @@ function Register({ section }: { section: string }) {
   else filter.delete('to')
   if (sortValue !== 'day_desc') filter.set('sort', sortValue)
   else filter.delete('sort')
+  if (typeValue) filter.set('type', typeValue)
+  else filter.delete('type')
   if (supplier) filter.set('register', 'supplierReturn')
   else if (returns) filter.set('register', 'customerReturn')
   else if (direction) filter.set('register', direction)
@@ -382,7 +399,7 @@ function Register({ section }: { section: string }) {
     const nextRange = applyDateRangeChange(dateRange.from, dateRange.to, field, value)
     updateParams({ from: nextRange.from || null, to: nextRange.to || null })
   }
-  const hasFilters = Boolean(searchInput.text.trim() || params.get('q') || dateRange.from || dateRange.to || params.get('status') || sortValue !== 'day_desc')
+  const hasFilters = Boolean(searchInput.text.trim() || params.get('q') || dateRange.from || dateRange.to || params.get('status') || typeValue || sortValue !== 'day_desc')
   const createLabel = supplier ? 'Повернення постачальнику' : returns ? 'Оформити повернення' : direction === 'in' ? 'Прийняти товар' : 'Оформити продаж'
   return (
     <Stack gap="sm" className="ledger-workspace doc-register" data-invoice={direction ?? (supplier ? 'in' : undefined)}>
@@ -402,7 +419,7 @@ function Register({ section }: { section: string }) {
         </Group>
       ) : undefined} />
       <section className={section === 'documents' ? 'ledger-card document-register-list' : 'ledger-card'} aria-label={title}>
-        <FilterBar label="Фільтри документів" activeCount={[dateRange.from, dateRange.to, params.get('status')].filter(Boolean).length}
+        <FilterBar label="Фільтри документів" activeCount={[dateRange.from, dateRange.to, params.get('status'), typeValue].filter(Boolean).length}
           actions={
             <>
               {hasFilters && (
@@ -413,7 +430,7 @@ function Register({ section }: { section: string }) {
                   leftSection={<IconFilterOff size={15} />}
                   onClick={() => {
                     searchInput.clear()
-                    updateParams({ q: null, from: null, to: null, status: null, sort: null, page: null }, false)
+                    updateParams({ q: null, from: null, to: null, status: null, type: null, sort: null, page: null }, false)
                   }}
                 >
                   Скинути
@@ -473,6 +490,16 @@ function Register({ section }: { section: string }) {
             min={dateRange.from || undefined}
             onChange={(e) => changeDate('to', e.currentTarget.value)}
           />
+          {section === 'documents' && (
+            <Select
+              label="Тип документа"
+              clearable
+              placeholder="Усі"
+              data={documentTypeOptions}
+              value={typeValue || null}
+              onChange={(v) => change('type', v ?? '')}
+            />
+          )}
           <Select
             label="Статус"
             clearable

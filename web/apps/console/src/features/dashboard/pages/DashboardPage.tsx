@@ -1,4 +1,5 @@
 import { ActionIcon, Button, Menu, SegmentedControl, Tooltip } from '@mantine/core'
+import { useMediaQuery } from '@mantine/hooks'
 import { IconCheck, IconDatabase, IconRefresh, IconShoppingCart, IconUsers } from '@tabler/icons-react'
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -31,6 +32,7 @@ const PERIOD_OPTIONS = PERIODS.map((period) => ({ value: String(period), label: 
 
 export function DashboardPage() {
   const [params, setParams] = useSearchParams()
+  const isMobile = useMediaQuery('(max-width: 48em)', false)
   const days = readPeriod(params)
   const [metric, setMetric] = useState<Metric>('revenue')
   const { can } = usePermissions()
@@ -105,53 +107,69 @@ export function DashboardPage() {
     }, { replace: true, preventScrollReset: true })
   }
 
+  const toolbarControls = (
+    <>
+      {documents && canCatalog && <Tooltip label="Закупівлі за постачальниками">
+        <Button className="dash-purchases-trigger" size="xs" radius="xl" variant="default"
+          aria-label="Закупівлі за постачальниками" aria-haspopup="dialog" onClick={() => setHeaderDialog('purchases')}>
+          <IconShoppingCart size={16} aria-hidden="true" /><span>Закупівлі</span>
+        </Button>
+      </Tooltip>}
+      {canDocuments && canCatalog && <Tooltip label="Рекомендації клієнтам">
+        <Button className="dash-recommendations-trigger" size="xs" radius="xl" variant="default"
+          aria-label="Рекомендації клієнтам" aria-haspopup="dialog" onClick={() => setHeaderDialog('recommendations')}>
+          <IconUsers size={16} aria-hidden="true" /><span>Рекомендації клієнтам</span>
+        </Button>
+      </Tooltip>}
+      {canDocuments && <Menu position="bottom-start">
+        <Menu.Target>
+          <Button className="dash-source" size="xs" radius="xl" variant="default"
+            title={'Джерело продажів: ' + (documents ? 'Документи продажу' : 'Інтернет-магазин')}
+            aria-label={'Джерело продажів: ' + (documents ? 'Документи продажу' : 'Інтернет-магазин')}>
+            <IconDatabase size={16} aria-hidden="true" /><span>{documents ? 'Документи продажу' : 'Інтернет-магазин'}</span>
+          </Button>
+        </Menu.Target>
+        <Menu.Dropdown>
+          <Menu.Label>Джерело продажів</Menu.Label>
+          {[['documents', 'Документи продажу'], ['web', 'Інтернет-магазин']].map(([value, label]) =>
+            <Menu.Item key={value} rightSection={(documents ? 'documents' : 'web') === value && <IconCheck size={14} />}
+              onClick={() => setParams(current => {
+                const next = new URLSearchParams(current)
+                next.set('source', value)
+                return next
+              })}>{label}</Menu.Item>)}
+        </Menu.Dropdown>
+      </Menu>}
+    </>
+  )
+
+  const refreshButton = (
+    <Tooltip label="Оновити">
+      <ActionIcon variant="default" size={34} aria-label="Оновити" loading={sales.isFetching || dashboard.isFetching || summary.isFetching || totals.some(item => item.query.isFetching)} onClick={refresh}>
+        <IconRefresh size={16} stroke={1.7} />
+      </ActionIcon>
+    </Tooltip>
+  )
+
   return (
     <div className="dash-page">
       <PageHeader title="Дашборд" actions={
         <div className="dash-toolbar-actions">
-          {documents && canCatalog && <Tooltip label="Закупівлі за постачальниками">
-            <Button className="dash-purchases-trigger" size="xs" radius="xl" variant="default"
-              aria-label="Закупівлі за постачальниками" aria-haspopup="dialog" onClick={() => setHeaderDialog('purchases')}>
-              <IconShoppingCart size={16} aria-hidden="true" /><span>Закупівлі</span>
-            </Button>
-          </Tooltip>}
-          {canDocuments && canCatalog && <Tooltip label="Рекомендації клієнтам">
-            <Button className="dash-recommendations-trigger" size="xs" radius="xl" variant="default"
-              aria-label="Рекомендації клієнтам" aria-haspopup="dialog" onClick={() => setHeaderDialog('recommendations')}>
-              <IconUsers size={16} aria-hidden="true" /><span>Рекомендації клієнтам</span>
-            </Button>
-          </Tooltip>}
-          {canDocuments && <Menu position="bottom-start">
-            <Menu.Target>
-              <Button className="dash-source" size="xs" radius="xl" variant="default"
-                title={'Джерело продажів: ' + (documents ? 'Документи продажу' : 'Інтернет-магазин')}
-                aria-label={'Джерело продажів: ' + (documents ? 'Документи продажу' : 'Інтернет-магазин')}>
-                <IconDatabase size={16} aria-hidden="true" /><span>{documents ? 'Документи продажу' : 'Інтернет-магазин'}</span>
-              </Button>
-            </Menu.Target>
-            <Menu.Dropdown>
-              <Menu.Label>Джерело продажів</Menu.Label>
-              {[['documents', 'Документи продажу'], ['web', 'Інтернет-магазин']].map(([value, label]) =>
-                <Menu.Item key={value} rightSection={(documents ? 'documents' : 'web') === value && <IconCheck size={14} />}
-                  onClick={() => setParams(current => {
-                    const next = new URLSearchParams(current)
-                    next.set('source', value)
-                    return next
-                  })}>{label}</Menu.Item>)}
-            </Menu.Dropdown>
-          </Menu>}
-          <SegmentedControl aria-label="Період" data={PERIOD_OPTIONS} value={String(days)} onChange={setPeriod} />
-          <Tooltip label="Оновити">
-            <ActionIcon variant="default" size={34} aria-label="Оновити" loading={sales.isFetching || dashboard.isFetching || summary.isFetching || totals.some(item => item.query.isFetching)} onClick={refresh}>
-              <IconRefresh size={16} stroke={1.7} />
-            </ActionIcon>
-          </Tooltip>
+          {!isMobile && toolbarControls}
+          {!isMobile && <SegmentedControl aria-label="Період" data={PERIOD_OPTIONS} value={String(days)} onChange={setPeriod} />}
+          {refreshButton}
         </div>
       } />
       {canDocuments && canCatalog && <ClientRecommendations opened={params.get('recommendations') === '1'}
         onClose={() => setHeaderDialog(null)} days={days} setPeriod={setPeriod} />}
 
       <div className="dash-body">
+        {isMobile && (
+          <div className="dash-mobile-toolbar">
+            <SegmentedControl className="dash-mobile-period" fullWidth size="xs" aria-label="Період" data={PERIOD_OPTIONS} value={String(days)} onChange={setPeriod} />
+            <div className="dash-mobile-actions">{toolbarControls}</div>
+          </div>
+        )}
         {loadingPeriod && <div className="dash-kpis">
           {[1, 2, 3, 4].map(index => <DashboardSkeleton key={index} shape="metric" label="Завантаження показника за період" />)}
         </div>}

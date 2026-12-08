@@ -250,7 +250,10 @@ SELECT o.id::text, o.number, o.navkolo_order_ref,(r.completed_at AT TIME ZONE 'E
 FROM ordering.order_refunds r JOIN ordering.orders o ON o.id=r.order_id
 JOIN ordering.order_refund_lines l ON l.refund_id=r.id JOIN ordering.order_items i ON i.id=l.order_item_id
 LEFT JOIN accounting.order_shipments sh ON sh.order_id=o.id AND sh.product_id=i.product_id
-WHERE r.status='Succeeded' AND r.completed_at < ((%s::date + 1)::timestamp AT TIME ZONE 'Europe/Kyiv')
+WHERE r.status='Succeeded'
+  AND (o.status IN ('Confirmed','Paid','Shipped','ReadyForPickup','Completed')
+       OR (o.status='Cancelled' AND EXISTS (SELECT 1 FROM ordering.order_status_changes h WHERE h.order_id=o.id AND h."to"='Paid')))
+  AND r.completed_at < ((%s::date + 1)::timestamp AT TIME ZONE 'Europe/Kyiv')
 """
 COST_EVENTS = """
 SELECT d.native_org_id::text AS org,COALESCE(m.store_id,d.native_store_id)::text AS store,m.product_id::text AS product,

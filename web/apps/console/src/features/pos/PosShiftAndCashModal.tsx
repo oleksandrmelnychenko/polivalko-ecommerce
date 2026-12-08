@@ -1,0 +1,921 @@
+import {
+  Alert,
+  Button,
+  Group,
+  Modal,
+  NumberInput,
+  SegmentedControl,
+  Select,
+  Stack,
+  Switch,
+  Text,
+  TextInput,
+} from '@mantine/core'
+import {
+  IconArrowDownLeft,
+  IconArrowUpRight,
+  IconCash,
+  IconLock,
+  IconLockOpen,
+  IconPrinter,
+  IconRefresh,
+  IconReportMoney,
+} from '@tabler/icons-react'
+import { useCallback, useEffect, useState } from 'react'
+import { withCsrf } from '@/shared/api/csrf'
+import { problemMessage } from '@/shared/api/problem'
+import { TableChip } from '@/shared/ui/TableChip'
+import { notifyError, notifySuccess } from '@/shared/ui/notify'
+import {
+  closePosStoreShift,
+  createPosCashOperation,
+  getPosStoreShift,
+  getPosXReport,
+  openPosStoreShift,
+  retryPosCashOpFiscalize,
+  type PosCashOperation,
+  type PosRegisterContext,
+  type PosStoreShift,
+  type PosStoreShiftState,
+  type PosXReport,
+} from './posApi'
+import {
+  formatPosDateTime,
+  formatPosMoney,
+  printCashOperationSlip,
+  printXReportReceipt,
+} from './posPrint'
+import { toPosMoney } from './posNumberInput'
+
+export type ShiftModalTab = 'shift' | 'xreport' | 'cash'
+
+type PosShiftAndCashModalProps = {
+  opened: boolean
+  initialTab: ShiftModalTab
+  orgId: string | null
+  storeId: string | null
+  register: PosRegisterContext | null
+  canManageShift: boolean
+  onClose: () => void
+  onChanged: () => void
+}
+
+const CASH_IN_PRESETS = ['Розмінна монета', 'Поповнення каси з сейфу', 'Внесення готівки']
+const CASH_OUT_PRESETS = ['Інкасація виручки', 'Видача власнику', 'Здача готівки в банк', 'Дрібні витрати магазину']
+
+export function PosShiftAndCashModal({
+  opened,
+  initialTab,
+  orgId,
+  storeId,
+  register,
+  canManageShift,
+  onClose,
+  onChanged,
+}: PosShiftAndCashModalProps) {
+  const [tab, setTab] = useState<ShiftModalTab>(initialTab)
+  const [state, setState] = useState<PosStoreShiftState | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+
+  // Open shift form
+  const [openingCash, setOpeningCash] = useState<number | string>(0)
+  const [openingNote, setOpeningNote] = useState('')
+  const [openCbShift, setOpenCbShift] = useState(true)
+  const [serviceDepositCb, setServiceDepositCb] = useState(false)
+  const [shiftBusy, setShiftBusy] = useState(false)
+
+  // Close shift form
+  const [closingCash, setClosingCash] = useState<number | string>(0)
+  const [closingNote, setClosingNote] = useState('')
+  const [closeCbShift, setCloseCbShift] = useState(true)
+  const [justClosedShift, setJustClosedShift] = useState<PosStoreShift | null>(null)
+
+  // X-report tab
+  const [xReport, setXReport] = useState<PosXReport | null>(null)
+  const [xDay, setXDay] = useState('')
+  const [xLoading, setXLoading] = useState(false)
+
+  // Cash In/Out tab
+  const [cashOpKind, setCashOpKind] = useState<'cash_in' | 'cash_out'>('cash_out')
+  const [cashOpAmount, setCashOpAmount] = useState<number | string>('')
+  const [cashOpReason, setCashOpReason] = useState('')
+  const [cashOpCounterparty, setCashOpCounterparty] = useState<string | null>(null)
+  const [cashOpFiscal, setCashOpFiscal] = useState(true)
+  const [cashOpBusy, setCashOpBusy] = useState(false)
+  const [cashOpError, setCashOpError] = useState('')
+  const [lastCashOp, setLastCashOp] = useState<PosCashOperation | null>(null)
+  const [retryingOpId, setRetryingOpId] = useState<string | null>(null)
+
+  const loadState = useCallback(async () => {
+    if (!orgId || !storeId) return
+    setLoading(true)
+    setError('')
+    try {
+      const res = await getPosStoreShift(orgId, storeId, register?.id ?? null)
+      if (!res.data) {
+        setError(problemMessage(res.error, 'Не вдалося завантажити стан касової зміни.'))
+        return
+      }
+      setState(res.data)
+      setXReport(res.data.liveReport)
+      if (!res.data.currentShift) {
+        setOpeningCash(res.data.suggestedOpeningCash)
+      } else {
+        setClosingCash(res.data.liveReport.expectedCashInDrawer)
+      }
+    } finally {
+      setLoading(false)
+    }
+  }, [orgId, storeId, register?.id])
+
+  const [prevModalKey, setPrevModalKey] = useState('closed')
+  const modalKey = opened ? `open:${initialTab}` : 'closed'
+  if (modalKey !== prevModalKey) {
+    setPrevModalKey(modalKey)
+    if (opened) {
+      setTab(initialTab)
+      setJustClosedShift(null)
+      setLastCashOp(null)
+      setCashOpError('')
+      setXDay('')
+    }
+  }
+
+  useEffect(() => {
+    if (!opened) return
+    const timer = window.setTimeout(() => void loadState(), 0)
+    return () => window.clearTimeout(timer)
+  }, [opened, loadState])
+
+  const openingCashNum = toPosMoney(openingCash)
+  const closingCashNum = toPosMoney(closingCash)
+
+  const handleOpenShift = async () => {
+    if (!orgId || !storeId || shiftBusy || !canManageShift) return
+    setShiftBusy(true)
+    setError('')
+    try {
+      const res = await withCsrf((headers) =>
+        openPosStoreShift(headers, {
+          id: crypto.randomUUID(),
+          orgId,
+          storeId,
+          registerId: register?.id ?? null,
+          openingCash: openingCashNum,
+          openingNote: openingNote.trim() || null,
+          openCheckboxShift: openCbShift && Boolean(register?.enabled),
+          serviceDepositInCheckbox: serviceDepositCb && openCbShift && Boolean(register?.enabled),
+        }),
+      )
+      if (!res.data) {
+        const msg = problemMessage(res.error, 'Не вдалося відкрити зміну.')
+        setError(msg)
+        notifyError(msg)
+        return
+      }
+      setState(res.data)
+      setXReport(res.data.liveReport)
+      setClosingCash(res.data.liveReport.expectedCashInDrawer)
+      setOpeningNote('')
+      setJustClosedShift(null)
+      notifySuccess(`Касову зміну відкрито (початковий залишок: ${formatPosMoney(openingCashNum)} ₴).`)
+      onChanged()
+    } finally {
+      setShiftBusy(false)
+    }
+  }
+
+  const handleCloseShift = async () => {
+    if (!state?.currentShift || shiftBusy || !canManageShift) return
+    setShiftBusy(true)
+    setError('')
+    try {
+      const res = await withCsrf((headers) =>
+        closePosStoreShift(headers, {
+          shiftId: state.currentShift!.id,
+          closingCash: closingCashNum,
+          closingNote: closingNote.trim() || null,
+          closeCheckboxShift: closeCbShift && Boolean(register?.enabled),
+        }),
+      )
+      if (!res.data) {
+        const msg = problemMessage(res.error, 'Не вдалося закрити зміну.')
+        setError(msg)
+        notifyError(msg)
+        return
+      }
+      setJustClosedShift(res.data)
+      setClosingNote('')
+      notifySuccess(`Зміну закрито (факт у касі: ${formatPosMoney(res.data.closingCash ?? 0)} ₴).`)
+      onChanged()
+      await loadState()
+    } finally {
+      setShiftBusy(false)
+    }
+  }
+
+  const handleLoadXReport = async (includeCheckbox: boolean, overrideDay?: string) => {
+    if (!orgId || xLoading) return
+    setXLoading(true)
+    try {
+      const dayVal = overrideDay !== undefined ? overrideDay : xDay
+      const res = await getPosXReport({
+        orgId,
+        storeId,
+        registerId: register?.id ?? null,
+        day: dayVal || null,
+        includeCheckbox,
+      })
+      if (res.data) {
+        setXReport(res.data)
+        if (includeCheckbox && res.data.checkboxReportError) {
+          notifyError(`Checkbox X-звіт: ${res.data.checkboxReportError}`)
+        } else if (includeCheckbox && res.data.checkboxReportText) {
+          notifySuccess('X-звіт Checkbox сформовано.')
+        }
+      } else {
+        notifyError(problemMessage(res.error, 'Не вдалося сформувати X-звіт.'))
+      }
+    } finally {
+      setXLoading(false)
+    }
+  }
+
+  const handleSubmitCashOp = async () => {
+    if (!orgId || !storeId || cashOpBusy || !canManageShift) return
+    const amt = toPosMoney(cashOpAmount)
+    if (amt <= 0) {
+      setCashOpError('Вкажіть суму більшу за 0 грн.')
+      return
+    }
+    if (!cashOpReason.trim()) {
+      setCashOpError('Вкажіть підставу або коментар.')
+      return
+    }
+    setCashOpBusy(true)
+    setCashOpError('')
+    try {
+      const res = await withCsrf((headers) =>
+        createPosCashOperation(headers, {
+          id: crypto.randomUUID(),
+          orgId,
+          storeId,
+          registerId: register?.id ?? null,
+          kind: cashOpKind,
+          amount: amt,
+          reason: cashOpReason.trim(),
+          cashAccountId: register?.cashAccountId ?? null,
+          counterpartyAccountId: cashOpCounterparty || null,
+          issueFiscalReceipt: cashOpFiscal && Boolean(register?.enabled),
+        }),
+      )
+      if (!res.data) {
+        const msg = problemMessage(res.error, 'Не вдалося провести операцію з готівкою.')
+        setCashOpError(msg)
+        notifyError(msg)
+        return
+      }
+      setLastCashOp(res.data)
+      setCashOpAmount('')
+      setCashOpReason('')
+      setCashOpCounterparty(null)
+      notifySuccess(
+        res.data.kind === 'cash_in'
+          ? `Внесено готівки: +${formatPosMoney(res.data.amount)} ₴.`
+          : `Вилучено готівки: −${formatPosMoney(res.data.amount)} ₴.`,
+      )
+      onChanged()
+      await loadState()
+    } finally {
+      setCashOpBusy(false)
+    }
+  }
+
+  const handleRetryCashOpFiscal = async (id: string) => {
+    if (retryingOpId) return
+    setRetryingOpId(id)
+    try {
+      const res = await withCsrf((headers) => retryPosCashOpFiscalize(headers, id))
+      if (res.data) {
+        if (lastCashOp?.id === id) setLastCashOp(res.data)
+        await loadState()
+        if (res.data.fiscalCode) notifySuccess(`Службовий чек проведено: ${res.data.fiscalCode}`)
+        else if (res.data.fiscalError) notifyError(res.data.fiscalError)
+      }
+    } finally {
+      setRetryingOpId(null)
+    }
+  }
+
+  const report = xReport ?? state?.liveReport ?? null
+  const currentShift = state?.currentShift ?? null
+  const liveDiff = currentShift && report
+    ? Math.round((closingCashNum - report.expectedCashInDrawer) * 100) / 100
+    : 0
+
+  const counterpartyAccountOptions = (state?.orgAccounts ?? [])
+    .filter((a) => a.id !== register?.cashAccountId)
+    .map((a) => ({
+      value: a.id,
+      label: `${a.title} (${a.kind === 'bank' ? 'банк' : 'каса'})`,
+    }))
+
+  return (
+    <Modal
+      opened={opened}
+      onClose={onClose}
+      title={
+        <Group gap="xs">
+          <IconReportMoney size={19} />
+          <Text fw={700}>Касова зміна · X-звіт · Рух готівки</Text>
+          {currentShift ? (
+            <TableChip dot tone="success" value="Зміна відкрита" />
+          ) : (
+            <TableChip dot tone="neutral" value="Зміна закрита" />
+          )}
+        </Group>
+      }
+      size="min(860px, 95vw)"
+      radius="lg"
+      centered
+    >
+      <Stack gap="sm">
+        <SegmentedControl
+          fullWidth
+          size="xs"
+          value={tab}
+          onChange={(v) => setTab(v as ShiftModalTab)}
+          data={[
+            { value: 'shift', label: currentShift ? 'Зміна та закриття (Z-звіт)' : 'Відкриття зміни' },
+            { value: 'xreport', label: 'X-звіт (зведення каси)' },
+            { value: 'cash', label: 'Внесення / Вилучення готівки' },
+          ]}
+        />
+
+        {error ? (
+          <Alert color="red" variant="light" p="xs">
+            <Text size="xs">{error}</Text>
+          </Alert>
+        ) : null}
+
+        {/* TAB 1: SHIFT OPEN / CLOSE WITH CASH BALANCES */}
+        {tab === 'shift' ? (
+          <Stack gap="sm">
+            {justClosedShift ? (
+              <Alert color="teal" variant="light" title="Зміну закрито">
+                <Stack gap={6}>
+                  <Text size="xs">
+                    Початковий залишок: <strong>{formatPosMoney(justClosedShift.openingCash)} ₴</strong> ·
+                    Очікувалось: <strong>{formatPosMoney(justClosedShift.expectedClosingCash ?? 0)} ₴</strong> ·
+                    Фактично: <strong>{formatPosMoney(justClosedShift.closingCash ?? 0)} ₴</strong> ·
+                    Різниця: <strong>{(justClosedShift.cashDifference ?? 0) >= 0 ? '+' : ''}{formatPosMoney(justClosedShift.cashDifference ?? 0)} ₴</strong>
+                  </Text>
+                  {justClosedShift.closingReport ? (
+                    <Group gap={6}>
+                      <Button size="compact-xs" variant="default" leftSection={<IconPrinter size={13} />} onClick={() => printXReportReceipt(justClosedShift.closingReport!, '58mm', justClosedShift)}>
+                        Друк Z-звіту 58 мм
+                      </Button>
+                      <Button size="compact-xs" variant="default" leftSection={<IconPrinter size={13} />} onClick={() => printXReportReceipt(justClosedShift.closingReport!, '80mm', justClosedShift)}>
+                        80 мм
+                      </Button>
+                    </Group>
+                  ) : null}
+                </Stack>
+              </Alert>
+            ) : null}
+
+            {!currentShift ? (
+              <div className="pos-shift-panel">
+                <Group justify="space-between" align="center" mb="xs">
+                  <Group gap={6}>
+                    <IconLockOpen size={17} color="var(--mantine-color-teal-7)" />
+                    <Text fw={700} size="sm">Відкриття касової зміни</Text>
+                  </Group>
+                  {state?.cashAccountCurrentBalance != null ? (
+                    <Text size="xs" c="dimmed">
+                      Обліковий залишок каси: <strong>{formatPosMoney(state.cashAccountCurrentBalance)} ₴</strong>
+                    </Text>
+                  ) : null}
+                </Group>
+
+                <Stack gap="xs">
+                  <NumberInput
+                    size="sm"
+                    label="Початковий залишок готівки в касі (розмінна монета)"
+                    description="Фіксується як стартова готівка в грошовій скриньці на початок зміни"
+                    min={0}
+                    allowNegative={false}
+                    decimalScale={2}
+                    suffix=" ₴"
+                    value={openingCash}
+                    onChange={setOpeningCash}
+                  />
+                  <TextInput
+                    size="xs"
+                    label="Коментар (необов’язково)"
+                    placeholder="Напр.: ранкова зміна, каса перевірена"
+                    maxLength={500}
+                    value={openingNote}
+                    onChange={(e) => setOpeningNote(e.currentTarget.value)}
+                  />
+                  {register?.enabled ? (
+                    <>
+                      <Switch
+                        size="xs"
+                        checked={openCbShift}
+                        onChange={(e) => setOpenCbShift(e.currentTarget.checked)}
+                        label={`Також відкрити зміну в ПРРО Checkbox (${register.label})`}
+                      />
+                      {openCbShift && openingCashNum > 0 ? (
+                        <Switch
+                          size="xs"
+                          checked={serviceDepositCb}
+                          onChange={(e) => setServiceDepositCb(e.currentTarget.checked)}
+                          label={`Провести службове внесення ${formatPosMoney(openingCashNum)} ₴ в Checkbox`}
+                        />
+                      ) : null}
+                    </>
+                  ) : null}
+                  <Button
+                    color="teal"
+                    leftSection={<IconLockOpen size={16} />}
+                    loading={shiftBusy}
+                    disabled={!canManageShift || loading}
+                    onClick={() => void handleOpenShift()}
+                  >
+                    Відкрити зміну (залишок {formatPosMoney(openingCashNum)} ₴)
+                  </Button>
+                </Stack>
+              </div>
+            ) : (
+              <div className="pos-shift-panel">
+                <Group justify="space-between" align="center" mb="xs">
+                  <div>
+                    <Text fw={700} size="sm">Поточна відкрита зміна</Text>
+                    <Text size="xs" c="dimmed">
+                      Відкрито: {formatPosDateTime(null, currentShift.openedAt)} · {currentShift.openedBy} · {currentShift.organization}
+                    </Text>
+                  </div>
+                  <Button size="compact-xs" variant="default" leftSection={<IconRefresh size={13} />} loading={loading} onClick={() => void loadState()}>
+                    Оновити
+                  </Button>
+                </Group>
+
+                {report ? (
+                  <div className="pos-x-kpi-grid">
+                    <div className="pos-x-kpi">
+                      <span>На відкритті</span>
+                      <strong>{formatPosMoney(report.openingCash)} ₴</strong>
+                    </div>
+                    <div className="pos-x-kpi">
+                      <span>Готівка (чиста виручка)</span>
+                      <strong>{formatPosMoney(report.netCashReceipts)} ₴</strong>
+                    </div>
+                    <div className="pos-x-kpi">
+                      <span>Безготівка (картка)</span>
+                      <strong>{formatPosMoney(report.netCardReceipts)} ₴</strong>
+                    </div>
+                    <div className="pos-x-kpi is-highlight">
+                      <span>Очікувано в касі готівки</span>
+                      <strong>{formatPosMoney(report.expectedCashInDrawer)} ₴</strong>
+                    </div>
+                  </div>
+                ) : null}
+
+                <Stack gap="xs" mt="sm">
+                  <Group align="flex-end" gap="xs">
+                    <NumberInput
+                      size="sm"
+                      style={{ flex: 1 }}
+                      label="Фактичний залишок готівки при закритті зміни"
+                      min={0}
+                      allowNegative={false}
+                      decimalScale={2}
+                      suffix=" ₴"
+                      value={closingCash}
+                      onChange={setClosingCash}
+                    />
+                    {report ? (
+                      <Button size="xs" variant="default" onClick={() => setClosingCash(report.expectedCashInDrawer)}>
+                        Сходиться ({formatPosMoney(report.expectedCashInDrawer)} ₴)
+                      </Button>
+                    ) : null}
+                  </Group>
+
+                  {report ? (
+                    <Text size="xs" fw={600} c={liveDiff === 0 ? 'teal.7' : liveDiff > 0 ? 'blue.7' : 'red.7'}>
+                      {liveDiff === 0
+                        ? 'Каса сходиться точно (різниця 0,00 ₴).'
+                        : liveDiff > 0
+                          ? `Надлишок у касі: +${formatPosMoney(liveDiff)} ₴`
+                          : `Нестача в касі: ${formatPosMoney(liveDiff)} ₴`}
+                    </Text>
+                  ) : null}
+
+                  <TextInput
+                    size="xs"
+                    label="Коментар закриття (необов’язково)"
+                    placeholder="Напр.: готівку перераховано, залишено на завтра…"
+                    maxLength={500}
+                    value={closingNote}
+                    onChange={(e) => setClosingNote(e.currentTarget.value)}
+                  />
+
+                  {register?.enabled ? (
+                    <Switch
+                      size="xs"
+                      checked={closeCbShift}
+                      onChange={(e) => setCloseCbShift(e.currentTarget.checked)}
+                      label={`Також закрити зміну в ПРРО Checkbox (Z-звіт · ${register.label})`}
+                    />
+                  ) : null}
+
+                  <Button
+                    color="orange"
+                    leftSection={<IconLock size={16} />}
+                    loading={shiftBusy}
+                    disabled={!canManageShift}
+                    onClick={() => void handleCloseShift()}
+                  >
+                    Закрити зміну із залишком {formatPosMoney(closingCashNum)} ₴
+                  </Button>
+                </Stack>
+              </div>
+            )}
+
+            {/* Recent Closed Shifts */}
+            {state && state.recentClosedShifts.length > 0 ? (
+              <div>
+                <Text size="xs" fw={700} c="dimmed" mb={6}>Останні закриті зміни</Text>
+                <Stack gap={6}>
+                  {state.recentClosedShifts.slice(0, 6).map((sh) => (
+                    <div key={sh.id} className="pos-debt-history-row">
+                      <div>
+                        <Text size="xs" fw={600}>
+                          {formatPosDateTime(null, sh.openedAt)} → {formatPosDateTime(null, sh.closedAt)}
+                        </Text>
+                        <Text size="xs" c="dimmed">
+                          Старт: {formatPosMoney(sh.openingCash)} ₴ · Очік.: {formatPosMoney(sh.expectedClosingCash ?? 0)} ₴ ·
+                          Факт: {formatPosMoney(sh.closingCash ?? 0)} ₴
+                          {sh.cashDifference ? ` · Різниця ${(sh.cashDifference > 0 ? '+' : '')}${formatPosMoney(sh.cashDifference)} ₴` : ''}
+                        </Text>
+                      </div>
+                      {sh.closingReport ? (
+                        <Group gap={4} wrap="nowrap">
+                          <Button size="compact-xs" variant="default" leftSection={<IconPrinter size={12} />} onClick={() => printXReportReceipt(sh.closingReport!, '58mm', sh)}>
+                            58 мм
+                          </Button>
+                          <Button size="compact-xs" variant="default" onClick={() => printXReportReceipt(sh.closingReport!, '80mm', sh)}>
+                            80 мм
+                          </Button>
+                        </Group>
+                      ) : null}
+                    </div>
+                  ))}
+                </Stack>
+              </div>
+            ) : null}
+          </Stack>
+        ) : null}
+
+        {/* TAB 2: X-REPORT */}
+        {tab === 'xreport' ? (
+          <Stack gap="sm">
+            <Group justify="space-between" align="flex-end" wrap="wrap" gap="xs">
+              <Group gap="xs" align="flex-end">
+                <TextInput
+                  size="xs"
+                  type="date"
+                  label="Дата звіту (порожньо = поточна зміна)"
+                  value={xDay}
+                  onChange={(e) => {
+                    const next = e.currentTarget.value
+                    setXDay(next)
+                    void handleLoadXReport(false, next)
+                  }}
+                />
+                {xDay ? (
+                  <Button size="xs" variant="subtle" onClick={() => { setXDay(''); void handleLoadXReport(false, '') }}>
+                    Поточна зміна
+                  </Button>
+                ) : null}
+              </Group>
+              <Group gap={6} wrap="wrap">
+                <Button size="xs" variant="default" leftSection={<IconRefresh size={14} />} loading={xLoading} onClick={() => void handleLoadXReport(false)}>
+                  Оновити
+                </Button>
+                {register?.enabled ? (
+                  <Button size="xs" variant="light" color="teal" loading={xLoading} onClick={() => void handleLoadXReport(true)}>
+                    X-звіт Checkbox
+                  </Button>
+                ) : null}
+                {report ? (
+                  <>
+                    <Button size="xs" variant="default" leftSection={<IconPrinter size={14} />} onClick={() => printXReportReceipt(report, '58mm')}>
+                      Друк 58 мм
+                    </Button>
+                    <Button size="xs" variant="default" leftSection={<IconPrinter size={14} />} onClick={() => printXReportReceipt(report, '80mm')}>
+                      80 мм
+                    </Button>
+                  </>
+                ) : null}
+              </Group>
+            </Group>
+
+            {report ? (
+              <div className="pos-x-report-sheet">
+                <div className="pos-x-report-head">
+                  <div>
+                    <Text fw={700} size="sm">{report.organization}</Text>
+                    <Text size="xs" c="dimmed">{report.scopeLabel}{report.store ? ` · ${report.store}` : ''}</Text>
+                  </div>
+                  <Text size="xs" c="dimmed">Сформовано: {formatPosDateTime(null, report.generatedAt)}</Text>
+                </div>
+
+                <div className="pos-x-kpi-grid">
+                  <div className="pos-x-kpi">
+                    <span>Готівка (чиста)</span>
+                    <strong>{formatPosMoney(report.netCashReceipts)} ₴</strong>
+                  </div>
+                  <div className="pos-x-kpi">
+                    <span>Безготівка (картка)</span>
+                    <strong>{formatPosMoney(report.netCardReceipts)} ₴</strong>
+                  </div>
+                  <div className="pos-x-kpi">
+                    <span>Продажі в борг</span>
+                    <strong>{formatPosMoney(report.salesDebt)} ₴</strong>
+                  </div>
+                  <div className="pos-x-kpi is-highlight">
+                    <span>Очікувано готівки в касі</span>
+                    <strong>{formatPosMoney(report.expectedCashInDrawer)} ₴</strong>
+                  </div>
+                </div>
+
+                <div className="pos-x-table">
+                  <div className="pos-x-row is-head"><span>Показник</span><span>Готівка</span><span>Картка</span><span>Разом</span></div>
+                  <div className="pos-x-row">
+                    <span>Залишок на відкритті зміни</span>
+                    <strong>{formatPosMoney(report.openingCash)} ₴</strong>
+                    <span>—</span>
+                    <strong>{formatPosMoney(report.openingCash)} ₴</strong>
+                  </div>
+                  <div className="pos-x-row">
+                    <span>Продажі ({report.salesCount} чек.)</span>
+                    <span>{formatPosMoney(report.salesCash)} ₴</span>
+                    <span>{formatPosMoney(report.salesCard)} ₴</span>
+                    <strong>{formatPosMoney(report.salesTotal)} ₴</strong>
+                  </div>
+                  {report.salesCertificate > 0 ? (
+                    <div className="pos-x-row is-sub">
+                      <span>↳ у т.ч. оплачено сертифікатами</span>
+                      <span>—</span>
+                      <span>—</span>
+                      <span>{formatPosMoney(report.salesCertificate)} ₴</span>
+                    </div>
+                  ) : null}
+                  {report.salesDebt > 0 ? (
+                    <div className="pos-x-row is-sub">
+                      <span>↳ у т.ч. відпущено в борг</span>
+                      <span>—</span>
+                      <span>—</span>
+                      <span>{formatPosMoney(report.salesDebt)} ₴</span>
+                    </div>
+                  ) : null}
+                  {report.discountsTotal > 0 ? (
+                    <div className="pos-x-row is-sub">
+                      <span>↳ надано знижок</span>
+                      <span>—</span>
+                      <span>—</span>
+                      <span>−{formatPosMoney(report.discountsTotal)} ₴</span>
+                    </div>
+                  ) : null}
+                  <div className="pos-x-row">
+                    <span>Повернення ({report.returnsCount})</span>
+                    <span>−{formatPosMoney(report.returnsCash)} ₴</span>
+                    <span>−{formatPosMoney(report.returnsCard)} ₴</span>
+                    <strong>−{formatPosMoney(report.returnsTotal)} ₴</strong>
+                  </div>
+                  <div className="pos-x-row">
+                    <span>Погашення боргів ({report.debtRepaymentsCount})</span>
+                    <span>+{formatPosMoney(report.debtRepaymentsCash)} ₴</span>
+                    <span>+{formatPosMoney(report.debtRepaymentsCard)} ₴</span>
+                    <strong>+{formatPosMoney(report.debtRepaymentsTotal)} ₴</strong>
+                  </div>
+                  <div className="pos-x-row">
+                    <span>Продаж сертифікатів ({report.certificateSalesCount})</span>
+                    <span>+{formatPosMoney(report.certificateSalesCash)} ₴</span>
+                    <span>+{formatPosMoney(report.certificateSalesCard)} ₴</span>
+                    <strong>+{formatPosMoney(report.certificateSalesTotal)} ₴</strong>
+                  </div>
+                  <div className="pos-x-row">
+                    <span>Внесення готівки ({report.cashInCount})</span>
+                    <span>+{formatPosMoney(report.cashInTotal)} ₴</span>
+                    <span>—</span>
+                    <strong>+{formatPosMoney(report.cashInTotal)} ₴</strong>
+                  </div>
+                  <div className="pos-x-row">
+                    <span>Вилучення готівки ({report.cashOutCount})</span>
+                    <span>−{formatPosMoney(report.cashOutTotal)} ₴</span>
+                    <span>—</span>
+                    <strong>−{formatPosMoney(report.cashOutTotal)} ₴</strong>
+                  </div>
+                  <div className="pos-x-row is-total">
+                    <span>ЗВЕДЕННЯ КАСИ</span>
+                    <strong>{formatPosMoney(report.expectedCashInDrawer)} ₴</strong>
+                    <strong>{formatPosMoney(report.netCardReceipts)} ₴</strong>
+                    <strong>{formatPosMoney(report.expectedCashInDrawer + report.netCardReceipts)} ₴</strong>
+                  </div>
+                </div>
+
+                {report.checkboxReportText ? (
+                  <div className="pos-cb-xreport">
+                    <Text size="xs" fw={700} mb={4}>
+                      Фіскальний X-звіт ПРРО Checkbox{report.checkboxReportSerial ? ` № ${report.checkboxReportSerial}` : ''}
+                    </Text>
+                    <pre>{report.checkboxReportText}</pre>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </Stack>
+        ) : null}
+
+        {/* TAB 3: CASH DEPOSIT / WITHDRAWAL */}
+        {tab === 'cash' ? (
+          <Stack gap="sm">
+            {lastCashOp ? (
+              <Alert color="teal" variant="light" p="xs" title={lastCashOp.kind === 'cash_in' ? 'Готівку внесено в касу' : 'Готівку вилучено з каси'}>
+                <Group justify="space-between" wrap="wrap" gap="xs">
+                  <Text size="xs">
+                    <strong>{lastCashOp.kind === 'cash_in' ? '+' : '−'}{formatPosMoney(lastCashOp.amount)} ₴</strong> · {lastCashOp.reason}
+                    {lastCashOp.fiscalCode ? ` · Чек ПРРО ${lastCashOp.fiscalCode}` : ''}
+                  </Text>
+                  <Group gap={6}>
+                    <Button size="compact-xs" variant="default" leftSection={<IconPrinter size={13} />} onClick={() => printCashOperationSlip(lastCashOp, '58mm')}>
+                      58 мм
+                    </Button>
+                    <Button size="compact-xs" variant="default" onClick={() => printCashOperationSlip(lastCashOp, '80mm')}>
+                      80 мм
+                    </Button>
+                  </Group>
+                </Group>
+              </Alert>
+            ) : null}
+
+            <div className="pos-shift-panel">
+              <Stack gap="xs">
+                <SegmentedControl
+                  fullWidth
+                  size="sm"
+                  value={cashOpKind}
+                  onChange={(v) => {
+                    setCashOpKind(v as 'cash_in' | 'cash_out')
+                    setCashOpReason('')
+                    setCashOpError('')
+                  }}
+                  data={[
+                    {
+                      value: 'cash_in',
+                      label: (
+                        <Group gap={6} justify="center">
+                          <IconArrowDownLeft size={15} />
+                          <span>Внесення готівки в касу</span>
+                        </Group>
+                      ),
+                    },
+                    {
+                      value: 'cash_out',
+                      label: (
+                        <Group gap={6} justify="center">
+                          <IconArrowUpRight size={15} />
+                          <span>Вилучення готівки з каси</span>
+                        </Group>
+                      ),
+                    },
+                  ]}
+                />
+
+                <NumberInput
+                  size="sm"
+                  label="Сума, грн"
+                  placeholder="0.00"
+                  min={0.01}
+                  allowNegative={false}
+                  decimalScale={2}
+                  suffix=" ₴"
+                  leftSection={<IconCash size={16} />}
+                  value={cashOpAmount}
+                  onChange={setCashOpAmount}
+                />
+
+                <TextInput
+                  size="xs"
+                  required
+                  label="Підстава / коментар"
+                  placeholder={cashOpKind === 'cash_in' ? 'Напр.: розмінна монета' : 'Напр.: інкасація виручки в сейф'}
+                  maxLength={300}
+                  value={cashOpReason}
+                  onChange={(e) => setCashOpReason(e.currentTarget.value)}
+                />
+
+                <Group gap={6} wrap="wrap">
+                  {(cashOpKind === 'cash_in' ? CASH_IN_PRESETS : CASH_OUT_PRESETS).map((preset) => (
+                    <Button key={preset} size="compact-xs" variant="default" onClick={() => setCashOpReason(preset)}>
+                      {preset}
+                    </Button>
+                  ))}
+                </Group>
+
+                {counterpartyAccountOptions.length > 0 ? (
+                  <Select
+                    size="xs"
+                    clearable
+                    label={cashOpKind === 'cash_in' ? 'З іншої каси / рахунку ФОПа (необов’язково)' : 'Перемістити на іншу касу / рахунок ФОПа (інкасація)'}
+                    placeholder="Звичайне службове внесення / вилучення"
+                    data={counterpartyAccountOptions}
+                    value={cashOpCounterparty}
+                    onChange={setCashOpCounterparty}
+                  />
+                ) : null}
+
+                <Switch
+                  size="xs"
+                  checked={cashOpFiscal && Boolean(register?.enabled)}
+                  disabled={!register?.enabled}
+                  onChange={(e) => setCashOpFiscal(e.currentTarget.checked)}
+                  label={
+                    register?.enabled
+                      ? `Провести службовий чек у Checkbox (${register.label})`
+                      : 'ПРРО Checkbox не активний'
+                  }
+                />
+
+                {cashOpError ? (
+                  <Alert color="red" variant="light" p="xs">
+                    <Text size="xs">{cashOpError}</Text>
+                  </Alert>
+                ) : null}
+
+                <Button
+                  fullWidth
+                  color={cashOpKind === 'cash_in' ? 'teal' : 'orange'}
+                  loading={cashOpBusy}
+                  disabled={!canManageShift}
+                  onClick={() => void handleSubmitCashOp()}
+                >
+                  {cashOpKind === 'cash_in' ? 'Провести внесення готівки' : 'Провести вилучення готівки'}
+                </Button>
+              </Stack>
+            </div>
+
+            {report && report.cashOperations.length > 0 ? (
+              <div>
+                <Text size="xs" fw={700} c="dimmed" mb={6}>Операції з готівкою за зміну ({report.cashOperations.length})</Text>
+                <Stack gap={6}>
+                  {report.cashOperations.map((op) => (
+                    <div key={op.id} className="pos-debt-history-row">
+                      <div>
+                        <Group gap={6}>
+                          <TableChip
+                            tone={op.kind === 'cash_in' ? 'success' : 'warning'}
+                            value={op.kind === 'cash_in' ? 'Внесення' : 'Вилучення'}
+                          />
+                          <Text size="xs" fw={600}>{op.reason}</Text>
+                          {op.fiscalCode ? <TableChip tone="success" value={`ПРРО ${op.fiscalCode}`} /> : null}
+                        </Group>
+                        <Text size="xs" c="dimmed">
+                          {formatPosDateTime(op.day, op.createdAt)} · {op.createdBy}
+                          {op.counterpartyAccountTitle ? ` · ${op.kind === 'cash_in' ? 'з' : 'на'} ${op.counterpartyAccountTitle}` : ''}
+                        </Text>
+                      </div>
+                      <Group gap={4} wrap="nowrap">
+                        <Text size="xs" fw={700} ff="monospace" c={op.kind === 'cash_in' ? 'teal.8' : 'orange.8'}>
+                          {op.kind === 'cash_in' ? '+' : '−'}{formatPosMoney(op.amount)} ₴
+                        </Text>
+                        <Button size="compact-xs" variant="default" onClick={() => printCashOperationSlip(op, '58mm')}>
+                          58 мм
+                        </Button>
+                        {!op.fiscalCode && op.fiscalError ? (
+                          <Button
+                            size="compact-xs"
+                            color="orange"
+                            variant="light"
+                            loading={retryingOpId === op.id}
+                            onClick={() => void handleRetryCashOpFiscal(op.id)}
+                          >
+                            ПРРО
+                          </Button>
+                        ) : null}
+                      </Group>
+                    </div>
+                  ))}
+                </Stack>
+              </div>
+            ) : null}
+          </Stack>
+        ) : null}
+      </Stack>
+    </Modal>
+  )
+}

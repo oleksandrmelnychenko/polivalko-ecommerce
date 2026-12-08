@@ -6,6 +6,7 @@ import { searchRecords } from '@polivalko/shared/lib/searchEngine'
 import { withCsrf } from '@/shared/api/csrf'
 import { NETWORK_ERROR, problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
+import { resolveSiteImageUrl } from '@/shared/lib/siteUrl'
 import { smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog'
 import { notifyError, notifySuccess } from '@/shared/ui/notify'
@@ -241,7 +242,7 @@ export function BannersPage() {
                         selectBanner(row)
                         requestAnimationFrame(() => { if (window.matchMedia('(max-width: 52em)').matches) document.getElementById('site-banner-title')?.focus() })
                       }}>
-                      <img src={row.imageUrl} alt="" loading="lazy" className="banner-row-image" />
+                      <img src={resolveSiteImageUrl(row.imageUrl)} alt="" loading="lazy" className="banner-row-image" />
                       <span className="home-block-name"><strong>{row.title}</strong><BannerStateChip banner={row} /></span>
                       <IconChevronRight size={14} aria-hidden="true" />
                     </button>

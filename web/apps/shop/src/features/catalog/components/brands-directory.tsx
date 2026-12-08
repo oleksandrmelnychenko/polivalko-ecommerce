@@ -118,7 +118,15 @@ export function BrandsDirectory({ items }: { items: BrandDirectoryItem[] }) {
         </div>
       )}
 
-      {visible.length === 0 ? (
+      {items.length === 0 ? (
+        <div className="empty">
+          <h2>Сторінки брендів скоро з&apos;являться</h2>
+          <p>Поки що усі товари доступні в загальному каталозі з фільтром за виробником.</p>
+          <Link href="/catalog" className="btn btn--quiet">
+            Перейти до каталогу
+          </Link>
+        </div>
+      ) : visible.length === 0 ? (
         <div className="empty">
           <h2>Брендів не знайдено</h2>
           <p>Перевірте написання або скиньте пошуковий запит.</p>

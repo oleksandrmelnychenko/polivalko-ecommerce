@@ -205,7 +205,7 @@ internal static class FiscalRegistersEndpoints
                 FiscalNumber: null)
             : new FiscalGateway.Stored(
                 Guid.NewGuid(),
-                Enabled: ecommerce.Enabled,
+                Enabled: ecommerce.Enabled && HasKeys(ecommerce),
                 ProtectedLicenseKey: ecommerce.ProtectedLicenseKey,
                 CashierLogin: ecommerce.CashierLogin,
                 ProtectedPassword: ecommerce.ProtectedPassword,
@@ -365,6 +365,7 @@ internal static class FiscalRegistersEndpoints
         var (initialRev, initialRegisters) = await LoadOrBootstrapAsync(db, gateway, ct);
         if (initialRev != request.Revision) return Conflict();
 
+        var stubAvailable = FiscalGateway.Normalize(options.Value.Provider) == FiscalGateway.Stub;
         var existing = initialRegisters.SingleOrDefault(r => r.Id == id);
         var keys = request.ClearKeys ? null : ResolveKeys(request.LicenseKey, request.CashierLogin, request.CashierPassword, existing, gateway);
 
@@ -378,25 +379,37 @@ internal static class FiscalRegistersEndpoints
         else if (request.Enabled)
         {
             if (keys is null)
-                return Problem("licenseKey", "Вставте ключ ліцензії каси, логін і пароль касира.");
-
-            var keysChanged = existing is null
-                || !existing.Enabled
-                || !Blank(request.LicenseKey)
-                || !Blank(request.CashierLogin)
-                || !Blank(request.CashierPassword)
-                || string.IsNullOrWhiteSpace(existing.FiscalNumber);
-
-            if (keysChanged)
             {
-                try
+                var hasAnyKeyInput = !Blank(request.LicenseKey)
+                    || !Blank(request.CashierLogin)
+                    || !Blank(request.CashierPassword)
+                    || !string.IsNullOrWhiteSpace(existing?.ProtectedLicenseKey)
+                    || !string.IsNullOrWhiteSpace(existing?.CashierLogin)
+                    || !string.IsNullOrWhiteSpace(existing?.ProtectedPassword);
+
+                if (!stubAvailable || hasAnyKeyInput)
+                    return Problem("licenseKey", "Вставте ключ ліцензії каси, логін і пароль касира.");
+            }
+            else
+            {
+                var keysChanged = existing is null
+                    || !existing.Enabled
+                    || !Blank(request.LicenseKey)
+                    || !Blank(request.CashierLogin)
+                    || !Blank(request.CashierPassword)
+                    || string.IsNullOrWhiteSpace(existing.FiscalNumber);
+
+                if (keysChanged)
                 {
-                    fiscalNumber = await Checkbox(http, options, keys).CheckAsync(ct);
-                    verifiedAt = time.GetUtcNow();
-                }
-                catch (Exception ex) when (IsConnectionFailure(ex, ct))
-                {
-                    return ConnectionError();
+                    try
+                    {
+                        fiscalNumber = await Checkbox(http, options, keys).CheckAsync(ct);
+                        verifiedAt = time.GetUtcNow();
+                    }
+                    catch (Exception ex) when (IsConnectionFailure(ex, ct))
+                    {
+                        return ConnectionError();
+                    }
                 }
             }
         }
@@ -488,12 +501,14 @@ internal static class FiscalRegistersEndpoints
         SetActivePosRegistersRequest request,
         PoliValkoDbContext db,
         FiscalGateway gateway,
+        IOptions<FiscalOptions> options,
         IAuditLog audit,
         HttpContext context,
         TimeProvider time,
         CancellationToken ct)
     {
         var wanted = (request.ActivePosRegisterIds ?? []).Where(id => id != Guid.Empty).Distinct().ToHashSet();
+        var stubAvailable = FiscalGateway.Normalize(options.Value.Provider) == FiscalGateway.Stub;
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({Key}, 0))", ct);
@@ -506,8 +521,10 @@ internal static class FiscalRegistersEndpoints
         {
             if (!byId.TryGetValue(id, out var reg))
                 return Problem("activePosRegisterIds", "Обраний ПРРО не знайдено.");
-            if (!reg.Enabled || string.IsNullOrWhiteSpace(reg.ProtectedLicenseKey) || string.IsNullOrWhiteSpace(reg.CashierLogin) || string.IsNullOrWhiteSpace(reg.ProtectedPassword))
-                return Problem("activePosRegisterIds", $"ПРРО «{reg.Label}» не налаштовано або вимкнено. Спершу підключіть його ключі Checkbox.");
+            if (!reg.Enabled || (!stubAvailable && !HasKeys(reg)))
+                return Problem("activePosRegisterIds", stubAvailable
+                    ? $"ПРРО «{reg.Label}» вимкнено. Спершу увімкніть його в налаштуваннях."
+                    : $"ПРРО «{reg.Label}» не налаштовано або вимкнено. Спершу підключіть його ключі Checkbox.");
         }
 
         var registers = lockedRegisters
@@ -609,6 +626,11 @@ internal static class FiscalRegistersEndpoints
         if (password is { Length: > 200 }) return Problem("cashierPassword", "Пароль касира задовгий.");
         return null;
     }
+
+    private static bool HasKeys(StoredFiscalRegister r) =>
+        !string.IsNullOrWhiteSpace(r.ProtectedLicenseKey)
+        && !string.IsNullOrWhiteSpace(r.CashierLogin)
+        && !string.IsNullOrWhiteSpace(r.ProtectedPassword);
 
     private static bool Blank(string? value) => string.IsNullOrWhiteSpace(value);
 

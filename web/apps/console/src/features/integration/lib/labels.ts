@@ -21,8 +21,11 @@ export const novaPoshtaModeLabel: Record<string, string> = {
 }
 
 export const messageTypeLabel: Record<string, string> = {
+  'catalog.stock-availability-changed.v1': 'Оновлення наявності товарів на вітрині',
   'ordering.order-placed': 'Сповіщення про нове замовлення',
   'ordering.cancellation-requested.v1': 'Скасування замовлення в Навколо',
+  'ordering.payment-cancellation-requested.v1': 'Скасування неоплаченого рахунку',
+  'ordering.paid-after-cancel': 'Сповіщення про оплату скасованого замовлення',
   'ordering.export-requested': 'Передача замовлення в Navkolo',
   'ordering.payment-succeeded': 'Обробка успішної оплати',
   'ordering.refund-requested': 'Повернення коштів',
@@ -58,6 +61,8 @@ export const jobDescription: Record<string, string> = {
   'navkolo.import': 'Завдання запускається після завантаження файлу каталогу.',
   'novaposhta.directory': 'Оновлює довідник міст і відділень Нової пошти, з якого покупець обирає доставку.',
   'payments.reconcile': 'Перепитує в платіжного провайдера стан незавершених оплат і підхоплює повідомлення, що загубилися.',
+  'catalog.supplier-freshness': 'Перевіряє актуальність прайсів і залишків постачальників та оновлює доступність товарів на вітрині.',
+  'ordering.expire-unpaid': 'Автоматично скасовує замовлення з простроченою онлайн-оплатою та повертає зарезервовані товари на склад.',
 }
 
 export const NOVA_POSHTA_JOB = 'novaposhta.directory'

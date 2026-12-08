@@ -954,6 +954,10 @@ internal static class InvoiceWorkflow
             SELECT 1 AS "Value" FROM accounting.settlement_offsets WHERE receivable_document_id={id} OR payable_document_id={id}
             """).AnyAsync(ct);
         if (hasOffsets) return Conflict("Спочатку сторнуйте взаємозаліки за цим документом.");
+        var hasCertRedemptions = await db.Database.SqlQuery<int>($"""
+            SELECT 1 AS "Value" FROM accounting.gift_certificate_redemptions WHERE sale_document_id={id}
+            """).AnyAsync(ct);
+        if (hasCertRedemptions) return Conflict("Цей продаж оплачено подарунковим сертифікатом. Оформіть повернення через «Касу».");
 
         var pairedDropshipReceipts = invoice.Kind == "out"
             ? await db.Database.SqlQuery<PairedDropshipReceipt>($"""
@@ -1192,6 +1196,18 @@ internal static class InvoiceWorkflow
             FROM accounting.invoice_payments WHERE id={id}
             """).SingleOrDefaultAsync(ct);
         if (target is null) return Results.NotFound();
+        if (target.Reference is { Length: >= 12 } posDebtRef && posDebtRef.StartsWith("PAY-", StringComparison.Ordinal))
+        {
+            var repaymentNumber = posDebtRef.Split(' ', StringSplitOptions.RemoveEmptyEntries)[0];
+            var isFiscalizedDebtRepayment = await db.Database.SqlQuery<int>($"""
+                SELECT 1 AS "Value"
+                FROM accounting.pos_debt_repayments
+                WHERE number = {repaymentNumber} AND fiscal_receipt IS NOT NULL
+                LIMIT 1
+                """).AnyAsync(ct);
+            if (isFiscalizedDebtRepayment)
+                return Conflict("Цей платіж погашення боргу фіскалізовано через ПРРО Checkbox і не може бути видалений.");
+        }
         if (target.DocumentId is Guid docId)
             await db.Database.ExecuteSqlAsync($"SELECT 1 FROM accounting.documents WHERE id={docId} FOR UPDATE", ct);
         else if (target.OpeningId is Guid openId)

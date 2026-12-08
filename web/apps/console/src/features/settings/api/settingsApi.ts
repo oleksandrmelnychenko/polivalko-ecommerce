@@ -129,6 +129,8 @@ export type FiscalRegister = {
 export type FiscalRegistersResponse = {
   revision: string | null
   registers: FiscalRegister[]
+  stubAvailable?: boolean
+  provider?: string
 }
 
 export type SaveFiscalRegisterBody = {

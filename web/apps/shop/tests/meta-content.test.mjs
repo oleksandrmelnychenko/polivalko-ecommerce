@@ -92,6 +92,8 @@ test("about-screen.tsx includes expanded E-E-A-T copy for Bucha store and Kyiv O
   for (const needle of ["Poli Valko", "Депутатська, 1-В", "Варшавський", "Ірпені", "Гостомелі", "Ворзелі"]) {
     assert.ok(code.includes(needle), `about-screen.tsx missing E-E-A-T signal: ${needle}`);
   }
+  assert.ok(code.includes("getContacts("), "about-screen.tsx must read live store hours via getContacts()");
+  assert.ok(code.includes("Пн–Сб 09:00–18:00, Нд 10:00–17:00"), "about-screen.tsx must retain safe fallback store hours");
 });
 
 test("formatProductTitle guards long product titles within 65 rendered chars and enriches short raw names", () => {

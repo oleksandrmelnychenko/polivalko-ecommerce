@@ -4,6 +4,13 @@
   width: calc(100% - 24px);
 }
 
+/* Keep POS checkout submit button (bottom-right) unobstructed by toasts. */
+body:has(.pos-workspace) .app-toasts[data-position='bottom-right'] {
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+}
+
 .app-toasts .mantine-Notification-root {
   background: var(--mantine-color-white);
   border: 1px solid var(--mantine-color-gray-2);

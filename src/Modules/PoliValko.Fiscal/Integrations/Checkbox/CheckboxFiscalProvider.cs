@@ -37,7 +37,9 @@ internal sealed class CheckboxFiscalProvider(HttpClient http, IOptions<FiscalOpt
 
     internal sealed record Token(string AccessToken);
 
-    internal sealed record Shift(Guid Id, string Status, DateTimeOffset? OpenedAt = null);
+    internal sealed record ShiftBalance(long? Balance = null);
+
+    internal sealed record Shift(Guid Id, string Status, DateTimeOffset? OpenedAt = null, ShiftBalance? Balance = null);
 
     internal sealed record Good(string Code, string Name, long Price);
 
@@ -47,9 +49,15 @@ internal sealed class CheckboxFiscalProvider(HttpClient http, IOptions<FiscalOpt
 
     internal sealed record SellBody(Guid Id, IReadOnlyList<GoodLine> Goods, IReadOnlyList<PaymentLine> Payments, string? Header);
 
+    internal sealed record ServiceReceiptBody(Guid Id, PaymentLine Payment);
+
+    internal sealed record ReportCreated(Guid Id, long? Serial = null, DateTimeOffset? CreatedAt = null);
+
     internal sealed record ReceiptState(Guid Id, string Status, string? FiscalCode);
 
-    internal sealed record ShiftStatusResult(string Status, Guid? ShiftId, DateTimeOffset? OpenedAt);
+    internal sealed record ShiftStatusResult(string Status, Guid? ShiftId, DateTimeOffset? OpenedAt, decimal? CashBalance = null);
+
+    internal sealed record XReportResult(Guid ReportId, long? Serial, DateTimeOffset CreatedAt, string? Text);
 
     /// <summary>Pause between status polls. Tests replace it so they do not wait.</summary>
     internal Func<TimeSpan, CancellationToken, Task> Pause { get; init; } = (delay, ct) => Task.Delay(delay, ct);
@@ -80,8 +88,8 @@ internal sealed class CheckboxFiscalProvider(HttpClient http, IOptions<FiscalOpt
     {
         if (request.Goods.Count == 0)
             throw new InvalidOperationException("Чек має містити щонайменше одну позицію.");
-        if (request.Payments.Count is 0 or > 2)
-            throw new InvalidOperationException("Чек має містити 1 або 2 рядки оплати.");
+        if (request.Payments.Count is 0 or > 4)
+            throw new InvalidOperationException("Чек має містити від 1 до 4 рядків оплати.");
 
         var token = await SignInAsync(ct);
         await EnsureShiftAsync(token, ct);
@@ -104,20 +112,84 @@ internal sealed class CheckboxFiscalProvider(HttpClient http, IOptions<FiscalOpt
         return await SendAndPollSellAsync(token, request.ReceiptId, body, ct);
     }
 
+    public async Task<IssuedReceipt> IssueServiceReceiptAsync(Guid receiptId, decimal signedCashAmount, CancellationToken ct)
+    {
+        if (signedCashAmount == 0m)
+            throw new InvalidOperationException("Сума службової операції не може дорівнювати нулю.");
+
+        var token = await SignInAsync(ct);
+        await EnsureShiftAsync(token, ct);
+
+        var body = new ServiceReceiptBody(receiptId, new PaymentLine("CASH", Kopecks(signedCashAmount), null));
+        using (var response = await SendAsync(HttpMethod.Post, "/api/v1/receipts/service", token, body, ct, ConflictOnly))
+        {
+        }
+
+        for (var attempt = 0; attempt < PollAttempts; attempt++)
+        {
+            using var response = await SendAsync(HttpMethod.Get, $"/api/v1/receipts/{receiptId}", token, null, ct);
+            var state = await response.Content.ReadFromJsonAsync<ReceiptState>(Json, ct);
+            if (state is { Status: "DONE" })
+            {
+                return new IssuedReceipt(state.Id.ToString(), state.FiscalCode, $"https://check.checkbox.ua/{state.Id}");
+            }
+
+            if (state is { Status: "ERROR" })
+            {
+                throw new InvalidOperationException("Checkbox не зміг провести службовий чек.");
+            }
+
+            await Pause(TimeSpan.FromSeconds(2), ct);
+        }
+
+        throw new TimeoutException("Checkbox ще не підтвердив службовий чек; спробуйте повторити.");
+    }
+
+    public async Task<XReportResult> CreateXReportAsync(CancellationToken ct)
+    {
+        var token = await SignInAsync(ct);
+        var shift = await CurrentShiftAsync(token, ct);
+        if (shift is null || shift.Status != "OPENED")
+        {
+            throw new InvalidOperationException("Для формування X-звіту в Checkbox зміна має бути відкритою.");
+        }
+
+        using var response = await SendAsync(HttpMethod.Post, "/api/v1/reports", token, new { }, ct);
+        var report = await response.Content.ReadFromJsonAsync<ReportCreated>(Json, ct)
+            ?? throw new InvalidOperationException("Checkbox не повернув дані X-звіту.");
+
+        string? text = null;
+        try
+        {
+            using var textResp = await SendAsync(HttpMethod.Get, $"/api/v1/reports/{report.Id}/text?width=42", token, null, ct);
+            text = await textResp.Content.ReadAsStringAsync(ct);
+        }
+        catch
+        {
+            // Keep report metadata even if plain text formatting is temporarily unavailable.
+        }
+
+        return new XReportResult(report.Id, report.Serial, report.CreatedAt ?? _clock.GetUtcNow(), text);
+    }
+
     public async Task<ShiftStatusResult> GetShiftStatusAsync(CancellationToken ct)
     {
         var token = await SignInAsync(ct);
         var shift = await CurrentShiftAsync(token, ct);
         return shift is null
-            ? new ShiftStatusResult("CLOSED", null, null)
-            : new ShiftStatusResult(shift.Status, shift.Id, shift.OpenedAt);
+            ? new ShiftStatusResult("CLOSED", null, null, null)
+            : new ShiftStatusResult(shift.Status, shift.Id, shift.OpenedAt, shift.Balance?.Balance is { } bal ? bal / 100m : null);
     }
 
     public async Task<ShiftStatusResult> OpenShiftAsync(CancellationToken ct)
     {
         var token = await SignInAsync(ct);
         var shift = await EnsureShiftAsync(token, ct);
-        return new ShiftStatusResult(shift?.Status ?? "OPENED", shift?.Id, shift?.OpenedAt);
+        return new ShiftStatusResult(
+            shift?.Status ?? "OPENED",
+            shift?.Id,
+            shift?.OpenedAt,
+            shift?.Balance?.Balance is { } bal ? bal / 100m : null);
     }
 
     public async Task<ShiftStatusResult> CloseShiftAsync(CancellationToken ct)
@@ -126,7 +198,7 @@ internal sealed class CheckboxFiscalProvider(HttpClient http, IOptions<FiscalOpt
         var shift = await CurrentShiftAsync(token, ct);
         if (shift is null || shift.Status == "CLOSED")
         {
-            return new ShiftStatusResult("CLOSED", shift?.Id, shift?.OpenedAt);
+            return new ShiftStatusResult("CLOSED", shift?.Id, shift?.OpenedAt, null);
         }
 
         if (shift.Status is "OPENING" or "CREATED")
@@ -147,7 +219,11 @@ internal sealed class CheckboxFiscalProvider(HttpClient http, IOptions<FiscalOpt
             shift = await WaitForShiftAsync(token, shift, "CLOSED", ct);
         }
 
-        return new ShiftStatusResult(shift.Status, shift.Id, shift.OpenedAt);
+        return new ShiftStatusResult(
+            shift.Status,
+            shift.Id,
+            shift.OpenedAt,
+            shift.Balance?.Balance is { } bal ? bal / 100m : null);
     }
 
     private async Task<IssuedReceipt> SendAndPollSellAsync(string token, Guid receiptId, SellBody body, CancellationToken ct)

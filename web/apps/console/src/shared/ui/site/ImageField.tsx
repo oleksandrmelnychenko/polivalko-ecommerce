@@ -2,6 +2,7 @@ import { Button, FileButton, Input } from '@mantine/core'
 import { IconPhoto, IconTrash, IconUpload } from '@tabler/icons-react'
 import { useId, useState } from 'react'
 import { NETWORK_ERROR, problemMessage, type Problem } from '@/shared/api/problem'
+import { resolveSiteImageUrl } from '@/shared/lib/siteUrl'
 import './image-field.css'
 
 const ACCEPT = 'image/jpeg,image/png,image/webp'
@@ -54,7 +55,7 @@ export function ImageField({ label, uploadImage, description, value, required = 
     <Input.Wrapper id={id} label={label} description={description} required={required} error={uploadError ?? error}>
       <div className="site-image-field">
         <div className={`site-image-preview is-${shape}`} aria-busy={busy || undefined}>
-          {value ? <img src={value} alt="" /> : <IconPhoto size={22} stroke={1.5} aria-hidden="true" />}
+          {value ? <img src={resolveSiteImageUrl(value)} alt="" /> : <IconPhoto size={22} stroke={1.5} aria-hidden="true" />}
         </div>
         <div className="site-image-actions">
           <FileButton accept={ACCEPT} onChange={(file) => void upload(file)}>

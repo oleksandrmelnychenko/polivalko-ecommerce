@@ -10,6 +10,7 @@ import {
   TerminalMutex,
   toKopecks,
 } from './drivers.mjs'
+import { createBridgeServer } from './server.mjs'
 
 test('isAllowedLanHost permits RFC1918 + loopback and rejects public hosts', () => {
   assert.equal(isAllowedLanHost('192.168.31.137'), true)
@@ -148,5 +149,44 @@ test('privatBankJsonDriver parses null-delimited TCP JSON purchase frames skippi
     assert.equal(received[0].params.amount, '199.90')
   } finally {
     await new Promise((r) => tcpServer.close(r))
+  }
+})
+
+test('bridge CORS allows localhost, *.localhost, 127.0.0.1, [::1] and rejects untrusted origins', async () => {
+  const server = createBridgeServer()
+  await new Promise((r) => server.listen(0, '127.0.0.1', r))
+  const { port } = server.address()
+
+  const requestHealth = (origin) => new Promise((resolve, reject) => {
+    const req = http.request(
+      { host: '127.0.0.1', port, path: '/health', method: 'GET', headers: origin ? { Origin: origin } : {} },
+      (res) => {
+        res.resume()
+        res.on('end', () => resolve({ status: res.statusCode, allowOrigin: res.headers['access-control-allow-origin'] }))
+      },
+    )
+    req.on('error', reject)
+    req.end()
+  })
+
+  try {
+    for (const origin of [
+      'http://localhost:3001',
+      'http://console.localhost:3001',
+      'http://sub.console.localhost:5173',
+      'http://127.0.0.1:3001',
+      'http://[::1]:3001',
+      'https://console.poli-valko.com',
+    ]) {
+      const res = await requestHealth(origin)
+      assert.equal(res.status, 200, `Expected 200 for ${origin}`)
+      assert.equal(res.allowOrigin, origin, `Expected ACAO header for ${origin}`)
+    }
+
+    const blocked = await requestHealth('https://evil.example')
+    assert.equal(blocked.status, 403)
+    assert.equal(blocked.allowOrigin, undefined)
+  } finally {
+    await new Promise((r) => server.close(r))
   }
 })

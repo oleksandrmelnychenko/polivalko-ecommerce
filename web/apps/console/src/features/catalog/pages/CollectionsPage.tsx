@@ -10,7 +10,6 @@ import { ConfirmDialog } from '@/shared/ui/ConfirmDialog'
 import { DataTable } from '@/shared/ui/data-table/DataTable'
 import type { DataTableColumn } from '@/shared/ui/data-table/types'
 import { FilterBar } from '@/shared/ui/FilterBar'
-import { MetricLabel, MetricTrack } from '@/shared/ui/MetricCard'
 import { ScreenTabs } from '@/shared/ui/ScreenTabs'
 import { listEmptyText } from '../components/ListEmpty'
 import { ListSearch } from '../components/ListSearch'
@@ -158,11 +157,21 @@ export function CollectionsPage() {
 
       <ScreenTabs
         label="Вибірка добірок"
+        variant="pills"
         value={selection.value}
         onChange={(show) => pick({ show, id: null })}
-        tabs={selections.map(({ value, label, icon, matches }) => {
+        tabs={selections.map(({ value, label, icon: Icon, matches }) => {
           const count = collections.data && collections.status === 'ready' ? all.filter(matches).length : null
-          return { value, label: <MetricLabel icon={icon}>{label}</MetricLabel>, count, footer: <MetricTrack value={count ?? 0} max={all.length} /> }
+          return {
+            value,
+            label: (
+              <>
+                <Icon size={15} stroke={1.7} aria-hidden="true" />
+                <span>{label}</span>
+              </>
+            ),
+            count,
+          }
         })}
       />
 

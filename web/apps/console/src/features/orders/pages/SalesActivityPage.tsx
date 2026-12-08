@@ -26,9 +26,9 @@ import { useApiQuery } from '@/shared/api/useApiQuery'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { ListPage, ListPageBody } from '@/shared/ui/ListPage'
-import { MetricLabel } from '@/shared/ui/MetricCard'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
+import { ScreenTabs } from '@/shared/ui/ScreenTabs'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { normalizePageSize } from '@/shared/ui/paginator/pageSize'
 import { SalesRegister } from '@/shared/sales/SalesRegister'
@@ -281,55 +281,62 @@ export function SalesActivityPage() {
         }
       />
 
-      <div className="sales-status-picker">
-        <div className="sales-status-cards">
-          <button
-            type="button"
-            className="sales-status-card"
-            aria-pressed={tab === 'feed' && kind === 'cart'}
-            onClick={() => selectKind(kind === 'cart' ? '' : 'cart')}
-          >
-            <MetricLabel icon={IconShoppingCart}>У кошик · 24 год</MetricLabel>
-            <strong>{summary ? countFormat.format(summary.cartAdds24h) : '—'}</strong>
-            <span className="activity-kpi-sub">
-              {summary ? `Відкритих зараз: ${summary.openCartsCount} (${formatMoney(summary.openCartsSubtotal)})` : '\u00a0'}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            className="sales-status-card"
-            aria-pressed={tab === 'feed' && kind === 'compare'}
-            onClick={() => selectKind(kind === 'compare' ? '' : 'compare')}
-          >
-            <MetricLabel icon={IconScale}>Порівняння · 24 год</MetricLabel>
-            <strong>{summary ? countFormat.format(summary.compareAdds24h) : '—'}</strong>
-            <span className="activity-kpi-sub">Додано товарів до порівняння</span>
-          </button>
-
-          <button
-            type="button"
-            className="sales-status-card"
-            aria-pressed={tab === 'feed' && kind === 'favorite'}
-            onClick={() => selectKind(kind === 'favorite' ? '' : 'favorite')}
-          >
-            <MetricLabel icon={IconHeart}>Лайки · 24 год</MetricLabel>
-            <strong>{summary ? countFormat.format(summary.favoriteAdds24h) : '—'}</strong>
-            <span className="activity-kpi-sub">Додано до обраного</span>
-          </button>
-
-          <button
-            type="button"
-            className="sales-status-card"
-            aria-pressed={tab === 'feed' && kind === ''}
-            onClick={() => selectKind('')}
-          >
-            <MetricLabel icon={IconUsers}>Активні · 15 хв</MetricLabel>
-            <strong>{summary ? countFormat.format(summary.activeVisitors15m) : '—'}</strong>
-            <span className="activity-kpi-sub">Унікальних покупців і гостей</span>
-          </button>
-        </div>
-      </div>
+      <ScreenTabs<KindFilter>
+        label="Зведення активності за 24 години"
+        variant="pills"
+        wrap
+        value={tab === 'feed' ? kind : ('__inactive__' as KindFilter)}
+        onChange={(next) => selectKind(next !== '' && tab === 'feed' && kind === next ? '' : next)}
+        tabs={[
+          {
+            value: 'cart',
+            label: (
+              <>
+                <IconShoppingCart size={15} stroke={1.7} aria-hidden="true" />
+                <span>У кошик · 24 год</span>
+              </>
+            ),
+            count: summary ? summary.cartAdds24h : null,
+            meta: summary && summary.openCartsCount > 0
+              ? `відкр. ${summary.openCartsCount} · ${formatMoney(summary.openCartsSubtotal)}`
+              : undefined,
+            title: summary ? `Відкритих кошиків зараз: ${summary.openCartsCount} (${formatMoney(summary.openCartsSubtotal)})` : undefined,
+          },
+          {
+            value: 'compare',
+            label: (
+              <>
+                <IconScale size={15} stroke={1.7} aria-hidden="true" />
+                <span>Порівняння · 24 год</span>
+              </>
+            ),
+            count: summary ? summary.compareAdds24h : null,
+            title: 'Додано товарів до порівняння за 24 год',
+          },
+          {
+            value: 'favorite',
+            label: (
+              <>
+                <IconHeart size={15} stroke={1.7} aria-hidden="true" />
+                <span>Лайки · 24 год</span>
+              </>
+            ),
+            count: summary ? summary.favoriteAdds24h : null,
+            title: 'Додано до обраного за 24 год',
+          },
+          {
+            value: '',
+            label: (
+              <>
+                <IconUsers size={15} stroke={1.7} aria-hidden="true" />
+                <span>Активні · 15 хв</span>
+              </>
+            ),
+            count: summary ? summary.activeVisitors15m : null,
+            title: 'Унікальних покупців і гостей за 15 хв · Показати всі дії',
+          },
+        ]}
+      />
 
       <SalesRegister
         ariaLabel="Активність на вітрині"

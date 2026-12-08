@@ -146,8 +146,14 @@ export function CategoriesPage() {
     setOpened(false)
   }
 
-  function saved() {
+  function saved(savedCategory?: ConsoleCategory) {
+    setFormDirty(false)
     setOpened(false)
+    if (savedCategory?.id) {
+      const exists = all.some((item) => item.id === savedCategory.id)
+      categories.setData(exists ? all.map((item) => (item.id === savedCategory.id ? savedCategory : item)) : [...all, savedCategory])
+      pick({ id: savedCategory.id, ...(searching || filter ? { q: null, filter: null } : {}) })
+    }
     notifySuccess('Категорію збережено.')
     categories.reload()
   }
@@ -159,6 +165,7 @@ export function CategoriesPage() {
     try {
       const result = await withCsrf((headers) => deleteCategory(headers, category.id))
       if (result.response.ok) {
+        setFormDirty(false)
         setConfirming(false)
         setOpened(false)
         notifySuccess(`Категорію «${category.name}» видалено.`)

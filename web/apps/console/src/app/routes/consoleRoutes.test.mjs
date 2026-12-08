@@ -71,6 +71,13 @@ test('allows Settings.ManagePayments on /settings/payments route', () => {
   assert.deepEqual(route.alsoAllowedBy, ['Settings.ManagePayments'])
 })
 
+test('restricts /catalog/price-benchmarks to Catalog.RunImport and Catalog.EditProducts', () => {
+  const route = consoleRoutes.find((r) => r.path === '/catalog/price-benchmarks')
+  assert.ok(route)
+  assert.equal(route.permissionKey, 'Catalog.RunImport')
+  assert.deepEqual(route.alsoAllowedBy, ['Catalog.EditProducts'])
+})
+
 test('keeps every sidebar nav item backed by a registered route with aligned titles', () => {
   const byPath = new Map(consoleRoutes.map((r) => [r.path, r]))
   for (const section of NAV_SECTIONS) {

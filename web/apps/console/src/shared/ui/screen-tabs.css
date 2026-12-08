@@ -78,3 +78,84 @@
 .app-screen-tab.is-active .app-screen-tab-count {
   color: #e2e2e4;
 }
+
+.app-screen-tab-label {
+  align-items: center;
+  display: inline-flex;
+  gap: 6px;
+}
+
+.app-screen-tab-meta {
+  color: var(--mantine-color-gray-6);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
+.app-screen-tab.is-active .app-screen-tab-meta {
+  color: rgb(255 255 255 / 78%);
+}
+
+/* Compact high-density pill strip (unified across register pages) */
+.app-screen-tabs.is-pills {
+  background: transparent;
+  border: 0;
+  padding: 0 0 2px;
+}
+
+.app-screen-tabs.is-pills .app-screen-tabs-track {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  padding: 0;
+}
+
+.app-screen-tabs.is-pills.is-wrap {
+  overflow-x: visible;
+}
+
+.app-screen-tabs.is-pills.is-wrap .app-screen-tabs-track {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  min-width: 0;
+  width: 100%;
+}
+
+.app-screen-tabs.is-pills .app-screen-tab {
+  background: white;
+  border: 1px solid var(--mantine-color-gray-2);
+  border-radius: 999px;
+  color: var(--mantine-color-gray-8);
+  font-size: 13px;
+  font-weight: 500;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  white-space: nowrap;
+}
+
+.app-screen-tabs.is-pills .app-screen-tab:not(.is-active):hover {
+  background: var(--mantine-color-gray-0);
+  border-color: var(--mantine-color-gray-3);
+}
+
+.app-screen-tabs.is-pills .app-screen-tab.is-active {
+  background: var(--brand-ink);
+  border-color: var(--brand-ink);
+  color: white;
+  font-weight: 600;
+}
+
+.app-screen-tabs.is-pills .app-screen-tab-count {
+  background: var(--mantine-color-gray-1);
+  border-radius: 999px;
+  color: var(--mantine-color-gray-8);
+  font: 600 11.5px/18px var(--font-mono);
+  padding: 0 7px;
+}
+
+.app-screen-tabs.is-pills .app-screen-tab.is-active .app-screen-tab-count {
+  background: rgb(255 255 255 / 18%);
+  color: white;
+}
