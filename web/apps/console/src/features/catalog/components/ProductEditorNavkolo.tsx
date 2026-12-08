@@ -4,6 +4,8 @@ import { CatalogSectionTitle } from './CatalogSectionTitle'
 import { formatDateTime, formatMoney } from '@polivalko/shared/lib/format'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { usePermissions } from '@/features/auth'
+import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { TableChip } from '@/shared/ui/TableChip'
 import type { Product } from '../api/catalogApi'
 import { ProductPriceDialog } from './ProductPriceDialog'
@@ -20,6 +22,8 @@ type ProductEditorNavkoloProps = {
 }
 
 export function ProductEditorNavkolo({ product, canUpdatePrice, priceLoading, onReload, onPriceSaved }: ProductEditorNavkoloProps) {
+  const { can } = usePermissions()
+  const canViewAccounting = can(PermissionKeys.Accounting.View)
   const n = product.navkolo
   const [editingPrice, setEditingPrice] = useState(false)
   const [editingStock, setEditingStock] = useState(false)
@@ -67,9 +71,11 @@ export function ProductEditorNavkolo({ product, canUpdatePrice, priceLoading, on
         {linkedWarehouse && (
           <Group gap={8} mt={4} wrap="wrap">
             <TableChip tone="product" value={`Склад: ${warehouseTitle}`} />
-            <Link to={`/warehouse/stock?q=${encodeURIComponent(n.sku)}`} className="catalog-warehouse-link">
-              Складські залишки <IconArrowUpRight size={13} aria-hidden="true" />
-            </Link>
+            {canViewAccounting && (
+              <Link to={`/warehouse/stock?q=${encodeURIComponent(n.sku)}`} className="catalog-warehouse-link">
+                Складські залишки <IconArrowUpRight size={13} aria-hidden="true" />
+              </Link>
+            )}
           </Group>
         )}
         <small>Оновлено {formatDateTime(n.stockUpdatedAt)}</small>

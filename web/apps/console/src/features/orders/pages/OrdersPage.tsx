@@ -1,7 +1,7 @@
-import { Button, Stack, Text } from '@mantine/core'
-import { IconDownload, IconPlus, IconShoppingBag, IconShoppingCart, IconTruckDelivery } from '@tabler/icons-react'
+import { Button, Menu, Stack, Text, Tooltip } from '@mantine/core'
+import { IconChevronDown, IconDots, IconDownload, IconPlus, IconShoppingCart, IconTruckDelivery } from '@tabler/icons-react'
 import { useCallback, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import type { OrderStatus } from '@polivalko/shared/api/types'
 import { orderStatusLabel } from '@polivalko/shared/lib/labels'
 import { Can, usePermissions } from '@/features/auth'
@@ -38,7 +38,9 @@ const countFormat = new Intl.NumberFormat('uk-UA')
 const BULK_COMMENT = 'Масова зміна статусу'
 
 export function OrdersPage() {
+  const location = useLocation()
   const navigate = useNavigate()
+  const backTo = `/sales/orders${location.search}`
   const { can } = usePermissions()
   const { state, params, update, reset } = useOrdersState()
   const listQuery = useMemo(() => toListQuery(state), [state])
@@ -68,7 +70,7 @@ export function OrdersPage() {
 
   const sorting = useMemo(() => sortToSorting(state.sort), [state.sort])
   const onSortingChange = useCallback((next: DataTableSortingState) => update({ sort: sortingToSort(next) }), [update])
-  const onRowClick = useCallback((row: OrderRow) => navigate(orderHref(row.number)), [navigate])
+  const onRowClick = useCallback((row: OrderRow) => navigate(orderHref(row.number), { state: { backTo } }), [backTo, navigate])
   const tableSelection = useMemo(
     () =>
       canChangeStatus
@@ -143,7 +145,56 @@ export function OrdersPage() {
 
   return (
     <ListPage className="sales-list-page orders-list-page">
-      <PageHeader title="Замовлення" />
+      <PageHeader
+        title="Замовлення"
+        actions={
+          <>
+            <Tooltip label="Показати замовлення, що потребують дозабору">
+              <Button
+                variant={state.shortage === 'true' ? 'filled' : 'default'}
+                color={state.shortage === 'true' ? 'orange' : undefined}
+                radius="xl"
+                aria-pressed={state.shortage === 'true'}
+                aria-label="Потребують дозабору"
+                leftSection={<IconTruckDelivery size={15} />}
+                onClick={() => update({ shortage: state.shortage === 'true' ? null : 'true' })}
+              >
+                {state.shortage === 'true' && page && page.totalItems > 0
+                  ? `Дозабір · ${countFormat.format(page.totalItems)}`
+                  : 'Дозабір'}
+              </Button>
+            </Tooltip>
+            <Menu position="bottom-end" shadow="md">
+              <Menu.Target>
+                <Button
+                  radius="xl"
+                  variant="default"
+                  loading={exporting}
+                  leftSection={<IconDots size={16} />}
+                  rightSection={<IconChevronDown size={15} />}
+                >
+                  Ще
+                </Button>
+              </Menu.Target>
+              <Menu.Dropdown>
+                <Menu.Item leftSection={<IconShoppingCart size={15} />} onClick={() => setShowCarts(true)}>
+                  Відкриті кошики
+                </Menu.Item>
+                {can(PermissionKeys.Orders.Export) ? (
+                  <Menu.Item leftSection={<IconDownload size={15} stroke={1.8} />} disabled={exporting} onClick={() => void exportCsv()}>
+                    Експорт CSV
+                  </Menu.Item>
+                ) : null}
+              </Menu.Dropdown>
+            </Menu>
+            <Can permission={PermissionKeys.Orders.ChangeStatus}>
+              <Button radius="xl" leftSection={<IconPlus size={16} />} onClick={() => setCreatingOrder(true)}>
+                Нове замовлення
+              </Button>
+            </Can>
+          </>
+        }
+      />
       {showCarts && <OpenCarts onClose={() => setShowCarts(false)} />}
       {creatingOrder && (
         <CreateOrderModal
@@ -151,37 +202,12 @@ export function OrdersPage() {
           onCreated={(created) => {
             setCreatingOrder(false)
             reloadAll()
-            navigate(orderHref(created.number))
+            navigate(orderHref(created.number), { state: { backTo } })
           }}
         />
       )}
       <OrdersStatusTabs status={state.status} counts={counts.status === 'ready' ? counts.data : undefined} onChange={(status) => update({ status })} />
-      <SalesRegister title="Замовлення" icon={IconShoppingBag} actions={<>
-          <Button
-            size="xs"
-            variant={state.shortage === 'true' ? 'filled' : 'default'}
-            color={state.shortage === 'true' ? 'orange' : undefined}
-            radius="xl"
-            aria-pressed={state.shortage === 'true'}
-            leftSection={<IconTruckDelivery size={15} />}
-            onClick={() => update({ shortage: state.shortage === 'true' ? null : 'true' })}
-          >
-            Потребують дозабору
-          </Button>
-          <Can permission={PermissionKeys.Orders.ChangeStatus}>
-            <Button size="xs" radius="xl" leftSection={<IconPlus size={16} />} onClick={() => setCreatingOrder(true)}>
-              Нове замовлення
-            </Button>
-          </Can>
-          <Button size="xs" variant="default" radius="xl" leftSection={<IconShoppingCart size={16} />} onClick={() => setShowCarts(true)}>
-            Відкриті кошики
-          </Button>
-          <Can permission={PermissionKeys.Orders.Export}>
-            <Button size="xs" variant="default" radius="xl" leftSection={<IconDownload size={16} stroke={1.8} />} loading={exporting} onClick={exportCsv}>
-              Експорт CSV
-            </Button>
-          </Can>
-      </>}>
+      <SalesRegister ariaLabel="Замовлення">
 
       <OrdersFilters
         state={state}

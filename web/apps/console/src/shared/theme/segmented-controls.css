@@ -60,12 +60,15 @@
 
 .console-header-page-actions .page-mode-switch {
   align-self: center;
+  flex: none;
   padding: 2px;
 }
 
 .console-header-page-actions .page-mode-switch .mantine-Button-root,
 .console-header-page-actions .page-mode-switch .mantine-SegmentedControl-label {
-  height: 26px;
-  min-height: 26px;
-  font-size: 13px;
+  font-size: 12.5px;
+  height: 28px;
+  min-height: 28px;
+  padding-inline: clamp(8px, 1vw, 13px);
+  white-space: nowrap;
 }

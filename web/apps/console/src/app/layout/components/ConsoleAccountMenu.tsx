@@ -1,4 +1,4 @@
-import { Menu, Text } from '@mantine/core'
+import { Menu, Text, Tooltip } from '@mantine/core'
 import { IconChevronDown, IconKey, IconLogout, IconShieldLock, IconUserCircle } from '@tabler/icons-react'
 import { useState } from 'react'
 import { ChangePasswordModal, TwoFactorModal, useAuth } from '@/features/auth'
@@ -7,23 +7,39 @@ import { TableChip } from '@/shared/ui/TableChip'
 
 export function ConsoleAccountMenu() {
   const { me, logout } = useAuth()
+  const [menuOpened, setMenuOpened] = useState(false)
+  const [signingOut, setSigningOut] = useState(false)
   const [passwordOpened, setPasswordOpened] = useState(false)
   const [twoFactorOpened, setTwoFactorOpened] = useState(false)
   const displayName = me?.displayName?.trim() || me?.email || 'Обліковий запис'
 
   async function signOut() {
-    if (!(await logout())) notifyError('Вийти не вдалося. Ви досі в консолі: спробуйте ще раз.')
+    if (signingOut) return
+    setSigningOut(true)
+    try {
+      if (!(await logout())) notifyError('Вийти не вдалося. Ви досі в консолі: спробуйте ще раз.')
+    } finally {
+      setSigningOut(false)
+    }
   }
 
   return (
     <>
-      <Menu position="bottom-end" offset={6} width={280} withinPortal shadow="md" radius="md">
+      <Menu opened={menuOpened} onChange={setMenuOpened} position="bottom-end" offset={6} width={280} withinPortal shadow="md" radius="md">
         <Menu.Target>
-          <button type="button" className="console-account-trigger" aria-label={`Обліковий запис: ${displayName}`}>
-            <IconUserCircle className="console-account-icon" size={22} stroke={1.6} aria-hidden="true" />
-            <span className="console-account-name-short">{displayName}</span>
-            <IconChevronDown className="console-account-chevron" size={14} aria-hidden="true" />
-          </button>
+          <Tooltip label={displayName} openDelay={350} position="bottom" disabled={menuOpened}>
+            <button
+              type="button"
+              className="console-account-trigger"
+              aria-haspopup="menu"
+              aria-expanded={menuOpened}
+              aria-label={`Обліковий запис: ${displayName}`}
+            >
+              <IconUserCircle className="console-account-icon" size={22} stroke={1.6} aria-hidden="true" />
+              <span className="console-account-name-short">{displayName}</span>
+              <IconChevronDown className="console-account-chevron" size={14} aria-hidden="true" />
+            </button>
+          </Tooltip>
         </Menu.Target>
         <Menu.Dropdown className="console-account-menu">
           <div className="console-account-details">
@@ -45,7 +61,7 @@ export function ConsoleAccountMenu() {
           <Menu.Item leftSection={<IconShieldLock size={16} />} onClick={() => setTwoFactorOpened(true)}>
             Двофакторна перевірка
           </Menu.Item>
-          <Menu.Item leftSection={<IconLogout size={16} />} onClick={() => void signOut()}>
+          <Menu.Item leftSection={<IconLogout size={16} />} disabled={signingOut} onClick={() => void signOut()}>
             Вийти
           </Menu.Item>
         </Menu.Dropdown>

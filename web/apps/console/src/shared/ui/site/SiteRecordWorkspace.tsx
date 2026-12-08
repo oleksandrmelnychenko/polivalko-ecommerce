@@ -1,4 +1,4 @@
-import { ActionIcon, Button, CloseButton, Loader, Menu, SegmentedControl, TextInput } from '@mantine/core'
+import { ActionIcon, Button, CloseButton, Loader, Menu, SegmentedControl, TextInput, Tooltip } from '@mantine/core'
 import { IconArrowDown, IconArrowLeft, IconArrowUp, IconArrowsSort, IconChevronRight, IconRefresh, IconSearch } from '@tabler/icons-react'
 import { useEffect, useId, useMemo, useRef, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -138,13 +138,15 @@ export function SiteRecordWorkspace({
             {sortOptions && (
               <Menu position="bottom-end">
                 <Menu.Target>
-                  <ActionIcon
-                    variant={sort ? 'light' : 'subtle'}
-                    color={sort ? 'brand' : 'gray'}
-                    aria-label="Сортувати список"
-                  >
-                    <IconArrowsSort size={16} />
-                  </ActionIcon>
+                  <Tooltip label="Сортувати список" openDelay={350}>
+                    <ActionIcon
+                      variant={sort ? 'light' : 'subtle'}
+                      color={sort ? 'brand' : 'gray'}
+                      aria-label="Сортувати список"
+                    >
+                      <IconArrowsSort size={16} />
+                    </ActionIcon>
+                  </Tooltip>
                 </Menu.Target>
                 <Menu.Dropdown>
                   {sortOptions.map((option) => (
@@ -169,9 +171,11 @@ export function SiteRecordWorkspace({
                 </Menu.Dropdown>
               </Menu>
             )}
-            <ActionIcon variant="subtle" color="gray" loading={refreshing} onClick={refresh} aria-label="Оновити список">
-              <IconRefresh size={16} />
-            </ActionIcon>
+            <Tooltip label="Оновити список" openDelay={350}>
+              <ActionIcon variant="subtle" color="gray" loading={refreshing} onClick={refresh} aria-label="Оновити список">
+                <IconRefresh size={16} />
+              </ActionIcon>
+            </Tooltip>
           </div>
         </header>
         {showControls ? (

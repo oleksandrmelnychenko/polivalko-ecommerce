@@ -142,7 +142,7 @@ function SingleDayView({ report }: { report: SalesReport }) {
         </header>
         <div className="rep-card-body is-flush">
           <div className="rep-table-scroll">
-            <table className="rep-table">
+            <table className="rep-table rep-compare-table">
               <thead>
                 <tr>
                   <th scope="col">Показник</th>

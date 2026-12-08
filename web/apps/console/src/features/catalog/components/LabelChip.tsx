@@ -10,7 +10,7 @@ type LabelChipProps = {
 
 export function LabelChip({ name, tone, muted = false, title }: LabelChipProps) {
   return (
-    <span className={`catalog-label-chip is-${tone}${muted ? ' is-muted' : ''}`} title={title ?? name}>
+    <span className={`catalog-label-chip${tone ? ` is-${tone}` : ''}${muted ? ' is-muted' : ''}`} title={title ?? name}>
       {name}
     </span>
   )

@@ -166,16 +166,9 @@ export function LabelsPage() {
       <PageHeader
         title="Мітки"
         actions={
-          <>
-            <Tooltip label="Оновити">
-              <ActionIcon variant="default" radius="xl" aria-label="Оновити" loading={labels.isFetching} onClick={reload}>
-                <IconRefresh size={16} />
-              </ActionIcon>
-            </Tooltip>
-            <Button leftSection={<IconPlus size={16} stroke={1.8} />} onClick={() => open(null)}>
-              Нова мітка
-            </Button>
-          </>
+          <Button leftSection={<IconPlus size={16} stroke={1.8} />} onClick={() => open(null)}>
+            Нова мітка
+          </Button>
         }
       />
 
@@ -205,6 +198,11 @@ export function LabelsPage() {
                 Знайдено {countFormat.format(rows.length)} з {countFormat.format(all.length)}
               </span>
             ) : null}
+            <Tooltip label="Оновити">
+              <ActionIcon variant="subtle" color="gray" aria-label="Оновити" loading={labels.isFetching} onClick={reload}>
+                <IconRefresh size={16} />
+              </ActionIcon>
+            </Tooltip>
           </>
         }
       />

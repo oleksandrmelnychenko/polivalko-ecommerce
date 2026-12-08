@@ -11,8 +11,8 @@ export const AUDIT_COLUMNS: DataTableColumn<AuditEntry>[] = [
     accessor: (row) => actionText(row.action),
     enableSorting: true,
     fill: true,
-    width: 340,
-    minWidth: 240,
+    width: 205,
+    minWidth: 160,
     cell: (row) => (
       <span className="app-split-name-cell">
         <span className="app-split-kind-icon">
@@ -33,8 +33,12 @@ export const AUDIT_COLUMNS: DataTableColumn<AuditEntry>[] = [
     header: 'Хто',
     accessor: (row) => row.actor,
     enableSorting: true,
-    width: 180,
-    cell: (row) => <span className="app-split-item-meta audit-ellipsis">{row.actor}</span>,
+    width: 135,
+    cell: (row) => (
+      <span className="app-split-item-meta audit-ellipsis" title={row.actor}>
+        {row.actor}
+      </span>
+    ),
   },
   {
     id: 'at',
@@ -42,7 +46,14 @@ export const AUDIT_COLUMNS: DataTableColumn<AuditEntry>[] = [
     accessor: (row) => row.at,
     enableSorting: true,
     sortDescFirst: true,
-    width: 160,
-    cell: (row) => <span className="app-split-item-meta">{shortWhen(row.at)}</span>,
+    width: 145,
+    cell: (row) => {
+      const label = shortWhen(row.at)
+      return (
+        <span className="app-split-item-meta audit-ellipsis" title={label}>
+          {label}
+        </span>
+      )
+    },
   },
 ]

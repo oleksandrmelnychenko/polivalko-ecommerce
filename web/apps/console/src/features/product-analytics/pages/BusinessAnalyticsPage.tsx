@@ -1,5 +1,5 @@
 import { DocumentLink } from '@/shared/ui/DocumentLink'
-import { Button, CloseButton, Loader, SegmentedControl, Select, TextInput } from '@mantine/core'
+import { Button, CloseButton, Loader, SegmentedControl, Select, TextInput, Tooltip } from '@mantine/core'
 import { IconAdjustmentsHorizontal, IconBuildingWarehouse, IconCategory, IconChartLine, IconChartPie, IconCoins, IconFileInvoice, IconReceiptRefund, IconRefresh, IconReportMoney, IconSearch, IconWallet } from '@tabler/icons-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -111,6 +111,7 @@ const kpiDefinitions = [
 export function BusinessAnalyticsPage() {
   const [params, setParams] = useSearchParams()
   const [message, setMessage] = useState('')
+  const [messageError, setMessageError] = useState(false)
   const [metric, setMetric] = useState<'net' | 'profit'>('net')
   const [showDocs, setShowDocs] = useState(false)
   const [docPage, setDocPage] = useState(1)
@@ -194,11 +195,13 @@ export function BusinessAnalyticsPage() {
   async function refresh() {
     try {
       await writeBusiness('refresh')
+      setMessageError(false)
       setMessage('Запит на звірку прийнято')
       reloadStatus()
       if (tab === 'demand') forecast.reload()
       else report.reload()
     } catch (e) {
+      setMessageError(true)
       setMessage(e instanceof Error ? e.message : 'Помилка оновлення')
     }
   }
@@ -209,24 +212,66 @@ export function BusinessAnalyticsPage() {
     r.start.slice(0, 4) === r.end.slice(0, 4)
       ? r.start.slice(0, 4)
       : ''
-  const runStatus = (status.data || message) && (
-    <p role="status" className="ba-run-state" data-state={status.data?.state}>
-      {[
-        status.data && runLabel[status.data.state],
-        status.data?.updated && new Date(status.data.updated).toLocaleString('uk-UA', { timeZone: 'Europe/Kyiv' }),
-        status.data?.error,
-        message,
-      ].filter(Boolean).join(' · ')}
-    </p>
-  )
+  const runStateLabel = status.data?.state ? runLabel[status.data.state] : undefined
+  const runUpdatedDate = status.data?.updated ? new Date(status.data.updated) : null
+  const runUpdatedFull =
+    runUpdatedDate && !Number.isNaN(runUpdatedDate.getTime())
+      ? runUpdatedDate.toLocaleString('uk-UA', { timeZone: 'Europe/Kyiv' })
+      : null
+  const runUpdatedShort =
+    runUpdatedDate && !Number.isNaN(runUpdatedDate.getTime())
+      ? runUpdatedDate.toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Kyiv' })
+      : null
+  const runStatusText = [runStateLabel, runUpdatedFull, status.data?.error, message]
+    .map((part) => (typeof part === 'string' ? part.trim() : ''))
+    .filter(Boolean)
+    .join(' · ')
+  const runStatusCompact = [runStateLabel, runUpdatedShort]
+    .map((part) => (typeof part === 'string' ? part.trim() : ''))
+    .filter(Boolean)
+    .join(' · ')
+  const isRunError = status.data?.state === 'error' || Boolean(status.data?.error) || (messageError && Boolean(message.trim()))
+  const headerRunStatus =
+    usesReport && runStatusText && !isRunError ? (
+      <Tooltip label={runStatusText} openDelay={250}>
+        <span role="status" className="ba-run-state ba-run-state--header" data-state={status.data?.state}>
+          <span className="ba-run-state-text">{message.trim() || runStatusCompact || runStatusText}</span>
+        </span>
+      </Tooltip>
+    ) : null
+  const inlineRunError =
+    usesReport && runStatusText && isRunError ? (
+      <p role="alert" className="ba-run-state ba-run-state--error" data-state="error">
+        {runStatusText}
+      </p>
+    ) : null
+  const canRefresh = usesReport && can(PermissionKeys.Accounting.Edit)
+  const headerActions =
+    headerRunStatus || canRefresh ? (
+      <>
+        {headerRunStatus}
+        {canRefresh ? (
+          <Tooltip
+            label={runStatusText ? `Звірити з виробничою БД · ${runStatusText}` : 'Звірити з виробничою БД'}
+            openDelay={350}
+          >
+            <Button
+              radius="xl"
+              variant="default"
+              leftSection={<IconRefresh size={16} stroke={1.7} />}
+              aria-label="Звірити з виробничою БД"
+              disabled={status.data?.state === 'running' || status.data?.state === 'queued'}
+              onClick={refresh}
+            >
+              Звірити БД
+            </Button>
+          </Tooltip>
+        ) : null}
+      </>
+    ) : undefined
   return (
     <>
-      <PageHeader title={title} actions={usesReport && can(PermissionKeys.Accounting.Edit) && (
-        <Button radius="xl" variant="default" leftSection={<IconRefresh size={16} stroke={1.7} />}
-          disabled={status.data?.state === 'running' || status.data?.state === 'queued'} onClick={refresh}>
-          Звірити з виробничою БД
-        </Button>
-      )} />
+      <PageHeader title={title} actions={headerActions} />
       <div className="pa-page ba-page" data-report-content={usesReport || undefined} data-assortment={assortment || undefined}>
         <div className="pa-report">
           <div className="ba-report-tabs" role="tablist" aria-label="Розділ аналітики">
@@ -250,7 +295,7 @@ export function BusinessAnalyticsPage() {
           {tab === 'forecast' && <TurnoverForecast />}
           {tab === 'markets' && (can(PermissionKeys.Accounting.View)
             ? <BuyerMarkets /> : <p>Для перегляду географії та продажів контрагентів потрібен доступ до обліку.</p>)}
-          {usesReport && !assortment && runStatus}
+          {!assortment && inlineRunError}
           {!view && usesReport && (
             <section className="pa-card ba-report-feedback">
               <div role={query.isFetching ? 'status' : 'alert'}>
@@ -266,7 +311,7 @@ export function BusinessAnalyticsPage() {
               <div className="pa-filters ba-controls">
                 {assortment && <div className="assortment-filter-head">
                   <MetricLabel icon={IconAdjustmentsHorizontal}>Фільтри звіту</MetricLabel>
-                  {runStatus}
+                  {inlineRunError}
                   {hasActiveFilters &&
                     <Button size="xs" variant="default" onClick={resetAllFilters}>Скинути фільтри</Button>}
                 </div>}

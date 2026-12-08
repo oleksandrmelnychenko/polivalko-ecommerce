@@ -1,4 +1,4 @@
-import { Alert, Button, Checkbox, SegmentedControl, Select, Stack, Switch, TextInput } from '@mantine/core'
+import { ActionIcon, Alert, Button, Checkbox, SegmentedControl, Select, Stack, Switch, TextInput, Tooltip } from '@mantine/core'
 import { IconBrandApple, IconBuildingBank, IconClockHour4, IconCreditCard, IconCreditCardPay, IconDeviceFloppy, IconReceipt, IconRefresh, IconWallet } from '@tabler/icons-react'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { formatDateTime } from '@polivalko/shared/lib/format'
@@ -9,6 +9,7 @@ import { fieldErrors, problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { smartOptionsFilter } from '@/shared/lib/smartSelect'
+import { LeaveGuard } from '@/shared/ui/LeaveGuard'
 import { ListPage, ListPageBody } from '@/shared/ui/ListPage'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
@@ -38,7 +39,7 @@ import {
 } from '@/shared/api/posTerminals'
 import { FiscalRegistersSection } from '../components/FiscalRegistersSection'
 import { PosTerminalsSection } from '../components/PosTerminalsSection'
-import { SettingsCard, SettingsHero, SettingsSectionList, useSettingsSection, type SettingsSection } from '../components/SettingsSplit'
+import { SettingsCard, SettingsDirty, SettingsHero, SettingsSectionList, useSettingsSection, type SettingsSection } from '../components/SettingsSplit'
 import { modeChip, PAYMENT_METHODS, providerLabel, receiptMomentLabel, receiptMomentTone } from '../lib/paymentLabels'
 import './settings.css'
 
@@ -518,15 +519,21 @@ function GatewaysForm({
   ]
   const section = sections.find((item) => item.key === active) ?? sections[0]
 
+  const isDirty = banksDirty || ibanDirty || cashDirty
+
   return (
     <ListPage className="settings-page">
+      <LeaveGuard when={isDirty} />
       <PageHeader
         title="Оплата й чеки"
         actions={
           <>
-            <Button variant="default" leftSection={<IconRefresh size={16} stroke={1.8} />} loading={busyReload} disabled={!!busy} onClick={onReload}>
-              Оновити
-            </Button>
+            <SettingsDirty dirty={isDirty} />
+            <Tooltip label="Оновити" openDelay={350} position="bottom">
+              <ActionIcon variant="default" radius="xl" aria-label="Оновити" loading={busyReload} disabled={!!busy} onClick={onReload}>
+                <IconRefresh size={16} stroke={1.8} />
+              </ActionIcon>
+            </Tooltip>
             <Button type="submit" form={FORM_ID} loading={busy === 'save'} disabled={!!busy} leftSection={<IconDeviceFloppy size={16} stroke={1.8} />}>
               Зберегти
             </Button>

@@ -174,11 +174,17 @@ export function OrderItemsCard({ order, onChange }: { order: ConsoleOrder; onCha
                       const st = DOC_STATUS_LABELS[doc.status] ?? { label: doc.status, color: 'gray' }
                       return (
                         <Group key={doc.id} gap={4} align="center" wrap="nowrap">
-                          <DocumentLink id={doc.id}>
+                          {canViewAccounting ? (
+                            <DocumentLink id={doc.id}>
+                              <Text span size="xs" fw={600}>
+                                № {doc.number}
+                              </Text>
+                            </DocumentLink>
+                          ) : (
                             <Text span size="xs" fw={600}>
                               № {doc.number}
                             </Text>
-                          </DocumentLink>
+                          )}
                           {doc.supplierTitle && (
                             <Text span size="xs" c="dimmed">
                               ({doc.supplierTitle})

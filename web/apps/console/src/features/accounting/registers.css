@@ -49,12 +49,8 @@
 
 .console-frame:has(.ledger-workspace) { background: transparent; border: 0; box-shadow: none; border-radius: 0; }
 .accounting-register:has(> .ledger-workspace), .partner-directory { padding: 0 0 10px; }
-.console-content:has(.ledger-workspace) .console-page-title-row {
-  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
-}
 .work-queues { display: grid; gap: 10px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .work-queues[data-cols='3'] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.money-asof-bar input[type=date] { border-radius: 999px; background: white; }
 .money-accounts-card th:nth-child(5),
 .money-accounts-card th:nth-child(6),
 .money-tx-card th:nth-child(5) { text-align: end; }
@@ -76,7 +72,7 @@
 .work-queues .is-active .metric-track { background-color: rgb(255 255 255 / 9%); }
 .work-queues strong { font: 500 clamp(24px, 2.2vw, 36px)/1.1 var(--font-mono); letter-spacing: -.04em; }
 .ledger-card { overflow: hidden; }
-.ledger-card-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: var(--app-card-heading-top) var(--app-card-inset-inline) 12px; }
+.ledger-card-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 12px var(--app-card-inset-inline) 8px; }
 .ledger-card-head :is(h2, h3), .ledger-form-block h3 { margin: 0; }
 .ledger-workspace .mantine-Button-root { border-radius: 999px; }
 .ledger-card .register-scroll { border: 0; border-radius: 0; scrollbar-width: thin; }
@@ -93,7 +89,10 @@
 .ledger-filters { padding: 12px 16px; }
 .ledger-filters > * { flex: 1 1 130px; min-width: 0; }
 .ledger-filters > :first-child { flex-grow: 2; }
+.ledger-filters > button { flex: 0 0 auto; }
+.ledger-filters > .app-filter-summary { flex: 0 0 auto; margin-inline-start: auto; align-self: center; }
 .ledger-filters input { border-radius: 999px; }
+.balance-list > .ledger-filters { border-bottom: 1px solid var(--app-line); }
 .ledger-editor .app-sheet-scroll { background: var(--app-ground); padding: 12px; }
 .ledger-form-block { display: grid; gap: 10px; padding: 14px; }
 .ledger-form-block > .mantine-Group-root { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px; }
@@ -110,6 +109,30 @@
 }
 
 .doc-register .app-filter-fields > .app-filter-toggle { display: inline-flex; flex: none; }
+.ledger-card > .app-filter-bar:first-child { padding: 10px var(--app-card-inset-inline); }
+.warehouse-page .app-filter-bar { gap: 8px 10px; }
+.warehouse-page .app-filter-fields { flex: 1 1 280px; gap: 8px; }
+.warehouse-page .app-filter-fields > .app-filter-wide { flex: 1 1 130px; }
+.warehouse-page .app-filter-fields > .stock-sort-select { flex: 0 1 165px; }
+.warehouse-page .app-filter-actions { gap: 6px; }
+.stock-group-switch { flex: 0 0 auto; white-space: nowrap; }
+.stock-store-summary {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 96em) {
+  .stock-store-summary { display: none; }
+}
+.console-header-page-actions .org-header-select { width: 250px; min-width: 0; }
+@media (min-width: 36.0625em) {
+  .money-accounts-card .accounts-asof-mobile { display: none; }
+}
+@media (max-width: 36em) {
+  .console-header-page-actions .org-header-select { width: 120px; flex: 0 1 120px; }
+  .console-header-page-actions .accounts-asof-header { display: none; }
+}
 .ledger-card-head:has(+ .app-filter-bar) { padding-bottom: 6px; }
 .ledger-card-head + .app-filter-bar { padding: 6px var(--app-card-inset-inline) 12px; }
 .doc-register .app-filter-bar:not([data-expanded]) .app-filter-more { display: none; }

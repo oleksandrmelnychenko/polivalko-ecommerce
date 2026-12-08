@@ -5,12 +5,13 @@ import { withCsrf } from '@/shared/api/csrf'
 import { fieldErrors, problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { smartOptionsFilter } from '@/shared/lib/smartSelect'
+import { LeaveGuard } from '@/shared/ui/LeaveGuard'
 import { ListPage, ListPageBody } from '@/shared/ui/ListPage'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
 import { TableChip } from '@/shared/ui/TableChip'
 import { checkNavkolo, getNavkoloSettings, saveNavkoloSettings, type NavkoloConnection, type NavkoloStatus, type NavkoloStore } from '../api/settingsApi'
-import { SettingsCard, SettingsHero, SettingsSectionList, useSettingsSection, type SettingsSection } from '../components/SettingsSplit'
+import { SettingsCard, SettingsDirty, SettingsHero, SettingsSectionList, useSettingsSection, type SettingsSection } from '../components/SettingsSplit'
 import './settings.css'
 
 const FORM_ID = 'settings-navkolo-form'
@@ -94,6 +95,7 @@ function ConnectionForm({ initial, onSaved }: { initial: NavkoloConnection; onSa
           return
         }
         const saved = result.data
+        setEnabled(saved.mode === 'DNTrade')
         setCancellationStatusId(saved.cancellationStatusId == null ? null : String(saved.cancellationStatusId))
         setStatuses(saved.cancellationStatusId == null ? [] : [{ id: saved.cancellationStatusId, name: saved.cancellationStatusName || String(saved.cancellationStatusId) }])
         onSaved(saved)
@@ -118,6 +120,13 @@ function ConnectionForm({ initial, onSaved }: { initial: NavkoloConnection; onSa
     event.preventDefault()
     void run('save')
   }
+
+  const dirty =
+    enabled !== (initial.mode === 'DNTrade')
+    || Boolean(key)
+    || clearKey
+    || (storeId ?? null) !== (initial.storeId ?? null)
+    || (orderSyncEnabled && (cancellationStatusId ?? null) !== (initial.cancellationStatusId == null ? null : String(initial.cancellationStatusId)))
 
   const storeName = stores.find((store) => store.id === storeId)?.name ?? null
   const statusName = statuses.find((status) => String(status.id) === cancellationStatusId)?.name ?? null
@@ -163,12 +172,16 @@ function ConnectionForm({ initial, onSaved }: { initial: NavkoloConnection; onSa
 
   return (
     <ListPage className="settings-page">
+      <LeaveGuard when={dirty} />
       <PageHeader
         title="Навколо"
         actions={
-          <Button type="submit" form={FORM_ID} loading={busy === 'save'} disabled={!!busy} leftSection={<IconDeviceFloppy size={16} stroke={1.8} />}>
-            Зберегти налаштування
-          </Button>
+          <>
+            <SettingsDirty dirty={dirty} />
+            <Button type="submit" form={FORM_ID} loading={busy === 'save'} disabled={!dirty || !!busy} leftSection={<IconDeviceFloppy size={16} stroke={1.8} />}>
+              Зберегти налаштування
+            </Button>
+          </>
         }
       />
       <ListPageBody>

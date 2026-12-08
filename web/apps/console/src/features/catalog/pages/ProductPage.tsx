@@ -6,6 +6,7 @@ import { Can, usePermissions } from '@/features/auth'
 import { problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
+import { useOverlayDocumentTitle } from '@/shared/lib/useDocumentTitle'
 import { useRouteModal } from '@/shared/lib/useRouteModal'
 import { CatalogEditorModal } from '../components/CatalogEditorModal'
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog'
@@ -48,13 +49,20 @@ export function ProductPage() {
   const navigate = useNavigate()
   const location = useLocation()
   const leaveProduct = useCallback(() => {
+    const fromProductList = Boolean((location.state as { fromProductList?: boolean } | null)?.fromProductList)
+    const historyIdx = typeof window.history.state?.idx === 'number' ? window.history.state.idx : 0
+    if (!fromProductList && historyIdx > 0) {
+      navigate(-1)
+      return
+    }
     navigate({ pathname: '/catalog/products', search: location.search }, { replace: true })
-  }, [location.search, navigate])
+  }, [location.search, location.state, navigate])
   const { opened, close: closeModal, onExitTransitionEnd } = useRouteModal(leaveProduct)
   const readOnly = Boolean(product.data?.isArchived) || !can(PermissionKeys.Catalog.EditProducts)
 
   const data = useMemo(() => (product.data?.id === id ? withUniqueImages(product.data) : undefined), [id, product.data])
   const name = data ? productName({ displayName: data.displayName, name: data.navkolo.name }) : 'Товар'
+  useOverlayDocumentTitle(data ? (name || data.navkolo.sku || 'Товар') : 'Товар')
 
   function saved(next: Product) {
     product.setData(next)

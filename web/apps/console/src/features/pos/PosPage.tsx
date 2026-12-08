@@ -54,6 +54,7 @@ import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { printHtmlDocument } from '@/shared/lib/barcodes'
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog'
 import { DocumentLink } from '@/shared/ui/DocumentLink'
+import { LeaveGuard } from '@/shared/ui/LeaveGuard'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
 import { TableChip } from '@/shared/ui/TableChip'
@@ -1746,18 +1747,17 @@ export function PosPage() {
         title="Каса (POS)"
         actions={
           context && context.stores.length > 0 ? (
-            <Group gap="xs">
-              <IconBuildingWarehouse size={16} />
-              <Select
-                size="xs"
-                w={210}
-                aria-label="Склад відвантаження"
-                value={effectiveStoreId}
-                onChange={(value) => setSelectedStoreId(value)}
-                data={context.stores.map((s) => ({ value: s.id, label: s.title }))}
-                allowDeselect={false}
-              />
-            </Group>
+            <Select
+              size="xs"
+              radius="xl"
+              w={195}
+              aria-label="Склад відвантаження"
+              leftSection={<IconBuildingWarehouse size={15} />}
+              value={effectiveStoreId}
+              onChange={(value) => setSelectedStoreId(value)}
+              data={context.stores.map((s) => ({ value: s.id, label: s.title }))}
+              allowDeselect={false}
+            />
           ) : null
         }
       />
@@ -3291,6 +3291,11 @@ export function PosPage() {
         confirmLabel="Закрити зміну"
         danger
         busy={shiftBusy}
+      />
+
+      <LeaveGuard
+        when={cart.length > 0 && !completedSale}
+        message="У кошику каси є неоформлені товари. Піти зі сторінки та очистити кошик?"
       />
     </>
   )

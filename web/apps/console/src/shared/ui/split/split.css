@@ -26,6 +26,11 @@
   min-height: 0;
 }
 
+.app-split-list .data-table-density-normal .data-table-th,
+.app-split-list .data-table-density-normal .data-table-cell {
+  padding-inline: 8px;
+}
+
 .app-split-kind-icon {
   align-items: center;
   background: var(--mantine-color-white);

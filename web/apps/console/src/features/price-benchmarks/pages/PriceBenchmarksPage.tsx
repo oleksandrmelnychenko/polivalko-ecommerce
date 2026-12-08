@@ -46,6 +46,7 @@ import { NETWORK_ERROR, problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { smartOptionsFilter } from '@/shared/lib/smartSelect'
+import { LeaveGuard } from '@/shared/ui/LeaveGuard'
 import { ListPage, ListPageBody } from '@/shared/ui/ListPage'
 import { notifyError, notifyInfo, notifySuccess } from '@/shared/ui/notify'
 import { PageHeader } from '@/shared/ui/PageHeader'
@@ -1173,44 +1174,69 @@ export function PriceBenchmarksPage() {
 
   return (
     <ListPage className="pb-page">
+      <LeaveGuard
+        when={dirtyRows.length > 0 || formulaDirty || configDirty}
+        message="Зміни цін або налаштувань звірки не збережено. Піти зі сторінки без збереження?"
+      />
       <PageHeader
         title="Звірка цін"
         actions={
           <>
             {canMutate && (formulaDirty || configDirty) ? (
-              <Button
-                variant="light"
-                color="brand"
-                leftSection={<IconDeviceFloppy size={16} />}
-                loading={savingWorkspaceMeta}
-                onClick={() => void persistCurrentWorkspace()}
-              >
-                Зберегти вигляд і формулу
-              </Button>
+              <Tooltip label="Зберегти вигляд таблиці і формулу розрахунку">
+                <Button
+                  variant="light"
+                  color="brand"
+                  aria-label="Зберегти вигляд і формулу"
+                  leftSection={<IconDeviceFloppy size={16} />}
+                  loading={savingWorkspaceMeta}
+                  onClick={() => void persistCurrentWorkspace()}
+                >
+                  Зберегти вигляд
+                </Button>
+              </Tooltip>
             ) : null}
 
             {canMutate ? (
-              <Button
-                variant="default"
-                leftSection={<IconRefresh size={16} />}
-                loading={refreshingAll}
-                onClick={() => void handleRefreshScope()}
+              <Tooltip
+                label={
+                  visibleSelectedCount > 0
+                    ? `Оновити ціни конкурентів із сайтів для обраних товарів (${visibleSelectedCount})`
+                    : 'Оновити ціни конкурентів із сайтів'
+                }
               >
-                {visibleSelectedCount > 0
-                  ? `Оновити з сайтів (${visibleSelectedCount})`
-                  : 'Оновити ціни з сайтів'}
-              </Button>
+                <Button
+                  variant="default"
+                  aria-label={
+                    visibleSelectedCount > 0
+                      ? `Оновити ціни з сайтів (${visibleSelectedCount})`
+                      : 'Оновити ціни з сайтів'
+                  }
+                  leftSection={<IconRefresh size={16} />}
+                  loading={refreshingAll}
+                  onClick={() => void handleRefreshScope()}
+                >
+                  {visibleSelectedCount > 0 ? `Оновити (${visibleSelectedCount})` : 'Оновити ціни'}
+                </Button>
+              </Tooltip>
             ) : null}
 
             {canMutate ? (
-              <Button
-                color="brand"
-                leftSection={<IconCheck size={16} />}
-                disabled={validDirtyRows.length === 0 || invalidDirtyCount > 0}
-                onClick={() => setApplyModalOpen(true)}
-              >
-                Застосувати ціни{validDirtyRows.length > 0 ? ` (${validDirtyRows.length})` : ''}
-              </Button>
+              <Tooltip label="Застосувати змінені ціни до каталогу">
+                <Button
+                  color="brand"
+                  aria-label={
+                    validDirtyRows.length > 0
+                      ? `Застосувати ціни (${validDirtyRows.length})`
+                      : 'Застосувати ціни'
+                  }
+                  leftSection={<IconCheck size={16} />}
+                  disabled={validDirtyRows.length === 0 || invalidDirtyCount > 0}
+                  onClick={() => setApplyModalOpen(true)}
+                >
+                  {validDirtyRows.length > 0 ? `Застосувати (${validDirtyRows.length})` : 'Застосувати ціни'}
+                </Button>
+              </Tooltip>
             ) : null}
           </>
         }

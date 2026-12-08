@@ -1435,7 +1435,7 @@
   }
 }
 
-@media (max-width: 1040px) {
+@media (width < 64em) {
   .pos-workspace {
     align-items: start;
     grid-template-columns: minmax(0, 1fr) 364px;
@@ -1454,7 +1454,7 @@
 
   .pos-right-col {
     height: auto;
-    max-height: calc(100dvh - 124px);
+    max-height: calc(100dvh - var(--app-shell-header-offset) - 20px);
     position: sticky;
     top: 0;
   }

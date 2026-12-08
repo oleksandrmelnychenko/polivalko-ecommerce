@@ -152,14 +152,7 @@ export function CollectionsPage() {
       <PageHeader
         title="Добірки"
         actions={
-          <>
-            <Tooltip label="Оновити">
-              <ActionIcon variant="default" radius="xl" aria-label="Оновити" loading={collections.isFetching} onClick={collections.reload}>
-                <IconRefresh size={16} />
-              </ActionIcon>
-            </Tooltip>
-            <Button leftSection={<IconPlus size={16} stroke={1.8} />} onClick={() => open(null)}>Нова добірка</Button>
-          </>
+          <Button leftSection={<IconPlus size={16} stroke={1.8} />} onClick={() => open(null)}>Нова добірка</Button>
         }
       />
 
@@ -189,6 +182,11 @@ export function CollectionsPage() {
                 Знайдено {countFormat.format(rows.length)} з {countFormat.format(all.length)}
               </span>
             ) : null}
+            <Tooltip label="Оновити">
+              <ActionIcon variant="subtle" color="gray" aria-label="Оновити" loading={collections.isFetching} onClick={collections.reload}>
+                <IconRefresh size={16} />
+              </ActionIcon>
+            </Tooltip>
           </>
         }
       />

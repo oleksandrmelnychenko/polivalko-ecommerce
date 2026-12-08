@@ -6,7 +6,7 @@ import { htmlToSnippetText } from '@/shared/ui/site/seoSnippetText'
 import { ActionIcon, Alert, Badge, Button, Group, Loader, Modal, NumberInput, Select, SimpleGrid, Stack, Switch, Text, TextInput } from '@mantine/core'
 import { IconAlertCircle, IconBuildingStore, IconAlignLeft, IconSearch, IconBarcode, IconChartHistogram, IconExternalLink, IconPencil, IconPlus, IconPrinter, IconSparkles, IconTruckDelivery } from '@tabler/icons-react'
 import { useCallback, useMemo, useState, type ReactNode, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { isBarcodeAttribute } from '@polivalko/shared/lib/gtin'
 import { ukCompare } from '@polivalko/shared/lib/searchEngine'
 import { usePermissions } from '@/features/auth'
@@ -509,6 +509,9 @@ function ProductSupplierStockCard({
   enabled: boolean
   canEdit: boolean
 }) {
+  const { can } = usePermissions()
+  const canViewAccounting = can(PermissionKeys.Accounting.View)
+  const location = useLocation()
   const query = useRegister<ProductSupplierStockItem[]>(`products/supplier-stock?ids=${productId}`, enabled)
   const [editingOffer, setEditingOffer] = useState<ProductSupplierOfferItem | 'new' | null>(null)
   if (!enabled) return null
@@ -559,12 +562,19 @@ function ProductSupplierStockCard({
             >
               <div style={{ minWidth: 0, flex: 1 }}>
                 <Group gap={6} align="center" wrap="nowrap">
-                  <Link
-                    to={`/finance/partners/${offer.partnerId}?section=offers`}
-                    style={{ fontSize: 13, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                  >
-                    {offer.partnerTitle}
-                  </Link>
+                  {canViewAccounting ? (
+                    <Link
+                      to={`/finance/partners/${offer.partnerId}?section=offers`}
+                      state={{ documentBackground: location }}
+                      style={{ fontSize: 13, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                    >
+                      {offer.partnerTitle}
+                    </Link>
+                  ) : (
+                    <span style={{ fontSize: 13, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {offer.partnerTitle}
+                    </span>
+                  )}
                   {offer.shopEnabled && !offer.isDisabled && !offer.isStale && (
                     <Badge size="xs" variant="light" color="teal">На сайті</Badge>
                   )}

@@ -1,13 +1,17 @@
 import { Alert, Button, NumberInput, Text } from '@mantine/core'
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
+import { usePermissions } from '@/features/auth'
 import { withCsrf } from '@/shared/api/csrf'
 import { NETWORK_ERROR, problemMessage } from '@/shared/api/problem'
+import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { AppModal, AppModalFooter } from '@/shared/ui/AppModal'
 import { notifySuccess } from '@/shared/ui/notify'
 import { adjustProductStock, type Product } from '../api/catalogApi'
 
 export function ProductStockDialog({ product, onClose, onReload }: { product: Product; onClose: () => void; onReload: () => void }) {
+  const { can } = usePermissions()
+  const canViewAccounting = can(PermissionKeys.Accounting.View)
   const [before] = useState(product.navkolo)
   const [value, setValue] = useState<number | string>(before.stock)
   const [busy, setBusy] = useState(false)
@@ -45,7 +49,11 @@ export function ProductStockDialog({ product, onClose, onReload }: { product: Pr
         {linkedWarehouse ? (
           <Alert color="blue" mb="sm">
             Товар прив’язаний до складу{product.warehouseStoreTitle ? ` «${product.warehouseStoreTitle}»` : ''}. Змінюйте залишок складськими документами у розділі{' '}
-            <Link to={`/warehouse/stock?q=${encodeURIComponent(before.sku)}`}>Склад → Залишки</Link>.
+            {canViewAccounting ? (
+              <Link to={`/warehouse/stock?q=${encodeURIComponent(before.sku)}`}>Склад → Залишки</Link>
+            ) : (
+              '«Склад → Залишки»'
+            )}.
           </Alert>
         ) : (
           <>

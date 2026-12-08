@@ -1,9 +1,9 @@
 import { DocumentLink } from '@/shared/ui/DocumentLink'
 import { Button, CloseButton, Select, Stack, Table, Text, TextInput, Title } from '@mantine/core'
-import { IconArrowsSort, IconFilterOff, IconSearch } from '@tabler/icons-react'
+import { IconArrowsSort, IconChevronRight, IconFilterOff, IconSearch } from '@tabler/icons-react'
 import { searchRecords } from '@polivalko/shared/lib/searchEngine'
 import { useCallback, useMemo } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import type { components } from '@polivalko/shared/api/schema'
 import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { FilterBar } from '@/shared/ui/FilterBar'
@@ -27,6 +27,25 @@ const validHistorySorts = new Set(historySortOptions.map((o) => o.value))
 
 export function ProductHistory() {
   const [params, setParams] = useSearchParams()
+  const location = useLocation()
+  const navigate = useNavigate()
+  const navState = location.state as {
+    backTo?: unknown
+    backLabel?: unknown
+    documentBackground?: unknown
+  } | null
+  const validBackTo =
+    typeof navState?.backTo === 'string' && navState.backTo.startsWith('/') && !navState.backTo.startsWith('//')
+      ? navState.backTo
+      : null
+  const backLabel =
+    validBackTo
+      ? typeof navState?.backLabel === 'string' && navState.backLabel.trim()
+        ? navState.backLabel.trim()
+        : validBackTo.startsWith('/finance/documents/')
+          ? 'Документ'
+          : 'Назад'
+      : 'Склад'
   const dateRange = normalizeDateRange(params.get('from'), params.get('to'))
   const statusParam = params.get('status') ?? ''
   const rawSort = params.get('sort') ?? ''
@@ -122,12 +141,73 @@ export function ProductHistory() {
   }, [activeQuery, data.data?.items, dateRange.from, dateRange.to, sortValue, statusParam])
 
   const result = data.data
-  if (!result) return <PageState kind={data.status === 'ready' ? 'empty' : data.status} onRetry={data.reload} />
+  const productTitle = result?.items[0]?.title
+  const header = (
+    <PageHeader
+      title={productTitle ? `Історія товару · ${productTitle}` : 'Історія товару'}
+      heading={
+        <nav
+          aria-label="Хлібні крихти"
+          style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}
+        >
+          <Link
+            to={validBackTo ?? '/warehouse/stock'}
+            state={validBackTo && navState?.documentBackground ? { documentBackground: navState.documentBackground } : undefined}
+            className="console-crumb-section"
+            style={{
+              color: 'var(--mantine-color-gray-7)',
+              fontWeight: 500,
+              textDecoration: 'none',
+              flex: '0 1 auto',
+              maxWidth: 240,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+            onClick={(event) => {
+              const historyIdx = typeof window.history.state?.idx === 'number' ? window.history.state.idx : 0
+              if (
+                validBackTo &&
+                historyIdx > 0 &&
+                !event.defaultPrevented &&
+                event.button === 0 &&
+                !event.metaKey &&
+                !event.ctrlKey &&
+                !event.shiftKey &&
+                !event.altKey
+              ) {
+                event.preventDefault()
+                navigate(-1)
+              }
+            }}
+          >
+            {backLabel}
+          </Link>
+          <IconChevronRight size={14} stroke={1.8} className="console-crumb-sep" aria-hidden="true" />
+          <span
+            className="console-crumb-page"
+            aria-current="page"
+            style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+          >
+            {productTitle ? `Історія товару · ${productTitle}` : 'Історія товару'}
+          </span>
+        </nav>
+      }
+    />
+  )
+  if (!result) {
+    return (
+      <>
+        {header}
+        <PageState kind={data.status === 'ready' ? 'empty' : data.status} onRetry={data.reload} />
+      </>
+    )
+  }
   const hasFilters = Boolean(activeQuery || params.get('q') || statusParam || dateRange.from || dateRange.to || sortValue !== 'day_desc')
 
   return (
     <Stack gap="sm" className="ledger-workspace">
-      <PageHeader title="Історія товару" />
+      {header}
       <section className="ledger-card">
         <header className="ledger-card-head">
           <Title order={2}>{result.items[0]?.title || 'Історія товару'}</Title>

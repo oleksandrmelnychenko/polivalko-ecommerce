@@ -1,7 +1,7 @@
 import { Alert, Button, Checkbox, Group, Modal, Select, Stack, Table, Text, TextInput, Title } from '@mantine/core'
 import { IconCopy, IconRotateClockwise, IconTrash, IconTruckDelivery } from '@tabler/icons-react'
-import { useMemo, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { useContext, useMemo, useState, type FormEvent } from 'react'
+import { Link, useLocation } from 'react-router-dom'
 import type { components } from '@polivalko/shared/api/schema'
 import { usePermissions } from '@/features/auth'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
@@ -9,7 +9,7 @@ import { problemMessage } from '@/shared/api/problem'
 import { smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { notifySuccess } from '@/shared/ui/notify'
 import { PageState } from '@/shared/ui/PageState'
-import { DocumentLink } from '@/shared/ui/DocumentLink'
+import { DocumentLink, OverlayRouteContext } from '@/shared/ui/DocumentLink'
 import { Grid } from './RegisterTable'
 import { formatKopecks, money, remove, save, useRegister, type Doc, type Card } from './api'
 import { EditRegister } from './EditRegister'
@@ -60,6 +60,10 @@ export function InvoiceActions({
   onDeleted?: () => void
   onDialogChange: (opened: boolean) => void
 }) {
+  const location = useLocation()
+  const overlay = useContext(OverlayRouteContext)
+  const navState = (overlay?.state ?? location.state) as { documentBackground?: unknown } | null
+  const documentBackground = navState?.documentBackground
   const url = 'documents/' + doc.id
   const query = useRegister<State>(url + '/operations')
   const purchase = doc.kind === 'in'
@@ -385,7 +389,14 @@ export function InvoiceActions({
             </Button>
           )}
           {posted && supplier && Number(state.due) > 0 && doc.partnerId && can(PermissionKeys.Accounting.Pay) && (
-            <Button component={Link} variant="light" to={'/finance/partners/' + doc.partnerId + '?section=balances&receivable=' + doc.id}>Взаємозалік із постачальником</Button>
+            <Button
+              component={Link}
+              variant="light"
+              to={'/finance/partners/' + doc.partnerId + '?section=balances&receivable=' + doc.id}
+              state={documentBackground ? { documentBackground } : undefined}
+            >
+              Взаємозалік із постачальником
+            </Button>
           )}
         </Group>
       </Group>

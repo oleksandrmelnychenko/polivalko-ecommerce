@@ -1,6 +1,6 @@
 import { Button, Group, Stack, Text, TextInput } from '@mantine/core'
 import { IconArrowsRightLeft, IconExternalLink, IconPencil, IconBolt, IconPlus, IconTrash } from '@tabler/icons-react'
-import { useCallback, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { formatDateTime } from '@polivalko/shared/lib/format'
 import { withCsrf } from '@/shared/api/csrf'
@@ -18,7 +18,7 @@ import { PageHeader } from '@/shared/ui/PageHeader'
 import { createRedirect, deleteRedirect, getRedirects, type ConsoleRedirect } from '../api/siteApi'
 import '@/shared/ui/split/split.css'
 
-export function RedirectsPanel() {
+export function RedirectsPanel({ headerPrefix }: { headerPrefix?: ReactNode } = {}) {
   const redirects = useApiQuery('site-redirects', () => getRedirects())
   const [opened, setOpened] = useState(false)
   const [fromPath, setFromPath] = useState('')
@@ -101,12 +101,15 @@ export function RedirectsPanel() {
   return (
     <>
       <PageHeader title="Перенаправлення" actions={
-        <Button leftSection={<IconPlus size={16} />} onClick={() => {
-          setFromPath('')
-          setToPath('')
-          setErrors({})
-          setOpened(true)
-        }}>Нове перенаправлення</Button>
+        <>
+          {headerPrefix}
+          <Button leftSection={<IconPlus size={16} />} onClick={() => {
+            setFromPath('')
+            setToPath('')
+            setErrors({})
+            setOpened(true)
+          }}>Нове перенаправлення</Button>
+        </>
       } />
       {redirects.status === 'ready' && <SiteMetrics label="Перенаправлення адрес" metrics={[
         { label: 'Усього перенаправлень', icon: IconArrowsRightLeft, count: rows.length },

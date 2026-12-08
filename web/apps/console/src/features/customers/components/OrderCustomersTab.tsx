@@ -66,7 +66,7 @@ export function OrderCustomersTab({ onOpenAccount }: { onOpenAccount: (account: 
 
   return (
     <>
-      <SalesRegister title="Покупці за замовленнями" icon={IconUser}>
+      <SalesRegister ariaLabel="Покупці за замовленнями">
         <CustomersFilters
           state={state}
           update={update}

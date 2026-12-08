@@ -3,7 +3,9 @@ import { IconSearch, IconShoppingCart } from '@tabler/icons-react'
 import { formatDateTime, formatMoney } from '@polivalko/shared/lib/format'
 import { useCallback, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { usePermissions } from '@/features/auth'
 import { useApiQuery } from '@/shared/api/useApiQuery'
+import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { MetricLabel } from '@/shared/ui/MetricCard'
@@ -13,6 +15,9 @@ import { getOpenCarts } from '../api/activityApi'
 import { useSalesRefresh } from '../lib/useSalesRefresh'
 
 export function OpenCartsList({ onNavigate }: { onNavigate?: () => void }) {
+  const { can } = usePermissions()
+  const canViewCustomers = can(PermissionKeys.Customers.View)
+  const canViewProducts = can(PermissionKeys.Catalog.ViewProducts)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   const [q, setQ] = useState('')
@@ -88,7 +93,7 @@ export function OpenCartsList({ onNavigate }: { onNavigate?: () => void }) {
                 </Accordion.Control>
                 <Accordion.Panel>
                   <Stack gap="xs">
-                    {cart.customerId && (
+                    {cart.customerId && canViewCustomers && (
                       <Text size="xs">
                         <Link to={`/sales/customers/accounts/${cart.customerId}`} onClick={onNavigate}>
                           Відкрити кабінет покупця →
@@ -106,7 +111,11 @@ export function OpenCartsList({ onNavigate }: { onNavigate?: () => void }) {
                         <Group key={line.productId} justify="space-between" className="orders-cart-product">
                           <Stack gap={0}>
                             <Text size="sm" fw={500}>
-                              <Link to={`/catalog/products/${line.productId}`} onClick={onNavigate}>{line.name}</Link>
+                              {canViewProducts ? (
+                                <Link to={`/catalog/products/${line.productId}`} onClick={onNavigate}>{line.name}</Link>
+                              ) : (
+                                line.name
+                              )}
                             </Text>
                             <Text size="xs" c="dimmed">{line.sku || line.productId} · {stockLabel}</Text>
                           </Stack>

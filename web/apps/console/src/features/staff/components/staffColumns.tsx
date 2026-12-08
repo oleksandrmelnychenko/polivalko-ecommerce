@@ -17,8 +17,8 @@ export function staffColumns({ selfEmail, rolesById }: ColumnOptions): DataTable
       header: 'Працівник',
       accessor: (row) => row.displayName,
       enableSorting: true,
-      width: 300,
-      minWidth: 220,
+      width: 164,
+      minWidth: 150,
       fill: true,
       cell: (row) => (
         <span className="app-split-name-cell">
@@ -38,7 +38,7 @@ export function staffColumns({ selfEmail, rolesById }: ColumnOptions): DataTable
       header: 'Роль',
       accessor: (row) => row.roleName,
       enableSorting: true,
-      width: 160,
+      width: 120,
       cell: (row) => <TableChip tone={rolesById.get(row.roleId)?.isSuperuser ? 'document' : 'neutral'} value={row.roleName} />,
     },
     {
@@ -46,15 +46,15 @@ export function staffColumns({ selfEmail, rolesById }: ColumnOptions): DataTable
       header: 'Доступ',
       accessor: (row) => (row.lockedOut ? 1 : 0),
       enableSorting: true,
-      width: 140,
+      width: 112,
       cell: (row) => (row.lockedOut ? <TableChip dot tone="danger" value="Заблоковано" /> : <TableChip dot tone="success" value="Активний" />),
     },
     {
       id: 'twoFactor',
-      header: 'Двофакторна',
+      header: <span title="Двофакторна перевірка">2FA</span>,
       accessor: (row) => (row.twoFactorEnabled ? 1 : 0),
       enableSorting: true,
-      width: 130,
+      width: 92,
       cell: (row) => (row.twoFactorEnabled ? <TableChip tone="success" value="Увімкнено" /> : <span className="app-split-item-meta is-off">вимкнено</span>),
     },
   ]

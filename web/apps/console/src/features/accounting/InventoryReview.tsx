@@ -11,7 +11,7 @@ import {
   TextInput,
 } from '@mantine/core'
 import { IconAdjustmentsHorizontal, IconArrowsSort, IconChecklist, IconFileText, IconFilterOff, IconListCheck, IconPackage, IconSearch } from '@tabler/icons-react'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { FilterBar } from '@/shared/ui/FilterBar'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
@@ -65,7 +65,7 @@ const inventorySortOptions = [
 ]
 const validInventorySorts = new Set(inventorySortOptions.map((o) => o.value))
 
-export function InventoryReview() {
+export function InventoryReview({ headerPrefix }: { headerPrefix?: ReactNode } = {}) {
   const [params, setParams] = useSearchParams()
   const reports = useRegister<S['InventoryReport'][]>('inventory-reports')
   const refs = useRegister<{ organizations: Ref[] }>('references')
@@ -103,7 +103,7 @@ export function InventoryReview() {
   const hasFilters = Boolean(searchInput.text.trim() || params.get('q') || params.has('status') || params.has('amount') || sortValue !== 'position_asc')
   return (
     <Stack gap="sm" className="ledger-workspace doc-register inventory-review">
-      <PageHeader title="Звірка складських залишків" />
+      <PageHeader title="Інвентаризація · Звірка залишків" actions={headerPrefix} />
       <section className="ledger-card">
         <header className="ledger-card-head"><h2><MetricLabel icon={IconAdjustmentsHorizontal}>Параметри звірки</MetricLabel></h2></header>
         <div className="inventory-fields">
@@ -273,6 +273,7 @@ function InventoryRows({
   const [busy, setBusy] = useState(false)
   const { can } = usePermissions()
   const editable = !!org && can(PermissionKeys.Accounting.Opening)
+  const canViewCatalog = can(PermissionKeys.Catalog.ViewProducts)
   const rows = useMemo(() => {
     const items = query.data?.items ?? []
     if (sort === 'position_asc' || items.length <= 1) return items
@@ -391,7 +392,15 @@ function InventoryRows({
                 <Table.Td className="ledger-number" data-label="Код">{r.code}</Table.Td>
                 <Table.Td className="inventory-product" data-label="Товар у джерелі">{r.title}</Table.Td>
                 <Table.Td data-label="Товар каталогу">
-                  {r.productId ? <Link to={'/catalog/products/' + r.productId}>{r.productName}</Link> : '—'}
+                  {r.productId ? (
+                    canViewCatalog ? (
+                      <Link to={'/catalog/products/' + r.productId}>{r.productName}</Link>
+                    ) : (
+                      r.productName || '—'
+                    )
+                  ) : (
+                    '—'
+                  )}
                 </Table.Td>
                 <Table.Td className="inventory-number" data-label="Залишок">
                   {r.quantityText ?? '—'} {r.unit}

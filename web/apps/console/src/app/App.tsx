@@ -35,9 +35,7 @@ export function App() {
                 state: location.state,
               }}
             >
-              <Routes location={location}>
-                <Route path={overlayRoute.path} element={<ConsoleRouteElement route={overlayRoute} />} />
-              </Routes>
+              <ConsoleRouteElement route={overlayRoute} />
             </OverlayRouteContext.Provider>
           ) : null} />}>
             {consoleRoutes.map((route) => (

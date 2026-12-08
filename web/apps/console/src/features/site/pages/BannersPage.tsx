@@ -1,4 +1,4 @@
-import { ActionIcon, Button, CloseButton, Loader, Select, Text, TextInput } from '@mantine/core'
+import { ActionIcon, Button, CloseButton, Loader, Select, Text, TextInput, Tooltip } from '@mantine/core'
 import { IconArrowLeft, IconChevronRight, IconPlus, IconRefresh, IconSearch } from '@tabler/icons-react'
 import { useCallback, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -182,8 +182,10 @@ export function BannersPage() {
             <div><h2 id="banner-list-title">Слайди головної</h2>
               {!failed && banners.data && <span className="banner-list-count">Показується <b>{live} / {rows.length}</b></span>}
             </div>
-            <ActionIcon variant="subtle" color="gray" aria-label="Оновити банери" title="Оновити банери"
-              loading={banners.isFetching} disabled={ordering} onClick={reload}><IconRefresh size={16} /></ActionIcon>
+            <Tooltip label="Оновити банери" openDelay={350}>
+              <ActionIcon variant="subtle" color="gray" aria-label="Оновити банери"
+                loading={banners.isFetching} disabled={ordering} onClick={reload}><IconRefresh size={16} /></ActionIcon>
+            </Tooltip>
           </header>
           {!failed && !banners.isLoading && rows.length > 0 ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '8px 12px', borderBottom: '1px solid var(--mantine-color-gray-2)' }}>

@@ -131,7 +131,7 @@ export function AuditPage() {
               isFetching={audit.isFetching}
               sorting={sorting}
               onSortingChange={handleSortingChange}
-              minWidth={600}
+              minWidth={485}
               height="100%"
               onRowClick={select}
               rowClassName={rowClassName}

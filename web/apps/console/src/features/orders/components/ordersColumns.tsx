@@ -1,5 +1,5 @@
 import { Group } from '@mantine/core'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { IconShoppingBag } from '@tabler/icons-react'
 import { formatDateTime } from '@polivalko/shared/lib/format'
 import { deliveryMethodLabel } from '@polivalko/shared/lib/labels'
@@ -11,6 +11,19 @@ import { TableChip } from '@/shared/ui/TableChip'
 import type { OrderRow } from '../api/ordersApi'
 import { orderHref, SORT_COLUMN } from '../lib/orderFilters'
 
+function OrderRowLink({ number }: { number: string }) {
+  const location = useLocation()
+  return (
+    <Link
+      to={orderHref(number)}
+      state={{ backTo: `/sales/orders${location.search}` }}
+      aria-label={`Відкрити замовлення ${number}`}
+    >
+      <IconShoppingBag size={15} stroke={1.7} aria-hidden="true" />
+    </Link>
+  )
+}
+
 export const ordersColumns: DataTableColumn<OrderRow>[] = [
   {
     id: SORT_COLUMN.number,
@@ -21,9 +34,7 @@ export const ordersColumns: DataTableColumn<OrderRow>[] = [
     // A click on the number copies it; the bag icon and the rest of the row open the order.
     cell: (row) => (
       <span className="orders-number app-cell-code">
-        <Link to={orderHref(row.number)} aria-label={`Відкрити замовлення ${row.number}`}>
-          <IconShoppingBag size={15} stroke={1.7} aria-hidden="true" />
-        </Link>
+        <OrderRowLink number={row.number} />
         <CopyText value={row.number} />
       </span>
     ),

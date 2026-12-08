@@ -13,7 +13,7 @@ import { useApiQuery } from '@/shared/api/useApiQuery'
 import { dateLabel, dateRange, formatPrice } from '@/shared/lib/salesFormat'
 import { smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
-import { DocumentLink } from '@/shared/ui/DocumentLink'
+import { DocumentLink, PartnerDetailLink } from '@/shared/ui/DocumentLink'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { DashboardState } from './DashboardSkeleton'
 import { TableChip } from '@/shared/ui/TableChip'
@@ -115,7 +115,7 @@ function SharedStock({ clients, actions }: { clients: SuggestedClient[] } & Acti
             <div><dt>Після резервів</dt><dd>{quantityLabel(product.available, product.unit)}</dd></div>
             <div><dt>Розподілено</dt><dd>{quantityLabel(allocated, product.unit)}</dd></div></dl>
           <ol aria-label={'Черга покупців — ' + product.name}>{buyers.map(({ client, item }) =>
-            <li key={client.id}><div><Link to={'/finance/partners/' + client.id}>{client.name}</Link>
+            <li key={client.id}><div><PartnerDetailLink id={client.id}>{client.name}</PartnerDetailLink>
               <strong>{quantityLabel(item.quantity, item.unit)}</strong></div>
               <div className="client-rec-facts">
                 <TableChip tone={item.signal === 'due' || item.signal === 'season' ? 'success' : 'neutral'} value={signals[item.signal]} />
@@ -195,8 +195,8 @@ function ClientList({ clients, actions }: { clients: SuggestedClient[] } & Actio
         </button></h3>
         <div hidden={!expanded} id={'client-rec-' + c.id}>
           {expanded && <><ul>{c.items.map(item => <Suggestion key={item.id} item={item}>{actions(c, item)}</Suggestion>)}</ul>
-            <div className="client-rec-footer"><Link to={'/finance/partners/' + c.id}>
-              <IconFileText size={15} aria-hidden="true" />Документи клієнта</Link></div></>}
+            <div className="client-rec-footer"><PartnerDetailLink id={c.id}>
+              <IconFileText size={15} aria-hidden="true" />Документи клієнта</PartnerDetailLink></div></>}
         </div>
       </article>
     })}

@@ -74,6 +74,5 @@
   .home-workspace { grid-template-columns: minmax(0, 1fr); }
   .home-workspace[data-editing] .home-block-list, .home-workspace:not([data-editing]) .home-block-editor { display: none; }
   .home-block-editor .home-back { display: inline-flex; margin-bottom: 6px; }
-  [data-site-workspace] .console-page-toolbar { flex-wrap: wrap; }
   .home-workspace .app-split-hero h2 { gap: 5px; }
 }

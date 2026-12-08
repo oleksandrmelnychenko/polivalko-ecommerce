@@ -1,4 +1,4 @@
-import { ActionIcon, Tooltip } from '@mantine/core'
+import { ActionIcon, Box, Tooltip } from '@mantine/core'
 import { IconRefresh } from '@tabler/icons-react'
 import { useSearchParams } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
@@ -59,26 +59,29 @@ export function ReportsPage() {
     updateState({ ...requestState, channel })
   }
 
+  const updatedTime = report?.asOfUtc
+    ? new Date(report.asOfUtc).toLocaleTimeString('uk-UA', {
+        hour: '2-digit',
+        minute: '2-digit',
+        timeZone: 'Europe/Kyiv',
+      })
+    : null
+
   return (
     <div className="rep-page">
       <PageHeader
         title={TITLE}
         actions={
           <div className="rep-header-actions">
-            {report?.asOfUtc ? (
-              <span className="rep-asof">
-                Оновлено ·{' '}
-                {new Date(report.asOfUtc).toLocaleTimeString('uk-UA', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                  timeZone: 'Europe/Kyiv',
-                })}
+            {updatedTime ? (
+              <span className="rep-asof" title={`Дані станом на ${updatedTime}`}>
+                <Box component="span" visibleFrom="lg">Оновлено · </Box>
+                {updatedTime}
               </span>
             ) : null}
-            <Tooltip label="Оновити звіт">
+            <Tooltip label={updatedTime ? `Оновити звіт (оновлено о ${updatedTime})` : 'Оновити звіт'}>
               <ActionIcon
                 variant="default"
-                size={34}
                 radius="xl"
                 aria-label="Оновити звіт"
                 loading={query.isFetching}

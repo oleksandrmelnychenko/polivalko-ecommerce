@@ -1,8 +1,8 @@
 import { ActionIcon, Button, Stack, Text, Tooltip } from '@mantine/core'
-import { IconKey, IconRefresh, IconUserPlus } from '@tabler/icons-react'
+import { IconRefresh, IconUserPlus } from '@tabler/icons-react'
 import { useCallback, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { ChangePasswordModal, useAuth, usePermissions } from '@/features/auth'
+import { useAuth, usePermissions } from '@/features/auth'
 import { withCsrf } from '@/shared/api/csrf'
 import { problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
@@ -45,7 +45,6 @@ export function StaffPage() {
   )
   const { filters, filtered, update, reset } = useStaffFilters(validRoleIds)
   const [dialog, setDialog] = useState<Dialog | null>(null)
-  const [ownPassword, setOwnPassword] = useState(false)
   const [lockTarget, setLockTarget] = useState<StaffUser | null>(null)
   const [lockFailure, setLockFailure] = useState<Failure | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -150,14 +149,9 @@ export function StaffPage() {
       <PageHeader
         title="Працівники"
         actions={
-          <>
-            <Button variant="default" leftSection={<IconKey size={16} stroke={1.8} />} onClick={() => setOwnPassword(true)}>
-              Змінити мій пароль
-            </Button>
-            <Button leftSection={<IconUserPlus size={16} stroke={1.8} />} onClick={() => setDialog({ kind: 'create' })}>
-              Додати працівника
-            </Button>
-          </>
+          <Button leftSection={<IconUserPlus size={16} stroke={1.8} />} onClick={() => setDialog({ kind: 'create' })}>
+            Додати працівника
+          </Button>
         }
       />
 
@@ -189,7 +183,7 @@ export function StaffPage() {
               getRowId={getRowId}
               isLoading={users.isLoading}
               isFetching={users.isFetching}
-              minWidth={620}
+              minWidth={488}
               height="100%"
               onRowClick={selectUser}
               rowClassName={rowClassName}
@@ -237,8 +231,6 @@ export function StaffPage() {
           }}
         />
       ) : null}
-
-      <ChangePasswordModal opened={ownPassword} onClose={() => setOwnPassword(false)} />
 
       <ConfirmDialog
         opened={lockTarget !== null}

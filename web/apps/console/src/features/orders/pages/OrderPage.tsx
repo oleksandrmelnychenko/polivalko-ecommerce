@@ -1,6 +1,6 @@
 import { Button } from '@mantine/core'
 import { IconChevronRight, IconPhone, IconPrinter, IconReceipt } from '@tabler/icons-react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useLocation, useParams } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
@@ -29,6 +29,12 @@ export function OrderPage() {
 }
 
 function OrderDetail({ number }: { number: string }) {
+  const location = useLocation()
+  const rawBackTo = (location.state as { backTo?: unknown } | null)?.backTo
+  const backTo =
+    typeof rawBackTo === 'string' && (rawBackTo === '/sales/orders' || rawBackTo.startsWith('/sales/orders?'))
+      ? rawBackTo
+      : '/sales/orders'
   const order = useApiQuery(`order:${number}`, () => getOrder(number))
   const status = useOrderStatusChange(number, order.setData)
   const printedAt = usePrintedAt()
@@ -53,7 +59,7 @@ function OrderDetail({ number }: { number: string }) {
       title={`Замовлення ${number}`}
       heading={
         <nav className="order-crumbs" aria-label="Хлібні крихти">
-          <Link to="/sales/orders">Замовлення</Link>
+          <Link to={backTo}>Замовлення</Link>
           <IconChevronRight size={14} stroke={1.8} aria-hidden="true" />
           <span aria-current="page">{number}</span>
         </nav>

@@ -2,15 +2,16 @@ import { DocTable, DocumentStatus, PartnerLink, documentIcon } from './DocumentT
 import { TableChip } from '@/shared/ui/TableChip'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { Button, CloseButton, Group, Menu, Select, Stack, Table, Text, TextInput } from '@mantine/core'
-import { IconArrowBackUp, IconArrowsSort, IconBarcode, IconBox, IconChevronDown, IconFileInvoice, IconFilePencil, IconFiles, IconFilterOff, IconLink, IconPackageExport, IconPackageImport, IconPlus, IconPrinter, IconQrcode, IconSearch } from '@tabler/icons-react'
+import { IconArrowsSort, IconBarcode, IconBox, IconChevronDown, IconFileInvoice, IconFilePencil, IconFilterOff, IconLink, IconPlus, IconPrinter, IconQrcode, IconSearch } from '@tabler/icons-react'
 import { FilterBar } from '@/shared/ui/FilterBar'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useCallback, useContext, useState } from 'react'
-import { usePermissions } from '@/features/auth'
+import { isCashierOnlyUser, useAuth, usePermissions } from '@/features/auth'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
+import { useOverlayDocumentTitle } from '@/shared/lib/useDocumentTitle'
 import { useRouteModal } from '@/shared/lib/useRouteModal'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
@@ -57,12 +58,13 @@ function Document({ id, overlayState }: { id: string; overlayState?: unknown }) 
   const result = useRegister<Card>('documents/' + id)
   const card = result.data
   const title = card ? (kindName(card.document) || 'Документ') + ' № ' + (card.document.number || card.document.sourceId) : 'Картка документа'
+  useOverlayDocumentTitle(title)
   return (
     <AppEditorModal opened={opened} onClose={closeModal} size="wide" className="ledger-editor document-modal"
       closeOnEscape={!operationOpen} closeOnClickOutside={!operationOpen} trapFocus={!operationOpen}
       onExitTransitionEnd={onExitTransitionEnd}
       title={<MetricLabel icon={card ? documentIcon(card.document) : IconFileInvoice}>{title}</MetricLabel>}>
-      {card ? <DocumentDetails card={card} onDialogChange={setOperationOpen} onDeleted={() => {
+      {card ? <DocumentDetails card={card} documentBackground={navState?.documentBackground} onDialogChange={setOperationOpen} onDeleted={() => {
         window.dispatchEvent(new Event(ACCOUNTING_DOCUMENT_CHANGED))
         closeModal()
       }} reload={() => {
@@ -74,7 +76,25 @@ function Document({ id, overlayState }: { id: string; overlayState?: unknown }) 
   )
 }
 
-function DocumentDetails({ card, reload, onDeleted, onDialogChange }: { card: Card; reload: () => void; onDeleted: () => void; onDialogChange: (opened: boolean) => void }) {
+function DocumentDetails({
+  card,
+  documentBackground,
+  reload,
+  onDeleted,
+  onDialogChange,
+}: {
+  card: Card
+  documentBackground?: unknown
+  reload: () => void
+  onDeleted: () => void
+  onDialogChange: (opened: boolean) => void
+}) {
+  const { me, permissions } = useAuth()
+  const { can } = usePermissions()
+  const cashierOnly = isCashierOnlyUser(me, permissions)
+  const canOpenPartner = !cashierOnly && can(PermissionKeys.Accounting.View)
+  const canOpenProductHistory = !cashierOnly && can(PermissionKeys.Accounting.View)
+  const canOpenCatalogProduct = !cashierOnly && can(PermissionKeys.Catalog.ViewProducts)
   const { document: d, lines, parents, related } = card
   const reqs = useRegister<OrganizationRequisitesRow[]>('organizations/requisites')
   const [labelsOpen, setLabelsOpen] = useState(false)
@@ -184,7 +204,22 @@ function DocumentDetails({ card, reload, onDeleted, onDialogChange }: { card: Ca
           />
         ) : null}
         <dl className="doc-facts">
-          {d.entityType !== 'stockOperation' && <div><dt>{partnerLabel}</dt><dd><PartnerLink doc={d} chip /></dd></div>}
+          {d.entityType !== 'stockOperation' && (
+            <div>
+              <dt>{partnerLabel}</dt>
+              <dd>
+                {canOpenPartner ? (
+                  <PartnerLink doc={d} chip />
+                ) : d.partnerTitle ? (
+                  <TableChip tone="document" value={d.partnerTitle} />
+                ) : d.partnerId ? (
+                  <TableChip tone="document" value="Контрагент" />
+                ) : (
+                  '—'
+                )}
+              </dd>
+            </div>
+          )}
           <div><dt>Організація</dt><dd>{d.organization || '—'}</dd></div>
           {d.entityType === 'stockOperation' && lines[0]?.store && <div><dt>Склад</dt><dd>{lines[0].store}</dd></div>}
           {d.entityType !== 'stockOperation' && <>
@@ -213,21 +248,30 @@ function DocumentDetails({ card, reload, onDeleted, onDialogChange }: { card: Ca
               <Table.Tr key={l.position}>
                 <Table.Td data-label="№" className="ledger-number">{l.position}</Table.Td>
                 <Table.Td>
-                  {l.productRef ? (
+                  {l.productRef && canOpenProductHistory ? (
                     <Link
                       to={
                         '/warehouse/product-history?' +
                         new URLSearchParams({ account: d.sourceAccount, productRef: l.productRef })
                       }
+                      state={{
+                        backTo: `${DOCUMENTS_PATH}/${d.id}`,
+                        backLabel: (kindName(d) || 'Документ') + (d.number ? ` № ${d.number}` : ''),
+                        ...(documentBackground ? { documentBackground } : {}),
+                      }}
                     >
                       {l.product || l.productRef}
                     </Link>
                   ) : (
-                    l.product || '—'
+                    l.product || l.productRef || '—'
                   )}
                   <Text c="dimmed" size="xs" className="doc-line-catalog">
                     {l.catalogId ? (
-                      <Link to={'/catalog/products/' + l.catalogId}>Картка в каталозі</Link>
+                      canOpenCatalogProduct ? (
+                        <Link to={'/catalog/products/' + l.catalogId}>Картка в каталозі</Link>
+                      ) : (
+                        'Товар каталогу'
+                      )
                     ) : (
                       'Історичний товар'
                     )}
@@ -357,10 +401,7 @@ function Register({ section }: { section: string }) {
           )}
         </Group>
       ) : undefined} />
-      <section className={section === 'documents' ? 'ledger-card document-register-list' : 'ledger-card'}>
-        <header className="ledger-card-head"><h2><MetricLabel icon={returns || supplier ? IconArrowBackUp : direction === 'out' ? IconPackageExport : direction === 'in' ? IconPackageImport : IconFiles}>{supplier ? 'Документи повернення постачальникам' : returns ? 'Повернення від покупців' : direction === 'in' ? 'Надходження від постачальників' : direction ? 'Відвантаження покупцям' : 'Реєстр документів'}</MetricLabel></h2>
-          {query.data && <span className="ledger-count">Записів · {query.data.total.toLocaleString('uk-UA')}</span>}
-        </header>
+      <section className={section === 'documents' ? 'ledger-card document-register-list' : 'ledger-card'} aria-label={title}>
         <FilterBar label="Фільтри документів" activeCount={[dateRange.from, dateRange.to, params.get('status')].filter(Boolean).length}
           actions={
             <>
@@ -377,6 +418,11 @@ function Register({ section }: { section: string }) {
                 >
                   Скинути
                 </Button>
+              )}
+              {query.data && (
+                <span className="app-filter-summary">
+                  Записів · {query.data.total.toLocaleString('uk-UA')}
+                </span>
               )}
               <Paginator page={page} pageSize={50} totalPages={query.data && Math.ceil(query.data.total / 50)}
                 isLoading={query.isFetching} onPageChange={(p) => change('page', p > 1 ? String(p) : '')} onRefresh={query.reload} />

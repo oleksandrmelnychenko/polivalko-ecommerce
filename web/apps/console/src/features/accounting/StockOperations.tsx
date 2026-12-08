@@ -1,6 +1,6 @@
-import { ActionIcon, Alert, Button, Checkbox, CloseButton, Group, Loader, Menu, Modal, Select, Stack, Table, Text, TextInput, Textarea, Title } from '@mantine/core'
+import { ActionIcon, Alert, Button, Checkbox, CloseButton, Group, Loader, Menu, Modal, Select, Stack, Table, Text, TextInput, Textarea, Title, Tooltip } from '@mantine/core'
 import { IconArrowsSort, IconChevronDown, IconFileInvoice, IconFilePencil, IconFilterOff, IconPackage, IconPlus, IconRotateClockwise, IconSearch, IconTrash } from '@tabler/icons-react'
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import type { components } from '@polivalko/shared/api/schema'
 import { ukCompare } from '@polivalko/shared/lib/searchEngine'
@@ -90,9 +90,9 @@ const copy: Record<StockKind, { title: string; heading: string; create: string; 
     amount: 'Кількість',
   },
   recount: {
-    title: 'Перерахунки',
-    heading: 'Фактична кількість на полиці',
-    create: 'Новий перерахунок',
+    title: 'Інвентаризація',
+    heading: 'Перерахунки · фактична кількість на полиці',
+    create: 'Перерахунок',
     empty: 'Перерахунків ще немає',
     editor: 'Новий перерахунок',
     amount: 'Факт',
@@ -120,7 +120,7 @@ const stockOpIncomeSortOptions = [
 ]
 
 // Journal of one kind of stock operation with drafts first-class, like the invoice journals.
-export function StockOperationRegister({ kind }: { kind: StockKind }) {
+export function StockOperationRegister({ kind, headerPrefix }: { kind: StockKind; headerPrefix?: ReactNode }) {
   const [params, setParams] = useSearchParams()
   const [create, setCreate] = useState(false)
   const [purchase, setPurchase] = useState(false)
@@ -185,8 +185,9 @@ export function StockOperationRegister({ kind }: { kind: StockKind }) {
   const hasFilters = Boolean(searchInput.text.trim() || params.get('q') || activeExtraCount > 0 || sortValue !== 'day_desc')
   return (
     <Stack gap="sm" className="ledger-workspace doc-register">
-      <PageHeader title={text.title} actions={showDrafts || canEdit ? (
-        <Group gap="xs" wrap="wrap">
+      <PageHeader title={text.title} actions={headerPrefix || showDrafts || canEdit ? (
+        <Group gap={6} wrap="nowrap">
+          {headerPrefix}
           {showDrafts && (
             <Button radius="xl" variant={draftsOnly ? 'filled' : 'default'} leftSection={<IconFilePencil size={16} />}
               aria-pressed={draftsOnly} onClick={() => change('status', draftsOnly ? '' : 'draft')}>
@@ -210,17 +211,19 @@ export function StockOperationRegister({ kind }: { kind: StockKind }) {
                   </Menu.Item>
                 </Menu.Dropdown>
               </Menu>
+            ) : kind === 'recount' ? (
+              <Tooltip label="Новий перерахунок">
+                <Button radius="xl" aria-label="Новий перерахунок" leftSection={<IconPlus size={16} />} onClick={() => setCreate(true)}>
+                  {text.create}
+                </Button>
+              </Tooltip>
             ) : (
               <Button radius="xl" leftSection={<IconPlus size={16} />} onClick={() => setCreate(true)}>{text.create}</Button>
             )
           )}
         </Group>
       ) : undefined} />
-      <section className="ledger-card">
-        <header className="ledger-card-head">
-          <h2><MetricLabel icon={documentIcon({ entityType: 'stockOperation', kind } as Doc)}>{text.heading}</MetricLabel></h2>
-          {query.data && <span className="ledger-count">Записів · {query.data.total.toLocaleString('uk-UA')}</span>}
-        </header>
+      <section className="ledger-card" aria-label={text.heading}>
         <FilterBar
           label="Фільтри операцій"
           activeCount={activeExtraCount}
@@ -269,6 +272,11 @@ export function StockOperationRegister({ kind }: { kind: StockKind }) {
                 >
                   Скинути
                 </Button>
+              )}
+              {query.data && (
+                <span className="app-filter-summary">
+                  Записів · {query.data.total.toLocaleString('uk-UA')}
+                </span>
               )}
               <Paginator
                 page={page}

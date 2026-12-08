@@ -18,7 +18,7 @@ const fakeRequire = (id) => {
 }
 runInThisContext(`(exports, require) => { ${js}\n }`)(model, fakeRequire)
 
-const { NAV_SECTIONS, findActive, matchesPath } = model
+const { NAV_SECTIONS, findActive, isNavItemAllowed, matchesPath } = model
 
 test('places partners section between warehouse and finance and renames warehouse suppliers to Закупівлі', () => {
   const ids = NAV_SECTIONS.map((s) => s.id)
@@ -37,7 +37,7 @@ test('places partners section between warehouse and finance and renames warehous
   assert.equal(finance.items.some((i) => i.path === '/finance/partners'), false)
 })
 
-test('matches query-scoped partner nav items accurately', () => {
+test('matches query-scoped partner nav items accurately and places Усі документи under finance', () => {
   assert.equal(matchesPath('/finance/partners?role=supplier', '/finance/partners', '?role=supplier'), true)
   assert.equal(matchesPath('/finance/partners?role=supplier', '/finance/partners', '?role=supplier&q=test'), true)
   assert.equal(matchesPath('/finance/partners?role=supplier', '/finance/partners', '?role=client'), false)
@@ -60,15 +60,15 @@ test('matches query-scoped partner nav items accurately', () => {
   assert.equal(detail?.item?.id, 'partners-all')
 
   const docs = findActive(NAV_SECTIONS, '/finance/documents', '')
-  assert.equal(docs?.section.id, 'partners')
-  assert.equal(docs?.item?.id, 'partners-documents')
+  assert.equal(docs?.section.id, 'finance')
+  assert.equal(docs?.item?.id, 'documents')
 
   const accounts = findActive(NAV_SECTIONS, '/finance/accounts', '')
   assert.equal(accounts?.section.id, 'finance')
   assert.equal(accounts?.item?.id, 'accounts')
 })
 
-test('renames storefront customers to Покупці сайту and removes legacy navkolo from settings sidebar', () => {
+test('renames storefront customers to Покупці сайту and places navkolo at /system/navkolo under system', () => {
   const sales = NAV_SECTIONS.find((s) => s.id === 'sales')
   assert.ok(sales)
   const customers = sales.items.find((i) => i.path === '/sales/customers')
@@ -79,10 +79,10 @@ test('renames storefront customers to Покупці сайту and removes lega
   assert.equal(settings.items.some((i) => i.id === 'navkolo' || i.path === '/settings/navkolo'), false)
   assert.deepEqual(
     settings.items.map((i) => i.id),
-    ['shop', 'delivery', 'payments', 'notifications'],
+    ['shop', 'delivery', 'settings-payments', 'notifications'],
   )
 
-  const directNavkolo = findActive(NAV_SECTIONS, '/settings/navkolo', '')
+  const directNavkolo = findActive(NAV_SECTIONS, '/system/navkolo', '')
   assert.equal(directNavkolo?.section.id, 'system')
   assert.equal(directNavkolo?.item?.id, 'navkolo')
 })
@@ -94,6 +94,7 @@ test('exposes distinct sidebar entries for returns, warehouse operations, balanc
   const webReturnsIdx = sales.items.findIndex((i) => i.id === 'web-returns')
   assert.ok(returnsIdx >= 0)
   assert.equal(webReturnsIdx, returnsIdx + 1)
+  assert.equal(sales.items[returnsIdx].label, 'Повернення покупців')
   assert.equal(sales.items[returnsIdx].permissionKey, 'Accounting.View')
   assert.equal(sales.items[returnsIdx].alsoAllowedBy, undefined)
   assert.equal(sales.items[webReturnsIdx].path, '/sales/web-returns')
@@ -123,10 +124,11 @@ test('exposes distinct sidebar entries for returns, warehouse operations, balanc
   assert.ok(finance)
   assert.deepEqual(
     finance.items.map((i) => i.id),
-    ['accounts', 'expenses', 'payments', 'balances', 'organizations'],
+    ['accounts', 'expenses', 'payments', 'balances', 'documents', 'organizations'],
   )
   assert.equal(finance.items.find((i) => i.id === 'payments')?.label, 'Черга оплат')
   assert.equal(findActive(NAV_SECTIONS, '/finance/balances', '')?.item?.id, 'balances')
+  assert.equal(finance.items.find((i) => i.id === 'organizations')?.matchPaths, undefined)
 
   const system = NAV_SECTIONS.find((s) => s.id === 'system')
   assert.ok(system)
@@ -134,6 +136,91 @@ test('exposes distinct sidebar entries for returns, warehouse operations, balanc
     system.items.map((i) => i.id),
     ['integrations', 'navkolo', 'staff', 'roles', 'audit'],
   )
+  assert.equal(system.items.find((i) => i.id === 'navkolo')?.path, '/system/navkolo')
+})
+
+test('uses unique icons across all sidebar navigation items', () => {
+  const seen = new Map()
+  for (const section of NAV_SECTIONS) {
+    for (const item of section.items) {
+      assert.equal(
+        seen.has(item.icon),
+        false,
+        `Duplicate icon ${item.icon} shared by ${seen.get(item.icon)} and ${item.id}`,
+      )
+      seen.set(item.icon, item.id)
+    }
+  }
+})
+
+test('uses unique section-group icons in ConsoleSectionNav with zero collisions against item icons', () => {
+  const sectionNavSource = readFileSync(new URL('../../../app/layout/components/ConsoleSectionNav.tsx', import.meta.url), 'utf8')
+  const match = sectionNavSource.match(/const SECTION_ICONS\s*:[^=]+=\s*\{([\s\S]*?)\}/)
+  assert.ok(match, 'SECTION_ICONS map must be defined in ConsoleSectionNav.tsx')
+
+  const sectionIcons = new Map()
+  for (const [, key, iconName] of match[1].matchAll(/([a-z0-9_-]+)\s*:\s*(Icon[A-Za-z0-9]+)/g)) {
+    sectionIcons.set(key, iconName)
+  }
+
+  const multiItemSections = NAV_SECTIONS.filter((section) => section.items.length > 1)
+  assert.ok(multiItemSections.length > 0)
+
+  const seenSectionIcons = new Map()
+  for (const section of multiItemSections) {
+    const iconName = sectionIcons.get(section.id)
+    assert.ok(iconName, `Missing SECTION_ICONS entry for section "${section.id}"`)
+    assert.equal(
+      seenSectionIcons.has(iconName),
+      false,
+      `Duplicate section icon ${iconName} shared by "${seenSectionIcons.get(iconName)}" and "${section.id}"`,
+    )
+    seenSectionIcons.set(iconName, section.id)
+  }
+
+  for (const section of NAV_SECTIONS) {
+    for (const item of section.items) {
+      assert.equal(
+        seenSectionIcons.has(item.icon),
+        false,
+        `Section icon ${item.icon} (section "${seenSectionIcons.get(item.icon)}") collides with nav item "${item.id}"`,
+      )
+    }
+  }
+})
+
+test('ensures every nav section and item has clean unique ids, labels, and root-relative paths', () => {
+  const sectionIds = new Set()
+  const itemIds = new Set()
+  const itemPaths = new Set()
+
+  for (const section of NAV_SECTIONS) {
+    assert.ok(section.id.trim().length > 0 && section.id === section.id.trim())
+    assert.ok(section.label.trim().length > 0 && section.label === section.label.trim())
+    assert.equal(sectionIds.has(section.id), false, `Duplicate section id: ${section.id}`)
+    sectionIds.add(section.id)
+    assert.ok(section.items.length > 0, `Empty section: ${section.id}`)
+
+    for (const item of section.items) {
+      assert.ok(item.id.trim().length > 0 && item.id === item.id.trim())
+      assert.ok(item.label.trim().length > 0 && item.label === item.label.trim())
+      assert.ok(item.path.startsWith('/'), `Path must start with "/": ${item.path}`)
+      assert.equal(item.path.includes('//'), false, `Double slash in path: ${item.path}`)
+      assert.equal(itemIds.has(item.id), false, `Duplicate item id: ${item.id}`)
+      assert.equal(itemPaths.has(item.path), false, `Duplicate item path: ${item.path}`)
+      itemIds.add(item.id)
+      itemPaths.add(item.path)
+    }
+  }
+})
+
+test('allows /settings/payments for Settings.ManagePayments as well as Integration.ViewStatus', () => {
+  const settings = NAV_SECTIONS.find((s) => s.id === 'settings')
+  const payments = settings?.items.find((i) => i.path === '/settings/payments')
+  assert.ok(payments)
+  assert.equal(isNavItemAllowed(payments, (key) => key === 'Settings.ManagePayments'), true)
+  assert.equal(isNavItemAllowed(payments, (key) => key === 'Integration.ViewStatus'), true)
+  assert.equal(isNavItemAllowed(payments, () => false), false)
 })
 
 test('exposes sales reports tab under analytics section gated by Dashboard.View', () => {

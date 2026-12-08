@@ -333,7 +333,7 @@ export function IntegrationPage() {
                 getRowId={jobRowId}
                 isLoading={status.isLoading}
                 isFetching={status.isFetching}
-                minWidth={560}
+                minWidth={485}
                 height="100%"
                 onRowClick={pickJob}
                 rowClassName={rowClassName}

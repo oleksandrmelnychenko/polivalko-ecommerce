@@ -106,6 +106,8 @@ export function ShopSourceForm({ row, close }: { row: WarehouseRow; close: () =>
 }
 
 export function MovementHistory({ row, close, onRefresh }: { row: WarehouseRow; close: () => void; onRefresh: () => void }) {
+  const { can } = usePermissions()
+  const canViewOrders = can(PermissionKeys.Orders.View)
   const [opened, setOpened] = useState(true)
   const documentOpen = useContext(DocumentOverlayContext)
   const [page, setPage] = useState(1)
@@ -152,7 +154,7 @@ export function MovementHistory({ row, close, onRefresh }: { row: WarehouseRow; 
               <Grid columns={['Дата документа', 'Операція', 'Документ', 'Зміна', 'Після руху']}>
                 {query.data.items.map((m) => {
                   const url =
-                    (m.kind === 'order' || m.kind === 'orderReturn') && m.reference
+                    canViewOrders && (m.kind === 'order' || m.kind === 'orderReturn') && m.reference
                       ? '/sales/orders/' + encodeURIComponent(m.reference)
                       : null
                   return (

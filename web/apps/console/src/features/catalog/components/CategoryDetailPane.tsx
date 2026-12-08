@@ -2,6 +2,8 @@ import { ActionIcon, Button, Tooltip } from '@mantine/core'
 import { IconAdjustmentsHorizontal, IconChevronRight, IconExternalLink, IconFolders, IconPackage, IconPencil } from '@tabler/icons-react'
 import { Fragment, useMemo } from 'react'
 import { Link } from 'react-router-dom'
+import { usePermissions } from '@/features/auth'
+import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { siteUrl } from '@/shared/lib/siteUrl'
 import { TableChip } from '@/shared/ui/TableChip'
 import { MetricLabel, MetricTrack } from '@/shared/ui/MetricCard'
@@ -27,6 +29,8 @@ export function CategoryDetailPane({ category, all, attributes, onEdit, onSelect
 }
 
 function CategoryDetail({ category, all, attributes, onEdit, onSelect }: CategoryDetailPaneProps & { category: OrderedCategory }) {
+  const { can } = usePermissions()
+  const canManageAttributes = can(PermissionKeys.Catalog.ManageAttributes)
   const byId = useMemo(() => new Map(all.map((item) => [item.id, item])), [all])
   const ancestors = useMemo(() => {
     const chain: ConsoleCategory[] = []
@@ -142,7 +146,7 @@ function CategoryDetail({ category, all, attributes, onEdit, onSelect }: Categor
           <ul className="app-split-tags">
             {filters.map((name) => {
               const id = attributeIds.get(name.toUpperCase())
-              return id ? (
+              return id && canManageAttributes ? (
                 <li key={name} className="is-link">
                   <Link to={`/catalog/attributes?id=${id}`}>
                     <span className="app-split-tag-name">{name}</span>

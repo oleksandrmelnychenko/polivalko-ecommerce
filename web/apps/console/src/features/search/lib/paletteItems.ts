@@ -1,6 +1,6 @@
 import { IconCategory, IconFileInvoice, IconPackage, IconShoppingBag, IconUser, IconUsers, type Icon } from '@tabler/icons-react'
 import type { components } from '@polivalko/shared/api/schema'
-import { formatDateTime, formatMoney } from '@polivalko/shared/lib/format'
+import { formatDateTime, formatMoney, formatPrice } from '@polivalko/shared/lib/format'
 import { orderStatusLabel } from '@polivalko/shared/lib/labels'
 import { searchRecords } from '@polivalko/shared/lib/searchEngine'
 import type { NavSection } from '@/features/navigation'
@@ -19,18 +19,55 @@ export type PaletteItem = {
   sub: string
   sideIsMoney?: boolean
   side?: string
+  current?: boolean
 }
 
 export type PaletteGroup = { title: string; items: PaletteItem[] }
 
+export type PaletteOptions = {
+  canViewCustomers?: boolean
+  canViewOrders?: boolean
+  activeNavId?: string | null
+  currentPathname?: string | null
+}
+
 export const MIN_TERM_LENGTH = 2
 
-export function paletteGroups(term: string, sections: NavSection[], result: SearchResult | null): PaletteGroup[] {
+export function formatDocumentTotal(total: string | number | null | undefined): string | undefined {
+  if (total === null || total === undefined) return undefined
+  const raw = String(total).trim()
+  if (!raw) return undefined
+  const normalized = raw.replace(/\s+/g, '').replace(',', '.')
+  const num = Number(normalized)
+  if (!Number.isFinite(num)) return `${raw} ₴`
+  return formatPrice(num)
+}
+
+function isCurrentNavItem(itemId: string, itemPath: string, options: PaletteOptions): boolean {
+  if (!options.activeNavId || itemId !== options.activeNavId) return false
+  if (!options.currentPathname) return true
+  const [targetPath] = itemPath.split('?')
+  return targetPath === options.currentPathname
+}
+
+export function paletteGroups(
+  term: string,
+  sections: NavSection[],
+  result: SearchResult | null,
+  options: PaletteOptions = {},
+): PaletteGroup[] {
   const trimmed = term.trim()
   if (!trimmed) {
     return sections.map((section) => ({
       title: section.label,
-      items: section.items.map((item) => ({ key: `nav-${item.id}`, href: item.path, icon: item.icon, title: item.label, sub: item.path })),
+      items: section.items.map((item) => ({
+        key: `nav-${item.id}`,
+        href: item.path,
+        icon: item.icon,
+        title: item.label,
+        sub: section.label,
+        current: isCurrentNavItem(item.id, item.path, options),
+      })),
     }))
   }
 
@@ -57,7 +94,8 @@ export function paletteGroups(term: string, sections: NavSection[], result: Sear
           href: entry.item.path,
           icon: entry.item.icon,
           title: entry.item.label,
-          sub: `${entry.sectionLabel} · ${entry.item.path}`,
+          sub: entry.sectionLabel,
+          current: isCurrentNavItem(entry.item.id, entry.item.path, options),
         })),
       }
     : null
@@ -65,6 +103,11 @@ export function paletteGroups(term: string, sections: NavSection[], result: Sear
   if (trimmed.length < MIN_TERM_LENGTH) {
     return navGroup ? [navGroup] : []
   }
+
+  const hasCustomersNav = sections.some((section) => section.items.some((item) => item.path === '/sales/customers'))
+  const hasOrdersNav = sections.some((section) => section.items.some((item) => item.path === '/sales/orders'))
+  const canViewCustomers = options.canViewCustomers ?? (hasCustomersNav || !hasOrdersNav)
+  const canViewOrders = options.canViewOrders ?? (hasOrdersNav || !hasCustomersNav)
 
   const groups: PaletteGroup[] = []
   if (result) {
@@ -112,12 +155,13 @@ export function paletteGroups(term: string, sections: NavSection[], result: Sear
         })),
       })
     }
-    if (result.customers.length) {
+    if (result.customers.length && (canViewCustomers || canViewOrders)) {
+      const customerBase = canViewCustomers ? '/sales/customers' : '/sales/orders'
       groups.push({
         title: 'Покупці',
         items: result.customers.map((customer) => ({
           key: `c-${customer.phone}`,
-          href: `/sales/orders?q=${encodeURIComponent(customer.phone)}`,
+          href: `${customerBase}?q=${encodeURIComponent(customer.phone)}`,
           icon: IconUser,
           title: customer.name,
           sub: customer.phone,
@@ -140,15 +184,18 @@ export function paletteGroups(term: string, sections: NavSection[], result: Sear
     if (result.documents?.length) {
       groups.push({
         title: 'Документи обліку',
-        items: result.documents.map((doc) => ({
-          key: `doc-${doc.id}`,
-          href: `/finance/documents/${encodeURIComponent(doc.id)}`,
-          icon: IconFileInvoice,
-          title: doc.number ? `Документ ${doc.number}` : `Документ ${doc.id.slice(0, 8)}`,
-          sub: [doc.partnerTitle, doc.day, doc.kind].filter(Boolean).join(' · '),
-          sideIsMoney: doc.total !== null && doc.total !== undefined,
-          side: doc.total !== null && doc.total !== undefined ? `${doc.total} ₴` : undefined,
-        })),
+        items: result.documents.map((doc) => {
+          const formattedTotal = formatDocumentTotal(doc.total)
+          return {
+            key: `doc-${doc.id}`,
+            href: `/finance/documents/${encodeURIComponent(doc.id)}`,
+            icon: IconFileInvoice,
+            title: doc.number ? `Документ ${doc.number}` : `Документ ${doc.id.slice(0, 8)}`,
+            sub: [doc.partnerTitle, doc.day, doc.kind].filter(Boolean).join(' · '),
+            sideIsMoney: Boolean(formattedTotal),
+            side: formattedTotal,
+          }
+        }),
       })
     }
   }

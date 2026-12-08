@@ -166,7 +166,7 @@ function SuppliersWorkspace({ account }: { account: string }) {
       <PageHeader
         title="Постачальники й закупівлі"
         actions={
-          <Group gap="xs" wrap="wrap" className="sup-header-actions">
+          <Group gap={6} wrap="nowrap" className="sup-header-actions">
             <SegmentedControl
               size="xs"
               aria-label="Період продажів"
@@ -177,6 +177,7 @@ function SuppliersWorkspace({ account }: { account: string }) {
             <Select
               size="xs"
               radius="xl"
+              className="sup-cover-select"
               aria-label="Горизонт запасу"
               allowDeselect={false}
               filter={smartOptionsFilter}
@@ -186,7 +187,6 @@ function SuppliersWorkspace({ account }: { account: string }) {
                 search.flush()
                 update({ cover: v === '14' ? null : (v ?? '14'), page: null })
               }}
-              style={{ width: 145 }}
             />
             <SegmentedControl
               size="xs"

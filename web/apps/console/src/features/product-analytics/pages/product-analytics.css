@@ -485,12 +485,9 @@
   }
 }
 
-.console-content:has(.pa-product-workspace) .console-page-title-row {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
+.console-header-page-actions .pa-heading-actions {
+  flex-wrap: nowrap;
+  gap: 6px;
 }
 
 .console-frame:has(> .pa-product-workspace) { background: transparent; border: 0; border-radius: 0; box-shadow: none; }

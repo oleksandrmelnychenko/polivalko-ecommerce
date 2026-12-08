@@ -107,7 +107,7 @@ export function ProductAnalyticsPage() {
             Знайти товар
           </Button>}
           <Tooltip label="Оновити звіт">
-            <ActionIcon size={36} radius="xl" variant="default" aria-label="Оновити звіт" loading={query.isFetching} onClick={query.reload}>
+            <ActionIcon radius="xl" variant="default" aria-label="Оновити звіт" loading={query.isFetching} onClick={query.reload}>
               <IconRefresh size={17} stroke={1.8} />
             </ActionIcon>
           </Tooltip>

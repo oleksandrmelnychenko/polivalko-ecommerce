@@ -478,9 +478,13 @@ export function SupplierOffersPanel({
                 return (
                   <Table.Tr key={row.id} style={isDisabled ? { opacity: 0.6 } : undefined}>
                     <Table.Td>
-                      <Link to={`/catalog/products/${row.productId}`} style={{ fontWeight: 500 }}>
-                        {row.productName}
-                      </Link>
+                      {can(PermissionKeys.Catalog.ViewProducts) ? (
+                        <Link to={`/catalog/products/${row.productId}`} style={{ fontWeight: 500 }}>
+                          {row.productName}
+                        </Link>
+                      ) : (
+                        <span style={{ fontWeight: 500 }}>{row.productName}</span>
+                      )}
                       <Text size="xs" c="dimmed">
                         SKU: {row.sku}
                         {row.supplierSku ? ` · Код пост.: ${row.supplierSku}` : ''}

@@ -31,7 +31,6 @@ function writeStoredFlag(key: string, value: boolean): void {
 
 export function ConsoleLayout({ overlay }: { overlay?: ReactNode }) {
   const { me, permissions } = useAuth()
-  const dashboard = Boolean(useMatch('/'))
   const isPos = Boolean(useMatch('/sales/pos'))
   const cashierOnly = isCashierOnlyUser(me, permissions)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => readStoredFlag(SIDEBAR_STORAGE_KEY))
@@ -52,11 +51,20 @@ export function ConsoleLayout({ overlay }: { overlay?: ReactNode }) {
       return next
     })
   }, [isPos])
+  const expandSidebar = useCallback(() => {
+    if (isPos) {
+      setPosSidebarExpanded(true)
+      writeStoredFlag(POS_SIDEBAR_EXPANDED_KEY, true)
+      return
+    }
+    setSidebarCollapsed(false)
+    writeStoredFlag(SIDEBAR_STORAGE_KEY, false)
+  }, [isPos])
   return (
     <NavigationProvider>
       <PageHeaderActionsProvider>
         <AppShell
-          header={{ height: { base: 60, sm: 68 } }}
+          header={{ height: { base: 54, sm: 58 } }}
           navbar={{
             width: cashierOnly ? 0 : effectiveSidebarCollapsed ? 60 : 248,
             breakpoint: '64em',
@@ -69,17 +77,16 @@ export function ConsoleLayout({ overlay }: { overlay?: ReactNode }) {
               className={`console-sidebar${effectiveSidebarCollapsed ? ' is-collapsed' : ''}`}
               data-collapsed={effectiveSidebarCollapsed || undefined}
             >
-              <ConsoleSectionNav />
+              <ConsoleSectionNav collapsed={effectiveSidebarCollapsed} onRequestExpand={expandSidebar} />
             </AppShell.Navbar>
           ) : null}
           <ConsoleHeader
-            dashboard={dashboard}
             isPos={isPos}
             cashierOnly={cashierOnly}
             sidebarCollapsed={effectiveSidebarCollapsed}
             onToggleSidebar={toggleSidebar}
           />
-          <ConsoleMain dashboard={dashboard} isPos={isPos} cashierOnly={cashierOnly}>
+          <ConsoleMain isPos={isPos}>
             <Outlet />
           </ConsoleMain>
         </AppShell>

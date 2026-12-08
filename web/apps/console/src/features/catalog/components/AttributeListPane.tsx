@@ -14,8 +14,8 @@ const COLUMNS: DataTableColumn<AttributeDefinition>[] = [
   {
     id: 'name',
     header: 'Характеристика',
-    width: 260,
-    minWidth: 180,
+    width: 190,
+    minWidth: 145,
     fill: true,
     accessor: (row) => row.name,
     cell: (row) => (
@@ -28,7 +28,7 @@ const COLUMNS: DataTableColumn<AttributeDefinition>[] = [
   {
     id: 'categories',
     header: 'Фільтр на сайті',
-    width: 190,
+    width: 150,
     sortDescFirst: true,
     accessor: (row) => row.categoryCount,
     cell: (row) =>
@@ -43,7 +43,7 @@ const COLUMNS: DataTableColumn<AttributeDefinition>[] = [
   {
     id: 'products',
     header: 'Товарів',
-    width: 110,
+    width: 95,
     align: 'right',
     numeric: true,
     sortDescFirst: true,
@@ -74,7 +74,7 @@ export function AttributeListPane({ rows, selectedId, isLoading, isFetching, emp
         getRowId={getRowId}
         isLoading={isLoading}
         isFetching={isFetching}
-        minWidth={460}
+        minWidth={435}
         height="100%"
         emptyText={emptyText}
         onRowClick={select}

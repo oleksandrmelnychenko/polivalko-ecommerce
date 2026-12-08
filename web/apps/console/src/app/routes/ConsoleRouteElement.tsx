@@ -1,7 +1,9 @@
+import { useContext } from 'react'
 import { Navigate } from 'react-router-dom'
 import { AccessDenied, isCashierOnlyUser, useAuth, usePermissions } from '@/features/auth'
 import { useNavigation } from '@/features/navigation'
 import { useDefaultDocumentTitle, useDocumentTitle } from '@/shared/lib/useDocumentTitle'
+import { OverlayRouteContext } from '@/shared/ui/DocumentLink'
 import { PageState } from '@/shared/ui/PageState'
 import type { ConsoleRoute } from './consoleRoutes'
 import { LazyRoute } from './lazyRoute'
@@ -10,7 +12,8 @@ export function ConsoleRouteElement({ route }: { route: ConsoleRoute }) {
   const { me, permissions } = useAuth()
   const { can, isLoading } = usePermissions()
   const { firstAllowedPath } = useNavigation()
-  useDefaultDocumentTitle(route.title)
+  const isOverlay = Boolean(useContext(OverlayRouteContext))
+  useDefaultDocumentTitle(route.title, !isOverlay)
 
   if (isLoading) return <PageState kind="loading" />
 
@@ -34,5 +37,5 @@ export function ConsoleRouteElement({ route }: { route: ConsoleRoute }) {
 
 export function NotFoundRoute() {
   useDocumentTitle('Сторінку не знайдено')
-  return <PageState kind="empty" title="Сторінку не знайдено" description="Такої адреси в консолі немає. Оберіть розділ у меню вгорі." />
+  return <PageState kind="empty" title="Сторінку не знайдено" description="Такої адреси в консолі немає. Оберіть розділ у меню зліва." />
 }

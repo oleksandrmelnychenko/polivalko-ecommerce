@@ -24,6 +24,7 @@ import { useApiQuery } from '@/shared/api/useApiQuery'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
+import { useOverlayDocumentTitle } from '@/shared/lib/useDocumentTitle'
 import { useRouteModal } from '@/shared/lib/useRouteModal'
 import { FilterBar } from '@/shared/ui/FilterBar'
 import { MetricLabel } from '@/shared/ui/MetricCard'
@@ -267,23 +268,24 @@ function DirectoryList() {
 
   return (
     <div className="partners-workspace ledger-workspace partner-directory doc-register">
-      <PageHeader title={title} />
-      <section className="ledger-card partner-list" aria-label="Список контрагентів">
-        <header className="ledger-card-head">
-          <h2><MetricLabel icon={IconUsers}>Довідник контрагентів</MetricLabel></h2>
-          {can(PermissionKeys.Accounting.Edit) && (
-            <Group gap="xs">
+      <PageHeader
+        title={title}
+        actions={
+          can(PermissionKeys.Accounting.Edit) ? (
+            <Group gap={6} wrap="nowrap">
               {unclean.size > 0 && (
-                <Button size="sm" radius="xl" variant="default" aria-label={`Чистка назв · ${unclean.size}`} leftSection={<IconSparkles size={15} />} onClick={() => setCleaning(true)}>
-                  <span className="partner-action-detail">Чистка назв · </span>{unclean.size}
+                <Button radius="xl" variant="default" aria-label={`Чистка назв · ${unclean.size}`} leftSection={<IconSparkles size={15} />} onClick={() => setCleaning(true)}>
+                  Чистка назв · {unclean.size}
                 </Button>
               )}
-              <Button size="sm" radius="xl" aria-label="Додати контрагента" leftSection={<IconPlus size={15} />} onClick={() => setAdding(true)}>
-                <span>Додати<span className="partner-action-detail"> контрагента</span></span>
+              <Button radius="xl" aria-label="Додати контрагента" leftSection={<IconPlus size={15} />} onClick={() => setAdding(true)}>
+                Додати контрагента
               </Button>
             </Group>
-          )}
-        </header>
+          ) : undefined
+        }
+      />
+      <section className="ledger-card partner-list" aria-label={title}>
       <FilterBar
         activeCount={[kind, category, check].filter(Boolean).length}
         search={
@@ -517,6 +519,7 @@ function PartnerProfile({ id, overlayState }: { id: string; overlayState?: unkno
   const detail = useRegister<PartnerCard>('partners/' + id)
   const positions = useRegister<components['schemas']['PartnerPosition'][]>('partners/' + id + '/positions', active === 'balances')
   const partner = detail.data?.partner
+  useOverlayDocumentTitle(partner?.title || 'Картка контрагента')
   const leavePartner = useCallback(() => {
     if (navState?.documentBackground || navState?.marketSearch != null || navState?.balanceSearch != null) navigate(-1)
     else navigate(directory, { replace: true })

@@ -1,15 +1,17 @@
 import { ActionIcon, Alert, Button, CloseButton, Group, SegmentedControl, Select, Text, TextInput, Tooltip } from '@mantine/core'
 import { useDebouncedValue } from '@mantine/hooks'
 import { IconArrowDown, IconArrowUp, IconBuildingStore, IconChevronDown, IconGripVertical, IconInfoCircle, IconPackage, IconPlus, IconSearch, IconX } from '@tabler/icons-react'
-import { useEffect, useState } from 'react'
+import { useContext, useEffect, useState } from 'react'
 import type { components } from '@polivalko/shared/api/schema'
 import { formatMoney } from '@polivalko/shared/lib/format'
 import { thumb } from '@polivalko/shared/lib/images'
 import { searchRecords } from '@polivalko/shared/lib/searchEngine'
 import { api } from '@/shared/api/client'
 import { withCsrf } from '@/shared/api/csrf'
+import { problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
+import { DrawerCloseContext } from '@/shared/ui/drawerClose'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { TableChip } from '@/shared/ui/TableChip'
 import { PageState } from '@/shared/ui/PageState'
@@ -66,19 +68,48 @@ export function StorefrontModeControl() {
     return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', refresh) }
   }, [reload])
   const current = state.data
-  const label = current ? 'Вітрина · ' + titleOf(current.mode) : 'Вітрина'
+  const initialLoading = !current && state.status === 'loading'
+  const queryFailed = !current && (state.status === 'error' || state.status === 'forbidden')
+  const label = current
+    ? 'Вітрина · ' + titleOf(current.mode)
+    : queryFailed
+      ? 'Вітрина · помилка'
+      : initialLoading
+        ? 'Вітрина · …'
+        : 'Вітрина'
   const until = current?.through ? ' до ' + dateLabel(current.through) + ' включно' : ''
+  const tooltipLabel = queryFailed
+    ? problemMessage(state.problem, 'Не вдалося завантажити режим вітрини')
+    : initialLoading
+      ? 'Завантаження режиму вітрини…'
+      : label + until
   return <>
-    <button type="button" aria-haspopup="dialog" aria-label={label + until} title={label + until}
-      className="storefront-mode-trigger" onClick={() => { setOpened(true); reload() }}>
-      <IconBuildingStore size={17} aria-hidden="true" /><span>{label}</span><IconChevronDown size={13} aria-hidden="true" />
-    </button>
+    <Tooltip label={tooltipLabel} openDelay={350} position="bottom" disabled={opened}>
+      <button type="button" aria-haspopup="dialog" aria-expanded={opened} aria-label={tooltipLabel}
+        data-error={queryFailed || undefined}
+        className="storefront-mode-trigger" onClick={() => { setOpened(true); reload() }}>
+        <IconBuildingStore size={17} aria-hidden="true" /><span>{label}</span><IconChevronDown size={13} aria-hidden="true" />
+      </button>
+    </Tooltip>
     {opened && (current ? <ModeEditor initial={current} onClose={() => setOpened(false)}
       onSaved={next => { state.setData(next); reload(); setOpened(false) }} /> :
       <AppEditorModal opened title="Режим вітрини" onClose={() => setOpened(false)}>
-        <PageState kind={state.status === 'ready' ? 'error' : state.status} onRetry={reload} />
+        <PageState
+          kind={state.status === 'ready' ? 'error' : state.status}
+          description={queryFailed ? problemMessage(state.problem, 'Не вдалося завантажити режим вітрини.') : undefined}
+          onRetry={reload}
+        />
       </AppEditorModal>)}
   </>
+}
+
+function ModalCloseButton({ disabled, onClose }: { disabled?: boolean; onClose: () => void }) {
+  const requestClose = useContext(DrawerCloseContext)
+  return (
+    <Button variant="default" disabled={disabled} onClick={requestClose ?? onClose}>
+      Закрити
+    </Button>
+  )
 }
 
 function ModeEditor({ initial, onClose, onSaved }: { initial: Setting; onClose: () => void; onSaved: (value: Setting) => void }) {
@@ -170,9 +201,18 @@ function ModeEditor({ initial, onClose, onSaved }: { initial: Setting; onClose: 
     } catch { setError('Немає зв’язку з магазином. Спробуйте ще раз.') }
     finally { setBusy(false) }
   }
-  return <AppEditorModal opened size="wide" className="storefront-mode-modal" title={<MetricLabel icon={IconBuildingStore}>Режим вітрини</MetricLabel>} onClose={() => { if (!busy) onClose() }}
-    footer={<Group justify="flex-end"><Button variant="default" disabled={busy} onClick={onClose}>Закрити</Button>
-      <Button loading={busy} disabled={!dirty || invalid || missing.length > 0 || preview.status !== 'ready'} onClick={() => void save()}>Застосувати</Button></Group>}>
+  return <AppEditorModal
+    opened
+    size="wide"
+    className="storefront-mode-modal"
+    title={<MetricLabel icon={IconBuildingStore}>Режим вітрини</MetricLabel>}
+    dirty={dirty}
+    closeOnEscape={!busy}
+    closeOnClickOutside={!busy}
+    onClose={() => { if (!busy) onClose() }}
+    footer={<Group justify="flex-end"><ModalCloseButton disabled={busy} onClose={onClose} />
+      <Button loading={busy} disabled={!dirty || invalid || missing.length > 0 || preview.status !== 'ready'} onClick={() => void save()}>Застосувати</Button></Group>}
+  >
     <div className="storefront-mode-layout">
       <section className="storefront-mode-card"><Group justify="space-between" gap="xs">
         <Group gap={4} wrap="nowrap">

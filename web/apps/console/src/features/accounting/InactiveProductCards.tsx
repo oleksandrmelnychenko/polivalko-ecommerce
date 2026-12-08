@@ -81,7 +81,11 @@ export function InactiveProductCards({ reportUrl, reloadRows }: { reportUrl: str
                     <Table.Td>{money(String(row.retailPrice))}</Table.Td>
                     <Table.Td>
                       {row.productId ? (
-                        <Link to={'/catalog/products/' + row.productId}>Відкрити картку</Link>
+                        can(PermissionKeys.Catalog.ViewProducts) ? (
+                          <Link to={'/catalog/products/' + row.productId}>Відкрити картку</Link>
+                        ) : (
+                          'Є в каталозі'
+                        )
                       ) : row.status === 'available' && can(PermissionKeys.Catalog.RunImport) ? (
                         <Button
                           size="xs"

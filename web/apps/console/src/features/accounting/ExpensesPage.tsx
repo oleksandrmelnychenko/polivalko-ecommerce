@@ -532,40 +532,91 @@ export function ExpensesPage() {
             </div>
           )}
 
-          <section className="ledger-card exp-period-bar exp-no-print">
-            <div className="exp-period-presets">
-              {[
-                { label: 'Цей місяць', range: thisMonth },
-                { label: 'Минулий місяць', range: prevMonth },
-                { label: 'Квартал', range: quarter },
-                { label: 'Рік', range: year },
-              ].map((preset) => {
-                const active = from === preset.range.from && to === preset.range.to
-                return (
+          <section className="ledger-card exp-period-bar exp-no-print" aria-label="Період і фільтри витрат">
+            <div className="exp-period-row">
+              <div className="exp-period-presets">
+                {[
+                  { label: 'Цей місяць', range: thisMonth },
+                  { label: 'Минулий місяць', range: prevMonth },
+                  { label: 'Квартал', range: quarter },
+                  { label: 'Рік', range: year },
+                ].map((preset) => {
+                  const active = from === preset.range.from && to === preset.range.to
+                  return (
+                    <Button
+                      key={preset.label}
+                      size="xs"
+                      radius="xl"
+                      variant={active ? 'filled' : 'default'}
+                      onClick={() => updateParams({ from: preset.range.from, to: preset.range.to })}
+                    >
+                      {preset.label}
+                    </Button>
+                  )
+                })}
+              </div>
+              <div className="exp-period-range">
+                <TextInput
+                  size="xs"
+                  type="date"
+                  aria-label="З дати"
+                  title="З дати"
+                  w={136}
+                  value={from}
+                  max={to}
+                  onChange={(e) => changeDate('from', e.currentTarget.value)}
+                />
+                <span className="exp-date-sep" aria-hidden="true">—</span>
+                <TextInput
+                  size="xs"
+                  type="date"
+                  aria-label="До дати"
+                  title="До дати"
+                  w={136}
+                  value={to}
+                  min={from}
+                  onChange={(e) => changeDate('to', e.currentTarget.value)}
+                />
+                <Select
+                  size="xs"
+                  aria-label="Сортування"
+                  w={195}
+                  leftSection={<IconArrowsSort size={14} />}
+                  allowDeselect={false}
+                  value={sortValue}
+                  data={expenseRowSortOptions}
+                  onChange={(v) => {
+                    searchInput.flush()
+                    updateParams({ sort: !v || v === 'default' ? null : v })
+                  }}
+                />
+                {hasReportFilters && (
                   <Button
-                    key={preset.label}
                     size="xs"
-                    radius="xl"
-                    variant={active ? 'filled' : 'default'}
-                    onClick={() => updateParams({ from: preset.range.from, to: preset.range.to })}
+                    variant="subtle"
+                    leftSection={<IconFilterOff size={14} />}
+                    onClick={() => {
+                      searchInput.clear()
+                      updateParams({ q: null, from: null, to: null, org: null, sourceFilter: null, sort: null })
+                    }}
                   >
-                    {preset.label}
+                    Скинути
                   </Button>
-                )
-              })}
+                )}
+              </div>
             </div>
             <div className="exp-period-filters">
               <TextInput
                 size="xs"
-                label="Пошук"
-                placeholder="Стаття, група, підстава, коментар, рахунок…"
+                aria-label="Пошук витрат"
+                placeholder="Пошук: стаття, група, підстава, коментар, рахунок…"
                 leftSection={<IconSearch size={14} />}
                 rightSection={
                   searchInput.text ? (
                     <CloseButton size="xs" aria-label="Очистити пошук" onClick={searchInput.clear} />
                   ) : undefined
                 }
-                style={{ minWidth: 230, flex: '1 1 230px' }}
+                style={{ minWidth: 220, flex: '1 1 240px' }}
                 maxLength={160}
                 value={searchInput.text}
                 onChange={(e) => searchInput.changeText(e.currentTarget.value)}
@@ -573,31 +624,15 @@ export function ExpensesPage() {
                   if (e.key === 'Enter') searchInput.flush()
                 }}
               />
-              <TextInput
-                size="xs"
-                type="date"
-                label="З дати"
-                value={from}
-                max={to}
-                onChange={(e) => changeDate('from', e.currentTarget.value)}
-              />
-              <TextInput
-                size="xs"
-                type="date"
-                label="До дати"
-                value={to}
-                min={from}
-                onChange={(e) => changeDate('to', e.currentTarget.value)}
-              />
               {organizations.length > 1 && (
                 <Select
                   size="xs"
-                  label="ФОП"
+                  aria-label="ФОП"
                   placeholder="Усі ФОПи"
                   clearable
                   searchable
                   filter={smartOptionsFilter}
-                  w={200}
+                  w={195}
                   value={org || null}
                   data={organizations.map((o) => ({ value: o.id, label: o.title }))}
                   onChange={(v) => {
@@ -616,12 +651,12 @@ export function ExpensesPage() {
               )}
               <Select
                 size="xs"
-                label="Джерело оплати"
-                placeholder="Усі (каси, рахунки й необоротні)"
+                aria-label="Джерело оплати"
+                placeholder="Усі джерела (каси, рахунки, необоротні)"
                 clearable
                 searchable
                 filter={smartOptionsFilter}
-                w={240}
+                w={245}
                 value={sourceFilter || null}
                 data={groupMoneyAccountOptions(orgAccounts, {
                   directCash: { value: DIRECT_CASH, label: DIRECT_CASH_LABEL },
@@ -631,32 +666,6 @@ export function ExpensesPage() {
                   updateParams({ sourceFilter: v })
                 }}
               />
-              <Select
-                size="xs"
-                label="Сортування"
-                w={210}
-                leftSection={<IconArrowsSort size={14} />}
-                allowDeselect={false}
-                value={sortValue}
-                data={expenseRowSortOptions}
-                onChange={(v) => {
-                  searchInput.flush()
-                  updateParams({ sort: !v || v === 'default' ? null : v })
-                }}
-              />
-              {hasReportFilters && (
-                <Button
-                  size="xs"
-                  variant="subtle"
-                  leftSection={<IconFilterOff size={14} />}
-                  onClick={() => {
-                    searchInput.clear()
-                    updateParams({ q: null, from: null, to: null, org: null, sourceFilter: null, sort: null })
-                  }}
-                >
-                  Скинути
-                </Button>
-              )}
             </div>
           </section>
 

@@ -1,13 +1,13 @@
 import { ActionIcon, Button, Skeleton, Tooltip } from '@mantine/core'
 import { IconExternalLink, IconFileText, IconSearch, IconPencil } from '@tabler/icons-react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { formatDateTime, plural } from '@polivalko/shared/lib/format'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { siteUrl } from '@/shared/lib/siteUrl'
 import { moment } from '@/shared/lib/when'
 import { getPage, type PageListItem } from '../api/contentApi'
-import { pageEditorHref } from '../lib/contentLinks'
+import { CONTENT_PAGES_PATH, pageEditorHref } from '../lib/contentLinks'
 import { previewDocument } from '../lib/previewDocument'
 import { ListError } from './ListError'
 
@@ -32,6 +32,8 @@ export function PageDetailPane({ item }: { item: PageListItem | null }) {
 }
 
 function PageDetail({ item }: { item: PageListItem }) {
+  const location = useLocation()
+  const backTo = `${CONTENT_PAGES_PATH}${location.search}`
   const page = useApiQuery(`content-page:${item.slug}:${item.updatedAt}`, () => getPage(item.slug), { keepPrevious: true })
   const data = page.data
   const updated = moment(item.updatedAt)
@@ -54,7 +56,7 @@ function PageDetail({ item }: { item: PageListItem }) {
             </div>
           </div>
           <div className="app-split-actions">
-            <Button component={Link} to={pageEditorHref(item.slug)} leftSection={<IconPencil size={16} stroke={1.7} />}>
+            <Button component={Link} to={pageEditorHref(item.slug)} state={{ backTo }} leftSection={<IconPencil size={16} stroke={1.7} />}>
               Редагувати
             </Button>
             <Tooltip label="Сторінка на сайті">

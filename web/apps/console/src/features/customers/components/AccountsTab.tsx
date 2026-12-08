@@ -70,7 +70,7 @@ export function AccountsTab() {
 
   return (
     <>
-      <SalesRegister title="Кабінети покупців" icon={IconId}>
+      <SalesRegister ariaLabel="Кабінети покупців">
         <AccountsFilters
           state={state}
           update={update}

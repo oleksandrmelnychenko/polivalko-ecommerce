@@ -125,8 +125,11 @@ a.content-code {
 .content-crumbs {
   align-items: center;
   display: flex;
-  gap: 6px;
+  font-size: 14px;
+  gap: 5px;
+  line-height: 1.2;
   min-width: 0;
+  white-space: nowrap;
 }
 
 .content-crumbs a {
@@ -147,6 +150,8 @@ a.content-code {
 }
 
 .content-crumbs span {
+  color: var(--brand-ink);
+  font-weight: 600;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

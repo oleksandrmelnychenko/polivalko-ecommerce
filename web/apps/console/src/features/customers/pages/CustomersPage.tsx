@@ -1,8 +1,8 @@
+import { SegmentedControl } from '@mantine/core'
 import { useSearchParams } from 'react-router-dom'
 import type { AccountListItem } from '@/shared/sales/salesLookups'
 import { ListPage } from '@/shared/ui/ListPage'
 import { PageHeader } from '@/shared/ui/PageHeader'
-import { ScreenTabs, type ScreenTab } from '@/shared/ui/ScreenTabs'
 import { AccountsTab } from '../components/AccountsTab'
 import { OrderCustomersTab } from '../components/OrderCustomersTab'
 import '@/shared/ui/split/split.css'
@@ -11,7 +11,7 @@ import './customers.css'
 
 type CustomersTab = 'orders' | 'accounts'
 
-const TABS: ScreenTab<CustomersTab>[] = [
+const TABS: { value: CustomersTab; label: string }[] = [
   { value: 'orders', label: 'За замовленнями' },
   { value: 'accounts', label: 'Кабінети' },
 ]
@@ -32,8 +32,20 @@ export function CustomersPage() {
 
   return (
     <ListPage className="sales-list-page customers-list-page">
-      <PageHeader title="Покупці" />
-      <ScreenTabs<CustomersTab> label="Покупці" tabs={TABS} value={tab} onChange={(next) => changeTab(next)} />
+      <PageHeader
+        title="Покупці"
+        actions={
+          <SegmentedControl
+            className="page-mode-switch"
+            size="xs"
+            radius="xl"
+            aria-label="Режим покупців"
+            data={TABS}
+            value={tab}
+            onChange={(next) => changeTab(next as CustomersTab)}
+          />
+        }
+      />
       {tab === 'accounts' ? <AccountsTab /> : <OrderCustomersTab onOpenAccount={(account: AccountListItem) => changeTab('accounts', account.id)} />}
     </ListPage>
   )

@@ -1,6 +1,6 @@
 import { Button, CloseButton, Loader, SegmentedControl, Select, TextInput } from '@mantine/core'
 import { useCallback, useMemo, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { compareSortableValues, ukCompare } from '@polivalko/shared/lib/searchEngine'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { smartOptionsFilter } from '@/shared/lib/smartSelect'
@@ -182,6 +182,7 @@ function parsePartnerSort(raw: string): { key: PartnerSortKey; dir: 'asc' | 'des
 }
 
 function MarketReport({ year, years }: { year: number; years: number[] }) {
+  const location = useLocation()
   const [params, setParams] = useSearchParams()
   const rawSource = params.get('source')
   const regionCode = params.get('region') ?? ''
@@ -356,7 +357,7 @@ function MarketReport({ year, years }: { year: number; years: number[] }) {
                 </th>
               })}
             </tr></thead>
-              <tbody>{sortedPartners.map(p => <tr key={p.id}><th scope="row"><Link to={'/finance/partners/' + p.id} state={{ marketSearch: params.toString() }}>{p.name}</Link></th>
+              <tbody>{sortedPartners.map(p => <tr key={p.id}><th scope="row"><Link to={'/finance/partners/' + p.id} state={{ documentBackground: location, marketSearch: params.toString() }}>{p.name}</Link></th>
                 <td>{formatValue(p.count)}</td><td>{formatValue(p.returns)}</td><td>{money.format(p.amount)}</td><td>{p.lastPurchase ?? '—'}</td></tr>)}</tbody>
             </table></div> : <p role="status">{search ? 'За цим пошуком контрагентів не знайдено.' : 'За цей рік немає покупок із прив’язкою до контрагента.'}</p>}
             {data.matches > 25 && <nav className="market-pages" aria-label="Сторінки контрагентів">

@@ -1,9 +1,9 @@
 import { DocTable } from './DocumentTable'
 import { FilterBar } from '@/shared/ui/FilterBar'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
-import { Alert, Button, CloseButton, Group, Menu, Select, Stack, Switch, Table, Text, TextInput } from '@mantine/core'
+import { Alert, Button, CloseButton, Group, Menu, SegmentedControl, Select, Stack, Switch, Table, Text, TextInput, Tooltip } from '@mantine/core'
 import { StockOperationRegister } from './StockOperations'
-import { IconArrowDownLeft, IconArrowsSort, IconBuilding, IconBuildingWarehouse, IconChecklist, IconChevronDown, IconDots, IconFiles, IconFilterOff, IconWallet, IconHistory, IconLink, IconLinkOff, IconPackage, IconPlus, IconSearch, IconListCheck, IconSettings, IconTruckDelivery } from '@tabler/icons-react'
+import { IconArrowDownLeft, IconArrowsSort, IconBuilding, IconBuildingWarehouse, IconChecklist, IconChevronDown, IconDots, IconFilterOff, IconWallet, IconHistory, IconLink, IconLinkOff, IconPackage, IconPlus, IconSearch, IconListCheck, IconSettings, IconTruckDelivery } from '@tabler/icons-react'
 import type { components } from '@polivalko/shared/api/schema'
 import { ukCompare } from '@polivalko/shared/lib/searchEngine'
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
@@ -13,6 +13,7 @@ import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { PageHeader } from '@/shared/ui/PageHeader'
+import { PartnerDetailLink } from '@/shared/ui/DocumentLink'
 import { MetricLabel, MetricTrack } from '@/shared/ui/MetricCard'
 import { PageState } from '@/shared/ui/PageState'
 import { Grid } from './RegisterTable'
@@ -116,10 +117,7 @@ export function Workplace() {
           </button>
         ))}
       </nav>
-      <section className="ledger-card work-documents">
-        <header className="ledger-card-head">
-          <h2><MetricLabel icon={IconFiles}>{queue.title}</MetricLabel></h2>
-        </header>
+      <section className="ledger-card work-documents" aria-label={queue.title}>
         <FilterBar
           label="Пошук у черзі"
           search={
@@ -170,6 +168,11 @@ export function Workplace() {
                   Скинути
                 </Button>
               )}
+              {docs.data && (
+                <span className="app-filter-summary">
+                  Записів · {docs.data.total.toLocaleString('uk-UA')}
+                </span>
+              )}
               <Paginator
                 page={page}
                 pageSize={50}
@@ -211,10 +214,31 @@ export function Workplace() {
   )
 }
 
-// Console recounts; the reconciliation of stock reports against the catalog opens from «Залишки».
+// Console recounts & stock reconciliation against imported catalog reports.
 export function InventoryPage() {
-  const [params] = useSearchParams()
-  return params.get('view') === 'inventory' ? <InventoryReview /> : <StockOperationRegister kind="recount" />
+  const [params, setParams] = useSearchParams()
+  const isReview = params.get('view') === 'inventory'
+  const viewSwitch = (
+    <SegmentedControl
+      className="page-mode-switch"
+      size="xs"
+      radius="xl"
+      aria-label="Режим інвентаризації"
+      value={isReview ? 'inventory' : 'recount'}
+      data={[
+        { value: 'recount', label: 'Перерахунки' },
+        { value: 'inventory', label: 'Звірка' },
+      ]}
+      onChange={(value) => {
+        setParams(value === 'inventory' ? { view: 'inventory' } : {}, { replace: true })
+      }}
+    />
+  )
+  return isReview ? (
+    <InventoryReview headerPrefix={viewSwitch} />
+  ) : (
+    <StockOperationRegister kind="recount" headerPrefix={viewSwitch} />
+  )
 }
 
 type WarehouseSupplierOption = { id: string | null; title: string; productCount: number }
@@ -381,6 +405,7 @@ export function WarehouseBalances() {
       { replace: true },
     )
   }
+  const canViewCatalog = can(PermissionKeys.Catalog.ViewProducts)
   function renderWarehouseRow(r: WarehouseRow, showSupplierSub: boolean) {
     return (
       <Table.Tr key={[r.orgId, r.storeId, r.productId].join(':')}>
@@ -393,7 +418,11 @@ export function WarehouseBalances() {
           {r.sku || '—'}
         </Table.Td>
         <Table.Td className="wh-name">
-          <Link to={'/catalog/products/' + r.productId}>{r.product}</Link>
+          {canViewCatalog ? (
+            <Link to={'/catalog/products/' + r.productId}>{r.product}</Link>
+          ) : (
+            <span>{r.product}</span>
+          )}
           {showSupplierSub && r.supplier && <small className="wh-supplier-sub">{r.supplier}</small>}
         </Table.Td>
         <Table.Td data-label="Склад">{r.store}<small>{r.organization}</small></Table.Td>
@@ -449,7 +478,7 @@ export function WarehouseBalances() {
               )}
               {canImport && (
                 <Menu.Item leftSection={<IconSettings size={15} />} onClick={() => setDefaultWarehouseOpen(true)}>
-                  Основний склад вітрини
+                  {defaultWarehouse.data ? `Основний склад вітрини · ${defaultWarehouse.data.store}` : 'Основний склад вітрини'}
                 </Menu.Item>
               )}
               <Menu.Item leftSection={<IconTruckDelivery size={15} />} onClick={() => setSupplierAvailabilityOpen(true)}>
@@ -481,22 +510,7 @@ export function WarehouseBalances() {
           </Group>
         </Alert>
       )}
-      <section className="ledger-card warehouse-list">
-        <header className="ledger-card-head">
-          <h2><MetricLabel icon={IconBuildingWarehouse}>Залишки за складами</MetricLabel></h2>
-          <Group gap="md" wrap="wrap" align="center">
-            <Switch
-              size="xs"
-              label="Групувати по постачальниках"
-              checked={groupBySupplier}
-              onChange={(e) => filter('groupBy', e.currentTarget.checked ? 'supplier' : null)}
-            />
-            {defaultWarehouse.data && (
-              <span className="ledger-count">Вітрина · {defaultWarehouse.data.store}</span>
-            )}
-            {result.data && <span className="ledger-count">Позицій · {count(result.data.total)}</span>}
-          </Group>
-        </header>
+      <section className="ledger-card warehouse-list" aria-label="Залишки за складами">
         <FilterBar
           label="Фільтри проведених залишків"
           activeCount={activeExtraFilters}
@@ -520,8 +534,9 @@ export function WarehouseBalances() {
                 }}
               />
               <Select
+                className="stock-sort-select"
                 aria-label="Сортування"
-                w={220}
+                w={165}
                 leftSection={<IconArrowsSort size={15} />}
                 allowDeselect={false}
                 data={warehouseSortOptions}
@@ -535,6 +550,16 @@ export function WarehouseBalances() {
           }
           actions={
             <>
+              <Tooltip label="Групувати залишки по постачальниках" openDelay={350}>
+                <Switch
+                  className="stock-group-switch"
+                  size="xs"
+                  aria-label="Групувати залишки по постачальниках"
+                  label="По постачальниках"
+                  checked={groupBySupplier}
+                  onChange={(e) => filter('groupBy', e.currentTarget.checked ? 'supplier' : null)}
+                />
+              </Tooltip>
               {hasAnyFilter && (
                 <Button
                   variant="subtle"
@@ -547,6 +572,17 @@ export function WarehouseBalances() {
                 >
                   Скинути
                 </Button>
+              )}
+              {defaultWarehouse.data && (
+                <span
+                  className="app-filter-summary stock-store-summary"
+                  title={`Основний склад вітрини: ${defaultWarehouse.data.store}`}
+                >
+                  Вітрина · {defaultWarehouse.data.store}
+                </span>
+              )}
+              {result.data && (
+                <span className="app-filter-summary">Позицій · {count(result.data.total)}</span>
               )}
               <Paginator
                 page={page}
@@ -611,9 +647,9 @@ export function WarehouseBalances() {
                           <Group gap={8} align="center">
                             <IconTruckDelivery size={15} aria-hidden="true" />
                             {group.supplierId ? (
-                              <Link to={`/finance/partners/${group.supplierId}`} className="wh-supplier-group-link">
+                              <PartnerDetailLink id={group.supplierId} className="wh-supplier-group-link">
                                 {group.title}
-                              </Link>
+                              </PartnerDetailLink>
                             ) : (
                               <span className="wh-supplier-group-title">{group.title}</span>
                             )}

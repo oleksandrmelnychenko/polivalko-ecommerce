@@ -31,7 +31,7 @@ import {
   IconSearch,
   IconX,
 } from '@tabler/icons-react'
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { components } from '@polivalko/shared/api/schema'
 import { withCsrf } from '@/shared/api/csrf'
@@ -40,6 +40,7 @@ import { useApiQuery } from '@/shared/api/useApiQuery'
 import { createSmartOptionsFilter, smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { AppModal, AppModalFooter } from '@/shared/ui/AppModal'
 import { FilterBar } from '@/shared/ui/FilterBar'
+import { LeaveGuard } from '@/shared/ui/LeaveGuard'
 import { ListPage, ListPageBody } from '@/shared/ui/ListPage'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
@@ -283,17 +284,6 @@ export function PricesPage() {
   )
 
   const conflictCount = Object.keys(conflictsById).length
-
-  // Warn before leaving tab with unsaved changes
-  useEffect(() => {
-    if (totalDirtyCount === 0) return
-    const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      event.preventDefault()
-      event.returnValue = ''
-    }
-    window.addEventListener('beforeunload', onBeforeUnload)
-    return () => window.removeEventListener('beforeunload', onBeforeUnload)
-  }, [totalDirtyCount])
 
   const displayedRows = useMemo(() => {
     if (!showChangedOnly) return serverRows
@@ -843,6 +833,7 @@ export function PricesPage() {
 
   return (
     <ListPage className="catalog-products-page">
+      <LeaveGuard when={totalDirtyCount > 0} message="Зміни цін не збережено. Піти зі сторінки без збереження?" />
       <PageHeader
         title="Коригування цін"
         actions={

@@ -231,7 +231,7 @@ export function CategoriesPage() {
       {
         id: 'products',
         header: 'Товарів',
-        width: 78,
+        width: 98,
         align: 'right',
         numeric: true,
         enableSorting: true,

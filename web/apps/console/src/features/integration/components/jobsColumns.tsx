@@ -13,8 +13,8 @@ export function jobsColumns(): DataTableColumn<SyncJob>[] {
       accessor: (row) => row.title,
       enableSorting: false,
       fill: true,
-      width: 260,
-      minWidth: 200,
+      width: 195,
+      minWidth: 160,
       cell: (row) => (
         <span className="app-split-name-cell">
           <span className="app-split-kind-icon">
@@ -29,7 +29,7 @@ export function jobsColumns(): DataTableColumn<SyncJob>[] {
       header: 'Стан',
       accessor: (row) => jobState(row).label,
       enableSorting: false,
-      width: 180,
+      width: 145,
       cell: (row) => {
         const state = jobState(row)
         return <TableChip dot tone={state.tone} value={state.label} />
@@ -40,8 +40,15 @@ export function jobsColumns(): DataTableColumn<SyncJob>[] {
       header: 'Останній успіх',
       accessor: (row) => row.lastSuccessAt,
       enableSorting: false,
-      width: 170,
-      cell: (row) => <span className={row.lastSuccessAt ? 'app-split-item-meta' : 'app-split-item-meta is-off'}>{shortWhen(row.lastSuccessAt)}</span>,
+      width: 145,
+      cell: (row) => {
+        const label = shortWhen(row.lastSuccessAt)
+        return (
+          <span className={row.lastSuccessAt ? 'app-split-item-meta' : 'app-split-item-meta is-off'} title={label}>
+            {label}
+          </span>
+        )
+      },
     },
   ]
 }

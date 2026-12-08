@@ -1,6 +1,5 @@
 import { Button, CloseButton, Text, TextInput } from '@mantine/core'
 import {
-  IconActivity,
   IconArrowDown,
   IconArrowsSort,
   IconArrowUp,
@@ -22,7 +21,9 @@ import { formatDateTime, formatMoney } from '@polivalko/shared/lib/format'
 import { searchRecords, ukCompare } from '@polivalko/shared/lib/searchEngine'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { usePermissions } from '@/features/auth'
 import { useApiQuery } from '@/shared/api/useApiQuery'
+import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { ListPage, ListPageBody } from '@/shared/ui/ListPage'
 import { MetricLabel } from '@/shared/ui/MetricCard'
@@ -108,6 +109,9 @@ function ActionBadge({ item }: { item: ShopActivityItem }) {
 }
 
 export function SalesActivityPage() {
+  const { can } = usePermissions()
+  const canViewProducts = can(PermissionKeys.Catalog.ViewProducts)
+  const canViewCustomers = can(PermissionKeys.Customers.View)
   const [params, setParams] = useSearchParams()
   const rawTab = params.get('tab') as ActivityTab | null
   const tab: ActivityTab = rawTab && VALID_TABS.has(rawTab) ? rawTab : 'feed'
@@ -256,7 +260,26 @@ export function SalesActivityPage() {
 
   return (
     <ListPage className="sales-list-page sales-activity-page">
-      <PageHeader title="На сайті зараз" />
+      <PageHeader
+        title="На сайті зараз"
+        actions={
+          <>
+            <span className={`activity-live-pill activity-live-pill--${streamMode}`} role="status">
+              <span className="activity-live-dot" aria-hidden="true" />
+              {streamMode === 'live' ? 'Наживо' : streamMode === 'polling' ? 'Оновлення 5 с' : 'На паузі'}
+            </span>
+            <Button
+              size="xs"
+              variant="default"
+              radius="xl"
+              leftSection={paused ? <IconPlayerPlay size={14} /> : <IconPlayerPause size={14} />}
+              onClick={() => setPaused((p) => !p)}
+            >
+              {paused ? 'Відновити' : 'Пауза'}
+            </Button>
+          </>
+        }
+      />
 
       <div className="sales-status-picker">
         <div className="sales-status-cards">
@@ -309,35 +332,19 @@ export function SalesActivityPage() {
       </div>
 
       <SalesRegister
-        title="Активність на вітрині"
-        icon={IconActivity}
+        ariaLabel="Активність на вітрині"
         actions={
-          <>
-            <span className={`activity-live-pill activity-live-pill--${streamMode}`} role="status">
-              <span className="activity-live-dot" aria-hidden="true" />
-              {streamMode === 'live' ? 'Наживо' : streamMode === 'polling' ? 'Оновлення 5 с' : 'На паузі'}
-            </span>
-            <Button
-              size="xs"
-              variant="default"
-              radius="xl"
-              leftSection={paused ? <IconPlayerPlay size={14} /> : <IconPlayerPause size={14} />}
-              onClick={() => setPaused((p) => !p)}
-            >
-              {paused ? 'Відновити' : 'Пауза'}
-            </Button>
-            <div className="orders-status-options" role="tablist" aria-label="Подання активності">
-              <button type="button" role="tab" aria-selected={tab === 'feed'} onClick={() => updateParams({ tab: 'feed' })}>
-                Стрічка
-              </button>
-              <button type="button" role="tab" aria-selected={tab === 'carts'} onClick={() => updateParams({ tab: 'carts' })}>
-                Відкриті кошики {summary ? <span>{summary.openCartsCount}</span> : null}
-              </button>
-              <button type="button" role="tab" aria-selected={tab === 'top'} onClick={() => updateParams({ tab: 'top' })}>
-                <IconFlame size={14} /> Топ (7 дн.)
-              </button>
-            </div>
-          </>
+          <div className="orders-status-options" role="tablist" aria-label="Подання активності">
+            <button type="button" role="tab" aria-selected={tab === 'feed'} onClick={() => updateParams({ tab: 'feed' })}>
+              Стрічка
+            </button>
+            <button type="button" role="tab" aria-selected={tab === 'carts'} onClick={() => updateParams({ tab: 'carts' })}>
+              Відкриті кошики {summary ? <span>{summary.openCartsCount}</span> : null}
+            </button>
+            <button type="button" role="tab" aria-selected={tab === 'top'} onClick={() => updateParams({ tab: 'top' })}>
+              <IconFlame size={14} /> Топ (7 дн.)
+            </button>
+          </div>
         }
       >
         {tab === 'feed' && (
@@ -435,9 +442,13 @@ export function SalesActivityPage() {
                                 {item.productImageUrl ? <img src={item.productImageUrl} alt="" loading="lazy" /> : null}
                               </span>
                               <div className="activity-product-info">
-                                <Link className="activity-product-name" to={`/catalog/products/${item.productId}`}>
-                                  {item.productName}
-                                </Link>
+                                {canViewProducts ? (
+                                  <Link className="activity-product-name" to={`/catalog/products/${item.productId}`}>
+                                    {item.productName}
+                                  </Link>
+                                ) : (
+                                  <span className="activity-product-name">{item.productName}</span>
+                                )}
                                 <span className="activity-product-meta">
                                   {item.productSku ? `Арт. ${item.productSku} · ` : ''}
                                   {formatMoney(item.productPrice)}
@@ -449,9 +460,15 @@ export function SalesActivityPage() {
                             <div className="activity-who">
                               {item.customerId ? (
                                 <>
-                                  <Link className="activity-customer-link" to={`/sales/customers/accounts/${item.customerId}`}>
-                                    {item.customerName || 'Зареєстрований покупець'}
-                                  </Link>
+                                  {canViewCustomers ? (
+                                    <Link className="activity-customer-link" to={`/sales/customers/accounts/${item.customerId}`}>
+                                      {item.customerName || 'Зареєстрований покупець'}
+                                    </Link>
+                                  ) : (
+                                    <span className="activity-customer-link">
+                                      {item.customerName || 'Зареєстрований покупець'}
+                                    </span>
+                                  )}
                                   <span className="activity-who-meta">
                                     {[item.customerPhone, item.customerEmail].filter(Boolean).join(' · ')}
                                   </span>
@@ -582,9 +599,13 @@ export function SalesActivityPage() {
                                   {product.imageUrl ? <img src={product.imageUrl} alt="" loading="lazy" /> : null}
                                 </span>
                                 <div className="activity-product-info">
-                                  <Link className="activity-product-name" to={`/catalog/products/${product.productId}`}>
-                                    {product.name}
-                                  </Link>
+                                  {canViewProducts ? (
+                                    <Link className="activity-product-name" to={`/catalog/products/${product.productId}`}>
+                                      {product.name}
+                                    </Link>
+                                  ) : (
+                                    <span className="activity-product-name">{product.name}</span>
+                                  )}
                                   <span className="activity-product-meta">
                                     {product.sku ? `Арт. ${product.sku} · ` : ''}
                                     {formatMoney(product.price)}

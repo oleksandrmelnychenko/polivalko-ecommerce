@@ -4,6 +4,65 @@
 
 .sup-header-actions {
   align-items: center;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.sup-cover-select {
+  flex: 0 0 auto;
+  width: 136px;
+}
+
+@media (max-width: 88em) {
+  .sup-header-actions {
+    gap: 4px;
+  }
+
+  .sup-cover-select {
+    width: 122px;
+  }
+
+  .sup-header-actions .mantine-SegmentedControl-label {
+    font-size: 12px;
+    padding-inline: 8px;
+  }
+}
+
+@media (width < 64em) {
+  .sup-cover-select {
+    width: 114px;
+  }
+
+  .sup-header-actions .mantine-SegmentedControl-label {
+    padding-inline: 7px;
+  }
+}
+
+@media (max-width: 52em) {
+  .sup-header-actions {
+    gap: 3px;
+  }
+
+  .sup-cover-select {
+    width: 100px;
+  }
+
+  .sup-cover-select .mantine-Input-input {
+    font-size: 11.5px;
+    padding-inline: 8px 20px;
+  }
+
+  .sup-cover-select .mantine-Input-section {
+    width: 20px;
+  }
+
+  .sup-header-actions .mantine-SegmentedControl-label {
+    font-size: 11px;
+    padding-inline: 5px;
+  }
 }
 
 .sup-kpis {

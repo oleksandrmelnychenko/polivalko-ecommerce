@@ -1,52 +1,22 @@
 import { AppShell } from '@mantine/core'
 import type { PropsWithChildren } from 'react'
-import { useLocation, useMatch } from 'react-router-dom'
+import { useMatch } from 'react-router-dom'
 import { useNavigation } from '@/features/navigation'
-import { PageHeaderActionsSlot, PageHeaderTitleSlot } from '@/shared/ui/page-header-actions/PageHeaderActions'
 
-export function ConsoleMain({
-  children,
-  dashboard,
-  isPos = false,
-  cashierOnly = false,
-}: PropsWithChildren<{ dashboard: boolean; isPos?: boolean; cashierOnly?: boolean }>) {
-  const { pathname } = useLocation()
-  const { activeItem, activeSection, activeSectionItems } = useNavigation()
-  const matchesTabPath = Boolean(
-    activeItem &&
-      [activeItem.path.split('?')[0], ...(activeItem.matchPaths ?? [])].some(
-        (candidate) => candidate.split('?')[0] === pathname,
-      ),
-  )
-  const productDialog = useMatch('/catalog/products/:id')
-  const isCatalogList = activeSection?.id === 'catalog' && Boolean(matchesTabPath || productDialog)
+export function ConsoleMain({ children, isPos = false }: PropsWithChildren<{ isPos?: boolean }>) {
+  const { activeSection } = useNavigation()
   const siteWorkspace = Boolean(useMatch('/site/*'))
-  const pageEditor = useMatch('/site/pages/:slug')
-  const settingsWorkspace = useMatch('/settings/*')
-  const hasTabHeading = activeSectionItems.length > 1 && matchesTabPath
-  const compactHeader = isPos || hasTabHeading || isCatalogList || activeSection?.id === 'partners' || (siteWorkspace && !pageEditor)
+  const settingsWorkspace = Boolean(useMatch('/settings/*'))
+  const navkoloWorkspace = Boolean(useMatch('/system/navkolo'))
+
   return (
     <AppShell.Main
       id="main"
       data-section={activeSection?.id}
       data-pos-workspace={isPos || undefined}
-      data-site-workspace={siteWorkspace || Boolean(settingsWorkspace) || undefined}
+      data-site-workspace={siteWorkspace || settingsWorkspace || navkoloWorkspace || undefined}
     >
       <div className="console-content">
-        {compactHeader && <h1 className="visually-hidden">{activeItem?.label}</h1>}
-        {!dashboard && !compactHeader && <div className="console-page-title-row">
-          <PageHeaderTitleSlot className="console-header-page-title" />
-          <h1 className="console-heading-fallback">{activeItem?.label ?? activeSection?.label ?? 'Консоль'}</h1>
-        </div>}
-        {!(isPos && cashierOnly) ? (
-          <div className="console-page-toolbar">
-            <PageHeaderActionsSlot className="console-header-page-actions" />
-          </div>
-        ) : (
-          <div className="console-page-toolbar console-pos-cashier-bar">
-            <PageHeaderActionsSlot className="console-header-page-actions" />
-          </div>
-        )}
         <div className="console-frame">{children}</div>
       </div>
     </AppShell.Main>

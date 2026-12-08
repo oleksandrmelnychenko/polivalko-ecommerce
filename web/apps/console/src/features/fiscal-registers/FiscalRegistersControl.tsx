@@ -1,6 +1,8 @@
-import { Alert, Button, Popover, Switch, Text } from '@mantine/core'
-import { IconChevronDown, IconLock, IconReceipt } from '@tabler/icons-react'
+import { Alert, Button, Popover, Switch, Text, Tooltip } from '@mantine/core'
+import { IconChevronDown, IconLock, IconReceipt, IconSettings } from '@tabler/icons-react'
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { usePermissions } from '@/features/auth'
 import {
   FISCAL_REGISTERS_CHANGED_EVENT,
   getFiscalRegisters,
@@ -11,6 +13,7 @@ import {
 import { withCsrf } from '@/shared/api/csrf'
 import { fieldErrors, problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
+import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { TableChip } from '@/shared/ui/TableChip'
 import { notifySuccess } from '@/shared/ui/notify'
 import './fiscal-registers.css'
@@ -61,6 +64,8 @@ function computeSummary(registers: FiscalRegister[]) {
 }
 
 export function FiscalRegistersControl() {
+  const { can } = usePermissions()
+  const canManagePayments = can(PermissionKeys.Settings.ManagePayments)
   const query = useApiQuery('fiscal-registers-header', () => getFiscalRegisters())
   const [opened, setOpened] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -84,6 +89,35 @@ export function FiscalRegistersControl() {
 
   const registers = query.data?.registers ?? []
   const summary = computeSummary(registers)
+  const initialLoading = !query.data && query.status === 'loading'
+  const queryFailed = query.status === 'error' || query.status === 'forbidden'
+  const initialFailed = !query.data && queryFailed
+  const queryErrorText = problemMessage(
+    query.problem,
+    query.status === 'forbidden' ? 'Недостатньо прав для перегляду ПРРО.' : 'Не вдалося завантажити список ПРРО.',
+  )
+  const triggerLabel = initialLoading ? 'ПРРО · …' : initialFailed ? 'ПРРО · помилка' : summary.label
+  const triggerTone = initialLoading ? 'neutral' : initialFailed ? 'warning' : summary.tone
+  const triggerTooltip = initialLoading
+    ? 'Завантаження стану ПРРО…'
+    : initialFailed
+      ? queryErrorText
+      : summary.tooltip
+
+  function openPopover() {
+    setError('')
+    setOpened(true)
+    reload()
+  }
+
+  function closePopover() {
+    setOpened(false)
+  }
+
+  function togglePopover() {
+    if (opened) closePopover()
+    else openPopover()
+  }
 
   async function applyActiveIds(nextIds: string[], triggerId: string) {
     if (busyId || !query.data) return
@@ -134,13 +168,9 @@ export function FiscalRegistersControl() {
   return (
     <Popover
       opened={opened}
-      onChange={(next) => {
-        setOpened(next)
-        if (next) {
-          setError('')
-          reload()
-        }
-      }}
+      onChange={(next) => (next ? openPopover() : closePopover())}
+      trapFocus
+      returnFocus
       position="bottom-end"
       width={380}
       shadow="md"
@@ -148,21 +178,24 @@ export function FiscalRegistersControl() {
       withinPortal
     >
       <Popover.Target>
-        <button
-          type="button"
-          className="fiscal-header-trigger"
-          aria-haspopup="dialog"
-          aria-expanded={opened}
-          aria-label={summary.tooltip}
-          title={summary.tooltip}
-          onClick={() => setOpened((prev) => !prev)}
-        >
-          <span className="fiscal-header-dot" data-tone={summary.tone} aria-hidden="true" />
-          <IconReceipt size={16} aria-hidden="true" />
-          <span className="fiscal-header-label">{summary.label}</span>
-          {summary.countBadge ? <span className="fiscal-header-count" title="Усього активних ПРРО (каса + e-commerce)">{summary.countBadge}</span> : null}
-          <IconChevronDown size={13} aria-hidden="true" />
-        </button>
+        <Tooltip label={triggerTooltip} openDelay={350} position="bottom" disabled={opened}>
+          <button
+            type="button"
+            className="fiscal-header-trigger"
+            aria-haspopup="dialog"
+            aria-expanded={opened}
+            aria-label={triggerTooltip}
+            onClick={togglePopover}
+          >
+            <span className="fiscal-header-dot" data-tone={triggerTone} aria-hidden="true" />
+            <IconReceipt size={16} aria-hidden="true" />
+            <span className="fiscal-header-label">{triggerLabel}</span>
+            {!initialLoading && !initialFailed && summary.countBadge ? (
+              <span className="fiscal-header-count">{summary.countBadge}</span>
+            ) : null}
+            <IconChevronDown size={13} aria-hidden="true" />
+          </button>
+        </Tooltip>
       </Popover.Target>
 
       <Popover.Dropdown className="fiscal-popover" style={{ maxWidth: 'calc(100vw - 24px)' }}>
@@ -176,8 +209,19 @@ export function FiscalRegistersControl() {
         </div>
 
         {error ? (
-          <Alert color="red" variant="light" mb="xs" p="xs">
+          <Alert color="red" variant="light" mb="xs" p="xs" role="alert">
             <Text size="xs">{error}</Text>
+          </Alert>
+        ) : null}
+
+        {queryFailed && registers.length > 0 ? (
+          <Alert color="orange" variant="light" mb="xs" p="xs" role="alert">
+            <Text size="xs">{queryErrorText}</Text>
+            {query.status === 'error' ? (
+              <Button size="compact-xs" variant="default" mt={6} loading={query.isFetching} onClick={reload}>
+                Спробувати знову
+              </Button>
+            ) : null}
           </Alert>
         ) : null}
 
@@ -194,10 +238,34 @@ export function FiscalRegistersControl() {
           </div>
         ) : null}
 
-        {query.status === 'loading' && registers.length === 0 ? (
+        {initialLoading ? (
           <Text size="xs" c="dimmed">Завантаження списку ПРРО…</Text>
+        ) : initialFailed ? (
+          <Alert color="red" variant="light" p="xs" role="alert">
+            <Text size="xs">{queryErrorText}</Text>
+            {query.status === 'error' ? (
+              <Button size="compact-xs" variant="default" mt={6} loading={query.isFetching} onClick={reload}>
+                Спробувати знову
+              </Button>
+            ) : null}
+          </Alert>
         ) : registers.length === 0 ? (
-          <Text size="xs" c="dimmed">Ще не додано жодного ПРРО Checkbox. Додайте ключі ФОПів у налаштуваннях.</Text>
+          <div>
+            <Text size="xs" c="dimmed">Ще не додано жодного ПРРО Checkbox. Додайте ключі ФОПів у налаштуваннях.</Text>
+            {canManagePayments ? (
+              <Button
+                component={Link}
+                to="/settings/payments?section=fiscal"
+                size="compact-xs"
+                variant="light"
+                leftSection={<IconSettings size={13} />}
+                mt={8}
+                onClick={closePopover}
+              >
+                Налаштувати
+              </Button>
+            ) : null}
+          </div>
         ) : (
           <div className="fiscal-pos-list">
             {registers.map((reg) => {
@@ -252,6 +320,18 @@ export function FiscalRegistersControl() {
             <IconLock size={12} aria-hidden="true" />
             E-commerce не вимикається
           </Text>
+          {canManagePayments ? (
+            <Button
+              component={Link}
+              to="/settings/payments?section=fiscal"
+              size="compact-xs"
+              variant="subtle"
+              leftSection={<IconSettings size={13} />}
+              onClick={closePopover}
+            >
+              Налаштувати
+            </Button>
+          ) : null}
         </div>
       </Popover.Dropdown>
     </Popover>

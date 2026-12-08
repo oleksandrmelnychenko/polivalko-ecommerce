@@ -1,10 +1,12 @@
 .storefront-mode-trigger {
+  box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  height: 34px;
   border: 1px solid var(--app-line);
   border-radius: 999px;
-  padding: 6px 10px;
+  padding: 0 10px;
   background: white;
   color: var(--brand-ink);
   font: inherit;
@@ -13,6 +15,8 @@
   cursor: pointer;
 }
 .storefront-mode-trigger:hover { background: var(--mantine-color-gray-0); }
+.storefront-mode-trigger:focus-visible { outline: 2px solid var(--brand-accent); outline-offset: 2px; }
+.storefront-mode-trigger[data-error] { border-color: var(--mantine-color-yellow-5); color: var(--mantine-color-yellow-9); }
 .storefront-mode-modal.app-editor-modal .mantine-Modal-body { padding: 0; }
 .storefront-mode-modal .app-sheet-scroll { padding: 12px; background: var(--app-ground); }
 .storefront-mode-layout { display: grid; grid-template-columns: minmax(280px, .85fr) minmax(0, 1.4fr); gap: 12px; }
@@ -45,13 +49,31 @@
 .storefront-product-info { min-width: 0; overflow-wrap: anywhere; }
 .storefront-product-info strong, .storefront-product-info small { display: block; font-size: .9375rem; line-height: 1.35; }
 .storefront-product-info small { margin-top: 3px; color: var(--mantine-color-dimmed); font-size: .75rem; }
-@media (max-width: 64em) {
+@media (max-width: 88em) {
+  .console-header-main:has(.console-header-page-actions > :not(:empty)) .storefront-mode-trigger > span,
+  .console-header-main:has(.console-header-page-actions > :not(:empty)) .storefront-mode-trigger > svg:last-child {
+    display: none;
+  }
+  .console-header-main:has(.console-header-page-actions > :not(:empty)) .storefront-mode-trigger {
+    justify-content: center;
+    padding: 0;
+    width: 34px;
+  }
+}
+@media (width < 64em) {
   .storefront-mode-trigger > span, .storefront-mode-trigger > svg:last-child { display: none; }
-  .storefront-mode-trigger { padding: 8px; }
+  .storefront-mode-trigger { justify-content: center; padding: 0; width: 34px; }
 }
 @media (max-width: 48em) {
   .storefront-mode-layout, .storefront-mode-products { grid-template-columns: minmax(0,1fr); }
   .storefront-mode-card { padding: 12px; }
   .storefront-mode-layout { gap: 8px; }
   .storefront-mode-products li { grid-template-columns: 22px 44px minmax(0,1fr); padding: 10px; gap: 6px 8px; }
+}
+@media (max-width: 36em) {
+  .storefront-mode-trigger,
+  .console-header-main:has(.console-header-page-actions > :not(:empty)) .storefront-mode-trigger {
+    height: 32px;
+    width: 32px;
+  }
 }

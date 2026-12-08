@@ -1,4 +1,4 @@
-import { Alert, Badge, Button, CloseButton, Group, Menu, Modal, SegmentedControl, Select, Stack, Switch, Table, Text, TextInput, Textarea } from '@mantine/core'
+import { Alert, Badge, Button, CloseButton, Group, Menu, Modal, SegmentedControl, Select, Stack, Switch, Table, Text, TextInput, Textarea, Tooltip } from '@mantine/core'
 import {
   IconArrowDownLeft,
   IconArrowUpRight,
@@ -273,7 +273,24 @@ export function MoneyAccountsPage() {
       <PageHeader
         title="Каси й рахунки"
         actions={
-          <Group gap="xs" wrap="wrap">
+          <Group gap={6} wrap="nowrap">
+            <Group gap={4} wrap="nowrap" className="accounts-asof-header">
+              <TextInput
+                type="date"
+                size="xs"
+                radius="xl"
+                aria-label="Залишки на кінець дня"
+                title={balanceDay ? `Залишки станом на ${balanceDay}` : 'Залишки станом на дату (зараз: сьогодні)'}
+                w={138}
+                value={balanceDay}
+                onChange={(e) => updateAsOf(e.currentTarget.value)}
+              />
+              {balanceDay && (
+                <Tooltip label="Поточні залишки">
+                  <CloseButton size="xs" aria-label="Поточні залишки" onClick={() => updateAsOf('')} />
+                </Tooltip>
+              )}
+            </Group>
             {hasMoreMenu && (
               <Menu position="bottom-end" shadow="md">
                 <Menu.Target>
@@ -308,24 +325,6 @@ export function MoneyAccountsPage() {
         }
       />
 
-      <Group gap="xs" align="center" wrap="wrap" className="money-asof-bar">
-        <Text size="xs" fw={500} c="dimmed">Залишки станом на дату:</Text>
-        <TextInput
-          type="date"
-          size="xs"
-          aria-label="Залишки на кінець дня"
-          w={165}
-          value={balanceDay}
-          onChange={(e) => updateAsOf(e.currentTarget.value)}
-        />
-        {balanceDay ? (
-          <Button size="compact-xs" variant="subtle" onClick={() => updateAsOf('')}>
-            Поточні залишки
-          </Button>
-        ) : (
-          <Text size="xs" c="dimmed">Показано на сьогодні</Text>
-        )}
-      </Group>
       <div className="work-queues" data-cols={hasInTransit ? 4 : 3} role="region" aria-label="Залишки грошових коштів">
         <div className="metric-tile">
           <MetricLabel icon={IconBuildingBank}>На банківських рахунках</MetricLabel>
@@ -352,12 +351,31 @@ export function MoneyAccountsPage() {
           <h2>
             <MetricLabel icon={IconBuildingBank}>{showArchived ? 'Каси та рахунки' : 'Активні каси та рахунки'}</MetricLabel>
           </h2>
-          <Switch
-            size="xs"
-            label="Показувати архівні"
-            checked={showArchived}
-            onChange={(e) => setShowArchived(e.currentTarget.checked)}
-          />
+          <Group gap="xs" wrap="wrap" align="center">
+            <Group gap={4} wrap="nowrap" className="accounts-asof-mobile">
+              <TextInput
+                type="date"
+                size="xs"
+                radius="xl"
+                aria-label="Залишки на кінець дня"
+                title={balanceDay ? `Залишки станом на ${balanceDay}` : 'Залишки станом на дату (зараз: сьогодні)'}
+                w={136}
+                value={balanceDay}
+                onChange={(e) => updateAsOf(e.currentTarget.value)}
+              />
+              {balanceDay && (
+                <Tooltip label="Поточні залишки">
+                  <CloseButton size="xs" aria-label="Поточні залишки" onClick={() => updateAsOf('')} />
+                </Tooltip>
+              )}
+            </Group>
+            <Switch
+              size="xs"
+              label="Показувати архівні"
+              checked={showArchived}
+              onChange={(e) => setShowArchived(e.currentTarget.checked)}
+            />
+          </Group>
         </header>
         {balances.status !== 'ready' ? (
           <PageState kind={balances.status} onRetry={balances.reload} />

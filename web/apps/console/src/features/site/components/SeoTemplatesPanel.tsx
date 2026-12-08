@@ -1,9 +1,10 @@
 import { Button, Stack } from '@mantine/core'
 import { IconBox, IconCategory, IconDeviceFloppy } from '@tabler/icons-react'
-import { useRef, useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { siteUrl } from '@/shared/lib/siteUrl'
+import { LeaveGuard } from '@/shared/ui/LeaveGuard'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
@@ -28,14 +29,16 @@ import { TemplateField } from './TemplateField'
 const FORM_ID = 'site-seo-templates'
 const TITLE = 'Мета-шаблони'
 
-export function SeoTemplatesPanel() {
+export function SeoTemplatesPanel({ headerPrefix }: { headerPrefix?: ReactNode } = {}) {
   const templates = useApiQuery('site-seo-templates', () => getSeoTemplates())
 
-  if (templates.status === 'ready' && templates.data) return <SeoTemplatesForm initial={normalizeTemplates(templates.data)} onSaved={templates.setData} />
+  if (templates.status === 'ready' && templates.data) {
+    return <SeoTemplatesForm initial={normalizeTemplates(templates.data)} onSaved={templates.setData} headerPrefix={headerPrefix} />
+  }
 
   return (
     <>
-      <PageHeader title={TITLE} />
+      <PageHeader title={TITLE} actions={headerPrefix} />
       {templates.status === 'error' || templates.status === 'forbidden' ? (
         <PageState
           kind={templates.status}
@@ -70,7 +73,15 @@ const ENTITIES: { key: Entity; title: string; description: string; tokens: Templ
   },
 ]
 
-function SeoTemplatesForm({ initial, onSaved }: { initial: SeoTemplates; onSaved: (value: SeoTemplates) => void }) {
+function SeoTemplatesForm({
+  initial,
+  onSaved,
+  headerPrefix,
+}: {
+  initial: SeoTemplates
+  onSaved: (value: SeoTemplates) => void
+  headerPrefix?: ReactNode
+}) {
   const formRef = useRef<HTMLFormElement>(null)
   const form = useSaveForm(formRef)
   const [values, setValues] = useState(initial)
@@ -104,9 +115,12 @@ function SeoTemplatesForm({ initial, onSaved }: { initial: SeoTemplates; onSaved
       <PageHeader
         title={TITLE}
         actions={
-          <Button type="submit" form={FORM_ID} loading={form.busy} disabled={!dirty} leftSection={<IconDeviceFloppy size={16} stroke={1.8} />}>
-            Зберегти зміни
-          </Button>
+          <>
+            {headerPrefix}
+            <Button type="submit" form={FORM_ID} loading={form.busy} disabled={!dirty} leftSection={<IconDeviceFloppy size={16} stroke={1.8} />}>
+              Зберегти зміни
+            </Button>
+          </>
         }
       />
       <div className="seo-template-workspace">
@@ -119,6 +133,7 @@ function SeoTemplatesForm({ initial, onSaved }: { initial: SeoTemplates; onSaved
           </div>
         </form>
       </div>
+      <LeaveGuard when={dirty} />
     </>
   )
 }

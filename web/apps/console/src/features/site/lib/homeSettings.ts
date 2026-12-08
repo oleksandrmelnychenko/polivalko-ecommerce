@@ -2,12 +2,12 @@ import type { HomeBlock, HomeBlockKey, HomeItem, HomeSettings } from '../api/sit
 import { invalidPeriod, periodDay, periodEnd, periodStart } from './period'
 
 export const HOME_BLOCKS: Record<HomeBlockKey, { name: string; hint: string }> = {
-  hero: { name: 'Слайдер першого екрана', hint: 'Банери з вкладки «Банери»' },
+  hero: { name: 'Слайдер першого екрана', hint: 'Банери з розділу «Сайт → Банери»' },
   offers: { name: 'Знижки', hint: 'Товари, у яких стара ціна вища за поточну' },
   collections: { name: 'Добірки', hint: 'Видимі добірки з «Каталог → Добірки», у їхньому порядку' },
   categories: { name: 'Розділи каталогу', hint: 'Плитки категорій верхнього рівня' },
   perks: { name: 'Переваги', hint: 'Пункти про доставку, самовивіз і оплату' },
-  services: { name: 'Послуги для саду', hint: 'Напрямки з вкладки «Послуги»' },
+  services: { name: 'Послуги для саду', hint: 'Напрямки з розділу «Сайт → Послуги»' },
   steps: { name: 'Як замовити', hint: 'Кроки покупки' },
   visit: { name: 'Наш магазин', hint: 'Адреса, графік і телефон з «Налаштування → Магазин»' },
 }

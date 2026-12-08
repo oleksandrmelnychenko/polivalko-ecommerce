@@ -1,7 +1,7 @@
 import { Alert, Button, CloseButton, Group, Pagination, Select, Stack, Table, Text, TextInput } from '@mantine/core'
 import type { components } from '@polivalko/shared/api/schema'
 import { searchRecords, ukCompare } from '@polivalko/shared/lib/searchEngine'
-import { IconArrowLeft, IconArrowsExchange, IconArrowsSort, IconBuildingStore, IconFileCheck, IconFilterOff, IconHistory, IconLink, IconSearch, IconWallet } from '@tabler/icons-react'
+import { IconArrowLeft, IconArrowsExchange, IconArrowsSort, IconBuildingStore, IconFileCheck, IconFilterOff, IconHistory, IconLink, IconSearch } from '@tabler/icons-react'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { PartnerDetailLink } from '@/shared/ui/DocumentLink'
@@ -159,8 +159,8 @@ function CurrentBalances() {
   }, [query.data?.items, sortValue])
   const hasFilters = Boolean(searchInput.text.trim() || params.has('q') || params.has('org') || params.has('direction') || sortValue !== 'partner_asc')
   return (
-    <Stack gap="sm">
-      <Group align="end" className="ledger-card ledger-filters">
+    <section className="ledger-card balance-list" aria-label="Борги за контрагентами">
+      <Group align="end" className="ledger-filters">
         <TextInput
           label="Контрагент"
           leftSection={<IconSearch size={16} />}
@@ -220,13 +220,13 @@ function CurrentBalances() {
             Скинути
           </Button>
         )}
+        {query.data && query.status !== 'forbidden' && (
+          <span className="app-filter-summary">
+            Позицій · {query.data.total.toLocaleString('uk-UA')}
+          </span>
+        )}
       </Group>
-      <section className="ledger-card balance-list">
-        <header className="ledger-card-head">
-          <h2><MetricLabel icon={IconWallet}>Борги за контрагентами</MetricLabel></h2>
-          {query.data && query.status !== 'forbidden' && <span className="ledger-count">Позицій · {query.data.total}</span>}
-        </header>
-        {query.data && query.status === 'error' && (
+      {query.data && query.status === 'error' && (
           <Alert color="orange" role="alert" title="Не вдалося оновити борги">
             Показано дані попереднього завантаження.{' '}
             <Button variant="default" size="xs" onClick={query.reload}>Повторити</Button>
@@ -265,8 +265,7 @@ function CurrentBalances() {
         ) : (
           <PageState kind={query.status === 'ready' ? 'empty' : query.status} onRetry={query.reload} />
         )}
-      </section>
-    </Stack>
+    </section>
   )
 }
 

@@ -1,4 +1,4 @@
-import { IconClipboardList, IconFilterOff, IconSearch } from '@tabler/icons-react'
+import { IconFilterOff, IconSearch } from '@tabler/icons-react'
 import { SalesRegister } from '@/shared/sales/SalesRegister'
 import { ActionIcon, Button, CloseButton, Stack, Text, TextInput, Tooltip } from '@mantine/core'
 import { useCallback, useMemo, useState } from 'react'
@@ -157,7 +157,7 @@ export function RequestsPage() {
         }}
       />
 
-      <SalesRegister title="Заявки на послуги" icon={IconClipboardList}>
+      <SalesRegister ariaLabel="Заявки на послуги">
         <FilterBar
           label="Фільтри заявок"
           activeCount={[state.from, state.to].filter(Boolean).length}

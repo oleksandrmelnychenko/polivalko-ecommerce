@@ -6,6 +6,7 @@ import { usePermissions } from '@/features/auth'
 import { problemMessage } from '@/shared/api/problem'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { smartOptionsFilter } from '@/shared/lib/smartSelect'
+import { LeaveGuard } from '@/shared/ui/LeaveGuard'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
 import { TableChip } from '@/shared/ui/TableChip'
@@ -39,19 +40,45 @@ export function OrganizationsPage() {
   const selected = orgs.find((o) => o.orgId === params.get('org')) ?? orgs[0]
 
   return (
-    <Stack className="ledger-workspace" gap="md">
+    <Stack className="ledger-workspace" gap="sm">
       <PageHeader
         title="Організації (ФОП)"
         actions={
-          canManageReferences ? (
-            <Button
-              radius="xl"
-              variant="default"
-              leftSection={<IconPlus size={16} />}
-              onClick={() => setRefsOpen(true)}
-            >
-              Додати ФОП / склад
-            </Button>
+          orgs.length > 0 || canManageReferences ? (
+            <Group gap={6} wrap="nowrap">
+              {orgs.length > 0 && (
+                <Select
+                  className="org-header-select"
+                  size="xs"
+                  radius="xl"
+                  aria-label="Організація (ФОП)"
+                  searchable
+                  filter={smartOptionsFilter}
+                  allowDeselect={false}
+                  data={orgs.map((o) => ({
+                    value: o.orgId,
+                    label: o.taxId ? `${o.title} (${o.taxId})` : o.title,
+                  }))}
+                  value={selected?.orgId ?? null}
+                  onChange={(id) => {
+                    const next = new URLSearchParams(params)
+                    if (id) next.set('org', id)
+                    else next.delete('org')
+                    setParams(next, { replace: true })
+                  }}
+                />
+              )}
+              {canManageReferences && (
+                <Button
+                  radius="xl"
+                  variant="default"
+                  leftSection={<IconPlus size={16} />}
+                  onClick={() => setRefsOpen(true)}
+                >
+                  Додати ФОП / склад
+                </Button>
+              )}
+            </Group>
           ) : undefined
         }
       />
@@ -64,46 +91,14 @@ export function OrganizationsPage() {
             ? 'Організацій (ФОП) ще не додано. Натисніть «Додати ФОП / склад», щоб створити першу.'
             : 'Організацій (ФОП) ще не додано.'}
         </Alert>
-      ) : (
-        <>
-          <Group align="end" gap="sm" wrap="wrap">
-            <Select
-              label="Організація (ФОП)"
-              searchable
-              filter={smartOptionsFilter}
-              allowDeselect={false}
-              style={{ minWidth: 300 }}
-              data={orgs.map((o) => ({
-                value: o.orgId,
-                label: o.taxId ? `${o.title} (${o.taxId})` : o.title,
-              }))}
-              value={selected?.orgId ?? null}
-              onChange={(id) => {
-                const next = new URLSearchParams(params)
-                if (id) next.set('org', id)
-                else next.delete('org')
-                setParams(next, { replace: true })
-              }}
-            />
-            {selected ? (
-              <TableChip
-                dot
-                tone={selected.taxId && selected.iban ? 'success' : 'warning'}
-                value={selected.taxId && selected.iban ? 'Реквізити заповнено' : 'Заповніть ЄДРПОУ та IBAN для друку'}
-              />
-            ) : null}
-          </Group>
-
-          {selected ? (
-            <OrganizationRequisitesForm
-              key={selected.orgId}
-              org={selected}
-              editable={editable}
-              onSaved={() => query.reload()}
-            />
-          ) : null}
-        </>
-      )}
+      ) : selected ? (
+        <OrganizationRequisitesForm
+          key={selected.orgId}
+          org={selected}
+          editable={editable}
+          onSaved={() => query.reload()}
+        />
+      ) : null}
 
       {refsOpen ? (
         <ReferencesModal
@@ -222,6 +217,7 @@ function OrganizationRequisitesForm({
 
   return (
     <section className="ledger-card">
+      <LeaveGuard when={dirty} />
       <header className="ledger-card-head">
         <h2>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
@@ -229,18 +225,24 @@ function OrganizationRequisitesForm({
             Реквізити для документів · {org.title}
           </span>
         </h2>
+        <TableChip
+          dot
+          tone={org.taxId && org.iban ? 'success' : 'warning'}
+          value={org.taxId && org.iban ? 'Реквізити заповнено' : 'Заповніть ЄДРПОУ та IBAN для друку'}
+        />
       </header>
-      <Text size="sm" c="dimmed" mb="md">
-        Ці дані автоматично підставляються у видаткові накладні, рахунки на оплату (з QR-кодом НБУ), прибуткові накладні та повернення.
-      </Text>
+      <div style={{ padding: '4px var(--app-card-inset-inline) var(--app-card-inset-inline)' }}>
+        <Text size="sm" c="dimmed" mb="md">
+          Ці дані автоматично підставляються у видаткові накладні, рахунки на оплату (з QR-кодом НБУ), прибуткові накладні та повернення.
+        </Text>
 
-      {error ? (
-        <Alert color="red" variant="light" mb="md" role="alert">
-          {error}
-        </Alert>
-      ) : null}
+        {error ? (
+          <Alert color="red" variant="light" mb="md" role="alert">
+            {error}
+          </Alert>
+        ) : null}
 
-      <form onSubmit={submit}>
+        <form onSubmit={submit}>
         <Stack gap="sm" maw={760}>
           <TextInput
             label="Повна назва для друку"
@@ -346,6 +348,7 @@ function OrganizationRequisitesForm({
           ) : null}
         </Stack>
       </form>
+      </div>
     </section>
   )
 }
