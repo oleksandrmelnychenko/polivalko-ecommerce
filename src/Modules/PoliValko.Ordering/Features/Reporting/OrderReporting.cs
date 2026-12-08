@@ -119,6 +119,13 @@ internal sealed class OrderReporting(PoliValkoDbContext db) : IOrderReporting
         return new OrderReportData(orders, items, refunds);
     }
 
+    public Task<DateTimeOffset?> GetLatestRecognizedOrderAtAsync(DateTimeOffset beforeUtc, CancellationToken ct) =>
+        db.Set<Order>().AsNoTracking()
+            .Where(o => o.CreatedAt < beforeUtc && ProductSalesSource.SoldStatuses.Contains(o.Status))
+            .OrderByDescending(o => o.CreatedAt)
+            .Select(o => (DateTimeOffset?)o.CreatedAt)
+            .FirstOrDefaultAsync(ct);
+
     public async Task<IReadOnlyList<ProductSalesRow>> TopProductsAsync(DateTimeOffset from, DateTimeOffset to, int take, CancellationToken ct)
     {
         var eligibleOrders = db.Set<Order>().AsNoTracking()

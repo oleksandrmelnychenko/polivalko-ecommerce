@@ -582,6 +582,58 @@ public sealed class ConsoleReportsApiTests(ApiFactory api)
         var wholesaleOnly = await manager.ReadAsync<SalesReportDto>($"{ReportsUrl}?preset=day&date=2024-07-15&compare=none&channel=wholesale");
         Amount(wholesaleOnly.Current.NetRevenue).ShouldBe(1200m);
         wholesaleOnly.Current.Orders.ShouldBe(1);
+
+        // Freshness & pending-work diagnostics: draft outgoing invoice on 2024-07-15 and latest sale date >= 2024-07-15
+        report.DraftOutgoingInvoices.ShouldBeGreaterThanOrEqualTo(1);
+        report.LatestSaleDate.ShouldNotBeNull();
+        report.LatestSaleDate!.Value.ShouldBeGreaterThanOrEqualTo(targetDay);
+        posOnly.DraftOutgoingInvoices.ShouldBe(0);
+        wholesaleOnly.DraftOutgoingInvoices.ShouldBeGreaterThanOrEqualTo(1);
+    }
+
+    [Fact]
+    public async Task Reports_expose_unconfirmed_online_orders_and_gate_draft_diagnostics_by_accounting_permission()
+    {
+        using var admin = await Staff.AdminAsync(api);
+        using var dashboardOnly = await TestRoles.LoginWithPermissionsAsync(api, admin, PermissionKeys.DashboardView);
+        using var withAccounting = await TestRoles.LoginWithPermissionsAsync(
+            api,
+            admin,
+            PermissionKeys.DashboardView,
+            PermissionKeys.AccountingView);
+
+        var targetDay = new DateOnly(2024, 8, 20);
+        var suffix = Guid.NewGuid().ToString("N")[..8];
+        var product = await api.AddProductAsync("ruchnyi-instrument", $"Лійка Діаг {suffix}", 250m, stock: 10);
+        var newOrder = await TestOrders.PlaceAsync(api, product.Id, 1, 250m, CheckoutApiTests.UniquePhone());
+
+        await api.WithDbAsync(async db =>
+        {
+            await db.Set<Order>().Where(o => o.Number == newOrder.Number)
+                .ExecuteUpdateAsync(u => u.SetProperty(o => o.Status, OrderStatus.New)
+                    .SetProperty(o => o.CreatedAt, KyivTime.StartOfDay(targetDay).AddHours(12)), Ct);
+
+            const string emptyJson = "{}";
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO accounting.documents(
+                    id, source_account, source_id, entity_type, kind, number, day, status,
+                    store_ids, currency, total, details)
+                VALUES (
+                    {Guid.NewGuid()}, 'polivalko-native', {"draft-diag-" + suffix}, 'invoice', 'out', {"ВН-Ч-" + suffix},
+                    {targetDay}, 'draft', ARRAY[]::text[], 'UAH', 900, {emptyJson}::jsonb)
+                """, Ct);
+            return true;
+        });
+
+        var accountingReport = await withAccounting.ReadAsync<SalesReportDto>($"{ReportsUrl}?preset=day&date=2024-08-20&compare=none&channel=all");
+        accountingReport.Current.Orders.ShouldBe(0);
+        accountingReport.UnconfirmedOnlineOrders.ShouldBeGreaterThanOrEqualTo(1);
+        accountingReport.DraftOutgoingInvoices.ShouldBeGreaterThanOrEqualTo(1);
+
+        var onlineOnlyReport = await dashboardOnly.ReadAsync<SalesReportDto>($"{ReportsUrl}?preset=day&date=2024-08-20&compare=none&channel=all");
+        onlineOnlyReport.IncludesAccounting.ShouldBeFalse();
+        onlineOnlyReport.UnconfirmedOnlineOrders.ShouldBeGreaterThanOrEqualTo(1);
+        onlineOnlyReport.DraftOutgoingInvoices.ShouldBe(0);
     }
 
     private static decimal Amount(MoneyDto money) => decimal.Parse(money.Value, CultureInfo.InvariantCulture);

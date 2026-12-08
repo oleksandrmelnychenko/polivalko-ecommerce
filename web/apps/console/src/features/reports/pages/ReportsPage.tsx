@@ -1,6 +1,6 @@
-import { ActionIcon, Box, Tooltip } from '@mantine/core'
-import { IconRefresh } from '@tabler/icons-react'
-import { useSearchParams } from 'react-router-dom'
+import { ActionIcon, Box, Button, Tooltip } from '@mantine/core'
+import { IconCalendarEvent, IconInfoCircle, IconRefresh } from '@tabler/icons-react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
 import { problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
@@ -8,13 +8,16 @@ import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { kyivDay } from '@/shared/lib/kyivTime'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
-import { getSalesReport } from '../api/reportsApi'
+import { getSalesReport, moneyAmount, type SalesReport } from '../api/reportsApi'
 import { ReportBreakdowns } from '../components/ReportBreakdowns'
 import { ReportFilters } from '../components/ReportFilters'
 import { ReportKpis } from '../components/ReportKpis'
 import { ReportTrendSection } from '../components/ReportTrendSection'
 import {
   buildReportSearchParams,
+  formatDayFull,
+  formatDayShort,
+  numberFormat,
   parseReportParams,
   pickSingleDay,
   type ReportChannel,
@@ -39,11 +42,11 @@ export function ReportsPage() {
     effectiveChannel === state.channel ? state : { ...state, channel: effectiveChannel }
 
   const queryKey = JSON.stringify(requestState)
-  const query = useApiQuery(`sales-report:${queryKey}`, () => getSalesReport(requestState), {
+  const query = useApiQuery(`sales-report:${queryKey}`, (signal) => getSalesReport(requestState, signal), {
     keepPrevious: true,
   })
 
-  const report = query.data
+  const report: SalesReport | undefined = query.data
   const dimmed = query.isFetching && report !== undefined
 
   function updateState(next: ReportQueryState, replace = true) {
@@ -53,6 +56,10 @@ export function ReportsPage() {
   function handleSelectDay(isoDay: string) {
     const picked = pickSingleDay(isoDay, kyivDay(new Date()))
     updateState({ ...requestState, ...picked, from: undefined, to: undefined }, false)
+  }
+
+  function handleSelectLast30Days() {
+    updateState({ ...requestState, preset: 'last_30d', date: undefined, from: undefined, to: undefined }, false)
   }
 
   function handleSelectChannel(channel: ReportChannel) {
@@ -99,6 +106,7 @@ export function ReportsPage() {
           state={requestState}
           report={report}
           canAccounting={canAccounting}
+          isFetching={query.isFetching}
           onChange={(next) => updateState(next)}
         />
 
@@ -126,6 +134,17 @@ export function ReportsPage() {
               </div>
             ) : null}
 
+            {!query.isFetching ? (
+              <ZeroSalesBanner
+                report={report}
+                preset={requestState.preset}
+                canOrders={canOrders}
+                canAccounting={canAccounting}
+                onSelectDay={handleSelectDay}
+                onSelectLast30Days={handleSelectLast30Days}
+              />
+            ) : null}
+
             <ReportKpis report={report} />
             <ReportTrendSection report={report} onSelectDay={handleSelectDay} />
             <ReportBreakdowns
@@ -140,6 +159,109 @@ export function ReportsPage() {
         )}
       </div>
     </div>
+  )
+}
+
+function ZeroSalesBanner({
+  report,
+  preset,
+  canOrders,
+  canAccounting,
+  onSelectDay,
+  onSelectLast30Days,
+}: {
+  report: SalesReport
+  preset: ReportQueryState['preset']
+  canOrders: boolean
+  canAccounting: boolean
+  onSelectDay: (isoDay: string) => void
+  onSelectLast30Days: () => void
+}) {
+  const isZero =
+    moneyAmount(report.current.netRevenue) === 0 &&
+    report.current.orders === 0 &&
+    moneyAmount(report.current.grossRevenue) === 0
+  if (!isZero) return null
+
+  const hasLatestField = report.latestSaleDate !== undefined
+  const latestSaleDate = typeof report.latestSaleDate === 'string' && report.latestSaleDate ? report.latestSaleDate : null
+  const unconfirmed = report.unconfirmedOnlineOrders ?? 0
+  const drafts = report.draftOutgoingInvoices ?? 0
+  const hasOlderSale = Boolean(latestSaleDate && latestSaleDate < report.from)
+  const hasNoSalesEver = hasLatestField && latestSaleDate === null
+
+  if (!hasOlderSale && unconfirmed <= 0 && drafts <= 0 && !hasNoSalesEver) return null
+
+  return (
+    <aside className="rep-zero-banner" role="status">
+      <div className="rep-zero-main">
+        <span className="rep-zero-text">
+          {hasOlderSale ? (
+            <IconCalendarEvent size={16} stroke={1.7} aria-hidden="true" />
+          ) : (
+            <IconInfoCircle size={16} stroke={1.7} aria-hidden="true" />
+          )}
+          <span>
+            {hasOlderSale && latestSaleDate ? (
+              <>
+                За обраний період проведених продажів немає · Останній продаж:{' '}
+                <strong>{formatDayFull(latestSaleDate)}</strong>
+              </>
+            ) : hasNoSalesEver && unconfirmed <= 0 && drafts <= 0 ? (
+              'У базі ще немає проведених продажів за обраний фільтр.'
+            ) : (
+              'За обраний період проведених продажів немає.'
+            )}
+          </span>
+        </span>
+
+        {unconfirmed > 0 || drafts > 0 ? (
+          <div className="rep-zero-notes">
+            {unconfirmed > 0 ? (
+              canOrders ? (
+                <Link className="rep-zero-link" to="/sales/orders">
+                  Непідтверджених замовлень сайту: {numberFormat.format(unconfirmed)}
+                </Link>
+              ) : (
+                <span className="rep-zero-stat">
+                  Непідтверджених замовлень сайту: {numberFormat.format(unconfirmed)}
+                </span>
+              )
+            ) : null}
+            {drafts > 0 ? (
+              canAccounting ? (
+                <Link className="rep-zero-link" to="/sales/outgoing">
+                  Чернеток видаткових накладних: {numberFormat.format(drafts)}
+                </Link>
+              ) : (
+                <span className="rep-zero-stat">
+                  Чернеток видаткових накладних: {numberFormat.format(drafts)}
+                </span>
+              )
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+
+      {hasOlderSale && latestSaleDate ? (
+        <div className="rep-zero-actions">
+          <Button
+            size="compact-xs"
+            radius="xl"
+            variant="light"
+            color="brand"
+            onClick={() => onSelectDay(latestSaleDate)}
+          >
+            Перейти до {formatDayShort(latestSaleDate)}
+          </Button>
+          {preset !== 'last_30d' ? (
+            <Button size="compact-xs" radius="xl" variant="default" onClick={onSelectLast30Days}>
+              Останні 30 днів
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+    </aside>
   )
 }
 

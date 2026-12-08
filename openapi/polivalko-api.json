@@ -37674,6 +37674,23 @@
             "items": {
               "$ref": "#/components/schemas/SalesReportTopProductDto"
             }
+          },
+          "latestSaleDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "unconfirmedOnlineOrders": {
+            "type": "integer",
+            "format": "int32",
+            "default": 0
+          },
+          "draftOutgoingInvoices": {
+            "type": "integer",
+            "format": "int32",
+            "default": 0
           }
         }
       },

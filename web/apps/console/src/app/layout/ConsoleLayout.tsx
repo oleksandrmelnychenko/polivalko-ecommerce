@@ -66,7 +66,7 @@ export function ConsoleLayout({ overlay }: { overlay?: ReactNode }) {
         <AppShell
           header={{ height: { base: 54, sm: 58 } }}
           navbar={{
-            width: cashierOnly ? 0 : effectiveSidebarCollapsed ? 60 : 248,
+            width: cashierOnly ? 0 : effectiveSidebarCollapsed ? 60 : 274,
             breakpoint: '64em',
             collapsed: { mobile: true, desktop: cashierOnly },
           }}

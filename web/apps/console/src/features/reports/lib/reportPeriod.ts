@@ -160,6 +160,132 @@ export function pickSingleDay(
   return { preset: 'day', date: clamped }
 }
 
+export type ResolvedOptimisticPeriod = {
+  from: string
+  to: string
+  compareFrom: string | null
+  compareTo: string | null
+}
+
+function parseUtcDayMs(isoDay: string): number {
+  const [year, month, day] = isoDay.split('-').map(Number)
+  return Date.UTC(year, month - 1, day)
+}
+
+function daysBetweenInclusive(from: string, to: string): number {
+  return Math.max(1, Math.round((parseUtcDayMs(to) - parseUtcDayMs(from)) / 86_400_000) + 1)
+}
+
+export function startOfKyivWeek(isoDay: string): string {
+  const [year, month, day] = isoDay.split('-').map(Number)
+  const dow = new Date(Date.UTC(year, month - 1, day)).getUTCDay()
+  const daysSinceMonday = (dow + 6) % 7
+  return shiftDay(isoDay, -daysSinceMonday)
+}
+
+function shiftYearsClamped(isoDay: string, deltaYears: number): string {
+  const [year, month, day] = isoDay.split('-').map(Number)
+  const targetYear = year + deltaYears
+  const lastDayOfMonth = new Date(Date.UTC(targetYear, month, 0)).getUTCDate()
+  const clampedDay = Math.min(day, lastDayOfMonth)
+  return `${String(targetYear).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(clampedDay).padStart(2, '0')}`
+}
+
+export function resolveOptimisticPeriod(
+  state: ReportQueryState,
+  today = kyivDay(new Date()),
+): ResolvedOptimisticPeriod {
+  let from = today
+  let to = today
+
+  switch (state.preset) {
+    case 'today':
+      from = today
+      to = today
+      break
+    case 'yesterday': {
+      const y = shiftDay(today, -1)
+      from = y
+      to = y
+      break
+    }
+    case 'week':
+      from = startOfKyivWeek(today)
+      to = today
+      break
+    case 'last_week': {
+      const thisMonday = startOfKyivWeek(today)
+      from = shiftDay(thisMonday, -7)
+      to = shiftDay(thisMonday, -1)
+      break
+    }
+    case 'last_7d':
+      from = shiftDay(today, -6)
+      to = today
+      break
+    case 'last_30d':
+      from = shiftDay(today, -29)
+      to = today
+      break
+    case 'day': {
+      const d = state.date ? clampIsoDay(state.date, today) : today
+      from = d
+      to = d
+      break
+    }
+    case 'custom': {
+      const a = state.from ? clampIsoDay(state.from, today) : shiftDay(today, -6)
+      const b = state.to ? clampIsoDay(state.to, today) : today
+      from = a <= b ? a : b
+      to = a <= b ? b : a
+      break
+    }
+  }
+
+  const days = daysBetweenInclusive(from, to)
+  let compareFrom: string | null = null
+  let compareTo: string | null = null
+
+  switch (state.compare) {
+    case 'previous_period':
+      compareFrom = shiftDay(from, -days)
+      compareTo = shiftDay(from, -1)
+      break
+    case 'previous_week':
+      compareFrom = shiftDay(from, -7)
+      compareTo = shiftDay(to, -7)
+      break
+    case 'previous_year': {
+      const yearAgoFrom = shiftYearsClamped(from, -1)
+      const yearAgoTo = shiftDay(yearAgoFrom, days - 1)
+      const dayBeforeFrom = shiftDay(from, -1)
+      compareFrom = yearAgoFrom
+      compareTo = yearAgoTo >= from ? dayBeforeFrom : yearAgoTo
+      break
+    }
+    case 'none':
+      compareFrom = null
+      compareTo = null
+      break
+  }
+
+  return { from, to, compareFrom, compareTo }
+}
+
+export function resolveCustomRangeDefault(
+  state: ReportQueryState,
+  reportRange: { from: string; to: string } | null | undefined,
+  today = kyivDay(new Date()),
+): { from: string; to: string } {
+  if (state.from && state.to && state.from !== state.to) {
+    return state.from <= state.to ? { from: state.from, to: state.to } : { from: state.to, to: state.from }
+  }
+  if (!isSingleDayState(state) && reportRange && reportRange.from !== reportRange.to) {
+    return { from: reportRange.from, to: reportRange.to }
+  }
+  return { from: shiftDay(today, -6), to: today }
+}
+
 export function comparisonLabel(compare: ReportCompare): string {
   switch (compare) {
     case 'previous_period':

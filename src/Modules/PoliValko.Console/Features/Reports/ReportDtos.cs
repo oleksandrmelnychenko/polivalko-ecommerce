@@ -96,4 +96,7 @@ public sealed record SalesReportDto(
     IReadOnlyList<SalesReportChannelDto> ByChannel,
     IReadOnlyList<SalesReportPaymentMethodDto> ByPaymentMethod,
     IReadOnlyList<SalesReportOrderStatusDto> ByOrderStatus,
-    IReadOnlyList<SalesReportTopProductDto> TopProducts);
+    IReadOnlyList<SalesReportTopProductDto> TopProducts,
+    DateOnly? LatestSaleDate = null,
+    int UnconfirmedOnlineOrders = 0,
+    int DraftOutgoingInvoices = 0);

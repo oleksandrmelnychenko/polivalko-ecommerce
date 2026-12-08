@@ -1,15 +1,17 @@
 import { DateInput, type DateInputProps } from '@mantine/dates'
 import { IconCalendar } from '@tabler/icons-react'
-import { useState } from 'react'
+import { useState, type Ref } from 'react'
 import './app-date-input.css'
 
 export type AppDateInputProps = Omit<
   DateInputProps,
-  'defaultValue' | 'maxDate' | 'minDate' | 'onChange' | 'type' | 'value' | 'valueFormat' | 'withTime'
+  'clearable' | 'defaultValue' | 'maxDate' | 'minDate' | 'onChange' | 'type' | 'value' | 'valueFormat' | 'withTime'
 > & {
+  ref?: Ref<HTMLInputElement>
   value?: string | null
   min?: string
   max?: string
+  clearable?: boolean
   onChange?: (value: string) => void
 }
 
@@ -17,9 +19,11 @@ const TYPED_DATE = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})/
 
 export function AppDateInput({
+  ref,
   value,
   min,
   max,
+  clearable = true,
   onChange,
   onBlur,
   onClick,
@@ -60,11 +64,12 @@ export function AppDateInput({
 
   return (
     <DateInput
+      ref={ref}
       key={generation}
       {...rest}
       attributes={{ ...rest.attributes, month: { role: 'grid', ...rest.attributes?.month } }}
       className={['app-date-input', rest.className].filter(Boolean).join(' ')}
-      clearable={!readOnly && !disabled}
+      clearable={clearable && !readOnly && !disabled}
       dateParser={parseTypedDate}
       disabled={disabled}
       getDayProps={(day) => ({

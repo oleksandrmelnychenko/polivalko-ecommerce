@@ -5,7 +5,11 @@ import type { ReportQueryState } from '../lib/reportPeriod'
 type Schemas = components['schemas']
 
 export type MoneyDto = Schemas['MoneyDto']
-export type SalesReport = Schemas['SalesReportDto']
+export type SalesReport = Schemas['SalesReportDto'] & {
+  latestSaleDate?: string | null
+  unconfirmedOnlineOrders?: number
+  draftOutgoingInvoices?: number
+}
 export type SalesReportKpis = Schemas['SalesReportKpisDto']
 export type SalesReportDay = Schemas['SalesReportDayDto']
 export type SalesReportHour = Schemas['SalesReportHourDto']
@@ -24,7 +28,7 @@ export function moneyAmountOrNull(value: MoneyDto | null | undefined): number | 
   return Number(value.value)
 }
 
-export function getSalesReport(state: ReportQueryState) {
+export function getSalesReport(state: ReportQueryState, signal?: AbortSignal) {
   return api.GET('/api/v1/console/reports/sales', {
     params: {
       query: {
@@ -35,5 +39,7 @@ export function getSalesReport(state: ReportQueryState) {
         channel: state.channel,
       },
     },
+    cache: 'no-store',
+    signal,
   })
 }

@@ -9182,6 +9182,18 @@ export interface components {
             byPaymentMethod: components["schemas"]["SalesReportPaymentMethodDto"][];
             byOrderStatus: components["schemas"]["SalesReportOrderStatusDto"][];
             topProducts: components["schemas"]["SalesReportTopProductDto"][];
+            /** Format: date */
+            latestSaleDate?: null | string;
+            /**
+             * Format: int32
+             * @default 0
+             */
+            unconfirmedOnlineOrders: number;
+            /**
+             * Format: int32
+             * @default 0
+             */
+            draftOutgoingInvoices: number;
         };
         SalesReportHourDto: {
             /** Format: int32 */

@@ -33,6 +33,8 @@ const {
   buildReportSearchParams,
   stepReportDay,
   pickSingleDay,
+  resolveOptimisticPeriod,
+  resolveCustomRangeDefault,
   comparisonLabel,
   comparisonShortLabel,
   computeDelta,
@@ -124,4 +126,114 @@ test('comparison labels and delta formatting handle positive, negative, inverse,
   assert.equal(formatSignedCount(0), '0')
   assert.match(formatSignedMoney(3450), /^\+3.*450.*₴$/)
   assert.match(formatSignedMoney(-120.5), /^−120,50.*₴$/)
+})
+
+test('resolveOptimisticPeriod matches backend ReportPeriod.Resolve across all presets and comparisons', () => {
+  // 2026-12-08 is Tuesday
+  const today = '2026-12-08'
+  const base = { compare: 'previous_period', channel: 'all' }
+
+  assert.deepEqual(resolveOptimisticPeriod({ ...base, preset: 'today' }, today), {
+    from: '2026-12-08',
+    to: '2026-12-08',
+    compareFrom: '2026-12-07',
+    compareTo: '2026-12-07',
+  })
+
+  assert.deepEqual(resolveOptimisticPeriod({ ...base, preset: 'yesterday' }, today), {
+    from: '2026-12-07',
+    to: '2026-12-07',
+    compareFrom: '2026-12-06',
+    compareTo: '2026-12-06',
+  })
+
+  assert.deepEqual(resolveOptimisticPeriod({ ...base, preset: 'week' }, today), {
+    from: '2026-12-07',
+    to: '2026-12-08',
+    compareFrom: '2026-12-05',
+    compareTo: '2026-12-06',
+  })
+
+  assert.deepEqual(resolveOptimisticPeriod({ ...base, preset: 'last_week' }, today), {
+    from: '2026-11-30',
+    to: '2026-12-06',
+    compareFrom: '2026-11-23',
+    compareTo: '2026-11-29',
+  })
+
+  assert.deepEqual(resolveOptimisticPeriod({ ...base, preset: 'last_7d' }, today), {
+    from: '2026-12-02',
+    to: '2026-12-08',
+    compareFrom: '2026-11-25',
+    compareTo: '2026-12-01',
+  })
+
+  assert.deepEqual(resolveOptimisticPeriod({ ...base, preset: 'last_30d' }, today), {
+    from: '2026-11-09',
+    to: '2026-12-08',
+    compareFrom: '2026-10-10',
+    compareTo: '2026-11-08',
+  })
+
+  assert.deepEqual(resolveOptimisticPeriod({ ...base, preset: 'day', date: '2026-12-03' }, today), {
+    from: '2026-12-03',
+    to: '2026-12-03',
+    compareFrom: '2026-12-02',
+    compareTo: '2026-12-02',
+  })
+
+  assert.deepEqual(
+    resolveOptimisticPeriod({ preset: 'custom', from: '2026-12-01', to: '2026-12-05', compare: 'previous_week', channel: 'all' }, today),
+    {
+      from: '2026-12-01',
+      to: '2026-12-05',
+      compareFrom: '2026-11-24',
+      compareTo: '2026-11-28',
+    },
+  )
+
+  // Leap year previous_year clamp: 2024-02-29 -> 2023-02-28
+  assert.deepEqual(
+    resolveOptimisticPeriod({ preset: 'day', date: '2024-02-29', compare: 'previous_year', channel: 'all' }, '2024-03-01'),
+    {
+      from: '2024-02-29',
+      to: '2024-02-29',
+      compareFrom: '2023-02-28',
+      compareTo: '2023-02-28',
+    },
+  )
+
+  assert.deepEqual(
+    resolveOptimisticPeriod({ preset: 'today', compare: 'none', channel: 'all' }, today),
+    {
+      from: '2026-12-08',
+      to: '2026-12-08',
+      compareFrom: null,
+      compareTo: null,
+    },
+  )
+})
+
+test('resolveCustomRangeDefault initializes a 7-day range from single-day presets and preserves multi-day ranges', () => {
+  const today = '2026-12-08'
+
+  assert.deepEqual(
+    resolveCustomRangeDefault({ preset: 'today', compare: 'previous_period', channel: 'all' }, { from: today, to: today }, today),
+    { from: '2026-12-02', to: '2026-12-08' },
+  )
+
+  assert.deepEqual(
+    resolveCustomRangeDefault({ preset: 'yesterday', compare: 'previous_period', channel: 'all' }, { from: '2026-12-07', to: '2026-12-07' }, today),
+    { from: '2026-12-02', to: '2026-12-08' },
+  )
+
+  assert.deepEqual(
+    resolveCustomRangeDefault({ preset: 'day', date: '2026-12-03', compare: 'previous_period', channel: 'all' }, { from: '2026-12-03', to: '2026-12-03' }, today),
+    { from: '2026-12-02', to: '2026-12-08' },
+  )
+
+  assert.deepEqual(
+    resolveCustomRangeDefault({ preset: 'last_30d', compare: 'previous_period', channel: 'all' }, { from: '2026-11-09', to: '2026-12-08' }, today),
+    { from: '2026-11-09', to: '2026-12-08' },
+  )
 })

@@ -663,7 +663,9 @@ a.console-crumb-section:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  padding-inline-start: 26px;
   padding-top: 2px;
+  transition: padding-inline-start 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .console-mobile-link {
@@ -726,7 +728,7 @@ a.console-crumb-section:focus-visible {
   margin-block: 6px;
   overflow-x: hidden;
   overflow-y: auto;
-  padding: 8px 10px 16px;
+  padding: 8px 6px 16px 10px;
   scrollbar-color: rgb(25 25 32 / 18%) transparent;
   scrollbar-width: thin;
   transition: width 180ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 180ms ease, border-color 180ms ease;
@@ -750,14 +752,15 @@ a.console-crumb-section:focus-visible {
 }
 
 .console-sidebar .console-mobile-link {
-  font-size: 12.75px;
+  font-size: 12.5px;
   gap: 7px;
   height: 36px;
   min-height: 36px;
-  padding: 0 6px 0 11px;
+  padding: 0 4px 0 11px;
 }
 
-.console-sidebar.is-collapsed {
+.mantine-AppShell-navbar.console-sidebar.is-collapsed {
+  padding: 8px 10px 16px;
   scrollbar-width: none;
 }
 
@@ -766,6 +769,10 @@ a.console-crumb-section:focus-visible {
 }
 
 /* Keep Y-coordinates 100% invariant between collapsed rail and expanded overlay */
+.console-sidebar.is-collapsed .console-nav-group-items {
+  padding-inline-start: 0;
+}
+
 .console-sidebar.is-collapsed .console-nav-label,
 .console-sidebar.is-collapsed .console-nav-badge,
 .console-sidebar.is-collapsed .console-nav-group-chevron {
@@ -797,14 +804,19 @@ a.console-crumb-section:focus-visible {
 .mantine-AppShell-navbar.console-sidebar.is-collapsed:has(:focus-visible) {
   border-inline-end-color: var(--mantine-color-gray-3);
   box-shadow: 10px 0 30px rgb(15 23 42 / 14%), 0 2px 8px rgb(15 23 42 / 6%);
+  padding-inline-end: 6px;
   scrollbar-width: thin;
-  width: 248px;
+  width: 274px;
   z-index: 150;
 }
 
 .console-sidebar.is-collapsed:has(:focus-visible)::-webkit-scrollbar {
   display: initial;
   width: 6px;
+}
+
+.console-sidebar.is-collapsed:has(:focus-visible) .console-nav-group-items {
+  padding-inline-start: 26px;
 }
 
 .console-sidebar.is-collapsed:has(:focus-visible) .console-nav-label,
@@ -822,14 +834,19 @@ a.console-crumb-section:focus-visible {
   .mantine-AppShell-navbar.console-sidebar.is-collapsed:hover {
     border-inline-end-color: var(--mantine-color-gray-3);
     box-shadow: 10px 0 30px rgb(15 23 42 / 14%), 0 2px 8px rgb(15 23 42 / 6%);
+    padding-inline-end: 6px;
     scrollbar-width: thin;
-    width: 248px;
+    width: 274px;
     z-index: 150;
   }
 
   .console-sidebar.is-collapsed:hover::-webkit-scrollbar {
     display: initial;
     width: 6px;
+  }
+
+  .console-sidebar.is-collapsed:hover .console-nav-group-items {
+    padding-inline-start: 26px;
   }
 
   .console-sidebar.is-collapsed:hover .console-nav-label,

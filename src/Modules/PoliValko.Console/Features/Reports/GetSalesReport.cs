@@ -227,6 +227,7 @@ internal static class GetSalesReport
         public decimal ItemsSold;
         public int UniqueCustomers;
         public int CancelledOrders;
+        public int UnconfirmedOnlineOrders;
         public decimal Discounts;
         public int PosLinkedPickupOrders;
         public decimal PosLinkedPickupRevenue;
@@ -299,6 +300,10 @@ internal static class GetSalesReport
         var byPaymentMethod = BuildByPaymentMethod(current, previous);
         var byOrderStatus = BuildByOrderStatus(query, current, previous);
         var topProducts = await BuildTopProductsAsync(current, previous, catalog, ct);
+        var latestSaleDate = await LoadLatestSaleDateAsync(today, query.Channel, includesAccounting, db, ordering, ct);
+        var draftOutgoingInvoices = includesAccounting && query.Channel is ReportChannels.All or ReportChannels.Wholesale
+            ? await CountDraftOutgoingInvoicesAsync(query.From, query.To, db, ct)
+            : 0;
 
         return TypedResults.Ok(new SalesReportDto(
             query.Preset,
@@ -320,7 +325,10 @@ internal static class GetSalesReport
             byChannel,
             byPaymentMethod,
             byOrderStatus,
-            topProducts));
+            topProducts,
+            latestSaleDate,
+            current.UnconfirmedOnlineOrders,
+            draftOutgoingInvoices));
     }
 
     private static async Task<WindowMetrics> LoadWindowAsync(
@@ -418,6 +426,10 @@ internal static class GetSalesReport
                 if (order.Status == OrderStatus.Cancelled)
                 {
                     metrics.CancelledOrders++;
+                }
+                else if (order.Status is OrderStatus.New or OrderStatus.AwaitingConfirmation or OrderStatus.AwaitingPayment)
+                {
+                    metrics.UnconfirmedOnlineOrders++;
                 }
 
                 var counted = IsRecognized(order.Status);
@@ -929,13 +941,13 @@ internal static class GetSalesReport
                            FROM accounting.documents i
                            WHERE i.source_account = d.source_account
                              AND lower(i.source_id) = lower(coalesce(
-                                 nullif(d.parent_ref, ''),
+                                 nullif(btrim(d.parent_ref), ''),
                                  CASE jsonb_typeof(d.details->'parent_document')
-                                     WHEN 'string' THEN nullif(d.details->>'parent_document', '')
+                                     WHEN 'string' THEN nullif(btrim(d.details->>'parent_document'), '')
                                      WHEN 'number' THEN d.details->>'parent_document'
                                      WHEN 'object' THEN nullif(coalesce(
-                                         nullif(d.details->'parent_document'->>'external_id', ''),
-                                         d.details->'parent_document'->>'id'
+                                         nullif(btrim(d.details->'parent_document'->>'external_id'), ''),
+                                         btrim(d.details->'parent_document'->>'id')
                                      ), '')
                                  END
                              ))
@@ -960,13 +972,13 @@ internal static class GetSalesReport
                            FROM accounting.documents r
                            WHERE r.source_account = d.source_account
                              AND lower(r.source_id) = lower(coalesce(
-                                 nullif(d.parent_ref, ''),
+                                 nullif(btrim(d.parent_ref), ''),
                                  CASE jsonb_typeof(d.details->'parent_document')
-                                     WHEN 'string' THEN nullif(d.details->>'parent_document', '')
+                                     WHEN 'string' THEN nullif(btrim(d.details->>'parent_document'), '')
                                      WHEN 'number' THEN d.details->>'parent_document'
                                      WHEN 'object' THEN nullif(coalesce(
-                                         nullif(d.details->'parent_document'->>'external_id', ''),
-                                         d.details->'parent_document'->>'id'
+                                         nullif(btrim(d.details->'parent_document'->>'external_id'), ''),
+                                         btrim(d.details->'parent_document'->>'id')
                                      ), '')
                                  END
                              ))
@@ -989,6 +1001,160 @@ internal static class GetSalesReport
                   )
               )
             """).ToListAsync(ct);
+
+    private static async Task<DateOnly?> LoadLatestSaleDateAsync(
+        DateOnly today,
+        string channel,
+        bool includesAccounting,
+        PoliValkoDbContext db,
+        IOrderReporting ordering,
+        CancellationToken ct)
+    {
+        var includeOnline = channel is ReportChannels.All or ReportChannels.Online;
+        var includePos = includesAccounting && channel is ReportChannels.All or ReportChannels.Pos;
+        var includeWholesale = includesAccounting && channel is ReportChannels.All or ReportChannels.Wholesale;
+
+        DateOnly? latest = null;
+
+        if (includeOnline)
+        {
+            var latestOrderAt = await ordering.GetLatestRecognizedOrderAtAsync(KyivTime.StartOfDay(today.AddDays(1)), ct);
+            if (latestOrderAt is { } at)
+            {
+                latest = KyivTime.DateOf(at);
+            }
+        }
+
+        if (includePos || includeWholesale)
+        {
+            var accountingDays = await db.Database.SqlQuery<DateOnly>($"""
+                SELECT d.day AS "Value"
+                FROM accounting.documents d
+                WHERE d.day IS NOT NULL
+                  AND d.day <= {today}
+                  AND (
+                      d.total IS NOT NULL
+                      OR nullif(btrim(coalesce(d.details->'raw'->>'total', d.details->>'total', '')), '') IS NOT NULL
+                  )
+                  AND d.entity_type IN ('invoice', 'receipt')
+                  AND lower(btrim(coalesce(d.currency, ''))) IN ('', '0', 'uah', '980')
+                  AND lower(btrim(coalesce(d.details->'raw'->>'currency_iso', d.details->>'currency_iso', ''))) IN ('', '0', 'uah', '980')
+                  AND NOT (
+                      d.entity_type = 'invoice'
+                      AND lower(btrim(coalesce(d.kind, ''))) IN (
+                          'in', '2', 'order', '17', '18', 'supplierreturn', 'purchaseinvoice', 'incominginvoice'
+                      )
+                  )
+                  AND (
+                      (
+                          lower(d.source_account) = 'polivalko-native'
+                          AND lower(btrim(coalesce(d.status, ''))) = 'posted'
+                          AND (
+                              (d.entity_type = 'invoice' AND lower(btrim(coalesce(d.kind, ''))) = 'out')
+                              OR (d.entity_type = 'receipt' AND lower(btrim(coalesce(d.kind, ''))) IN (
+                                  '', 'out', 'sale', '6', 'cash', 'receipt', 'salereceipt', 'salebyreceipt',
+                                  'продаж по чеку', 'продажа по чеку', 'продажпочеку', 'продажапочеку'
+                              ))
+                          )
+                      )
+                      OR (
+                          lower(d.source_account) <> 'polivalko-native'
+                          AND lower(btrim(coalesce(d.status, ''))) NOT IN (
+                              'inactive', 'deactivated', 'deleted', 'draft', 'cancelled', 'canceled',
+                              'видалений', 'видалена', 'деактивований', 'деактивована', 'чернетка'
+                          )
+                          AND lower(btrim(coalesce(d.details->'raw'->>'status', d.details->>'status', ''))) NOT IN (
+                              'inactive', 'deactivated', 'deleted', 'draft', 'cancelled', 'canceled',
+                              'видалений', 'видалена', 'деактивований', 'деактивована', 'чернетка'
+                          )
+                          AND lower(btrim(coalesce(d.details->>'requestedStatus', ''))) NOT IN (
+                              'inactive', 'deactivated', 'deleted', 'draft', 'cancelled', 'canceled',
+                              'видалений', 'видалена', 'деактивований', 'деактивована', 'чернетка'
+                          )
+                          AND (
+                              lower(btrim(coalesce(d.status, ''))) IN ('active', 'posted', 'активний', 'активна')
+                              OR lower(btrim(coalesce(d.details->'raw'->>'status', d.details->>'status', ''))) IN ('active', 'posted', 'активний', 'активна')
+                              OR lower(btrim(coalesce(d.details->>'requestedStatus', ''))) IN ('active', 'posted', 'активний', 'активна')
+                          )
+                          AND (
+                              (d.entity_type = 'invoice' AND (
+                                  lower(btrim(coalesce(d.kind, ''))) IN ('3', 'out', 'sale', 'salesinvoice', 'outgoinginvoice', 'видаткова накладна', 'видаткованакладна')
+                                  OR lower(btrim(coalesce(d.details->'raw'->>'type', d.details->>'type', ''))) IN ('3', 'out', 'sale', 'salesinvoice', 'outgoinginvoice', 'видаткова накладна', 'видаткованакладна')
+                                  OR lower(btrim(coalesce(d.details->>'providerTypeCode', ''))) = '3'
+                              ))
+                              OR (d.entity_type = 'receipt' AND (
+                                  lower(btrim(coalesce(d.kind, ''))) IN ('6', 'cash', 'receipt', 'salereceipt', 'salebyreceipt', 'продаж по чеку', 'продажа по чеку', 'продажпочеку', 'продажапочеку')
+                                  OR lower(btrim(coalesce(d.details->'raw'->>'type', d.details->>'type', ''))) IN ('6', 'cash', 'receipt', 'salereceipt', 'salebyreceipt', 'продаж по чеку', 'продажа по чеку', 'продажпочеку', 'продажапочеку')
+                              ))
+                          )
+                      )
+                  )
+                  AND (
+                      d.entity_type <> 'receipt'
+                      OR NOT EXISTS (
+                          SELECT 1
+                          FROM accounting.documents i
+                          WHERE i.source_account = d.source_account
+                            AND lower(i.source_id) = lower(coalesce(
+                                nullif(btrim(d.parent_ref), ''),
+                                CASE jsonb_typeof(d.details->'parent_document')
+                                    WHEN 'string' THEN nullif(btrim(d.details->>'parent_document'), '')
+                                    WHEN 'number' THEN d.details->>'parent_document'
+                                    WHEN 'object' THEN nullif(coalesce(
+                                        nullif(btrim(d.details->'parent_document'->>'external_id'), ''),
+                                        btrim(d.details->'parent_document'->>'id')
+                                    ), '')
+                                END
+                            ))
+                            AND i.entity_type = 'invoice'
+                            AND lower(btrim(coalesce(nullif(i.kind, ''), i.details->>'type', ''))) IN (
+                                'out', '3', 'sale', 'salesinvoice', 'outgoinginvoice',
+                                'видаткова накладна', 'видаткованакладна'
+                            )
+                            AND lower(btrim(coalesce(nullif(i.status, ''), i.details->>'status', ''))) IN (
+                                'active', 'активна', 'активний', 'posted'
+                            )
+                            AND lower(btrim(coalesce(i.details->>'status', ''))) NOT IN (
+                                'inactive', 'deactivated', 'deleted', 'draft', 'cancelled', 'canceled',
+                                'видалений', 'видалена', 'деактивований', 'деактивована', 'чернетка'
+                            )
+                      )
+                  )
+                  AND (
+                      ({includePos} AND (coalesce(lower(d.details->>'origin'), '') = 'pos' OR d.entity_type = 'receipt'))
+                      OR ({includeWholesale} AND coalesce(lower(d.details->>'origin'), '') <> 'pos' AND d.entity_type = 'invoice')
+                  )
+                ORDER BY d.day DESC, d.id DESC
+                LIMIT 1
+                """).ToListAsync(ct);
+
+            if (accountingDays.Count > 0 && (latest is null || accountingDays[0] > latest.Value))
+            {
+                latest = accountingDays[0];
+            }
+        }
+
+        return latest;
+    }
+
+    private static Task<int> CountDraftOutgoingInvoicesAsync(
+        DateOnly from,
+        DateOnly to,
+        PoliValkoDbContext db,
+        CancellationToken ct) =>
+        db.Database.SqlQuery<int>($"""
+            SELECT count(*)::int AS "Value"
+            FROM accounting.documents d
+            WHERE d.day >= {from}
+              AND d.day <= {to}
+              AND d.entity_type = 'invoice'
+              AND lower(btrim(coalesce(d.status, ''))) IN ('draft', 'чернетка')
+              AND lower(btrim(coalesce(d.kind, ''))) IN (
+                  'out', '3', 'sale', 'salesinvoice', 'outgoinginvoice',
+                  'видаткова накладна', 'видаткованакладна'
+              )
+              AND coalesce(lower(d.details->>'origin'), '') <> 'pos'
+            """).SingleAsync(ct);
 
     private sealed record ExternalCatalogResolution(
         Dictionary<string, AnalyticsCatalogMatch> ByExternalId,
@@ -1424,7 +1590,9 @@ internal static class GetSalesReport
 
             if (string.Equals(entityType, "receipt", StringComparison.OrdinalIgnoreCase))
             {
-                return !hasParentInvoice && IsReceiptKindToken(headerKind)
+                var kindNorm = NormalizeKind(headerKind);
+                return !hasParentInvoice
+                    && (string.IsNullOrEmpty(kindNorm) || kindNorm is "out" or "sale" || ReceiptKinds.Contains(kindNorm))
                     ? AccountingDocCategory.Receipt
                     : AccountingDocCategory.None;
             }

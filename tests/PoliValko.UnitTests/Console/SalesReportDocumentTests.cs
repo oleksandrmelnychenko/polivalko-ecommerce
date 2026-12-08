@@ -107,6 +107,32 @@ public sealed class SalesReportDocumentTests
     }
 
     [Theory]
+    [InlineData("")]
+    [InlineData("out")]
+    [InlineData("sale")]
+    [InlineData("cash")]
+    [InlineData("receipt")]
+    public void Native_receipt_accepts_blank_out_sale_and_receipt_kinds(string kind)
+    {
+        var parsed = GetSalesReport.ClassifyAndParseAccountingDoc(
+            MakeRow(sourceAccount: "polivalko-native", entityType: "receipt", kind: kind, status: "posted"));
+
+        parsed.ShouldNotBeNull();
+        parsed.Category.ShouldBe(GetSalesReport.AccountingDocCategory.Receipt);
+        parsed.IsPos.ShouldBeTrue();
+        parsed.IsReturn.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Native_receipt_excludes_non_sale_kind_and_invoice_linked_receipts()
+    {
+        GetSalesReport.ClassifyAndParseAccountingDoc(
+            MakeRow(sourceAccount: "polivalko-native", entityType: "receipt", kind: "in", status: "posted")).ShouldBeNull();
+        GetSalesReport.ClassifyAndParseAccountingDoc(
+            MakeRow(sourceAccount: "polivalko-native", entityType: "receipt", kind: "", status: "posted", hasParentInvoice: true)).ShouldBeNull();
+    }
+
+    [Theory]
     [InlineData("invoice", "out", "Sale", false)]
     [InlineData("invoice", "3", "Sale", false)]
     [InlineData("invoice", "sale", "Sale", false)]

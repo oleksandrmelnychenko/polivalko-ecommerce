@@ -1,4 +1,4 @@
-import { ActionIcon, Button, Menu, SegmentedControl, Select, Tooltip } from '@mantine/core'
+import { ActionIcon, Button, Loader, Menu, SegmentedControl, Select, Tooltip } from '@mantine/core'
 import {
   IconCalendarEvent,
   IconCheck,
@@ -7,6 +7,7 @@ import {
   IconChevronRight,
   IconInfoCircle,
 } from '@tabler/icons-react'
+import { useRef } from 'react'
 import { formatPrice, plural } from '@polivalko/shared/lib/format'
 import { AppDateInput } from '@/shared/ui/AppDateInput'
 import { DateRangeFilter } from '@/shared/ui/DateRangeFilter'
@@ -20,6 +21,8 @@ import {
   pickSingleDay,
   presetLabel,
   resolveActiveDay,
+  resolveCustomRangeDefault,
+  resolveOptimisticPeriod,
   stepReportDay,
   type ReportChannel,
   type ReportCompare,
@@ -31,6 +34,7 @@ type ReportFiltersProps = {
   state: ReportQueryState
   report: SalesReport | undefined
   canAccounting: boolean
+  isFetching?: boolean
   onChange: (next: ReportQueryState) => void
 }
 
@@ -48,7 +52,8 @@ const EXTRA_PRESETS: { value: ReportPreset; label: string; hint: string }[] = [
   { value: 'last_30d', label: '30 днів', hint: 'Останні 30 календарних днів' },
 ]
 
-export function ReportFilters({ state, report, canAccounting, onChange }: ReportFiltersProps) {
+export function ReportFilters({ state, report, canAccounting, isFetching = false, onChange }: ReportFiltersProps) {
+  const dayInputRef = useRef<HTMLInputElement>(null)
   const today = kyivDay(new Date())
   const showDayStepper = state.preset === 'today' || state.preset === 'yesterday' || state.preset === 'day'
   const singleDay = isSingleDayState(state)
@@ -83,11 +88,18 @@ export function ReportFilters({ state, report, canAccounting, onChange }: Report
     if (preset === 'day') {
       const targetDay = singleDay ? activeDay : shiftDay(today, -2)
       onChange({ ...state, preset: 'day', date: targetDay, from: undefined, to: undefined })
+      window.requestAnimationFrame(() => {
+        dayInputRef.current?.focus()
+        dayInputRef.current?.click()
+      })
       return
     }
     if (preset === 'custom') {
-      const from = state.from ?? report?.from ?? shiftDay(today, -6)
-      const to = state.to ?? report?.to ?? today
+      const { from, to } = resolveCustomRangeDefault(
+        state,
+        report ? { from: report.from, to: report.to } : null,
+        today,
+      )
       onChange({ ...state, preset: 'custom', date: undefined, from, to })
       return
     }
@@ -105,10 +117,18 @@ export function ReportFilters({ state, report, canAccounting, onChange }: Report
     onChange({ ...state, ...next, from: undefined, to: undefined })
   }
 
-  const currentRangeLabel = report ? formatPeriodCaption(report.from, report.to) : null
+  const optimistic = resolveOptimisticPeriod(state, today)
+  const useOptimistic = isFetching || !report
+  const shownFrom = useOptimistic ? optimistic.from : report.from
+  const shownTo = useOptimistic ? optimistic.to : report.to
+  const shownCompare = useOptimistic ? state.compare : report.compare
+  const shownCompareFrom = useOptimistic ? optimistic.compareFrom : report.compareFrom
+  const shownCompareTo = useOptimistic ? optimistic.compareTo : report.compareTo
+
+  const currentRangeLabel = formatPeriodCaption(shownFrom, shownTo)
   const compareRangeLabel =
-    report && report.compare !== 'none' && report.compareFrom && report.compareTo
-      ? formatPeriodCaption(report.compareFrom, report.compareTo)
+    shownCompare !== 'none' && shownCompareFrom && shownCompareTo
+      ? formatPeriodCaption(shownCompareFrom, shownCompareTo)
       : null
 
   return (
@@ -167,8 +187,10 @@ export function ReportFilters({ state, report, canAccounting, onChange }: Report
                 </ActionIcon>
               </Tooltip>
               <AppDateInput
+                ref={dayInputRef}
                 aria-label="Дата звіту"
                 size="xs"
+                clearable={false}
                 value={activeDay}
                 max={today}
                 className="rep-day-input"
@@ -240,8 +262,12 @@ export function ReportFilters({ state, report, canAccounting, onChange }: Report
 
       {currentRangeLabel ? (
         <div className="rep-period-meta">
-          <span className="rep-period-pill">
-            <IconCalendarEvent size={15} stroke={1.7} aria-hidden="true" />
+          <span className="rep-period-pill" data-loading={isFetching || undefined}>
+            {isFetching ? (
+              <Loader size={13} color="var(--brand-accent)" aria-label="Оновлення періоду" />
+            ) : (
+              <IconCalendarEvent size={15} stroke={1.7} aria-hidden="true" />
+            )}
             <strong>{currentRangeLabel}</strong>
             {compareRangeLabel ? (
               <>
