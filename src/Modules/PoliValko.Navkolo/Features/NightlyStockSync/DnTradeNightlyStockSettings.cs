@@ -21,6 +21,7 @@ public sealed record DnTradeNightlyStockSettingsDto(
     bool HasApiKey,
     string StoreId,
     bool ImportNewProducts,
+    bool SyncOperations,
     int MinProductsGuard,
     DateTimeOffset? UpdatedAt);
 
@@ -32,7 +33,8 @@ public sealed record SaveDnTradeNightlyStockSettingsRequest(
     bool ClearApiKey,
     string StoreId,
     bool ImportNewProducts,
-    int? MinProductsGuard);
+    int? MinProductsGuard,
+    bool? SyncOperations = null);
 
 internal sealed record StoredDnTradeNightlyStock(
     Guid Revision,
@@ -44,7 +46,8 @@ internal sealed record StoredDnTradeNightlyStock(
     Guid WarehouseStoreId,
     bool ImportNewProducts,
     int MinProductsGuard,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    bool? SyncOperations = null);
 
 internal sealed record ResolvedNightlyStockConfig(
     bool Enabled,
@@ -54,6 +57,7 @@ internal sealed record ResolvedNightlyStockConfig(
     Guid WarehouseOrgId,
     Guid WarehouseStoreId,
     bool ImportNewProducts,
+    bool SyncOperations,
     int MinProductsGuard);
 
 internal sealed class DnTradeNightlyStockSettings(
@@ -94,6 +98,7 @@ internal sealed class DnTradeNightlyStockSettings(
                 WarehouseOrgId: DefaultWarehouseOrgId,
                 WarehouseStoreId: DefaultWarehouseStoreId,
                 ImportNewProducts: true,
+                SyncOperations: true,
                 MinProductsGuard: DefaultMinProductsGuard);
         }
 
@@ -109,6 +114,7 @@ internal sealed class DnTradeNightlyStockSettings(
             WarehouseOrgId: stored.WarehouseOrgId == Guid.Empty ? DefaultWarehouseOrgId : stored.WarehouseOrgId,
             WarehouseStoreId: stored.WarehouseStoreId == Guid.Empty ? DefaultWarehouseStoreId : stored.WarehouseStoreId,
             ImportNewProducts: stored.ImportNewProducts,
+            SyncOperations: stored.SyncOperations ?? true,
             MinProductsGuard: Math.Clamp(stored.MinProductsGuard, 100, 100_000));
     }
 
@@ -206,6 +212,7 @@ internal static class DnTradeNightlyStockEndpoints
             return Invalid("apiKey", "Щоб увімкнути нічну синхронізацію, вставте API-ключ DNTrade.");
         }
 
+        var syncOperations = request.SyncOperations ?? current?.SyncOperations ?? true;
         var now = time.GetUtcNow();
         var next = new StoredDnTradeNightlyStock(
             Revision: Guid.NewGuid(),
@@ -221,7 +228,8 @@ internal static class DnTradeNightlyStockEndpoints
                 : DnTradeNightlyStockSettings.DefaultWarehouseStoreId,
             ImportNewProducts: request.ImportNewProducts,
             MinProductsGuard: guard,
-            UpdatedAt: now);
+            UpdatedAt: now,
+            SyncOperations: syncOperations);
 
         var staffName = http.User.StaffName();
         var row = await db.Set<PlatformSetting>().SingleOrDefaultAsync(s => s.Key == DnTradeNightlyStockSettings.Key, ct);
@@ -240,6 +248,7 @@ internal static class DnTradeNightlyStockEndpoints
             runHourKyiv = next.RunHourKyiv,
             storeId = next.StoreId,
             importNewProducts = next.ImportNewProducts,
+            syncOperations = next.SyncOperations ?? true,
             minProductsGuard = next.MinProductsGuard,
             hasApiKey = next.ProtectedApiKey is not null,
         });
@@ -253,9 +262,9 @@ internal static class DnTradeNightlyStockEndpoints
     private static DnTradeNightlyStockSettingsDto ToDto(StoredDnTradeNightlyStock? stored, bool hasEnvKey) =>
         stored is null
             ? new(null, false, DnTradeNightlyStockSettings.DefaultRunHourKyiv, hasEnvKey,
-                DnTradeNightlyStockSettings.DefaultDnTradeStoreId, true, DnTradeNightlyStockSettings.DefaultMinProductsGuard, null)
+                DnTradeNightlyStockSettings.DefaultDnTradeStoreId, true, true, DnTradeNightlyStockSettings.DefaultMinProductsGuard, null)
             : new(stored.Revision, stored.Enabled, stored.RunHourKyiv, stored.ProtectedApiKey is not null || hasEnvKey,
-                stored.StoreId, stored.ImportNewProducts, stored.MinProductsGuard, stored.UpdatedAt);
+                stored.StoreId, stored.ImportNewProducts, stored.SyncOperations ?? true, stored.MinProductsGuard, stored.UpdatedAt);
 
     private static IResult Invalid(string field, string message) =>
         Results.ValidationProblem(new Dictionary<string, string[]> { [field] = [message] });

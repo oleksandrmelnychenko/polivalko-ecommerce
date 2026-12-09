@@ -60,6 +60,7 @@ function DnTradeNightlySyncForm({
   const [enabled, setEnabled] = useState(initial.enabled)
   const [runHourKyiv, setRunHourKyiv] = useState(String(initial.runHourKyiv))
   const [importNewProducts, setImportNewProducts] = useState(initial.importNewProducts)
+  const [syncOperations, setSyncOperations] = useState(initial.syncOperations)
   const [storeId, setStoreId] = useState(initial.storeId)
   const [minProductsGuard, setMinProductsGuard] = useState<number>(initial.minProductsGuard)
   const [apiKey, setApiKey] = useState('')
@@ -84,6 +85,7 @@ function DnTradeNightlySyncForm({
           clearApiKey,
           storeId: storeId.trim(),
           importNewProducts,
+          syncOperations,
           minProductsGuard,
         }),
       )
@@ -139,7 +141,7 @@ function DnTradeNightlySyncForm({
 
           <Alert color="teal" variant="light" icon={<IconShieldCheck size={16} />}>
             <Text size="xs">
-              <b>Без перезатирання правок:</b> для існуючих товарів оновлюється <b>виключно залишок</b> (`product_stock`, `warehouse_stock`, `stock_openings`). Назви, описи, фото, категорії, ціни та статус «Відредаговано» не чіпаються. Коли перейдете з DNTrade — просто вимкніть тумблер нижче.
+              <b>Без перезатирання правок:</b> для існуючих товарів оновлюється <b>виключно залишок</b> (`product_stock`, `warehouse_stock`, `stock_openings`) — назви, описи, фото, категорії, ціни та статус «Відредаговано» не чіпаються. Операції (чеки, накладні, повернення, касові ордери, банківські платежі, контрагенти та залишки кас) дотягуються за останні 14 днів без перезапису вичищених назв контрагентів. Коли перейдете з DNTrade — просто вимкніть тумблер нижче.
             </Text>
           </Alert>
 
@@ -150,7 +152,7 @@ function DnTradeNightlySyncForm({
           ) : null}
 
           <Switch
-            label="Увімкнути автоматичне нічне оновлення залишків"
+            label="Увімкнути автоматичне нічне оновлення з DNTrade"
             description="Виконується раз на добу у вибрану годину за київським часом."
             checked={enabled}
             disabled={!canEdit || saving}
@@ -163,6 +165,14 @@ function DnTradeNightlySyncForm({
             checked={importNewProducts}
             disabled={!canEdit || saving}
             onChange={(e) => setImportNewProducts(e.currentTarget.checked)}
+          />
+
+          <Switch
+            label="Підтягувати операції, каси та контрагентів (останні 14 днів)"
+            description="Синхронізує чеки, повернення, прибуткові/видаткові накладні, касові ордери, банківські платежі, собівартість закупівель та залишки кас/рахунків ФОП."
+            checked={syncOperations}
+            disabled={!canEdit || saving}
+            onChange={(e) => setSyncOperations(e.currentTarget.checked)}
           />
 
           <Group grow align="flex-start">

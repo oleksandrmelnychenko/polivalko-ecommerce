@@ -13,7 +13,7 @@ internal static class SyncJobTitles
         [NavkoloJobs.PriceStock] = "Navkolo: ціни й залишки",
         [NavkoloJobs.Catalog] = "Navkolo: каталог",
         [NavkoloJobs.Import] = "Імпорт каталогу з файлу",
-        [NavkoloJobs.NightlyStock] = "DNTrade: нічне оновлення залишків",
+        [NavkoloJobs.NightlyStock] = "DNTrade: нічне оновлення (залишки, операції, каси)",
         [CatalogJobs.SupplierFreshness] = "Постачальники: актуальність залишків",
         [DeliveryJobs.NovaPoshtaDirectory] = "Нова пошта: довідник",
         [PaymentJobs.Reconcile] = "Звірка оплат",

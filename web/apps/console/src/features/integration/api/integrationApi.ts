@@ -44,6 +44,7 @@ export type DnTradeNightlyStockSettings = {
   hasApiKey: boolean
   storeId: string
   importNewProducts: boolean
+  syncOperations: boolean
   minProductsGuard: number
   updatedAt: string | null
 }
@@ -56,6 +57,7 @@ export type SaveDnTradeNightlyStockSettingsBody = {
   clearApiKey: boolean
   storeId: string
   importNewProducts: boolean
+  syncOperations: boolean
   minProductsGuard: number
 }
 
