@@ -174,14 +174,27 @@ internal static partial class GetSalesReport
 
                 if (TryGetLinesArray(raw, out var linesEl))
                 {
+                    var lineDiscounts = 0m;
                     foreach (var item in linesEl.EnumerateArray())
                     {
                         if (item.ValueKind != JsonValueKind.Object) continue;
+                        if (discountAmount == 0m
+                            && item.TryGetProperty("discount_total", out var dtEl)
+                            && TryReadDecimal(dtEl, out var lineDisc)
+                            && lineDisc > 0m)
+                        {
+                            lineDiscounts += lineDisc;
+                        }
                         var parsedLine = ParseDocumentLine(item, isNative, isReturn);
                         if (parsedLine is not null)
                         {
                             lines.Add(parsedLine);
                         }
+                    }
+
+                    if (discountAmount == 0m && lineDiscounts > 0m)
+                    {
+                        discountAmount = Math.Round(lineDiscounts, 2, MidpointRounding.AwayFromZero);
                     }
                 }
             }
