@@ -12,6 +12,7 @@ public sealed class DnTradeFullCoverageTests(ApiFactory api)
 {
     private const string AccountingRoot = "/api/v1/console/accounting";
     private const string PosRoot = "/api/v1/console/pos";
+    private const string EmptyJson = "{}";
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -136,7 +137,7 @@ public sealed class DnTradeFullCoverageTests(ApiFactory api)
 
                     INSERT INTO accounting.partners (id, source_account, source_id, title, kind, phone, phone_digits, details)
                     VALUES
-                        ({partnerId}, 'valko-dntrade', {partnerExtId}, {$"Іван Покупець {suffix}"}, 'individual', '+380671112233', '380671112233', '{{}}'::jsonb);
+                        ({partnerId}, 'valko-dntrade', {partnerExtId}, {$"Іван Покупець {suffix}"}, 'individual', '+380671112233', '380671112233', {EmptyJson}::jsonb);
 
                     INSERT INTO accounting.documents (
                         id, source_account, source_id, entity_type, kind, number, day, status,
@@ -232,11 +233,11 @@ public sealed class DnTradeFullCoverageTests(ApiFactory api)
                 INSERT INTO accounting.documents (
                     id, source_account, source_id, entity_type, kind, number, day, status, currency, total, details)
                 VALUES
-                    ({supRetId}, 'valko-dntrade', {$"sr-{suffix}"}, 'invoice', 'back_from_provider', {$"SR-{suffix}"}, {day}, 'active', '980', 110.00, '{{}}'::jsonb),
-                    ({incomeId}, 'valko-dntrade', {$"inc-{suffix}"}, 'invoice', 'comming', {$"INC-{suffix}"}, {day}, 'active', '980', 220.00, '{{}}'::jsonb),
-                    ({writeOffId}, 'valko-dntrade', {$"wo-{suffix}"}, 'invoice', 'writeoff', {$"WO-{suffix}"}, {day}, 'active', '980', 55.00, '{{}}'::jsonb),
-                    ({recountId}, 'valko-dntrade', {$"inv-{suffix}"}, 'invoice', 'inventarization', {$"INV-{suffix}"}, {day}, 'active', '980', 0.00, '{{}}'::jsonb),
-                    ({transferId}, 'valko-dntrade', {$"mv-{suffix}"}, 'invoice', 'move', {$"MV-{suffix}"}, {day}, 'active', '980', 330.00, '{{}}'::jsonb);
+                    ({supRetId}, 'valko-dntrade', {$"sr-{suffix}"}, 'invoice', 'back_from_provider', {$"SR-{suffix}"}, {day}, 'active', '980', 110.00, {EmptyJson}::jsonb),
+                    ({incomeId}, 'valko-dntrade', {$"inc-{suffix}"}, 'invoice', 'comming', {$"INC-{suffix}"}, {day}, 'active', '980', 220.00, {EmptyJson}::jsonb),
+                    ({writeOffId}, 'valko-dntrade', {$"wo-{suffix}"}, 'invoice', 'writeoff', {$"WO-{suffix}"}, {day}, 'active', '980', 55.00, {EmptyJson}::jsonb),
+                    ({recountId}, 'valko-dntrade', {$"inv-{suffix}"}, 'invoice', 'inventarization', {$"INV-{suffix}"}, {day}, 'active', '980', 0.00, {EmptyJson}::jsonb),
+                    ({transferId}, 'valko-dntrade', {$"mv-{suffix}"}, 'invoice', 'move', {$"MV-{suffix}"}, {day}, 'active', '980', 330.00, {EmptyJson}::jsonb);
                 """, Ct));
 
             // Both non-search (date-filtered) and search (q-filtered) paths return DNTrade documents in each register.
@@ -299,9 +300,9 @@ public sealed class DnTradeFullCoverageTests(ApiFactory api)
                 new UpsertExpenseCategoryRequest(customCatName, "Операційні", false, false, 1000m, bankAccId, 500), Ct)).ReadAsync<ExpenseCategoryRow>();
             catId = cat.Id;
 
-            var rec1Json = $$"""{"payment_type":"cash","date":"2028-06-10 14:25:00","organization":{"external_id":"{{orgExtId}}"}}""";
-            var rec2Json = $$"""{"payment_type":"cash","date":"2028-06-11 16:00:00","organization":{"external_id":"{{orgExtId}}"}}""";
-            var bankExpJson = $$"""{"date":"2028-06-10 15:00:00","cost":{"title":"{{customCatName}}"},"organization":{"external_id":"{{orgExtId}}"}}""";
+            var rec1Json = $$"""{"payment_type":"cash","date":"2028-06-10 14:25:00","organization":{"external_id":"{{orgExtId}}"} }""";
+            var rec2Json = $$"""{"payment_type":"cash","date":"2028-06-11 16:00:00","organization":{"external_id":"{{orgExtId}}"} }""";
+            var bankExpJson = $$"""{"date":"2028-06-10 15:00:00","cost":{"title":"{{customCatName}}"},"organization":{"external_id":"{{orgExtId}}"} }""";
 
             await api.WithDbAsync(db => db.Database.ExecuteSqlAsync($"""
                 INSERT INTO accounting.documents (
@@ -486,19 +487,19 @@ public sealed class DnTradeFullCoverageTests(ApiFactory api)
 
                 INSERT INTO accounting.partners (id, source_account, source_id, title, kind, phone, phone_digits, details)
                 VALUES
-                    ({clientId}, 'valko-dntrade', {clientExtId}, {$"Клієнт Борг {suffix}"}, 'individual', '+380501234567', '380501234567', '{{}}'::jsonb),
-                    ({supplierId}, 'valko-dntrade', {supplierExtId}, {$"Постачальник {suffix}"}, 'juridical', NULL, NULL, '{{}}'::jsonb);
+                    ({clientId}, 'valko-dntrade', {clientExtId}, {$"Клієнт Борг {suffix}"}, 'individual', '+380501234567', '380501234567', {EmptyJson}::jsonb),
+                    ({supplierId}, 'valko-dntrade', {supplierExtId}, {$"Постачальник {suffix}"}, 'juridical', NULL, NULL, {EmptyJson}::jsonb);
 
                 INSERT INTO accounting.documents (
                     id, source_account, source_id, entity_type, kind, number, day, status,
                     organization_id, organization, partner_ref, partner_title, currency, total, details)
                 VALUES
                     ({outInvId}, 'valko-dntrade', {$"bal-out-{suffix}"}, 'invoice', 'out', {$"OUT-{suffix}"}, {day}, 'active',
-                     {orgExtId}, {$"ФОП Баланс {suffix}"}, {clientExtId}, {$"Клієнт Борг {suffix}"}, '980', 1000.00, '{{}}'::jsonb),
+                     {orgExtId}, {$"ФОП Баланс {suffix}"}, {clientExtId}, {$"Клієнт Борг {suffix}"}, '980', 1000.00, {EmptyJson}::jsonb),
                     ({bankInId}, 'valko-dntrade', {$"bal-pay-{suffix}"}, 'bankPayment', 'in', {$"PAY-{suffix}"}, {day}, 'active',
-                     {orgExtId}, {$"ФОП Баланс {suffix}"}, {clientExtId}, {$"Клієнт Борг {suffix}"}, '980', 350.00, '{{}}'::jsonb),
+                     {orgExtId}, {$"ФОП Баланс {suffix}"}, {clientExtId}, {$"Клієнт Борг {suffix}"}, '980', 350.00, {EmptyJson}::jsonb),
                     ({inInvId}, 'valko-dntrade', {$"bal-in-{suffix}"}, 'invoice', 'in', {$"IN-{suffix}"}, {day}, 'active',
-                     {orgExtId}, {$"ФОП Баланс {suffix}"}, {supplierExtId}, {$"Постачальник {suffix}"}, '980', 800.00, '{{}}'::jsonb);
+                     {orgExtId}, {$"ФОП Баланс {suffix}"}, {supplierExtId}, {$"Постачальник {suffix}"}, '980', 800.00, {EmptyJson}::jsonb);
                 """, Ct));
 
             // 1. Current partner balances & partner positions include net DNTrade receivable (650) and payable (800).
