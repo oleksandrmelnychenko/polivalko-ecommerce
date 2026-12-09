@@ -4,7 +4,6 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using PoliValko.Catalog.Contracts;
-using PoliValko.Catalog.Domain;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Storefront;
 using PoliValko.Infrastructure.Sync;
@@ -105,14 +104,13 @@ internal sealed class DnTradeNightlyStockSync(
         Guid? fallbackCategoryId = null;
         if (config.ImportNewProducts)
         {
-            fallbackCategoryId = await db.Set<Category>().AsNoTracking()
-                .Where(c => c.Id == FallbackUncategorizedId)
-                .Select(c => (Guid?)c.Id)
-                .FirstOrDefaultAsync(ct)
-                ?? await db.Set<Category>().AsNoTracking()
-                    .OrderBy(c => c.SortOrder)
-                    .Select(c => (Guid?)c.Id)
-                    .FirstOrDefaultAsync(ct);
+            var foundCat = await db.Database.SqlQuery<Guid>($"""
+                SELECT id AS "Value"
+                FROM catalog.categories
+                ORDER BY CASE WHEN id = {FallbackUncategorizedId} THEN 0 ELSE 1 END, sort_order
+                LIMIT 1
+                """).FirstOrDefaultAsync(ct);
+            if (foundCat != Guid.Empty) fallbackCategoryId = foundCat;
         }
 
         var stockUpdated = 0;

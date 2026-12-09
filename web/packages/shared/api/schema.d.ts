@@ -1106,6 +1106,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/console/accounting/partners/{id}/reconciliation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ConsoleAccountingPartnerReconciliation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/console/accounting/references": {
         parameters: {
             query?: never;
@@ -8646,6 +8662,34 @@ export interface components {
             receivable: string;
             payable: string;
         };
+        PartnerReconciliationDto: {
+            /** Format: uuid */
+            partnerId: string;
+            partnerTitle: string;
+            /** Format: date */
+            from: null | string;
+            /** Format: date */
+            to: null | string;
+            sections: components["schemas"]["PartnerReconciliationSection"][];
+        };
+        PartnerReconciliationRow: {
+            /** Format: date */
+            day: string;
+            title: string;
+            debit: string;
+            credit: string;
+        };
+        PartnerReconciliationSection: {
+            /** Format: uuid */
+            orgId: null | string;
+            organization: string;
+            currency: string;
+            openingBalance: string;
+            totalDebit: string;
+            totalCredit: string;
+            closingBalance: string;
+            rows: components["schemas"]["PartnerReconciliationRow"][];
+        };
         PartnerRow: {
             /** Format: uuid */
             id: string;
@@ -11457,6 +11501,8 @@ export interface components {
             accountId: null | string;
             reference: null | string;
             note: null | string;
+            /** Format: uuid */
+            orgId?: null | string;
         };
         UpdateMoneyAccountRequest: {
             title: string;
@@ -14360,6 +14406,49 @@ export interface operations {
             };
         };
     };
+    ConsoleAccountingPartnerReconciliation: {
+        parameters: {
+            query?: {
+                from?: string;
+                to?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerReconciliationDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     ConsoleAccountingReferences: {
         parameters: {
             query?: never;
@@ -14718,6 +14807,11 @@ export interface operations {
             query?: {
                 account?: string;
                 productRef?: string;
+                q?: string;
+                from?: string;
+                to?: string;
+                status?: string;
+                sort?: string;
                 page?: number;
                 pageSize?: number;
             };
