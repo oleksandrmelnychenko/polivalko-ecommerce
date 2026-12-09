@@ -46,7 +46,9 @@ internal static class ConsoleProductQueries
                 p.Images.OrderBy(i => i.SortOrder).Select(i => i.Url).FirstOrDefault(),
                 p.DescriptionHtml,
                 p.UpdatedAt,
-                p.CreatedAt))
+                p.CreatedAt,
+                p.EditedAt,
+                p.EditedBy))
             .ToListAsync(ct);
         var productIds = rows.Select(r => r.Id).ToList();
         var labels = await ProductLabelSet.LoadAsync(db, productIds, now, ct);
@@ -142,7 +144,9 @@ internal static class ConsoleProductQueries
         p.Stock.WarehouseOrgId,
         p.Stock.WarehouseStoreId,
         warehouseStoreTitle,
-        p.Stock.AvailabilityMode);
+        p.Stock.AvailabilityMode,
+        p.EditedAt,
+        p.EditedBy);
 
     private static async Task<Dictionary<Guid, LastCostRow>> LoadLastCostsAsync(PoliValkoDbContext db, IReadOnlyList<Guid> productIds, CancellationToken ct)
     {
@@ -183,7 +187,9 @@ internal static class ConsoleProductQueries
         string? ImageUrl,
         string? DescriptionHtml,
         DateTimeOffset UpdatedAt,
-        DateTimeOffset CreatedAt)
+        DateTimeOffset CreatedAt,
+        DateTimeOffset? EditedAt,
+        string? EditedBy)
     {
         public ConsoleProductListItemDto ToDto(
             IReadOnlyList<ConsoleProductLabelDto> labels,
@@ -193,6 +199,7 @@ internal static class ConsoleProductQueries
                 SearchTextNormalizer.StripHtml(DescriptionHtml).Length > 0, UpdatedAt, labels,
                 ReservedQuantity, Math.Max(0m, Stock - ReservedQuantity), WarehouseOrgId, WarehouseStoreId, warehouseStoreTitle,
                 OldPrice is { } old ? MoneyDto.Hryvnia(old) : null, PriceUpdatedAt, AvailabilityMode,
-                lastCost is { } cost ? MoneyDto.Hryvnia(cost.Price) : null, lastCost?.Day);
+                lastCost is { } cost ? MoneyDto.Hryvnia(cost.Price) : null, lastCost?.Day,
+                EditedAt, EditedBy);
     }
 }

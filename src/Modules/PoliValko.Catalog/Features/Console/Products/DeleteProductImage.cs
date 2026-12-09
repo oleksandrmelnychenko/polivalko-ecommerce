@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
@@ -14,6 +15,7 @@ internal static class DeleteProductImage
     public static async Task<Results<Ok<ConsoleProductDto>, ProblemHttpResult>> HandleAsync(
         Guid id,
         Guid imageId,
+        ClaimsPrincipal user,
         PoliValkoDbContext db,
         ProductPhotoStorage media,
         IAuditLog audit,
@@ -37,7 +39,9 @@ internal static class DeleteProductImage
 
         product.Images.Remove(image);
         db.Remove(image);
-        product.UpdatedAt = time.GetUtcNow();
+        var now = time.GetUtcNow();
+        product.UpdatedAt = now;
+        SetProductEdited.MarkEdited(product, user, now);
         audit.Record("catalog.product_image_deleted", "Product", product.Sku, new { image.Url });
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);

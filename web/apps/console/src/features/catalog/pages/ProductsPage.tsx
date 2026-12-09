@@ -15,10 +15,10 @@ import { LabelPrintModal, type LabelPrintItem } from '@/shared/ui/LabelPrintModa
 import { notifyError, notifyInfo, notifySuccess } from '@/shared/ui/notify'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
-import { bulkUpdateProducts, getCategories, getProductCounts, getProducts, setProductsAvailabilityMode, setProductsVisibility, type BulkProductsRequest, type ProductAvailabilityMode, type ProductRow } from '../api/catalogApi'
+import { bulkUpdateProducts, getCategories, getProductCounts, getProducts, setProductsAvailabilityMode, setProductsEdited, setProductsVisibility, type BulkProductsRequest, type ProductAvailabilityMode, type ProductRow } from '../api/catalogApi'
 import { getBrands, getLabels } from '../api/dictionariesApi'
 import { listEmptyText } from '../components/ListEmpty'
-import { ProductsBulkBar } from '../components/ProductsBulkBar'
+import { ProductsBulkBar, type BulkQuickAction } from '../components/ProductsBulkBar'
 import { NO_BRAND, ProductsBulkDialog, type BulkAction } from '../components/ProductsBulkDialog'
 import { mobileProductsColumns, productsColumns } from '../components/productsColumns'
 import { ProductsFilters } from '../components/ProductsFilters'
@@ -95,7 +95,7 @@ export function ProductsPage() {
   const rows = useMemo(() => (failed ? [] : (page?.items ?? [])), [failed, page])
   const rowIds = useMemo(() => rows.map(getRowId), [rows])
   const { selected, select, clear: clearSelection } = usePageSelection(params.toString(), rowIds)
-  const [pending, setPending] = useState<boolean | null>(null)
+  const [pending, setPending] = useState<BulkQuickAction | null>(null)
   const [bulkAction, setBulkAction] = useState<BulkAction | null>(null)
   const [bulkBusy, setBulkBusy] = useState(false)
   const [bulkError, setBulkError] = useState<string | null>(null)
@@ -146,7 +146,7 @@ export function ProductsPage() {
 
   async function setVisible(visible: boolean) {
     const productIds = [...selected]
-    setPending(visible)
+    setPending(visible ? 'show' : 'hide')
     try {
       const result = await withCsrf((headers) => setProductsVisibility(headers, { productIds, visible }))
       if (result.data) {
@@ -156,6 +156,28 @@ export function ProductsPage() {
         reloadAll()
       } else {
         notifyError(problemMessage(result.error, 'Не вдалося змінити видимість.'))
+      }
+    } catch {
+      notifyError(NETWORK_ERROR)
+    }
+    setPending(null)
+  }
+
+  async function setEditedBulk(edited: boolean) {
+    const productIds = [...selected]
+    setPending(edited ? 'markEdited' : 'clearEdited')
+    try {
+      const result = await withCsrf((headers) => setProductsEdited(headers, productIds, edited))
+      if (result.data) {
+        clearSelection()
+        if (result.data.updated === 0) {
+          notifyInfo(`Нічого не змінилося: вибрані товари вже ${edited ? 'позначені як відредаговані' : 'без позначки редагування'}.`)
+        } else {
+          notifySuccess(`${edited ? 'Позначено як відредаговані' : 'Знято позначку редагування'}: ${result.data.updated}.`)
+        }
+        reloadAll()
+      } else {
+        notifyError(problemMessage(result.error, 'Не вдалося оновити статус редагування.'))
       }
     } catch {
       notifyError(NETWORK_ERROR)
@@ -211,6 +233,7 @@ export function ProductsPage() {
                   : {
                       archived: 'true',
                       fill: null,
+                      edited: null,
                       newDays: null,
                       hiddenWithStock: null,
                       ...(state.stock === 'out' ? { stock: null } : {}),
@@ -311,6 +334,7 @@ export function ProductsPage() {
           canLabels={manualLabels !== null}
           onPrintLabels={() => setLabelsOpen(true)}
           onVisible={(visible) => void setVisible(visible)}
+          onEdited={(edited) => void setEditedBulk(edited)}
           onAction={openBulk}
           onClear={clearSelection}
         />

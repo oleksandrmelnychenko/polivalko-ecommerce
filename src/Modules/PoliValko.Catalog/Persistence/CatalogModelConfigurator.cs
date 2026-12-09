@@ -167,6 +167,8 @@ internal sealed class CatalogModelConfigurator : IModelConfigurator
         builder.Property(p => p.VariantLabel).HasMaxLength(100);
         builder.Property(p => p.SeoTitle).HasMaxLength(200);
         builder.Property(p => p.SeoDescription).HasMaxLength(500);
+        builder.Property(p => p.EditedBy).HasMaxLength(200);
+        builder.HasIndex(p => p.EditedAt);
         builder.HasIndex(p => p.VariantGroup);
         builder.HasIndex(p => p.NavkoloId).IsUnique();
         builder.HasIndex(p => p.Slug).IsUnique();

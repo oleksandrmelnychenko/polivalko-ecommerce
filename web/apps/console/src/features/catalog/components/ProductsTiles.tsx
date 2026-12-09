@@ -2,6 +2,7 @@ import { ActionIcon, Checkbox, Skeleton, Tooltip } from '@mantine/core'
 import { IconExternalLink, IconPhoto } from '@tabler/icons-react'
 import type { ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
+import { formatDateTime } from '@polivalko/shared/lib/format'
 import { sized } from '@polivalko/shared/lib/images'
 import { siteUrl } from '@/shared/lib/siteUrl'
 import { Money, NumberValue } from '@/shared/ui/Money'
@@ -160,6 +161,20 @@ function ProductTile({ row, selected, onToggle }: ProductTileProps) {
         </div>
         <div className="catalog-tile-foot">
           {row.isVisible ? <TableChip tone="success" dot value="Показується" /> : <TableChip value="Прихований" />}
+          {row.editedAt ? (
+            <Tooltip
+              label={
+                row.editedBy
+                  ? `Відредагував(ла): ${row.editedBy} · ${formatDateTime(row.editedAt)}`
+                  : `Відредаговано ${formatDateTime(row.editedAt)}`
+              }
+              openDelay={200}
+            >
+              <span><TableChip tone="success" dot value="Відредаговано" /></span>
+            </Tooltip>
+          ) : (
+            <TableChip tone="neutral" value="Не редагувався" />
+          )}
           {row.hasDescription ? null : <TableChip tone="warning" value="Без опису" />}
         </div>
       </div>

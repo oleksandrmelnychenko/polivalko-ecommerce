@@ -16588,7 +16588,7 @@
           {
             "name": "sort",
             "in": "query",
-            "description": "relevance | name_asc | name_desc | sku_asc | sku_desc | price_asc | price_desc | stock_asc | stock_desc | total_stock_asc | total_stock_desc | updated_desc | updated_asc | created_desc | created_asc | category_asc | category_desc | visible_asc | visible_desc (або базова колонка + sortDir)",
+            "description": "relevance | name_asc | name_desc | sku_asc | sku_desc | price_asc | price_desc | stock_asc | stock_desc | total_stock_asc | total_stock_desc | updated_desc | updated_asc | edited_desc | edited_asc | created_desc | created_asc | category_asc | category_desc | visible_asc | visible_desc (або базова колонка + sortDir)",
             "schema": {
               "type": "string"
             }
@@ -16623,6 +16623,14 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "edited",
+            "in": "query",
+            "description": "true = відредаговані вручну, false = ще не редагувались",
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -16891,6 +16899,149 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SetProductsAvailabilityModeResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/console/catalog/products/{id}/edited": {
+      "put": {
+        "tags": [
+          "Console"
+        ],
+        "summary": "Позначити товар як відредагований або зняти позначку",
+        "operationId": "ConsoleSetProductEdited",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetProductEditedRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleProductDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/console/catalog/products/edited": {
+      "post": {
+        "tags": [
+          "Console"
+        ],
+        "summary": "Масово позначити або зняти позначку редагування до 200 товарів",
+        "operationId": "ConsoleSetProductsEdited",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetProductsEditedRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetProductsEditedResult"
                 }
               }
             }
@@ -28068,6 +28219,16 @@
           "outOfStock": {
             "type": "integer",
             "format": "int32"
+          },
+          "notEdited": {
+            "type": "integer",
+            "format": "int32",
+            "default": 0
+          },
+          "edited": {
+            "type": "integer",
+            "format": "int32",
+            "default": 0
           }
         }
       },
@@ -28209,6 +28370,19 @@
           "availabilityMode": {
             "type": "string",
             "default": "auto"
+          },
+          "editedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "editedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -28404,6 +28578,19 @@
               "string"
             ],
             "format": "date"
+          },
+          "editedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "editedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -43405,6 +43592,17 @@
           }
         }
       },
+      "SetProductEditedRequest": {
+        "required": [
+          "edited"
+        ],
+        "type": "object",
+        "properties": {
+          "edited": {
+            "type": "boolean"
+          }
+        }
+      },
       "SetProductsAvailabilityModeRequest": {
         "required": [
           "productIds",
@@ -43431,6 +43629,43 @@
         }
       },
       "SetProductsAvailabilityModeResult": {
+        "required": [
+          "updated"
+        ],
+        "type": "object",
+        "properties": {
+          "updated": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "SetProductsEditedRequest": {
+        "required": [
+          "productIds",
+          "edited"
+        ],
+        "type": "object",
+        "properties": {
+          "productIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "edited": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        }
+      },
+      "SetProductsEditedResult": {
         "required": [
           "updated"
         ],

@@ -1,17 +1,20 @@
 import { Button } from '@mantine/core'
-import { IconCategory, IconEye, IconEyeOff, IconPrinter, IconTag, IconTagOff, IconTrademark, IconTruckDelivery, IconX } from '@tabler/icons-react'
+import { IconCategory, IconCheck, IconEditOff, IconEye, IconEyeOff, IconPrinter, IconTag, IconTagOff, IconTrademark, IconTruckDelivery, IconX } from '@tabler/icons-react'
 import { ListPageFooter } from '@/shared/ui/ListPage'
 import type { BulkAction } from './ProductsBulkDialog'
 import './catalog.css'
 
+export type BulkQuickAction = 'show' | 'hide' | 'markEdited' | 'clearEdited'
+
 type ProductsBulkBarProps = {
   count: number
-  pending: boolean | null
+  pending: BulkQuickAction | null
   canEdit: boolean
   canBrand: boolean
   canLabels: boolean
   onPrintLabels: () => void
   onVisible: (visible: boolean) => void
+  onEdited: (edited: boolean) => void
   onAction: (action: BulkAction) => void
   onClear: () => void
 }
@@ -24,6 +27,7 @@ export function ProductsBulkBar({
   canLabels,
   onPrintLabels,
   onVisible,
+  onEdited,
   onAction,
   onClear,
 }: ProductsBulkBarProps) {
@@ -39,18 +43,38 @@ export function ProductsBulkBar({
         </Button>
         {canEdit ? (
           <>
-            <Button size="sm" leftSection={<IconEye size={16} stroke={1.8} />} disabled={busy && pending !== true} loading={pending === true} onClick={() => onVisible(true)}>
+            <Button size="sm" leftSection={<IconEye size={16} stroke={1.8} />} disabled={busy && pending !== 'show'} loading={pending === 'show'} onClick={() => onVisible(true)}>
               Показати на сайті
             </Button>
             <Button
               size="sm"
               variant="default"
               leftSection={<IconEyeOff size={16} stroke={1.8} />}
-              disabled={busy && pending !== false}
-              loading={pending === false}
+              disabled={busy && pending !== 'hide'}
+              loading={pending === 'hide'}
               onClick={() => onVisible(false)}
             >
               Приховати
+            </Button>
+            <Button
+              size="sm"
+              variant="default"
+              leftSection={<IconCheck size={16} stroke={1.8} />}
+              disabled={busy && pending !== 'markEdited'}
+              loading={pending === 'markEdited'}
+              onClick={() => onEdited(true)}
+            >
+              Позначити відредагованими
+            </Button>
+            <Button
+              size="sm"
+              variant="default"
+              leftSection={<IconEditOff size={16} stroke={1.8} />}
+              disabled={busy && pending !== 'clearEdited'}
+              loading={pending === 'clearEdited'}
+              onClick={() => onEdited(false)}
+            >
+              Зняти позначку
             </Button>
             <Button size="sm" variant="default" leftSection={<IconTruckDelivery size={16} stroke={1.8} />} disabled={busy} onClick={() => onAction('availabilityMode')}>
               Режим наявності

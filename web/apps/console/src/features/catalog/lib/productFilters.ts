@@ -19,6 +19,7 @@ export const FILTER_KEYS = [
   'brand',
   'labelId',
   'fill',
+  'edited',
   'newDays',
   'hiddenWithStock',
   'archived',
@@ -33,7 +34,7 @@ export type ProductsState = Record<FilterKey, string> & {
   pageSize: number
 }
 
-export type ProductsTab = 'all' | 'fill' | 'new' | 'hidden' | 'out'
+export type ProductsTab = 'all' | 'not_edited' | 'fill' | 'new' | 'hidden' | 'out'
 
 export const NEW_PRODUCT_DAYS = 30
 
@@ -46,6 +47,11 @@ export const STOCK_OPTIONS = [
 export const VISIBLE_OPTIONS = [
   { value: 'true', label: 'Показуються' },
   { value: 'false', label: 'Приховані' },
+]
+
+export const EDITED_OPTIONS = [
+  { value: 'false', label: 'Не редагувались' },
+  { value: 'true', label: 'Відредаговані' },
 ]
 
 export const PRICE_OPTIONS = [
@@ -77,6 +83,8 @@ export const PRODUCT_SORT_VALUES: readonly ProductSort[] = [
   'total_stock_desc',
   'updated_desc',
   'updated_asc',
+  'edited_desc',
+  'edited_asc',
   'created_desc',
   'created_asc',
   'category_asc',
@@ -96,11 +104,14 @@ export const PRODUCT_SORT_OPTIONS: { value: ProductSort; label: string }[] = [
   { value: 'stock_asc', label: 'Менший залишок' },
   { value: 'updated_desc', label: 'Нещодавно змінені' },
   { value: 'updated_asc', label: 'Давно змінені' },
+  { value: 'edited_desc', label: 'Останні відредаговані' },
+  { value: 'edited_asc', label: 'Спочатку невідредаговані' },
   { value: 'category_asc', label: 'Категорія (А → Я)' },
 ]
 
 const STOCKS = STOCK_OPTIONS.map((option) => option.value)
 const VISIBLE = VISIBLE_OPTIONS.map((option) => option.value)
+const EDITED = EDITED_OPTIONS.map((option) => option.value)
 const PRICES = PRICE_OPTIONS.map((option) => option.value)
 const AVAILABILITY_MODES: string[] = PRODUCT_AVAILABILITY_MODE_OPTIONS.map((option) => option.value)
 const FILLS: string[] = FILL_OPTIONS.map((option) => option.value)
@@ -126,6 +137,7 @@ export function readProductsState(params: URLSearchParams): ProductsState {
     brand: value('brand').slice(0, 200),
     labelId: GUID.test(value('labelId')) ? value('labelId') : '',
     fill: FILLS.includes(value('fill')) ? value('fill') : '',
+    edited: EDITED.includes(value('edited')) ? value('edited') : '',
     newDays: readDays(value('newDays')),
     hiddenWithStock: value('hiddenWithStock') === 'true' ? 'true' : '',
     archived: value('archived') === 'true' ? 'true' : '',
@@ -140,12 +152,13 @@ export function hasActiveFilters(state: ProductsState): boolean {
 }
 
 export function activeFilterCount(state: ProductsState): number {
-  return [state.categoryId, state.brand, state.labelId, state.fill, state.stock, state.visible, state.availabilityMode, state.price].filter(Boolean).length
+  return [state.categoryId, state.brand, state.labelId, state.fill, state.edited, state.stock, state.visible, state.availabilityMode, state.price].filter(Boolean).length
 }
 
 export function activeTab(state: ProductsState): ProductsTab {
   if (state.hiddenWithStock) return 'hidden'
   if (state.newDays) return 'new'
+  if (state.edited === 'false') return 'not_edited'
   if (state.fill) return 'fill'
   if (state.stock === 'out') return 'out'
   return 'all'
@@ -153,6 +166,7 @@ export function activeTab(state: ProductsState): ProductsTab {
 
 export function tabPatch(state: ProductsState, tab: ProductsTab): Partial<Record<FilterKey, string | null>> {
   return {
+    edited: tab === 'not_edited' ? 'false' : state.edited === 'false' ? null : state.edited,
     fill: tab === 'fill' ? 'any-missing' : null,
     newDays: tab === 'new' ? String(NEW_PRODUCT_DAYS) : null,
     hiddenWithStock: tab === 'hidden' ? 'true' : null,
@@ -190,6 +204,10 @@ export function productSortToSorting(sort: ProductSort | ''): DataTableSortingSt
       return [{ id: 'updated', desc: false }]
     case 'updated_desc':
       return [{ id: 'updated', desc: true }]
+    case 'edited_asc':
+      return [{ id: 'edited', desc: false }]
+    case 'edited_desc':
+      return [{ id: 'edited', desc: true }]
     default:
       return []
   }
@@ -213,6 +231,8 @@ export function sortingToProductSort(sorting: DataTableSortingState): ProductSor
       return first.desc ? 'visible_desc' : 'visible_asc'
     case 'updated':
       return first.desc ? 'updated_desc' : 'updated_asc'
+    case 'edited':
+      return first.desc ? 'edited_desc' : 'edited_asc'
     default:
       return null
   }
@@ -229,6 +249,7 @@ export function toProductsQuery(state: ProductsState): ProductsQuery {
     brand: state.brand || undefined,
     labelId: state.labelId || undefined,
     fill: (state.fill || undefined) as ProductFill | undefined,
+    edited: state.edited === '' ? undefined : state.edited === 'true',
     newDays: state.newDays ? Number(state.newDays) : undefined,
     hiddenWithStock: state.hiddenWithStock ? true : undefined,
     archived: state.archived ? true : undefined,

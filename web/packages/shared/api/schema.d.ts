@@ -4093,6 +4093,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/console/catalog/products/{id}/edited": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Позначити товар як відредагований або зняти позначку */
+        put: operations["ConsoleSetProductEdited"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/catalog/products/edited": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Масово позначити або зняти позначку редагування до 200 товарів */
+        post: operations["ConsoleSetProductsEdited"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/console/catalog/products/{id}": {
         parameters: {
             query?: never;
@@ -6581,6 +6615,16 @@ export interface components {
             hiddenWithStock: number;
             /** Format: int32 */
             outOfStock: number;
+            /**
+             * Format: int32
+             * @default 0
+             */
+            notEdited: number;
+            /**
+             * Format: int32
+             * @default 0
+             */
+            edited: number;
         };
         ConsoleProductDto: {
             /** Format: uuid */
@@ -6622,6 +6666,9 @@ export interface components {
             warehouseStoreTitle?: null | string;
             /** @default auto */
             availabilityMode: string;
+            /** Format: date-time */
+            editedAt?: null | string;
+            editedBy?: null | string;
         };
         ConsoleProductImageDto: {
             /** Format: uuid */
@@ -6679,6 +6726,9 @@ export interface components {
             lastPurchasePrice?: null | components["schemas"]["MoneyDto"];
             /** Format: date */
             lastPurchaseDay?: null | string;
+            /** Format: date-time */
+            editedAt?: null | string;
+            editedBy?: null | string;
         };
         ConsoleRedirectDto: {
             /** Format: uuid */
@@ -10572,11 +10622,22 @@ export interface components {
         SetProductAvailabilityModeRequest: {
             availabilityMode: null | string;
         };
+        SetProductEditedRequest: {
+            edited: boolean;
+        };
         SetProductsAvailabilityModeRequest: {
             productIds: null | string[];
             availabilityMode: null | string;
         };
         SetProductsAvailabilityModeResult: {
+            /** Format: int32 */
+            updated: number;
+        };
+        SetProductsEditedRequest: {
+            productIds: null | string[];
+            edited: null | boolean;
+        };
+        SetProductsEditedResult: {
             /** Format: int32 */
             updated: number;
         };
@@ -23385,13 +23446,15 @@ export interface operations {
                 price?: string;
                 /** @description auto | warehouse_only | force_in_stock | force_out_of_stock */
                 availabilityMode?: string;
-                /** @description relevance | name_asc | name_desc | sku_asc | sku_desc | price_asc | price_desc | stock_asc | stock_desc | total_stock_asc | total_stock_desc | updated_desc | updated_asc | created_desc | created_asc | category_asc | category_desc | visible_asc | visible_desc (або базова колонка + sortDir) */
+                /** @description relevance | name_asc | name_desc | sku_asc | sku_desc | price_asc | price_desc | stock_asc | stock_desc | total_stock_asc | total_stock_desc | updated_desc | updated_asc | edited_desc | edited_asc | created_desc | created_asc | category_asc | category_desc | visible_asc | visible_desc (або базова колонка + sortDir) */
                 sort?: string;
                 /** @description asc | desc */
                 sortDir?: string;
                 priceMin?: number;
                 priceMax?: number;
                 warehouseStoreId?: string;
+                /** @description true = відредаговані вручну, false = ще не редагувались */
+                edited?: boolean;
             };
             header?: never;
             path?: never;
@@ -23663,6 +23726,119 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SetProductsAvailabilityModeResult"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleSetProductEdited: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetProductEditedRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsoleProductDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleSetProductsEdited: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetProductsEditedRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetProductsEditedResult"];
                 };
             };
             /** @description Bad Request */

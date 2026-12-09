@@ -1,3 +1,4 @@
+import { Tooltip } from '@mantine/core'
 import { IconArrowUpRight } from '@tabler/icons-react'
 import { Link, useLocation } from 'react-router-dom'
 import { formatDateTime } from '@polivalko/shared/lib/format'
@@ -45,8 +46,27 @@ function SiteLink({ row }: { row: ProductRow }) {
   )
 }
 
-function UpdatedAt({ row }: { row: ProductRow }) {
-  return <time className="catalog-row-date" dateTime={row.updatedAt}>{formatDateTime(row.updatedAt)}</time>
+function EditedStatus({ row }: { row: ProductRow }) {
+  if (row.editedAt) {
+    const label = row.editedBy
+      ? `Відредагував(ла): ${row.editedBy} · ${formatDateTime(row.editedAt)}`
+      : `Відредаговано ${formatDateTime(row.editedAt)}`
+    return (
+      <Tooltip label={label} openDelay={200}>
+        <div className="catalog-row-edited">
+          <TableChip tone="success" dot value="Відредаговано" />
+          <time className="catalog-row-date" dateTime={row.editedAt}>{formatDateTime(row.editedAt)}</time>
+        </div>
+      </Tooltip>
+    )
+  }
+  return (
+    <Tooltip label={`Ще не редагувався вручну · оновлено системою ${formatDateTime(row.updatedAt)}`} openDelay={200}>
+      <div className="catalog-row-edited">
+        <TableChip tone="neutral" value="Не редагувався" />
+      </div>
+    </Tooltip>
+  )
 }
 
 const skuColumn: DataTableColumn<ProductRow> = {
@@ -83,7 +103,7 @@ export const productsColumns: DataTableColumn<ProductRow>[] = [
   },
   { id: 'category', header: 'Категорія та мітки', width: 174, enableSorting: true, cell: (row) => <CategoryAndLabels row={row} /> },
   { id: 'visible', header: 'На сайті', width: 140, enableSorting: true, sortDescFirst: true, cell: (row) => <SiteLink row={row} /> },
-  { id: 'updated', header: 'Змінено', width: 142, enableSorting: true, sortDescFirst: true, cell: (row) => <UpdatedAt row={row} /> },
+  { id: 'edited', header: 'Редагування', width: 156, enableSorting: true, sortDescFirst: true, cell: (row) => <EditedStatus row={row} /> },
 ]
 
 export const mobileProductsColumns: DataTableColumn<ProductRow>[] = [
@@ -97,7 +117,7 @@ export const mobileProductsColumns: DataTableColumn<ProductRow>[] = [
           <div><dt>Ціна</dt><dd><Money value={row.price} /></dd></div>
           <div><dt>Залишок</dt><dd><StockText stock={row.stock} reserved={row.reservedQuantity} available={row.availableQuantity} warehouseStoreTitle={row.warehouseStoreTitle} warehouseLinked={row.warehouseStoreId != null} /></dd></div>
         </dl>
-        <div className="catalog-row-foot"><SiteLink row={row} /><UpdatedAt row={row} /></div>
+        <div className="catalog-row-foot"><SiteLink row={row} /><EditedStatus row={row} /></div>
       </div>
     ),
   },

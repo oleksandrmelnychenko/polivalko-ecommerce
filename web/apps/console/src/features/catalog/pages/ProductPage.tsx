@@ -1,5 +1,6 @@
 import { Alert, Button, Group } from '@mantine/core'
-import { IconArchive, IconPackage, IconDeviceFloppy, IconLock } from '@tabler/icons-react'
+import { IconArchive, IconCheck, IconCircleCheck, IconDeviceFloppy, IconEditOff, IconLock, IconPackage } from '@tabler/icons-react'
+import { formatDateTime } from '@polivalko/shared/lib/format'
 import { useCallback, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Can, usePermissions } from '@/features/auth'
@@ -14,7 +15,7 @@ import { withCsrf } from '@/shared/api/csrf'
 import { notifyError, notifySuccess } from '@/shared/ui/notify'
 import { ProductsPage } from './ProductsPage'
 import { PageState } from '@/shared/ui/PageState'
-import { getCategories, getProduct, setProductArchive, type Product } from '../api/catalogApi'
+import { getCategories, getProduct, setProductArchive, setProductEdited, type Product } from '../api/catalogApi'
 import { getBrands, getLabels } from '../api/dictionariesApi'
 import { ProductEditorForm } from '../components/ProductEditorForm'
 import { ProductEditorImages } from '../components/ProductEditorImages'
@@ -45,7 +46,8 @@ export function ProductPage() {
   const [confirmArchive, setConfirmArchive] = useState(false)
   const [dirty, setDirty] = useState(false)
   const [moving, setMoving] = useState(false)
-  const busy = saving || photosBusy || moving
+  const [togglingEdited, setTogglingEdited] = useState(false)
+  const busy = saving || photosBusy || moving || togglingEdited
   const navigate = useNavigate()
   const location = useLocation()
   const leaveProduct = useCallback(() => {
@@ -67,6 +69,24 @@ export function ProductPage() {
   function saved(next: Product) {
     product.setData(next)
     setFormKey(next.updatedAt)
+  }
+
+  async function toggleEdited(edited: boolean) {
+    if (!data || togglingEdited || readOnly) return
+    setTogglingEdited(true)
+    try {
+      const result = await withCsrf((headers) => setProductEdited(headers, data.id, edited))
+      if (result.data) {
+        product.setData(result.data)
+        notifySuccess(edited ? 'Товар позначено як відредагований.' : 'Позначку редагування знято — товар повернуто в чергу.')
+      } else {
+        notifyError(problemMessage(result.error, 'Не вдалося оновити статус редагування.'))
+      }
+    } catch {
+      notifyError('Не вдалося зв’язатися з сервером.')
+    } finally {
+      setTogglingEdited(false)
+    }
   }
 
   async function changeArchive() {
@@ -131,6 +151,55 @@ export function ProductPage() {
             <Alert className="catalog-editor-notice" color="gray" variant="light" icon={<IconLock size={18} />}>
               Лише перегляд: недостатньо прав для редагування товару.
             </Alert>
+          ) : null}
+          {!data.isArchived ? (
+            <div className={`catalog-edit-status-bar${data.editedAt ? ' is-edited' : ''}`}>
+              <div className="catalog-edit-status-info">
+                {data.editedAt ? (
+                  <>
+                    <IconCircleCheck size={16} stroke={1.9} aria-hidden="true" />
+                    <span>
+                      <b>Відредаговано</b> · {formatDateTime(data.editedAt)}
+                      {data.editedBy ? ` · ${data.editedBy}` : ''}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <IconEditOff size={16} stroke={1.8} aria-hidden="true" />
+                    <span>
+                      <b>Не редагувався вручну</b> · позначиться автоматично після збереження
+                    </span>
+                  </>
+                )}
+              </div>
+              {!readOnly ? (
+                data.editedAt ? (
+                  <Button
+                    size="compact-xs"
+                    variant="subtle"
+                    color="gray"
+                    leftSection={<IconEditOff size={14} />}
+                    loading={togglingEdited}
+                    disabled={saving || photosBusy || moving}
+                    onClick={() => void toggleEdited(false)}
+                  >
+                    Зняти позначку
+                  </Button>
+                ) : (
+                  <Button
+                    size="compact-xs"
+                    variant="light"
+                    color="teal"
+                    leftSection={<IconCheck size={14} />}
+                    loading={togglingEdited}
+                    disabled={saving || photosBusy || moving}
+                    onClick={() => void toggleEdited(true)}
+                  >
+                    Позначити відредагованим
+                  </Button>
+                )
+              ) : null}
+            </div>
           ) : null}
           <ProductEditorNavkolo
             key={data.id}

@@ -84,6 +84,9 @@ export const actionLabel: Record<string, string> = {
   // Каталог
   'catalog.product_created': 'Створено товар',
   'catalog.product_updated': 'Змінено товар',
+  'catalog.product_edited_marked': 'Позначено товар як відредагований',
+  'catalog.product_edited_cleared': 'Знято позначку редагування товару',
+  'catalog.products_edited_bulk_changed': 'Масово змінено позначку редагування товарів',
   'catalog.product_archived': 'Архівовано товар',
   'catalog.product_restored': 'Відновлено товар з архіву',
   'catalog.products_bulk_updated': 'Масово змінено товари',

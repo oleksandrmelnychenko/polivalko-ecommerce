@@ -29,7 +29,9 @@ public sealed record ConsoleProductListItemDto(
     DateTimeOffset? PriceUpdatedAt = null,
     string AvailabilityMode = ProductAvailabilityModes.Auto,
     MoneyDto? LastPurchasePrice = null,
-    DateOnly? LastPurchaseDay = null);
+    DateOnly? LastPurchaseDay = null,
+    DateTimeOffset? EditedAt = null,
+    string? EditedBy = null);
 
 public sealed record ConsoleProductLabelDto(Guid Id, string Name, LabelTone Tone, LabelKind Kind);
 
@@ -48,11 +50,12 @@ public sealed record ConsoleProductQuery(
     [FromQuery(Name = "archived")] bool? Archived = null,
     [property: Description("zero | sale | below_cost")] [FromQuery(Name = "price")] string? Price = null,
     [property: Description("auto | warehouse_only | force_in_stock | force_out_of_stock")] [FromQuery(Name = "availabilityMode")] string? AvailabilityMode = null,
-    [property: Description("relevance | name_asc | name_desc | sku_asc | sku_desc | price_asc | price_desc | stock_asc | stock_desc | total_stock_asc | total_stock_desc | updated_desc | updated_asc | created_desc | created_asc | category_asc | category_desc | visible_asc | visible_desc (або базова колонка + sortDir)")] [FromQuery(Name = "sort")] string? Sort = null,
+    [property: Description("relevance | name_asc | name_desc | sku_asc | sku_desc | price_asc | price_desc | stock_asc | stock_desc | total_stock_asc | total_stock_desc | updated_desc | updated_asc | edited_desc | edited_asc | created_desc | created_asc | category_asc | category_desc | visible_asc | visible_desc (або базова колонка + sortDir)")] [FromQuery(Name = "sort")] string? Sort = null,
     [property: Description("asc | desc")] [FromQuery(Name = "sortDir")] string? SortDir = null,
     [FromQuery(Name = "priceMin")] decimal? PriceMin = null,
     [FromQuery(Name = "priceMax")] decimal? PriceMax = null,
-    [FromQuery(Name = "warehouseStoreId")] Guid? WarehouseStoreId = null);
+    [FromQuery(Name = "warehouseStoreId")] Guid? WarehouseStoreId = null,
+    [property: Description("true = відредаговані вручну, false = ще не редагувались")] [FromQuery(Name = "edited")] bool? Edited = null);
 
 public static class ConsoleProductSort
 {
@@ -69,6 +72,8 @@ public static class ConsoleProductSort
     public const string TotalStockDesc = "total_stock_desc";
     public const string UpdatedDesc = "updated_desc";
     public const string UpdatedAsc = "updated_asc";
+    public const string EditedDesc = "edited_desc";
+    public const string EditedAsc = "edited_asc";
     public const string CreatedDesc = "created_desc";
     public const string CreatedAsc = "created_asc";
     public const string CategoryAsc = "category_asc";
@@ -80,7 +85,7 @@ public static class ConsoleProductSort
     [
         Relevance, NameAsc, NameDesc, SkuAsc, SkuDesc, PriceAsc, PriceDesc,
         StockAsc, StockDesc, TotalStockAsc, TotalStockDesc,
-        UpdatedDesc, UpdatedAsc, CreatedDesc, CreatedAsc,
+        UpdatedDesc, UpdatedAsc, EditedDesc, EditedAsc, CreatedDesc, CreatedAsc,
         CategoryAsc, CategoryDesc, VisibleAsc, VisibleDesc,
     ];
 
@@ -108,7 +113,7 @@ public static class ConsoleProductSort
             return true;
         }
 
-        var suffix = dir ?? (key is "updated" or "updated_at" or "created" or "created_at" ? "desc" : "asc");
+        var suffix = dir ?? (key is "updated" or "updated_at" or "edited" or "edited_at" or "created" or "created_at" ? "desc" : "asc");
         var mapped = key switch
         {
             "name" => suffix == "desc" ? NameDesc : NameAsc,
@@ -117,6 +122,7 @@ public static class ConsoleProductSort
             "stock" or "available" => suffix == "desc" ? StockDesc : StockAsc,
             "total_stock" or "totalstock" => suffix == "desc" ? TotalStockDesc : TotalStockAsc,
             "updated" or "updated_at" or "updatedat" => suffix == "asc" ? UpdatedAsc : UpdatedDesc,
+            "edited" or "edited_at" or "editedat" => suffix == "asc" ? EditedAsc : EditedDesc,
             "created" or "created_at" or "createdat" => suffix == "asc" ? CreatedAsc : CreatedDesc,
             "category" or "category_name" => suffix == "desc" ? CategoryDesc : CategoryAsc,
             "visible" or "is_visible" => suffix == "desc" ? VisibleDesc : VisibleAsc,
@@ -145,7 +151,13 @@ public sealed record SetProductsAvailabilityModeRequest(IReadOnlyList<Guid>? Pro
 
 public sealed record SetProductsAvailabilityModeResult(int Updated);
 
-public sealed record ConsoleProductCountsDto(int All, int NeedsFilling, int Recent30, int HiddenWithStock, int OutOfStock);
+public sealed record SetProductEditedRequest(bool Edited);
+
+public sealed record SetProductsEditedRequest(IReadOnlyList<Guid>? ProductIds, bool? Edited);
+
+public sealed record SetProductsEditedResult(int Updated);
+
+public sealed record ConsoleProductCountsDto(int All, int NeedsFilling, int Recent30, int HiddenWithStock, int OutOfStock, int NotEdited = 0, int Edited = 0);
 
 public sealed record BulkUpdateProductsRequest(
     IReadOnlyList<Guid>? ProductIds,
@@ -196,7 +208,9 @@ public sealed record ConsoleProductDto(
     Guid? WarehouseOrgId = null,
     Guid? WarehouseStoreId = null,
     string? WarehouseStoreTitle = null,
-    string AvailabilityMode = ProductAvailabilityModes.Auto);
+    string AvailabilityMode = ProductAvailabilityModes.Auto,
+    DateTimeOffset? EditedAt = null,
+    string? EditedBy = null);
 
 public sealed record UpdateProductRequest(
     string? DisplayName,

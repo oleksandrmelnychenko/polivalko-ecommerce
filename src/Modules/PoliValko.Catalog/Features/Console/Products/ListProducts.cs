@@ -191,6 +191,13 @@ internal static class ListProducts
             products = products.HiddenWithStock();
         }
 
+        if (query.Edited is { } edited)
+        {
+            products = edited
+                ? products.Where(p => p.EditedAt != null)
+                : products.Where(p => p.EditedAt == null);
+        }
+
         var page = PageRequest.From(query.Page, query.PageSize);
         List<Guid>? rankedIds = null;
 
@@ -298,6 +305,8 @@ internal static class ListProducts
             ConsoleProductSort.TotalStockDesc => products.OrderByDescending(p => p.Stock.Quantity).ThenBy(p => p.Id),
             ConsoleProductSort.UpdatedAsc => products.OrderBy(p => p.UpdatedAt).ThenBy(p => p.Id),
             ConsoleProductSort.UpdatedDesc => products.OrderByDescending(p => p.UpdatedAt).ThenBy(p => p.Id),
+            ConsoleProductSort.EditedAsc => products.OrderBy(p => p.EditedAt != null).ThenBy(p => p.EditedAt).ThenBy(p => p.Id),
+            ConsoleProductSort.EditedDesc => products.OrderByDescending(p => p.EditedAt != null).ThenByDescending(p => p.EditedAt).ThenBy(p => p.Id),
             ConsoleProductSort.CreatedAsc => products.OrderBy(p => p.CreatedAt).ThenBy(p => p.Id),
             ConsoleProductSort.CreatedDesc => products.OrderByDescending(p => p.CreatedAt).ThenBy(p => p.Id),
             _ => products.OrderBy(p => p.DisplayName ?? p.Name).ThenBy(p => p.Id),

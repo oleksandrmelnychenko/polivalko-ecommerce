@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
@@ -18,6 +19,7 @@ internal static class UploadProductImage
         Guid id,
         IFormFile file,
         [FromForm] string? alt,
+        ClaimsPrincipal user,
         PoliValkoDbContext db,
         ProductPhotoStorage media,
         ILogger<ProductPhotoStorage> logger,
@@ -76,6 +78,7 @@ internal static class UploadProductImage
             product.Images.Add(image);
         }
         product.UpdatedAt = now;
+        SetProductEdited.MarkEdited(product, user, now);
         audit.Record("catalog.product_image_added", "Product", product.Sku, new { image.Url });
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);

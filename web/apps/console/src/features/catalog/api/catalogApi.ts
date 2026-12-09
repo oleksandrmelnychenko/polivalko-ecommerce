@@ -41,6 +41,8 @@ export type ProductSort =
   | 'total_stock_desc'
   | 'updated_desc'
   | 'updated_asc'
+  | 'edited_desc'
+  | 'edited_asc'
   | 'created_desc'
   | 'created_asc'
   | 'category_asc'
@@ -51,6 +53,7 @@ export type ProductSort =
 export type ProductsQuery = NonNullable<paths['/api/v1/console/catalog/products']['get']['parameters']['query']> & {
   price?: 'zero' | 'sale' | 'below_cost'
   availabilityMode?: ProductAvailabilityMode
+  edited?: boolean
   sort?: ProductSort
 }
 export type ProductRow = S['ConsoleProductListItemDto']
@@ -98,6 +101,36 @@ export function bulkUpdateProducts(headers: CsrfHeaders, body: BulkProductsReque
 
 export function setProductsVisibility(headers: CsrfHeaders, body: S['SetProductsVisibilityRequest']) {
   return api.POST('/api/v1/console/catalog/products/visibility', { headers, body })
+}
+
+export async function setProductEdited(
+  headers: CsrfHeaders,
+  id: string,
+  edited: boolean,
+): Promise<ApiResult<Product>> {
+  const response = await apiFetch(`/api/v1/console/catalog/products/${encodeURIComponent(id)}/edited`, {
+    method: 'PUT',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ edited }),
+  })
+  return response.ok
+    ? { response, data: (await response.json()) as Product }
+    : { response, error: await response.json().catch(() => undefined) }
+}
+
+export async function setProductsEdited(
+  headers: CsrfHeaders,
+  productIds: string[],
+  edited: boolean,
+): Promise<ApiResult<{ updated: number }>> {
+  const response = await apiFetch('/api/v1/console/catalog/products/edited', {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ productIds, edited }),
+  })
+  return response.ok
+    ? { response, data: (await response.json()) as { updated: number } }
+    : { response, error: await response.json().catch(() => undefined) }
 }
 
 export async function setProductAvailabilityMode(

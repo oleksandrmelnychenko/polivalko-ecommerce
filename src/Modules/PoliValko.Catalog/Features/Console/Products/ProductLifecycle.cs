@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
@@ -46,6 +47,7 @@ internal static class ProductLifecycle
 
     public static async Task<Results<Created<Guid>, ValidationProblem>> CreateAsync(
         CreateCatalogProductRequest input,
+        ClaimsPrincipal user,
         PoliValkoDbContext db,
         IRichTextSanitizer sanitizer,
         IAuditLog audit,
@@ -178,6 +180,7 @@ internal static class ProductLifecycle
                 })
                 .ToList(),
         };
+        SetProductEdited.MarkEdited(product, user, now);
         db.Add(product);
         if (attributes.Count > 0)
         {

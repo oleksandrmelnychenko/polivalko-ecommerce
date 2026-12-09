@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
@@ -11,6 +12,7 @@ internal static class UpdateProductImages
     public static async Task<Results<Ok<ConsoleProductDto>, ValidationProblem, ProblemHttpResult>> HandleAsync(
         Guid id,
         UpdateProductImagesRequest request,
+        ClaimsPrincipal user,
         PoliValkoDbContext db,
         IStorefrontCache storefront,
         TimeProvider time,
@@ -47,7 +49,9 @@ internal static class UpdateProductImages
             }
         }
 
-        product.UpdatedAt = time.GetUtcNow();
+        var now = time.GetUtcNow();
+        product.UpdatedAt = now;
+        SetProductEdited.MarkEdited(product, user, now);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         await storefront.InvalidateAsync(ConsoleProductQueries.ProductTags, ct);

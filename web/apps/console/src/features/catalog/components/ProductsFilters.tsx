@@ -5,7 +5,7 @@ import { createSmartOptionsFilter, smartOptionsFilter } from '@/shared/lib/smart
 import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { PRODUCT_AVAILABILITY_MODE_OPTIONS } from '../api/catalogApi'
 import type { CategoryOption } from '../lib/categoryTree'
-import { FILL_OPTIONS, PRICE_OPTIONS, PRODUCT_SORT_OPTIONS, STOCK_OPTIONS, VISIBLE_OPTIONS, type ProductsState } from '../lib/productFilters'
+import { EDITED_OPTIONS, FILL_OPTIONS, PRICE_OPTIONS, PRODUCT_SORT_OPTIONS, STOCK_OPTIONS, VISIBLE_OPTIONS, type ProductsState } from '../lib/productFilters'
 import type { ProductsPatch } from '../lib/useProductsState'
 
 type Option = { value: string; label: string }
@@ -51,10 +51,10 @@ export function ProductsFilters({ state, categories, categoryMeta, brands, label
   }
 
   function resetSecondary() {
-    updateAfterFlush({ brand: null, labelId: null, fill: null, stock: null, visible: null, availabilityMode: null, price: null, sort: null })
+    updateAfterFlush({ brand: null, labelId: null, fill: null, edited: null, stock: null, visible: null, availabilityMode: null, price: null, sort: null })
   }
 
-  const secondaryCount = [state.brand, state.labelId, state.fill, state.stock, state.visible, state.availabilityMode, state.price, state.sort].filter(Boolean).length
+  const secondaryCount = [state.brand, state.labelId, state.fill, state.edited, state.stock, state.visible, state.availabilityMode, state.price, state.sort].filter(Boolean).length
 
   const activeChips = useMemo(() => {
     const chips: { key: string; label: string; clear: () => void }[] = []
@@ -76,6 +76,9 @@ export function ProductsFilters({ state, categories, categoryMeta, brands, label
     }
     if (state.fill) {
       chips.push({ key: 'fill', label: `Наповнення: ${findLabel(FILL_OPTIONS, state.fill, state.fill)}`, clear: () => update({ fill: null }) })
+    }
+    if (state.edited) {
+      chips.push({ key: 'edited', label: `Редагування: ${findLabel(EDITED_OPTIONS, state.edited, state.edited)}`, clear: () => update({ edited: null }) })
     }
     if (state.stock) {
       chips.push({ key: 'stock', label: `Залишок: ${findLabel(STOCK_OPTIONS, state.stock, state.stock)}`, clear: () => update({ stock: null }) })
@@ -111,7 +114,7 @@ export function ProductsFilters({ state, categories, categoryMeta, brands, label
       })
     }
     return chips
-  }, [categories, labels, state.archived, state.availabilityMode, state.brand, state.categoryId, state.fill, state.hiddenWithStock, state.labelId, state.newDays, state.price, state.sort, state.stock, state.visible, update])
+  }, [categories, labels, state.archived, state.availabilityMode, state.brand, state.categoryId, state.edited, state.fill, state.hiddenWithStock, state.labelId, state.newDays, state.price, state.sort, state.stock, state.visible, update])
 
   return (
     <div className="products-toolbar" role="search" aria-label="Пошук і фільтри товарів">
@@ -213,6 +216,15 @@ export function ProductsFilters({ state, categories, categoryMeta, brands, label
                   clearable
                   comboboxProps={{ withinPortal: false }}
                   onChange={(value) => updateAfterFlush({ fill: value })}
+                />
+                <Select
+                  label="Редагування"
+                  placeholder="Усі"
+                  data={EDITED_OPTIONS}
+                  value={state.edited || null}
+                  clearable
+                  comboboxProps={{ withinPortal: false }}
+                  onChange={(value) => updateAfterFlush({ edited: value })}
                 />
                 <Select
                   label="Залишок"

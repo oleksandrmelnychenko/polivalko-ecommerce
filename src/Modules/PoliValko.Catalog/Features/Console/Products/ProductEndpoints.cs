@@ -33,6 +33,15 @@ internal static class ProductEndpoints
             .RequirePermission(PermissionKeys.ProductsEdit)
             .WithName("ConsoleSetProductsAvailabilityMode")
             .WithSummary("Масово змінити режим вітринної наявності до 200 товарів");
+        products.MapPut("/{id:guid}/edited", SetProductEdited.SetSingleAsync)
+            .RequirePermission(PermissionKeys.ProductsEdit)
+            .WithName("ConsoleSetProductEdited")
+            .WithSummary("Позначити товар як відредагований або зняти позначку")
+            .ProducesProblem(StatusCodes.Status404NotFound);
+        products.MapPost("/edited", SetProductEdited.SetBulkAsync)
+            .RequirePermission(PermissionKeys.ProductsEdit)
+            .WithName("ConsoleSetProductsEdited")
+            .WithSummary("Масово позначити або зняти позначку редагування до 200 товарів");
         products.MapGet("/{id:guid}", GetConsoleProduct.HandleAsync)
             .WithName("ConsoleGetProduct")
             .WithSummary("Товар: поля Navkolo (лише читання) і поля сайту")

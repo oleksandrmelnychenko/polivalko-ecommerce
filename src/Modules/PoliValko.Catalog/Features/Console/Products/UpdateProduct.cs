@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
@@ -18,6 +19,7 @@ internal static class UpdateProduct
     public static async Task<Results<Ok<ConsoleProductDto>, ValidationProblem, ProblemHttpResult>> HandleAsync(
         Guid id,
         UpdateProductRequest request,
+        ClaimsPrincipal user,
         PoliValkoDbContext db,
         ICatalogReservations reservations,
         IOutbox outbox,
@@ -145,6 +147,7 @@ internal static class UpdateProduct
         product.SeoTitle = CatalogConsoleValidation.NullIfEmpty(request.SeoTitle);
         product.SeoDescription = CatalogConsoleValidation.NullIfEmpty(request.SeoDescription);
         product.UpdatedAt = now;
+        SetProductEdited.MarkEdited(product, user, now);
 
         db.RemoveRange(product.Attributes);
         product.Attributes = attributes

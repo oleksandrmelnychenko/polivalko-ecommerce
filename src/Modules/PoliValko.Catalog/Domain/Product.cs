@@ -38,6 +38,10 @@ public sealed class Product
 
     public DateTimeOffset UpdatedAt { get; set; }
 
+    public DateTimeOffset? EditedAt { get; set; }
+
+    public string? EditedBy { get; set; }
+
     public ProductPrice Price { get; set; } = null!;
 
     public ProductStock Stock { get; set; } = null!;
