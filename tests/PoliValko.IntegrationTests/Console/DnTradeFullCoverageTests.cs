@@ -127,9 +127,7 @@ public sealed class DnTradeFullCoverageTests(ApiFactory api)
 
         try
         {
-            await api.WithDbAsync(async db =>
-            {
-                await db.Database.ExecuteSqlAsync($"""
+            await api.WithDbAsync(db => db.Database.ExecuteSqlAsync($"""
                     INSERT INTO accounting.references (id, source_account, kind, source_id, title)
                     VALUES
                         ({orgId}, 'valko-dntrade', 'organization', {orgExtId}, {$"ФОП POS {suffix}"}),
@@ -153,8 +151,7 @@ public sealed class DnTradeFullCoverageTests(ApiFactory api)
                          {orgExtId}, {$"ФОП POS {suffix}"}, {Array.Empty<string>()}, NULL, NULL, NULL, NULL, '980', 500.00, {cashInJson}::jsonb),
                         ({cashOutId}, 'valko-dntrade', {$"co-out-{suffix}"}, 'cashOrder', 'costs_out', {$"VKO-{suffix}"}, {day}, 'active',
                          {orgExtId}, {$"ФОП POS {suffix}"}, {Array.Empty<string>()}, NULL, NULL, NULL, NULL, '980', 120.00, {cashOutJson}::jsonb);
-                    """, Ct);
-            });
+                    """, Ct));
 
             // 1. POS recent sales in context include synced DNTrade receipts with lines, discounts, and linked returns.
             var context = await admin.ReadAsync<PosContextDto>($"{PosRoot}/context");
@@ -211,6 +208,7 @@ public sealed class DnTradeFullCoverageTests(ApiFactory api)
                 await db.Database.ExecuteSqlAsync($"DELETE FROM accounting.documents WHERE id = ANY({new[] { cashRecId, mixedRecId, retId, cashInId, cashOutId }})", Ct);
                 await db.Database.ExecuteSqlAsync($"DELETE FROM accounting.partners WHERE id = {partnerId}", Ct);
                 await db.Database.ExecuteSqlAsync($"DELETE FROM accounting.references WHERE id = ANY({new[] { orgId, storeId }})", Ct);
+                return 0;
             });
         }
     }
@@ -351,7 +349,7 @@ public sealed class DnTradeFullCoverageTests(ApiFactory api)
                 """, Ct));
 
             var summary = await admin.ReadAsync<ConsoleSummaryDto>("/api/v1/console/summary");
-            summary.LastSyncAt.ShouldBe(futureSyncAt);
+            summary.LastPriceSync.ShouldBe(futureSyncAt);
         }
         finally
         {
@@ -363,6 +361,7 @@ public sealed class DnTradeFullCoverageTests(ApiFactory api)
                 if (cashAccId != Guid.Empty || bankAccId != Guid.Empty)
                     await db.Database.ExecuteSqlAsync($"DELETE FROM accounting.money_accounts WHERE id = ANY({new[] { cashAccId, bankAccId }})", Ct);
                 await db.Database.ExecuteSqlAsync($"DELETE FROM accounting.references WHERE id = {orgId}", Ct);
+                return 0;
             });
         }
     }
@@ -459,6 +458,7 @@ public sealed class DnTradeFullCoverageTests(ApiFactory api)
                 await db.Database.ExecuteSqlAsync($"DELETE FROM accounting.organization_tax_profiles WHERE org_id = {orgId}", Ct);
                 await db.Database.ExecuteSqlAsync($"DELETE FROM accounting.tax_period_guards WHERE org_id = {orgId}", Ct);
                 await db.Database.ExecuteSqlAsync($"DELETE FROM accounting.references WHERE id = {orgId}", Ct);
+                return 0;
             });
         }
     }
@@ -545,6 +545,7 @@ public sealed class DnTradeFullCoverageTests(ApiFactory api)
                 await db.Database.ExecuteSqlAsync($"DELETE FROM accounting.documents WHERE id = ANY({new[] { outInvId, bankInId, inInvId }})", Ct);
                 await db.Database.ExecuteSqlAsync($"DELETE FROM accounting.partners WHERE id = ANY({new[] { clientId, supplierId }})", Ct);
                 await db.Database.ExecuteSqlAsync($"DELETE FROM accounting.references WHERE id = {orgId}", Ct);
+                return 0;
             });
         }
     }
