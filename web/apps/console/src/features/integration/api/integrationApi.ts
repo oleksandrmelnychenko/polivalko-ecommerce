@@ -1,6 +1,7 @@
 import type { components } from '@polivalko/shared/api/schema'
-import { api } from '@/shared/api/client'
+import { api, apiFetch } from '@/shared/api/client'
 import type { CsrfHeaders } from '@/shared/api/csrf'
+import type { ApiResult } from '@/shared/api/useApiQuery'
 
 type S = components['schemas']
 
@@ -34,4 +35,47 @@ export function retryOutbox(headers: CsrfHeaders, id: string) {
 
 export function getNovaPoshta() {
   return api.GET('/api/v1/console/delivery/novaposhta')
+}
+
+export type DnTradeNightlyStockSettings = {
+  revision: string | null
+  enabled: boolean
+  runHourKyiv: number
+  hasApiKey: boolean
+  storeId: string
+  importNewProducts: boolean
+  minProductsGuard: number
+  updatedAt: string | null
+}
+
+export type SaveDnTradeNightlyStockSettingsBody = {
+  revision: string | null
+  enabled: boolean
+  runHourKyiv: number
+  apiKey: string | null
+  clearApiKey: boolean
+  storeId: string
+  importNewProducts: boolean
+  minProductsGuard: number
+}
+
+export async function getDnTradeNightlyStockSettings(): Promise<ApiResult<DnTradeNightlyStockSettings>> {
+  const response = await apiFetch('/api/v1/console/integration/dntrade-nightly-stock', { cache: 'no-store' })
+  return response.ok
+    ? { response, data: (await response.json()) as DnTradeNightlyStockSettings }
+    : { response, error: await response.json().catch(() => undefined) }
+}
+
+export async function saveDnTradeNightlyStockSettings(
+  headers: CsrfHeaders,
+  body: SaveDnTradeNightlyStockSettingsBody,
+): Promise<ApiResult<DnTradeNightlyStockSettings>> {
+  const response = await apiFetch('/api/v1/console/integration/dntrade-nightly-stock', {
+    method: 'PUT',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  return response.ok
+    ? { response, data: (await response.json()) as DnTradeNightlyStockSettings }
+    : { response, error: await response.json().catch(() => undefined) }
 }

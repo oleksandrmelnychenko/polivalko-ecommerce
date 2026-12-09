@@ -59,6 +59,8 @@ export const jobDescription: Record<string, string> = {
     'Забирає з Navkolo ціни й залишки, звіряє скасування й відвантаження замовлень. Від нього залежить онлайн-оплата: коли дані застаріли, замовлення йдуть як заявки.',
   'navkolo.catalog': 'Завантажує з Navkolo товари й категорії. Фото, описи й SEO сайту не перезаписує.',
   'navkolo.import': 'Завдання запускається після завантаження файлу каталогу.',
+  'dntrade.nightly-stock':
+    'Тимчасовий нічний сервіс на період переходу з DNTrade: оновлює лише залишки існуючих товарів (без перезатирання назв, фото, описів, цін і статусу «Відредаговано») та додає нові товари прихованими.',
   'novaposhta.directory': 'Оновлює довідник міст і відділень Нової пошти, з якого покупець обирає доставку.',
   'payments.reconcile': 'Перепитує в платіжного провайдера стан незавершених оплат і підхоплює повідомлення, що загубилися.',
   'catalog.supplier-freshness': 'Перевіряє актуальність прайсів і залишків постачальників та оновлює доступність товарів на вітрині.',
@@ -66,6 +68,7 @@ export const jobDescription: Record<string, string> = {
 }
 
 export const NOVA_POSHTA_JOB = 'novaposhta.directory'
+export const DNTRADE_NIGHTLY_STOCK_JOB = 'dntrade.nightly-stock'
 
 export type JobState = { label: string; tone: TableChipTone }
 

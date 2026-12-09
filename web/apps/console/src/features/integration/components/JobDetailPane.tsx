@@ -4,8 +4,9 @@ import type { ApiQuery } from '@/shared/api/useApiQuery'
 import { TableChip } from '@/shared/ui/TableChip'
 import type { NovaPoshtaStatus, SyncJob } from '../api/integrationApi'
 import { moment } from '@/shared/lib/when'
-import { FILE_IMPORT_JOB, jobDescription, jobState, NOVA_POSHTA_JOB, waitsForWorker, when } from '../lib/labels'
+import { DNTRADE_NIGHTLY_STOCK_JOB, FILE_IMPORT_JOB, jobDescription, jobState, NOVA_POSHTA_JOB, waitsForWorker, when } from '../lib/labels'
 import type { ShowDetail } from './DetailModal'
+import { DnTradeNightlySyncCard } from './DnTradeNightlySyncCard'
 import { JobIcon } from './JobIcon'
 import { JobRunsCard } from './JobRunsCard'
 import { NovaPoshtaCard } from './NovaPoshtaCard'
@@ -145,6 +146,7 @@ export function JobDetailPane(props: JobDetailPaneProps) {
       ) : null}
 
       {job.job === NOVA_POSHTA_JOB ? <NovaPoshtaCard np={np} /> : null}
+      {job.job === DNTRADE_NIGHTLY_STOCK_JOB ? <DnTradeNightlySyncCard canEdit={canRun} /> : null}
 
       <JobRunsCard key={job.job} job={job} refreshKey={refreshKey} onExpand={onExpand} onOpenRuns={onOpenRuns} />
     </section>

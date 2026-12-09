@@ -8,6 +8,7 @@ using PoliValko.Navkolo.Configuration;
 using PoliValko.Navkolo.Contracts;
 using PoliValko.Navkolo.Features.CatalogImport;
 using PoliValko.Navkolo.Features.Freshness;
+using PoliValko.Navkolo.Features.NightlyStockSync;
 using PoliValko.Navkolo.Features.OrderExport;
 using PoliValko.Navkolo.Features.SalesArchive;
 using PoliValko.Navkolo.Features.Settings;
@@ -46,6 +47,8 @@ public static class NavkoloModule
         services.AddScoped<INavkoloSettings>(sp => sp.GetRequiredService<NavkoloSettings>());
         services.AddScoped<NavkoloOrderGate>();
         services.AddScoped<Features.OrderSync.NavkoloInventorySync>();
+        services.AddScoped<DnTradeNightlyStockSettings>();
+        services.AddScoped<DnTradeNightlyStockSync>();
         services.AddOutboxHandler<OrderExportRequested, ExportOrderToNavkolo>();
         services.AddOutboxHandler<OrderCancellationRequested, CancelOrderInNavkolo>();
 
@@ -58,9 +61,15 @@ public static class NavkoloModule
     public static IServiceCollection AddNavkoloJobs(this IServiceCollection services) =>
         services
             .AddHostedService<NavkoloPriceStockJob>()
-            .AddHostedService<NavkoloCatalogJob>();
+            .AddHostedService<NavkoloCatalogJob>()
+            .AddHostedService<DnTradeNightlyStockJob>();
 
-    public static RouteGroupBuilder MapConsoleNavkoloSettingsEndpoints(this RouteGroupBuilder console) => NavkoloSettingsEndpoints.Map(console);
+    public static RouteGroupBuilder MapConsoleNavkoloSettingsEndpoints(this RouteGroupBuilder console)
+    {
+        NavkoloSettingsEndpoints.Map(console);
+        DnTradeNightlyStockEndpoints.Map(console);
+        return console;
+    }
 
     public static RouteGroupBuilder MapConsoleDnTradeArchiveEndpoints(this RouteGroupBuilder console) => DnTradeArchiveEndpoints.Map(console);
 
