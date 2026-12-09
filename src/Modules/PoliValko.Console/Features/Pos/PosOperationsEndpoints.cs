@@ -11,6 +11,7 @@ using PoliValko.Infrastructure.Audit;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Security;
 using PoliValko.Infrastructure.Security.Permissions;
+using PoliValko.SharedKernel;
 
 namespace PoliValko.Console.Features.Pos;
 
@@ -200,7 +201,18 @@ internal static class PosOperationsEndpoints
 
     private sealed record SimpleMoneyAggRow(int Count, decimal Total, decimal Cash, decimal Card);
 
-    private sealed record RefTitleRow(Guid Id, string Title);
+    private sealed record RefMetaRow(Guid Id, string Title, string SourceAccount, string? SourceId);
+
+    private sealed record DnTradeCashOrderRow(
+        Guid Id,
+        string Kind,
+        decimal Amount,
+        string Number,
+        DateOnly Day,
+        string? RawDate,
+        string? CostTitle,
+        string? Note,
+        string? UserName);
 
     private sealed record SearchedPosDocRow(
         Guid Id,
@@ -1007,9 +1019,17 @@ internal static class PosOperationsEndpoints
         var now = time.GetUtcNow();
         var today = day ?? PosEndpoints.KyivToday(time);
 
+        var useShiftScope = shift is not null && day is null;
+        var shiftId = useShiftScope ? shift!.Id : (Guid?)null;
+        var shiftIdText = shiftId?.ToString() ?? "";
+        var shiftOpenedAt = useShiftScope ? shift!.OpenedAt : (DateTimeOffset?)null;
+        var openingCash = useShiftScope ? shift!.OpeningCash : 0m;
+
         string orgTitle;
         string? storeTitle = null;
-        if (shift is not null && shift.OrgId == orgId && (storeId is null || storeId == Guid.Empty || shift.StoreId == storeId))
+        string? orgDnTradeSourceId = null;
+        string? storeDnTradeSourceId = null;
+        if (useShiftScope && shift is not null && shift.OrgId == orgId && (storeId is null || storeId == Guid.Empty || shift.StoreId == storeId))
         {
             orgTitle = shift.Organization;
             if (storeId is { } sid && sid != Guid.Empty)
@@ -1022,15 +1042,33 @@ internal static class PosOperationsEndpoints
             var refIds = storeId is { } sid && sid != Guid.Empty && sid != orgId
                 ? new[] { orgId, sid }
                 : new[] { orgId };
-            var refs = await db.Database.SqlQuery<RefTitleRow>($"""
-                SELECT id, title
+            var refs = await db.Database.SqlQuery<RefMetaRow>($"""
+                SELECT id, title, source_account, source_id
                 FROM accounting.references
                 WHERE id = ANY({refIds})
-                """).ToDictionaryAsync(r => r.Id, r => r.Title, ct);
-            orgTitle = refs.GetValueOrDefault(orgId) ?? "";
-            if (storeId is { } resolvedSid && resolvedSid != Guid.Empty)
+                """).ToDictionaryAsync(r => r.Id, ct);
+            if (refs.TryGetValue(orgId, out var orgRef))
             {
-                storeTitle = refs.GetValueOrDefault(resolvedSid);
+                orgTitle = orgRef.Title;
+                if (string.Equals(orgRef.SourceAccount, "valko-dntrade", StringComparison.OrdinalIgnoreCase)
+                    && !string.IsNullOrWhiteSpace(orgRef.SourceId))
+                {
+                    orgDnTradeSourceId = orgRef.SourceId;
+                }
+            }
+            else
+            {
+                orgTitle = "";
+            }
+
+            if (storeId is { } resolvedSid && resolvedSid != Guid.Empty && refs.TryGetValue(resolvedSid, out var storeRef))
+            {
+                storeTitle = storeRef.Title;
+                if (string.Equals(storeRef.SourceAccount, "valko-dntrade", StringComparison.OrdinalIgnoreCase)
+                    && !string.IsNullOrWhiteSpace(storeRef.SourceId))
+                {
+                    storeDnTradeSourceId = storeRef.SourceId;
+                }
             }
         }
 
@@ -1039,12 +1077,6 @@ internal static class PosOperationsEndpoints
         var register = (shift?.RegisterId ?? registerId) is { } rid && rid != Guid.Empty
             ? registers.SingleOrDefault(r => r.Id == rid)
             : null;
-
-        var useShiftScope = shift is not null && day is null;
-        var shiftId = useShiftScope ? shift!.Id : (Guid?)null;
-        var shiftIdText = shiftId?.ToString() ?? "";
-        var shiftOpenedAt = useShiftScope ? shift!.OpenedAt : (DateTimeOffset?)null;
-        var openingCash = useShiftScope ? shift!.OpeningCash : 0m;
 
         // Combined sales + returns aggregation in a single scan over ix_documents_pos_org_day
         var docsAgg = await db.Database.SqlQuery<SalesAndReturnsAggRow>($"""
@@ -1138,13 +1170,152 @@ internal static class PosOperationsEndpoints
             ORDER BY c.created_at DESC, c.id DESC
             """).ToListAsync(ct);
 
-        var cashInOps = cashOpsRaw.Where(x => x.Kind == "cash_in").ToList();
-        var cashOutOps = cashOpsRaw.Where(x => x.Kind == "cash_out").ToList();
+        var cashOps = cashOpsRaw.Select(ToCashOpDto).ToList();
+
+        // Include synced DNTrade receipts, returns and cash orders in daily summaries (when no native POS shift is open or a date is selected).
+        var salesCount = docsAgg.SalesCount;
+        var salesGross = docsAgg.SalesGross;
+        var salesDiscounts = docsAgg.SalesDiscounts;
+        var salesTotal = docsAgg.SalesTotal;
+        var salesCash = docsAgg.SalesCash;
+        var salesCard = docsAgg.SalesCard;
+        var salesDebt = docsAgg.SalesDebt;
+        var salesCertificate = docsAgg.SalesCertificate;
+        var returnsCount = docsAgg.ReturnsCount;
+        var returnsTotal = docsAgg.ReturnsTotal;
+        var returnsCash = docsAgg.ReturnsCash;
+        var returnsCard = docsAgg.ReturnsCard;
+
+        if (!useShiftScope && orgDnTradeSourceId is not null)
+        {
+            var dnTradeAgg = await db.Database.SqlQuery<SalesAndReturnsAggRow>($"""
+                SELECT
+                    count(*) FILTER (WHERE d.entity_type = 'receipt')::int AS sales_count,
+                    coalesce(sum(abs(d.total) + disc.amount) FILTER (WHERE d.entity_type = 'receipt'), 0) AS sales_gross,
+                    coalesce(sum(disc.amount) FILTER (WHERE d.entity_type = 'receipt'), 0) AS sales_discounts,
+                    coalesce(sum(abs(d.total)) FILTER (WHERE d.entity_type = 'receipt'), 0) AS sales_total,
+                    coalesce(sum(
+                        CASE lower(coalesce(d.details->>'payment_type', 'cash'))
+                            WHEN 'cashless' THEN 0::numeric
+                            WHEN 'mixed' THEN GREATEST(0::numeric, abs(d.total) - LEAST(abs(d.total), GREATEST(0::numeric,
+                                CASE WHEN (d.details->>'cashless') ~ '^-?[0-9]+(\.[0-9]+)?$' THEN (d.details->>'cashless')::numeric ELSE 0::numeric END)))
+                            ELSE abs(d.total)
+                        END
+                    ) FILTER (WHERE d.entity_type = 'receipt'), 0) AS sales_cash,
+                    coalesce(sum(
+                        CASE lower(coalesce(d.details->>'payment_type', 'cash'))
+                            WHEN 'cashless' THEN abs(d.total)
+                            WHEN 'mixed' THEN LEAST(abs(d.total), GREATEST(0::numeric,
+                                CASE WHEN (d.details->>'cashless') ~ '^-?[0-9]+(\.[0-9]+)?$' THEN (d.details->>'cashless')::numeric ELSE 0::numeric END))
+                            ELSE 0::numeric
+                        END
+                    ) FILTER (WHERE d.entity_type = 'receipt'), 0) AS sales_card,
+                    0::numeric AS sales_debt,
+                    0::numeric AS sales_certificate,
+                    count(*) FILTER (WHERE d.entity_type = 'customerReturn')::int AS returns_count,
+                    coalesce(sum(abs(d.total)) FILTER (WHERE d.entity_type = 'customerReturn'), 0) AS returns_total,
+                    coalesce(sum(
+                        CASE WHEN lower(coalesce(d.details->>'payment_type', 'cash')) = 'cashless' THEN 0::numeric ELSE abs(d.total) END
+                    ) FILTER (WHERE d.entity_type = 'customerReturn'), 0) AS returns_cash,
+                    coalesce(sum(
+                        CASE WHEN lower(coalesce(d.details->>'payment_type', 'cash')) = 'cashless' THEN abs(d.total) ELSE 0::numeric END
+                    ) FILTER (WHERE d.entity_type = 'customerReturn'), 0) AS returns_card
+                FROM accounting.documents d
+                LEFT JOIN LATERAL (
+                    SELECT coalesce(sum(
+                        CASE WHEN (item->>'discount_total') ~ '^[0-9]+(\.[0-9]+)?$' THEN (item->>'discount_total')::numeric ELSE 0::numeric END
+                    ), 0) AS amount
+                    FROM jsonb_array_elements(
+                        CASE WHEN d.entity_type = 'receipt' AND jsonb_typeof(d.details->'products') = 'array'
+                             THEN d.details->'products'
+                             ELSE '[]'::jsonb
+                        END
+                    ) AS item
+                ) disc ON true
+                WHERE d.source_account = 'valko-dntrade'
+                  AND d.entity_type IN ('receipt', 'customerReturn')
+                  AND d.day = {today}
+                  AND d.total IS NOT NULL
+                  AND lower(btrim(coalesce(nullif(d.currency, ''), d.details->>'currency_iso', 'uah'))) IN ('', '0', 'uah', '980')
+                  AND lower(btrim(coalesce(nullif(d.status, ''), d.details->>'status', ''))) IN ('active', 'активна', 'активний', 'posted')
+                  AND lower(btrim(coalesce(d.details->>'status', ''))) NOT IN (
+                      'inactive', 'deactivated', 'deleted', 'draft', 'cancelled', 'canceled',
+                      'видалений', 'видалена', 'деактивований', 'деактивована', 'чернетка'
+                  )
+                  AND lower(coalesce(nullif(d.organization_id, ''), d.details->'organization'->>'external_id', '')) = lower({orgDnTradeSourceId})
+                  AND (
+                      {storeDnTradeSourceId}::text IS NULL
+                      OR coalesce(array_length(d.store_ids, 1), 0) = 0
+                      OR EXISTS (SELECT 1 FROM unnest(d.store_ids) AS sid WHERE lower(sid) = lower({storeDnTradeSourceId}))
+                  )
+                """).SingleAsync(ct);
+
+            salesCount += dnTradeAgg.SalesCount;
+            salesGross += dnTradeAgg.SalesGross;
+            salesDiscounts += dnTradeAgg.SalesDiscounts;
+            salesTotal += dnTradeAgg.SalesTotal;
+            salesCash += dnTradeAgg.SalesCash;
+            salesCard += dnTradeAgg.SalesCard;
+            returnsCount += dnTradeAgg.ReturnsCount;
+            returnsTotal += dnTradeAgg.ReturnsTotal;
+            returnsCash += dnTradeAgg.ReturnsCash;
+            returnsCard += dnTradeAgg.ReturnsCard;
+
+            var dnTradeCashOrders = await db.Database.SqlQuery<DnTradeCashOrderRow>($"""
+                SELECT
+                    d.id,
+                    CASE WHEN lower(coalesce(d.kind, '')) IN ('in', 'in_start') THEN 'cash_in' ELSE 'cash_out' END AS kind,
+                    round(abs(d.total), 2) AS amount,
+                    coalesce(nullif(btrim(d.number), ''), d.source_id) AS number,
+                    d.day,
+                    nullif(btrim(d.details->>'date'), '') AS raw_date,
+                    nullif(btrim(d.details->'cost'->>'title'), '') AS cost_title,
+                    nullif(btrim(d.details->>'note'), '') AS note,
+                    nullif(btrim(d.details->'user'->>'name'), '') AS user_name
+                FROM accounting.documents d
+                WHERE d.source_account = 'valko-dntrade'
+                  AND d.entity_type = 'cashOrder'
+                  AND lower(coalesce(d.kind, '')) IN ('in', 'in_start', 'correct', 'out', 'costs_out', 'advance')
+                  AND d.day = {today}
+                  AND d.total IS NOT NULL
+                  AND abs(d.total) > 0
+                  AND lower(btrim(coalesce(nullif(d.currency, ''), d.details->>'currency_iso', 'uah'))) IN ('', '0', 'uah', '980')
+                  AND lower(btrim(coalesce(nullif(d.status, ''), d.details->>'status', ''))) IN ('active', 'активна', 'активний', 'posted')
+                  AND lower(btrim(coalesce(d.details->>'status', ''))) NOT IN (
+                      'inactive', 'deactivated', 'deleted', 'draft', 'cancelled', 'canceled',
+                      'видалений', 'видалена', 'деактивований', 'деактивована', 'чернетка'
+                  )
+                  AND lower(coalesce(nullif(d.organization_id, ''), d.details->'organization'->>'external_id', '')) = lower({orgDnTradeSourceId})
+                  AND (
+                      {storeDnTradeSourceId}::text IS NULL
+                      OR coalesce(array_length(d.store_ids, 1), 0) = 0
+                      OR EXISTS (SELECT 1 FROM unnest(d.store_ids) AS sid WHERE lower(sid) = lower({storeDnTradeSourceId}))
+                  )
+                ORDER BY d.id DESC
+                """).ToListAsync(ct);
+
+            if (dnTradeCashOrders.Count > 0)
+            {
+                var resolvedStoreId = storeId ?? Guid.Empty;
+                var resolvedStoreTitle = storeTitle ?? "";
+                foreach (var co in dnTradeCashOrders)
+                {
+                    cashOps.Add(ToDnTradeCashOpDto(co, orgId, orgTitle, resolvedStoreId, resolvedStoreTitle));
+                }
+                cashOps = cashOps
+                    .OrderByDescending(x => x.CreatedAt)
+                    .ThenByDescending(x => x.Id)
+                    .ToList();
+            }
+        }
+
+        var cashInOps = cashOps.Where(x => x.Kind == "cash_in").ToList();
+        var cashOutOps = cashOps.Where(x => x.Kind == "cash_out").ToList();
         var cashInTotal = cashInOps.Sum(x => x.Amount);
         var cashOutTotal = cashOutOps.Sum(x => x.Amount);
 
-        var netCashReceipts = docsAgg.SalesCash + debtRepayAgg.Cash + certSalesAgg.Cash - docsAgg.ReturnsCash;
-        var netCardReceipts = docsAgg.SalesCard + debtRepayAgg.Card + certSalesAgg.Card - docsAgg.ReturnsCard;
+        var netCashReceipts = salesCash + debtRepayAgg.Cash + certSalesAgg.Cash - returnsCash;
+        var netCardReceipts = salesCard + debtRepayAgg.Card + certSalesAgg.Card - returnsCard;
         var expectedCashInDrawer = openingCash + netCashReceipts + cashInTotal - cashOutTotal;
 
         string? cbText = null;
@@ -1182,18 +1353,18 @@ internal static class PosOperationsEndpoints
             register?.Id,
             register?.Label,
             openingCash,
-            docsAgg.SalesCount,
-            docsAgg.SalesGross,
-            docsAgg.SalesDiscounts,
-            docsAgg.SalesTotal,
-            docsAgg.SalesCash,
-            docsAgg.SalesCard,
-            docsAgg.SalesDebt,
-            docsAgg.SalesCertificate,
-            docsAgg.ReturnsCount,
-            docsAgg.ReturnsTotal,
-            docsAgg.ReturnsCash,
-            docsAgg.ReturnsCard,
+            salesCount,
+            salesGross,
+            salesDiscounts,
+            salesTotal,
+            salesCash,
+            salesCard,
+            salesDebt,
+            salesCertificate,
+            returnsCount,
+            returnsTotal,
+            returnsCash,
+            returnsCard,
             debtRepayAgg.Count,
             debtRepayAgg.Total,
             debtRepayAgg.Cash,
@@ -1209,7 +1380,7 @@ internal static class PosOperationsEndpoints
             netCashReceipts,
             netCardReceipts,
             expectedCashInDrawer,
-            cashOpsRaw.Select(ToCashOpDto).ToList(),
+            cashOps,
             cbText,
             cbSerial,
             cbError);
@@ -1339,4 +1510,71 @@ internal static class PosOperationsEndpoints
             r.CounterpartyAccountId, r.CounterpartyAccountTitle,
             r.Kind, r.Amount, r.Reason, r.Day, r.CreatedAt, r.CreatedBy,
             r.FiscalReceiptId, r.FiscalCode, r.FiscalUrl, r.FiscalError);
+
+    private static PosCashOperationDto ToDnTradeCashOpDto(
+        DnTradeCashOrderRow row,
+        Guid orgId,
+        string orgTitle,
+        Guid storeId,
+        string storeTitle)
+    {
+        var prefix = row.Kind == "cash_in" ? $"ПКО №{row.Number}" : $"ВКО №{row.Number}";
+        var detail = string.Join(" · ", new[] { row.CostTitle, row.Note }
+            .Where(s => !string.IsNullOrWhiteSpace(s)));
+        var reason = string.IsNullOrEmpty(detail) ? $"{prefix} (DNTrade)" : $"{prefix} · {detail}";
+        if (reason.Length > 300) reason = reason[..300];
+
+        var createdBy = !string.IsNullOrWhiteSpace(row.UserName)
+            ? $"{row.UserName} · DNTrade"
+            : "DNTrade";
+
+        return new PosCashOperationDto(
+            Id: row.Id,
+            ShiftId: null,
+            RegisterId: null,
+            OrgId: orgId,
+            Organization: orgTitle,
+            StoreId: storeId,
+            Store: storeTitle,
+            CashAccountId: Guid.Empty,
+            CashAccountTitle: "Каса (DNTrade)",
+            CounterpartyAccountId: null,
+            CounterpartyAccountTitle: null,
+            Kind: row.Kind,
+            Amount: row.Amount,
+            Reason: reason,
+            Day: row.Day,
+            CreatedAt: ParseDnTradeTimestamp(row.RawDate, row.Day),
+            CreatedBy: createdBy,
+            FiscalReceiptId: null,
+            FiscalCode: null,
+            FiscalUrl: null,
+            FiscalError: null);
+    }
+
+    private static DateTimeOffset ParseDnTradeTimestamp(string? rawDate, DateOnly fallbackDay)
+    {
+        if (!string.IsNullOrWhiteSpace(rawDate))
+        {
+            var trimmed = rawDate.Trim();
+            if ((trimmed.Contains('Z') || trimmed.Contains('+'))
+                && DateTimeOffset.TryParse(trimmed, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var instant))
+            {
+                return instant;
+            }
+
+            if (DateTime.TryParseExact(
+                    trimmed,
+                    ["yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd HH:mm"],
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.None,
+                    out var localWall))
+            {
+                var unspec = DateTime.SpecifyKind(localWall, DateTimeKind.Unspecified);
+                return new DateTimeOffset(unspec, KyivTime.Zone.GetUtcOffset(unspec)).ToUniversalTime();
+            }
+        }
+
+        return KyivTime.StartOfDay(fallbackDay);
+    }
 }

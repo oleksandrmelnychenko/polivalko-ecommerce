@@ -457,4 +457,114 @@ public sealed class PosOperationsAndLoyaltyTests(ApiFactory api)
             $"SELECT partner_id AS \"Value\" FROM accounting.pos_client_reminders WHERE id = {remId}").SingleAsync(Ct));
         restoredOwner.ShouldBe(dupClient.Id);
     }
+
+    [Fact]
+    public async Task Pos_daily_x_report_includes_synced_dntrade_receipts_returns_and_cash_orders()
+    {
+        using var admin = await Staff.AdminAsync(api);
+        var suffix = Guid.NewGuid().ToString("N")[..8];
+        var orgId = Guid.NewGuid();
+        var storeId = Guid.NewGuid();
+        var orgExtId = $"dnt-org-{suffix}";
+        var storeExtId = $"dnt-store-{suffix}";
+        var orgName = $"ФОП DNTrade {suffix}";
+        var storeName = $"Склад DNTrade {suffix}";
+        var targetDay = new DateOnly(2026, 1, 15);
+        var otherDay = targetDay.AddDays(-1);
+
+        var rCashId = Guid.NewGuid();
+        var rCardId = Guid.NewGuid();
+        var rMixedId = Guid.NewGuid();
+        var rOtherDayId = Guid.NewGuid();
+        var retId = Guid.NewGuid();
+        var pkoId = Guid.NewGuid();
+        var vkoId = Guid.NewGuid();
+        var otherCostId = Guid.NewGuid();
+        Guid[] insertedDocIds = [rCashId, rCardId, rMixedId, rOtherDayId, retId, pkoId, vkoId, otherCostId];
+
+        try
+        {
+            await api.WithDbAsync(async db =>
+            {
+                await db.Database.ExecuteSqlAsync($"""
+                    INSERT INTO accounting.references (id, source_account, kind, source_id, title)
+                    VALUES
+                        ({orgId}, 'valko-dntrade', 'organization', {orgExtId}, {orgName}),
+                        ({storeId}, 'valko-dntrade', 'store', {storeExtId}, {storeName})
+                    """, Ct);
+
+                var mixedJson = """{"payment_type":"mixed","cashless":300,"products":[{"discount_total":50}]}""";
+                var cashJson = """{"payment_type":"cash","products":[{"discount_total":25}]}""";
+                var cardJson = """{"payment_type":"cashless"}""";
+                var retJson = """{"payment_type":"cash"}""";
+                var pkoJson = """{"date":"2026-01-15 10:15:00","note":"На решту","user":{"name":"Іван"}}""";
+                var vkoJson = """{"date":"2026-01-15 18:05:00","cost":{"title":"Інкасація"},"note":"У сейф"}""";
+                var otherCostJson = """{"date":"2026-01-15 18:10:00","note":"Оренда (не каса)"}""";
+
+                var rcSrc = $"rc-{suffix}";
+                var rkSrc = $"rk-{suffix}";
+                var rmSrc = $"rm-{suffix}";
+                var roSrc = $"ro-{suffix}";
+                var rtSrc = $"rt-{suffix}";
+                var pkoSrc = $"pko-{suffix}";
+                var vkoSrc = $"vko-{suffix}";
+                var ocSrc = $"oc-{suffix}";
+
+                await db.Database.ExecuteSqlAsync($"""
+                    INSERT INTO accounting.documents (
+                        id, source_account, source_id, entity_type, kind, number, day, status,
+                        organization_id, organization, store_ids, currency, total, details)
+                    VALUES
+                        ({rCashId}, 'valko-dntrade', {rcSrc}, 'receipt', 'cash', 'CH-1', {targetDay}, 'active',
+                         {orgExtId}, {orgName}, ARRAY[{storeExtId}], 'UAH', 400.00, {cashJson}::jsonb),
+                        ({rCardId}, 'valko-dntrade', {rkSrc}, 'receipt', 'cash', 'CH-2', {targetDay}, 'active',
+                         {orgExtId}, {orgName}, ARRAY[{storeExtId}], 'UAH', 250.00, {cardJson}::jsonb),
+                        ({rMixedId}, 'valko-dntrade', {rmSrc}, 'receipt', 'cash', 'CH-3', {targetDay}, 'active',
+                         {orgExtId}, {orgName}, ARRAY[{storeExtId}], 'UAH', 500.00, {mixedJson}::jsonb),
+                        ({rOtherDayId}, 'valko-dntrade', {roSrc}, 'receipt', 'cash', 'CH-4', {otherDay}, 'active',
+                         {orgExtId}, {orgName}, ARRAY[{storeExtId}], 'UAH', 999.00, {cashJson}::jsonb),
+                        ({retId}, 'valko-dntrade', {rtSrc}, 'customerReturn', 'back', 'RT-1', {targetDay}, 'active',
+                         {orgExtId}, {orgName}, ARRAY[{storeExtId}], 'UAH', 100.00, {retJson}::jsonb),
+                        ({pkoId}, 'valko-dntrade', {pkoSrc}, 'cashOrder', 'in', 'PKO-1', {targetDay}, 'active',
+                         {orgExtId}, {orgName}, ARRAY[]::text[], 'UAH', 150.00, {pkoJson}::jsonb),
+                        ({vkoId}, 'valko-dntrade', {vkoSrc}, 'cashOrder', 'correct', 'VKO-1', {targetDay}, 'active',
+                         {orgExtId}, {orgName}, ARRAY[]::text[], 'UAH', 200.00, {vkoJson}::jsonb),
+                        ({otherCostId}, 'valko-dntrade', {ocSrc}, 'cashOrder', 'other_cost', 'OC-1', {targetDay}, 'active',
+                         {orgExtId}, {orgName}, ARRAY[]::text[], 'UAH', 777.00, {otherCostJson}::jsonb)
+                    """, Ct);
+                return 0;
+            });
+
+            var report = await admin.ReadAsync<PosXReportDto>(
+                $"{PosRoot}/x-report?orgId={orgId}&storeId={storeId}&day={targetDay:yyyy-MM-dd}");
+
+            report.SalesCount.ShouldBe(3);
+            report.SalesTotal.ShouldBe(1150m);          // 400 + 250 + 500
+            report.DiscountsTotal.ShouldBe(75m);        // 25 + 50
+            report.SalesGross.ShouldBe(1225m);          // 1150 + 75
+            report.SalesCash.ShouldBe(600m);            // 400 + 200 (mixed cash part)
+            report.SalesCard.ShouldBe(550m);            // 250 + 300 (mixed cashless part)
+            report.ReturnsCount.ShouldBe(1);
+            report.ReturnsTotal.ShouldBe(100m);
+            report.ReturnsCash.ShouldBe(100m);
+            report.ReturnsCard.ShouldBe(0m);
+            report.CashInCount.ShouldBe(1);
+            report.CashInTotal.ShouldBe(150m);
+            report.CashOutCount.ShouldBe(1);
+            report.CashOutTotal.ShouldBe(200m);
+            report.NetCashReceipts.ShouldBe(500m);      // 600 - 100
+            report.NetCardReceipts.ShouldBe(550m);
+            report.ExpectedCashInDrawer.ShouldBe(450m); // 500 + 150 - 200 (other_cost 777 excluded)
+            report.CashOperations.Count.ShouldBe(2);
+        }
+        finally
+        {
+            await api.WithDbAsync(async db =>
+            {
+                await db.Database.ExecuteSqlAsync($"DELETE FROM accounting.documents WHERE id = ANY({insertedDocIds})", Ct);
+                await db.Database.ExecuteSqlAsync($"DELETE FROM accounting.references WHERE id IN ({orgId}, {storeId})", Ct);
+                return 0;
+            });
+        }
+    }
 }
