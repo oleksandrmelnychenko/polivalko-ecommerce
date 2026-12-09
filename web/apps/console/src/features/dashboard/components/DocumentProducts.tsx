@@ -1,4 +1,4 @@
-import { Button, CloseButton, Pagination, Select, TextInput } from '@mantine/core'
+import { Button, CloseButton, Pagination, SegmentedControl, Select, TextInput } from '@mantine/core'
 import { IconArrowLeft, IconChartBar, IconChartPie, IconChevronDown, IconSearch } from '@tabler/icons-react'
 import { useCallback, useMemo, useState } from 'react'
 import { searchRecords, ukCompare } from '@polivalko/shared/lib/searchEngine'
@@ -11,8 +11,10 @@ import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { DashboardState } from './DashboardSkeleton'
 import { getProductProfit, type DocumentSales } from '../api/dashboardApi'
+import { shortDayMonthYear } from '../lib/insights'
 import { CalculationInfo } from './CalculationInfo'
 import { DashboardCard } from './DashboardCard'
+import { DeltaChip } from './DeltaChip'
 import { ProductReportDetails, ProductReportOverview } from './ProductReportOverview'
 
 type Product = DocumentSales['products'][number]
@@ -24,7 +26,17 @@ const share = (n: number | null) => {
   return percent.format(n)
 }
 
-export function DocumentProducts({ data }: { data: DocumentSales }) {
+export type ProductSalesScope = 'month_yoy' | 'dashboard'
+
+export function DocumentProducts({
+  data,
+  scope = 'month_yoy',
+  onScopeChange,
+}: {
+  data: DocumentSales
+  scope?: ProductSalesScope
+  onScopeChange?: (scope: ProductSalesScope) => void
+}) {
   const [opened, setOpened] = useState(false)
   const [picked, setPicked] = useState<Product | null>(null)
   function openProfit(product: Product | null) {
@@ -32,9 +44,25 @@ export function DocumentProducts({ data }: { data: DocumentSales }) {
     setOpened(true)
   }
   return <DashboardCard flush className="dash-product-report report-card" title="Продажі товарів"
-    aside={<button type="button" className="report-action" aria-label="Звіт про прибуток" title="Звіт про прибуток"
-      aria-haspopup="dialog" onClick={() => openProfit(null)}><IconChartBar size={19} aria-hidden="true" /></button>}>
-    <PeriodProducts data={data} open={openProfit} />
+    aside={
+      <div className="dash-products-aside">
+        {onScopeChange && (
+          <SegmentedControl
+            size="xs"
+            aria-label="Період продажів товарів"
+            value={scope}
+            onChange={(value) => onScopeChange(value === 'dashboard' ? 'dashboard' : 'month_yoy')}
+            data={[
+              { value: 'month_yoy', label: 'Місяць (рік/рік)' },
+              { value: 'dashboard', label: 'Період дашборду' },
+            ]}
+          />
+        )}
+        <button type="button" className="report-action" aria-label="Звіт про прибуток" title="Звіт про прибуток"
+          aria-haspopup="dialog" onClick={() => openProfit(null)}><IconChartBar size={17} aria-hidden="true" /></button>
+      </div>
+    }>
+    <PeriodProducts data={data} scope={scope} open={openProfit} />
     <AppEditorModal opened={opened} onClose={() => setOpened(false)} size="standard" className="dash-profit-modal"
       title={<MetricLabel icon={IconChartBar}>Валовий прибуток за товарами</MetricLabel>}>
       <div className="dash-product-report dash-profit-panel">
@@ -44,12 +72,17 @@ export function DocumentProducts({ data }: { data: DocumentSales }) {
   </DashboardCard>
 }
 
-function PeriodProducts({ data, open }: { data: DocumentSales; open: (p: Product) => void }) {
+function PeriodProducts({ data, scope, open }: { data: DocumentSales; scope: ProductSalesScope; open: (p: Product) => void }) {
   const [limit, setLimit] = useState(batch)
   const [search, setSearch] = useState('')
   const [order, setOrder] = useState(data.products.some(p => p.profit != null) ? 'profit' : 'highest')
   const withProfit = data.products.filter(p => p.profit != null).length
-  const effectiveOrder = withProfit === 0 && ['profit', 'loss', 'margin'].includes(order) ? 'highest' : order
+  const hasPreviousProducts = data.products.some(p => p.previousNet != null)
+  const effectiveOrder = withProfit === 0 && ['profit', 'loss', 'margin'].includes(order)
+    ? 'highest'
+    : !hasPreviousProducts && order === 'yoy_growth'
+      ? 'highest'
+      : order
 
   const matches = useMemo(() => {
     const filtered = search.trim()
@@ -64,6 +97,8 @@ function PeriodProducts({ data, open }: { data: DocumentSales; open: (p: Product
 
     if (effectiveOrder === 'lowest') {
       filtered.sort((a, b) => a.net - b.net || ukCompare(a.name, b.name))
+    } else if (effectiveOrder === 'yoy_growth') {
+      filtered.sort((a, b) => (b.net - (b.previousNet ?? 0)) - (a.net - (a.previousNet ?? 0)) || ukCompare(a.name, b.name))
     } else if (effectiveOrder === 'highest') {
       if (search.trim()) {
         filtered.sort((a, b) => b.net - a.net || ukCompare(a.name, b.name))
@@ -81,14 +116,29 @@ function PeriodProducts({ data, open }: { data: DocumentSales; open: (p: Product
   }, [data.products, effectiveOrder, search])
 
   const visible = matches.slice(0, limit)
+  const totalNet = data.products.reduce((net, product) => net + product.net, 0)
+  const compareText = data.compareStart && data.compareThrough
+    ? `${shortDayMonthYear(data.compareStart)}–${shortDayMonthYear(data.compareThrough)}`
+    : null
+  const periodLabel = scope === 'month_yoy'
+    ? `Поточний місяць (${shortDayMonthYear(data.start)}–${shortDayMonthYear(data.through)})${compareText ? ` vs торік (${compareText})` : ''}`
+    : `${dateRange(data.start, data.through)}${compareText ? ` · порівняння: ${compareText}` : ''}`
+  const overviewCompare = {
+    current: data.current.net,
+    previous: data.previous.net,
+    previousText: formatPrice(data.previous.net),
+    label: data.compareMode === 'yoy' ? 'Минулого року за цей же період' : 'Період порівняння',
+  }
+
   return <>
-    <ProductReportOverview value={formatPrice(data.products.reduce((net, product) => net + product.net, 0))}
+    <ProductReportOverview value={formatPrice(totalNet)}
       label={data.incompleteProducts ? 'Чиста виручка за підтвердженими товарними рядками' : 'Чиста виручка від продажу товарів'}
-      period={dateRange(data.start, data.through)}
+      period={periodLabel}
+      comparison={overviewCompare}
       groups={[{ label: 'З відомим прибутком', count: withProfit },
         { label: 'Без оцінки прибутку', count: data.products.length - withProfit }]} />
-    <ProductReportDetails label="Продажі за товарами">
-    <div className="dash-products-period dash-with-info"><span>{dateRange(data.start, data.through)}</span>
+    <ProductReportDetails label={`Список товарів (${formatAmount(data.products.length)})`}>
+    <div className="dash-products-period dash-with-info"><span>{periodLabel}</span>
       <CalculationInfo title="Як розраховано показники продажів">
         <section><strong>Як розраховано собівартість і прибуток</strong>
           <p>Беремо собівартість із рядка продажу. Якщо її немає, використовуємо закупівельну ціну останнього дня надходження на цей склад для тієї самої організації, товару й одиниці. Ціна дорівнює сумі товарних рядків у гривнях, поділеній на кількість. У день продажу враховуємо лише накладні з відомим ранішим часом.</p>
@@ -113,6 +163,7 @@ function PeriodProducts({ data, open }: { data: DocumentSales; open: (p: Product
       />
       <Select size="sm" radius="xl" aria-label="Сортування товарів за період" allowDeselect={false} value={effectiveOrder}
         data={[{value:'highest', label:'Найбільша виручка'}, {value:'lowest', label:'Найменша виручка'},
+          ...(hasPreviousProducts ? [{value:'yoy_growth', label:'Найбільший ріст до минулого року'}] : []),
           ...(withProfit ? [{value:'profit',label:'Найбільший прибуток'}, {value:'loss',label:'Найменший прибуток'},
             {value:'margin',label:'Найвища маржа'}] : [])]}
         onChange={v => { setOrder(v ?? 'highest'); setLimit(batch) }} />
@@ -129,8 +180,14 @@ function PeriodProducts({ data, open }: { data: DocumentSales; open: (p: Product
           <span className="report-metric-label">Виручка</span>
           <div className="report-metric-line">
             <strong>{formatPrice(p.net)}</strong>
+            {p.previousNet != null && <DeltaChip current={p.net} previous={p.previousNet} />}
             {p.share != null && <TableChip tone="product" value={share(p.share) + ' обороту'} />}
           </div>
+          {p.previousNet != null && (
+            <span className="stock-metric-context">
+              {data.compareMode === 'yoy' ? 'Торік' : 'Порівняння'}: {formatPrice(p.previousNet)}
+            </span>
+          )}
         </div>
         <details className="report-tile-details">
           <summary aria-label={`Деталі продажів · ${p.name}`} title="Деталі продажів"><IconChevronDown size={17} aria-hidden="true" /></summary>

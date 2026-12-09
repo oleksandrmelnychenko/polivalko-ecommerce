@@ -38,6 +38,15 @@ internal static class UpdateStaffUser
         {
             await StaffValidation.ValidateNameIsFreeAsync(name, user.Id, db, errors, ct);
         }
+        string? nextEmail = null;
+        if (request.Email is not null)
+        {
+            nextEmail = request.Email.Trim();
+            if (string.IsNullOrEmpty(nextEmail) || nextEmail.Length > 200 || !nextEmail.Contains('@', StringComparison.Ordinal))
+            {
+                errors["email"] = ["Вкажіть робочий email."];
+            }
+        }
         var role = await StaffValidation.ValidateRoleAsync(request.RoleId, db, errors, ct);
         if (errors.Count > 0)
         {
@@ -76,8 +85,14 @@ internal static class UpdateStaffUser
             }
         }
 
-        var before = new { user.DisplayName, role = current?.DisplayName };
+        var before = new { user.DisplayName, user.Email, role = current?.DisplayName };
         user.DisplayName = name!;
+        if (nextEmail is not null && !string.Equals(nextEmail, user.Email, StringComparison.OrdinalIgnoreCase))
+        {
+            user.Email = nextEmail;
+            user.NormalizedEmail = userManager.NormalizeEmail(nextEmail);
+            user.EmailConfirmed = true;
+        }
         if (!(await userManager.UpdateAsync(user)).Succeeded)
         {
             return StaffValidation.UpdateConflict();
@@ -93,7 +108,7 @@ internal static class UpdateStaffUser
             }
         }
 
-        audit.Record("user.updated", "StaffUser", user.Email, new { before, after = new { name, role = role.DisplayName } });
+        audit.Record("user.updated", "StaffUser", user.UserName ?? user.Email, new { before, after = new { name, email = user.Email, role = role.DisplayName } });
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         access.Invalidate();

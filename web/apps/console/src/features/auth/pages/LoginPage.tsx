@@ -11,7 +11,7 @@ import { useAuth } from '../useAuth'
 import './login.css'
 
 type LoginLocationState = { from?: ReturnLocation } | null
-const emailRequired = 'Введіть електронну пошту.'
+const emailRequired = 'Введіть логін або електронну пошту.'
 const passwordRequired = 'Введіть пароль.'
 
 export function LoginPage() {
@@ -110,7 +110,7 @@ export function LoginPage() {
         <section className="login-card" aria-labelledby="login-title">
           <div className="login-heading">
             <h1 id="login-title">{codeStep ? 'Підтвердження входу' : 'Вхід'}</h1>
-            <p>{codeStep ? `Для ${email.trim()} увімкнено двофакторну перевірку.` : 'Введіть робочу пошту та пароль.'}</p>
+            <p>{codeStep ? `Для ${email.trim()} увімкнено двофакторну перевірку.` : 'Введіть логін (або робочу пошту) та пароль.'}</p>
           </div>
 
           <form noValidate aria-busy={busy} onSubmit={submit}>
@@ -139,10 +139,10 @@ export function LoginPage() {
               ) : (
                 <>
                   <TextInput
-                    label="Електронна пошта"
-                    name="email"
-                    type="email"
-                    placeholder="name@example.com"
+                    label="Логін або email"
+                    name="username"
+                    type="text"
+                    placeholder="Логін або name@example.com"
                     autoComplete="username"
                     autoCapitalize="none"
                     spellCheck={false}

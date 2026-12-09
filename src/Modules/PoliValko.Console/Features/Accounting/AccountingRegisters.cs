@@ -119,6 +119,7 @@ public static class AccountingRegisters
         SupplierOffers.Map(group);
         DropshipWorkflow.Map(group);
         CrossdockWorkflow.Map(group);
+        PaymentBills.Map(group);
     }
 
     private static IQueryable<DocumentRow> AllDocuments(PoliValkoDbContext db) =>

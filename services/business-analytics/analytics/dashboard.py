@@ -1,6 +1,6 @@
 """Daily sales KPIs from posted accounting documents in the production register."""
 from collections import defaultdict
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from itertools import chain
 import logging
@@ -16,6 +16,8 @@ from .source import production
 logger = logging.getLogger(__name__)
 FRESH_TTL = 300
 STALE_TTL = 1800
+MAX_RANGE_DAYS = 366
+MAX_CACHE_ENTRIES = 64
 
 
 FIELDS = f"""
@@ -27,6 +29,23 @@ FROM accounting.documents d
 """
 HEADERS = FIELDS + "WHERE d.entity_type IN ('invoice','customerReturn') AND d.day >= %s AND d.day < %s"
 RECEIPTS = FIELDS + INDEPENDENT_RECEIPT_ROWS
+
+FIELDS_RANGE = f"""
+SELECT d.day, d.entity_type, d.source_account AS account, d.kind, d.status, d.currency, d.total,
+       {ORG} AS org, d.details->>'date' AS stamp, {PARENT_REF} AS parent,d.parent_kind,
+       d.details->>'type' AS raw_kind, d.details->>'status' AS raw_status, d.details->>'currency_iso' AS raw_currency,
+       CASE WHEN (d.day >= %s AND d.day < %s) OR (%s AND d.day >= %s AND d.day < %s) THEN {LINES} END AS lines
+FROM accounting.documents d
+"""
+HEADERS_RANGE = FIELDS_RANGE + (
+    "WHERE d.entity_type IN ('invoice','customerReturn') "
+    "AND ((d.day >= %s AND d.day < %s) OR (d.day >= %s AND d.day < %s))"
+)
+RECEIPTS_RANGE = FIELDS_RANGE + INDEPENDENT_RECEIPT_ROWS.replace(
+    "d.day >= %s AND d.day < %s",
+    "((d.day >= %s AND d.day < %s) OR (d.day >= %s AND d.day < %s))",
+)
+
 CATALOG_LINKS = """
 SELECT id::text AS id, lower(navkolo_id) AS external, sku, coalesce(nullif(display_name,''), name) AS name
 FROM catalog.products
@@ -35,6 +54,37 @@ FROM catalog.products
 
 def totals():
     return dict(invoices=0, receipts=0, refunds=0, gross=Decimal(0), returned=Decimal(0))
+
+
+def shift_year(day: date, years: int) -> date:
+    try:
+        return day.replace(year=day.year + years)
+    except ValueError:
+        return day.replace(year=day.year + years, day=28)
+
+
+def resolve_compare_bounds(start: date, through: date, compare="previous", compare_start=None, compare_through=None):
+    if through < start:
+        raise ValueError("Кінцева дата має бути не раніше початкової")
+    days = (through - start).days + 1
+    if days < 1 or days > MAX_RANGE_DAYS:
+        raise ValueError(f"Період має містити від 1 до {MAX_RANGE_DAYS} днів")
+    mode = (compare or "previous").strip().lower()
+    if mode not in ("previous", "yoy", "custom"):
+        raise ValueError("Невідомий режим порівняння")
+    if mode == "yoy":
+        return shift_year(start, -1), shift_year(through, -1), "yoy"
+    if mode == "custom":
+        if compare_start is None or compare_through is None:
+            raise ValueError("Вкажіть дати періоду порівняння")
+        if compare_through < compare_start:
+            raise ValueError("Кінцева дата порівняння має бути не раніше початкової")
+        if (compare_through - compare_start).days + 1 > MAX_RANGE_DAYS:
+            raise ValueError(f"Період порівняння має містити до {MAX_RANGE_DAYS} днів")
+        return compare_start, compare_through, "custom"
+    prev_through = start - timedelta(days=1)
+    prev_start = prev_through - timedelta(days=days - 1)
+    return prev_start, prev_through, "previous"
 
 
 def _merge_unit(current, conflict, incoming):
@@ -51,8 +101,38 @@ def _merge_unit(current, conflict, incoming):
 
 def summarize(rows, through, days, catalog=None):
     start = through - timedelta(days=days - 1)
+    prev_through = start - timedelta(days=1)
+    prev_start = prev_through - timedelta(days=days - 1)
+    return summarize_range(
+        rows,
+        start,
+        through,
+        prev_start,
+        prev_through,
+        catalog=catalog,
+        compare_mode="previous",
+        include_compare_products=False,
+    )
+
+
+def summarize_range(
+    rows,
+    start,
+    through,
+    compare_start,
+    compare_through,
+    catalog=None,
+    compare_mode="previous",
+    include_compare_products=False,
+):
+    days = (through - start).days + 1
+    compare_days = (compare_through - compare_start).days + 1
     current, previous = totals(), totals()
     by_day = {str(start + timedelta(days=i)): dict(net=Decimal(0), purchases=0) for i in range(days)}
+    compare_by_day = {
+        str(compare_start + timedelta(days=i)): dict(net=Decimal(0), purchases=0)
+        for i in range(compare_days)
+    }
     by_id = {identifier(p["id"]): p for p in (catalog or ()) if identifier(p.get("id"))}
     by_external = defaultdict(set)
     for p in (catalog or ()):
@@ -73,6 +153,7 @@ def summarize(rows, through, days, catalog=None):
         return None
 
     products = {}
+    compare_products = defaultdict(lambda: dict(net=Decimal(0), quantity=Decimal(0)))
     incomplete_refs = set()
     excluded = incomplete_products = 0
     latest = None
@@ -82,20 +163,42 @@ def summarize(rows, through, days, catalog=None):
             continue
         amount = number(row["total"])
         day = row["day"]
+        in_current = start <= day <= through
+        in_compare = compare_start <= day <= compare_through
+        if not in_current and not in_compare:
+            continue
         if kind == "invalid" or amount is None or not (body_in_hryvnia if kind == "receipt" else currency_valid)(row):
-            excluded += int(day >= start)
+            excluded += int(in_current)
             continue
         amount = abs(amount)
         refund = kind == "return"
-        period = current if day >= start else previous
-        period[{"sale": "invoices", "receipt": "receipts", "return": "refunds"}[kind]] += 1
-        period["returned" if refund else "gross"] += amount
-        # Keep the date when the newest document is older than the period: zeros then have a reason.
+        sign = -1 if refund else 1
         latest = max(latest or day, day)
-        if day < start:
+
+        if in_compare:
+            previous[{"sale": "invoices", "receipt": "receipts", "return": "refunds"}[kind]] += 1
+            previous["returned" if refund else "gross"] += amount
+            c_daily = compare_by_day[str(day)]
+            c_daily["net"] += sign * amount
+            c_daily["purchases"] += int(not refund)
+            if include_compare_products:
+                parsed_cmp = [sale_line(line, refund) for line in (row["lines"] or [])]
+                if parsed_cmp and all(parsed_cmp) and sum(line[-1] for line in parsed_cmp) == amount:
+                    for _line, (_product, code, pid, sku, quantity, value) in zip(row["lines"], parsed_cmp):
+                        identity = pid or code or sku
+                        cid = canonical_product(row["account"], code, pid)
+                        key = ("catalog", cid) if cid else (row["account"], "id" if pid else "code" if code else "sku", identity)
+                        bucket = compare_products[key]
+                        bucket["net"] += sign * value
+                        bucket["quantity"] += sign * quantity
+
+        if not in_current:
             continue
+
+        current[{"sale": "invoices", "receipt": "receipts", "return": "refunds"}[kind]] += 1
+        current["returned" if refund else "gross"] += amount
         daily = by_day[str(day)]
-        daily["net"] += -amount if refund else amount
+        daily["net"] += sign * amount
         daily["purchases"] += int(not refund)
         parsed = [sale_line(line, refund) for line in (row["lines"] or [])]
         if not parsed or not all(parsed) or sum(line[-1] for line in parsed) != amount:
@@ -122,7 +225,7 @@ def summarize(rows, through, days, catalog=None):
                                             sku=str(meta.get("sku") or product.get("sku") or ""),
                                             code=code, productRef=pid, catalogId=cid, account=row["account"],
                                             net=Decimal(0), profit=Decimal(0), netQuantity=Decimal(0),
-                                            salesUnit=line_unit, _unitConflict=False,
+                                            salesUnit=line_unit, _unitConflict=False, _key=key,
                                             lines=0, costedLines=0, coveredNet=Decimal(0), coveredCost=Decimal(0),
                                             purchaseSources={})
             else:
@@ -139,7 +242,6 @@ def summarize(rows, through, days, catalog=None):
                     if pid and not item["productRef"]:
                         item["productRef"] = pid
                 item["salesUnit"], item["_unitConflict"] = _merge_unit(item["salesUnit"], item["_unitConflict"], line_unit)
-            sign = -1 if refund else 1
             item["netQuantity"] += sign * quantity
             item["net"] += sign * value
             item["lines"] += 1
@@ -161,16 +263,34 @@ def summarize(rows, through, days, catalog=None):
         period["net"] = period["gross"] - period["returned"]
     ranking = turnover_ranking(products.values(), current["net"])
     for item in ranking:
+        item_key = item.pop("_key", None)
         item.pop("_unitConflict", None)
         item["cost"] = item["net"] - item["profit"] if item["profit"] is not None else None
-        item["purchaseSources"] = sorted(item["purchaseSources"].values(),key=lambda s: (s["day"],s["id"]))
-    return dict(days=days, start=str(start), through=str(through), latest=str(latest) if latest else None,
-                current=current, previous=previous, byDay=[dict(day=d, **v) for d, v in by_day.items()],
-                products=ranking, excluded=excluded, incompleteProducts=incomplete_products,
-                incompleteProductRefs=[
-                    dict(account=acc, catalogId=cid or None, productRef=pid or None, code=code or None)
-                    for acc, cid, pid, code in sorted(incomplete_refs)
-                ])
+        item["purchaseSources"] = sorted(item["purchaseSources"].values(), key=lambda s: (s["day"], s["id"]))
+        if include_compare_products and item_key is not None:
+            prev_item = compare_products.get(item_key)
+            item["previousNet"] = prev_item["net"] if prev_item else Decimal(0)
+            item["previousQuantity"] = prev_item["quantity"] if prev_item else Decimal(0)
+    return dict(
+        days=days,
+        start=str(start),
+        through=str(through),
+        compareStart=str(compare_start),
+        compareThrough=str(compare_through),
+        compareMode=compare_mode,
+        latest=str(latest) if latest else None,
+        current=current,
+        previous=previous,
+        byDay=[dict(day=d, **v) for d, v in by_day.items()],
+        compareByDay=[dict(day=d, **v) for d, v in compare_by_day.items()],
+        products=ranking,
+        excluded=excluded,
+        incompleteProducts=incomplete_products,
+        incompleteProductRefs=[
+            dict(account=acc, catalogId=cid or None, productRef=pid or None, code=code or None)
+            for acc, cid, pid, code in sorted(incomplete_refs)
+        ],
+    )
 
 
 _lock = Lock()
@@ -195,6 +315,20 @@ def cached_dashboard(through, days):
     return None
 
 
+def _prune_cache(now_mono, through):
+    for stale in [key for key in _cache if isinstance(key[0], int) and key[1] < through - timedelta(days=1)]:
+        del _cache[stale]
+        _stale_until.pop(stale, None)
+    for expired in [key for key, until in list(_stale_until.items()) if until < now_mono]:
+        _cache.pop(expired, None)
+        _stale_until.pop(expired, None)
+    if len(_cache) > MAX_CACHE_ENTRIES:
+        oldest = sorted(_cache.items(), key=lambda entry: entry[1][0])[: len(_cache) - MAX_CACHE_ENTRIES]
+        for key, _ in oldest:
+            _cache.pop(key, None)
+            _stale_until.pop(key, None)
+
+
 def _compute(through, days, conn=None, catalog=None):
     start = through - timedelta(days=days - 1)
     bounds = start, start - timedelta(days=days), through + timedelta(days=1)
@@ -212,13 +346,62 @@ def _compute(through, days, conn=None, catalog=None):
             result = run(owned)
     now_mono = monotonic()
     with _lock:
-        # The sales tiles read the period that ends today, the purchase queue the one that ended
-        # yesterday. Both stay; periods that ended earlier are of no use any more.
-        for stale in [key for key in _cache if key[1] < through - timedelta(days=1)]:
-            del _cache[stale]
-            _stale_until.pop(stale, None)
+        _prune_cache(now_mono, through)
         _cache[days, through] = now_mono + FRESH_TTL, result
         _stale_until[days, through] = now_mono + STALE_TTL
+    return result
+
+
+def _compute_range(
+    start,
+    through,
+    compare_start,
+    compare_through,
+    compare_mode="previous",
+    include_compare_products=False,
+    conn=None,
+    catalog=None,
+):
+    end_excl = through + timedelta(days=1)
+    cmp_end_excl = compare_through + timedelta(days=1)
+    bounds = (
+        start,
+        end_excl,
+        bool(include_compare_products),
+        compare_start,
+        cmp_end_excl,
+        start,
+        end_excl,
+        compare_start,
+        cmp_end_excl,
+    )
+
+    def run(active_conn):
+        rows = list(chain(active_conn.execute(HEADERS_RANGE, bounds), active_conn.execute(RECEIPTS_RANGE, bounds)))
+        enrich_costs(active_conn, rows, start)
+        links = catalog if catalog is not None else list(active_conn.execute(CATALOG_LINKS))
+        return summarize_range(
+            rows,
+            start,
+            through,
+            compare_start,
+            compare_through,
+            catalog=links,
+            compare_mode=compare_mode,
+            include_compare_products=include_compare_products,
+        )
+
+    if conn is not None:
+        result = run(conn)
+    else:
+        with production() as owned:
+            result = run(owned)
+    key = ("range", start, through, compare_start, compare_through, compare_mode, bool(include_compare_products))
+    now_mono = monotonic()
+    with _lock:
+        _prune_cache(now_mono, through)
+        _cache[key] = now_mono + FRESH_TTL, result
+        _stale_until[key] = now_mono + STALE_TTL
     return result
 
 
@@ -259,3 +442,40 @@ def dashboard(through, days, refresh=False, conn=None, catalog=None):
                 if saved and saved[0] > monotonic():
                     return saved[1]
         return _compute(through, days, conn=conn, catalog=catalog)
+
+
+def dashboard_range(
+    start: date,
+    through: date,
+    compare="previous",
+    compare_start=None,
+    compare_through=None,
+    include_compare_products=False,
+    refresh=False,
+    conn=None,
+    catalog=None,
+):
+    c_start, c_through, mode = resolve_compare_bounds(start, through, compare, compare_start, compare_through)
+    key = ("range", start, through, c_start, c_through, mode, bool(include_compare_products))
+    now_mono = monotonic()
+    with _lock:
+        saved = None if refresh else _cache.get(key)
+        if saved and saved[0] > now_mono:
+            return saved[1]
+        key_lock = _key_locks.setdefault(key, Lock())
+    with key_lock:
+        if not refresh:
+            with _lock:
+                saved = _cache.get(key)
+                if saved and saved[0] > monotonic():
+                    return saved[1]
+        return _compute_range(
+            start,
+            through,
+            c_start,
+            c_through,
+            compare_mode=mode,
+            include_compare_products=include_compare_products,
+            conn=conn,
+            catalog=catalog,
+        )

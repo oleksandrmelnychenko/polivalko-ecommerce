@@ -76,7 +76,7 @@ internal static class IdentitySeeder
                 continue;
             }
 
-            if (await users.FindByEmailAsync(entry.Email) is not null)
+            if (await users.FindByNameAsync(entry.Email) is not null)
             {
                 continue;
             }

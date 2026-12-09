@@ -21,4 +21,10 @@ public sealed record ConsoleDashboardDto(
     IReadOnlyList<OrderStatusCountDto> ByStatus,
     IReadOnlyList<DashboardTopProductDto> TopProducts,
     IReadOnlyList<DashboardLowStockDto> LowStock,
-    IReadOnlyList<DashboardDeliveryDto> ByDelivery);
+    IReadOnlyList<DashboardDeliveryDto> ByDelivery,
+    DateOnly? Start = null,
+    DateOnly? Through = null,
+    DateOnly? CompareStart = null,
+    DateOnly? CompareThrough = null,
+    string CompareMode = "previous",
+    IReadOnlyList<DashboardDayDto>? CompareByDay = null);

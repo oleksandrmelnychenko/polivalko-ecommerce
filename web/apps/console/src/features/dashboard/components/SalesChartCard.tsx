@@ -1,6 +1,6 @@
 import { SegmentedControl } from '@mantine/core'
 import type { Dashboard } from '../api/dashboardApi'
-import type { Metric } from '../lib/insights'
+import { compareShortLabel, type Metric } from '../lib/insights'
 import { DashboardCard } from './DashboardCard'
 import { RevenueChart } from './RevenueChart'
 
@@ -10,13 +10,23 @@ const METRICS = [
 ]
 
 export function SalesChartCard({ data, metric, onMetric }: { data: Dashboard; metric: Metric; onMetric: (metric: Metric) => void }) {
+  const cmpLabel = compareShortLabel(
+    (data.compareMode as 'previous' | 'yoy' | 'custom' | undefined) ?? 'previous',
+    data.compareStart ?? undefined,
+    data.compareThrough ?? undefined,
+  )
   return (
     <DashboardCard
       className="dash-chart-card"
       title={metric === 'revenue' ? 'Виручка по днях' : 'Замовлення по днях'}
       aside={<SegmentedControl size="xs" aria-label="Показник графіка" data={METRICS} value={metric} onChange={(value) => onMetric(value as Metric)} />}
     >
-      <RevenueChart days={data.byDay.map(d => ({ date: d.date, count: d.orders, amount: Number(d.revenue.value) }))} metric={metric} />
+      <RevenueChart
+        days={data.byDay.map((d) => ({ date: d.date, count: d.orders, amount: Number(d.revenue.value) }))}
+        compareDays={data.compareByDay?.map((d) => ({ date: d.date, count: d.orders, amount: Number(d.revenue.value) }))}
+        compareLabel={cmpLabel}
+        metric={metric}
+      />
     </DashboardCard>
   )
 }

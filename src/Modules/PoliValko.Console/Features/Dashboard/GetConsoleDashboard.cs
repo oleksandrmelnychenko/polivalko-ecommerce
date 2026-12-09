@@ -30,50 +30,131 @@ internal static class GetConsoleDashboard
 
     public static async Task<Results<Ok<ConsoleDashboardDto>, ValidationProblem>> HandleAsync(
         int? days,
+        DateOnly? from,
+        DateOnly? to,
+        string? compare,
+        DateOnly? compareFrom,
+        DateOnly? compareTo,
         [FromServices] IOrderReporting orders,
         [FromServices] ICatalogReporting catalog,
         TimeProvider time,
         CancellationToken ct)
     {
-        var n = days ?? 30;
-        if (!AllowedDays.Contains(n))
+        var today = KyivTime.Today(time);
+        DateOnly firstDay;
+        DateOnly lastDay;
+        int n;
+
+        if (from.HasValue || to.HasValue)
+        {
+            if (!from.HasValue || !to.HasValue || to.Value < from.Value)
+            {
+                return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["from"] = ["Вкажіть коректний діапазон дат (початкова дата не пізніше кінцевої)."],
+                });
+            }
+
+            firstDay = from.Value;
+            lastDay = to.Value;
+            n = lastDay.DayNumber - firstDay.DayNumber + 1;
+            if (n is < 1 or > 366)
+            {
+                return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["from"] = ["Період має містити від 1 до 366 днів."],
+                });
+            }
+        }
+        else
+        {
+            n = days ?? 30;
+            if (!AllowedDays.Contains(n))
+            {
+                return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["days"] = [$"Допустимі значення: {string.Join(", ", AllowedDays)}."],
+                });
+            }
+
+            lastDay = today;
+            firstDay = lastDay.AddDays(1 - n);
+        }
+
+        var compareMode = string.IsNullOrWhiteSpace(compare) ? "previous" : compare.Trim().ToLowerInvariant();
+        if (compareMode is not ("previous" or "yoy" or "custom"))
         {
             return TypedResults.ValidationProblem(new Dictionary<string, string[]>
             {
-                ["days"] = [$"Допустимі значення: {string.Join(", ", AllowedDays)}."],
+                ["compare"] = ["Допустимі режими порівняння: previous, yoy, custom."],
             });
         }
 
-        var today = KyivTime.Today(time);
-        var firstDay = today.AddDays(1 - n);
+        DateOnly prevFirstDay;
+        DateOnly prevLastDay;
+        if (compareMode == "yoy")
+        {
+            prevFirstDay = firstDay.AddYears(-1);
+            prevLastDay = lastDay.AddYears(-1);
+        }
+        else if (compareMode == "custom")
+        {
+            if (!compareFrom.HasValue || !compareTo.HasValue || compareTo.Value < compareFrom.Value
+                || compareTo.Value.DayNumber - compareFrom.Value.DayNumber + 1 > 366)
+            {
+                return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["compareFrom"] = ["Вкажіть коректний період порівняння (до 366 днів)."],
+                });
+            }
+
+            prevFirstDay = compareFrom.Value;
+            prevLastDay = compareTo.Value;
+        }
+        else
+        {
+            prevLastDay = firstDay.AddDays(-1);
+            prevFirstDay = prevLastDay.AddDays(1 - n);
+        }
+
         var currentFrom = KyivTime.StartOfDay(firstDay);
-        var currentTo = KyivTime.StartOfDay(today.AddDays(1));
-        var previousFrom = KyivTime.StartOfDay(firstDay.AddDays(-n));
+        var currentTo = KyivTime.StartOfDay(lastDay.AddDays(1));
+        var previousFrom = KyivTime.StartOfDay(prevFirstDay);
+        var previousTo = KyivTime.StartOfDay(prevLastDay.AddDays(1));
 
-        var rows = (await orders.ListForPeriodAsync(previousFrom, currentTo, ct))
-            .Select(r => new OrderRow(r.CreatedAt, r.Status, r.DeliveryMethod, r.Phone, r.Total, r.CountRevenueWhenCancelled))
-            .ToList();
-        var refunds = await orders.ListRefundsForPeriodAsync(previousFrom, currentTo, ct);
+        List<OrderRow> current;
+        List<OrderRow> previous;
+        IReadOnlyList<RefundPeriodRow> currentRefunds;
+        IReadOnlyList<RefundPeriodRow> previousRefunds;
 
-        var current = rows.Where(r => r.CreatedAt >= currentFrom).ToList();
-        var previous = rows.Where(r => r.CreatedAt < currentFrom).ToList();
-        var currentRefunds = refunds.Where(r => r.CompletedAt >= currentFrom).ToList();
-        var previousRefunds = refunds.Where(r => r.CompletedAt < currentFrom).ToList();
+        if (previousTo == currentFrom)
+        {
+            var rows = (await orders.ListForPeriodAsync(previousFrom, currentTo, ct))
+                .Select(r => new OrderRow(r.CreatedAt, r.Status, r.DeliveryMethod, r.Phone, r.Total, r.CountRevenueWhenCancelled))
+                .ToList();
+            var refunds = await orders.ListRefundsForPeriodAsync(previousFrom, currentTo, ct);
+            current = rows.Where(r => r.CreatedAt >= currentFrom).ToList();
+            previous = rows.Where(r => r.CreatedAt < currentFrom).ToList();
+            currentRefunds = refunds.Where(r => r.CompletedAt >= currentFrom).ToList();
+            previousRefunds = refunds.Where(r => r.CompletedAt < currentFrom).ToList();
+        }
+        else
+        {
+            current = (await orders.ListForPeriodAsync(currentFrom, currentTo, ct))
+                .Select(r => new OrderRow(r.CreatedAt, r.Status, r.DeliveryMethod, r.Phone, r.Total, r.CountRevenueWhenCancelled))
+                .ToList();
+            previous = (await orders.ListForPeriodAsync(previousFrom, previousTo, ct))
+                .Select(r => new OrderRow(r.CreatedAt, r.Status, r.DeliveryMethod, r.Phone, r.Total, r.CountRevenueWhenCancelled))
+                .ToList();
+            currentRefunds = await orders.ListRefundsForPeriodAsync(currentFrom, currentTo, ct);
+            previousRefunds = await orders.ListRefundsForPeriodAsync(previousFrom, previousTo, ct);
+        }
 
-        // Only confirmed/paid/fulfilled orders count as recognized orders and sales; unpaid/unconfirmed and cancelled
-        // orders remain visible in the breakdown by status. Refunds are attributed by CompletedAt window.
+        var byDay = BuildByDay(firstDay, n, current, currentRefunds);
+        var prevDays = prevLastDay.DayNumber - prevFirstDay.DayNumber + 1;
+        var compareByDay = BuildByDay(prevFirstDay, prevDays, previous, previousRefunds);
+
         var counted = current.Where(r => r.Counts).ToList();
-        var perDayOrders = counted.ToLookup(r => KyivTime.DateOf(r.CreatedAt));
-        var perDayGross = current.Where(r => r.CountsForGrossRevenue).ToLookup(r => KyivTime.DateOf(r.CreatedAt));
-        var perDayRefunds = currentRefunds.ToLookup(r => KyivTime.DateOf(r.CompletedAt));
-        var byDay = Enumerable.Range(0, n)
-            .Select(i => firstDay.AddDays(i))
-            .Select(day => new DashboardDayDto(
-                day,
-                perDayOrders[day].Count(),
-                MoneyDto.Hryvnia(perDayGross[day].Sum(r => r.Total) - perDayRefunds[day].Sum(r => r.Amount))))
-            .ToList();
-
         var byStatus = OrderStatusCounts.From(current.GroupBy(r => r.Status).Select(g => (g.Key, g.Count())));
 
         var byDelivery = counted
@@ -91,7 +172,31 @@ internal static class GetConsoleDashboard
             byStatus,
             await TopProductsAsync(orders, catalog, currentFrom, currentTo, ct),
             await LowStockAsync(catalog, ct),
-            byDelivery));
+            byDelivery,
+            firstDay,
+            lastDay,
+            prevFirstDay,
+            prevLastDay,
+            compareMode,
+            compareByDay));
+    }
+
+    private static List<DashboardDayDto> BuildByDay(
+        DateOnly startDay,
+        int count,
+        IReadOnlyCollection<OrderRow> rows,
+        IReadOnlyCollection<RefundPeriodRow> refunds)
+    {
+        var perDayOrders = rows.Where(r => r.Counts).ToLookup(r => KyivTime.DateOf(r.CreatedAt));
+        var perDayGross = rows.Where(r => r.CountsForGrossRevenue).ToLookup(r => KyivTime.DateOf(r.CreatedAt));
+        var perDayRefunds = refunds.ToLookup(r => KyivTime.DateOf(r.CompletedAt));
+        return Enumerable.Range(0, count)
+            .Select(i => startDay.AddDays(i))
+            .Select(day => new DashboardDayDto(
+                day,
+                perDayOrders[day].Count(),
+                MoneyDto.Hryvnia(perDayGross[day].Sum(r => r.Total) - perDayRefunds[day].Sum(r => r.Amount))))
+            .ToList();
     }
 
     private static DashboardTotalsDto Totals(IReadOnlyCollection<OrderRow> rows, IReadOnlyCollection<RefundPeriodRow> refunds)

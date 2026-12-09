@@ -15,6 +15,8 @@ internal static class Me
             user.FindFirstValue(ClaimTypes.Email) ?? user.Identity?.Name ?? string.Empty,
             user.StaffName(),
             mine?.RoleId ?? string.Empty,
-            mine?.RoleName ?? string.Empty));
+            mine?.RoleName ?? string.Empty,
+            user.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty,
+            user.Identity?.Name ?? user.FindFirstValue(ClaimTypes.Email) ?? string.Empty));
     }
 }

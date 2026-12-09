@@ -70,6 +70,7 @@ export function filterStaff(users: readonly StaffUser[], filters: StaffFilters):
   return searchRecords(base, query, {
     fields: [
       { name: 'displayName', weight: 10, value: (user) => user.displayName },
+      { name: 'userName', weight: 9, isCode: true, value: (user) => user.userName || '' },
       { name: 'email', weight: 8, isCode: true, value: (user) => user.email },
       { name: 'roleName', weight: 6, value: (user) => user.roleName },
     ],

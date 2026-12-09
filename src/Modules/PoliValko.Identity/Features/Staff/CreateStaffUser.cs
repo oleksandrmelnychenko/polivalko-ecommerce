@@ -29,9 +29,28 @@ internal static class CreateStaffUser
         {
             errors["email"] = ["Вкажіть робочий email."];
         }
-        else if (await userManager.FindByEmailAsync(email) is not null)
+
+        var explicitUserName = request.UserName?.Trim();
+        string? userName;
+        if (!string.IsNullOrEmpty(explicitUserName))
         {
-            errors["email"] = ["Працівник з таким email уже є."];
+            userName = explicitUserName;
+            if (!StaffValidation.IsValidUserName(userName))
+            {
+                errors["userName"] = ["Логін має містити 3–100 символів: латинські літери, цифри або . _ - @ +"];
+            }
+            else if (await userManager.FindByNameAsync(userName) is not null)
+            {
+                errors["userName"] = ["Працівник з таким логіном уже є."];
+            }
+        }
+        else
+        {
+            userName = email;
+            if (!string.IsNullOrEmpty(userName) && !errors.ContainsKey("email") && await userManager.FindByNameAsync(userName) is not null)
+            {
+                errors["userName"] = ["Цей email уже використовується як логін іншого працівника. Вкажіть окремий логін для входу (наприклад, olena або manager2)."];
+            }
         }
 
         var name = StaffValidation.ValidateName(request.DisplayName, errors);
@@ -59,7 +78,7 @@ internal static class CreateStaffUser
             return unconfirmed;
         }
 
-        var user = new StaffUser { UserName = email, Email = email, EmailConfirmed = true, DisplayName = name! };
+        var user = new StaffUser { UserName = userName, Email = email, EmailConfirmed = true, DisplayName = name! };
         var created = await userManager.CreateAsync(user, request.Password!);
         if (!created.Succeeded)
         {
@@ -71,7 +90,7 @@ internal static class CreateStaffUser
             return StaffValidation.UpdateConflict();
         }
 
-        audit.Record("user.created", "StaffUser", email, new { name, role = role.DisplayName, confirmedByCode = role.IsSuperuser });
+        audit.Record("user.created", "StaffUser", user.UserName ?? email, new { userName, email, name, role = role.DisplayName, confirmedByCode = role.IsSuperuser && !string.IsNullOrWhiteSpace(request.TwoFactorCode) });
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         access.Invalidate();

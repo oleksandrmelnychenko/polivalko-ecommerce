@@ -41,10 +41,10 @@ internal static class TwoFactorCodes
     public static string FormatKey(string key) =>
         string.Join(' ', key.ToLowerInvariant().Chunk(4).Select(part => new string(part)));
 
-    public static string AuthenticatorUri(string email, string key)
+    public static string AuthenticatorUri(string accountName, string key)
     {
         var issuer = Uri.EscapeDataString(Issuer);
-        return $"otpauth://totp/{issuer}:{Uri.EscapeDataString(email)}?secret={key}&issuer={issuer}&digits=6";
+        return $"otpauth://totp/{issuer}:{Uri.EscapeDataString(accountName)}?secret={key}&issuer={issuer}&algorithm=SHA1&digits=6&period=30";
     }
 
     public static ProblemHttpResult LockedOut() =>

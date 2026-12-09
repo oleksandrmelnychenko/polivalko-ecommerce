@@ -1,6 +1,6 @@
 import { Button, Stack, Text } from '@mantine/core'
 import { useState, type FormEvent } from 'react'
-import { TwoFactorCodeInput } from '@/features/auth'
+import { TwoFactorCodeInput, useTwoFactorStatus } from '@/features/auth'
 import { withCsrf } from '@/shared/api/csrf'
 import { AppModal, AppModalFooter } from '@/shared/ui/AppModal'
 import { notifySuccess } from '@/shared/ui/notify'
@@ -17,6 +17,8 @@ export function ResetTwoFactorModal({ user, superuser, onClose, onSaved }: Reset
   const [codeError, setCodeError] = useState<string | undefined>()
   const [failure, setFailure] = useState<Failure | null>(null)
   const [busy, setBusy] = useState(false)
+  const twoFactor = useTwoFactorStatus(superuser)
+  const requiresTwoFactorCode = superuser && twoFactor.data?.enabled === true
 
   function close() {
     if (!busy) onClose()
@@ -25,14 +27,14 @@ export function ResetTwoFactorModal({ user, superuser, onClose, onSaved }: Reset
   async function submit(event: FormEvent) {
     event.preventDefault()
     const value = code.replaceAll(' ', '')
-    if (superuser && !value) {
+    if (requiresTwoFactorCode && !value) {
       setCodeError('Введіть код із вашого застосунку-автентифікатора.')
       return
     }
     setBusy(true)
     setFailure(null)
     try {
-      const result = await withCsrf((headers) => resetStaffTwoFactor(headers, user.id, superuser ? value : null))
+      const result = await withCsrf((headers) => resetStaffTwoFactor(headers, user.id, requiresTwoFactorCode ? value : null))
       if (result.data) {
         setBusy(false)
         notifySuccess(`Двофакторну перевірку для ${user.displayName} вимкнено, активні сесії завершено.`)
@@ -54,19 +56,19 @@ export function ResetTwoFactorModal({ user, superuser, onClose, onSaved }: Reset
 
   return (
     <AppModal opened title={`Скинути двофакторну перевірку: ${user.displayName}`} onClose={close} closeOnClickOutside={!busy}>
-      <form noValidate onSubmit={submit} aria-label={`Скинути двофакторну перевірку для ${user.email}`}>
+      <form noValidate onSubmit={submit} aria-label={`Скинути двофакторну перевірку для ${user.userName || user.email}`}>
         <Stack gap="sm">
           <Text size="sm">
             Скиньте перевірку, якщо працівник втратив телефон і резервні коди. Перевірка вимкнеться, активні сесії працівника завершаться. Після входу він
             зможе налаштувати її заново.
           </Text>
-          {superuser ? (
+          {requiresTwoFactorCode ? (
             <TwoFactorCodeInput
               label="Ваш код підтвердження"
               description="Щоб скинути перевірку адміністратору, введіть код із вашого застосунку-автентифікатора."
               value={code}
               error={codeError}
-              disabled={busy}
+              disabled={busy || twoFactor.isLoading}
               autoFocus
               onChange={(value) => {
                 setCode(value)

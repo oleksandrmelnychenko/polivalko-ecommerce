@@ -48,7 +48,8 @@ internal static class OwnTwoFactor
 
         await signIn.RefreshSignInAsync(user);
         var key = await users.GetAuthenticatorKeyAsync(user) ?? string.Empty;
-        return TypedResults.Ok(new TwoFactorSetupDto(TwoFactorCodes.FormatKey(key), TwoFactorCodes.AuthenticatorUri(user.Email ?? string.Empty, key)));
+        var label = user.UserName ?? user.Email ?? user.DisplayName;
+        return TypedResults.Ok(new TwoFactorSetupDto(TwoFactorCodes.FormatKey(key), TwoFactorCodes.AuthenticatorUri(label, key)));
     }
 
     public static async Task<Results<Ok<TwoFactorRecoveryCodesDto>, ValidationProblem, ProblemHttpResult>> EnableAsync(
@@ -88,7 +89,7 @@ internal static class OwnTwoFactor
             return StaffValidation.UpdateConflict();
         }
 
-        audit.Record("user.two_factor_enabled", "StaffUser", user.Email);
+        audit.Record("user.two_factor_enabled", "StaffUser", user.UserName ?? user.Email);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         await signIn.RefreshSignInAsync(user);
@@ -128,7 +129,7 @@ internal static class OwnTwoFactor
             return StaffValidation.UpdateConflict();
         }
 
-        audit.Record("user.recovery_codes_generated", "StaffUser", user.Email);
+        audit.Record("user.recovery_codes_generated", "StaffUser", user.UserName ?? user.Email);
         await db.SaveChangesAsync();
         return TypedResults.Ok(new TwoFactorRecoveryCodesDto(codes.ToList()));
     }
@@ -169,7 +170,7 @@ internal static class OwnTwoFactor
             return StaffValidation.UpdateConflict();
         }
 
-        audit.Record("user.two_factor_disabled", "StaffUser", user.Email);
+        audit.Record("user.two_factor_disabled", "StaffUser", user.UserName ?? user.Email);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         await signIn.RefreshSignInAsync(user);

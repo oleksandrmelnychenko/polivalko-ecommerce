@@ -33,7 +33,7 @@ internal static class ChangeOwnPassword
         }
 
         await signInManager.RefreshSignInAsync(user);
-        audit.Record("user.password_changed", "StaffUser", user.Email);
+        audit.Record("user.password_changed", "StaffUser", user.UserName ?? user.Email);
         await db.SaveChangesAsync();
         return TypedResults.NoContent();
     }

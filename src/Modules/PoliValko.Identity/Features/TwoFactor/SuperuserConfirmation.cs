@@ -12,13 +12,19 @@ internal static class SuperuserConfirmation
     public static async Task<ProblemHttpResult?> CheckAsync(ClaimsPrincipal me, string? code, UserManager<StaffUser> users)
     {
         var actor = await users.GetUserAsync(me);
-        if (actor is null || !await users.GetTwoFactorEnabledAsync(actor))
+        if (actor is null)
         {
             return Problems.Create(
                 StatusCodes.Status403Forbidden,
-                "staff.two_factor_setup_required",
-                "Увімкніть двофакторну перевірку",
-                "Роль адміністратора можна призначити лише з підтвердженням кодом. Увімкніть двофакторну перевірку в меню профілю.");
+                "staff.escalation",
+                "Недостатньо прав",
+                "Не вдалося визначити поточного адміністратора.");
+        }
+
+        // 2FA is optional: only require a TOTP code when the acting administrator has enabled 2FA on their own account.
+        if (!await users.GetTwoFactorEnabledAsync(actor))
+        {
+            return null;
         }
 
         if (await users.IsLockedOutAsync(actor))

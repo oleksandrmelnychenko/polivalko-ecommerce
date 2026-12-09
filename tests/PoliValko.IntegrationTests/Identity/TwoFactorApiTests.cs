@@ -56,16 +56,19 @@ public sealed class TwoFactorApiTests(ApiFactory api)
     }
 
     [Fact]
-    public async Task New_admin_needs_creator_code_but_manager_does_not()
+    public async Task New_admin_is_allowed_without_2fa_and_requires_code_when_creator_enabled_2fa()
     {
         var admin = await Staff.LoginAsync(api, await CreateAdminAsync());
         var adminRole = await Staff.RoleIdAsync(admin, "Адміністратор");
         var managerRole = await Staff.RoleIdAsync(admin, "Менеджер");
 
-        var withoutSetup = await admin.PostAsJsonAsync("/api/v1/console/users", NewUser(adminRole), Ct);
-        withoutSetup.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await withoutSetup.ProblemCodeAsync()).ShouldBe("staff.two_factor_setup_required");
+        // 2FA is optional: an admin without 2FA can create another admin directly
+        var directAdmin = await (await admin.PostAsJsonAsync("/api/v1/console/users", NewUser(adminRole), Ct))
+            .ReadAsync<StaffUserDto>(HttpStatusCode.Created);
+        directAdmin.RoleName.ShouldBe("Адміністратор");
+        directAdmin.TwoFactorEnabled.ShouldBeFalse();
 
+        // Once the acting admin enables 2FA, granting admin role confirms with their TOTP code
         var key = await EnableAsync(admin);
 
         var noCode = await admin.PostAsJsonAsync("/api/v1/console/users", NewUser(adminRole), Ct);

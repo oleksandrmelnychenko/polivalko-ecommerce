@@ -59,7 +59,7 @@ internal static class ResetStaffTwoFactor
             return StaffValidation.UpdateConflict();
         }
 
-        audit.Record("user.two_factor_reset", "StaffUser", user.Email);
+        audit.Record("user.two_factor_reset", "StaffUser", user.UserName ?? user.Email);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return TypedResults.Ok(await StaffMapping.ToDtoAsync(db, user, time, ct));

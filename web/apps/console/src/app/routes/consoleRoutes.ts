@@ -19,6 +19,7 @@ export type ConsoleRedirect = {
 
 export const consoleRoutes: readonly ConsoleRoute[] = [
   ...[
+    ['/sales/invoices', 'Рахунки на оплату'],
     ['/sales/outgoing', 'Видаткові накладні'],
     ['/warehouse/stock', 'Залишки'], ['/warehouse/incoming', 'Надходження'],
     ['/warehouse/supplier-returns', 'Повернення постачальникам'],
@@ -60,7 +61,7 @@ export const consoleRoutes: readonly ConsoleRoute[] = [
   { path: '/analytics/reports', title: 'Звіти', permissionKey: PermissionKeys.Dashboard.View, page: Pages.ReportsPage },
   { path: '/analytics/products', title: 'Аналітика товарів', permissionKey: PermissionKeys.Analytics.ViewProducts, page: Pages.ProductAnalyticsPage },
   { path: '/analytics/business', title: 'Бізнес-аналітика', permissionKey: PermissionKeys.Analytics.ViewProducts, page: Pages.BusinessAnalyticsPage },
-  { path: '/sales/requests', title: 'Заявки', permissionKey: PermissionKeys.Requests.View, page: Pages.RequestsPage },
+  { path: '/sales/requests', title: 'Заявки на послуги', permissionKey: PermissionKeys.Requests.View, page: Pages.RequestsPage },
   { path: '/sales/returns', title: 'Повернення покупців', permissionKey: PermissionKeys.Orders.View, alsoAllowedBy: [PermissionKeys.Accounting.View], page: Pages.ReturnsPage },
   { path: '/sales/web-returns', title: 'Повернення сайту', permissionKey: PermissionKeys.Orders.View, page: Pages.WebReturnsPage },
   { path: '/sales/customers', title: 'Покупці сайту', permissionKey: PermissionKeys.Customers.View, page: Pages.CustomersPage },

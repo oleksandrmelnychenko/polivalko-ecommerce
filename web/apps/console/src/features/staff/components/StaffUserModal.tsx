@@ -1,7 +1,7 @@
-import { Alert, Button, Group, PasswordInput, Stack, Text, TextInput } from '@mantine/core'
-import { IconCopy, IconKey, IconShieldLock } from '@tabler/icons-react'
+import { Button, Group, PasswordInput, Stack, Text, TextInput } from '@mantine/core'
+import { IconCopy, IconKey } from '@tabler/icons-react'
 import { useState, type FormEvent } from 'react'
-import { TwoFactorCodeInput, TwoFactorModal, useTwoFactorStatus } from '@/features/auth'
+import { TwoFactorCodeInput, useTwoFactorStatus } from '@/features/auth'
 import { withCsrf } from '@/shared/api/csrf'
 import type { StaffRole } from '@/shared/auth/permissionsApi'
 import { AppModal, AppModalFooter } from '@/shared/ui/AppModal'
@@ -12,8 +12,8 @@ import { defaultRoleId } from '../lib/roleText'
 import { FailureAlert } from './FailureAlert'
 import { RoleSelect } from './RoleSelect'
 
-const CREATE_FIELDS = ['email', 'displayName', 'roleId', 'password', 'twoFactorCode'] as const
-const EDIT_FIELDS = ['displayName', 'roleId', 'twoFactorCode'] as const
+const CREATE_FIELDS = ['userName', 'email', 'displayName', 'roleId', 'password', 'twoFactorCode'] as const
+const EDIT_FIELDS = ['email', 'displayName', 'roleId', 'twoFactorCode'] as const
 const CODE_PROBLEMS = new Set(['staff.two_factor_required', 'staff.two_factor_invalid'])
 
 const PASSWORD_UPPER = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
@@ -64,20 +64,20 @@ type StaffUserModalProps = {
 
 export function StaffUserModal({ user, roles, rolesLoading, canGrantSuperuser, onClose, onSaved }: StaffUserModalProps) {
   const editing = user !== null
-  const [email, setEmail] = useState('')
+  const [userName, setUserName] = useState(user?.userName ?? '')
+  const [email, setEmail] = useState(user?.email ?? '')
   const [displayName, setDisplayName] = useState(user?.displayName ?? '')
   const [chosenRole, setChosenRole] = useState<string | null>(user?.roleId ?? null)
   const [password, setPassword] = useState('')
   const [passwordVisible, setPasswordVisible] = useState(false)
   const [twoFactorCode, setTwoFactorCode] = useState('')
-  const [twoFactorOpened, setTwoFactorOpened] = useState(false)
   const [failure, setFailure] = useState<Failure | null>(null)
   const [busy, setBusy] = useState(false)
   const roleId = chosenRole ?? defaultRoleId(roles)
   const errors = failure?.fields ?? {}
   const grantsSuperuser = Boolean(roles.find((role) => role.id === roleId)?.isSuperuser) && roleId !== user?.roleId
   const twoFactor = useTwoFactorStatus(grantsSuperuser)
-  const needsSetup = grantsSuperuser && twoFactor.data?.enabled === false
+  const requiresTwoFactorCode = grantsSuperuser && twoFactor.data?.enabled === true
 
   function clearField(field: string) {
     setFailure((current) => (current && current.fields[field] ? { ...current, fields: { ...current.fields, [field]: '' } } : current))
@@ -94,10 +94,15 @@ export function StaffUserModal({ user, roles, rolesLoading, canGrantSuperuser, o
   }
 
   async function handleCopyCredentials() {
-    const login = email.trim()
+    const login = userName.trim() || email.trim()
     if (!login || !password) return
+    const lines = [
+      `Логін: ${login}`,
+      ...(email.trim() && email.trim().toLowerCase() !== login.toLowerCase() ? [`Email: ${email.trim()}`] : []),
+      `Пароль: ${password}`,
+    ]
     try {
-      await navigator.clipboard.writeText(`Email: ${login}\nПароль: ${password}`)
+      await navigator.clipboard.writeText(lines.join('\n'))
       notifySuccess('Доступи скопійовано в буфер обміну.')
     } catch {
       notifyError('Не вдалося скопіювати доступи.')
@@ -106,21 +111,38 @@ export function StaffUserModal({ user, roles, rolesLoading, canGrantSuperuser, o
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    const code = grantsSuperuser ? twoFactorCode.replaceAll(' ', '') || null : null
-    if (grantsSuperuser && !needsSetup && !code) {
+    const code = requiresTwoFactorCode ? twoFactorCode.replaceAll(' ', '') || null : null
+    if (requiresTwoFactorCode && !code) {
       setFailure({ title: '', fields: { twoFactorCode: 'Введіть код із вашого застосунку-автентифікатора.' } })
       return
     }
     setBusy(true)
     setFailure(null)
     try {
+      const trimmedUserName = userName.trim()
       const result = user
-        ? await withCsrf((headers) => updateStaffUser(headers, user.id, { displayName: displayName.trim(), roleId: roleId || null, twoFactorCode: code }))
-        : await withCsrf((headers) => createStaffUser(headers, { email: email.trim(), displayName: displayName.trim(), roleId: roleId || null, password, twoFactorCode: code }))
+        ? await withCsrf((headers) =>
+            updateStaffUser(headers, user.id, {
+              displayName: displayName.trim(),
+              email: email.trim(),
+              roleId: roleId || null,
+              twoFactorCode: code,
+            }),
+          )
+        : await withCsrf((headers) =>
+            createStaffUser(headers, {
+              userName: trimmedUserName || null,
+              email: email.trim(),
+              displayName: displayName.trim(),
+              roleId: roleId || null,
+              password,
+              twoFactorCode: code,
+            }),
+          )
       if (result.data) {
         setBusy(false)
         notifySuccess(
-          user ? `Дані працівника ${result.data.displayName} збережено.` : `Працівника ${result.data.displayName} додано. Передайте йому пароль особисто.`,
+          user ? `Дані працівника ${result.data.displayName} збережено.` : `Працівника ${result.data.displayName} додано. Передайте йому логін і пароль особисто.`,
         )
         onSaved(result.data)
         return
@@ -130,7 +152,6 @@ export function StaffUserModal({ user, roles, rolesLoading, canGrantSuperuser, o
         setTwoFactorCode('')
         setFailure({ title: '', fields: { twoFactorCode: next.detail ?? next.title } })
       } else {
-        if (next.code === 'staff.two_factor_setup_required') twoFactor.reload()
         setFailure(next)
       }
     } catch {
@@ -143,32 +164,49 @@ export function StaffUserModal({ user, roles, rolesLoading, canGrantSuperuser, o
 
   return (
     <AppModal opened title={user ? `Дані працівника: ${user.displayName}` : 'Новий працівник'} onClose={close} closeOnClickOutside={!busy}>
-      <form noValidate onSubmit={submit} aria-label={user ? `Дані працівника ${user.email}` : 'Новий працівник'}>
+      <form noValidate onSubmit={submit} aria-label={user ? `Дані працівника ${user.userName || user.email}` : 'Новий працівник'}>
         <Stack gap="sm">
           {user ? (
             <Text size="sm" c="dimmed">
-              {user.email}
+              Логін для входу: <strong>{user.userName || user.email}</strong>
             </Text>
           ) : (
             <>
               <Text size="sm" c="dimmed">
-                Пароль новому працівнику передайте особисто.
+                Менеджери можуть мати спільну робочу пошту (наприклад, shop.polivalko@gmail.com) — задайте кожному окремий логін для входу.
               </Text>
               <TextInput
-                label="Робочий email"
-                type="email"
+                label="Логін для входу"
+                description="Унікальний логін (латиниця, цифри, наприклад olena або manager2). Якщо порожньо — логіном стане email."
+                placeholder="Наприклад: olena або manager2"
                 autoComplete="off"
-                maxLength={200}
-                value={email}
-                error={errors.email || undefined}
+                autoCapitalize="none"
+                spellCheck={false}
+                maxLength={100}
+                value={userName}
+                error={errors.userName || undefined}
                 onChange={(event) => {
-                  setEmail(event.currentTarget.value)
-                  clearField('email')
+                  setUserName(event.currentTarget.value)
+                  clearField('userName')
                 }}
                 data-autofocus
               />
             </>
           )}
+          <TextInput
+            label="Робочий email"
+            description="Може повторюватися для кількох працівників."
+            placeholder="shop.polivalko@gmail.com"
+            type="email"
+            autoComplete="off"
+            maxLength={200}
+            value={email}
+            error={errors.email || undefined}
+            onChange={(event) => {
+              setEmail(event.currentTarget.value)
+              clearField('email')
+            }}
+          />
           <TextInput
             label="Ім'я"
             description={user ? undefined : 'Видно в історії замовлень і журналі.'}
@@ -225,7 +263,7 @@ export function StaffUserModal({ user, roles, rolesLoading, canGrantSuperuser, o
                   size="xs"
                   variant="light"
                   leftSection={<IconCopy size={14} />}
-                  disabled={busy || !email.trim() || !password}
+                  disabled={busy || !(userName.trim() || email.trim()) || !password}
                   onClick={() => void handleCopyCredentials()}
                 >
                   Копіювати доступи
@@ -233,31 +271,18 @@ export function StaffUserModal({ user, roles, rolesLoading, canGrantSuperuser, o
               </Group>
             </Stack>
           )}
-          {grantsSuperuser ? (
-            needsSetup ? (
-              <Alert color="yellow" variant="light" icon={<IconShieldLock size={18} />} title="Потрібна двофакторна перевірка">
-                <Stack gap={8}>
-                  <span>Щоб призначити роль адміністратора, підтвердьте дію кодом із вашого телефону. Спершу увімкніть двофакторну перевірку для себе.</span>
-                  <Group>
-                    <Button size="xs" onClick={() => setTwoFactorOpened(true)}>
-                      Налаштувати перевірку
-                    </Button>
-                  </Group>
-                </Stack>
-              </Alert>
-            ) : (
-              <TwoFactorCodeInput
-                label="Ваш код підтвердження"
-                description="Щоб призначити роль адміністратора, введіть код із вашого застосунку-автентифікатора."
-                value={twoFactorCode}
-                error={errors.twoFactorCode || undefined}
-                disabled={busy || twoFactor.isLoading}
-                onChange={(value) => {
-                  setTwoFactorCode(value)
-                  clearField('twoFactorCode')
-                }}
-              />
-            )
+          {requiresTwoFactorCode ? (
+            <TwoFactorCodeInput
+              label="Ваш код підтвердження"
+              description="У вас увімкнено 2FA — підтвердьте призначення ролі адміністратора кодом із застосунку."
+              value={twoFactorCode}
+              error={errors.twoFactorCode || undefined}
+              disabled={busy || twoFactor.isLoading}
+              onChange={(value) => {
+                setTwoFactorCode(value)
+                clearField('twoFactorCode')
+              }}
+            />
           ) : null}
           <FailureAlert failure={failure} extra={extraFieldMessages(failure, shown)} />
         </Stack>
@@ -265,12 +290,11 @@ export function StaffUserModal({ user, roles, rolesLoading, canGrantSuperuser, o
           <Button variant="default" disabled={busy} onClick={close}>
             Скасувати
           </Button>
-          <Button type="submit" loading={busy} disabled={needsSetup}>
+          <Button type="submit" loading={busy}>
             {user ? 'Зберегти зміни' : 'Додати працівника'}
           </Button>
         </AppModalFooter>
       </form>
-      <TwoFactorModal opened={twoFactorOpened} onClose={() => setTwoFactorOpened(false)} onChanged={twoFactor.reload} />
     </AppModal>
   )
 }

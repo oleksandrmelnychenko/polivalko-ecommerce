@@ -43,4 +43,59 @@ public sealed class StaffApiTests(ApiFactory api)
         (await admin.PostAsJsonAsync($"/api/v1/console/users/{self.Id}/lock", new LockStaffUserRequest(true), Ct)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
         (await admin.PutAsJsonAsync($"/api/v1/console/users/{self.Id}", new UpdateStaffUserRequest("Адмін Тестовий", managerRole), Ct)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
     }
+
+    [Fact]
+    public async Task Multiple_managers_can_share_work_email_with_distinct_logins()
+    {
+        var admin = await Staff.AdminAsync(api);
+        var managerRole = await Staff.RoleIdAsync(admin, "Менеджер");
+        var sharedEmail = $"shop-{Guid.NewGuid():N}@polivalko.local";
+        var suffix = Guid.NewGuid().ToString("N")[..6];
+        var loginA = $"manager_a_{suffix}";
+        var loginB = $"manager_b_{suffix}";
+
+        var userA = await (await admin.PostAsJsonAsync(
+                "/api/v1/console/users",
+                new CreateStaffUserRequest(sharedEmail, $"Менеджер А {suffix}", managerRole, ApiFactory.TestPassword, null, loginA),
+                Ct))
+            .ReadAsync<StaffUserDto>(HttpStatusCode.Created);
+        userA.Email.ShouldBe(sharedEmail);
+        userA.UserName.ShouldBe(loginA);
+
+        var userB = await (await admin.PostAsJsonAsync(
+                "/api/v1/console/users",
+                new CreateStaffUserRequest(sharedEmail, $"Менеджер Б {suffix}", managerRole, ApiFactory.TestPassword, null, loginB),
+                Ct))
+            .ReadAsync<StaffUserDto>(HttpStatusCode.Created);
+        userB.Email.ShouldBe(sharedEmail);
+        userB.UserName.ShouldBe(loginB);
+
+        // Duplicate login is rejected
+        var dupLogin = await admin.PostAsJsonAsync(
+            "/api/v1/console/users",
+            new CreateStaffUserRequest(sharedEmail, $"Менеджер В {suffix}", managerRole, ApiFactory.TestPassword, null, loginA),
+            Ct);
+        dupLogin.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await dupLogin.Content.ReadAsStringAsync(Ct)).ShouldContain("userName");
+
+        // Each manager can sign in using their personal login
+        var clientA = await Staff.LoginAsync(api, loginA);
+        var meA = await clientA.GetFromJsonAsync<StaffMeDto>("/api/v1/console/auth/me", TestJson.Options, Ct);
+        meA!.Id.ShouldBe(userA.Id);
+        meA.UserName.ShouldBe(loginA);
+        meA.Email.ShouldBe(sharedEmail);
+
+        var clientB = await Staff.LoginAsync(api, loginB);
+        var meB = await clientB.GetFromJsonAsync<StaffMeDto>("/api/v1/console/auth/me", TestJson.Options, Ct);
+        meB!.Id.ShouldBe(userB.Id);
+        meB.UserName.ShouldBe(loginB);
+
+        // Shared email alone is ambiguous and prompts to use personal login
+        var ambiguous = await api.CreateClient().PostAsJsonAsync(
+            "/api/v1/console/auth/login",
+            new LoginRequest(sharedEmail, ApiFactory.TestPassword),
+            Ct);
+        ambiguous.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        (await ambiguous.ProblemCodeAsync()).ShouldBe("auth.ambiguous_email");
+    }
 }

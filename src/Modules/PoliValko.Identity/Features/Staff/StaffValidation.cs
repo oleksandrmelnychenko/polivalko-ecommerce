@@ -143,12 +143,36 @@ internal static class StaffValidation
             "PasswordRequiresUpper" => "Додайте в пароль велику літеру.",
             "PasswordRequiresNonAlphanumeric" => "Додайте в пароль символ, що не є літерою чи цифрою.",
             "PasswordMismatch" => "Поточний пароль неправильний.",
-            "DuplicateEmail" or "DuplicateUserName" => "Працівник з таким email уже є.",
-            "InvalidEmail" or "InvalidUserName" => "Перевірте email.",
+            "DuplicateUserName" => "Працівник з таким логіном уже є.",
+            "DuplicateEmail" => "Працівник з таким email уже є.",
+            "InvalidUserName" => "Логін може містити лише латинські літери, цифри та символи . _ - @ +",
+            "InvalidEmail" => "Перевірте email.",
             _ => e.Description,
         }).Distinct().ToArray();
-        var key = result.Errors.Any(e => e.Code.Contains("Email", StringComparison.Ordinal) || e.Code.Contains("UserName", StringComparison.Ordinal)) ? "email" : field;
+        var key = result.Errors.Any(e => e.Code.Contains("UserName", StringComparison.Ordinal))
+            ? "userName"
+            : result.Errors.Any(e => e.Code.Contains("Email", StringComparison.Ordinal))
+                ? "email"
+                : field;
         return new() { [key] = messages };
+    }
+
+    public static bool IsValidUserName(string value)
+    {
+        if (value.Length < 3 || value.Length > 100)
+        {
+            return false;
+        }
+
+        foreach (var ch in value)
+        {
+            if (!(char.IsAsciiLetterOrDigit(ch) || ch is '.' or '_' or '-' or '@' or '+'))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     public static bool IsSelf(ClaimsPrincipal me, StaffUser user) => me.FindFirstValue(ClaimTypes.NameIdentifier) == user.Id;

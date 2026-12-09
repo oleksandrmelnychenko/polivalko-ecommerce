@@ -95,3 +95,51 @@ class SalesPeriodTests(TestCase):
         self.assertEqual(with_bad["incompleteProducts"], 1)
         self.assertEqual(with_bad["incompleteProductRefs"],
                          [dict(account="valko-dntrade", catalogId="cat-1", productRef="ext-42", code="42")])
+
+    def test_summarize_range_supports_yoy_and_product_comparison(self):
+        from analytics.dashboard import resolve_compare_bounds, summarize_range
+
+        start = date(2026, 12, 1)
+        through = date(2026, 12, 9)
+        c_start, c_through, mode = resolve_compare_bounds(start, through, compare="yoy")
+        self.assertEqual((c_start, c_through, mode), (date(2025, 12, 1), date(2025, 12, 9), "yoy"))
+
+        catalog = [dict(id="cat-1", external="dntrade-code:42", sku="SKU-42", name="Шланг")]
+        doc_2026 = dict(
+            entity_type="invoice",
+            account="polivalko-native",
+            kind="out",
+            status="posted",
+            currency="UAH",
+            day=date(2026, 12, 5),
+            total=Decimal(500),
+            lines=[dict(product=dict(id="cat-1", title="Шланг"), quantity=5, total=500, cogs_total=300)],
+        )
+        doc_2025 = dict(
+            entity_type="invoice",
+            account="polivalko-native",
+            kind="out",
+            status="posted",
+            currency="UAH",
+            day=date(2025, 12, 5),
+            total=Decimal(250),
+            lines=[dict(product=dict(id="cat-1", title="Шланг"), quantity=2, total=250, cogs_total=150)],
+        )
+        res = summarize_range(
+            [doc_2026, doc_2025],
+            start,
+            through,
+            c_start,
+            c_through,
+            catalog=catalog,
+            compare_mode="yoy",
+            include_compare_products=True,
+        )
+        self.assertEqual(res["current"]["net"], Decimal(500))
+        self.assertEqual(res["previous"]["net"], Decimal(250))
+        self.assertEqual(len(res["byDay"]), 9)
+        self.assertEqual(len(res["compareByDay"]), 9)
+        self.assertEqual(res["compareByDay"][4]["net"], Decimal(250))
+        self.assertEqual(res["products"][0]["net"], Decimal(500))
+        self.assertEqual(res["products"][0]["previousNet"], Decimal(250))
+        self.assertEqual(res["products"][0]["previousQuantity"], Decimal(2))

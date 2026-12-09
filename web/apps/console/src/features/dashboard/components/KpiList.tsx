@@ -2,11 +2,16 @@ import { IconReceipt2, IconShoppingBag, IconUsers, IconWallet, type Icon } from 
 import { formatMoney } from '@polivalko/shared/lib/format'
 import { MetricTile, MetricTrack } from '@/shared/ui/MetricCard'
 import type { Dashboard } from '../api/dashboardApi'
-import { numberFormat } from '../lib/insights'
+import { compareShortLabel, numberFormat } from '../lib/insights'
 import { DeltaChip } from './DeltaChip'
 
 export function KpiList({ data }: { data: Dashboard }) {
   const { current, previous } = data
+  const cmpLabel = compareShortLabel(
+    (data.compareMode as 'previous' | 'yoy' | 'custom' | undefined) ?? 'previous',
+    data.compareStart ?? undefined,
+    data.compareThrough ?? undefined,
+  )
   const kpis = [
     { label: 'Виручка', icon: IconWallet, now: Number(current.revenue.value), before: Number(previous.revenue.value), value: formatMoney(current.revenue), prior: formatMoney(previous.revenue) },
     { label: 'Замовлення', icon: IconShoppingBag, now: current.orders, before: previous.orders, value: numberFormat.format(current.orders), prior: numberFormat.format(previous.orders) },
@@ -14,12 +19,18 @@ export function KpiList({ data }: { data: Dashboard }) {
     { label: 'Покупці', icon: IconUsers, now: current.customers, before: previous.customers, value: numberFormat.format(current.customers), prior: numberFormat.format(previous.customers) },
   ]
 
-  return <KpiTiles items={kpis} />
+  return <KpiTiles items={kpis} compareLabel={cmpLabel} />
 }
 
-export function KpiTiles({ items }: { items: {
-  label: string; icon: Icon; now: number; before: number; value: string; prior: string; inverse?: boolean
-}[] }) {
+export function KpiTiles({
+  items,
+  compareLabel = 'Попередній період',
+}: {
+  items: {
+    label: string; icon: Icon; now: number; before: number; value: string; prior: string; inverse?: boolean
+  }[]
+  compareLabel?: string
+}) {
   return (
     <ul className="dash-kpis" aria-label="Показники за період">
       {items.map(({ label, icon: Icon, now, before, value, prior, inverse }) => {
@@ -30,7 +41,9 @@ export function KpiTiles({ items }: { items: {
               <strong className="dash-kpi-value">{value}</strong>
               <DeltaChip current={now} previous={before} inverse={inverse} />
             </div>
-            <span className="dash-kpi-prior">Попередній період · {prior}</span>
+            <span className="dash-kpi-prior" title={`${compareLabel}: ${prior}`}>
+              {compareLabel} · {prior}
+            </span>
             <div className="dash-kpi-lines" aria-hidden="true">
               {[now, before].map((amount, index) => (
                 <MetricTrack key={index} value={Math.abs(amount)} max={scale} muted={index === 1} />

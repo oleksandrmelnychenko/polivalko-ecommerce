@@ -1,13 +1,26 @@
 import { useState, type KeyboardEvent } from 'react'
 import { formatPrice, plural } from '@polivalko/shared/lib/format'
 import { useElementClientWidth } from '@/shared/ui/data-table/useElementClientWidth'
-import { asDate, barPath, compact, longDate, niceMax, shortDate, type Metric } from '../lib/insights'
+import { asDate, barPath, compact, delta, longDate, niceMax, shortDate, shortDayMonthYear, type Metric } from '../lib/insights'
 
-const HEIGHT = 260
-const PAD = { top: 28, right: 8, bottom: 30, left: 72 }
+const HEIGHT = 166
+const PAD = { top: 22, right: 8, bottom: 24, left: 66 }
 
-type ChartDay = { date: string; count: number; amount: number }
-export function RevenueChart({ days, metric, documents = false }: { days: ChartDay[]; metric: Metric; documents?: boolean }) {
+export type ChartDay = { date: string; count: number; amount: number }
+
+export function RevenueChart({
+  days,
+  compareDays,
+  compareLabel,
+  metric,
+  documents = false,
+}: {
+  days: ChartDay[]
+  compareDays?: ChartDay[]
+  compareLabel?: string
+  metric: Metric
+  documents?: boolean
+}) {
   const [box, setBox] = useState<HTMLDivElement | null>(null)
   const width = useElementClientWidth(box)
   const [active, setActive] = useState<number | null>(null)
@@ -16,8 +29,11 @@ export function RevenueChart({ days, metric, documents = false }: { days: ChartD
   const countLabel = documents ? 'Покупки' : 'Замовлення'
   const value = (d: ChartDay) => (metric === 'revenue' ? d.amount : d.count)
   const values = days.map(value)
-  const peak = Math.max(...values, 0)
-  const trough = Math.min(...values, 0)
+  const hasCompare = Boolean(compareDays && compareDays.length > 0)
+  const cmpValues = hasCompare ? days.map((_, i) => (compareDays![i] ? value(compareDays![i]) : 0)) : []
+  const allValues = hasCompare ? [...values, ...cmpValues] : values
+  const peak = Math.max(...allValues, 0)
+  const trough = Math.min(...allValues, 0)
   const hasValues = peak > 0 || trough < 0
   const top = peak > 0 ? niceMax(peak) : 0
   const bottom = trough < 0 ? -niceMax(-trough) : 0
@@ -26,12 +42,30 @@ export function RevenueChart({ days, metric, documents = false }: { days: ChartD
   const plotW = Math.max(width - PAD.left - PAD.right, 0)
   const plotH = HEIGHT - PAD.top - PAD.bottom
   const band = days.length ? plotW / days.length : 0
-  const barW = Math.max(Math.min(24, band - 2, band * 0.72), 1.5)
+  const usePairedBars = hasCompare && days.length <= 45
+  const barW = usePairedBars
+    ? Math.max(Math.min(14, (band - 3) / 2, band * 0.4), 1.5)
+    : Math.max(Math.min(20, band - 2, band * 0.72), 1.5)
   const y = (v: number) => PAD.top + plotH * (top - v) / (top - bottom || 1)
-  const labelEvery = Math.ceil(days.length / Math.max(Math.floor(plotW / 84), 1))
-  const peakIndex = peak > 0 ? values.lastIndexOf(peak) : -1
+  const labelEvery = Math.ceil(days.length / Math.max(Math.floor(plotW / 76), 1))
+  const mainPeak = Math.max(...values, 0)
+  const peakIndex = mainPeak > 0 ? values.lastIndexOf(mainPeak) : -1
   const format = (v: number) => (metric === 'revenue' ? formatPrice(v) : v.toLocaleString('uk-UA'))
   const tick = (v: number) => (metric === 'revenue' ? (v === 0 ? '0' : compact.format(v)) : Number.isInteger(v) ? String(v) : '')
+
+  const compareLinePath =
+    hasCompare && !usePairedBars && width > 0
+      ? days
+          .map((_, i) => {
+            const c = compareDays![i]
+            if (!c) return null
+            const cx = PAD.left + i * band + band / 2
+            const cy = y(value(c))
+            return `${i === 0 ? 'M' : 'L'}${cx.toFixed(1)},${cy.toFixed(1)}`
+          })
+          .filter(Boolean)
+          .join(' ')
+      : ''
 
   function onKey(event: KeyboardEvent) {
     if (!days.length) return
@@ -46,10 +80,24 @@ export function RevenueChart({ days, metric, documents = false }: { days: ChartD
   }
 
   const current = active !== null ? days[active] : null
+  const currentCompare = active !== null && compareDays ? compareDays[active] ?? null : null
   const total = values.reduce((s, v) => s + v, 0)
+  const compareTotal = cmpValues.reduce((s, v) => s + v, 0)
 
   return (
     <div className="dash-chart" ref={setBox}>
+      {hasCompare && (
+        <div className="dash-chart-legend" aria-label="Легенда порівняння">
+          <span className="dash-chart-legend-item">
+            <i className="is-primary" />
+            Обраний період · <b>{format(total)}</b>
+          </span>
+          <span className="dash-chart-legend-item">
+            <i className="is-compare" />
+            {compareLabel || 'Порівняння'} · <b>{format(compareTotal)}</b>
+          </span>
+        </div>
+      )}
       {width > 0 && hasValues ? (
         <svg
           width={width}
@@ -66,7 +114,7 @@ export function RevenueChart({ days, metric, documents = false }: { days: ChartD
             {ticks.map((t) => (
               <g key={t}>
                 {t !== 0 ? <line x1={PAD.left} x2={width - PAD.right} y1={y(t)} y2={y(t)} /> : null}
-                <text className={metric === 'revenue' ? 'money' : undefined} x={PAD.left - 10} y={y(t)} dy="0.32em" textAnchor="end">
+                <text className={metric === 'revenue' ? 'money' : undefined} x={PAD.left - 8} y={y(t)} dy="0.32em" textAnchor="end">
                   {tick(t)}
                 </text>
               </g>
@@ -75,24 +123,37 @@ export function RevenueChart({ days, metric, documents = false }: { days: ChartD
           <line className="dash-chart-base" x1={PAD.left} x2={width - PAD.right} y1={y(0)} y2={y(0)} />
           {days.map((d, i) => {
             const v = values[i]
-            const x = PAD.left + i * band + (band - barW) / 2
+            const cv = hasCompare ? cmpValues[i] : 0
+            const slotCenter = PAD.left + i * band + band / 2
             const h = v === 0 ? 0 : Math.max(Math.abs(y(0) - y(v)), 2)
+            const ch = cv === 0 ? 0 : Math.max(Math.abs(y(0) - y(cv)), 2)
+            const primaryX = usePairedBars ? slotCenter + 0.75 : slotCenter - barW / 2
+            const compareX = slotCenter - barW - 0.75
             return (
               <g key={d.date} className={`dash-chart-col${active === i ? ' is-active' : ''}`} onPointerEnter={() => setActive(i)}>
                 <rect className="dash-chart-hit" x={PAD.left + i * band} y={PAD.top} width={band} height={plotH} />
-                {h > 0 ? <path className="dash-chart-bar" d={barPath(x, v < 0 ? y(0) : y(0) - h, barW, h)} /> : null}
+                {usePairedBars && ch > 0 ? (
+                  <path className="dash-chart-bar-cmp" d={barPath(compareX, cv < 0 ? y(0) : y(0) - ch, barW, ch)} />
+                ) : null}
+                {h > 0 ? <path className="dash-chart-bar" d={barPath(primaryX, v < 0 ? y(0) : y(0) - h, barW, h)} /> : null}
               </g>
             )
           })}
+          {compareLinePath ? <path className="dash-chart-line-cmp" d={compareLinePath} fill="none" /> : null}
           {peakIndex >= 0 && active === null ? (
-            <text className={`dash-chart-label${metric === 'revenue' ? ' money' : ''}`} x={PAD.left + peakIndex * band + band / 2} y={y(peak) - 8} textAnchor={peakIndex > days.length - 3 ? 'end' : 'middle'}>
-              {format(peak)}
+            <text
+              className={`dash-chart-label${metric === 'revenue' ? ' money' : ''}`}
+              x={PAD.left + peakIndex * band + band / 2}
+              y={y(mainPeak) - 6}
+              textAnchor={peakIndex > days.length - 3 ? 'end' : 'middle'}
+            >
+              {format(mainPeak)}
             </text>
           ) : null}
           <g className="dash-chart-axis">
             {days.map((d, i) =>
               (days.length - 1 - i) % labelEvery === 0 ? (
-                <text key={d.date} x={PAD.left + i * band + band / 2} y={HEIGHT - 8} textAnchor={i === days.length - 1 ? 'end' : 'middle'}>
+                <text key={d.date} x={PAD.left + i * band + band / 2} y={HEIGHT - 6} textAnchor={i === days.length - 1 ? 'end' : 'middle'}>
                   {!documents && i === days.length - 1 ? 'сьогодні' : shortDate.format(asDate(d.date))}
                 </text>
               ) : null,
@@ -103,23 +164,37 @@ export function RevenueChart({ days, metric, documents = false }: { days: ChartD
       {current && active !== null && hasValues ? (
         <div
           className="dash-chart-tip"
-          style={{ left: Math.min(Math.max(PAD.left + active * band + band / 2, 90), width - 90), top: y(values[active]) }}
+          style={{ left: Math.min(Math.max(PAD.left + active * band + band / 2, 100), width - 100), top: Math.max(PAD.top + 8, y(values[active])) }}
           aria-live="polite"
         >
           <span>{longDate.format(asDate(current.date))}</span>
-          <b><span className="money">{formatPrice(current.amount)}</span></b>
+          <b>
+            <span className="money">{formatPrice(current.amount)}</span>
+          </b>
           <span>
             {current.count} {documents ? plural(current.count, 'покупка', 'покупки', 'покупок') : plural(current.count, 'замовлення', 'замовлення', 'замовлень')}
           </span>
+          {currentCompare ? (
+            <div className="dash-chart-tip-cmp">
+              <span>{shortDayMonthYear(currentCompare.date)}:</span>{' '}
+              <strong>{formatPrice(currentCompare.amount)}</strong> ({currentCompare.count})
+            </div>
+          ) : null}
         </div>
       ) : null}
       {!hasValues ? (
         <p className="dash-chart-empty">
-          {documents ? (metric === 'revenue' ? 'Чистий оборот за кожен день дорівнює нулю.' : 'За цей період покупок немає.') : (metric === 'revenue' ? 'За цей період немає виручки.' : 'За цей період замовлень немає.')}
+          {documents
+            ? metric === 'revenue'
+              ? 'Чистий оборот за кожен день дорівнює нулю.'
+              : 'За цей період покупок немає.'
+            : metric === 'revenue'
+              ? 'За цей період немає виручки.'
+              : 'За цей період замовлень немає.'}
         </p>
       ) : null}
       <details className="dash-chart-table">
-        <summary>Таблиця по днях</summary>
+        <summary>Таблиця по днях ({days.length})</summary>
         <div className="dash-chart-table-scroll">
           <table>
             <thead>
@@ -131,16 +206,44 @@ export function RevenueChart({ days, metric, documents = false }: { days: ChartD
                 <th scope="col" className="is-num">
                   {amountLabel}
                 </th>
+                {hasCompare ? (
+                  <>
+                    <th scope="col">Порівняння</th>
+                    <th scope="col" className="is-num">
+                      Порівн. сума
+                    </th>
+                    <th scope="col" className="is-num">
+                      Зміна
+                    </th>
+                  </>
+                ) : null}
               </tr>
             </thead>
             <tbody>
-              {[...days].reverse().map((d) => (
-                <tr key={d.date}>
-                  <td>{longDate.format(asDate(d.date))}</td>
-                  <td className="is-num">{d.count}</td>
-                  <td className="is-num"><span className="money">{formatPrice(d.amount)}</span></td>
-                </tr>
-              ))}
+              {[...days]
+                .map((d, idx) => ({ d, cmp: compareDays?.[idx] ?? null }))
+                .reverse()
+                .map(({ d, cmp }) => {
+                  const diff = cmp ? delta(metric === 'revenue' ? d.amount : d.count, metric === 'revenue' ? cmp.amount : cmp.count) : null
+                  return (
+                    <tr key={d.date}>
+                      <td>{shortDayMonthYear(d.date)}</td>
+                      <td className="is-num">{d.count}</td>
+                      <td className="is-num">
+                        <span className="money">{formatPrice(d.amount)}</span>
+                      </td>
+                      {hasCompare ? (
+                        <>
+                          <td>{cmp ? shortDayMonthYear(cmp.date) : '—'}</td>
+                          <td className="is-num">{cmp ? <span className="money">{formatPrice(cmp.amount)}</span> : '—'}</td>
+                          <td className={`is-num ${diff && diff.kind !== 'flat' ? (diff.good ? 'is-good-text' : 'is-bad-text') : ''}`}>
+                            {diff ? diff.label : '—'}
+                          </td>
+                        </>
+                      ) : null}
+                    </tr>
+                  )
+                })}
             </tbody>
           </table>
         </div>

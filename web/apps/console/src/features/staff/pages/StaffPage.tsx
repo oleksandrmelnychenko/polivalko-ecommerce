@@ -49,7 +49,12 @@ export function StaffPage() {
   const [lockFailure, setLockFailure] = useState<Failure | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
 
-  const selfEmail = me?.email ?? ''
+  const selfId = me?.id ?? ''
+  const selfLogin = (me?.userName || me?.email || '').toLowerCase()
+  const isSelfUser = useCallback(
+    (user: StaffUser) => (selfId ? user.id === selfId : (user.userName || user.email).toLowerCase() === selfLogin),
+    [selfId, selfLogin],
+  )
   const canOpenRoles = can(PermissionKeys.Staff.ManageRoles)
   const setUsers = users.setData
   const userList = users.data
@@ -87,7 +92,7 @@ export function StaffPage() {
     [replaceUser],
   )
 
-  const columns = useMemo(() => staffColumns({ selfEmail, rolesById }), [rolesById, selfEmail])
+  const columns = useMemo(() => staffColumns({ isSelf: isSelfUser, rolesById }), [isSelfUser, rolesById])
 
   const failed = users.status === 'error' || users.status === 'forbidden'
   const rows = useMemo(() => (failed ? [] : filterStaff(userList ?? [], filters)), [failed, filters, userList])
@@ -123,7 +128,7 @@ export function StaffPage() {
     setDialog(null)
     users.reload()
     roles.reload()
-    if (saved.email.toLowerCase() === selfEmail.toLowerCase()) notifyPermissionsChanged()
+    if (isSelfUser(saved)) notifyPermissionsChanged()
   }
 
   function refresh() {
@@ -193,7 +198,7 @@ export function StaffPage() {
           <StaffDetailPane
             user={selected}
             role={selected ? rolesById.get(selected.roleId) : undefined}
-            isSelf={Boolean(selected && selected.email.toLowerCase() === selfEmail.toLowerCase())}
+            isSelf={Boolean(selected && isSelfUser(selected))}
             busy={busyId !== null && busyId === selectedId}
             canOpenRoles={canOpenRoles}
             canViewAudit={can(PermissionKeys.Audit.View)}

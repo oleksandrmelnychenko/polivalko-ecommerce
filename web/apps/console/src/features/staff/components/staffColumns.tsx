@@ -5,12 +5,11 @@ import type { StaffUser } from '../api/staffApi'
 import { StaffAvatar } from './StaffAvatar'
 
 type ColumnOptions = {
-  selfEmail: string
+  isSelf: (user: StaffUser) => boolean
   rolesById: ReadonlyMap<string, StaffRole>
 }
 
-export function staffColumns({ selfEmail, rolesById }: ColumnOptions): DataTableColumn<StaffUser>[] {
-  const isSelf = (user: StaffUser) => user.email.toLowerCase() === selfEmail.toLowerCase()
+export function staffColumns({ isSelf, rolesById }: ColumnOptions): DataTableColumn<StaffUser>[] {
   return [
     {
       id: 'name',
@@ -20,18 +19,22 @@ export function staffColumns({ selfEmail, rolesById }: ColumnOptions): DataTable
       width: 164,
       minWidth: 150,
       fill: true,
-      cell: (row) => (
-        <span className="app-split-name-cell">
-          <StaffAvatar name={row.displayName} size="sm" locked={row.lockedOut} />
-          <span className="staff-person">
-            <span className="app-split-item-name">
-              {row.displayName}
-              {isSelf(row) ? <span className="staff-self"> (ви)</span> : null}
+      cell: (row) => {
+        const login = row.userName || row.email
+        const sub = row.email && row.email.toLowerCase() !== login.toLowerCase() ? `${login} · ${row.email}` : login
+        return (
+          <span className="app-split-name-cell">
+            <StaffAvatar name={row.displayName} size="sm" locked={row.lockedOut} />
+            <span className="staff-person">
+              <span className="app-split-item-name">
+                {row.displayName}
+                {isSelf(row) ? <span className="staff-self"> (ви)</span> : null}
+              </span>
+              <span className="staff-person-email">{sub}</span>
             </span>
-            <span className="staff-person-email">{row.email}</span>
           </span>
-        </span>
-      ),
+        )
+      },
     },
     {
       id: 'role',

@@ -51,7 +51,8 @@ type StockTurnoverProps = { days: number; purchasesOpen: boolean; openPurchases:
 
 export function StockTurnover(props: StockTurnoverProps) {
   const { me } = useAuth()
-  return me ? <StockReport key={me.email} account={me.email} {...props} /> : null
+  const accountKey = me?.userName || me?.email
+  return accountKey ? <StockReport key={accountKey} account={accountKey} {...props} /> : null
 }
 
 function StockReport({ days, account, purchasesOpen, openPurchases, closePurchases }: StockTurnoverProps & { account: string }) {

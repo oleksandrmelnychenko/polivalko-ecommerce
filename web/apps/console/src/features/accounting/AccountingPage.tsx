@@ -27,6 +27,7 @@ import { SupplierReceiptPicker, SupplierReturnEditor } from './SupplierReturnEdi
 import { MoneyAccountsPage } from './MoneyAccounts'
 import { ExpensesPage } from './ExpensesPage'
 import { OrganizationsPage, type OrganizationRequisitesRow } from './OrganizationsPage'
+import { PaymentBillsPage } from './PaymentBillsPage'
 import { printAccountingDocument, resolveDefaultPrintKind } from './printDocuments'
 import { LabelPrintModal, type LabelPrintItem } from '@/shared/ui/LabelPrintModal'
 import { StockOperationActions, StockOperationRegister } from './StockOperations'
@@ -559,6 +560,7 @@ export default function AccountingPage() {
   if (section === 'partners' && paramId) return <PartnersDirectory id={paramId} />
 
   if (section === 'partners') return <PartnersDirectory />
+  if (section === 'invoices') return <div className="accounting-register"><PaymentBillsPage /></div>
   if (section === 'accounts') return <div className="accounting-register"><MoneyAccountsPage /></div>
   if (section === 'expenses') return <div className="accounting-register"><ExpensesPage /></div>
   if (section === 'organizations' || section === 'tax-profiles' || section === 'tax-income')

@@ -521,3 +521,123 @@ export function printPartnerReconciliationAct(params: {
 
   printHtmlDocument(html)
 }
+
+export type PrintablePaymentBill = {
+  number: string
+  day: string
+  validUntil?: string | null
+  status: string
+  organization: string
+  buyerName: string
+  buyerTaxId?: string | null
+  buyerPhone?: string | null
+  note?: string | null
+  total: number
+  lines: Array<{
+    position: number
+    sku?: string | null
+    title: string
+    unit: string
+    quantity: number
+    price: number
+    total: number
+  }>
+}
+
+export async function printPaymentBill(
+  bill: PrintablePaymentBill,
+  org: OrganizationRequisitesRow | null,
+): Promise<void> {
+  const dateStr = fmtDateUk(bill.day)
+  const validUntilStr = bill.validUntil ? fmtDateUk(bill.validUntil) : null
+  const amountNum = Number(bill.total) || 0
+  const vatNote = org?.vatNote?.trim() || 'Без ПДВ'
+  const orgTitle = org?.fullName || org?.title || bill.organization || 'Poli-Valko'
+  const paymentPurpose = `Оплата згідно рахунку № ${bill.number} від ${dateStr} р. (${vatNote})`
+
+  let qrSvg: string | null = null
+  if (org?.iban) {
+    qrSvg = await renderNbuPaymentQrSvg({
+      recipientName: orgTitle,
+      iban: org.iban,
+      taxId: org.taxId,
+      amount: amountNum,
+      purpose: paymentPurpose,
+    })
+  }
+
+  const buyerLines = [
+    bill.buyerTaxId ? `ЄДРПОУ / ІПН: <strong>${esc(bill.buyerTaxId)}</strong>` : '',
+    bill.buyerPhone ? `Тел.: ${esc(bill.buyerPhone)}` : '',
+    validUntilStr ? `Рахунок дійсний до <strong>${esc(validUntilStr)} р.</strong>` : 'Рахунок дійсний протягом 3 банківських днів',
+    `Статус ПДВ: ${esc(vatNote)}`,
+  ].filter(Boolean)
+
+  const tableRows = bill.lines
+    .map(
+      (l, idx) => `<tr>
+        <td class="center">${idx + 1}</td>
+        <td class="mono">${esc(l.sku || '—')}</td>
+        <td>${esc(l.title)}</td>
+        <td class="center">${esc(l.unit || 'шт')}</td>
+        <td class="num">${fmtQty(l.quantity)}</td>
+        <td class="num">${fmtMoney(l.price)}</td>
+        <td class="num"><strong>${fmtMoney(l.total)}</strong></td>
+      </tr>`,
+    )
+    .join('')
+
+  const isCancelled = bill.status === 'cancelled'
+  const html = `<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8" />
+<title>Рахунок на оплату № ${esc(bill.number)}</title>
+<style>${PRINT_STYLES}</style>
+</head>
+<body>
+  ${isCancelled ? '<div class="doc-watermark"><span>СКАСОВАНО</span></div>' : ''}
+  ${brandHeaderHtml(org, 'Рахунок до сплати', `Рахунок на оплату № ${bill.number}`, `від <strong>${esc(dateStr)} р.</strong>`, qrSvg)}
+  ${isCancelled ? '<div class="callout callout-danger">УВАГА: рахунок скасовано — недійсний для оплати.</div>' : ''}
+  <div class="parties-grid">
+    ${renderPartyCard('Отримувач (Постачальник)', orgTitle, orgLines(org))}
+    ${renderPartyCard('Платник', bill.buyerName || 'Кінцевий споживач', buyerLines)}
+  </div>
+  <div class="callout"><strong>Призначення платежу:</strong> ${esc(paymentPurpose)}</div>
+  ${bill.note ? `<div class="callout callout-warm"><strong>Примітка:</strong> ${esc(bill.note)}</div>` : ''}
+  <table class="items">
+    <thead>
+      <tr>
+        <th class="center" style="width:28px">№</th>
+        <th style="width:92px">Артикул</th>
+        <th>Найменування товару / послуги</th>
+        <th class="center" style="width:42px">Од.</th>
+        <th class="num" style="width:64px">К-сть</th>
+        <th class="num" style="width:82px">Ціна, грн</th>
+        <th class="num" style="width:92px">Сума, грн</th>
+      </tr>
+    </thead>
+    <tbody>${tableRows || '<tr><td colspan="7" class="center">Позицій немає</td></tr>'}</tbody>
+  </table>
+  <div class="totals-bar">
+    <div class="totals-left">
+      <div>Всього найменувань: <strong>${bill.lines.length}</strong> · Статус ПДВ: <strong>${esc(vatNote)}</strong></div>
+      ${amountNum > 0 ? `<div class="totals-words">${esc(uahInWords(amountNum))}</div>` : ''}
+    </div>
+    <div class="totals-right">
+      <div class="totals-label">Разом до сплати</div>
+      <div class="totals-amount">${fmtMoney(amountNum)} грн</div>
+    </div>
+  </div>
+  <div class="signatures">
+    <div class="sig-col">
+      <div class="sig-title">Виписав(ла):</div>
+      <div class="sig-line"></div>
+      <div class="sig-hint"><span>підпис / М.П.</span><span>${esc(org?.signatory || orgTitle)}</span></div>
+    </div>
+  </div>
+</body>
+</html>`
+
+  printHtmlDocument(html)
+}

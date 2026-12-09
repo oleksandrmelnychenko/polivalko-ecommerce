@@ -46,7 +46,11 @@ export function ConsoleAccountMenu() {
             <Text component="span" className="console-account-name">
               {displayName}
             </Text>
-            {me?.email ? <span className="console-account-email">{me.email}</span> : null}
+            {me?.userName && me.email && me.userName.toLowerCase() !== me.email.toLowerCase() ? (
+              <span className="console-account-email">{me.userName} · {me.email}</span>
+            ) : me?.email ? (
+              <span className="console-account-email">{me.email}</span>
+            ) : null}
             {me?.roleName ? (
               <div className="console-account-role-row">
                 <span>Роль</span>

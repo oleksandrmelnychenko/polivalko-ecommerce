@@ -52,7 +52,7 @@ internal static class LockStaffUser
             return StaffValidation.UpdateConflict();
         }
 
-        audit.Record(request.Locked ? "user.locked" : "user.unlocked", "StaffUser", user.Email);
+        audit.Record(request.Locked ? "user.locked" : "user.unlocked", "StaffUser", user.UserName ?? user.Email);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         access.Invalidate();

@@ -165,14 +165,28 @@ export function TwoFactorModal({ opened, onClose, onChanged }: TwoFactorModalPro
         <form noValidate onSubmit={enable} aria-label="Налаштування застосунку-автентифікатора">
           <Stack gap="sm">
             <Text size="sm">
-              1. Відкрийте застосунок-автентифікатор на телефоні (Google Authenticator, Microsoft Authenticator, 1Password чи інший) і відскануйте код.
+              1. Відкрийте саме <strong>Google Authenticator</strong> або <strong>Microsoft Authenticator</strong> на телефоні (не звичайну камеру) → натисніть
+              «+» → «Сканувати QR-код».
             </Text>
             <div className="two-factor-qr">
               {step.qr ? <img src={step.qr} width={184} height={184} alt="QR-код для застосунку-автентифікатора" /> : <Loader size="sm" />}
             </div>
-            <Text size="sm" c="dimmed">
-              Не сканується? Додайте вручну ключ:
-            </Text>
+            <Group justify="space-between" align="center" gap="xs">
+              <Text size="sm" c="dimmed">
+                Не сканується? Введіть ключ вручну:
+              </Text>
+              <Button
+                type="button"
+                size="compact-xs"
+                variant="default"
+                leftSection={<IconCopy size={13} />}
+                onClick={() => {
+                  void navigator.clipboard.writeText(step.setup.sharedKey.replace(/\s+/g, '')).then(() => notifySuccess('Ключ скопійовано.'))
+                }}
+              >
+                Копіювати ключ
+              </Button>
+            </Group>
             <code className="two-factor-key" translate="no">
               {step.setup.sharedKey}
             </code>
@@ -241,8 +255,8 @@ export function TwoFactorModal({ opened, onClose, onChanged }: TwoFactorModalPro
       ) : (
         <Stack gap="sm">
           <Text size="sm">
-            Після ввімкнення консоль під час входу питатиме, крім пароля, шестизначний код із застосунку на вашому телефоні. Без перевірки не можна
-            створювати адміністраторів і призначати роль адміністратора.
+            Додатковий захист входу: після ввімкнення консоль питатиме пароль і 6-значний код із застосунку Google або Microsoft Authenticator. Налаштування
+            добровільне.
           </Text>
           {errorAlert}
           <AppModalFooter>

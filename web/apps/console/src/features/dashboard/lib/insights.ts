@@ -1,13 +1,123 @@
-import type { Dashboard } from '../api/dashboardApi'
+import type { CompareMode, Dashboard } from '../api/dashboardApi'
 
 export const PERIODS = [7, 30, 90] as const
 export type Period = (typeof PERIODS)[number]
 export const DEFAULT_PERIOD: Period = 30
+export type PeriodPreset = '7' | '30' | '90' | 'month' | 'year' | 'custom'
 
 export type Metric = 'revenue' | 'orders'
 
+const ISO_DAY_RE = /^\d{4}-\d{2}-\d{2}$/
+
+export function kyivTodayIso(): string {
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date())
+}
+
+export function currentMonthRange(): { from: string; to: string } {
+  const to = kyivTodayIso()
+  return { from: `${to.slice(0, 7)}-01`, to }
+}
+
+export function currentYearRange(): { from: string; to: string } {
+  const to = kyivTodayIso()
+  return { from: `${to.slice(0, 4)}-01-01`, to }
+}
+
+export function shiftYearIso(iso: string, years: number): string {
+  if (!ISO_DAY_RE.test(iso)) return iso
+  const [y, m, d] = iso.split('-').map(Number)
+  const targetYear = y + years
+  const maxDay = new Date(Date.UTC(targetYear, m, 0)).getUTCDate()
+  const clampedDay = Math.min(d, maxDay)
+  return `${String(targetYear).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(clampedDay).padStart(2, '0')}`
+}
+
+export function diffDaysInclusive(from: string, to: string): number {
+  if (!ISO_DAY_RE.test(from) || !ISO_DAY_RE.test(to)) return DEFAULT_PERIOD
+  const a = Date.parse(`${from}T00:00:00Z`)
+  const b = Date.parse(`${to}T00:00:00Z`)
+  if (!Number.isFinite(a) || !Number.isFinite(b) || b < a) return DEFAULT_PERIOD
+  return Math.floor((b - a) / 86_400_000) + 1
+}
+
+export function nearestStockPeriod(days: number): Period {
+  if (days <= 14) return 7
+  if (days <= 55) return 30
+  return 90
+}
+
 export function readPeriod(params: URLSearchParams): Period {
   return PERIODS.find((period) => String(period) === params.get('days')) ?? DEFAULT_PERIOD
+}
+
+export type DashboardPeriodState = {
+  preset: PeriodPreset
+  days: Period
+  from: string
+  to: string
+  isCustomRange: boolean
+  compare: CompareMode
+  compareFrom: string
+  compareTo: string
+}
+
+export function readDashboardPeriod(params: URLSearchParams): DashboardPeriodState {
+  const rawPreset = params.get('preset')
+  const rawFrom = params.get('from') ?? ''
+  const rawTo = params.get('to') ?? ''
+  const rawCompare = params.get('compare')
+  const compare: CompareMode = rawCompare === 'yoy' || rawCompare === 'custom' ? rawCompare : 'previous'
+  const days = readPeriod(params)
+  const today = kyivTodayIso()
+
+  let preset: PeriodPreset
+  let from: string
+  let to: string
+  let isCustomRange = false
+
+  if (rawPreset === 'month') {
+    const r = currentMonthRange()
+    preset = 'month'
+    from = r.from
+    to = r.to
+    isCustomRange = true
+  } else if (rawPreset === 'year') {
+    const r = currentYearRange()
+    preset = 'year'
+    from = r.from
+    to = r.to
+    isCustomRange = true
+  } else if (ISO_DAY_RE.test(rawFrom) && ISO_DAY_RE.test(rawTo) && rawFrom <= rawTo) {
+    preset = 'custom'
+    from = rawFrom
+    to = rawTo
+    isCustomRange = true
+  } else {
+    preset = String(days) as PeriodPreset
+    const endMs = Date.parse(`${today}T00:00:00Z`)
+    from = new Date(endMs - (days - 1) * 86_400_000).toISOString().slice(0, 10)
+    to = today
+  }
+
+  const rawCmpFrom = params.get('compareFrom') ?? ''
+  const rawCmpTo = params.get('compareTo') ?? ''
+  const compareFrom = ISO_DAY_RE.test(rawCmpFrom) ? rawCmpFrom : shiftYearIso(from, -1)
+  const compareTo = ISO_DAY_RE.test(rawCmpTo) && rawCmpTo >= compareFrom ? rawCmpTo : shiftYearIso(to, -1)
+
+  return { preset, days, from, to, isCustomRange, compare, compareFrom, compareTo }
+}
+
+export function compareShortLabel(mode: CompareMode | undefined, compareStart?: string, compareThrough?: string): string {
+  const rangeText = compareStart && compareThrough ? `${shortDayMonthYear(compareStart)}–${shortDayMonthYear(compareThrough)}` : ''
+  if (mode === 'yoy') return rangeText ? `Минулий рік (${rangeText})` : 'Минулий рік'
+  if (mode === 'custom') return rangeText ? `Порівняння (${rangeText})` : 'Обраний період'
+  return rangeText ? `Попередній (${rangeText})` : 'Попередній період'
+}
+
+export function shortDayMonthYear(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso)
+  if (!m) return iso
+  return `${m[3]}.${m[2]}.${m[1].slice(2)}`
 }
 
 export const share = (n: number, total: number) => (total ? `${Math.round((n / total) * 100)}%` : '')

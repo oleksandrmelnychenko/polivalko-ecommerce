@@ -40,6 +40,12 @@ export function StaffDetailPane(props: StaffDetailPaneProps) {
               <p className="app-split-hero-kicker">{isSelf ? 'Ваш обліковий запис' : 'Працівник'}</p>
               <h2 id="staff-detail-title">{user.displayName}</h2>
               <p className="app-split-hero-aliases">
+                {user.userName && user.userName.toLowerCase() !== user.email.toLowerCase() ? (
+                  <>
+                    <span>Логін: <strong>{user.userName}</strong></span>
+                    {' · '}
+                  </>
+                ) : null}
                 <a className="staff-email" href={`mailto:${user.email}`}>
                   {user.email}
                 </a>
@@ -165,15 +171,16 @@ function RoleCard({ user, role, canOpenRoles }: { user: StaffUser; role: StaffRo
 }
 
 function AccountHistory({ user }: { user: StaffUser }) {
-  const history = useApiQuery(`staff-account-history:${user.email}`, () => getAudit({ entityType: 'StaffUser', q: user.email, page: 1, pageSize: 20 }))
-  const items = (history.data?.items ?? []).filter((entry) => entry.entityId?.toLowerCase() === user.email.toLowerCase())
+  const auditKey = user.userName || user.email
+  const history = useApiQuery(`staff-account-history:${auditKey}`, () => getAudit({ entityType: 'StaffUser', q: auditKey, page: 1, pageSize: 20 }))
+  const items = (history.data?.items ?? []).filter((entry) => entry.entityId?.toLowerCase() === auditKey.toLowerCase())
 
   return (
     <section className="app-split-card" aria-labelledby="staff-history-title">
       <header className="app-split-card-head">
         <h3 id="staff-history-title">Історія облікового запису</h3>
         {items.length ? (
-          <Link className="staff-card-link" to={`/system/audit?entityType=StaffUser&q=${encodeURIComponent(user.email)}`}>
+          <Link className="staff-card-link" to={`/system/audit?entityType=StaffUser&q=${encodeURIComponent(auditKey)}`}>
             У журналі
             <IconArrowRight size={14} stroke={2} aria-hidden="true" />
           </Link>

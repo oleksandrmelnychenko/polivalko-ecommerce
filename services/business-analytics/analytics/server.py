@@ -58,7 +58,7 @@ from .register import KYIV
 from .reports import DOCUMENT_SORTS, FORECAST_SORTS, REPORT_SORTS, documents, forecasts, policy_key, report
 from .source import hosted, read_register
 from .invoices import clear_cache as clear_years_cache, read_year, report_years
-from .dashboard import clear_cache as clear_dashboard_cache, dashboard
+from .dashboard import clear_cache as clear_dashboard_cache, dashboard, dashboard_range
 from .stock_turnover import (
     COVER_OPTIONS,
     DEFAULT_COVER_DAYS,
@@ -563,13 +563,46 @@ def dispatch(env):
                 logger.error("Stock turnover unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
                 return 503, {"title": "Не вдалося звірити наявність товарів із продажами"}
         if analysis == "dashboard":
-            if set(q) - {"analysis", "days", "refresh"}:
-                raise ValueError("Виберіть 7, 30 або 90 днів")
-            days = _strict_int(q.get("days"), 30)
-            if days not in (7, 30, 90):
-                raise ValueError("Виберіть 7, 30 або 90 днів")
+            allowed = {"analysis", "days", "from", "to", "compare", "compareFrom", "compareTo", "compareProducts", "refresh"}
+            if set(q) - allowed:
+                raise ValueError("Перевірте параметри дашборду")
+            today = now().date()
+            compare_mode = q.get("compare", "previous").strip().lower()
+            if compare_mode not in ("previous", "yoy", "custom"):
+                raise ValueError("Невідомий режим порівняння")
+            compare_products = q.get("compareProducts", "0").strip().lower() in ("1", "true")
+            has_custom_range = "from" in q or "to" in q
+            has_compare_override = compare_mode != "previous" or compare_products or "compareFrom" in q or "compareTo" in q
             try:
-                return 200, (dashboard(now().date(), days, refresh=True) if refresh else dashboard(now().date(), days))
+                if has_custom_range or has_compare_override:
+                    if has_custom_range:
+                        if "from" not in q or "to" not in q:
+                            raise ValueError("Вкажіть початкову і кінцеву дати")
+                        start_day = date.fromisoformat(q["from"])
+                        end_day = date.fromisoformat(q["to"])
+                    else:
+                        days = _strict_int(q.get("days"), 30, min_value=1, max_value=366)
+                        end_day = today
+                        start_day = end_day - timedelta(days=days - 1)
+                    if end_day > today + timedelta(days=1):
+                        raise ValueError("Кінцева дата не може бути у майбутньому")
+                    c_start = date.fromisoformat(q["compareFrom"]) if "compareFrom" in q else None
+                    c_end = date.fromisoformat(q["compareTo"]) if "compareTo" in q else None
+                    return 200, dashboard_range(
+                        start_day,
+                        end_day,
+                        compare=compare_mode,
+                        compare_start=c_start,
+                        compare_through=c_end,
+                        include_compare_products=compare_products,
+                        refresh=refresh,
+                    )
+                days = _strict_int(q.get("days"), 30)
+                if days not in (7, 30, 90):
+                    raise ValueError("Виберіть 7, 30 або 90 днів")
+                return 200, (dashboard(today, days, refresh=True) if refresh else dashboard(today, days))
+            except ValueError:
+                raise
             except Exception as exc:
                 logger.error("Sales dashboard unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
                 return 503, {"title": "Не вдалося прочитати показники за документами продажу"}

@@ -2802,6 +2802,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/console/accounting/payment-bills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ConsoleListPaymentBills"];
+        put?: never;
+        post: operations["ConsoleCreatePaymentBill"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/accounting/payment-bills/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ConsoleGetPaymentBill"];
+        put: operations["ConsoleUpdatePaymentBill"];
+        post?: never;
+        delete: operations["ConsoleDeletePaymentBill"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/accounting/payment-bills/{id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ConsoleSetPaymentBillStatus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/accounting/payment-bills/{id}/convert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ConsoleConvertPaymentBill"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/console/pos/context": {
         parameters: {
             query?: never;
@@ -6443,6 +6507,17 @@ export interface components {
             topProducts: components["schemas"]["DashboardTopProductDto"][];
             lowStock: components["schemas"]["DashboardLowStockDto"][];
             byDelivery: components["schemas"]["DashboardDeliveryDto"][];
+            /** Format: date */
+            start?: null | string;
+            /** Format: date */
+            through?: null | string;
+            /** Format: date */
+            compareStart?: null | string;
+            /** Format: date */
+            compareThrough?: null | string;
+            /** @default previous */
+            compareMode: string;
+            compareByDay?: null | components["schemas"]["DashboardDayDto"][];
         };
         ConsoleOpenCart: {
             /** Format: uuid */
@@ -6904,6 +6979,19 @@ export interface components {
             viber?: null | string;
             specialDays?: null | components["schemas"]["SpecialDayDto"][];
         };
+        ConvertPaymentBillRequest: {
+            /** Format: uuid */
+            partnerId?: null | string;
+            /** Format: uuid */
+            storeId?: null | string;
+            /** Format: date */
+            day?: null | string;
+        };
+        ConvertPaymentBillResult: {
+            /** Format: uuid */
+            documentId: string;
+            documentNumber: string;
+        };
         CourierSettingsDto: {
             enabled: boolean;
             area: null | string;
@@ -7202,6 +7290,7 @@ export interface components {
             roleId: null | string;
             password: null | string;
             twoFactorCode?: null | string;
+            userName?: null | string;
         };
         CrossdockLinkedDocumentDto: {
             /** Format: uuid */
@@ -7931,6 +8020,7 @@ export interface components {
             email: null | string;
             password: null | string;
             twoFactorCode?: null | string;
+            login?: null | string;
         };
         MerchantFeedItemDto: {
             /** Format: uuid */
@@ -8577,6 +8667,83 @@ export interface components {
         };
         /** @enum {unknown} */
         PaymentAttemptStatus: "created" | "processing" | "succeeded" | "failed" | "expired" | "reversed";
+        PaymentBillDetail: {
+            bill: components["schemas"]["PaymentBillRow"];
+            lines: components["schemas"]["PaymentBillLineDto"][];
+        };
+        PaymentBillLineDto: {
+            /** Format: int32 */
+            position: number;
+            /** Format: uuid */
+            productId: null | string;
+            sku: null | string;
+            title: string;
+            unit: string;
+            /** Format: double */
+            quantity: number;
+            /** Format: double */
+            price: number;
+            /** Format: double */
+            total: number;
+        };
+        PaymentBillLineInput: {
+            /** Format: uuid */
+            productId: null | string;
+            sku: null | string;
+            title: string;
+            unit: null | string;
+            /** Format: double */
+            quantity: number | string;
+            /** Format: double */
+            price: number | string;
+        };
+        PaymentBillListResponse: {
+            items: components["schemas"]["PaymentBillRow"][];
+            /** Format: int32 */
+            total: number;
+            /** Format: int32 */
+            allCount: number;
+            /** Format: int32 */
+            issuedCount: number;
+            /** Format: int32 */
+            paidCount: number;
+            /** Format: int32 */
+            shippedCount: number;
+            /** Format: int32 */
+            cancelledCount: number;
+        };
+        PaymentBillRow: {
+            /** Format: uuid */
+            id: string;
+            number: string;
+            /** Format: date */
+            day: string;
+            /** Format: date */
+            validUntil: null | string;
+            status: string;
+            /** Format: uuid */
+            organizationId: string;
+            organization: string;
+            /** Format: uuid */
+            storeId: null | string;
+            store: null | string;
+            /** Format: uuid */
+            partnerId: null | string;
+            buyerName: string;
+            buyerTaxId: null | string;
+            buyerPhone: null | string;
+            note: null | string;
+            /** Format: double */
+            total: number;
+            /** Format: int32 */
+            lineCount: number;
+            /** Format: uuid */
+            convertedDocumentId: null | string;
+            convertedDocumentNumber: null | string;
+            createdBy: null | string;
+            /** Format: date-time */
+            createdAt: string;
+        };
         PaymentGatewaysDto: {
             /** Format: uuid */
             revision: null | string;
@@ -10454,6 +10621,26 @@ export interface components {
             seoTitle?: null | string;
             seoDescription?: null | string;
         };
+        SavePaymentBillRequest: {
+            /** Format: uuid */
+            id: null | string;
+            number: null | string;
+            /** Format: date */
+            day: string;
+            /** Format: date */
+            validUntil: null | string;
+            /** Format: uuid */
+            organizationId: string;
+            /** Format: uuid */
+            storeId: null | string;
+            /** Format: uuid */
+            partnerId: null | string;
+            buyerName: null | string;
+            buyerTaxId: null | string;
+            buyerPhone: null | string;
+            note: null | string;
+            lines: components["schemas"]["PaymentBillLineInput"][];
+        };
         SavePaymentGatewaysRequest: {
             /** Format: uuid */
             revision: null | string;
@@ -10616,6 +10803,9 @@ export interface components {
             /** Format: uuid */
             storeId: null | string;
         };
+        SetPaymentBillStatusRequest: {
+            status: string;
+        };
         SetProductArchiveRequest: {
             archived: boolean;
         };
@@ -10726,6 +10916,10 @@ export interface components {
             displayName: string;
             roleId: string;
             roleName: string;
+            /** @default  */
+            id: string;
+            /** @default  */
+            userName: string;
         };
         StaffRoleDto: {
             id: string;
@@ -10751,6 +10945,8 @@ export interface components {
             roleName: string;
             lockedOut: boolean;
             twoFactorEnabled: boolean;
+            /** @default  */
+            userName: string;
         };
         StartAccountPaymentRequest: {
             method?: null | string;
@@ -11344,6 +11540,7 @@ export interface components {
             displayName: null | string;
             roleId: null | string;
             twoFactorCode?: null | string;
+            email?: null | string;
         };
         UploadedImageDto: {
             url: string;
@@ -13941,6 +14138,11 @@ export interface operations {
         parameters: {
             query?: {
                 days?: number;
+                from?: string;
+                to?: string;
+                compare?: string;
+                compareFrom?: string;
+                compareTo?: string;
             };
             header?: never;
             path?: never;
@@ -19268,6 +19470,305 @@ export interface operations {
                 };
                 content: {
                     "application/json": string;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleListPaymentBills: {
+        parameters: {
+            query?: {
+                q?: string;
+                status?: string;
+                from?: string;
+                to?: string;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentBillListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleCreatePaymentBill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavePaymentBillRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentBillDetail"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleGetPaymentBill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentBillDetail"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleUpdatePaymentBill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavePaymentBillRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentBillDetail"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleDeletePaymentBill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleSetPaymentBillStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetPaymentBillStatusRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentBillDetail"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleConvertPaymentBill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["ConvertPaymentBillRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConvertPaymentBillResult"];
                 };
             };
             /** @description Unauthorized */

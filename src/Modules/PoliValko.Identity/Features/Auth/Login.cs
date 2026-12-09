@@ -1,7 +1,9 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using PoliValko.Identity.Features.TwoFactor;
+using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Security;
 using PoliValko.Infrastructure.Security.Permissions;
 using PoliValko.Infrastructure.Web;
@@ -14,11 +16,37 @@ internal static class Login
         LoginRequest request,
         UserManager<StaffUser> userManager,
         SignInManager<StaffUser> signInManager,
+        PoliValkoDbContext db,
         IStaffAccessResolver access,
         CancellationToken ct)
     {
-        var user = string.IsNullOrWhiteSpace(request.Email) ? null : await userManager.FindByEmailAsync(request.Email.Trim());
-        if (user is null || string.IsNullOrEmpty(request.Password))
+        var identifier = (!string.IsNullOrWhiteSpace(request.Login) ? request.Login : request.Email)?.Trim();
+        if (string.IsNullOrWhiteSpace(identifier) || string.IsNullOrEmpty(request.Password))
+        {
+            return InvalidCredentials();
+        }
+
+        var user = await userManager.FindByNameAsync(identifier);
+        if (user is null && identifier.Contains('@', StringComparison.Ordinal))
+        {
+            var normalizedEmail = userManager.NormalizeEmail(identifier);
+            var matches = await db.Users
+                .Where(u => u.NormalizedEmail == normalizedEmail)
+                .Take(2)
+                .ToListAsync(ct);
+            if (matches.Count > 1)
+            {
+                return Problems.Create(
+                    StatusCodes.Status401Unauthorized,
+                    "auth.ambiguous_email",
+                    "Ця пошта спільна для кількох працівників",
+                    "Увійдіть за вашим особистим логіном.");
+            }
+
+            user = matches.Count == 1 ? matches[0] : null;
+        }
+
+        if (user is null)
         {
             return InvalidCredentials();
         }
@@ -42,7 +70,13 @@ internal static class Login
 
         await signInManager.SignInAsync(user, isPersistent: false, authenticationMethod: twoFactor ? "mfa" : "pwd");
         var mine = await access.GetAsync(user.Id, ct);
-        return TypedResults.Ok(new StaffMeDto(user.Email!, user.DisplayName, mine?.RoleId ?? string.Empty, mine?.RoleName ?? string.Empty));
+        return TypedResults.Ok(new StaffMeDto(
+            user.Email ?? string.Empty,
+            user.DisplayName,
+            mine?.RoleId ?? string.Empty,
+            mine?.RoleName ?? string.Empty,
+            user.Id,
+            user.UserName ?? user.Email ?? string.Empty));
     }
 
     private static async Task<ProblemHttpResult?> VerifySecondFactorAsync(UserManager<StaffUser> userManager, StaffUser user, string? code)
@@ -75,5 +109,5 @@ internal static class Login
     }
 
     private static ProblemHttpResult InvalidCredentials() =>
-        Problems.Create(StatusCodes.Status401Unauthorized, "auth.invalid_credentials", "Неправильний email або пароль");
+        Problems.Create(StatusCodes.Status401Unauthorized, "auth.invalid_credentials", "Неправильний логін, email або пароль");
 }

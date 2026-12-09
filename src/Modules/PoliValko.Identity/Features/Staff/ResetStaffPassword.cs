@@ -44,7 +44,7 @@ internal static class ResetStaffPassword
             return StaffValidation.UpdateConflict();
         }
 
-        audit.Record("user.password_reset", "StaffUser", user.Email);
+        audit.Record("user.password_reset", "StaffUser", user.UserName ?? user.Email);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return TypedResults.NoContent();

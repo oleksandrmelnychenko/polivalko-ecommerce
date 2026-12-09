@@ -9,18 +9,34 @@ export type DashboardDay = S['DashboardDayDto']
 export type DashboardSummary = S['ConsoleSummaryDto']
 export type LatestOrder = S['ConsoleOrderListItemDto']
 
+export type CompareMode = 'previous' | 'yoy' | 'custom'
+
 type SalesTotals = {
   invoices: number; receipts: number; refunds: number; purchases: number
   gross: number; returned: number; net: number
 }
 export type DocumentSales = {
   start: string; through: string; latest: string | null; days: number
+  compareStart?: string; compareThrough?: string; compareMode?: CompareMode
   current: SalesTotals; previous: SalesTotals; excluded: number; incompleteProducts: number
   byDay: { day: string; net: number; purchases: number }[]
+  compareByDay?: { day: string; net: number; purchases: number }[]
   products: { name: string; sku: string; net: number; code: string | null; account: string; share: number | null;
     abc: 'A' | 'B' | 'C' | null; profit: number | null; margin: number | null; cost: number | null;
     costedLines: number; lines: number; coveredNet: number; coveredCost: number;
+    previousNet?: number | null; previousQuantity?: number | null;
     purchaseSources: { id: string; number: string | null; day: string }[] }[]
+}
+
+export type DocumentSalesQuery = {
+  days?: number
+  from?: string
+  to?: string
+  compare?: CompareMode
+  compareFrom?: string
+  compareTo?: string
+  compareProducts?: boolean
+  refresh?: boolean
 }
 
 type ProfitReport = { available: false } | { available: true; start: string; through: string; total: number;
@@ -30,8 +46,26 @@ type ProfitReport = { available: false } | { available: true; start: string; thr
 export const getProductProfit = (params: URLSearchParams, signal?: AbortSignal) =>
   readBusiness<ProfitReport>('documents', 'analysis=product-profit&' + params, signal)
 
-export const getDocumentSales = (days: number, refresh = false, signal?: AbortSignal) =>
-  readBusiness<DocumentSales>('documents', 'analysis=dashboard&days=' + days + (refresh ? '&refresh=1' : ''), signal)
+export function getDocumentSales(query: number | DocumentSalesQuery, refresh = false, signal?: AbortSignal) {
+  const opts: DocumentSalesQuery = typeof query === 'number' ? { days: query, refresh } : query
+  const sp = new URLSearchParams({ analysis: 'dashboard' })
+  if (opts.from && opts.to) {
+    sp.set('from', opts.from)
+    sp.set('to', opts.to)
+  } else {
+    sp.set('days', String(opts.days ?? 30))
+  }
+  if (opts.compare && opts.compare !== 'previous') {
+    sp.set('compare', opts.compare)
+  }
+  if (opts.compare === 'custom' && opts.compareFrom && opts.compareTo) {
+    sp.set('compareFrom', opts.compareFrom)
+    sp.set('compareTo', opts.compareTo)
+  }
+  if (opts.compareProducts) sp.set('compareProducts', '1')
+  if (opts.refresh) sp.set('refresh', '1')
+  return readBusiness<DocumentSales>('documents', sp.toString(), signal)
+}
 
 export type SupplierDelivery = {
   id: string; number: string | null; day: string; eta: string | null; unit: string
@@ -214,8 +248,29 @@ export const getRecommendationResults = () => readBusiness<RecommendationResults
 
 export type ProductCounts = S['ConsoleProductCountsDto']
 
-export function getDashboard(days: number) {
-  return api.GET('/api/v1/console/dashboard', { params: { query: { days } } })
+export type WebDashboardQuery = {
+  days?: number
+  from?: string
+  to?: string
+  compare?: CompareMode
+  compareFrom?: string
+  compareTo?: string
+}
+
+export function getDashboard(query: number | WebDashboardQuery) {
+  const opts: WebDashboardQuery = typeof query === 'number' ? { days: query } : query
+  return api.GET('/api/v1/console/dashboard', {
+    params: {
+      query: {
+        days: opts.from && opts.to ? undefined : (opts.days ?? 30),
+        from: opts.from || undefined,
+        to: opts.to || undefined,
+        compare: opts.compare && opts.compare !== 'previous' ? opts.compare : undefined,
+        compareFrom: opts.compare === 'custom' ? opts.compareFrom || undefined : undefined,
+        compareTo: opts.compare === 'custom' ? opts.compareTo || undefined : undefined,
+      },
+    },
+  })
 }
 
 export function getDashboardSummary() {
