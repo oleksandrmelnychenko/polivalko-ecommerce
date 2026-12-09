@@ -174,7 +174,7 @@ def summarize_range(
     compare_products = defaultdict(lambda: dict(net=Decimal(0), quantity=Decimal(0)))
     incomplete_refs = set()
     excluded = incomplete_products = 0
-    latest = None
+    latest_current = latest_previous = None
     for row in rows:
         kind = "receipt" if row["entity_type"] == "receipt" else kind_of(row)
         if kind not in ("sale", "receipt", "return", "invalid") or (kind == "receipt" and row["entity_type"] != "receipt"):
@@ -191,9 +191,10 @@ def summarize_range(
         amount = abs(amount)
         refund = kind == "return"
         sign = -1 if refund else 1
-        latest = max(latest or day, day)
 
         if in_compare:
+            if compare_mode == "previous" and day <= through:
+                latest_previous = max(latest_previous or day, day)
             previous[{"sale": "invoices", "receipt": "receipts", "return": "refunds"}[kind]] += 1
             previous["returned" if refund else "gross"] += amount
             c_daily = compare_by_day[str(day)]
@@ -212,6 +213,8 @@ def summarize_range(
 
         if not in_current:
             continue
+
+        latest_current = max(latest_current or day, day)
 
         current[{"sale": "invoices", "receipt": "receipts", "return": "refunds"}[kind]] += 1
         current["returned" if refund else "gross"] += amount
@@ -278,6 +281,7 @@ def summarize_range(
                 item["coveredCost"] += sign * abs(cost)
                 if item["profit"] is not None:
                     item["profit"] += sign * (value - abs(cost))
+    latest = latest_current or latest_previous
     for period in (current, previous):
         period["purchases"] = period["receipts"] + period["invoices"]
         period["net"] = period["gross"] - period["returned"]
@@ -400,7 +404,7 @@ def _compute_range(
                 cmp_end_excl,
             )
             rows = list(chain(active_conn.execute(HEADERS_RANGE, bounds), active_conn.execute(RECEIPTS_RANGE, bounds)))
-            enrich_costs(active_conn, rows, start)
+            enrich_costs(active_conn, [row for row in rows if start <= row["day"] <= through], start)
             links = catalog if catalog is not None else list(active_conn.execute(CATALOG_LINKS))
         else:
             summary_bounds = (start, end_excl, compare_start, cmp_end_excl)

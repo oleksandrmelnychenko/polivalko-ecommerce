@@ -32,6 +32,98 @@ export function shiftYearIso(iso: string, years: number): string {
   return `${String(targetYear).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(clampedDay).padStart(2, '0')}`
 }
 
+export function addDaysIso(iso: string, deltaDays: number): string {
+  if (!ISO_DAY_RE.test(iso)) return iso
+  const ms = Date.parse(`${iso}T00:00:00Z`)
+  if (!Number.isFinite(ms)) return iso
+  return new Date(ms + deltaDays * 86_400_000).toISOString().slice(0, 10)
+}
+
+export function trailingEmptyDays(start: string, through: string, latest: string | null | undefined): number {
+  if (!latest || !ISO_DAY_RE.test(start) || !ISO_DAY_RE.test(through) || !ISO_DAY_RE.test(latest)) return 0
+  if (latest < start || latest >= through) return 0
+  return Math.max(0, diffDaysInclusive(latest, through) - 1)
+}
+
+export type AlignedCompareResult<T extends { date: string }> = {
+  aligned: (T | null)[]
+  tableRows: { day: T | null; compare: T | null }[]
+}
+
+function exactYearShiftIso(iso: string, years: number): string {
+  if (!ISO_DAY_RE.test(iso)) return iso
+  const year = Number(iso.slice(0, 4)) + years
+  return `${String(year).padStart(4, '0')}${iso.slice(4)}`
+}
+
+export function alignCompareDays<T extends { date: string }>(
+  days: T[],
+  compareDays: T[] | undefined,
+  compareMode?: CompareMode,
+): AlignedCompareResult<T> {
+  if (!compareDays || compareDays.length === 0) {
+    return {
+      aligned: [],
+      tableRows: days.map((day) => ({ day, compare: null })),
+    }
+  }
+
+  if (compareMode === 'yoy') {
+    const byDate = new Map<string, T>()
+    for (const item of compareDays) byDate.set(item.date, item)
+    const exactTargets = new Set(days.map((d) => exactYearShiftIso(d.date, -1)))
+    const used = new Set<string>()
+
+    const aligned = days.map((d) => {
+      const exact = exactYearShiftIso(d.date, -1)
+      const direct = byDate.get(exact)
+      if (direct) {
+        used.add(exact)
+        return direct
+      }
+      if (d.date.endsWith('-02-29')) {
+        const clamped = shiftYearIso(d.date, -1)
+        if (!exactTargets.has(clamped)) {
+          const fallback = byDate.get(clamped)
+          if (fallback) {
+            used.add(clamped)
+            return fallback
+          }
+        }
+      }
+      return null
+    })
+
+    const keyedRows: { sortKey: string; day: T | null; compare: T | null }[] = days.map((day, idx) => ({
+      sortKey: day.date,
+      day,
+      compare: aligned[idx] ?? null,
+    }))
+    for (const item of compareDays) {
+      if (!used.has(item.date)) {
+        keyedRows.push({
+          sortKey: exactYearShiftIso(item.date, 1),
+          day: null,
+          compare: item,
+        })
+      }
+    }
+    keyedRows.sort((a, b) => (a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0))
+    return {
+      aligned,
+      tableRows: keyedRows.map(({ day, compare }) => ({ day, compare })),
+    }
+  }
+
+  const aligned = days.map((_, i) => compareDays[i] ?? null)
+  const totalRows = Math.max(days.length, compareDays.length)
+  const tableRows = Array.from({ length: totalRows }, (_, i) => ({
+    day: days[i] ?? null,
+    compare: compareDays[i] ?? null,
+  }))
+  return { aligned, tableRows }
+}
+
 export function diffDaysInclusive(from: string, to: string): number {
   if (!ISO_DAY_RE.test(from) || !ISO_DAY_RE.test(to)) return DEFAULT_PERIOD
   const a = Date.parse(`${from}T00:00:00Z`)
@@ -111,8 +203,9 @@ export function readDashboardPeriod(params: URLSearchParams): DashboardPeriodSta
 
   const rawCmpFrom = params.get('compareFrom') ?? ''
   const rawCmpTo = params.get('compareTo') ?? ''
-  const compareFrom = ISO_DAY_RE.test(rawCmpFrom) ? rawCmpFrom : shiftYearIso(from, -1)
-  const compareTo = ISO_DAY_RE.test(rawCmpTo) && rawCmpTo >= compareFrom ? rawCmpTo : shiftYearIso(to, -1)
+  const validCmp = ISO_DAY_RE.test(rawCmpFrom) && ISO_DAY_RE.test(rawCmpTo) && rawCmpFrom <= rawCmpTo
+  const compareFrom = validCmp ? rawCmpFrom : shiftYearIso(from, -1)
+  const compareTo = validCmp ? rawCmpTo : shiftYearIso(to, -1)
 
   return { preset, days, from, to, isCustomRange, compare, compareFrom, compareTo }
 }

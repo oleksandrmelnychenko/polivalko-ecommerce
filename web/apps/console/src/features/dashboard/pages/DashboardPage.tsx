@@ -1,6 +1,6 @@
 import { ActionIcon, Button, Menu, SegmentedControl, Select, TextInput, Tooltip } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
-import { IconCalendar, IconCheck, IconDatabase, IconGitCompare, IconRefresh, IconShoppingCart, IconUsers } from '@tabler/icons-react'
+import { IconAlertCircle, IconCalendar, IconCheck, IconDatabase, IconGitCompare, IconRefresh, IconShoppingCart, IconUsers } from '@tabler/icons-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
@@ -34,6 +34,7 @@ import { ClientRecommendations } from '../components/ClientRecommendations'
 import { SalesChartCard } from '../components/SalesChartCard'
 import { WorkQueue } from '../components/WorkQueue'
 import {
+  addDaysIso,
   compareShortLabel,
   currentMonthRange,
   DEFAULT_PERIOD,
@@ -44,6 +45,8 @@ import {
   nearestStockPeriod,
   readDashboardPeriod,
   shiftYearIso,
+  shortDayMonthYear,
+  trailingEmptyDays,
   type Metric,
   type PeriodPreset,
 } from '../lib/insights'
@@ -237,15 +240,13 @@ export function DashboardPage() {
           next.delete('days')
           next.set('from', nextFrom)
           next.set('to', nextTo)
-          if (!current.get('compare')) {
-            const smart = defaultCompareForPreset('custom', nextFrom, nextTo)
-            if (smart === 'yoy') next.set('compare', 'yoy')
-          }
         }
         if (period.compare === 'custom' && isoRe.test(activeDraft.compareFrom) && isoRe.test(activeDraft.compareTo)) {
           let cmpFrom = activeDraft.compareFrom
           let cmpTo = activeDraft.compareTo
           if (cmpFrom > cmpTo) [cmpFrom, cmpTo] = [cmpTo, cmpFrom]
+          if (cmpTo > todayIso) cmpTo = todayIso
+          if (cmpFrom > cmpTo) cmpFrom = cmpTo
           if (diffDaysInclusive(cmpFrom, cmpTo) > 366) {
             const endMs = Date.parse(`${cmpTo}T00:00:00Z`)
             cmpFrom = new Date(endMs - 365 * 86_400_000).toISOString().slice(0, 10)
@@ -344,6 +345,37 @@ export function DashboardPage() {
 
   const todayIso = kyivTodayIso()
   const showDateStrip = period.preset === 'custom' || period.compare === 'custom'
+  const trailingMissing = documents && report ? trailingEmptyDays(report.start, report.through, report.latest) : 0
+
+  function alignToLatestDoc() {
+    if (!report?.latest) return
+    const endDay = report.latest
+    const nextFrom =
+      period.preset === '7' || period.preset === '30' || period.preset === '90'
+        ? addDaysIso(endDay, -(period.days - 1))
+        : period.from <= endDay
+          ? period.from
+          : endDay
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current)
+        next.delete('preset')
+        next.delete('days')
+        next.set('from', nextFrom)
+        next.set('to', endDay)
+        const smartDefault = defaultCompareForPreset('custom', nextFrom, endDay)
+        if (period.compare === 'custom') {
+          next.set('compare', 'custom')
+        } else if (period.compare === smartDefault) {
+          next.delete('compare')
+        } else {
+          next.set('compare', period.compare)
+        }
+        return next
+      },
+      { replace: true },
+    )
+  }
 
   const toolbarControls = (
     <>
@@ -612,6 +644,20 @@ export function DashboardPage() {
           </div>
         )}
         {report && <DocumentKpis data={report} />}
+        {documents && report && report.latest && trailingMissing >= 2 && (
+          <div className="dash-freshness-bar" role="status">
+            <span className="dash-freshness-text">
+              <IconAlertCircle size={15} aria-hidden="true" />
+              <span>
+                Останній документ у періоді — <b>{shortDayMonthYear(report.latest)}</b> (за {trailingMissing} дн.{' '}
+                {shortDayMonthYear(addDaysIso(report.latest, 1))}–{shortDayMonthYear(report.through)} документів ще немає, порівняння йде з повним періодом).
+              </span>
+            </span>
+            <Button size="compact-xs" variant="default" onClick={alignToLatestDoc}>
+              Порівняти по {shortDayMonthYear(report.latest)}
+            </Button>
+          </div>
+        )}
         {!documents && dashboard.status === 'ready' && dashboard.data && <KpiList data={dashboard.data} />}
 
         {documents ? (

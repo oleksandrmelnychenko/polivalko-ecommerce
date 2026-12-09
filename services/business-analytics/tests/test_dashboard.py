@@ -159,3 +159,120 @@ class SalesPeriodTests(TestCase):
         self.assertEqual(summary_only["incompleteProducts"], 0)
         self.assertEqual(len(summary_only["byDay"]), 9)
         self.assertEqual(summary_only["compareByDay"][4]["net"], Decimal(250))
+
+    def test_summarize_range_latest_never_leaks_future_custom_or_yoy_dates(self):
+        from analytics.dashboard import summarize_range
+
+        def make_sale(day, amount):
+            return dict(
+                entity_type="invoice",
+                account="valko-dntrade",
+                kind="out",
+                status="active",
+                currency="UAH",
+                day=day,
+                total=Decimal(amount),
+                lines=[],
+            )
+
+        # Custom compare in the future (2026) must not override latest of selected 2025 period.
+        custom_res = summarize_range(
+            [make_sale(date(2025, 11, 20), 100), make_sale(date(2026, 11, 25), 200)],
+            date(2025, 11, 1),
+            date(2025, 11, 30),
+            date(2026, 11, 1),
+            date(2026, 11, 30),
+            compare_mode="custom",
+            include_products=False,
+        )
+        self.assertEqual(custom_res["latest"], "2025-11-20")
+
+        # Empty current period under YoY must not report last year's date as latest.
+        yoy_empty = summarize_range(
+            [make_sale(date(2025, 12, 5), 250)],
+            date(2026, 12, 1),
+            date(2026, 12, 9),
+            date(2025, 12, 1),
+            date(2025, 12, 9),
+            compare_mode="yoy",
+            include_products=False,
+        )
+        self.assertIsNone(yoy_empty["latest"])
+        self.assertEqual(yoy_empty["previous"]["net"], Decimal(250))
+
+        # Empty current period under contiguous 'previous' still reports latest prior date to explain gap.
+        prev_empty = summarize_range(
+            [make_sale(date(2026, 12, 6), 300)],
+            date(2026, 12, 7),
+            date(2026, 12, 9),
+            date(2026, 12, 4),
+            date(2026, 12, 6),
+            compare_mode="previous",
+            include_products=False,
+        )
+        self.assertEqual(prev_empty["latest"], "2026-12-06")
+
+    def test_compute_range_enriches_costs_only_for_current_period_rows(self):
+        from unittest.mock import patch
+        from analytics.dashboard import _compute_range
+
+        captured = []
+
+        class FakeConn:
+            def execute(self, sql, params=()):
+                if "FROM catalog.products" in sql:
+                    return []
+                if "entity_type IN ('invoice','customerReturn')" in sql:
+                    return [
+                        dict(
+                            day=date(2025, 11, 10),
+                            entity_type="invoice",
+                            account="valko-dntrade",
+                            kind="out",
+                            status="active",
+                            currency="UAH",
+                            total=Decimal(100),
+                            org="org1",
+                            stamp=None,
+                            parent=None,
+                            parent_kind=None,
+                            raw_kind="out",
+                            raw_status="active",
+                            raw_currency="980",
+                            lines=[dict(product=dict(code="1", title="A"), quantity=1, total=100)],
+                        ),
+                        dict(
+                            day=date(2026, 11, 15),
+                            entity_type="invoice",
+                            account="valko-dntrade",
+                            kind="out",
+                            status="active",
+                            currency="UAH",
+                            total=Decimal(200),
+                            org="org1",
+                            stamp=None,
+                            parent=None,
+                            parent_kind=None,
+                            raw_kind="out",
+                            raw_status="active",
+                            raw_currency="980",
+                            lines=[dict(product=dict(code="1", title="A"), quantity=2, total=200)],
+                        ),
+                    ]
+                return []
+
+        with patch("analytics.dashboard.enrich_costs", side_effect=lambda conn, rows, start: captured.extend(rows)):
+            res = _compute_range(
+                date(2025, 11, 1),
+                date(2025, 11, 30),
+                date(2026, 11, 1),
+                date(2026, 11, 30),
+                compare_mode="custom",
+                include_compare_products=True,
+                include_products=True,
+                conn=FakeConn(),
+                catalog=[],
+            )
+        self.assertEqual([r["day"] for r in captured], [date(2025, 11, 10)])
+        self.assertEqual(res["latest"], "2025-11-10")
+        self.assertEqual(res["products"][0]["previousNet"], Decimal(200))

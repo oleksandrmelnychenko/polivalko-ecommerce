@@ -11,7 +11,7 @@ import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { DashboardState } from './DashboardSkeleton'
 import { getProductProfit, type DocumentSales } from '../api/dashboardApi'
-import { shortDayMonthYear } from '../lib/insights'
+import { shortDayMonthYear, trailingEmptyDays } from '../lib/insights'
 import { CalculationInfo } from './CalculationInfo'
 import { DashboardCard } from './DashboardCard'
 import { DeltaChip } from './DeltaChip'
@@ -120,15 +120,19 @@ function PeriodProducts({ data, scope, open }: { data: DocumentSales; scope: Pro
   const compareText = data.compareStart && data.compareThrough
     ? `${shortDayMonthYear(data.compareStart)}–${shortDayMonthYear(data.compareThrough)}`
     : null
+  const missingDays = trailingEmptyDays(data.start, data.through, data.latest)
+  const latestHint = missingDays >= 2 && data.latest ? ` · док. по ${shortDayMonthYear(data.latest)}` : ''
   const periodLabel = scope === 'month_yoy'
-    ? `Поточний місяць (${shortDayMonthYear(data.start)}–${shortDayMonthYear(data.through)})${compareText ? ` · торік: ${compareText}` : ''}`
-    : `${dateRange(data.start, data.through)}${compareText ? ` · порівняння: ${compareText}` : ''}`
-  const overviewCompare = {
-    current: data.current.net,
-    previous: data.previous.net,
-    previousText: formatPrice(data.previous.net),
-    label: data.compareMode === 'yoy' ? 'Минулого року за цей же період' : 'Період порівняння',
-  }
+    ? `Поточний місяць (${shortDayMonthYear(data.start)}–${shortDayMonthYear(data.through)}${latestHint})${compareText ? ` · торік: ${compareText}` : ''}`
+    : `${dateRange(data.start, data.through)}${latestHint}${compareText ? ` · порівняння: ${compareText}` : ''}`
+  const overviewCompare = data.incompleteProducts
+    ? undefined
+    : {
+        current: data.current.net,
+        previous: data.previous.net,
+        previousText: formatPrice(data.previous.net),
+        label: data.compareMode === 'yoy' ? 'Минулого року за цей же період' : 'Період порівняння',
+      }
 
   return <>
     <ProductReportOverview value={formatPrice(totalNet)}

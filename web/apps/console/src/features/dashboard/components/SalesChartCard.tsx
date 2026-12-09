@@ -14,11 +14,8 @@ export function SalesChartCard({ data, metric, onMetric }: { data: Dashboard; me
     data.start && data.through
       ? `Обраний (${shortDayMonthYear(data.start)}–${shortDayMonthYear(data.through)})`
       : 'Обраний період'
-  const cmpLabel = compareShortLabel(
-    (data.compareMode as 'previous' | 'yoy' | 'custom' | undefined) ?? 'previous',
-    data.compareStart ?? undefined,
-    data.compareThrough ?? undefined,
-  )
+  const compareMode = (data.compareMode as 'previous' | 'yoy' | 'custom' | undefined) ?? 'previous'
+  const cmpLabel = compareShortLabel(compareMode, data.compareStart ?? undefined, data.compareThrough ?? undefined)
   return (
     <DashboardCard
       className="dash-chart-card"
@@ -28,6 +25,7 @@ export function SalesChartCard({ data, metric, onMetric }: { data: Dashboard; me
       <RevenueChart
         days={data.byDay.map((d) => ({ date: d.date, count: d.orders, amount: Number(d.revenue.value) }))}
         compareDays={data.compareByDay?.map((d) => ({ date: d.date, count: d.orders, amount: Number(d.revenue.value) }))}
+        compareMode={compareMode}
         primaryLabel={primaryLabel}
         compareLabel={cmpLabel}
         metric={metric}

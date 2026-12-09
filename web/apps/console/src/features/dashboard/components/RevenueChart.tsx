@@ -1,7 +1,8 @@
 import { useState, type KeyboardEvent } from 'react'
 import { formatPrice, plural } from '@polivalko/shared/lib/format'
 import { useElementClientWidth } from '@/shared/ui/data-table/useElementClientWidth'
-import { asDate, barPath, compact, delta, longDate, niceMax, shortDate, shortDayMonthYear, type Metric } from '../lib/insights'
+import type { CompareMode } from '../api/dashboardApi'
+import { alignCompareDays, asDate, barPath, compact, delta, longDate, niceMax, shortDate, shortDayMonthYear, type Metric } from '../lib/insights'
 
 const HEIGHT = 166
 const PAD = { top: 22, right: 8, bottom: 24, left: 66 }
@@ -11,6 +12,7 @@ export type ChartDay = { date: string; count: number; amount: number }
 export function RevenueChart({
   days,
   compareDays,
+  compareMode,
   primaryLabel = 'Обраний період',
   compareLabel,
   metric,
@@ -18,6 +20,7 @@ export function RevenueChart({
 }: {
   days: ChartDay[]
   compareDays?: ChartDay[]
+  compareMode?: CompareMode
   primaryLabel?: string
   compareLabel?: string
   metric: Metric
@@ -32,7 +35,8 @@ export function RevenueChart({
   const value = (d: ChartDay) => (metric === 'revenue' ? d.amount : d.count)
   const values = days.map(value)
   const hasCompare = Boolean(compareDays && compareDays.length > 0)
-  const cmpValues = hasCompare ? days.map((_, i) => (compareDays![i] ? value(compareDays![i]) : 0)) : []
+  const { aligned: alignedCompare, tableRows } = alignCompareDays(days, compareDays, compareMode)
+  const cmpValues = hasCompare ? days.map((_, i) => (alignedCompare[i] ? value(alignedCompare[i]!) : 0)) : []
   const allValues = hasCompare ? [...values, ...cmpValues] : values
   const peak = Math.max(...allValues, 0)
   const trough = Math.min(...allValues, 0)
@@ -55,19 +59,23 @@ export function RevenueChart({
   const format = (v: number) => (metric === 'revenue' ? formatPrice(v) : v.toLocaleString('uk-UA'))
   const tick = (v: number) => (metric === 'revenue' ? (v === 0 ? '0' : compact.format(v)) : Number.isInteger(v) ? String(v) : '')
 
-  const compareLinePath =
-    hasCompare && !usePairedBars && width > 0
-      ? days
-          .map((_, i) => {
-            const c = compareDays![i]
-            if (!c) return null
-            const cx = PAD.left + i * band + band / 2
-            const cy = y(value(c))
-            return `${i === 0 ? 'M' : 'L'}${cx.toFixed(1)},${cy.toFixed(1)}`
-          })
-          .filter(Boolean)
-          .join(' ')
-      : ''
+  const compareLinePath = (() => {
+    if (!hasCompare || usePairedBars || width <= 0) return ''
+    const parts: string[] = []
+    let segmentStarted = false
+    for (let i = 0; i < days.length; i++) {
+      const c = alignedCompare[i]
+      if (!c) {
+        segmentStarted = false
+        continue
+      }
+      const cx = PAD.left + i * band + band / 2
+      const cy = y(value(c))
+      parts.push(`${segmentStarted ? 'L' : 'M'}${cx.toFixed(1)},${cy.toFixed(1)}`)
+      segmentStarted = true
+    }
+    return parts.join(' ')
+  })()
 
   function onKey(event: KeyboardEvent) {
     if (!days.length) return
@@ -82,9 +90,10 @@ export function RevenueChart({
   }
 
   const current = active !== null ? days[active] : null
-  const currentCompare = active !== null && compareDays ? compareDays[active] ?? null : null
+  const currentCompare = active !== null && hasCompare ? alignedCompare[active] ?? null : null
   const total = values.reduce((s, v) => s + v, 0)
-  const compareTotal = cmpValues.reduce((s, v) => s + v, 0)
+  const compareTotal = hasCompare ? compareDays!.reduce((s, d) => s + value(d), 0) : 0
+  const lengthMismatch = hasCompare && compareDays!.length !== days.length
 
   return (
     <div className="dash-chart" ref={setBox}>
@@ -97,6 +106,7 @@ export function RevenueChart({
           <span className="dash-chart-legend-item">
             <i className="is-compare" />
             {compareLabel || 'Порівняння'} · <b>{format(compareTotal)}</b>
+            {lengthMismatch ? <span className="dash-chart-legend-note">({compareDays!.length} дн. проти {days.length} дн.)</span> : null}
           </span>
         </div>
       )}
@@ -196,7 +206,7 @@ export function RevenueChart({
         </p>
       ) : null}
       <details className="dash-chart-table">
-        <summary>Таблиця по днях ({days.length})</summary>
+        <summary>Таблиця по днях ({tableRows.length})</summary>
         <div className="dash-chart-table-scroll">
           <table>
             <thead>
@@ -222,40 +232,38 @@ export function RevenueChart({
               </tr>
             </thead>
             <tbody>
-              {[...days]
-                .map((d, idx) => ({ d, cmp: compareDays?.[idx] ?? null }))
-                .reverse()
-                .map(({ d, cmp }) => {
-                  const diff = cmp ? delta(metric === 'revenue' ? d.amount : d.count, metric === 'revenue' ? cmp.amount : cmp.count) : null
-                  return (
-                    <tr key={d.date}>
-                      <td>{shortDayMonthYear(d.date)}</td>
-                      <td className="is-num">{d.count}</td>
-                      <td className="is-num">
-                        <span className="money">{formatPrice(d.amount)}</span>
-                      </td>
-                      {hasCompare ? (
-                        <>
-                          <td>{cmp ? shortDayMonthYear(cmp.date) : '—'}</td>
-                          <td className="is-num">
-                            {cmp ? (
-                              metric === 'revenue' ? (
-                                <span className="money">{formatPrice(cmp.amount)}</span>
-                              ) : (
-                                cmp.count.toLocaleString('uk-UA')
-                              )
+              {[...tableRows].reverse().map(({ day: d, compare: cmp }) => {
+                const diff = d && cmp ? delta(metric === 'revenue' ? d.amount : d.count, metric === 'revenue' ? cmp.amount : cmp.count) : null
+                const rowKey = `${d?.date ?? 'none'}|${cmp?.date ?? 'none'}`
+                return (
+                  <tr key={rowKey}>
+                    <td>{d ? shortDayMonthYear(d.date) : '—'}</td>
+                    <td className="is-num">{d ? d.count.toLocaleString('uk-UA') : '—'}</td>
+                    <td className="is-num">
+                      {d ? <span className="money">{formatPrice(d.amount)}</span> : '—'}
+                    </td>
+                    {hasCompare ? (
+                      <>
+                        <td>{cmp ? shortDayMonthYear(cmp.date) : '—'}</td>
+                        <td className="is-num">
+                          {cmp ? (
+                            metric === 'revenue' ? (
+                              <span className="money">{formatPrice(cmp.amount)}</span>
                             ) : (
-                              '—'
-                            )}
-                          </td>
-                          <td className={`is-num ${diff && diff.kind !== 'flat' ? (diff.good ? 'is-good-text' : 'is-bad-text') : ''}`}>
-                            {diff ? diff.label : '—'}
-                          </td>
-                        </>
-                      ) : null}
-                    </tr>
-                  )
-                })}
+                              cmp.count.toLocaleString('uk-UA')
+                            )
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                        <td className={`is-num ${diff && diff.kind !== 'flat' ? (diff.good ? 'is-good-text' : 'is-bad-text') : ''}`}>
+                          {diff ? diff.label : '—'}
+                        </td>
+                      </>
+                    ) : null}
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         </div>

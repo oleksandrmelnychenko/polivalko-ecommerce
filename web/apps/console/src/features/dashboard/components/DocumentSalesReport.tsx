@@ -53,6 +53,7 @@ export function DocumentSalesFeatures({ data, metric, onMetric }: { data: Docume
         metric={metric}
         days={data.byDay.map((d) => ({ date: d.day, count: d.purchases, amount: d.net }))}
         compareDays={data.compareByDay?.map((d) => ({ date: d.day, count: d.purchases, amount: d.net }))}
+        compareMode={data.compareMode}
         primaryLabel={primaryLabel}
         compareLabel={cmpLabel}
       />
