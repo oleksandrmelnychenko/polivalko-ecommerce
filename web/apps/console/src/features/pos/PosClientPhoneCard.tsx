@@ -518,6 +518,8 @@ export function PosClientPhoneCard({
 
           <Stack gap={6}>
             <NumberInput
+              size="xs"
+              hideControls
               label="Фіксована знижка, %"
               min={0}
               max={50}

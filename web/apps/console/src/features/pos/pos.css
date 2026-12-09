@@ -1274,10 +1274,10 @@
 }
 
 .pos-receipt-ok {
-  padding: 12px 14px;
+  padding: 10px 12px;
   border-radius: 10px;
-  border: 1px solid var(--mantine-color-teal-3);
-  background: var(--mantine-color-teal-0);
+  border: 1px solid var(--app-chip-success-border);
+  background: var(--app-chip-success-bg);
 }
 
 .pos-receipt-summary {
@@ -2076,9 +2076,9 @@
 
 .pos-debt-layout {
   display: grid;
-  grid-template-columns: 310px minmax(0, 1fr);
-  gap: 14px;
-  min-height: 460px;
+  grid-template-columns: 245px minmax(0, 1fr);
+  gap: 12px;
+  min-height: 380px;
 }
 
 .pos-debt-left {
@@ -2209,14 +2209,15 @@
 }
 
 .pos-debt-doc-row:hover {
-  border-color: var(--mantine-color-teal-4);
-  background: #f8fbf7;
+  border-color: var(--brand-ink);
+  background: var(--app-ground);
 }
 
 .pos-debt-doc-row[data-active='true'],
 .pos-debt-doc-row[data-selected='true'] {
-  border-color: var(--mantine-color-teal-5);
-  background: var(--mantine-color-teal-0);
+  border-color: var(--brand-ink);
+  background: var(--app-ground);
+  box-shadow: inset 0 0 0 1px var(--brand-ink);
 }
 
 .pos-debt-doc-due {
@@ -2338,16 +2339,33 @@
    ============================================================================ */
 
 .pos-shift-panel {
-  padding: 12px 14px;
+  padding: 10px 12px;
   border-radius: 11px;
   border: 1px solid var(--app-line);
-  background: var(--mantine-color-gray-0);
+  background: var(--app-ground);
+}
+
+.pos-modal-amount-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 185px) minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+}
+
+@media (max-width: 520px) {
+  .pos-modal-amount-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .pos-x-kpi-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  gap: 6px;
+}
+
+.pos-x-kpi-grid-compact {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .pos-x-kpi {

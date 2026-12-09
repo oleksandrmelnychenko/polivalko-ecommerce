@@ -229,11 +229,11 @@ export function PosReminderEditorModal({
       onClose={() => !busy && onClose()}
       title={
         <Group gap="xs">
-          <IconBellRinging size={18} />
-          <Text fw={700}>{editing ? 'Редагувати нагадування' : 'Нове нагадування клієнту'}</Text>
+          <IconBellRinging size={17} />
+          <Text fw={700} size="sm">{editing ? 'Редагувати нагадування' : 'Нове нагадування клієнту'}</Text>
         </Group>
       }
-      size="md"
+      size="min(500px, 94vw)"
       radius="lg"
       centered
     >
@@ -321,6 +321,7 @@ export function PosReminderEditorModal({
           />
           <NumberInput
             size="xs"
+            hideControls
             label="Інтервал повтору (днів)"
             placeholder="Напр. 14 або 30"
             min={1}
@@ -330,14 +331,14 @@ export function PosReminderEditorModal({
           />
         </Group>
 
-        <Group gap={6} wrap="wrap">
+        <Group gap={5} wrap="wrap">
           <Text size="xs" c="dimmed">Через:</Text>
           {[7, 10, 14, 21, 30, 45, 60].map((d) => (
             <Button
               key={d}
               size="compact-xs"
               variant={intervalDays === d ? 'filled' : 'default'}
-              color="teal"
+              color="dark"
               onClick={() => applyInterval(d)}
             >
               {d} дн.
@@ -500,8 +501,7 @@ export function PosRemindersPanel({
           {canEdit ? (
             <Button
               size="compact-xs"
-              color="teal"
-              leftSection={<IconPlus size={14} />}
+              leftSection={<IconPlus size={13} />}
               onClick={() => onRequestCreateWithSeed?.(null)}
             >
               Додати нагадування
@@ -598,8 +598,7 @@ export function PosRemindersPanel({
                   <Group gap={6} mt={8} wrap="wrap">
                     <Button
                       size="compact-xs"
-                      color="teal"
-                      variant="light"
+                      variant="default"
                       leftSection={<IconCheck size={13} />}
                       loading={busyId === item.id}
                       onClick={() => void handleComplete(item, false)}
@@ -608,7 +607,6 @@ export function PosRemindersPanel({
                     </Button>
                     <Button
                       size="compact-xs"
-                      color="teal"
                       variant="filled"
                       leftSection={<IconRepeat size={13} />}
                       loading={busyId === item.id}

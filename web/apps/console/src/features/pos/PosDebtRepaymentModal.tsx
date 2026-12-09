@@ -304,14 +304,14 @@ export function PosDebtRepaymentModal({
       onClose={onClose}
       title={
         <Group gap="xs">
-          <IconWallet size={19} />
-          <Text fw={700}>Погашення боргу контрагентів</Text>
+          <IconWallet size={18} />
+          <Text fw={700} size="sm">Погашення боргу контрагентів</Text>
           {debtors.length > 0 ? (
             <TableChip tone="warning" value={`Боржників: ${debtors.length} · ${formatPosMoney(totalDebtAll)} ₴`} />
           ) : null}
         </Group>
       }
-      size="min(1080px, 96vw)"
+      size="min(820px, 94vw)"
       radius="lg"
       centered
     >
@@ -393,14 +393,14 @@ export function PosDebtRepaymentModal({
                 </div>
                 <div style={{ textAlign: 'right' }}>
                   <Text size="xs" c="dimmed">Загальний борг</Text>
-                  <Text fw={700} size="md" c={detail.client.totalDebt > 0 ? 'red.7' : 'teal.7'} ff="monospace">
+                  <Text fw={700} size="md" c={detail.client.totalDebt > 0 ? 'red.7' : 'brand.8'} ff="monospace">
                     {formatPosMoney(detail.client.totalDebt)} ₴
                   </Text>
                 </div>
               </div>
 
               {lastRepayment ? (
-                <Alert color="teal" variant="light" p="xs" title={`Погашення ${lastRepayment.number} проведено`}>
+                <Alert color="brand" variant="light" p="xs" title={`Погашення ${lastRepayment.number} проведено`}>
                   <Stack gap={6}>
                     <Text size="xs">
                       Сплачено: <strong>{formatPosMoney(lastRepayment.totalAmount)} ₴</strong>
@@ -411,7 +411,7 @@ export function PosDebtRepaymentModal({
                     ) : null}
                     <Group gap={6} wrap="wrap">
                       <Button size="compact-xs" variant="default" leftSection={<IconPrinter size={13} />} onClick={() => void printDebtRepaymentReceipt(lastRepayment, '58mm')}>
-                        Квитанція 58 мм
+                        58 мм
                       </Button>
                       <Button size="compact-xs" variant="default" leftSection={<IconPrinter size={13} />} onClick={() => void printDebtRepaymentReceipt(lastRepayment, '80mm')}>
                         80 мм
@@ -423,8 +423,7 @@ export function PosDebtRepaymentModal({
                           target="_blank"
                           rel="noreferrer"
                           size="compact-xs"
-                          variant="subtle"
-                          color="teal"
+                          variant="default"
                           rightSection={<IconExternalLink size={12} />}
                         >
                           Checkbox
@@ -446,7 +445,7 @@ export function PosDebtRepaymentModal({
               ) : null}
 
               {detail.openItems.length === 0 ? (
-                <Alert color="teal" variant="light" p="xs">
+                <Alert color="brand" variant="light" p="xs">
                   <Text size="xs">У цього контрагента немає відкритих боргів — усе погашено.</Text>
                 </Alert>
               ) : (
@@ -517,7 +516,8 @@ export function PosDebtRepaymentModal({
                     <Group align="flex-end" gap="xs" wrap="wrap">
                       <NumberInput
                         size="xs"
-                        style={{ flex: '1 1 160px' }}
+                        hideControls
+                        style={{ flex: '1 1 150px' }}
                         label="Сума погашення"
                         min={0.01}
                         max={maxRepayable}
@@ -619,16 +619,20 @@ export function PosDebtRepaymentModal({
                       </Alert>
                     ) : null}
 
-                    <Button
-                      fullWidth
-                      color="teal"
-                      leftSection={<IconCheck size={16} />}
-                      loading={submitting}
-                      disabled={!canPay || clampedAmount <= 0 || !selectedOrgId}
-                      onClick={() => void handleRepay()}
-                    >
-                      Прийняти оплату боргу ({formatPosMoney(clampedAmount)} ₴)
-                    </Button>
+                    <Group justify="flex-end" gap="xs" mt={4}>
+                      <Button size="xs" variant="default" disabled={submitting} onClick={onClose}>
+                        Закрити
+                      </Button>
+                      <Button
+                        size="xs"
+                        leftSection={<IconCheck size={14} />}
+                        loading={submitting}
+                        disabled={!canPay || clampedAmount <= 0 || !selectedOrgId}
+                        onClick={() => void handleRepay()}
+                      >
+                        Прийняти оплату ({formatPosMoney(clampedAmount)} ₴)
+                      </Button>
+                    </Group>
                   </Stack>
                 </div>
               )}

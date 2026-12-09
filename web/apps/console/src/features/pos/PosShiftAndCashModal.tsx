@@ -327,8 +327,8 @@ export function PosShiftAndCashModal({
       onClose={onClose}
       title={
         <Group gap="xs">
-          <IconReportMoney size={19} />
-          <Text fw={700}>Касова зміна · X-звіт · Рух готівки</Text>
+          <IconReportMoney size={18} />
+          <Text fw={700} size="sm">Касова зміна · X-звіт · Рух готівки</Text>
           {currentShift ? (
             <TableChip dot tone="success" value="Зміна відкрита" />
           ) : (
@@ -336,20 +336,20 @@ export function PosShiftAndCashModal({
           )}
         </Group>
       }
-      size="min(860px, 95vw)"
+      size={tab === 'xreport' ? 'min(680px, 94vw)' : 'min(540px, 94vw)'}
       radius="lg"
       centered
     >
-      <Stack gap="sm">
+      <Stack gap="xs">
         <SegmentedControl
           fullWidth
           size="xs"
           value={tab}
           onChange={(v) => setTab(v as ShiftModalTab)}
           data={[
-            { value: 'shift', label: currentShift ? 'Зміна та закриття (Z-звіт)' : 'Відкриття зміни' },
-            { value: 'xreport', label: 'X-звіт (зведення каси)' },
-            { value: 'cash', label: 'Внесення / Вилучення готівки' },
+            { value: 'shift', label: currentShift ? 'Зміна та закриття' : 'Відкриття зміни' },
+            { value: 'xreport', label: 'X-звіт (зведення)' },
+            { value: 'cash', label: 'Внесення / Вилучення' },
           ]}
         />
 
@@ -361,9 +361,9 @@ export function PosShiftAndCashModal({
 
         {/* TAB 1: SHIFT OPEN / CLOSE WITH CASH BALANCES */}
         {tab === 'shift' ? (
-          <Stack gap="sm">
+          <Stack gap="xs">
             {justClosedShift ? (
-              <Alert color="teal" variant="light" title="Зміну закрито">
+              <Alert color="brand" variant="light" title="Зміну закрито">
                 <Stack gap={6}>
                   <Text size="xs">
                     Початковий залишок: <strong>{formatPosMoney(justClosedShift.openingCash)} ₴</strong> ·
@@ -387,38 +387,40 @@ export function PosShiftAndCashModal({
 
             {!currentShift ? (
               <div className="pos-shift-panel">
-                <Group justify="space-between" align="center" mb="xs">
+                <Group justify="space-between" align="center" mb={8}>
                   <Group gap={6}>
-                    <IconLockOpen size={17} color="var(--mantine-color-teal-7)" />
-                    <Text fw={700} size="sm">Відкриття касової зміни</Text>
+                    <IconLockOpen size={15} className="pos-row-icon" />
+                    <Text fw={700} size="xs">Відкриття касової зміни</Text>
                   </Group>
                   {state?.cashAccountCurrentBalance != null ? (
                     <Text size="xs" c="dimmed">
-                      Обліковий залишок каси: <strong>{formatPosMoney(state.cashAccountCurrentBalance)} ₴</strong>
+                      Обліковий залишок: <strong>{formatPosMoney(state.cashAccountCurrentBalance)} ₴</strong>
                     </Text>
                   ) : null}
                 </Group>
 
                 <Stack gap="xs">
-                  <NumberInput
-                    size="sm"
-                    label="Початковий залишок готівки в касі (розмінна монета)"
-                    description="Фіксується як стартова готівка в грошовій скриньці на початок зміни"
-                    min={0}
-                    allowNegative={false}
-                    decimalScale={2}
-                    suffix=" ₴"
-                    value={openingCash}
-                    onChange={setOpeningCash}
-                  />
-                  <TextInput
-                    size="xs"
-                    label="Коментар (необов’язково)"
-                    placeholder="Напр.: ранкова зміна, каса перевірена"
-                    maxLength={500}
-                    value={openingNote}
-                    onChange={(e) => setOpeningNote(e.currentTarget.value)}
-                  />
+                  <div className="pos-modal-amount-row">
+                    <NumberInput
+                      size="xs"
+                      hideControls
+                      label="Початкова готівка (розмінна)"
+                      min={0}
+                      allowNegative={false}
+                      decimalScale={2}
+                      suffix=" ₴"
+                      value={openingCash}
+                      onChange={setOpeningCash}
+                    />
+                    <TextInput
+                      size="xs"
+                      label="Коментар (необов’язково)"
+                      placeholder="Напр.: ранкова зміна"
+                      maxLength={500}
+                      value={openingNote}
+                      onChange={(e) => setOpeningNote(e.currentTarget.value)}
+                    />
+                  </div>
                   {register?.enabled ? (
                     <>
                       <Switch
@@ -432,27 +434,32 @@ export function PosShiftAndCashModal({
                           size="xs"
                           checked={serviceDepositCb}
                           onChange={(e) => setServiceDepositCb(e.currentTarget.checked)}
-                          label={`Провести службове внесення ${formatPosMoney(openingCashNum)} ₴ в Checkbox`}
+                          label={`Службове внесення ${formatPosMoney(openingCashNum)} ₴ в Checkbox`}
                         />
                       ) : null}
                     </>
                   ) : null}
-                  <Button
-                    color="teal"
-                    leftSection={<IconLockOpen size={16} />}
-                    loading={shiftBusy}
-                    disabled={!canManageShift || loading}
-                    onClick={() => void handleOpenShift()}
-                  >
-                    Відкрити зміну (залишок {formatPosMoney(openingCashNum)} ₴)
-                  </Button>
+                  <Group justify="flex-end" gap="xs" mt={4}>
+                    <Button size="xs" variant="default" disabled={shiftBusy} onClick={onClose}>
+                      Скасувати
+                    </Button>
+                    <Button
+                      size="xs"
+                      leftSection={<IconLockOpen size={14} />}
+                      loading={shiftBusy}
+                      disabled={!canManageShift || loading}
+                      onClick={() => void handleOpenShift()}
+                    >
+                      Відкрити зміну ({formatPosMoney(openingCashNum)} ₴)
+                    </Button>
+                  </Group>
                 </Stack>
               </div>
             ) : (
               <div className="pos-shift-panel">
-                <Group justify="space-between" align="center" mb="xs">
+                <Group justify="space-between" align="center" mb={8}>
                   <div>
-                    <Text fw={700} size="sm">Поточна відкрита зміна</Text>
+                    <Text fw={700} size="xs">Поточна відкрита зміна</Text>
                     <Text size="xs" c="dimmed">
                       Відкрито: {formatPosDateTime(null, currentShift.openedAt)} · {currentShift.openedBy} · {currentShift.organization}
                     </Text>
@@ -463,32 +470,33 @@ export function PosShiftAndCashModal({
                 </Group>
 
                 {report ? (
-                  <div className="pos-x-kpi-grid">
+                  <div className="pos-x-kpi-grid pos-x-kpi-grid-compact">
                     <div className="pos-x-kpi">
                       <span>На відкритті</span>
                       <strong>{formatPosMoney(report.openingCash)} ₴</strong>
                     </div>
                     <div className="pos-x-kpi">
-                      <span>Готівка (чиста виручка)</span>
+                      <span>Готівка (чиста)</span>
                       <strong>{formatPosMoney(report.netCashReceipts)} ₴</strong>
                     </div>
                     <div className="pos-x-kpi">
-                      <span>Безготівка (картка)</span>
+                      <span>Безготівка</span>
                       <strong>{formatPosMoney(report.netCardReceipts)} ₴</strong>
                     </div>
                     <div className="pos-x-kpi is-highlight">
-                      <span>Очікувано в касі готівки</span>
+                      <span>Очікувано готівки</span>
                       <strong>{formatPosMoney(report.expectedCashInDrawer)} ₴</strong>
                     </div>
                   </div>
                 ) : null}
 
-                <Stack gap="xs" mt="sm">
-                  <Group align="flex-end" gap="xs">
+                <Stack gap="xs" mt="xs">
+                  <Group align="flex-end" gap="xs" wrap="wrap">
                     <NumberInput
-                      size="sm"
-                      style={{ flex: 1 }}
-                      label="Фактичний залишок готівки при закритті зміни"
+                      size="xs"
+                      hideControls
+                      style={{ flex: '1 1 180px' }}
+                      label="Фактичний залишок готівки при закритті"
                       min={0}
                       allowNegative={false}
                       decimalScale={2}
@@ -504,7 +512,7 @@ export function PosShiftAndCashModal({
                   </Group>
 
                   {report ? (
-                    <Text size="xs" fw={600} c={liveDiff === 0 ? 'teal.7' : liveDiff > 0 ? 'blue.7' : 'red.7'}>
+                    <Text size="xs" fw={600} c={liveDiff === 0 ? 'brand.8' : liveDiff > 0 ? 'blue.7' : 'red.7'}>
                       {liveDiff === 0
                         ? 'Каса сходиться точно (різниця 0,00 ₴).'
                         : liveDiff > 0
@@ -531,15 +539,21 @@ export function PosShiftAndCashModal({
                     />
                   ) : null}
 
-                  <Button
-                    color="orange"
-                    leftSection={<IconLock size={16} />}
-                    loading={shiftBusy}
-                    disabled={!canManageShift}
-                    onClick={() => void handleCloseShift()}
-                  >
-                    Закрити зміну із залишком {formatPosMoney(closingCashNum)} ₴
-                  </Button>
+                  <Group justify="flex-end" gap="xs" mt={4}>
+                    <Button size="xs" variant="default" disabled={shiftBusy} onClick={onClose}>
+                      Скасувати
+                    </Button>
+                    <Button
+                      size="xs"
+                      color="orange"
+                      leftSection={<IconLock size={14} />}
+                      loading={shiftBusy}
+                      disabled={!canManageShift}
+                      onClick={() => void handleCloseShift()}
+                    >
+                      Закрити зміну ({formatPosMoney(closingCashNum)} ₴)
+                    </Button>
+                  </Group>
                 </Stack>
               </div>
             )}
@@ -581,7 +595,7 @@ export function PosShiftAndCashModal({
 
         {/* TAB 2: X-REPORT */}
         {tab === 'xreport' ? (
-          <Stack gap="sm">
+          <Stack gap="xs">
             <Group justify="space-between" align="flex-end" wrap="wrap" gap="xs">
               <Group gap="xs" align="flex-end">
                 <TextInput
@@ -606,14 +620,14 @@ export function PosShiftAndCashModal({
                   Оновити
                 </Button>
                 {register?.enabled ? (
-                  <Button size="xs" variant="light" color="teal" loading={xLoading} onClick={() => void handleLoadXReport(true)}>
+                  <Button size="xs" variant="default" loading={xLoading} onClick={() => void handleLoadXReport(true)}>
                     X-звіт Checkbox
                   </Button>
                 ) : null}
                 {report ? (
                   <>
                     <Button size="xs" variant="default" leftSection={<IconPrinter size={14} />} onClick={() => printXReportReceipt(report, '58mm')}>
-                      Друк 58 мм
+                      58 мм
                     </Button>
                     <Button size="xs" variant="default" leftSection={<IconPrinter size={14} />} onClick={() => printXReportReceipt(report, '80mm')}>
                       80 мм
@@ -743,9 +757,9 @@ export function PosShiftAndCashModal({
 
         {/* TAB 3: CASH DEPOSIT / WITHDRAWAL */}
         {tab === 'cash' ? (
-          <Stack gap="sm">
+          <Stack gap="xs">
             {lastCashOp ? (
-              <Alert color="teal" variant="light" p="xs" title={lastCashOp.kind === 'cash_in' ? 'Готівку внесено в касу' : 'Готівку вилучено з каси'}>
+              <Alert color="brand" variant="light" p="xs" title={lastCashOp.kind === 'cash_in' ? 'Готівку внесено в касу' : 'Готівку вилучено з каси'}>
                 <Group justify="space-between" wrap="wrap" gap="xs">
                   <Text size="xs">
                     <strong>{lastCashOp.kind === 'cash_in' ? '+' : '−'}{formatPosMoney(lastCashOp.amount)} ₴</strong> · {lastCashOp.reason}
@@ -767,7 +781,7 @@ export function PosShiftAndCashModal({
               <Stack gap="xs">
                 <SegmentedControl
                   fullWidth
-                  size="sm"
+                  size="xs"
                   value={cashOpKind}
                   onChange={(v) => {
                     setCashOpKind(v as 'cash_in' | 'cash_out')
@@ -778,48 +792,50 @@ export function PosShiftAndCashModal({
                     {
                       value: 'cash_in',
                       label: (
-                        <Group gap={6} justify="center">
-                          <IconArrowDownLeft size={15} />
-                          <span>Внесення готівки в касу</span>
+                        <Group gap={5} justify="center">
+                          <IconArrowDownLeft size={14} />
+                          <span>Внесення в касу</span>
                         </Group>
                       ),
                     },
                     {
                       value: 'cash_out',
                       label: (
-                        <Group gap={6} justify="center">
-                          <IconArrowUpRight size={15} />
-                          <span>Вилучення готівки з каси</span>
+                        <Group gap={5} justify="center">
+                          <IconArrowUpRight size={14} />
+                          <span>Вилучення з каси</span>
                         </Group>
                       ),
                     },
                   ]}
                 />
 
-                <NumberInput
-                  size="sm"
-                  label="Сума, грн"
-                  placeholder="0.00"
-                  min={0.01}
-                  allowNegative={false}
-                  decimalScale={2}
-                  suffix=" ₴"
-                  leftSection={<IconCash size={16} />}
-                  value={cashOpAmount}
-                  onChange={setCashOpAmount}
-                />
+                <div className="pos-modal-amount-row">
+                  <NumberInput
+                    size="xs"
+                    hideControls
+                    label="Сума, грн"
+                    placeholder="0.00"
+                    min={0.01}
+                    allowNegative={false}
+                    decimalScale={2}
+                    suffix=" ₴"
+                    leftSection={<IconCash size={14} />}
+                    value={cashOpAmount}
+                    onChange={setCashOpAmount}
+                  />
+                  <TextInput
+                    size="xs"
+                    required
+                    label="Підстава / коментар"
+                    placeholder={cashOpKind === 'cash_in' ? 'Напр.: розмінна монета' : 'Напр.: інкасація в сейф'}
+                    maxLength={300}
+                    value={cashOpReason}
+                    onChange={(e) => setCashOpReason(e.currentTarget.value)}
+                  />
+                </div>
 
-                <TextInput
-                  size="xs"
-                  required
-                  label="Підстава / коментар"
-                  placeholder={cashOpKind === 'cash_in' ? 'Напр.: розмінна монета' : 'Напр.: інкасація виручки в сейф'}
-                  maxLength={300}
-                  value={cashOpReason}
-                  onChange={(e) => setCashOpReason(e.currentTarget.value)}
-                />
-
-                <Group gap={6} wrap="wrap">
+                <Group gap={5} wrap="wrap">
                   {(cashOpKind === 'cash_in' ? CASH_IN_PRESETS : CASH_OUT_PRESETS).map((preset) => (
                     <Button key={preset} size="compact-xs" variant="default" onClick={() => setCashOpReason(preset)}>
                       {preset}
@@ -846,7 +862,7 @@ export function PosShiftAndCashModal({
                   onChange={(e) => setCashOpFiscal(e.currentTarget.checked)}
                   label={
                     register?.enabled
-                      ? `Провести службовий чек у Checkbox (${register.label})`
+                      ? `Службовий чек у Checkbox (${register.label})`
                       : 'ПРРО Checkbox не активний'
                   }
                 />
@@ -857,15 +873,20 @@ export function PosShiftAndCashModal({
                   </Alert>
                 ) : null}
 
-                <Button
-                  fullWidth
-                  color={cashOpKind === 'cash_in' ? 'teal' : 'orange'}
-                  loading={cashOpBusy}
-                  disabled={!canManageShift}
-                  onClick={() => void handleSubmitCashOp()}
-                >
-                  {cashOpKind === 'cash_in' ? 'Провести внесення готівки' : 'Провести вилучення готівки'}
-                </Button>
+                <Group justify="flex-end" gap="xs" mt={4}>
+                  <Button size="xs" variant="default" disabled={cashOpBusy} onClick={onClose}>
+                    Скасувати
+                  </Button>
+                  <Button
+                    size="xs"
+                    color={cashOpKind === 'cash_in' ? 'dark' : 'orange'}
+                    loading={cashOpBusy}
+                    disabled={!canManageShift}
+                    onClick={() => void handleSubmitCashOp()}
+                  >
+                    {cashOpKind === 'cash_in' ? 'Провести внесення' : 'Провести вилучення'}
+                  </Button>
+                </Group>
               </Stack>
             </div>
 
@@ -890,7 +911,7 @@ export function PosShiftAndCashModal({
                         </Text>
                       </div>
                       <Group gap={4} wrap="nowrap">
-                        <Text size="xs" fw={700} ff="monospace" c={op.kind === 'cash_in' ? 'teal.8' : 'orange.8'}>
+                        <Text size="xs" fw={700} ff="monospace" c={op.kind === 'cash_in' ? 'brand.8' : 'orange.8'}>
                           {op.kind === 'cash_in' ? '+' : '−'}{formatPosMoney(op.amount)} ₴
                         </Text>
                         <Button size="compact-xs" variant="default" onClick={() => printCashOperationSlip(op, '58mm')}>

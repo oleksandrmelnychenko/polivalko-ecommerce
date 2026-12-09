@@ -228,18 +228,18 @@ export function PosGiftCertificatesModal({
       onClose={onClose}
       title={
         <Group gap="xs">
-          <IconGift size={19} />
-          <Text fw={700}>Подарункові сертифікати</Text>
+          <IconGift size={18} />
+          <Text fw={700} size="sm">Подарункові сертифікати</Text>
           {registry ? (
             <TableChip tone="success" value={`Активних: ${registry.activeCount} · ${formatPosMoney(registry.activeRemainingTotal)} ₴`} />
           ) : null}
         </Group>
       }
-      size="min(820px, 95vw)"
+      size={tab === 'registry' ? 'min(680px, 94vw)' : 'min(540px, 94vw)'}
       radius="lg"
       centered
     >
-      <Stack gap="sm">
+      <Stack gap="xs">
         <SegmentedControl
           fullWidth
           size="xs"
@@ -247,14 +247,14 @@ export function PosGiftCertificatesModal({
           onChange={(v) => setTab(v as 'sell' | 'registry')}
           data={[
             { value: 'sell', label: 'Продати сертифікат' },
-            { value: 'registry', label: `Реєстр сертифікатів (${registry?.items.length ?? 0})` },
+            { value: 'registry', label: `Реєстр (${registry?.items.length ?? 0})` },
           ]}
         />
 
         {tab === 'sell' ? (
-          <Stack gap="sm">
+          <Stack gap="xs">
             {soldCert ? (
-              <Alert color="teal" variant="light" title={`Сертифікат ${soldCert.code} оформлено`}>
+              <Alert color="brand" variant="light" title={`Сертифікат ${soldCert.code} оформлено`}>
                 <Stack gap={6}>
                   <Text size="xs">
                     Номінал: <strong>{formatPosMoney(soldCert.nominalAmount)} ₴</strong>
@@ -264,7 +264,7 @@ export function PosGiftCertificatesModal({
                   {soldCert.fiscalError ? <Text size="xs" c="orange.8">{soldCert.fiscalError}</Text> : null}
                   <Group gap={6} wrap="wrap">
                     <Button size="compact-xs" variant="default" leftSection={<IconPrinter size={13} />} onClick={() => void printGiftCertificateReceipt(soldCert, '58mm')}>
-                      Друк сертифікату 58 мм
+                      58 мм
                     </Button>
                     <Button size="compact-xs" variant="default" leftSection={<IconPrinter size={13} />} onClick={() => void printGiftCertificateReceipt(soldCert, '80mm')}>
                       80 мм
@@ -276,8 +276,7 @@ export function PosGiftCertificatesModal({
                         target="_blank"
                         rel="noreferrer"
                         size="compact-xs"
-                        variant="subtle"
-                        color="teal"
+                        variant="default"
                         rightSection={<IconExternalLink size={12} />}
                       >
                         Checkbox
@@ -302,9 +301,10 @@ export function PosGiftCertificatesModal({
               <Stack gap="xs">
                 <Group gap={6} wrap="wrap" align="flex-end">
                   <NumberInput
-                    size="sm"
-                    style={{ flex: '1 1 180px' }}
-                    label="Номінал сертифікату, грн"
+                    size="xs"
+                    hideControls
+                    style={{ flex: '1 1 140px' }}
+                    label="Номінал, грн"
                     min={1}
                     max={1000000}
                     allowNegative={false}
@@ -320,9 +320,9 @@ export function PosGiftCertificatesModal({
                   {[500, 1000, 2000, 3000, 5000].map((val) => (
                     <Button
                       key={val}
-                      size="compact-sm"
+                      size="compact-xs"
                       variant={normalizedNominal === val ? 'filled' : 'default'}
-                      color="teal"
+                      color="dark"
                       onClick={() => {
                         setNominal(val)
                         setMixedDraft(null)
@@ -338,7 +338,7 @@ export function PosGiftCertificatesModal({
                   <TextInput
                     size="xs"
                     label="Код / штрихкод сертифікату"
-                    placeholder="Залиште порожнім — згенерується автоматично"
+                    placeholder="Порожньо — автогенерація"
                     maxLength={64}
                     value={code}
                     onChange={(e) => setCode(e.currentTarget.value)}
@@ -352,12 +352,12 @@ export function PosGiftCertificatesModal({
                   />
                 </Group>
 
-                <Group gap={6} wrap="wrap">
+                <Group gap={5} wrap="wrap">
                   <Text size="xs" c="dimmed">Термін:</Text>
                   <Button size="compact-xs" variant="default" onClick={() => setExpiresOn(addMonthsIso(3))}>3 міс.</Button>
                   <Button size="compact-xs" variant="default" onClick={() => setExpiresOn(addMonthsIso(6))}>6 міс.</Button>
                   <Button size="compact-xs" variant="default" onClick={() => setExpiresOn(addMonthsIso(12))}>1 рік</Button>
-                  <Button size="compact-xs" variant={!expiresOn ? 'filled' : 'default'} color="gray" onClick={() => setExpiresOn('')}>Безстроковий</Button>
+                  <Button size="compact-xs" variant={!expiresOn ? 'filled' : 'default'} color="dark" onClick={() => setExpiresOn('')}>Безстроковий</Button>
                 </Group>
 
                 <Group grow gap="xs">
@@ -446,16 +446,20 @@ export function PosGiftCertificatesModal({
                   </Alert>
                 ) : null}
 
-                <Button
-                  fullWidth
-                  color="teal"
-                  leftSection={<IconCheck size={16} />}
-                  loading={submitting}
-                  disabled={!canSell || normalizedNominal <= 0 || !orgId || !storeId}
-                  onClick={() => void handleSell()}
-                >
-                  Продати сертифікат ({formatPosMoney(normalizedNominal)} ₴)
-                </Button>
+                <Group justify="flex-end" gap="xs" mt={4}>
+                  <Button size="xs" variant="default" disabled={submitting} onClick={onClose}>
+                    Скасувати
+                  </Button>
+                  <Button
+                    size="xs"
+                    leftSection={<IconCheck size={14} />}
+                    loading={submitting}
+                    disabled={!canSell || normalizedNominal <= 0 || !orgId || !storeId}
+                    onClick={() => void handleSell()}
+                  >
+                    Продати ({formatPosMoney(normalizedNominal)} ₴)
+                  </Button>
+                </Group>
               </Stack>
             </div>
           </Stack>
@@ -537,8 +541,6 @@ export function PosGiftCertificatesModal({
                         {cert.status === 'active' && cert.remainingAmount > 0 ? (
                           <Button
                             size="compact-xs"
-                            color="teal"
-                            variant="light"
                             onClick={() => {
                               onApplyToCart(cert)
                               onClose()

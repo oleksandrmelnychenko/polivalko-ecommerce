@@ -3355,11 +3355,11 @@ export function PosPage() {
         onClose={startNewSale}
         title={
           <Group gap="xs">
-            <IconCheck size={18} color="var(--mantine-color-teal-6)" />
-            <Text fw={700}>Продаж проведено · {completedSale?.result.number}</Text>
+            <IconCheck size={17} color="var(--brand-accent)" />
+            <Text fw={700} size="sm">Продаж проведено · {completedSale?.result.number}</Text>
           </Group>
         }
-        size="md"
+        size="min(500px, 94vw)"
         radius="lg"
         centered
       >
@@ -3441,7 +3441,7 @@ export function PosPage() {
               <div className="pos-receipt-ok">
                 <Group justify="space-between" align="center">
                   <div>
-                    <Text size="xs" c="teal.8" fw={600}>
+                    <Text size="xs" c="brand.8" fw={600}>
                       Фіскальний чек Checkbox {completedSale.result.fiscalReceipt.isStub ? '(тестовий режим)' : ''}
                     </Text>
                     <Text size="sm" fw={700} style={{ fontVariantNumeric: 'tabular-nums' }}>
@@ -3455,8 +3455,7 @@ export function PosPage() {
                       target="_blank"
                       rel="noreferrer"
                       size="xs"
-                      variant="light"
-                      color="teal"
+                      variant="default"
                       rightSection={<IconExternalLink size={14} />}
                     >
                       check.checkbox.ua
@@ -3507,10 +3506,9 @@ export function PosPage() {
               </Button>
               {canSell ? (
                 <Button
-                  variant="light"
-                  color="teal"
-                  size="sm"
-                  leftSection={<IconBellRinging size={15} />}
+                  variant="default"
+                  size="xs"
+                  leftSection={<IconBellRinging size={14} />}
                   onClick={() => openReminderForSale(completedSale.result)}
                 >
                   + Нагадування клієнту
@@ -3544,12 +3542,12 @@ export function PosPage() {
             <Text fw={700}>Повернення за чеком {returnTarget?.number}</Text>
           </Group>
         }
-        size="lg"
+        size="min(580px, 94vw)"
         radius="lg"
         centered
       >
         {returnTarget ? (
-          <Stack gap="md">
+          <Stack gap="sm">
               <Text size="xs" c="dimmed">
                 ФОП: <strong>{returnTarget.organization}</strong> · Склад: <strong>{returnTarget.store}</strong> ·
                 Оплата продажу:{' '}
@@ -3759,7 +3757,7 @@ export function PosPage() {
               <div className="pos-receipt-ok">
                 <Group justify="space-between" align="center">
                   <div>
-                    <Text size="xs" c="teal.8" fw={600}>
+                    <Text size="xs" c="brand.8" fw={600}>
                       Чек повернення Checkbox {completedReturn.fiscalReceipt.isStub ? '(тестовий режим)' : ''}
                     </Text>
                     <Text size="sm" fw={700} style={{ fontVariantNumeric: 'tabular-nums' }}>
@@ -3773,8 +3771,7 @@ export function PosPage() {
                       target="_blank"
                       rel="noreferrer"
                       size="xs"
-                      variant="light"
-                      color="teal"
+                      variant="default"
                       rightSection={<IconExternalLink size={14} />}
                     >
                       check.checkbox.ua
