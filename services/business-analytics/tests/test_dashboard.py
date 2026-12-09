@@ -143,3 +143,19 @@ class SalesPeriodTests(TestCase):
         self.assertEqual(res["products"][0]["net"], Decimal(500))
         self.assertEqual(res["products"][0]["previousNet"], Decimal(250))
         self.assertEqual(res["products"][0]["previousQuantity"], Decimal(2))
+
+        summary_only = summarize_range(
+            [dict(doc_2026, lines=None), dict(doc_2025, lines=None)],
+            start,
+            through,
+            c_start,
+            c_through,
+            compare_mode="yoy",
+            include_products=False,
+        )
+        self.assertEqual(summary_only["current"]["net"], Decimal(500))
+        self.assertEqual(summary_only["previous"]["net"], Decimal(250))
+        self.assertEqual(summary_only["products"], [])
+        self.assertEqual(summary_only["incompleteProducts"], 0)
+        self.assertEqual(len(summary_only["byDay"]), 9)
+        self.assertEqual(summary_only["compareByDay"][4]["net"], Decimal(250))

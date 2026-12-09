@@ -46,6 +46,22 @@ RECEIPTS_RANGE = FIELDS_RANGE + INDEPENDENT_RECEIPT_ROWS.replace(
     "((d.day >= %s AND d.day < %s) OR (d.day >= %s AND d.day < %s))",
 )
 
+FIELDS_SUMMARY_RANGE = f"""
+SELECT d.day, d.entity_type, d.source_account AS account, d.kind, d.status, d.currency, d.total,
+       {ORG} AS org, d.details->>'date' AS stamp, {PARENT_REF} AS parent, d.parent_kind,
+       d.details->>'type' AS raw_kind, d.details->>'status' AS raw_status, d.details->>'currency_iso' AS raw_currency,
+       NULL::jsonb AS lines
+FROM accounting.documents d
+"""
+HEADERS_SUMMARY_RANGE = FIELDS_SUMMARY_RANGE + (
+    "WHERE d.entity_type IN ('invoice','customerReturn') "
+    "AND ((d.day >= %s AND d.day < %s) OR (d.day >= %s AND d.day < %s))"
+)
+RECEIPTS_SUMMARY_RANGE = FIELDS_SUMMARY_RANGE + INDEPENDENT_RECEIPT_ROWS.replace(
+    "d.day >= %s AND d.day < %s",
+    "((d.day >= %s AND d.day < %s) OR (d.day >= %s AND d.day < %s))",
+)
+
 CATALOG_LINKS = """
 SELECT id::text AS id, lower(navkolo_id) AS external, sku, coalesce(nullif(display_name,''), name) AS name
 FROM catalog.products
@@ -124,6 +140,7 @@ def summarize_range(
     catalog=None,
     compare_mode="previous",
     include_compare_products=False,
+    include_products=True,
 ):
     days = (through - start).days + 1
     compare_days = (compare_through - compare_start).days + 1
@@ -133,13 +150,14 @@ def summarize_range(
         str(compare_start + timedelta(days=i)): dict(net=Decimal(0), purchases=0)
         for i in range(compare_days)
     }
-    by_id = {identifier(p["id"]): p for p in (catalog or ()) if identifier(p.get("id"))}
+    by_id = {identifier(p["id"]): p for p in (catalog or ()) if identifier(p.get("id"))} if include_products else {}
     by_external = defaultdict(set)
-    for p in (catalog or ()):
-        ext = identifier(p.get("external") or p.get("navkolo_id"))
-        pid = identifier(p.get("id"))
-        if ext and pid:
-            by_external[ext].add(pid)
+    if include_products:
+        for p in (catalog or ()):
+            ext = identifier(p.get("external") or p.get("navkolo_id"))
+            pid = identifier(p.get("id"))
+            if ext and pid:
+                by_external[ext].add(pid)
 
     def canonical_product(account, code, pid):
         if account == "polivalko-native":
@@ -181,7 +199,7 @@ def summarize_range(
             c_daily = compare_by_day[str(day)]
             c_daily["net"] += sign * amount
             c_daily["purchases"] += int(not refund)
-            if include_compare_products:
+            if include_products and include_compare_products:
                 parsed_cmp = [sale_line(line, refund) for line in (row["lines"] or [])]
                 if parsed_cmp and all(parsed_cmp) and sum(line[-1] for line in parsed_cmp) == amount:
                     for _line, (_product, code, pid, sku, quantity, value) in zip(row["lines"], parsed_cmp):
@@ -200,6 +218,8 @@ def summarize_range(
         daily = by_day[str(day)]
         daily["net"] += sign * amount
         daily["purchases"] += int(not refund)
+        if not include_products:
+            continue
         parsed = [sale_line(line, refund) for line in (row["lines"] or [])]
         if not parsed or not all(parsed) or sum(line[-1] for line in parsed) != amount:
             incomplete_products += 1
@@ -261,7 +281,7 @@ def summarize_range(
     for period in (current, previous):
         period["purchases"] = period["receipts"] + period["invoices"]
         period["net"] = period["gross"] - period["returned"]
-    ranking = turnover_ranking(products.values(), current["net"])
+    ranking = turnover_ranking(products.values(), current["net"]) if include_products else []
     for item in ranking:
         item_key = item.pop("_key", None)
         item.pop("_unitConflict", None)
@@ -359,27 +379,38 @@ def _compute_range(
     compare_through,
     compare_mode="previous",
     include_compare_products=False,
+    include_products=True,
     conn=None,
     catalog=None,
 ):
     end_excl = through + timedelta(days=1)
     cmp_end_excl = compare_through + timedelta(days=1)
-    bounds = (
-        start,
-        end_excl,
-        bool(include_compare_products),
-        compare_start,
-        cmp_end_excl,
-        start,
-        end_excl,
-        compare_start,
-        cmp_end_excl,
-    )
 
     def run(active_conn):
-        rows = list(chain(active_conn.execute(HEADERS_RANGE, bounds), active_conn.execute(RECEIPTS_RANGE, bounds)))
-        enrich_costs(active_conn, rows, start)
-        links = catalog if catalog is not None else list(active_conn.execute(CATALOG_LINKS))
+        if include_products:
+            bounds = (
+                start,
+                end_excl,
+                bool(include_compare_products),
+                compare_start,
+                cmp_end_excl,
+                start,
+                end_excl,
+                compare_start,
+                cmp_end_excl,
+            )
+            rows = list(chain(active_conn.execute(HEADERS_RANGE, bounds), active_conn.execute(RECEIPTS_RANGE, bounds)))
+            enrich_costs(active_conn, rows, start)
+            links = catalog if catalog is not None else list(active_conn.execute(CATALOG_LINKS))
+        else:
+            summary_bounds = (start, end_excl, compare_start, cmp_end_excl)
+            rows = list(
+                chain(
+                    active_conn.execute(HEADERS_SUMMARY_RANGE, summary_bounds),
+                    active_conn.execute(RECEIPTS_SUMMARY_RANGE, summary_bounds),
+                )
+            )
+            links = None
         return summarize_range(
             rows,
             start,
@@ -388,7 +419,8 @@ def _compute_range(
             compare_through,
             catalog=links,
             compare_mode=compare_mode,
-            include_compare_products=include_compare_products,
+            include_compare_products=bool(include_products and include_compare_products),
+            include_products=include_products,
         )
 
     if conn is not None:
@@ -396,7 +428,16 @@ def _compute_range(
     else:
         with production() as owned:
             result = run(owned)
-    key = ("range", start, through, compare_start, compare_through, compare_mode, bool(include_compare_products))
+    key = (
+        "range",
+        start,
+        through,
+        compare_start,
+        compare_through,
+        compare_mode,
+        bool(include_products and include_compare_products),
+        bool(include_products),
+    )
     now_mono = monotonic()
     with _lock:
         _prune_cache(now_mono, through)
@@ -451,17 +492,27 @@ def dashboard_range(
     compare_start=None,
     compare_through=None,
     include_compare_products=False,
+    include_products=True,
     refresh=False,
     conn=None,
     catalog=None,
 ):
     c_start, c_through, mode = resolve_compare_bounds(start, through, compare, compare_start, compare_through)
-    key = ("range", start, through, c_start, c_through, mode, bool(include_compare_products))
+    inc_prod = bool(include_products)
+    inc_cmp_prod = bool(inc_prod and include_compare_products)
+    key = ("range", start, through, c_start, c_through, mode, inc_cmp_prod, inc_prod)
     now_mono = monotonic()
     with _lock:
         saved = None if refresh else _cache.get(key)
         if saved and saved[0] > now_mono:
             return saved[1]
+        if not refresh and not inc_prod:
+            # Reuse a warm full-product cache entry if already computed for the same bounds.
+            full = _cache.get(("range", start, through, c_start, c_through, mode, False, True)) or _cache.get(
+                ("range", start, through, c_start, c_through, mode, True, True)
+            )
+            if full and full[0] > now_mono:
+                return full[1]
         key_lock = _key_locks.setdefault(key, Lock())
     with key_lock:
         if not refresh:
@@ -475,7 +526,8 @@ def dashboard_range(
             c_start,
             c_through,
             compare_mode=mode,
-            include_compare_products=include_compare_products,
+            include_compare_products=inc_cmp_prod,
+            include_products=inc_prod,
             conn=conn,
             catalog=catalog,
         )

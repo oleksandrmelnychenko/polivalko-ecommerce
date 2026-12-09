@@ -218,31 +218,22 @@
   text-overflow: ellipsis;
 }
 
-.console-crumb-section {
-  color: var(--mantine-color-gray-6);
-  flex: 0 1 auto;
-  font-weight: 500;
+.console-detail-heading {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+
+.console-detail-heading h1 {
+  color: var(--brand-ink);
+  font: inherit;
+  letter-spacing: inherit;
+  margin: 0;
+  min-width: 0;
   overflow: hidden;
-  text-decoration: none;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-a.console-crumb-section:hover {
-  color: var(--brand-ink);
-  text-decoration: underline;
-  text-decoration-color: var(--brand-accent);
-}
-
-a.console-crumb-section:focus-visible {
-  border-radius: 4px;
-  outline: 2px solid var(--brand-accent);
-  outline-offset: 2px;
-}
-
-.console-crumb-sep {
-  color: var(--mantine-color-gray-5);
-  flex: none;
 }
 
 .console-crumb-page {
@@ -252,21 +243,6 @@ a.console-crumb-section:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.console-pos-pill {
-  align-items: center;
-  background: color-mix(in srgb, #1f5e0e 12%, white);
-  border: 1px solid color-mix(in srgb, #1f5e0e 24%, transparent);
-  border-radius: 999px;
-  color: #1f5e0e;
-  display: inline-flex;
-  flex: none;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  padding: 2px 9px;
-  text-transform: uppercase;
 }
 
 /* Middle-right page actions slot */
@@ -281,7 +257,7 @@ a.console-crumb-section:focus-visible {
   min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
-  padding-block: 6px;
+  padding: 10px 8px 10px 2px;
   scrollbar-width: none;
 }
 
@@ -382,7 +358,7 @@ a.console-crumb-section:focus-visible {
   align-items: center;
   display: flex;
   flex: none;
-  gap: 6px;
+  gap: 10px;
   min-width: 0;
 }
 
@@ -429,27 +405,34 @@ a.console-crumb-section:focus-visible {
 .console-clock {
   align-items: center;
   color: var(--brand-ink);
-  display: inline-flex;
+  display: flex;
   flex: none;
-  gap: 6px;
-  height: 34px;
-  padding-inline: 4px;
+  gap: 12px;
   white-space: nowrap;
 }
 
 .console-clock-date {
-  color: var(--mantine-color-gray-6);
+  color: var(--mantine-color-gray-7);
+  display: grid;
   font-size: 12px;
-  font-weight: 500;
+  line-height: 1.25;
   white-space: nowrap;
 }
 
+.console-clock-date b {
+  color: var(--brand-ink);
+  font-weight: 550;
+  text-transform: capitalize;
+}
+
+.console-clock strong,
 .console-clock-time {
   color: var(--brand-ink);
-  font-size: 14px;
+  font-size: clamp(22px, 1.9vw, 30px);
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
-  letter-spacing: -0.02em;
+  font-weight: 500;
+  letter-spacing: -0.055em;
+  line-height: 1;
   white-space: nowrap;
 }
 
@@ -463,10 +446,10 @@ a.console-crumb-section:focus-visible {
   display: inline-flex;
   flex: 0 1 auto;
   gap: 6px;
-  max-width: 190px;
-  min-height: 34px;
+  max-width: 220px;
+  min-height: 36px;
   min-width: 0;
-  padding: 3px 8px;
+  padding: 4px 8px;
 }
 
 .console-header-right > .console-account-trigger::before {
@@ -498,7 +481,7 @@ a.console-crumb-section:focus-visible {
 }
 
 .console-account-name-short {
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -698,25 +681,7 @@ a.console-crumb-section:focus-visible {
    Progressive Unified Toolbar Compaction (Strictly Single-Row)
    ========================================================================== */
 
-/* Multi-action toolbars compact earlier so light 1-action screens keep
-   full section breadcrumbs and "Пошук Ctrl K" at 1440px (90em). */
-@media (max-width: 100em) {
-  .console-header-main:has(
-    .console-header-page-actions > :nth-child(3),
-    .console-header-page-actions > * > :nth-child(3),
-    .console-header-page-actions .dash-toolbar-actions,
-    .console-header-page-actions .sup-header-actions,
-    .console-header-page-actions .page-mode-switch
-  ) :is(span.console-crumb-section, .console-heading-fallback .console-crumb-sep, .console-clock-date) {
-    display: none;
-  }
-}
-
 @media (max-width: 92em) {
-  .console-header-main:has(.console-header-page-actions > :not(:empty)) .console-clock-date {
-    display: none;
-  }
-
   .console-header-main:has(
     .console-header-page-actions > :nth-child(2),
     .console-header-page-actions > .mantine-Group-root > :nth-child(2),
@@ -745,8 +710,6 @@ a.console-crumb-section:focus-visible {
 
 @media (max-width: 88em) {
   .console-header-main:has(.console-header-page-actions > :not(:empty)) :is(
-    span.console-crumb-section,
-    .console-heading-fallback .console-crumb-sep,
     .console-brand-word,
     .console-search-button-label,
     .console-search-button-kbd
@@ -762,11 +725,27 @@ a.console-crumb-section:focus-visible {
   }
 
   .console-header-main:has(.console-header-page-actions > :not(:empty)) .console-account-trigger {
-    max-width: 135px;
+    max-width: 155px;
+  }
+}
+
+@media (max-width: 80em) {
+  .console-header-main:has(
+    .console-header-page-actions > :nth-child(3),
+    .console-header-page-actions > * > :nth-child(3),
+    .console-header-page-actions .dash-toolbar-actions,
+    .console-header-page-actions .sup-header-actions,
+    .console-header-page-actions .page-mode-switch
+  ) .console-clock-date {
+    display: none;
   }
 }
 
 @media (max-width: 72em) {
+  .console-header-main:has(.console-header-page-actions > :not(:empty)) .console-clock-date {
+    display: none;
+  }
+
   .console-header-main:has(.console-header-page-actions > :not(:empty)) .console-clock,
   .console-header-main:has(.console-header-page-actions > :not(:empty)) .console-account-name-short,
   .console-header-main:has(.console-header-page-actions > :not(:empty)) .console-account-chevron,
@@ -826,9 +805,7 @@ a.console-crumb-section:focus-visible {
     width: auto;
   }
 
-  .console-clock,
-  span.console-crumb-section,
-  .console-heading-fallback .console-crumb-sep {
+  .console-clock {
     display: none;
   }
 
@@ -849,51 +826,6 @@ a.console-crumb-section:focus-visible {
     flex: 0 1 auto;
     max-width: 45%;
     padding: 4px 2px;
-  }
-
-  .console-header-main:has(.console-header-page-actions > :not(:empty)) .console-header-page-title nav :is(svg, [aria-current], .console-crumb-page) {
-    display: none;
-  }
-
-  .console-header-main:has(.console-header-page-actions > :not(:empty)) .console-header-page-title nav a {
-    background: var(--mantine-color-gray-0);
-    border: 1px solid var(--app-line);
-    border-radius: 999px;
-    box-sizing: border-box;
-    color: var(--brand-ink);
-    display: block;
-    flex: 0 1 auto;
-    font-size: 12px;
-    font-weight: 600;
-    height: 30px;
-    line-height: 28px;
-    max-width: 100%;
-    min-width: 0;
-    overflow: hidden;
-    padding: 0 9px 0 7px;
-    text-decoration: none;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .console-header-main:has(.console-header-page-actions > :not(:empty)) .console-header-page-title nav a::before {
-    content: '‹ ';
-    font-size: 13.5px;
-    font-weight: 700;
-    margin-inline-end: 1px;
-  }
-
-  .console-header-main:has(.console-header-page-actions > :not(:empty)) .console-header-page-title nav a:hover {
-    background: var(--mantine-color-gray-1);
-    border-color: var(--mantine-color-gray-4);
-    color: var(--brand-ink);
-    text-decoration: none;
-  }
-
-  .console-header-main:has(.console-header-page-actions > :not(:empty)) .console-header-page-title nav a:focus-visible {
-    border-radius: 999px;
-    outline: 2px solid var(--brand-accent);
-    outline-offset: 2px;
   }
 
   .console-header-page-actions {
@@ -943,11 +875,6 @@ a.console-crumb-section:focus-visible {
   .console-header-right,
   .console-header-tools {
     gap: 3px;
-  }
-
-  .console-header-main:has(.console-header-page-actions > :not(:empty)) .console-header-page-title nav a {
-    font-size: 11.5px;
-    padding: 0 7px 0 6px;
   }
 
   .console-header-page-actions,

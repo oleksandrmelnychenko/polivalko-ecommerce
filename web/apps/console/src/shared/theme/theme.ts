@@ -1,6 +1,7 @@
 import { Alert, Autocomplete, Badge, Button, Combobox, createTheme, Drawer, Modal, MultiSelect, Select, Tooltip, parseThemeColor, type MantineColorsTuple } from '@mantine/core'
 import './chip-palette.css'
 import './alerts.css'
+import './buttons.css'
 import './table-chips.css'
 import './comboboxes.css'
 import './segmented-controls.css'
@@ -49,7 +50,14 @@ export const theme = createTheme({
   defaultRadius: 'md',
   cursorType: 'pointer',
   components: {
-    Button: Button.extend({ defaultProps: { color: 'dark', radius: 'xl' } }),
+    Button: Button.extend({
+      defaultProps: { color: 'dark', radius: 'xl' },
+      classNames: (_current, props) => {
+        const isFilled = !props.variant || props.variant === 'filled'
+        const isDark = !props.color || props.color === 'dark' || props.color === 'var(--brand-ink)'
+        return isFilled && isDark ? { root: 'app-btn-graphite' } : {}
+      },
+    }),
     Combobox: Combobox.extend({
       defaultProps: { position: 'bottom-start' },
       styles: comboboxStyles,

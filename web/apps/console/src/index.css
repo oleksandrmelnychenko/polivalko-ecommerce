@@ -16,6 +16,8 @@
   --brand-accent-rgb: 0, 160, 70;
   --brand-accent-soft: #e6f6ec;
   --brand-ink: #19191b;
+  --brand-graphite: linear-gradient(145deg, #3a3a3f 0%, #26262b 52%, #1a1a1e 100%);
+  --brand-graphite-hover: linear-gradient(145deg, #444449 0%, #303035 52%, #222227 100%);
   --app-line: #e4e4e7;
   --app-panel-radius: 20px;
   --app-card-heading-top: 20px;

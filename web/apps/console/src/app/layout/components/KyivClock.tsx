@@ -2,8 +2,8 @@ import { Tooltip } from '@mantine/core'
 import { useEffect, useState } from 'react'
 
 const zone = { timeZone: 'Europe/Kyiv' }
-const fullDate = new Intl.DateTimeFormat('uk-UA', { ...zone, weekday: 'long', day: 'numeric', month: 'long' })
-const shortDate = new Intl.DateTimeFormat('uk-UA', { ...zone, day: 'numeric', month: 'short' })
+const weekday = new Intl.DateTimeFormat('uk-UA', { ...zone, weekday: 'long' })
+const date = new Intl.DateTimeFormat('uk-UA', { ...zone, month: 'long', day: 'numeric' })
 const time = new Intl.DateTimeFormat('uk-UA', { ...zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 
 export function KyivClock() {
@@ -19,12 +19,19 @@ export function KyivClock() {
     return () => clearTimeout(timer)
   }, [])
 
-  const tooltip = now ? `${fullDate.format(now)}, ${time.format(now)} (Київ)` : 'Київський час'
+  const tooltip = now ? `${weekday.format(now)}, ${date.format(now)}, ${time.format(now)} (Київ)` : 'Київський час'
 
   return (
     <Tooltip label={tooltip} openDelay={350} position="bottom">
       <time className="console-clock" dateTime={now?.toISOString()}>
-        {now ? <span className="console-clock-date">{shortDate.format(now)}</span> : null}
+        <span className="console-clock-date">
+          {now ? (
+            <>
+              <b>{weekday.format(now)}</b>
+              {date.format(now)}
+            </>
+          ) : null}
+        </span>
         <strong className="console-clock-time">{now ? time.format(now) : '—'}</strong>
       </time>
     </Tooltip>

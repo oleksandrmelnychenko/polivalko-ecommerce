@@ -1,6 +1,6 @@
 import { AppShell, Burger, Tooltip } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
-import { IconChevronRight, IconLayoutSidebar } from '@tabler/icons-react'
+import { IconLayoutSidebar } from '@tabler/icons-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { Can, usePermissions } from '@/features/auth'
@@ -49,7 +49,6 @@ export function ConsoleHeader({
   const { canAny } = usePermissions()
   const canSwitchFiscalRegisters = canAny([PermissionKeys.Settings.SwitchFiscalRegisters, PermissionKeys.Settings.ManagePayments])
   const brandTo = cashierOnly ? null : (firstAllowedPath ?? '/')
-  const showSectionCrumb = Boolean(!isPos && activeSection && activeItem && activeSection.label !== activeItem.label)
   const toggleLabel = sidebarCollapsed ? 'Показати меню' : 'Сховати меню'
 
   return (
@@ -83,27 +82,20 @@ export function ConsoleHeader({
           <ConsoleBrand to={brandTo} />
         </div>
 
-        <span className="console-header-brand-sep" aria-hidden="true" />
+        {isPos ? (
+          <h1 className="visually-hidden">Каса (POS)</h1>
+        ) : (
+          <>
+            <span className="console-header-brand-sep" aria-hidden="true" />
 
-        <div className="console-header-context">
-          <PageHeaderTitleSlot className="console-header-page-title" />
-          <h1 className="console-heading-fallback">
-            {isPos ? (
-              <>
-                <span className="console-pos-pill">Каса</span>
-                <span className="visually-hidden">Каса (POS)</span>
-              </>
-            ) : showSectionCrumb ? (
-              <>
-                <span className="console-crumb-section">{activeSection?.label}</span>
-                <IconChevronRight className="console-crumb-sep" size={13} stroke={1.9} aria-hidden="true" />
-                <span className="console-crumb-page">{activeItem?.label}</span>
-              </>
-            ) : (
-              <span className="console-crumb-page">{activeItem?.label ?? activeSection?.label ?? 'Консоль'}</span>
-            )}
-          </h1>
-        </div>
+            <div className="console-header-context">
+              <PageHeaderTitleSlot className="console-header-page-title" />
+              <h1 className="console-heading-fallback">
+                <span className="console-crumb-page">{activeItem?.label ?? activeSection?.label ?? 'Консоль'}</span>
+              </h1>
+            </div>
+          </>
+        )}
 
         <PageHeaderActionsSlot className="console-header-page-actions" />
         <span className="console-header-divider" aria-hidden="true" />

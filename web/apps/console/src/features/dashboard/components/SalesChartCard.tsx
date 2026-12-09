@@ -1,15 +1,19 @@
 import { SegmentedControl } from '@mantine/core'
 import type { Dashboard } from '../api/dashboardApi'
-import { compareShortLabel, type Metric } from '../lib/insights'
+import { compareShortLabel, shortDayMonthYear, type Metric } from '../lib/insights'
 import { DashboardCard } from './DashboardCard'
 import { RevenueChart } from './RevenueChart'
 
 const METRICS = [
-  { value: 'revenue', label: 'Виручка' },
-  { value: 'orders', label: 'Замовлення' },
+  { value: 'revenue', label: 'Виручка, ₴' },
+  { value: 'orders', label: 'Замовлення, шт' },
 ]
 
 export function SalesChartCard({ data, metric, onMetric }: { data: Dashboard; metric: Metric; onMetric: (metric: Metric) => void }) {
+  const primaryLabel =
+    data.start && data.through
+      ? `Обраний (${shortDayMonthYear(data.start)}–${shortDayMonthYear(data.through)})`
+      : 'Обраний період'
   const cmpLabel = compareShortLabel(
     (data.compareMode as 'previous' | 'yoy' | 'custom' | undefined) ?? 'previous',
     data.compareStart ?? undefined,
@@ -24,6 +28,7 @@ export function SalesChartCard({ data, metric, onMetric }: { data: Dashboard; me
       <RevenueChart
         days={data.byDay.map((d) => ({ date: d.date, count: d.orders, amount: Number(d.revenue.value) }))}
         compareDays={data.compareByDay?.map((d) => ({ date: d.date, count: d.orders, amount: Number(d.revenue.value) }))}
+        primaryLabel={primaryLabel}
         compareLabel={cmpLabel}
         metric={metric}
       />

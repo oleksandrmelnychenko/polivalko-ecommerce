@@ -36,6 +36,7 @@ export type DocumentSalesQuery = {
   compareFrom?: string
   compareTo?: string
   compareProducts?: boolean
+  includeProducts?: boolean
   refresh?: boolean
 }
 
@@ -63,6 +64,7 @@ export function getDocumentSales(query: number | DocumentSalesQuery, refresh = f
     sp.set('compareTo', opts.compareTo)
   }
   if (opts.compareProducts) sp.set('compareProducts', '1')
+  if (opts.includeProducts === false) sp.set('includeProducts', '0')
   if (opts.refresh) sp.set('refresh', '1')
   return readBusiness<DocumentSales>('documents', sp.toString(), signal)
 }

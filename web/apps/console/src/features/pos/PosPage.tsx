@@ -2796,32 +2796,33 @@ export function PosPage() {
                   {/* POS Discount control */}
                   <div className="pos-discount-box">
                     <div className="pos-discount-row">
-                      <Group gap={5}>
-                        <IconDiscount size={14} />
-                        <Text size="xs" fw={600}>
+                      <Group gap={5} wrap="nowrap">
+                        <IconDiscount size={14} className="pos-row-icon" aria-hidden="true" />
+                        <Text size="xs" fw={600} c="var(--brand-ink)">
                           Знижка %
                         </Text>
                         {selectedClient && selectedClient.discountPercent > 0 ? (
-                          <Text size="xs" c="teal.7" fw={600}>
-                            (клієнт {selectedClient.discountPercent}%)
-                          </Text>
+                          <span className="pos-client-discount-tag">
+                            клієнт {selectedClient.discountPercent}%
+                          </span>
                         ) : null}
                       </Group>
                       <div className="pos-discount-pills">
                         {[0, 5, 10].map((pct) => (
-                          <Button
+                          <button
                             key={pct}
-                            size="compact-xs"
-                            variant={normalizedDiscount === pct ? 'filled' : 'default'}
-                            color={pct === 0 ? 'gray' : 'teal'}
+                            type="button"
+                            className="pos-discount-pill"
+                            data-active={normalizedDiscount === pct || undefined}
                             onClick={() => setDiscountPercent(pct)}
                           >
                             {pct}%
-                          </Button>
+                          </button>
                         ))}
                         <NumberInput
                           size="xs"
-                          w={68}
+                          w={60}
+                          className="pos-discount-input"
                           hideControls
                           min={0}
                           max={50}
@@ -2836,24 +2837,24 @@ export function PosPage() {
                       </div>
                     </div>
                     {discountAmount > 0 ? (
-                      <Text size="xs" c="teal.7" fw={600} mt={4} style={{ fontVariantNumeric: 'tabular-nums' }}>
+                      <div className="pos-discount-note">
                         Економія: −{formatMoney(discountAmount)} ₴ (було {formatMoney(subtotal)} ₴)
-                      </Text>
+                      </div>
                     ) : null}
                   </div>
 
                   {/* Gift Certificate redemption strip */}
-                  <div className="pos-cert-box">
+                  <div className="pos-cert-box" data-applied={Boolean(appliedCert) || undefined}>
                     {appliedCert ? (
                       <div className="pos-cert-applied">
                         <div style={{ minWidth: 0 }}>
                           <Group gap={5} wrap="nowrap">
-                            <IconGift size={14} color="var(--mantine-color-teal-7)" />
-                            <Text size="xs" fw={700} c="teal.9" truncate>
+                            <IconGift size={14} className="pos-cert-applied-icon" />
+                            <Text size="xs" fw={700} c="var(--app-chip-success-text)" truncate>
                               Сертифікат {appliedCert.code}
                             </Text>
                           </Group>
-                          <Text size="xs" c="teal.8" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                          <Text size="xs" c="var(--app-chip-success-text)" style={{ fontVariantNumeric: 'tabular-nums', opacity: 0.9 }}>
                             Списується {formatMoney(giftCertificateAmount)} ₴ · залишок після чека:{' '}
                             {formatMoney(Math.max(0, appliedCert.remainingAmount - giftCertificateAmount))} ₴
                           </Text>
@@ -2894,7 +2895,6 @@ export function PosPage() {
                           />
                           <Button
                             size="compact-xs"
-                            color="teal"
                             loading={certLookupLoading}
                             disabled={!certCodeInput.trim()}
                             onClick={() => void handleLookupCertificate()}
@@ -2927,13 +2927,14 @@ export function PosPage() {
                           className="pos-cert-trigger"
                           onClick={() => setCertPanelOpen(true)}
                         >
-                          <IconGift size={14} />
+                          <IconGift size={14} className="pos-row-icon" aria-hidden="true" />
                           <span>Подарунковий сертифікат</span>
                         </button>
                         <Button
                           size="compact-xs"
-                          variant="subtle"
-                          color="gray"
+                          variant="default"
+                          radius="xl"
+                          className="pos-cert-manage-btn"
                           onClick={() => setCertModalOpen(true)}
                         >
                           Реєстр / Продати
@@ -2943,7 +2944,7 @@ export function PosPage() {
                   </div>
 
                   {appliedCert && remainingAfterCert <= 0 && grandTotal > 0 ? (
-                    <Alert color="teal" variant="light" p="xs">
+                    <Alert color="brand" variant="light" p="xs">
                       <Text size="xs" fw={600}>
                         Чек повністю оплачується подарунковим сертифікатом {appliedCert.code} (
                         {formatMoney(giftCertificateAmount)} ₴). Доплата не потрібна.
@@ -2983,6 +2984,8 @@ export function PosPage() {
                           <div className="pos-cash-input-row">
                             <NumberInput
                               size="xs"
+                              className="pos-cash-field"
+                              hideControls
                               label="Отримано готівкою"
                               placeholder={formatMoney(remainingAfterCert)}
                               min={0}
@@ -2994,7 +2997,11 @@ export function PosPage() {
                                 if (parsed !== null) setCashTendered(parsed)
                               }}
                             />
-                            <div className="pos-change-box" data-short={isCashShort}>
+                            <div
+                              className="pos-change-box"
+                              data-short={isCashShort}
+                              data-positive={(!isCashShort && changeDue > 0) || undefined}
+                            >
                               <span className="pos-change-label">{isCashShort ? 'Не вистачає' : 'Решта'}</span>
                               <span className="pos-change-value">
                                 {formatMoney(Math.abs(changeDue))} ₴
@@ -3002,13 +3009,13 @@ export function PosPage() {
                             </div>
                           </div>
                           <div className="pos-quick-bills">
-                            <Button
-                              size="compact-xs"
-                              variant="default"
+                            <button
+                              type="button"
+                              className="pos-quick-bill-btn"
                               onClick={() => setCashTendered(remainingAfterCert)}
                             >
                               Точно
-                            </Button>
+                            </button>
                             {Array.from(
                               new Set(
                                 [50, 100, 200, 500, 1000]
@@ -3019,14 +3026,14 @@ export function PosPage() {
                               .sort((a, b) => a - b)
                               .slice(0, 4)
                               .map((bill) => (
-                                <Button
+                                <button
                                   key={bill}
-                                  size="compact-xs"
-                                  variant="default"
+                                  type="button"
+                                  className="pos-quick-bill-btn"
                                   onClick={() => setCashTendered(bill)}
                                 >
                                   {bill} ₴
-                                </Button>
+                                </button>
                               ))}
                           </div>
                         </div>
@@ -3269,8 +3276,7 @@ export function PosPage() {
                                     ) : (
                                       <Button
                                         size="compact-xs"
-                                        variant="light"
-                                        color="teal"
+                                        variant="default"
                                         loading={shiftBusy}
                                         onClick={() => void handleOpenShift()}
                                       >

@@ -521,8 +521,7 @@ function PaymentBillDetailModal({
                   <Button
                     size="xs"
                     radius="xl"
-                    variant="light"
-                    color="teal"
+                    variant="default"
                     leftSection={<IconPackageExport size={14} />}
                     onClick={() => setConvertOpen(true)}
                   >

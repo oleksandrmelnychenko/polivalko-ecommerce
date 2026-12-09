@@ -323,25 +323,26 @@ export function PosClientPhoneCard({
 
       {!selectedClient && !phoneInputOpen ? (
         <div className="pos-client-trigger-row">
-          <Button
-            size="xs"
-            variant="light"
-            color="teal"
-            fullWidth
-            leftSection={<IconPhone size={14} />}
+          <button
+            type="button"
+            className="pos-client-trigger-btn"
             onClick={() => {
               setPhoneInputOpen(true)
               setDropdownOpen(true)
               window.setTimeout(() => inputRef.current?.focus(), 30)
             }}
           >
-            Телефон клієнта (знижка / борг)
-          </Button>
+            <IconPhone size={14} className="pos-row-icon" aria-hidden="true" />
+            <span className="pos-client-trigger-label">Телефон клієнта</span>
+            <span className="pos-client-trigger-hint">знижка / борг</span>
+          </button>
           {canEditClients ? (
             <Tooltip label="Додати нового клієнта з фіксованою знижкою">
               <ActionIcon
-                size="md"
+                size={32}
+                radius="md"
                 variant="default"
+                className="pos-client-add-btn"
                 aria-label="Новий клієнт"
                 onClick={() => openCreateModal('')}
               >
@@ -393,8 +394,7 @@ export function PosClientPhoneCard({
               <Tooltip label="Створити нового клієнта">
                 <ActionIcon
                   size="sm"
-                  variant="light"
-                  color="teal"
+                  variant="default"
                   aria-label="Створити клієнта"
                   onClick={() => openCreateModal(searchQuery)}
                 >
@@ -426,8 +426,7 @@ export function PosClientPhoneCard({
                   {canEditClients ? (
                     <Button
                       size="compact-xs"
-                      variant="light"
-                      color="teal"
+                      variant="default"
                       leftSection={<IconUserPlus size={13} />}
                       onClick={() => openCreateModal(searchQuery)}
                     >
@@ -535,7 +534,7 @@ export function PosClientPhoneCard({
                   key={pct}
                   size="compact-xs"
                   variant={toPosDiscount(formDiscount) === pct ? 'filled' : 'default'}
-                  color={pct === 0 ? 'gray' : 'teal'}
+                  color="dark"
                   onClick={() => setFormDiscount(pct)}
                 >
                   {pct}%

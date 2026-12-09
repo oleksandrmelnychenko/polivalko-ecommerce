@@ -11,7 +11,7 @@
 }
 
 .dash-compare-select {
-  width: 152px;
+  width: 172px;
 }
 
 .dash-period-bar {
@@ -21,8 +21,19 @@
   border-radius: 14px;
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 16px;
+  gap: 8px 14px;
   padding: 6px 12px;
+}
+
+.dash-period-hint {
+  color: var(--mantine-color-gray-7);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.dash-period-hint b {
+  color: var(--brand-ink);
+  font-weight: 600;
 }
 
 .dash-period-group {
@@ -525,7 +536,31 @@ a.dash-queue-item:focus-visible {
 
 .dash-kpi-value { overflow-wrap: anywhere; }
 .dash-kpi-amount { align-items: baseline; display: flex; flex-wrap: wrap; gap: 4px 8px; }
-.dash-kpi-prior { color: var(--mantine-color-gray-7); font-size: 11px; margin-top: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash-kpi-prior {
+  align-items: baseline;
+  color: var(--mantine-color-gray-7);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 11px;
+  gap: 2px 6px;
+  justify-content: space-between;
+  margin-top: auto;
+  min-width: 0;
+}
+.dash-kpi-prior-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dash-kpi-prior-val {
+  color: var(--brand-ink);
+  flex: none;
+  font-family: var(--font-money);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  white-space: nowrap;
+}
 .dash-kpi-lines { display: grid; gap: 3px; }
 
 .dash-overview-row {

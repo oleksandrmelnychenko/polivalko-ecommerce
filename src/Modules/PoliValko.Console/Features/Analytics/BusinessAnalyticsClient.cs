@@ -133,6 +133,7 @@ internal sealed class BusinessAnalyticsClient(HttpClient http)
         ["comparefrom"] = "compareFrom",
         ["compareto"] = "compareTo",
         ["compareproducts"] = "compareProducts",
+        ["includeproducts"] = "includeProducts",
         ["org"] = "org",
         ["store"] = "store",
         ["category"] = "category",

@@ -1,6 +1,6 @@
 import { DocumentLink } from '@/shared/ui/DocumentLink'
-import { Button, CloseButton, Group, Loader, Select, Stack, Table, Text, TextInput, Title } from '@mantine/core'
-import { IconArrowsSort, IconChevronRight, IconFilterOff, IconSearch } from '@tabler/icons-react'
+import { ActionIcon, Button, CloseButton, Group, Loader, Select, Stack, Table, Text, TextInput, Title, Tooltip } from '@mantine/core'
+import { IconArrowLeft, IconArrowsSort, IconFilterOff, IconSearch } from '@tabler/icons-react'
 import { searchRecords } from '@polivalko/shared/lib/searchEngine'
 import { useCallback, useMemo } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
@@ -179,52 +179,39 @@ export function ProductHistory() {
     <PageHeader
       title={productTitle ? `Історія товару · ${productTitle}` : 'Історія товару'}
       heading={
-        <nav
-          aria-label="Хлібні крихти"
-          style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}
-        >
-          <Link
-            to={validBackTo ?? '/warehouse/stock'}
-            state={validBackTo && navState?.documentBackground ? { documentBackground: navState.documentBackground } : undefined}
-            className="console-crumb-section"
-            style={{
-              color: 'var(--mantine-color-gray-7)',
-              fontWeight: 500,
-              textDecoration: 'none',
-              flex: '0 1 auto',
-              maxWidth: 240,
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-            }}
-            onClick={(event) => {
-              const historyIdx = typeof window.history.state?.idx === 'number' ? window.history.state.idx : 0
-              if (
-                validBackTo &&
-                historyIdx > 0 &&
-                !event.defaultPrevented &&
-                event.button === 0 &&
-                !event.metaKey &&
-                !event.ctrlKey &&
-                !event.shiftKey &&
-                !event.altKey
-              ) {
-                event.preventDefault()
-                navigate(-1)
-              }
-            }}
-          >
-            {backLabel}
-          </Link>
-          <IconChevronRight size={14} stroke={1.8} className="console-crumb-sep" aria-hidden="true" />
-          <span
-            className="console-crumb-page"
-            aria-current="page"
-            style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-          >
-            {productTitle ? `Історія товару · ${productTitle}` : 'Історія товару'}
-          </span>
-        </nav>
+        <div className="console-detail-heading">
+          <Tooltip label={`Назад: ${backLabel}`} openDelay={300}>
+            <ActionIcon
+              component={Link}
+              to={validBackTo ?? '/warehouse/stock'}
+              state={validBackTo && navState?.documentBackground ? { documentBackground: navState.documentBackground } : undefined}
+              variant="subtle"
+              color="gray"
+              radius="xl"
+              size="sm"
+              aria-label={`Назад: ${backLabel}`}
+              onClick={(event) => {
+                const historyIdx = typeof window.history.state?.idx === 'number' ? window.history.state.idx : 0
+                if (
+                  validBackTo &&
+                  historyIdx > 0 &&
+                  !event.defaultPrevented &&
+                  event.button === 0 &&
+                  !event.metaKey &&
+                  !event.ctrlKey &&
+                  !event.shiftKey &&
+                  !event.altKey
+                ) {
+                  event.preventDefault()
+                  navigate(-1)
+                }
+              }}
+            >
+              <IconArrowLeft size={16} stroke={1.8} />
+            </ActionIcon>
+          </Tooltip>
+          <h1>{productTitle ? `Історія товару · ${productTitle}` : 'Історія товару'}</h1>
+        </div>
       }
     />
   )

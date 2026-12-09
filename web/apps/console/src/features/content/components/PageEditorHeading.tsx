@@ -1,4 +1,5 @@
-import { IconChevronRight } from '@tabler/icons-react'
+import { ActionIcon, Tooltip } from '@mantine/core'
+import { IconArrowLeft } from '@tabler/icons-react'
 import { Link, useLocation } from 'react-router-dom'
 import { CONTENT_PAGES_PATH } from '../lib/contentLinks'
 
@@ -11,10 +12,13 @@ export function PageEditorHeading({ title }: { title: string }) {
       : CONTENT_PAGES_PATH
 
   return (
-    <nav className="content-crumbs" aria-label="Хлібні крихти">
-      <Link to={backTo}>Сторінки</Link>
-      <IconChevronRight size={14} stroke={1.8} aria-hidden="true" />
-      <span aria-current="page">{title}</span>
-    </nav>
+    <div className="console-detail-heading">
+      <Tooltip label="Назад до сторінок" openDelay={300}>
+        <ActionIcon component={Link} to={backTo} variant="subtle" color="gray" radius="xl" size="sm" aria-label="Назад до сторінок">
+          <IconArrowLeft size={16} stroke={1.8} />
+        </ActionIcon>
+      </Tooltip>
+      <h1>{title}</h1>
+    </div>
   )
 }

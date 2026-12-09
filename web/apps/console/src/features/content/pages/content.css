@@ -122,42 +122,6 @@ a.content-code {
   margin-bottom: 4px;
 }
 
-.content-crumbs {
-  align-items: center;
-  display: flex;
-  font-size: 14px;
-  gap: 5px;
-  line-height: 1.2;
-  min-width: 0;
-  white-space: nowrap;
-}
-
-.content-crumbs a {
-  color: var(--mantine-color-gray-7);
-  flex: 0 0 auto;
-  font-weight: 500;
-  text-decoration: none;
-}
-
-.content-crumbs a:hover {
-  color: var(--brand-accent-hover);
-  text-decoration: underline;
-}
-
-.content-crumbs svg {
-  color: var(--mantine-color-gray-5);
-  flex: 0 0 auto;
-}
-
-.content-crumbs span {
-  color: var(--brand-ink);
-  font-weight: 600;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .content-editor-page {
   display: flex;
   flex: 1 1 auto;

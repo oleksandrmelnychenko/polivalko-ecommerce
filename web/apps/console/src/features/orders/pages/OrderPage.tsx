@@ -1,5 +1,5 @@
-import { Button } from '@mantine/core'
-import { IconChevronRight, IconPhone, IconPrinter, IconReceipt } from '@tabler/icons-react'
+import { ActionIcon, Button, Tooltip } from '@mantine/core'
+import { IconArrowLeft, IconPhone, IconPrinter, IconReceipt } from '@tabler/icons-react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
 import { useApiQuery } from '@/shared/api/useApiQuery'
@@ -58,11 +58,14 @@ function OrderDetail({ number }: { number: string }) {
     <PageHeader
       title={`Замовлення ${number}`}
       heading={
-        <nav className="order-crumbs" aria-label="Хлібні крихти">
-          <Link to={backTo}>Замовлення</Link>
-          <IconChevronRight size={14} stroke={1.8} aria-hidden="true" />
-          <span aria-current="page">{number}</span>
-        </nav>
+        <div className="console-detail-heading">
+          <Tooltip label="Назад до замовлень" openDelay={300}>
+            <ActionIcon component={Link} to={backTo} variant="subtle" color="gray" radius="xl" size="sm" aria-label="Назад до замовлень">
+              <IconArrowLeft size={16} stroke={1.8} />
+            </ActionIcon>
+          </Tooltip>
+          <h1>Замовлення {number}</h1>
+        </div>
       }
       actions={
         data ? (

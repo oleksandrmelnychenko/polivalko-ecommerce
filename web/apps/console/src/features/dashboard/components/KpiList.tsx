@@ -41,9 +41,10 @@ export function KpiTiles({
               <strong className="dash-kpi-value">{value}</strong>
               <DeltaChip current={now} previous={before} inverse={inverse} />
             </div>
-            <span className="dash-kpi-prior" title={`${compareLabel}: ${prior}`}>
-              {compareLabel} · {prior}
-            </span>
+            <div className="dash-kpi-prior" title={`${compareLabel}: ${prior}`}>
+              <span className="dash-kpi-prior-label">{compareLabel}</span>
+              <strong className="dash-kpi-prior-val">{prior}</strong>
+            </div>
             <div className="dash-kpi-lines" aria-hidden="true">
               {[now, before].map((amount, index) => (
                 <MetricTrack key={index} value={Math.abs(amount)} max={scale} muted={index === 1} />

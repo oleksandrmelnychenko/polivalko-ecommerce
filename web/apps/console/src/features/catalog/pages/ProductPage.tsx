@@ -157,7 +157,7 @@ export function ProductPage() {
               <div className="catalog-edit-status-info">
                 {data.editedAt ? (
                   <>
-                    <IconCircleCheck size={16} stroke={1.9} aria-hidden="true" />
+                    <IconCircleCheck size={13} stroke={2} aria-hidden="true" />
                     <span>
                       <b>Відредаговано</b> · {formatDateTime(data.editedAt)}
                       {data.editedBy ? ` · ${data.editedBy}` : ''}
@@ -165,9 +165,9 @@ export function ProductPage() {
                   </>
                 ) : (
                   <>
-                    <IconEditOff size={16} stroke={1.8} aria-hidden="true" />
+                    <IconEditOff size={13} stroke={1.8} aria-hidden="true" />
                     <span>
-                      <b>Не редагувався вручну</b> · позначиться автоматично після збереження
+                      <b>Не редагувався</b> · позначиться після збереження
                     </span>
                   </>
                 )}
@@ -178,7 +178,8 @@ export function ProductPage() {
                     size="compact-xs"
                     variant="subtle"
                     color="gray"
-                    leftSection={<IconEditOff size={14} />}
+                    className="catalog-edit-status-btn"
+                    leftSection={<IconEditOff size={12} />}
                     loading={togglingEdited}
                     disabled={saving || photosBusy || moving}
                     onClick={() => void toggleEdited(false)}
@@ -188,9 +189,9 @@ export function ProductPage() {
                 ) : (
                   <Button
                     size="compact-xs"
-                    variant="light"
-                    color="teal"
-                    leftSection={<IconCheck size={14} />}
+                    variant="default"
+                    className="catalog-edit-status-btn"
+                    leftSection={<IconCheck size={12} />}
                     loading={togglingEdited}
                     disabled={saving || photosBusy || moving}
                     onClick={() => void toggleEdited(true)}

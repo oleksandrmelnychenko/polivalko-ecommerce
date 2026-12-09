@@ -58,7 +58,7 @@ from .register import KYIV
 from .reports import DOCUMENT_SORTS, FORECAST_SORTS, REPORT_SORTS, documents, forecasts, policy_key, report
 from .source import hosted, read_register
 from .invoices import clear_cache as clear_years_cache, read_year, report_years
-from .dashboard import clear_cache as clear_dashboard_cache, dashboard, dashboard_range
+from .dashboard import cached_dashboard, clear_cache as clear_dashboard_cache, dashboard, dashboard_range
 from .stock_turnover import (
     COVER_OPTIONS,
     DEFAULT_COVER_DAYS,
@@ -563,7 +563,7 @@ def dispatch(env):
                 logger.error("Stock turnover unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
                 return 503, {"title": "Не вдалося звірити наявність товарів із продажами"}
         if analysis == "dashboard":
-            allowed = {"analysis", "days", "from", "to", "compare", "compareFrom", "compareTo", "compareProducts", "refresh"}
+            allowed = {"analysis", "days", "from", "to", "compare", "compareFrom", "compareTo", "compareProducts", "includeProducts", "refresh"}
             if set(q) - allowed:
                 raise ValueError("Перевірте параметри дашборду")
             today = now().date()
@@ -571,8 +571,15 @@ def dispatch(env):
             if compare_mode not in ("previous", "yoy", "custom"):
                 raise ValueError("Невідомий режим порівняння")
             compare_products = q.get("compareProducts", "0").strip().lower() in ("1", "true")
+            include_products = q.get("includeProducts", "1").strip().lower() not in ("0", "false")
             has_custom_range = "from" in q or "to" in q
-            has_compare_override = compare_mode != "previous" or compare_products or "compareFrom" in q or "compareTo" in q
+            has_compare_override = (
+                compare_mode != "previous"
+                or compare_products
+                or not include_products
+                or "compareFrom" in q
+                or "compareTo" in q
+            )
             try:
                 if has_custom_range or has_compare_override:
                     if has_custom_range:
@@ -582,6 +589,10 @@ def dispatch(env):
                         end_day = date.fromisoformat(q["to"])
                     else:
                         days = _strict_int(q.get("days"), 30, min_value=1, max_value=366)
+                        if not include_products and compare_mode == "previous" and not compare_products and not refresh and days in (7, 30, 90):
+                            warm = cached_dashboard(today, days)
+                            if warm is not None:
+                                return 200, warm
                         end_day = today
                         start_day = end_day - timedelta(days=days - 1)
                     if end_day > today + timedelta(days=1):
@@ -595,6 +606,7 @@ def dispatch(env):
                         compare_start=c_start,
                         compare_through=c_end,
                         include_compare_products=compare_products,
+                        include_products=include_products,
                         refresh=refresh,
                     )
                 days = _strict_int(q.get("days"), 30)

@@ -11,12 +11,14 @@ export type ChartDay = { date: string; count: number; amount: number }
 export function RevenueChart({
   days,
   compareDays,
+  primaryLabel = 'Обраний період',
   compareLabel,
   metric,
   documents = false,
 }: {
   days: ChartDay[]
   compareDays?: ChartDay[]
+  primaryLabel?: string
   compareLabel?: string
   metric: Metric
   documents?: boolean
@@ -26,7 +28,7 @@ export function RevenueChart({
   const [active, setActive] = useState<number | null>(null)
 
   const amountLabel = documents ? 'Чистий оборот' : 'Виручка'
-  const countLabel = documents ? 'Покупки' : 'Замовлення'
+  const countLabel = documents ? 'Чеки й накладні' : 'Замовлення'
   const value = (d: ChartDay) => (metric === 'revenue' ? d.amount : d.count)
   const values = days.map(value)
   const hasCompare = Boolean(compareDays && compareDays.length > 0)
@@ -90,7 +92,7 @@ export function RevenueChart({
         <div className="dash-chart-legend" aria-label="Легенда порівняння">
           <span className="dash-chart-legend-item">
             <i className="is-primary" />
-            Обраний період · <b>{format(total)}</b>
+            {primaryLabel} · <b>{format(total)}</b>
           </span>
           <span className="dash-chart-legend-item">
             <i className="is-compare" />
@@ -172,12 +174,12 @@ export function RevenueChart({
             <span className="money">{formatPrice(current.amount)}</span>
           </b>
           <span>
-            {current.count} {documents ? plural(current.count, 'покупка', 'покупки', 'покупок') : plural(current.count, 'замовлення', 'замовлення', 'замовлень')}
+            {current.count} {documents ? plural(current.count, 'продаж (чек/накл.)', 'продажі (чеки/накл.)', 'продажів (чеків/накл.)') : plural(current.count, 'замовлення', 'замовлення', 'замовлень')}
           </span>
           {currentCompare ? (
             <div className="dash-chart-tip-cmp">
-              <span>{shortDayMonthYear(currentCompare.date)}:</span>{' '}
-              <strong>{formatPrice(currentCompare.amount)}</strong> ({currentCompare.count})
+              <span>Порівняння ({shortDayMonthYear(currentCompare.date)}):</span>{' '}
+              <strong>{formatPrice(currentCompare.amount)}</strong> ({currentCompare.count} шт)
             </div>
           ) : null}
         </div>
@@ -187,7 +189,7 @@ export function RevenueChart({
           {documents
             ? metric === 'revenue'
               ? 'Чистий оборот за кожен день дорівнює нулю.'
-              : 'За цей період покупок немає.'
+              : 'За цей період продажів (чеків і накладних) немає.'
             : metric === 'revenue'
               ? 'За цей період немає виручки.'
               : 'За цей період замовлень немає.'}
@@ -201,16 +203,16 @@ export function RevenueChart({
               <tr>
                 <th scope="col">День</th>
                 <th scope="col" className="is-num">
-                  {documents ? 'Покупок' : 'Замовлень'}
+                  {documents ? 'Чеків/накл.' : 'Замовлень'}
                 </th>
                 <th scope="col" className="is-num">
                   {amountLabel}
                 </th>
                 {hasCompare ? (
                   <>
-                    <th scope="col">Порівняння</th>
+                    <th scope="col">День порівняння</th>
                     <th scope="col" className="is-num">
-                      Порівн. сума
+                      {metric === 'revenue' ? 'Порівн. сума' : 'Порівн. к-сть'}
                     </th>
                     <th scope="col" className="is-num">
                       Зміна
@@ -235,7 +237,17 @@ export function RevenueChart({
                       {hasCompare ? (
                         <>
                           <td>{cmp ? shortDayMonthYear(cmp.date) : '—'}</td>
-                          <td className="is-num">{cmp ? <span className="money">{formatPrice(cmp.amount)}</span> : '—'}</td>
+                          <td className="is-num">
+                            {cmp ? (
+                              metric === 'revenue' ? (
+                                <span className="money">{formatPrice(cmp.amount)}</span>
+                              ) : (
+                                cmp.count.toLocaleString('uk-UA')
+                              )
+                            ) : (
+                              '—'
+                            )}
+                          </td>
                           <td className={`is-num ${diff && diff.kind !== 'flat' ? (diff.good ? 'is-good-text' : 'is-bad-text') : ''}`}>
                             {diff ? diff.label : '—'}
                           </td>

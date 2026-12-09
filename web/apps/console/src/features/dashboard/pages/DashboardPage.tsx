@@ -34,9 +34,12 @@ import { ClientRecommendations } from '../components/ClientRecommendations'
 import { SalesChartCard } from '../components/SalesChartCard'
 import { WorkQueue } from '../components/WorkQueue'
 import {
+  compareShortLabel,
   currentMonthRange,
   DEFAULT_PERIOD,
+  defaultCompareForPreset,
   diffDaysInclusive,
+  expectedCompareBounds,
   kyivTodayIso,
   nearestStockPeriod,
   readDashboardPeriod,
@@ -56,9 +59,9 @@ const PRESET_OPTIONS = [
 ]
 
 const COMPARE_OPTIONS: { value: CompareMode; label: string }[] = [
-  { value: 'previous', label: 'vs Попередній' },
-  { value: 'yoy', label: 'vs Минулий рік' },
-  { value: 'custom', label: 'vs Свій період' },
+  { value: 'previous', label: 'Попередній період' },
+  { value: 'yoy', label: 'Минулий рік' },
+  { value: 'custom', label: 'Інший період' },
 ]
 
 export function DashboardPage() {
@@ -80,12 +83,14 @@ export function DashboardPage() {
   const rangeDays = period.isCustomRange ? diffDaysInclusive(period.from, period.to) : period.days
   const stockDays = nearestStockPeriod(rangeDays)
 
+  const needDashboardProducts = productScope === 'dashboard'
   const salesKey = JSON.stringify([
     period.isCustomRange ? period.from : null,
     period.isCustomRange ? period.to : period.days,
     period.compare,
     period.compare === 'custom' ? period.compareFrom : null,
     period.compare === 'custom' ? period.compareTo : null,
+    needDashboardProducts,
   ])
   const sales = useApiQuery(
     'document-sales-' + salesKey,
@@ -100,7 +105,8 @@ export function DashboardPage() {
           compare: period.compare,
           compareFrom: period.compare === 'custom' ? period.compareFrom : undefined,
           compareTo: period.compare === 'custom' ? period.compareTo : undefined,
-          compareProducts: productScope === 'dashboard',
+          compareProducts: needDashboardProducts,
+          includeProducts: needDashboardProducts,
           refresh: force,
         },
         false,
@@ -132,10 +138,14 @@ export function DashboardPage() {
     },
     { enabled: documents && productScope === 'month_yoy', keepPrevious: true },
   )
+  const dashboardProductsPending =
+    productScope === 'dashboard' && sales.isFetching && (!report || report.products.length === 0)
   const productReport = productScope === 'month_yoy'
     ? (monthYoY.status === 'ready' ? monthYoY.data : undefined)
-    : report
-  const productLoading = productScope === 'month_yoy' ? monthYoY.isLoading : sales.isLoading
+    : dashboardProductsPending
+      ? undefined
+      : report
+  const productLoading = productScope === 'month_yoy' ? monthYoY.isLoading : sales.isLoading || dashboardProductsPending
 
   const webDashKey = JSON.stringify([
     period.isCustomRange ? period.from : null,
@@ -173,6 +183,83 @@ export function DashboardPage() {
 
   useEffect(() => onConsoleEvent('summary-stale', reloadSummary), [reloadSummary])
 
+  const [draftRange, setDraftRange] = useState<{
+    key: string
+    from: string
+    to: string
+    compareFrom: string
+    compareTo: string
+  }>(() => ({
+    key: `${period.from}|${period.to}|${period.compareFrom}|${period.compareTo}`,
+    from: period.from,
+    to: period.to,
+    compareFrom: period.compareFrom,
+    compareTo: period.compareTo,
+  }))
+  const periodDraftKey = `${period.from}|${period.to}|${period.compareFrom}|${period.compareTo}`
+  const activeDraft =
+    draftRange.key === periodDraftKey
+      ? draftRange
+      : {
+          key: periodDraftKey,
+          from: period.from,
+          to: period.to,
+          compareFrom: period.compareFrom,
+          compareTo: period.compareTo,
+        }
+  const hasUnappliedDates =
+    activeDraft.from !== period.from ||
+    activeDraft.to !== period.to ||
+    (period.compare === 'custom' && (activeDraft.compareFrom !== period.compareFrom || activeDraft.compareTo !== period.compareTo))
+
+  function updateDraft(patch: Partial<Pick<typeof activeDraft, 'from' | 'to' | 'compareFrom' | 'compareTo'>>) {
+    setDraftRange({ ...activeDraft, ...patch, key: periodDraftKey })
+  }
+
+  function applyDraftDates() {
+    const isoRe = /^\d{4}-\d{2}-\d{2}$/
+    if (!isoRe.test(activeDraft.from) || !isoRe.test(activeDraft.to)) return
+    let nextFrom = activeDraft.from
+    let nextTo = activeDraft.to
+    if (nextFrom > nextTo) [nextFrom, nextTo] = [nextTo, nextFrom]
+    if (nextTo > todayIso) nextTo = todayIso
+    if (nextFrom > nextTo) nextFrom = nextTo
+    if (diffDaysInclusive(nextFrom, nextTo) > 366) {
+      const endMs = Date.parse(`${nextTo}T00:00:00Z`)
+      nextFrom = new Date(endMs - 365 * 86_400_000).toISOString().slice(0, 10)
+    }
+
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current)
+        if (period.preset === 'custom') {
+          next.delete('preset')
+          next.delete('days')
+          next.set('from', nextFrom)
+          next.set('to', nextTo)
+          if (!current.get('compare')) {
+            const smart = defaultCompareForPreset('custom', nextFrom, nextTo)
+            if (smart === 'yoy') next.set('compare', 'yoy')
+          }
+        }
+        if (period.compare === 'custom' && isoRe.test(activeDraft.compareFrom) && isoRe.test(activeDraft.compareTo)) {
+          let cmpFrom = activeDraft.compareFrom
+          let cmpTo = activeDraft.compareTo
+          if (cmpFrom > cmpTo) [cmpFrom, cmpTo] = [cmpTo, cmpFrom]
+          if (diffDaysInclusive(cmpFrom, cmpTo) > 366) {
+            const endMs = Date.parse(`${cmpTo}T00:00:00Z`)
+            cmpFrom = new Date(endMs - 365 * 86_400_000).toISOString().slice(0, 10)
+          }
+          next.set('compare', 'custom')
+          next.set('compareFrom', cmpFrom)
+          next.set('compareTo', cmpTo)
+        }
+        return next
+      },
+      { replace: true },
+    )
+  }
+
   function setPreset(value: string) {
     const preset = value as PeriodPreset
     setParams(
@@ -182,6 +269,12 @@ export function DashboardPage() {
         next.delete('days')
         next.delete('from')
         next.delete('to')
+        // Reset comparison to the natural default for the selected preset (e.g. YoY for Year/Month).
+        if (current.get('compare') !== 'custom') {
+          next.delete('compare')
+          next.delete('compareFrom')
+          next.delete('compareTo')
+        }
         if (preset === '7' || preset === '30' || preset === '90') {
           if (preset !== String(DEFAULT_PERIOD)) next.set('days', preset)
         } else if (preset === 'month' || preset === 'year') {
@@ -196,65 +289,22 @@ export function DashboardPage() {
     )
   }
 
-  function setCustomRange(field: 'from' | 'to', value: string) {
-    if (!value) return
-    setParams(
-      (current) => {
-        const next = new URLSearchParams(current)
-        next.delete('preset')
-        next.delete('days')
-        let nextFrom = field === 'from' ? value : period.from
-        let nextTo = field === 'to' ? value : period.to
-        if (nextFrom > nextTo) {
-          if (field === 'from') nextTo = nextFrom
-          else nextFrom = nextTo
-        }
-        next.set('from', nextFrom)
-        next.set('to', nextTo)
-        return next
-      },
-      { replace: true },
-    )
-  }
-
   function setCompareMode(value: string | null) {
     const mode: CompareMode = value === 'yoy' || value === 'custom' ? value : 'previous'
     setParams(
       (current) => {
         const next = new URLSearchParams(current)
-        if (mode === 'previous') {
-          next.delete('compare')
-          next.delete('compareFrom')
-          next.delete('compareTo')
-        } else if (mode === 'yoy') {
-          next.set('compare', 'yoy')
-          next.delete('compareFrom')
-          next.delete('compareTo')
-        } else {
+        const naturalDefault = defaultCompareForPreset(period.preset, period.from, period.to)
+        if (mode === 'custom') {
           next.set('compare', 'custom')
           if (!next.get('compareFrom')) next.set('compareFrom', shiftYearIso(period.from, -1))
           if (!next.get('compareTo')) next.set('compareTo', shiftYearIso(period.to, -1))
+        } else {
+          next.delete('compareFrom')
+          next.delete('compareTo')
+          if (mode === naturalDefault) next.delete('compare')
+          else next.set('compare', mode)
         }
-        return next
-      },
-      { replace: true },
-    )
-  }
-
-  function setCompareRange(field: 'compareFrom' | 'compareTo', value: string) {
-    if (!value) return
-    setParams(
-      (current) => {
-        const next = new URLSearchParams(current)
-        next.set('compare', 'custom')
-        let nextFrom = field === 'compareFrom' ? value : period.compareFrom
-        let nextTo = field === 'compareTo' ? value : period.compareTo
-        if (nextFrom > nextTo) {
-          if (field === 'compareFrom') nextTo = nextFrom
-          else nextFrom = nextTo
-        }
-        next.set('compareFrom', nextFrom)
-        next.set('compareTo', nextTo)
         return next
       },
       { replace: true },
@@ -467,7 +517,15 @@ export function DashboardPage() {
         )}
 
         {showDateStrip && (
-          <div className="dash-period-bar" role="region" aria-label="Налаштування дат періоду">
+          <form
+            className="dash-period-bar"
+            role="region"
+            aria-label="Налаштування дат періоду"
+            onSubmit={(event) => {
+              event.preventDefault()
+              applyDraftDates()
+            }}
+          >
             {period.preset === 'custom' && (
               <div className="dash-period-group">
                 <span className="dash-period-tag">
@@ -478,23 +536,23 @@ export function DashboardPage() {
                   size="xs"
                   type="date"
                   aria-label="Початок періоду"
-                  value={period.from}
+                  value={activeDraft.from}
                   max={todayIso}
-                  onChange={(e) => setCustomRange('from', e.currentTarget.value)}
+                  onChange={(e) => updateDraft({ from: e.currentTarget.value })}
                 />
                 <span className="dash-period-sep">—</span>
                 <TextInput
                   size="xs"
                   type="date"
                   aria-label="Кінець періоду"
-                  value={period.to}
-                  min={period.from}
+                  value={activeDraft.to}
+                  min={activeDraft.from}
                   max={todayIso}
-                  onChange={(e) => setCustomRange('to', e.currentTarget.value)}
+                  onChange={(e) => updateDraft({ to: e.currentTarget.value })}
                 />
               </div>
             )}
-            {period.compare === 'custom' && (
+            {period.compare === 'custom' ? (
               <div className="dash-period-group">
                 <span className="dash-period-tag">
                   <IconGitCompare size={14} aria-hidden="true" />
@@ -504,23 +562,46 @@ export function DashboardPage() {
                   size="xs"
                   type="date"
                   aria-label="Початок періоду порівняння"
-                  value={period.compareFrom}
+                  value={activeDraft.compareFrom}
                   max={todayIso}
-                  onChange={(e) => setCompareRange('compareFrom', e.currentTarget.value)}
+                  onChange={(e) => updateDraft({ compareFrom: e.currentTarget.value })}
                 />
                 <span className="dash-period-sep">—</span>
                 <TextInput
                   size="xs"
                   type="date"
                   aria-label="Кінець періоду порівняння"
-                  value={period.compareTo}
-                  min={period.compareFrom}
+                  value={activeDraft.compareTo}
+                  min={activeDraft.compareFrom}
                   max={todayIso}
-                  onChange={(e) => setCompareRange('compareTo', e.currentTarget.value)}
+                  onChange={(e) => updateDraft({ compareTo: e.currentTarget.value })}
                 />
               </div>
+            ) : (
+              (() => {
+                const cmp = expectedCompareBounds(
+                  activeDraft.from,
+                  activeDraft.to,
+                  period.compare,
+                  activeDraft.compareFrom,
+                  activeDraft.compareTo,
+                )
+                return (
+                  <span className="dash-period-hint">
+                    Порівняння: <b>{compareShortLabel(period.compare, cmp.start, cmp.through)}</b>
+                  </span>
+                )
+              })()
             )}
-          </div>
+            <Button
+              type="submit"
+              size="compact-xs"
+              variant={hasUnappliedDates ? 'filled' : 'default'}
+              disabled={!hasUnappliedDates}
+            >
+              Застосувати
+            </Button>
+          </form>
         )}
 
         {loadingPeriod && (

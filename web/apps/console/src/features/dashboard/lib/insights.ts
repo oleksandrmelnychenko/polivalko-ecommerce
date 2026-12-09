@@ -61,12 +61,17 @@ export type DashboardPeriodState = {
   compareTo: string
 }
 
+export function defaultCompareForPreset(preset: PeriodPreset, from: string, to: string): CompareMode {
+  if (preset === 'year' || preset === 'month') return 'yoy'
+  if (preset === 'custom' && diffDaysInclusive(from, to) > 45) return 'yoy'
+  return 'previous'
+}
+
 export function readDashboardPeriod(params: URLSearchParams): DashboardPeriodState {
   const rawPreset = params.get('preset')
   const rawFrom = params.get('from') ?? ''
   const rawTo = params.get('to') ?? ''
   const rawCompare = params.get('compare')
-  const compare: CompareMode = rawCompare === 'yoy' || rawCompare === 'custom' ? rawCompare : 'previous'
   const days = readPeriod(params)
   const today = kyivTodayIso()
 
@@ -99,6 +104,11 @@ export function readDashboardPeriod(params: URLSearchParams): DashboardPeriodSta
     to = today
   }
 
+  const compare: CompareMode =
+    rawCompare === 'previous' || rawCompare === 'yoy' || rawCompare === 'custom'
+      ? rawCompare
+      : defaultCompareForPreset(preset, from, to)
+
   const rawCmpFrom = params.get('compareFrom') ?? ''
   const rawCmpTo = params.get('compareTo') ?? ''
   const compareFrom = ISO_DAY_RE.test(rawCmpFrom) ? rawCmpFrom : shiftYearIso(from, -1)
@@ -110,8 +120,26 @@ export function readDashboardPeriod(params: URLSearchParams): DashboardPeriodSta
 export function compareShortLabel(mode: CompareMode | undefined, compareStart?: string, compareThrough?: string): string {
   const rangeText = compareStart && compareThrough ? `${shortDayMonthYear(compareStart)}–${shortDayMonthYear(compareThrough)}` : ''
   if (mode === 'yoy') return rangeText ? `Минулий рік (${rangeText})` : 'Минулий рік'
-  if (mode === 'custom') return rangeText ? `Порівняння (${rangeText})` : 'Обраний період'
+  if (mode === 'custom') return rangeText ? `Обраний період (${rangeText})` : 'Обраний період'
   return rangeText ? `Попередній (${rangeText})` : 'Попередній період'
+}
+
+export function expectedCompareBounds(
+  from: string,
+  to: string,
+  compare: CompareMode,
+  compareFrom: string,
+  compareTo: string,
+): { start: string; through: string } {
+  if (compare === 'yoy') return { start: shiftYearIso(from, -1), through: shiftYearIso(to, -1) }
+  if (compare === 'custom') return { start: compareFrom, through: compareTo }
+  const span = diffDaysInclusive(from, to)
+  const endMs = Date.parse(`${from}T00:00:00Z`) - 86_400_000
+  const startMs = endMs - (span - 1) * 86_400_000
+  return {
+    start: new Date(startMs).toISOString().slice(0, 10),
+    through: new Date(endMs).toISOString().slice(0, 10),
+  }
 }
 
 export function shortDayMonthYear(iso: string): string {
@@ -125,7 +153,7 @@ export const share = (n: number, total: number) => (total ? `${Math.round((n / t
 export const numberFormat = new Intl.NumberFormat('uk-UA')
 export const compact = new Intl.NumberFormat('uk-UA', { notation: 'compact', maximumFractionDigits: 2 })
 export const shortDate = new Intl.DateTimeFormat('uk-UA', { day: 'numeric', month: 'short', timeZone: 'Europe/Kyiv' })
-export const longDate = new Intl.DateTimeFormat('uk-UA', { weekday: 'short', day: 'numeric', month: 'long', timeZone: 'Europe/Kyiv' })
+export const longDate = new Intl.DateTimeFormat('uk-UA', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Kyiv' })
 const bestDayDate = new Intl.DateTimeFormat('uk-UA', { day: 'numeric', month: 'long', timeZone: 'Europe/Kyiv' })
 
 export const asDate = (day: string) => new Date(`${day}T12:00:00+03:00`)

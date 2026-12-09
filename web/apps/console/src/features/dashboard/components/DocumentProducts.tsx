@@ -53,7 +53,7 @@ export function DocumentProducts({
             value={scope}
             onChange={(value) => onScopeChange(value === 'dashboard' ? 'dashboard' : 'month_yoy')}
             data={[
-              { value: 'month_yoy', label: 'Місяць (рік/рік)' },
+              { value: 'month_yoy', label: 'Цей місяць' },
               { value: 'dashboard', label: 'Період дашборду' },
             ]}
           />
@@ -121,7 +121,7 @@ function PeriodProducts({ data, scope, open }: { data: DocumentSales; scope: Pro
     ? `${shortDayMonthYear(data.compareStart)}–${shortDayMonthYear(data.compareThrough)}`
     : null
   const periodLabel = scope === 'month_yoy'
-    ? `Поточний місяць (${shortDayMonthYear(data.start)}–${shortDayMonthYear(data.through)})${compareText ? ` vs торік (${compareText})` : ''}`
+    ? `Поточний місяць (${shortDayMonthYear(data.start)}–${shortDayMonthYear(data.through)})${compareText ? ` · торік: ${compareText}` : ''}`
     : `${dateRange(data.start, data.through)}${compareText ? ` · порівняння: ${compareText}` : ''}`
   const overviewCompare = {
     current: data.current.net,

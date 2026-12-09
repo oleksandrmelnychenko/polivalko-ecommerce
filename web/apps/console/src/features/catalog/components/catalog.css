@@ -139,33 +139,42 @@
 
 .catalog-edit-status-bar {
   align-items: center;
-  background: var(--mantine-color-gray-0);
+  align-self: flex-start;
+  background: var(--app-ground);
   border: 1px solid var(--app-line);
-  border-radius: 12px;
+  border-radius: 999px;
   color: var(--mantine-color-gray-7);
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
-  font-size: 13px;
-  gap: 8px 12px;
-  justify-content: space-between;
-  padding: 8px 12px;
+  font-size: 11.5px;
+  gap: 4px 10px;
+  max-width: 100%;
+  padding: 3px 6px 3px 10px;
 }
 
 .catalog-edit-status-bar.is-edited {
-  background: #eff8f0;
-  border-color: #c2e2c8;
-  color: #1c5310;
+  background: var(--app-chip-success-bg);
+  border-color: var(--app-chip-success-border);
+  color: var(--app-chip-success-text);
 }
 
 .catalog-edit-status-info {
   align-items: center;
   display: inline-flex;
-  gap: 7px;
-  line-height: 1.35;
+  gap: 5px;
+  line-height: 1.25;
 }
 
 .catalog-edit-status-info b {
   font-weight: 600;
+}
+
+.catalog-edit-status-btn {
+  --button-height: 22px;
+  font-size: 11px;
+  height: 22px;
+  min-height: 22px;
+  padding-inline: 8px;
 }
 
 .catalog-row-sku {
