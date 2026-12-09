@@ -9,6 +9,8 @@ namespace PoliValko.Console.Features.Dashboard;
 
 internal static class GetConsoleDashboard
 {
+    private const int MinYear = 2000;
+    private const int MaxYear = 2100;
     private static readonly int[] AllowedDays = [7, 30, 90];
 
     private sealed record OrderRow(
@@ -52,6 +54,14 @@ internal static class GetConsoleDashboard
                 return TypedResults.ValidationProblem(new Dictionary<string, string[]>
                 {
                     ["from"] = ["Вкажіть коректний діапазон дат (початкова дата не пізніше кінцевої)."],
+                });
+            }
+
+            if (from.Value.Year is < MinYear or > MaxYear || to.Value.Year is < MinYear or > MaxYear)
+            {
+                return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["from"] = [$"Дати мають бути в межах {MinYear}–{MaxYear} років."],
                 });
             }
 
@@ -100,11 +110,13 @@ internal static class GetConsoleDashboard
         else if (compareMode == "custom")
         {
             if (!compareFrom.HasValue || !compareTo.HasValue || compareTo.Value < compareFrom.Value
+                || compareFrom.Value.Year is < MinYear or > MaxYear
+                || compareTo.Value.Year is < MinYear or > MaxYear
                 || compareTo.Value.DayNumber - compareFrom.Value.DayNumber + 1 > 366)
             {
                 return TypedResults.ValidationProblem(new Dictionary<string, string[]>
                 {
-                    ["compareFrom"] = ["Вкажіть коректний період порівняння (до 366 днів)."],
+                    ["compareFrom"] = [$"Вкажіть коректний період порівняння (до 366 днів у межах {MinYear}–{MaxYear} років)."],
                 });
             }
 

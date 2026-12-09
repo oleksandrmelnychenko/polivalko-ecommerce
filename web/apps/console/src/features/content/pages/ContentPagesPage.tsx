@@ -5,7 +5,7 @@ import { useApiQuery } from '@/shared/api/useApiQuery'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { shortWhen } from '@/shared/lib/when'
 import { getPages } from '../api/contentApi'
-import { ListError } from '../components/ListError'
+import { ListError } from '@/shared/ui/ListError'
 import { PageDetailPane } from '../components/PageDetailPane'
 import './content.css'
 

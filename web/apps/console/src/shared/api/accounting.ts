@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { apiFetch } from '@/shared/api/client'
 import type { components } from '@polivalko/shared/api/schema'
 import { withCsrf } from '@/shared/api/csrf'
-import { useApiQuery, type ApiResult } from '@/shared/api/useApiQuery'
+import { invalidateApiCache, useApiQuery, type ApiResult } from '@/shared/api/useApiQuery'
 
 export type Page<T> = { total: number; items: T[] }
 type S = components['schemas']
@@ -33,27 +33,44 @@ export async function read<T>(path: string, init?: RequestInit): Promise<ApiResu
 }
 export const ACCOUNTING_DOCUMENT_CHANGED = 'accounting-document-changed'
 
-export function useRegister<T>(path: string, enabled = true, options?: { keepPrevious?: boolean }) {
+const STATIC_REGISTER_PATHS = new Set(['references', 'organizations/requisites'])
+
+export function useRegister<T>(
+  path: string,
+  enabled = true,
+  options?: { keepPrevious?: boolean; staleTime?: number; reloadOnDocumentChange?: boolean },
+) {
+  const isStaticRef = STATIC_REGISTER_PATHS.has(path)
+  const staleTime = options?.staleTime ?? (isStaticRef ? 180_000 : 0)
+  const reloadOnChange = options?.reloadOnDocumentChange ?? (!isStaticRef && !path.startsWith('documents/'))
   const query = useApiQuery<T>('accounting:' + path, (signal) => read<T>(path, { signal }), {
     enabled,
     keepPrevious: options?.keepPrevious ?? true,
+    staleTime,
   })
   const { reload } = query
   useEffect(() => {
-    if (!enabled || path.startsWith('documents/')) return
+    if (!enabled || !reloadOnChange) return
     window.addEventListener(ACCOUNTING_DOCUMENT_CHANGED, reload)
     return () => window.removeEventListener(ACCOUNTING_DOCUMENT_CHANGED, reload)
-  }, [enabled, path, reload])
+  }, [enabled, reload, reloadOnChange])
   return query
 }
-export function save<T = string>(path: string, body?: unknown, method: 'POST' | 'PUT' | 'DELETE' = 'POST') {
-  return withCsrf((headers) =>
+export async function save<T = string>(path: string, body?: unknown, method: 'POST' | 'PUT' | 'DELETE' = 'POST') {
+  const result = await withCsrf((headers) =>
     read<T>(path, {
       method,
       headers: body !== undefined ? { ...headers, 'Content-Type': 'application/json' } : headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
     }),
   )
+  if (result.response.ok) {
+    if (path.startsWith('organizations') || path.startsWith('references')) {
+      invalidateApiCache('accounting:references')
+      invalidateApiCache('accounting:organizations/requisites')
+    }
+  }
+  return result
 }
 
 export function remove<T = string>(path: string) {

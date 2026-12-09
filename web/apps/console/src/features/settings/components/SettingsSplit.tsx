@@ -3,7 +3,7 @@ import { IconChevronRight, type IconPhone } from '@tabler/icons-react'
 import { useCallback, useEffect, useId, useMemo, useRef, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { TableChip } from '@/shared/ui/TableChip'
-import type { FieldErrors } from '../lib/useSaveForm'
+import type { FieldErrors } from '@/shared/lib/useSaveForm'
 import '@/shared/ui/split/split.css'
 import '@/shared/ui/site/site-home.css'
 

@@ -30,27 +30,52 @@ internal static class ProductFacetBuilder
         CancellationToken ct)
     {
         var supplierSet = supplierEligibleIds.Length > 0 ? supplierEligibleIds.ToHashSet() : null;
-        var brandsQuery = db.Set<Brand>().AsNoTracking();
+        var brandList = await db.Set<Brand>().AsNoTracking()
+            .OrderBy(b => b.Id)
+            .Select(b => new { b.NormalizedName, b.Name })
+            .ToListAsync(ct);
+        var brandByNormalized = new Dictionary<string, string>(brandList.Count, StringComparer.Ordinal);
+        foreach (var b in brandList)
+        {
+            brandByNormalized.TryAdd(b.NormalizedName, b.Name);
+        }
 
-        var rows = await baseScope
-            .Select(p => new FacetProductRow(
+        var rawRows = await baseScope
+            .Select(p => new
+            {
                 p.Id,
                 p.CategoryId,
                 p.Brand,
-                p.Brand == null
-                    ? null
-                    : brandsQuery
-                        .Where(b => p.Brand != null && b.NormalizedName == p.Brand.Trim().ToUpper())
-                        .OrderBy(b => b.Id)
-                        .Select(b => b.Name)
-                        .FirstOrDefault(),
                 p.Price.Amount,
                 p.Price.OldAmount,
-                p.Stock.Quantity - p.Stock.ReservedQuantity,
+                FreeStock = p.Stock.Quantity - p.Stock.ReservedQuantity,
                 p.Stock.AvailabilityMode,
                 p.VariantGroup,
-                p.VariantLabel))
+                p.VariantLabel,
+            })
             .ToListAsync(ct);
+
+        var rows = new List<FacetProductRow>(rawRows.Count);
+        foreach (var p in rawRows)
+        {
+            string? canonicalBrand = null;
+            if (!string.IsNullOrWhiteSpace(p.Brand))
+            {
+                brandByNormalized.TryGetValue(Brand.Normalize(p.Brand), out canonicalBrand);
+            }
+
+            rows.Add(new FacetProductRow(
+                p.Id,
+                p.CategoryId,
+                p.Brand,
+                canonicalBrand,
+                p.Amount,
+                p.OldAmount,
+                p.FreeStock,
+                p.AvailabilityMode,
+                p.VariantGroup,
+                p.VariantLabel));
+        }
 
         if (rows.Count == 0)
         {
@@ -68,10 +93,13 @@ internal static class ProductFacetBuilder
         if (neededAttrNames.Count > 0)
         {
             var productIds = rows.Select(r => r.Id).ToArray();
-            var rawAttrs = await db.Set<ProductAttribute>().AsNoTracking()
-                .Where(a => productIds.Contains(a.ProductId))
-                .Select(a => new { a.ProductId, a.Name, a.Value })
-                .ToListAsync(ct);
+            var neededLowerNames = neededAttrNames.Select(n => n.ToLowerInvariant()).ToArray();
+            var rawAttrs = await db.Database.SqlQuery<FacetAttrRow>($"""
+                SELECT a.product_id, a.name, a.value
+                FROM catalog.product_attributes a
+                WHERE a.product_id = ANY({productIds})
+                  AND lower(btrim(a.name)) = ANY({neededLowerNames})
+                """).ToListAsync(ct);
 
             foreach (var attr in rawAttrs)
             {
@@ -424,6 +452,11 @@ internal static class ProductFacetBuilder
         string AvailabilityMode,
         string? VariantGroup,
         string? VariantLabel);
+
+    private sealed record FacetAttrRow(
+        Guid ProductId,
+        string Name,
+        string Value);
 
     private sealed record EvaluatedRow(
         FacetProductRow Row,

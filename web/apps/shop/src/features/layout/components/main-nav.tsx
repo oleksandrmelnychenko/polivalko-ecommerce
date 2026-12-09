@@ -1,17 +1,20 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "@/shared/ui/idle-link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ArrowRightIcon, ChevronDownIcon, ChevronRightIcon, GridIcon } from "@polivalko/shared/ui/icons";
-import { CategoryLinks, CategoryPicture, containsCategory } from "./mega-column";
+import { CategoryPicture, containsCategory } from "./mega-column";
 import type { MenuCategory } from "../lib/menu-category";
 
 import { GardenServicesIcon } from "@polivalko/shared/ui/service-icon";
 import type { NavLink, ServiceNavLink } from "../lib/nav-links";
 import { MobileMenu } from "./mobile-menu";
 import { NavItemLink } from "./nav-item-link";
-import { ServiceMenuLinks } from "./service-menu-links";
+
+const CategoryLinks = dynamic(() => import("./category-links").then((m) => m.CategoryLinks), { ssr: false });
+const ServiceMenuLinks = dynamic(() => import("./service-menu-links").then((m) => m.ServiceMenuLinks), { ssr: false });
 
 type Panel = "catalog" | "services";
 type MenuState = { panel: Panel; pinned: boolean } | null;

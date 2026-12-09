@@ -20,10 +20,27 @@ class _KyivTzFallback(tzinfo):
         if dt is None:
             return False
         year = dt.year
-        start = datetime.combine(_last_sunday(year, 3), datetime.min.time()).replace(hour=3)
-        end = datetime.combine(_last_sunday(year, 10), datetime.min.time()).replace(hour=4)
+        spring = datetime.combine(_last_sunday(year, 3), datetime.min.time()).replace(hour=3)
+        fall_start = datetime.combine(_last_sunday(year, 10), datetime.min.time()).replace(hour=3)
+        fall_end = datetime.combine(_last_sunday(year, 10), datetime.min.time()).replace(hour=4)
         naive = dt.replace(tzinfo=None)
-        return start <= naive < end
+        if naive < spring or naive >= fall_end:
+            return False
+        if fall_start <= naive < fall_end:
+            return getattr(dt, "fold", 0) == 0
+        return True
+
+    def fromutc(self, dt: datetime) -> datetime:
+        if dt.tzinfo is not self:
+            raise ValueError("dt.tzinfo is not self")
+        utc_naive = dt.replace(tzinfo=None)
+        year = utc_naive.year
+        spring_utc = datetime.combine(_last_sunday(year, 3), datetime.min.time()).replace(hour=1)
+        fall_utc = datetime.combine(_last_sunday(year, 10), datetime.min.time()).replace(hour=1)
+        if spring_utc <= utc_naive < fall_utc:
+            return (dt + timedelta(hours=3)).replace(fold=0)
+        fold = 1 if fall_utc <= utc_naive < fall_utc + timedelta(hours=1) else 0
+        return (dt + timedelta(hours=2)).replace(fold=fold)
 
     def utcoffset(self, dt: datetime | None) -> timedelta:
         return timedelta(hours=3 if self._is_dst(dt) else 2)

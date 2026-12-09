@@ -104,6 +104,13 @@ internal static class PartnerMerges
                     OR (a.status IN ('offered','reserved') AND b.status IN ('offered','reserved')))
             """).AnyAsync(ct);
         if (clash) return Problem("Обом карткам уже запропоновано той самий товар. Закрийте одну з пропозицій і повторіть.");
+        var supplierOfferClash = await db.Database.SqlQuery<int>($"""
+            SELECT 1 AS "Value" FROM accounting.supplier_offers a JOIN accounting.supplier_offers b
+                ON a.product_id=b.product_id AND a.partner_id<b.partner_id
+            WHERE a.partner_id=ANY({all}) AND b.partner_id=ANY({all})
+            """).AnyAsync(ct);
+        if (supplierOfferClash)
+            return Problem("Обидві картки містять прайс-позицію постачальника на той самий товар. Видаліть дубль у прайсі однієї з карток і повторіть.");
         foreach (var duplicate in duplicates)
         {
             await db.Database.ExecuteSqlAsync($"""
@@ -118,6 +125,12 @@ internal static class PartnerMerges
                 pdr AS (UPDATE accounting.pos_debt_repayments SET partner_id={id} WHERE partner_id={duplicate} RETURNING id),
                 pcr AS (UPDATE accounting.pos_client_reminders SET partner_id={id} WHERE partner_id={duplicate} RETURNING id),
                 gc AS (UPDATE accounting.gift_certificates SET buyer_partner_id={id} WHERE buyer_partner_id={duplicate} RETURNING id),
+                sup AS (UPDATE accounting.supplier_offers SET partner_id={id} WHERE partner_id={duplicate} RETURNING id),
+                sss AS (UPDATE accounting.supplier_shop_settings SET partner_id={id}
+                    WHERE partner_id={duplicate}
+                      AND NOT EXISTS (SELECT 1 FROM accounting.supplier_shop_settings WHERE partner_id={id})
+                    RETURNING partner_id),
+                pb AS (UPDATE accounting.payment_bills SET partner_id={id} WHERE partner_id={duplicate} RETURNING id),
                 p AS (UPDATE accounting.partners SET merged_into={id} WHERE id={duplicate} RETURNING id)
                 INSERT INTO accounting.partner_merges(duplicate_id,main_id,moved)
                 SELECT p.id,{id},jsonb_build_object(
@@ -130,7 +143,10 @@ internal static class PartnerMerges
                     'settlementOffsets',(SELECT coalesce(jsonb_agg(id),'[]') FROM off),
                     'posDebtRepayments',(SELECT coalesce(jsonb_agg(id),'[]') FROM pdr),
                     'posClientReminders',(SELECT coalesce(jsonb_agg(id),'[]') FROM pcr),
-                    'giftCertificates',(SELECT coalesce(jsonb_agg(id),'[]') FROM gc))
+                    'giftCertificates',(SELECT coalesce(jsonb_agg(id),'[]') FROM gc),
+                    'supplierOffers',(SELECT coalesce(jsonb_agg(id),'[]') FROM sup),
+                    'supplierShopSettingsMoved',EXISTS(SELECT 1 FROM sss),
+                    'paymentBills',(SELECT coalesce(jsonb_agg(id),'[]') FROM pb))
                 FROM p
                 """, ct);
             audit.Record("accounting.partner_merged", "Partner", duplicate.ToString(), new { MainId = id });
@@ -208,6 +224,13 @@ internal static class PartnerMerges
                 AND id IN (SELECT (jsonb_array_elements_text(coalesce(moved->'posClientReminders','[]'::jsonb)))::uuid FROM m)),
             gc AS (UPDATE accounting.gift_certificates SET buyer_partner_id={id} WHERE buyer_partner_id={mainId}
                 AND id IN (SELECT (jsonb_array_elements_text(coalesce(moved->'giftCertificates','[]'::jsonb)))::uuid FROM m)),
+            sup AS (UPDATE accounting.supplier_offers SET partner_id={id} WHERE partner_id={mainId}
+                AND id IN (SELECT (jsonb_array_elements_text(coalesce(moved->'supplierOffers','[]'::jsonb)))::uuid FROM m)),
+            sss AS (UPDATE accounting.supplier_shop_settings SET partner_id={id} WHERE partner_id={mainId}
+                AND (SELECT coalesce((moved->>'supplierShopSettingsMoved')::boolean, false) FROM m)
+                AND NOT EXISTS (SELECT 1 FROM accounting.supplier_shop_settings WHERE partner_id={id})),
+            pb AS (UPDATE accounting.payment_bills SET partner_id={id} WHERE partner_id={mainId}
+                AND id IN (SELECT (jsonb_array_elements_text(coalesce(moved->'paymentBills','[]'::jsonb)))::uuid FROM m)),
             p AS (UPDATE accounting.partners SET merged_into=NULL WHERE id={id})
             DELETE FROM accounting.partner_merges WHERE duplicate_id={id}
             """, ct);

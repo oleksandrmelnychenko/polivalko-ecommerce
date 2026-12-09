@@ -2,6 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type
 import { useLocation } from 'react-router-dom'
 import type { Problem } from '@/shared/api/problem'
 import { forgetCsrf, withCsrf } from '@/shared/api/csrf'
+import { clearApiCache } from '@/shared/api/useApiQuery'
 import { hasPermission as checkPermission } from '@/shared/auth/permissions'
 import { getMyPermissions, type MyPermissions, type StaffMe } from '@/shared/auth/permissionsApi'
 import { onConsoleEvent } from '@/shared/lib/events'
@@ -63,6 +64,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     setAttempt(null)
     if (next.kind === 'anonymous') {
       forgetCsrf()
+      clearApiCache()
       setSession(ANONYMOUS)
       return
     }
@@ -81,6 +83,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     generation.current += 1
     rememberReturnPath(location)
     forgetCsrf()
+    clearApiCache()
     setAttempt(null)
     setSession(ANONYMOUS)
   })
@@ -112,6 +115,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
         return { ok: false, message: loginErrorMessage(response.status, problem), twoFactor }
       }
       forgetCsrf()
+      clearApiCache()
       generation.current += 1
       const run = generation.current
       const permissions = await loadPermissions()
@@ -139,6 +143,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     }
     generation.current += 1
     forgetCsrf()
+    clearApiCache()
     setAttempt(null)
     setSession(ANONYMOUS)
     return true

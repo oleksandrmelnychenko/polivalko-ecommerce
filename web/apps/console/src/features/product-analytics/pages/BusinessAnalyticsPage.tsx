@@ -1,10 +1,10 @@
 import { DocumentLink } from '@/shared/ui/DocumentLink'
 import { Button, CloseButton, Loader, SegmentedControl, Select, TextInput, Tooltip } from '@mantine/core'
 import { IconAdjustmentsHorizontal, IconBuildingWarehouse, IconCategory, IconChartLine, IconChartPie, IconCoins, IconFileInvoice, IconReceiptRefund, IconRefresh, IconReportMoney, IconSearch, IconWallet } from '@tabler/icons-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
-import { useApiQuery } from '@/shared/api/useApiQuery'
+import { invalidateApiCache, useApiQuery } from '@/shared/api/useApiQuery'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { kyivDay } from '@/shared/lib/kyivTime'
 import { smartOptionsFilter } from '@/shared/lib/smartSelect'
@@ -13,14 +13,38 @@ import { PageHeader } from '@/shared/ui/PageHeader'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { AnalyticsChart } from '../components/AnalyticsChart'
 import { AnalyticsCard } from '../components/AnalyticsCard'
-import { AssortmentReport } from '../components/AssortmentReport'
-import { AnnualInvoices } from '../components/AnnualInvoices'
-import { WinterSales } from '../components/WinterSales'
-import { SalesOffers } from '../components/SalesOffers'
-import { TurnoverForecast } from '../components/TurnoverForecast'
-import { BuyerMarkets } from '../components/BuyerMarkets'
-import { DemandForecastReport } from '../components/DemandForecastReport'
 import { formatValue as fmt } from '../components/BusinessForecast'
+
+const AssortmentReport = lazy(() =>
+  import('../components/AssortmentReport').then((m) => ({ default: m.AssortmentReport })),
+)
+const AnnualInvoices = lazy(() =>
+  import('../components/AnnualInvoices').then((m) => ({ default: m.AnnualInvoices })),
+)
+const WinterSales = lazy(() =>
+  import('../components/WinterSales').then((m) => ({ default: m.WinterSales })),
+)
+const SalesOffers = lazy(() =>
+  import('../components/SalesOffers').then((m) => ({ default: m.SalesOffers })),
+)
+const TurnoverForecast = lazy(() =>
+  import('../components/TurnoverForecast').then((m) => ({ default: m.TurnoverForecast })),
+)
+const BuyerMarkets = lazy(() =>
+  import('../components/BuyerMarkets').then((m) => ({ default: m.BuyerMarkets })),
+)
+const DemandForecastReport = lazy(() =>
+  import('../components/DemandForecastReport').then((m) => ({ default: m.DemandForecastReport })),
+)
+
+const tabFallback = (
+  <section className="pa-card ba-report-feedback">
+    <div role="status">
+      <Loader size={16} />
+      Завантаження розділу…
+    </div>
+  </section>
+)
 import {
   readBusiness,
   writeBusiness,
@@ -30,7 +54,7 @@ import {
   type Projection,
   type Run,
 } from '../api/businessAnalytics'
-import { nextReportParams } from '../lib/reportParams'
+import { FORECAST_SORTS, nextReportParams } from '../lib/reportParams'
 import './product-analytics.css'
 import './business-analytics.css'
 
@@ -159,39 +183,76 @@ export function BusinessAnalyticsPage() {
     { value: 'demand', label: 'Попит і закупівлі' },
   ]
   const usesReport = !['invoices', 'forecast', 'markets', 'winter', 'offers'].includes(tab)
-  const period = new URLSearchParams(params)
-  for (const name of ['tab', 'kind', 'page', 'year', 'horizon']) period.delete(name)
+  const period = new URLSearchParams()
+  const sharedReportKeys =
+    tab === 'overview'
+      ? ['from', 'to', 'org', 'store', 'category', 'categoryId', 'product', 'pageSize', 'limit', 'refresh']
+      : ['from', 'to', 'org', 'store', 'category', 'categoryId', 'product', 'pageSize', 'limit', 'search', 'sort', 'refresh']
+  for (const name of sharedReportKeys) {
+    const value = params.get(name)
+    if (value) period.set(name, value)
+  }
   const reportParams = new URLSearchParams(period)
   if (tab === 'assortment') reportParams.set('page', params.get('page') ?? '1')
-  const forecastParams = new URLSearchParams(params)
-  for (const name of ['tab', 'from', 'to']) forecastParams.delete(name)
+  const rawForecastSort = (params.get('sort') ?? '').trim().toLowerCase()
+  const forecastSort = rawForecastSort && FORECAST_SORTS.has(rawForecastSort) ? rawForecastSort : ''
+  const forecastParams = new URLSearchParams()
+  for (const name of ['kind', 'org', 'store', 'category', 'categoryId', 'product', 'page', 'pageSize', 'limit', 'search', 'refresh']) {
+    const value = params.get(name)
+    if (value) forecastParams.set(name, value)
+  }
+  if (forecastSort) forecastParams.set('sort', forecastSort)
   const docParams = new URLSearchParams(period)
+  const originParam = params.get('origin')
+  if (originParam) docParams.set('origin', originParam)
   docParams.set('page', String(docPage))
-  const status = useApiQuery('business-run', () => readBusiness<Run>('status'))
+  const status = useApiQuery('business-run', (signal) => readBusiness<Run>('status', '', signal), {
+    enabled: usesReport,
+    staleTime: 15_000,
+  })
+  const statusSettled = !usesReport || status.status !== 'loading'
   // Hosted instances build the same business day at different wall-clock times.
   const updated = status.data?.policiesWritable ? status.data.updated ?? '' : kyivDay(new Date())
   const reportKey = reportParams.toString()
-  const report = useApiQuery(reportKey + updated, (signal) => readBusiness<BusinessReport>('report', reportKey, signal), {
-    keepPrevious: true,
-    enabled: usesReport && tab !== 'demand',
-  })
+  const report = useApiQuery(
+    `ba-report:${reportKey}|${updated}`,
+    (signal) => readBusiness<BusinessReport>('report', reportKey, signal),
+    {
+      keepPrevious: true,
+      enabled: usesReport && statusSettled && tab !== 'demand',
+      staleTime: 180_000,
+    },
+  )
   const forecastKey = forecastParams.toString()
-  const forecast = useApiQuery(forecastKey + updated, (signal) => readBusiness<Projection>('forecast', forecastKey, signal), {
-    enabled: tab === 'demand',
-    keepPrevious: true,
-  })
+  const forecast = useApiQuery(
+    `ba-forecast:${forecastKey}|${updated}`,
+    (signal) => readBusiness<Projection>('forecast', forecastKey, signal),
+    {
+      enabled: tab === 'demand' && statusSettled,
+      keepPrevious: true,
+      staleTime: 180_000,
+    },
+  )
   const docKey = docParams.toString()
-  const docs = useApiQuery(docKey + updated, (signal) => readBusiness<Paged<DocumentRow>>('documents', docKey, signal), {
-    enabled: showDocs && can(PermissionKeys.Accounting.View) && tab !== 'demand' && usesReport,
-  })
+  const docs = useApiQuery(
+    `ba-docs:${docKey}|${updated}`,
+    (signal) => readBusiness<Paged<DocumentRow>>('documents', docKey, signal),
+    {
+      enabled: showDocs && statusSettled && can(PermissionKeys.Accounting.View) && tab !== 'demand' && usesReport,
+      staleTime: 180_000,
+    },
+  )
   const reloadStatus = status.reload
   useEffect(() => {
+    if (!usesReport) return undefined
     const interval = setInterval(
-      reloadStatus,
+      () => {
+        if (document.visibilityState !== 'hidden') reloadStatus()
+      },
       status.data?.state === 'running' || status.data?.state === 'queued' ? 3000 : 30000,
     )
     return () => clearInterval(interval)
-  }, [reloadStatus, status.data?.state])
+  }, [reloadStatus, status.data?.state, usesReport])
 
   function update(changes: Record<string, string>) {
     setParams(nextReportParams(params, tab, changes), { replace: true })
@@ -205,12 +266,17 @@ export function BusinessAnalyticsPage() {
   const query = tab === 'demand' ? forecast : report
   const currentFrom = params.get('from') ?? r?.start ?? ''
   const currentTo = params.get('to') ?? r?.end ?? ''
-  const filterKeys = tab === 'demand' ? ['org', 'store', 'category', 'product', 'search'] : ['from', 'to', 'org', 'store', 'category', 'product', 'search', 'sort']
+  const filterKeys =
+    tab === 'demand'
+      ? ['org', 'store', 'category', 'product', 'search', 'sort']
+      : tab === 'overview'
+        ? ['from', 'to', 'org', 'store', 'category', 'product']
+        : ['from', 'to', 'org', 'store', 'category', 'product', 'search', 'sort']
   const hasActiveFilters = filterKeys.some((key) => params.has(key))
   const resetAllFilters = () =>
     update(
       tab === 'demand'
-        ? { org: '', store: '', category: '', product: '', search: '' }
+        ? { org: '', store: '', category: '', product: '', search: '', sort: '' }
         : { from: '', to: '', org: '', store: '', category: '', product: '', search: '', sort: '' },
     )
   const label = (key: 'store' | 'org' | 'category', id: string) =>
@@ -222,6 +288,9 @@ export function BusinessAnalyticsPage() {
       await writeBusiness('refresh')
       setMessageError(false)
       setMessage('Оновлення даних запущено')
+      invalidateApiCache('ba-report:')
+      invalidateApiCache('ba-forecast:')
+      invalidateApiCache('ba-docs:')
       reloadStatus()
       if (tab === 'demand') forecast.reload()
       else report.reload()
@@ -313,13 +382,15 @@ export function BusinessAnalyticsPage() {
               </button>
             ))}
           </div>
-          {tab === 'invoices' && (can(PermissionKeys.Accounting.View)
-            ? <AnnualInvoices /> : <p>Для звірки потрібен доступ до облікових документів.</p>)}
-          {tab === 'winter' && (can(PermissionKeys.Accounting.View) ? <WinterSales /> : <p>Потрібен доступ до обліку.</p>)}
-          {tab === 'offers' && (can(PermissionKeys.Accounting.View) ? <SalesOffers /> : <p>Потрібен доступ до обліку.</p>)}
-          {tab === 'forecast' && <TurnoverForecast />}
-          {tab === 'markets' && (can(PermissionKeys.Accounting.View)
-            ? <BuyerMarkets /> : <p>Для перегляду географії та продажів покупцям потрібен доступ до обліку.</p>)}
+          <Suspense fallback={tabFallback}>
+            {tab === 'invoices' && (can(PermissionKeys.Accounting.View)
+              ? <AnnualInvoices /> : <p>Для звірки потрібен доступ до облікових документів.</p>)}
+            {tab === 'winter' && (can(PermissionKeys.Accounting.View) ? <WinterSales /> : <p>Потрібен доступ до обліку.</p>)}
+            {tab === 'offers' && (can(PermissionKeys.Accounting.View) ? <SalesOffers /> : <p>Потрібен доступ до обліку.</p>)}
+            {tab === 'forecast' && <TurnoverForecast />}
+            {tab === 'markets' && (can(PermissionKeys.Accounting.View)
+              ? <BuyerMarkets /> : <p>Для перегляду географії та продажів покупцям потрібен доступ до обліку.</p>)}
+          </Suspense>
           {!assortment && inlineRunError}
           {!view && usesReport && (
             <section className="pa-card ba-report-feedback">
@@ -523,21 +594,27 @@ export function BusinessAnalyticsPage() {
                 </>
               )}
               {assortment && r && (
-                <AssortmentReport report={r} loading={report.isFetching} selectedProduct={params.get('product')}
-                  selectProduct={product => update({ product })} pager={<Pager {...r.products} change={changePage} />}
-                  sort={params.get('sort') ?? ''} onSort={sort => update({ sort })}
-                  search={<ProductSearch showLabel={false} value={params.get('search') ?? ''} onSearch={search => update({ search })} placeholder="Назва або артикул…" />} />
+                <Suspense fallback={tabFallback}>
+                  <AssortmentReport report={r} loading={report.isFetching} selectedProduct={params.get('product')}
+                    selectProduct={product => update({ product })} pager={<Pager {...r.products} change={changePage} />}
+                    sort={params.get('sort') ?? ''} onSort={sort => update({ sort })}
+                    search={<ProductSearch showLabel={false} value={params.get('search') ?? ''} onSearch={search => update({ search })} placeholder="Назва або артикул…" />} />
+                </Suspense>
               )}
               {tab === 'demand' && f && (
-                <DemandForecastReport
-                  forecast={f}
-                  kind={params.get('kind') ?? 'sku'}
-                  loading={forecast.isFetching}
-                  error={forecast.status === 'error' || forecast.status === 'forbidden'}
-                  reload={forecast.reload}
-                  edit={can(PermissionKeys.Accounting.Edit) && status.data?.policiesWritable === true}
-                  update={update}
-                />
+                <Suspense fallback={tabFallback}>
+                  <DemandForecastReport
+                    forecast={f}
+                    kind={params.get('kind') ?? 'sku'}
+                    sort={forecastSort}
+                    hasSearch={Boolean(params.get('search')?.trim())}
+                    loading={forecast.isFetching}
+                    error={forecast.status === 'error' || forecast.status === 'forbidden'}
+                    reload={forecast.reload}
+                    edit={can(PermissionKeys.Accounting.Edit) && status.data?.policiesWritable === true}
+                    update={update}
+                  />
+                </Suspense>
               )}
               {tab !== 'demand' && can(PermissionKeys.Accounting.View) && (
                 <AnalyticsCard title={<MetricLabel icon={IconFileInvoice}>Документи за період</MetricLabel>} actions={

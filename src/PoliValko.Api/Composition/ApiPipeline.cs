@@ -59,6 +59,7 @@ public static class ApiPipeline
         });
 
         app.UseMediaFiles();
+        app.UseResponseCompression();
         app.UseAuthentication();
         app.UseAuthorization();
         app.UseRateLimiter();

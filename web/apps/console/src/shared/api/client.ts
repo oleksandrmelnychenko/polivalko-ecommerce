@@ -30,3 +30,23 @@ export async function apiFetch(url: string, init?: RequestInit): Promise<Respons
   reportUnauthorized(url, response.status)
   return response
 }
+
+export type JsonApiResult<T> = {
+  response: Response
+  data?: T
+  error?: unknown
+}
+
+export async function parseJsonResult<T>(response: Response): Promise<JsonApiResult<T>> {
+  if (response.status === 204) {
+    return { response, data: undefined as T }
+  }
+  const body = await response.json().catch(() => undefined)
+  return response.ok
+    ? { response, data: body as T }
+    : { response, error: body }
+}
+
+export async function requestJson<T>(url: string, init?: RequestInit): Promise<JsonApiResult<T>> {
+  return parseJsonResult<T>(await apiFetch(url, init))
+}

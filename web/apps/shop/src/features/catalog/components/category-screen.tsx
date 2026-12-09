@@ -1,8 +1,8 @@
 import { Suspense, type ReactNode } from "react";
 import type { Category } from "@polivalko/shared/api/types";
-import { getBrandPages, summarizeProducts } from "../api/server";
+import { getBrandPages, searchProducts } from "../api/server";
 import { categoryBrandHref } from "../lib/category-brand-seo";
-import { listingIndexState, type SearchParams } from "../lib/listing-params";
+import { listingIndexState, parseListingParams, toQuery, type SearchParams } from "../lib/listing-params";
 import { CatalogListing } from "./catalog-listing";
 import { CategoryBrandLinks } from "./category-brand-links";
 import { CategoryHead } from "./category-head";
@@ -43,9 +43,14 @@ async function CategoryPopularBrands({ category, searchParams }: CategoryScreenP
   const { page, filtered } = listingIndexState(await searchParams, currentPath);
   if (page > 1 || filtered) return null;
 
+  // Share the exact cache key used by CategoryListing on unfiltered page 1 to avoid a duplicate facet API query.
+  const firstPageQuery = toQuery(
+    { category: category.slug },
+    parseListingParams({}, currentPath, { saleOnly: false, lockBrand: false, allowCategory: false }),
+  );
   const [allBrands, preview] = await Promise.all([
     getBrandPages().catch(() => []),
-    summarizeProducts({ category: category.slug }).catch(() => null),
+    searchProducts(firstPageQuery).catch(() => null),
   ]);
   if (allBrands.length === 0 || !preview?.facets.brands.length) return null;
 

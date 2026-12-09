@@ -1,155 +1,23 @@
-import { apiFetch } from '@/shared/api/client'
+import type { components } from '@polivalko/shared/api/schema'
+import { apiFetch, parseJsonResult, type JsonApiResult } from '@/shared/api/client'
 import type { CsrfHeaders } from '@/shared/api/csrf'
+
+type S = components['schemas']
 
 export const FISCAL_REGISTERS_CHANGED_EVENT = 'polivalko:fiscal-registers-changed'
 
-export type PosRegisterContext = {
-  id: string
-  orgId: string | null
-  organization: string | null
-  label: string
-  isEcommerce: boolean
-  activeInPos: boolean
-  enabled: boolean
-  hasKeys: boolean
-  fiscalNumber: string | null
-  cashAccountId: string | null
-  cashAccountTitle: string | null
-  bankAccountId: string | null
-  bankAccountTitle: string | null
-  organizationTaxId: string | null
-}
-
-export type PosStoreOption = {
-  id: string
-  title: string
-}
-
-export type PosFiscalReceipt = {
-  providerReceiptId: string
-  fiscalCode: string | null
-  receiptUrl: string | null
-  registerLabel: string | null
-  fiscalNumber: string | null
-  isStub: boolean
-}
-
-export type PosReturnLine = {
-  productId: string
-  name: string
-  sku: string
-  quantity: number
-  price: number
-  total: number
-}
-
-export type PosRecentSaleLine = {
-  productId: string
-  name: string
-  sku: string
-  quantity: number
-  returnedQuantity: number
-  remainingQuantity: number
-  price: number
-  listPrice: number
-  total: number
-}
-
-export type PosRecentReturn = {
-  documentId: string
-  number: string
-  day: string
-  createdAt: string | null
-  total: number
-  cashAmount: number
-  cardAmount: number
-  debtOffsetAmount?: number
-  reason: string | null
-  issueFiscalReceipt: boolean
-  fiscalReceipt: PosFiscalReceipt | null
-  fiscalError: string | null
-  lines: PosReturnLine[]
-}
-
-export type PosRecentSale = {
-  documentId: string
-  number: string
-  day: string
-  createdAt: string | null
-  subtotal: number
-  discountPercent: number
-  discountAmount: number
-  total: number
-  cashAmount: number
-  cardAmount: number
-  debtAmount: number
-  currentDue?: number
-  giftCertificateCode: string | null
-  giftCertificateAmount: number
-  shiftId: string | null
-  orgId: string
-  organization: string
-  organizationTaxId: string | null
-  storeId: string
-  store: string
-  partnerId: string | null
-  partnerTitle: string
-  partnerPhone: string | null
-  registerId: string | null
-  issueFiscalReceipt: boolean
-  orderNumber: string | null
-  fiscalReceipt: PosFiscalReceipt | null
-  fiscalError: string | null
-  lines: PosRecentSaleLine[]
-  returns: PosRecentReturn[]
-}
-
-export type PosContext = {
-  registers: PosRegisterContext[]
-  stores: PosStoreOption[]
-  defaultStoreId: string | null
-  defaultStoreTitle: string | null
-  defaultStockOrgId: string | null
-  walkInPartnerId: string | null
-  walkInPartnerTitle: string
-  recentSales: PosRecentSale[]
-}
-
-export type PosLookupItem = {
-  id: string
-  name: string
-  sku: string
-  barcode: string | null
-  unit: string
-  price: number
-  stock: number
-  imageUrl: string | null
-  exactMatch: boolean
-}
-
-export type PosCategory = {
-  id: string
-  parentId: string | null
-  name: string
-  slug: string
-  sortOrder: number
-  imageUrl: string | null
-  directProductCount: number
-  totalProductCount: number
-}
-
-export type PosCatalogPage = {
-  items: PosLookupItem[]
-  total: number
-  page: number
-  pageSize: number
-}
-
-export type PosSaleLineRequest = {
-  productId: string
-  quantity: number
-  price: number
-}
+export type PosRegisterContext = S['PosRegisterContextDto']
+export type PosStoreOption = S['PosStoreOptionDto']
+export type PosFiscalReceipt = S['PosFiscalReceiptDto']
+export type PosReturnLine = S['PosReturnLineDto']
+export type PosRecentSaleLine = S['PosRecentSaleLineDto']
+export type PosRecentReturn = S['PosRecentReturnDto']
+export type PosRecentSale = S['PosRecentSaleDto']
+export type PosContext = S['PosContextDto']
+export type PosLookupItem = S['PosLookupItemDto']
+export type PosCategory = S['PosCategoryDto']
+export type PosCatalogPage = S['PosCatalogPageDto']
+export type PosSaleLineRequest = S['PosSaleLineRequest']
 
 export type CreatePosSaleRequest = {
   id: string
@@ -172,42 +40,8 @@ export type CreatePosSaleRequest = {
   orderNumber?: string | null
 }
 
-export type PosSaleResult = {
-  documentId: string
-  number: string
-  day: string
-  total: number
-  cashAmount: number
-  cardAmount: number
-  debtAmount: number
-  currentDue?: number
-  giftCertificateCode: string | null
-  giftCertificateAmount: number
-  shiftId: string | null
-  orgId: string
-  organization: string
-  storeId: string
-  store: string
-  partnerId: string
-  partnerTitle: string
-  partnerPhone: string | null
-  registerId: string | null
-  issueFiscalReceipt: boolean
-  fiscalReceipt: PosFiscalReceipt | null
-  fiscalError: string | null
-  subtotal: number
-  discountPercent: number
-  discountAmount: number
-  organizationTaxId: string | null
-  orderNumber: string | null
-  createdAt: string | null
-  lines: PosReturnLine[] | null
-}
-
-export type PosReturnLineRequest = {
-  productId: string
-  quantity: number
-}
+export type PosSaleResult = Required<S['PosSaleResultDto']>
+export type PosReturnLineRequest = S['PosReturnLineRequest']
 
 export type CreatePosReturnRequest = {
   id: string
@@ -219,40 +53,8 @@ export type CreatePosReturnRequest = {
   reason?: string | null
 }
 
-export type PosReturnResult = {
-  documentId: string
-  saleDocumentId: string
-  saleNumber: string
-  number: string
-  day: string
-  total: number
-  cashAmount: number
-  cardAmount: number
-  debtOffsetAmount?: number
-  orgId: string
-  organization: string
-  organizationTaxId: string | null
-  storeId: string
-  store: string
-  partnerId: string
-  partnerTitle: string
-  registerId: string | null
-  issueFiscalReceipt: boolean
-  reason: string | null
-  createdAt: string | null
-  lines: PosReturnLine[]
-  fiscalReceipt: PosFiscalReceipt | null
-  fiscalError: string | null
-}
-
-export type PosShiftStatus = {
-  registerId: string
-  status: string
-  shiftId: string | null
-  openedAt: string | null
-  isStub: boolean
-  cashBalance?: number | null
-}
+export type PosReturnResult = S['PosReturnResultDto']
+export type PosShiftStatus = S['PosShiftStatus']
 
 export type PosPickupOrderItem = {
   productId: string
@@ -277,282 +79,52 @@ export type PosPickupOrder = {
   items: PosPickupOrderItem[]
 }
 
-export type PosClient = {
-  id: string
-  title: string
-  kind: string | null
-  category: string | null
-  phone: string | null
-  discountPercent: number
-  totalDebt: number
-  openDebtCount: number
-  dueRemindersCount: number
-  note: string | null
-}
-
-export type PosDebtorOrgBreakdown = {
-  orgId: string
-  organization: string
-  debt: number
-}
-
-export type PosDebtor = {
-  partnerId: string
-  partnerTitle: string
-  phone: string | null
-  discountPercent: number
-  totalDebt: number
-  openItemsCount: number
-  oldestDay: string | null
-  byOrg: PosDebtorOrgBreakdown[]
-}
-
-export type PosOpenDebtItem = {
+export type PosClient = S['PosClientDto']
+export type PosDebtorOrgBreakdown = S['PosDebtorOrgBreakdownDto']
+export type PosDebtor = S['PosDebtorDto']
+export type PosOpenDebtItem = Omit<S['PosOpenDebtItemDto'], 'itemKind'> & {
   itemKind: 'invoice' | 'opening'
-  itemId: string
-  number: string
-  day: string
-  orgId: string
-  organization: string
-  total: number
-  paid: number
-  due: number
 }
-
-export type PosDebtRepaymentAllocation = {
-  itemKind: string
-  itemId: string
-  number: string
-  amount: number
-}
-
-export type PosDebtRepayment = {
-  id: string
-  number: string
-  partnerId: string
-  partnerTitle: string
-  partnerPhone: string | null
-  orgId: string
-  organization: string
-  organizationTaxId: string | null
-  storeId: string | null
-  registerId: string | null
-  day: string
-  totalAmount: number
-  cashAmount: number
-  cardAmount: number
-  note: string | null
-  issueFiscalReceipt: boolean
-  fiscalReceipt: PosFiscalReceipt | null
-  fiscalError: string | null
-  createdBy: string
-  createdAt: string
-  allocations: PosDebtRepaymentAllocation[]
-}
-
-export type PosPartnerDebtDetail = {
-  client: PosClient
+export type PosDebtRepaymentAllocation = S['PosDebtRepaymentAllocationDto']
+export type PosDebtRepayment = S['PosDebtRepaymentDto']
+export type PosPartnerDebtDetail = Omit<S['PosPartnerDebtDetailDto'], 'openItems'> & {
   openItems: PosOpenDebtItem[]
-  recentRepayments: PosDebtRepayment[]
 }
-
-export type PosClientReminder = {
-  id: string
-  partnerId: string | null
-  clientName: string
-  phone: string | null
-  title: string
-  note: string | null
-  remindOn: string
-  intervalDays: number | null
+export type PosClientReminder = Omit<S['PosClientReminderDto'], 'status'> & {
   status: 'pending' | 'done' | 'cancelled'
-  saleDocumentId: string | null
-  saleNumber: string | null
-  createdBy: string
-  createdAt: string
-  completedBy: string | null
-  completedAt: string | null
-  daysUntil: number
 }
-
-export type PosRemindersSummary = {
-  overdueCount: number
-  todayCount: number
-  upcomingCount: number
-  totalPendingCount: number
+export type PosRemindersSummary = Omit<S['PosRemindersSummaryDto'], 'items'> & {
   items: PosClientReminder[]
 }
-
-export type PosCashOperation = {
-  id: string
-  shiftId: string | null
-  registerId: string | null
-  orgId: string
-  organization: string
-  storeId: string
-  store: string
-  cashAccountId: string
-  cashAccountTitle: string
-  counterpartyAccountId: string | null
-  counterpartyAccountTitle: string | null
+export type PosCashOperation = Omit<S['PosCashOperationDto'], 'kind'> & {
   kind: 'cash_in' | 'cash_out'
-  amount: number
-  reason: string
-  day: string
-  createdAt: string
-  createdBy: string
-  fiscalReceiptId: string | null
-  fiscalCode: string | null
-  fiscalUrl: string | null
-  fiscalError: string | null
 }
-
-export type PosXReport = {
-  shiftId: string | null
-  scopeLabel: string
-  generatedAt: string
-  periodFrom: string | null
-  periodTo: string | null
-  orgId: string
-  organization: string
-  organizationTaxId: string | null
-  storeId: string | null
-  store: string | null
-  registerId: string | null
-  registerLabel: string | null
-  openingCash: number
-  salesCount: number
-  salesGross: number
-  discountsTotal: number
-  salesTotal: number
-  salesCash: number
-  salesCard: number
-  salesDebt: number
-  salesCertificate: number
-  returnsCount: number
-  returnsTotal: number
-  returnsCash: number
-  returnsCard: number
-  debtRepaymentsCount: number
-  debtRepaymentsTotal: number
-  debtRepaymentsCash: number
-  debtRepaymentsCard: number
-  certificateSalesCount: number
-  certificateSalesTotal: number
-  certificateSalesCash: number
-  certificateSalesCard: number
-  cashInCount: number
-  cashInTotal: number
-  cashOutCount: number
-  cashOutTotal: number
-  netCashReceipts: number
-  netCardReceipts: number
-  expectedCashInDrawer: number
+export type PosXReport = Omit<S['PosXReportDto'], 'cashOperations'> & {
   cashOperations: PosCashOperation[]
-  checkboxReportText: string | null
-  checkboxReportSerial: number | null
-  checkboxReportError: string | null
 }
-
-export type PosStoreShift = {
-  id: string
-  registerId: string | null
-  registerLabel: string | null
-  orgId: string
-  organization: string
-  storeId: string
-  store: string
-  cashAccountId: string | null
-  bankAccountId: string | null
+export type PosStoreShift = Omit<S['PosStoreShiftDto'], 'status' | 'closingReport'> & {
   status: 'open' | 'closed'
-  openedAt: string
-  openedBy: string
-  openingCash: number
-  openingNote: string | null
-  closedAt: string | null
-  closedBy: string | null
-  expectedClosingCash: number | null
-  closingCash: number | null
-  cashDifference: number | null
-  closingNote: string | null
-  checkboxShiftId: string | null
   closingReport: PosXReport | null
 }
-
-export type PosCounterpartyAccount = {
-  id: string
-  title: string
-  kind: string
-}
-
-export type PosStoreShiftState = {
+export type PosCounterpartyAccount = S['PosCounterpartyAccountDto']
+export type PosStoreShiftState = Omit<S['PosStoreShiftStateDto'], 'currentShift' | 'liveReport' | 'recentClosedShifts'> & {
   currentShift: PosStoreShift | null
   liveReport: PosXReport
-  suggestedOpeningCash: number
-  cashAccountCurrentBalance: number | null
   recentClosedShifts: PosStoreShift[]
-  orgAccounts: PosCounterpartyAccount[]
 }
-
-export type PosSalesSearchPage = {
-  items: PosRecentSale[]
-  total: number
-  page: number
-  pageSize: number
-}
-
-export type PosGiftCertificate = {
-  id: string
-  code: string
-  nominalAmount: number
-  remainingAmount: number
+export type PosSalesSearchPage = S['PosSalesSearchPageDto']
+export type PosGiftCertificate = Omit<S['PosGiftCertificateDto'], 'status'> & {
   status: 'active' | 'redeemed' | 'cancelled' | 'expired'
-  orgId: string
-  organization: string
-  organizationTaxId: string | null
-  storeId: string
-  store: string
-  registerId: string | null
-  buyerPartnerId: string | null
-  buyerName: string | null
-  buyerPhone: string | null
-  recipientName: string | null
-  recipientPhone: string | null
-  note: string | null
-  cashAmount: number
-  cardAmount: number
-  issuedDay: string
-  expiresOn: string | null
-  createdAt: string
-  createdBy: string
-  issueFiscalReceipt: boolean
-  fiscalReceipt: PosFiscalReceipt | null
-  fiscalError: string | null
 }
-
-export type PosGiftCertificateLookup = {
+export type PosGiftCertificateLookup = Omit<S['PosGiftCertificateLookupDto'], 'certificate'> & {
   certificate: PosGiftCertificate
-  usable: boolean
-  blockReason: string | null
 }
-
-export type PosGiftCertificatesPage = {
-  activeCount: number
-  activeRemainingTotal: number
+export type PosGiftCertificatesPage = Omit<S['PosGiftCertificatesPageDto'], 'items'> & {
   items: PosGiftCertificate[]
 }
 
-type ApiResult<T> = {
-  response: Response
-  data?: T
-  error?: unknown
-}
-
-async function parseResult<T>(response: Response): Promise<ApiResult<T>> {
-  return response.ok
-    ? { response, data: (await response.json()) as T }
-    : { response, error: await response.json().catch(() => undefined) }
-}
+type ApiResult<T> = JsonApiResult<T>
+const parseResult = parseJsonResult
 
 export async function getPosContext(): Promise<ApiResult<PosContext>> {
   return parseResult(await apiFetch('/api/v1/console/pos/context', { cache: 'no-store' }))

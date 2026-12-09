@@ -2,6 +2,8 @@
 from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
+from threading import Lock
+from time import monotonic
 
 from .invoices import BODY_ACTIVE, BODY_IN_HRYVNIA, INDEPENDENT_RECEIPTS
 from .product_contribution import GROSS_REPORT, parse_profit
@@ -12,29 +14,31 @@ from .weekly_offers import add_weekly_offers
 
 SALES = f"""
 WITH RECURSIVE cat_tree AS (
-    SELECT id, name, parent_id, ARRAY[name::text] AS ancestors
+    SELECT id, name, parent_id, ARRAY[id::text] AS ancestor_ids, ARRAY[name::text] AS ancestors
     FROM catalog.categories WHERE parent_id IS NULL
     UNION ALL
-    SELECT c.id, c.name, c.parent_id, ct.ancestors || c.name::text
+    SELECT c.id, c.name, c.parent_id, ct.ancestor_ids || c.id::text, ct.ancestors || c.name::text
     FROM catalog.categories c JOIN cat_tree ct ON c.parent_id = ct.id
-    WHERE NOT (c.name::text = ANY(ct.ancestors))
+    WHERE NOT (c.id::text = ANY(ct.ancestor_ids))
 ), sales AS (
-    SELECT d.id, d.day, d.source_account, d.details, d.total, {ORG} AS org, d.native_store_id
+    SELECT d.id, d.day, d.source_account, d.entity_type, d.kind, d.status, d.currency, d.details, d.total, {ORG} AS org, d.native_store_id
     FROM accounting.documents d
 """ + INDEPENDENT_RECEIPTS + f"""
     UNION ALL
-    SELECT d.id, d.day, d.source_account, d.details, d.total, {ORG} AS org, d.native_store_id
+    SELECT d.id, d.day, d.source_account, d.entity_type, d.kind, d.status, d.currency, d.details, d.total, {ORG} AS org, d.native_store_id
     FROM accounting.documents d
     WHERE d.entity_type='invoice' AND lower(btrim(d.kind)) IN ('out','3','sale','salesinvoice','outgoinginvoice','видаткова накладна','видаткованакладна')
       AND lower(btrim(d.status)) IN ('active','активна','активний','posted')
       AND lower(btrim(d.currency)) IN ('980','uah') AND {BODY_ACTIVE} AND {BODY_IN_HRYVNIA}
-      AND coalesce(lower(btrim(d.details->>'type')),'out') IN ('out','3','sale','salesinvoice','outgoinginvoice','видаткова накладна','видаткованакладна')
+      AND coalesce(nullif(lower(btrim(d.details->>'type')),''),'out') IN ('out','3','sale','salesinvoice','outgoinginvoice','видаткова накладна','видаткованакладна')
       AND d.day >= %s AND d.day < %s
 ), lines AS (
-    SELECT d.id, d.day, d.source_account, d.total, d.org, d.details->>'date' AS stamp,
+    SELECT d.id, d.day, d.source_account, d.entity_type, d.kind, d.status, d.currency,
+           d.details->>'type' AS raw_kind, d.details->>'status' AS raw_status, d.details->>'currency_iso' AS raw_currency,
+           d.total, d.org, d.details->>'date' AS stamp,
            {STORE} AS store, {UNIT} AS unit, l AS item,
-           coalesce(nullif(l#>>'{{product,category,title}}',''), cat.name) AS category,
-           coalesce(cat.ancestors, ARRAY[nullif(l#>>'{{product,category,title}}','')]) AS category_ancestors
+           coalesce(nullif(l#>>'{{product,category,title}}',''), cat_native.name, cat_dntrade.name) AS category,
+           coalesce(cat_native.ancestors, cat_dntrade.ancestors, ARRAY[nullif(l#>>'{{product,category,title}}','')]) AS category_ancestors
     FROM sales d CROSS JOIN LATERAL jsonb_array_elements(
         CASE WHEN jsonb_typeof(d.details->'products')='array' THEN d.details->'products' ELSE '[]'::jsonb END
     ) l
@@ -42,19 +46,26 @@ WITH RECURSIVE cat_tree AS (
         SELECT c.name, ct.ancestors
         FROM catalog.products p JOIN catalog.categories c ON c.id=p.category_id
         LEFT JOIN cat_tree ct ON ct.id=c.id
-        WHERE (d.source_account='polivalko-native' AND lower(p.id::text)=lower(l#>>'{{product,id}}'))
-           OR (d.source_account='valko-dntrade' AND (
-                 lower(p.navkolo_id)=lower(l#>>'{{product,id}}')
-                 OR (nullif(l#>>'{{product,code}}','') IS NOT NULL
-                     AND lower(p.navkolo_id)='dntrade-code:'||lower(l#>>'{{product,code}}'))))
+        WHERE (l#>>'{{product,id}}') ~ '^[0-9a-fA-F]{{8}}-[0-9a-fA-F]{{4}}-[0-9a-fA-F]{{4}}-[0-9a-fA-F]{{4}}-[0-9a-fA-F]{{12}}$'
+          AND p.id=(l#>>'{{product,id}}')::uuid
+        LIMIT 1
+    ) cat_native ON d.source_account='polivalko-native'
+    LEFT JOIN LATERAL (
+        SELECT c.name, ct.ancestors
+        FROM catalog.products p JOIN catalog.categories c ON c.id=p.category_id
+        LEFT JOIN cat_tree ct ON ct.id=c.id
+        WHERE lower(p.navkolo_id)=lower(l#>>'{{product,id}}')
+           OR (nullif(l#>>'{{product,code}}','') IS NOT NULL
+               AND lower(p.navkolo_id)='dntrade-code:'||lower(l#>>'{{product,code}}'))
         ORDER BY p.id LIMIT 1
-    ) cat ON true
+    ) cat_dntrade ON d.source_account='valko-dntrade'
 ), soil_baskets AS (
     SELECT id FROM lines
     WHERE category='Грунти та добавки' OR 'Грунти та добавки' = ANY(category_ancestors)
     GROUP BY id
 )
-SELECT l.id::text, l.day, l.source_account AS account, l.total, l.category, l.category_ancestors,
+SELECT l.id::text, l.day, l.source_account AS account, l.entity_type, l.kind, l.status, l.currency,
+       l.raw_kind, l.raw_status, l.raw_currency, l.total, l.category, l.category_ancestors,
        l.org, l.stamp, l.store, l.unit,
        l.item#>>'{{product,id}}' AS product_id, l.item#>>'{{product,code}}' AS code,
        l.item->>'quantity' AS quantity, l.item->>'total' AS amount, l.item->>'cogs_total' AS cost
@@ -71,7 +82,7 @@ def season_bounds(year, today):
 def enrich_native_costs(conn, rows, start):
     by_doc = defaultdict(list)
     for row in rows:
-        if row["account"] == "polivalko-native" and direct_cost({"cogs_total": row.get("cost")}) is None:
+        if row.get("account") in ("polivalko-native", "valko-dntrade") and direct_cost({"cogs_total": row.get("cost")}) is None:
             by_doc[row["id"]].append(row)
     if not by_doc:
         return
@@ -79,6 +90,7 @@ def enrich_native_costs(conn, rows, start):
     pairs = []
     for doc_rows in by_doc.values():
         first = doc_rows[0]
+        native = first["account"] == "polivalko-native"
         lines = []
         for row in doc_rows:
             line = {
@@ -86,17 +98,21 @@ def enrich_native_costs(conn, rows, start):
                 "total": row.get("amount"),
                 "cogs_total": row.get("cost"),
                 "store": row.get("store"),
-                "unit": row.get("unit") or "catalog-base",
+                "unit": row.get("unit") or ("catalog-base" if native else None),
                 "product": {"id": row.get("product_id"), "code": row.get("code")},
             }
             lines.append(line)
             pairs.append((row, line))
         docs.append({
             "id": first["id"],
-            "account": "polivalko-native",
-            "entity_type": "invoice",
-            "kind": "out",
-            "status": "posted",
+            "account": first["account"],
+            "entity_type": first.get("entity_type") or "invoice",
+            "kind": first.get("kind") or "out",
+            "status": first.get("status") or ("posted" if native else "active"),
+            "currency": first.get("currency") or "UAH",
+            "raw_kind": first.get("raw_kind"),
+            "raw_status": first.get("raw_status"),
+            "raw_currency": first.get("raw_currency"),
             "day": first["day"],
             "org": first.get("org"),
             "stamp": first.get("stamp"),
@@ -162,20 +178,49 @@ def summarize(rows, start, end, margins, margin_account):
     return list(reversed(weeks.values()))
 
 
-def winter(year, today):
+_winter_lock = Lock()
+_winter_cache: dict[tuple, tuple] = {}
+_winter_key_locks: dict[tuple, Lock] = {}
+
+
+def clear_cache():
+    with _winter_lock:
+        _winter_cache.clear()
+
+
+def winter(year, today, refresh=False):
     start, end = season_bounds(year, today)
-    with production() as conn:
-        raw = conn.execute(GROSS_REPORT, (today, str(today))).fetchone()
-        try:
-            reference = parse_profit(raw) if raw else {}
-        except (ValueError, KeyError, TypeError):
-            # The report only feeds the profit estimate. One that fails its control totals leaves
-            # the estimate empty; it must not replace the whole season with an error.
-            reference = {}
-        margins = {p["code"]: p["margin"] for p in reference.get("products", []) if p["margin"] is not None}
-        bounds = (start, end + timedelta(days=1))
-        rows = list(conn.execute(SALES, (*bounds, *bounds)))
-        enrich_native_costs(conn, rows, start)
-        weeks = summarize(rows, start, end, margins, reference.get("account"))
-        add_weekly_offers(conn, weeks, start, end, today)
-    return dict(weeks=weeks, through=str(end), marginThrough=reference.get("through"))
+    cache_key = (year, today)
+    now_mono = monotonic()
+    with _winter_lock:
+        saved = None if refresh else _winter_cache.get(cache_key)
+        if saved and saved[0] > now_mono:
+            return saved[1]
+        key_lock = _winter_key_locks.setdefault(cache_key, Lock())
+    with key_lock:
+        if not refresh:
+            with _winter_lock:
+                saved = _winter_cache.get(cache_key)
+                if saved and saved[0] > monotonic():
+                    return saved[1]
+        with production() as conn:
+            raw = conn.execute(GROSS_REPORT, (today, str(today))).fetchone()
+            try:
+                reference = parse_profit(raw) if raw else {}
+            except (ValueError, KeyError, TypeError):
+                # The report only feeds the profit estimate. One that fails its control totals leaves
+                # the estimate empty; it must not replace the whole season with an error.
+                reference = {}
+            margins = {p["code"]: p["margin"] for p in reference.get("products", []) if p["margin"] is not None}
+            bounds = (start, end + timedelta(days=1))
+            rows = list(conn.execute(SALES, (*bounds, *bounds)))
+            enrich_native_costs(conn, rows, start)
+            weeks = summarize(rows, start, end, margins, reference.get("account"))
+            add_weekly_offers(conn, weeks, start, end, today)
+        result = dict(weeks=weeks, through=str(end), marginThrough=reference.get("through"))
+        ttl = 1800 if end < today else 300
+        with _winter_lock:
+            if len(_winter_cache) >= 8 and cache_key not in _winter_cache:
+                _winter_cache.pop(next(iter(_winter_cache)))
+            _winter_cache[cache_key] = (monotonic() + ttl, result)
+        return result

@@ -55,9 +55,9 @@ from .recommendation_results import recommendation_results
 
 from .forecast import VERSION, build_models
 from .register import KYIV
-from .reports import DOCUMENT_SORTS, FORECAST_SORTS, REPORT_SORTS, documents, forecasts, policy_key, report
+from .reports import DOCUMENT_SORTS, FORECAST_SORTS, REPORT_SORTS, clear_cache as clear_reports_cache, documents, forecasts, policy_key, report
 from .source import hosted, read_register
-from .invoices import clear_cache as clear_years_cache, read_year, report_years
+from .invoices import clear_cache as clear_years_cache, read_year, report_year, report_years
 from .dashboard import cached_dashboard, clear_cache as clear_dashboard_cache, dashboard, dashboard_range
 from .stock_turnover import (
     COVER_OPTIONS,
@@ -72,7 +72,7 @@ from .product_contribution import PROFIT_SORTS, clear_cache as clear_profit_cach
 from .turnover import clear_cache as clear_turnover_cache, forecast_months, history_for
 from .markets import MARKET_SORTS, clear_cache as clear_markets_cache, markets
 from .order_waybills import order_waybills
-from .winter import winter
+from .winter import clear_cache as clear_winter_cache, winter
 from .offers import generate
 from .shipments import check_shipment_sources
 
@@ -102,6 +102,8 @@ def clear_caches():
     clear_turnover_cache()
     clear_markets_cache()
     clear_years_cache()
+    clear_winter_cache()
+    clear_reports_cache()
 
 
 def _parse_query(env, *, max_fields=25):
@@ -157,7 +159,7 @@ def now():
 def save(path, value):
     temporary = path.with_suffix(".tmp")
     with temporary.open("wb") as stream:
-        with gzip.open(stream, "wt", encoding="utf-8") as zipped:
+        with gzip.open(stream, "wt", encoding="utf-8", compresslevel=1) as zipped:
             json.dump(value, zipped, ensure_ascii=False, separators=(",", ":"))
         stream.flush()
         os.fsync(stream.fileno())
@@ -212,6 +214,7 @@ class Service:
 
     def _prewarm_hosted(self):
         today = now().date()
+        month_start = today.replace(day=1)
 
         def warm_dashboard():
             try:
@@ -219,18 +222,27 @@ class Service:
             except Exception as exc:  # noqa: BLE001 -- best-effort startup warmup.
                 logger.warning("Dashboard startup warmup skipped (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
 
+        def warm_month_yoy():
+            try:
+                dashboard_range(month_start, today, compare="yoy", include_compare_products=True, include_products=True)
+            except Exception as exc:  # noqa: BLE001 -- best-effort startup warmup.
+                logger.warning("Month YoY startup warmup skipped (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
+
         def warm_stock():
             try:
-                stock_page(today, 30, 1, "all", "")
+                stock_page(today, 30, 1, "buy", "", seasonal=True)
             except Exception as exc:  # noqa: BLE001 -- best-effort startup warmup.
                 logger.warning("Stock turnover startup warmup skipped (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
 
-        t1 = Thread(target=warm_dashboard, daemon=True, name="warmup-dashboard")
-        t2 = Thread(target=warm_stock, daemon=True, name="warmup-stock")
-        t1.start()
-        t2.start()
-        t1.join()
-        t2.join()
+        threads = [
+            Thread(target=warm_dashboard, daemon=True, name="warmup-dashboard"),
+            Thread(target=warm_month_yoy, daemon=True, name="warmup-month-yoy"),
+            Thread(target=warm_stock, daemon=True, name="warmup-stock"),
+        ]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
         try:
             self.current()
         except Exception as exc:  # noqa: BLE001 -- best-effort startup warmup.
@@ -243,11 +255,12 @@ class Service:
         with self.compute_lock:
             try:
                 snapshot = self.snapshot
-                if (force or not snapshot or snapshot["asOf"] != str(day)) and monotonic() >= self.retry_after:
+                if force or ((not snapshot or snapshot["asOf"] != str(day)) and monotonic() >= self.retry_after):
                     self.status = dict(self.status, state="running", error=None)
                     snapshot = read_register(day)
                     snapshot.update(models=[], modelsReady=False, version=VERSION, updated=now().isoformat())
                     self.snapshot = snapshot
+                    self.retry_after = 0
                 if snapshot and models and not snapshot["modelsReady"]:
                     snapshot = dict(snapshot, models=build_models(snapshot), modelsReady=True)
                     self.snapshot = snapshot
@@ -429,10 +442,10 @@ def dispatch(env):
             if route[1] == "/winter":
                 if set(args) - {"year", "refresh"}:
                     raise ValueError("Перевірте параметри зимового звіту")
-                _parse_refresh(args)
+                refresh_winter = _parse_refresh(args)
                 default_year = today.year if today.month >= 11 else today.year - 1
                 year = _strict_int(args.get("year"), default_year, min_value=2000, max_value=today.year)
-                return 200, winter(year, today)
+                return 200, winter(year, today, refresh=refresh_winter)
             if set(args) - {"partner", "focus", "method"}:
                 raise ValueError("Перевірте параметри чернетки пропозиції")
             return generate(args.get("partner", ""), args.get("focus", "general"), args.get("method", "auto"), today)
@@ -458,15 +471,28 @@ def dispatch(env):
                 logger.error("Recommendation results unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
                 return 503, {"title": "Не вдалося звірити пропозиції з проведеними накладними"}
         if analysis == "customer-recommendations":
-            if set(q) - {"analysis", "days", "refresh"}:
+            if set(q) - {"analysis", "days", "refresh", "partner", "product"}:
                 raise ValueError("Виберіть 7, 30 або 90 днів")
             days = _strict_int(q.get("days"), 30)
             if days not in (7, 30, 90):
                 raise ValueError("Виберіть 7, 30 або 90 днів")
-            if refresh:
-                clear_recommendations_cache()
+            partner_filter = (q.get("partner") or "").strip().lower()
+            product_filter = (q.get("product") or "").strip().lower()
             try:
-                return 200, customer_recommendations(now().date(), days)
+                rec_report = customer_recommendations(now().date(), days, refresh=refresh)
+                if partner_filter or product_filter:
+                    filtered_clients = []
+                    for client in rec_report.get("clients") or ():
+                        if partner_filter and str(client.get("id", "")).lower() != partner_filter:
+                            continue
+                        items = client.get("items") or []
+                        if product_filter:
+                            items = [item for item in items if str(item.get("id", "")).lower() == product_filter]
+                            if not items:
+                                continue
+                        filtered_clients.append({"id": client.get("id"), "items": items})
+                    return 200, {"clients": filtered_clients}
+                return 200, rec_report
             except Exception as exc:
                 logger.error("Customer recommendations unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
                 return 503, {"title": "Не вдалося прочитати історію покупок клієнтів"}
@@ -484,10 +510,10 @@ def dispatch(env):
                     or any(len(val) > 160 for val in (search, account, code))
                     or bool(account) != bool(code)):
                 raise ValueError("Перевірте параметри рейтингу товарів")
-            if refresh:
-                clear_profit_cache()
             try:
                 kwargs = {"page_size": page_size} if page_size is not None else {}
+                if refresh:
+                    kwargs["refresh"] = True
                 return 200, profit_page(now().date(), page_num, sort, search, account, code, **kwargs)
             except Exception as exc:
                 logger.error("Product gross profit report unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
@@ -621,10 +647,8 @@ def dispatch(env):
         if analysis == "years":
             if set(q) - {"analysis", "refresh"}:
                 raise ValueError("Перевірте параметри списку років")
-            if refresh:
-                clear_years_cache()
             try:
-                return 200, report_years(now().date())
+                return 200, (report_years(now().date(), refresh=True) if refresh else report_years(now().date()))
             except Exception as exc:
                 logger.error("Sales years unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
                 return 503, {"title": "Не вдалося завантажити роки продажів"}
@@ -666,11 +690,9 @@ def dispatch(env):
         horizon = _strict_int(q.get("horizon"), 6)
         if horizon not in (3, 6, 12):
             raise ValueError("Виберіть горизонт у 3, 6 або 12 місяців")
-        if refresh:
-            clear_turnover_cache()
         today = now().date()
         try:
-            history, latest = history_for(today)
+            history, latest = history_for(today, refresh=True) if refresh else history_for(today)
             return 200, forecast_months(history, latest, today, horizon)
         except Exception as exc:
             logger.error("Turnover forecast unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
@@ -679,17 +701,17 @@ def dispatch(env):
     if route[1] == "/documents" and "year" in q:
         if set(q) - {"year", "refresh"}:
             raise ValueError("Виберіть поточний або минулий рік")
-        _parse_refresh(q)
+        refresh_year = _parse_refresh(q)
         today = now().date()
         year = _strict_int(q["year"], min_value=1900, max_value=today.year)
         try:
-            return 200, read_year(year, today)
+            return 200, report_year(year, today, refresh=refresh_year)
         except Exception as exc:
             logger.error("Production invoice reconciliation failed (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
             return 503, {"title": "Не вдалося прочитати виробничі накладні за вибраний рік"}
 
     # Validate query parameters before falling through to snapshot reports/documents/forecasts.
-    _parse_refresh(q)
+    refresh = _parse_refresh(q)
     if route[1] == "/forecast":
         if set(q) - _FORECAST_PARAMS:
             raise ValueError("Перевірте параметри прогнозу")
@@ -720,7 +742,11 @@ def dispatch(env):
         _parse_page_size(q)
         _strict_int(q.get("page"), 1, min_value=1, max_value=1000000)
 
-    snapshot = service.current(models=route[1] == "/forecast")
+    if refresh:
+        clear_reports_cache()
+        if not hosted():
+            service.refresh()
+    snapshot = service.current(models=route[1] == "/forecast", force=refresh)
     if not snapshot or (route[1] == "/forecast" and hosted() and not snapshot.get("modelsReady")):
         return 503, {"title": service.status.get("error") or "Очікуємо першу звірку з виробничою БД"}
     if route[1] == "/forecast":

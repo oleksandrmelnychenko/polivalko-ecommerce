@@ -355,13 +355,14 @@ internal static class AccountingEntry
             ? Task.FromResult(Invalid("Невідома версія чернетки."))
             : SaveDraft(change.Draft, change.Revision, db, audit, ct);
 
-    private sealed record DraftForDeletion(string Status, string Kind, decimal Total, string? Revision);
+    private sealed record DraftForDeletion(string Status, string Kind, decimal Total, string? Revision, string? PreviousBillStatus);
 
     internal static async Task<IResult> DeleteDraft(Guid id, string? expectedRevision, PoliValkoDbContext db, IAuditLog audit, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var invoice = (await db.Database.SqlQuery<DraftForDeletion>($"""
-            SELECT status,kind,total,md5((details->'request')::text) AS revision
+            SELECT status,kind,total,md5((details->'request')::text) AS revision,
+                   details->'paymentBill'->>'previousStatus' AS previous_bill_status
             FROM accounting.documents
             WHERE id={id} AND source_account='polivalko-native' AND native_partner_id IS NOT NULL
               AND ((entity_type='invoice' AND kind IN ('in','out')) OR (entity_type='customerReturn' AND kind='customerReturn'))
@@ -378,6 +379,14 @@ internal static class AccountingEntry
             """).AnyAsync(ct);
         if (hasOffer)
             return Results.Problem(detail: "Чернетку прив’язано до резерву пропозиції. Спочатку зніміть резерв.", statusCode: StatusCodes.Status409Conflict);
+        var restoreBillStatus = invoice.PreviousBillStatus is "issued" or "paid" ? invoice.PreviousBillStatus : "issued";
+        await db.Database.ExecuteSqlAsync($"""
+            UPDATE accounting.payment_bills
+            SET converted_document_id = NULL,
+                status = CASE WHEN status = 'shipped' THEN {restoreBillStatus} ELSE status END,
+                updated_at = now()
+            WHERE converted_document_id = {id}
+            """, ct);
         await db.Database.ExecuteSqlAsync($"DELETE FROM accounting.sales_offer_shipments WHERE document_id={id}", ct);
         await db.Database.ExecuteSqlAsync($"DELETE FROM accounting.product_document_lines WHERE document_id={id}", ct);
         await db.Database.ExecuteSqlAsync($"DELETE FROM accounting.documents WHERE id={id}", ct);
@@ -479,7 +488,11 @@ internal static class AccountingEntry
                         THEN jsonb_build_object(
                             'crossdockOrderIds', details->'crossdockOrderIds',
                             'crossdockOrderNumbers', coalesce(details->'crossdockOrderNumbers', '[]'::jsonb))
-                        ELSE jsonb_build_object() END) || {details}::jsonb,
+                        ELSE jsonb_build_object() END)
+                        || (CASE WHEN details ? 'paymentBill'
+                            THEN jsonb_build_object('paymentBill', details->'paymentBill')
+                            ELSE jsonb_build_object() END)
+                        || {details}::jsonb,
                     native_partner_id={partner.Id},native_org_id={Guid.Parse(org.Id)},native_store_id={Guid.Parse(store.Id)}
                 WHERE id={input.Id} AND native_partner_id IS NOT NULL AND status='draft' AND kind={input.Kind}
                     AND md5((details->'request')::text)={revision}

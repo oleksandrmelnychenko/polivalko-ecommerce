@@ -10,7 +10,7 @@ from .source import ARCHIVE_SQL, archived_rows, production
 
 
 HEADERS = """
-SELECT id::text, source_account AS account, day, kind, status, currency, total, number,
+SELECT id::text, source_account AS account, entity_type, day, kind, status, currency, total, number,
        source_id AS ref, details->>'type' AS raw_kind, details->>'status' AS raw_status,
        details->>'currency_iso' AS raw_currency
 FROM accounting.documents
@@ -18,9 +18,11 @@ WHERE entity_type IN ('invoice','customerReturn') AND day >= %s AND day < %s
 ORDER BY day,id
 """
 NATIVE_LINES = """
-SELECT id::text, source_account AS account, source_id AS ref, day, kind, status, currency, number,
+SELECT id::text, source_account AS account, entity_type, source_id AS ref, day, kind, status, currency, number,
        details->'products' AS products
-FROM accounting.documents WHERE native_partner_id IS NOT NULL AND kind IN ('out','customerReturn') AND day >= %s AND day < %s
+FROM accounting.documents
+WHERE native_partner_id IS NOT NULL AND entity_type IN ('invoice','customerReturn')
+  AND kind IN ('out','customerReturn') AND day >= %s AND day < %s
 """
 ARCHIVE_LINES = ARCHIVE_SQL.replace("DAY_FILTER", """r.day BETWEEN %s AND %s
   AND r.entity_type IN ('invoice','customerReturn')""")
@@ -41,7 +43,9 @@ BODY_IN_HRYVNIA = "lower(btrim(coalesce(d.details->>'currency_iso',''))) IN ('',
 # Receipts that are sales of their own. A reader that reports what it leaves out checks the body
 # currency of each row itself (body_in_hryvnia); every other reader takes INDEPENDENT_RECEIPTS.
 INDEPENDENT_RECEIPT_ROWS = """
-WHERE d.entity_type='receipt' AND lower(btrim(d.kind)) IN ('cash','6','receipt','salereceipt','salebyreceipt','продаж по чеку','продажа по чеку','продажпочеку','продажапочеку')
+WHERE d.entity_type='receipt'
+  AND (lower(btrim(d.kind)) IN ('cash','6','receipt','salereceipt','salebyreceipt','продаж по чеку','продажа по чеку','продажпочеку','продажапочеку')
+       OR (d.source_account='polivalko-native' AND lower(btrim(coalesce(d.kind,''))) IN ('','out','sale')))
   AND lower(btrim(d.status)) IN ('active','активна','активний','posted') AND lower(btrim(d.currency)) IN ('uah','980')
   AND d.day >= %s AND d.day < %s AND BODY_ACTIVE
   AND NOT EXISTS (
@@ -93,28 +97,34 @@ def body_in_hryvnia(doc):
 
 _years_lock = Lock()
 _years = None
+_year_reports: dict[tuple, tuple] = {}
+_year_locks: dict[tuple, Lock] = {}
 
 
 def clear_cache():
     global _years
     with _years_lock:
         _years = None
+        _year_reports.clear()
 
 
-def report_years(today):
+def report_years(today, refresh=False):
     """Years that have sales. Finding them checks the body of every receipt, so the answer is kept for 15 minutes."""
     global _years
     with _years_lock:
-        if _years is None or _years[0] != today or monotonic() >= _years[1]:
-            _years = today, monotonic() + 900, read_years(today)
-        return _years[2]
+        if not refresh and _years is not None and _years[0] == today and monotonic() < _years[1]:
+            return _years[2]
+    fresh = read_years(today)
+    with _years_lock:
+        _years = today, monotonic() + 900, fresh
+        return fresh
 
 
 def read_years(today):
     bounds = date(1900, 1, 1), today + timedelta(days=1)
     with production() as conn:
         headers = conn.execute("""
-            SELECT DISTINCT extract(year FROM day)::int AS year, source_account AS account, kind, status, currency,
+            SELECT DISTINCT extract(year FROM day)::int AS year, source_account AS account, entity_type, kind, status, currency,
                    details->>'type' AS raw_kind, details->>'status' AS raw_status, details->>'currency_iso' AS raw_currency
             FROM accounting.documents WHERE entity_type IN ('invoice','customerReturn') AND day >= %s AND day < %s
             """, bounds)
@@ -256,10 +266,34 @@ def read_year(year, through=None):
     with production() as conn:
         headers = conn.execute(HEADERS, (start, end)).fetchall()
         native = conn.execute(NATIVE_LINES, (start, end)).fetchall()
-        archive = archived_rows(conn, ARCHIVE_LINES, (start, last))
+        archive = archived_rows(conn, ARCHIVE_LINES, (start, last), limit=1500)
         report = compare(year, headers, chain(archive, native), last)
         add_cash(report, conn.execute(CASH_MONTHS, (start, end)))
         # Listing repeats the pass over the archived bodies, so it runs only when the monthly count found something.
         found = report["total"]["cashDiscrepancies"]
         report["cashIssues"] = [cash_issue(r) for r in conn.execute(CASH_ISSUES, (start, end))] if found else []
     return dict(report, through=str(last), months=report["months"][:last.month])
+
+
+def report_year(year, through=None, refresh=False):
+    last = min(through or date(year, 12, 31), date(year, 12, 31))
+    cache_key = (year, last)
+    now_mono = monotonic()
+    with _years_lock:
+        saved = None if refresh else _year_reports.get(cache_key)
+        if saved and saved[0] > now_mono:
+            return saved[1]
+        key_lock = _year_locks.setdefault(cache_key, Lock())
+    with key_lock:
+        if not refresh:
+            with _years_lock:
+                saved = _year_reports.get(cache_key)
+                if saved and saved[0] > monotonic():
+                    return saved[1]
+        result = read_year(year, through)
+        ttl = 300 if through is not None and last >= through else 1800
+        with _years_lock:
+            if len(_year_reports) >= 12 and cache_key not in _year_reports:
+                _year_reports.pop(next(iter(_year_reports)))
+            _year_reports[cache_key] = (monotonic() + ttl, result)
+        return result

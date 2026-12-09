@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace PoliValko.Infrastructure.Text.Search;
 
 /// <summary>Semantic field categories with calibrated analytical weights.</summary>
@@ -75,11 +77,15 @@ public static class AnalyticalSearchScorer
 public sealed class SearchCorpus<TKey>
     where TKey : notnull
 {
+    private const int InvertedIndexThreshold = 64;
+
     private readonly ParsedDocument[] _documents;
     private readonly Dictionary<string, double> _idf;
     private readonly Dictionary<int, string[]> _vocabByLength;
     private readonly Dictionary<string, List<int>> _barcodeIndex;
     private readonly Dictionary<string, List<int>> _exactCodeIndex;
+    private readonly Dictionary<string, int[]>? _prefix2Postings;
+    private readonly Dictionary<string, int[]>? _trigramPostings;
 
     public int Count => _documents.Length;
 
@@ -88,13 +94,17 @@ public sealed class SearchCorpus<TKey>
         Dictionary<string, double> idf,
         Dictionary<int, string[]> vocabByLength,
         Dictionary<string, List<int>> barcodeIndex,
-        Dictionary<string, List<int>> exactCodeIndex)
+        Dictionary<string, List<int>> exactCodeIndex,
+        Dictionary<string, int[]>? prefix2Postings,
+        Dictionary<string, int[]>? trigramPostings)
     {
         _documents = documents;
         _idf = idf;
         _vocabByLength = vocabByLength;
         _barcodeIndex = barcodeIndex;
         _exactCodeIndex = exactCodeIndex;
+        _prefix2Postings = prefix2Postings;
+        _trigramPostings = trigramPostings;
     }
 
     public static SearchCorpus<TKey> Build(IReadOnlyList<SearchDocumentInput<TKey>> inputs)
@@ -104,6 +114,11 @@ public sealed class SearchCorpus<TKey>
         var vocabSet = new HashSet<string>(Math.Max(64, inputs.Count * 4), StringComparer.Ordinal);
         var barcodeIndex = new Dictionary<string, List<int>>(StringComparer.Ordinal);
         var exactCodeIndex = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+        var buildPostings = inputs.Count >= InvertedIndexThreshold;
+        var prefix2Builder = buildPostings ? new Dictionary<string, List<int>>(Math.Max(256, inputs.Count * 2), StringComparer.Ordinal) : null;
+        var trigramBuilder = buildPostings ? new Dictionary<string, List<int>>(Math.Max(1024, inputs.Count * 8), StringComparer.Ordinal) : null;
+        var docPrefix2 = buildPostings ? new HashSet<string>(StringComparer.Ordinal) : null;
+        var docTrigrams = buildPostings ? new HashSet<string>(StringComparer.Ordinal) : null;
 
         for (var i = 0; i < inputs.Count; i++)
         {
@@ -130,6 +145,22 @@ public sealed class SearchCorpus<TKey>
             {
                 AddToIndex(exactCodeIndex, code, i);
             }
+
+            if (buildPostings)
+            {
+                docPrefix2!.Clear();
+                docTrigrams!.Clear();
+                CollectDocumentGrams(doc, docPrefix2, docTrigrams);
+                foreach (var p2 in docPrefix2)
+                {
+                    AddToIndex(prefix2Builder!, p2, i);
+                }
+
+                foreach (var tri in docTrigrams)
+                {
+                    AddToIndex(trigramBuilder!, tri, i);
+                }
+            }
         }
 
         var n = Math.Max(1, docs.Length);
@@ -144,7 +175,83 @@ public sealed class SearchCorpus<TKey>
             .GroupBy(static w => w.Length)
             .ToDictionary(static g => g.Key, static g => g.ToArray());
 
-        return new SearchCorpus<TKey>(docs, idf, vocabByLength, barcodeIndex, exactCodeIndex);
+        Dictionary<string, int[]>? prefix2Postings = null;
+        Dictionary<string, int[]>? trigramPostings = null;
+        if (buildPostings)
+        {
+            prefix2Postings = new Dictionary<string, int[]>(prefix2Builder!.Count, StringComparer.Ordinal);
+            foreach (var (k, list) in prefix2Builder)
+            {
+                prefix2Postings[k] = list.ToArray();
+            }
+
+            trigramPostings = new Dictionary<string, int[]>(trigramBuilder!.Count, StringComparer.Ordinal);
+            foreach (var (k, list) in trigramBuilder)
+            {
+                trigramPostings[k] = list.ToArray();
+            }
+        }
+
+        return new SearchCorpus<TKey>(docs, idf, vocabByLength, barcodeIndex, exactCodeIndex, prefix2Postings, trigramPostings);
+    }
+
+    private static void CollectDocumentGrams(ParsedDocument doc, HashSet<string> prefix2, HashSet<string> trigrams)
+    {
+        static void AddPrefix2(HashSet<string> set, string value)
+        {
+            if (value.Length >= 2)
+            {
+                set.Add(value[..2]);
+            }
+        }
+
+        static void AddTrigrams(HashSet<string> set, string value)
+        {
+            var len = value.Length;
+            if (len < 3)
+            {
+                return;
+            }
+
+            for (var i = 0; i <= len - 3; i++)
+            {
+                set.Add(value.Substring(i, 3));
+            }
+        }
+
+        foreach (var field in doc.Fields)
+        {
+            foreach (var t in field.Tokens)
+            {
+                AddPrefix2(prefix2, t);
+            }
+
+            foreach (var ht in field.HomoglyphTokens)
+            {
+                AddPrefix2(prefix2, ht);
+                AddTrigrams(trigrams, ht);
+            }
+
+            AddTrigrams(trigrams, field.NormalizedText);
+        }
+
+        foreach (var code in doc.CompactCodes)
+        {
+            AddPrefix2(prefix2, code);
+            AddTrigrams(trigrams, code);
+        }
+
+        foreach (var code in doc.HomoglyphCompactCodes)
+        {
+            AddPrefix2(prefix2, code);
+            AddTrigrams(trigrams, code);
+        }
+
+        foreach (var bc in doc.BarcodeKeys)
+        {
+            AddPrefix2(prefix2, bc);
+            AddTrigrams(trigrams, bc);
+        }
     }
 
     /// <summary>Executes full algorithmic &amp; analytical search over this corpus.</summary>
@@ -272,12 +379,265 @@ public sealed class SearchCorpus<TKey>
         string? bestLayoutCorrected = null;
         var bestLayoutScore = double.NegativeInfinity;
 
-        for (var i = 0; i < _documents.Length; i++)
+        var candidateMask = BuildStrictCandidateMask(query, exactBarcodeDocIndexes, exactCodeDocIndexes);
+        if (candidateMask is not null)
+        {
+            for (var w = 0; w < candidateMask.Length; w++)
+            {
+                var bits = candidateMask[w];
+                var baseIdx = w << 6;
+                while (bits != 0)
+                {
+                    var bit = BitOperations.TrailingZeroCount(bits);
+                    bits &= bits - 1;
+                    var idx = baseIdx + bit;
+                    if (idx >= _documents.Length)
+                    {
+                        break;
+                    }
+
+                    EvaluateStrictDocument(
+                        idx,
+                        query,
+                        required,
+                        allowedKeys,
+                        exactBarcodeDocIndexes,
+                        exactCodeDocIndexes,
+                        hits,
+                        ref anyNonLayoutHit,
+                        ref bestLayoutCorrected,
+                        ref bestLayoutScore);
+                }
+            }
+        }
+        else
+        {
+            for (var i = 0; i < _documents.Length; i++)
+            {
+                EvaluateStrictDocument(
+                    i,
+                    query,
+                    required,
+                    allowedKeys,
+                    exactBarcodeDocIndexes,
+                    exactCodeDocIndexes,
+                    hits,
+                    ref anyNonLayoutHit,
+                    ref bestLayoutCorrected,
+                    ref bestLayoutScore);
+            }
+        }
+
+        var corrected = !anyNonLayoutHit && hits.Count > 0
+            ? (bestLayoutCorrected ?? query.FullLayoutAlternatives.FirstOrDefault())
+            : null;
+        return (hits, corrected);
+    }
+
+    private ulong[]? BuildStrictCandidateMask(
+        AnalyzedQuery query,
+        HashSet<int>? exactBarcodeDocIndexes,
+        HashSet<int>? exactCodeDocIndexes)
+    {
+        if (_prefix2Postings is null || _trigramPostings is null)
+        {
+            return null;
+        }
+
+        var wordCount = (_documents.Length + 63) >> 6;
+        var candidateMask = new ulong[wordCount];
+        var required = query.RequiredTokens;
+        var narrowedByTokens = false;
+
+        if (required.Count > 0)
+        {
+            Array.Fill(candidateMask, ulong.MaxValue);
+            var rem = _documents.Length & 63;
+            if (rem != 0)
+            {
+                candidateMask[wordCount - 1] = (1UL << rem) - 1UL;
+            }
+
+            var tokenMask = new ulong[wordCount];
+            foreach (var token in required)
+            {
+                if (!CanFilterToken(token))
+                {
+                    continue;
+                }
+
+                Array.Clear(tokenMask);
+                OrFormPostings(tokenMask, token.Normalized);
+                OrFormPostings(tokenMask, token.Stem);
+                foreach (var alias in token.UnitAliases)
+                {
+                    OrFormPostings(tokenMask, alias);
+                }
+
+                if (!string.Equals(token.Homoglyph, token.Stem, StringComparison.Ordinal) || token.IsLatin)
+                {
+                    OrFormPostings(tokenMask, token.Homoglyph);
+                }
+
+                foreach (var layout in token.LayoutVariants)
+                {
+                    OrFormPostings(tokenMask, layout);
+                }
+
+                foreach (var translit in token.TranslitVariants)
+                {
+                    OrFormPostings(tokenMask, translit);
+                }
+
+                foreach (var synonym in token.Synonyms)
+                {
+                    OrFormPostings(tokenMask, synonym);
+                }
+
+                if (token.Compact.Length >= 2)
+                {
+                    OrFormPostings(tokenMask, token.Compact);
+                    OrFormPostings(tokenMask, token.CompactHomoglyph);
+                }
+
+                narrowedByTokens = true;
+                for (var w = 0; w < wordCount; w++)
+                {
+                    candidateMask[w] &= tokenMask[w];
+                }
+            }
+        }
+
+        if (!narrowedByTokens && required.Count > 0)
+        {
+            // Every required token was 1-char (unfilterable); fall back to full linear scan.
+            return null;
+        }
+
+        // Always OR in code/barcode match candidates because ScoreCodeMatch > 0 keeps a doc even if !allMatched.
+        if (exactBarcodeDocIndexes is not null)
+        {
+            foreach (var idx in exactBarcodeDocIndexes)
+            {
+                candidateMask[idx >> 6] |= 1UL << (idx & 63);
+            }
+        }
+
+        if (exactCodeDocIndexes is not null)
+        {
+            foreach (var idx in exactCodeDocIndexes)
+            {
+                candidateMask[idx >> 6] |= 1UL << (idx & 63);
+            }
+        }
+
+        if (query.CompactCode.Length >= 2)
+        {
+            OrFormPostings(candidateMask, query.CompactCode);
+        }
+
+        if (query.HomoglyphCompactCode.Length >= 2)
+        {
+            OrFormPostings(candidateMask, query.HomoglyphCompactCode);
+        }
+
+        foreach (var cand in query.BarcodeCandidates)
+        {
+            if (cand.Length >= 3)
+            {
+                OrFormPostings(candidateMask, cand);
+            }
+        }
+
+        return candidateMask;
+    }
+
+    private static bool CanFilterToken(AnalyzedToken token)
+    {
+        if (token.Normalized.Length < 2 || token.Stem.Length < 2)
+        {
+            return false;
+        }
+
+        foreach (var alias in token.UnitAliases)
+        {
+            if (alias.Length < 2)
+            {
+                return false;
+            }
+        }
+
+        foreach (var layout in token.LayoutVariants)
+        {
+            if (layout.Length < 2)
+            {
+                return false;
+            }
+        }
+
+        foreach (var translit in token.TranslitVariants)
+        {
+            if (translit.Length < 2)
+            {
+                return false;
+            }
+        }
+
+        foreach (var synonym in token.Synonyms)
+        {
+            if (synonym.Length < 2)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private void OrFormPostings(ulong[] mask, string form)
+    {
+        if (form.Length < 2)
+        {
+            return;
+        }
+
+        int[]? postings;
+        if (form.Length >= 3)
+        {
+            if (!_trigramPostings!.TryGetValue(form[..3], out postings))
+            {
+                return;
+            }
+        }
+        else if (!_prefix2Postings!.TryGetValue(form, out postings))
+        {
+            return;
+        }
+
+        for (var i = 0; i < postings.Length; i++)
+        {
+            var idx = postings[i];
+            mask[idx >> 6] |= 1UL << (idx & 63);
+        }
+    }
+
+    private void EvaluateStrictDocument(
+        int i,
+        AnalyzedQuery query,
+        IReadOnlyList<AnalyzedToken> required,
+        IReadOnlySet<TKey>? allowedKeys,
+        HashSet<int>? exactBarcodeDocIndexes,
+        HashSet<int>? exactCodeDocIndexes,
+        List<ScoredDoc> hits,
+        ref bool anyNonLayoutHit,
+        ref string? bestLayoutCorrected,
+        ref double bestLayoutScore)
+    {
         {
             var doc = _documents[i];
             if (!IsAllowed(doc.Key, allowedKeys))
             {
-                continue;
+                return;
             }
 
             var isExactBarcode = exactBarcodeDocIndexes?.Contains(i) == true;
@@ -288,7 +648,7 @@ public sealed class SearchCorpus<TKey>
             {
                 anyNonLayoutHit = true;
                 hits.Add(new ScoredDoc(doc, Score: codeScore, Tier: 5, IsExactCode: true, IsAbout: true, MatchedTokens: Math.Max(1, required.Count)));
-                continue;
+                return;
             }
 
             // Check multi-token conjunction
@@ -330,7 +690,7 @@ public sealed class SearchCorpus<TKey>
 
             if (!allMatched && codeScore <= 0.0)
             {
-                continue;
+                return;
             }
 
             var isAbout = required.Count > 0 && IsAboutHead(doc, required[0], fuzzyOverrides: null);
@@ -363,11 +723,6 @@ public sealed class SearchCorpus<TKey>
 
             hits.Add(new ScoredDoc(doc, finalScore, tier, IsExactCode: false, IsAbout: isAbout, MatchedTokens: allMatched ? matchedCount : 1));
         }
-
-        var corrected = !anyNonLayoutHit && hits.Count > 0
-            ? (bestLayoutCorrected ?? query.FullLayoutAlternatives.FirstOrDefault())
-            : null;
-        return (hits, corrected);
     }
 
     private List<ScoredDoc> EvaluateRelaxed(AnalyzedQuery query, IReadOnlySet<TKey>? allowedKeys)
@@ -606,7 +961,7 @@ public sealed class SearchCorpus<TKey>
         // 7. Code/SKU prefix or compact substring (for code-like tokens len >= 2)
         if (token.Compact.Length >= 2)
         {
-            Consider(MatchCodeToken(doc, token.Compact, SearchTextNormalizer.FoldHomoglyphs(token.Compact)));
+            Consider(MatchCodeToken(doc, token.Compact, token.CompactHomoglyph));
         }
 
         return best;

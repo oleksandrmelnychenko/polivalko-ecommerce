@@ -2,7 +2,7 @@ import { SimpleGrid, Stack, Switch, TextInput } from '@mantine/core'
 import { IconArrowRight } from '@tabler/icons-react'
 import { AppDateInput } from '@/shared/ui/AppDateInput'
 import { LIMITS, type HomeForm } from '../lib/homeSettings'
-import { fieldError, type FieldErrors } from '../lib/useSaveForm'
+import { fieldError, type FieldErrors } from '@/shared/lib/useSaveForm'
 
 type Announcement = HomeForm['announcement']
 

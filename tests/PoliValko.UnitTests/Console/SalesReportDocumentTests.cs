@@ -348,4 +348,42 @@ public sealed class SalesReportDocumentTests
         methods["card_pos"].Orders.ShouldBe(0);
         methods.ShouldNotContainKey("other");
     }
+
+    [Fact]
+    public void BuildByDay_leaves_compare_fields_null_past_clamped_previous_year_end()
+    {
+        var (query, errors) = ReportPeriod.Resolve(
+            "custom",
+            null,
+            new DateOnly(2026, 1, 1),
+            new DateOnly(2027, 1, 1),
+            "previous_year",
+            "all",
+            new DateOnly(2027, 1, 1));
+
+        errors.ShouldBeEmpty();
+        query.ShouldNotBeNull();
+        query.Days.ShouldBe(366);
+        query.CompareFrom.ShouldBe(new DateOnly(2025, 1, 1));
+        query.CompareTo.ShouldBe(new DateOnly(2025, 12, 31));
+
+        var current = new GetSalesReport.WindowMetrics();
+        current.Days[new DateOnly(2027, 1, 1)] = new GetSalesReport.DayAccumulator { GrossRevenue = 500m, Orders = 2 };
+        var previous = new GetSalesReport.WindowMetrics();
+        previous.Days[new DateOnly(2025, 12, 31)] = new GetSalesReport.DayAccumulator { GrossRevenue = 400m, Orders = 1 };
+
+        var byDay = GetSalesReport.BuildByDay(query, current, previous);
+
+        byDay.Count.ShouldBe(366);
+        byDay[364].Date.ShouldBe(new DateOnly(2026, 12, 31));
+        byDay[364].CompareDate.ShouldBe(new DateOnly(2025, 12, 31));
+        byDay[364].CompareNetRevenue!.Value.ShouldBe("400.00");
+        byDay[364].CompareOrders.ShouldBe(1);
+
+        byDay[365].Date.ShouldBe(new DateOnly(2027, 1, 1));
+        byDay[365].CompareDate.ShouldBeNull();
+        byDay[365].CompareNetRevenue.ShouldBeNull();
+        byDay[365].CompareOrders.ShouldBeNull();
+        byDay[365].CompareAverageCheck.ShouldBeNull();
+    }
 }

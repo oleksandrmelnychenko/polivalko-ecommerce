@@ -8,7 +8,7 @@ import {
   IconSparkles,
   IconTruckDelivery,
 } from '@tabler/icons-react'
-import { useCallback, useRef } from 'react'
+import { useCallback, useMemo, useRef } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useAuth } from '@/features/auth'
 import { problemMessage } from '@/shared/api/problem'
@@ -29,7 +29,7 @@ import {
 import { PurchaseInvoice } from '../components/PurchaseInvoices'
 import { SeasonIndicator, SupplierBasket, useSupplierBasket } from '../components/SupplierBasket'
 import { SupplierOrders } from '../components/SupplierOrders'
-import { DEFAULT_PERIOD, PERIODS, numberFormat, readPeriod } from '../lib/insights'
+import { DEFAULT_PERIOD, PERIODS, numberFormat, readPeriod, supplierBasketAccountKey } from '../lib/insights'
 import './dashboard.css'
 import './suppliers.css'
 
@@ -73,7 +73,8 @@ function stockBadge(item: SupplierStockProduct) {
 
 export function SuppliersPurchasingPage() {
   const { me } = useAuth()
-  return me ? <SuppliersWorkspace key={me.email} account={me.email} /> : null
+  const accountKey = supplierBasketAccountKey(me)
+  return accountKey ? <SuppliersWorkspace key={accountKey} account={accountKey} /> : null
 }
 
 function SuppliersWorkspace({ account }: { account: string }) {
@@ -141,16 +142,17 @@ function SuppliersWorkspace({ account }: { account: string }) {
       }
       return getSupplierStock(req, signal)
     },
-    { keepPrevious: true },
+    { keepPrevious: true, staleTime: 120_000 },
   )
 
   const report = query.status === 'ready' ? query.data : undefined
   const activeSupplier: SupplierStockSummary | undefined = report?.suppliers.find(
     (s) => s.id === report.selectedSupplier,
   )
-  const budgetGroups = report?.supplierBudget.suppliers ?? []
-  const sources = new Map(
-    budgetGroups.flatMap((group) => group.items.map((item) => [item.id, { group, item }] as const)),
+  const budgetGroups = useMemo(() => report?.supplierBudget.suppliers ?? [], [report?.supplierBudget.suppliers])
+  const sources = useMemo(
+    () => new Map(budgetGroups.flatMap((group) => group.items.map((item) => [item.id, { group, item }] as const))),
+    [budgetGroups],
   )
   const activeBudgetGroup = activeSupplier
     ? budgetGroups.find((g) => (g.id ?? '__none__') === activeSupplier.id)

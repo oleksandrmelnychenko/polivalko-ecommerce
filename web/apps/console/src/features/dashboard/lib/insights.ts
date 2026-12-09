@@ -45,6 +45,47 @@ export function trailingEmptyDays(start: string, through: string, latest: string
   return Math.max(0, diffDaysInclusive(latest, through) - 1)
 }
 
+export function supplierBasketAccountKey(
+  me: { id?: string | null; userName?: string | null; email?: string | null } | null | undefined,
+): string {
+  return me?.userName?.trim() || me?.email?.trim() || me?.id?.trim() || ''
+}
+
+export function alignPeriodToLatest(
+  period: DashboardPeriodState,
+  reportThrough: string,
+  latest: string,
+): { from: string; to: string; compareFrom?: string; compareTo?: string } {
+  const isRolling = period.preset === '7' || period.preset === '30' || period.preset === '90'
+  const from = isRolling
+    ? addDaysIso(latest, -(period.days - 1))
+    : period.from <= latest
+      ? period.from
+      : latest
+  const to = latest
+  if (period.compare !== 'custom') return { from, to }
+
+  if (isRolling) {
+    const shift = Math.max(0, diffDaysInclusive(latest, reportThrough) - 1)
+    return {
+      from,
+      to,
+      compareFrom: addDaysIso(period.compareFrom, -shift),
+      compareTo: addDaysIso(period.compareTo, -shift),
+    }
+  }
+
+  const span = diffDaysInclusive(from, to)
+  const candidateTo = addDaysIso(period.compareFrom, span - 1)
+  const compareTo = candidateTo < period.compareTo ? candidateTo : period.compareTo
+  return {
+    from,
+    to,
+    compareFrom: period.compareFrom,
+    compareTo: compareTo < period.compareFrom ? period.compareFrom : compareTo,
+  }
+}
+
 export type AlignedCompareResult<T extends { date: string }> = {
   aligned: (T | null)[]
   tableRows: { day: T | null; compare: T | null }[]

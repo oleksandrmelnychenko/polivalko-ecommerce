@@ -3,7 +3,7 @@ from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
 import logging
-from threading import Lock
+from threading import Lock, Thread
 from time import monotonic
 
 from .invoices import INDEPENDENT_RECEIPTS, PARENT_REF, currency_valid
@@ -138,7 +138,9 @@ WITH returned AS NOT MATERIALIZED (
  UNION ALL SELECT d.*,true FROM returned r CROSS JOIN LATERAL (
    SELECT p.* FROM accounting.documents p WHERE p.source_account=r.account AND lower(p.source_id)=r.ref
      AND p.entity_type IN ('invoice','receipt') AND p.day < %s
-     AND lower(btrim(coalesce(p.kind,''))) NOT IN ('back','7','return','customerreturn','поверненнятовару') OFFSET 0) d
+     AND lower(btrim(coalesce(p.status,''))) IN ('active','активна','активний','posted')
+     AND lower(btrim(coalesce(p.currency,''))) IN ('uah','980')
+     AND lower(btrim(coalesce(p.kind,''))) NOT IN ('back','7','return','customerreturn','поверненнятовару','in','2','order','17','18','move','start','comming','writeoff','inventarization','correct','back_from_provider') OFFSET 0) d
 ), identities AS (
  SELECT source_account,lower(source_id) AS ref,min(coalesce(merged_into,id)::text)::uuid AS id FROM accounting.partners
  GROUP BY 1,2 HAVING count(*)=1
@@ -310,6 +312,11 @@ def summarize(headers, web, shipments=None, carrier=None):
     sold = defaultdict(set)
     for row in headers:
         if row.get("earlier") and row.get("link"):
+            ekind = "receipt" if row["entity_type"] == "receipt" else kind_of(row)
+            if ekind not in ("sale", "receipt") or (ekind == "receipt" and row["entity_type"] != "receipt"):
+                continue
+            if row["entity_type"] != "receipt" and not currency_valid(row):
+                continue
             sold[row["account"], row["link"]].add(placed(row, shipments.match(row)))
     for row in sorted(headers, key=lambda r: r["entity_type"] != "receipt" and kind_of(r) == "return"):
         if row.get("earlier"):
@@ -463,40 +470,92 @@ def _partner_search_fields(partner, meta):
     ]
 
 
+_year_locks: dict[int, Lock] = {}
+_year_refreshing: set[int] = set()
+_carrier_year_locks: dict[int, Lock] = {}
+_carrier_year_refreshing: set[int] = set()
+_STALE_TTL = 3600
+
+
+def _compute_markets(year, today, include_carrier):
+    cache = _carrier_cache if include_carrier else _cache
+    bounds = date(year, 1, 1), min(date(year + 1, 1, 1), today + timedelta(days=1))
+    with production() as conn:
+        headers = list(conn.execute(DOCUMENTS, bounds * 3 + bounds[:1]))
+        shipments = ShipmentIndex.read(conn, headers)
+        web = list(conn.execute(WEB, bounds))
+    carrier = None
+    if include_carrier:
+        invoices = (r for r in headers if r["entity_type"] == "invoice" and kind_of(r) == "sale"
+                    and not r.get("earlier") and currency_valid(r) and r["count"] > r["invalid"])
+        carrier = read_history(year, today, invoices)
+    data = summarize(headers, web, shipments, carrier)
+    log_coverage(year, data)
+    if carrier is not None and carrier.status == "complete":
+        stats = data["shipmentLinks"]["novaPoshta"]
+        logging.getLogger("gunicorn.error").info(
+            "Nova Poshta register (year=%d, status=%s, months=%d, documents=%d, ttn=%d, "
+            "number=%d, ambiguous=%d, kyivAdded=%d, providerCode=%s)", year, carrier.status, carrier.months,
+            carrier.documents, stats["ttn"], stats["number"], stats["ambiguous"],
+            stats["addedByRegion"].get("UA32", 0), carrier.error_code)
+    elif carrier is not None:
+        logging.getLogger("gunicorn.error").info("Nova Poshta register (year=%d, status=%s, months=%d, providerCode=%s)",
+                                                year, carrier.status, carrier.months, carrier.error_code)
+    now_mono = monotonic()
+    ttl = 60 if carrier is not None and carrier.status != "complete" else 600
+    lock = _carrier_lock if include_carrier else _lock
+    with lock:
+        if year not in cache and len(cache) >= 8:
+            cache.pop(next(iter(cache)))
+        cache[year] = (now_mono + ttl, today, data, now_mono + _STALE_TTL)
+    return data
+
+
+def _refresh_markets_bg(year, today, include_carrier):
+    lock = _carrier_lock if include_carrier else _lock
+    year_locks = _carrier_year_locks if include_carrier else _year_locks
+    year_refreshing = _carrier_year_refreshing if include_carrier else _year_refreshing
+    with lock:
+        key_lock = year_locks.setdefault(year, Lock())
+    try:
+        with key_lock:
+            _compute_markets(year, today, include_carrier)
+    except Exception as exc:  # noqa: BLE001 -- preserve stale markets on background error
+        logging.getLogger(__name__).warning("Background markets refresh failed (%s)", type(exc).__name__)
+    finally:
+        with lock:
+            year_refreshing.discard(year)
+
+
 def markets(year, today, page=1, search="", include_carrier=False, sort=None, page_size=DEFAULT_PAGE_SIZE,
             region=None, refresh=False):
     cache = _carrier_cache if include_carrier else _cache
-    with (_carrier_lock if include_carrier else _lock):
+    lock = _carrier_lock if include_carrier else _lock
+    year_locks = _carrier_year_locks if include_carrier else _year_locks
+    year_refreshing = _carrier_year_refreshing if include_carrier else _year_refreshing
+    now_mono = monotonic()
+    data = None
+    with lock:
         item = None if refresh else cache.get(year)
-        if not item or item[0] <= monotonic() or item[1] != today:
-            bounds = date(year, 1, 1), min(date(year+1, 1, 1), today + timedelta(days=1))
-            with production() as conn:
-                headers = list(conn.execute(DOCUMENTS, bounds*3 + bounds[:1]))
-                shipments = ShipmentIndex.read(conn, headers)
-                web = list(conn.execute(WEB, bounds))
-            carrier = None
-            if include_carrier:
-                invoices = (r for r in headers if r["entity_type"] == "invoice" and kind_of(r) == "sale"
-                            and not r.get("earlier") and currency_valid(r) and r["count"] > r["invalid"])
-                carrier = read_history(year, today, invoices)
-            data = summarize(headers, web, shipments, carrier)
-            log_coverage(year, data)
-            if carrier is not None and carrier.status == "complete":
-                stats = data["shipmentLinks"]["novaPoshta"]
-                logging.getLogger("gunicorn.error").info(
-                    "Nova Poshta register (year=%d, status=%s, months=%d, documents=%d, ttn=%d, "
-                    "number=%d, ambiguous=%d, kyivAdded=%d, providerCode=%s)", year, carrier.status, carrier.months,
-                    carrier.documents, stats["ttn"], stats["number"], stats["ambiguous"],
-                    stats["addedByRegion"].get("UA32", 0), carrier.error_code)
-            elif carrier is not None:
-                logging.getLogger("gunicorn.error").info("Nova Poshta register (year=%d, status=%s, months=%d, providerCode=%s)",
-                                                        year, carrier.status, carrier.months, carrier.error_code)
-            if year not in cache and len(cache) >= 8:
-                cache.pop(next(iter(cache)))
-            ttl = 60 if carrier is not None and carrier.status != "complete" else 600
-            cache[year] = monotonic() + ttl, today, data
-        else:
-            data = item[2]
+        if item and item[1] == today:
+            if item[0] > now_mono:
+                data = item[2]
+            elif len(item) > 3 and item[3] > now_mono:
+                if year not in year_refreshing:
+                    year_refreshing.add(year)
+                    Thread(target=_refresh_markets_bg, args=(year, today, include_carrier), daemon=True, name="markets-swr").start()
+                data = item[2]
+        if data is None:
+            key_lock = year_locks.setdefault(year, Lock())
+    if data is None:
+        with key_lock:
+            if not refresh:
+                with lock:
+                    item = cache.get(year)
+                    if item and item[1] == today and item[0] > monotonic():
+                        data = item[2]
+            if data is None:
+                data = _compute_markets(year, today, include_carrier)
 
     partner_meta = data.get("_partnerMeta") or {}
     region_filter = region_code(region) if region and str(region).strip() else None

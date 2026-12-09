@@ -226,7 +226,21 @@ export function ReportFilters({ state, report, canAccounting, isFetching = false
                 }
                 const a = from || to
                 const b = to || from
-                const [nextFrom, nextTo] = a <= b ? [a, b] : [b, a]
+                let [nextFrom, nextTo] = a <= b ? [a, b] : [b, a]
+                if (nextTo > today) nextTo = today
+                if (nextFrom > nextTo) nextFrom = nextTo
+                const minFrom = shiftDay(nextTo, -365)
+                if (nextFrom < minFrom) {
+                  if (from !== (state.from ?? '') && to === (state.to ?? '')) {
+                    nextTo = shiftDay(nextFrom, 365)
+                    if (nextTo > today) {
+                      nextTo = today
+                      nextFrom = shiftDay(nextTo, -365)
+                    }
+                  } else {
+                    nextFrom = minFrom
+                  }
+                }
                 onChange({ ...state, preset: 'custom', date: undefined, from: nextFrom, to: nextTo })
               }}
             />

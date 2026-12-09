@@ -80,8 +80,36 @@ function todayKyiv() {
 }
 
 function sumMoney(values: string[]) {
-  const total = values.reduce((acc, v) => acc + (Number(v) || 0), 0)
-  return total.toFixed(2)
+  const cents = values.reduce((acc, v) => acc + Math.round((Number(v) || 0) * 100), 0)
+  return (cents / 100).toFixed(2)
+}
+
+export function computeMoneyAccountTotals(
+  accounts: Array<Pick<MoneyAccountRow, 'kind' | 'balance' | 'inTransit' | 'isArchived'>>,
+  showArchived: boolean,
+) {
+  const visible = showArchived ? accounts : accounts.filter((a) => !a.isArchived)
+  const hiddenArchivedWithBalance = showArchived
+    ? []
+    : accounts.filter((a) => a.isArchived && (Math.round((Number(a.balance) || 0) * 100) !== 0 || Math.round((Number(a.inTransit) || 0) * 100) !== 0))
+  const cashTotal = sumMoney(visible.filter((a) => a.kind === 'cash').map((a) => a.balance))
+  const bankTotal = sumMoney(visible.filter((a) => a.kind === 'bank').map((a) => a.balance))
+  const inTransit = sumMoney(visible.map((a) => a.inTransit))
+  const hasInTransit = Math.round((Number(inTransit) || 0) * 100) !== 0
+  const showInTransitCol = visible.some((a) => Math.round((Number(a.inTransit) || 0) * 100) !== 0)
+  const grandTotal = sumMoney(visible.flatMap((a) => (hasInTransit ? [a.balance, a.inTransit] : [a.balance])))
+  return {
+    cashTotal,
+    bankTotal,
+    inTransit,
+    hasInTransit,
+    showInTransitCol,
+    grandTotal,
+    hiddenArchivedCount: hiddenArchivedWithBalance.length,
+    hiddenArchivedBalance: sumMoney(
+      hiddenArchivedWithBalance.flatMap((a) => [a.balance, a.inTransit]),
+    ),
+  }
 }
 
 const moneyTxSortOptions = [
@@ -142,15 +170,16 @@ export function MoneyAccountsPage() {
   txFilter.set('page', String(page))
   const txQuery = useRegister<Page<MoneyTransactionRow>>('money-transactions?' + txFilter)
 
-  const cashTotal = useMemo(() => sumMoney(balanceAccounts.filter((a) => a.kind === 'cash').map((a) => a.balance)), [balanceAccounts])
-  const bankTotal = useMemo(() => sumMoney(balanceAccounts.filter((a) => a.kind === 'bank').map((a) => a.balance)), [balanceAccounts])
-  const inTransit = useMemo(() => sumMoney(balanceAccounts.map(a => a.inTransit)), [balanceAccounts])
-  const hasInTransit = Number(inTransit) !== 0
-  const grandTotal = useMemo(
-    () => sumMoney(balanceAccounts.flatMap((a) => (hasInTransit ? [a.balance, a.inTransit] : [a.balance]))),
-    [balanceAccounts, hasInTransit],
-  )
-  const showInTransitCol = useMemo(() => displayedAccounts.some((a) => Number(a.inTransit) !== 0), [displayedAccounts])
+  const {
+    cashTotal,
+    bankTotal,
+    inTransit,
+    hasInTransit,
+    showInTransitCol,
+    grandTotal,
+    hiddenArchivedCount,
+    hiddenArchivedBalance,
+  } = useMemo(() => computeMoneyAccountTotals(balanceAccounts, showArchived), [balanceAccounts, showArchived])
   const balanceText = (amount: string) => balances.status === 'ready' ? money(amount, 'UAH') : balances.status === 'loading' ? 'Завантаження…' : 'Недоступно'
 
   function reloadAll() {
@@ -375,6 +404,19 @@ export function MoneyAccountsPage() {
               checked={showArchived}
               onChange={(e) => setShowArchived(e.currentTarget.checked)}
             />
+            {hiddenArchivedCount > 0 && balances.status === 'ready' && (
+              <Tooltip label="Натисніть, щоб показати архівні рахунки та врахувати їх у підсумках">
+                <Button
+                  size="compact-xs"
+                  variant="light"
+                  color="gray"
+                  radius="xl"
+                  onClick={() => setShowArchived(true)}
+                >
+                  Архівні із залишком ({hiddenArchivedCount}): {money(hiddenArchivedBalance, 'UAH')}
+                </Button>
+              </Tooltip>
+            )}
           </Group>
         </header>
         {balances.status !== 'ready' ? (

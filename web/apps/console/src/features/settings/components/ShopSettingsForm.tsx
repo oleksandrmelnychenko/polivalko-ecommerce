@@ -21,8 +21,8 @@ import {
   type SellerValues,
   type ShopForm,
 } from '../lib/shopForm'
-import { fieldError, useSaveForm, type SaveStep } from '../lib/useSaveForm'
-import { FormAlert } from './FormAlert'
+import { fieldError, useSaveForm, type SaveStep } from '@/shared/lib/useSaveForm'
+import { FormAlert } from '@/shared/ui/FormAlert'
 import { FillState, SettingsDirty, SettingsSectionList, useErrorSections, useJumpToErrors, useSettingsSection, type SettingsSection } from './SettingsSplit'
 import { SpecialDaysEditor } from './SpecialDaysEditor'
 

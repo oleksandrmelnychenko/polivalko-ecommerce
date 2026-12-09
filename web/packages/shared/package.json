@@ -2,6 +2,7 @@
   "name": "@polivalko/shared",
   "version": "0.1.0",
   "private": true,
+  "sideEffects": ["**/*.css"],
   "scripts": {
     "lint": "eslint",
     "typecheck": "tsc --noEmit",

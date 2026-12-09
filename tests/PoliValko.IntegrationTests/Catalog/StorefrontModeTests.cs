@@ -321,7 +321,7 @@ public sealed class StorefrontModeTests(ApiFactory api)
     public async Task Preview_tells_each_products_season_and_reason_counts_the_catalog_and_finds_a_product_by_name()
     {
         using var manager = await Staff.ManagerAsync(api);
-        var token = Guid.NewGuid().ToString("N")[..10];
+        var token = "tok" + Guid.NewGuid().ToString("N")[..7] + "x";
         // A department of its own: receipts that other tests leave in the shared ones cannot speak for its products.
         var pool = new Category { Id = Guid.NewGuid(), Slug = "preview-" + Guid.NewGuid(), Name = "Хімія для басейнів" };
         await api.WithDbAsync(db => { db.Add(pool); return db.SaveChangesAsync(Ct); });

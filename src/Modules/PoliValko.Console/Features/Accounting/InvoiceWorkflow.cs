@@ -58,10 +58,12 @@ internal sealed record OpeningLockInfo(DateOnly Day, Guid OrgId, string Directio
 internal sealed record PaymentTarget(Guid Id, Guid? DocumentId, Guid? OpeningId, DateOnly Day, decimal Amount,
     string Method, string AccountTitle, string Reference, Guid? AccountId);
 internal sealed record InvoiceSafetyMeta(bool HasFiscalReceipt, string? LinkedOrderNumber);
-internal sealed record PairedDropshipReceipt(Guid Id, string Number, Guid PartnerId, Guid OrgId, Guid StoreId, decimal Total);
+internal sealed record PairedDropshipReceipt(Guid Id, string Number, Guid PartnerId, Guid OrgId, Guid StoreId, decimal Total, string? DropshipJson);
 
 internal static class InvoiceWorkflow
 {
+    private const string UuidPattern = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
+
     internal static void Map(RouteGroupBuilder group)
     {
         group.MapGet("/work", Counts).WithName("ConsoleAccountingWork");
@@ -148,23 +150,44 @@ internal static class InvoiceWorkflow
                     WHERE d.depth < 16
                 ),
                 latest_in AS (
-                    SELECT DISTINCT ON (dl.catalog_id)
-                        dl.catalog_id AS product_id,
-                        coalesce(pt_main.id, pt.id) AS supplier_id,
-                        coalesce(pt_main.title, pt.title) AS supplier
-                    FROM accounting.documents d
-                    JOIN accounting.document_lines dl ON dl.document_id = d.id
-                    LEFT JOIN accounting.partners pt ON pt.id = d.native_partner_id
-                        OR (d.native_partner_id IS NULL AND pt.source_account = d.source_account AND lower(pt.source_id) = lower(d.partner_ref))
-                    LEFT JOIN accounting.partner_merges pm ON pm.duplicate_id = pt.id
+                    SELECT DISTINCT ON (src.product_id)
+                        src.product_id,
+                        coalesce(pt_main.id, pt_native.id, pt_ext.id) AS supplier_id,
+                        coalesce(pt_main.title, pt_native.title, pt_ext.title) AS supplier
+                    FROM (
+                        SELECT
+                            CASE
+                                WHEN pl.source_account = 'polivalko-native'
+                                 AND pl.product_ref ~ {UuidPattern}
+                                    THEN pl.product_ref::uuid
+                                WHEN pl.source_account = 'valko-dntrade'
+                                    THEN ip.id
+                            END AS product_id,
+                            pl.source_account,
+                            pl.native_partner_id,
+                            pl.partner_ref,
+                            pl.day,
+                            pl.document_id
+                        FROM accounting.purchase_lines pl
+                        LEFT JOIN catalog.products ip
+                            ON pl.source_account = 'valko-dntrade'
+                           AND nullif(pl.external_code, '') IS NOT NULL
+                           AND lower(ip.navkolo_id) = 'dntrade-code:' || pl.external_code
+                        WHERE pl.entity_type = 'invoice'
+                          AND pl.kind = 'in'
+                    ) src
+                    LEFT JOIN accounting.partners pt_native ON pt_native.id = src.native_partner_id
+                    LEFT JOIN accounting.partners pt_ext
+                        ON src.native_partner_id IS NULL
+                       AND src.partner_ref IS NOT NULL
+                       AND pt_ext.source_account = src.source_account
+                       AND lower(pt_ext.source_id) = lower(src.partner_ref)
+                    LEFT JOIN accounting.partner_merges pm ON pm.duplicate_id = coalesce(pt_native.id, pt_ext.id)
                     LEFT JOIN accounting.partners pt_main ON pt_main.id = pm.main_id
-                    WHERE d.entity_type = 'invoice'
-                      AND d.kind = 'in'
-                      AND coalesce(d.status, '') NOT IN ('cancelled', 'deleted')
-                      AND dl.catalog_id IS NOT NULL
-                      AND coalesce(pt_main.id, pt.id) IS NOT NULL
-                      AND coalesce(pt_main.title, pt.title) IS NOT NULL
-                    ORDER BY dl.catalog_id, d.day DESC NULLS LAST, d.id DESC
+                    WHERE src.product_id IS NOT NULL
+                      AND coalesce(pt_main.id, pt_native.id, pt_ext.id) IS NOT NULL
+                      AND coalesce(pt_main.title, pt_native.title, pt_ext.title) IS NOT NULL
+                    ORDER BY src.product_id, src.day DESC NULLS LAST, src.document_id DESC
                 ),
                 offer_sup AS (
                     SELECT DISTINCT ON (o.product_id)
@@ -262,23 +285,44 @@ internal static class InvoiceWorkflow
                 WHERE cp.depth < 16
             ),
             latest_in AS (
-                SELECT DISTINCT ON (dl.catalog_id)
-                    dl.catalog_id AS product_id,
-                    coalesce(pt_main.id, pt.id) AS supplier_id,
-                    coalesce(pt_main.title, pt.title) AS supplier
-                FROM accounting.documents d
-                JOIN accounting.document_lines dl ON dl.document_id = d.id
-                LEFT JOIN accounting.partners pt ON pt.id = d.native_partner_id
-                    OR (d.native_partner_id IS NULL AND pt.source_account = d.source_account AND lower(pt.source_id) = lower(d.partner_ref))
-                LEFT JOIN accounting.partner_merges pm ON pm.duplicate_id = pt.id
+                SELECT DISTINCT ON (src.product_id)
+                    src.product_id,
+                    coalesce(pt_main.id, pt_native.id, pt_ext.id) AS supplier_id,
+                    coalesce(pt_main.title, pt_native.title, pt_ext.title) AS supplier
+                FROM (
+                    SELECT
+                        CASE
+                            WHEN pl.source_account = 'polivalko-native'
+                             AND pl.product_ref ~ {UuidPattern}
+                                THEN pl.product_ref::uuid
+                            WHEN pl.source_account = 'valko-dntrade'
+                                THEN ip.id
+                        END AS product_id,
+                        pl.source_account,
+                        pl.native_partner_id,
+                        pl.partner_ref,
+                        pl.day,
+                        pl.document_id
+                    FROM accounting.purchase_lines pl
+                    LEFT JOIN catalog.products ip
+                        ON pl.source_account = 'valko-dntrade'
+                       AND nullif(pl.external_code, '') IS NOT NULL
+                       AND lower(ip.navkolo_id) = 'dntrade-code:' || pl.external_code
+                    WHERE pl.entity_type = 'invoice'
+                      AND pl.kind = 'in'
+                ) src
+                LEFT JOIN accounting.partners pt_native ON pt_native.id = src.native_partner_id
+                LEFT JOIN accounting.partners pt_ext
+                    ON src.native_partner_id IS NULL
+                   AND src.partner_ref IS NOT NULL
+                   AND pt_ext.source_account = src.source_account
+                   AND lower(pt_ext.source_id) = lower(src.partner_ref)
+                LEFT JOIN accounting.partner_merges pm ON pm.duplicate_id = coalesce(pt_native.id, pt_ext.id)
                 LEFT JOIN accounting.partners pt_main ON pt_main.id = pm.main_id
-                WHERE d.entity_type = 'invoice'
-                  AND d.kind = 'in'
-                  AND coalesce(d.status, '') NOT IN ('cancelled', 'deleted')
-                  AND dl.catalog_id IS NOT NULL
-                  AND coalesce(pt_main.id, pt.id) IS NOT NULL
-                  AND coalesce(pt_main.title, pt.title) IS NOT NULL
-                ORDER BY dl.catalog_id, d.day DESC NULLS LAST, d.id DESC
+                WHERE src.product_id IS NOT NULL
+                  AND coalesce(pt_main.id, pt_native.id, pt_ext.id) IS NOT NULL
+                  AND coalesce(pt_main.title, pt_native.title, pt_ext.title) IS NOT NULL
+                ORDER BY src.product_id, src.day DESC NULLS LAST, src.document_id DESC
             ),
             offer_sup AS (
                 SELECT DISTINCT ON (o.product_id)
@@ -962,7 +1006,8 @@ internal static class InvoiceWorkflow
         var pairedDropshipReceipts = invoice.Kind == "out"
             ? await db.Database.SqlQuery<PairedDropshipReceipt>($"""
                 SELECT id, coalesce(nullif(number,''), source_id) AS number,
-                       native_partner_id AS partner_id, native_org_id AS org_id, native_store_id AS store_id, total
+                       native_partner_id AS partner_id, native_org_id AS org_id, native_store_id AS store_id, total,
+                       (details->'dropship')::text AS dropship_json
                 FROM accounting.documents
                 WHERE source_account='polivalko-native' AND entity_type='invoice' AND kind='in' AND status='posted'
                   AND lower(parent_ref)=lower({id.ToString()}) AND parent_kind='out'
@@ -1043,13 +1088,28 @@ internal static class InvoiceWorkflow
                 var (conflict, reversedSynced) = await StockPosting.ReverseAsync(db, receipt.Id, receipt.OrgId, receiptMovements, ct);
                 if (conflict != null) return Conflict(conflict);
                 synced += reversedSynced;
-                foreach (var m in receiptMovements.Where(x => x.Delta > 0))
+                if (TryParseDropshipSupplierDecrements(receipt.DropshipJson, out var recordedDecrements))
                 {
-                    await db.Database.ExecuteSqlAsync($"""
-                        UPDATE accounting.supplier_offers
-                        SET stock_quantity = stock_quantity + {m.Delta}, updated_at = now()
-                        WHERE partner_id = {receipt.PartnerId} AND product_id = {m.ProductId}
-                        """, ct);
+                    foreach (var (productId, decrementedQty) in recordedDecrements.OrderBy(kv => kv.Key))
+                    {
+                        if (decrementedQty <= 0m) continue;
+                        await db.Database.ExecuteSqlAsync($"""
+                            UPDATE accounting.supplier_offers
+                            SET stock_quantity = stock_quantity + {decrementedQty}, updated_at = now()
+                            WHERE partner_id = {receipt.PartnerId} AND product_id = {productId}
+                            """, ct);
+                    }
+                }
+                else
+                {
+                    foreach (var m in receiptMovements.Where(x => x.Delta > 0))
+                    {
+                        await db.Database.ExecuteSqlAsync($"""
+                            UPDATE accounting.supplier_offers
+                            SET stock_quantity = stock_quantity + {m.Delta}, updated_at = now()
+                            WHERE partner_id = {receipt.PartnerId} AND product_id = {m.ProductId}
+                            """, ct);
+                    }
                 }
             }
             await db.Database.ExecuteSqlAsync($"""
@@ -1247,6 +1307,29 @@ internal static class InvoiceWorkflow
             }
         }
         return (stockOrgs, unlinked);
+    }
+
+    internal static bool TryParseDropshipSupplierDecrements(string? dropshipJson, out Dictionary<Guid, decimal> decrements)
+    {
+        decrements = new Dictionary<Guid, decimal>();
+        if (string.IsNullOrWhiteSpace(dropshipJson)) return false;
+        using var doc = JsonDocument.Parse(dropshipJson);
+        var root = doc.RootElement;
+        if (root.ValueKind != JsonValueKind.Object ||
+            !root.TryGetProperty("supplierStockDecrements", out var mapEl) ||
+            mapEl.ValueKind != JsonValueKind.Object)
+        {
+            return false;
+        }
+
+        foreach (var prop in mapEl.EnumerateObject())
+        {
+            if (Guid.TryParse(prop.Name, out var pid) && prop.Value.TryGetDecimal(out var qty) && qty > 0m)
+            {
+                decrements[pid] = qty;
+            }
+        }
+        return true;
     }
 
     private static IResult Conflict(string detail) => Results.Problem(detail: detail, statusCode: StatusCodes.Status409Conflict);

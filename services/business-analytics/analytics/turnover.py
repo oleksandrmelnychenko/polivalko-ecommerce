@@ -67,12 +67,15 @@ def clear_cache():
         _cached = None
 
 
-def history_for(today):
+def history_for(today, refresh=False):
     global _cached
     with _history_lock:
-        if _cached is None or _cached[0] != today or monotonic() >= _cached[1]:
-            _cached = today, monotonic() + 900, read_history(today)
-        return _cached[2]
+        if not refresh and _cached is not None and _cached[0] == today and monotonic() < _cached[1]:
+            return _cached[2]
+    fresh = read_history(today)
+    with _history_lock:
+        _cached = today, monotonic() + 900, fresh
+        return fresh
 
 
 METHODS = {"recent": 3, "season": 12, "scaledSeason": 18, "ridge": 24}

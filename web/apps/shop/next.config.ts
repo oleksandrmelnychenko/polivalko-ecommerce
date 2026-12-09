@@ -17,6 +17,9 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: workspaceRoot,
   turbopack: { root: workspaceRoot },
   transpilePackages: ["@polivalko/shared"],
+  experimental: {
+    optimizePackageImports: ["@tabler/icons-react"],
+  },
   poweredByHeader: false,
   // Metadata goes into <head> before the page starts for every reader, except people on pages whose metadata
   // is in the prerendered shell anyway: they get the shell at once (src/shared/lib/streaming-metadata.ts).

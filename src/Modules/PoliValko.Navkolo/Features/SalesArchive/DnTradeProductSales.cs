@@ -64,7 +64,8 @@ internal sealed class DnTradeProductSales(PoliValkoDbContext db, ICatalogReporti
             AddLines(receipt, daily, accounts);
         }
 
-        var (rows, unmatchedLines) = await MatchProductsAsync(daily.Values, accounts.Count == 1, ct);
+        var externalAccounts = accounts.Count(a => !IsNativeAccount(a));
+        var (rows, unmatchedLines) = await MatchProductsAsync(daily.Values, externalAccounts == 1, ct);
         return new ProductSalesData(rows, firstDay, lastDay, ignored, unmatchedLines, returnsAvailable);
     }
 
@@ -110,7 +111,7 @@ internal sealed class DnTradeProductSales(PoliValkoDbContext db, ICatalogReporti
             var key = (document.Day, document.Account, ProductKey(document.Account, line));
             if (!daily.TryGetValue(key, out var aggregate))
             {
-                aggregate = new ArchivedProductDay(document.Day, key.Item3, line);
+                aggregate = new ArchivedProductDay(document.Day, document.Account, key.Item3, line);
                 daily.Add(key, aggregate);
             }
 
@@ -128,19 +129,38 @@ internal sealed class DnTradeProductSales(PoliValkoDbContext db, ICatalogReporti
         }
     }
 
-    private async Task<(ProductSalesDay[] Rows, int UnmatchedLines)> MatchProductsAsync(IEnumerable<ArchivedProductDay> daily,
-        bool singleAccount, CancellationToken ct)
+    internal async Task<(ProductSalesDay[] Rows, int UnmatchedLines)> MatchProductsAsync(IEnumerable<ArchivedProductDay> daily,
+        bool singleExternalAccount, CancellationToken ct)
     {
+        var nativeCatalogIds = new HashSet<Guid>();
         var externalIds = new HashSet<string>(StringComparer.Ordinal);
         var skus = new HashSet<string>(StringComparer.Ordinal);
         foreach (var item in daily)
         {
+            if (IsNativeAccount(item.Account))
+            {
+                if (Guid.TryParse(item.Product.ProviderId, out var nativeId) && nativeId != Guid.Empty)
+                {
+                    nativeCatalogIds.Add(nativeId);
+                }
+                else if (item.Product.Sku is { } nativeSku)
+                {
+                    skus.Add(nativeSku);
+                }
+                continue;
+            }
+
             if (item.Product.ProviderId is { } providerId) externalIds.Add(providerId);
-            if (singleAccount && item.Product.Code is { } code) externalIds.Add(ImportedCode(code));
-            if (singleAccount && item.Product.ProviderId is null && item.Product.Code is null && item.Product.Sku is { } sku) skus.Add(sku);
+            if (singleExternalAccount && item.Product.Code is { } code) externalIds.Add(ImportedCode(code));
+            if (singleExternalAccount && item.Product.ProviderId is null && item.Product.Code is null && item.Product.Sku is { } sku) skus.Add(sku);
         }
 
-        var products = await catalog.FindAnalyticsProductsAsync(externalIds, skus, ct);
+        var nativeById = nativeCatalogIds.Count > 0
+            ? (await catalog.GetAnalyticsProductsAsync(nativeCatalogIds, ct)).ToDictionary(p => p.Id)
+            : new Dictionary<Guid, AnalyticsCatalogProduct>();
+        IReadOnlyList<AnalyticsCatalogMatch> products = externalIds.Count > 0 || skus.Count > 0
+            ? await catalog.FindAnalyticsProductsAsync(externalIds, skus, ct)
+            : [];
         var byExternalId = products.ToDictionary(p => p.ExternalId, StringComparer.Ordinal);
         var bySku = products.ToLookup(p => p.Sku, StringComparer.Ordinal);
         var rows = new Dictionary<(DateOnly, string), ProductSalesDay>();
@@ -148,17 +168,48 @@ internal sealed class DnTradeProductSales(PoliValkoDbContext db, ICatalogReporti
         foreach (var item in daily)
         {
             var line = item.Product;
-            var match = line.ProviderId is { } id ? byExternalId.GetValueOrDefault(id) : null;
-            if (match is null && singleAccount)
+            Guid? matchedId = null;
+            string? matchedName = null;
+            string? matchedSku = null;
+
+            if (IsNativeAccount(item.Account))
             {
-                if (line.Code is { } code) match = byExternalId.GetValueOrDefault(ImportedCode(code));
-                else if (line.ProviderId is null && line.Sku is { } sku && bySku[sku].Count() == 1) match = bySku[sku].Single();
+                if (Guid.TryParse(line.ProviderId, out var nativeId)
+                    && nativeById.TryGetValue(nativeId, out var nativeMatch))
+                {
+                    matchedId = nativeMatch.Id;
+                    matchedName = nativeMatch.Name;
+                    matchedSku = nativeMatch.Sku;
+                }
+                else if (line.ProviderId is null && line.Sku is { } nativeSku && bySku[nativeSku].Count() == 1)
+                {
+                    var skuMatch = bySku[nativeSku].Single();
+                    matchedId = skuMatch.Id;
+                    matchedName = skuMatch.Name;
+                    matchedSku = skuMatch.Sku;
+                }
+            }
+            else
+            {
+                var match = line.ProviderId is { } id ? byExternalId.GetValueOrDefault(id) : null;
+                if (match is null && singleExternalAccount)
+                {
+                    if (line.Code is { } code) match = byExternalId.GetValueOrDefault(ImportedCode(code));
+                    else if (line.ProviderId is null && line.Sku is { } sku && bySku[sku].Count() == 1) match = bySku[sku].Single();
+                }
+
+                if (match is not null)
+                {
+                    matchedId = match.Id;
+                    matchedName = match.Name;
+                    matchedSku = match.Sku;
+                }
             }
 
-            if (match is null) unmatched += item.Lines;
-            var key = (item.Day, match?.Id.ToString() ?? item.ProductKey);
-            var row = rows.GetValueOrDefault(key) ?? new ProductSalesDay(item.Day, key.Item2, match?.Id, match?.Name ?? line.Name,
-                match?.Sku ?? line.Sku ?? line.Code ?? string.Empty, 0, 0, 0, 0);
+            if (matchedId is null) unmatched += item.Lines;
+            var key = (item.Day, matchedId?.ToString() ?? item.ProductKey);
+            var row = rows.GetValueOrDefault(key) ?? new ProductSalesDay(item.Day, key.Item2, matchedId, matchedName ?? line.Name,
+                matchedSku ?? line.Sku ?? line.Code ?? string.Empty, 0, 0, 0, 0);
             rows[key] = row with
             {
                 SoldUnits = row.SoldUnits + item.SoldUnits,
@@ -171,17 +222,22 @@ internal sealed class DnTradeProductSales(PoliValkoDbContext db, ICatalogReporti
         return (rows.Values.ToArray(), unmatched);
     }
 
+    private static bool IsNativeAccount(string account) =>
+        string.Equals(account, "polivalko-native", StringComparison.OrdinalIgnoreCase);
+
     private static string DocumentKey(string account, string id) => Guid.TryParse(id, out var guid)
         ? guid.ToString() : $"{account}:{id}";
 
     private static string ProductKey(string account, DnTradeSalesLine line) => line.ProviderId is { } id
-        ? $"dntrade:{id}" : line.Code is { } code ? $"dntrade:{account}:code:{code}" : $"dntrade:{account}:sku:{line.Sku}";
+        ? (IsNativeAccount(account) ? $"native:{id}" : $"dntrade:{id}")
+        : line.Code is { } code ? $"dntrade:{account}:code:{code}" : $"dntrade:{account}:sku:{line.Sku}";
 
     private static string ImportedCode(string code) => "dntrade-code:" + code;
 
-    private sealed class ArchivedProductDay(DateOnly day, string productKey, DnTradeSalesLine product)
+    internal sealed class ArchivedProductDay(DateOnly day, string account, string productKey, DnTradeSalesLine product)
     {
         public DateOnly Day { get; } = day;
+        public string Account { get; } = account;
         public string ProductKey { get; } = productKey;
         public DnTradeSalesLine Product { get; } = product;
         public int Lines { get; set; }

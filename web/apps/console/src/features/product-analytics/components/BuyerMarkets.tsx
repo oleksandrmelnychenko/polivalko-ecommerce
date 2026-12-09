@@ -227,7 +227,11 @@ function MarketReport({ year, years }: { year: number; years: number[] }) {
   const withCarrier = params.get('carrier') === 'nova-poshta'
   if (withCarrier) args.set('carrier', 'nova-poshta')
   if (partnerSort) args.set('sort', `${partnerSort.key}_${partnerSort.dir}`)
-  const query = useApiQuery('markets-' + args, (signal) => readBusiness<Markets>('documents', args.toString(), signal), { keepPrevious: true })
+  const query = useApiQuery(
+    'markets-' + args,
+    (signal) => readBusiness<Markets>('documents', args.toString(), signal),
+    { keepPrevious: true, staleTime: 180_000 },
+  )
   const failed = query.status === 'error' || query.status === 'forbidden'
   const data = !failed && query.data?.year === year && Boolean(query.data.shipmentLinks?.novaPoshta) === withCarrier ? query.data : undefined
   const carrier = data?.shipmentLinks?.novaPoshta

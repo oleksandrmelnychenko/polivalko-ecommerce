@@ -141,15 +141,16 @@ def incoming_by_product(documents, entries, catalog_ids):
     return result, dict(documents=len(orders), latest=max((str(d["day"]) for d in orders), default=None))
 
 
-def schedule(deliveries, product, today, cover_days):
+def schedule(deliveries, product, today, cover_days, unit=None):
     batches, dates = [], defaultdict(Decimal)
     confirmed = shipped = Decimal(0)
     possible = {}
+    expected_unit = unit_label(unit if unit is not None else product.get("unit"))
     for batch in deliveries:
         state, eta = batch["state"], delivery_day(batch["eta"])
         scoped = (not product.get("bound") or
                   (product.get("org") == batch["org"] and product.get("store") == batch["store"]))
-        unit_matches = batch["unit"] == unit_label(product.get("unit"))
+        unit_matches = bool(expected_unit) and batch["unit"] == expected_unit
         pending = batch["remaining"]
         if not scoped:
             timing = "other-store"

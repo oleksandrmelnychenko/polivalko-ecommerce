@@ -1,6 +1,5 @@
-import { api, apiFetch } from '@/shared/api/client'
+import { api, requestJson, type JsonApiResult } from '@/shared/api/client'
 import { withCsrf } from '@/shared/api/csrf'
-import type { ApiResult } from '@/shared/api/useApiQuery'
 import type {
   AdjustUpstreamPriceChange,
   BulkLinkItemRequest,
@@ -23,20 +22,13 @@ import type {
 
 const BASE_PATH = '/api/v1/console/price-benchmarks'
 
-async function requestJson<T>(path: string, init?: RequestInit): Promise<ApiResult<T>> {
-  const response = await apiFetch(`${BASE_PATH}${path}`, init)
-  if (response.status === 204) {
-    return { response, data: undefined as T }
-  }
-  const body = await response.json().catch(() => undefined)
-  return response.ok
-    ? { response, data: body as T }
-    : { response, error: body }
+function getJson<T>(path: string, init?: RequestInit): Promise<JsonApiResult<T>> {
+  return requestJson<T>(`${BASE_PATH}${path}`, init)
 }
 
-function mutateJson<T>(path: string, method: 'POST' | 'PUT' | 'DELETE', body?: unknown): Promise<ApiResult<T>> {
+function mutateJson<T>(path: string, method: 'POST' | 'PUT' | 'DELETE', body?: unknown): Promise<JsonApiResult<T>> {
   return withCsrf((headers) =>
-    requestJson<T>(path, {
+    getJson<T>(path, {
       method,
       headers: body !== undefined ? { ...headers, 'Content-Type': 'application/json' } : headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -45,7 +37,7 @@ function mutateJson<T>(path: string, method: 'POST' | 'PUT' | 'DELETE', body?: u
 }
 
 export function getBenchmarkSites() {
-  return requestJson<{ items: PriceBenchmarkSiteDto[] }>('/sites', { cache: 'no-store' })
+  return getJson<{ items: PriceBenchmarkSiteDto[] }>('/sites', { cache: 'no-store' })
 }
 
 export function saveBenchmarkSite(siteId: string | null, body: UpsertPriceBenchmarkSiteRequest) {
@@ -63,11 +55,11 @@ export function previewOfferParse(body: ParsePreviewRequest) {
 }
 
 export function getBenchmarkWorkspaces() {
-  return requestJson<{ items: PriceBenchmarkWorkspaceSummaryDto[] }>('/workspaces', { cache: 'no-store' })
+  return getJson<{ items: PriceBenchmarkWorkspaceSummaryDto[] }>('/workspaces', { cache: 'no-store' })
 }
 
 export function getBenchmarkWorkspace(workspaceId: string) {
-  return requestJson<PriceBenchmarkWorkspaceDetailDto>(`/workspaces/${encodeURIComponent(workspaceId)}`, {
+  return getJson<PriceBenchmarkWorkspaceDetailDto>(`/workspaces/${encodeURIComponent(workspaceId)}`, {
     cache: 'no-store',
   })
 }
@@ -87,7 +79,7 @@ export function getBenchmarkMatrix(workspaceId: string, params?: { search?: stri
   if (params?.search?.trim()) qs.set('search', params.search.trim())
   if (params?.onlyLinked) qs.set('onlyLinked', 'true')
   const suffix = qs.toString() ? `?${qs.toString()}` : ''
-  return requestJson<PriceBenchmarkMatrixDto>(`/workspaces/${encodeURIComponent(workspaceId)}/matrix${suffix}`, {
+  return getJson<PriceBenchmarkMatrixDto>(`/workspaces/${encodeURIComponent(workspaceId)}/matrix${suffix}`, {
     cache: 'no-store',
   })
 }

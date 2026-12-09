@@ -1,7 +1,7 @@
 import { DocumentLink } from '@/shared/ui/DocumentLink'
 import { Button, CloseButton, Group, Loader, SegmentedControl, TextInput } from '@mantine/core'
 import { IconArrowUpRight, IconCalendarStats, IconChartBar, IconChartLine, IconCheckbox, IconCoins, IconFileInvoice, IconListCheck, IconRefresh, IconSearch, IconTable } from '@tabler/icons-react'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { searchRecords } from '@polivalko/shared/lib/searchEngine'
 import { useApiQuery } from '@/shared/api/useApiQuery'
@@ -66,7 +66,16 @@ function InvoiceReport({ year, years }: { year: number; years: number[] }) {
   const [series, setSeries] = useState<(typeof chartSeries)[number]['value']>('documentNet')
   const [issueSearch, setIssueSearch] = useState('')
   const [issueKind, setIssueKind] = useState<'all' | 'invoices' | 'receipts'>('all')
-  const result = useApiQuery('invoices-' + year, () => readBusiness<Annual>('documents', 'year=' + year))
+  const forceRefresh = useRef(false)
+  const result = useApiQuery(
+    'invoices-' + year,
+    (signal) => {
+      const refreshFlag = forceRefresh.current ? '&refresh=1' : ''
+      forceRefresh.current = false
+      return readBusiness<Annual>('documents', 'year=' + year + refreshFlag, signal)
+    },
+    { staleTime: 180_000 },
+  )
   const failed = result.status === 'error' || result.status === 'forbidden'
   const report = failed ? undefined : result.data
   const total = report?.total
@@ -105,7 +114,7 @@ function InvoiceReport({ year, years }: { year: number; years: number[] }) {
           <label>Рік <select value={year} onChange={(event) => setParams({ tab: 'invoices', year: event.currentTarget.value }, { replace: true })}>
             {years.map(value => <option key={value}>{value}</option>)}
           </select></label>
-          <Button variant="default" leftSection={<IconRefresh size={15} />} disabled={result.isFetching} onClick={result.reload}>Звірити ще раз</Button>
+          <Button variant="default" leftSection={<IconRefresh size={15} />} disabled={result.isFetching} onClick={() => { forceRefresh.current = true; result.reload() }}>Звірити ще раз</Button>
           {report && partial && <span>{dateRange(`${year}-01-01`, end)} · рік триває</span>}
         </div>
         <p className="annual-status" role={failed ? 'alert' : 'status'}>

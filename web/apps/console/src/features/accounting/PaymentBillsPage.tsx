@@ -779,6 +779,40 @@ function ConvertToWaybillModal({
   )
 }
 
+export function resolveBuyerPhoneOnPartnerChange(params: {
+  currentPhone: string
+  autoFilledPhone: string | null
+  previousPartnerId: string | null
+  nextPartnerId: string | null
+  nextPartnerPhone: string | null | undefined
+}): { buyerPhone: string; autoFilledPhone: string | null } {
+  const { currentPhone, autoFilledPhone, previousPartnerId, nextPartnerId, nextPartnerPhone } = params
+  const trimmedCurrent = currentPhone.trim()
+  const nextPhone = nextPartnerPhone?.trim() ?? ''
+  const wasAutoFilled = autoFilledPhone !== null && trimmedCurrent === autoFilledPhone.trim()
+
+  if (!nextPartnerId) {
+    return wasAutoFilled
+      ? { buyerPhone: '', autoFilledPhone: null }
+      : { buyerPhone: currentPhone, autoFilledPhone: null }
+  }
+
+  if (previousPartnerId && previousPartnerId !== nextPartnerId) {
+    if (wasAutoFilled || !trimmedCurrent) {
+      return { buyerPhone: nextPhone, autoFilledPhone: nextPhone || null }
+    }
+    return nextPhone
+      ? { buyerPhone: nextPhone, autoFilledPhone: nextPhone }
+      : { buyerPhone: currentPhone, autoFilledPhone: null }
+  }
+
+  if (!trimmedCurrent || wasAutoFilled) {
+    return { buyerPhone: nextPhone, autoFilledPhone: nextPhone || null }
+  }
+
+  return { buyerPhone: currentPhone, autoFilledPhone: null }
+}
+
 function PaymentBillEditorModal({
   initial,
   onClose,
@@ -794,10 +828,14 @@ function PaymentBillEditorModal({
   const [validUntil, setValidUntil] = useState(bill?.validUntil ?? addDays(bill?.day ?? todayKyiv(), 3))
   const [orgId, setOrgId] = useState<string | null>(bill?.organizationId ?? null)
   const [storeId, setStoreId] = useState<string | null>(bill?.storeId ?? null)
+  const [storeTouched, setStoreTouched] = useState(Boolean(bill))
   const [partner, setPartner] = useState<Ref | null>(bill?.partnerId ? { id: bill.partnerId, title: bill.buyerName } : null)
   const [buyerName, setBuyerName] = useState(bill?.buyerName ?? '')
   const [buyerTaxId, setBuyerTaxId] = useState(bill?.buyerTaxId ?? '')
   const [buyerPhone, setBuyerPhone] = useState(bill?.buyerPhone ?? '')
+  const [autoFilledPhone, setAutoFilledPhone] = useState<string | null>(
+    bill?.partnerId && bill.buyerPhone ? bill.buyerPhone : null,
+  )
   const [note, setNote] = useState(bill?.note ?? '')
   const [lines, setLines] = useState<BillLineDraft[]>(
     initial?.lines.map((l) => ({
@@ -816,7 +854,7 @@ function PaymentBillEditorModal({
   const organizations = refs.data?.organizations ?? []
   const stores = refs.data?.stores ?? []
   const effectiveOrgId = orgId ?? (organizations.length === 1 ? organizations[0].id : null)
-  const effectiveStoreId = storeId ?? (stores.length === 1 ? stores[0].id : null)
+  const effectiveStoreId = storeTouched ? storeId : (storeId ?? (stores.length === 1 ? stores[0].id : null))
 
   const searchPartners = useCallback(async (q: string, signal: AbortSignal) => {
     const res = await read<Page<Partner>>('partners?q=' + encodeURIComponent(q), { signal })
@@ -1000,7 +1038,10 @@ function PaymentBillEditorModal({
               placeholder="Оберіть склад"
               data={stores.map((s) => ({ value: s.id, label: s.title }))}
               value={effectiveStoreId}
-              onChange={setStoreId}
+              onChange={(val) => {
+                setStoreTouched(true)
+                setStoreId(val)
+              }}
             />
             <Select
               searchable
@@ -1015,10 +1056,19 @@ function PaymentBillEditorModal({
               value={partner?.id ?? null}
               onChange={(value, item) => {
                 const found = partnerSearch.items.find((p) => p.id === value)
+                const prevPartnerId = partner?.id ?? null
                 setPartner(value && item ? { id: value, title: item.label } : null)
                 partnerSearch.markSelectedLabel(item?.label ?? null)
                 if (item?.label) setBuyerName(item.label)
-                if (found?.phone && !buyerPhone) setBuyerPhone(found.phone)
+                const nextPhone = resolveBuyerPhoneOnPartnerChange({
+                  currentPhone: buyerPhone,
+                  autoFilledPhone,
+                  previousPartnerId: prevPartnerId,
+                  nextPartnerId: value,
+                  nextPartnerPhone: found?.phone,
+                })
+                setBuyerPhone(nextPhone.buyerPhone)
+                setAutoFilledPhone(nextPhone.autoFilledPhone)
               }}
             />
             <TextInput
@@ -1030,7 +1080,16 @@ function PaymentBillEditorModal({
               onChange={(e) => setBuyerName(e.currentTarget.value)}
             />
             <TextInput label="ЄДРПОУ / ІПН платника" placeholder="Необов’язково" maxLength={32} value={buyerTaxId} onChange={(e) => setBuyerTaxId(e.currentTarget.value)} />
-            <TextInput label="Телефон платника" placeholder="+380…" maxLength={40} value={buyerPhone} onChange={(e) => setBuyerPhone(e.currentTarget.value)} />
+            <TextInput
+              label="Телефон платника"
+              placeholder="+380…"
+              maxLength={40}
+              value={buyerPhone}
+              onChange={(e) => {
+                setBuyerPhone(e.currentTarget.value)
+                setAutoFilledPhone(null)
+              }}
+            />
             <TextInput label="Примітка" placeholder="Умови доставки, коментар…" maxLength={500} value={note} onChange={(e) => setNote(e.currentTarget.value)} />
           </section>
 

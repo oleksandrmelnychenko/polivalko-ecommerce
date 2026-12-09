@@ -1,0 +1,163 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.Extensions.Primitives;
+using PoliValko.Console.Features.Analytics;
+
+namespace PoliValko.UnitTests.Console;
+
+public sealed class BusinessAnalyticsClientTests
+{
+    [Fact]
+    public void NormalizeQuery_canonicalizes_coverdays_to_coverDays()
+    {
+        var query = new QueryCollection(new Dictionary<string, StringValues>
+        {
+            ["analysis"] = "stock-turnover",
+            ["coverdays"] = "60",
+            ["pagesize"] = "25",
+            ["refresh"] = "true",
+        });
+
+        var normalized = BusinessAnalyticsClient.NormalizeQuery(query);
+
+        normalized.ShouldContain("coverDays=60");
+        normalized.ShouldContain("pageSize=25");
+        normalized.ShouldContain("refresh=1");
+        normalized.ShouldNotContain("coverdays=", Case.Sensitive);
+    }
+
+    [Fact]
+    public async Task Send_aborts_and_returns_empty_when_upstream_fails_after_response_started()
+    {
+        var handler = new StubHandler(_ =>
+        {
+            var content = new StreamContent(new FailingAfterFirstReadStream(Encoding.UTF8.GetBytes("{\"partial\":")));
+            content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
+        });
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("http://analytics.local/") };
+        var client = new BusinessAnalyticsClient(http);
+
+        var responseFeature = new TrackingResponseFeature();
+        var lifetimeFeature = new TrackingLifetimeFeature();
+        var context = new DefaultHttpContext();
+        context.Request.Method = HttpMethods.Get;
+        context.Features.Set<IHttpResponseFeature>(responseFeature);
+        context.Features.Set<IHttpRequestLifetimeFeature>(lifetimeFeature);
+        context.Response.Body = new TrackingStream(responseFeature);
+
+        var result = await client.Send("report", context, TestContext.Current.CancellationToken);
+
+        result.ShouldBeSameAs(Results.Empty);
+        responseFeature.HasStarted.ShouldBeTrue();
+        lifetimeFeature.Aborted.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Send_clears_content_length_and_returns_503_when_upstream_fails_before_response_starts()
+    {
+        var handler = new StubHandler(_ =>
+        {
+            var content = new StreamContent(new FailingImmediatelyStream());
+            content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+            content.Headers.ContentLength = 4096;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
+        });
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("http://analytics.local/") };
+        var client = new BusinessAnalyticsClient(http);
+
+        var context = new DefaultHttpContext();
+        context.Request.Method = HttpMethods.Get;
+        context.Response.Body = new MemoryStream();
+
+        var result = await client.Send("report", context, TestContext.Current.CancellationToken);
+
+        var problem = result.ShouldBeOfType<ProblemHttpResult>();
+        problem.StatusCode.ShouldBe(StatusCodes.Status503ServiceUnavailable);
+        context.Response.ContentLength.ShouldBeNull();
+        context.Response.Headers.CacheControl.ToString().ShouldBe("private, no-store");
+    }
+
+    private sealed class StubHandler(Func<HttpRequestMessage, Task<HttpResponseMessage>> send) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => send(request);
+    }
+
+    private sealed class FailingAfterFirstReadStream(byte[] firstChunk) : Stream
+    {
+        private bool _sent;
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (!_sent)
+            {
+                _sent = true;
+                firstChunk.CopyTo(buffer);
+                return ValueTask.FromResult(firstChunk.Length);
+            }
+            throw new HttpRequestException("Upstream reset mid-body");
+        }
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    private sealed class FailingImmediatelyStream : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            throw new HttpRequestException("Upstream reset before body");
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            throw new HttpRequestException("Upstream reset before body");
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    private sealed class TrackingResponseFeature : HttpResponseFeature
+    {
+        private bool _started;
+        public override bool HasStarted => _started;
+        public void MarkStarted() => _started = true;
+    }
+
+    private sealed class TrackingStream(TrackingResponseFeature feature) : MemoryStream
+    {
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            feature.MarkStarted();
+            return base.WriteAsync(buffer, cancellationToken);
+        }
+
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+        {
+            feature.MarkStarted();
+            return base.WriteAsync(buffer, offset, count, cancellationToken);
+        }
+    }
+
+    private sealed class TrackingLifetimeFeature : IHttpRequestLifetimeFeature
+    {
+        public CancellationToken RequestAborted { get; set; }
+        public bool Aborted { get; private set; }
+        public void Abort() => Aborted = true;
+    }
+}

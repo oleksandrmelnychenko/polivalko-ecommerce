@@ -227,9 +227,9 @@ export type RecommendationOffer = {
   invoiceId: string | null; hasWarehouseSource: boolean
 }
 
-export const getClientRecommendations = (days: number) =>
+export const getClientRecommendations = (days: number, signal?: AbortSignal) =>
   readBusiness<{ start: string; through: string; active: number; offeredClients: number; clients: SuggestedClient[]; offers?: RecommendationOffer[] }>(
-    'documents', 'analysis=customer-recommendations&days=' + days)
+    'documents', 'analysis=customer-recommendations&days=' + days, signal)
 
 type RecommendationMetrics = {
   offered: number; accepted: number; sold: number; invoices: number; conversionRate: number | null
@@ -246,7 +246,8 @@ export type RecommendationResultsReport = {
   // day is the date written on the invoice; soldDay is the day it was posted, which decides the period.
   invoices: { id: string; number: string; day: string; soldDay?: string; turnover: number; profit: number | null; estimated: boolean }[]
 }
-export const getRecommendationResults = () => readBusiness<RecommendationResultsReport>('documents', 'analysis=recommendation-results')
+export const getRecommendationResults = (signal?: AbortSignal) =>
+  readBusiness<RecommendationResultsReport>('documents', 'analysis=recommendation-results', signal)
 
 export type ProductCounts = S['ConsoleProductCountsDto']
 
@@ -259,9 +260,10 @@ export type WebDashboardQuery = {
   compareTo?: string
 }
 
-export function getDashboard(query: number | WebDashboardQuery) {
+export function getDashboard(query: number | WebDashboardQuery, signal?: AbortSignal) {
   const opts: WebDashboardQuery = typeof query === 'number' ? { days: query } : query
   return api.GET('/api/v1/console/dashboard', {
+    signal,
     params: {
       query: {
         days: opts.from && opts.to ? undefined : (opts.days ?? 30),
@@ -275,22 +277,22 @@ export function getDashboard(query: number | WebDashboardQuery) {
   })
 }
 
-export function getDashboardSummary() {
-  return api.GET('/api/v1/console/summary')
+export function getDashboardSummary(signal?: AbortSignal) {
+  return api.GET('/api/v1/console/summary', { signal })
 }
 
-export function getLatestOrders() {
-  return api.GET('/api/v1/console/orders', { params: { query: { page: 1, pageSize: 6 } } })
+export function getLatestOrders(signal?: AbortSignal) {
+  return api.GET('/api/v1/console/orders', { signal, params: { query: { page: 1, pageSize: 6 } } })
 }
 
-export function getProductCounts() {
-  return api.GET('/api/v1/console/catalog/products/counts')
+export function getProductCounts(signal?: AbortSignal) {
+  return api.GET('/api/v1/console/catalog/products/counts', { signal })
 }
 
-export function getDashboardCustomers() {
-  return api.GET('/api/v1/console/customers', { params: { query: { page: 1, pageSize: 1 } } })
+export function getDashboardCustomers(signal?: AbortSignal) {
+  return api.GET('/api/v1/console/customers', { signal, params: { query: { page: 1, pageSize: 1 } } })
 }
 
-export function getDashboardRequests() {
-  return api.GET('/api/v1/console/service-requests', { params: { query: { page: 1, pageSize: 1 } } })
+export function getDashboardRequests(signal?: AbortSignal) {
+  return api.GET('/api/v1/console/service-requests', { signal, params: { query: { page: 1, pageSize: 1 } } })
 }

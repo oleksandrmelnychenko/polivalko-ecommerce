@@ -9,6 +9,9 @@ export default function consoleConfig(phase: string): NextConfig {
     output: phase === PHASE_DEVELOPMENT_SERVER ? undefined : 'export',
     turbopack: { root: workspaceRoot },
     transpilePackages: ['@polivalko/shared'],
+    experimental: {
+      optimizePackageImports: ['@mantine/core', '@mantine/dates', '@mantine/hooks', '@tabler/icons-react'],
+    },
     env: { SITE_URL: process.env.SITE_URL ?? 'http://localhost:8080' },
     poweredByHeader: false,
   }

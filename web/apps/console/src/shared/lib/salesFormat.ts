@@ -21,25 +21,50 @@ export const dateRange = (from: string, to: string) => from === to ? dateLabel(f
 const UNIT_LABELS: Record<string, string> = {
   '2009': 'шт',
   '796': 'шт',
+  '2454': 'шт',
+  '0301': 'кг',
   '301': 'кг',
-  '166': 'кг',
+  '0304': 'г',
+  '304': 'г',
+  '0305': 'мг',
+  '305': 'мг',
+  '0306': 'т',
+  '306': 'т',
+  '0138': 'л',
+  '138': 'л',
   '0166': 'л',
+  '166': 'л',
   '112': 'л',
+  '0168': 'мл',
+  '168': 'мл',
+  '0003': 'мм',
+  '3': 'мм',
+  '0004': 'см',
+  '4': 'см',
   '0006': 'м',
   '6': 'м',
+  '0008': 'км',
+  '8': 'км',
   '0055': 'м²',
   '55': 'м²',
   '0113': 'м³',
   '113': 'м³',
   '2006': 'уп',
   '2007': 'компл',
-  '0304': 'г',
-  '304': 'г',
+  '2008': 'пара',
+  '2010': 'рул',
+  '2011': 'набір',
+  '2012': 'пачка',
+  '2013': 'міш',
+  '2014': 'короб',
+  '2015': 'бухт',
+  '2016': 'лист',
+  '2017': 'банка',
+  '2018': 'флак',
+  '2019': 'каністр',
+  '2020': 'відро',
   '0163': 'г',
   '163': 'г',
-  '0168': 'т',
-  '168': 'т',
-  '0009': 'км',
   '778': 'уп',
   '839': 'компл',
 }
@@ -47,7 +72,8 @@ const UNIT_LABELS: Record<string, string> = {
 export function formatUnitLabel(unit: string | null | undefined, fallback = '—'): string {
   const trimmed = unit?.trim()
   if (!trimmed) return fallback
-  return UNIT_LABELS[trimmed] ?? UNIT_LABELS[trimmed.replace(/^0+(?=\d)/, '')] ?? trimmed
+  const stripped = trimmed.replace(/^0+(?=\d)/, '')
+  return UNIT_LABELS[trimmed] ?? UNIT_LABELS[stripped] ?? trimmed
 }
 
 export { formatPrice }

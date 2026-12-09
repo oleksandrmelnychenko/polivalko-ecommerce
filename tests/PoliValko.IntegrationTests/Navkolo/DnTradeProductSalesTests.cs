@@ -78,6 +78,81 @@ public sealed class DnTradeProductSalesTests(ApiFactory api)
         }
     }
 
+    [Fact]
+    public async Task Native_and_dntrade_sales_in_same_period_both_match_catalog_products_and_merge()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var dntradeAccount = $"valko-dntrade-{Guid.NewGuid():N}"[..32];
+        var catalog = await api.AddProductAsync("ruchnyi-instrument", "Товар нативний + DNTrade", 150m);
+        var code = Random.Shared.Next(1_000_000_001, int.MaxValue);
+        var providerProduct = Guid.NewGuid();
+        var dntradeDocId = Guid.NewGuid();
+        var nativeDocId = Guid.NewGuid();
+        var targetDay = new DateOnly(2014, 11, 5);
+        try
+        {
+            await api.WithDbAsync(async db =>
+            {
+                var externalId = "dntrade-code:" + code.ToString(CultureInfo.InvariantCulture);
+                await db.Set<Product>().Where(p => p.Id == catalog.Id).ExecuteUpdateAsync(
+                    p => p.SetProperty(x => x.NavkoloId, externalId), ct);
+
+                var dntradeDetails = JsonSerializer.Serialize(new
+                {
+                    type = "3",
+                    status = "active",
+                    currency_iso = "UAH",
+                    products = new[]
+                    {
+                        new { quantity = 2m, total = 300m, product = new { id = providerProduct, code, title = "Товар DNTrade" } },
+                    },
+                });
+                var nativeDetails = JsonSerializer.Serialize(new
+                {
+                    type = "out",
+                    status = "posted",
+                    currency_iso = "UAH",
+                    products = new[]
+                    {
+                        new { quantity = 3m, total = 450m, product = new { id = catalog.Id, sku = catalog.Sku, title = catalog.Name } },
+                    },
+                });
+
+                await db.Database.ExecuteSqlAsync($"""
+                    INSERT INTO accounting.documents(
+                        id, source_account, source_id, entity_type, kind, number, day, status,
+                        store_ids, currency, total, details)
+                    VALUES
+                        ({dntradeDocId}, {dntradeAccount}, {dntradeDocId.ToString()}, 'invoice', 'out', 'DN-1', {targetDay}, 'active',
+                         ARRAY[]::text[], 'UAH', 300, {dntradeDetails}::jsonb),
+                        ({nativeDocId}, 'polivalko-native', {nativeDocId.ToString()}, 'invoice', 'out', 'NAT-1', {targetDay}, 'posted',
+                         ARRAY[]::text[], 'UAH', 450, {nativeDetails}::jsonb)
+                    """, ct);
+                return 0;
+            });
+
+            var report = await api.WithScopeAsync(sp => sp.GetRequiredService<IDnTradeProductSales>().ReadAsync(targetDay, targetDay, ct));
+            report.UnmatchedLines.ShouldBe(0);
+            var row = report.Rows.Single(r => r.Day == targetDay && r.CatalogProductId == catalog.Id);
+            row.ProductKey.ShouldBe(catalog.Id.ToString());
+            row.SoldUnits.ShouldBe(5m);
+            row.GrossRevenue.ShouldBe(750m);
+        }
+        finally
+        {
+            await api.WithDbAsync(async db =>
+            {
+                await db.Database.ExecuteSqlAsync($"""
+                    DELETE FROM accounting.product_document_lines WHERE document_id IN ({dntradeDocId}, {nativeDocId})
+                    """, ct);
+                await db.Database.ExecuteSqlAsync($"""
+                    DELETE FROM accounting.documents WHERE id IN ({dntradeDocId}, {nativeDocId})
+                    """, ct);
+                return await db.Set<Product>().Where(p => p.Id == catalog.Id).ExecuteDeleteAsync(ct);
+            });
+        }
+    }
+
     private static string Invoice(string entity, Guid id, string type, string date, Guid product, int code,
         string quantity, string total, string status = "active", int currency = 980, Guid? parent = null) =>
         JsonSerializer.Serialize(new

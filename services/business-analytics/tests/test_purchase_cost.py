@@ -3,7 +3,18 @@ from decimal import Decimal
 from unittest import TestCase
 
 from analytics.dashboard import summarize
-from analytics.purchase_cost import PARENTS, PURCHASES, PurchaseBook, checked_purchases, enrich_costs, return_cost
+from analytics.purchase_cost import (
+    PARENTS,
+    PURCHASES,
+    PURCHASES_PROJECTED,
+    PurchaseBook,
+    checked_purchases,
+    enrich_costs,
+    return_cost,
+)
+from analytics.recommendation_results import RECEIPTS_PROJECTED
+from analytics.source import _purchase_lines_conns, _purchase_lines_lock, has_purchase_lines
+from analytics.supplier_prices import RECEIPT_PRICES_PROJECTED
 
 
 DAY = date(2026, 11, 10)
@@ -148,3 +159,35 @@ class PurchaseCostTests(TestCase):
         self.assertIn("d.entity_type='stockOperation' AND d.kind='transfer' AND d.status='posted'", PURCHASES)
         self.assertIn("d.native_target_store_id", PURCHASES)
         self.assertIn("transfer_priced", PURCHASES)
+
+    def test_projected_queries_use_purchase_lines_and_enrich_costs_switches_when_available(self):
+        self.assertIn("accounting.purchase_lines", PURCHASES_PROJECTED)
+        self.assertNotIn("checked AS (", PURCHASES_PROJECTED)
+        self.assertIn("transfer_priced", PURCHASES_PROJECTED)
+        self.assertIn("accounting.purchase_lines", RECEIPT_PRICES_PROJECTED)
+        self.assertNotIn("jsonb_array_elements", RECEIPT_PRICES_PROJECTED)
+        self.assertIn("accounting.purchase_lines", RECEIPTS_PROJECTED)
+        self.assertNotIn("jsonb_array_elements", RECEIPTS_PROJECTED)
+
+        sale = document()
+        seen = []
+
+        class ProjectedSource:
+            def execute(self, sql, params):
+                seen.append(sql)
+                if sql == PURCHASES_PROJECTED:
+                    return [purchase(DAY - timedelta(days=1), 1, 55)]
+                raise AssertionError(sql)
+
+        src = ProjectedSource()
+        self.assertFalse(has_purchase_lines(src))
+        with _purchase_lines_lock:
+            _purchase_lines_conns.add(id(src))
+        try:
+            self.assertTrue(has_purchase_lines(src))
+            enrich_costs(src, [sale], DAY)
+        finally:
+            with _purchase_lines_lock:
+                _purchase_lines_conns.discard(id(src))
+        self.assertEqual(seen, [PURCHASES_PROJECTED])
+        self.assertEqual(sale["lines"][0].get("derived_cost"), Decimal(55))

@@ -1,13 +1,13 @@
 import { ActionIcon, Button, Menu, SegmentedControl, Select, TextInput, Tooltip } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
 import { IconAlertCircle, IconCalendar, IconCheck, IconDatabase, IconGitCompare, IconRefresh, IconShoppingCart, IconUsers } from '@tabler/icons-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
 import { problemMessage } from '@/shared/api/problem'
 import { useApiQuery, type ApiQueryStatus } from '@/shared/api/useApiQuery'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
-import { notifySummaryStale, onConsoleEvent } from '@/shared/lib/events'
+import { notifySummaryStale } from '@/shared/lib/events'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
 import {
@@ -30,11 +30,15 @@ import { KpiList } from '../components/KpiList'
 import { LatestOrders } from '../components/LatestOrders'
 import { LowStock, TopProducts } from '../components/Rankings'
 import { StockTurnover } from '../components/StockTurnover'
-import { ClientRecommendations } from '../components/ClientRecommendations'
 import { SalesChartCard } from '../components/SalesChartCard'
 import { WorkQueue } from '../components/WorkQueue'
+
+const LazyClientRecommendations = lazy(() =>
+  import('../components/ClientRecommendations').then((m) => ({ default: m.ClientRecommendations })),
+)
 import {
   addDaysIso,
+  alignPeriodToLatest,
   compareShortLabel,
   currentMonthRange,
   DEFAULT_PERIOD,
@@ -86,6 +90,15 @@ export function DashboardPage() {
   const rangeDays = period.isCustomRange ? diffDaysInclusive(period.from, period.to) : period.days
   const stockDays = nearestStockPeriod(rangeDays)
 
+  // Default for "Продажі товарів": current month compared with the same month last year.
+  const monthBounds = useMemo(() => currentMonthRange(), [])
+  const sameAsMonthYoY =
+    period.isCustomRange &&
+    period.from === monthBounds.from &&
+    period.to === monthBounds.to &&
+    period.compare === 'yoy'
+  const reuseMonthQuery = documents && sameAsMonthYoY && productScope === 'month_yoy'
+
   const needDashboardProducts = productScope === 'dashboard'
   const salesKey = JSON.stringify([
     period.isCustomRange ? period.from : null,
@@ -116,12 +129,9 @@ export function DashboardPage() {
         signal,
       )
     },
-    { enabled: documents, keepPrevious: true },
+    { enabled: documents && !reuseMonthQuery, keepPrevious: true, staleTime: 120_000 },
   )
-  const report = documents && sales.status === 'ready' ? sales.data : undefined
 
-  // Default for "Продажі товарів": current month compared with the same month last year.
-  const monthBounds = useMemo(() => currentMonthRange(), [])
   const monthYoY = useApiQuery(
     `document-products-month-yoy:${monthBounds.from}:${monthBounds.to}`,
     (signal) => {
@@ -139,8 +149,10 @@ export function DashboardPage() {
         signal,
       )
     },
-    { enabled: documents && productScope === 'month_yoy', keepPrevious: true },
+    { enabled: documents && productScope === 'month_yoy', keepPrevious: true, staleTime: 120_000 },
   )
+  const activeSalesQuery = reuseMonthQuery ? monthYoY : sales
+  const report = documents && activeSalesQuery.status === 'ready' ? activeSalesQuery.data : undefined
   const dashboardProductsPending =
     productScope === 'dashboard' && sales.isFetching && (!report || report.products.length === 0)
   const productReport = productScope === 'month_yoy'
@@ -159,32 +171,33 @@ export function DashboardPage() {
   ])
   const dashboard = useApiQuery(
     `dashboard:${webDashKey}`,
-    () =>
-      getDashboard({
-        days: period.isCustomRange ? undefined : period.days,
-        from: period.isCustomRange ? period.from : undefined,
-        to: period.isCustomRange ? period.to : undefined,
-        compare: period.compare,
-        compareFrom: period.compare === 'custom' ? period.compareFrom : undefined,
-        compareTo: period.compare === 'custom' ? period.compareTo : undefined,
-      }),
-    { keepPrevious: true, enabled: !documents },
+    (signal) =>
+      getDashboard(
+        {
+          days: period.isCustomRange ? undefined : period.days,
+          from: period.isCustomRange ? period.from : undefined,
+          to: period.isCustomRange ? period.to : undefined,
+          compare: period.compare,
+          compareFrom: period.compare === 'custom' ? period.compareFrom : undefined,
+          compareTo: period.compare === 'custom' ? period.compareTo : undefined,
+        },
+        signal,
+      ),
+    { keepPrevious: true, enabled: !documents, staleTime: 120_000 },
   )
-  const loadingPeriod = documents ? sales.isLoading && !report : dashboard.isLoading && !dashboard.data
-  const summary = useApiQuery('dashboard-summary', () => getDashboardSummary())
-  const latest = useApiQuery('dashboard-latest', () => getLatestOrders(), { enabled: canOrders })
-  const productCounts = useApiQuery('dashboard-product-counts', () => getProductCounts(), { enabled: canCatalog })
-  const customers = useApiQuery('dashboard-customers', getDashboardCustomers, { enabled: canCustomers })
-  const requests = useApiQuery('dashboard-requests', getDashboardRequests, { enabled: canRequests })
+  const loadingPeriod = documents ? activeSalesQuery.isLoading && !report : dashboard.isLoading && !dashboard.data
+  // Share the 'console-summary' cache key with NavigationProvider to avoid duplicate summary requests.
+  const summary = useApiQuery('console-summary', (signal) => getDashboardSummary(signal), { staleTime: 30_000 })
+  const latest = useApiQuery('dashboard-latest', (signal) => getLatestOrders(signal), { enabled: canOrders, staleTime: 30_000 })
+  const productCounts = useApiQuery('dashboard-product-counts', (signal) => getProductCounts(signal), { enabled: canCatalog, staleTime: 60_000 })
+  const customers = useApiQuery('dashboard-customers', (signal) => getDashboardCustomers(signal), { enabled: canCustomers, staleTime: 60_000 })
+  const requests = useApiQuery('dashboard-requests', (signal) => getDashboardRequests(signal), { enabled: canRequests, staleTime: 60_000 })
   const totals = [
     { allowed: canCatalog, query: productCounts, count: productCounts.data?.all, label: 'Товарів у каталозі' },
     { allowed: canOrders, query: latest, count: latest.data?.totalItems, label: 'Замовлень із сайту' },
     { allowed: canCustomers, query: customers, count: customers.data?.totalItems, label: 'Покупців сайту' },
     { allowed: canRequests, query: requests, count: requests.data?.totalItems, label: 'Заявок на послуги' },
   ].filter((item) => item.allowed && item.query.status !== 'forbidden')
-  const reloadSummary = summary.reload
-
-  useEffect(() => onConsoleEvent('summary-stale', reloadSummary), [reloadSummary])
 
   const [draftRange, setDraftRange] = useState<{
     key: string
@@ -232,6 +245,32 @@ export function DashboardPage() {
       nextFrom = new Date(endMs - 365 * 86_400_000).toISOString().slice(0, 10)
     }
 
+    const hasCustomCompare =
+      period.compare === 'custom' && isoRe.test(activeDraft.compareFrom) && isoRe.test(activeDraft.compareTo)
+    let cmpFrom = activeDraft.compareFrom
+    let cmpTo = activeDraft.compareTo
+    if (hasCustomCompare) {
+      if (cmpFrom > cmpTo) [cmpFrom, cmpTo] = [cmpTo, cmpFrom]
+      if (cmpTo > todayIso) cmpTo = todayIso
+      if (cmpFrom > cmpTo) cmpFrom = cmpTo
+      if (diffDaysInclusive(cmpFrom, cmpTo) > 366) {
+        const endMs = Date.parse(`${cmpTo}T00:00:00Z`)
+        cmpFrom = new Date(endMs - 365 * 86_400_000).toISOString().slice(0, 10)
+      }
+    }
+
+    const appliedFrom = period.preset === 'custom' ? nextFrom : period.from
+    const appliedTo = period.preset === 'custom' ? nextTo : period.to
+    const appliedCmpFrom = hasCustomCompare ? cmpFrom : period.compareFrom
+    const appliedCmpTo = hasCustomCompare ? cmpTo : period.compareTo
+    setDraftRange({
+      key: `${appliedFrom}|${appliedTo}|${appliedCmpFrom}|${appliedCmpTo}`,
+      from: appliedFrom,
+      to: appliedTo,
+      compareFrom: appliedCmpFrom,
+      compareTo: appliedCmpTo,
+    })
+
     setParams(
       (current) => {
         const next = new URLSearchParams(current)
@@ -241,16 +280,7 @@ export function DashboardPage() {
           next.set('from', nextFrom)
           next.set('to', nextTo)
         }
-        if (period.compare === 'custom' && isoRe.test(activeDraft.compareFrom) && isoRe.test(activeDraft.compareTo)) {
-          let cmpFrom = activeDraft.compareFrom
-          let cmpTo = activeDraft.compareTo
-          if (cmpFrom > cmpTo) [cmpFrom, cmpTo] = [cmpTo, cmpFrom]
-          if (cmpTo > todayIso) cmpTo = todayIso
-          if (cmpFrom > cmpTo) cmpFrom = cmpTo
-          if (diffDaysInclusive(cmpFrom, cmpTo) > 366) {
-            const endMs = Date.parse(`${cmpTo}T00:00:00Z`)
-            cmpFrom = new Date(endMs - 365 * 86_400_000).toISOString().slice(0, 10)
-          }
+        if (hasCustomCompare) {
           next.set('compare', 'custom')
           next.set('compareFrom', cmpFrom)
           next.set('compareTo', cmpTo)
@@ -314,8 +344,10 @@ export function DashboardPage() {
 
   function refresh() {
     if (documents) {
-      forceSalesRefresh.current = true
-      sales.reload()
+      if (!reuseMonthQuery) {
+        forceSalesRefresh.current = true
+        sales.reload()
+      }
       if (productScope === 'month_yoy') {
         forceMonthRefresh.current = true
         monthYoY.reload()
@@ -345,27 +377,28 @@ export function DashboardPage() {
 
   const todayIso = kyivTodayIso()
   const showDateStrip = period.preset === 'custom' || period.compare === 'custom'
-  const trailingMissing = documents && report ? trailingEmptyDays(report.start, report.through, report.latest) : 0
+  const trailingMissing =
+    documents && report && report.through >= todayIso
+      ? trailingEmptyDays(report.start, report.through, report.latest)
+      : 0
 
   function alignToLatestDoc() {
     if (!report?.latest) return
-    const endDay = report.latest
-    const nextFrom =
-      period.preset === '7' || period.preset === '30' || period.preset === '90'
-        ? addDaysIso(endDay, -(period.days - 1))
-        : period.from <= endDay
-          ? period.from
-          : endDay
+    const aligned = alignPeriodToLatest(period, report.through, report.latest)
     setParams(
       (current) => {
         const next = new URLSearchParams(current)
         next.delete('preset')
         next.delete('days')
-        next.set('from', nextFrom)
-        next.set('to', endDay)
-        const smartDefault = defaultCompareForPreset('custom', nextFrom, endDay)
+        next.set('from', aligned.from)
+        next.set('to', aligned.to)
+        const smartDefault = defaultCompareForPreset('custom', aligned.from, aligned.to)
         if (period.compare === 'custom') {
           next.set('compare', 'custom')
+          if (aligned.compareFrom && aligned.compareTo) {
+            next.set('compareFrom', aligned.compareFrom)
+            next.set('compareTo', aligned.compareTo)
+          }
         } else if (period.compare === smartDefault) {
           next.delete('compare')
         } else {
@@ -528,13 +561,15 @@ export function DashboardPage() {
           </div>
         }
       />
-      {canDocuments && canCatalog && (
-        <ClientRecommendations
-          opened={params.get('recommendations') === '1'}
-          onClose={() => setHeaderDialog(null)}
-          days={stockDays}
-          setPeriod={setPreset}
-        />
+      {canDocuments && canCatalog && params.get('recommendations') === '1' && (
+        <Suspense fallback={null}>
+          <LazyClientRecommendations
+            opened
+            onClose={() => setHeaderDialog(null)}
+            days={stockDays}
+            setPeriod={setPreset}
+          />
+        </Suspense>
       )}
 
       <div className="dash-body">
@@ -663,16 +698,16 @@ export function DashboardPage() {
         {documents ? (
           <div className="dash-main-split">
             <div className="dash-main-chart">
-              {sales.status === 'error' || sales.status === 'forbidden' ? (
+              {activeSalesQuery.status === 'error' || activeSalesQuery.status === 'forbidden' ? (
                 <PageState
-                  kind={sales.status}
-                  description={problemMessage(sales.problem, 'Не вдалося завантажити дані про продажі.')}
-                  onRetry={sales.reload}
+                  kind={activeSalesQuery.status}
+                  description={problemMessage(activeSalesQuery.problem, 'Не вдалося завантажити дані про продажі.')}
+                  onRetry={activeSalesQuery.reload}
                 />
               ) : report ? (
                 <DocumentSalesFeatures data={report} metric={metric} onMetric={setMetric} />
               ) : (
-                sales.isLoading && <DashboardSkeleton shape="chart" label="Завантаження даних про продажі" />
+                activeSalesQuery.isLoading && <DashboardSkeleton shape="chart" label="Завантаження даних про продажі" />
               )}
             </div>
             {sideQueueStack}
@@ -680,7 +715,18 @@ export function DashboardPage() {
         ) : (
           <div className="dash-main-split">
             <div className="dash-main-chart">
-              {dashboard.isLoading && !dashboard.data ? (
+              {dashboard.status === 'error' || dashboard.status === 'forbidden' ? (
+                <PageState
+                  kind={dashboard.status}
+                  description={problemMessage(
+                    dashboard.problem,
+                    dashboard.status === 'forbidden'
+                      ? 'Недостатньо прав для перегляду показників.'
+                      : 'Не вдалося завантажити показники.',
+                  )}
+                  onRetry={dashboard.reload}
+                />
+              ) : dashboard.isLoading && !dashboard.data ? (
                 <DashboardSkeleton shape="chart" label="Завантаження графіка продажів" />
               ) : dashboard.status === 'ready' && dashboard.data ? (
                 <SalesChartCard data={dashboard.data} metric={metric} onMetric={setMetric} />

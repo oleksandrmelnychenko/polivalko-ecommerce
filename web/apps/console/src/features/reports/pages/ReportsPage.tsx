@@ -44,6 +44,7 @@ export function ReportsPage() {
   const queryKey = JSON.stringify(requestState)
   const query = useApiQuery(`sales-report:${queryKey}`, (signal) => getSalesReport(requestState, signal), {
     keepPrevious: true,
+    staleTime: 60_000,
   })
 
   const report: SalesReport | undefined = query.data

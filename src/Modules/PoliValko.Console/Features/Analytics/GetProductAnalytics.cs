@@ -68,14 +68,30 @@ internal static class GetProductAnalytics
             product = productId.ToString("D");
         }
 
-        var catalogIds = sales.Rows
-            .Select(row => row.CatalogProductId).OfType<Guid>().ToHashSet();
-        if (productId != Guid.Empty) catalogIds.Add(productId);
-        var catalogProducts = await catalog.GetAnalyticsProductsAsync(catalogIds, ct);
-        var inventory = await catalog.GetAnalyticsInventoryAsync(ct);
+        var currentEnd = to == yesterday;
+        if (cache.TryGetReport(sales, source, from, to, currentEnd, product, search, pageNumber, sort, pageSize, category, out var cachedReport)
+            && cachedReport is not null)
+        {
+            return TypedResults.Ok(cachedReport);
+        }
+
+        var (catalogProducts, inventory) = await cache.ReadCatalogSnapshotAsync(
+            sales,
+            productId,
+            token =>
+            {
+                var catalogIds = sales.Rows
+                    .Select(row => row.CatalogProductId).OfType<Guid>().ToHashSet();
+                if (productId != Guid.Empty) catalogIds.Add(productId);
+                return catalog.GetAnalyticsProductsAsync(catalogIds, token);
+            },
+            catalog.GetAnalyticsInventoryAsync,
+            ct);
         var report = await analytics.BuildAsync(new ProductAnalyticsRequest(
-            source, from, to, previousFrom, to == yesterday, product, search, pageNumber, sales, catalogProducts, inventory, sort, pageSize, category), ct);
-        return report is null ? ServiceUnavailable() : TypedResults.Ok(report);
+            source, from, to, previousFrom, currentEnd, product, search, pageNumber, sales, catalogProducts, inventory, sort, pageSize, category), ct);
+        if (report is null) return ServiceUnavailable();
+        cache.SetReport(sales, source, from, to, currentEnd, product, search, pageNumber, sort, pageSize, category, report);
+        return TypedResults.Ok(report);
     }
 
     private static ProblemHttpResult ServiceUnavailable() => Problems.Create(StatusCodes.Status503ServiceUnavailable,

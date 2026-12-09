@@ -12,12 +12,14 @@ const SUMMARY_REFRESH_MS = 60_000
 export function NavigationProvider({ children }: PropsWithChildren) {
   const { hasPermission, isAuthenticated } = useAuth()
   const { pathname, search } = useLocation()
-  const summaryQuery = useApiQuery('console-summary', () => getSummary(), { enabled: isAuthenticated })
+  const summaryQuery = useApiQuery('console-summary', () => getSummary(), { enabled: isAuthenticated, staleTime: 30_000 })
   const reloadSummary = summaryQuery.reload
 
   useEffect(() => {
     if (!isAuthenticated) return undefined
-    const timer = window.setInterval(reloadSummary, SUMMARY_REFRESH_MS)
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'hidden') reloadSummary()
+    }, SUMMARY_REFRESH_MS)
     const off = onConsoleEvent('summary-stale', reloadSummary)
     return () => {
       window.clearInterval(timer)

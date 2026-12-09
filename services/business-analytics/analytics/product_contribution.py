@@ -97,14 +97,18 @@ def clear_cache():
         _cached = None
 
 
-def profit_page(today, page, sort, search, account="", code="", page_size=DEFAULT_PAGE_SIZE):
+def profit_page(today, page, sort, search, account="", code="", page_size=DEFAULT_PAGE_SIZE, refresh=False):
     global _cached
     with _lock:
-        if _cached is None or _cached[0] != today or _cached[1] <= monotonic():
-            with production() as conn:
-                raw = conn.execute(GROSS_REPORT, (today, str(today))).fetchone()
-            _cached = today, monotonic() + 600, parse_profit(raw) if raw else None
-        report = _cached[2]
+        cached = None if refresh else _cached
+        hit = cached is not None and cached[0] == today and cached[1] > monotonic()
+        report = cached[2] if hit else None
+    if not hit:
+        with production() as conn:
+            raw = conn.execute(GROSS_REPORT, (today, str(today))).fetchone()
+        report = parse_profit(raw) if raw else None
+        with _lock:
+            _cached = today, monotonic() + 600, report
     if not report:
         return {"available": False}
     products = report["products"]

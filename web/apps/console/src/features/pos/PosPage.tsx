@@ -52,7 +52,7 @@ import {
   IconWallet,
   IconX,
 } from '@tabler/icons-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
 import { withCsrf } from '@/shared/api/csrf'
@@ -113,17 +113,27 @@ import { playScanError, playScanSuccess } from './posSound'
 import { PosCatalogGrid } from './PosCatalogGrid'
 import { PosCategoriesSidebar } from './PosCategoriesSidebar'
 import { PosClientPhoneCard } from './PosClientPhoneCard'
-import { PosDebtRepaymentModal } from './PosDebtRepaymentModal'
-import { PosGiftCertificatesModal } from './PosGiftCertificatesModal'
-import {
-  PosReminderEditorModal,
-  PosRemindersPanel,
-  type ReminderDraftSeed,
-} from './PosRemindersPanel'
-import { PosShiftAndCashModal, type ShiftModalTab } from './PosShiftAndCashModal'
+import type { ReminderDraftSeed } from './PosRemindersPanel'
+import type { ShiftModalTab } from './PosShiftAndCashModal'
 import { PosTerminalCard, type PosTerminalHandle } from './PosTerminalCard'
 import { useBarcodeScanner, useSearchInputScanner } from './useBarcodeScanner'
 import './pos.css'
+
+const PosDebtRepaymentModal = lazy(() =>
+  import('./PosDebtRepaymentModal').then((m) => ({ default: m.PosDebtRepaymentModal })),
+)
+const PosGiftCertificatesModal = lazy(() =>
+  import('./PosGiftCertificatesModal').then((m) => ({ default: m.PosGiftCertificatesModal })),
+)
+const PosReminderEditorModal = lazy(() =>
+  import('./PosRemindersPanel').then((m) => ({ default: m.PosReminderEditorModal })),
+)
+const PosRemindersPanel = lazy(() =>
+  import('./PosRemindersPanel').then((m) => ({ default: m.PosRemindersPanel })),
+)
+const PosShiftAndCashModal = lazy(() =>
+  import('./PosShiftAndCashModal').then((m) => ({ default: m.PosShiftAndCashModal })),
+)
 
 type PaymentMode = 'cash' | 'card' | 'mixed' | 'debt'
 type ReturnPayMode = 'cash' | 'card' | 'mixed'
@@ -257,7 +267,7 @@ export function PosPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const orderIdParam = searchParams.get('orderId')?.trim() || ''
 
-  const contextQuery = useApiQuery('pos-context', () => getPosContext())
+  const contextQuery = useApiQuery('pos-context', () => getPosContext(), { staleTime: 30_000 })
   const { reload: reloadContext } = contextQuery
 
   const [selectedRegisterId, setSelectedRegisterId] = useState<string | null>(null)
@@ -464,9 +474,8 @@ export function PosPage() {
     setRemindersRefreshNonce((n) => n + 1)
   }, [reloadContext])
 
-  // Keep top-bar POS badges (store shift cash balance, open debtors count, due reminders count) fresh.
+  // Fetch global POS top-bar badges (due reminders & debtors) immediately in parallel with contextQuery.
   useEffect(() => {
-    if (contextQuery.status !== 'ready') return
     const controller = new AbortController()
     void listPosReminders({ scope: 'due' }, controller.signal)
       .then((res) => {
@@ -482,15 +491,20 @@ export function PosPage() {
         }
       })
       .catch(() => {})
-    if (effectiveOrgId && effectiveStoreId) {
-      void getPosStoreShift(effectiveOrgId, effectiveStoreId, effectiveRegister?.id ?? null, controller.signal)
-        .then((res) => {
-          if (!controller.signal.aborted && res.data) {
-            setStoreShiftState(res.data)
-          }
-        })
-        .catch(() => {})
-    }
+    return () => controller.abort()
+  }, [opsRefreshNonce])
+
+  // Fetch store-scoped shift state once org/store/register are known.
+  useEffect(() => {
+    if (contextQuery.status !== 'ready' || !effectiveOrgId || !effectiveStoreId) return
+    const controller = new AbortController()
+    void getPosStoreShift(effectiveOrgId, effectiveStoreId, effectiveRegister?.id ?? null, controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted && res.data) {
+          setStoreShiftState(res.data)
+        }
+      })
+      .catch(() => {})
     return () => controller.abort()
   }, [contextQuery.status, effectiveOrgId, effectiveStoreId, effectiveRegister?.id, opsRefreshNonce])
 
@@ -612,7 +626,7 @@ export function PosPage() {
     catalogRefreshNonce,
   ])
 
-  const handleLoadMoreCatalog = async () => {
+  const handleLoadMoreCatalog = useCallback(async () => {
     if (catalogLoadingMore || catalogItems.length >= catalogTotal) return
     const gen = catalogGenRef.current
     loadMoreControllerRef.current?.abort()
@@ -652,7 +666,25 @@ export function PosPage() {
         setCatalogLoadingMore(false)
       }
     }
-  }
+  }, [
+    catalogItems.length,
+    catalogLoadingMore,
+    catalogPage,
+    catalogTotal,
+    effectiveOrgId,
+    effectiveStoreId,
+    inStockOnly,
+    query,
+    selectedCategoryId,
+  ])
+
+  const handleToggleInStockOnly = useCallback(() => {
+    setInStockOnly((v) => !v)
+  }, [])
+
+  const handleLoadMoreCatalogClick = useCallback(() => {
+    void handleLoadMoreCatalog()
+  }, [handleLoadMoreCatalog])
 
   // Fetch Checkbox shift status whenever selected register changes.
   const activeShiftRegisterId = effectiveRegister?.enabled ? effectiveRegister.id : null
@@ -900,6 +932,11 @@ export function PosPage() {
       setLookupOpen(false)
     },
     [],
+  )
+
+  const handleCatalogAddProduct = useCallback(
+    (item: PosLookupItem) => addItemToCart(item, { keepSearch: true }),
+    [addItemToCart],
   )
 
   const resolveBarcodeMatch = useCallback(
@@ -2212,26 +2249,28 @@ export function PosPage() {
                   loadingMore={catalogLoadingMore}
                   hasMore={catalogItems.length < catalogTotal}
                   inStockOnly={inStockOnly}
-                  onToggleInStockOnly={() => setInStockOnly((v) => !v)}
+                  onToggleInStockOnly={handleToggleInStockOnly}
                   categoryPath={categoryPath}
                   onSelectCategory={setSelectedCategoryId}
                   searchQuery={query}
                   cartQtyByProductId={cartQtyByProductId}
-                  onAddProduct={(item) => addItemToCart(item, { keepSearch: true })}
-                  onLoadMore={() => void handleLoadMoreCatalog()}
+                  onAddProduct={handleCatalogAddProduct}
+                  onLoadMore={handleLoadMoreCatalogClick}
                 />
               </section>
             ) : centerTab === 'reminders' ? (
-              <PosRemindersPanel
-                canEdit={canSell}
-                initialFilterQuery={remindersFilterQuery}
-                onCountChanged={setDueRemindersCount}
-                onRequestCreateWithSeed={(seed) => {
-                  setReminderModalSeed(seed)
-                  setReminderModalOpen(true)
-                }}
-                refreshNonce={remindersRefreshNonce}
-              />
+              <Suspense fallback={<PageState kind="loading" />}>
+                <PosRemindersPanel
+                  canEdit={canSell}
+                  initialFilterQuery={remindersFilterQuery}
+                  onCountChanged={setDueRemindersCount}
+                  onRequestCreateWithSeed={(seed) => {
+                    setReminderModalSeed(seed)
+                    setReminderModalOpen(true)
+                  }}
+                  refreshNonce={remindersRefreshNonce}
+                />
+              </Suspense>
             ) : (
             <section className="pos-card pos-recent-card">
               <div className="pos-card-head">
@@ -3968,73 +4007,83 @@ export function PosPage() {
         busy={shiftBusy}
       />
 
-      {/* Debt Repayment Modal */}
-      <PosDebtRepaymentModal
-        opened={debtModalOpen}
-        initialPartnerId={debtModalPartnerId}
-        activeRegister={effectiveRegister}
-        allRegisters={selectableRegisters}
-        storeId={effectiveStoreId}
-        canPay={canSell}
-        onClose={() => setDebtModalOpen(false)}
-        onRepaid={() => {
-          refreshPosData()
-          if (effectiveRegister) refreshShift()
-        }}
-      />
+      <Suspense fallback={null}>
+        {/* Debt Repayment Modal */}
+        {debtModalOpen ? (
+          <PosDebtRepaymentModal
+            opened
+            initialPartnerId={debtModalPartnerId}
+            activeRegister={effectiveRegister}
+            allRegisters={selectableRegisters}
+            storeId={effectiveStoreId}
+            canPay={canSell}
+            onClose={() => setDebtModalOpen(false)}
+            onRepaid={() => {
+              refreshPosData()
+              if (effectiveRegister) refreshShift()
+            }}
+          />
+        ) : null}
 
-      {/* Store Shift, X-Report & Cash In/Out Modal */}
-      <PosShiftAndCashModal
-        opened={shiftModalOpen}
-        initialTab={shiftModalTab}
-        orgId={effectiveOrgId}
-        storeId={effectiveStoreId}
-        register={effectiveRegister}
-        canManageShift={canManageShift}
-        onClose={() => setShiftModalOpen(false)}
-        onChanged={() => {
-          refreshPosData()
-          if (effectiveRegister) refreshShift()
-        }}
-      />
+        {/* Store Shift, X-Report & Cash In/Out Modal */}
+        {shiftModalOpen ? (
+          <PosShiftAndCashModal
+            opened
+            initialTab={shiftModalTab}
+            orgId={effectiveOrgId}
+            storeId={effectiveStoreId}
+            register={effectiveRegister}
+            canManageShift={canManageShift}
+            onClose={() => setShiftModalOpen(false)}
+            onChanged={() => {
+              refreshPosData()
+              if (effectiveRegister) refreshShift()
+            }}
+          />
+        ) : null}
 
-      {/* Gift Certificates Modal */}
-      <PosGiftCertificatesModal
-        opened={certModalOpen}
-        orgId={effectiveOrgId}
-        storeId={effectiveStoreId}
-        register={effectiveRegister}
-        selectedClient={selectedClient}
-        canSell={canSell}
-        canCancel={can(PermissionKeys.Accounting.Post)}
-        onClose={() => setCertModalOpen(false)}
-        onSold={() => {
-          refreshPosData()
-          if (effectiveRegister) refreshShift()
-        }}
-        onApplyToCart={(cert) => {
-          setAppliedCert(cert)
-          setCertCodeInput(cert.code)
-          setCertPanelOpen(false)
-          setCertLookupError('')
-          setCertModalOpen(false)
-          notifySuccess(`Сертифікат ${cert.code} додано до оплати чека (${formatMoney(cert.remainingAmount)} ₴).`)
-        }}
-      />
+        {/* Gift Certificates Modal */}
+        {certModalOpen ? (
+          <PosGiftCertificatesModal
+            opened
+            orgId={effectiveOrgId}
+            storeId={effectiveStoreId}
+            register={effectiveRegister}
+            selectedClient={selectedClient}
+            canSell={canSell}
+            canCancel={can(PermissionKeys.Accounting.Post)}
+            onClose={() => setCertModalOpen(false)}
+            onSold={() => {
+              refreshPosData()
+              if (effectiveRegister) refreshShift()
+            }}
+            onApplyToCart={(cert) => {
+              setAppliedCert(cert)
+              setCertCodeInput(cert.code)
+              setCertPanelOpen(false)
+              setCertLookupError('')
+              setCertModalOpen(false)
+              notifySuccess(`Сертифікат ${cert.code} додано до оплати чека (${formatMoney(cert.remainingAmount)} ₴).`)
+            }}
+          />
+        ) : null}
 
-      {/* Quick Reminder Create Modal (from completed sale, recent sale, or Reminders panel) */}
-      <PosReminderEditorModal
-        opened={reminderModalOpen}
-        seed={reminderModalSeed}
-        onClose={() => {
-          setReminderModalOpen(false)
-          setReminderModalSeed(null)
-        }}
-        onSaved={() => {
-          setRemindersRefreshNonce((n) => n + 1)
-          setOpsRefreshNonce((n) => n + 1)
-        }}
-      />
+        {/* Quick Reminder Create Modal (from completed sale, recent sale, or Reminders panel) */}
+        {reminderModalOpen ? (
+          <PosReminderEditorModal
+            opened
+            seed={reminderModalSeed}
+            onClose={() => {
+              setReminderModalOpen(false)
+              setReminderModalSeed(null)
+            }}
+            onSaved={() => {
+              setRemindersRefreshNonce((n) => n + 1)
+              setOpsRefreshNonce((n) => n + 1)
+            }}
+          />
+        ) : null}
+      </Suspense>
 
       <LeaveGuard
         when={cart.length > 0 && !completedSale}

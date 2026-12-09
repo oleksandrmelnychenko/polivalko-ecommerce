@@ -4,6 +4,7 @@ import { MetricLabel } from '@/shared/ui/MetricCard'
 import { SnippetLength } from '@/shared/ui/site/SnippetLength'
 import { clipSnippet } from '@/shared/ui/site/seoSnippetText'
 import { siteUrl } from '@/shared/lib/siteUrl'
+import { fieldError, type FieldErrors } from '@/shared/lib/useSaveForm'
 
 const SEO_TITLE_LIMIT = 60
 const SEO_DESCRIPTION_LIMIT = 160
@@ -21,7 +22,7 @@ type PageSeoFieldsProps = {
   lead: string
   seoTitle: string
   seoDescription: string
-  errors: Record<string, string>
+  errors: FieldErrors
   onChange: (field: 'seoTitle' | 'seoDescription', value: string) => void
 }
 
@@ -44,7 +45,7 @@ export function PageSeoFields({ slug, title, lead, seoTitle, seoDescription, err
           inputWrapperOrder={['label', 'input', 'description', 'error']}
           value={seoTitle}
           maxLength={200}
-          error={errors.seoTitle}
+          error={fieldError(errors, 'seoTitle')}
           onChange={(event) => onChange('seoTitle', event.currentTarget.value)}
         />
         <Textarea
@@ -56,7 +57,7 @@ export function PageSeoFields({ slug, title, lead, seoTitle, seoDescription, err
           maxLength={500}
           autosize
           minRows={2}
-          error={errors.seoDescription}
+          error={fieldError(errors, 'seoDescription')}
           onChange={(event) => onChange('seoDescription', event.currentTarget.value)}
         />
         <figure className="content-snippet" aria-label="Приблизний вигляд у пошуку Google">

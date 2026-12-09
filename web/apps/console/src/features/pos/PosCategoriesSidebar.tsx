@@ -2,7 +2,7 @@ import { ActionIcon, Skeleton, Text, TextInput } from '@mantine/core'
 import { searchCategoryTree } from '@polivalko/shared/lib/searchEngine'
 import { categoryIcon } from '@polivalko/shared/ui/category-icon'
 import { IconCategory, IconCheck, IconChevronDown, IconChevronRight, IconLayoutGrid, IconSearch, IconX } from '@tabler/icons-react'
-import { createElement, useMemo, useState } from 'react'
+import { createElement, memo, useMemo, useState } from 'react'
 import type { PosCategory } from './posApi'
 
 const countFormat = new Intl.NumberFormat('uk-UA')
@@ -42,7 +42,7 @@ function buildCategoryTree(categories: PosCategory[]): CategoryNode[] {
   return roots
 }
 
-export function PosCategoriesSidebar({
+export const PosCategoriesSidebar = memo(function PosCategoriesSidebar({
   categories,
   loading,
   selectedCategoryId,
@@ -241,4 +241,4 @@ export function PosCategoriesSidebar({
       </div>
     </aside>
   )
-}
+})

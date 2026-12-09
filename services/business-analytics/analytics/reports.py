@@ -1,9 +1,10 @@
 import json
-from collections import defaultdict
+from collections import OrderedDict, defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
 from itertools import chain
 from operator import itemgetter
+from threading import Lock
 
 from .forecast import replenishment
 from .register import unit_label
@@ -83,13 +84,64 @@ def _strict_int(value, default, *, min_value=1, max_value=1000000):
     return num
 
 
-def _category_context(snapshot):
+_cache_lock = Lock()
+_snap_meta_cache: OrderedDict = OrderedDict()
+_report_cache: OrderedDict = OrderedDict()
+_docs_cache: OrderedDict = OrderedDict()
+
+
+def clear_cache():
+    with _cache_lock:
+        _snap_meta_cache.clear()
+        _report_cache.clear()
+        _docs_cache.clear()
+
+
+def _snapshot_signature(snapshot):
+    facts = snapshot.get("facts") or ()
+    models = snapshot.get("models") or ()
+    cats = snapshot.get("categories") or {}
+    return (
+        id(snapshot),
+        snapshot.get("asOf"),
+        snapshot.get("updated"),
+        len(facts),
+        len(models),
+        len(cats),
+    )
+
+
+def _snapshot_meta(snapshot):
+    sig = _snapshot_signature(snapshot)
+    with _cache_lock:
+        cached = _snap_meta_cache.get(sig)
+        if cached is not None:
+            _snap_meta_cache.move_to_end(sig)
+            return cached
     categories = snapshot.get("categories") or {}
     parents = snapshot.get("categoryParents") or {}
     names, descendants, paths = build_category_tree(categories, parents)
     for cid, cpath in (snapshot.get("categoryPaths") or {}).items():
         if cpath:
             paths[cid] = cpath
+    facts = snapshot.get("facts") or ()
+    models = snapshot.get("models") or ()
+    report_options = {
+        **dimension_options(snapshot, chain(facts, models)),
+        "years": sorted({r["day"][:4] for r in facts}, reverse=True),
+    }
+    forecast_options = dimension_options(snapshot, models)
+    audits = {a["doc"]: a for a in (snapshot.get("audits") or ())}
+    meta = (names, descendants, paths, report_options, forecast_options, audits)
+    with _cache_lock:
+        _snap_meta_cache[sig] = meta
+        while len(_snap_meta_cache) > 4:
+            _snap_meta_cache.popitem(last=False)
+    return meta
+
+
+def _category_context(snapshot):
+    names, descendants, paths, _, _, _ = _snapshot_meta(snapshot)
     return names, descendants, paths
 
 
@@ -300,9 +352,31 @@ def _sort_report_products(products, sort_key, scores):
 
 def report(snapshot, q):
     start, end = window(snapshot, q)
-    cat_names, cat_descendants, cat_paths = _category_context(snapshot)
-    cat_filter = q.get("category") or q.get("categoryId")
-    cat_ids = expand_category_filter(cat_filter, cat_names, cat_descendants, cat_paths)
+    search_text = _clean_search(q)
+    raw_sort = str(q.get("sort") or "").strip().lower()
+    if raw_sort and raw_sort not in REPORT_SORTS:
+        raise ValueError("Невідоме сортування звіту")
+    cat_filter = q.get("category") or q.get("categoryId") or ""
+    cache_key = (
+        _snapshot_signature(snapshot),
+        str(start),
+        str(end),
+        str(q.get("org") or "").strip().casefold(),
+        str(q.get("store") or "").strip().casefold(),
+        str(cat_filter).strip().casefold(),
+        str(q.get("product") or "").strip().casefold(),
+        search_text,
+        raw_sort,
+    )
+    with _cache_lock:
+        cached = _report_cache.get(cache_key)
+        if cached is not None:
+            _report_cache.move_to_end(cache_key)
+            base_payload, cached_products = cached
+            return {**base_payload, "products": page(cached_products, q)}
+
+    cat_names, cat_descendants, cat_paths, report_options, _, _ = _snapshot_meta(snapshot)
+    cat_ids = expand_category_filter(cat_filter or None, cat_names, cat_descendants, cat_paths)
     facts = snapshot["facts"]
     scoped = [r for r in facts if matches(r, q, cat_ids)]
     current_start, current_end = str(start), str(end)
@@ -324,11 +398,7 @@ def report(snapshot, q):
         )
         day = (day.replace(day=28) + timedelta(days=4)).replace(day=1)
 
-    search_text = _clean_search(q)
     pq = prepare_query(search_text, max_len=MAX_SEARCH_LEN)
-    raw_sort = str(q.get("sort") or "").strip().lower()
-    if raw_sort and raw_sort not in REPORT_SORTS:
-        raise ValueError("Невідоме сортування звіту")
     effective_sort = raw_sort or ("relevance" if pq is not None else "net_desc")
 
     products = []
@@ -426,7 +496,7 @@ def report(snapshot, q):
             )
         )
 
-    return {
+    base_payload = {
         "asOf": snapshot["asOf"],
         "start": str(start),
         "end": str(end),
@@ -434,29 +504,48 @@ def report(snapshot, q):
         "previous": aggregate(before) if before else None,
         "months": months,
         "heatmap": heatmap,
-        "products": page(products, q),
         "contributions": contributions,
         "coverage": coverage,
         "diagnostics": snapshot["diagnostics"],
-        "options": {
-            **dimension_options(snapshot, chain(facts, snapshot["models"])),
-            "years": sorted({r["day"][:4] for r in facts}, reverse=True),
-        },
+        "options": report_options,
     }
+    with _cache_lock:
+        _report_cache[cache_key] = (base_payload, products)
+        while len(_report_cache) > 32:
+            _report_cache.popitem(last=False)
+    return {**base_payload, "products": page(products, q)}
 
 
 def documents(snapshot, q):
     start, end = window(snapshot, q)
-    cat_names, cat_descendants, cat_paths = _category_context(snapshot)
-    cat_filter = q.get("category") or q.get("categoryId")
-    cat_ids = expand_category_filter(cat_filter, cat_names, cat_descendants, cat_paths)
-    origin_filter = str(q.get("origin") or "").strip().casefold()
-
     search_text = _clean_search(q)
-    pq = prepare_query(search_text, max_len=MAX_SEARCH_LEN)
     raw_sort = str(q.get("sort") or "").strip().lower()
     if raw_sort and raw_sort not in DOCUMENT_SORTS and raw_sort not in REPORT_SORTS:
         raise ValueError("Невідоме сортування документів")
+    origin_filter = str(q.get("origin") or "").strip().casefold()
+    cat_filter = q.get("category") or q.get("categoryId") or ""
+    cache_key = (
+        _snapshot_signature(snapshot),
+        str(start),
+        str(end),
+        str(q.get("org") or "").strip().casefold(),
+        str(q.get("store") or "").strip().casefold(),
+        str(cat_filter).strip().casefold(),
+        str(q.get("product") or "").strip().casefold(),
+        origin_filter,
+        search_text,
+        raw_sort,
+    )
+    with _cache_lock:
+        cached = _docs_cache.get(cache_key)
+        if cached is not None:
+            _docs_cache.move_to_end(cache_key)
+            return page(cached, q)
+
+    cat_names, cat_descendants, cat_paths, _, _, audits = _snapshot_meta(snapshot)
+    cat_ids = expand_category_filter(cat_filter or None, cat_names, cat_descendants, cat_paths)
+
+    pq = prepare_query(search_text, max_len=MAX_SEARCH_LEN)
     if raw_sort in DOCUMENT_SORTS:
         effective_sort = raw_sort
     else:
@@ -472,7 +561,6 @@ def documents(snapshot, q):
         ),
         lambda r: r["doc"],
     )
-    audits = {a["doc"]: a for a in snapshot["audits"]}
     data = []
     scores = {}
     for doc, rows in by_doc.items():
@@ -533,6 +621,10 @@ def documents(snapshot, q):
         data.sort(key=lambda r: (r["day"], r["id"]), reverse=True)
         data.sort(key=lambda r: uk_sort_key(r["number"]), reverse=True)
 
+    with _cache_lock:
+        _docs_cache[cache_key] = data
+        while len(_docs_cache) > 32:
+            _docs_cache.popitem(last=False)
     return page(data, q)
 
 
@@ -569,7 +661,7 @@ def forecasts(snapshot, q, policies, today):
     pq = prepare_query(search_text, max_len=MAX_SEARCH_LEN)
     effective_sort = raw_sort or ("relevance" if pq is not None else "order_desc")
 
-    cat_names, cat_descendants, cat_paths = _category_context(snapshot)
+    cat_names, cat_descendants, cat_paths, _, forecast_options, _ = _snapshot_meta(snapshot)
     cat_filter = q.get("category") or q.get("categoryId")
     cat_ids = expand_category_filter(cat_filter, cat_names, cat_descendants, cat_paths)
     locations = snapshot.get("locations") or {}
@@ -683,6 +775,6 @@ def forecasts(snapshot, q, policies, today):
         start=str(start),
         version=snapshot["version"],
         coverage=coverage,
-        options=dimension_options(snapshot, snapshot["models"]),
+        options=forecast_options,
         **page(rows, q),
     )

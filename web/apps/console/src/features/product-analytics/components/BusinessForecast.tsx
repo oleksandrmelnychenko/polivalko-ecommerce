@@ -25,7 +25,9 @@ type PolicyEditorProps = { saved: () => void; onDirty: (dirty: boolean) => void;
 
 function PolicyForm({ row, saved, onDirty, onBusy }: { row: Series } & PolicyEditorProps) {
   const policy = row.policy
-  const [deliveries, setDeliveries] = useState(policy?.deliveries ?? [])
+  const [deliveries, setDeliveries] = useState<{ day: string; qty: string }[]>(() =>
+    (policy?.deliveries ?? []).map((d) => ({ day: d.day, qty: String(d.qty) })),
+  )
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   return (
@@ -34,6 +36,14 @@ function PolicyForm({ row, saved, onDirty, onBusy }: { row: Series } & PolicyEdi
       onChange={() => onDirty(true)}
       onSubmit={async (e) => {
         e.preventDefault()
+        const parsedDeliveries = deliveries.map((d) => ({
+          day: d.day,
+          qty: Number(d.qty.trim().replace(',', '.')),
+        }))
+        if (parsedDeliveries.some((d) => !Number.isFinite(d.qty) || d.qty <= 0)) {
+          setMessage('Вкажіть додатну кількість для кожного надходження')
+          return
+        }
         const fields = new FormData(e.currentTarget)
         setBusy(true)
         onBusy(true)
@@ -48,7 +58,7 @@ function PolicyForm({ row, saved, onDirty, onBusy }: { row: Series } & PolicyEdi
             review: Number(fields.get('review')),
             safety: Number(fields.get('safety')),
             confirmed: kyivDay(new Date()),
-            deliveries,
+            deliveries: parsedDeliveries,
           })
           setMessage('Налаштування збережено')
           onDirty(false)
@@ -102,9 +112,9 @@ function PolicyForm({ row, saved, onDirty, onBusy }: { row: Series } & PolicyEdi
               type="number"
               step="any"
               min="0.001"
-              value={d.qty || ''}
+              value={d.qty}
               onChange={(e) =>
-                setDeliveries(deliveries.map((x, j) => (j === i ? { ...x, qty: Number(e.target.value) } : x)))
+                setDeliveries(deliveries.map((x, j) => (j === i ? { ...x, qty: e.target.value } : x)))
               }
             />
           </label>
@@ -116,7 +126,7 @@ function PolicyForm({ row, saved, onDirty, onBusy }: { row: Series } & PolicyEdi
       <Button
         type="button"
         variant="default"
-        onClick={() => { onDirty(true); setDeliveries([...deliveries, { day: kyivDay(new Date()), qty: 0 }]) }}
+        onClick={() => { onDirty(true); setDeliveries([...deliveries, { day: kyivDay(new Date()), qty: '' }]) }}
       >
         Додати надходження
       </Button>

@@ -12,8 +12,8 @@ import { RichTextField } from '@/shared/ui/RichTextField'
 import { TableChip } from '@/shared/ui/TableChip'
 import { savePage, type ContentPage } from '../api/contentApi'
 import { previewDocument } from '../lib/previewDocument'
-import { useSaveForm } from '../lib/useSaveForm'
-import { FormAlert } from './FormAlert'
+import { fieldError, useSaveForm } from '@/shared/lib/useSaveForm'
+import { FormAlert } from '@/shared/ui/FormAlert'
 import { PageEditorHeading } from './PageEditorHeading'
 import { PageSeoFields } from './PageSeoFields'
 
@@ -26,8 +26,8 @@ type PageEditorProps = {
 
 export function PageEditor({ initial, onSaved }: PageEditorProps) {
   const { me } = useAuth()
-  const form = useSaveForm()
   const formRef = useRef<HTMLFormElement>(null)
+  const form = useSaveForm(formRef)
   const [saved, setSaved] = useState(initial)
   const [savedBy, setSavedBy] = useState<string | null>(null)
   const [title, setTitle] = useState(initial.title)
@@ -110,7 +110,7 @@ export function PageEditor({ initial, onSaved }: PageEditorProps) {
               value={title}
               maxLength={200}
               required
-              error={form.errors.title}
+              error={fieldError(form.errors, 'title')}
               onChange={(event) => {
                 setTitle(event.currentTarget.value)
                 form.clearField('title')
@@ -123,7 +123,7 @@ export function PageEditor({ initial, onSaved }: PageEditorProps) {
               maxLength={500}
               autosize
               minRows={3}
-              error={form.errors.lead}
+              error={fieldError(form.errors, 'lead')}
               onChange={(event) => {
                 setLead(event.currentTarget.value)
                 form.clearField('lead')
@@ -133,7 +133,7 @@ export function PageEditor({ initial, onSaved }: PageEditorProps) {
               label="Текст сторінки"
               value={body}
               minRows={9}
-              error={form.errors.bodyHtml}
+              error={fieldError(form.errors, 'bodyHtml')}
               onChange={(html) => {
                 setBody(html)
                 form.clearField('bodyHtml')

@@ -74,6 +74,15 @@ export async function CatalogListing({
 
   const matchedCategories = allowCategory && p.page === 1 ? (result.matchedCategories ?? []) : [];
   const matchedBrands = allowCategory && p.page === 1 ? (result.matchedBrands ?? []) : [];
+  const initialBatch = {
+    items: result.items,
+    page: result.page,
+    pageSize: result.pageSize,
+    totalItems: result.totalItems,
+    totalPages: result.totalPages,
+    approximate: result.approximate,
+    correctedQuery: result.correctedQuery,
+  };
 
   return (
     <ListingNavigation basePath={basePath} fixed={fixed} parsed={p}>
@@ -124,7 +133,7 @@ export async function CatalogListing({
           )}
           <ListingResults
             queryKey={href({})}
-            initial={result}
+            initial={initialBatch}
             query={query}
             path={basePath}
             compact={compact}

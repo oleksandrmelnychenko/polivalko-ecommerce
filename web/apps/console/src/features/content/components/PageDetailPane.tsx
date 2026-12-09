@@ -9,7 +9,7 @@ import { moment } from '@/shared/lib/when'
 import { getPage, type PageListItem } from '../api/contentApi'
 import { CONTENT_PAGES_PATH, pageEditorHref } from '../lib/contentLinks'
 import { previewDocument } from '../lib/previewDocument'
-import { ListError } from './ListError'
+import { ListError } from '@/shared/ui/ListError'
 
 const SHOP_SUFFIX = ' | Poli Valko'
 const HAS_SHOP_NAME = /poli\s*valko[\s.!?»"')]*$/i

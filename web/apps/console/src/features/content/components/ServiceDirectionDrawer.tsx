@@ -5,8 +5,8 @@ import { useReportDirty } from '@/shared/lib/useReportDirty'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { saveService, uploadImage, type ServiceDirection } from '../api/contentApi'
-import { useSaveForm } from '../lib/useSaveForm'
-import { FormAlert } from './FormAlert'
+import { fieldError, useSaveForm } from '@/shared/lib/useSaveForm'
+import { FormAlert } from '@/shared/ui/FormAlert'
 import { ImageField } from '@/shared/ui/site/ImageField'
 import { DrawerCancelButton } from '@/shared/ui/DrawerCancelButton'
 import { RichTextField } from '@/shared/ui/RichTextField'
@@ -121,7 +121,7 @@ function DirectionForm({ initial, uploading, onUploading, onBusy, onSaved, onDir
             maxLength={1000}
             autosize
             minRows={4}
-            error={form.errors.description}
+            error={fieldError(form.errors, 'description')}
             onChange={(event) => {
               setDescription(event.currentTarget.value)
               form.clearField('description')
@@ -134,7 +134,7 @@ function DirectionForm({ initial, uploading, onUploading, onBusy, onSaved, onDir
             allowDecimal={false}
             step={1}
             w="100%"
-            error={form.errors.sortOrder}
+            error={fieldError(form.errors, 'sortOrder')}
             onChange={(value) => {
               setSortOrder(value)
               form.clearField('sortOrder')
@@ -143,7 +143,7 @@ function DirectionForm({ initial, uploading, onUploading, onBusy, onSaved, onDir
           <Switch
             label="Показувати на сайті"
             checked={visible}
-            error={form.errors.isVisible}
+            error={fieldError(form.errors, 'isVisible')}
             onChange={(event) => {
               setVisible(event.currentTarget.checked)
               form.clearField('isVisible')
@@ -159,7 +159,7 @@ function DirectionForm({ initial, uploading, onUploading, onBusy, onSaved, onDir
             onUploading={onUploading}
             shape="wide"
             value={imageUrl}
-            error={form.errors.imageUrl}
+            error={fieldError(form.errors, 'imageUrl')}
             onChange={(url) => {
               setImageUrl(url)
               form.clearField('imageUrl')
@@ -177,7 +177,7 @@ function DirectionForm({ initial, uploading, onUploading, onBusy, onSaved, onDir
           placeholder={initial.defaultSlug}
           value={slug}
           maxLength={100}
-          error={form.errors.slug}
+          error={fieldError(form.errors, 'slug')}
           onChange={(event) => {
             setSlug(event.currentTarget.value)
             form.clearField('slug')
@@ -187,7 +187,7 @@ function DirectionForm({ initial, uploading, onUploading, onBusy, onSaved, onDir
           label="Текст сторінки"
           value={body}
           minRows={10}
-          error={form.errors.bodyHtml}
+          error={fieldError(form.errors, 'bodyHtml')}
           hint="Що входить у послугу, як проходить робота, для кого вона. Без тексту сторінка не показується в пошуку Google."
           onChange={(html) => {
             setBody(html)
@@ -201,7 +201,7 @@ function DirectionForm({ initial, uploading, onUploading, onBusy, onSaved, onDir
           fallbackTitle={initial.name}
           fallbackDescription={description}
           emptyHints={SERVICE_SEO_HINTS}
-          errors={{ seoTitle: form.errors.seoTitle, seoDescription: form.errors.seoDescription }}
+          errors={{ seoTitle: fieldError(form.errors, 'seoTitle'), seoDescription: fieldError(form.errors, 'seoDescription') }}
           onChange={(field, value) => {
             if (field === 'seoTitle') setSeoTitle(value)
             else setSeoDescription(value)

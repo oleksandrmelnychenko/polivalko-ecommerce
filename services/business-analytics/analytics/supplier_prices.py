@@ -12,12 +12,9 @@ RECEIPT_PRICES = f"""
 WITH positions AS (
     SELECT d.source_account AS account,d.id::text AS doc,d.number,d.day,d.details->>'date' AS stamp,
            {ORG} AS org,{STORE} AS store,{UNIT} AS unit,
+           d.native_partner_id,d.partner_ref,d.partner_title,
+           d.details#>>'{{partner,title}}' AS raw_partner_title,
            coalesce(d.native_partner_id::text,nullif(d.partner_ref,''),d.details#>>'{{partner,external_id}}') AS partner,
-           coalesce((SELECT nullif(trim(c.title),'') FROM accounting.partners c WHERE c.id=d.native_partner_id),
-                    (SELECT nullif(trim(coalesce(m.title,c.title)),'') FROM accounting.partners c
-                        LEFT JOIN accounting.partners m ON m.id=c.merged_into WHERE c.source_account=d.source_account
-                        AND lower(c.source_id)=lower(d.partner_ref) LIMIT 1),
-                    nullif(trim(d.partner_title),''),nullif(trim(d.details#>>'{{partner,title}}'),'')) AS supplier,
            lower(l#>>'{{product,id}}') AS ref,lower(l#>>'{{product,code}}') AS code,
            accounting.stock_number(l->>'quantity') AS qty,accounting.stock_number(l->>'total') AS amount,
            lower(d.currency) IN ('uah','980') AND coalesce(lower(d.details->>'currency_iso'),'uah') IN ('uah','980') AS uah,
@@ -35,11 +32,64 @@ WITH positions AS (
             AND bool_and(qty IS NOT NULL AND qty>0 AND amount IS NOT NULL AND amount>=0) OVER doc_lines AS valid,
            max(day) OVER (PARTITION BY account,org,store,ref,code) AS latest
     FROM positions WINDOW doc_lines AS (PARTITION BY doc)
+), latest_rows AS (
+    SELECT account,doc,number,day,stamp,org,store,ref,code,partner,unit,
+           native_partner_id,partner_ref,partner_title,raw_partner_title,
+           sum(qty) AS qty,
+           CASE WHEN bool_and(valid) THEN sum(amount) END AS amount
+    FROM checked WHERE day=latest
+    GROUP BY account,doc,number,day,stamp,org,store,ref,code,partner,unit,
+             native_partner_id,partner_ref,partner_title,raw_partner_title
 )
-SELECT account,doc,number,day,stamp,org,store,ref,code,partner,supplier,unit,sum(qty) AS qty,
-       CASE WHEN bool_and(valid) THEN sum(amount) END AS amount
-FROM checked WHERE day=latest
-GROUP BY account,doc,number,day,stamp,org,store,ref,code,partner,supplier,unit
+SELECT r.account,r.doc,r.number,r.day,r.stamp,r.org,r.store,r.ref,r.code,r.partner,
+       coalesce(nullif(trim(np.title),''),
+                (SELECT nullif(trim(coalesce(m.title,c.title)),'') FROM accounting.partners c
+                 LEFT JOIN accounting.partners m ON m.id=c.merged_into
+                 WHERE r.native_partner_id IS NULL AND c.source_account=r.account
+                   AND lower(c.source_id)=lower(r.partner_ref) LIMIT 1),
+                nullif(trim(r.partner_title),''),nullif(trim(r.raw_partner_title),'')) AS supplier,
+       r.unit,r.qty,r.amount
+FROM latest_rows r
+LEFT JOIN accounting.partners np ON np.id=r.native_partner_id
+"""
+
+RECEIPT_PRICES_PROJECTED = """
+WITH ranked AS (
+    SELECT pl.source_account AS account, pl.document_id::text AS doc, pl.doc_number AS number,
+           pl.day, pl.doc_stamp AS stamp, pl.org_key AS org, pl.store_key AS store,
+           pl.unit_key AS unit, pl.native_partner_id, pl.partner_ref, pl.partner_title,
+           pl.raw_partner_title, pl.partner_key AS partner,
+           pl.product_ref AS ref, pl.external_code AS code,
+           pl.qty, pl.amount, pl.receipt_ok AS valid,
+           max(pl.day) OVER (
+               PARTITION BY pl.source_account, pl.org_key, pl.store_key, pl.product_ref, pl.external_code
+           ) AS latest
+    FROM accounting.purchase_lines pl
+    WHERE pl.cost_eligible
+      AND pl.entity_type = 'invoice'
+      AND pl.kind = 'in'
+      AND pl.day <= %s
+      AND (pl.source_account = 'polivalko-native'
+        OR (pl.source_account = 'valko-dntrade' AND pl.loaded = '1'))
+), latest_rows AS (
+    SELECT account, doc, number, day, stamp, org, store, ref, code, partner, unit,
+           native_partner_id, partner_ref, partner_title, raw_partner_title,
+           sum(qty) AS qty,
+           CASE WHEN bool_and(valid) THEN sum(amount) END AS amount
+    FROM ranked WHERE day = latest
+    GROUP BY account, doc, number, day, stamp, org, store, ref, code, partner, unit,
+             native_partner_id, partner_ref, partner_title, raw_partner_title
+)
+SELECT r.account, r.doc, r.number, r.day, r.stamp, r.org, r.store, r.ref, r.code, r.partner,
+       coalesce(nullif(trim(np.title), ''),
+                (SELECT nullif(trim(coalesce(m.title, c.title)), '') FROM accounting.partners c
+                 LEFT JOIN accounting.partners m ON m.id = c.merged_into
+                 WHERE r.native_partner_id IS NULL AND c.source_account = r.account
+                   AND lower(c.source_id) = lower(r.partner_ref) LIMIT 1),
+                nullif(trim(r.partner_title), ''), nullif(trim(r.raw_partner_title), '')) AS supplier,
+       r.unit, r.qty, r.amount
+FROM latest_rows r
+LEFT JOIN accounting.partners np ON np.id = r.native_partner_id
 """
 
 

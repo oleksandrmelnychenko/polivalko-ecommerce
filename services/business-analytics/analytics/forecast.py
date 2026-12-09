@@ -125,7 +125,8 @@ def fit(values, horizon):
     origins = [i for i in range(count - horizon, 7, -horizon) if complete(i)][:7]
     if len(origins) < 3:
         return dict(result, reason="Недостатньо повних періодів для перевірки прогнозу")
-    candidates = [m for m in METHODS if predict(values, horizon, m) is not None]
+    full_predictions = {m: p for m in METHODS if (p := predict(values, horizon, m)) is not None}
+    candidates = list(full_predictions)
     if not candidates:
         return dict(result, reason="Бракує свіжих продажів: останні тижні без залишку або без даних")
 
@@ -176,7 +177,7 @@ def fit(values, horizon):
     checks = in_season if in_season and model in SEASONAL else folds[1:]
     residuals = sorted(abs(p - a) for _, observed, pred in checks for p, a in zip(pred[model], observed))
     radius = residuals[ceil(0.8 * len(residuals)) - 1]
-    projected = predict(values, horizon, model)
+    projected = full_predictions[model]
     base = min((m for m in scores if m in ("mean8", "mean4", "season52")), key=scores.get)
     scale = sum(abs(a) for a in actual)
     return dict(
@@ -226,26 +227,27 @@ def weekly_series(snapshot):
         store_name = locations.get(store, store)
         for kind, key, measure, field in series:
             index = (kind, org, store, key, measure)
-            meta[index] = {
-                "kind": kind,
-                "org": org,
-                "store": store,
-                "org_name": org_name,
-                "store_name": store_name,
-                "product": prod if kind == "sku" else None,
-                "category": cat,
-                "category_name": cat_name,
-                "category_path": cat_path,
-                "name": row["name"] if kind == "sku" else cat_name,
-                "catalog_name": row.get("catalog_name", "") if kind == "sku" else "",
-                "sku": (row.get("sku") or "") if kind == "sku" else "",
-                "code": (row.get("code") or "") if kind == "sku" else "",
-                "navkolo_id": (row.get("navkolo_id") or "") if kind == "sku" else "",
-                "brand": (row.get("brand") or "") if kind == "sku" else "",
-                "variant_group": (row.get("variant_group") or "") if kind == "sku" else "",
-                "variant_label": (row.get("variant_label") or "") if kind == "sku" else "",
-                "unit": measure,
-            }
+            if index not in meta:
+                meta[index] = {
+                    "kind": kind,
+                    "org": org,
+                    "store": store,
+                    "org_name": org_name,
+                    "store_name": store_name,
+                    "product": prod if kind == "sku" else None,
+                    "category": cat,
+                    "category_name": cat_name,
+                    "category_path": cat_path,
+                    "name": row["name"] if kind == "sku" else cat_name,
+                    "catalog_name": row.get("catalog_name", "") if kind == "sku" else "",
+                    "sku": (row.get("sku") or "") if kind == "sku" else "",
+                    "code": (row.get("code") or "") if kind == "sku" else "",
+                    "navkolo_id": (row.get("navkolo_id") or "") if kind == "sku" else "",
+                    "brand": (row.get("brand") or "") if kind == "sku" else "",
+                    "variant_group": (row.get("variant_group") or "") if kind == "sku" else "",
+                    "variant_label": (row.get("variant_label") or "") if kind == "sku" else "",
+                    "unit": measure,
+                }
             values = totals[index]
             values[age] = values.get(age, 0.0) + (0 if row["refund"] else float(row[field]))
     for key, weekly in totals.items():

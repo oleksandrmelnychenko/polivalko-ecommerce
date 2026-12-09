@@ -125,9 +125,17 @@ internal static class PaymentBills
         PoliValkoDbContext db,
         CancellationToken ct)
     {
-        var page = Math.Max(1, query.Page ?? 1);
+        if (query.Page is < 1 or > 1_000_000)
+        {
+            return Invalid("Некоректний номер сторінки.");
+        }
+        if (query.From is { } f && query.To is { } t && f > t)
+        {
+            return Invalid("Дата початку не може перевищувати дату завершення.");
+        }
+        var page = query.Page ?? 1;
         var pageSize = Math.Clamp(query.PageSize ?? 50, 1, 200);
-        var offset = (page - 1) * pageSize;
+        var offset = (long)(page - 1) * pageSize;
         var status = string.IsNullOrWhiteSpace(query.Status) ? null : query.Status.Trim().ToLowerInvariant();
         if (status is not null && !AllowedStatuses.Contains(status))
         {
@@ -234,21 +242,38 @@ internal static class PaymentBills
         if (validated.Error is not null) return validated.Error;
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var exists = await db.Database.SqlQuery<int>($"""
+            SELECT 1 AS "Value" FROM accounting.payment_bills WHERE id = {billId}
+            """).AnyAsync(ct);
+        if (exists)
+        {
+            return Results.Problem(
+                detail: "Рахунок із таким ідентифікатором уже існує.",
+                statusCode: StatusCodes.Status409Conflict);
+        }
+
         var number = string.IsNullOrWhiteSpace(input.Number)
             ? await NextBillNumberAsync(db, input.Day, ct)
             : input.Number.Trim();
         var validUntil = input.ValidUntil ?? input.Day.AddDays(3);
         var actor = me.StaffName();
 
-        await db.Database.ExecuteSqlAsync($"""
+        var inserted = await db.Database.ExecuteSqlAsync($"""
             INSERT INTO accounting.payment_bills(
                 id, number, day, valid_until, status, organization_id, store_id, partner_id,
                 buyer_name, buyer_tax_id, buyer_phone, note, total, created_by)
             VALUES (
                 {billId}, {number}, {input.Day}, {validUntil}, 'issued', {input.OrganizationId},
-                {input.StoreId}, {input.PartnerId}, {validated.BuyerName}, {validated.BuyerTaxId},
+                {validated.StoreId}, {validated.PartnerId}, {validated.BuyerName}, {validated.BuyerTaxId},
                 {validated.BuyerPhone}, {validated.Note}, {validated.Total}, {actor})
+            ON CONFLICT (id) DO NOTHING
             """, ct);
+        if (inserted == 0)
+        {
+            return Results.Problem(
+                detail: "Рахунок із таким ідентифікатором уже існує.",
+                statusCode: StatusCodes.Status409Conflict);
+        }
 
         await InsertLinesAsync(db, billId, validated.Lines, ct);
 
@@ -299,8 +324,8 @@ internal static class PaymentBills
                 day = {input.Day},
                 valid_until = {validUntil},
                 organization_id = {input.OrganizationId},
-                store_id = {input.StoreId},
-                partner_id = {input.PartnerId},
+                store_id = {validated.StoreId},
+                partner_id = {validated.PartnerId},
                 buyer_name = {validated.BuyerName},
                 buyer_tax_id = {validated.BuyerTaxId},
                 buyer_phone = {validated.BuyerPhone},
@@ -407,7 +432,18 @@ internal static class PaymentBills
         var bill = detail.Bill;
         if (bill.ConvertedDocumentId is { } existingDocId)
         {
-            return Results.Ok(new ConvertPaymentBillResult(existingDocId, bill.ConvertedDocumentNumber ?? string.Empty));
+            var existingDocNumber = await db.Database.SqlQuery<string>($"""
+                SELECT coalesce(number, '') AS "Value" FROM accounting.documents WHERE id = {existingDocId}
+                """).SingleOrDefaultAsync(ct);
+            if (existingDocNumber is not null)
+            {
+                return Results.Ok(new ConvertPaymentBillResult(existingDocId, existingDocNumber));
+            }
+        }
+
+        if (input?.Day is { } requestedDay && requestedDay.Year is < 2000 or > 2100)
+        {
+            return Invalid("Вкажіть коректну дату накладної (2000–2100).");
         }
 
         if (bill.Status == "cancelled")
@@ -460,6 +496,14 @@ internal static class PaymentBills
             SELECT coalesce(number, '') AS "Value" FROM accounting.documents WHERE id = {draftId}
             """).SingleAsync(ct);
 
+        var previousStatus = bill.Status is "issued" or "paid" ? bill.Status : "issued";
+        await db.Database.ExecuteSqlAsync($"""
+            UPDATE accounting.documents
+            SET details = details || jsonb_build_object(
+                'paymentBill', jsonb_build_object('id', {id}, 'previousStatus', {previousStatus}))
+            WHERE id = {draftId}
+            """, ct);
+
         await db.Database.ExecuteSqlAsync($"""
             UPDATE accounting.payment_bills
             SET status = 'shipped',
@@ -484,6 +528,8 @@ internal static class PaymentBills
 
     private sealed record PreparedBill(
         IResult? Error,
+        Guid? StoreId,
+        Guid? PartnerId,
         string BuyerName,
         string? BuyerTaxId,
         string? BuyerPhone,
@@ -495,52 +541,56 @@ internal static class PaymentBills
 
     private static async Task<PreparedBill> ValidateAndPrepareAsync(SavePaymentBillRequest input, PoliValkoDbContext db, CancellationToken ct)
     {
-        if (input.Day == default)
-            return new(Invalid("Вкажіть дату рахунку."), string.Empty, null, null, null, 0m, []);
+        if (input.Day == default || input.Day.Year is < 2000 or > 2100)
+            return new(Invalid("Вкажіть коректну дату рахунку (2000–2100)."), null, null, string.Empty, null, null, null, 0m, []);
+        if (input.ValidUntil is { } vu && (vu.Year is < 2000 or > 2100 || vu < input.Day))
+            return new(Invalid("Термін дії рахунку має бути в межах 2000–2100 років і не раніше дати рахунку."), null, null, string.Empty, null, null, null, 0m, []);
         if (input.Number is { Length: > 80 })
-            return new(Invalid("Номер рахунку має містити до 80 символів."), string.Empty, null, null, null, 0m, []);
+            return new(Invalid("Номер рахунку має містити до 80 символів."), null, null, string.Empty, null, null, null, 0m, []);
         if (input.OrganizationId == Guid.Empty)
-            return new(Invalid("Оберіть організацію (ФОП)."), string.Empty, null, null, null, 0m, []);
+            return new(Invalid("Оберіть організацію (ФОП)."), null, null, string.Empty, null, null, null, 0m, []);
         if (input.Lines is not { Count: > 0 and <= 250 })
-            return new(Invalid("Додайте від 1 до 250 позицій до рахунку."), string.Empty, null, null, null, 0m, []);
+            return new(Invalid("Додайте від 1 до 250 позицій до рахунку."), null, null, string.Empty, null, null, null, 0m, []);
 
         var orgExists = await db.Database.SqlQuery<int>($"""
             SELECT 1 AS "Value" FROM accounting.references WHERE id = {input.OrganizationId} AND kind = 'organization'
             """).AnyAsync(ct);
-        if (!orgExists) return new(Invalid("Організацію не знайдено."), string.Empty, null, null, null, 0m, []);
+        if (!orgExists) return new(Invalid("Організацію не знайдено."), null, null, string.Empty, null, null, null, 0m, []);
 
-        if (input.StoreId is { } storeId && storeId != Guid.Empty)
+        Guid? normalizedStoreId = input.StoreId is { } sid && sid != Guid.Empty ? sid : null;
+        if (normalizedStoreId is { } storeId)
         {
             var storeExists = await db.Database.SqlQuery<int>($"""
                 SELECT 1 AS "Value" FROM accounting.references WHERE id = {storeId} AND kind = 'store'
                 """).AnyAsync(ct);
-            if (!storeExists) return new(Invalid("Склад не знайдено."), string.Empty, null, null, null, 0m, []);
+            if (!storeExists) return new(Invalid("Склад не знайдено."), null, null, string.Empty, null, null, null, 0m, []);
         }
 
+        Guid? normalizedPartnerId = input.PartnerId is { } pid && pid != Guid.Empty ? pid : null;
         PartnerBrief? partner = null;
-        if (input.PartnerId is { } partnerId && partnerId != Guid.Empty)
+        if (normalizedPartnerId is { } partnerId)
         {
             partner = await db.Database.SqlQuery<PartnerBrief>($"""
                 SELECT id, title, phone FROM accounting.partners WHERE id = {partnerId} AND merged_into IS NULL
                 """).SingleOrDefaultAsync(ct);
-            if (partner is null) return new(Invalid("Контрагента не знайдено."), string.Empty, null, null, null, 0m, []);
+            if (partner is null) return new(Invalid("Контрагента не знайдено."), null, null, string.Empty, null, null, null, 0m, []);
         }
 
         var buyerName = string.IsNullOrWhiteSpace(input.BuyerName) ? (partner?.Title ?? string.Empty) : input.BuyerName.Trim();
         if (buyerName.Length is 0 or > 300)
-            return new(Invalid("Вкажіть платника (покупця) — від 1 до 300 символів."), string.Empty, null, null, null, 0m, []);
+            return new(Invalid("Вкажіть платника (покупця) — від 1 до 300 символів."), null, null, string.Empty, null, null, null, 0m, []);
 
         var buyerTaxId = string.IsNullOrWhiteSpace(input.BuyerTaxId) ? null : input.BuyerTaxId.Trim();
         if (buyerTaxId is { Length: > 32 })
-            return new(Invalid("ЄДРПОУ / ІПН має містити до 32 символів."), string.Empty, null, null, null, 0m, []);
+            return new(Invalid("ЄДРПОУ / ІПН має містити до 32 символів."), null, null, string.Empty, null, null, null, 0m, []);
 
         var buyerPhone = string.IsNullOrWhiteSpace(input.BuyerPhone) ? partner?.Phone : input.BuyerPhone.Trim();
         if (buyerPhone is { Length: > 40 })
-            return new(Invalid("Телефон платника має містити до 40 символів."), string.Empty, null, null, null, 0m, []);
+            return new(Invalid("Телефон платника має містити до 40 символів."), null, null, string.Empty, null, null, null, 0m, []);
 
         var note = string.IsNullOrWhiteSpace(input.Note) ? null : input.Note.Trim();
         if (note is { Length: > 500 })
-            return new(Invalid("Примітка має містити до 500 символів."), string.Empty, null, null, null, 0m, []);
+            return new(Invalid("Примітка має містити до 500 символів."), null, null, string.Empty, null, null, null, 0m, []);
 
         var productIds = input.Lines.Where(l => l.ProductId is not null).Select(l => l.ProductId!.Value).Distinct().ToArray();
         var products = productIds.Length == 0
@@ -557,19 +607,19 @@ internal static class PaymentBills
             if (l is null || l.Quantity is <= 0m or > 1_000_000m || decimal.Round(l.Quantity, 3) != l.Quantity
                 || l.Price is < 0m or > 100_000_000m || decimal.Round(l.Price, 2) != l.Price)
             {
-                return new(Invalid("Перевірте кількість (до тисячних) і ціну (до копійки) у рядках рахунку."), string.Empty, null, null, null, 0m, []);
+                return new(Invalid("Перевірте кількість (до тисячних) і ціну (до копійки) у рядках рахунку."), null, null, string.Empty, null, null, null, 0m, []);
             }
 
             ProductReference? prod = null;
-            if (l.ProductId is { } pid && !products.TryGetValue(pid, out prod))
+            if (l.ProductId is { } lineProductId && !products.TryGetValue(lineProductId, out prod))
             {
-                return new(Invalid("Один із товарів не знайдено в каталозі."), string.Empty, null, null, null, 0m, []);
+                return new(Invalid("Один із товарів не знайдено в каталозі."), null, null, string.Empty, null, null, null, 0m, []);
             }
 
             var lineTitle = string.IsNullOrWhiteSpace(l.Title) ? (prod?.Name ?? string.Empty) : l.Title.Trim();
             if (lineTitle.Length is 0 or > 300)
             {
-                return new(Invalid("Вкажіть найменування для кожної позиції рахунку."), string.Empty, null, null, null, 0m, []);
+                return new(Invalid("Вкажіть найменування для кожної позиції рахунку."), null, null, string.Empty, null, null, null, 0m, []);
             }
 
             var unit = string.IsNullOrWhiteSpace(l.Unit) ? "шт" : l.Unit.Trim();
@@ -581,7 +631,7 @@ internal static class PaymentBills
         }
 
         var total = preparedLines.Sum(l => l.Total);
-        return new(null, buyerName, buyerTaxId, buyerPhone, note, total, preparedLines);
+        return new(null, normalizedStoreId, normalizedPartnerId, buyerName, buyerTaxId, buyerPhone, note, total, preparedLines);
     }
 
     private static async Task<string> NextBillNumberAsync(PoliValkoDbContext db, DateOnly day, CancellationToken ct)

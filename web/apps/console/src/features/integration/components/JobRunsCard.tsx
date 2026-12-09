@@ -6,7 +6,7 @@ import { getRuns, type SyncJob } from '../api/integrationApi'
 import { shortWhen } from '@/shared/lib/when'
 import { duration, runStatusLabel, runStatusTone } from '../lib/labels'
 import type { ShowDetail } from './DetailModal'
-import { ListError } from './ListError'
+import { ListError } from '@/shared/ui/ListError'
 import { RunErrors } from './RunErrors'
 import { errorsLabel } from './runsColumns'
 

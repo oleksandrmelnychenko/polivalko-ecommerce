@@ -189,6 +189,88 @@ public sealed class ConsoleDashboardApiTests(ApiFactory api)
         (await ListProductsAsync(manager, soldOut.Sku, "low")).ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task Boundary_date_inputs_return_bad_request_instead_of_server_error()
+    {
+        var manager = await Staff.ManagerAsync(api);
+
+        var minDate = await manager.GetAsync("/api/v1/console/dashboard?from=0001-01-01&to=0001-01-01&compare=yoy", Ct);
+        minDate.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await minDate.Content.ReadFromJsonAsync<ProblemBody>(Ct))!.Errors!.ShouldContainKey("from");
+
+        var maxDate = await manager.GetAsync("/api/v1/console/dashboard?from=9999-12-31&to=9999-12-31", Ct);
+        maxDate.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await maxDate.Content.ReadFromJsonAsync<ProblemBody>(Ct))!.Errors!.ShouldContainKey("from");
+
+        var maxCompare = await manager.GetAsync("/api/v1/console/dashboard?from=2026-01-01&to=2026-01-07&compare=custom&compareFrom=9999-12-31&compareTo=9999-12-31", Ct);
+        maxCompare.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await maxCompare.Content.ReadFromJsonAsync<ProblemBody>(Ct))!.Errors!.ShouldContainKey("compareFrom");
+    }
+
+    [Fact]
+    public async Task Manual_paid_cod_order_that_is_refunded_and_cancelled_stays_in_order_and_product_reporting()
+    {
+        var admin = await Staff.AdminAsync(api);
+        var product = await api.AddProductAsync("ruchnyi-instrument", "Товар COD повернення", 650m, stock: 5);
+        var placed = await TestOrders.PlaceAsync(api, product.Id, 2, 650m, CheckoutApiTests.UniquePhone());
+
+        (await admin.PostAsJsonAsync($"/api/v1/console/orders/{placed.Number}/status", new { status = "confirmed" }, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await admin.PostAsJsonAsync($"/api/v1/console/orders/{placed.Number}/status", new { status = "shipped" }, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        var cashAccount = await TestMoneyAccounts.CreateAsync(admin);
+        (await admin.PostAsJsonAsync(
+            $"/api/v1/console/orders/{placed.Number}/manual-payments",
+            new RecordOrderManualPaymentRequest(Guid.NewGuid(), KyivToday, 1300m, "cash", cashAccount, null, "Оплата COD"),
+            Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        await (await admin.PostWithKeyAsync(
+            $"/api/v1/console/orders/{placed.Number}/refunds",
+            new CreateRefundRequest([new RefundLineRequest(product.Id, 2)], "Повне повернення COD", AccountId: cashAccount))).ReadAsync<ConsoleOrderDto>();
+
+        (await admin.PostAsJsonAsync($"/api/v1/console/orders/{placed.Number}/status", new { status = "cancelled" }, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        // Move order CreatedAt to 10 days earlier while keeping refund CompletedAt today so sale and refund fall in different windows.
+        var saleDay = KyivToday.AddDays(-10);
+        await api.WithDbAsync(async db =>
+        {
+            await db.Set<Order>().Where(o => o.Number == placed.Number)
+                .ExecuteUpdateAsync(u => u.SetProperty(o => o.CreatedAt, KyivTime.StartOfDay(saleDay)), Ct);
+            return 0;
+        });
+
+        var saleStart = KyivTime.StartOfDay(saleDay);
+        var saleEnd = KyivTime.StartOfDay(saleDay.AddDays(1));
+        var refundStart = KyivTime.StartOfDay(KyivToday);
+        var refundEnd = KyivTime.StartOfDay(KyivToday.AddDays(1));
+
+        await api.WithScopeAsync(async services =>
+        {
+            var reporting = services.GetRequiredService<IOrderReporting>();
+            var webSales = services.GetRequiredService<IWebsiteProductSales>();
+
+            var periodOrders = await reporting.ListForPeriodAsync(saleStart, saleEnd, Ct);
+            periodOrders.ShouldContain(o => o.Status == OrderStatus.Cancelled && o.Total == 1300m && o.CountRevenueWhenCancelled);
+
+            var periodRefunds = await reporting.ListRefundsForPeriodAsync(refundStart, refundEnd, Ct);
+            periodRefunds.ShouldContain(r => r.Amount == 1300m);
+
+            var saleReport = await reporting.GetReportDataAsync(saleStart, saleEnd, Ct);
+            saleReport.Orders.ShouldContain(o => o.Status == OrderStatus.Cancelled && o.Total == 1300m && o.CountRevenueWhenCancelled);
+            saleReport.Items.ShouldContain(i => i.ProductId == product.Id && i.Quantity == 2);
+
+            var refundReport = await reporting.GetReportDataAsync(refundStart, refundEnd, Ct);
+            refundReport.Refunds.ShouldContain(r => r.Amount == 1300m && r.Lines.Any(l => l.ProductId == product.Id && l.Quantity == 2));
+
+            var top = await reporting.TopProductsAsync(saleStart, saleEnd, int.MaxValue, Ct);
+            top.ShouldContain(p => p.ProductId == product.Id && p.Quantity == 2 && p.Revenue == 1300m);
+
+            var webData = await webSales.ReadAsync(saleDay, KyivToday, Ct);
+            webData.Rows.ShouldContain(r => r.Day == saleDay && r.CatalogProductId == product.Id && r.SoldUnits == 2m && r.GrossRevenue == 1300m);
+            webData.Rows.ShouldContain(r => r.Day == KyivToday && r.CatalogProductId == product.Id && r.ReturnedUnits == 2m && r.ReturnValue == 1300m);
+            return 0;
+        });
+    }
+
     private static async Task<IReadOnlyList<ConsoleProductListItemDto>> ListProductsAsync(HttpClient client, string sku, string stock) =>
         (await client.ReadAsync<PagedResponse<ConsoleProductListItemDto>>($"/api/v1/console/catalog/products?q={sku}&stock={stock}&visible=true")).Items;
 

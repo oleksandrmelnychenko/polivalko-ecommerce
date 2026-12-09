@@ -13,8 +13,13 @@ from .supplier_orders import unit_label
 _HEAD = """SELECT d.id,d.day,d.source_account AS account,d.entity_type,d.kind,d.status,d.currency,d.total,
     d.details->>'type' AS raw_kind,d.details->>'status' AS raw_status,d.details->>'currency_iso' AS raw_currency,
     d.details->'products' AS lines FROM accounting.documents d """
-_DOCS = _HEAD + """WHERE d.entity_type IN ('invoice','customerReturn') AND d.kind NOT IN ('in','order')
-    AND d.day >= %s AND d.day < %s UNION ALL """ + _HEAD + INDEPENDENT_RECEIPTS
+_MULTI_RANGE = "((d.day >= %s AND d.day < %s) OR (d.day >= %s AND d.day < %s) OR (d.day >= %s AND d.day < %s))"
+_DOCS = (
+    _HEAD
+    + f"WHERE d.entity_type IN ('invoice','customerReturn') AND d.kind NOT IN ('in','order') AND {_MULTI_RANGE} UNION ALL "
+    + _HEAD
+    + INDEPENDENT_RECEIPTS.replace("d.day >= %s AND d.day < %s", _MULTI_RANGE)
+)
 _HISTORY = f"""
 WITH docs AS ({_DOCS}), positions AS (
     SELECT d.id,d.day,d.account,d.entity_type,d.kind,d.status,d.currency,d.total,d.raw_kind,d.raw_status,d.raw_currency,
@@ -37,16 +42,25 @@ GROUP BY day,account,entity_type,kind,status,currency,raw_kind,raw_status,raw_cu
 
 
 def history(conn, through, days, cover):
+    windows = []
+    params = []
     for years_ago in (1, 2, 3):
         pivot = through - timedelta(weeks=52 * years_ago)
-        bounds = pivot - timedelta(days=days - 1), pivot + timedelta(days=cover + 1)
-        for row in conn.execute(_HISTORY, bounds * 2):
-            # A position's code is the product code; kind_of reads that name as the document type code.
-            kind = "receipt" if row["entity_type"] == "receipt" else kind_of({**row, "code": None})
-            if (kind not in ("sale", "receipt", "return") or not currency_valid(row)
-                    or (kind != "return" and not row["sale_signs"])):
-                continue
-            yield years_ago, (row["day"] - pivot).days, row, -row["qty"] if kind == "return" else row["qty"]
+        lo = pivot - timedelta(days=days - 1)
+        hi = pivot + timedelta(days=cover + 1)
+        windows.append((years_ago, pivot, lo, hi))
+        params.extend((lo, hi))
+    for row in conn.execute(_HISTORY, tuple(params) * 2):
+        # A position's code is the product code; kind_of reads that name as the document type code.
+        kind = "receipt" if row["entity_type"] == "receipt" else kind_of({**row, "code": None})
+        if (kind not in ("sale", "receipt", "return") or not currency_valid(row)
+                or (kind != "return" and not row["sale_signs"])):
+            continue
+        qty = -row["qty"] if kind == "return" else row["qty"]
+        row_day = row["day"]
+        for years_ago, pivot, lo, hi in windows:
+            if lo <= row_day < hi:
+                yield years_ago, (row_day - pivot).days, row, qty
 
 
 def profiles(rows, catalog, external_ids, days, cover):

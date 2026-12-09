@@ -25,7 +25,10 @@ public sealed record AnalyzedToken(
     string[] LayoutVariants,
     string[] LayoutDisplayVariants,
     string[] TranslitVariants,
-    string[] Synonyms);
+    string[] Synonyms)
+{
+    public string CompactHomoglyph { get; } = SearchTextNormalizer.FoldHomoglyphs(Compact);
+}
 
 /// <summary>Complete analytical breakdown of a raw search query, ready for both in-memory scoring and SQL queries.</summary>
 public sealed record AnalyzedQuery(

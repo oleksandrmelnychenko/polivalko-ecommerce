@@ -29,10 +29,10 @@ export function RevenueChart({
   const [box, setBox] = useState<HTMLDivElement | null>(null)
   const width = useElementClientWidth(box)
   const [active, setActive] = useState<number | null>(null)
+  const todayIso = kyivTodayIso()
 
   const amountLabel = documents ? 'Чистий оборот' : 'Виручка сайту'
   const countLabel = documents ? 'Кількість продажів' : 'Замовлення'
-  const todayIso = kyivTodayIso()
   const value = (d: ChartDay) => (metric === 'revenue' ? d.amount : d.count)
   const values = days.map(value)
   const hasCompare = Boolean(compareDays && compareDays.length > 0)
@@ -167,7 +167,7 @@ export function RevenueChart({
             {days.map((d, i) =>
               (days.length - 1 - i) % labelEvery === 0 ? (
                 <text key={d.date} x={PAD.left + i * band + band / 2} y={HEIGHT - 6} textAnchor={i === days.length - 1 ? 'end' : 'middle'}>
-                  {d.date === todayIso ? 'сьогодні' : shortDate.format(asDate(d.date))}
+                  {!documents && i === days.length - 1 && d.date === todayIso ? 'сьогодні' : shortDate.format(asDate(d.date))}
                 </text>
               ) : null,
             )}

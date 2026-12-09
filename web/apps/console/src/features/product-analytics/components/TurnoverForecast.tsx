@@ -67,7 +67,11 @@ function Validation({ report, model }: { report: Forecast; model: Model }) {
 export function TurnoverForecast() {
   const [params, setParams] = useSearchParams()
   const horizon = horizons.find(h => h.value === params.get('horizon'))?.value ?? '6'
-  const result = useApiQuery('turnover-' + horizon, () => readBusiness<Forecast>('forecast', 'kind=turnover&horizon=' + horizon))
+  const result = useApiQuery(
+    'turnover-' + horizon,
+    (signal) => readBusiness<Forecast>('forecast', 'kind=turnover&horizon=' + horizon, signal),
+    { staleTime: 300_000 },
+  )
   const failed = result.status === 'error' || result.status === 'forbidden'
   const report = failed ? undefined : result.data
   const future = report?.projection ?? []

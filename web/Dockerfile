@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 FROM node:24-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -13,8 +14,9 @@ RUN --mount=type=cache,target=/root/.npm,sharing=locked \
 
 FROM deps AS build
 ENV NEXT_TELEMETRY_DISABLED=1
-COPY . .
 ARG APP=shop
+COPY packages/shared packages/shared
+COPY apps/${APP} apps/${APP}
 ARG SITE_URL="http://localhost:8080"
 ARG API_INTERNAL_URL="http://api:8080"
 ARG NEXT_PUBLIC_GA_MEASUREMENT_ID=""
@@ -23,7 +25,8 @@ ENV SITE_URL=$SITE_URL \
     API_INTERNAL_URL=$API_INTERNAL_URL \
     NEXT_PUBLIC_GA_MEASUREMENT_ID=$NEXT_PUBLIC_GA_MEASUREMENT_ID \
     NEXT_PUBLIC_GSC_VERIFICATION=$NEXT_PUBLIC_GSC_VERIFICATION
-RUN npm run build -w $APP
+RUN --mount=type=cache,id=next-cache-${APP},target=/app/apps/${APP}/.next/cache \
+    npm run build -w "$APP"
 
 FROM caddy:2-alpine AS console
 COPY apps/console/serve.Caddyfile /etc/caddy/Caddyfile

@@ -3,7 +3,7 @@ import { IconPlus, IconTrash } from '@tabler/icons-react'
 import { AppDateInput } from '@/shared/ui/AppDateInput'
 import { TableChip } from '@/shared/ui/TableChip'
 import { isPastDay, newSpecialDay, SHOP_LIMITS, type SpecialDayRow } from '../lib/shopForm'
-import { fieldError, type FieldErrors } from '../lib/useSaveForm'
+import { fieldError, type FieldErrors } from '@/shared/lib/useSaveForm'
 
 type SpecialDaysEditorProps = {
   days: SpecialDayRow[]

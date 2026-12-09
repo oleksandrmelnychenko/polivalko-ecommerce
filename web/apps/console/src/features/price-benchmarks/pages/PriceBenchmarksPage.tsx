@@ -38,7 +38,7 @@ import {
   IconWorld,
   IconX,
 } from '@tabler/icons-react'
-import { Fragment, useCallback, useMemo, useState } from 'react'
+import { Fragment, lazy, Suspense, useCallback, useDeferredValue, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { compareSortableValues, searchRecords, ukCompare } from '@polivalko/shared/lib/searchEngine'
 import { usePermissions } from '@/features/auth'
@@ -70,19 +70,32 @@ import type {
   WorkspaceFormulaDto,
   WorkspaceTableConfigDto,
 } from '../api/types'
-import { ApplyPricesModal } from '../components/ApplyPricesModal'
 import {
   BenchmarkKpiStrip,
   type BenchmarkKpiMetrics,
   type KpiQuickFilter,
 } from '../components/BenchmarkKpiStrip'
-import { BulkMatcherModal } from '../components/BulkMatcherModal'
 import { CompetitorCellView } from '../components/CompetitorCellView'
 import { FormulaConstructorPanel } from '../components/FormulaConstructorPanel'
 import { MarketRangeSummary } from '../components/PriceSparkline'
-import { SitesManagerModal } from '../components/SitesManagerModal'
-import { TableConstructorDrawer } from '../components/TableConstructorDrawer'
-import { WorkspaceEditorModal } from '../components/WorkspaceEditorModal'
+
+const ApplyPricesModal = lazy(() =>
+  import('../components/ApplyPricesModal').then((m) => ({ default: m.ApplyPricesModal })),
+)
+const BulkMatcherModal = lazy(() =>
+  import('../components/BulkMatcherModal').then((m) => ({ default: m.BulkMatcherModal })),
+)
+const SitesManagerModal = lazy(() =>
+  import('../components/SitesManagerModal').then((m) => ({ default: m.SitesManagerModal })),
+)
+const TableConstructorDrawer = lazy(() =>
+  import('../components/TableConstructorDrawer').then((m) => ({ default: m.TableConstructorDrawer })),
+)
+const WorkspaceEditorModal = lazy(() =>
+  import('../components/WorkspaceEditorModal').then((m) => ({ default: m.WorkspaceEditorModal })),
+)
+
+const EMPTY_DRAFTS: Readonly<Record<string, BenchmarkRowDraft>> = {}
 import {
   DEFAULT_FORMULA,
   computeMarginInfo,
@@ -156,18 +169,19 @@ export function PriceBenchmarksPage() {
   const urlWorkspaceId = searchParams.get('workspace')
 
   // Load workspaces, sites, categories, brands
-  const workspacesQuery = useApiQuery('pb-workspaces', () => getBenchmarkWorkspaces())
-  const sitesQuery = useApiQuery('pb-sites', () => getBenchmarkSites())
-  const categoriesQuery = useApiQuery('pb-categories', () => getCatalogCategories())
-  const brandsQuery = useApiQuery('pb-brands', () => getCatalogBrands())
+  const workspacesQuery = useApiQuery('pb-workspaces', () => getBenchmarkWorkspaces(), { staleTime: 60_000 })
+  const sitesQuery = useApiQuery('pb-sites', () => getBenchmarkSites(), { staleTime: 60_000 })
+  const categoriesQuery = useApiQuery('pb-categories', () => getCatalogCategories(), { staleTime: 180_000 })
+  const brandsQuery = useApiQuery('pb-brands', () => getCatalogBrands(), { staleTime: 180_000 })
 
   const workspaces = useMemo(() => workspacesQuery.data?.items ?? [], [workspacesQuery.data])
   const allSites = useMemo(() => sitesQuery.data?.items ?? [], [sitesQuery.data])
   const categories = useMemo(() => categoriesQuery.data ?? [], [categoriesQuery.data])
   const brands = useMemo(() => brandsQuery.data ?? [], [brandsQuery.data])
 
+  // Start loading the matrix immediately when ?workspace=<id> is in the URL instead of waiting for workspacesQuery.
   const activeWorkspaceId = useMemo(() => {
-    if (urlWorkspaceId && workspaces.some((w) => w.id === urlWorkspaceId)) {
+    if (urlWorkspaceId && (workspaces.length === 0 || workspaces.some((w) => w.id === urlWorkspaceId))) {
       return urlWorkspaceId
     }
     return workspaces[0]?.id ?? null
@@ -176,7 +190,7 @@ export function PriceBenchmarksPage() {
   const matrixQuery = useApiQuery(
     `pb-matrix:${activeWorkspaceId ?? 'none'}`,
     () => getBenchmarkMatrix(activeWorkspaceId!),
-    { enabled: Boolean(activeWorkspaceId), keepPrevious: true },
+    { enabled: Boolean(activeWorkspaceId), keepPrevious: true, staleTime: 60_000 },
   )
 
   const matrix = matrixQuery.data
@@ -368,12 +382,16 @@ export function PriceBenchmarksPage() {
     rowEvaluations,
   ])
 
+  const deferredSearchText = useDeferredValue(searchText)
+  const filterDrafts = kpiFilter === 'dirty' || kpiFilter === 'margin_warn' ? drafts : EMPTY_DRAFTS
+  const sortDrafts = sortState?.key === 'draft_price' ? drafts : EMPTY_DRAFTS
+
   // Filtered rows for display
   const filteredRows = useMemo(() => {
     const baseFiltered = allRows.filter((row) => {
       const info = rowEvaluations.get(row.productId)
       const market = info?.market
-      const draft = drafts[row.productId]
+      const draft = filterDrafts[row.productId]
       const modified = isDraftModified(row, draft)
 
       if (onlyLinkedFilter && (!market || market.totalLinked === 0)) return false
@@ -399,8 +417,8 @@ export function PriceBenchmarksPage() {
       return true
     })
 
-    if (!searchText.trim()) return baseFiltered
-    return searchRecords(baseFiltered, searchText, {
+    if (!deferredSearchText.trim()) return baseFiltered
+    return searchRecords(baseFiltered, deferredSearchText, {
       fields: [
         { name: 'sku', weight: 10, isCode: true, value: (row) => row.sku },
         { name: 'name', weight: 9, value: (row) => row.name },
@@ -424,11 +442,11 @@ export function PriceBenchmarksPage() {
     activeFormula.minMarginPercent,
     activeFormula.minMarkupFixed,
     allRows,
-    drafts,
+    deferredSearchText,
+    filterDrafts,
     kpiFilter,
     onlyLinkedFilter,
     rowEvaluations,
-    searchText,
   ])
 
   const rowComparator = useMemo(() => {
@@ -438,7 +456,7 @@ export function PriceBenchmarksPage() {
 
     const getSortValue = (row: PriceBenchmarkRowDto): string | number | null => {
       const info = rowEvaluations.get(row.productId)
-      const draft = drafts[row.productId]
+      const draft = sortDrafts[row.productId]
       const modified = isDraftModified(row, draft)
 
       if (key.startsWith('site:')) {
@@ -490,7 +508,7 @@ export function PriceBenchmarksPage() {
       if (bEmpty) return -1
       return compareSortableValues(av, bv) * factor || ukCompare(a.name, b.name)
     }
-  }, [activeFormula.minMarginPercent, activeFormula.minMarkupFixed, drafts, rowEvaluations, sortState])
+  }, [activeFormula.minMarginPercent, activeFormula.minMarkupFixed, rowEvaluations, sortDrafts, sortState])
 
   const resolvedColumns = useMemo(
     () => resolveTableColumns(activeTableConfig.columns, matrixSites),
@@ -1138,36 +1156,38 @@ export function PriceBenchmarksPage() {
           ) : null}
         </div>
 
-        {workspaceModalMode !== 'closed' ? (
-          <WorkspaceEditorModal
-            key="create-empty"
-            opened
-            workspace={null}
-            categories={categories}
-            brands={brands}
-            sites={allSites}
-            saving={savingWorkspaceMeta}
-            deleting={false}
-            error={workspaceModalError}
-            onClose={() => setWorkspaceModalMode('closed')}
-            onSubmit={(id, payload) => void handleWorkspaceModalSubmit(id, payload)}
-            onOpenSitesManager={() => setSitesModalOpen(true)}
-          />
-        ) : null}
+        <Suspense fallback={null}>
+          {workspaceModalMode !== 'closed' ? (
+            <WorkspaceEditorModal
+              key="create-empty"
+              opened
+              workspace={null}
+              categories={categories}
+              brands={brands}
+              sites={allSites}
+              saving={savingWorkspaceMeta}
+              deleting={false}
+              error={workspaceModalError}
+              onClose={() => setWorkspaceModalMode('closed')}
+              onSubmit={(id, payload) => void handleWorkspaceModalSubmit(id, payload)}
+              onOpenSitesManager={() => setSitesModalOpen(true)}
+            />
+          ) : null}
 
-        {sitesModalOpen ? (
-          <SitesManagerModal
-            key={`sites-${allSites.length}`}
-            opened
-            sites={allSites}
-            canEdit={canMutate}
-            hasActiveWorkspace={false}
-            onClose={() => setSitesModalOpen(false)}
-            onSitesChanged={() => {
-              sitesQuery.reload()
-            }}
-          />
-        ) : null}
+          {sitesModalOpen ? (
+            <SitesManagerModal
+              key={`sites-${allSites.length}`}
+              opened
+              sites={allSites}
+              canEdit={canMutate}
+              hasActiveWorkspace={false}
+              onClose={() => setSitesModalOpen(false)}
+              onSitesChanged={() => {
+                sitesQuery.reload()
+              }}
+            />
+          ) : null}
+        </Suspense>
       </ListPage>
     )
   }
@@ -2178,112 +2198,116 @@ export function PriceBenchmarksPage() {
         </div>
       </ListPageBody>
 
-      {/* Advanced Table Constructor Drawer */}
-      <TableConstructorDrawer
-        opened={constructorOpen}
-        tableConfig={activeTableConfig}
-        sites={matrixSites}
-        activeSiteIds={activeSiteIds}
-        canEdit={canMutate}
-        configDirty={configDirty}
-        saving={savingWorkspaceMeta}
-        onClose={() => setConstructorOpen(false)}
-        onChange={setTableConfig}
-        onSave={() =>
-          void persistCurrentWorkspace({
-            tableConfig: activeTableConfig,
-            silentMessage: 'Вигляд і колонки таблиці збережено',
-          })
-        }
-      />
-
-      {/* Create / Edit Saved Workspace Modal */}
-      {workspaceModalMode !== 'closed' ? (
-        <WorkspaceEditorModal
-          key={workspaceModalMode === 'edit' ? (serverWorkspace?.id ?? 'edit') : 'create'}
-          opened
-          workspace={workspaceModalMode === 'edit' ? serverWorkspace : null}
-          categories={categories}
-          brands={brands}
-          sites={allSites}
-          saving={savingWorkspaceMeta}
-          deleting={deletingWorkspace}
-          error={workspaceModalError}
-          onClose={() => setWorkspaceModalMode('closed')}
-          onSubmit={(id, payload) => void handleWorkspaceModalSubmit(id, payload)}
-          onDelete={
-            workspaceModalMode === 'edit' && workspaces.length > 1
-              ? (id) => void handleDeleteWorkspace(id)
-              : undefined
-          }
-          onOpenSitesManager={() => {
-            setWorkspaceModalMode('closed')
-            setSitesModalOpen(true)
-          }}
-        />
-      ) : null}
-
-      {/* Competitor Sites & Parser Selector Tester Modal */}
-      {sitesModalOpen ? (
-        <SitesManagerModal
-          key={`sites-modal-${allSites.length}`}
-          opened
-          sites={allSites}
-          canEdit={canMutate}
-          hasActiveWorkspace={Boolean(serverWorkspace)}
-          onClose={() => setSitesModalOpen(false)}
-          onSitesChanged={(createdAndAttachSiteId) => {
-            sitesQuery.reload()
-            if (createdAndAttachSiteId && serverWorkspace && !activeSiteIds.includes(createdAndAttachSiteId)) {
+      <Suspense fallback={null}>
+        {/* Advanced Table Constructor Drawer */}
+        {constructorOpen ? (
+          <TableConstructorDrawer
+            opened
+            tableConfig={activeTableConfig}
+            sites={matrixSites}
+            activeSiteIds={activeSiteIds}
+            canEdit={canMutate}
+            configDirty={configDirty}
+            saving={savingWorkspaceMeta}
+            onClose={() => setConstructorOpen(false)}
+            onChange={setTableConfig}
+            onSave={() =>
               void persistCurrentWorkspace({
-                siteIds: [...activeSiteIds, createdAndAttachSiteId],
-                silentMessage: 'Новий сайт додано в таблицю звірки',
+                tableConfig: activeTableConfig,
+                silentMessage: 'Вигляд і колонки таблиці збережено',
               })
-            } else {
-              matrixQuery.reload()
             }
-          }}
-        />
-      ) : null}
+          />
+        ) : null}
 
-      {/* Bulk Category / YML Feed Scanner & Auto-Matcher Modal */}
-      {bulkModalOpen ? (
-        <BulkMatcherModal
-          key={`bulk-${activeWorkspaceId ?? 'none'}`}
-          opened
-          workspaceId={activeWorkspaceId}
-          defaultCategoryId={serverWorkspace?.scope.categoryId ?? null}
-          sites={allSites}
-          categories={categories}
-          onClose={() => setBulkModalOpen(false)}
-          onLinksSaved={() => {
-            matrixQuery.reload()
-            sitesQuery.reload()
-          }}
-        />
-      ) : null}
+        {/* Create / Edit Saved Workspace Modal */}
+        {workspaceModalMode !== 'closed' ? (
+          <WorkspaceEditorModal
+            key={workspaceModalMode === 'edit' ? (serverWorkspace?.id ?? 'edit') : 'create'}
+            opened
+            workspace={workspaceModalMode === 'edit' ? serverWorkspace : null}
+            categories={categories}
+            brands={brands}
+            sites={allSites}
+            saving={savingWorkspaceMeta}
+            deleting={deletingWorkspace}
+            error={workspaceModalError}
+            onClose={() => setWorkspaceModalMode('closed')}
+            onSubmit={(id, payload) => void handleWorkspaceModalSubmit(id, payload)}
+            onDelete={
+              workspaceModalMode === 'edit' && workspaces.length > 1
+                ? (id) => void handleDeleteWorkspace(id)
+                : undefined
+            }
+            onOpenSitesManager={() => {
+              setWorkspaceModalMode('closed')
+              setSitesModalOpen(true)
+            }}
+          />
+        ) : null}
 
-      {/* Review & Batch Apply Prices Modal */}
-      {applyModalOpen ? (
-        <ApplyPricesModal
-          key={`apply-${validDirtyRows.length}`}
-          opened
-          rows={validDirtyRows}
-          drafts={drafts}
-          formula={activeFormula}
-          onClose={() => setApplyModalOpen(false)}
-          onAppliedSuccess={(appliedIds) => {
-            setDrafts((prev) => {
-              const next = { ...prev }
-              for (const id of appliedIds) delete next[id]
-              return next
-            })
-            setSelectedIds(new Set())
-            matrixQuery.reload()
-          }}
-          onRefreshMatrix={() => matrixQuery.reload()}
-        />
-      ) : null}
+        {/* Competitor Sites & Parser Selector Tester Modal */}
+        {sitesModalOpen ? (
+          <SitesManagerModal
+            key={`sites-modal-${allSites.length}`}
+            opened
+            sites={allSites}
+            canEdit={canMutate}
+            hasActiveWorkspace={Boolean(serverWorkspace)}
+            onClose={() => setSitesModalOpen(false)}
+            onSitesChanged={(createdAndAttachSiteId) => {
+              sitesQuery.reload()
+              if (createdAndAttachSiteId && serverWorkspace && !activeSiteIds.includes(createdAndAttachSiteId)) {
+                void persistCurrentWorkspace({
+                  siteIds: [...activeSiteIds, createdAndAttachSiteId],
+                  silentMessage: 'Новий сайт додано в таблицю звірки',
+                })
+              } else {
+                matrixQuery.reload()
+              }
+            }}
+          />
+        ) : null}
+
+        {/* Bulk Category / YML Feed Scanner & Auto-Matcher Modal */}
+        {bulkModalOpen ? (
+          <BulkMatcherModal
+            key={`bulk-${activeWorkspaceId ?? 'none'}`}
+            opened
+            workspaceId={activeWorkspaceId}
+            defaultCategoryId={serverWorkspace?.scope.categoryId ?? null}
+            sites={allSites}
+            categories={categories}
+            onClose={() => setBulkModalOpen(false)}
+            onLinksSaved={() => {
+              matrixQuery.reload()
+              sitesQuery.reload()
+            }}
+          />
+        ) : null}
+
+        {/* Review & Batch Apply Prices Modal */}
+        {applyModalOpen ? (
+          <ApplyPricesModal
+            key={`apply-${validDirtyRows.length}`}
+            opened
+            rows={validDirtyRows}
+            drafts={drafts}
+            formula={activeFormula}
+            onClose={() => setApplyModalOpen(false)}
+            onAppliedSuccess={(appliedIds) => {
+              setDrafts((prev) => {
+                const next = { ...prev }
+                for (const id of appliedIds) delete next[id]
+                return next
+              })
+              setSelectedIds(new Set())
+              matrixQuery.reload()
+            }}
+            onRefreshMatrix={() => matrixQuery.reload()}
+          />
+        ) : null}
+      </Suspense>
     </ListPage>
   )
 }

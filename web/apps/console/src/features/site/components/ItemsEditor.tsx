@@ -1,7 +1,7 @@
 import { ActionIcon, Button, Textarea, TextInput, Tooltip } from '@mantine/core'
 import { IconPlus, IconTrash } from '@tabler/icons-react'
 import { LIMITS, moveItem, newItemRow, type ItemRow } from '../lib/homeSettings'
-import { fieldError, type FieldErrors } from '../lib/useSaveForm'
+import { fieldError, type FieldErrors } from '@/shared/lib/useSaveForm'
 import { MoveButtons } from './MoveButtons'
 
 type ItemsEditorProps = {

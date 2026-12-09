@@ -113,3 +113,26 @@ class CustomerRecommendationTests(TestCase):
         self.assertEqual([(c["id"], c["items"][0]["quantity"]) for c in declined["clients"]], [("recent",3),("earlier",0)])
         empty = allocation_report([],TODAY,7,[dict(offer,status="reserved")])
         self.assertEqual(empty["offers"][0]["status"],"reserved")
+
+    def test_dispatch_filters_customer_recommendations_by_partner_and_product(self):
+        from analytics.server import dispatch
+
+        sample = {
+            "clients": [
+                {"id": "11111111-1111-1111-1111-111111111111", "items": [{"id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "quantity": 2}, {"id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", "quantity": 1}]},
+                {"id": "22222222-2222-2222-2222-222222222222", "items": [{"id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "quantity": 5}]},
+            ],
+            "offers": [],
+        }
+        with patch("analytics.server.customer_recommendations", return_value=sample):
+            status, payload = dispatch({
+                "REQUEST_METHOD": "GET",
+                "PATH_INFO": "/documents",
+                "QUERY_STRING": "analysis=customer-recommendations&days=30&partner=11111111-1111-1111-1111-111111111111&product=bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+            })
+        self.assertEqual(status, 200)
+        self.assertEqual(payload, {
+            "clients": [
+                {"id": "11111111-1111-1111-1111-111111111111", "items": [{"id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", "quantity": 1}]}
+            ]
+        })

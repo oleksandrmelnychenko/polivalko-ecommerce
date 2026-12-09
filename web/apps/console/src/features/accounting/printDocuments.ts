@@ -1,7 +1,7 @@
 import { printHtmlDocument, renderNbuPaymentQrSvg } from '@/shared/lib/barcodes'
 import { uahInWords } from '@/shared/lib/moneyWordsUk'
 import type { OrganizationRequisitesRow } from './OrganizationsPage'
-import type { Card, Doc } from './api'
+import { currencyLabel, type Card, type Doc } from './api'
 
 export type DocumentPrintKind =
   | 'waybill'        // Видаткова накладна
@@ -229,6 +229,10 @@ function brandHeaderHtml(org: OrganizationRequisitesRow | null, badge: string, t
   `
 }
 
+export function shouldRenderPaymentQr(status: string | null | undefined, iban: string | null | undefined): boolean {
+  return Boolean(iban?.trim()) && status !== 'cancelled'
+}
+
 export async function printAccountingDocument(
   card: Card,
   kind: DocumentPrintKind,
@@ -256,13 +260,16 @@ export async function printAccountingDocument(
     inventory: { badge: 'Переоблік складу', title: `Інвентаризаційна відомість № ${docNum}`, totalLabel: 'Загальна сума' },
   }
 
+  const isCancelledDoc = doc.status === 'cancelled'
+  const isDraftWaybill = doc.status === 'draft' && kind !== 'bill'
+
   let qrSvg: string | null = null
   const paymentPurpose = `Оплата згідно рахунку № ${docNum} від ${dateStr} р. (${vatNote})`
-  if (kind === 'bill' && org?.iban) {
+  if (kind === 'bill' && shouldRenderPaymentQr(doc.status, org?.iban)) {
     qrSvg = await renderNbuPaymentQrSvg({
       recipientName: orgTitle,
-      iban: org.iban,
-      taxId: org.taxId,
+      iban: org!.iban!,
+      taxId: org?.taxId ?? null,
       amount: amountNum,
       purpose: paymentPurpose,
     })
@@ -373,8 +380,6 @@ export async function printAccountingDocument(
           : { title: 'Отримав(ла):', name: doc.partnerTitle || '' }
 
 
-  const isCancelledDoc = doc.status === 'cancelled'
-  const isDraftWaybill = doc.status === 'draft' && kind !== 'bill'
   const statusWatermarkHtml = isCancelledDoc
     ? '<div class="doc-watermark"><span>СКАСОВАНО</span></div>'
     : isDraftWaybill
@@ -437,24 +442,46 @@ export async function printAccountingDocument(
   printHtmlDocument(html)
 }
 
-export function printPartnerReconciliationAct(params: {
+export type PartnerReconciliationActParams = {
   partnerTitle: string
   org: OrganizationRequisitesRow | null
+  organizationTitle?: string | null
   periodLabel: string
+  currency?: string | null
   rows: Array<{ day: string; title: string; debit: number; credit: number }>
   openingBalance?: number
-}): void {
-  const { partnerTitle, org, periodLabel, rows, openingBalance = 0 } = params
-  let totalDebit = 0
-  let totalCredit = 0
-  for (const r of rows) {
-    totalDebit += r.debit
-    totalCredit += r.credit
-  }
-  const closing = openingBalance + totalDebit - totalCredit
-  const orgTitle = org?.fullName || org?.title || 'Poli-Valko'
+  showOpeningRow?: boolean
+}
 
-  const html = `<!doctype html>
+export function buildPartnerReconciliationActHtml(params: PartnerReconciliationActParams): string {
+  const {
+    partnerTitle,
+    org,
+    organizationTitle,
+    periodLabel,
+    currency = 'UAH',
+    rows,
+    openingBalance = 0,
+    showOpeningRow = false,
+  } = params
+  const openingCents = Math.round((Number(openingBalance) || 0) * 100)
+  let totalDebitCents = 0
+  let totalCreditCents = 0
+  for (const r of rows) {
+    totalDebitCents += Math.round((Number(r.debit) || 0) * 100)
+    totalCreditCents += Math.round((Number(r.credit) || 0) * 100)
+  }
+  const totalDebit = totalDebitCents / 100
+  const totalCredit = totalCreditCents / 100
+  const closingCents = openingCents + totalDebitCents - totalCreditCents
+  const closing = closingCents / 100
+  const orgTitle = org?.fullName || org?.title || organizationTitle || 'Poli-Valko'
+  const normalizedCurrency = (currency ?? 'UAH').trim().toUpperCase()
+  const isUah = normalizedCurrency === '' || normalizedCurrency === 'UAH' || normalizedCurrency === '980'
+  const curLabel = currencyLabel(normalizedCurrency) || 'грн'
+  const renderOpeningRow = showOpeningRow || openingCents !== 0
+
+  return `<!doctype html>
 <html lang="uk">
 <head>
 <meta charset="utf-8" />
@@ -462,7 +489,7 @@ export function printPartnerReconciliationAct(params: {
 <style>${PRINT_STYLES}</style>
 </head>
 <body>
-  ${brandHeaderHtml(org, 'Взаєморозрахунки', 'Акт звірки взаєморозрахунків', `Період: <strong>${esc(periodLabel)}</strong>`)}
+  ${brandHeaderHtml(org, 'Взаєморозрахунки', 'Акт звірки взаєморозрахунків', `Період: <strong>${esc(periodLabel)}</strong> · Валюта: <strong>${esc(curLabel)}</strong>`)}
 
   <div class="parties-grid">
     ${renderPartyCard('Організація', orgTitle, orgLines(org))}
@@ -474,17 +501,23 @@ export function printPartnerReconciliationAct(params: {
       <tr>
         <th style="width:82px">Дата</th>
         <th>Документ / операція</th>
-        <th class="num" style="width:110px">Дебет (відвантаж.), грн</th>
-        <th class="num" style="width:110px">Кредит (прихід/опл.), грн</th>
+        <th class="num" style="width:120px">Дебет (відвантаж. / опл. постач.), ${esc(curLabel)}</th>
+        <th class="num" style="width:120px">Кредит (прихід / опл. від пок.), ${esc(curLabel)}</th>
       </tr>
     </thead>
     <tbody>
-      ${rows.map((r) => `<tr>
+      ${renderOpeningRow ? `<tr>
+        <td>—</td>
+        <td><strong>Сальдо на початок періоду</strong></td>
+        <td class="num"><strong>${openingCents > 0 ? fmtMoney(openingCents / 100) : '—'}</strong></td>
+        <td class="num"><strong>${openingCents < 0 ? fmtMoney(Math.abs(openingCents) / 100) : '—'}</strong></td>
+      </tr>` : ''}
+      ${rows.length ? rows.map((r) => `<tr>
         <td>${esc(fmtDateUk(r.day))}</td>
         <td>${esc(r.title)}</td>
         <td class="num">${r.debit ? fmtMoney(r.debit) : '—'}</td>
         <td class="num">${r.credit ? fmtMoney(r.credit) : '—'}</td>
-      </tr>`).join('')}
+      </tr>`).join('') : '<tr><td colspan="4" class="center">Операцій за обраний період немає</td></tr>'}
       <tr>
         <td colspan="2"><strong>Обороти за період</strong></td>
         <td class="num"><strong>${fmtMoney(totalDebit)}</strong></td>
@@ -495,12 +528,12 @@ export function printPartnerReconciliationAct(params: {
 
   <div class="totals-bar">
     <div class="totals-left">
-      <div>${closing > 0 ? 'Сальдо на користь організації' : closing < 0 ? 'Сальдо на користь контрагента' : 'Заборгованість відсутня'}</div>
-      <div class="totals-words">${esc(uahInWords(Math.abs(closing)))}</div>
+      <div>${closingCents > 0 ? 'Сальдо на користь організації' : closingCents < 0 ? 'Сальдо на користь контрагента' : 'Заборгованість відсутня'}</div>
+      ${isUah ? `<div class="totals-words">${esc(uahInWords(Math.abs(closing)))}</div>` : ''}
     </div>
     <div class="totals-right">
       <div class="totals-label">Кінцеве сальдо</div>
-      <div class="totals-amount">${fmtMoney(Math.abs(closing))} грн</div>
+      <div class="totals-amount">${fmtMoney(Math.abs(closing))} ${esc(curLabel)}</div>
     </div>
   </div>
 
@@ -518,8 +551,10 @@ export function printPartnerReconciliationAct(params: {
   </div>
 </body>
 </html>`
+}
 
-  printHtmlDocument(html)
+export function printPartnerReconciliationAct(params: PartnerReconciliationActParams): void {
+  printHtmlDocument(buildPartnerReconciliationActHtml(params))
 }
 
 export type PrintablePaymentBill = {
@@ -555,12 +590,13 @@ export async function printPaymentBill(
   const orgTitle = org?.fullName || org?.title || bill.organization || 'Poli-Valko'
   const paymentPurpose = `Оплата згідно рахунку № ${bill.number} від ${dateStr} р. (${vatNote})`
 
+  const isCancelled = bill.status === 'cancelled'
   let qrSvg: string | null = null
-  if (org?.iban) {
+  if (shouldRenderPaymentQr(bill.status, org?.iban)) {
     qrSvg = await renderNbuPaymentQrSvg({
       recipientName: orgTitle,
-      iban: org.iban,
-      taxId: org.taxId,
+      iban: org!.iban!,
+      taxId: org?.taxId ?? null,
       amount: amountNum,
       purpose: paymentPurpose,
     })
@@ -587,7 +623,6 @@ export async function printPaymentBill(
     )
     .join('')
 
-  const isCancelled = bill.status === 'cancelled'
   const html = `<!doctype html>
 <html lang="uk">
 <head>

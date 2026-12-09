@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 FROM python:3.13-slim
 
 ENV PYTHONUNBUFFERED=1 \
@@ -5,7 +6,8 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 COPY requirements.txt .
-RUN python -m pip install --no-cache-dir --disable-pip-version-check -r requirements.txt
+RUN --mount=type=cache,id=pip-product-analytics,target=/root/.cache/pip \
+    python -m pip install --disable-pip-version-check -r requirements.txt
 COPY product_analytics/ ./product_analytics/
 
 USER 10001:10001

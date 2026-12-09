@@ -99,6 +99,82 @@ public sealed class PaymentBillsApiTests(ApiFactory api)
         // Shipped bill cannot be deleted or edited
         (await admin.DeleteAsync($"/api/v1/console/accounting/payment-bills/{created.Bill.Id}", Ct))
             .StatusCode.ShouldBe(HttpStatusCode.Conflict);
+
+        // Deleting the converted outgoing draft unlinks the payment bill and restores its pre-conversion status ('paid')
+        (await admin.DeleteAsync($"/api/v1/console/accounting/drafts/{converted.DocumentId}", Ct))
+            .StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        var afterDraftDelete = await admin.ReadAsync<PaymentBillDetail>($"/api/v1/console/accounting/payment-bills/{created.Bill.Id}");
+        afterDraftDelete.Bill.Status.ShouldBe("paid");
+        afterDraftDelete.Bill.ConvertedDocumentId.ShouldBeNull();
+        afterDraftDelete.Bill.ConvertedDocumentNumber.ShouldBeNull();
+
+        // Bill can now be edited, reconverted, or deleted
+        var reconverted = await (await admin.PostAsJsonAsync(
+                $"/api/v1/console/accounting/payment-bills/{created.Bill.Id}/convert",
+                new ConvertPaymentBillRequest(),
+                Ct))
+            .ReadAsync<ConvertPaymentBillResult>();
+        reconverted.DocumentId.ShouldNotBe(converted.DocumentId);
+        reconverted.DocumentNumber.ShouldStartWith("ВН-");
+
+        (await admin.DeleteAsync($"/api/v1/console/accounting/drafts/{reconverted.DocumentId}", Ct))
+            .StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await admin.DeleteAsync($"/api/v1/console/accounting/payment-bills/{created.Bill.Id}", Ct))
+            .StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Payment_bills_validate_pagination_dates_duplicate_ids_and_empty_guids()
+    {
+        using var admin = await Staff.AdminAsync(api);
+
+        var orgId = await api.WithScopeAsync(async services =>
+        {
+            var db = services.GetRequiredService<PoliValkoDbContext>();
+            var org = Guid.NewGuid();
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO accounting.references(id, source_account, kind, source_id, title)
+                VALUES ({org}, 'polivalko-native', 'organization', {org.ToString()}, {"ФОП Валідація " + org.ToString()[..6]})
+                """, Ct);
+            return org;
+        });
+
+        // Page overflow rejected with 400 (not 500)
+        (await admin.GetAsync("/api/v1/console/accounting/payment-bills?page=100000000&pageSize=50", Ct))
+            .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+
+        var baseReq = new SavePaymentBillRequest(
+            Id: Guid.NewGuid(),
+            Number: null,
+            Day: new DateOnly(2026, 12, 9),
+            ValidUntil: null,
+            OrganizationId: orgId,
+            StoreId: Guid.Empty,
+            PartnerId: Guid.Empty,
+            BuyerName: "ФОП Валідація Покупець",
+            BuyerTaxId: null,
+            BuyerPhone: null,
+            Note: null,
+            Lines: [new PaymentBillLineInput(null, null, "Послуга монтажу", "посл", 1m, 100m)]);
+
+        // Boundary date overflow rejected with 400
+        (await admin.PostAsJsonAsync("/api/v1/console/accounting/payment-bills", baseReq with { Id = Guid.NewGuid(), Day = new DateOnly(9999, 12, 30) }, Ct))
+            .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+
+        // ValidUntil before Day rejected with 400
+        (await admin.PostAsJsonAsync("/api/v1/console/accounting/payment-bills", baseReq with { Id = Guid.NewGuid(), ValidUntil = new DateOnly(2026, 12, 8) }, Ct))
+            .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+
+        // Guid.Empty StoreId and PartnerId normalized to null (never stored as 00000000-...)
+        var created = await (await admin.PostAsJsonAsync("/api/v1/console/accounting/payment-bills", baseReq, Ct))
+            .ReadAsync<PaymentBillDetail>(HttpStatusCode.Created);
+        created.Bill.StoreId.ShouldBeNull();
+        created.Bill.PartnerId.ShouldBeNull();
+
+        // Duplicate Id returns 409 Conflict (not 500)
+        (await admin.PostAsJsonAsync("/api/v1/console/accounting/payment-bills", baseReq, Ct))
+            .StatusCode.ShouldBe(HttpStatusCode.Conflict);
     }
 
     private sealed record ProductPick(Guid Id, string Sku);

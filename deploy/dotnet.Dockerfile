@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 ARG TARGETARCH
 WORKDIR /src
@@ -20,12 +21,14 @@ COPY src/Modules/PoliValko.Fiscal/PoliValko.Fiscal.csproj src/Modules/PoliValko.
 COPY src/Modules/PoliValko.Navkolo/PoliValko.Navkolo.csproj src/Modules/PoliValko.Navkolo/
 COPY src/Modules/PoliValko.Console/PoliValko.Console.csproj src/Modules/PoliValko.Console/
 COPY src/Modules/PoliValko.Customers/PoliValko.Customers.csproj src/Modules/PoliValko.Customers/
-RUN dotnet restore src/PoliValko.Api/PoliValko.Api.csproj \
+RUN --mount=type=cache,id=nuget,target=/root/.nuget/packages \
+    dotnet restore src/PoliValko.Api/PoliValko.Api.csproj \
  && dotnet restore src/PoliValko.Worker/PoliValko.Worker.csproj \
  && dotnet tool restore
 
 COPY src/ src/
-RUN runtime_arch="$TARGETARCH" \
+RUN --mount=type=cache,id=nuget,target=/root/.nuget/packages \
+    runtime_arch="$TARGETARCH" \
  && if [ "$runtime_arch" = "amd64" ]; then runtime_arch=x64; fi \
  && dotnet publish src/PoliValko.Api -c Release --no-restore -o /out/api \
  && dotnet publish src/PoliValko.Worker -c Release --no-restore -o /out/worker \

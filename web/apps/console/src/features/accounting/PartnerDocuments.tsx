@@ -1,20 +1,99 @@
-import { Button, CloseButton, Group, Select, TextInput, Title } from '@mantine/core'
+import { Button, CloseButton, Group, Modal, Select, Stack, Text, TextInput, Title } from '@mantine/core'
 import { IconArrowsSort, IconFiles, IconFilterOff, IconPrinter, IconSearch } from '@tabler/icons-react'
-import { useCallback, useMemo } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import type { DataTableSortingState } from '@/shared/ui/data-table/types'
 import { FilterBar } from '@/shared/ui/FilterBar'
 import { MetricLabel } from '@/shared/ui/MetricCard'
+import { notifyError, notifyInfo } from '@/shared/ui/notify'
 import { PageState } from '@/shared/ui/PageState'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { normalizePageSize } from '@/shared/ui/paginator/pageSize'
 import { applyDateRangeChange, normalizeDateRange } from './lib/accountingSearch'
 import { PartnerDocumentsGrid } from './PartnerDocumentsGrid'
 import type { OrganizationRequisitesRow } from './OrganizationsPage'
-import { printPartnerReconciliationAct } from './printDocuments'
-import { kindName, read, statusNames, useRegister, type Doc, type Page } from './api'
+import { printPartnerReconciliationAct, type PartnerReconciliationActParams } from './printDocuments'
+import {
+  ACCOUNTING_DOCUMENT_CHANGED,
+  currencyLabel,
+  money,
+  read,
+  statusNames,
+  useRegister,
+  type Doc,
+  type Page,
+} from './api'
+
+export type PartnerReconciliationRow = {
+  day: string
+  title: string
+  debit: string
+  credit: string
+}
+
+export type PartnerReconciliationSection = {
+  orgId: string | null
+  organization: string
+  currency: string
+  openingBalance: string
+  totalDebit: string
+  totalCredit: string
+  closingBalance: string
+  rows: PartnerReconciliationRow[]
+}
+
+export type PartnerReconciliationResponse = {
+  partnerId: string
+  partnerTitle: string
+  from: string | null
+  to: string | null
+  sections: PartnerReconciliationSection[]
+}
+
+export function buildReconciliationPath(partnerId: string, from: string, to: string): string {
+  const qs = new URLSearchParams()
+  if (from) qs.set('from', from)
+  if (to) qs.set('to', to)
+  const suffix = qs.toString()
+  return `partners/${partnerId}/reconciliation${suffix ? '?' + suffix : ''}`
+}
+
+export function buildReconciliationActParams(
+  reconciliation: PartnerReconciliationResponse,
+  section: PartnerReconciliationSection,
+  requisites: OrganizationRequisitesRow[],
+): PartnerReconciliationActParams {
+  const matchedOrg =
+    (section.orgId ? requisites.find((o) => o.orgId === section.orgId) : undefined) ??
+    (section.organization ? requisites.find((o) => o.title === section.organization) : undefined) ??
+    null
+  const periodLabel =
+    reconciliation.from && reconciliation.to
+      ? `${reconciliation.from} — ${reconciliation.to}`
+      : reconciliation.from
+        ? `з ${reconciliation.from}`
+        : reconciliation.to
+          ? `по ${reconciliation.to}`
+          : 'За весь період'
+  return {
+    partnerTitle: reconciliation.partnerTitle || 'Контрагент',
+    org: matchedOrg,
+    organizationTitle: section.organization || null,
+    periodLabel,
+    currency: section.currency || 'UAH',
+    openingBalance: Number(String(section.openingBalance ?? '0').replace(',', '.')) || 0,
+    showOpeningRow: Boolean(reconciliation.from),
+    rows: section.rows.map((r) => ({
+      day: r.day ?? '',
+      title: r.title ?? 'Документ',
+      debit: Number(String(r.debit ?? '0').replace(',', '.')) || 0,
+      credit: Number(String(r.credit ?? '0').replace(',', '.')) || 0,
+    })),
+  }
+}
 
 // The document register serves 50 records per request. Fetch only the batches intersecting the visible page.
 const REGISTER_SIZE = 50
@@ -96,9 +175,15 @@ export function PartnerDocuments({ id }: { id: string }) {
     (signal) => readDocumentPage(filters, page, size, signal),
     { keepPrevious: true },
   )
+  const { reload } = query
+  useEffect(() => {
+    window.addEventListener(ACCOUNTING_DOCUMENT_CHANGED, reload)
+    return () => window.removeEventListener(ACCOUNTING_DOCUMENT_CHANGED, reload)
+  }, [reload])
   const reqs = useRegister<OrganizationRequisitesRow[]>('organizations/requisites')
+  const [printingAct, setPrintingAct] = useState(false)
+  const [actPicker, setActPicker] = useState<PartnerReconciliationResponse | null>(null)
   const total = query.data?.total
-  const items = query.data?.items ?? []
 
   const updateParams = useCallback(
     (patch: Record<string, string | null>, resetPage = true) => {
@@ -145,26 +230,35 @@ export function PartnerDocuments({ id }: { id: string }) {
     [searchInput, updateParams],
   )
 
-  function printAct() {
-    if (!items.length) return
-    const firstOrgName = items.find((d) => d.organization)?.organization ?? null
-    const matchedOrg = (reqs.data ?? []).find((o) => firstOrgName && o.title === firstOrgName) ?? (reqs.data ?? [])[0] ?? null
-    const partnerTitle = items.find((d) => d.partnerTitle)?.partnerTitle ?? 'Контрагент'
-    const periodLabel = dateRange.from || dateRange.to ? `${dateRange.from || 'початок'} — ${dateRange.to || 'поточна дата'}` : 'За всіма показаними документами'
-    const rows = items
-      .slice()
-      .reverse()
-      .map((d) => {
-        const amt = Number(String(d.amount ?? '0').replace(',', '.')) || 0
-        const isDebit = (d.entityType === 'invoice' && d.kind === 'out') || d.entityType === 'supplierReturn'
-        return {
-          day: d.day ?? '',
-          title: `${kindName(d) || 'Документ'} № ${d.number || d.sourceId}`,
-          debit: isDebit ? amt : 0,
-          credit: isDebit ? 0 : amt,
-        }
-      })
-    printPartnerReconciliationAct({ partnerTitle, org: matchedOrg, periodLabel, rows })
+  function printSection(reconciliation: PartnerReconciliationResponse, section: PartnerReconciliationSection) {
+    printPartnerReconciliationAct(buildReconciliationActParams(reconciliation, section, reqs.data ?? []))
+  }
+
+  async function printAct() {
+    if (printingAct) return
+    setPrintingAct(true)
+    try {
+      const res = await read<PartnerReconciliationResponse>(
+        buildReconciliationPath(id, dateRange.from, dateRange.to),
+      )
+      if (!res.response.ok || !res.data) {
+        notifyError(problemMessage(res.error, 'Не вдалося сформувати акт звірки.'))
+        return
+      }
+      if (res.data.sections.length === 0) {
+        notifyInfo('За обраний період немає проведених розрахункових операцій для акту звірки.')
+        return
+      }
+      if (res.data.sections.length === 1) {
+        printSection(res.data, res.data.sections[0])
+        return
+      }
+      setActPicker(res.data)
+    } catch {
+      notifyError('Немає зв’язку із сервером.')
+    } finally {
+      setPrintingAct(false)
+    }
   }
 
   const hasFilters = Boolean(searchInput.text.trim() || params.get('q') || dateRange.from || dateRange.to || params.get('status') || sortValue !== 'day_desc')
@@ -175,8 +269,15 @@ export function PartnerDocuments({ id }: { id: string }) {
         <Title order={2}>
           <MetricLabel icon={IconFiles}>Документи контрагента</MetricLabel>
         </Title>
-        {items.length > 0 ? (
-          <Button size="xs" radius="xl" variant="default" leftSection={<IconPrinter size={14} />} onClick={printAct}>
+        {query.status !== 'forbidden' ? (
+          <Button
+            size="xs"
+            radius="xl"
+            variant="default"
+            leftSection={<IconPrinter size={14} />}
+            loading={printingAct}
+            onClick={() => void printAct()}
+          >
             Акт звірки (друк)
           </Button>
         ) : null}
@@ -277,6 +378,51 @@ export function PartnerDocuments({ id }: { id: string }) {
           onSortingChange={handleSortingChange}
         />
       )}
+      <Modal
+        opened={actPicker !== null}
+        onClose={() => setActPicker(null)}
+        title="Оберіть організацію та валюту для акту звірки"
+        size="md"
+      >
+        {actPicker && (
+          <Stack gap="sm">
+            <Text size="sm" c="dimmed">
+              У контрагента є розрахунки за кількома організаціями або валютами. Акт звірки формується окремо для кожної пари.
+            </Text>
+            {actPicker.sections.map((section) => (
+              <Group
+                key={`${section.orgId ?? section.organization}:${section.currency}`}
+                justify="space-between"
+                align="center"
+                wrap="nowrap"
+                p="xs"
+                style={{ border: '1px solid var(--mantine-color-default-border)', borderRadius: 8 }}
+              >
+                <div>
+                  <Text size="sm" fw={600}>
+                    {section.organization || 'Без організації'} · {currencyLabel(section.currency) || section.currency}
+                  </Text>
+                  <Text size="xs" c="dimmed">
+                    Операцій · {section.rows.length} · Кінцеве сальдо: {money(section.closingBalance, section.currency)}
+                  </Text>
+                </div>
+                <Button
+                  size="xs"
+                  radius="xl"
+                  variant="default"
+                  leftSection={<IconPrinter size={14} />}
+                  onClick={() => {
+                    printSection(actPicker, section)
+                    setActPicker(null)
+                  }}
+                >
+                  Друк
+                </Button>
+              </Group>
+            ))}
+          </Stack>
+        )}
+      </Modal>
     </div>
   )
 }

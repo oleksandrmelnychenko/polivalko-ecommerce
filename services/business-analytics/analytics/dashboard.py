@@ -343,14 +343,20 @@ def _prune_cache(now_mono, through):
     for stale in [key for key in _cache if isinstance(key[0], int) and key[1] < through - timedelta(days=1)]:
         del _cache[stale]
         _stale_until.pop(stale, None)
+        if stale not in _refreshing:
+            _key_locks.pop(stale, None)
     for expired in [key for key, until in list(_stale_until.items()) if until < now_mono]:
         _cache.pop(expired, None)
         _stale_until.pop(expired, None)
+        if expired not in _refreshing:
+            _key_locks.pop(expired, None)
     if len(_cache) > MAX_CACHE_ENTRIES:
         oldest = sorted(_cache.items(), key=lambda entry: entry[1][0])[: len(_cache) - MAX_CACHE_ENTRIES]
         for key, _ in oldest:
             _cache.pop(key, None)
             _stale_until.pop(key, None)
+            if key not in _refreshing:
+                _key_locks.pop(key, None)
 
 
 def _compute(through, days, conn=None, catalog=None):
@@ -489,6 +495,28 @@ def dashboard(through, days, refresh=False, conn=None, catalog=None):
         return _compute(through, days, conn=conn, catalog=catalog)
 
 
+def _background_refresh_range(start, through, c_start, c_through, mode, inc_cmp_prod, inc_prod):
+    key = ("range", start, through, c_start, c_through, mode, inc_cmp_prod, inc_prod)
+    with _lock:
+        key_lock = _key_locks.setdefault(key, Lock())
+    try:
+        with key_lock:
+            _compute_range(
+                start,
+                through,
+                c_start,
+                c_through,
+                compare_mode=mode,
+                include_compare_products=inc_cmp_prod,
+                include_products=inc_prod,
+            )
+    except Exception as exc:  # noqa: BLE001 -- keep serving last good range dashboard on background refresh error.
+        logger.warning("Background range dashboard refresh failed (%s)", type(exc).__name__)
+    finally:
+        with _lock:
+            _refreshing.discard(key)
+
+
 def dashboard_range(
     start: date,
     through: date,
@@ -508,8 +536,19 @@ def dashboard_range(
     now_mono = monotonic()
     with _lock:
         saved = None if refresh else _cache.get(key)
-        if saved and saved[0] > now_mono:
-            return saved[1]
+        if saved:
+            if saved[0] > now_mono:
+                return saved[1]
+            if _stale_until.get(key, 0) > now_mono:
+                if key not in _refreshing:
+                    _refreshing.add(key)
+                    Thread(
+                        target=_background_refresh_range,
+                        args=(start, through, c_start, c_through, mode, inc_cmp_prod, inc_prod),
+                        daemon=True,
+                        name="dashboard-range-swr",
+                    ).start()
+                return saved[1]
         if not refresh and not inc_prod:
             # Reuse a warm full-product cache entry if already computed for the same bounds.
             full = _cache.get(("range", start, through, c_start, c_through, mode, False, True)) or _cache.get(

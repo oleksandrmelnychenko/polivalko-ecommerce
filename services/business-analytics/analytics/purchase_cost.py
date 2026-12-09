@@ -6,6 +6,7 @@ import json
 
 from .invoices import currency_valid
 from .register import ACTIVE, INACTIVE, KINDS, identifier, kind_of, number, sale_line, unit_label
+from .source import has_purchase_lines
 
 
 ORG = "lower(coalesce(d.native_org_id::text, nullif(d.organization_id,''), d.details#>>'{organization,external_id}'))"
@@ -76,15 +77,21 @@ WITH needed AS (
     WHERE r.source_account='valko-dntrade' AND nullif(trim(l.unit),'') IS NOT NULL
     GROUP BY lower(l.code) HAVING count(DISTINCT lower(trim(l.unit)))=1
   ) iu ON iu.navkolo_id=lower(prod.navkolo_id)
+), ext_owner AS (
+  SELECT lower(navkolo_id) AS ext, count(*) AS cnt, min(lower(id::text)) AS sole_id
+  FROM catalog.products
+  WHERE navkolo_id IS NOT NULL
+  GROUP BY 1
 ), """ + checked_purchases() + """, matched_direct AS (
   SELECT n.a,n.o,n.s,n.p,n.u,c.a AS src_a,c.u AS src_u,n.catalog_unit,
          c.day,c.stamp,c.id,c.number,c.qty,c.amount,n.first_day,
-         c.ok AND (c.a=n.a OR NOT EXISTS (
-           SELECT 1 FROM catalog.products other
-           WHERE 'id:'||lower(other.id::text)<>n.p
-             AND (c.p='id:'||lower(other.navkolo_id)
-                  OR (nullif(c.external_code,'') IS NOT NULL AND lower(other.navkolo_id)='dntrade-code:'||c.external_code))
-         )) AS valid
+         c.ok AND (
+           c.a=n.a
+           OR (
+             (eo_id.cnt IS NULL OR (eo_id.cnt=1 AND 'id:'||eo_id.sole_id=n.p))
+             AND (eo_code.cnt IS NULL OR (eo_code.cnt=1 AND 'id:'||eo_code.sole_id=n.p))
+           )
+         ) AS valid
   FROM checked c JOIN resolved n ON c.day<=n.last_day AND (
     (c.a=n.a AND c.o=n.o AND c.s=n.s AND c.p=n.p)
     OR (n.a='polivalko-native' AND c.a='valko-dntrade' AND c.loaded='1'
@@ -92,12 +99,16 @@ WITH needed AS (
         AND (c.p='id:'||n.ext_product
              OR (nullif(c.external_code,'') IS NOT NULL AND 'dntrade-code:'||c.external_code=n.ext_product)))
   )
+  LEFT JOIN ext_owner eo_id
+    ON c.a<>n.a AND c.p LIKE 'id:%' AND eo_id.ext=substring(c.p from 4)
+  LEFT JOIN ext_owner eo_code
+    ON c.a<>n.a AND nullif(c.external_code,'') IS NOT NULL AND eo_code.ext='dntrade-code:'||c.external_code
 ), transfers AS (
   SELECT n.a,n.o,n.s,n.p,n.u,n.catalog_unit,n.first_day,n.ext_org,n.ext_product,
          d.id,d.number,d.day,d.details->>'date' AS stamp,
          lower(d.native_store_id::text) AS src_s,
          lower(src_ref.source_id) AS src_ext_store,
-         accounting.stock_number(l->>'quantity') AS qty
+         sum(accounting.stock_number(l->>'quantity')) AS qty
   FROM resolved n
   JOIN accounting.documents d
     ON n.a='polivalko-native' AND d.source_account='polivalko-native'
@@ -110,20 +121,23 @@ WITH needed AS (
     CASE WHEN jsonb_typeof(d.details->'products')='array' THEN d.details->'products' ELSE '[]'::jsonb END) l
   WHERE 'id:'||lower(l#>>'{product,id}')=n.p
     AND accounting.stock_number(l->>'quantity')>0
+  GROUP BY n.a,n.o,n.s,n.p,n.u,n.catalog_unit,n.first_day,n.ext_org,n.ext_product,
+           d.id,d.number,d.day,d.details->>'date',lower(d.native_store_id::text),lower(src_ref.source_id)
 ), transfer_priced AS (
   SELECT t.a,t.o,t.s,t.p,t.u,src.src_a,src.src_u,t.catalog_unit,
          t.day,t.stamp,t.id,t.number,t.qty,
          CASE WHEN src.valid AND src.src_qty>0 THEN t.qty * (src.src_amount / src.src_qty) END AS amount,
-         t.first_day,src.valid
+         t.first_day,src.valid,src.src_day,src.src_qty,src.src_amount
   FROM transfers t
   JOIN LATERAL (
-    SELECT c.a AS src_a,c.u AS src_u,
-           bool_and(c.ok AND (c.a='polivalko-native' OR NOT EXISTS (
-             SELECT 1 FROM catalog.products other
-             WHERE 'id:'||lower(other.id::text)<>t.p
-               AND (c.p='id:'||lower(other.navkolo_id)
-                    OR (nullif(c.external_code,'') IS NOT NULL AND lower(other.navkolo_id)='dntrade-code:'||c.external_code))
-           ))) AS valid,
+    SELECT c.a AS src_a,c.u AS src_u,max(c.day) AS src_day,
+           bool_and(c.ok AND (
+             c.a='polivalko-native'
+             OR (
+               (eo_id.cnt IS NULL OR (eo_id.cnt=1 AND 'id:'||eo_id.sole_id=t.p))
+               AND (eo_code.cnt IS NULL OR (eo_code.cnt=1 AND 'id:'||eo_code.sole_id=t.p))
+             )
+           )) AS valid,
            sum(c.qty) AS src_qty,sum(c.amount) AS src_amount
     FROM (
       SELECT c.a,c.u,c.p,c.external_code,c.day,c.ok,c.qty,c.amount,max(c.day) OVER (PARTITION BY c.a,c.u) AS latest_day
@@ -134,21 +148,197 @@ WITH needed AS (
             AND (c.p='id:'||t.ext_product
                  OR (nullif(c.external_code,'') IS NOT NULL AND 'dntrade-code:'||c.external_code=t.ext_product)))
       )
-    ) c WHERE c.day=c.latest_day
+    ) c
+    LEFT JOIN ext_owner eo_id
+      ON c.a<>'polivalko-native' AND c.p LIKE 'id:%' AND eo_id.ext=substring(c.p from 4)
+    LEFT JOIN ext_owner eo_code
+      ON c.a<>'polivalko-native' AND nullif(c.external_code,'') IS NOT NULL AND eo_code.ext='dntrade-code:'||c.external_code
+    WHERE c.day=c.latest_day
     GROUP BY c.a,c.u
-  ) src ON src.src_qty>0
+  ) src ON true
 ), combined AS (
-  SELECT a,o,s,p,u,src_a,src_u,catalog_unit,day,stamp,id,number,qty,amount,first_day,valid FROM matched_direct
+  SELECT a,o,s,p,u,src_a,src_u,catalog_unit,day,stamp,id,number,qty,amount,first_day,valid,
+         NULL::date AS src_day,NULL::numeric AS src_qty,NULL::numeric AS src_amount FROM matched_direct
   UNION ALL
-  SELECT a,o,s,p,u,src_a,src_u,catalog_unit,day,stamp,id,number,qty,amount,first_day,valid FROM transfer_priced
+  SELECT a,o,s,p,u,src_a,src_u,catalog_unit,day,stamp,id,number,qty,amount,first_day,valid,
+         src_day,src_qty,src_amount FROM transfer_priced
 ), matched AS (
   SELECT *,max(day) FILTER (WHERE day<first_day) OVER (PARTITION BY a,o,s,p,u,src_a,src_u) AS prior_day
   FROM combined
 )
 SELECT a,o,s,p,u,src_a,src_u,catalog_unit,day,stamp,id::text AS id,number,sum(qty) AS qty,
-       CASE WHEN bool_and(coalesce(valid,false)) THEN sum(amount) END AS amount
+       CASE WHEN bool_and(coalesce(valid,false)) THEN sum(amount) END AS amount,
+       src_day,src_qty,src_amount
 FROM matched WHERE day>=first_day OR day=prior_day
-GROUP BY a,o,s,p,u,src_a,src_u,catalog_unit,day,stamp,id,number
+GROUP BY a,o,s,p,u,src_a,src_u,catalog_unit,day,stamp,id,number,src_day,src_qty,src_amount
+ORDER BY a,o,s,p,u,day,id
+"""
+
+PURCHASES_PROJECTED = """
+WITH needed AS (
+  SELECT * FROM jsonb_to_recordset(%s::jsonb) AS n(a text,o text,s text,p text,u text,first_day date,last_day date)
+), resolved AS (
+  SELECT n.*,
+         lower(prod.navkolo_id) AS ext_product,
+         lower(org_ref.source_id) AS ext_org,
+         lower(store_ref.source_id) AS ext_store,
+         iu.unit AS catalog_unit
+  FROM needed n
+  LEFT JOIN catalog.products prod
+    ON n.a='polivalko-native' AND n.p='id:'||lower(prod.id::text)
+  LEFT JOIN accounting.references org_ref
+    ON n.a='polivalko-native' AND lower(org_ref.id::text)=n.o
+   AND org_ref.source_account='valko-dntrade' AND org_ref.kind='organization'
+  LEFT JOIN accounting.references store_ref
+    ON n.a='polivalko-native' AND lower(store_ref.id::text)=n.s
+   AND store_ref.source_account='valko-dntrade' AND store_ref.kind='store'
+  LEFT JOIN (
+    SELECT 'dntrade-code:' || lower(l.code) AS navkolo_id, min(lower(trim(l.unit))) AS unit
+    FROM accounting.inventory_lines l JOIN accounting.inventory_reports r ON r.id=l.report_id
+    WHERE r.source_account='valko-dntrade' AND nullif(trim(l.unit),'') IS NOT NULL
+    GROUP BY lower(l.code) HAVING count(DISTINCT lower(trim(l.unit)))=1
+  ) iu ON iu.navkolo_id=lower(prod.navkolo_id)
+), ext_owner AS (
+  SELECT lower(navkolo_id) AS ext, count(*) AS cnt, min(lower(id::text)) AS sole_id
+  FROM catalog.products
+  WHERE navkolo_id IS NOT NULL
+  GROUP BY 1
+), matched_direct_raw AS (
+  SELECT n.a,n.o,n.s,n.p,n.u,n.catalog_unit,n.first_day,
+         c.source_account AS src_a,c.unit_key AS src_u,c.product_key AS src_p,c.external_code,
+         c.day,c.doc_stamp AS stamp,c.document_id AS id,c.doc_number AS number,c.qty,c.amount,c.cost_ok AS ok
+  FROM resolved n
+  JOIN accounting.purchase_lines c
+    ON c.cost_eligible AND c.uah
+   AND c.source_account=n.a AND c.org_key=n.o AND c.store_key=n.s AND c.product_key=n.p
+   AND c.day<=n.last_day
+  UNION ALL
+  SELECT n.a,n.o,n.s,n.p,n.u,n.catalog_unit,n.first_day,
+         c.source_account AS src_a,c.unit_key AS src_u,c.product_key AS src_p,c.external_code,
+         c.day,c.doc_stamp AS stamp,c.document_id AS id,c.doc_number AS number,c.qty,c.amount,c.cost_ok AS ok
+  FROM resolved n
+  JOIN accounting.purchase_lines c
+    ON n.a='polivalko-native' AND n.ext_product IS NOT NULL
+   AND c.cost_eligible AND c.uah
+   AND c.source_account='valko-dntrade' AND c.loaded='1'
+   AND c.org_key=n.ext_org AND c.store_key=n.ext_store
+   AND c.product_key='id:'||n.ext_product
+   AND c.day<=n.last_day
+  UNION ALL
+  SELECT n.a,n.o,n.s,n.p,n.u,n.catalog_unit,n.first_day,
+         c.source_account AS src_a,c.unit_key AS src_u,c.product_key AS src_p,c.external_code,
+         c.day,c.doc_stamp AS stamp,c.document_id AS id,c.doc_number AS number,c.qty,c.amount,c.cost_ok AS ok
+  FROM resolved n
+  JOIN accounting.purchase_lines c
+    ON n.a='polivalko-native' AND left(n.ext_product, 13)='dntrade-code:' AND length(n.ext_product)>13
+   AND c.cost_eligible AND c.uah
+   AND c.source_account='valko-dntrade' AND c.loaded='1'
+   AND c.org_key=n.ext_org AND c.store_key=n.ext_store
+   AND nullif(c.external_code,'') IS NOT NULL
+   AND c.external_code=substring(n.ext_product from 14)
+   AND c.product_key IS DISTINCT FROM 'id:'||n.ext_product
+   AND c.day<=n.last_day
+), matched_direct AS (
+  SELECT m.a,m.o,m.s,m.p,m.u,m.src_a,m.src_u,m.catalog_unit,
+         m.day,m.stamp,m.id,m.number,m.qty,m.amount,m.first_day,
+         m.ok AND (
+           m.src_a=m.a
+           OR (
+             (eo_id.cnt IS NULL OR (eo_id.cnt=1 AND 'id:'||eo_id.sole_id=m.p))
+             AND (eo_code.cnt IS NULL OR (eo_code.cnt=1 AND 'id:'||eo_code.sole_id=m.p))
+           )
+         ) AS valid
+  FROM matched_direct_raw m
+  LEFT JOIN ext_owner eo_id
+    ON m.src_a<>m.a AND m.src_p LIKE 'id:%' AND eo_id.ext=substring(m.src_p from 4)
+  LEFT JOIN ext_owner eo_code
+    ON m.src_a<>m.a AND nullif(m.external_code,'') IS NOT NULL AND eo_code.ext='dntrade-code:'||m.external_code
+), transfers AS (
+  SELECT n.a,n.o,n.s,n.p,n.u,n.catalog_unit,n.first_day,n.ext_org,n.ext_product,
+         d.id,d.number,d.day,d.details->>'date' AS stamp,
+         lower(d.native_store_id::text) AS src_s,
+         lower(src_ref.source_id) AS src_ext_store,
+         sum(accounting.stock_number(l->>'quantity')) AS qty
+  FROM resolved n
+  JOIN accounting.documents d
+    ON n.a='polivalko-native' AND d.source_account='polivalko-native'
+   AND d.entity_type='stockOperation' AND d.kind='transfer' AND d.status='posted'
+   AND lower(d.native_org_id::text)=n.o AND lower(d.native_target_store_id::text)=n.s
+   AND d.day<=n.last_day
+  LEFT JOIN accounting.references src_ref
+    ON src_ref.id=d.native_store_id AND src_ref.source_account='valko-dntrade' AND src_ref.kind='store'
+  CROSS JOIN LATERAL jsonb_array_elements(
+    CASE WHEN jsonb_typeof(d.details->'products')='array' THEN d.details->'products' ELSE '[]'::jsonb END) l
+  WHERE 'id:'||lower(l#>>'{product,id}')=n.p
+    AND accounting.stock_number(l->>'quantity')>0
+  GROUP BY n.a,n.o,n.s,n.p,n.u,n.catalog_unit,n.first_day,n.ext_org,n.ext_product,
+           d.id,d.number,d.day,d.details->>'date',lower(d.native_store_id::text),lower(src_ref.source_id)
+), transfer_priced AS (
+  SELECT t.a,t.o,t.s,t.p,t.u,src.src_a,src.src_u,t.catalog_unit,
+         t.day,t.stamp,t.id,t.number,t.qty,
+         CASE WHEN src.valid AND src.src_qty>0 THEN t.qty * (src.src_amount / src.src_qty) END AS amount,
+         t.first_day,src.valid,src.src_day,src.src_qty,src.src_amount
+  FROM transfers t
+  JOIN LATERAL (
+    SELECT c.a AS src_a,c.u AS src_u,max(c.day) AS src_day,
+           bool_and(c.ok AND (
+             c.a='polivalko-native'
+             OR (
+               (eo_id.cnt IS NULL OR (eo_id.cnt=1 AND 'id:'||eo_id.sole_id=t.p))
+               AND (eo_code.cnt IS NULL OR (eo_code.cnt=1 AND 'id:'||eo_code.sole_id=t.p))
+             )
+           )) AS valid,
+           sum(c.qty) AS src_qty,sum(c.amount) AS src_amount
+    FROM (
+      SELECT s.a,s.u,s.p,s.external_code,s.day,s.ok,s.qty,s.amount,max(s.day) OVER (PARTITION BY s.a,s.u) AS latest_day
+      FROM (
+        SELECT c.source_account AS a,c.unit_key AS u,c.product_key AS p,c.external_code,c.day,c.cost_ok AS ok,c.qty,c.amount
+        FROM accounting.purchase_lines c
+        WHERE c.cost_eligible AND c.uah
+          AND c.source_account='polivalko-native' AND c.org_key=t.o AND c.store_key=t.src_s AND c.product_key=t.p
+          AND c.day<=t.day
+        UNION ALL
+        SELECT c.source_account AS a,c.unit_key AS u,c.product_key AS p,c.external_code,c.day,c.cost_ok AS ok,c.qty,c.amount
+        FROM accounting.purchase_lines c
+        WHERE t.ext_product IS NOT NULL AND c.cost_eligible AND c.uah
+          AND c.source_account='valko-dntrade' AND c.loaded='1'
+          AND c.org_key=t.ext_org AND c.store_key=t.src_ext_store AND c.product_key='id:'||t.ext_product
+          AND c.day<=t.day
+        UNION ALL
+        SELECT c.source_account AS a,c.unit_key AS u,c.product_key AS p,c.external_code,c.day,c.cost_ok AS ok,c.qty,c.amount
+        FROM accounting.purchase_lines c
+        WHERE left(t.ext_product, 13)='dntrade-code:' AND length(t.ext_product)>13
+          AND c.cost_eligible AND c.uah
+          AND c.source_account='valko-dntrade' AND c.loaded='1'
+          AND c.org_key=t.ext_org AND c.store_key=t.src_ext_store
+          AND nullif(c.external_code,'') IS NOT NULL
+          AND c.external_code=substring(t.ext_product from 14)
+          AND c.product_key IS DISTINCT FROM 'id:'||t.ext_product
+          AND c.day<=t.day
+      ) s
+    ) c
+    LEFT JOIN ext_owner eo_id
+      ON c.a<>'polivalko-native' AND c.p LIKE 'id:%' AND eo_id.ext=substring(c.p from 4)
+    LEFT JOIN ext_owner eo_code
+      ON c.a<>'polivalko-native' AND nullif(c.external_code,'') IS NOT NULL AND eo_code.ext='dntrade-code:'||c.external_code
+    WHERE c.day=c.latest_day
+    GROUP BY c.a,c.u
+  ) src ON true
+), combined AS (
+  SELECT a,o,s,p,u,src_a,src_u,catalog_unit,day,stamp,id,number,qty,amount,first_day,valid,
+         NULL::date AS src_day,NULL::numeric AS src_qty,NULL::numeric AS src_amount FROM matched_direct
+  UNION ALL
+  SELECT a,o,s,p,u,src_a,src_u,catalog_unit,day,stamp,id,number,qty,amount,first_day,valid,
+         src_day,src_qty,src_amount FROM transfer_priced
+), matched AS (
+  SELECT *,max(day) FILTER (WHERE day<first_day) OVER (PARTITION BY a,o,s,p,u,src_a,src_u) AS prior_day
+  FROM combined
+)
+SELECT a,o,s,p,u,src_a,src_u,catalog_unit,day,stamp,id::text AS id,number,sum(qty) AS qty,
+       CASE WHEN bool_and(coalesce(valid,false)) THEN sum(amount) END AS amount,
+       src_day,src_qty,src_amount
+FROM matched WHERE day>=first_day OR day=prior_day
+GROUP BY a,o,s,p,u,src_a,src_u,catalog_unit,day,stamp,id,number,src_day,src_qty,src_amount
 ORDER BY a,o,s,p,u,day,id
 """
 
@@ -208,6 +398,7 @@ class PurchaseBook:
                 if receipt_unit:
                     bridged_units[key].add(receipt_unit)
         self.groups = defaultdict(lambda: defaultdict(list))
+        transfers = defaultdict(list)
         for row in rows:
             u = unit_label(identifier(row["u"]))
             key = row["a"], row["o"], row["s"], row["p"], u
@@ -227,7 +418,26 @@ class PurchaseBook:
                         row = dict(row, amount=None)
             elif src_u is not None and unit_label(identifier(src_u)) != u:
                 continue
-            self.groups[key][row["day"]].append(row)
+            if row.get("src_day") is not None:
+                transfers[key, row["day"], row["id"]].append(row)
+            else:
+                self.groups[key][row["day"]].append(row)
+        for (key, day, _), candidates in transfers.items():
+            # A transfer can match candidate source purchases across accounts or raw unit keys;
+            # value it from the single newest eligible source purchase day, not a mix of older dates.
+            latest_src = max(r["src_day"] for r in candidates)
+            best = [r for r in candidates if r["src_day"] == latest_src]
+            first = best[0]
+            if any(r["amount"] is None or r["amount"] <= 0 or not r["qty"] or r["qty"] <= 0 for r in best):
+                self.groups[key][day].append(dict(first, amount=None))
+            elif len(best) == 1:
+                self.groups[key][day].append(first)
+            elif all(r.get("src_qty") and r["src_qty"] > 0 and r.get("src_amount") is not None for r in best):
+                unit_cost = sum(r["src_amount"] for r in best) / sum(r["src_qty"] for r in best)
+                self.groups[key][day].append(dict(first, amount=first["qty"] * unit_cost))
+            else:
+                unit_cost = sum(r["amount"] for r in best) / sum(r["qty"] for r in best)
+                self.groups[key][day].append(dict(first, amount=first["qty"] * unit_cost))
         self.days = {key: sorted(groups) for key, groups in self.groups.items()}
 
     def cost(self, doc, line, qty):
@@ -259,7 +469,9 @@ def original_sale(row):
     if not currency_valid(row):
         return False
     if row["entity_type"] == "receipt":
-        return (identifier(row["kind"]) in KINDS["receipt"] and identifier(row["status"]) in ACTIVE | {"posted"}
+        if row.get("account") == "polivalko-native":
+            return kind_of(row) == "receipt"
+        return (canonical_kind(row["kind"]) == "receipt" and identifier(row["status"]) in ACTIVE | {"posted"}
                 and identifier(row.get("raw_status")) not in INACTIVE)
     return kind_of(row) == "sale"
 
@@ -331,7 +543,8 @@ def enrich_costs(conn, rows, start):
                 ranges[key] = min(first,doc["day"]), max(last,doc["day"])
     needs = [dict(a=a,o=o,s=s,p=p,u=u,first_day=str(first),last_day=str(last))
              for (a,o,s,p,u),(first,last) in ranges.items()]
-    book = PurchaseBook(conn.execute(PURCHASES, (json.dumps(needs),)) if needs else [])
+    purchases_sql = PURCHASES_PROJECTED if has_purchase_lines(conn) else PURCHASES
+    book = PurchaseBook(conn.execute(purchases_sql, (json.dumps(needs),)) if needs else [])
     for doc in sales + refunds:
         refund = doc["entity_type"] == "customerReturn" or kind_of(doc) == "return"
         parent = None
@@ -339,7 +552,7 @@ def enrich_costs(conn, rows, start):
             parent_kind = canonical_kind(doc.get("parent_kind"))
             candidates = [p for p in parents[doc["account"], identifier(doc.get("parent"))]
                           if before_return(p,doc) and doc.get("org") and p.get("org") == doc["org"]
-                          and (not parent_kind or parent_kind == canonical_kind(p["kind"]))]
+                          and (not parent_kind or parent_kind in (canonical_kind(p["kind"]), identifier(p.get("entity_type"))))]
             if len(candidates) == 1:
                 parent = candidates[0]
         for line in doc["lines"]:

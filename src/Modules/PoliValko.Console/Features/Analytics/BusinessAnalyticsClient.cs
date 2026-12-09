@@ -24,7 +24,7 @@ internal sealed class BusinessAnalyticsClient(HttpClient http)
         if (http.BaseAddress is null) throw new HttpRequestException("Analytics unavailable");
         var safeDays = days is 7 or 30 or 90 ? days : 30;
         var report = await http.GetFromJsonAsync<RecommendationReport>(
-            $"documents?analysis=customer-recommendations&days={safeDays}", ct);
+            $"documents?analysis=customer-recommendations&days={safeDays}&partner={partner:D}&product={product:D}", ct);
         return report?.Clients.FirstOrDefault(c => c.Id == partner)?.Items.FirstOrDefault(i => i.Id == product);
     }
 
@@ -84,7 +84,7 @@ internal sealed class BusinessAnalyticsClient(HttpClient http)
             client.Send("policy", context, ct)).RequirePermission(PermissionKeys.AccountingEdit).WithName("BusinessAnalyticsPolicy");
     }
 
-    private async Task<IResult> Send(string path, HttpContext context, CancellationToken ct, string? query = null)
+    internal async Task<IResult> Send(string path, HttpContext context, CancellationToken ct, string? query = null)
     {
         context.Response.Headers.CacheControl = "private, no-store";
         if (http.BaseAddress is null) return Unavailable();
@@ -101,18 +101,45 @@ internal sealed class BusinessAnalyticsClient(HttpClient http)
                 request.Content = new ByteArrayContent(bytes, 0, size);
                 request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
             }
-            using var response = await http.SendAsync(request, ct);
+            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
             if (response.Content.Headers.ContentType?.MediaType != "application/json") return Unavailable();
-            return Results.Content(await response.Content.ReadAsStringAsync(ct), "application/json", statusCode: (int)response.StatusCode);
+            context.Response.StatusCode = (int)response.StatusCode;
+            context.Response.ContentType = "application/json; charset=utf-8";
+            if (response.Content.Headers.ContentLength is { } contentLength)
+            {
+                context.Response.ContentLength = contentLength;
+            }
+            await using var stream = await response.Content.ReadAsStreamAsync(ct);
+            await stream.CopyToAsync(context.Response.Body, ct);
+            return Results.Empty;
         }
-        catch (HttpRequestException) { return Unavailable(); }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return Unavailable(); }
+        catch (HttpRequestException)
+        {
+            if (context.Response.HasStarted)
+            {
+                context.Abort();
+                return Results.Empty;
+            }
+            context.Response.ContentLength = null;
+            return Unavailable();
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            if (context.Response.HasStarted)
+            {
+                context.Abort();
+                return Results.Empty;
+            }
+            context.Response.ContentLength = null;
+            return Unavailable();
+        }
     }
 
     private static readonly Dictionary<string, string> CanonicalQueryKeys = new(StringComparer.OrdinalIgnoreCase)
     {
         ["analysis"] = "analysis",
         ["days"] = "days",
+        ["coverdays"] = "coverDays",
         ["page"] = "page",
         ["pagesize"] = "pageSize",
         ["limit"] = "limit",
@@ -163,7 +190,7 @@ internal sealed class BusinessAnalyticsClient(HttpClient http)
         return false;
     }
 
-    private static string NormalizeQuery(IQueryCollection query)
+    internal static string NormalizeQuery(IQueryCollection query)
     {
         if (query.Count == 0) return "";
         var parts = new List<string>(query.Count);

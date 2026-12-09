@@ -66,6 +66,15 @@ def hosted():
 _target_lock = Lock()
 _target_cache: tuple | None = None
 _TARGET_CACHE_TTL = 60.0
+_purchase_lines_lock = Lock()
+_purchase_lines_conns: set[int] = set()
+
+
+def has_purchase_lines(conn) -> bool:
+    if conn is None:
+        return False
+    with _purchase_lines_lock:
+        return id(conn) in _purchase_lines_conns
 
 
 def _target_env_key():
@@ -189,11 +198,13 @@ def production():
             check = conn.execute(
                 "SELECT set_config('statement_timeout', '120s', true), "
                 "set_config('lock_timeout', '3s', true), "
-                "current_database() AS db, current_setting('transaction_read_only') AS ro"
+                "current_database() AS db, current_setting('transaction_read_only') AS ro, "
+                "(to_regclass('accounting.purchase_lines') IS NOT NULL) AS has_pl"
             ).fetchone()
         else:
             check = conn.execute(
-                "SELECT current_database() AS db, current_setting('transaction_read_only') AS ro"
+                "SELECT current_database() AS db, current_setting('transaction_read_only') AS ro, "
+                "(to_regclass('accounting.purchase_lines') IS NOT NULL) AS has_pl"
             ).fetchone()
         database = os.environ["PGDATABASE" if hosted() else "PRODUCTION_ANALYTICS_DATABASE"]
         if check["db"] != database or check["ro"] != "on":
@@ -205,7 +216,17 @@ def production():
             ).fetchone()
             if identity["id"] != cluster:
                 raise RuntimeError("Ідентифікатор виробничого кластера не збігається")
-        yield conn
+        has_pl = bool(check.get("has_pl"))
+        conn_id = id(conn)
+        if has_pl:
+            with _purchase_lines_lock:
+                _purchase_lines_conns.add(conn_id)
+        try:
+            yield conn
+        finally:
+            if has_pl:
+                with _purchase_lines_lock:
+                    _purchase_lines_conns.discard(conn_id)
 
 
 def archived_rows(conn, query, params, *, limit=128):

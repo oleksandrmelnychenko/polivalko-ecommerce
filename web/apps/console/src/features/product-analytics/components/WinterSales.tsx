@@ -60,7 +60,11 @@ export function WinterSales() {
   const current = Number(today.slice(0,4)) - (Number(today.slice(5,7)) < 11 ? 1 : 0)
   const value = Number(params.get('season'))
   const year = Number.isInteger(value) && value >= 2000 && value <= current ? value : current
-  const result = useApiQuery('winter-' + year + today, () => readBusiness<Season>('winter', 'year=' + year))
+  const result = useApiQuery(
+    'winter-' + year + today,
+    (signal) => readBusiness<Season>('winter', 'year=' + year, signal),
+    { staleTime: 180_000 },
+  )
   const weeks = result.data?.weeks ?? []
   const week = weeks.find(w => w.start === params.get('week')) ?? weeks[0]
   function change(field: string, value: string) {

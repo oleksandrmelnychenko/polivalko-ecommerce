@@ -21,8 +21,8 @@ import {
   validateTemplates,
   type TemplateToken,
 } from '../lib/seoTemplates'
-import { fieldError, useSaveForm, type FieldErrors } from '../lib/useSaveForm'
-import { FormAlert } from './FormAlert'
+import { fieldError, useSaveForm, type FieldErrors } from '@/shared/lib/useSaveForm'
+import { FormAlert } from '@/shared/ui/FormAlert'
 import { SnippetPreview } from './SnippetPreview'
 import { TemplateField } from './TemplateField'
 

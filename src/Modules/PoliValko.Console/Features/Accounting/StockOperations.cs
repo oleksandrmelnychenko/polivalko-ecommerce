@@ -157,12 +157,16 @@ internal static class StockOperations
             var costRows = await db.Database.SqlQuery<ProductCostRow>($"""
                 SELECT p.id AS product_id,
                        coalesce(
+                         (SELECT lc.price FROM accounting.product_last_costs lc WHERE lc.product_id = p.id),
                          (SELECT dl.price::numeric
                           FROM accounting.document_lines dl
                           JOIN accounting.documents d ON d.id = dl.document_id
                           WHERE dl.catalog_id = p.id
-                            AND d.status = 'posted'
-                            AND ((d.entity_type = 'invoice' AND d.kind = 'in') OR (d.entity_type = 'stockOperation' AND d.kind = 'income'))
+                            AND ((d.source_account = 'polivalko-native' AND d.status = 'posted'
+                                  AND ((d.entity_type = 'invoice' AND d.kind = 'in') OR (d.entity_type = 'stockOperation' AND d.kind = 'income')))
+                                 OR (d.source_account = 'valko-dntrade' AND d.status = 'active'
+                                     AND d.entity_type = 'invoice' AND d.kind IN ('in', 'comming')))
+                            AND lower(coalesce(d.currency, 'uah')) IN ('uah', '980', '')
                             AND dl.price ~ '^[0-9]+(\.[0-9]+)?$'
                             AND dl.price::numeric > 0
                           ORDER BY d.day DESC NULLS LAST, d.id DESC, dl.position DESC

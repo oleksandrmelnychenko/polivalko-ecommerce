@@ -15,7 +15,7 @@ import { deleteBanner, getBanners, reorderBanners, type Banner } from '../api/si
 import { BannerDetailPane } from '../components/BannerDetailPane'
 import { BannerEditorModal } from '../components/BannerEditorModal'
 import { BannerStateChip } from '../components/BannerStateChip'
-import { ListError } from '../components/ListError'
+import { ListError } from '@/shared/ui/ListError'
 import { moveItem } from '../lib/homeSettings'
 import { periodLabel, periodState, type PeriodState } from '../lib/period'
 import '@/shared/ui/split/split.css'

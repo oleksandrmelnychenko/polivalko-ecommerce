@@ -28,6 +28,7 @@ internal static class ConsoleOrderMapping
         { PaymentMethod: PaymentMethod.Card, PaymentStatus: PaymentStatus.Succeeded or PaymentStatus.PartiallyRefunded } => RefundMethod.Provider,
         // For IBAN orders, available is the amount actually received less previous refunds.
         { PaymentMethod: PaymentMethod.BankTransfer } => RefundMethod.Manual,
+        { PaymentMethod: PaymentMethod.CashOnDelivery or PaymentMethod.PayOnPickup, PaymentStatus: PaymentStatus.Succeeded or PaymentStatus.PartiallyRefunded } => RefundMethod.Manual,
         { PaymentMethod: PaymentMethod.BankTransfer or PaymentMethod.CashOnDelivery or PaymentMethod.PayOnPickup, Status: OrderStatus.Completed } => RefundMethod.Manual,
         _ => null,
     };

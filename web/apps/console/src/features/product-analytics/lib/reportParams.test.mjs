@@ -38,3 +38,34 @@ test('a filter change stays in the section and returns to the first page', () =>
   assert.equal(next('tab=assortment&page=3', 'assortment', { page: '4' }), 'tab=assortment&page=4')
   assert.equal(next('tab=assortment&store=s1', 'assortment', { store: '' }), 'tab=assortment')
 })
+
+test('switching to offers drops multi-year report range params and switching to overview drops hidden search', () => {
+  assert.equal(
+    next('tab=overview&from=2022-01-01&to=2026-12-09', 'overview', { tab: 'offers' }),
+    'tab=offers',
+  )
+  assert.equal(
+    next('tab=assortment&from=2022-01-01&to=2026-12-09&sort=sold_desc&page=2', 'assortment', { tab: 'offers' }),
+    'tab=offers',
+  )
+  assert.equal(
+    next('tab=assortment&search=pipe&sort=sold_desc&page=2', 'assortment', { tab: 'overview' }),
+    'tab=overview',
+  )
+  assert.equal(
+    next('tab=demand&search=pipe&kind=category', 'demand', { tab: 'overview' }),
+    'tab=overview',
+  )
+  assert.equal(
+    next('tab=forecast&horizon=12', 'forecast', { tab: 'demand' }),
+    'tab=demand',
+  )
+})
+
+test('FORECAST_SORTS matches backend-supported demand forecast sort keys', () => {
+  for (const key of ['order_desc', 'name_asc', 'name_desc', 'sku_asc', 'sku_desc', 'forecast_desc', 'relevance']) {
+    assert.ok(lib.FORECAST_SORTS.has(key), `expected ${key} in FORECAST_SORTS`)
+  }
+  assert.equal(lib.FORECAST_SORTS.has('reason_asc'), false)
+  assert.equal(lib.FORECAST_SORTS.has('forecast_asc'), false)
+})

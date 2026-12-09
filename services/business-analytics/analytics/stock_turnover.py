@@ -10,9 +10,9 @@ from .dashboard import cached_dashboard, dashboard as _dashboard_impl
 from .purchase_season import history, profiles
 from .register import identifier
 from .search_utils import build_category_tree, expand_category_filter, prepare_query, score_record, uk_sort_key
-from .source import INVENTORY_UNITS, production
+from .source import INVENTORY_UNITS, has_purchase_lines, production
 from .supplier_orders import DOCUMENTS, REGISTER, incoming_by_product, register_entries, schedule, unit_label
-from .supplier_prices import RECEIPT_PRICES, index_receipts, latest_purchase, supplier_budget
+from .supplier_prices import RECEIPT_PRICES, RECEIPT_PRICES_PROJECTED, index_receipts, latest_purchase, supplier_budget
 
 logger = logging.getLogger(__name__)
 dashboard = _dashboard_impl
@@ -247,19 +247,20 @@ def _evaluate_catalog(report, catalog, cover_days=DEFAULT_COVER_DAYS, supplier_d
         sales = matched.get(p["id"], [])
         net = sum((item["net"] for item in sales), Decimal(0)) if known else None
         sold_qty = sum((item["netQuantity"] for item in sales), Decimal(0)) if known else None
-        supply, arrivals, possible = schedule(incoming.get(p["id"], ()), p, today, cover_days)
         unit, _ = resolve_unit(p["unit"], sales if known else ())
+        supply, arrivals, possible = schedule(incoming.get(p["id"], ()), p, today, cover_days, unit=unit)
         season = (seasons.get(("product", p["id"], unit)) or seasons.get(("category", p.get("category"), unit))) if unit else None
         plan = purchase_plan(sales, known, p["unit"], available, report["days"], cover_days, arrivals.items(), possible.items(),
                              season["factor"] if season else 1)
         stock_days = plan["stockDays"]
-        low_or_risk = available <= THRESHOLD or (stock_days is not None and stock_days < cover_days)
         upcoming = seasons.get(("upcoming", p["id"], unit)) if unit else None
         if upcoming and plan["purchaseStatus"] == "no-demand":
             gap = uncovered_gap(upcoming["rate"], available, 1, cover_days, arrivals)
             if gap > 0:
                 plan.update(purchaseStatus="season-review", historicalDemand=upcoming["rate"] * cover_days,
                             historicalSeasons=upcoming["years"])
+        low_or_risk = (available <= THRESHOLD or (stock_days is not None and stock_days < cover_days)
+                       or plan["purchaseStatus"] == "season-review")
         purchase = latest_purchase(receipts.get(p["id"]), plan["unit"], plan["buyQuantity"])
 
         cat_id = p.get("category")
@@ -335,6 +336,7 @@ def exposure(report, catalog, cover_days=DEFAULT_COVER_DAYS, supplier_docs=(), r
 _lock = Lock()
 _cache = {}
 _catalog_cache = {}
+_base_cache = {}
 _profiles = {}
 _stale_until = {}
 _key_locks = {}
@@ -345,9 +347,29 @@ def clear_cache():
     with _lock:
         _cache.clear()
         _catalog_cache.clear()
+        _base_cache.clear()
         _profiles.clear()
         _stale_until.clear()
         _refreshing.clear()
+
+
+def _load_base_datasets(conn, through, refresh):
+    now_mono = monotonic()
+    if not refresh:
+        with _lock:
+            saved = _base_cache.get(through)
+            if saved is not None and saved[0] > now_mono:
+                return saved[1]
+    catalog_rows = list(conn.execute(CATALOG))
+    supplier_docs = list(conn.execute(DOCUMENTS, (through, through)))
+    receipt_sql = RECEIPT_PRICES_PROJECTED if has_purchase_lines(conn) else RECEIPT_PRICES
+    prices = list(conn.execute(receipt_sql, (through,)))
+    bundle = (catalog_rows, supplier_docs, prices)
+    with _lock:
+        for old_day in [d for d in _base_cache if d != through]:
+            _base_cache.pop(old_day, None)
+        _base_cache[through] = (monotonic() + FRESH_TTL, bundle)
+    return bundle
 
 
 def _compute_stock(through, days, cover_days, seasonal, refresh, report=None):
@@ -364,15 +386,12 @@ def _compute_stock(through, days, cover_days, seasonal, refresh, report=None):
                 _profiles[days, cover_days] = sold_through, monotonic() + 1800, season_data
             return season_data
 
-        catalog_rows = list(conn.execute(CATALOG))
+        catalog_rows, supplier_docs, prices = _load_base_datasets(conn, through, refresh)
         if report is None:
             warm = None if refresh else cached_dashboard(sold_through, days)
             report = warm if warm is not None else dashboard(sold_through, days, refresh=refresh, conn=conn, catalog=catalog_rows)
-        supplier_docs = list(conn.execute(DOCUMENTS, (through, through)))
-        register = conn.execute(REGISTER, (through,)).fetchone()
-        prices = conn.execute(RECEIPT_PRICES, (through,))
         result, all_rows = _evaluate_catalog(report, catalog_rows, cover_days, supplier_docs,
-                                             register_entries(register["tables"]) if register else {}, prices,
+                                             {}, prices,
                                              load_seasons if seasonal else None, today=through)
     now_mono = monotonic()
     with _lock:

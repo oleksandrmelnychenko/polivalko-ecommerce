@@ -3,7 +3,7 @@ from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_DOWN, ROUND_HALF_UP
 from statistics import median
-from threading import Lock
+from threading import Lock, Thread
 from time import monotonic
 
 from .invoices import INDEPENDENT_RECEIPTS, currency_valid
@@ -171,16 +171,6 @@ ORDER BY o.offered_at,o.id
 
 def allocate_stock(active, offers=()):
     """Allocate one period's shortlist without modifying the cached sales history."""
-    clients = []
-    by_product = defaultdict(list)
-    for customer in active:
-        if not customer["items"]:
-            continue
-        items = [item.copy() for item in customer["items"]]
-        clients.append(dict(customer, items=items))
-        for item in items:
-            by_product[item["id"]].append((customer["id"], item))
-
     cycles = {(o["client"], o["product"], o["last"]): o for o in offers}
     cycles_by_unit = {
         (o["client"], o["product"], o["last"], unit_label(o.get("unit"))): o
@@ -198,67 +188,92 @@ def allocate_stock(active, offers=()):
         if offer["status"] == "offered":
             pending[offer["product"]].append(offer)
     offer_order = {o["id"]: n for n, o in enumerate(offers)}
-    attached_offers = set()
-    for product, queue in by_product.items():
-        remaining = queue[0][1]["available"]
-        assigned = {}
-        for offer in pending[product]:
-            assigned[offer["id"]] = min(offer["quantity"], remaining)
-            remaining -= assigned[offer["id"]]
-        for client, item in queue:
-            u = unit_label(item.get("unit"))
-            offer = (
-                open_pairs_by_unit.get((client, product, u))
-                or cycles_by_unit.get((client, product, item["last"], u))
-                or open_pairs.get((client, product))
-                or cycles.get((client, product, item["last"]))
-            )
-            if offer and offer["id"] in attached_offers:
-                offer = None
-            if offer:
-                attached_offers.add(offer["id"])
-            item["offerId"] = offer["id"] if offer else None
-            item["offerStatus"] = offer["status"] if offer else None
-            if offer and offer["status"] == "offered":
-                item["price"] = offer["price"]
-        def priority(entry):
-            item = entry[1]
-            if item["offerStatus"] == "offered":
-                return (0, offer_order[item["offerId"]])
-            return (2 if item["offerId"] else 1, buyer_priority(entry))
-        queue.sort(key=priority)
-        # A reserved, declined, released or shipped offer is an answer. Such a buyer stays on the list
-        # with the decision, but no longer waits for stock: the queue, its need and any shortage are
-        # counted from buyers who have not answered or have not been asked yet.
-        waiting = sum(not item["offerId"] or item["offerStatus"] == "offered" for _, item in queue)
-        # Stock kept for offers without an answer, also those made to customers outside this period.
-        held = sum(assigned.values())
-        for rank, (_, item) in enumerate(queue, start=1):
-            if item["offerId"]:
-                quantity = assigned.get(item["offerId"], 0)
-            else:
-                quantity = min(item["requested"], remaining)
-                remaining -= quantity
-            if item["offerId"] and item["offerStatus"] != "offered":
-                item.update(rank=0, buyers=0, requested=Decimal(0))
-            else:
-                item.update(rank=rank, buyers=waiting)
-            item.update(quantity=quantity, held=Decimal(0) if item["offerId"] else held,
-                        amount=(quantity * item["price"]).quantize(Decimal(".01"), rounding=ROUND_HALF_UP))
 
-    for customer in clients:
-        customer["items"].sort(
-            key=lambda item: (
-                item["quantity"] == 0,
-                SIGNAL_PRIORITY[item["signal"]],
-                -item["amount"],
-                item["rank"] if item["rank"] > 0 else 10**9,
-                uk_sort_key(item.get("name")),
-                item["id"],
-                item["unit"],
+    dropped = set()
+    while True:
+        clients = []
+        by_product = defaultdict(list)
+        for customer in active:
+            items = [
+                item.copy()
+                for item in customer["items"]
+                if (customer["id"], item["id"], item["unit"]) not in dropped
+            ]
+            if not items:
+                continue
+            clients.append(dict(customer, items=items))
+            for item in items:
+                by_product[item["id"]].append((customer["id"], item))
+
+        attached_offers = set()
+        for product, queue in by_product.items():
+            remaining = queue[0][1]["available"]
+            assigned = {}
+            for offer in pending[product]:
+                assigned[offer["id"]] = min(offer["quantity"], remaining)
+                remaining -= assigned[offer["id"]]
+            for client, item in queue:
+                u = unit_label(item.get("unit"))
+                offer = (
+                    open_pairs_by_unit.get((client, product, u))
+                    or cycles_by_unit.get((client, product, item["last"], u))
+                    or open_pairs.get((client, product))
+                    or cycles.get((client, product, item["last"]))
+                )
+                if offer and offer["id"] in attached_offers:
+                    offer = None
+                if offer:
+                    attached_offers.add(offer["id"])
+                item["offerId"] = offer["id"] if offer else None
+                item["offerStatus"] = offer["status"] if offer else None
+                if offer and offer["status"] == "offered":
+                    item["price"] = offer["price"]
+            def priority(entry):
+                item = entry[1]
+                if item["offerStatus"] == "offered":
+                    return (0, offer_order[item["offerId"]])
+                return (2 if item["offerId"] else 1, buyer_priority(entry))
+            queue.sort(key=priority)
+            # A reserved, declined, released or shipped offer is an answer. Such a buyer stays on the list
+            # with the decision, but no longer waits for stock: the queue, its need and any shortage are
+            # counted from buyers who have not answered or have not been asked yet.
+            waiting = sum(not item["offerId"] or item["offerStatus"] == "offered" for _, item in queue)
+            # Stock kept for offers without an answer, also those made to customers outside this period.
+            held = sum(assigned.values())
+            for rank, (_, item) in enumerate(queue, start=1):
+                if item["offerId"]:
+                    quantity = assigned.get(item["offerId"], 0)
+                else:
+                    quantity = min(item["requested"], remaining)
+                    remaining -= quantity
+                if item["offerId"] and item["offerStatus"] != "offered":
+                    item.update(rank=0, buyers=0, requested=Decimal(0))
+                else:
+                    item.update(rank=rank, buyers=waiting)
+                item.update(quantity=quantity, held=Decimal(0) if item["offerId"] else held,
+                            amount=(quantity * item["price"]).quantize(Decimal(".01"), rounding=ROUND_HALF_UP))
+
+        evicted = set()
+        for customer in clients:
+            customer["items"].sort(
+                key=lambda item: (
+                    item["quantity"] == 0,
+                    SIGNAL_PRIORITY[item["signal"]],
+                    -item["amount"],
+                    item["rank"] if item["rank"] > 0 else 10**9,
+                    uk_sort_key(item.get("name")),
+                    item["id"],
+                    item["unit"],
+                )
             )
-        )
-        del customer["items"][3:]
+            for item in customer["items"][3:]:
+                if item["quantity"] > 0 and not item["offerId"]:
+                    evicted.add((customer["id"], item["id"], item["unit"]))
+        if not evicted:
+            for customer in clients:
+                del customer["items"][3:]
+            break
+        dropped.update(evicted)
     return sorted(clients, key=lambda c: (
         c["items"][0]["quantity"] == 0, SIGNAL_PRIORITY[c["items"][0]["signal"]],
         -sum(i["amount"] for i in c["items"]), uk_sort_key(c.get("name")), c["id"]))
@@ -277,35 +292,83 @@ def allocation_report(customers, today, days, offers=()):
 
 
 _history_cache = None
+_history_stale_until = 0.0
+_history_refreshing = False
 _lock = Lock()
+_history_compute_lock = Lock()
+_FRESH_HISTORY_TTL = 300.0
+_STALE_HISTORY_TTL = 1800.0
 
 
 def clear_cache():
-    global _history_cache
+    global _history_cache, _history_stale_until, _history_refreshing
     with _lock:
         _history_cache = None
+        _history_stale_until = 0.0
+        _history_refreshing = False
 
 
-def customer_recommendations(today, days):
-    global _history_cache
-    with production() as conn:
+def _load_history(conn, today):
+    global _history_cache, _history_stale_until
+    bounds = (today - timedelta(days=729), today + timedelta(days=1))
+    rows = conn.execute(HISTORY, (today - timedelta(days=89), today, *bounds, *bounds)).fetchall()
+    native_ids, external_ids = set(), set()
+    for row in rows:
+        ref = identifier(row["ref"])
+        if row["account"] == "polivalko-native" and ref:
+            native_ids.add(ref)
+        elif row["account"] == "valko-dntrade":
+            if ref:
+                external_ids.add(ref)
+            if code := identifier(row["code"]):
+                external_ids.add("dntrade-code:" + code)
+    now_mono = monotonic()
+    entry = (today, now_mono + _FRESH_HISTORY_TTL, rows, (sorted(native_ids), sorted(external_ids)))
+    with _lock:
+        _history_cache = entry
+        _history_stale_until = now_mono + _STALE_HISTORY_TTL
+    return entry
+
+
+def _refresh_history_bg(today):
+    global _history_refreshing
+    try:
+        with _history_compute_lock, production() as conn:
+            _load_history(conn, today)
+    except Exception:  # noqa: BLE001 -- preserve stale history on background refresh error
+        pass
+    finally:
         with _lock:
-            if not _history_cache or _history_cache[0] != today or _history_cache[1] <= monotonic():
-                bounds = (today-timedelta(days=729), today+timedelta(days=1))
-                rows = conn.execute(HISTORY, (today-timedelta(days=89), today, *bounds, *bounds)).fetchall()
-                native_ids, external_ids = set(), set()
-                for row in rows:
-                    ref = identifier(row["ref"])
-                    if row["account"] == "polivalko-native" and ref:
-                        native_ids.add(ref)
-                    elif row["account"] == "valko-dntrade":
-                        if ref:
-                            external_ids.add(ref)
-                        if code := identifier(row["code"]):
-                            external_ids.add("dntrade-code:" + code)
-                _history_cache = today, monotonic()+120, rows, (sorted(native_ids), sorted(external_ids))
-            _, _, rows, catalog_ids = _history_cache
+            _history_refreshing = False
+
+
+def customer_recommendations(today, days, refresh=False):
+    global _history_refreshing
+    now_mono = monotonic()
+    rows = None
+    catalog_ids = None
+    if not refresh:
+        with _lock:
+            hist = _history_cache
+            if hist and hist[0] == today:
+                if hist[1] > now_mono:
+                    rows, catalog_ids = hist[2], hist[3]
+                elif _history_stale_until > now_mono:
+                    if not _history_refreshing:
+                        _history_refreshing = True
+                        Thread(target=_refresh_history_bg, args=(today,), daemon=True, name="recs-swr").start()
+                    rows, catalog_ids = hist[2], hist[3]
+
+    with production() as conn:
+        if rows is None:
+            with _history_compute_lock:
+                with _lock:
+                    hist = None if refresh else _history_cache
+                if hist and hist[0] == today and hist[1] > monotonic():
+                    rows, catalog_ids = hist[2], hist[3]
+                else:
+                    _, _, rows, catalog_ids = _load_history(conn, today)
         catalog = conn.execute(CATALOG, catalog_ids) if any(catalog_ids) else ()
         customers = rank_clients(rows, catalog, today)
-        offers = conn.execute(OFFER_LOG, (today-timedelta(days=729), today-timedelta(days=days))).fetchall()
+        offers = conn.execute(OFFER_LOG, (today - timedelta(days=729), today - timedelta(days=days))).fetchall()
         return allocation_report(customers, today, days, offers)

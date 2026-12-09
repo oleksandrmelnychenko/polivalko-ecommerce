@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 using PoliValko.Catalog.Contracts;
 using PoliValko.Catalog.Domain;
 using PoliValko.Catalog.Features.Storefront;
@@ -13,7 +12,7 @@ namespace PoliValko.Catalog.Persistence;
 /// (products, categories/groups, and brands). Checks a lightweight catalog version fingerprint on each call so
 /// mutations are reflected immediately with zero stale results while warm queries execute in-memory in ~1-2ms.
 /// </summary>
-internal sealed class CatalogSearchIndex(IMemoryCache cache) : IDisposable
+internal sealed class CatalogSearchIndex : IDisposable
 {
     private static readonly HashSet<string> BarcodeAttrSet = new(SearchBarcodeParser.BarcodeAttributeNames, StringComparer.OrdinalIgnoreCase);
     private static readonly HashSet<string> CodeAttrSet = new(SearchBarcodeParser.CodeAttributeNames, StringComparer.OrdinalIgnoreCase);
@@ -21,6 +20,14 @@ internal sealed class CatalogSearchIndex(IMemoryCache cache) : IDisposable
     private readonly SemaphoreSlim _storefrontLock = new(1, 1);
     private readonly SemaphoreSlim _consoleActiveLock = new(1, 1);
     private readonly SemaphoreSlim _consoleArchivedLock = new(1, 1);
+
+    private static volatile bool _hasGenerationTable;
+
+    private sealed record CachedSlot<T>(string Fingerprint, T Value);
+
+    private volatile CachedSlot<StorefrontSnapshot>? _storefrontSlot;
+    private volatile CachedSlot<ConsoleSnapshot>? _consoleActiveSlot;
+    private volatile CachedSlot<ConsoleSnapshot>? _consoleArchivedSlot;
 
     public sealed record StorefrontSearchOutcome(
         SearchResult<Guid> Products,
@@ -122,34 +129,67 @@ internal sealed class CatalogSearchIndex(IMemoryCache cache) : IDisposable
     private async Task<StorefrontSnapshot> LoadStorefrontAsync(PoliValkoDbContext db, CancellationToken ct)
     {
         var fingerprint = await ReadFingerprintAsync(db, includeInternal: false, archived: false, ct);
-        return await CachedLoad.GetAsync(
-            cache,
-            ("catalog-search-storefront", fingerprint),
-            _storefrontLock,
-            TimeSpan.FromMinutes(15),
-            async () =>
+        var current = _storefrontSlot;
+        if (current is not null && string.Equals(current.Fingerprint, fingerprint, StringComparison.Ordinal))
+        {
+            return current.Value;
+        }
+
+        await _storefrontLock.WaitAsync(ct);
+        try
+        {
+            current = _storefrontSlot;
+            if (current is not null && string.Equals(current.Fingerprint, fingerprint, StringComparison.Ordinal))
             {
-                var snapshot = await BuildStorefrontSnapshotAsync(db, ct);
-                return (snapshot, await ReadFingerprintAsync(db, includeInternal: false, archived: false, ct) == fingerprint);
-            },
-            ct);
+                return current.Value;
+            }
+
+            var snapshot = await BuildStorefrontSnapshotAsync(db, ct);
+            _storefrontSlot = new CachedSlot<StorefrontSnapshot>(fingerprint, snapshot);
+            return snapshot;
+        }
+        finally
+        {
+            _storefrontLock.Release();
+        }
     }
 
     private async Task<ConsoleSnapshot> LoadConsoleAsync(PoliValkoDbContext db, bool archived, CancellationToken ct)
     {
         var fingerprint = await ReadFingerprintAsync(db, includeInternal: true, archived: archived, ct);
+        var current = archived ? _consoleArchivedSlot : _consoleActiveSlot;
+        if (current is not null && string.Equals(current.Fingerprint, fingerprint, StringComparison.Ordinal))
+        {
+            return current.Value;
+        }
+
         var gate = archived ? _consoleArchivedLock : _consoleActiveLock;
-        return await CachedLoad.GetAsync(
-            cache,
-            ("catalog-search-console", archived, fingerprint),
-            gate,
-            TimeSpan.FromMinutes(15),
-            async () =>
+        await gate.WaitAsync(ct);
+        try
+        {
+            current = archived ? _consoleArchivedSlot : _consoleActiveSlot;
+            if (current is not null && string.Equals(current.Fingerprint, fingerprint, StringComparison.Ordinal))
             {
-                var snapshot = await BuildConsoleSnapshotAsync(db, archived, ct);
-                return (snapshot, await ReadFingerprintAsync(db, includeInternal: true, archived: archived, ct) == fingerprint);
-            },
-            ct);
+                return current.Value;
+            }
+
+            var snapshot = await BuildConsoleSnapshotAsync(db, archived, ct);
+            var next = new CachedSlot<ConsoleSnapshot>(fingerprint, snapshot);
+            if (archived)
+            {
+                _consoleArchivedSlot = next;
+            }
+            else
+            {
+                _consoleActiveSlot = next;
+            }
+
+            return snapshot;
+        }
+        finally
+        {
+            gate.Release();
+        }
     }
 
     private static async Task<StorefrontSnapshot> BuildStorefrontSnapshotAsync(PoliValkoDbContext db, CancellationToken ct)
@@ -690,8 +730,34 @@ internal sealed class CatalogSearchIndex(IMemoryCache cache) : IDisposable
             storeTitlesById);
     }
 
-    private static Task<string> ReadFingerprintAsync(PoliValkoDbContext db, bool includeInternal, bool archived, CancellationToken ct) =>
-        includeInternal
+    private static async Task<string> ReadFingerprintAsync(PoliValkoDbContext db, bool includeInternal, bool archived, CancellationToken ct)
+    {
+        if (!_hasGenerationTable)
+        {
+            var exists = await db.Database.SqlQuery<bool>($"""
+                SELECT (to_regclass('catalog.search_generation') IS NOT NULL) AS "Value"
+                """).SingleAsync(ct);
+            if (exists)
+            {
+                _hasGenerationTable = true;
+            }
+        }
+
+        if (_hasGenerationTable)
+        {
+            var scope = includeInternal ? "console" : "storefront";
+            var gen = await db.Database.SqlQuery<string>($"""
+                SELECT generation::text AS "Value"
+                FROM catalog.search_generation
+                WHERE scope = {scope}
+                """).FirstOrDefaultAsync(ct);
+            if (gen is not null)
+            {
+                return includeInternal ? $"{gen}:{(archived ? '1' : '0')}" : gen;
+            }
+        }
+
+        return await (includeInternal
             ? db.Database.SqlQuery<string>($"""
                 SELECT
                     (SELECT count(*)::text || ':' || coalesce(sum(hashtextextended(
@@ -699,7 +765,7 @@ internal sealed class CatalogSearchIndex(IMemoryCache cache) : IDisposable
                         || '|' || p.slug || '|' || p.category_id::text || '|' || coalesce(p.brand,'')
                         || '|' || coalesce(p.variant_group,'') || '|' || coalesce(p.variant_label,'')
                         || '|' || coalesce(p.seo_title,'') || '|' || coalesce(p.seo_description,'')
-                        || '|' || coalesce(p.description_html,'') || '|' || p.is_visible::text
+                        || '|' || p.is_visible::text
                         || '|' || coalesce(p.navkolo_group_ref,'') || '|' || p.updated_at::text, 0)), 0)::text
                      FROM catalog.products p WHERE p.is_archived = {archived})
                     || '|' ||
@@ -746,7 +812,7 @@ internal sealed class CatalogSearchIndex(IMemoryCache cache) : IDisposable
                         || '|' || p.slug || '|' || p.category_id::text || '|' || coalesce(p.brand,'')
                         || '|' || coalesce(p.variant_group,'') || '|' || coalesce(p.variant_label,'')
                         || '|' || coalesce(p.seo_title,'') || '|' || coalesce(p.seo_description,'')
-                        || '|' || coalesce(p.description_html,'') || '|' || p.updated_at::text, 0)), 0)::text
+                        || '|' || p.updated_at::text, 0)), 0)::text
                      FROM catalog.products p WHERE p.is_visible AND NOT p.is_archived)
                     || '|' ||
                     (SELECT count(*)::text || ':' || coalesce(sum(hashtextextended(
@@ -774,7 +840,8 @@ internal sealed class CatalogSearchIndex(IMemoryCache cache) : IDisposable
                     (SELECT count(*)::text || ':' || coalesce(sum(hashtextextended(
                         i.product_id::text || '|' || i.alt, 0)), 0)::text
                      FROM catalog.product_images i) AS "Value"
-                """).SingleAsync(ct);
+                """).SingleAsync(ct));
+    }
 
     private static List<Category> BuildCategoryChain(Guid categoryId, IReadOnlyDictionary<Guid, Category> byId)
     {

@@ -20,7 +20,9 @@ internal sealed class OrderReporting(PoliValkoDbContext db) : IOrderReporting
                 o.Total,
                 o.RefundedAmount,
                 o.Status == OrderStatus.Cancelled
-                    && o.History.Any(h => h.To == OrderStatus.Paid)
+                    && (o.PaymentStatus == PaymentStatus.Refunded
+                        || o.PaymentStatus == PaymentStatus.PartiallyRefunded
+                        || o.History.Any(h => ProductSalesSource.SoldStatuses.Contains(h.To)))
                     && o.Refunds.Any(r => r.Status == RefundStatus.Succeeded)))
             .ToListAsync(ct);
 
@@ -28,7 +30,10 @@ internal sealed class OrderReporting(PoliValkoDbContext db) : IOrderReporting
     {
         var rows = await db.Set<Order>().AsNoTracking()
             .Where(o => ProductSalesSource.SoldStatuses.Contains(o.Status)
-                || (o.Status == OrderStatus.Cancelled && o.History.Any(h => h.To == OrderStatus.Paid)))
+                || (o.Status == OrderStatus.Cancelled
+                    && (o.PaymentStatus == PaymentStatus.Refunded
+                        || o.PaymentStatus == PaymentStatus.PartiallyRefunded
+                        || o.History.Any(h => ProductSalesSource.SoldStatuses.Contains(h.To)))))
             .SelectMany(o => o.Refunds)
             .Where(r => r.Status == RefundStatus.Succeeded && r.CompletedAt >= from && r.CompletedAt < to)
             .Select(r => new { r.CompletedAt, r.Amount })
@@ -49,7 +54,9 @@ internal sealed class OrderReporting(PoliValkoDbContext db) : IOrderReporting
                 o.Total,
                 o.Items.Sum(i => (decimal?)i.Quantity) ?? 0m,
                 o.Status == OrderStatus.Cancelled
-                    && o.History.Any(h => h.To == OrderStatus.Paid)
+                    && (o.PaymentStatus == PaymentStatus.Refunded
+                        || o.PaymentStatus == PaymentStatus.PartiallyRefunded
+                        || o.History.Any(h => ProductSalesSource.SoldStatuses.Contains(h.To)))
                     && o.Refunds.Any(r => r.Status == RefundStatus.Succeeded)))
             .ToListAsync(ct);
 
@@ -57,7 +64,9 @@ internal sealed class OrderReporting(PoliValkoDbContext db) : IOrderReporting
             .Where(o => o.CreatedAt >= from && o.CreatedAt < to
                 && (ProductSalesSource.SoldStatuses.Contains(o.Status)
                     || (o.Status == OrderStatus.Cancelled
-                        && o.History.Any(h => h.To == OrderStatus.Paid)
+                        && (o.PaymentStatus == PaymentStatus.Refunded
+                            || o.PaymentStatus == PaymentStatus.PartiallyRefunded
+                            || o.History.Any(h => ProductSalesSource.SoldStatuses.Contains(h.To)))
                         && o.Refunds.Any(r => r.Status == RefundStatus.Succeeded && r.Lines.Any()))))
             .SelectMany(o => o.Items.Select(i => new OrderReportItemRow(
                 o.Id,
@@ -70,7 +79,10 @@ internal sealed class OrderReporting(PoliValkoDbContext db) : IOrderReporting
 
         var refundRows = await db.Set<Order>().AsNoTracking()
             .Where(o => ProductSalesSource.SoldStatuses.Contains(o.Status)
-                || (o.Status == OrderStatus.Cancelled && o.History.Any(h => h.To == OrderStatus.Paid)))
+                || (o.Status == OrderStatus.Cancelled
+                    && (o.PaymentStatus == PaymentStatus.Refunded
+                        || o.PaymentStatus == PaymentStatus.PartiallyRefunded
+                        || o.History.Any(h => ProductSalesSource.SoldStatuses.Contains(h.To)))))
             .SelectMany(o => o.Refunds.Select(r => new
             {
                 r.Id,
@@ -126,41 +138,57 @@ internal sealed class OrderReporting(PoliValkoDbContext db) : IOrderReporting
             .Select(o => (DateTimeOffset?)o.CreatedAt)
             .FirstOrDefaultAsync(ct);
 
-    public async Task<IReadOnlyList<ProductSalesRow>> TopProductsAsync(DateTimeOffset from, DateTimeOffset to, int take, CancellationToken ct)
-    {
-        var eligibleOrders = db.Set<Order>().AsNoTracking()
-            .Where(o => ProductSalesSource.SoldStatuses.Contains(o.Status)
-                || (o.Status == OrderStatus.Cancelled && o.History.Any(h => h.To == OrderStatus.Paid)
-                    && o.Refunds.Any(r => r.Status == RefundStatus.Succeeded && r.Lines.Any())));
-        var sold = await eligibleOrders
-            .Where(o => o.CreatedAt >= from && o.CreatedAt < to)
-            .SelectMany(o => o.Items)
-            .GroupBy(i => i.ProductId)
-            .Select(g => new { ProductId = g.Key, Quantity = g.Sum(i => i.Quantity), Revenue = g.Sum(i => i.LineTotal) })
-            .ToListAsync(ct);
-
-        // The revenue of the period is net of refunds completed in the same window, consistent with WebsiteProductSales.
-        // A refund recorded without product lines cannot be assigned to a product and stays out of the ranking.
-        var refunded = await eligibleOrders
-            .SelectMany(o => o.Refunds)
-            .Where(r => r.Status == RefundStatus.Succeeded && r.CompletedAt >= from && r.CompletedAt < to)
-            .SelectMany(r => r.Lines)
-            .Join(db.Set<OrderItem>().AsNoTracking(), l => l.OrderItemId, i => i.Id, (l, i) => new { i.ProductId, l.Quantity, l.Amount })
-            .GroupBy(l => l.ProductId)
-            .Select(g => new { ProductId = g.Key, Quantity = g.Sum(l => l.Quantity), Amount = g.Sum(l => l.Amount) })
-            .ToDictionaryAsync(g => g.ProductId, ct);
-
-        return sold
-            .Select(s => refunded.TryGetValue(s.ProductId, out var back)
-                ? new ProductSalesRow(s.ProductId, s.Quantity - back.Quantity, s.Revenue - back.Amount)
-                : new ProductSalesRow(s.ProductId, s.Quantity, s.Revenue))
-            .Where(row => row.Quantity > 0 || row.Revenue > 0)
-            .OrderByDescending(row => row.Revenue)
-            .ThenByDescending(row => row.Quantity)
-            .ThenBy(row => row.ProductId)
-            .Take(take)
-            .ToList();
-    }
+    public async Task<IReadOnlyList<ProductSalesRow>> TopProductsAsync(DateTimeOffset from, DateTimeOffset to, int take, CancellationToken ct) =>
+        await db.Database.SqlQuery<ProductSalesRow>($"""
+            WITH eligible_orders AS (
+                SELECT o.id, o.created_at
+                FROM ordering.orders o
+                WHERE o.status IN ('Confirmed', 'Paid', 'Shipped', 'ReadyForPickup', 'Completed')
+                   OR (o.status = 'Cancelled'
+                       AND (o.payment_status IN ('Refunded', 'PartiallyRefunded')
+                            OR EXISTS (SELECT 1 FROM ordering.order_status_changes h
+                                       WHERE h.order_id = o.id
+                                         AND h."to" IN ('Confirmed', 'Paid', 'Shipped', 'ReadyForPickup', 'Completed')))
+                       AND EXISTS (SELECT 1 FROM ordering.order_refunds r
+                                   WHERE r.order_id = o.id
+                                     AND r.status = 'Succeeded'
+                                     AND EXISTS (SELECT 1 FROM ordering.order_refund_lines l WHERE l.refund_id = r.id)))
+            ),
+            sold AS (
+                SELECT i.product_id,
+                       sum(i.quantity)::int AS quantity,
+                       sum(i.line_total)::numeric AS revenue
+                FROM eligible_orders eo
+                JOIN ordering.order_items i ON i.order_id = eo.id
+                WHERE eo.created_at >= {from}
+                  AND eo.created_at < {to}
+                GROUP BY i.product_id
+            ),
+            refunded AS (
+                SELECT i.product_id,
+                       sum(l.quantity)::int AS quantity,
+                       sum(l.amount)::numeric AS amount
+                FROM ordering.order_refunds r
+                JOIN eligible_orders eo ON eo.id = r.order_id
+                JOIN ordering.order_refund_lines l ON l.refund_id = r.id
+                JOIN ordering.order_items i ON i.id = l.order_item_id
+                WHERE r.status = 'Succeeded'
+                  AND r.completed_at >= {from}
+                  AND r.completed_at < {to}
+                GROUP BY i.product_id
+            )
+            SELECT s.product_id,
+                   (s.quantity - coalesce(rf.quantity, 0))::int AS quantity,
+                   (s.revenue - coalesce(rf.amount, 0))::numeric AS revenue
+            FROM sold s
+            LEFT JOIN refunded rf ON rf.product_id = s.product_id
+            WHERE (s.quantity - coalesce(rf.quantity, 0)) > 0
+               OR (s.revenue - coalesce(rf.amount, 0)) > 0
+            ORDER BY (s.revenue - coalesce(rf.amount, 0)) DESC,
+                     (s.quantity - coalesce(rf.quantity, 0)) DESC,
+                     s.product_id ASC
+            LIMIT {take}
+            """).ToListAsync(ct);
 
     public async Task<IReadOnlyList<OrderedProductSnapshot>> OrderedProductSnapshotsAsync(IReadOnlyCollection<Guid> productIds, CancellationToken ct) =>
         productIds.Count == 0
@@ -221,12 +249,12 @@ internal sealed class OrderReporting(PoliValkoDbContext db) : IOrderReporting
     }
 
     public async Task<IReadOnlyDictionary<OrderStatus, int>> CountOpenByStatusAsync(CancellationToken ct) =>
-        await db.Set<Order>()
+        await db.Set<Order>().AsNoTracking()
             .Where(o => o.Status == OrderStatus.New || o.Status == OrderStatus.AwaitingPayment || o.Status == OrderStatus.AwaitingConfirmation)
             .GroupBy(o => o.Status)
             .Select(g => new { Status = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.Status, x => x.Count, ct);
 
     public Task<int> CountPendingRefundsAsync(CancellationToken ct) =>
-        db.Set<OrderRefund>().CountAsync(r => r.Status == RefundStatus.Pending, ct);
+        db.Set<OrderRefund>().AsNoTracking().CountAsync(r => r.Status == RefundStatus.Pending, ct);
 }

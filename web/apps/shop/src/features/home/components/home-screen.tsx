@@ -49,16 +49,17 @@ function HomeSkeleton() {
 
 async function HomeContent() {
   await connection();
-  const [home, deals, featured, storeFeatured] = await Promise.all([
+  const [home, deals, featured, storeFeatured, tree] = await Promise.all([
     getSiteHome().catch(() => null),
     heroDeals(),
     heroFeatured(),
     heroStoreFeatured(),
+    getCategoryTree().catch(() => []),
   ]);
   const blocks = homeBlocks(home?.blocks);
   const banners = home?.banners ?? [];
   if (blocks.includes("hero")) preloadHeroPhoto(banners);
-  const categoryData = blocks.includes("hero") ? await heroCategories(banners) : {};
+  const categoryData = blocks.includes("hero") ? await heroCategories(banners, tree) : {};
   const data: HeroData = blocks.includes("hero") ? { deals, featured, storeFeatured, ...categoryData } : {};
   const fromBanners = bannerSlides(banners, data);
   const slides = fromBanners.length ? fromBanners : heroSlides(data);
@@ -88,10 +89,12 @@ function preloadHeroPhoto(banners: Banner[]) {
   }
 }
 
-async function heroCategories(banners: Banner[]): Promise<Pick<HeroData, "categories" | "categoryFeatured">> {
+async function heroCategories(
+  banners: Banner[],
+  tree: Awaited<ReturnType<typeof getCategoryTree>>,
+): Promise<Pick<HeroData, "categories" | "categoryFeatured">> {
   const slugs = bannerCategorySlugs(banners);
   if (!slugs.length) return {};
-  const tree = await getCategoryTree().catch(() => []);
   const entries = await Promise.all(slugs.map(async (slug) => {
     const children = findCategory(tree, slug)?.children.slice(0, 3) ?? [];
     const products = await Promise.all(children.map(child => searchProducts({ category: child.slug, inStock: true, pageSize: 1, includeFacets: false }).catch(() => null)));

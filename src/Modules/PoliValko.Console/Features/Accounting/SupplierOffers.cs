@@ -1035,8 +1035,20 @@ internal static class SupplierOffers
                 continue;
             }
 
-            var price = row.Price is { } p && p >= 0 && p <= 100_000_000 ? decimal.Round(p, 2, MidpointRounding.AwayFromZero) : 0m;
-            var stock = row.Stock is { } s && s >= 0 && s <= 1_000_000_000 ? decimal.Round(s, 3, MidpointRounding.AwayFromZero) : 0m;
+            if (row.Price is { } rawPrice && (rawPrice < 0m || rawPrice > 100_000_000m))
+            {
+                unmatched.Add(new SupplierOfferImportUnmatchedPreview(row.RowNumber, row.Code, row.Barcode, row.Name, "Некоректна ціна (має бути від 0 до 100 000 000)"));
+                continue;
+            }
+
+            if (row.Stock is { } rawStock && (rawStock < 0m || rawStock > 1_000_000_000m))
+            {
+                unmatched.Add(new SupplierOfferImportUnmatchedPreview(row.RowNumber, row.Code, row.Barcode, row.Name, "Некоректний залишок (має бути від 0 до 1 000 000 000)"));
+                continue;
+            }
+
+            var price = row.Price is { } p ? decimal.Round(p, 2, MidpointRounding.AwayFromZero) : 0m;
+            var stock = row.Stock is { } s ? decimal.Round(s, 3, MidpointRounding.AwayFromZero) : 0m;
             matchedByProduct[match.Id] = (row, match, matchedBy, price, stock);
         }
 
@@ -1436,13 +1448,30 @@ internal static class SupplierOffers
         return Math.Max(0, col - 1);
     }
 
-    private static decimal? ParseDecimal(string? raw)
+    internal static decimal? ParseDecimal(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw)) return null;
         var cleaned = raw.Replace("\u00A0", "").Replace(" ", "").Replace("₴", "").Replace("грн", "", StringComparison.OrdinalIgnoreCase).Trim();
-        if (cleaned.Contains(',') && !cleaned.Contains('.')) cleaned = cleaned.Replace(',', '.');
-        else if (cleaned.Contains(',') && cleaned.Contains('.')) cleaned = cleaned.Replace(",", "");
-        return decimal.TryParse(cleaned, NumberStyles.Number, CultureInfo.InvariantCulture, out var val) ? val : null;
+        var lastComma = cleaned.LastIndexOf(',');
+        var lastDot = cleaned.LastIndexOf('.');
+        if (lastComma >= 0 && lastDot >= 0)
+        {
+            cleaned = lastComma > lastDot
+                ? cleaned.Replace(".", "").Replace(',', '.')
+                : cleaned.Replace(",", "");
+        }
+        else if (lastComma >= 0)
+        {
+            cleaned = cleaned.IndexOf(',') != lastComma
+                ? cleaned.Replace(",", "")
+                : cleaned.Replace(',', '.');
+        }
+        else if (lastDot >= 0 && cleaned.IndexOf('.') != lastDot)
+        {
+            cleaned = cleaned.Replace(".", "");
+        }
+
+        return decimal.TryParse(cleaned, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var val) ? val : null;
     }
 
     private static decimal? ParseStock(string? raw)

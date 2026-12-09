@@ -3,7 +3,7 @@ from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
 
-from .purchase_cost import LINES, ORG, enrich_costs, reconcile_original
+from .purchase_cost import LINES, ORG, direct_cost, enrich_costs, reconcile_original
 from .register import number
 
 
@@ -30,11 +30,15 @@ def invoice_result(doc):
     if reconcile_original(doc):
         costs = []
         for line in doc["lines"]:
-            cost = number(line.get("cogs_total"))
+            cost = direct_cost(line)
+            line_amount = number(line.get("total"))
             if cost is None:
-                cost = line.get("derived_cost")
-                estimated = True
-            if cost is None or cost < 0:
+                if number(line.get("cogs_total")) == 0 and line_amount == 0:
+                    cost = Decimal(0)
+                else:
+                    cost = line.get("derived_cost")
+                    estimated = True
+            if cost is None or cost < 0 or (cost == 0 and (line_amount is None or line_amount > 0)):
                 break
             costs.append(cost)
         else:

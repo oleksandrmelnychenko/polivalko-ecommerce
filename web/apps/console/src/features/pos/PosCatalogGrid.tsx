@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { Button, Skeleton, Text } from '@mantine/core'
 import { IconCheck, IconPackage, IconPlus, IconX } from '@tabler/icons-react'
 import type { PosCategory, PosLookupItem } from './posApi'
@@ -18,21 +19,25 @@ type PosCatalogGridProps = {
   onLoadMore: () => void
 }
 
+const moneyFormat = new Intl.NumberFormat('uk-UA', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+})
+
+const qtyFormat = new Intl.NumberFormat('uk-UA', {
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 3,
+})
+
 function formatMoney(value: number): string {
-  return new Intl.NumberFormat('uk-UA', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(value)
+  return moneyFormat.format(value)
 }
 
 function formatQty(value: number): string {
-  return new Intl.NumberFormat('uk-UA', {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 3,
-  }).format(value)
+  return qtyFormat.format(value)
 }
 
-export function PosCatalogGrid({
+export const PosCatalogGrid = memo(function PosCatalogGrid({
   items,
   total,
   loading,
@@ -193,4 +198,4 @@ export function PosCatalogGrid({
       )}
     </div>
   )
-}
+})

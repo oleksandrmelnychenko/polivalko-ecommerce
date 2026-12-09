@@ -18,6 +18,14 @@ internal sealed record EffectiveProductAvailability(
 internal static class SupplierAvailability
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private static volatile bool _hasGenerationTable;
+    private static volatile CachedEligibleSummaries? _eligibleCache;
+
+    private sealed record CachedEligibleSummaries(
+        long Generation,
+        bool DisallowUnprofitableOffers,
+        long MinuteBucket,
+        Dictionary<Guid, ProductSupplierSummary> Value);
 
     public static async Task<SupplierAvailabilitySettings> LoadSettingsAsync(ISettingsStore settings, CancellationToken ct) =>
         Normalize(await settings.GetAsync<SupplierAvailabilitySettings>(SupplierAvailabilitySettings.SettingsKey, ct));
@@ -80,6 +88,38 @@ internal static class SupplierAvailability
             return [];
         }
 
+        long? generation = null;
+        if (!_hasGenerationTable)
+        {
+            var exists = await db.Database.SqlQuery<bool>($"""
+                SELECT (to_regclass('catalog.search_generation') IS NOT NULL) AS "Value"
+                """).SingleAsync(ct);
+            if (exists)
+            {
+                _hasGenerationTable = true;
+            }
+        }
+
+        var minuteBucket = now.UtcTicks / TimeSpan.TicksPerMinute;
+        if (_hasGenerationTable)
+        {
+            generation = await db.Database.SqlQuery<long>($"""
+                SELECT generation AS "Value"
+                FROM catalog.search_generation
+                WHERE scope = 'supplier_availability'
+                """).FirstOrDefaultAsync(ct);
+
+            var cached = _eligibleCache;
+            if (generation is > 0
+                && cached is not null
+                && cached.Generation == generation.Value
+                && cached.DisallowUnprofitableOffers == settings.DisallowUnprofitableOffers
+                && cached.MinuteBucket == minuteBucket)
+            {
+                return new Dictionary<Guid, ProductSupplierSummary>(cached.Value);
+            }
+        }
+
         var rows = await db.Database.SqlQuery<SupplierSummaryRow>($"""
             SELECT o.product_id,
                    coalesce(sum(o.stock_quantity), 0) AS total_stock,
@@ -97,11 +137,19 @@ internal static class SupplierAvailability
             GROUP BY o.product_id
             """).ToListAsync(ct);
 
-        return rows.ToDictionary(
+        var dict = rows.ToDictionary(
             r => r.ProductId,
             r => new ProductSupplierSummary(
                 (int)Math.Clamp(Math.Floor(r.TotalStock), 0m, int.MaxValue),
                 r.MinLeadTimeDays));
+
+        if (generation is > 0)
+        {
+            _eligibleCache = new CachedEligibleSummaries(generation.Value, settings.DisallowUnprofitableOffers, minuteBucket, dict);
+            return new Dictionary<Guid, ProductSupplierSummary>(dict);
+        }
+
+        return dict;
     }
 
     public static bool NeedsStorefrontSupplierSummary(

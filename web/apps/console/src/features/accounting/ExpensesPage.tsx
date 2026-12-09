@@ -42,7 +42,7 @@ import {
   IconUserDollar,
 } from '@tabler/icons-react'
 import { searchRecords, ukCompare } from '@polivalko/shared/lib/searchEngine'
-import { Fragment, useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { Fragment, useCallback, useDeferredValue, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
 import { problemMessage } from '@/shared/api/problem'
@@ -52,7 +52,7 @@ import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { DocumentLink } from '@/shared/ui/DocumentLink'
 import { MetricLabel } from '@/shared/ui/MetricCard'
-import { notifyInfo, notifySuccess } from '@/shared/ui/notify'
+import { notifyError, notifyInfo, notifySuccess } from '@/shared/ui/notify'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
 import { TableChip } from '@/shared/ui/TableChip'
@@ -145,8 +145,76 @@ const DEFAULT_GROUPS = [
   'Власні потреби',
 ]
 
+export function computeExpenseTableFooter(params: {
+  visibleRows: Array<{ transactionCount: number; monthlyPlan: string; actual: string; isArchived: boolean }>
+  allRows: Array<{ transactionCount: number }>
+  isFiltered: boolean
+  reportTotal: string
+  reportPlan?: string
+}): {
+  transactionCount: number
+  planTotal: string
+  actualTotal: string
+  shareText: string
+} {
+  const { visibleRows, allRows, isFiltered, reportTotal, reportPlan } = params
+  const reportTotalCents = Math.round((Number(reportTotal) || 0) * 100)
+  if (!isFiltered) {
+    return {
+      transactionCount: allRows.reduce((s, r) => s + r.transactionCount, 0),
+      planTotal: reportPlan ?? '0.00',
+      actualTotal: reportTotal,
+      shareText: reportTotalCents > 0 ? '100%' : '—',
+    }
+  }
+  const transactionCount = visibleRows.reduce((s, r) => s + r.transactionCount, 0)
+  const planCents = visibleRows.reduce(
+    (s, r) => s + (!r.isArchived ? Math.round((Number(r.monthlyPlan) || 0) * 100) : 0),
+    0,
+  )
+  const actualCents = visibleRows.reduce((s, r) => s + Math.round((Number(r.actual) || 0) * 100), 0)
+  const shareText =
+    actualCents > 0 && reportTotalCents > 0 ? `${((actualCents / reportTotalCents) * 100).toFixed(1)}%` : '—'
+  return {
+    transactionCount,
+    planTotal: (planCents / 100).toFixed(2),
+    actualTotal: (actualCents / 100).toFixed(2),
+    shareText,
+  }
+}
+
+export function computeSwapCategoryOrders<T extends { id: string; sortOrder: number }>(
+  list: T[],
+  index: number,
+  delta: -1 | 1,
+): Array<{ item: T; sortOrder: number }> {
+  const targetIndex = index + delta
+  if (index < 0 || index >= list.length || targetIndex < 0 || targetIndex >= list.length) return []
+  const current = list[index]
+  const neighbor = list[targetIndex]
+  if (current.sortOrder !== neighbor.sortOrder) {
+    return [
+      { item: current, sortOrder: neighbor.sortOrder },
+      { item: neighbor, sortOrder: current.sortOrder },
+    ]
+  }
+  const reordered = [...list]
+  reordered[index] = neighbor
+  reordered[targetIndex] = current
+  const updates: Array<{ item: T; sortOrder: number }> = []
+  for (let i = 0; i < reordered.length; i++) {
+    const nextOrder = (i + 1) * 10
+    if (reordered[i].sortOrder !== nextOrder) {
+      updates.push({ item: reordered[i], sortOrder: nextOrder })
+    }
+  }
+  return updates
+}
+
+const kyivDateFmt = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' })
+
 function todayKyiv() {
-  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date())
+  return kyivDateFmt.format(new Date())
 }
 
 function currentMonthRange() {
@@ -266,9 +334,9 @@ export function ExpensesPage() {
   if (sourceFilter === DIRECT_CASH) reportFilter.set('source', 'direct_cash')
   else if (sourceFilter) reportFilter.set('accountId', sourceFilter)
 
-  const reportQuery = useRegister<ExpenseReport>('expenses/report?' + reportFilter)
-  const categoriesQuery = useRegister<ExpenseCategoryRow[]>('expense-categories?includeArchived=true')
-  const accountsQuery = useRegister<MoneyAccountRow[]>('accounts?includeArchived=false', canViewAccounts)
+  const reportQuery = useRegister<ExpenseReport>('expenses/report?' + reportFilter, true, { staleTime: 30_000 })
+  const categoriesQuery = useRegister<ExpenseCategoryRow[]>('expense-categories?includeArchived=true', true, { staleTime: 60_000 })
+  const accountsQuery = useRegister<MoneyAccountRow[]>('accounts?includeArchived=false', canViewAccounts, { staleTime: 60_000 })
   const refsQuery = useRegister<{ organizations: Ref[] }>('references')
 
   const accounts = useMemo(() => (accountsQuery.data ?? []).filter((a) => !a.isArchived), [accountsQuery.data])
@@ -308,7 +376,7 @@ export function ExpensesPage() {
     [updateParams],
   )
   const searchInput = useDebouncedSearch(params.get('q') ?? '', commitSearch, 300)
-  const activeQuery = searchInput.text.trim()
+  const activeQuery = useDeferredValue(searchInput.text.trim())
 
   // Clear stale account sourceFilter if switching org leaves an account from a different org
   useEffect(() => {
@@ -376,7 +444,11 @@ export function ExpensesPage() {
       if (result.response.ok) {
         notifySuccess('Статтю витрати оновлено.')
         reloadAll()
+      } else {
+        notifyError(problemMessage(result.error, 'Не вдалося оновити статтю витрати.'))
       }
+    } catch {
+      notifyError('Немає зв’язку із сервером.')
     } finally {
       setAssigningTxId(null)
     }
@@ -437,6 +509,28 @@ export function ExpensesPage() {
   const visibleOwnerDraw = useMemo(
     () => filterAndSortExpenseRows(ownerDrawRows, false),
     [filterAndSortExpenseRows, ownerDrawRows],
+  )
+  const isSearchFiltered = Boolean(activeQuery)
+  const operatingFooter = useMemo(
+    () =>
+      computeExpenseTableFooter({
+        visibleRows: visibleOperating,
+        allRows: operatingRows,
+        isFiltered: isSearchFiltered,
+        reportTotal: report?.operatingTotal ?? '0.00',
+        reportPlan: report?.effectivePlan ?? '0.00',
+      }),
+    [visibleOperating, operatingRows, isSearchFiltered, report?.operatingTotal, report?.effectivePlan],
+  )
+  const ownerDrawFooter = useMemo(
+    () =>
+      computeExpenseTableFooter({
+        visibleRows: visibleOwnerDraw,
+        allRows: ownerDrawRows,
+        isFiltered: isSearchFiltered,
+        reportTotal: report?.ownerDrawTotal ?? '0.00',
+      }),
+    [visibleOwnerDraw, ownerDrawRows, isSearchFiltered, report?.ownerDrawTotal],
   )
   const hasReportFilters = Boolean(
     activeQuery || params.get('q') || org || sourceFilter || sortValue !== 'default' || from !== defRange.from || to !== defRange.to,
@@ -963,11 +1057,11 @@ export function ExpensesPage() {
                         )
                       })}
                       <tr className="exp-subtotal-row">
-                        <td>Всього операційних витрат</td>
-                        <td className="exp-num">{operatingRows.reduce((s, r) => s + r.transactionCount, 0)}</td>
-                        <td className="exp-num">{planNum > 0 ? money(report.effectivePlan, 'UAH') : '—'}</td>
-                        <td className="exp-num">{money(report.operatingTotal, 'UAH')}</td>
-                        <td className="exp-num">{operatingNum > 0 ? '100%' : '—'}</td>
+                        <td>{isSearchFiltered ? 'Разом за пошуком (операційні)' : 'Всього операційних витрат'}</td>
+                        <td className="exp-num">{operatingFooter.transactionCount}</td>
+                        <td className="exp-num">{Number(operatingFooter.planTotal) > 0 ? money(operatingFooter.planTotal, 'UAH') : '—'}</td>
+                        <td className="exp-num">{money(operatingFooter.actualTotal, 'UAH')}</td>
+                        <td className="exp-num">{operatingFooter.shareText}</td>
                       </tr>
                     </tbody>
                   </table>
@@ -980,7 +1074,7 @@ export function ExpensesPage() {
                     <h2>
                       <MetricLabel icon={IconUserDollar}>Власні потреби власника (окремо від операційних)</MetricLabel>
                     </h2>
-                    <span className="ledger-count">{money(report.ownerDrawTotal, 'UAH')}</span>
+                    <span className="ledger-count">{money(ownerDrawFooter.actualTotal, 'UAH')}</span>
                   </header>
                   <div className="register-scroll">
                     <table className="exp-report-table">
@@ -1080,10 +1174,10 @@ export function ExpensesPage() {
                           )
                         })}
                         <tr className="exp-subtotal-row">
-                          <td>Всього власні потреби</td>
-                          <td className="exp-num">{ownerDrawRows.reduce((s, r) => s + r.transactionCount, 0)}</td>
-                          <td className="exp-num">{money(report.ownerDrawTotal, 'UAH')}</td>
-                          <td className="exp-num">{ownerDrawNum > 0 ? '100%' : '—'}</td>
+                          <td>{isSearchFiltered ? 'Разом за пошуком (власні потреби)' : 'Всього власні потреби'}</td>
+                          <td className="exp-num">{ownerDrawFooter.transactionCount}</td>
+                          <td className="exp-num">{money(ownerDrawFooter.actualTotal, 'UAH')}</td>
+                          <td className="exp-num">{ownerDrawFooter.shareText}</td>
                         </tr>
                       </tbody>
                     </table>
@@ -1245,9 +1339,15 @@ function QuickExpenseStrip({
   const [accountId, setAccountId] = useState<string | null>(DIRECT_CASH)
   const [amount, setAmount] = useState('')
   const [day, setDay] = useState(defaultDay)
+  const [seenDefaultDay, setSeenDefaultDay] = useState(defaultDay)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+
+  if (seenDefaultDay !== defaultDay) {
+    setSeenDefaultDay(defaultDay)
+    setDay(defaultDay)
+  }
 
   const selectedCat = categories.find((c) => c.id === categoryId)
   const effectiveSource = accountId ?? selectedCat?.defaultAccountId ?? DIRECT_CASH
@@ -1403,45 +1503,36 @@ function CategoryBuilderSection({
   const ownerDraw = displayed.filter((c) => c.isOwnerDraw)
 
   async function moveOrder(list: ExpenseCategoryRow[], index: number, delta: -1 | 1) {
-    const targetIndex = index + delta
-    if (targetIndex < 0 || targetIndex >= list.length) return
+    const updates = computeSwapCategoryOrders(list, index, delta)
+    if (!updates.length) return
     const current = list[index]
-    const neighbor = list[targetIndex]
     setBusyId(current.id)
     setError('')
     try {
-      const aOrder = neighbor.sortOrder
-      const bOrder = current.sortOrder === neighbor.sortOrder ? current.sortOrder + delta : current.sortOrder
-      await Promise.all([
-        save(
-          'expense-categories/' + current.id,
-          {
-            title: current.title,
-            groupName: current.groupName,
-            isOwnerDraw: current.isOwnerDraw,
-            isRecurring: current.isRecurring,
-            monthlyPlan: current.monthlyPlan,
-            defaultAccountId: current.defaultAccountId,
-            sortOrder: aOrder,
-            isArchived: current.isArchived,
-          },
-          'PUT',
+      const results = await Promise.all(
+        updates.map(({ item, sortOrder }) =>
+          save(
+            'expense-categories/' + item.id,
+            {
+              title: item.title,
+              groupName: item.groupName,
+              isOwnerDraw: item.isOwnerDraw,
+              isRecurring: item.isRecurring,
+              monthlyPlan: item.monthlyPlan,
+              defaultAccountId: item.defaultAccountId,
+              sortOrder,
+              isArchived: item.isArchived,
+            },
+            'PUT',
+          ),
         ),
-        save(
-          'expense-categories/' + neighbor.id,
-          {
-            title: neighbor.title,
-            groupName: neighbor.groupName,
-            isOwnerDraw: neighbor.isOwnerDraw,
-            isRecurring: neighbor.isRecurring,
-            monthlyPlan: neighbor.monthlyPlan,
-            defaultAccountId: neighbor.defaultAccountId,
-            sortOrder: bOrder,
-            isArchived: neighbor.isArchived,
-          },
-          'PUT',
-        ),
-      ])
+      )
+      const failed = results.find((res) => !res.response.ok)
+      if (failed) {
+        setError(problemMessage(failed.error, 'Не вдалося змінити порядок статей.'))
+        if (results.some((res) => res.response.ok)) onChanged()
+        return
+      }
       onChanged()
     } catch {
       setError('Не вдалося змінити порядок статей.')

@@ -1,6 +1,6 @@
 import { Button, CloseButton, Select, TextInput } from '@mantine/core'
 import { IconChevronDown, IconAdjustmentsHorizontal, IconSearch, IconShoppingCart } from '@tabler/icons-react'
-import { useCallback, useContext, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useId, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '@/features/auth'
 import { useApiQuery } from '@/shared/api/useApiQuery'
@@ -15,7 +15,7 @@ import { DashboardSkeleton, DashboardState } from './DashboardSkeleton'
 import { TableChip } from '@/shared/ui/TableChip'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { getStockTurnover } from '../api/dashboardApi'
-import { numberFormat } from '../lib/insights'
+import { numberFormat, supplierBasketAccountKey } from '../lib/insights'
 import { DashboardCard } from './DashboardCard'
 import { ProductReportDetails, ProductReportOverview } from './ProductReportOverview'
 import { CalculationInfo } from './CalculationInfo'
@@ -56,7 +56,7 @@ type StockTurnoverProps = { days: number; purchasesOpen: boolean; openPurchases:
 
 export function StockTurnover(props: StockTurnoverProps) {
   const { me } = useAuth()
-  const accountKey = me?.userName || me?.email
+  const accountKey = supplierBasketAccountKey(me)
   return accountKey ? <StockReport key={accountKey} account={accountKey} {...props} /> : null
 }
 
@@ -81,26 +81,22 @@ function StockReport({ days, account, purchasesOpen, openPurchases, closePurchas
     coverDays: filters.cover, sort: filters.sort,
   })
   if (filters.seasonal) params.set('seasonal', '1')
-  const forceRefresh = useRef(false)
-  const query = useApiQuery('stock-turnover?' + params, (signal) => {
-    const requestParams = new URLSearchParams(params)
-    if (forceRefresh.current) {
-      forceRefresh.current = false
-      requestParams.set('refresh', '1')
-    }
-    return getStockTurnover(requestParams, signal)
-  }, { keepPrevious: true })
+  const query = useApiQuery(
+    'stock-turnover?' + params,
+    (signal) => getStockTurnover(new URLSearchParams(params), signal),
+    { keepPrevious: true, staleTime: 120_000 },
+  )
   const { reload } = query
-  useEffect(() => onConsoleEvent('summary-stale', () => {
-    forceRefresh.current = true
-    reload()
-  }), [reload])
+  useEffect(() => onConsoleEvent('summary-stale', reload), [reload])
   const report = query.status === 'ready' ? query.data : undefined
   // Counters follow the search; an older service sends only the totals of all products.
   const counts = report && (report.counts ?? { all: report.total, buy: report.buyCount, supplyReview: report.supplyReview ?? 0,
     seasonReview: report.seasonalReview ?? 0, ordered: report.withOrders, out: report.outCount, low: report.lowCount })
   const showStock = (stock: string) => setFilters(current => ({ ...current, stock, page: 1 }))
-  const sources = new Map(report?.supplierBudget?.suppliers.flatMap(group => group.items.map(item => [item.id, { group, item }] as const)))
+  const sources = useMemo(
+    () => new Map(report?.supplierBudget?.suppliers.flatMap(group => group.items.map(item => [item.id, { group, item }] as const))),
+    [report?.supplierBudget?.suppliers],
+  )
   return (
     <DashboardCard title={<span id="zakupivli">Потреба в закупівлі</span>} className="dash-product-report dash-stock-impact report-card" flush
       aside={<button type="button" className="report-action" title="План закупівель у постачальників"

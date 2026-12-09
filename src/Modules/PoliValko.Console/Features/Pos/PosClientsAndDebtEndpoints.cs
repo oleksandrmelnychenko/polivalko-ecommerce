@@ -238,60 +238,84 @@ internal static class PosClientsAndDebtEndpoints
         var hasDigits = rawDigits.Length >= 3;
 
         var rows = await db.Database.SqlQuery<PosClientDto>($"""
-            WITH debt_agg AS (
-                SELECT partner_id, coalesce(sum(receivable), 0) AS total_debt
-                FROM accounting.current_partner_balances
-                WHERE receivable > 0
-                GROUP BY partner_id
+            WITH matched_partners AS (
+                SELECT
+                    p.id,
+                    p.title,
+                    p.kind,
+                    p.details->'category'->>'title' AS category,
+                    p.phone,
+                    p.phone_digits,
+                    p.discount_percent,
+                    p.note
+                FROM accounting.partners p
+                WHERE p.merged_into IS NULL
+                  AND lower(trim(p.title)) <> lower('Кінцевий споживач')
+                  AND (
+                      NOT {hasQuery}
+                      OR (
+                          ({hasDigits} AND (
+                              (p.phone_digits IS NOT NULL AND (
+                                  p.phone_digits = {normDigitsValue}
+                                  OR ({suffix9} <> '' AND right(p.phone_digits, 9) = {suffix9})
+                                  OR p.phone_digits LIKE {digitsPattern}
+                              ))
+                              OR (p.phone IS NOT NULL AND regexp_replace(p.phone, '[^0-9]+', '', 'g') LIKE {digitsPattern})
+                          ))
+                          OR p.title ILIKE {textPattern}
+                          OR coalesce(p.phone, '') ILIKE {textPattern}
+                          OR coalesce(p.note, '') ILIKE {textPattern}
+                      )
+                  )
+            ),
+            debt_agg AS (
+                SELECT cpb.partner_id, coalesce(sum(cpb.receivable), 0) AS total_debt
+                FROM accounting.current_partner_balances cpb
+                WHERE cpb.receivable > 0
+                  AND cpb.partner_id IN (SELECT id FROM matched_partners)
+                GROUP BY cpb.partner_id
             ),
             open_cnt AS (
-                SELECT partner_id, count(*)::int AS cnt
+                SELECT x.partner_id, count(*)::int AS cnt
                 FROM (
-                    SELECT partner_id FROM accounting.invoice_operations WHERE status = 'posted' AND kind IN ('out', 'supplierReturn') AND due > 0
+                    SELECT io.partner_id
+                    FROM accounting.invoice_operations io
+                    WHERE io.status = 'posted'
+                      AND io.kind IN ('out', 'supplierReturn')
+                      AND io.due > 0
+                      AND io.partner_id IN (SELECT id FROM matched_partners)
                     UNION ALL
-                    SELECT partner_id FROM accounting.partner_opening_balances WHERE direction = 'receivable' AND due > 0
+                    SELECT pob.partner_id
+                    FROM accounting.partner_opening_balances pob
+                    WHERE pob.direction = 'receivable'
+                      AND pob.due > 0
+                      AND pob.partner_id IN (SELECT id FROM matched_partners)
                 ) x
-                GROUP BY partner_id
+                GROUP BY x.partner_id
             ),
             rem_agg AS (
-                SELECT partner_id, count(*)::int AS cnt
-                FROM accounting.pos_client_reminders
-                WHERE status = 'pending' AND remind_on <= {today} AND partner_id IS NOT NULL
-                GROUP BY partner_id
+                SELECT r.partner_id, count(*)::int AS cnt
+                FROM accounting.pos_client_reminders r
+                WHERE r.status = 'pending'
+                  AND r.remind_on <= {today}
+                  AND r.partner_id IN (SELECT id FROM matched_partners)
+                GROUP BY r.partner_id
             )
             SELECT
                 p.id,
                 p.title,
                 p.kind,
-                p.details->'category'->>'title' AS category,
+                p.category,
                 p.phone,
                 p.discount_percent,
                 coalesce(d.total_debt, 0) AS total_debt,
                 coalesce(oc.cnt, 0) AS open_debt_count,
                 coalesce(ra.cnt, 0) AS due_reminders_count,
                 p.note
-            FROM accounting.partners p
+            FROM matched_partners p
             LEFT JOIN debt_agg d ON d.partner_id = p.id
             LEFT JOIN open_cnt oc ON oc.partner_id = p.id
             LEFT JOIN rem_agg ra ON ra.partner_id = p.id
-            WHERE p.merged_into IS NULL
-              AND lower(trim(p.title)) <> lower('Кінцевий споживач')
-              AND (
-                  NOT {hasQuery}
-                  OR (
-                      ({hasDigits} AND (
-                          (p.phone_digits IS NOT NULL AND (
-                              p.phone_digits = {normDigitsValue}
-                              OR ({suffix9} <> '' AND right(p.phone_digits, 9) = {suffix9})
-                              OR p.phone_digits LIKE {digitsPattern}
-                          ))
-                          OR (p.phone IS NOT NULL AND regexp_replace(p.phone, '[^0-9]+', '', 'g') LIKE {digitsPattern})
-                      ))
-                      OR p.title ILIKE {textPattern}
-                      OR coalesce(p.phone, '') ILIKE {textPattern}
-                      OR coalesce(p.note, '') ILIKE {textPattern}
-                  )
-              )
             ORDER BY
                 CASE WHEN {hasDigits} AND p.phone_digits IS NOT NULL AND (p.phone_digits = {normDigitsValue} OR ({suffix9} <> '' AND right(p.phone_digits, 9) = {suffix9})) THEN 0 ELSE 1 END ASC,
                 CASE WHEN {hasDigits} AND p.phone_digits IS NOT NULL AND p.phone_digits LIKE {digitsPattern} THEN 0 ELSE 1 END ASC,

@@ -336,12 +336,18 @@ function OfferJournal({
 export function ClientRecommendations({ opened, onClose, days, setPeriod }: {
   opened: boolean; onClose: () => void; days: number; setPeriod: (value: string) => void
 }) {
-  const query = useApiQuery('client-recommendations-' + days, () => getClientRecommendations(days), { enabled: opened })
+  const query = useApiQuery('client-recommendations-' + days, (signal) => getClientRecommendations(days, signal), {
+    enabled: opened,
+    staleTime: 60_000,
+  })
   const report = query.status === 'ready' ? query.data : undefined
   const [view, setView] = useState('clients')
   const [ranking, setRanking] = useState(defaultRanking)
   const journal = view === 'offers'
-  const results = useApiQuery('recommendation-results', getRecommendationResults, { enabled: opened && journal })
+  const results = useApiQuery('recommendation-results', (signal) => getRecommendationResults(signal), {
+    enabled: opened && journal,
+    staleTime: 60_000,
+  })
   const { can } = usePermissions()
   const canEdit = can(PermissionKeys.Accounting.Edit)
   const canReserve = canEdit && can(PermissionKeys.Accounting.Post)

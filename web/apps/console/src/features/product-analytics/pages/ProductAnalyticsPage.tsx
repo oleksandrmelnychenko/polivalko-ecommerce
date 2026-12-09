@@ -47,13 +47,13 @@ export function ProductAnalyticsPage() {
   const rawPage = Number(params.get('page'))
   const page = Number.isInteger(rawPage) && rawPage > 0 ? Math.min(rawPage, 1_000_000) : 1
   const scope = JSON.stringify([source, days, end, product])
-  const query = useApiQuery(JSON.stringify([scope, search, sort, page]), async (signal) => {
+  const query = useApiQuery('product-analytics:' + JSON.stringify([scope, search, sort, page]), async (signal) => {
     const result = await getProductAnalytics(
       { source, days, end, product, search: search || undefined, sort: sort === 'net_desc' ? undefined : sort, page },
       signal,
     )
     return { ...result, data: result.data ? { scope, report: result.data } : undefined }
-  }, { keepPrevious: true })
+  }, { keepPrevious: true, staleTime: 120_000 })
   const report = query.data?.scope === scope ? query.data.report : undefined
   const inventory = report && !product && !report.selectedProduct ? <AnalyticsInventory inventory={report.inventory} /> : null
   const showProducts = Boolean(report && (report.trend.length || report.products.total || search))

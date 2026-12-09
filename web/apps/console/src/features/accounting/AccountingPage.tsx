@@ -7,7 +7,7 @@ import { FilterBar } from '@/shared/ui/FilterBar'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { useCallback, useContext, useState } from 'react'
+import { lazy, Suspense, useCallback, useContext, useState } from 'react'
 import { isCashierOnlyUser, useAuth, usePermissions } from '@/features/auth'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
@@ -16,22 +16,10 @@ import { useRouteModal } from '@/shared/lib/useRouteModal'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
 import { applyDateRangeChange, normalizeDateRange } from './lib/accountingSearch'
-import { EditRegister } from './EditRegister'
-import { Balances } from './Balances'
-import { ProductHistory } from './ProductHistory'
 import { Grid } from './RegisterTable'
-import { InventoryPage, Workplace, WarehouseBalances } from './Workplace'
 import { DOCUMENTS_PATH, OverlayRouteContext } from '@/shared/ui/DocumentLink'
-import { InvoiceActions } from './InvoiceActions'
-import { SupplierReceiptPicker, SupplierReturnEditor } from './SupplierReturnEditor'
-import { MoneyAccountsPage } from './MoneyAccounts'
-import { ExpensesPage } from './ExpensesPage'
-import { OrganizationsPage, type OrganizationRequisitesRow } from './OrganizationsPage'
-import { PaymentBillsPage } from './PaymentBillsPage'
-import { printAccountingDocument, resolveDefaultPrintKind } from './printDocuments'
-import { LabelPrintModal, type LabelPrintItem } from '@/shared/ui/LabelPrintModal'
-import { StockOperationActions, StockOperationRegister } from './StockOperations'
-import { PartnersDirectory } from './Partners'
+import type { OrganizationRequisitesRow } from './OrganizationsPage'
+import type { LabelPrintItem } from '@/shared/ui/LabelPrintModal'
 import {
   ACCOUNTING_DOCUMENT_CHANGED,
   kindName,
@@ -45,6 +33,43 @@ import {
   type Page,
 } from './api'
 import './registers.css'
+
+const EditRegister = lazy(() => import('./EditRegister').then((m) => ({ default: m.EditRegister })))
+const Balances = lazy(() => import('./Balances').then((m) => ({ default: m.Balances })))
+const ProductHistory = lazy(() => import('./ProductHistory').then((m) => ({ default: m.ProductHistory })))
+const InventoryPage = lazy(() => import('./Workplace').then((m) => ({ default: m.InventoryPage })))
+const Workplace = lazy(() => import('./Workplace').then((m) => ({ default: m.Workplace })))
+const WarehouseBalances = lazy(() => import('./Workplace').then((m) => ({ default: m.WarehouseBalances })))
+const InvoiceActions = lazy(() => import('./InvoiceActions').then((m) => ({ default: m.InvoiceActions })))
+const SupplierReceiptPicker = lazy(() =>
+  import('./SupplierReturnEditor').then((m) => ({ default: m.SupplierReceiptPicker })),
+)
+const SupplierReturnEditor = lazy(() =>
+  import('./SupplierReturnEditor').then((m) => ({ default: m.SupplierReturnEditor })),
+)
+const MoneyAccountsPage = lazy(() => import('./MoneyAccounts').then((m) => ({ default: m.MoneyAccountsPage })))
+const ExpensesPage = lazy(() => import('./ExpensesPage').then((m) => ({ default: m.ExpensesPage })))
+const OrganizationsPage = lazy(() => import('./OrganizationsPage').then((m) => ({ default: m.OrganizationsPage })))
+const PaymentBillsPage = lazy(() => import('./PaymentBillsPage').then((m) => ({ default: m.PaymentBillsPage })))
+const LabelPrintModal = lazy(() =>
+  import('@/shared/ui/LabelPrintModal').then((m) => ({ default: m.LabelPrintModal })),
+)
+const StockOperationActions = lazy(() =>
+  import('./StockOperations').then((m) => ({ default: m.StockOperationActions })),
+)
+const StockOperationRegister = lazy(() =>
+  import('./StockOperations').then((m) => ({ default: m.StockOperationRegister })),
+)
+const PartnersDirectory = lazy(() => import('./Partners').then((m) => ({ default: m.PartnersDirectory })))
+
+async function triggerDocumentPrint(
+  card: Card,
+  kind: 'waybill' | 'bill' | 'default',
+  matchedOrg: OrganizationRequisitesRow | null,
+) {
+  const { printAccountingDocument, resolveDefaultPrintKind } = await import('./printDocuments')
+  await printAccountingDocument(card, kind === 'default' ? resolveDefaultPrintKind(card.document) : kind, matchedOrg)
+}
 
 function Document({ id, overlayState }: { id: string; overlayState?: unknown }) {
   const location = useLocation()
@@ -152,10 +177,10 @@ function DocumentDetails({
                   </Button>
                 </Menu.Target>
                 <Menu.Dropdown>
-                  <Menu.Item leftSection={<IconFileInvoice size={14} />} onClick={() => void printAccountingDocument(card, 'waybill', matchedOrg)}>
+                  <Menu.Item leftSection={<IconFileInvoice size={14} />} onClick={() => void triggerDocumentPrint(card, 'waybill', matchedOrg)}>
                     Видаткова накладна (A4)
                   </Menu.Item>
-                  <Menu.Item leftSection={<IconQrcode size={14} />} onClick={() => void printAccountingDocument(card, 'bill', matchedOrg)}>
+                  <Menu.Item leftSection={<IconQrcode size={14} />} onClick={() => void triggerDocumentPrint(card, 'bill', matchedOrg)}>
                     Рахунок на оплату (з QR НБУ)
                   </Menu.Item>
                   {supportsLabels ? (
@@ -173,7 +198,7 @@ function DocumentDetails({
                   </Button>
                 </Menu.Target>
                 <Menu.Dropdown>
-                  <Menu.Item leftSection={<IconFileInvoice size={14} />} onClick={() => void printAccountingDocument(card, resolveDefaultPrintKind(d), matchedOrg)}>
+                  <Menu.Item leftSection={<IconFileInvoice size={14} />} onClick={() => void triggerDocumentPrint(card, 'default', matchedOrg)}>
                     {isIncoming ? 'Прибуткова накладна (A4)' : 'Друкувати документ (A4)'}
                   </Menu.Item>
                   {supportsLabels ? (
@@ -189,7 +214,7 @@ function DocumentDetails({
                 radius="xl"
                 variant="default"
                 leftSection={<IconPrinter size={14} />}
-                onClick={() => void printAccountingDocument(card, resolveDefaultPrintKind(d), matchedOrg)}
+                onClick={() => void triggerDocumentPrint(card, 'default', matchedOrg)}
               >
                 Друкувати
               </Button>
@@ -197,12 +222,14 @@ function DocumentDetails({
           </Group>
         </div>
         {labelsOpen ? (
-          <LabelPrintModal
-            opened
-            title={isIncoming ? `Етикетки по приходу № ${d.number || d.sourceId}` : `Етикетки по документу № ${d.number || d.sourceId}`}
-            items={labelItems}
-            onClose={closeLabels}
-          />
+          <Suspense fallback={null}>
+            <LabelPrintModal
+              opened
+              title={isIncoming ? `Етикетки по приходу № ${d.number || d.sourceId}` : `Етикетки по документу № ${d.number || d.sourceId}`}
+              items={labelItems}
+              onClose={closeLabels}
+            />
+          </Suspense>
         ) : null}
         <dl className="doc-facts">
           {d.entityType !== 'stockOperation' && (
@@ -233,10 +260,14 @@ function DocumentDetails({
         </dl>
       </section>
       {isNativeInvoice && (
-        <InvoiceActions key={d.id} doc={d} lines={lines} refresh={reload} onDeleted={onDeleted} onDialogChange={onDialogChange} />
+        <Suspense fallback={null}>
+          <InvoiceActions key={d.id} doc={d} lines={lines} refresh={reload} onDeleted={onDeleted} onDialogChange={onDialogChange} />
+        </Suspense>
       )}
       {d.sourceAccount === 'polivalko-native' && d.entityType === 'stockOperation' && (
-        <StockOperationActions key={d.id} doc={d} refresh={reload} onDeleted={onDeleted} onDialogChange={onDialogChange} />
+        <Suspense fallback={null}>
+          <StockOperationActions key={d.id} doc={d} refresh={reload} onDeleted={onDeleted} onDialogChange={onDialogChange} />
+        </Suspense>
       )}
       {d.partnerRef && !d.partnerId && (
         <Text c="orange">Контрагента з кодом {d.partnerRef} потрібно звірити з довідником.</Text>
@@ -526,20 +557,22 @@ function Register({ section }: { section: string }) {
           <PageState kind={query.status === 'ready' ? 'empty' : query.status} onRetry={query.reload} />
         )}
       </section>
-      {supplier && edit && !receiptId && <SupplierReceiptPicker onPick={setReceiptId} onClose={() => setEdit(false)} />}
-      {supplier && edit && receiptId && <SupplierReturnEditor receiptId={receiptId}
-        onClose={() => { setReceiptId(null); setEdit(false) }} onSaved={() => { setReceiptId(null); setEdit(false); query.reload(); drafts.reload() }} />}
-      {edit && editableKind && !supplier && (
-        <EditRegister
-          kind={editableKind}
-          onClose={() => setEdit(false)}
-          onSaved={() => {
-            setEdit(false)
-            query.reload()
-            drafts.reload()
-          }}
-        />
-      )}
+      <Suspense fallback={null}>
+        {supplier && edit && !receiptId && <SupplierReceiptPicker onPick={setReceiptId} onClose={() => setEdit(false)} />}
+        {supplier && edit && receiptId && <SupplierReturnEditor receiptId={receiptId}
+          onClose={() => { setReceiptId(null); setEdit(false) }} onSaved={() => { setReceiptId(null); setEdit(false); query.reload(); drafts.reload() }} />}
+        {edit && editableKind && !supplier && (
+          <EditRegister
+            kind={editableKind}
+            onClose={() => setEdit(false)}
+            onSaved={() => {
+              setEdit(false)
+              query.reload()
+              drafts.reload()
+            }}
+          />
+        )}
+      </Suspense>
     </Stack>
   )
 }
@@ -548,6 +581,8 @@ export function AccountingReturnsPage({ supplier = false }: { supplier?: boolean
   return <div className="accounting-register"><Register section={supplier ? 'supplier-returns' : 'returns'} /></div>
 }
 
+const accountingFallback = <PageState kind="loading" />
+
 export default function AccountingPage() {
   const overlay = useContext(OverlayRouteContext)
   const pathname = useLocation().pathname
@@ -555,30 +590,44 @@ export default function AccountingPage() {
   const section = pathname.split('/')[2]
 
   if (overlay?.section === 'documents') return <Document key={overlay.id} id={overlay.id} overlayState={overlay.state} />
-  if (overlay?.section === 'partners') return <PartnersDirectory id={overlay.id} overlayState={overlay.state} />
+  if (overlay?.section === 'partners') {
+    return (
+      <Suspense fallback={null}>
+        <PartnersDirectory id={overlay.id} overlayState={overlay.state} />
+      </Suspense>
+    )
+  }
   if (section === 'documents' && paramId) return <Document key={paramId} id={paramId} />
-  if (section === 'partners' && paramId) return <PartnersDirectory id={paramId} />
+  if (section === 'partners' && paramId) {
+    return (
+      <Suspense fallback={accountingFallback}>
+        <PartnersDirectory id={paramId} />
+      </Suspense>
+    )
+  }
 
-  if (section === 'partners') return <PartnersDirectory />
-  if (section === 'invoices') return <div className="accounting-register"><PaymentBillsPage /></div>
-  if (section === 'accounts') return <div className="accounting-register"><MoneyAccountsPage /></div>
-  if (section === 'expenses') return <div className="accounting-register"><ExpensesPage /></div>
+  if (section === 'partners') return <Suspense fallback={accountingFallback}><PartnersDirectory /></Suspense>
+  if (section === 'invoices') return <div className="accounting-register"><Suspense fallback={accountingFallback}><PaymentBillsPage /></Suspense></div>
+  if (section === 'accounts') return <div className="accounting-register"><Suspense fallback={accountingFallback}><MoneyAccountsPage /></Suspense></div>
+  if (section === 'expenses') return <div className="accounting-register"><Suspense fallback={accountingFallback}><ExpensesPage /></Suspense></div>
   if (section === 'organizations' || section === 'tax-profiles' || section === 'tax-income')
-    return <div className="accounting-register"><OrganizationsPage /></div>
-  if (section === 'payments') return <div className="accounting-register"><Workplace /></div>
-  if (section === 'stock') return <div className="accounting-register"><WarehouseBalances /></div>
-  if (section === 'inventory') return <div className="accounting-register"><InventoryPage /></div>
+    return <div className="accounting-register"><Suspense fallback={accountingFallback}><OrganizationsPage /></Suspense></div>
+  if (section === 'payments') return <div className="accounting-register"><Suspense fallback={accountingFallback}><Workplace /></Suspense></div>
+  if (section === 'stock') return <div className="accounting-register"><Suspense fallback={accountingFallback}><WarehouseBalances /></Suspense></div>
+  if (section === 'inventory') return <div className="accounting-register"><Suspense fallback={accountingFallback}><InventoryPage /></Suspense></div>
   if (section === 'income' || section === 'write-offs' || section === 'transfers') {
     const kind = section === 'income' ? 'income' : section === 'write-offs' ? 'writeOff' : 'transfer'
-    return <div className="accounting-register"><StockOperationRegister key={section} kind={kind} /></div>
+    return <div className="accounting-register"><Suspense fallback={accountingFallback}><StockOperationRegister key={section} kind={kind} /></Suspense></div>
   }
   if (section === 'product-history')
     return (
       <div className="accounting-register">
-        <ProductHistory />
+        <Suspense fallback={accountingFallback}>
+          <ProductHistory />
+        </Suspense>
       </div>
     )
-  if (section === 'balances') return <div className="accounting-register"><Balances /></div>
+  if (section === 'balances') return <div className="accounting-register"><Suspense fallback={accountingFallback}><Balances /></Suspense></div>
   return (
     <div className="accounting-register">
       <Register key={section} section={section} />

@@ -9,7 +9,7 @@ import { read, save, useRegister, type Page, type Partner } from '@/shared/api/a
 import { apiFetch } from '@/shared/api/client'
 import { withCsrf } from '@/shared/api/csrf'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
-import { kyivDay } from '@/shared/lib/kyivTime'
+import { kyivDay, shiftDay } from '@/shared/lib/kyivTime'
 import { serverPassthroughFilter, smartOptionsFilter, useAsyncSelectSearch } from '@/shared/lib/smartSelect'
 import { AnalyticsCard } from './AnalyticsCard'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
@@ -369,6 +369,35 @@ export function OfferLedger({ rows, changed, showFocusFilter = true }: { rows: O
     </AppEditorModal></>
 }
 
+const ISO_DAY_RE = /^\d{4}-\d{2}-\d{2}$/
+
+function clampOfferRange(
+  rawFrom: string,
+  rawTo: string,
+  today: string,
+  defaultFrom: string,
+  changed?: 'from' | 'to',
+): [string, string] {
+  let nextFrom = ISO_DAY_RE.test(rawFrom) ? rawFrom : defaultFrom
+  let nextTo = ISO_DAY_RE.test(rawTo) ? rawTo : today
+  if (nextFrom > nextTo) [nextFrom, nextTo] = [nextTo, nextFrom]
+  if (nextTo > today) nextTo = today
+  if (nextFrom > nextTo) nextFrom = nextTo
+  const minFrom = shiftDay(nextTo, -365)
+  if (nextFrom < minFrom) {
+    if (changed === 'from') {
+      nextTo = shiftDay(nextFrom, 365)
+      if (nextTo > today) {
+        nextTo = today
+        nextFrom = shiftDay(nextTo, -365)
+      }
+    } else {
+      nextFrom = minFrom
+    }
+  }
+  return [nextFrom, nextTo]
+}
+
 export function SalesOffers() {
   const [params, setParams] = useSearchParams()
   const initialPartner = params.get('partner')
@@ -380,11 +409,11 @@ export function SalesOffers() {
   const defaultFrom = today.slice(0, 7) + '-01'
   const rawFrom = params.get('from') || defaultFrom
   const rawTo = params.get('to') || today
-  const [from, to] = rawFrom && rawTo && rawFrom > rawTo ? [rawTo, rawFrom] : [rawFrom, rawTo]
+  const [from, to] = clampOfferRange(rawFrom, rawTo, today, defaultFrom)
 
   const updateRange = useCallback(
-    (nextFrom: string, nextTo: string) => {
-      const [safeFrom, safeTo] = nextFrom && nextTo && nextFrom > nextTo ? [nextTo, nextFrom] : [nextFrom, nextTo]
+    (nextFrom: string, nextTo: string, changed?: 'from' | 'to') => {
+      const [safeFrom, safeTo] = clampOfferRange(nextFrom, nextTo, today, defaultFrom, changed)
       setParams(
         (current) => {
           const next = new URLSearchParams(current)
@@ -397,7 +426,7 @@ export function SalesOffers() {
         { replace: true },
       )
     },
-    [setParams],
+    [defaultFrom, setParams, today],
   )
 
   const history = useRegister<Offer[]>('offers?' + new URLSearchParams({ from, to }), Boolean(from && to && from <= to))
@@ -405,8 +434,8 @@ export function SalesOffers() {
     <AnalyticsCard title={<MetricLabel icon={IconSend}>Комерційні пропозиції</MetricLabel>} actions={can(PermissionKeys.Accounting.Edit) &&
       <Button radius="xl" leftSection={<IconPlus size={16} />} onClick={() => { setNotice(''); setSession(s => s + 1); setOpened(true) }}>Нова пропозиція</Button>}>
       <div className="offer-toolbar">
-        <TextInput radius="xl" type="date" label="Від" value={from} max={to || today} onChange={e => updateRange(e.currentTarget.value, to)} />
-        <TextInput radius="xl" type="date" label="До" value={to} min={from || undefined} max={today} onChange={e => updateRange(from, e.currentTarget.value)} />
+        <TextInput radius="xl" type="date" label="Від" value={from} max={to || today} onChange={e => updateRange(e.currentTarget.value, to, 'from')} />
+        <TextInput radius="xl" type="date" label="До" value={to} min={from || undefined} max={today} onChange={e => updateRange(from, e.currentTarget.value, 'to')} />
         {history.data && <span>Пропозицій <b>{history.data.length}</b></span>}
       </div>
       {notice && <p role="status" className="offer-feedback">{notice}</p>}

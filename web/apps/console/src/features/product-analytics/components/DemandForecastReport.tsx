@@ -1,7 +1,6 @@
 import { Button, SegmentedControl } from '@mantine/core'
 import { IconArrowDown, IconArrowsSort, IconArrowUp, IconCalendarStats, IconChartDots, IconChartLine, IconChevronRight, IconPackages, IconWaveSine } from '@tabler/icons-react'
-import { useMemo, useState } from 'react'
-import { compareSortableValues, ukCompare } from '@polivalko/shared/lib/searchEngine'
+import { useState } from 'react'
 import { cleanProductName } from '@/shared/lib/cleanProductName'
 import { formatUnitLabel } from '@/shared/lib/salesFormat'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
@@ -13,6 +12,8 @@ import { ForecastDetail, formatValue } from './BusinessForecast'
 type Props = {
   forecast: Projection
   kind: string
+  sort: string
+  hasSearch: boolean
   loading: boolean
   error: boolean
   edit: boolean
@@ -23,14 +24,13 @@ type Props = {
 const keyOf = (row: Series) => JSON.stringify([row.kind, row.org, row.store, row.category, row.product, row.unit])
 const horizons = [{ value: 'sku', label: 'Товари · 4 тижні' }, { value: 'category', label: 'Категорії · 13 тижнів' }]
 
-type DemandSortKey = 'name' | 'forecast' | 'order' | 'reason'
+type DemandSortColumn = 'name' | 'forecast' | 'order'
 
-export function DemandForecastReport({ forecast, kind, loading, error, edit, reload, update }: Props) {
+export function DemandForecastReport({ forecast, kind, sort, hasSearch, loading, error, edit, reload, update }: Props) {
   const [picked, setPicked] = useState<Series | null>(null)
   const [opened, setOpened] = useState(false)
   const [dirty, setDirty] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [sort, setSort] = useState<{ key: DemandSortKey; dir: 'asc' | 'desc' } | null>(null)
   const current = picked && forecast.rows.find((row) => keyOf(row) === keyOf(picked))
   const selected = current ?? picked
   // Saving terms re-sorts the list, and the row can leave this page. The copy taken at the click
@@ -41,50 +41,39 @@ export function DemandForecastReport({ forecast, kind, loading, error, edit, rel
   const pages = Math.max(1, Math.ceil(total / pageSize))
   const orgs = new Map(forecast.options.org.map((o) => [o.value, o.label]))
   const stores = new Map(forecast.options.store.map((o) => [o.value, o.label]))
+  const effectiveSort = sort || (hasSearch ? 'relevance' : kind === 'sku' ? 'order_desc' : '')
 
-  const sortedRows = useMemo(() => {
-    if (!sort) return forecast.rows
-    const factor = sort.dir === 'desc' ? -1 : 1
-    const getVal = (row: Series): string | number | null | undefined => {
-      switch (sort.key) {
-        case 'name':
-          return cleanProductName(row.name)
-        case 'forecast':
-          return row.weeks.length ? row.weeks.reduce((sum, week) => sum + week.value, 0) : null
-        case 'order':
-          return row.purchase?.order ?? null
-        case 'reason':
-          return row.reason ?? row.purchase?.reason ?? 'Розраховано'
-      }
+  function toggleSort(column: DemandSortColumn) {
+    if (column === 'name') {
+      update({ sort: effectiveSort === 'name_asc' ? 'name_desc' : 'name_asc' })
+    } else if (column === 'forecast') {
+      update({ sort: effectiveSort === 'forecast_desc' ? '' : 'forecast_desc' })
+    } else if (column === 'order') {
+      update({ sort: effectiveSort === 'order_desc' && hasSearch ? '' : 'order_desc' })
     }
-    return [...forecast.rows].sort((a, b) => {
-      const av = getVal(a)
-      const bv = getVal(b)
-      const aEmpty = av === null || av === undefined || av === ''
-      const bEmpty = bv === null || bv === undefined || bv === ''
-      if (aEmpty && bEmpty) return ukCompare(a.name, b.name)
-      if (aEmpty) return 1
-      if (bEmpty) return -1
-      return compareSortableValues(av, bv) * factor || ukCompare(a.name, b.name)
-    })
-  }, [forecast.rows, sort])
-
-  function toggleSort(key: DemandSortKey, defaultDir: 'asc' | 'desc') {
-    setSort((prev) =>
-      prev?.key === key
-        ? { key, dir: prev.dir === 'asc' ? 'desc' : 'asc' }
-        : { key, dir: defaultDir },
-    )
   }
 
-  function renderSortHeader(key: DemandSortKey, label: string, defaultDir: 'asc' | 'desc') {
-    const active = sort?.key === key
-    const Icon = active ? (sort.dir === 'asc' ? IconArrowUp : IconArrowDown) : IconArrowsSort
+  function renderSortHeader(column: DemandSortColumn, label: string) {
+    const dir: 'asc' | 'desc' | null =
+      column === 'name'
+        ? effectiveSort === 'name_asc'
+          ? 'asc'
+          : effectiveSort === 'name_desc'
+            ? 'desc'
+            : null
+        : column === 'forecast'
+          ? effectiveSort === 'forecast_desc'
+            ? 'desc'
+            : null
+          : effectiveSort === 'order_desc'
+            ? 'desc'
+            : null
+    const Icon = dir === 'asc' ? IconArrowUp : dir === 'desc' ? IconArrowDown : IconArrowsSort
     return (
-      <th scope="col" aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
-        <button type="button" className="ba-sort-btn" onClick={() => toggleSort(key, defaultDir)}>
+      <th scope="col" aria-sort={dir === 'asc' ? 'ascending' : dir === 'desc' ? 'descending' : 'none'}>
+        <button type="button" className="ba-sort-btn" onClick={() => toggleSort(column)}>
           <span>{label}</span>
-          <Icon size={13} stroke={1.8} aria-hidden="true" style={{ opacity: active ? 1 : 0.45 }} />
+          <Icon size={13} stroke={1.8} aria-hidden="true" style={{ opacity: dir ? 1 : 0.45 }} />
         </button>
       </th>
     )
@@ -109,20 +98,31 @@ export function DemandForecastReport({ forecast, kind, loading, error, edit, rel
         <section className="pa-card ba-demand-list">
           <header className="pa-card-header">
             <div><h2><MetricLabel icon={IconCalendarStats}>Попит і потреба в закупівлі</MetricLabel></h2><p>Продажі враховано до <time dateTime={forecast.asOf}>{dateLabel(forecast.asOf)}</time></p></div>
-            <SegmentedControl aria-label="Горизонт прогнозу" value={kind} onChange={(value) => update({ kind: value, product: '' })} data={horizons} />
+            <SegmentedControl
+              aria-label="Горизонт прогнозу"
+              value={kind}
+              onChange={(value) =>
+                update({
+                  kind: value,
+                  product: '',
+                  ...(value === 'category' && sort === 'order_desc' ? { sort: '' } : {}),
+                })
+              }
+              data={horizons}
+            />
           </header>
           {loading ? <p role="status">Оновлюємо прогноз…</p> : forecast.rows.length > 0 ? (
             <div className="ba-table ba-demand-table" role="region" aria-label="Таблиця прогнозу попиту" tabIndex={0}>
               <table>
                 <thead><tr>
-                  {renderSortHeader('name', kind === 'category' ? 'Категорія' : 'Товар', 'asc')}
+                  {renderSortHeader('name', kind === 'category' ? 'Категорія' : 'Товар')}
                   <th scope="col">Організація та склад</th>
                   <th scope="col">Одиниця</th>
-                  {renderSortHeader('forecast', kind === 'category' ? 'Прогноз (13 тиж.)' : 'Прогноз (4 тиж.)', 'desc')}
-                  {renderSortHeader('order', 'До закупівлі', 'desc')}
-                  {renderSortHeader('reason', 'Статус розрахунку', 'asc')}
+                  {renderSortHeader('forecast', kind === 'category' ? 'Прогноз (13 тиж.)' : 'Прогноз (4 тиж.)')}
+                  {kind === 'sku' ? renderSortHeader('order', 'До закупівлі') : <th scope="col">До закупівлі</th>}
+                  <th scope="col">Статус розрахунку</th>
                 </tr></thead>
-                <tbody>{sortedRows.map((row) => (
+                <tbody>{forecast.rows.map((row) => (
                   <tr key={keyOf(row)}>
                     <th scope="row"><button type="button" aria-haspopup="dialog" onClick={() => show(row)}>{cleanProductName(row.name)}<IconChevronRight size={14} aria-hidden="true" /></button></th>
                     <td>{orgs.get(row.org) ?? row.org}<small>{stores.get(row.store) ?? row.store}</small></td>

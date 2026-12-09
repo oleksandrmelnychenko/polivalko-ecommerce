@@ -126,3 +126,143 @@ test('RevenueChart legend shows full compareTotal even when compareDays is longe
   assert.match(html, /\(5 дн\. проти 2 дн\.\)/)
   assert.match(html, /Таблиця по днях \(5\)/)
 })
+
+test('RevenueChart only labels the final web bar as "сьогодні" when its date is Kyiv today', () => {
+  const revenueChart = loadTsModule(new URL('../components/RevenueChart.tsx', import.meta.url), {
+    '@polivalko/shared/lib/format': {
+      formatPrice: (n) => `${n} UAH`,
+      plural: (n, a, b, c) => (n === 1 ? a : b || c),
+    },
+    '@/shared/ui/data-table/useElementClientWidth': { useElementClientWidth: () => 600 },
+    '../lib/insights': insights,
+  })
+  const pastHtml = renderToStaticMarkup(
+    createElement(revenueChart.RevenueChart, {
+      days: dayList('2025-01-01', 5, () => 100),
+      metric: 'revenue',
+      documents: false,
+    }),
+  )
+  assert.doesNotMatch(pastHtml, /сьогодні/)
+
+  const todayIso = insights.kyivTodayIso()
+  const currentHtml = renderToStaticMarkup(
+    createElement(revenueChart.RevenueChart, {
+      days: dayList(insights.addDaysIso(todayIso, -4), 5, () => 100),
+      metric: 'revenue',
+      documents: false,
+    }),
+  )
+  assert.match(currentHtml, /сьогодні/)
+})
+
+test('supplierBasketAccountKey returns the same key for Dashboard and Suppliers pages when userName !== email', () => {
+  assert.equal(
+    insights.supplierBasketAccountKey({ id: 'u1', userName: 'manager2', email: 'manager2@example.com' }),
+    'manager2',
+  )
+  assert.equal(insights.supplierBasketAccountKey({ id: 'u2', userName: '', email: 'a@b.com' }), 'a@b.com')
+  assert.equal(insights.supplierBasketAccountKey({ id: 'u3', userName: '', email: '' }), 'u3')
+  assert.equal(insights.supplierBasketAccountKey(null), '')
+})
+
+test('alignPeriodToLatest trims custom compare bounds for anchored periods and shifts them for rolling presets', () => {
+  const anchored = insights.alignPeriodToLatest(
+    {
+      preset: 'custom',
+      days: 30,
+      from: '2026-12-01',
+      to: '2026-12-09',
+      isCustomRange: true,
+      compare: 'custom',
+      compareFrom: '2025-12-01',
+      compareTo: '2025-12-09',
+    },
+    '2026-12-09',
+    '2026-12-06',
+  )
+  assert.deepEqual(anchored, {
+    from: '2026-12-01',
+    to: '2026-12-06',
+    compareFrom: '2025-12-01',
+    compareTo: '2025-12-06',
+  })
+
+  // Does not expand a custom compare range that is already shorter than the aligned period
+  const shorter = insights.alignPeriodToLatest(
+    {
+      preset: 'month',
+      days: 30,
+      from: '2026-12-01',
+      to: '2026-12-09',
+      isCustomRange: true,
+      compare: 'custom',
+      compareFrom: '2025-12-01',
+      compareTo: '2025-12-04',
+    },
+    '2026-12-09',
+    '2026-12-06',
+  )
+  assert.deepEqual(shorter, {
+    from: '2026-12-01',
+    to: '2026-12-06',
+    compareFrom: '2025-12-01',
+    compareTo: '2025-12-04',
+  })
+
+  // Rolling preset shifts both current and custom compare windows back by trailing empty days
+  const rolling = insights.alignPeriodToLatest(
+    {
+      preset: '7',
+      days: 7,
+      from: '2026-12-03',
+      to: '2026-12-09',
+      isCustomRange: false,
+      compare: 'custom',
+      compareFrom: '2025-12-03',
+      compareTo: '2025-12-09',
+    },
+    '2026-12-09',
+    '2026-12-06',
+  )
+  assert.deepEqual(rolling, {
+    from: '2026-11-30',
+    to: '2026-12-06',
+    compareFrom: '2025-11-30',
+    compareTo: '2025-12-06',
+  })
+})
+
+test('formatUnitLabel matches КСПОВО / backend register unit codes', () => {
+  const salesFormat = loadTsModule(new URL('../../../shared/lib/salesFormat.ts', import.meta.url), {
+    '@polivalko/shared/lib/format': { formatPrice: (n) => `${n} ₴` },
+  })
+  assert.equal(salesFormat.formatUnitLabel('0168'), 'мл')
+  assert.equal(salesFormat.formatUnitLabel('168'), 'мл')
+  assert.equal(salesFormat.formatUnitLabel('0166'), 'л')
+  assert.equal(salesFormat.formatUnitLabel('166'), 'л')
+  assert.equal(salesFormat.formatUnitLabel('0306'), 'т')
+  assert.equal(salesFormat.formatUnitLabel('306'), 'т')
+  assert.equal(salesFormat.formatUnitLabel('0008'), 'км')
+  assert.equal(salesFormat.formatUnitLabel('008'), 'км')
+  assert.equal(salesFormat.formatUnitLabel('0301'), 'кг')
+  assert.equal(salesFormat.formatUnitLabel('301'), 'кг')
+  assert.equal(salesFormat.formatUnitLabel('0009'), '0009')
+})
+
+test('problemText prefers validation errors over generic ASP.NET ValidationProblem title', () => {
+  const problem = loadTsModule(new URL('../../../../../../packages/shared/api/problem.ts', import.meta.url))
+  assert.equal(
+    problem.problemText(
+      {
+        title: 'One or more validation errors occurred.',
+        errors: { to: ['Період не може перевищувати 366 днів.'] },
+      },
+      'Помилка',
+    ),
+    'Період не може перевищувати 366 днів.',
+  )
+  assert.equal(problem.problemText({ title: 'Помилка', detail: 'Деталі' }, 'Fallback'), 'Помилка. Деталі')
+  assert.equal(problem.problemText({ title: 'Лише заголовок' }, 'Fallback'), 'Лише заголовок')
+  assert.equal(problem.problemText(undefined, 'Fallback'), 'Fallback')
+})

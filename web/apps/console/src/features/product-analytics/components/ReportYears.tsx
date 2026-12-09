@@ -11,7 +11,11 @@ export function ReportYears({ report, children }: {
   children: (year: number, years: number[]) => ReactNode
 }) {
   const [params] = useSearchParams()
-  const query = useApiQuery('business-sales-years', () => readBusiness<Years>('documents', 'analysis=years'))
+  const query = useApiQuery(
+    'business-sales-years',
+    (signal) => readBusiness<Years>('documents', 'analysis=years', signal),
+    { staleTime: 300_000 },
+  )
   const years = query.data?.[report]
   if (query.status === 'error' || query.status === 'forbidden' || (query.data && !Array.isArray(years))) {
     return <p role="alert">{query.problem?.title ?? 'Не вдалося завантажити роки продажів.'}{' '}

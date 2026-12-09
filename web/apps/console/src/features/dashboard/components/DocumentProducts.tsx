@@ -1,6 +1,6 @@
 import { Button, CloseButton, Pagination, SegmentedControl, Select, TextInput } from '@mantine/core'
 import { IconArrowLeft, IconChartBar, IconChartPie, IconChevronDown, IconSearch } from '@tabler/icons-react'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useDeferredValue, useMemo, useState } from 'react'
 import { searchRecords, ukCompare } from '@polivalko/shared/lib/searchEngine'
 import { PurchaseInvoices } from './PurchaseInvoices'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
@@ -75,9 +75,19 @@ export function DocumentProducts({
 function PeriodProducts({ data, scope, open }: { data: DocumentSales; scope: ProductSalesScope; open: (p: Product) => void }) {
   const [limit, setLimit] = useState(batch)
   const [search, setSearch] = useState('')
-  const [order, setOrder] = useState(data.products.some(p => p.profit != null) ? 'profit' : 'highest')
-  const withProfit = data.products.filter(p => p.profit != null).length
-  const hasPreviousProducts = data.products.some(p => p.previousNet != null)
+  const deferredSearch = useDeferredValue(search)
+  const { withProfit, hasPreviousProducts, totalNet } = useMemo(() => {
+    let profitCount = 0
+    let hasPrev = false
+    let netSum = 0
+    for (const p of data.products) {
+      if (p.profit != null) profitCount += 1
+      if (p.previousNet != null) hasPrev = true
+      netSum += p.net
+    }
+    return { withProfit: profitCount, hasPreviousProducts: hasPrev, totalNet: netSum }
+  }, [data.products])
+  const [order, setOrder] = useState(withProfit > 0 ? 'profit' : 'highest')
   const effectiveOrder = withProfit === 0 && ['profit', 'loss', 'margin'].includes(order)
     ? 'highest'
     : !hasPreviousProducts && order === 'yoy_growth'
@@ -85,8 +95,9 @@ function PeriodProducts({ data, scope, open }: { data: DocumentSales; scope: Pro
       : order
 
   const matches = useMemo(() => {
-    const filtered = search.trim()
-      ? searchRecords(data.products, search, {
+    const queryText = deferredSearch.trim()
+    const filtered = queryText
+      ? searchRecords(data.products, queryText, {
           fields: [
             { name: 'sku', weight: 10, isCode: true, value: p => p.sku },
             { name: 'code', weight: 10, isCode: true, value: p => p.code },
@@ -100,7 +111,7 @@ function PeriodProducts({ data, scope, open }: { data: DocumentSales; scope: Pro
     } else if (effectiveOrder === 'yoy_growth') {
       filtered.sort((a, b) => (b.net - (b.previousNet ?? 0)) - (a.net - (a.previousNet ?? 0)) || ukCompare(a.name, b.name))
     } else if (effectiveOrder === 'highest') {
-      if (search.trim()) {
+      if (queryText) {
         filtered.sort((a, b) => b.net - a.net || ukCompare(a.name, b.name))
       }
     } else if (effectiveOrder === 'profit' || effectiveOrder === 'loss' || effectiveOrder === 'margin') {
@@ -113,10 +124,9 @@ function PeriodProducts({ data, scope, open }: { data: DocumentSales; scope: Pro
       })
     }
     return filtered
-  }, [data.products, effectiveOrder, search])
+  }, [data.products, deferredSearch, effectiveOrder])
 
   const visible = matches.slice(0, limit)
-  const totalNet = data.products.reduce((net, product) => net + product.net, 0)
   const compareText = data.compareStart && data.compareThrough
     ? `${shortDayMonthYear(data.compareStart)}–${shortDayMonthYear(data.compareThrough)}`
     : null
@@ -233,7 +243,7 @@ function HistoricalProfit({ picked, clear }: { picked: Product | null; clear: ()
 
   const params = new URLSearchParams({ page: String(page), sort, search: committedSearch })
   if (picked?.code) { params.set('code', picked.code); params.set('account', picked.account) }
-  const query = useApiQuery('product-profit?' + params, (signal) => getProductProfit(params, signal), { keepPrevious: true })
+  const query = useApiQuery('product-profit?' + params, (signal) => getProductProfit(params, signal), { keepPrevious: true, staleTime: 120_000 })
   const report = query.data
   const totals = report?.available && <section className="dash-profit-totals">
     <header><h3>Підсумки архівного звіту про прибуток</h3><span>{dateRange(report.start, report.through)}</span></header>

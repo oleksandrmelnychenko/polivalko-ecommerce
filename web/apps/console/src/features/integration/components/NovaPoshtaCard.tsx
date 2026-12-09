@@ -2,7 +2,7 @@ import { Skeleton } from '@mantine/core'
 import type { ApiQuery } from '@/shared/api/useApiQuery'
 import type { NovaPoshtaStatus } from '../api/integrationApi'
 import { countFormat, novaPoshtaModeLabel } from '../lib/labels'
-import { ListError } from './ListError'
+import { ListError } from '@/shared/ui/ListError'
 
 export function NovaPoshtaCard({ np }: { np: ApiQuery<NovaPoshtaStatus> }) {
   const data = np.data

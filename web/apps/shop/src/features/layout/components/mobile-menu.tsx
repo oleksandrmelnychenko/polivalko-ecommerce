@@ -1,15 +1,18 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "@/shared/ui/idle-link";
 import { useRef, useState, type MouseEvent, type ToggleEvent } from "react";
 import { usePathname } from "next/navigation";
-import { CategoryLinks, CategoryPicture, containsCategory } from "./mega-column";
+import { CategoryPicture, containsCategory } from "./mega-column";
 import type { MenuCategory } from "../lib/menu-category";
 import { ArrowRightIcon, ChevronDownIcon, CloseIcon } from "@polivalko/shared/ui/icons";
 
 import { GardenServicesIcon } from "@polivalko/shared/ui/service-icon";
 import type { NavLink, ServiceNavLink } from "../lib/nav-links";
-import { ServiceMenuLinks } from "./service-menu-links";
+
+const CategoryLinks = dynamic(() => import("./category-links").then((m) => m.CategoryLinks), { ssr: false });
+const ServiceMenuLinks = dynamic(() => import("./service-menu-links").then((m) => m.ServiceMenuLinks), { ssr: false });
 
 export function MobileMenu({ categories, pages, services }: { categories: MenuCategory[]; pages: NavLink[]; services: ServiceNavLink[] }) {
   const menu = useRef<HTMLDivElement>(null);

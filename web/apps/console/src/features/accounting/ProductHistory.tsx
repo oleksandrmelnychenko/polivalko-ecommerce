@@ -1,7 +1,6 @@
 import { DocumentLink } from '@/shared/ui/DocumentLink'
 import { ActionIcon, Button, CloseButton, Group, Loader, Select, Stack, Table, Text, TextInput, Title, Tooltip } from '@mantine/core'
 import { IconArrowLeft, IconArrowsSort, IconFilterOff, IconSearch } from '@tabler/icons-react'
-import { searchRecords } from '@polivalko/shared/lib/searchEngine'
 import { useCallback, useMemo } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import type { components } from '@polivalko/shared/api/schema'
@@ -13,9 +12,7 @@ import { PageState } from '@/shared/ui/PageState'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
 import {
   applyDateRangeChange,
-  compareDirectional,
   normalizeDateRange,
-  parseDecimalValue,
   useAccountingAsyncSelect,
 } from './lib/accountingSearch'
 import type { AccountingProductLookup } from './BarcodeScannerBar'
@@ -32,6 +29,30 @@ const historySortOptions = [
   { value: 'total_asc', label: 'Сума: менші спочатку' },
 ]
 const validHistorySorts = new Set(historySortOptions.map((o) => o.value))
+const validHistoryStatuses = new Set(Object.keys(statusNames))
+
+export function buildProductHistoryQueryParams(params: URLSearchParams): URLSearchParams {
+  const account = (params.get('account') ?? '').trim()
+  const productRef = (params.get('productRef') ?? '').trim()
+  const dateRange = normalizeDateRange(params.get('from'), params.get('to'))
+  const rawStatus = (params.get('status') ?? '').trim()
+  const status = validHistoryStatuses.has(rawStatus) ? rawStatus : ''
+  const rawSort = (params.get('sort') ?? '').trim()
+  const sort = validHistorySorts.has(rawSort) ? rawSort : 'day_desc'
+  const q = (params.get('q') ?? '').trim().slice(0, 160)
+  const page = Math.max(1, Math.trunc(Number(params.get('page'))) || 1)
+
+  const next = new URLSearchParams()
+  if (account) next.set('account', account)
+  if (productRef) next.set('productRef', productRef)
+  if (q) next.set('q', q)
+  if (dateRange.from) next.set('from', dateRange.from)
+  if (dateRange.to) next.set('to', dateRange.to)
+  if (status) next.set('status', status)
+  if (sort !== 'day_desc') next.set('sort', sort)
+  if (page > 1) next.set('page', String(page))
+  return next
+}
 
 export function ProductHistory() {
   const [params, setParams] = useSearchParams()
@@ -58,21 +79,13 @@ export function ProductHistory() {
   const productRef = (params.get('productRef') ?? '').trim()
   const hasTarget = Boolean(account && productRef)
   const dateRange = normalizeDateRange(params.get('from'), params.get('to'))
-  const statusParam = params.get('status') ?? ''
-  const rawSort = params.get('sort') ?? ''
+  const rawStatus = (params.get('status') ?? '').trim()
+  const statusParam = validHistoryStatuses.has(rawStatus) ? rawStatus : ''
+  const rawSort = (params.get('sort') ?? '').trim()
   const sortValue = validHistorySorts.has(rawSort) ? rawSort : 'day_desc'
-  const page = Math.max(1, Number(params.get('page')) || 1)
+  const page = Math.max(1, Math.trunc(Number(params.get('page'))) || 1)
 
-  const apiParams = useMemo(() => {
-    const next = new URLSearchParams(params)
-    if (dateRange.from) next.set('from', dateRange.from)
-    else next.delete('from')
-    if (dateRange.to) next.set('to', dateRange.to)
-    else next.delete('to')
-    if (sortValue !== 'day_desc') next.set('sort', sortValue)
-    else next.delete('sort')
-    return next
-  }, [dateRange.from, dateRange.to, params, sortValue])
+  const apiParams = useMemo(() => buildProductHistoryQueryParams(params), [params])
 
   const data = useRegister<Page<components['schemas']['ProductMovement']>>(
     'product-history?' + apiParams,
@@ -131,47 +144,7 @@ export function ProductHistory() {
     updateParams({ from: nextRange.from || null, to: nextRange.to || null })
   }
 
-  const displayedItems = useMemo(() => {
-    const raw = data.data?.items ?? []
-    const byFilters = raw.filter(
-      (r) =>
-        (!statusParam || r.status === statusParam) &&
-        (!dateRange.from || !r.day || r.day >= dateRange.from) &&
-        (!dateRange.to || !r.day || r.day <= dateRange.to),
-    )
-    const matched = activeQuery
-      ? searchRecords(byFilters, activeQuery, {
-          fields: [
-            { name: 'number', weight: 10, isCode: true, value: (r) => r.number },
-            { name: 'title', weight: 8, value: (r) => r.title },
-            { name: 'sku', weight: 9, isCode: true, value: (r) => r.sku },
-            { name: 'store', weight: 6, value: (r) => r.store },
-            { name: 'kind', weight: 5, value: (r) => kindName(r) },
-            { name: 'status', weight: 4, value: (r) => statusNames[r.status ?? ''] ?? r.status },
-            { name: 'day', weight: 3, isCode: true, value: (r) => r.day },
-          ],
-        }).map((m) => m.item)
-      : byFilters
-    if (sortValue === 'day_desc' || matched.length <= 1) return matched
-    return [...matched].sort((a, b) => {
-      switch (sortValue) {
-        case 'day_asc':
-          return compareDirectional(a.day, b.day, 'asc') || a.position - b.position
-        case 'number_asc':
-          return compareDirectional(a.number, b.number, 'asc') || compareDirectional(a.day, b.day, 'desc')
-        case 'qty_desc':
-          return compareDirectional(parseDecimalValue(a.quantity), parseDecimalValue(b.quantity), 'desc') || compareDirectional(a.day, b.day, 'desc')
-        case 'qty_asc':
-          return compareDirectional(parseDecimalValue(a.quantity), parseDecimalValue(b.quantity), 'asc') || compareDirectional(a.day, b.day, 'desc')
-        case 'total_desc':
-          return compareDirectional(parseDecimalValue(a.total), parseDecimalValue(b.total), 'desc') || compareDirectional(a.day, b.day, 'desc')
-        case 'total_asc':
-          return compareDirectional(parseDecimalValue(a.total), parseDecimalValue(b.total), 'asc') || compareDirectional(a.day, b.day, 'desc')
-        default:
-          return 0
-      }
-    })
-  }, [activeQuery, data.data?.items, dateRange.from, dateRange.to, sortValue, statusParam])
+  const items = data.data?.items ?? []
 
   const result = data.data
   const productTitle = result?.items[0]?.title
@@ -372,9 +345,9 @@ export function ProductHistory() {
             }}
           />
         </FilterBar>
-        {displayedItems.length ? (
+        {items.length ? (
           <Grid columns={['Дата', 'Документ', 'Статус', 'Товар у документі', 'Склад', 'Кількість', 'Ціна', 'Сума']}>
-            {displayedItems.map((r) => (
+            {items.map((r) => (
               <Table.Tr key={r.documentId + ':' + r.position}>
                 <Table.Td>{r.day || '—'}</Table.Td>
                 <Table.Td>

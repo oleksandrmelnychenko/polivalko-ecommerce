@@ -7,7 +7,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from .purchase_cost import LINES, ORG, PurchaseBook, checked_purchases, reconcile_original
 from .register import identifier, number
 from .search_utils import uk_sort_key
-from .source import production
+from .source import has_purchase_lines, production
 from .supplier_orders import unit_label
 
 
@@ -67,6 +67,70 @@ SELECT org,store,product,a,u,day,id::text AS id,number,stamp,sum(qty) AS qty,
 FROM recent WHERE day>=first_day OR day=prior GROUP BY org,store,product,a,u,day,id,number,stamp
 """
 
+RECEIPTS_PROJECTED = """
+WITH needed AS (SELECT * FROM jsonb_to_recordset(%s::jsonb) AS n(
+    org text,store text,product text,external text,external_org text,external_store text,first_day date,last_day date)),
+ext_owner AS (
+    SELECT lower(navkolo_id) AS ext, count(*) AS cnt, min(lower(id::text)) AS sole_id
+    FROM catalog.products
+    WHERE navkolo_id IS NOT NULL
+    GROUP BY 1
+), matched_raw AS (
+    SELECT n.org,n.store,n.product,n.first_day,
+           c.source_account AS a,c.unit_key AS u,c.product_key AS p,c.external_code,
+           c.day,c.document_id AS id,c.doc_number AS number,c.doc_stamp AS stamp,c.qty,c.amount,c.cost_ok AS ok
+    FROM needed n
+    JOIN accounting.purchase_lines c
+      ON c.cost_eligible AND c.uah
+     AND c.source_account='polivalko-native' AND c.org_key=n.org AND c.store_key=n.store
+     AND c.product_key='id:'||n.product AND c.day<=n.last_day
+    UNION ALL
+    SELECT n.org,n.store,n.product,n.first_day,
+           c.source_account AS a,c.unit_key AS u,c.product_key AS p,c.external_code,
+           c.day,c.document_id AS id,c.doc_number AS number,c.doc_stamp AS stamp,c.qty,c.amount,c.cost_ok AS ok
+    FROM needed n
+    JOIN accounting.purchase_lines c
+      ON n.external IS NOT NULL AND c.cost_eligible AND c.uah
+     AND c.source_account='valko-dntrade' AND c.loaded='1'
+     AND c.org_key=n.external_org AND c.store_key=n.external_store
+     AND c.product_key='id:'||n.external AND c.day<=n.last_day
+    UNION ALL
+    SELECT n.org,n.store,n.product,n.first_day,
+           c.source_account AS a,c.unit_key AS u,c.product_key AS p,c.external_code,
+           c.day,c.document_id AS id,c.doc_number AS number,c.doc_stamp AS stamp,c.qty,c.amount,c.cost_ok AS ok
+    FROM needed n
+    JOIN accounting.purchase_lines c
+      ON left(n.external, 13)='dntrade-code:' AND length(n.external)>13
+     AND c.cost_eligible AND c.uah
+     AND c.source_account='valko-dntrade' AND c.loaded='1'
+     AND c.org_key=n.external_org AND c.store_key=n.external_store
+     AND nullif(c.external_code,'') IS NOT NULL
+     AND c.external_code=substring(n.external from 14)
+     AND c.product_key IS DISTINCT FROM 'id:'||n.external
+     AND c.day<=n.last_day
+), matched AS (
+    SELECT m.org,m.store,m.product,m.a,m.u,m.day,m.id,m.number,m.stamp,m.qty,m.amount,
+       m.ok AND (
+         m.a='polivalko-native'
+         OR (
+           (eo_id.cnt IS NULL OR (eo_id.cnt=1 AND eo_id.sole_id=m.product))
+           AND (eo_code.cnt IS NULL OR (eo_code.cnt=1 AND eo_code.sole_id=m.product))
+         )
+       ) AS valid,m.first_day
+    FROM matched_raw m
+    LEFT JOIN ext_owner eo_id
+      ON m.a<>'polivalko-native' AND m.p LIKE 'id:%' AND eo_id.ext=substring(m.p from 4)
+    LEFT JOIN ext_owner eo_code
+      ON m.a<>'polivalko-native' AND nullif(m.external_code,'') IS NOT NULL AND eo_code.ext='dntrade-code:'||m.external_code
+), recent AS (
+    SELECT *,max(day) FILTER (WHERE day<first_day) OVER (PARTITION BY org,store,product,a,u) AS prior
+    FROM matched
+)
+SELECT org,store,product,a,u,day,id::text AS id,number,stamp,sum(qty) AS qty,
+       CASE WHEN bool_and(coalesce(valid,false)) THEN sum(amount) END AS amount
+FROM recent WHERE day>=first_day OR day=prior GROUP BY org,store,product,a,u,day,id,number,stamp
+"""
+
 
 def stock(doc):
     return doc["org"], doc["store"], doc["product"]
@@ -83,7 +147,8 @@ def receipt_book(conn, sales):
             needs[key].update(first_day=doc["day"], last_day=doc["day"])
         needs[key]["first_day"] = min(needs[key]["first_day"], doc["day"])
         needs[key]["last_day"] = max(needs[key]["last_day"], doc["day"])
-    rows = conn.execute(RECEIPTS, (json.dumps(list(needs.values()), default=str),)) if needs else ()
+    receipts_sql = RECEIPTS_PROJECTED if has_purchase_lines(conn) else RECEIPTS
+    rows = conn.execute(receipts_sql, (json.dumps(list(needs.values()), default=str),)) if needs else ()
     # Native quantities are already in the catalog base unit. Use the agreed unit for that product.
     indexed = []
     units = {}
@@ -118,9 +183,12 @@ def invoice_profit(doc, book):
     return (doc["total"]-cost).quantize(Decimal(".01"), rounding=ROUND_HALF_UP), estimated
 
 
-def results_for(cohort, invoices, since):
+def results_for(cohort, invoices, since, through=None):
     """Offers made since `since` beside invoices posted since then; some of those come from earlier offers."""
-    sold = sum(bool(r["invoice_id"]) for r in cohort)
+    sold = sum(
+        bool(r["invoice_id"]) and (through is None or (r.get("sold_day") is not None and r["sold_day"] <= through))
+        for r in cohort
+    )
     priced = [invoice for invoice in invoices if invoice["profit"] is not None]
     covered_profit = sum((i["profit"] for i in priced), Decimal(0))
     return dict(offered=len(cohort), accepted=sum(r["decision"] in ("reserved","released","fulfilled") for r in cohort),
@@ -131,14 +199,14 @@ def results_for(cohort, invoices, since):
                 coveredProfit=covered_profit, priced=len(priced), estimated=sum(i["estimated"] for i in priced))
 
 
-def breakdown(cohort, invoices, dimension, labels, since):
+def breakdown(cohort, invoices, dimension, labels, since, through=None):
     offers_by_id = defaultdict(list)
     invoices_by_id = defaultdict(list)
     for offer in cohort:
         offers_by_id[offer[dimension]].append(offer)
     for invoice in invoices:
         invoices_by_id[invoice[dimension]].append(invoice)
-    rows = [dict(id=key, **labels[key], **results_for(offers_by_id[key], invoices_by_id[key], since))
+    rows = [dict(id=key, **labels[key], **results_for(offers_by_id[key], invoices_by_id[key], since, through))
             for key in offers_by_id.keys() | invoices_by_id.keys()]
     return sorted(rows, key=lambda r: (-r["turnover"], uk_sort_key(r.get("name")), r["id"]))
 
@@ -165,7 +233,7 @@ def recommendation_results(today):
         since = today-timedelta(days=days-1)
         cohort = [r for r in rows if since <= r["offered_day"] <= today]
         sales_period = [i for i in invoices if str(since) <= i["soldDay"] <= today_iso]
-        periods.append(dict(days=days, start=str(since), **results_for(cohort, sales_period, since),
-                            customers=breakdown(cohort, sales_period, "client", customers, since),
-                            products=breakdown(cohort, sales_period, "product", products, since)))
+        periods.append(dict(days=days, start=str(since), **results_for(cohort, sales_period, since, today),
+                            customers=breakdown(cohort, sales_period, "client", customers, since, today),
+                            products=breakdown(cohort, sales_period, "product", products, since, today)))
     return dict(through=str(today), periods=periods, invoices=invoices)

@@ -55,7 +55,8 @@ public sealed record UpdateExpenseRequest(
     Guid ExpenseCategoryId,
     Guid? AccountId,
     string? Reference,
-    string? Note);
+    string? Note,
+    Guid? OrgId = null);
 
 public sealed record UpsertExpenseMonthPlanRequest(
     [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] decimal? TargetAmount,
@@ -134,7 +135,7 @@ internal sealed record ExistingDirectExpense(
 
 internal sealed record ExpenseMonthPlanRow(string Month, decimal? TargetAmount, decimal? GrossProfitManual, string? Note);
 internal sealed record CategoryMeta(Guid Id, string Title, bool IsArchived);
-internal sealed record EditableAccountExpense(Guid Id, Guid AccountId, DateOnly Day, Guid? ExpenseCategoryId, bool CanEdit);
+internal sealed record EditableAccountExpense(Guid Id, Guid AccountId, Guid OrgId, DateOnly Day, Guid? ExpenseCategoryId, bool CanEdit);
 
 internal static class ExpenseConstructor
 {
@@ -551,6 +552,7 @@ internal static class ExpenseConstructor
         await using var tx = await db.Database.BeginTransactionAsync(ct);
 
         Guid? currentCategoryId;
+        Guid? preservedOrgId;
         if (source == "direct_cash")
         {
             var existingDirect = await db.Database.SqlQuery<ExistingDirectExpense>($"""
@@ -559,17 +561,19 @@ internal static class ExpenseConstructor
                 """).SingleOrDefaultAsync(ct);
             if (existingDirect is null) return Results.NotFound();
             currentCategoryId = existingDirect.ExpenseCategoryId;
+            preservedOrgId = existingDirect.OrgId;
         }
         else
         {
             var existingAccountTx = await db.Database.SqlQuery<EditableAccountExpense>($"""
-                SELECT t.id, t.account_id, t.day, t.expense_category_id,
+                SELECT t.id, t.account_id, a.org_id, t.day, t.expense_category_id,
                     (t.invoice_payment_id IS NULL AND t.order_id IS NULL AND t.order_payment_id IS NULL
                      AND t.order_refund_id IS NULL AND t.transfer_pair_id IS NULL
                      AND NOT EXISTS (SELECT FROM accounting.payout_lines l WHERE l.transaction_id = t.id)) AS can_edit
                 FROM accounting.money_transactions t
+                JOIN accounting.money_accounts a ON a.id = t.account_id
                 WHERE t.id = {id} AND t.kind = 'expense'
-                FOR UPDATE
+                FOR UPDATE OF t
                 """).SingleOrDefaultAsync(ct);
             if (existingAccountTx is null) return Results.NotFound();
             if (!existingAccountTx.CanEdit)
@@ -579,7 +583,18 @@ internal static class ExpenseConstructor
                     statusCode: StatusCodes.Status409Conflict);
             }
             currentCategoryId = existingAccountTx.ExpenseCategoryId;
+            preservedOrgId = existingAccountTx.OrgId;
         }
+
+        Guid? requestedOrgId = request.OrgId is { } rid && rid != Guid.Empty ? rid : null;
+        if (requestedOrgId is { } explicitOrgId)
+        {
+            var orgExists = await db.Database.SqlQuery<int>(
+                $"SELECT 1 AS \"Value\" FROM accounting.references WHERE id = {explicitOrgId} AND kind = 'organization'")
+                .AnyAsync(ct);
+            if (!orgExists) return Results.NotFound(new { title = "Обрану організацію не знайдено." });
+        }
+        var targetOrgId = requestedOrgId ?? preservedOrgId;
 
         var cat = await db.Database.SqlQuery<CategoryMeta>(
             $"SELECT id, title, is_archived FROM accounting.expense_categories WHERE id = {request.ExpenseCategoryId}")
@@ -620,6 +635,7 @@ internal static class ExpenseConstructor
                         amount = {request.Amount},
                         expense_category_id = {cat.Id},
                         category = {cat.Title},
+                        org_id = {targetOrgId},
                         reference = {reference},
                         note = {note}
                     WHERE id = {id}
@@ -658,7 +674,7 @@ internal static class ExpenseConstructor
                     INSERT INTO accounting.direct_expenses
                         (id, day, amount, expense_category_id, category, org_id, payment_source, reference, note, created_by)
                     VALUES
-                        ({resultId}, {request.Day}, {request.Amount}, {cat.Id}, {cat.Title}, NULL, 'cash_direct', {reference}, {note}, {actor})
+                        ({resultId}, {request.Day}, {request.Amount}, {cat.Id}, {cat.Title}, {targetOrgId}, 'cash_direct', {reference}, {note}, {actor})
                     """, ct);
             }
         }
@@ -727,6 +743,8 @@ internal static class ExpenseConstructor
         var today = KyivTime.Today(time);
         var start = from ?? new DateOnly(today.Year, today.Month, 1);
         var end = to ?? new DateOnly(today.Year, today.Month, DateTime.DaysInMonth(today.Year, today.Month));
+        if (start.Year is < 2000 or > 2100 || end.Year is < 2000 or > 2100)
+            return Results.BadRequest(new { title = "Вкажіть коректний період (2000–2100)." });
         if (end < start) return Results.BadRequest(new { title = "Дата завершення не може бути меншою за дату початку." });
         var normalizedSource = string.IsNullOrWhiteSpace(source) ? null : source.Trim().ToLowerInvariant();
         if (normalizedSource is not (null or "account" or "direct_cash" or "stock_writeoff"))
@@ -830,15 +848,114 @@ internal static class ExpenseConstructor
             .ThenByDescending(t => t.Id)
             .ToList();
 
-        var salesRevenue = await db.Database.SqlQuery<decimal>($"""
-            SELECT coalesce(sum(CASE WHEN d.kind = 'customerReturn' THEN -d.total ELSE d.total END), 0) AS "Value"
+        var accountingSalesRevenue = await db.Database.SqlQuery<decimal>($"""
+            SELECT coalesce(sum(
+                CASE WHEN d.entity_type = 'customerReturn' THEN -abs(d.total) ELSE abs(d.total) END
+            ), 0) AS "Value"
             FROM accounting.documents d
-            WHERE d.status = 'posted'
-              AND ((d.entity_type = 'invoice' AND d.kind = 'out') OR (d.entity_type = 'customerReturn' AND d.kind = 'customerReturn'))
-              AND d.day >= {start}
+            WHERE d.day >= {start}
               AND d.day <= {end}
-              AND ({org}::uuid IS NULL OR d.native_org_id = {org}::uuid)
+              AND d.total IS NOT NULL
+              AND d.entity_type IN ('invoice', 'customerReturn', 'receipt')
+              AND lower(btrim(coalesce(nullif(d.currency, ''), d.details->>'currency_iso', 'uah'))) IN ('uah', '980', '')
+              AND (
+                  (d.source_account = 'polivalko-native'
+                   AND d.status = 'posted'
+                   AND ((d.entity_type = 'invoice' AND d.kind = 'out')
+                        OR (d.entity_type = 'customerReturn' AND d.kind = 'customerReturn')))
+                  OR
+                  (d.source_account <> 'polivalko-native'
+                   AND lower(btrim(coalesce(nullif(d.status, ''), d.details->>'status', ''))) IN ('active', 'активна', 'активний', 'posted')
+                   AND lower(btrim(coalesce(d.details->>'status', ''))) NOT IN (
+                       'inactive', 'deactivated', 'deleted', 'draft', 'cancelled', 'canceled',
+                       'видалений', 'видалена', 'деактивований', 'деактивована', 'чернетка'
+                   )
+                   AND (
+                       (d.entity_type = 'invoice'
+                        AND lower(btrim(coalesce(nullif(d.kind, ''), d.details->>'type', ''))) IN (
+                            'out', '3', 'sale', 'salesinvoice', 'outgoinginvoice',
+                            'видаткова накладна', 'видаткованакладна'
+                        ))
+                       OR d.entity_type = 'customerReturn'
+                       OR (d.entity_type = 'receipt'
+                           AND NOT EXISTS (
+                               SELECT 1
+                               FROM accounting.documents i
+                               WHERE i.source_account = d.source_account
+                                 AND lower(i.source_id) = lower(coalesce(
+                                     nullif(btrim(d.parent_ref), ''),
+                                     CASE jsonb_typeof(d.details->'parent_document')
+                                         WHEN 'string' THEN nullif(btrim(d.details->>'parent_document'), '')
+                                         WHEN 'number' THEN d.details->>'parent_document'
+                                         WHEN 'object' THEN nullif(coalesce(
+                                             nullif(btrim(d.details->'parent_document'->>'external_id'), ''),
+                                             btrim(d.details->'parent_document'->>'id')
+                                         ), '')
+                                     END
+                                 ))
+                                 AND i.entity_type = 'invoice'
+                                 AND lower(btrim(coalesce(nullif(i.kind, ''), i.details->>'type', ''))) IN (
+                                     'out', '3', 'sale', 'salesinvoice', 'outgoinginvoice',
+                                     'видаткова накладна', 'видаткованакладна'
+                                 )
+                                 AND lower(btrim(coalesce(nullif(i.status, ''), i.details->>'status', ''))) IN (
+                                     'active', 'активна', 'активний', 'posted'
+                                 )
+                                 AND lower(btrim(coalesce(i.details->>'status', ''))) NOT IN (
+                                     'inactive', 'deactivated', 'deleted', 'draft', 'cancelled', 'canceled',
+                                     'видалений', 'видалена', 'деактивований', 'деактивована', 'чернетка'
+                                 )
+                           ))
+                   ))
+              )
+              AND ({org}::uuid IS NULL
+                   OR d.native_org_id = {org}::uuid
+                   OR EXISTS (
+                       SELECT 1 FROM accounting.references org_ref
+                       WHERE org_ref.id = {org}::uuid AND org_ref.kind = 'organization'
+                         AND org_ref.source_account = d.source_account
+                         AND lower(org_ref.source_id) = lower(coalesce(d.organization_id, ''))
+                   ))
             """).SingleAsync(ct);
+
+        var onlineSalesRevenue = 0m;
+        if (org is null)
+        {
+            var fromUtc = KyivTime.StartOfDay(start);
+            var toUtc = KyivTime.StartOfDay(end.AddDays(1));
+            onlineSalesRevenue = await db.Database.SqlQuery<decimal>($"""
+                WITH pos_linked AS (
+                    SELECT DISTINCT (d.details->'pos'->>'orderId') AS order_id_text
+                    FROM accounting.documents d
+                    WHERE d.source_account = 'polivalko-native'
+                      AND d.entity_type = 'invoice'
+                      AND d.kind = 'out'
+                      AND d.status = 'posted'
+                      AND d.details->>'origin' = 'pos'
+                      AND nullif(d.details->'pos'->>'orderId', '') IS NOT NULL
+                ),
+                eligible_orders AS (
+                    SELECT o.id, o.created_at, o.total
+                    FROM ordering.orders o
+                    WHERE NOT EXISTS (SELECT 1 FROM pos_linked pl WHERE pl.order_id_text = o.id::text)
+                      AND (o.status IN ('Confirmed', 'Paid', 'Shipped', 'ReadyForPickup', 'Completed')
+                           OR (o.status = 'Cancelled'
+                               AND EXISTS (SELECT 1 FROM ordering.order_refunds r WHERE r.order_id = o.id AND r.status = 'Succeeded')))
+                )
+                SELECT (
+                    coalesce((SELECT sum(eo.total) FROM eligible_orders eo WHERE eo.created_at >= {fromUtc} AND eo.created_at < {toUtc}), 0)
+                    -
+                    coalesce((SELECT sum(r.amount)
+                              FROM ordering.order_refunds r
+                              JOIN eligible_orders eo ON eo.id = r.order_id
+                              WHERE r.status = 'Succeeded'
+                                AND r.completed_at >= {fromUtc}
+                                AND r.completed_at < {toUtc}), 0)
+                ) AS "Value"
+                """).SingleAsync(ct);
+        }
+
+        var salesRevenue = accountingSalesRevenue + onlineSalesRevenue;
 
         ExpenseMonthPlanRow? monthPlan = null;
         if (singleMonth is not null)

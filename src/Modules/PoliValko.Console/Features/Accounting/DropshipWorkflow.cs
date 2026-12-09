@@ -517,16 +517,35 @@ internal static class DropshipWorkflow
                 return Conflict(StockPosting.ShopConflict);
             totalSynced += inSynced;
 
-            // Decrement supplier offer stock where tracked in supplier_offers.
+            // Decrement supplier offer stock where tracked in supplier_offers and record exact decremented amounts for lossless unpost.
+            var supplierStockDecrements = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
             foreach (var l in receiptLines)
             {
-                await db.Database.ExecuteSqlAsync($"""
-                    UPDATE accounting.supplier_offers
-                    SET stock_quantity = GREATEST(0, stock_quantity - {l.Quantity}),
-                        updated_at = now()
+                var prevQty = await db.Database.SqlQuery<decimal?>($"""
+                    SELECT stock_quantity AS "Value"
+                    FROM accounting.supplier_offers
                     WHERE partner_id = {supplier.Id} AND product_id = {l.ProductId}
-                    """, ct);
+                    FOR UPDATE
+                    """).SingleOrDefaultAsync(ct);
+                if (prevQty is { } available && available > 0m)
+                {
+                    var decremented = Math.Min(available, l.Quantity);
+                    await db.Database.ExecuteSqlAsync($"""
+                        UPDATE accounting.supplier_offers
+                        SET stock_quantity = GREATEST(0, stock_quantity - {decremented}),
+                            updated_at = now()
+                        WHERE partner_id = {supplier.Id} AND product_id = {l.ProductId}
+                        """, ct);
+                    var key = l.ProductId.ToString("D");
+                    supplierStockDecrements[key] = supplierStockDecrements.GetValueOrDefault(key) + decremented;
+                }
             }
+            var decrementsJson = JsonSerializer.Serialize(supplierStockDecrements);
+            await db.Database.ExecuteSqlAsync($"""
+                UPDATE accounting.documents
+                SET details = jsonb_set(details, ARRAY['dropship','supplierStockDecrements'], {decrementsJson}::jsonb, true)
+                WHERE id = {receiptId}
+                """, ct);
 
             createdReceipts.Add(new DropshipCreatedReceiptDto(receiptId, receiptNumber, supplier.Id, supplier.Title, receiptTotal));
             audit.Record("accounting.dropship_incoming_posted", "AccountingDocument", receiptId.ToString(), new
