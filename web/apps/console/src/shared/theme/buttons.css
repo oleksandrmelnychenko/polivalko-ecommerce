@@ -2,20 +2,22 @@
 .mantine-Button-root.app-btn-graphite {
   background: var(--brand-graphite);
   border: 1px solid rgb(255 255 255 / 8%);
+  border-radius: 10px !important;
   box-shadow:
-    4px 4px 12px rgb(0 0 0 / 28%),
+    4px 4px 12px rgb(0 0 0 / 32%),
     -2px -2px 8px rgb(255 255 255 / 3%),
-    inset 0 1px 0 rgb(255 255 255 / 12%);
+    inset 0 1px 0 rgb(255 255 255 / 10%);
   color: rgb(255 255 255 / 92%);
+  font-weight: 500;
   transition: background 250ms ease, box-shadow 250ms ease, color 250ms ease;
 }
 
 .mantine-Button-root.app-btn-graphite:hover:not(:disabled, [data-disabled]) {
   background: var(--brand-graphite-hover);
   box-shadow:
-    6px 6px 16px rgb(0 0 0 / 34%),
+    6px 6px 16px rgb(0 0 0 / 38%),
     -2px -2px 8px rgb(255 255 255 / 3%),
-    inset 0 1px 0 rgb(255 255 255 / 16%);
+    inset 0 1px 0 rgb(255 255 255 / 14%);
   color: #ffffff;
 }
 
@@ -27,6 +29,7 @@
 }
 
 .mantine-Button-root.app-btn-graphite[data-size^='compact'] {
+  border-radius: 8px !important;
   box-shadow:
     2px 2px 8px rgb(0 0 0 / 22%),
     inset 0 1px 0 rgb(255 255 255 / 10%);
