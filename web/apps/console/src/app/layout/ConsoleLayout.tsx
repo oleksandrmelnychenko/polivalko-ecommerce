@@ -41,7 +41,7 @@ export function ConsoleLayout({ overlay }: { overlay?: ReactNode }) {
     <NavigationProvider>
       <PageHeaderActionsProvider>
         <AppShell
-          header={{ height: { base: 56, sm: 64 } }}
+          header={{ height: { base: 60, sm: 68 } }}
           navbar={{ width: 248, breakpoint: '64em', collapsed: { mobile: true, desktop: hideSidebar } }}
           padding={0}
         >

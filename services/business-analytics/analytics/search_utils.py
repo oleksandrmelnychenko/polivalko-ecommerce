@@ -21,6 +21,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
+from functools import lru_cache
 from typing import Any
 
 # ---------------------------------------------------------------------------
@@ -86,14 +87,8 @@ def _char_rank(ch: str) -> int:
     return 1000 + ord(ch)
 
 
-def uk_sort_key(text: Any) -> tuple:
-    """Return a None-safe, case-insensitive, numeric-friendly Ukrainian collation key."""
-    if text is None:
-        raw = ""
-    elif isinstance(text, str):
-        raw = text
-    else:
-        raw = str(text)
+@lru_cache(maxsize=65536)
+def _uk_sort_key_str(raw: str) -> tuple:
     folded = unicodedata.normalize("NFKC", raw).strip().casefold()
     chunks: list[tuple] = []
     for part in _NATURAL_CHUNK_RE.split(folded):
@@ -104,6 +99,17 @@ def uk_sort_key(text: Any) -> tuple:
         else:
             chunks.append((1, tuple(_char_rank(ch) for ch in part)))
     return (tuple(chunks), folded, raw)
+
+
+def uk_sort_key(text: Any) -> tuple:
+    """Return a None-safe, case-insensitive, numeric-friendly Ukrainian collation key."""
+    if text is None:
+        raw = ""
+    elif isinstance(text, str):
+        raw = text
+    else:
+        raw = str(text)
+    return _uk_sort_key_str(raw)
 
 
 # ---------------------------------------------------------------------------
@@ -301,29 +307,35 @@ def homoglyph_to_cyr(text: str) -> str:
 _COMPACT_STRIP_RE = re.compile(r"[^a-z0-9а-яіїєґ]+")
 
 
-def compact_code(text: Any) -> str:
-    """Strip separators and fold homoglyphs for SKU/code/ID comparison (PV-123 <-> pv123)."""
-    norm = normalize_text(text)
+def _compact_code_norm(norm: str) -> str:
     if not norm:
         return ""
     return _COMPACT_STRIP_RE.sub("", norm).translate(_HOMOGLYPH_TO_LAT)
 
 
-def _extract_code_variants(text: Any) -> set[str]:
-    norm = normalize_text(text)
+def compact_code(text: Any) -> str:
+    """Strip separators and fold homoglyphs for SKU/code/ID comparison (PV-123 <-> pv123)."""
+    return _compact_code_norm(normalize_text(text))
+
+
+def _extract_code_variants_norm(norm: str) -> set[str]:
     if not norm:
         return set()
     variants: set[str] = set()
-    comp = compact_code(norm)
+    comp = _compact_code_norm(norm)
     if comp:
         variants.add(comp)
     # Handle prefixed IDs like "dntrade-code:123" or "manual:abc"
     if ":" in norm:
         tail = norm.rsplit(":", 1)[-1]
-        tail_comp = compact_code(tail)
+        tail_comp = _compact_code_norm(tail)
         if tail_comp:
             variants.add(tail_comp)
     return variants
+
+
+def _extract_code_variants(text: Any) -> set[str]:
+    return _extract_code_variants_norm(normalize_text(text))
 
 
 # UK/RU Cyrillic -> Latin phonetic transliteration
@@ -416,10 +428,16 @@ _LAT_TO_CYR_CHARS: dict[str, str] = {
 }
 
 
+_CYR_TO_LAT_TABLE = str.maketrans(_CYR_TO_LAT_MAP)
+
+
+def _cyr_to_lat_norm(norm: str) -> str:
+    return norm.translate(_CYR_TO_LAT_TABLE)
+
+
 def cyr_to_lat(text: str) -> str:
     """Transliterate Ukrainian/Russian Cyrillic text to Latin."""
-    norm = normalize_text(text)
-    return "".join(_CYR_TO_LAT_MAP.get(ch, ch) for ch in norm)
+    return _cyr_to_lat_norm(normalize_text(text))
 
 
 def lat_to_cyr(text: str) -> str:
@@ -442,9 +460,8 @@ def lat_to_cyr(text: str) -> str:
     return "".join(out)
 
 
-def phonetic_key(text: str) -> str:
-    """Canonical phonetic Latin key unifying UK/RU Cyrillic and English/Latin spellings."""
-    lat = cyr_to_lat(text)
+def _phonetic_key_norm(norm: str) -> str:
+    lat = _cyr_to_lat_norm(norm)
     # Unify common cross-language phonetic variations (h/g/kh, i/y/j, c/k, w/v, doubles)
     lat = lat.replace("shch", "sh").replace("sch", "sh").replace("kh", "h").replace("ph", "f")
     lat = lat.replace("ck", "k").replace("qu", "k").replace("w", "v")
@@ -457,6 +474,11 @@ def phonetic_key(text: str) -> str:
         if ch.isalnum() and (not collapsed or collapsed[-1] != ch):
             collapsed.append(ch)
     return "".join(collapsed)
+
+
+def phonetic_key(text: str) -> str:
+    """Canonical phonetic Latin key unifying UK/RU Cyrillic and English/Latin spellings."""
+    return _phonetic_key_norm(normalize_text(text))
 
 
 # Ukrainian/Russian cross-language Cyrillic fold (і/ї -> и, є -> е, ґ -> г, no apostrophes)
@@ -1011,26 +1033,44 @@ def prepare_query(query: Any, *, max_len: int = 160) -> PreparedQuery | None:
 # ---------------------------------------------------------------------------
 # Field Representation & Analytical Relevance Scoring
 # ---------------------------------------------------------------------------
+@dataclass(slots=True, frozen=True)
+class _IndexedFieldCore:
+    norm: str
+    is_code: bool
+    codes: frozenset[str]
+    tokens: tuple[str, ...]
+    token_set: frozenset[str]
+    folded_set: frozenset[str]
+    folded_list: tuple[str, ...]
+    stem_set: frozenset[str]
+    homoglyph_set: frozenset[str]
+    phonetic_set: frozenset[str]
+    synonym_ids: frozenset[int]
+    unit_equiv_set: frozenset[str]
+    bare_num_set: frozenset[str]
+
+
 @dataclass(slots=True)
 class _IndexedField:
     norm: str
     weight: float
     is_code: bool
-    codes: set[str]
-    tokens: list[str]
-    token_set: set[str]
-    folded_set: set[str]
-    folded_list: list[str]
-    stem_set: set[str]
-    homoglyph_set: set[str]
-    phonetic_set: set[str]
-    synonym_ids: set[int]
-    unit_equiv_set: set[str]
-    bare_num_set: set[str]
+    codes: frozenset[str]
+    tokens: tuple[str, ...]
+    token_set: frozenset[str]
+    folded_set: frozenset[str]
+    folded_list: tuple[str, ...]
+    stem_set: frozenset[str]
+    homoglyph_set: frozenset[str]
+    phonetic_set: frozenset[str]
+    synonym_ids: frozenset[int]
+    unit_equiv_set: frozenset[str]
+    bare_num_set: frozenset[str]
 
 
-def _index_field(text: Any, weight: float, is_code: bool = False) -> _IndexedField | None:
-    norm = normalize_text(text)
+@lru_cache(maxsize=65536)
+def _index_field_core(raw: str, is_code: bool) -> _IndexedFieldCore | None:
+    norm = normalize_text(raw)
     if not norm:
         return None
     raw_tokens = _split_tokens(norm)
@@ -1050,13 +1090,17 @@ def _index_field(text: Any, weight: float, is_code: bool = False) -> _IndexedFie
             token_set.add(no_apos)
         ft = fold_cyrillic(tok)
         folded_set.add(ft)
-        st = fold_cyrillic(stem_token(tok))
+        raw_stem = stem_token(tok)
+        st = fold_cyrillic(raw_stem)
         stem_set.add(st)
-        homoglyph_set.add(fold_homoglyphs(tok))
-        ph = phonetic_key(tok)
+        homoglyph_set.add(tok.translate(_HOMOGLYPH_TO_LAT))
+        ph = _phonetic_key_norm(tok)
         if ph:
             phonetic_set.add(ph)
-        synonym_ids.update(synonym_groups_for(tok))
+        for variant in (tok, tok.replace("-", ""), ft, raw_stem, st):
+            gids = _SYNONYM_INDEX.get(variant)
+            if gids:
+                synonym_ids.update(gids)
         eqs, bare_num = _unit_equivalents(tok)
         if eqs:
             unit_equiv_set.update(eqs)
@@ -1069,34 +1113,65 @@ def _index_field(text: Any, weight: float, is_code: bool = False) -> _IndexedFie
         joined = a + b
         if (a, b) in _MULTIWORD_SYNONYMS or joined in _SYNONYM_INDEX:
             token_set.add(joined)
-            folded_set.add(fold_cyrillic(joined))
-            synonym_ids.update(synonym_groups_for(joined))
-            ph = phonetic_key(joined)
+            fj = fold_cyrillic(joined)
+            folded_set.add(fj)
+            sj = stem_token(joined)
+            for variant in (joined, joined.replace("-", ""), fj, sj, fold_cyrillic(sj)):
+                gids = _SYNONYM_INDEX.get(variant)
+                if gids:
+                    synonym_ids.update(gids)
+            ph = _phonetic_key_norm(joined)
             if ph:
                 phonetic_set.add(ph)
 
-    codes = _extract_code_variants(text)
+    codes = _extract_code_variants_norm(norm)
     if is_code:
         for tok in raw_tokens:
-            c = compact_code(tok)
+            c = _compact_code_norm(tok)
             if c:
                 codes.add(c)
 
-    return _IndexedField(
+    return _IndexedFieldCore(
         norm=norm,
-        weight=weight,
         is_code=is_code,
-        codes=codes,
-        tokens=raw_tokens,
-        token_set=token_set,
-        folded_set=folded_set,
-        folded_list=list(folded_set),
-        stem_set=stem_set,
-        homoglyph_set=homoglyph_set,
-        phonetic_set=phonetic_set,
-        synonym_ids=synonym_ids,
-        unit_equiv_set=unit_equiv_set,
-        bare_num_set=bare_num_set,
+        codes=frozenset(codes),
+        tokens=tuple(raw_tokens),
+        token_set=frozenset(token_set),
+        folded_set=frozenset(folded_set),
+        folded_list=tuple(folded_set),
+        stem_set=frozenset(stem_set),
+        homoglyph_set=frozenset(homoglyph_set),
+        phonetic_set=frozenset(phonetic_set),
+        synonym_ids=frozenset(synonym_ids),
+        unit_equiv_set=frozenset(unit_equiv_set),
+        bare_num_set=frozenset(bare_num_set),
+    )
+
+
+def _index_field(text: Any, weight: float, is_code: bool = False) -> _IndexedField | None:
+    if text is None:
+        return None
+    raw = text if isinstance(text, str) else str(text)
+    if not raw or not raw.strip():
+        return None
+    core = _index_field_core(raw, bool(is_code))
+    if core is None:
+        return None
+    return _IndexedField(
+        norm=core.norm,
+        weight=weight,
+        is_code=core.is_code,
+        codes=core.codes,
+        tokens=core.tokens,
+        token_set=core.token_set,
+        folded_set=core.folded_set,
+        folded_list=core.folded_list,
+        stem_set=core.stem_set,
+        homoglyph_set=core.homoglyph_set,
+        phonetic_set=core.phonetic_set,
+        synonym_ids=core.synonym_ids,
+        unit_equiv_set=core.unit_equiv_set,
+        bare_num_set=core.bare_num_set,
     )
 
 

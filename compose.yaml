@@ -41,6 +41,21 @@ services:
   postgres:
     image: postgres:18
     restart: unless-stopped
+    shm_size: 1g
+    command:
+      - postgres
+      - -c
+      - shared_buffers=512MB
+      - -c
+      - work_mem=32MB
+      - -c
+      - maintenance_work_mem=256MB
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - effective_io_concurrency=200
+      - -c
+      - log_min_duration_statement=500
     environment:
       POSTGRES_DB: polivalko
       POSTGRES_USER: polivalko
@@ -236,7 +251,7 @@ services:
       PGPASSWORD: ${POSTGRES_PASSWORD:-polivalko_dev}
       PGGSSENCMODE: disable
       BACKUP_DIR: /backups
-      BACKUP_TIME: ${BACKUP_TIME:-02:30}
+      BACKUP_TIME: ${BACKUP_TIME:-03:30}
       BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
     volumes:
       - ./deploy/backup:/opt/backup:ro

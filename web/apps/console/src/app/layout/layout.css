@@ -89,17 +89,17 @@
   align-items: center;
   display: flex;
   flex-wrap: nowrap;
-  gap: clamp(6px, 0.8vw, 12px);
+  gap: clamp(8px, 1.1vw, 18px);
   height: 100%;
   min-width: 0;
-  padding-inline: clamp(10px, 1.2vw, 18px);
+  padding-inline: clamp(12px, 1.5vw, 24px);
 }
 
 .console-header-brand {
   align-items: center;
   display: flex;
   flex: none;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
 }
 
@@ -156,18 +156,15 @@
 }
 
 .console-brand-word {
-  font-size: 18.5px;
+  font-size: 20px;
   font-weight: 700;
   letter-spacing: -0.055em;
   line-height: 1;
   white-space: nowrap;
 }
 
-.console-header-brand-sep {
-  background: var(--app-line);
-  flex: none;
-  height: 20px;
-  width: 1px;
+.console-header-main:not(:has(.console-header-page-title:not(:empty))) .console-header-context {
+  display: none;
 }
 
 .console-header-context {
@@ -189,12 +186,7 @@
   display: none;
 }
 
-.console-header-page-title:not(:empty) + .console-heading-fallback {
-  display: none;
-}
-
-.console-page-heading,
-.console-heading-fallback {
+.console-page-heading {
   align-items: center;
   color: var(--brand-ink);
   display: flex;
@@ -230,15 +222,6 @@
   font: inherit;
   letter-spacing: inherit;
   margin: 0;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.console-crumb-page {
-  color: var(--brand-ink);
-  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -349,19 +332,11 @@
   display: none;
 }
 
-.console-header-main:not(:has(.console-header-page-actions > :not(:empty))) .console-header-right {
+.console-header-main:not(:has(.console-header-page-actions > :not(:empty))) .console-header-tools {
   margin-inline-start: auto;
 }
 
 /* Right global utilities */
-.console-header-right {
-  align-items: center;
-  display: flex;
-  flex: none;
-  gap: 10px;
-  min-width: 0;
-}
-
 .console-header-tools {
   align-items: center;
   display: flex;
@@ -378,10 +353,10 @@
   color: var(--mantine-color-gray-7);
   display: inline-flex;
   flex: none;
-  gap: 7px;
-  height: 34px;
-  min-width: 148px;
-  padding: 0 7px 0 11px;
+  gap: 8px;
+  height: 36px;
+  min-width: 180px;
+  padding: 0 8px 0 12px;
   transition: border-color 140ms ease, background-color 140ms ease;
 }
 
@@ -397,7 +372,7 @@
 
 .console-search-button-label {
   flex: 1 1 auto;
-  font-size: 13px;
+  font-size: 13.5px;
   text-align: left;
   white-space: nowrap;
 }
@@ -452,7 +427,7 @@
   padding: 4px 8px;
 }
 
-.console-header-right > .console-account-trigger::before {
+.console-header-main > .console-account-trigger::before {
   background: var(--brand-accent);
   border-radius: 50%;
   content: '';
@@ -461,7 +436,7 @@
   width: 7px;
 }
 
-.console-header-right > .console-account-trigger .console-account-icon {
+.console-header-main > .console-account-trigger .console-account-icon {
   display: none;
 }
 
@@ -681,7 +656,7 @@
    Progressive Unified Toolbar Compaction (Strictly Single-Row)
    ========================================================================== */
 
-@media (max-width: 92em) {
+@media (max-width: 96em) {
   .console-header-main:has(
     .console-header-page-actions > :nth-child(2),
     .console-header-page-actions > .mantine-Group-root > :nth-child(2),
@@ -702,9 +677,9 @@
     .console-header-page-actions .page-mode-switch
   ) .console-search-button {
     justify-content: center;
-    min-width: 34px;
+    min-width: 36px;
     padding: 0;
-    width: 34px;
+    width: 36px;
   }
 }
 
@@ -719,9 +694,9 @@
 
   .console-header-main:has(.console-header-page-actions > :not(:empty)) .console-search-button {
     justify-content: center;
-    min-width: 34px;
+    min-width: 36px;
     padding: 0;
-    width: 34px;
+    width: 36px;
   }
 
   .console-header-main:has(.console-header-page-actions > :not(:empty)) .console-account-trigger {
@@ -729,7 +704,7 @@
   }
 }
 
-@media (max-width: 80em) {
+@media (max-width: 82em) {
   .console-header-main:has(
     .console-header-page-actions > :nth-child(3),
     .console-header-page-actions > * > :nth-child(3),
@@ -749,11 +724,11 @@
   .console-header-main:has(.console-header-page-actions > :not(:empty)) .console-clock,
   .console-header-main:has(.console-header-page-actions > :not(:empty)) .console-account-name-short,
   .console-header-main:has(.console-header-page-actions > :not(:empty)) .console-account-chevron,
-  .console-header-main:has(.console-header-page-actions > :not(:empty)) .console-header-right > .console-account-trigger::before {
+  .console-header-main:has(.console-header-page-actions > :not(:empty)) > .console-account-trigger::before {
     display: none;
   }
 
-  .console-header-main:has(.console-header-page-actions > :not(:empty)) .console-header-right > .console-account-trigger .console-account-icon {
+  .console-header-main:has(.console-header-page-actions > :not(:empty)) > .console-account-trigger .console-account-icon {
     display: block;
   }
 
@@ -784,9 +759,9 @@
 
   .console-search-button {
     justify-content: center;
-    min-width: 34px;
+    min-width: 36px;
     padding: 0;
-    width: 34px;
+    width: 36px;
   }
 
   .console-content {
@@ -809,17 +784,12 @@
     display: none;
   }
 
-  .console-header-main:has(.console-header-page-actions > :not(:empty)) .console-header-brand-sep,
   .console-header-main:has(.console-header-page-actions > :not(:empty)) .console-header-divider {
     display: none;
   }
 
   .console-header-main:not([data-cashier-only]):has(.console-header-page-actions > :not(:empty)) .console-header-context {
     display: contents;
-  }
-
-  .console-header-main:not([data-cashier-only]):has(.console-header-page-actions > :not(:empty)) .console-heading-fallback {
-    display: none;
   }
 
   .console-header-main:has(.console-header-page-actions > :not(:empty)) .console-header-page-title {
@@ -855,13 +825,13 @@
     width: 32px;
   }
 
-  .console-header-right > .console-account-trigger::before,
+  .console-header-main > .console-account-trigger::before,
   .console-account-chevron,
   .console-account-name-short {
     display: none;
   }
 
-  .console-header-right > .console-account-trigger .console-account-icon {
+  .console-header-main > .console-account-trigger .console-account-icon {
     display: block;
   }
 
@@ -872,7 +842,6 @@
     padding: 3px 5px;
   }
 
-  .console-header-right,
   .console-header-tools {
     gap: 3px;
   }

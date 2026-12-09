@@ -82,36 +82,27 @@ export function ConsoleHeader({
           <ConsoleBrand to={brandTo} />
         </div>
 
-        {isPos ? (
-          <h1 className="visually-hidden">Каса (POS)</h1>
-        ) : (
-          <>
-            <span className="console-header-brand-sep" aria-hidden="true" />
+        <KyivClock />
+        <ConsoleAccountMenu />
 
-            <div className="console-header-context">
-              <PageHeaderTitleSlot className="console-header-page-title" />
-              <h1 className="console-heading-fallback">
-                <span className="console-crumb-page">{activeItem?.label ?? activeSection?.label ?? 'Консоль'}</span>
-              </h1>
-            </div>
-          </>
-        )}
+        <h1 className="visually-hidden">
+          {isPos ? 'Каса (POS)' : (activeItem?.label ?? activeSection?.label ?? 'Консоль')}
+        </h1>
+        <div className="console-header-context">
+          <PageHeaderTitleSlot className="console-header-page-title" />
+        </div>
 
         <PageHeaderActionsSlot className="console-header-page-actions" />
         <span className="console-header-divider" aria-hidden="true" />
 
-        <div className="console-header-right">
-          <div className="console-header-tools">
-            {!cashierOnly ? <SearchButton /> : null}
-            {canSwitchFiscalRegisters ? <FiscalRegistersControl /> : null}
-            {!cashierOnly ? (
-              <Can permission={PermissionKeys.Catalog.ManageCollections}>
-                <StorefrontModeControl />
-              </Can>
-            ) : null}
-          </div>
-          <KyivClock />
-          <ConsoleAccountMenu />
+        <div className="console-header-tools">
+          {!cashierOnly ? <SearchButton /> : null}
+          {canSwitchFiscalRegisters ? <FiscalRegistersControl /> : null}
+          {!cashierOnly ? (
+            <Can permission={PermissionKeys.Catalog.ManageCollections}>
+              <StorefrontModeControl />
+            </Can>
+          ) : null}
         </div>
       </div>
       {!cashierOnly ? <ConsoleMobileNav opened={menuOpened} onClose={closeMenu} brandTo={brandTo} /> : null}

@@ -76,7 +76,11 @@ def _read_payload(environ):
     body = environ["wsgi.input"].read(length)
     if len(body) != length:
         raise ValueError("Incomplete request body")
-    payload = json.loads(body.decode("utf-8"), parse_float=Decimal, parse_constant=_reject_constant)
+    text = body.decode("utf-8")
+    if simplejson is not None:
+        payload = simplejson.loads(text, use_decimal=True, parse_constant=_reject_constant)
+    else:
+        payload = json.loads(text, parse_float=Decimal, parse_constant=_reject_constant)
     if not isinstance(payload, dict) or payload.get("source") not in ("web", "dntrade"):
         raise ValueError("Invalid report source")
     start = _iso_day(payload["from"])

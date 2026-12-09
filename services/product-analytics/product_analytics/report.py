@@ -1,8 +1,9 @@
+import re
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal, localcontext
-from uuid import UUID
+from functools import lru_cache
 
 from .demand import ANNUAL_FORECAST_HISTORY_DAYS, FORECAST_HISTORY_DAYS, ZERO, covers, forecast, round_one, seasonality
 from .insights import build_insights
@@ -30,6 +31,18 @@ ALLOWED_SORTS = frozenset(
 )
 
 
+_UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+
+@lru_cache(maxsize=2048)
+def _parse_iso_day(raw: str) -> date:
+    return date.fromisoformat(raw)
+
+
+def _to_decimal(value) -> Decimal:
+    return value if isinstance(value, Decimal) else Decimal(value)
+
+
 @dataclass(frozen=True, slots=True)
 class Sale:
     day: date
@@ -49,15 +62,15 @@ class Sale:
         raw_key = str(row["productKey"])
         product_key = canonical_id(raw_key) or raw_key
         return cls(
-            date.fromisoformat(row["day"]),
+            _parse_iso_day(row["day"]),
             product_key,
             catalog_id,
             str(row.get("name") or ""),
             str(row.get("sku") or ""),
-            Decimal(row["soldUnits"]),
-            Decimal(row["returnedUnits"]),
-            Decimal(row["grossRevenue"]),
-            Decimal(row["returnValue"]),
+            _to_decimal(row["soldUnits"]),
+            _to_decimal(row["returnedUnits"]),
+            _to_decimal(row["grossRevenue"]),
+            _to_decimal(row["returnValue"]),
         )
 
     @property
@@ -591,10 +604,6 @@ def canonical_id(value: str | None) -> str | None:
     if value is None or not isinstance(value, str):
         return None
     trimmed = value.strip()
-    if len(trimmed) != 36:
+    if len(trimmed) != 36 or _UUID_RE.match(trimmed) is None:
         return None
-    try:
-        canonical = str(UUID(trimmed))
-    except ValueError:
-        return None
-    return canonical if canonical == trimmed.lower() else None
+    return trimmed.lower()
