@@ -280,7 +280,7 @@ export function PosClientPhoneCard({
                   <IconSearch size={13} />
                 </ActionIcon>
               </Tooltip>
-              <Tooltip label="Зняти клієнта (кінцевий споживач)">
+              <Tooltip label="Прибрати клієнта (продаж без клієнта)">
                 <ActionIcon
                   size="xs"
                   variant="subtle"
@@ -303,7 +303,7 @@ export function PosClientPhoneCard({
                   onClick={() => onOpenDebtRepayment(selectedClient.id)}
                 >
                   <IconWallet size={13} />
-                  <span>Борг: {formatPosMoney(selectedClient.totalDebt)} ₴ · Погасити</span>
+                  <span>Борг: {formatPosMoney(selectedClient.totalDebt)} ₴ · Оплатити</span>
                 </button>
               ) : null}
               {selectedClient.dueRemindersCount > 0 ? (
@@ -337,7 +337,7 @@ export function PosClientPhoneCard({
             <span className="pos-client-trigger-hint">знижка / борг</span>
           </button>
           {canEditClients ? (
-            <Tooltip label="Додати нового клієнта з фіксованою знижкою">
+            <Tooltip label="Додати нового клієнта">
               <ActionIcon
                 size={32}
                 radius="md"
@@ -360,7 +360,7 @@ export function PosClientPhoneCard({
               ref={inputRef}
               size="xs"
               style={{ flex: 1 }}
-              placeholder="Номер телефону або ім’я контрагента…"
+              placeholder="Телефон або ім’я клієнта…"
               leftSection={<IconPhone size={14} />}
               rightSection={
                 searchQuery ? (
@@ -417,7 +417,7 @@ export function PosClientPhoneCard({
           </Group>
 
           {dropdownOpen ? (
-            <div className="pos-client-dropdown" role="listbox" aria-label="Контрагенти">
+            <div className="pos-client-dropdown" role="listbox" aria-label="Клієнти">
               {loading && results.length === 0 ? (
                 <Text size="xs" c="dimmed" p="xs">Пошук клієнтів…</Text>
               ) : results.length === 0 ? (
@@ -474,7 +474,7 @@ export function PosClientPhoneCard({
           <Group gap="xs">
             <IconUserPlus size={18} />
             <Text fw={700}>
-              {editorMode === 'create' ? 'Новий клієнт (контрагент)' : `Телефон і знижка · ${selectedClient?.title ?? ''}`}
+              {editorMode === 'create' ? 'Новий клієнт' : `Телефон і знижка · ${selectedClient?.title ?? ''}`}
             </Text>
           </Group>
         }
@@ -486,7 +486,7 @@ export function PosClientPhoneCard({
           {editorMode === 'create' ? (
             <>
               <TextInput
-                label="Ім’я або назва контрагента"
+                label="Ім’я клієнта або назва компанії"
                 placeholder="Наприклад: Іван Петренко або ФОП Коваленко"
                 required
                 maxLength={300}
@@ -499,8 +499,8 @@ export function PosClientPhoneCard({
                 value={formKind}
                 onChange={(v) => setFormKind(v as 'individual' | 'juridical')}
                 data={[
-                  { value: 'individual', label: 'Фізична особа' },
-                  { value: 'juridical', label: 'Юридична особа' },
+                  { value: 'individual', label: 'Приватна особа' },
+                  { value: 'juridical', label: 'Компанія або ФОП' },
                 ]}
               />
             </>
@@ -520,7 +520,7 @@ export function PosClientPhoneCard({
             <NumberInput
               size="xs"
               hideControls
-              label="Фіксована знижка, %"
+              label="Постійна знижка, %"
               min={0}
               max={50}
               allowNegative={false}

@@ -125,7 +125,12 @@ export function ReportBreakdowns({ report, canOrders, canCatalog, onSelectChanne
       <section className="rep-card">
         <header className="rep-card-head">
           <h2 className="rep-card-title">
-            <MetricLabel icon={IconBuildingStore}>Канали продажу</MetricLabel>
+            <MetricLabel
+              icon={IconBuildingStore}
+              hint="Чистий оборот (за мінусом повернень) у розрізі каналів. Натисніть на канал, щоб відфільтрувати звіт."
+            >
+              Канали продажу
+            </MetricLabel>
           </h2>
           {report.channel !== 'all' ? (
             <button type="button" className="rep-inline-action" onClick={() => onSelectChannel('all')}>
@@ -135,7 +140,7 @@ export function ReportBreakdowns({ report, canOrders, canCatalog, onSelectChanne
         </header>
         <div className="rep-card-body">
           {channels.length === 0 ? (
-            <p className="rep-empty-note">Даних за каналами за вибраний період немає.</p>
+            <p className="rep-empty-note">Даних за каналами за обраний період немає.</p>
           ) : (
             <ul className="rep-barlist">
               {channels.map((item) => {
@@ -163,7 +168,7 @@ export function ReportBreakdowns({ report, canOrders, canCatalog, onSelectChanne
                         )}
                         <span className="rep-barlist-sub">
                           {numberFormat.format(item.orders)}{' '}
-                          {plural(item.orders, 'продаж', 'продажі', 'продажів')} · сер. чек{' '}
+                          {plural(item.orders, 'продаж', 'продажі', 'продажів')} · середній чек{' '}
                           {formatPrice(moneyAmount(item.averageCheck))}
                         </span>
                       </div>
@@ -187,12 +192,17 @@ export function ReportBreakdowns({ report, canOrders, canCatalog, onSelectChanne
       <section className="rep-card">
         <header className="rep-card-head">
           <h2 className="rep-card-title">
-            <MetricLabel icon={IconCreditCard}>Способи оплати</MetricLabel>
+            <MetricLabel
+              icon={IconCreditCard}
+              hint="Розподіл чистого обороту (мінус повернення). Неоплачені видаткові накладні та залишки без способу оплати потрапляють у «Не вказано / неоплачено»."
+            >
+              Способи оплати
+            </MetricLabel>
           </h2>
         </header>
         <div className="rep-card-body">
           {payments.length === 0 ? (
-            <p className="rep-empty-note">Даних за способами оплати за вибраний період немає.</p>
+            <p className="rep-empty-note">Даних за способами оплати за обраний період немає.</p>
           ) : (
             <ul className="rep-barlist">
               {payments.map((item) => {
@@ -205,8 +215,9 @@ export function ReportBreakdowns({ report, canOrders, canCatalog, onSelectChanne
                       <div className="rep-barlist-name">
                         <span>{paymentMethodBucketLabel(item.method)}</span>
                         <span className="rep-barlist-sub">
-                          {numberFormat.format(item.orders)}{' '}
-                          {plural(item.orders, 'операція', 'операції', 'операцій')}
+                          {item.orders === 0 && item.method === 'other'
+                            ? 'неоплачені залишки / інше'
+                            : `${numberFormat.format(item.orders)} ${plural(item.orders, 'операція', 'операції', 'операцій')}`}
                         </span>
                       </div>
                       <div className="rep-barlist-values">
@@ -229,15 +240,27 @@ export function ReportBreakdowns({ report, canOrders, canCatalog, onSelectChanne
       <section className="rep-card">
         <header className="rep-card-head">
           <h2 className="rep-card-title">
-            <MetricLabel icon={IconListCheck}>Статуси онлайн-замовлень</MetricLabel>
+            <MetricLabel
+              icon={IconListCheck}
+              hint="Усі замовлення сайту за датою створення (включно з новими, неоплаченими й скасованими; без самовивозів, оплачених на касі). Тому загальна сума може відрізнятися від чистого обороту."
+            >
+              Статуси онлайн-замовлень
+            </MetricLabel>
           </h2>
           <span className="rep-muted">
-            {numberFormat.format(statuses.reduce((sum, item) => sum + item.orders, 0))} замовл.
+            {(() => {
+              const totalStatuses = statuses.reduce((sum, item) => sum + item.orders, 0)
+              return `${numberFormat.format(totalStatuses)} ${plural(totalStatuses, 'замовлення', 'замовлення', 'замовлень')}`
+            })()}
           </span>
         </header>
         <div className="rep-card-body">
           {statuses.length === 0 ? (
-            <p className="rep-empty-note">Онлайн-замовлень за вибраний період немає.</p>
+            <p className="rep-empty-note">
+              {report.channel === 'pos' || report.channel === 'wholesale'
+                ? 'Статуси доступні лише для каналу «Інтернет-магазин» або «Усі канали».'
+                : 'Онлайн-замовлень за обраний період немає.'}
+            </p>
           ) : (
             <ul className="rep-status-list">
               {statuses.map((item) => {

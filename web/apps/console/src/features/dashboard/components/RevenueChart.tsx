@@ -2,7 +2,7 @@ import { useState, type KeyboardEvent } from 'react'
 import { formatPrice, plural } from '@polivalko/shared/lib/format'
 import { useElementClientWidth } from '@/shared/ui/data-table/useElementClientWidth'
 import type { CompareMode } from '../api/dashboardApi'
-import { alignCompareDays, asDate, barPath, compact, delta, longDate, niceMax, shortDate, shortDayMonthYear, type Metric } from '../lib/insights'
+import { alignCompareDays, asDate, barPath, compact, delta, kyivTodayIso, longDate, niceMax, shortDate, shortDayMonthYear, type Metric } from '../lib/insights'
 
 const HEIGHT = 166
 const PAD = { top: 22, right: 8, bottom: 24, left: 66 }
@@ -30,8 +30,9 @@ export function RevenueChart({
   const width = useElementClientWidth(box)
   const [active, setActive] = useState<number | null>(null)
 
-  const amountLabel = documents ? 'Чистий оборот' : 'Виручка'
-  const countLabel = documents ? 'Чеки й накладні' : 'Замовлення'
+  const amountLabel = documents ? 'Чистий оборот' : 'Виручка сайту'
+  const countLabel = documents ? 'Кількість продажів' : 'Замовлення'
+  const todayIso = kyivTodayIso()
   const value = (d: ChartDay) => (metric === 'revenue' ? d.amount : d.count)
   const values = days.map(value)
   const hasCompare = Boolean(compareDays && compareDays.length > 0)
@@ -166,7 +167,7 @@ export function RevenueChart({
             {days.map((d, i) =>
               (days.length - 1 - i) % labelEvery === 0 ? (
                 <text key={d.date} x={PAD.left + i * band + band / 2} y={HEIGHT - 6} textAnchor={i === days.length - 1 ? 'end' : 'middle'}>
-                  {!documents && i === days.length - 1 ? 'сьогодні' : shortDate.format(asDate(d.date))}
+                  {d.date === todayIso ? 'сьогодні' : shortDate.format(asDate(d.date))}
                 </text>
               ) : null,
             )}
@@ -184,12 +185,13 @@ export function RevenueChart({
             <span className="money">{formatPrice(current.amount)}</span>
           </b>
           <span>
-            {current.count} {documents ? plural(current.count, 'продаж (чек/накл.)', 'продажі (чеки/накл.)', 'продажів (чеків/накл.)') : plural(current.count, 'замовлення', 'замовлення', 'замовлень')}
+            {current.count} {documents ? plural(current.count, 'продаж', 'продажі', 'продажів') : plural(current.count, 'замовлення', 'замовлення', 'замовлень')}
           </span>
           {currentCompare ? (
             <div className="dash-chart-tip-cmp">
-              <span>Порівняння ({shortDayMonthYear(currentCompare.date)}):</span>{' '}
-              <strong>{formatPrice(currentCompare.amount)}</strong> ({currentCompare.count} шт)
+              <span>{shortDayMonthYear(currentCompare.date)}:</span>{' '}
+              <strong>{formatPrice(currentCompare.amount)}</strong> · {currentCompare.count}{' '}
+              {documents ? plural(currentCompare.count, 'продаж', 'продажі', 'продажів') : plural(currentCompare.count, 'замовлення', 'замовлення', 'замовлень')}
             </div>
           ) : null}
         </div>
@@ -198,10 +200,10 @@ export function RevenueChart({
         <p className="dash-chart-empty">
           {documents
             ? metric === 'revenue'
-              ? 'Чистий оборот за кожен день дорівнює нулю.'
-              : 'За цей період продажів (чеків і накладних) немає.'
+              ? 'За цей період оборот нульовий.'
+              : 'За цей період продажів немає.'
             : metric === 'revenue'
-              ? 'За цей період немає виручки.'
+              ? 'За цей період виручки немає.'
               : 'За цей період замовлень немає.'}
         </p>
       ) : null}
@@ -213,16 +215,16 @@ export function RevenueChart({
               <tr>
                 <th scope="col">День</th>
                 <th scope="col" className="is-num">
-                  {documents ? 'Чеків/накл.' : 'Замовлень'}
+                  {documents ? 'Продажів' : 'Замовлень'}
                 </th>
                 <th scope="col" className="is-num">
                   {amountLabel}
                 </th>
                 {hasCompare ? (
                   <>
-                    <th scope="col">День порівняння</th>
+                    <th scope="col">Дата порівняння</th>
                     <th scope="col" className="is-num">
-                      {metric === 'revenue' ? 'Порівн. сума' : 'Порівн. к-сть'}
+                      {metric === 'revenue' ? 'Сума порівняння' : documents ? 'Продажів у порівнянні' : 'Замовлень у порівнянні'}
                     </th>
                     <th scope="col" className="is-num">
                       Зміна

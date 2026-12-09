@@ -47,16 +47,16 @@ export function StatusBreakdown({ data, canOrders }: { data: Dashboard; canOrder
     ),
   }))
   return (
-    <DashboardCard title="Статуси" aside={<span className="dash-muted">{numberFormat.format(total)} замовл.</span>}>
+    <DashboardCard title="Замовлення за статусами" aside={<span className="dash-muted">Усього: {numberFormat.format(total)}</span>}>
       {items.length === 0 ? <p className="dash-muted">Замовлень за період немає.</p> : <BarList items={items} />}
     </DashboardCard>
   )
 }
 
 export function DeliveryBreakdown({ data }: { data: Dashboard }) {
-  const items = data.byDelivery.map((item) => ({ key: item.method, count: item.count, label: deliveryMethodLabel[item.method] ?? item.method }))
+  const items = data.byDelivery.map((item) => ({ key: item.method, count: item.count, label: deliveryMethodLabel[item.method] ?? 'Інший спосіб' }))
   return (
-    <DashboardCard title="Отримання">
+    <DashboardCard title="Способи доставки" aside={<span className="dash-muted">підтверджені</span>}>
       {items.length === 0 ? <p className="dash-muted">Замовлень за період немає.</p> : <BarList items={items} />}
     </DashboardCard>
   )

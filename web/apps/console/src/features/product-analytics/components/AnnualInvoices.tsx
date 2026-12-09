@@ -43,10 +43,10 @@ const months = ['Січ', 'Лют', 'Бер', 'Кві', 'Тра', 'Чер', 'Л�
 const chartSeries = [
   { value: 'documentNet', label: 'Чистий оборот' },
   { value: 'sales', label: 'Видаткові накладні' },
-  { value: 'cash', label: 'Касові продажі' },
-  { value: 'returns', label: 'Повернення' },
+  { value: 'cash', label: 'Касові чеки' },
+  { value: 'returns', label: 'Повернення покупців' },
 ] as const
-const columns = ['Період', 'Документів', 'Видаткові, грн', 'Чеки, грн', 'Повернення, грн', 'Чистий оборот, грн', 'За рядками, грн', 'Різниця, грн', 'Документів із розбіжністю']
+const columns = ['Період', 'Документів', 'Накладні, грн', 'Касові чеки, грн', 'Повернення, грн', 'Чистий оборот, грн', 'Сума за товарами, грн', 'Розбіжність, грн', 'Із розбіжністю']
 
 function PeriodRow({ name, period }: { name: string; period: Period }) {
   const difference = period.documentNet == null || period.documentLineNet == null ? null : period.documentLineNet - period.documentNet
@@ -99,7 +99,7 @@ function InvoiceReport({ year, years }: { year: number; years: number[] }) {
     <div className="annual-invoices">
       <section className="pa-card annual-toolbar" aria-labelledby="annual-title">
         <header>
-          <h2 id="annual-title"><MetricLabel icon={IconFileInvoice}>Оборот за документами продажу</MetricLabel></h2>
+          <h2 id="annual-title"><MetricLabel icon={IconFileInvoice}>Звірка продажів за накладними й чеками</MetricLabel></h2>
         </header>
         <div className="annual-controls">
           <label>Рік <select value={year} onChange={(event) => setParams({ tab: 'invoices', year: event.currentTarget.value }, { replace: true })}>
@@ -110,7 +110,7 @@ function InvoiceReport({ year, years }: { year: number; years: number[] }) {
         </div>
         <p className="annual-status" role={failed ? 'alert' : 'status'}>
           {result.isFetching ? <><Loader size={14} />Звіряємо документи за {year} рік…</> :
-            failed ? (result.problem?.title ?? 'Не вдалося прочитати накладні.') :
+            failed ? (result.problem?.title ?? 'Не вдалося завантажити документи продажу.') :
             empty ? 'За цей рік проведених документів продажу не знайдено.' :
             issues ? `Документів для перевірки — ${formatValue(issues)}. У звіті наведено відомі суми.` :
             <><IconCheckbox size={16} />Суми документів збігаються з товарними рядками.</>}
@@ -126,12 +126,12 @@ function InvoiceReport({ year, years }: { year: number; years: number[] }) {
           <header><h3><MetricLabel icon={IconChartLine}>Оборот за місяцями</MetricLabel></h3>
             <SegmentedControl aria-label="Показник графіка" value={series} onChange={setSeries} data={[...chartSeries]} />
           </header>
-          <AnalyticsChart label="Оборот за документами, грн" variant="bars" format={formatValue}
+          <AnalyticsChart label="Оборот за документами, грн" variant="bars" format={(v) => `${formatValue(v)} ₴`}
             points={report.months.map((period, i) => ({ axisLabel: months[i], label: months[i] + ' ' + year, value: period[series] }))} />
         </section>
         <section className="pa-card">
           <header><h3><MetricLabel icon={IconTable}>Звірка за місяцями</MetricLabel></h3>
-            <details className="annual-method"><summary>Як рахуємо</summary><p>Суми у гривні звіряються з товарними рядками. Чек, пов’язаний із проведеною видатковою накладною, враховується один раз. Повернення покупців зменшують оборот.</p></details>
+            <details className="annual-method"><summary>Як рахуємо</summary><p>Суми документів у гривнях звіряються із сумою їхніх товарних рядків. Чек, пов’язаний із проведеною видатковою накладною, враховується один раз. Повернення покупців зменшують чистий оборот.</p></details>
           </header>
           <div className="annual-scroll" role="region" aria-label="Звірка за місяцями" tabIndex={0}><table>
             <thead><tr>{columns.map(h => <th key={h} scope="col">{h}</th>)}</tr></thead>
@@ -142,7 +142,7 @@ function InvoiceReport({ year, years }: { year: number; years: number[] }) {
         {(listed.length > 0 || total.cashDiscrepancies > 0) && <section className="pa-card">
           <header>
             <h3><MetricLabel icon={IconChartBar}>Документи для перевірки</MetricLabel></h3>
-            <span>Показано {formatValue(filteredIssues.length)} із {formatValue(listed.length)} (усього {formatValue(issues)})</span>
+            <span>{listed.length < issues ? `Показано ${formatValue(filteredIssues.length)} із ${formatValue(listed.length)} у списку (усього ${formatValue(issues)})` : `Показано ${formatValue(filteredIssues.length)} із ${formatValue(issues)}`}</span>
           </header>
           {/* The list holds at most 50 invoices or returns and 50 receipts; the counts above cover all of them. */}
           {total.cashDiscrepancies > cashIssues.length && <p>Касових чеків із розбіжностями — {formatValue(total.cashDiscrepancies)}{cashIssues.length > 0 ? `; у списку перші ${cashIssues.length}` : '; у списку їх немає'}.</p>}
@@ -181,7 +181,7 @@ function InvoiceReport({ year, years }: { year: number; years: number[] }) {
             {filteredIssues.length > 0 ? <ul className="annual-issues">{filteredIssues.map(item => <li key={item.id}>
               <div>{item.inRegister ? <Button component={DocumentLink} id={item.id} size="xs" variant="default" rightSection={<IconArrowUpRight size={14} />}>{item.number}</Button> : <strong>{item.number}</strong>}
                 {item.receipt && <span>Касовий чек</span>}<time dateTime={item.day}>{item.day}</time></div>
-              <div><span>У реєстрі <b>{formatValue(item.header)} грн</b></span><span>За рядками <b>{formatValue(item.lines)} грн</b></span></div>
+              <div><span>Сума документа: <b>{formatValue(item.header)} грн</b></span><span>Сума за товарами: <b>{formatValue(item.lines)} грн</b></span></div>
               <p>{item.reason}</p>
             </li>)}</ul> : <p role="status">За цим пошуком документів із розбіжностями не знайдено.</p>}
           </>}

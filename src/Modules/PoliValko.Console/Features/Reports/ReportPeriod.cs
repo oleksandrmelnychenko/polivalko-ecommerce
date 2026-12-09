@@ -101,19 +101,19 @@ internal static class ReportPeriod
         }
         else if (!ReportPresets.All.Contains(normalizedPreset, StringComparer.Ordinal))
         {
-            errors["preset"] = [$"Допустимі значення: {string.Join(", ", ReportPresets.All)}."];
+            errors["preset"] = ["Некоректний період звіту. Оберіть один із доступних періодів."];
         }
 
         var normalizedCompare = Normalize(compare) ?? ReportCompareModes.PreviousPeriod;
         if (!ReportCompareModes.All.Contains(normalizedCompare, StringComparer.Ordinal))
         {
-            errors["compare"] = [$"Допустимі значення: {string.Join(", ", ReportCompareModes.All)}."];
+            errors["compare"] = ["Некоректний режим порівняння періодів."];
         }
 
         var normalizedChannel = Normalize(channel) ?? ReportChannels.All;
         if (!ReportChannels.Values.Contains(normalizedChannel, StringComparer.Ordinal))
         {
-            errors["channel"] = [$"Допустимі значення: {string.Join(", ", ReportChannels.Values)}."];
+            errors["channel"] = ["Некоректний канал продажу."];
         }
 
         DateOnly resolvedFrom = today;
@@ -153,7 +153,7 @@ internal static class ReportPeriod
                 case ReportPresets.Day:
                     if (!date.HasValue)
                     {
-                        errors["date"] = ["Для режиму day потрібно вказати параметр date (YYYY-MM-DD)."];
+                        errors["date"] = ["Оберіть дату для звіту за один день."];
                     }
                     else if (date.Value.Year < MinYear || date.Value.Year > MaxYear)
                     {
@@ -169,12 +169,12 @@ internal static class ReportPeriod
                 case ReportPresets.Custom:
                     if (!from.HasValue)
                     {
-                        errors["from"] = ["Для довільного періоду потрібно вказати дату початку from."];
+                        errors["from"] = ["Вкажіть початкову дату періоду."];
                     }
 
                     if (!to.HasValue)
                     {
-                        errors["to"] = ["Для довільного періоду потрібно вказати дату завершення to."];
+                        errors["to"] = ["Вкажіть кінцеву дату періоду."];
                     }
 
                     if (from.HasValue && to.HasValue)
@@ -193,7 +193,7 @@ internal static class ReportPeriod
                         {
                             if (from.Value > to.Value)
                             {
-                                errors["to"] = ["Дата завершення to не може бути раніше за дату початку from."];
+                                errors["to"] = ["Кінцева дата не може бути раніше за початкову."];
                             }
                             else
                             {

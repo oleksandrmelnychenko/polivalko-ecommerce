@@ -41,7 +41,7 @@ const COVER_OPTIONS = [
 ]
 const SORT_OPTIONS = [
   { value: 'purchase', label: 'За пріоритетом закупівлі' },
-  { value: 'turnover', label: 'За оборотом' },
+  { value: 'turnover', label: 'За чистими продажами' },
   { value: 'stock', label: 'За залишком (менше спочатку)' },
 ]
 const VALID_SORT_VALUES = new Set(SORT_OPTIONS.map((o) => o.value))
@@ -52,14 +52,14 @@ const daysUnit = new Intl.NumberFormat('uk-UA', { style: 'unit', unit: 'day', un
 const statusNotes: Record<string, string> = {
   covered: 'Запасу вистачає',
   'no-demand': 'Без продажів за період',
-  sales: 'Бракує підтверджених продажів',
-  units: 'Звірити одиниці',
-  price: 'Перевірити маржу/ціну',
-  cost: 'Уточнити собівартість',
-  reserves: 'Перевірити резерви',
-  incoming: 'Покриває поставка',
-  'supply-review': 'Уточнити поставку',
-  'season-review': 'Перевірити перед сезоном',
+  sales: 'Не вдалося зіставити продажі',
+  units: 'Розбіжність одиниць (склад і продажі)',
+  price: 'Нульова або від’ємна маржа',
+  cost: 'Невідома собівартість',
+  reserves: 'Резерв перевищує залишок',
+  incoming: 'Потребу покриває поставка',
+  'supply-review': 'Уточнити статус/дату поставки',
+  'season-review': 'Перевірити перед сезоном (був попит торік)',
 }
 
 function stockBadge(item: SupplierStockProduct) {
@@ -178,7 +178,7 @@ function SuppliersWorkspace({ account }: { account: string }) {
               size="xs"
               radius="xl"
               className="sup-cover-select"
-              aria-label="Горизонт запасу"
+              aria-label="Цільовий запас у днях"
               allowDeselect={false}
               filter={smartOptionsFilter}
               data={COVER_OPTIONS}
@@ -193,8 +193,8 @@ function SuppliersWorkspace({ account }: { account: string }) {
               aria-label="Режим прогнозу"
               value={seasonal ? 'season' : 'rate'}
               data={[
-                { value: 'season', label: 'По сезону' },
-                { value: 'rate', label: 'По темпу' },
+                { value: 'season', label: 'За сезоном' },
+                { value: 'rate', label: 'За темпом' },
               ]}
               onChange={(v) => {
                 search.flush()
@@ -220,13 +220,13 @@ function SuppliersWorkspace({ account }: { account: string }) {
             <div className="metric-tile">
               <MetricLabel icon={IconTruckDelivery}>Постачальники</MetricLabel>
               <strong>{numberFormat.format(report.summary.supplierCount)}</strong>
-              <span className="sup-kpi-sub">У каталозі · {numberFormat.format(report.summary.totalProducts)} поз.</span>
+              <span className="sup-kpi-sub">У вибірці · {numberFormat.format(report.summary.totalProducts)} поз.</span>
             </div>
             <div className="metric-tile">
               <MetricLabel icon={IconSparkles}>Рекомендовано докупити</MetricLabel>
               <strong>{formatPrice(report.summary.buyAmount)}</strong>
               <span className="sup-kpi-sub">
-                {numberFormat.format(report.summary.buyCount)} поз.
+                {numberFormat.format(report.summary.buyCount)} поз. · продажі {dateRange(report.start, report.through)}
                 {report.summary.seasonReviewCount > 0 && ` · перед сезоном ${numberFormat.format(report.summary.seasonReviewCount)}`}
               </span>
             </div>
@@ -240,7 +240,7 @@ function SuppliersWorkspace({ account }: { account: string }) {
             <div className="metric-tile">
               <MetricLabel icon={IconBuildingWarehouse}>В наявності (&gt;{report.threshold} од.)</MetricLabel>
               <strong>{numberFormat.format(report.summary.inStockCount)}</strong>
-              <span className="sup-kpi-sub">{dateRange(report.start, report.through)}</span>
+              <span className="sup-kpi-sub">Станом на {dateLabel(report.asOf ?? report.through)}</span>
             </div>
           </div>
 
@@ -292,23 +292,23 @@ function SuppliersWorkspace({ account }: { account: string }) {
                           onClick={() => update({ supplier: item.id, page: null })}
                         >
                           <div className="sup-item-head">
-                            <strong>{item.name || 'Без постачальника (немає прибуткових)'}</strong>
+                            <strong>{item.name || 'Без постачальника (немає прибуткових накладних)'}</strong>
                             {item.buyCount > 0 && (
                               <TableChip
                                 tone="success"
-                                value={`Докупити ${numberFormat.format(item.buyCount)} · ${formatPrice(item.buyAmount)}`}
+                                value={`Докупити ${numberFormat.format(item.buyCount)} поз. · ${formatPrice(item.buyAmount)}`}
                               />
                             )}
                           </div>
                           <div className="sup-item-meta">
                             <span>Товарів · {numberFormat.format(item.productCount)}</span>
-                            <span>Є · {numberFormat.format(item.inStockCount)}</span>
+                            <span>В наявності · {numberFormat.format(item.inStockCount)}</span>
                             {item.lowCount > 0 && <span>Мало · {numberFormat.format(item.lowCount)}</span>}
-                            {item.outCount > 0 && <span>0 · {numberFormat.format(item.outCount)}</span>}
+                            {item.outCount > 0 && <span>Немає · {numberFormat.format(item.outCount)}</span>}
                           </div>
                           <div className="sup-item-foot">
-                            <span>Оборот за {days} дн. · <b>{formatPrice(item.periodNet)}</b></span>
-                            {item.lastReceiptDay && <small>Ост. прихід · {dateLabel(item.lastReceiptDay)}</small>}
+                            <span>Продажі клієнтам ({days} дн.) · <b>{formatPrice(item.periodNet)}</b></span>
+                            {item.lastReceiptDay && <small>Остання поставка · {dateLabel(item.lastReceiptDay)}</small>}
                           </div>
                         </button>
                       </li>
@@ -328,7 +328,7 @@ function SuppliersWorkspace({ account }: { account: string }) {
                       <h2>{activeSupplier.name || 'Товари без постачальника'}</h2>
                       <div className="sup-detail-sub">
                         <span>Позицій · {numberFormat.format(activeSupplier.productCount)}</span>
-                        <span>Оборот за {days} дн. · {formatPrice(activeSupplier.periodNet)}</span>
+                        <span>Продажі клієнтам ({days} дн.) · {formatPrice(activeSupplier.periodNet)}</span>
                         {activeSupplier.buyCount > 0 && (
                           <span>
                             До закупівлі · <b>{numberFormat.format(activeSupplier.buyCount)} поз.</b> ({formatPrice(activeSupplier.buyAmount)})
@@ -418,7 +418,7 @@ function SuppliersWorkspace({ account }: { account: string }) {
                                 {item.sku && <span>Арт. {item.sku}</span>}
                                 {item.lastPurchase?.unitPrice != null && (
                                   <span>
-                                    Закуп. {priceFormat.format(item.lastPurchase.unitPrice)} ₴/{item.lastPurchase.unit || unit}
+                                    Ціна закупівлі: {priceFormat.format(item.lastPurchase.unitPrice)} ₴/{item.lastPurchase.unit || unit}
                                   </span>
                                 )}
                                 {item.lastPurchase?.documentId && (
@@ -438,7 +438,7 @@ function SuppliersWorkspace({ account }: { account: string }) {
                                 {numberFormat.format(item.available)} {unit}
                               </strong>
                               <small>
-                                Склад {numberFormat.format(item.onHand)} / рез. {numberFormat.format(item.reserved)}
+                                На складі {numberFormat.format(item.onHand)} · резерв {numberFormat.format(item.reserved)}
                               </small>
                               {stockBadge(item)}
                             </div>
@@ -453,7 +453,7 @@ function SuppliersWorkspace({ account }: { account: string }) {
                             </div>
 
                             <div className="sup-product-col sup-product-rec">
-                              <span className="sup-col-label">Рекомендація ({report.coverDays} дн.)</span>
+                              <span className="sup-col-label">Закупівля (запас на {report.coverDays} дн.)</span>
                               {item.purchaseStatus === 'buy' ? (
                                 <>
                                   <strong>
@@ -461,17 +461,17 @@ function SuppliersWorkspace({ account }: { account: string }) {
                                   </strong>
                                   <small>
                                     {item.lastPurchase?.amount != null
-                                      ? `Сума · ${formatPrice(item.lastPurchase.amount)}`
+                                      ? `Оцінка закупівлі · ${formatPrice(item.lastPurchase.amount)}`
                                       : 'Ціну уточнити'}
-                                    {item.priorityProfit > 0 && ` · приб. ${formatPrice(item.priorityProfit)}`}
+                                    {item.priorityProfit > 0 && ` · очік. прибуток ${formatPrice(item.priorityProfit)}`}
                                   </small>
                                 </>
                               ) : (
                                 <>
-                                  <span className="sup-status-note">{statusNotes[item.purchaseStatus] ?? item.purchaseStatus}</span>
+                                  <span className="sup-status-note">{statusNotes[item.purchaseStatus] ?? 'Потребує перевірки'}</span>
                                   {item.historicalDemand != null && (
                                     <small>
-                                      У ці тижні торік ~{numberFormat.format(item.historicalDemand)} {unit}
+                                      Зазвичай у ці тижні (~{item.historicalSeasons ?? 2} р.) · {numberFormat.format(item.historicalDemand)} {unit}
                                     </small>
                                   )}
                                 </>

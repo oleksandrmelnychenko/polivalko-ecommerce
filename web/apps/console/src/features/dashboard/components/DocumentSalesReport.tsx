@@ -8,10 +8,34 @@ import { KpiTiles } from './KpiList'
 import { RevenueChart } from './RevenueChart'
 
 const metrics = [
-  { field: 'net', title: 'Чистий оборот', icon: IconWallet, format: formatPrice },
-  { field: 'purchases', title: 'Чеки й накладні', icon: IconShoppingBag, format: formatAmount },
-  { field: 'gross', title: 'Продажі до повернень', icon: IconCash, format: formatPrice },
-  { field: 'returned', title: 'Повернення', icon: IconReceiptRefund, format: formatPrice },
+  {
+    field: 'net',
+    title: 'Чистий оборот',
+    hint: 'Сума всіх проведених видаткових накладних і касових чеків за мінусом повернень покупців. Це оборот (не прибуток і не лише оплачені гроші).',
+    icon: IconWallet,
+    format: formatPrice,
+  },
+  {
+    field: 'purchases',
+    title: 'Кількість продажів',
+    hint: 'Загальна кількість проведених продажів клієнтам: касові чеки + видаткові накладні (без повернень).',
+    icon: IconShoppingBag,
+    format: formatAmount,
+  },
+  {
+    field: 'gross',
+    title: 'Оборот до повернень',
+    hint: 'Загальна сума проведених видаткових накладних і касових чеків до вирахування повернень покупців.',
+    icon: IconCash,
+    format: formatPrice,
+  },
+  {
+    field: 'returned',
+    title: 'Повернення покупців',
+    hint: 'Сума проведених повернень від покупців за датою повернення.',
+    icon: IconReceiptRefund,
+    format: formatPrice,
+  },
 ] as const
 
 export function DocumentSalesFeatures({ data, metric, onMetric }: { data: DocumentSales; metric: Metric; onMetric: (value: Metric) => void }) {
@@ -20,8 +44,8 @@ export function DocumentSalesFeatures({ data, metric, onMetric }: { data: Docume
   const cmpLabel = compareShortLabel(data.compareMode, data.compareStart, data.compareThrough)
   const docMeta = [
     dateRange(data.start, data.through),
-    `чеків ${formatAmount(data.current.receipts)} · накладних ${formatAmount(data.current.invoices)} · повернень ${formatAmount(data.current.refunds)}`,
-    data.latest ? `останній док. ${dateLabel(data.latest)}` : null,
+    `чеків ${formatAmount(data.current.receipts)} · видаткових накладних ${formatAmount(data.current.invoices)} · повернень ${formatAmount(data.current.refunds)}`,
+    data.latest ? `дані до ${dateLabel(data.latest)}` : null,
   ]
     .filter(Boolean)
     .join(' · ')
@@ -31,7 +55,7 @@ export function DocumentSalesFeatures({ data, metric, onMetric }: { data: Docume
       className="dash-chart-card"
       title={
         <span className="dash-chart-heading">
-          <span>{turnover ? 'Чистий оборот по днях' : 'Чеки й накладні по днях'}</span>
+          <span>{turnover ? 'Чистий оборот по днях' : 'Кількість продажів по днях'}</span>
           <small className="dash-chart-meta">{docMeta}</small>
         </span>
       }
@@ -41,8 +65,8 @@ export function DocumentSalesFeatures({ data, metric, onMetric }: { data: Docume
           aria-label="Показник графіка"
           value={metric}
           data={[
-            { value: 'revenue', label: 'Оборот, ₴' },
-            { value: 'orders', label: 'Чеки, шт' },
+            { value: 'revenue', label: 'Оборот, грн' },
+            { value: 'orders', label: 'Продажі, шт.' },
           ]}
           onChange={(value) => onMetric(value === 'orders' ? 'orders' : 'revenue')}
         />
@@ -66,8 +90,9 @@ export function DocumentKpis({ data }: { data: DocumentSales }) {
   return (
     <KpiTiles
       compareLabel={cmpLabel}
-      items={metrics.map(({ field, title, icon, format }) => ({
+      items={metrics.map(({ field, title, hint, icon, format }) => ({
         label: title,
+        hint,
         icon,
         now: data.current[field],
         before: data.previous[field],

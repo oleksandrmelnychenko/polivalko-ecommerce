@@ -26,8 +26,10 @@ type Forecast = {
   mae: number | null
 }
 const modelNames: Record<Model, string> = {
-  recent: 'Середнє за три місяці', season: 'Той самий місяць торік', ridge: 'Навчена сезонна регресія',
-  scaledSeason: 'Торішній сезон із поправкою на зміну обороту',
+  recent: 'Середнє за останні 3 місяці',
+  season: 'Той самий місяць торік',
+  ridge: 'Сезонний прогноз із урахуванням тренду',
+  scaledSeason: 'Торішній місяць із поправкою на темп',
 }
 const monthLabel = new Intl.DateTimeFormat('uk-UA', { month: 'short', year: 'numeric', timeZone: 'UTC' })
 const dayLabel = new Intl.DateTimeFormat('uk-UA', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
@@ -40,22 +42,22 @@ const horizons = ['3', '6', '12'].map(value => ({ value, label: value + ' міс
 
 function Validation({ report, model }: { report: Forecast; model: Model }) {
   return <AnalyticsCard title={<MetricLabel icon={IconScale}>Перевірка точності</MetricLabel>}
-    description={`Модель «${modelNames[model]}». Контрольний період — ${report.validation.length} міс.`}>
+    description={`Спосіб розрахунку: «${modelNames[model]}». Перевірено на останніх ${report.validation.length} міс.`}>
     <dl className="turnover-accuracy">
-      <div><dt>Похибка моделі (WAPE)</dt><dd>{percent(report.wape)}</dd></div>
-      <div><dt>Похибка базової моделі (WAPE)</dt><dd>{percent(report.baselineWape)}</dd></div>
-      <div><dt>Середня абсолютна похибка за місяць</dt><dd>{report.mae == null ? '—' : money(report.mae)}</dd></div>
+      <div><dt>Середня похибка прогнозу</dt><dd>{percent(report.wape)}</dd></div>
+      <div><dt>Похибка простого орієнтира</dt><dd>{percent(report.baselineWape)}</dd></div>
+      <div><dt>Середнє відхилення на місяць</dt><dd>{report.mae == null ? '—' : money(report.mae)}</dd></div>
     </dl>
     <div className="turnover-scroll" tabIndex={0} role="region" aria-label="Перевірка за місяцями"><table>
       <thead><tr><th scope="col">Місяць</th><th scope="col">Факт, ₴</th><th scope="col">Прогноз, ₴</th><th scope="col">Відхилення, ₴</th></tr></thead>
       <tbody>{report.validation.map(p => <tr key={p.month}><th scope="row">{label(p.month)}</th><td>{formatValue(p.actual)}</td>
         <td>{formatValue(p.value)}</td><td>{formatValue(p.value - p.actual)}</td></tr>)}</tbody>
     </table></div>
-    <details className="turnover-method"><summary>Як обрано модель</summary>
-      <p>Моделі порівнюємо за середньою абсолютною похибкою на однакових місяцях. Останні контрольні місяці відкладаємо для окремої перевірки.</p>
-      <div className="turnover-scroll" tabIndex={0} role="region" aria-label="Порівняння моделей"><table>
-        <thead><tr><th scope="col">Модель</th><th scope="col">Похибка відбору, ₴/міс.</th><th scope="col">Стартів</th><th scope="col">Контрольна WAPE</th></tr></thead>
-        <tbody>{report.comparisons.map(m => <tr key={m.model}><th scope="row">{modelNames[m.model]}{m.model === model && <small>Обрана модель</small>}</th>
+    <details className="turnover-method"><summary>Як обрано спосіб розрахунку</summary>
+      <p>Порівнюємо кілька способів розрахунку за середнім відхиленням на однакових минулих місяцях. Останні місяці відкладаємо для незалежної перевірки.</p>
+      <div className="turnover-scroll" tabIndex={0} role="region" aria-label="Порівняння способів розрахунку"><table>
+        <thead><tr><th scope="col">Спосіб розрахунку</th><th scope="col">Середнє відхилення, ₴/міс.</th><th scope="col">Перевірок</th><th scope="col">Похибка перевірки, %</th></tr></thead>
+        <tbody>{report.comparisons.map(m => <tr key={m.model}><th scope="row">{modelNames[m.model]}{m.model === model && <small>Обрано</small>}</th>
           <td>{formatValue(m.mae)}</td><td>{m.origins}</td><td>{percent(m.holdoutWape)}</td></tr>)}</tbody>
       </table></div>
     </details>
@@ -90,9 +92,9 @@ export function TurnoverForecast() {
         <span>Історія для прогнозу <b>{report.trainingMonths} міс.</b></span>
       </div>}
       {report && report.staleMonths > 0 && <p className="turnover-state" role="status"><IconHistory size={17} />
-        Історія відстає на {report.staleMonths} міс.{report.lastDocument && openMonth && <> Останній документ — {dayLabel.format(new Date(report.lastDocument + 'T00:00:00Z'))},
-          тому {longMonth.format(new Date(openMonth + 'T00:00:00Z'))} ще не вважаємо повним місяцем: для цього потрібен документ за його останній день або пізніший.</>}
-        {' '}Прогноз починається після останнього повного місяця з даними.</p>}
+        Дані відстають на {report.staleMonths} міс.{report.lastDocument && openMonth && <> Останній документ датований {dayLabel.format(new Date(report.lastDocument + 'T00:00:00Z'))},
+          тому {longMonth.format(new Date(openMonth + 'T00:00:00Z'))} ще не вважаємо завершеним місяцем.</>}
+        {' '}Прогноз починається після останнього завершеного місяця.</p>}
       {failed ? <div className="turnover-state" role="alert"><IconAlertCircle size={18} />{result.problem?.title ?? 'Не вдалося отримати прогноз.'}
         <Button size="xs" radius="xl" variant="default" leftSection={<IconRefresh size={14} />} onClick={result.reload}>Повторити</Button></div>
         : !report ? <p className="turnover-state" role="status"><Loader size={16} />Розраховуємо прогноз на {horizon} міс.…</p>
@@ -106,7 +108,7 @@ export function TurnoverForecast() {
           <strong>{money(first.value)}</strong><span>{label(first.month)}</span></div>
       </div>
       <AnalyticsCard title={<MetricLabel icon={IconChartLine}>Очікуваний оборот за місяцями</MetricLabel>}
-        description="Лінія показує прогноз. Затінена область — межі за 80-м процентилем історичної абсолютної похибки. Для меж потрібно п’ять перевірок відповідного кроку. Прогноз і межі не опускаються нижче нуля, якщо в історії не було місяця з від’ємним оборотом.">
+        description="Лінія показує очікуваний оборот, а затінена зона — можливий коридор відхилень на основі минулих помилок (відображається, коли накопичено достатньо перевірок).">
         <AnalyticsChart key={horizon} label="Очікуваний чистий оборот" variant="forecast" format={money}
           points={future.map(p => ({ ...point(p), low: p.low ?? undefined, high: p.high ?? undefined }))} />
       </AnalyticsCard>

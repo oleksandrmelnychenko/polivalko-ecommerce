@@ -60,8 +60,8 @@ type PosShiftAndCashModalProps = {
   onChanged: () => void
 }
 
-const CASH_IN_PRESETS = ['Розмінна монета', 'Поповнення каси з сейфу', 'Внесення готівки']
-const CASH_OUT_PRESETS = ['Інкасація виручки', 'Видача власнику', 'Здача готівки в банк', 'Дрібні витрати магазину']
+const CASH_IN_PRESETS = ['Готівка на решту', 'Поповнення з сейфа', 'Додали готівку в касу']
+const CASH_OUT_PRESETS = ['Забрали виручку в сейф', 'Передали власнику', 'Здача готівки в банк', 'Дрібні витрати магазину']
 
 export function PosShiftAndCashModal({
   opened,
@@ -114,7 +114,7 @@ export function PosShiftAndCashModal({
     try {
       const res = await getPosStoreShift(orgId, storeId, register?.id ?? null)
       if (!res.data) {
-        setError(problemMessage(res.error, 'Не вдалося завантажити стан касової зміни.'))
+        setError(problemMessage(res.error, 'Не вдалося завантажити дані про зміну.'))
         return
       }
       setState(res.data)
@@ -179,7 +179,7 @@ export function PosShiftAndCashModal({
       setClosingCash(res.data.liveReport.expectedCashInDrawer)
       setOpeningNote('')
       setJustClosedShift(null)
-      notifySuccess(`Касову зміну відкрито (початковий залишок: ${formatPosMoney(openingCashNum)} ₴).`)
+      notifySuccess(`Зміну відкрито. Готівки в касі: ${formatPosMoney(openingCashNum)} ₴.`)
       onChanged()
     } finally {
       setShiftBusy(false)
@@ -207,7 +207,7 @@ export function PosShiftAndCashModal({
       }
       setJustClosedShift(res.data)
       setClosingNote('')
-      notifySuccess(`Зміну закрито (факт у касі: ${formatPosMoney(res.data.closingCash ?? 0)} ₴).`)
+      notifySuccess(`Зміну закрито. Готівки в касі: ${formatPosMoney(res.data.closingCash ?? 0)} ₴.`)
       onChanged()
       await loadState()
     } finally {
@@ -230,12 +230,12 @@ export function PosShiftAndCashModal({
       if (res.data) {
         setXReport(res.data)
         if (includeCheckbox && res.data.checkboxReportError) {
-          notifyError(`Checkbox X-звіт: ${res.data.checkboxReportError}`)
+          notifyError(`Не вдалося отримати звіт із фіскальної каси: ${res.data.checkboxReportError}`)
         } else if (includeCheckbox && res.data.checkboxReportText) {
-          notifySuccess('X-звіт Checkbox сформовано.')
+          notifySuccess('Звіт із фіскальної каси готовий.')
         }
       } else {
-        notifyError(problemMessage(res.error, 'Не вдалося сформувати X-звіт.'))
+        notifyError(problemMessage(res.error, 'Не вдалося завантажити звіт за зміну.'))
       }
     } finally {
       setXLoading(false)
@@ -250,7 +250,7 @@ export function PosShiftAndCashModal({
       return
     }
     if (!cashOpReason.trim()) {
-      setCashOpError('Вкажіть підставу або коментар.')
+      setCashOpError('Вкажіть причину або коментар.')
       return
     }
     setCashOpBusy(true)
@@ -271,7 +271,7 @@ export function PosShiftAndCashModal({
         }),
       )
       if (!res.data) {
-        const msg = problemMessage(res.error, 'Не вдалося провести операцію з готівкою.')
+        const msg = problemMessage(res.error, 'Не вдалося зберегти запис про готівку.')
         setCashOpError(msg)
         notifyError(msg)
         return
@@ -282,8 +282,8 @@ export function PosShiftAndCashModal({
       setCashOpCounterparty(null)
       notifySuccess(
         res.data.kind === 'cash_in'
-          ? `Внесено готівки: +${formatPosMoney(res.data.amount)} ₴.`
-          : `Вилучено готівки: −${formatPosMoney(res.data.amount)} ₴.`,
+          ? `Додано в касу: +${formatPosMoney(res.data.amount)} ₴.`
+          : `Забрано з каси: −${formatPosMoney(res.data.amount)} ₴.`,
       )
       onChanged()
       await loadState()
@@ -300,8 +300,8 @@ export function PosShiftAndCashModal({
       if (res.data) {
         if (lastCashOp?.id === id) setLastCashOp(res.data)
         await loadState()
-        if (res.data.fiscalCode) notifySuccess(`Службовий чек проведено: ${res.data.fiscalCode}`)
-        else if (res.data.fiscalError) notifyError(res.data.fiscalError)
+        if (res.data.fiscalCode) notifySuccess(`Електронний чек оформлено: № ${res.data.fiscalCode}`)
+        else if (res.data.fiscalError) notifyError(`Не вдалося оформити чек: ${res.data.fiscalError}`)
       }
     } finally {
       setRetryingOpId(null)
@@ -328,7 +328,7 @@ export function PosShiftAndCashModal({
       title={
         <Group gap="xs">
           <IconReportMoney size={18} />
-          <Text fw={700} size="sm">Касова зміна · X-звіт · Рух готівки</Text>
+          <Text fw={700} size="sm">Зміна та готівка в касі</Text>
           {currentShift ? (
             <TableChip dot tone="success" value="Зміна відкрита" />
           ) : (
@@ -347,9 +347,9 @@ export function PosShiftAndCashModal({
           value={tab}
           onChange={(v) => setTab(v as ShiftModalTab)}
           data={[
-            { value: 'shift', label: currentShift ? 'Зміна та закриття' : 'Відкриття зміни' },
-            { value: 'xreport', label: 'X-звіт (зведення)' },
-            { value: 'cash', label: 'Внесення / Вилучення' },
+            { value: 'shift', label: currentShift ? 'Зміна і закриття' : 'Відкрити зміну' },
+            { value: 'xreport', label: 'Підсумок за зміну' },
+            { value: 'cash', label: 'Покласти / Забрати' },
           ]}
         />
 
@@ -366,15 +366,15 @@ export function PosShiftAndCashModal({
               <Alert color="brand" variant="light" title="Зміну закрито">
                 <Stack gap={6}>
                   <Text size="xs">
-                    Початковий залишок: <strong>{formatPosMoney(justClosedShift.openingCash)} ₴</strong> ·
-                    Очікувалось: <strong>{formatPosMoney(justClosedShift.expectedClosingCash ?? 0)} ₴</strong> ·
-                    Фактично: <strong>{formatPosMoney(justClosedShift.closingCash ?? 0)} ₴</strong> ·
+                    Було на початку: <strong>{formatPosMoney(justClosedShift.openingCash)} ₴</strong> ·
+                    Мало бути: <strong>{formatPosMoney(justClosedShift.expectedClosingCash ?? 0)} ₴</strong> ·
+                    Перераховано: <strong>{formatPosMoney(justClosedShift.closingCash ?? 0)} ₴</strong> ·
                     Різниця: <strong>{(justClosedShift.cashDifference ?? 0) >= 0 ? '+' : ''}{formatPosMoney(justClosedShift.cashDifference ?? 0)} ₴</strong>
                   </Text>
                   {justClosedShift.closingReport ? (
                     <Group gap={6}>
                       <Button size="compact-xs" variant="default" leftSection={<IconPrinter size={13} />} onClick={() => printXReportReceipt(justClosedShift.closingReport!, '58mm', justClosedShift)}>
-                        Друк Z-звіту 58 мм
+                        Друк підсумку 58 мм
                       </Button>
                       <Button size="compact-xs" variant="default" leftSection={<IconPrinter size={13} />} onClick={() => printXReportReceipt(justClosedShift.closingReport!, '80mm', justClosedShift)}>
                         80 мм
@@ -394,7 +394,7 @@ export function PosShiftAndCashModal({
                   </Group>
                   {state?.cashAccountCurrentBalance != null ? (
                     <Text size="xs" c="dimmed">
-                      Обліковий залишок: <strong>{formatPosMoney(state.cashAccountCurrentBalance)} ₴</strong>
+                      За програмою в касі зараз: <strong>{formatPosMoney(state.cashAccountCurrentBalance)} ₴</strong>
                     </Text>
                   ) : null}
                 </Group>
@@ -404,7 +404,7 @@ export function PosShiftAndCashModal({
                     <NumberInput
                       size="xs"
                       hideControls
-                      label="Початкова готівка (розмінна)"
+                      label="Готівка на початок зміни"
                       min={0}
                       allowNegative={false}
                       decimalScale={2}
@@ -427,14 +427,14 @@ export function PosShiftAndCashModal({
                         size="xs"
                         checked={openCbShift}
                         onChange={(e) => setOpenCbShift(e.currentTarget.checked)}
-                        label={`Також відкрити зміну в ПРРО Checkbox (${register.label})`}
+                        label={`Також відкрити фіскальну зміну (${register.label})`}
                       />
                       {openCbShift && openingCashNum > 0 ? (
                         <Switch
                           size="xs"
                           checked={serviceDepositCb}
                           onChange={(e) => setServiceDepositCb(e.currentTarget.checked)}
-                          label={`Службове внесення ${formatPosMoney(openingCashNum)} ₴ в Checkbox`}
+                          label={`Передати цю суму (${formatPosMoney(openingCashNum)} ₴) у фіскальну касу`}
                         />
                       ) : null}
                     </>
@@ -472,19 +472,19 @@ export function PosShiftAndCashModal({
                 {report ? (
                   <div className="pos-x-kpi-grid pos-x-kpi-grid-compact">
                     <div className="pos-x-kpi">
-                      <span>На відкритті</span>
+                      <span>Було на початку</span>
                       <strong>{formatPosMoney(report.openingCash)} ₴</strong>
                     </div>
                     <div className="pos-x-kpi">
-                      <span>Готівка (чиста)</span>
+                      <span>Оплатили готівкою</span>
                       <strong>{formatPosMoney(report.netCashReceipts)} ₴</strong>
                     </div>
                     <div className="pos-x-kpi">
-                      <span>Безготівка</span>
+                      <span>Оплатили карткою</span>
                       <strong>{formatPosMoney(report.netCardReceipts)} ₴</strong>
                     </div>
                     <div className="pos-x-kpi is-highlight">
-                      <span>Очікувано готівки</span>
+                      <span>Має бути в касі</span>
                       <strong>{formatPosMoney(report.expectedCashInDrawer)} ₴</strong>
                     </div>
                   </div>
@@ -496,7 +496,7 @@ export function PosShiftAndCashModal({
                       size="xs"
                       hideControls
                       style={{ flex: '1 1 180px' }}
-                      label="Фактичний залишок готівки при закритті"
+                      label="Скільки готівки насправді в касі"
                       min={0}
                       allowNegative={false}
                       decimalScale={2}
@@ -535,7 +535,7 @@ export function PosShiftAndCashModal({
                       size="xs"
                       checked={closeCbShift}
                       onChange={(e) => setCloseCbShift(e.currentTarget.checked)}
-                      label={`Також закрити зміну в ПРРО Checkbox (Z-звіт · ${register.label})`}
+                      label={`Також закрити фіскальну зміну (${register.label})`}
                     />
                   ) : null}
 
@@ -570,8 +570,8 @@ export function PosShiftAndCashModal({
                           {formatPosDateTime(null, sh.openedAt)} → {formatPosDateTime(null, sh.closedAt)}
                         </Text>
                         <Text size="xs" c="dimmed">
-                          Старт: {formatPosMoney(sh.openingCash)} ₴ · Очік.: {formatPosMoney(sh.expectedClosingCash ?? 0)} ₴ ·
-                          Факт: {formatPosMoney(sh.closingCash ?? 0)} ₴
+                          Початок: {formatPosMoney(sh.openingCash)} ₴ · Мало бути: {formatPosMoney(sh.expectedClosingCash ?? 0)} ₴ ·
+                          У касі: {formatPosMoney(sh.closingCash ?? 0)} ₴
                           {sh.cashDifference ? ` · Різниця ${(sh.cashDifference > 0 ? '+' : '')}${formatPosMoney(sh.cashDifference)} ₴` : ''}
                         </Text>
                       </div>
@@ -601,7 +601,7 @@ export function PosShiftAndCashModal({
                 <TextInput
                   size="xs"
                   type="date"
-                  label="Дата звіту (порожньо = поточна зміна)"
+                  label="Звіт за інший день (не обрано — поточна зміна)"
                   value={xDay}
                   onChange={(e) => {
                     const next = e.currentTarget.value
@@ -621,7 +621,7 @@ export function PosShiftAndCashModal({
                 </Button>
                 {register?.enabled ? (
                   <Button size="xs" variant="default" loading={xLoading} onClick={() => void handleLoadXReport(true)}>
-                    X-звіт Checkbox
+                    Звіт із фіскальної каси
                   </Button>
                 ) : null}
                 {report ? (
@@ -649,11 +649,11 @@ export function PosShiftAndCashModal({
 
                 <div className="pos-x-kpi-grid">
                   <div className="pos-x-kpi">
-                    <span>Готівка (чиста)</span>
+                    <span>Готівкою за зміну</span>
                     <strong>{formatPosMoney(report.netCashReceipts)} ₴</strong>
                   </div>
                   <div className="pos-x-kpi">
-                    <span>Безготівка (картка)</span>
+                    <span>Карткою</span>
                     <strong>{formatPosMoney(report.netCardReceipts)} ₴</strong>
                   </div>
                   <div className="pos-x-kpi">
@@ -661,15 +661,15 @@ export function PosShiftAndCashModal({
                     <strong>{formatPosMoney(report.salesDebt)} ₴</strong>
                   </div>
                   <div className="pos-x-kpi is-highlight">
-                    <span>Очікувано готівки в касі</span>
+                    <span>Має бути в касі</span>
                     <strong>{formatPosMoney(report.expectedCashInDrawer)} ₴</strong>
                   </div>
                 </div>
 
                 <div className="pos-x-table">
-                  <div className="pos-x-row is-head"><span>Показник</span><span>Готівка</span><span>Картка</span><span>Разом</span></div>
+                  <div className="pos-x-row is-head"><span>Операція</span><span>Готівка</span><span>Картка</span><span>Разом</span></div>
                   <div className="pos-x-row">
-                    <span>Залишок на відкритті зміни</span>
+                    <span>Готівка на початку зміни</span>
                     <strong>{formatPosMoney(report.openingCash)} ₴</strong>
                     <span>—</span>
                     <strong>{formatPosMoney(report.openingCash)} ₴</strong>
@@ -682,7 +682,7 @@ export function PosShiftAndCashModal({
                   </div>
                   {report.salesCertificate > 0 ? (
                     <div className="pos-x-row is-sub">
-                      <span>↳ у т.ч. оплачено сертифікатами</span>
+                      <span>↳ з них сертифікатами</span>
                       <span>—</span>
                       <span>—</span>
                       <span>{formatPosMoney(report.salesCertificate)} ₴</span>
@@ -690,7 +690,7 @@ export function PosShiftAndCashModal({
                   ) : null}
                   {report.salesDebt > 0 ? (
                     <div className="pos-x-row is-sub">
-                      <span>↳ у т.ч. відпущено в борг</span>
+                      <span>↳ з них у борг</span>
                       <span>—</span>
                       <span>—</span>
                       <span>{formatPosMoney(report.salesDebt)} ₴</span>
@@ -698,7 +698,7 @@ export function PosShiftAndCashModal({
                   ) : null}
                   {report.discountsTotal > 0 ? (
                     <div className="pos-x-row is-sub">
-                      <span>↳ надано знижок</span>
+                      <span>↳ знижки клієнтам</span>
                       <span>—</span>
                       <span>—</span>
                       <span>−{formatPosMoney(report.discountsTotal)} ₴</span>
@@ -711,7 +711,7 @@ export function PosShiftAndCashModal({
                     <strong>−{formatPosMoney(report.returnsTotal)} ₴</strong>
                   </div>
                   <div className="pos-x-row">
-                    <span>Погашення боргів ({report.debtRepaymentsCount})</span>
+                    <span>Оплата боргів ({report.debtRepaymentsCount})</span>
                     <span>+{formatPosMoney(report.debtRepaymentsCash)} ₴</span>
                     <span>+{formatPosMoney(report.debtRepaymentsCard)} ₴</span>
                     <strong>+{formatPosMoney(report.debtRepaymentsTotal)} ₴</strong>
@@ -723,19 +723,19 @@ export function PosShiftAndCashModal({
                     <strong>+{formatPosMoney(report.certificateSalesTotal)} ₴</strong>
                   </div>
                   <div className="pos-x-row">
-                    <span>Внесення готівки ({report.cashInCount})</span>
+                    <span>Додали в касу ({report.cashInCount})</span>
                     <span>+{formatPosMoney(report.cashInTotal)} ₴</span>
                     <span>—</span>
                     <strong>+{formatPosMoney(report.cashInTotal)} ₴</strong>
                   </div>
                   <div className="pos-x-row">
-                    <span>Вилучення готівки ({report.cashOutCount})</span>
+                    <span>Забрали з каси ({report.cashOutCount})</span>
                     <span>−{formatPosMoney(report.cashOutTotal)} ₴</span>
                     <span>—</span>
                     <strong>−{formatPosMoney(report.cashOutTotal)} ₴</strong>
                   </div>
                   <div className="pos-x-row is-total">
-                    <span>ЗВЕДЕННЯ КАСИ</span>
+                    <span>ПІДСУМОК ПО КАСІ</span>
                     <strong>{formatPosMoney(report.expectedCashInDrawer)} ₴</strong>
                     <strong>{formatPosMoney(report.netCardReceipts)} ₴</strong>
                     <strong>{formatPosMoney(report.expectedCashInDrawer + report.netCardReceipts)} ₴</strong>
@@ -745,7 +745,7 @@ export function PosShiftAndCashModal({
                 {report.checkboxReportText ? (
                   <div className="pos-cb-xreport">
                     <Text size="xs" fw={700} mb={4}>
-                      Фіскальний X-звіт ПРРО Checkbox{report.checkboxReportSerial ? ` № ${report.checkboxReportSerial}` : ''}
+                      Звіт із фіскальної каси{report.checkboxReportSerial ? ` № ${report.checkboxReportSerial}` : ''}
                     </Text>
                     <pre>{report.checkboxReportText}</pre>
                   </div>
@@ -759,11 +759,11 @@ export function PosShiftAndCashModal({
         {tab === 'cash' ? (
           <Stack gap="xs">
             {lastCashOp ? (
-              <Alert color="brand" variant="light" p="xs" title={lastCashOp.kind === 'cash_in' ? 'Готівку внесено в касу' : 'Готівку вилучено з каси'}>
+              <Alert color="brand" variant="light" p="xs" title={lastCashOp.kind === 'cash_in' ? 'Готівку додано в касу' : 'Готівку забрано з каси'}>
                 <Group justify="space-between" wrap="wrap" gap="xs">
                   <Text size="xs">
                     <strong>{lastCashOp.kind === 'cash_in' ? '+' : '−'}{formatPosMoney(lastCashOp.amount)} ₴</strong> · {lastCashOp.reason}
-                    {lastCashOp.fiscalCode ? ` · Чек ПРРО ${lastCashOp.fiscalCode}` : ''}
+                    {lastCashOp.fiscalCode ? ` · Електронний чек № ${lastCashOp.fiscalCode}` : ''}
                   </Text>
                   <Group gap={6}>
                     <Button size="compact-xs" variant="default" leftSection={<IconPrinter size={13} />} onClick={() => printCashOperationSlip(lastCashOp, '58mm')}>
@@ -794,7 +794,7 @@ export function PosShiftAndCashModal({
                       label: (
                         <Group gap={5} justify="center">
                           <IconArrowDownLeft size={14} />
-                          <span>Внесення в касу</span>
+                          <span>Покласти в касу</span>
                         </Group>
                       ),
                     },
@@ -803,7 +803,7 @@ export function PosShiftAndCashModal({
                       label: (
                         <Group gap={5} justify="center">
                           <IconArrowUpRight size={14} />
-                          <span>Вилучення з каси</span>
+                          <span>Забрати з каси</span>
                         </Group>
                       ),
                     },
@@ -827,8 +827,8 @@ export function PosShiftAndCashModal({
                   <TextInput
                     size="xs"
                     required
-                    label="Підстава / коментар"
-                    placeholder={cashOpKind === 'cash_in' ? 'Напр.: розмінна монета' : 'Напр.: інкасація в сейф'}
+                    label="Причина / коментар"
+                    placeholder={cashOpKind === 'cash_in' ? 'Напр.: готівка на решту' : 'Напр.: здача виручки в сейф'}
                     maxLength={300}
                     value={cashOpReason}
                     onChange={(e) => setCashOpReason(e.currentTarget.value)}
@@ -847,8 +847,8 @@ export function PosShiftAndCashModal({
                   <Select
                     size="xs"
                     clearable
-                    label={cashOpKind === 'cash_in' ? 'З іншої каси / рахунку ФОПа (необов’язково)' : 'Перемістити на іншу касу / рахунок ФОПа (інкасація)'}
-                    placeholder="Звичайне службове внесення / вилучення"
+                    label={cashOpKind === 'cash_in' ? 'Звідки взяли гроші (сейф / інша каса — необов’язково)' : 'Куди передали гроші (сейф / банк — необов’язково)'}
+                    placeholder="Без переказу (просто додати або забрати)"
                     data={counterpartyAccountOptions}
                     value={cashOpCounterparty}
                     onChange={setCashOpCounterparty}
@@ -862,8 +862,8 @@ export function PosShiftAndCashModal({
                   onChange={(e) => setCashOpFiscal(e.currentTarget.checked)}
                   label={
                     register?.enabled
-                      ? `Службовий чек у Checkbox (${register.label})`
-                      : 'ПРРО Checkbox не активний'
+                      ? `Записати у фіскальну касу (${register.label})`
+                      : 'Онлайн-каса вимкнена'
                   }
                 />
 
@@ -884,7 +884,7 @@ export function PosShiftAndCashModal({
                     disabled={!canManageShift}
                     onClick={() => void handleSubmitCashOp()}
                   >
-                    {cashOpKind === 'cash_in' ? 'Провести внесення' : 'Провести вилучення'}
+                    {cashOpKind === 'cash_in' ? 'Покласти в касу' : 'Забрати з каси'}
                   </Button>
                 </Group>
               </Stack>
@@ -900,10 +900,10 @@ export function PosShiftAndCashModal({
                         <Group gap={6}>
                           <TableChip
                             tone={op.kind === 'cash_in' ? 'success' : 'warning'}
-                            value={op.kind === 'cash_in' ? 'Внесення' : 'Вилучення'}
+                            value={op.kind === 'cash_in' ? 'У касу' : 'З каси'}
                           />
                           <Text size="xs" fw={600}>{op.reason}</Text>
-                          {op.fiscalCode ? <TableChip tone="success" value={`ПРРО ${op.fiscalCode}`} /> : null}
+                          {op.fiscalCode ? <TableChip tone="success" value={`Чек ${op.fiscalCode}`} /> : null}
                         </Group>
                         <Text size="xs" c="dimmed">
                           {formatPosDateTime(op.day, op.createdAt)} · {op.createdBy}
@@ -925,7 +925,7 @@ export function PosShiftAndCashModal({
                             loading={retryingOpId === op.id}
                             onClick={() => void handleRetryCashOpFiscal(op.id)}
                           >
-                            ПРРО
+                            Повторити чек
                           </Button>
                         ) : null}
                       </Group>

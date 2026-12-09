@@ -29,12 +29,12 @@ def build_insights(
         if website:
             insights.append(insight(
                 "coverage", "Є повернення без товарних рядків",
-                f"У завантаженій історії {count} повернень без суми, яку можна віднести до конкретного товару.",
+                f"Знайдено {count} повернень без суми, яку можна віднести до конкретного товару.",
             ))
         else:
             insights.append(insight(
                 "coverage", "Частину документів не враховано",
-                f"Пропущено документів у завантаженій історії: {count}. Перевірте якість імпорту перед рішеннями на основі цих даних.",
+                f"Пропущено документів: {count}. Перевірте повноту даних перед ухваленням рішень.",
             ))
 
     measure = "SoldUnits" if in_units else "NetRevenue"
@@ -77,9 +77,9 @@ def build_insights(
             if slow is not None:
                 last_sale = date.fromisoformat(slow["lastSaleDay"])
                 insights.append(insight(
-                    "slow-stock", "Запас без недавніх продажів",
-                    f"{slow['name']}. Доступно {format_quantity(slow['stock'])} од. "
-                    f"Останній продаж у цьому джерелі був {last_sale:%d.%m.%Y}.",
+                    "slow-stock", "Залежаний товар",
+                    f"{slow['name']}. На залишку {format_quantity(slow['stock'])} од. "
+                    f"Останній продаж був {last_sale:%d.%m.%Y}.",
                     slow["productKey"],
                 ))
 
@@ -104,7 +104,7 @@ def build_insights(
     if forecast is not None and forecast["validationWape"] >= 50:
         insights.append(insight(
             "forecast", "Висока похибка прогнозу",
-            f"Похибка на контрольних тижнях становила {format_quantity(forecast['validationWape'])}%. "
+            f"Середня похибка на минулих тижнях становила {format_quantity(forecast['validationWape'])}%. "
             "Врахуйте цей розкид, плануючи закупівлі.",
         ))
     return insights
@@ -127,12 +127,12 @@ def detect_anomaly(demand: Mapping[date, Decimal], through: date, in_units: bool
         return insight(
             "anomaly", "Стрибок попиту за тиждень" if delta > 0 else "Спад попиту за тиждень",
             f"За останні 7 днів продано {format_quantity(latest)} од. "
-            f"Медіана попередніх восьми тижнів становила {format_quantity(baseline)} од.",
+            f"Типовий тиждень за попередні 8 тижнів — {format_quantity(baseline)} од.",
         )
     return insight(
         "anomaly", "Стрибок виручки за тиждень" if delta > 0 else "Спад виручки за тиждень",
-        f"За останні 7 днів продано на {format_quantity(latest)} грн. "
-        f"Медіана попередніх восьми тижнів становила {format_quantity(baseline)} грн.",
+        f"За останні 7 днів виручка склала {format_quantity(latest)} грн. "
+        f"Типовий тиждень за попередні 8 тижнів — {format_quantity(baseline)} грн.",
     )
 
 

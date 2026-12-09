@@ -21,8 +21,8 @@ export function SeasonIndicator({ season }: { season?: PurchaseSeason | null }) 
   </span>
   const product = season.source === 'product'
   return <span className="dash-season-indicator">
-    <TableChip tone="success" value={`Сезонність ${product ? 'товару' : 'категорії'} × ${numberFormat.format(season.factor)}`} />
-    <small>Сезонів · {numberFormat.format(season.years)}</small>
+    <TableChip tone="success" value={`Сезонний коеф. (${product ? 'товар' : 'категорія'}): ×${numberFormat.format(season.factor)}`} />
+    <small>Історія: {numberFormat.format(season.years)} сезони</small>
   </span>
 }
 
@@ -104,7 +104,7 @@ function download(group: SupplierGroup, lines: Line[], through: string, days: nu
     ...lines.map(({ item, quantity, amount }) => [item.sku, item.name, numberFormat.format(quantity) + ' ' + item.unit,
       item.unitPrice === null ? 'Ціну уточнити' : priceFormat.format(item.unitPrice) + ' грн/' + item.unit,
       item.priceDay && dateLabel(item.priceDay), amount === null ? '' : formatPrice(amount)].filter(Boolean).join(' · ')),
-    'Оцінено на ' + formatPrice(subtotal(lines)) + ' · без ціни ' + lines.filter(line => line.amount === null).length,
+    'Орієнтовна сума: ' + formatPrice(subtotal(lines)) + ' · позицій без ціни: ' + lines.filter(line => line.amount === null).length,
   ].join('\r\n')
   const url = URL.createObjectURL(new Blob(['\uFEFF', text], { type: 'text/plain;charset=utf-8' }))
   const a = document.createElement('a')
@@ -143,12 +143,12 @@ export function SupplierBasket({ basket, groups, days, cover, through, seasonal 
   const matchesPlan = lines.length > 0 && allAdded && outdated.length === 0
     && lines.every(line => line.quantity === line.item.quantity)
   return <details className="dash-supplier-cart">
-    <summary>Кошик постачальників <TableChip tone="document" value={`${numberFormat.format(lines.length)} поз.${matchesPlan ? ' за рекомендацією' : ''}`} />
-      {missing > 0 && <TableChip tone="warning" value={`Без ціни · ${missing}`} />}{outdated.length > 0 && <TableChip tone="warning" value={`Перевірити · ${outdated.length}`} />}
+    <summary>Кошик закупівель <TableChip tone="document" value={`${numberFormat.format(lines.length)} поз.${matchesPlan ? ' за рекомендацією' : ''}`} />
+      {missing > 0 && <TableChip tone="warning" value={`Без ціни · ${missing}`} />}{outdated.length > 0 && <TableChip tone="warning" value={`Потребують перевірки · ${outdated.length}`} />}
       {!matchesPlan && lines.length > 0 && <strong>{lines.length === missing ? 'Сума невідома' : formatPrice(subtotal(lines))}</strong>}
       <IconChevronDown size={16} aria-hidden="true" /></summary>
     {!allAdded && <Button color="var(--brand-ink)" size="compact-xs"
-      onClick={() => basket.add(groups)}>Додати всю чергу</Button>}
+      onClick={() => basket.add(groups)}>Додати всі рекомендовані позиції</Button>}
     {orders.map(({ group, lines: items, remaining }) => <details className="dash-cart-order" key={group.id ?? 'unknown'}>
       <summary><TableChip tone={group.name ? 'document' : 'neutral'} value={group.name || 'Уточнити постачальника'} /><strong>{orderTotal(items)}</strong><IconChevronDown size={15} aria-hidden="true" /></summary>
       <ul>{items.map(({ item, quantity, amount }) => <li key={item.id}>
@@ -182,7 +182,7 @@ export function SupplierBasket({ basket, groups, days, cover, through, seasonal 
         </li>)}</ul>
         {remaining.length > 1 && <Button color="var(--brand-ink)" size="compact-xs" onClick={() => basket.add([group])}>Додати решту товарів постачальника</Button>}
       </details>}
-      {group.id && <Button size="xs" radius="xl" variant="default" leftSection={<IconDownload size={15} />} onClick={() => download(group, items, through, days, cover, seasonal)}>Завантажити замовлення</Button>}
+      {group.id && <Button size="xs" radius="xl" variant="default" leftSection={<IconDownload size={15} />} onClick={() => download(group, items, through, days, cover, seasonal)}>Завантажити чернетку (.txt)</Button>}
     </details>)}
     {changed.length > 0 && <section className="dash-cart-order"><h4>Постачальник або одиниця змінилися · виключено із суми</h4>
       {changed.map(row => {
@@ -192,7 +192,7 @@ export function SupplierBasket({ basket, groups, days, cover, through, seasonal 
           <Button variant="light" color="red" radius="xl" size="compact-xs" onClick={() => basket.remove(row.id)}>Прибрати</Button></div>
       })}
     </section>}
-    {gone.length > 0 && <section className="dash-cart-order"><h4>Поза поточною чергою · виключено із суми</h4>
+    {gone.length > 0 && <section className="dash-cart-order"><h4>Більше не в рекомендаціях · виключено із суми</h4>
       {gone.map(row => <div className="dash-cart-obsolete" key={row.id}>{row.name} <Button variant="light" color="red" radius="xl" size="compact-xs" onClick={() => basket.remove(row.id)}>Прибрати</Button></div>)}
     </section>}
   </details>

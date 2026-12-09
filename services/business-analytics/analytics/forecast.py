@@ -135,7 +135,7 @@ def fit(values, horizon):
 
     folds = [f for f in map(fold, origins) if f]
     if len(folds) < 3:
-        return dict(result, reason="Історія містить пропуски перед контрольними періодами")
+        return dict(result, reason="В історії є пропуски, тому прогноз неможливо перевірити")
     # Compare mature models on the same recent origins. Early dates before a
     # model had training data should not disqualify it for the entire series.
     # Keep at least three selection folds plus the independent last block.
@@ -147,7 +147,7 @@ def fit(values, horizon):
                 break
     compared = [m for m in candidates if all(p[m] is not None for _, _, p in folds)]
     if not compared:
-        return dict(result, reason="Немає порівнюваних моделей")
+        return dict(result, reason="Недостатньо даних для вибору способу прогнозування")
     # The recent folds only show what worked in the last half-year. Before a season that is
     # the quiet period, so a flat average wins and the forecast misses the start of the season.
     # Also check the same weeks of earlier years, wherever every compared model could be trained.
@@ -276,7 +276,7 @@ def build_models(snapshot, previous=None):
             p = snapshot.get("stockMeta", {}).get(prod, {})
             unit = unit_label(p.get("unit") or "")
             cat = p.get("category") or "unknown"
-            cat_name = p.get("category_name") or categories.get(cat, cat)
+            cat_name = p.get("category_name") or categories.get(cat) or ("Без категорії" if cat == "unknown" else cat)
             cat_path = category_paths.get(cat) or cat_name
             navkolo_id = p.get("navkolo_id") or ""
             code = navkolo_id.split(":", 1)[1] if navkolo_id.lower().startswith("dntrade-code:") else ""
@@ -338,7 +338,7 @@ def replenishment(model, stock, policy, start, today):
     if model["reason"] or not model["weeks"]:
         return dict(result, reason=model["reason"] or "Бракує прогнозу")
     if not policy:
-        return dict(result, reason="Вкажіть строк поставки, резерв і підтверджені надходження")
+        return dict(result, reason="Вкажіть строк поставки, страховий запас і підтверджені надходження")
     if policy["confirmed"] != str(today):
         return dict(result, reason="Підтвердьте надходження станом на сьогодні")
     days = policy["lead"] + policy["review"] + policy["safety"]

@@ -123,7 +123,7 @@ function Compose({ initialPartner, opened, onClose, onIssued }: { initialPartner
           clearable
           filter={serverPassthroughFilter}
           disabled={!!draft || busy}
-          label="Контрагент"
+          label="Клієнт"
           placeholder="Знайдіть за назвою"
           value={partner}
           rightSection={partnerSearch.loading ? <Loader size={14} /> : undefined}
@@ -147,12 +147,12 @@ function Compose({ initialPartner, opened, onClose, onIssued }: { initialPartner
             partnerSearch.onSearchChange(next)
           }}
           data={[...options].map(([value, label]) => ({ value, label }))}
-          nothingFoundMessage={partnerSearch.loading ? 'Пошук…' : 'Контрагента не знайдено'}
+          nothingFoundMessage={partnerSearch.loading ? 'Пошук…' : 'Клієнта не знайдено'}
         />
         <Select disabled={!!draft || busy} label="Напрям пропозиції" value={focus} allowDeselect={false} data={[{value:'general',label:'Асортимент для клієнта'},
           {value:'irrigation',label:'Комплектація поливу'}]} onChange={v => setFocus(v === 'irrigation' ? v : 'general')} />
         <Select disabled={busy} label="Підготовка чернетки" value={method} allowDeselect={false}
-          data={[{value:'statistics',label:'За статистикою продажів'}, {value:'openai',label:'Статистика й текст від OpenAI'}]}
+          data={[{value:'statistics',label:'За статистикою продажів'}, {value:'openai',label:'Статистика й текст від ШІ'}]}
           onChange={value => setMethod(value ?? 'statistics')} />
       </div>
       {partnerSearch.error && <Button variant="default" onClick={() => partnerSearch.reset('')}>Оновити довідник</Button>}
@@ -164,18 +164,18 @@ function Compose({ initialPartner, opened, onClose, onIssued }: { initialPartner
     {draft && <div className="offer-section">
       <p>{draft.mode === 'manual' ? 'Внесіть підготовлений розрахунок.' :
         draft.basis === 'statistics' ? 'Товари підібрано за статистикою продажів.' : 'Товари підібрано з каталогу.'}
-        {draft.mode === 'ai' && ' Вступ підготував OpenAI.'}
-        {draft.mode === 'provider-unconfigured' && ' OpenAI ще не налаштовано. Використано стандартний вступ.'}
-        {draft.mode === 'provider-unavailable' && ' OpenAI тимчасово недоступний. Використано стандартний вступ.'}</p>
+        {draft.mode === 'ai' && ' Вступ підготував ШІ.'}
+        {draft.mode === 'provider-unconfigured' && ' ШІ-помічник ще не налаштований — використано стандартний вступ.'}
+        {draft.mode === 'provider-unavailable' && ' ШІ-помічник тимчасово недоступний — використано стандартний вступ.'}</p>
       {lines.length > 0 && <div className="offer-lines">{lines.map(i => <div className="offer-line" key={i.id}>
         <div><strong>{i.name}</strong><p>{uah(i.price)} за одиницю · доступно {i.available}</p>
-          <small>{i.reason || (i.purchases ? 'Покупок цієї позиції · ' + i.purchases : i.related ? 'Раніше купував цю категорію' : 'З доступного асортименту')}</small></div>
+          <small>{i.reason || (i.purchases ? 'Клієнт купував разів: ' + i.purchases : i.related ? 'Раніше купував цю категорію' : 'З доступного асортименту')}</small></div>
         <TextInput type="number" min="0.001" step="0.001" max={i.available} label="Кількість" aria-label={'Кількість · ' + i.name}
           value={quantities[i.id] ?? ''} onChange={e => setQuantities({ ...quantities,[i.id]:e.currentTarget.value })} />
         <b className="offer-amount">{uah(i.sum)}</b>
       </div>)}</div>}
       {lines.length > 0 && <strong className="offer-total">{invalidQuantity ? 'Перевірте кількість і залишок.' : 'Разом ' + uah(total)}</strong>}
-      <Textarea autosize minRows={5} maxLength={8000} label="Текст для контрагента" value={body} onChange={e => setBody(e.currentTarget.value)} />
+      <Textarea autosize minRows={5} maxLength={8000} label="Текст для клієнта" value={body} onChange={e => setBody(e.currentTarget.value)} />
       <div className="offer-fields">
         {draft.mode === 'manual' && <TextInput type="number" min="0" step="0.01" label="Сума пропозиції, грн" value={manualAmount}
           onChange={e => setManualAmount(e.currentTarget.value)} error={invalidTotal ? 'Перевірте суму' : undefined} />}
@@ -206,9 +206,9 @@ function LinkInvoice({ offer, changed }: { offer: string; changed: () => void })
   }
   return <div className="offer-invoice">
     {result.status === 'error' || result.status === 'forbidden' ? <Button variant="default" onClick={result.reload}>Повторити завантаження накладних</Button>
-      : <Select searchable filter={smartOptionsFilter} label="Видаткова накладна контрагента" value={invoice} onChange={setInvoice}
+      : <Select searchable filter={smartOptionsFilter} label="Видаткова накладна клієнта" value={invoice} onChange={setInvoice}
         placeholder={result.isFetching ? 'Завантаження…' : 'Оберіть накладну'} nothingFoundMessage="Немає відповідних накладних"
-        data={(result.data ?? []).map(d => ({ value: d.id, label: (d.number ?? d.id) + ' · ' + d.day + ' · ' + uah(d.amount) }))} />}
+        data={(result.data ?? []).map(d => ({ value: d.id, label: (d.number ?? 'Без номера') + ' · ' + dateLabel(d.day) + ' · ' + uah(d.amount) }))} />}
     <Button variant="default" disabled={!invoice || busy} onClick={link}>Прив’язати відвантаження</Button>
     {message && <p role="status">{message}</p>}
   </div>
@@ -219,8 +219,8 @@ type OfferSort = 'day_desc' | 'day_asc' | 'partner_asc' | 'partner_desc' | 'ship
 const OFFER_SORT_OPTIONS: { value: OfferSort; label: string }[] = [
   { value: 'day_desc', label: 'Дата: новіші спочатку' },
   { value: 'day_asc', label: 'Дата: старіші спочатку' },
-  { value: 'partner_asc', label: 'Контрагент: А → Я' },
-  { value: 'partner_desc', label: 'Контрагент: Я → А' },
+  { value: 'partner_asc', label: 'Клієнт: А → Я' },
+  { value: 'partner_desc', label: 'Клієнт: Я → А' },
   { value: 'shipped_desc', label: 'Відвантажено: більше спочатку' },
   { value: 'shipped_asc', label: 'Відвантажено: менше спочатку' },
 ]
@@ -282,7 +282,7 @@ export function OfferLedger({ rows, changed, showFocusFilter = true }: { rows: O
         radius="xl"
         style={{ flex: '1 1 200px' }}
         aria-label="Пошук пропозицій"
-        placeholder="Контрагент, накладна або текст…"
+        placeholder="Клієнт, накладна або текст…"
         leftSection={<IconSearch size={14} />}
         rightSection={search ? <CloseButton size="xs" aria-label="Очистити пошук" onClick={() => setSearch('')} /> : null}
         value={search}
@@ -356,7 +356,7 @@ export function OfferLedger({ rows, changed, showFocusFilter = true }: { rows: O
             <TableChip tone={selected.shipments ? 'success' : 'neutral'} value={selected.shipments ? 'Є відвантаження' : 'Очікує відвантаження'} /></div>
           <dl className="offer-card-sums">
             <div><dt>Сума пропозиції</dt><dd>{quoted ?? 'Не вказано окремо'}</dd></div>
-            <div><dt>За накладними</dt><dd>{uah(selected.shipped)}</dd></div>
+            <div><dt>Відвантажено за накладними</dt><dd>{uah(selected.shipped)}</dd></div>
           </dl>
         </section>
         <section className="offer-section"><h3><MetricLabel icon={IconFileText}>Текст пропозиції</MetricLabel></h3>
@@ -402,7 +402,7 @@ export function SalesOffers() {
 
   const history = useRegister<Offer[]>('offers?' + new URLSearchParams({ from, to }), Boolean(from && to && from <= to))
   return <div className="sales-offers">
-    <AnalyticsCard title={<MetricLabel icon={IconSend}>Видані пропозиції</MetricLabel>} actions={can(PermissionKeys.Accounting.Edit) &&
+    <AnalyticsCard title={<MetricLabel icon={IconSend}>Комерційні пропозиції</MetricLabel>} actions={can(PermissionKeys.Accounting.Edit) &&
       <Button radius="xl" leftSection={<IconPlus size={16} />} onClick={() => { setNotice(''); setSession(s => s + 1); setOpened(true) }}>Нова пропозиція</Button>}>
       <div className="offer-toolbar">
         <TextInput radius="xl" type="date" label="Від" value={from} max={to || today} onChange={e => updateRange(e.currentTarget.value, to)} />

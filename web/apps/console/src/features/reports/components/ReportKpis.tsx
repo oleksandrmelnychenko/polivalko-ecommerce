@@ -1,7 +1,9 @@
+import { Tooltip } from '@mantine/core'
 import {
   IconBan,
   IconCash,
   IconDiscount2,
+  IconInfoCircle,
   IconReceipt2,
   IconReceiptRefund,
   IconShoppingBag,
@@ -18,6 +20,7 @@ import { ReportDelta } from './ReportDelta'
 type PrimaryTile = {
   key: string
   label: string
+  hint: string
   icon: Icon
   kind: 'money' | 'count'
   now: number
@@ -31,6 +34,7 @@ type PrimaryTile = {
 type SecondaryTile = {
   key: string
   label: string
+  hint: string
   icon: Icon
   kind: 'money' | 'count'
   now: number
@@ -59,7 +63,8 @@ export function ReportKpis({ report }: { report: SalesReport }) {
   const primary: PrimaryTile[] = [
     {
       key: 'net',
-      label: 'Чиста виручка',
+      label: 'Чистий оборот',
+      hint: 'Сума всіх підтверджених продажів за мінусом повернень покупців. Це оборот (не прибуток; включає післяплату й неоплачені видаткові накладні).',
       icon: IconWallet,
       kind: 'money',
       now: curNet,
@@ -69,18 +74,20 @@ export function ReportKpis({ report }: { report: SalesReport }) {
     },
     {
       key: 'orders',
-      label: 'Продажі',
+      label: 'Кількість продажів',
+      hint: 'Підтверджені замовлення із сайту, касові чеки та видаткові накладні. Одиниці товару вказано за мінусом повернень.',
       icon: IconShoppingBag,
       kind: 'count',
       now: current.orders,
       before: previous ? previous.orders : null,
       value: numberFormat.format(current.orders),
       prior: previous ? numberFormat.format(previous.orders) : null,
-      subtitle: `${numberFormat.format(current.itemsSold)} од. товару`,
+      subtitle: `${numberFormat.format(current.itemsSold)} од. товару (після повернень)`,
     },
     {
       key: 'avg',
       label: 'Середній чек',
+      hint: 'Чистий оборот, поділений на кількість продажів за період.',
       icon: IconReceipt2,
       kind: 'money',
       now: curAvg,
@@ -90,7 +97,8 @@ export function ReportKpis({ report }: { report: SalesReport }) {
     },
     {
       key: 'refunds',
-      label: 'Повернення',
+      label: 'Повернення покупців',
+      hint: 'Сума та кількість повернень, оформлених у цей період (за датою повернення, незалежно від дати продажу).',
       icon: IconReceiptRefund,
       kind: 'money',
       now: curRefunds,
@@ -105,7 +113,8 @@ export function ReportKpis({ report }: { report: SalesReport }) {
   const secondary: SecondaryTile[] = [
     {
       key: 'gross',
-      label: 'Валова виручка',
+      label: 'Оборот до повернень',
+      hint: 'Загальна сума продажів до вирахування повернень (знижки вже враховано).',
       icon: IconCash,
       kind: 'money',
       now: curGross,
@@ -115,7 +124,8 @@ export function ReportKpis({ report }: { report: SalesReport }) {
     },
     {
       key: 'discounts',
-      label: 'Знижки',
+      label: 'Знижки на касі',
+      hint: 'Знижки, надані безпосередньо на касі магазину. Знижки сайту та накладних сюди не входять.',
       icon: IconDiscount2,
       kind: 'money',
       now: curDiscounts,
@@ -126,7 +136,8 @@ export function ReportKpis({ report }: { report: SalesReport }) {
     },
     {
       key: 'customers',
-      label: 'Унікальні клієнти',
+      label: 'Покупці (оцінка)',
+      hint: 'Унікальні телефони сайту + унікальні контрагенти накладних + анонімні чеки каси (кожен анонімний чек рахується окремо).',
       icon: IconUsers,
       kind: 'count',
       now: current.uniqueCustomers,
@@ -136,7 +147,8 @@ export function ReportKpis({ report }: { report: SalesReport }) {
     },
     {
       key: 'cancelled',
-      label: 'Скасовані замовлення',
+      label: 'Скасовано на сайті',
+      hint: 'Лише скасовані онлайн-замовлення, створені за обраний період (для каси та накладних — 0).',
       icon: IconBan,
       kind: 'count',
       now: current.cancelledOrders,
@@ -153,7 +165,7 @@ export function ReportKpis({ report }: { report: SalesReport }) {
         {primary.map((item) => {
           const scale = Math.max(Math.abs(item.now), Math.abs(item.before ?? 0), 1)
           return (
-            <MetricTile key={item.key} icon={item.icon} label={item.label}>
+            <MetricTile key={item.key} icon={item.icon} label={item.label} hint={item.hint}>
               <div className="rep-kpi-amount">
                 <strong className="rep-kpi-value">{item.value}</strong>
                 <ReportDelta
@@ -190,6 +202,11 @@ export function ReportKpis({ report }: { report: SalesReport }) {
                 <span className="rep-secondary-label">
                   <Glyph size={15} stroke={1.7} aria-hidden="true" />
                   {item.label}
+                  <Tooltip label={item.hint} multiline maw={260} withArrow openDelay={120}>
+                    <span className="metric-hint" tabIndex={0} aria-label={item.hint}>
+                      <IconInfoCircle size={13} stroke={1.8} aria-hidden="true" />
+                    </span>
+                  </Tooltip>
                 </span>
                 <ReportDelta
                   current={item.now}

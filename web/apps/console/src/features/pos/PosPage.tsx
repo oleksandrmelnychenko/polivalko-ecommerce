@@ -186,8 +186,17 @@ function shiftLabel(status: string | undefined): { text: string; tone: 'success'
     case 'CLOSED':
       return { text: 'Зміна закрита', tone: 'neutral' }
     default:
-      return { text: 'Стан невідомий', tone: 'neutral' }
+      return { text: 'Немає даних', tone: 'neutral' }
   }
+}
+
+function ukCount(n: number, one: string, few: string, many: string): string {
+  const mod100 = Math.abs(n) % 100
+  const mod10 = mod100 % 10
+  if (mod100 >= 11 && mod100 <= 19) return `${n} ${many}`
+  if (mod10 === 1) return `${n} ${one}`
+  if (mod10 >= 2 && mod10 <= 4) return `${n} ${few}`
+  return `${n} ${many}`
 }
 
 function parseMoneyFieldValue(val: string | number): number | '' | null {
@@ -220,7 +229,7 @@ function returnPaymentSummaryText(cashAmount: number, cardAmount: number, debtOf
   const parts: string[] = []
   if (cashAmount > 0) parts.push(`Готівка ${formatMoney(cashAmount)} ₴`)
   if (cardAmount > 0) parts.push(`Картка ${formatMoney(cardAmount)} ₴`)
-  if (debtOffsetAmount > 0) parts.push(`Списання боргу ${formatMoney(debtOffsetAmount)} ₴`)
+  if (debtOffsetAmount > 0) parts.push(`В рахунок боргу ${formatMoney(debtOffsetAmount)} ₴`)
   return parts.length > 0 ? parts.join(' + ') : '0,00 ₴'
 }
 
@@ -229,9 +238,9 @@ function pickupOrderBlockReason(order: PosPickupOrder): string | null {
   const pay = order.paymentStatus.toLowerCase()
   if (st === 'cancelled') return 'Це замовлення скасовано і не може бути видане через касу.'
   if (st === 'completed') return 'Це замовлення вже завершено.'
-  if (st === 'shipped') return 'Це замовлення вже відвантажено зі складу — завершіть його у картці замовлення.'
+  if (st === 'shipped') return 'Це замовлення вже видали зі складу — завершіть його на сторінці замовлення.'
   if (pay === 'succeeded' || pay === 'partiallyrefunded' || pay === 'refunded') {
-    return 'Замовлення вже оплачене онлайн — завершіть видачу у картці замовлення, щоб уникнути подвійної оплати.'
+    return 'Замовлення вже оплачене онлайн — відмітьте видачу на сторінці замовлення, щоб не взяти гроші двічі.'
   }
   return null
 }
@@ -665,13 +674,13 @@ export function PosPage() {
           setShiftState({
             registerId,
             data: null,
-            error: problemMessage(res.error, 'Не вдалося перевірити стан зміни Checkbox.'),
+            error: problemMessage(res.error, 'Не вдалося перевірити стан касової зміни.'),
           })
         }
       })
       .catch(() => {
         if (cancelled) return
-        setShiftState({ registerId, data: null, error: 'Немає зв’язку з Checkbox.' })
+        setShiftState({ registerId, data: null, error: 'Немає зв’язку із сервісом чеків.' })
       })
     return () => {
       cancelled = true
@@ -899,7 +908,7 @@ export function PosPage() {
       if (!parsed.code) return
 
       const displayCode = parsed.code
-      const formatTag = parsed.format !== 'SKU' ? `${parsed.format} · ` : ''
+      const formatTag = parsed.format === 'SCALE' ? 'Ваговий · ' : ''
 
       // Clear glued stale prefix like "газоно611698159668" immediately so the next scan starts clean.
       if (parsed.rescuedFromPrefix) {
@@ -1074,14 +1083,14 @@ export function PosPage() {
       try {
         const res = await withCsrf((headers) => bindPosProductBarcode(headers, item.id, unmatchedBarcode.code))
         if (!res.data) {
-          setBindError(problemMessage(res.error, 'Не вдалося прив’язати штрихкод до товару.'))
+          setBindError(problemMessage(res.error, 'Не вдалося зберегти штрихкод для товару.'))
           return
         }
         const boundCode = res.data.barcode
         addItemToCart({ ...item, barcode: boundCode })
         if (soundEnabled) playScanSuccess()
-        showScanFeedback('ok', `Прив’язано й додано: ${item.name}`, `${unmatchedBarcode.formatTag}${boundCode}`)
-        notifySuccess(`Штрихкод ${boundCode} прив’язано до товару «${item.name}».`)
+        showScanFeedback('ok', `Збережено й додано: ${item.name}`, `${unmatchedBarcode.formatTag}${boundCode}`)
+        notifySuccess(`Штрихкод ${boundCode} збережено для товару «${item.name}».`)
         setUnmatchedBarcode(null)
         setBindModalOpen(false)
         setCatalogRefreshNonce((n) => n + 1)
@@ -1301,7 +1310,7 @@ export function PosPage() {
       if (!result.data) {
         const msg =
           Object.values(fieldErrors(result.error)).join(' ') ||
-          problemMessage(result.error, 'Не вдалося провести продаж.')
+          problemMessage(result.error, 'Не вдалося оформити продаж.')
         setSubmitError(msg)
         notifyError(msg)
         return
@@ -1314,19 +1323,19 @@ export function PosPage() {
       })
       refreshPosData()
       if (sale.fiscalReceipt?.fiscalCode) {
-        notifySuccess(`Продаж ${sale.number} проведено · Чек ${sale.fiscalReceipt.fiscalCode}`)
+        notifySuccess(`Продаж ${sale.number} оформлено · Чек ${sale.fiscalReceipt.fiscalCode}`)
       } else if (sale.fiscalError) {
-        notifyError(`Продаж ${sale.number} збережено, але Checkbox повернув помилку.`)
+        notifyError(`Продаж ${sale.number} збережено, але не вдалося видати електронний чек.`)
       } else if (sale.debtAmount > 0) {
-        notifySuccess(`Продаж ${sale.number} проведено в борг (${formatMoney(sale.debtAmount)} ₴).`)
+        notifySuccess(`Продаж ${sale.number} оформлено в борг (${formatMoney(sale.debtAmount)} ₴).`)
       } else {
-        notifySuccess(`Продаж ${sale.number} проведено.`)
+        notifySuccess(`Продаж ${sale.number} оформлено.`)
       }
       if (effectiveRegister && sale.fiscalReceipt) {
         refreshShift()
       }
     } catch {
-      const msg = 'Немає зв’язку із сервером. Спробуйте повторити — продаж захищено від дублювання.'
+      const msg = 'Зник зв’язок. Спробуйте ще раз — продаж не задвоїться.'
       setSubmitError(msg)
       notifyError(msg)
     } finally {
@@ -1432,12 +1441,12 @@ export function PosPage() {
         setCompletedSale({ ...completedSale, result: res.data })
         reloadContext()
         if (res.data.fiscalReceipt?.fiscalCode) {
-          notifySuccess(`Фіскальний чек видано: ${res.data.fiscalReceipt.fiscalCode}`)
+          notifySuccess(`Електронний чек видано: ${res.data.fiscalReceipt.fiscalCode}`)
         } else if (res.data.fiscalError) {
           notifyError(res.data.fiscalError)
         }
       } else {
-        notifyError(problemMessage(res.error, 'Не вдалося повторити фіскалізацію.'))
+        notifyError(problemMessage(res.error, 'Не вдалося видати електронний чек.'))
       }
     } finally {
       setRetryingFiscal(false)
@@ -1452,12 +1461,12 @@ export function PosPage() {
       if (res.data) {
         reloadContext()
         if (res.data.fiscalReceipt?.fiscalCode) {
-          notifySuccess(`Фіскальний чек видано: ${res.data.fiscalReceipt.fiscalCode}`)
+          notifySuccess(`Електронний чек видано: ${res.data.fiscalReceipt.fiscalCode}`)
         } else if (res.data.fiscalError) {
           notifyError(res.data.fiscalError)
         }
       } else {
-        notifyError(problemMessage(res.error, 'Не вдалося повторити фіскалізацію.'))
+        notifyError(problemMessage(res.error, 'Не вдалося видати електронний чек.'))
       }
     } finally {
       setRetryingRecentId(null)
@@ -1472,12 +1481,12 @@ export function PosPage() {
       if (res.data) {
         reloadContext()
         if (res.data.fiscalReceipt?.fiscalCode) {
-          notifySuccess(`Фіскальний чек повернення видано: ${res.data.fiscalReceipt.fiscalCode}`)
+          notifySuccess(`Електронний чек повернення видано: ${res.data.fiscalReceipt.fiscalCode}`)
         } else if (res.data.fiscalError) {
           notifyError(res.data.fiscalError)
         }
       } else {
-        notifyError(problemMessage(res.error, 'Не вдалося повторити фіскалізацію повернення.'))
+        notifyError(problemMessage(res.error, 'Не вдалося видати чек повернення.'))
       }
     } finally {
       setRetryingRecentId(null)
@@ -1603,17 +1612,17 @@ export function PosPage() {
       setCompletedReturn(ret)
       refreshPosData()
       if (ret.fiscalReceipt?.fiscalCode) {
-        notifySuccess(`Повернення ${ret.number} проведено · Чек ${ret.fiscalReceipt.fiscalCode}`)
+        notifySuccess(`Повернення ${ret.number} оформлено · Чек ${ret.fiscalReceipt.fiscalCode}`)
       } else if (ret.fiscalError) {
-        notifyError(`Повернення ${ret.number} збережено, але Checkbox повернув помилку.`)
+        notifyError(`Повернення ${ret.number} збережено, але не вдалося видати чек повернення.`)
       } else {
-        notifySuccess(`Повернення ${ret.number} проведено.`)
+        notifySuccess(`Повернення ${ret.number} оформлено.`)
       }
       if (effectiveRegister && ret.fiscalReceipt) {
         refreshShift()
       }
     } catch {
-      const msg = 'Немає зв’язку із сервером. Спробуйте повторити — повернення захищено від дублювання.'
+      const msg = 'Зник зв’язок. Спробуйте ще раз — повернення не задвоїться.'
       setReturnError(msg)
       notifyError(msg)
     } finally {
@@ -1630,12 +1639,12 @@ export function PosPage() {
         setCompletedReturn(res.data)
         reloadContext()
         if (res.data.fiscalReceipt?.fiscalCode) {
-          notifySuccess(`Фіскальний чек повернення видано: ${res.data.fiscalReceipt.fiscalCode}`)
+          notifySuccess(`Електронний чек повернення видано: ${res.data.fiscalReceipt.fiscalCode}`)
         } else if (res.data.fiscalError) {
           notifyError(res.data.fiscalError)
         }
       } else {
-        notifyError(problemMessage(res.error, 'Не вдалося повторити фіскалізацію повернення.'))
+        notifyError(problemMessage(res.error, 'Не вдалося видати чек повернення.'))
       }
     } finally {
       setRetryingReturnFiscal(false)
@@ -1771,7 +1780,7 @@ export function PosPage() {
         setShiftState({ registerId: effectiveRegister.id, data: res.data, error: '' })
         notifySuccess(`Зміну відкрито (${effectiveRegister.label}).`)
       } else {
-        const msg = problemMessage(res.error, 'Не вдалося відкрити зміну Checkbox.')
+        const msg = problemMessage(res.error, 'Не вдалося відкрити зміну.')
         setShiftState((prev) => ({ registerId: effectiveRegister.id, data: prev.data, error: msg }))
         notifyError(msg)
       }
@@ -1788,9 +1797,9 @@ export function PosPage() {
       const res = await withCsrf((headers) => closePosShift(headers, effectiveRegister.id))
       if (res.data) {
         setShiftState({ registerId: effectiveRegister.id, data: res.data, error: '' })
-        notifySuccess(`Зміну закрито (Z-звіт сформовано · ${effectiveRegister.label}).`)
+        notifySuccess(`Зміну закрито, підсумковий звіт сформовано (${effectiveRegister.label}).`)
       } else {
-        const msg = problemMessage(res.error, 'Не вдалося закрити зміну Checkbox.')
+        const msg = problemMessage(res.error, 'Не вдалося закрити зміну.')
         setShiftState((prev) => ({ registerId: effectiveRegister.id, data: prev.data, error: msg }))
         notifyError(msg)
       }
@@ -1810,7 +1819,7 @@ export function PosPage() {
   return (
     <>
       <PageHeader
-        title="Каса (POS)"
+        title="Каса"
         actions={
           context && context.stores.length > 0 ? (
             <div className="pos-header-actions">
@@ -1818,7 +1827,7 @@ export function PosPage() {
                 size="xs"
                 radius="xl"
                 w={180}
-                aria-label="Склад відвантаження"
+                aria-label="Склад"
                 leftSection={<IconBuildingWarehouse size={15} />}
                 value={effectiveStoreId}
                 onChange={(value) => setSelectedStoreId(value)}
@@ -1851,8 +1860,8 @@ export function PosPage() {
               <Tooltip
                 label={
                   currentStoreShift
-                    ? `Зміна відкрита · очікувана готівка в касі: ${formatMoney(expectedDrawerCash ?? currentStoreShift.openingCash)} ₴`
-                    : 'Відкрити касову зміну із залишком коштів'
+                    ? `Зміна відкрита · у касі має бути ${formatMoney(expectedDrawerCash ?? currentStoreShift.openingCash)} ₴`
+                    : 'Відкрити зміну і вказати готівку в касі'
                 }
               >
                 <button
@@ -1869,29 +1878,29 @@ export function PosPage() {
                 </button>
               </Tooltip>
 
-              <Tooltip label="X-звіт по готівковому та безготівковому розрахунку">
+              <Tooltip label="Проміжний звіт за зміну (готівка та картка)">
                 <button
                   type="button"
                   className="pos-toolbar-pill"
                   onClick={() => openShiftModal('xreport')}
                 >
                   <IconReportMoney size={14} />
-                  <span>X-звіт</span>
+                  <span>Звіт за зміну</span>
                 </button>
               </Tooltip>
 
-              <Tooltip label="Внесення або вилучення готівки з каси">
+              <Tooltip label="Покласти або забрати готівку з каси">
                 <button
                   type="button"
                   className="pos-toolbar-pill"
                   onClick={() => openShiftModal('cash')}
                 >
                   <IconArrowsExchange size={13} />
-                  <span>Внес./Вил.</span>
+                  <span>Готівка</span>
                 </button>
               </Tooltip>
 
-              <Tooltip label="Вікно погашення боргу клієнтів">
+              <Tooltip label="Борги клієнтів та оплата боргу">
                 <button
                   type="button"
                   className={`pos-toolbar-pill${debtorsCount > 0 ? ' is-warn' : ''}`}
@@ -1903,7 +1912,7 @@ export function PosPage() {
                 </button>
               </Tooltip>
 
-              <Tooltip label="Продаж та реєстр подарункових сертифікатів">
+              <Tooltip label="Продаж та список подарункових сертифікатів">
                 <button
                   type="button"
                   className="pos-toolbar-pill"
@@ -1956,7 +1965,7 @@ export function PosPage() {
                   leftSection={<IconX size={14} />}
                   onClick={() => clearPickupOrder(true)}
                 >
-                  Відв’язати
+                  Прибрати
                 </Button>
               </div>
             ) : null}
@@ -1967,7 +1976,7 @@ export function PosPage() {
                   <TextInput
                     ref={scannerRef}
                     size="sm"
-                    placeholder="Скануйте штрихкод (працює завжди) або введіть назву / артикул…"
+                    placeholder="Штрихкод, назва або артикул товару…"
                     leftSection={<IconBarcode size={17} />}
                     rightSection={
                       query ? (
@@ -2046,8 +2055,8 @@ export function PosPage() {
                             <div style={{ minWidth: 0 }}>
                               <div className="pos-lookup-name">{item.name}</div>
                               <div className="pos-lookup-meta">
-                                <span>Арт: {item.sku}</span>
-                                {item.barcode ? <span>ШК: {item.barcode}</span> : null}
+                                <span>Артикул: {item.sku}</span>
+                                {item.barcode ? <span>Штрихкод: {item.barcode}</span> : null}
                               </div>
                             </div>
                             <div className="pos-lookup-right">
@@ -2125,7 +2134,7 @@ export function PosPage() {
                   <div className="pos-reminder-alert-text">
                     <IconBellRinging size={14} />
                     <span>
-                      Сьогодні є <strong>{dueRemindersCount}</strong> нагадувань клієнтам про повторне внесення / обробку
+                      На сьогодні є <strong>{ukCount(dueRemindersCount, 'нагадування', 'нагадування', 'нагадувань')}</strong> клієнтам щодо повторної обробки
                     </span>
                   </div>
                   <Group gap={4} wrap="nowrap">
@@ -2168,7 +2177,7 @@ export function PosPage() {
                 <Alert color="orange" variant="light" py={8} px="sm" mt={6}>
                   <Group justify="space-between" align="center" gap="xs" wrap="wrap">
                     <Text size="xs">
-                      Штрихкод <b>{unmatchedBarcode.code}</b> не знайдено в базі — його можна одразу прив’язати до товару.
+                      Штрихкод <b>{unmatchedBarcode.code}</b> не знайдено — можна одразу додати його до товару.
                     </Text>
                     <Group gap={6}>
                       <Button
@@ -2177,7 +2186,7 @@ export function PosPage() {
                         leftSection={<IconLink size={13} />}
                         onClick={openBindBarcodeModal}
                       >
-                        Прив’язати до товару
+                        Додати до товару
                       </Button>
                       <ActionIcon
                         size="sm"
@@ -2249,7 +2258,7 @@ export function PosPage() {
                   <TextInput
                     size="xs"
                     style={{ flex: '1 1 220px' }}
-                    placeholder="Номер чека, код Checkbox, телефон, клієнт, товар, SKU…"
+                    placeholder="Номер чека, телефон, клієнт, товар або артикул…"
                     leftSection={<IconSearch size={14} />}
                     rightSection={
                       recentSearch ? (
@@ -2321,7 +2330,7 @@ export function PosPage() {
                     { value: 'debt', label: 'У борг' },
                     { value: 'certificate', label: 'Сертифікат' },
                     { value: 'returned', label: 'Повернення' },
-                    { value: 'no_fiscal', label: 'Без ПРРО' },
+                    { value: 'no_fiscal', label: 'Без е-чека' },
                   ]}
                 />
               </Stack>
@@ -2330,7 +2339,7 @@ export function PosPage() {
                 <Text size="xs" c="dimmed">Завантаження історії чеків…</Text>
               ) : displayedSales.length === 0 ? (
                 <Text size="xs" c="dimmed">
-                  За цими умовами чеків не знайдено.
+                  Чеків не знайдено. Спробуйте змінити пошук або фільтр.
                 </Text>
               ) : (
                 <>
@@ -2356,7 +2365,7 @@ export function PosPage() {
                                 ) : sale.issueFiscalReceipt || sale.fiscalError ? (
                                   <TableChip tone="warning" value="Чек не видано" />
                                 ) : (
-                                  <TableChip tone="neutral" value="Без ПРРО" />
+                                  <TableChip tone="neutral" value="Без е-чека" />
                                 )}
                                 {sale.debtAmount > 0 ? (
                                   <TableChip tone="warning" value={`Борг ${formatMoney(sale.debtAmount)} ₴`} />
@@ -2447,7 +2456,7 @@ export function PosPage() {
                                   color="teal"
                                   rightSection={<IconExternalLink size={12} />}
                                 >
-                                  Checkbox
+                                  Електронний чек
                                 </Button>
                               ) : !sale.fiscalReceipt?.fiscalCode && (sale.issueFiscalReceipt || sale.fiscalError) && canSell ? (
                                 <Button
@@ -2458,7 +2467,7 @@ export function PosPage() {
                                   loading={retryingRecentId === sale.documentId}
                                   onClick={() => void handleRetryRecentSaleFiscal(sale.documentId)}
                                 >
-                                  Повторити чек
+                                  Видати чек ще раз
                                 </Button>
                               ) : null}
                               {canSell ? (
@@ -2548,7 +2557,7 @@ export function PosPage() {
                                       loading={retryingRecentId === ret.documentId}
                                       onClick={() => void handleRetryRecentReturnFiscal(ret.documentId)}
                                     >
-                                      Повторити чек
+                                      Видати чек ще раз
                                     </Button>
                                   ) : null}
                                 </Group>
@@ -2563,7 +2572,7 @@ export function PosPage() {
                   {totalSalesPages > 1 ? (
                     <Group justify="space-between" align="center" mt="sm" pt="xs" style={{ borderTop: '1px solid var(--app-line)' }}>
                       <Text size="xs" c="dimmed">
-                        Сторінка {recentPage} з {totalSalesPages} · усього {displayedSalesTotal} чеків
+                        Сторінка {recentPage} з {totalSalesPages} · усього {ukCount(displayedSalesTotal, 'чек', 'чеки', 'чеків')}
                       </Text>
                       <Group gap={6}>
                         <Button
@@ -2633,7 +2642,7 @@ export function PosPage() {
                 <div className="pos-cart-empty pos-cart-empty-compact">
                   <IconShoppingCart size={24} stroke={1.5} />
                   <Text size="xs" c="dimmed" mt={4}>
-                    Натисніть на товар у вітрині або відскануйте штрихкод
+                    Оберіть товар зі списку або відскануйте штрихкод
                   </Text>
                 </div>
               ) : (
@@ -2652,7 +2661,7 @@ export function PosPage() {
                                 <span className="pos-cart-item-sku">{item.sku}</span>
                                 {' · '}
                                 <span className={exceedsStock ? 'pos-cart-item-warn' : undefined}>
-                                  Зал: {formatQty(item.stock)} {item.unit}
+                                  На складі: {formatQty(item.stock)} {item.unit}
                                 </span>
                                 {normalizedDiscount > 0 ? (
                                   <span className="pos-cart-item-discount">−{normalizedDiscount}%</span>
@@ -2778,7 +2787,7 @@ export function PosPage() {
                 </h2>
                 <Text size="sm" fw={700} style={{ fontVariantNumeric: 'tabular-nums' }}>
                   {giftCertificateAmount > 0
-                    ? `${formatMoney(remainingAfterCert)} ₴ + серт.`
+                    ? `Доплатити: ${formatMoney(remainingAfterCert)} ₴`
                     : `${formatMoney(grandTotal)} ₴`}
                 </Text>
               </div>
@@ -2804,11 +2813,11 @@ export function PosPage() {
                       <Group gap={5} wrap="nowrap">
                         <IconDiscount size={14} className="pos-row-icon" aria-hidden="true" />
                         <Text size="xs" fw={600} c="var(--brand-ink)">
-                          Знижка %
+                          Знижка
                         </Text>
                         {selectedClient && selectedClient.discountPercent > 0 ? (
                           <span className="pos-client-discount-tag">
-                            клієнт {selectedClient.discountPercent}%
+                            знижка клієнта {selectedClient.discountPercent}%
                           </span>
                         ) : null}
                       </Group>
@@ -2860,7 +2869,7 @@ export function PosPage() {
                             </Text>
                           </Group>
                           <Text size="xs" c="var(--app-chip-success-text)" style={{ fontVariantNumeric: 'tabular-nums', opacity: 0.9 }}>
-                            Списується {formatMoney(giftCertificateAmount)} ₴ · залишок після чека:{' '}
+                            Зніметься {formatMoney(giftCertificateAmount)} ₴ · залишиться:{' '}
                             {formatMoney(Math.max(0, appliedCert.remainingAmount - giftCertificateAmount))} ₴
                           </Text>
                         </div>
@@ -2884,7 +2893,7 @@ export function PosPage() {
                           <TextInput
                             size="xs"
                             style={{ flex: 1 }}
-                            placeholder="Код сертифікату (PV-…)"
+                            placeholder="Код сертифіката (PV-…)"
                             leftSection={<IconGift size={14} />}
                             value={certCodeInput}
                             onChange={(e) => {
@@ -2910,7 +2919,7 @@ export function PosPage() {
                             size="xs"
                             variant="subtle"
                             color="gray"
-                            aria-label="Закрити поле сертифікату"
+                            aria-label="Закрити поле сертифіката"
                             onClick={() => {
                               setCertPanelOpen(false)
                               setCertLookupError('')
@@ -2942,7 +2951,7 @@ export function PosPage() {
                           className="pos-cert-manage-btn"
                           onClick={() => setCertModalOpen(true)}
                         >
-                          Реєстр / Продати
+                          Список / Продати
                         </Button>
                       </Group>
                     )}
@@ -2980,7 +2989,7 @@ export function PosPage() {
                           { value: 'cash', label: 'Готівка' },
                           { value: 'card', label: 'Картка' },
                           { value: 'mixed', label: 'Змішана' },
-                          { value: 'debt', label: 'В борг' },
+                          { value: 'debt', label: 'У борг' },
                         ]}
                       />
 
@@ -3090,7 +3099,7 @@ export function PosPage() {
                             <Alert color="orange" variant="light" p="xs">
                               <Stack gap={6}>
                                 <Text size="xs" fw={600}>
-                                  Продаж у борг доступний лише для контрагента, внесеного в базу.
+                                  Щоб продати в борг, спочатку оберіть клієнта.
                                 </Text>
                                 <div>
                                   <Button
@@ -3098,7 +3107,7 @@ export function PosPage() {
                                     color="orange"
                                     onClick={() => setForceClientSearchNonce((n) => n + 1)}
                                   >
-                                    Обрати клієнта по телефону
+                                    Знайти клієнта
                                   </Button>
                                 </div>
                               </Stack>
@@ -3113,7 +3122,7 @@ export function PosPage() {
                           <Group grow align="flex-start" gap="xs">
                             <NumberInput
                               size="xs"
-                              label="Аванс готівкою"
+                              label="Зараз готівкою"
                               min={0}
                               max={remainingAfterCert}
                               decimalScale={2}
@@ -3125,7 +3134,7 @@ export function PosPage() {
                             />
                             <NumberInput
                               size="xs"
-                              label="Аванс карткою"
+                              label="Зараз карткою"
                               min={0}
                               max={Math.max(0, remainingAfterCert - cashAmount)}
                               decimalScale={2}
@@ -3153,8 +3162,8 @@ export function PosPage() {
                           ) : null}
 
                           <Text size="xs" c="dimmed">
-                            Фіскальний чек Checkbox за замовчуванням вимкнено для продажу в борг — він видається при
-                            погашенні боргу (можна змінити в блоці ПРРО нижче).
+                            Для продажу в борг електронний чек не видається — його видадуть, коли клієнт оплатить борг
+                            (за потреби це можна змінити нижче).
                           </Text>
                         </div>
                       ) : null}
@@ -3199,11 +3208,11 @@ export function PosPage() {
                           </span>
                           <span className="pos-prro-summary-right">
                             <span className="pos-prro-pill" data-active={effectiveFiscal || undefined}>
-                              {effectiveFiscal ? (shift?.isStub ? 'ПРРО · Тест' : 'ПРРО') : 'Без ПРРО'}
+                              {effectiveFiscal ? (shift?.isStub ? 'Е-чек · Тест' : 'Е-чек') : 'Без е-чека'}
                             </span>
                             {effectiveRegister ? (
                               <span className="pos-prro-shift-pill" data-tone={shiftBadge.tone}>
-                                {shiftLoading ? '…' : shift?.status === 'OPENED' ? 'Зміна відкр.' : shiftBadge.text}
+                                {shiftLoading ? '…' : shift?.status === 'OPENED' ? 'Відкрита' : shiftBadge.text}
                               </span>
                             ) : null}
                             {prroPanelOpen ? (
@@ -3233,7 +3242,7 @@ export function PosPage() {
                               size="xs"
                               checked={effectiveFiscal}
                               onChange={(e) => setIssueFiscalReceipt(e.currentTarget.checked)}
-                              label="Видати фіскальний чек Checkbox"
+                              label="Видати електронний чек"
                               disabled={!effectiveRegister}
                             />
 
@@ -3266,7 +3275,7 @@ export function PosPage() {
                                       variant="default"
                                       onClick={() => openShiftModal('shift')}
                                     >
-                                      Зміна / X-звіт
+                                      Зміна та звіт
                                     </Button>
                                     {shift?.status === 'OPENED' ? (
                                       <Button
@@ -3276,7 +3285,7 @@ export function PosPage() {
                                         loading={shiftBusy}
                                         onClick={() => setConfirmCloseShift(true)}
                                       >
-                                        Закрити ПРРО
+                                        Закрити зміну
                                       </Button>
                                     ) : (
                                       <Button
@@ -3285,7 +3294,7 @@ export function PosPage() {
                                         loading={shiftBusy}
                                         onClick={() => void handleOpenShift()}
                                       >
-                                        Відкрити ПРРО
+                                        Відкрити зміну
                                       </Button>
                                     )}
                                   </Group>
@@ -3301,7 +3310,7 @@ export function PosPage() {
                   {missingCashAccount ? (
                     <Alert color="red" variant="light" p="xs">
                       <Text size="xs">
-                        Для ФОП «{effectiveRegister?.organization}» не створено готівкову касу. Додайте її в «Каси й рахунки».
+                        Для «{effectiveRegister?.organization}» не налаштовано касу для готівки. Додайте її в «Каси й рахунки».
                       </Text>
                     </Alert>
                   ) : null}
@@ -3309,7 +3318,7 @@ export function PosPage() {
                   {missingBankAccount ? (
                     <Alert color="red" variant="light" p="xs">
                       <Text size="xs">
-                        Для ФОП «{effectiveRegister?.organization}» не створено банківський рахунок. Додайте його в «Каси й рахунки».
+                        Для «{effectiveRegister?.organization}» не налаштовано рахунок для оплат карткою. Додайте його в «Каси й рахунки».
                       </Text>
                     </Alert>
                   ) : null}
@@ -3329,7 +3338,7 @@ export function PosPage() {
                   {!canSell ? (
                     <Alert color="yellow" variant="light" p="xs">
                       <Text size="xs">
-                        У вас немає повних прав на проведення продажів і оплат.
+                        У вас немає доступу для оформлення продажів. Зверніться до адміністратора.
                       </Text>
                     </Alert>
                   ) : null}
@@ -3346,7 +3355,7 @@ export function PosPage() {
                   disabled={!canCheckout}
                   onClick={() => void handleCheckout()}
                 >
-                  Провести продаж (F9)
+                  Оформити продаж (F9)
                 </Button>
               </div>
             </section>
@@ -3361,7 +3370,7 @@ export function PosPage() {
         title={
           <Group gap="xs">
             <IconCheck size={17} color="var(--brand-accent)" />
-            <Text fw={700} size="sm">Продаж проведено · {completedSale?.result.number}</Text>
+            <Text fw={700} size="sm">Продаж оформлено · {completedSale?.result.number}</Text>
           </Group>
         }
         size="min(500px, 94vw)"
@@ -3447,11 +3456,13 @@ export function PosPage() {
                 <Group justify="space-between" align="center">
                   <div>
                     <Text size="xs" c="brand.8" fw={600}>
-                      Фіскальний чек Checkbox {completedSale.result.fiscalReceipt.isStub ? '(тестовий режим)' : ''}
+                      Електронний чек {completedSale.result.fiscalReceipt.isStub ? '(тестовий режим)' : ''}
                     </Text>
-                    <Text size="sm" fw={700} style={{ fontVariantNumeric: 'tabular-nums' }}>
-                      Код: {completedSale.result.fiscalReceipt.fiscalCode ?? completedSale.result.fiscalReceipt.providerReceiptId}
-                    </Text>
+                    {completedSale.result.fiscalReceipt.fiscalCode ? (
+                      <Text size="sm" fw={700} style={{ fontVariantNumeric: 'tabular-nums' }}>
+                        Номер чека: {completedSale.result.fiscalReceipt.fiscalCode}
+                      </Text>
+                    ) : null}
                   </div>
                   {completedSale.result.fiscalReceipt.receiptUrl ? (
                     <Button
@@ -3463,19 +3474,19 @@ export function PosPage() {
                       variant="default"
                       rightSection={<IconExternalLink size={14} />}
                     >
-                      check.checkbox.ua
+                      Відкрити чек
                     </Button>
                   ) : null}
                 </Group>
               </div>
             ) : completedSale.result.issueFiscalReceipt || completedSale.result.fiscalError ? (
-              <Alert color="orange" variant="light" title="Чек Checkbox ще не видано">
+              <Alert color="orange" variant="light" title="Електронний чек ще не видано">
                 <Stack gap="xs">
                   <Text size="xs">
-                    {completedSale.result.fiscalError || 'Фіскальний чек ще не підтверджено в Checkbox. Натисніть «Повторити чек».'}
+                    {completedSale.result.fiscalError || 'Електронний чек ще не сформувався. Натисніть «Видати чек ще раз».'}
                   </Text>
                   <Text size="xs" c="dimmed">
-                    Накладна, списання зі складу та оплата в касі вже збережені.
+                    Продаж, товари та оплата вже збережені.
                   </Text>
                   <div>
                     <Button
@@ -3485,7 +3496,7 @@ export function PosPage() {
                       loading={retryingFiscal}
                       onClick={() => void handleRetryFiscal()}
                     >
-                      Повторити чек
+                      Видати чек ще раз
                     </Button>
                   </div>
                 </Stack>
@@ -3529,7 +3540,7 @@ export function PosPage() {
                 leftSection={<IconFileInvoice size={16} />}
                 onClick={startNewSale}
               >
-                Відкрити документ
+                Деталі продажу
               </Button>
               <Button onClick={startNewSale}>Новий продаж (Enter)</Button>
             </Group>
@@ -3555,7 +3566,7 @@ export function PosPage() {
           <Stack gap="sm">
               <Text size="xs" c="dimmed">
                 ФОП: <strong>{returnTarget.organization}</strong> · Склад: <strong>{returnTarget.store}</strong> ·
-                Оплата продажу:{' '}
+                Як оплатили:{' '}
                 {paymentSummaryText(
                   returnTarget.cashAmount,
                   returnTarget.cardAmount,
@@ -3571,7 +3582,7 @@ export function PosPage() {
                   <div style={{ minWidth: 0 }}>
                     <div className="pos-cart-item-title">{line.name}</div>
                     <div className="pos-cart-item-sub">
-                      Арт: {line.sku} · Ціна: {formatMoney(line.price)} ₴ · Доступно:{' '}
+                      Артикул: {line.sku} · Ціна: {formatMoney(line.price)} ₴ · Можна повернути:{' '}
                       <strong>{formatQty(line.remainingQuantity)}</strong> з {formatQty(line.quantity)}
                     </div>
                   </div>
@@ -3606,11 +3617,11 @@ export function PosPage() {
             {returnDebtOffsetAmount > 0 ? (
               <Alert color="orange" variant="light" p="xs">
                 <Text size="xs" fw={600}>
-                  За цим чеком є несплачений борг ({formatMoney(returnTarget.currentDue ?? 0)} ₴):{' '}
-                  <strong>{formatMoney(returnDebtOffsetAmount)} ₴</strong> буде списано з боргу клієнта
+                  За цим чеком клієнт ще винен {formatMoney(returnTarget.currentDue ?? 0)} ₴:{' '}
+                  <strong>{formatMoney(returnDebtOffsetAmount)} ₴</strong> піде в рахунок боргу
                   {returnMoneyRefundTotal > 0
-                    ? `, а до повернення коштами — ${formatMoney(returnMoneyRefundTotal)} ₴.`
-                    : '. Гроші з каси не видаються.'}
+                    ? `, а повернути грошима — ${formatMoney(returnMoneyRefundTotal)} ₴.`
+                    : '. Гроші з каси видавати не потрібно.'}
                 </Text>
               </Alert>
             ) : null}
@@ -3619,7 +3630,7 @@ export function PosPage() {
               {returnMoneyRefundTotal > 0 ? (
                 <>
                   <Text size="xs" fw={600}>
-                    Спосіб повернення коштів ({formatMoney(returnMoneyRefundTotal)} ₴)
+                    Як повернути гроші ({formatMoney(returnMoneyRefundTotal)} ₴)
                   </Text>
                   <SegmentedControl
                     fullWidth
@@ -3689,7 +3700,7 @@ export function PosPage() {
                 checked={returnFiscal && (!!returnTarget.registerId || selectableRegisters.length > 0)}
                 disabled={!returnTarget.registerId && selectableRegisters.length === 0}
                 onChange={(e) => setReturnFiscal(e.currentTarget.checked)}
-                label="Видати фіскальний чек повернення Checkbox"
+                label="Видати електронний чек повернення"
               />
             </Stack>
 
@@ -3724,7 +3735,7 @@ export function PosPage() {
         title={
           <Group gap="xs">
             <IconArrowBackUp size={18} color="var(--mantine-color-orange-6)" />
-            <Text fw={700}>Повернення проведено · {completedReturn?.number}</Text>
+            <Text fw={700}>Повернення оформлено · {completedReturn?.number}</Text>
           </Group>
         }
         size="md"
@@ -3739,7 +3750,7 @@ export function PosPage() {
                 <strong>{formatMoney(completedReturn.total)} ₴</strong>
               </div>
               <div>
-                <span>Повернення / залік</span>
+                <span>Як повернули</span>
                 <strong>
                   {returnPaymentSummaryText(
                     completedReturn.cashAmount,
@@ -3753,7 +3764,7 @@ export function PosPage() {
                 <strong>{completedReturn.organization}</strong>
               </div>
               <div>
-                <span>До продажу</span>
+                <span>За чеком</span>
                 <strong>{completedReturn.saleNumber}</strong>
               </div>
             </div>
@@ -3763,11 +3774,13 @@ export function PosPage() {
                 <Group justify="space-between" align="center">
                   <div>
                     <Text size="xs" c="brand.8" fw={600}>
-                      Чек повернення Checkbox {completedReturn.fiscalReceipt.isStub ? '(тестовий режим)' : ''}
+                      Електронний чек повернення {completedReturn.fiscalReceipt.isStub ? '(тестовий режим)' : ''}
                     </Text>
-                    <Text size="sm" fw={700} style={{ fontVariantNumeric: 'tabular-nums' }}>
-                      Код: {completedReturn.fiscalReceipt.fiscalCode ?? completedReturn.fiscalReceipt.providerReceiptId}
-                    </Text>
+                    {completedReturn.fiscalReceipt.fiscalCode ? (
+                      <Text size="sm" fw={700} style={{ fontVariantNumeric: 'tabular-nums' }}>
+                        Номер чека: {completedReturn.fiscalReceipt.fiscalCode}
+                      </Text>
+                    ) : null}
                   </div>
                   {completedReturn.fiscalReceipt.receiptUrl ? (
                     <Button
@@ -3779,19 +3792,19 @@ export function PosPage() {
                       variant="default"
                       rightSection={<IconExternalLink size={14} />}
                     >
-                      check.checkbox.ua
+                      Відкрити чек
                     </Button>
                   ) : null}
                 </Group>
               </div>
             ) : completedReturn.issueFiscalReceipt || completedReturn.fiscalError ? (
-              <Alert color="orange" variant="light" title="Чек повернення Checkbox ще не видано">
+              <Alert color="orange" variant="light" title="Електронний чек повернення ще не видано">
                 <Stack gap="xs">
                   <Text size="xs">
-                    {completedReturn.fiscalError || 'Фіскальний чек повернення ще не підтверджено в Checkbox.'}
+                    {completedReturn.fiscalError || 'Електронний чек повернення ще не сформувався.'}
                   </Text>
                   <Text size="xs" c="dimmed">
-                    Залишки на складі відновлено, повернення коштів у касі/банку проведено.
+                    Товари вже повернулися на склад, а суму враховано в касі.
                   </Text>
                   <div>
                     <Button
@@ -3801,7 +3814,7 @@ export function PosPage() {
                       loading={retryingReturnFiscal}
                       onClick={() => void handleRetryReturnFiscalModal()}
                     >
-                      Повторити чек
+                      Видати чек ще раз
                     </Button>
                   </div>
                 </Stack>
@@ -3835,7 +3848,7 @@ export function PosPage() {
                 leftSection={<IconFileInvoice size={16} />}
                 onClick={() => setCompletedReturn(null)}
               >
-                Відкрити документ
+                Деталі повернення
               </Button>
               <Button onClick={() => setCompletedReturn(null)}>Готово</Button>
             </Group>
@@ -3848,7 +3861,7 @@ export function PosPage() {
         onClose={() => {
           if (!bindBusyId) setBindModalOpen(false)
         }}
-        title="Прив’язати штрихкод до товару"
+        title="Додати штрихкод до товару"
         size="md"
         centered
       >
@@ -3859,7 +3872,7 @@ export function PosPage() {
               <Text span fw={700} ff="monospace" c="dark">
                 {unmatchedBarcode.code}
               </Text>{' '}
-              збережеться в картці обраного товару, і позиція одразу додасться в кошик.
+              збережеться для обраного товару, і товар одразу додасться в чек.
             </Text>
 
             <TextInput
@@ -3926,8 +3939,8 @@ export function PosPage() {
                     <div style={{ minWidth: 0 }}>
                       <div className="pos-lookup-name">{item.name}</div>
                       <div className="pos-lookup-meta">
-                        <span>Арт: {item.sku}</span>
-                        {item.barcode ? <span>Поточний ШК: {item.barcode}</span> : null}
+                        <span>Артикул: {item.sku}</span>
+                        {item.barcode ? <span>Зараз штрихкод: {item.barcode}</span> : null}
                       </div>
                     </div>
                     <div className="pos-lookup-right">
@@ -3948,8 +3961,8 @@ export function PosPage() {
         opened={confirmCloseShift}
         onClose={() => setConfirmCloseShift(false)}
         onConfirm={() => void handleCloseShift()}
-        title="Закрити касову зміну (Z-звіт)?"
-        message={`Буде сформовано Z-звіт і закрито поточну зміну Checkbox для ПРРО «${effectiveRegister?.label ?? ''}».`}
+        title="Закрити зміну?"
+        message={`Зміну «${effectiveRegister?.label ?? ''}» буде закрито і сформовано підсумковий звіт за день.`}
         confirmLabel="Закрити зміну"
         danger
         busy={shiftBusy}
@@ -4025,7 +4038,7 @@ export function PosPage() {
 
       <LeaveGuard
         when={cart.length > 0 && !completedSale}
-        message="У кошику каси є неоформлені товари. Піти зі сторінки та очистити кошик?"
+        message="У чеку є неоформлені товари. Вийти зі сторінки та очистити чек?"
       />
     </>
   )

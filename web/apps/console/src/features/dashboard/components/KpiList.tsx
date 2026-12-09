@@ -13,10 +13,42 @@ export function KpiList({ data }: { data: Dashboard }) {
     data.compareThrough ?? undefined,
   )
   const kpis = [
-    { label: 'Виручка', icon: IconWallet, now: Number(current.revenue.value), before: Number(previous.revenue.value), value: formatMoney(current.revenue), prior: formatMoney(previous.revenue) },
-    { label: 'Замовлення', icon: IconShoppingBag, now: current.orders, before: previous.orders, value: numberFormat.format(current.orders), prior: numberFormat.format(previous.orders) },
-    { label: 'Середній чек', icon: IconReceipt2, now: Number(current.averageOrder.value), before: Number(previous.averageOrder.value), value: formatMoney(current.averageOrder), prior: formatMoney(previous.averageOrder) },
-    { label: 'Покупці', icon: IconUsers, now: current.customers, before: previous.customers, value: numberFormat.format(current.customers), prior: numberFormat.format(previous.customers) },
+    {
+      label: 'Виручка сайту',
+      hint: 'Сума підтверджених і виконаних замовлень із сайту (включно з післяплатою) за мінусом повернень. Це оборот, не прибуток.',
+      icon: IconWallet,
+      now: Number(current.revenue.value),
+      before: Number(previous.revenue.value),
+      value: formatMoney(current.revenue),
+      prior: formatMoney(previous.revenue),
+    },
+    {
+      label: 'Підтверджені замовлення',
+      hint: 'Замовлення сайту в роботі та виконані (без нових, очікуючих підтвердження/оплати та скасованих).',
+      icon: IconShoppingBag,
+      now: current.orders,
+      before: previous.orders,
+      value: numberFormat.format(current.orders),
+      prior: numberFormat.format(previous.orders),
+    },
+    {
+      label: 'Середній чек сайту',
+      hint: 'Виручка сайту, поділена на кількість підтверджених замовлень за період.',
+      icon: IconReceipt2,
+      now: Number(current.averageOrder.value),
+      before: Number(previous.averageOrder.value),
+      value: formatMoney(current.averageOrder),
+      prior: formatMoney(previous.averageOrder),
+    },
+    {
+      label: 'Покупці сайту',
+      hint: 'Кількість унікальних номерів телефонів серед підтверджених замовлень за період.',
+      icon: IconUsers,
+      now: current.customers,
+      before: previous.customers,
+      value: numberFormat.format(current.customers),
+      prior: numberFormat.format(previous.customers),
+    },
   ]
 
   return <KpiTiles items={kpis} compareLabel={cmpLabel} />
@@ -27,16 +59,16 @@ export function KpiTiles({
   compareLabel = 'Попередній період',
 }: {
   items: {
-    label: string; icon: Icon; now: number; before: number; value: string; prior: string; inverse?: boolean
+    label: string; hint?: string; icon: Icon; now: number; before: number; value: string; prior: string; inverse?: boolean
   }[]
   compareLabel?: string
 }) {
   return (
     <ul className="dash-kpis" aria-label="Показники за період">
-      {items.map(({ label, icon: Icon, now, before, value, prior, inverse }) => {
+      {items.map(({ label, hint, icon: Icon, now, before, value, prior, inverse }) => {
         const scale = Math.max(Math.abs(now), Math.abs(before), 1)
         return (
-          <MetricTile key={label} icon={Icon} label={label}>
+          <MetricTile key={label} icon={Icon} label={label} hint={hint}>
             <div className="dash-kpi-amount">
               <strong className="dash-kpi-value">{value}</strong>
               <DeltaChip current={now} previous={before} inverse={inverse} />

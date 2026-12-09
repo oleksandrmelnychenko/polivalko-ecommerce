@@ -251,23 +251,23 @@ export function PosDebtRepaymentModal({
         }),
       )
       if (!res.data) {
-        const msg = problemMessage(res.error, 'Не вдалося провести погашення боргу.')
+        const msg = problemMessage(res.error, 'Не вдалося записати оплату боргу.')
         setSubmitError(msg)
         notifyError(msg)
         return
       }
       setLastRepayment(res.data)
       if (res.data.fiscalReceipt?.fiscalCode) {
-        notifySuccess(`Борг погашено (${formatPosMoney(res.data.totalAmount)} ₴) · Чек ${res.data.fiscalReceipt.fiscalCode}`)
+        notifySuccess(`Оплату боргу прийнято (${formatPosMoney(res.data.totalAmount)} ₴) · Чек ${res.data.fiscalReceipt.fiscalCode}`)
       } else if (res.data.fiscalError) {
-        notifyError(`Погашення збережено, але Checkbox повернув помилку.`)
+        notifyError('Оплату боргу збережено, але електронний чек не створився. Спробуйте повторити.')
       } else {
-        notifySuccess(`Борг погашено: ${formatPosMoney(res.data.totalAmount)} ₴.`)
+        notifySuccess(`Оплату боргу прийнято: ${formatPosMoney(res.data.totalAmount)} ₴.`)
       }
       onRepaid()
       await Promise.all([loadDebtors(search), loadDetail(selectedPartnerId)])
     } catch {
-      const msg = 'Немає зв’язку із сервером. Спробуйте повторити.'
+      const msg = 'Зник зв’язок. Спробуйте ще раз.'
       setSubmitError(msg)
       notifyError(msg)
     } finally {
@@ -284,12 +284,12 @@ export function PosDebtRepaymentModal({
         if (lastRepayment?.id === repaymentId) setLastRepayment(res.data)
         if (selectedPartnerId) await loadDetail(selectedPartnerId)
         if (res.data.fiscalReceipt?.fiscalCode) {
-          notifySuccess(`Фіскальний чек видано: ${res.data.fiscalReceipt.fiscalCode}`)
+          notifySuccess(`Електронний чек видано: ${res.data.fiscalReceipt.fiscalCode}`)
         } else if (res.data.fiscalError) {
-          notifyError(res.data.fiscalError)
+          notifyError(`Не вдалося видати чек: ${res.data.fiscalError}`)
         }
       } else {
-        notifyError(problemMessage(res.error, 'Не вдалося повторити фіскалізацію.'))
+        notifyError(problemMessage(res.error, 'Не вдалося видати електронний чек. Спробуйте ще раз.'))
       }
     } finally {
       setRetryingId(null)
@@ -305,9 +305,9 @@ export function PosDebtRepaymentModal({
       title={
         <Group gap="xs">
           <IconWallet size={18} />
-          <Text fw={700} size="sm">Погашення боргу контрагентів</Text>
+          <Text fw={700} size="sm">Борги клієнтів</Text>
           {debtors.length > 0 ? (
-            <TableChip tone="warning" value={`Боржників: ${debtors.length} · ${formatPosMoney(totalDebtAll)} ₴`} />
+            <TableChip tone="warning" value={`Клієнтів із боргом: ${debtors.length} · ${formatPosMoney(totalDebtAll)} ₴`} />
           ) : null}
         </Group>
       }
@@ -328,7 +328,7 @@ export function PosDebtRepaymentModal({
               value={search}
               onChange={(e) => setSearch(e.currentTarget.value)}
             />
-            <Tooltip label="Оновити список боржників">
+            <Tooltip label="Оновити список">
               <ActionIcon size="sm" variant="default" loading={loadingDebtors} onClick={() => void loadDebtors(search)}>
                 <IconRefresh size={14} />
               </ActionIcon>
@@ -337,10 +337,10 @@ export function PosDebtRepaymentModal({
 
           <div className="pos-debt-list">
             {loadingDebtors && debtors.length === 0 ? (
-              <Text size="xs" c="dimmed" p="sm">Завантаження боржників…</Text>
+              <Text size="xs" c="dimmed" p="sm">Завантаження списку…</Text>
             ) : debtors.length === 0 ? (
               <Text size="xs" c="dimmed" p="sm">
-                {search.trim() ? 'За цим запитом боржників не знайдено.' : 'Відкритих боргів контрагентів немає.'}
+                {search.trim() ? 'За цим запитом нікого не знайдено.' : 'Боргів у клієнтів немає.'}
               </Text>
             ) : (
               debtors.map((d) => (
@@ -358,7 +358,7 @@ export function PosDebtRepaymentModal({
                   <div style={{ minWidth: 0 }}>
                     <div className="pos-debt-name">{d.partnerTitle}</div>
                     <div className="pos-debt-meta">
-                      {d.phone || 'Без телефону'} · Док.: {d.openItemsCount}
+                      {d.phone || 'Без телефону'} · Покупок: {d.openItemsCount}
                       {d.oldestDay ? ` · з ${formatPosDateTime(d.oldestDay, null)}` : ''}
                     </div>
                   </div>
@@ -374,13 +374,13 @@ export function PosDebtRepaymentModal({
           {!selectedPartnerId ? (
             <div className="pos-debt-empty">
               <IconWallet size={30} stroke={1.4} />
-              <Text size="sm" fw={600} mt={6}>Оберіть контрагента зліва</Text>
+              <Text size="sm" fw={600} mt={6}>Оберіть клієнта зліва</Text>
               <Text size="xs" c="dimmed">
-                Побачите всі відкриті накладні в борг і зможете прийняти часткову або повну оплату.
+                Тут показані всі неоплачені покупки — можна прийняти оплату повністю або частинами.
               </Text>
             </div>
           ) : loadingDetail && !detail ? (
-            <Text size="xs" c="dimmed" p="md">Завантаження боргів контрагента…</Text>
+            <Text size="xs" c="dimmed" p="md">Завантаження боргів клієнта…</Text>
           ) : detail ? (
             <Stack gap="sm">
               <div className="pos-debt-client-head">
@@ -400,11 +400,11 @@ export function PosDebtRepaymentModal({
               </div>
 
               {lastRepayment ? (
-                <Alert color="brand" variant="light" p="xs" title={`Погашення ${lastRepayment.number} проведено`}>
+                <Alert color="brand" variant="light" p="xs" title={`Оплату боргу ${lastRepayment.number} прийнято`}>
                   <Stack gap={6}>
                     <Text size="xs">
                       Сплачено: <strong>{formatPosMoney(lastRepayment.totalAmount)} ₴</strong>
-                      {lastRepayment.fiscalReceipt?.fiscalCode ? ` · Чек Checkbox: ${lastRepayment.fiscalReceipt.fiscalCode}` : ''}
+                      {lastRepayment.fiscalReceipt?.fiscalCode ? ` · Електронний чек № ${lastRepayment.fiscalReceipt.fiscalCode}` : ''}
                     </Text>
                     {lastRepayment.fiscalError ? (
                       <Text size="xs" c="orange.8">{lastRepayment.fiscalError}</Text>
@@ -426,7 +426,7 @@ export function PosDebtRepaymentModal({
                           variant="default"
                           rightSection={<IconExternalLink size={12} />}
                         >
-                          Checkbox
+                          Відкрити чек
                         </Button>
                       ) : !lastRepayment.fiscalReceipt?.fiscalCode && (lastRepayment.issueFiscalReceipt || lastRepayment.fiscalError) ? (
                         <Button
@@ -436,7 +436,7 @@ export function PosDebtRepaymentModal({
                           loading={retryingId === lastRepayment.id}
                           onClick={() => void handleRetryFiscal(lastRepayment.id)}
                         >
-                          Повторити чек ПРРО
+                          Видати чек ще раз
                         </Button>
                       ) : null}
                     </Group>
@@ -446,7 +446,7 @@ export function PosDebtRepaymentModal({
 
               {detail.openItems.length === 0 ? (
                 <Alert color="brand" variant="light" p="xs">
-                  <Text size="xs">У цього контрагента немає відкритих боргів — усе погашено.</Text>
+                  <Text size="xs">У цього клієнта боргів немає — усе оплачено.</Text>
                 </Alert>
               ) : (
                 <div className="pos-debt-form-card">
@@ -454,7 +454,7 @@ export function PosDebtRepaymentModal({
                     {orgOptions.length > 1 ? (
                       <Select
                         size="xs"
-                        label="Організація (ФОП)"
+                        label="ФОП / продавець"
                         data={orgOptions}
                         value={selectedOrgId}
                         onChange={handleSelectOrg}
@@ -462,7 +462,7 @@ export function PosDebtRepaymentModal({
                       />
                     ) : orgOptions[0] ? (
                       <Text size="xs" c="dimmed">
-                        Організація: <strong>{orgOptions[0].label}</strong>
+                        ФОП: <strong>{orgOptions[0].label}</strong>
                       </Text>
                     ) : null}
 
@@ -475,8 +475,8 @@ export function PosDebtRepaymentModal({
                         onClick={() => handleSelectItem('auto')}
                       >
                         <div>
-                          <strong>Автоматично (від найстарішої накладної)</strong>
-                          <small>Розподілить платіж по {orgOpenItems.length} відкритим документам</small>
+                          <strong>Автоматично (від найдавнішого боргу)</strong>
+                          <small>Закриє найстаріші покупки ({orgOpenItems.length} шт.)</small>
                         </div>
                         <span className="pos-debt-doc-due">
                           {formatPosMoney(orgOpenItems.reduce((s, i) => s + i.due, 0))} ₴
@@ -518,7 +518,7 @@ export function PosDebtRepaymentModal({
                         size="xs"
                         hideControls
                         style={{ flex: '1 1 150px' }}
-                        label="Сума погашення"
+                        label="Сума оплати"
                         min={0.01}
                         max={maxRepayable}
                         allowNegative={false}
@@ -532,7 +532,7 @@ export function PosDebtRepaymentModal({
                         }}
                       />
                       <Button size="compact-xs" variant="default" onClick={() => { setAmount(maxRepayable); setMixedDraft(null); setMixedCash(roundMoney(maxRepayable / 2)) }}>
-                        Повний ({formatPosMoney(maxRepayable)} ₴)
+                        Весь борг ({formatPosMoney(maxRepayable)} ₴)
                       </Button>
                       <Button size="compact-xs" variant="default" onClick={() => { const h = roundMoney(maxRepayable / 2); setAmount(h); setMixedDraft(null); setMixedCash(roundMoney(h / 2)) }}>
                         50%
@@ -595,7 +595,7 @@ export function PosDebtRepaymentModal({
                     <TextInput
                       size="xs"
                       label="Коментар (необов’язково)"
-                      placeholder="Напр.: часткове погашення за добрива…"
+                      placeholder="Напр.: частина оплати за добрива…"
                       maxLength={500}
                       value={note}
                       onChange={(e) => setNote(e.currentTarget.value)}
@@ -608,8 +608,8 @@ export function PosDebtRepaymentModal({
                       onChange={(e) => setIssueFiscal(e.currentTarget.checked)}
                       label={
                         matchingRegister
-                          ? `Видати фіскальний чек Checkbox (${matchingRegister.label})`
-                          : 'Для цього ФОПа не налаштовано ПРРО Checkbox'
+                          ? `Видати електронний чек (${matchingRegister.label})`
+                          : 'Для цього ФОПа онлайн-каса не підключена'
                       }
                     />
 
@@ -641,7 +641,7 @@ export function PosDebtRepaymentModal({
               {detail.recentRepayments.length > 0 ? (
                 <div>
                   <Text size="xs" fw={700} c="dimmed" mb={6}>
-                    Останні погашення ({detail.recentRepayments.length})
+                    Історія оплат боргу ({detail.recentRepayments.length})
                   </Text>
                   <Stack gap={6}>
                     {detail.recentRepayments.slice(0, 6).map((rep) => (
@@ -676,7 +676,7 @@ export function PosDebtRepaymentModal({
                               loading={retryingId === rep.id}
                               onClick={() => void handleRetryFiscal(rep.id)}
                             >
-                              ПРРО
+                              Повторити чек
                             </Button>
                           ) : null}
                         </Group>

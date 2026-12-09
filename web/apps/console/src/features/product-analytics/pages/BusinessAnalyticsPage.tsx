@@ -93,19 +93,44 @@ function Pager({ total, page, pageSize = 40, change }: { total: number; page: nu
   ) : null
 }
 const runLabel: Record<string, string> = {
-  waiting: 'Очікує звірки',
+  waiting: 'Очікує оновлення',
   queued: 'У черзі',
-  running: 'Триває звірка',
-  ready: 'Звірено',
-  error: 'Помилка звірки',
+  running: 'Оновлюємо дані…',
+  ready: 'Дані актуальні',
+  error: 'Помилка оновлення',
 }
 
 const kpiDefinitions = [
-  { key: 'gross', title: 'Продажі', icon: IconWallet },
-  { key: 'returns', title: 'Повернення', icon: IconReceiptRefund },
-  { key: 'net', title: 'Чистий оборот', icon: IconCoins },
-  { key: 'profit', title: 'Валовий прибуток за відомою собівартістю', icon: IconReportMoney },
-  { key: 'coverage', title: 'Частка суми з відомою собівартістю', icon: IconChartPie },
+  {
+    key: 'gross',
+    title: 'Оборот до повернень',
+    hint: 'Усі проведені накладні та чеки за період до вирахування повернень.',
+    icon: IconWallet,
+  },
+  {
+    key: 'returns',
+    title: 'Повернення покупців',
+    hint: 'Сума проведених повернень покупців за вибраний період.',
+    icon: IconReceiptRefund,
+  },
+  {
+    key: 'net',
+    title: 'Чистий оборот',
+    hint: 'Продажі мінус повернення покупців. Це оборот, а не чистий прибуток.',
+    icon: IconCoins,
+  },
+  {
+    key: 'profit',
+    title: 'Валовий прибуток',
+    hint: 'Різниця між оборотом і собівартістю лише для товарів із відомою закупівельною ціною.',
+    icon: IconReportMoney,
+  },
+  {
+    key: 'coverage',
+    title: 'Покриття собівартістю',
+    hint: 'Частка суми продажів, для якої відома закупівельна ціна товарів.',
+    icon: IconChartPie,
+  },
 ] as const
 
 export function BusinessAnalyticsPage() {
@@ -121,12 +146,12 @@ export function BusinessAnalyticsPage() {
   const canViewAccounting = can(PermissionKeys.Accounting.View)
   const tabItems = [
     { value: 'overview', label: 'Оборот і прибуток' },
-    ...(canViewAccounting ? [{ value: 'invoices', label: 'Звірка накладних' }] : []),
-    ...(canViewAccounting ? [{ value: 'markets', label: 'Контрагенти й карта' }] : []),
+    ...(canViewAccounting ? [{ value: 'invoices', label: 'Звірка документів' }] : []),
+    ...(canViewAccounting ? [{ value: 'markets', label: 'Покупці й географія' }] : []),
     ...(canViewAccounting
       ? [
           { value: 'winter', label: 'Зимові продажі' },
-          { value: 'offers', label: 'Пропозиції' },
+          { value: 'offers', label: 'Комерційні пропозиції' },
         ]
       : []),
     { value: 'assortment', label: 'Товари й сезонність' },
@@ -196,7 +221,7 @@ export function BusinessAnalyticsPage() {
     try {
       await writeBusiness('refresh')
       setMessageError(false)
-      setMessage('Запит на звірку прийнято')
+      setMessage('Оновлення даних запущено')
       reloadStatus()
       if (tab === 'demand') forecast.reload()
       else report.reload()
@@ -252,18 +277,18 @@ export function BusinessAnalyticsPage() {
         {headerRunStatus}
         {canRefresh ? (
           <Tooltip
-            label={runStatusText ? `Звірити з виробничою БД · ${runStatusText}` : 'Звірити з виробничою БД'}
+            label={runStatusText ? `Перерахувати аналітику за актуальними документами · ${runStatusText}` : 'Перерахувати аналітику за актуальними документами'}
             openDelay={350}
           >
             <Button
               radius="xl"
               variant="default"
               leftSection={<IconRefresh size={16} stroke={1.7} />}
-              aria-label="Звірити з виробничою БД"
+              aria-label="Оновити аналітичні дані"
               disabled={status.data?.state === 'running' || status.data?.state === 'queued'}
               onClick={refresh}
             >
-              Звірити БД
+              Оновити дані
             </Button>
           </Tooltip>
         ) : null}
@@ -289,18 +314,18 @@ export function BusinessAnalyticsPage() {
             ))}
           </div>
           {tab === 'invoices' && (can(PermissionKeys.Accounting.View)
-            ? <AnnualInvoices /> : <p>Для звірки потрібен доступ до реєстру накладних.</p>)}
+            ? <AnnualInvoices /> : <p>Для звірки потрібен доступ до облікових документів.</p>)}
           {tab === 'winter' && (can(PermissionKeys.Accounting.View) ? <WinterSales /> : <p>Потрібен доступ до обліку.</p>)}
           {tab === 'offers' && (can(PermissionKeys.Accounting.View) ? <SalesOffers /> : <p>Потрібен доступ до обліку.</p>)}
           {tab === 'forecast' && <TurnoverForecast />}
           {tab === 'markets' && (can(PermissionKeys.Accounting.View)
-            ? <BuyerMarkets /> : <p>Для перегляду географії та продажів контрагентів потрібен доступ до обліку.</p>)}
+            ? <BuyerMarkets /> : <p>Для перегляду географії та продажів покупцям потрібен доступ до обліку.</p>)}
           {!assortment && inlineRunError}
           {!view && usesReport && (
             <section className="pa-card ba-report-feedback">
               <div role={query.isFetching ? 'status' : 'alert'}>
-                {query.isFetching ? <><Loader size={16} />{tab === 'demand' ? 'Навчаємо моделі за виробничими документами…' : 'Завантаження аналітики…'}</>
-                  : <MetricLabel icon={IconFileInvoice}>{query.problem?.title ?? 'Не вдалося завантажити виробничий звіт'}</MetricLabel>}
+                {query.isFetching ? <><Loader size={16} />{tab === 'demand' ? 'Розраховуємо прогноз попиту та закупівель…' : 'Завантаження аналітики…'}</>
+                  : <MetricLabel icon={IconFileInvoice}>{query.problem?.title ?? 'Не вдалося завантажити аналітичний звіт'}</MetricLabel>}
               </div>
               {!query.isFetching && <Button variant="default" size="xs" leftSection={<IconRefresh size={15} />}
                 onClick={() => { query.reload(); reloadStatus() }}>Повторити завантаження</Button>}
@@ -328,7 +353,7 @@ export function BusinessAnalyticsPage() {
                             update({ from: y + '-01-01', to: y === r.asOf.slice(0, 4) ? r.asOf : y + '-12-31' })
                         }}
                       >
-                        <option value="">Вибраний період</option>
+                        <option value="">Довільний період</option>
                         {r.options.years.length > 0 && <option value="all">Уся історія</option>}
                         {r.options.years.map((y) => (
                           <option key={y}>{y}</option>
@@ -407,11 +432,11 @@ export function BusinessAnalyticsPage() {
                   {report.isFetching && <section className="pa-card ba-report-feedback">
                     <div role="status"><Loader size={16} />Оновлюємо показники за новим вибором…</div></section>}
                   <div className="ba-kpis ba-overview-metrics">
-                    {kpiDefinitions.map(({ key, title: label, icon }) => {
+                    {kpiDefinitions.map(({ key, title: label, hint, icon }) => {
                       const value = r.summary[key]
                       return (
                         <div className="pa-card" key={key}>
-                          <MetricLabel icon={icon}>{label}</MetricLabel>
+                          <MetricLabel icon={icon} hint={hint}>{label}</MetricLabel>
                           <strong>{fmt(key === 'coverage' && value != null ? value * 100 : value)}
                             {value != null && <small>{key === 'coverage' ? '%' : '₴'}</small>}
                           </strong>
@@ -421,7 +446,7 @@ export function BusinessAnalyticsPage() {
                   </div>
                   <AnalyticsCard
                     title={<MetricLabel icon={IconChartLine}>Оборот і прибуток за місяцями</MetricLabel>}
-                    description="Зелений стовпчик показує вибраний період, сірий — ті самі дати попереднього року. Суми у гривнях. Прибуток пораховано лише за рядками з відомою собівартістю; яку частку суми вони становлять у кожному місяці, видно в таблиці."
+                    description="Зелений стовпчик показує вибраний період, сірий — ті самі дати минулого року. Прибуток пораховано лише за товарами з відомою собівартістю; її покриття за кожен місяць вказано в таблиці."
                   >
                     <SegmentedControl
                       aria-label="Показник графіка"
@@ -433,9 +458,9 @@ export function BusinessAnalyticsPage() {
                       onChange={(v) => setMetric(v === 'profit' ? 'profit' : 'net')}
                     />
                     <AnalyticsChart
-                      label="Порівняння з попереднім роком у гривнях"
+                      label="Порівняння з минулим роком, грн"
                       variant="bars"
-                      format={fmt}
+                      format={(v) => `${fmt(v)} ₴`}
                       points={r.months.map((m) => ({
                         label: m.month,
                         axisLabel: m.month,
@@ -443,7 +468,7 @@ export function BusinessAnalyticsPage() {
                         previous: m.previous?.[metric] ?? null,
                       }))}
                     />
-                    <Grid headings={['Місяць', 'Оборот, грн', 'Рік тому, грн', 'Зміна, грн', 'Валовий прибуток за відомою собівартістю, грн', 'Собівартість відома, % суми']}>
+                    <Grid headings={['Місяць', 'Чистий оборот, грн', 'Минулий рік, грн', 'Зміна, грн', 'Валовий прибуток, грн', 'Покриття собівартістю, %']}>
                       {r.months.map((m) => (
                         <tr key={m.month}>
                           <td>{m.month}</td>
@@ -458,8 +483,8 @@ export function BusinessAnalyticsPage() {
                   </AnalyticsCard>
                   <div className="ba-pair">
                     {(['category', 'store'] as const).map((k, i) => (
-                      <AnalyticsCard key={k} title={<MetricLabel icon={i ? IconBuildingWarehouse : IconCategory}>{i ? 'Оборот за складами' : 'Оборот за категоріями'}</MetricLabel>}>
-                        {r.contributions[k].length === 0 ? <p role="status">За вибраний період продажів немає.</p> : <Grid headings={[i ? 'Склад' : 'Категорія', 'Оборот, грн', 'Документи']}>
+                      <AnalyticsCard key={k} title={<MetricLabel icon={i ? IconBuildingWarehouse : IconCategory}>{i ? 'Продажі за складами' : 'Продажі за категоріями'}</MetricLabel>}>
+                        {r.contributions[k].length === 0 ? <p role="status">За вибраний період продажів немає.</p> : <Grid headings={[i ? 'Склад' : 'Категорія', 'Чистий оборот, грн', 'Документів']}>
                           {r.contributions[k].map((v) => (
                             <tr key={v.id}>
                               <td>
@@ -475,9 +500,9 @@ export function BusinessAnalyticsPage() {
                   </div>
                   <AnalyticsCard
                     title={<MetricLabel icon={IconFileInvoice}>Історія та повнота документів</MetricLabel>}
-                    description="Кількість місяців із документами за всю історію вибраних товарів і складів. Пропуски в завантаженні можуть впливати на оборот та прогноз."
+                    description="Кількість місяців із документами за всю історію вибраних товарів і складів. Якщо в окремих місяцях бракує даних, це впливає на підсумки й прогноз."
                   >
-                    <Grid headings={['Рік', 'Склад', 'Місяці з даними', 'Документи', 'З розбіжностями', 'Оборот, грн']}>
+                    <Grid headings={['Рік', 'Склад', 'Місяці з даними', 'Документів', 'Із розбіжностями', 'Чистий оборот, грн']}>
                       {r.coverage.map((x) => (
                         <tr key={x.year + x.store}>
                           <td>{x.year}</td>
@@ -490,9 +515,9 @@ export function BusinessAnalyticsPage() {
                       ))}
                     </Grid>
                     <p>
-                      За всю базу · пов’язані чеки {r.diagnostics.linkedReceipts ?? 0} · збіги з інтернет-магазином{' '}
-                      {r.diagnostics.linkedWebLines ?? 0} · непідтверджені документи{' '}
-                      {r.diagnostics.unverifiedDocuments ?? 0} · некоректні рядки {r.diagnostics.invalidLines ?? 0}
+                      Усього в обліку: пов’язаних чеків — {r.diagnostics.linkedReceipts ?? 0} · збігів із сайтом —{' '}
+                      {r.diagnostics.linkedWebLines ?? 0} · непідтверджених документів —{' '}
+                      {r.diagnostics.unverifiedDocuments ?? 0} · рядків із помилками — {r.diagnostics.invalidLines ?? 0}
                     </p>
                   </AnalyticsCard>
                 </>
@@ -515,7 +540,7 @@ export function BusinessAnalyticsPage() {
                 />
               )}
               {tab !== 'demand' && can(PermissionKeys.Accounting.View) && (
-                <AnalyticsCard title={<MetricLabel icon={IconFileInvoice}>Звірка з документами</MetricLabel>} actions={
+                <AnalyticsCard title={<MetricLabel icon={IconFileInvoice}>Документи за період</MetricLabel>} actions={
                   <Button variant="default" aria-expanded={showDocs} onClick={() => setShowDocs(!showDocs)}>
                     {showDocs ? 'Згорнути документи' : 'Показати документи'}
                   </Button>
@@ -528,9 +553,9 @@ export function BusinessAnalyticsPage() {
                           headings={[
                             'Документ',
                             'Дата',
-                            'Оборот вибраних позицій, грн',
+                            'Сума за фільтром, грн',
                             'Сума документа, грн',
-                            'Розбіжність усіх рядків, грн',
+                            'Розбіжність із рядками, грн',
                           ]}
                         >
                           {docs.data.rows.map((d) => (

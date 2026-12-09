@@ -114,7 +114,7 @@ test('comparison labels and delta formatting handle positive, negative, inverse,
 
   const fromZero = computeDelta(350, 0)
   assert.equal(fromZero.kind, 'up')
-  assert.equal(fromZero.percentLabel, 'нове')
+  assert.equal(fromZero.percentLabel, 'з нуля')
 
   const bothZero = computeDelta(0, 0)
   assert.equal(bothZero.kind, 'flat')

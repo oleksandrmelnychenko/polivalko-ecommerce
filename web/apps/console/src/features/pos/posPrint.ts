@@ -150,7 +150,7 @@ async function renderFiscalBlock(fiscalReceipt: PosFiscalReceipt | null): Promis
   return `
     <div class="sep"></div>
     <div class="fiscal">
-      <div class="center bold">ПРРО Checkbox${fiscalReceipt.isStub ? ' (ТЕСТ)' : ''}</div>
+      <div class="center bold">ФІСКАЛЬНИЙ ЧЕК${fiscalReceipt.isStub ? ' (ТЕСТ)' : ''}</div>
       ${fiscalReceipt.fiscalNumber ? `<div class="center muted">ФН ПРРО: ${escapeHtml(fiscalReceipt.fiscalNumber)}</div>` : ''}
       <div class="center">Фіскальний код: <strong>${escapeHtml(fiscalReceipt.fiscalCode ?? fiscalReceipt.providerReceiptId)}</strong></div>
       ${qrSvg ? `<div class="qr">${qrSvg}</div>` : ''}
@@ -161,7 +161,7 @@ async function renderFiscalBlock(fiscalReceipt: PosFiscalReceipt | null): Promis
 export async function printThermalReceipt(payload: ThermalReceiptPayload, width: ThermalWidth): Promise<void> {
   const title = payload.isReturn
     ? payload.fiscalReceipt ? 'ФІСКАЛЬНИЙ ЧЕК ПОВЕРНЕННЯ' : 'ЧЕК ПОВЕРНЕННЯ'
-    : payload.fiscalReceipt ? 'ФІСКАЛЬНИЙ ЧЕК' : payload.debtAmount && payload.debtAmount > 0 ? 'НАКЛАДНА (В БОРГ)' : 'ТОВАРНИЙ ЧЕК'
+    : payload.fiscalReceipt ? 'ФІСКАЛЬНИЙ ЧЕК' : payload.debtAmount && payload.debtAmount > 0 ? 'ТОВАРНИЙ ЧЕК (У БОРГ)' : 'ТОВАРНИЙ ЧЕК'
 
   const linesHtml = payload.lines
     .map(
@@ -197,7 +197,7 @@ export async function printThermalReceipt(payload: ThermalReceiptPayload, width:
   }
   if (payload.debtAmount && payload.debtAmount > 0) {
     paymentRows.push(
-      `<div class="row bold"><span>${payload.isReturn ? 'Списання боргу' : 'У БОРГ'}</span><span>${escapeHtml(formatPosMoney(payload.debtAmount))} ₴</span></div>`,
+      `<div class="row bold"><span>${payload.isReturn ? 'В рахунок боргу' : 'У БОРГ'}</span><span>${escapeHtml(formatPosMoney(payload.debtAmount))} ₴</span></div>`,
     )
   }
   if (payload.changeDue && payload.changeDue > 0) {
@@ -248,13 +248,13 @@ export async function printDebtRepaymentReceipt(repayment: PosDebtRepayment, wid
     <div class="center bold">${escapeHtml(repayment.organization)}</div>
     ${repayment.organizationTaxId ? `<div class="center">ІПН / ЄДРПОУ: ${escapeHtml(repayment.organizationTaxId)}</div>` : ''}
     <div class="sep"></div>
-    <div class="center title">${repayment.fiscalReceipt ? 'ФІСКАЛЬНИЙ ЧЕК ПОГАШЕННЯ БОРГУ' : 'КВИТАНЦІЯ ПОГАШЕННЯ БОРГУ'}</div>
+    <div class="center title">${repayment.fiscalReceipt ? 'ФІСКАЛЬНИЙ ЧЕК ОПЛАТИ БОРГУ' : 'КВИТАНЦІЯ ПРО ОПЛАТУ БОРГУ'}</div>
     <div class="row"><span>№</span><strong>${escapeHtml(repayment.number)}</strong></div>
     <div class="row"><span>Дата</span><span>${escapeHtml(formatPosDateTime(repayment.day, repayment.createdAt))}</span></div>
     <div class="row"><span>Клієнт</span><strong>${escapeHtml(repayment.partnerTitle)}</strong></div>
     ${repayment.partnerPhone ? `<div class="row"><span>Тел.</span><span>${escapeHtml(repayment.partnerPhone)}</span></div>` : ''}
     <div class="sep"></div>
-    <div class="bold">Зараховано за документами:</div>
+    <div class="bold">Оплачено за чеками:</div>
     ${allocHtml}
     <div class="sep"></div>
     <div class="total"><span>СПЛАЧЕНО</span><span>${escapeHtml(formatPosMoney(repayment.totalAmount))} ₴</span></div>
@@ -274,7 +274,7 @@ export function printXReportReceipt(
   closedShift?: PosStoreShift | null,
 ): void {
   const isZ = Boolean(closedShift && closedShift.status === 'closed')
-  const title = isZ ? 'Z-ЗВІТ ЗАКРИТТЯ ЗМІНИ' : 'X-ЗВІТ (ЗВЕДЕННЯ КАСИ)'
+  const title = isZ ? 'ПІДСУМОК ЗАКРИТТЯ ЗМІНИ' : 'ПРОМІЖНИЙ ЗВІТ ПО КАСІ'
 
   const cashOpsHtml = report.cashOperations.length > 0
     ? `<div class="sep"></div><div class="bold">Операції з готівкою:</div>` +
@@ -288,14 +288,14 @@ export function printXReportReceipt(
   const closeSection = isZ && closedShift
     ? `
       <div class="sep"></div>
-      <div class="row"><span>Очікувано в касі</span><strong>${escapeHtml(formatPosMoney(closedShift.expectedClosingCash ?? report.expectedCashInDrawer))} ₴</strong></div>
-      <div class="row"><span>Фактично в касі</span><strong>${escapeHtml(formatPosMoney(closedShift.closingCash ?? 0))} ₴</strong></div>
+      <div class="row"><span>Мало бути в касі</span><strong>${escapeHtml(formatPosMoney(closedShift.expectedClosingCash ?? report.expectedCashInDrawer))} ₴</strong></div>
+      <div class="row"><span>Перераховано в касі</span><strong>${escapeHtml(formatPosMoney(closedShift.closingCash ?? 0))} ₴</strong></div>
       <div class="row bold"><span>Різниця</span><span>${(closedShift.cashDifference ?? 0) >= 0 ? '+' : ''}${escapeHtml(formatPosMoney(closedShift.cashDifference ?? 0))} ₴</span></div>
       ${closedShift.closingNote ? `<div class="small muted">Примітка: ${escapeHtml(closedShift.closingNote)}</div>` : ''}`
     : ''
 
   const checkboxBlock = report.checkboxReportText
-    ? `<div class="sep"></div><div class="center bold">ПРРО CHECKBOX X-ЗВІТ</div><pre class="pre">${escapeHtml(report.checkboxReportText)}</pre>`
+    ? `<div class="sep"></div><div class="center bold">ЗВІТ ФІСКАЛЬНОЇ КАСИ</div><pre class="pre">${escapeHtml(report.checkboxReportText)}</pre>`
     : ''
 
   const body = `
@@ -307,11 +307,11 @@ export function printXReportReceipt(
     <div class="center small muted">${escapeHtml(report.scopeLabel)}</div>
     <div class="row"><span>Сформовано</span><span>${escapeHtml(formatPosDateTime(null, report.generatedAt))}</span></div>
     <div class="sep"></div>
-    <div class="row"><span>Залишок на відкритті</span><strong>${escapeHtml(formatPosMoney(report.openingCash))} ₴</strong></div>
+    <div class="row"><span>Було в касі на початку</span><strong>${escapeHtml(formatPosMoney(report.openingCash))} ₴</strong></div>
     <div class="sep"></div>
     <div class="bold">ПРОДАЖІ (${report.salesCount} чек.)</div>
     <div class="row"><span>Готівка</span><span>${escapeHtml(formatPosMoney(report.salesCash))} ₴</span></div>
-    <div class="row"><span>Картка (безготівка)</span><span>${escapeHtml(formatPosMoney(report.salesCard))} ₴</span></div>
+    <div class="row"><span>Картка</span><span>${escapeHtml(formatPosMoney(report.salesCard))} ₴</span></div>
     ${report.salesCertificate > 0 ? `<div class="row"><span>Сертифікатами</span><span>${escapeHtml(formatPosMoney(report.salesCertificate))} ₴</span></div>` : ''}
     ${report.salesDebt > 0 ? `<div class="row"><span>У борг</span><span>${escapeHtml(formatPosMoney(report.salesDebt))} ₴</span></div>` : ''}
     ${report.discountsTotal > 0 ? `<div class="row"><span>Знижки</span><span>−${escapeHtml(formatPosMoney(report.discountsTotal))} ₴</span></div>` : ''}
@@ -324,7 +324,7 @@ export function printXReportReceipt(
       <div class="row bold"><span>Разом повернень</span><span>−${escapeHtml(formatPosMoney(report.returnsTotal))} ₴</span></div>` : ''}
     ${report.debtRepaymentsCount > 0 ? `
       <div class="sep"></div>
-      <div class="bold">ПОГАШЕННЯ БОРГІВ (${report.debtRepaymentsCount})</div>
+      <div class="bold">ОПЛАТА БОРГІВ (${report.debtRepaymentsCount})</div>
       <div class="row"><span>Готівка</span><span>+${escapeHtml(formatPosMoney(report.debtRepaymentsCash))} ₴</span></div>
       <div class="row"><span>Картка</span><span>+${escapeHtml(formatPosMoney(report.debtRepaymentsCard))} ₴</span></div>` : ''}
     ${report.certificateSalesCount > 0 ? `
@@ -333,23 +333,23 @@ export function printXReportReceipt(
       <div class="row"><span>Готівка</span><span>+${escapeHtml(formatPosMoney(report.certificateSalesCash))} ₴</span></div>
       <div class="row"><span>Картка</span><span>+${escapeHtml(formatPosMoney(report.certificateSalesCard))} ₴</span></div>` : ''}
     <div class="sep"></div>
-    <div class="row"><span>Внесення готівки (${report.cashInCount})</span><span>+${escapeHtml(formatPosMoney(report.cashInTotal))} ₴</span></div>
-    <div class="row"><span>Вилучення готівки (${report.cashOutCount})</span><span>−${escapeHtml(formatPosMoney(report.cashOutTotal))} ₴</span></div>
+    <div class="row"><span>Додали в касу (${report.cashInCount})</span><span>+${escapeHtml(formatPosMoney(report.cashInTotal))} ₴</span></div>
+    <div class="row"><span>Забрали з каси (${report.cashOutCount})</span><span>−${escapeHtml(formatPosMoney(report.cashOutTotal))} ₴</span></div>
     ${cashOpsHtml}
     <div class="sep"></div>
-    <div class="row bold"><span>Безготівка (картка) разом</span><span>${escapeHtml(formatPosMoney(report.netCardReceipts))} ₴</span></div>
-    <div class="row bold"><span>Готівка виручка (чиста)</span><span>${escapeHtml(formatPosMoney(report.netCashReceipts))} ₴</span></div>
-    <div class="total"><span>В КАСІ ГОТІВКИ</span><span>${escapeHtml(formatPosMoney(report.expectedCashInDrawer))} ₴</span></div>
+    <div class="row bold"><span>Разом карткою</span><span>${escapeHtml(formatPosMoney(report.netCardReceipts))} ₴</span></div>
+    <div class="row bold"><span>Виручка готівкою</span><span>${escapeHtml(formatPosMoney(report.netCashReceipts))} ₴</span></div>
+    <div class="total"><span>МАЄ БУТИ В КАСІ</span><span>${escapeHtml(formatPosMoney(report.expectedCashInDrawer))} ₴</span></div>
     ${closeSection}
     ${checkboxBlock}
     <div class="sep"></div>
-    <div class="footer">Poli-Valko POS</div>
+    <div class="footer">Poli-Valko · Каса</div>
   `
   printHtmlDocument(wrapThermalDocument(title, width, body))
 }
 
 export function printCashOperationSlip(op: PosCashOperation, width: ThermalWidth): void {
-  const title = op.kind === 'cash_in' ? 'СЛУЖБОВЕ ВНЕСЕННЯ ГОТІВКИ' : 'ВИЛУЧЕННЯ ГОТІВКИ З КАСИ'
+  const title = op.kind === 'cash_in' ? 'ДОДАВАННЯ ГОТІВКИ В КАСУ' : 'ЗНЯТТЯ ГОТІВКИ З КАСИ'
   const body = `
     <div class="center bold">${escapeHtml(op.organization)}</div>
     <div class="center muted">${escapeHtml(op.store)}</div>
@@ -357,11 +357,11 @@ export function printCashOperationSlip(op: PosCashOperation, width: ThermalWidth
     <div class="center title">${title}</div>
     <div class="row"><span>Дата</span><span>${escapeHtml(formatPosDateTime(op.day, op.createdAt))}</span></div>
     <div class="row"><span>Каса</span><span>${escapeHtml(op.cashAccountTitle)}</span></div>
-    ${op.counterpartyAccountTitle ? `<div class="row"><span>${op.kind === 'cash_in' ? 'З рахунку' : 'На рахунок'}</span><span>${escapeHtml(op.counterpartyAccountTitle)}</span></div>` : ''}
+    ${op.counterpartyAccountTitle ? `<div class="row"><span>${op.kind === 'cash_in' ? 'Звідки' : 'Куди'}</span><span>${escapeHtml(op.counterpartyAccountTitle)}</span></div>` : ''}
     <div class="sep"></div>
     <div class="total"><span>СУМА</span><span>${op.kind === 'cash_in' ? '+' : '−'}${escapeHtml(formatPosMoney(op.amount))} ₴</span></div>
-    <div class="small">Підстава: ${escapeHtml(op.reason)}</div>
-    ${op.fiscalCode ? `<div class="sep"></div><div class="center">Чек ПРРО: <strong>${escapeHtml(op.fiscalCode)}</strong></div>` : ''}
+    <div class="small">Причина: ${escapeHtml(op.reason)}</div>
+    ${op.fiscalCode ? `<div class="sep"></div><div class="center">Фіскальний чек: <strong>${escapeHtml(op.fiscalCode)}</strong></div>` : ''}
     <div class="sep"></div>
     <div class="footer">Касир: ${escapeHtml(op.createdBy)}</div>
   `

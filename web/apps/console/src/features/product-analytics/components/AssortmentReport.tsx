@@ -16,18 +16,18 @@ const columns: { key: AssortmentSortKey; label: string; defaultDir: 'asc' | 'des
   { key: 'name', label: 'Товар', defaultDir: 'asc' },
   { key: 'sku', label: 'Артикул', defaultDir: 'asc' },
   { key: 'unit', label: 'Одиниця', defaultDir: 'asc' },
-  { key: 'sold', label: 'Продано', defaultDir: 'desc' },
-  { key: 'returned', label: 'Повернено', defaultDir: 'desc' },
+  { key: 'sold', label: 'Продано, к-ть', defaultDir: 'desc' },
+  { key: 'returned', label: 'Повернено, к-ть', defaultDir: 'desc' },
   { key: 'price', label: 'Середня ціна, грн', defaultDir: 'desc' },
-  { key: 'net', label: 'Оборот, грн', defaultDir: 'desc' },
-  { key: 'profit', label: 'Прибуток за відомою собівартістю, грн', defaultDir: 'desc' },
-  { key: 'coverage', label: 'Собівартість відома, % суми', defaultDir: 'desc' },
+  { key: 'net', label: 'Чистий оборот, грн', defaultDir: 'desc' },
+  { key: 'profit', label: 'Валовий прибуток, грн', defaultDir: 'desc' },
+  { key: 'coverage', label: 'Покриття собівартістю, %', defaultDir: 'desc' },
 ]
 const VALID_SORT_KEYS = new Set<string>(columns.map(c => c.key))
 const metrics = [
-  { field: 'net', label: 'Чистий оборот', icon: IconCoins },
-  { field: 'returns', label: 'Сума повернень', icon: IconReceiptRefund },
-  { field: 'documents', label: 'Документів', icon: IconFileInvoice },
+  { field: 'net', label: 'Чистий оборот', hint: 'Продажі мінус повернення покупців за вибраний період.', icon: IconCoins },
+  { field: 'returns', label: 'Повернення покупців', hint: 'Сума проведених повернень покупців за вибраний період.', icon: IconReceiptRefund },
+  { field: 'documents', label: 'Документів', hint: 'Кількість проведених документів продажу та повернень.', icon: IconFileInvoice },
 ] as const
 
 type Props = {
@@ -87,8 +87,8 @@ export function AssortmentReport({ report, loading, selectedProduct, selectProdu
   return <div className="assortment-report" aria-busy={loading}>
     {loading && <p className="assortment-updating" role="status">Оновлюємо звіт…</p>}
     <div className="ba-kpis ba-overview-metrics">
-      {metrics.map(({ field, label, icon }) => <div key={field} className="pa-card">
-        <MetricLabel icon={icon}>{label}</MetricLabel>
+      {metrics.map(({ field, label, hint, icon }) => <div key={field} className="pa-card">
+        <MetricLabel icon={icon} hint={hint}>{label}</MetricLabel>
         <strong>{fmt(report.summary[field])}{field !== 'documents' && report.summary[field] != null && <small>₴</small>}</strong>
       </div>)}
     </div>
@@ -101,11 +101,11 @@ export function AssortmentReport({ report, loading, selectedProduct, selectProdu
           data={[{ value: 'months', label: 'Оборот, грн' }, { value: 'indices', label: 'Сезонний індекс' }]} />
       </header>
       {mode === 'months' ? <div className="assortment-legend">
-        <span>Оборот у межах категорії; якщо період довший за рік — у середньому за рік</span>
+        <span>Якщо період довший за рік — показано середній оборот за відповідний місяць</span>
         <span><i className="assortment-scale" aria-hidden="true"><i /><i /><i /></i>Від меншого до більшого</span>
         <span><i className="assortment-negative" aria-hidden="true" />Від’ємний</span>
         <span>— Немає даних</span>
-      </div> : <p className="assortment-caption">Індекс 100 відповідає середньому місяцю. Для розрахунку потрібно щонайменше два завершені роки з даними за всі 12 місяців.</p>}
+      </div> : <p className="assortment-caption">Індекс 100 — середній місяць року. Для розрахунку потрібно щонайменше два повні роки з даними за всі 12 місяців.</p>}
       {hasValues ? <div className="assortment-scroll assortment-heat" role="region" tabIndex={0} aria-labelledby="seasonality-title">
         <table><thead><tr><th scope="col">Категорія</th>{months.map(month => <th key={month} scope="col">{month}</th>)}</tr></thead>
           <tbody>{rows.map(row => {

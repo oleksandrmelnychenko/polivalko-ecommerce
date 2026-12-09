@@ -321,17 +321,17 @@ export function presetLabel(preset: ReportPreset): string {
     case 'yesterday':
       return 'Вчора'
     case 'week':
-      return 'Тиждень'
+      return 'Цей тиждень'
     case 'last_week':
       return 'Минулий тиждень'
     case 'last_7d':
       return '7 днів'
     case 'last_30d':
-      return '30 днів'
+      return 'Останні 30 днів'
     case 'day':
-      return 'По дню'
+      return 'Обрати день'
     case 'custom':
-      return 'Період'
+      return 'Свій період'
   }
 }
 
@@ -342,11 +342,11 @@ export function channelLabel(channel: string): string {
     case 'online':
       return 'Інтернет-магазин'
     case 'pos':
-      return 'Каса (POS)'
+      return 'Каса магазину'
     case 'wholesale':
-      return 'Опт / накладні'
+      return 'Накладні (опт)'
     default:
-      return channel
+      return 'Інший канал'
   }
 }
 
@@ -355,19 +355,19 @@ export function paymentMethodBucketLabel(method: string): string {
     case 'cash':
       return 'Готівка'
     case 'card_pos':
-      return 'Картка (каса)'
+      return 'Картка (термінал)'
     case 'online_card':
-      return 'Онлайн-оплата'
+      return 'Карткою онлайн'
     case 'bank_transfer':
-      return 'Безготівка / IBAN'
+      return 'На рахунок (IBAN)'
     case 'cod':
       return 'Післяплата'
     case 'pay_on_pickup':
-      return 'Оплата при отриманні'
+      return 'Оплата при самовивозі'
     case 'other':
-      return 'Інше'
+      return 'Не вказано / неоплачено'
     default:
-      return method
+      return 'Інший спосіб'
   }
 }
 
@@ -384,7 +384,7 @@ export function computeDelta(
     return {
       kind: up ? 'up' : 'down',
       good: inverse ? !up : up,
-      percentLabel: 'нове',
+      percentLabel: 'з нуля',
       diff,
     }
   }

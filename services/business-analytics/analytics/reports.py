@@ -74,10 +74,10 @@ def _strict_int(value, default, *, min_value=1, max_value=1000000):
         if not value or not value.strip():
             return default
         if not (value.isascii() and value.isdigit()):
-            raise ValueError("Невірне ціле число")
+            raise ValueError("Некоректне числове значення")
         num = int(value)
     else:
-        raise ValueError("Невірне ціле число")
+        raise ValueError("Некоректне числове значення")
     if num < min_value or (max_value is not None and num > max_value):
         raise ValueError("Значення поза допустимим діапазоном")
     return num
@@ -214,11 +214,17 @@ def dimension_options(snapshot, rows):
     for row in rows:
         for field, values in keys.items():
             values.add(row[field])
+    unknown_labels = {
+        "org": "Без організації",
+        "store": "Без складу",
+        "category": "Без категорії",
+    }
     options = {}
     for field, values in keys.items():
         labels = snapshot["categories" if field == "category" else "locations"]
+        fallback = unknown_labels[field]
         options[field] = sorted(
-            (dict(value=k, label=labels.get(k, k)) for k in values),
+            (dict(value=k, label=labels.get(k) or (fallback if k == "unknown" else k)) for k in values),
             key=lambda item: (uk_sort_key(item["label"]), item["value"]),
         )
     return options

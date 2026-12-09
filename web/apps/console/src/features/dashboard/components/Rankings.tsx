@@ -39,7 +39,7 @@ export function TopProducts({ data, canOpen }: { data: Dashboard; canOpen: boole
               </span>
               <span className="dash-rank-side">
                 <span className="app-money">{formatMoney(product.revenue)}</span>
-                <span className="app-cell-sub">{numberFormat.format(product.quantity)} шт.</span>
+                <span className="app-cell-sub">{numberFormat.format(product.quantity)} од.</span>
               </span>
             </li>
           ))}
@@ -52,12 +52,12 @@ export function TopProducts({ data, canOpen }: { data: Dashboard; canOpen: boole
 export function LowStock({ data, canOpen }: { data: Dashboard; canOpen: boolean }) {
   return (
     <DashboardCard
-      title="Закінчуються"
+      title="Малі залишки"
       flush
       aside={
         canOpen ? (
           <Link to="/catalog/products?stock=low&visible=true" className="dash-link">
-            Усі
+            Усі товари
           </Link>
         ) : null
       }

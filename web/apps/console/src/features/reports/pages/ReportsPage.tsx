@@ -118,7 +118,7 @@ export function ReportsPage() {
         ) : query.status === 'error' && !report ? (
           <PageState
             kind="error"
-            description={problemMessage(query.problem, 'Не вдалося завантажити звіт продажів.')}
+            description={problemMessage(query.problem, 'Не вдалося завантажити звіт з продажів.')}
             onRetry={query.reload}
           />
         ) : query.isLoading && !report ? (
@@ -204,13 +204,13 @@ function ZeroSalesBanner({
           <span>
             {hasOlderSale && latestSaleDate ? (
               <>
-                За обраний період проведених продажів немає · Останній продаж:{' '}
+                За обраний період продажів немає · Останній продаж:{' '}
                 <strong>{formatDayFull(latestSaleDate)}</strong>
               </>
             ) : hasNoSalesEver && unconfirmed <= 0 && drafts <= 0 ? (
-              'У базі ще немає проведених продажів за обраний фільтр.'
+              'За цим каналом ще не було жодного продажу.'
             ) : (
-              'За обраний період проведених продажів немає.'
+              'За обраний період підтверджених продажів немає.'
             )}
           </span>
         </span>
@@ -220,22 +220,22 @@ function ZeroSalesBanner({
             {unconfirmed > 0 ? (
               canOrders ? (
                 <Link className="rep-zero-link" to="/sales/orders">
-                  Непідтверджених замовлень сайту: {numberFormat.format(unconfirmed)}
+                  Замовлень сайту в очікуванні (нові та неоплачені): {numberFormat.format(unconfirmed)}
                 </Link>
               ) : (
                 <span className="rep-zero-stat">
-                  Непідтверджених замовлень сайту: {numberFormat.format(unconfirmed)}
+                  Замовлень сайту в очікуванні (нові та неоплачені): {numberFormat.format(unconfirmed)}
                 </span>
               )
             ) : null}
             {drafts > 0 ? (
               canAccounting ? (
                 <Link className="rep-zero-link" to="/sales/outgoing">
-                  Чернеток видаткових накладних: {numberFormat.format(drafts)}
+                  Чернеток видаткових накладних (ще не проведені): {numberFormat.format(drafts)}
                 </Link>
               ) : (
                 <span className="rep-zero-stat">
-                  Чернеток видаткових накладних: {numberFormat.format(drafts)}
+                  Чернеток видаткових накладних (ще не проведені): {numberFormat.format(drafts)}
                 </span>
               )
             ) : null}

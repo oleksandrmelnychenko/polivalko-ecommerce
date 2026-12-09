@@ -10,7 +10,7 @@ export function PurchaseInvoice({ id, day, number }: { id: string | null; day: s
 
 export function PurchaseInvoices({ invoices }: { invoices: Invoice[] }) {
   return <details className="dash-cost-sources">
-    <summary><IconFileInvoice size={15} aria-hidden="true" />Прибуткові накладні
+    <summary><IconFileInvoice size={15} aria-hidden="true" />{invoices.length === 1 ? 'Прибуткова накладна' : 'Прибуткові накладні'}
       <span className="dash-invoice-count">{invoices.length}</span><IconChevronDown size={13} aria-hidden="true" /></summary>
     <div className="dash-invoice-list">
       {invoices.map(invoice => <DocumentLink key={invoice.id} id={invoice.id}>

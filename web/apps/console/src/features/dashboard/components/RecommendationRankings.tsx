@@ -7,7 +7,7 @@ import type { RecommendationGroup, RecommendationPeriod } from '../api/dashboard
 import { CalculationInfo } from './CalculationInfo'
 
 const dimensions = [{ value: 'customers', label: 'Клієнти' }, { value: 'products', label: 'Товари' }]
-const metrics = [{ value: 'turnover', label: 'Найбільший оборот' }, { value: 'profit', label: 'Найбільший валовий прибуток' },
+const metrics = [{ value: 'turnover', label: 'Найбільша виручка' }, { value: 'profit', label: 'Найбільший валовий прибуток' },
   { value: 'conversionRate', label: 'Найвища конверсія' }]
 export type RankingOptions = { dimension: 'customers' | 'products'; metric: 'turnover' | 'profit' | 'conversionRate' }
 export const defaultRanking: RankingOptions = { dimension: 'customers', metric: 'turnover' }
@@ -33,7 +33,7 @@ export function RecommendationRankings({ period, options, onChange }: {
     <h3 className="dash-with-info">Рейтинг за {period.days} днів
       <CalculationInfo title="Як розраховано рейтинг">
         <p>Конверсія — частка зроблених за період пропозицій, за якими вже провели накладну. Під відсотком показано кількість продажів із цих пропозицій.</p>
-        <p>Оборот і валовий прибуток враховують пов’язані накладні за днем їх проведення. Продаж за давнішою пропозицією може дати оборот навіть за відсутності нових пропозицій.</p>
+        <p>Виручка і валовий прибуток враховують пов’язані видаткові накладні за датою їх проведення. Продаж за давнішою пропозицією може дати виручку навіть за відсутності нових пропозицій.</p>
       </CalculationInfo>
     </h3>
     {(period.customers?.length !== 0 || period.products?.length !== 0) && <Group gap="sm" my="xs">
@@ -58,7 +58,7 @@ export function RecommendationRankings({ period, options, onChange }: {
     {!source ? <p role="status" className="rec-journal-empty">Показники рейтингу тимчасово недоступні.</p> : !rows.length ?
       <p className="rec-journal-empty">{customers ? 'У рейтингу клієнтів за цей період немає записів.' : 'У рейтингу товарів за цей період немає записів.'}</p> :
       <div className="rec-results-scroll"><table aria-label={customers ? 'Рейтинг клієнтів' : 'Рейтинг товарів'}>
-        <thead><tr><th>{customers ? 'Клієнт' : 'Товар'}</th><th>Конверсія пропозицій періоду</th><th>Оборот проведених накладних</th><th>Валовий прибуток</th></tr></thead>
+        <thead><tr><th>{customers ? 'Клієнт' : 'Товар'}</th><th>Конверсія пропозицій</th><th>Виручка (проведені накладні)</th><th>Валовий прибуток</th></tr></thead>
         <tbody>{rows.slice(0,limit).map(row => <tr key={row.id}>
           <th scope="row">
             {customers ? (
@@ -72,7 +72,7 @@ export function RecommendationRankings({ period, options, onChange }: {
           <td>{formatPrice(row.turnover)}<small>{row.invoices} накл.{row.earlierInvoices ? ` · з них за давнішими пропозиціями ${row.earlierInvoices}` : ''}</small></td>
           <td>{row.profit !== null ? formatPrice(row.profit) : row.priced ? 'Неповні дані' : 'Собівартість невідома'}
             {row.profit === null && row.priced > 0 && <small>{formatPrice(row.coveredProfit)} за {row.priced} із {row.invoices} накл.</small>}
-            {row.estimated > 0 && <small>За ціною закупівлі · {row.estimated} накл.</small>}</td>
+            {row.estimated > 0 && <small>Собівартість за закупівлею · {row.estimated} накл.</small>}</td>
         </tr>)}</tbody>
       </table></div>}
     {rows.length > limit && <Button size="xs" variant="default" onClick={() => setLimit(n => n + 20)}>Показати ще</Button>}

@@ -13,8 +13,8 @@ export function CompletionCard({ statuses }: { statuses: Dashboard['byStatus'] }
   // A cancelled order cannot be completed, and the order count of the period leaves it out as well.
   const total = statuses.reduce((sum, item) => sum + (item.status === 'cancelled' ? 0 : item.count), 0)
   const completed = statuses.find((item) => item.status === 'completed')?.count ?? 0
-  return <ShareCard heading={<><IconCircleCheck aria-hidden="true" />Виконані замовлення</>}
-    total={total} part={completed} totalLabel="Замовлень без скасованих" partLabel="Виконано" empty="За цей період замовлень немає." />
+  return <ShareCard heading={<><IconCircleCheck aria-hidden="true" />Виконані замовлення сайту</>}
+    total={total} part={completed} totalLabel="Активні й виконані (без скасованих)" partLabel="Виконано" empty="За цей період замовлень немає." />
 }
 
 export function ShareCard({ heading, total, part, totalLabel, partLabel, empty }: {

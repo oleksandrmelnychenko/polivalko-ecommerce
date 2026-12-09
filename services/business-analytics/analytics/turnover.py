@@ -99,7 +99,7 @@ def forecast_months(totals, latest, today, horizon):
                   validation=[], comparisons=[], model=None, wape=None, baselineWape=None, mae=None,
                   trainingMonths=0, staleMonths=0, reason=None)
     if not latest:
-        return dict(result, reason="У реєстрі немає проведених документів продажу.")
+        return dict(result, reason="Ще немає проведених документів продажу.")
     # A trailing archive month can end mid-import. A later document or a document
     # on the final calendar day is evidence that the source reached month-end.
     end = min(month(today, -1), month(latest) if latest == month(latest, 1) - timedelta(days=1)
@@ -115,7 +115,7 @@ def forecast_months(totals, latest, today, horizon):
     result["history"] = [dict(month=str(m), value=totals[m]) for m in dates[-24:]]
     result["trainingMonths"] = len(values)
     if len(values) < 8:
-        return dict(result, reason="Для перевірки потрібно 8 послідовних завершених місяців із відомим оборотом.")
+        return dict(result, reason="Для побудови й перевірки прогнозу потрібно щонайменше 8 послідовних завершених місяців із продажами.")
 
     # The latest block is never used to select models or calibrate intervals.
     test = min(horizon, max(1, (len(values) - 5) // 3))

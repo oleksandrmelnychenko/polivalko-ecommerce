@@ -27,14 +27,14 @@ type ReportTrendSectionProps = {
 }
 
 const DAY_METRIC_OPTIONS = [
-  { value: 'revenue', label: 'Виручка' },
-  { value: 'orders', label: 'Замовлення' },
+  { value: 'revenue', label: 'Оборот' },
+  { value: 'orders', label: 'Продажі' },
   { value: 'avg', label: 'Середній чек' },
 ]
 
 const HOUR_METRIC_OPTIONS = [
-  { value: 'revenue', label: 'Виручка' },
-  { value: 'orders', label: 'Замовлення' },
+  { value: 'revenue', label: 'Оборот' },
+  { value: 'orders', label: 'Продажі' },
 ]
 
 export function ReportTrendSection({ report, onSelectDay }: ReportTrendSectionProps) {
@@ -82,15 +82,15 @@ function SingleDayView({ report }: { report: SalesReport }) {
     previous: number | null
     inverse?: boolean
   }[] = [
-    { key: 'net', label: 'Чиста виручка', kind: 'money', current: moneyAmount(cur.netRevenue), previous: prev ? moneyAmount(prev.netRevenue) : null },
-    { key: 'gross', label: 'Валова виручка', kind: 'money', current: moneyAmount(cur.grossRevenue), previous: prev ? moneyAmount(prev.grossRevenue) : null },
-    { key: 'refunds', label: 'Повернення (сума)', kind: 'money', current: moneyAmount(cur.refunds), previous: prev ? moneyAmount(prev.refunds) : null, inverse: true },
-    { key: 'orders', label: 'Продажі / замовлення', kind: 'count', current: cur.orders, previous: prev ? prev.orders : null },
+    { key: 'net', label: 'Чистий оборот', kind: 'money', current: moneyAmount(cur.netRevenue), previous: prev ? moneyAmount(prev.netRevenue) : null },
+    { key: 'gross', label: 'Оборот до повернень', kind: 'money', current: moneyAmount(cur.grossRevenue), previous: prev ? moneyAmount(prev.grossRevenue) : null },
+    { key: 'refunds', label: 'Повернення покупців', kind: 'money', current: moneyAmount(cur.refunds), previous: prev ? moneyAmount(prev.refunds) : null, inverse: true },
+    { key: 'orders', label: 'Кількість продажів', kind: 'count', current: cur.orders, previous: prev ? prev.orders : null },
     { key: 'avg', label: 'Середній чек', kind: 'money', current: moneyAmount(cur.averageCheck), previous: prev ? moneyAmount(prev.averageCheck) : null },
-    { key: 'items', label: 'Продано одиниць товару', kind: 'count', current: cur.itemsSold, previous: prev ? prev.itemsSold : null },
-    { key: 'customers', label: 'Унікальні клієнти', kind: 'count', current: cur.uniqueCustomers, previous: prev ? prev.uniqueCustomers : null },
-    { key: 'discounts', label: 'Знижки', kind: 'money', current: moneyAmount(cur.discounts), previous: prev ? moneyAmount(prev.discounts) : null, inverse: true },
-    { key: 'cancelled', label: 'Скасовані замовлення', kind: 'count', current: cur.cancelledOrders, previous: prev ? prev.cancelledOrders : null, inverse: true },
+    { key: 'items', label: 'Продано товарів (од., після повернень)', kind: 'count', current: cur.itemsSold, previous: prev ? prev.itemsSold : null },
+    { key: 'customers', label: 'Покупці (оцінка)', kind: 'count', current: cur.uniqueCustomers, previous: prev ? prev.uniqueCustomers : null },
+    { key: 'discounts', label: 'Знижки на касі', kind: 'money', current: moneyAmount(cur.discounts), previous: prev ? moneyAmount(prev.discounts) : null, inverse: true },
+    { key: 'cancelled', label: 'Скасовано на сайті', kind: 'count', current: cur.cancelledOrders, previous: prev ? prev.cancelledOrders : null, inverse: true },
   ]
 
   return (
@@ -99,8 +99,11 @@ function SingleDayView({ report }: { report: SalesReport }) {
         <header className="rep-card-head">
           <div className="rep-card-title-wrap">
             <h2 className="rep-card-title">
-              <MetricLabel icon={IconClock}>
-                {metric === 'revenue' ? 'Виручка по годинах' : 'Продажі по годинах'}
+              <MetricLabel
+                icon={IconClock}
+                hint={report.includesAccounting ? 'Документи без точного часу проведення відображаються о 00:00.' : undefined}
+              >
+                {metric === 'revenue' ? 'Чистий оборот по годинах' : 'Продажі по годинах'}
               </MetricLabel>
             </h2>
             {comparing ? (
@@ -121,14 +124,14 @@ function SingleDayView({ report }: { report: SalesReport }) {
         <div className="rep-card-body">
           {hasHourlyActivity ? (
             <AnalyticsChart
-              label={metric === 'revenue' ? 'Виручка по годинах у гривнях' : 'Кількість продажів по годинах'}
+              label={metric === 'revenue' ? 'Чистий оборот по годинах у гривнях' : 'Кількість продажів по годинах'}
               points={points}
               format={formatMetric}
               variant="bars"
               previousLabel={priorLabel}
             />
           ) : (
-            <p className="rep-empty-note">За {formatDayLong(report.from)} продажів по годинах ще немає.</p>
+            <p className="rep-empty-note">За {formatDayLong(report.from)} продажів немає.</p>
           )}
         </div>
       </section>
@@ -136,7 +139,7 @@ function SingleDayView({ report }: { report: SalesReport }) {
       <section className="rep-card">
         <header className="rep-card-head">
           <h2 className="rep-card-title">
-            <MetricLabel icon={IconTable}>Порівняння показників дня</MetricLabel>
+            <MetricLabel icon={IconTable}>{comparing ? 'Порівняння показників дня' : 'Показники дня'}</MetricLabel>
           </h2>
           <span className="rep-muted">{formatDayFull(report.from)}</span>
         </header>
@@ -219,7 +222,7 @@ function MultiDayView({ report, onSelectDay }: { report: SalesReport; onSelectDa
       : undefined
 
     const label = day.compareDate
-      ? `${formatDayWithWeekday(day.date)} (vs ${formatDayShort(day.compareDate)})`
+      ? `${formatDayWithWeekday(day.date)} (проти ${formatDayShort(day.compareDate)})`
       : formatDayWithWeekday(day.date)
 
     return {
@@ -258,7 +261,7 @@ function MultiDayView({ report, onSelectDay }: { report: SalesReport; onSelectDa
             <h2 className="rep-card-title">
               <MetricLabel icon={IconChartBar}>
                 {metric === 'revenue'
-                  ? 'Чиста виручка по днях'
+                  ? 'Чистий оборот по днях'
                   : metric === 'orders'
                     ? 'Продажі по днях'
                     : 'Середній чек по днях'}
@@ -289,7 +292,7 @@ function MultiDayView({ report, onSelectDay }: { report: SalesReport; onSelectDa
               previousLabel={priorLabel}
             />
           ) : (
-            <p className="rep-empty-note">За вибраний період продажів не зафіксовано.</p>
+            <p className="rep-empty-note">За обраний період продажів немає.</p>
           )}
         </div>
       </section>
@@ -297,9 +300,14 @@ function MultiDayView({ report, onSelectDay }: { report: SalesReport; onSelectDa
       <section className="rep-card">
         <header className="rep-card-head">
           <h2 className="rep-card-title">
-            <MetricLabel icon={IconTable}>Деталізація по днях</MetricLabel>
+            <MetricLabel
+              icon={IconTable}
+              hint="Суми по каналах уже вказано за мінусом повернень. Натисніть на день, щоб відкрити погодинний звіт."
+            >
+              Деталізація по днях
+            </MetricLabel>
           </h2>
-          <span className="rep-muted">Натисніть на день, щоб відкрити погодинний звіт</span>
+          <span className="rep-muted">Суми по каналах уже за мінусом повернень · натисніть на день для годин</span>
         </header>
         <div className="rep-card-body is-flush">
           <div className="rep-table-scroll">
@@ -308,13 +316,13 @@ function MultiDayView({ report, onSelectDay }: { report: SalesReport; onSelectDa
                 <tr>
                   <th scope="col">День</th>
                   <th scope="col" className="is-num">Продажі</th>
+                  <th scope="col" className="is-num">Чистий оборот</th>
+                  <th scope="col" className="is-num">Повернення</th>
                   {showOnline ? <th scope="col" className="is-num">Онлайн</th> : null}
                   {showPos ? <th scope="col" className="is-num">Каса</th> : null}
-                  {showWholesale ? <th scope="col" className="is-num">Опт</th> : null}
-                  <th scope="col" className="is-num">Повернення</th>
-                  <th scope="col" className="is-num">Чиста виручка</th>
-                  <th scope="col" className="is-num">Сер. чек</th>
-                  {comparing ? <th scope="col" className="is-num">{priorLabel}</th> : null}
+                  {showWholesale ? <th scope="col" className="is-num">Накладні</th> : null}
+                  <th scope="col" className="is-num">Середній чек</th>
+                  {comparing ? <th scope="col" className="is-num">{priorLabel} (оборот)</th> : null}
                 </tr>
               </thead>
               <tbody>
@@ -339,13 +347,13 @@ function MultiDayView({ report, onSelectDay }: { report: SalesReport; onSelectDa
                         </button>
                       </td>
                       <td className="is-num">{numberFormat.format(day.orders)}</td>
-                      {showOnline ? <td className="is-num">{formatPrice(moneyAmount(day.onlineRevenue))}</td> : null}
-                      {showPos ? <td className="is-num">{formatPrice(moneyAmount(day.posRevenue))}</td> : null}
-                      {showWholesale ? <td className="is-num">{formatPrice(moneyAmount(day.wholesaleRevenue))}</td> : null}
+                      <td className="is-num is-strong">{formatPrice(net)}</td>
                       <td className={`is-num${refunds > 0 ? ' is-warn' : ' rep-cell-muted'}`}>
                         {refunds > 0 ? formatPrice(refunds) : '—'}
                       </td>
-                      <td className="is-num is-strong">{formatPrice(net)}</td>
+                      {showOnline ? <td className="is-num">{formatPrice(moneyAmount(day.onlineRevenue))}</td> : null}
+                      {showPos ? <td className="is-num">{formatPrice(moneyAmount(day.posRevenue))}</td> : null}
+                      {showWholesale ? <td className="is-num">{formatPrice(moneyAmount(day.wholesaleRevenue))}</td> : null}
                       <td className="is-num">{day.orders > 0 ? formatPrice(moneyAmount(day.averageCheck)) : '—'}</td>
                       {comparing ? (
                         <td className="is-num">
@@ -365,20 +373,25 @@ function MultiDayView({ report, onSelectDay }: { report: SalesReport; onSelectDa
                 <tr>
                   <th scope="row">Разом за період</th>
                   <td className="is-num is-strong">{numberFormat.format(totals.orders)}</td>
+                  <td className="is-num is-strong">{formatPrice(totals.netRevenue)}</td>
+                  <td className="is-num is-strong">{totals.refunds > 0 ? formatPrice(totals.refunds) : '—'}</td>
                   {showOnline ? <td className="is-num is-strong">{formatPrice(totals.onlineRevenue)}</td> : null}
                   {showPos ? <td className="is-num is-strong">{formatPrice(totals.posRevenue)}</td> : null}
                   {showWholesale ? <td className="is-num is-strong">{formatPrice(totals.wholesaleRevenue)}</td> : null}
-                  <td className="is-num is-strong">{totals.refunds > 0 ? formatPrice(totals.refunds) : '—'}</td>
-                  <td className="is-num is-strong">{formatPrice(totals.netRevenue)}</td>
                   <td className="is-num is-strong">{formatPrice(moneyAmount(report.current.averageCheck))}</td>
                   {comparing ? (
                     <td className="is-num">
-                      <ReportDelta
-                        current={moneyAmount(report.current.netRevenue)}
-                        previous={report.previous ? moneyAmount(report.previous.netRevenue) : null}
-                        kind="money"
-                        compact
-                      />
+                      <div className="rep-cell-delta">
+                        {report.previous ? (
+                          <span className="rep-cell-muted">{formatPrice(moneyAmount(report.previous.netRevenue))}</span>
+                        ) : null}
+                        <ReportDelta
+                          current={moneyAmount(report.current.netRevenue)}
+                          previous={report.previous ? moneyAmount(report.previous.netRevenue) : null}
+                          kind="money"
+                          compact
+                        />
+                      </div>
                     </td>
                   ) : null}
                 </tr>

@@ -162,11 +162,11 @@ export function PosCategoriesSidebar({
       {categories.length > 8 ? (
         <TextInput
           size="xs"
-          placeholder="Фільтр категорій…"
+          placeholder="Пошук категорії…"
           leftSection={<IconSearch size={13} />}
           rightSection={
             filterTerm ? (
-              <ActionIcon size="xs" variant="subtle" color="gray" aria-label="Очистити фільтр категорій" onClick={() => setFilterTerm('')}>
+              <ActionIcon size="xs" variant="subtle" color="gray" aria-label="Очистити пошук" onClick={() => setFilterTerm('')}>
                 <IconX size={12} />
               </ActionIcon>
             ) : null

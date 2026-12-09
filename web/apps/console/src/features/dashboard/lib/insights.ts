@@ -272,7 +272,7 @@ export function bestDay(data: Dashboard) {
 export type DeltaValue = { kind: 'flat'; label: string } | { kind: 'up' | 'down'; good: boolean; label: string }
 
 export function delta(current: number, previous: number, inverse = false): DeltaValue {
-  if (previous === 0) return { kind: 'flat', label: current === 0 ? '0%' : 'нове' }
+  if (previous === 0) return { kind: 'flat', label: current === 0 ? '0%' : 'з нуля' }
   // Net turnover can be negative when returns exceed sales; the sign must follow the change, not the base.
   const change = ((current - previous) / Math.abs(previous)) * 100
   const rounded = Math.abs(change) < 10 ? Math.round(change * 10) / 10 : Math.round(change)

@@ -27,7 +27,7 @@ const TITLE = 'Аналітика товарів'
 const MIN_END = '2000-01-01'
 const CATALOG_ID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i
 const PERIODS = [30, 90, 180, 365] as const
-const PERIOD_OPTIONS = PERIODS.map((days) => String(days))
+const PERIOD_OPTIONS = PERIODS.map((days) => ({ value: String(days), label: `${days} дн.` }))
 const VALID_SORTS = new Set<string>(PRODUCT_ANALYTICS_SORT_VALUES)
 
 export function ProductAnalyticsPage() {
@@ -117,16 +117,16 @@ export function ProductAnalyticsPage() {
         <header className="pa-header" id="product-analytics-heading" tabIndex={-1} aria-label="Фільтри звіту">
           <div className="pa-filters">
             <div className="pa-source-field">
-              <span className="mantine-InputWrapper-label" id="pa-source-label">Джерело продажів</span>
+              <span className="mantine-InputWrapper-label" id="pa-source-label">Канал продажів</span>
               <SegmentedControl
                 aria-labelledby="pa-source-label"
                 value={source}
-                data={[{ value: 'dntrade', label: 'DNTrade' }, { value: 'web', label: 'Інтернет-магазин' }]}
+                data={[{ value: 'dntrade', label: 'Облік (архів)' }, { value: 'web', label: 'Інтернет-магазин' }]}
                 onChange={(value) => update({ source: value, product: product && CATALOG_ID.test(product) ? product : undefined, page: undefined }, false)}
               />
             </div>
             <div className="pa-source-field">
-              <span className="mantine-InputWrapper-label" id="pa-period-label">Період у днях</span>
+              <span className="mantine-InputWrapper-label" id="pa-period-label">Період</span>
               <SegmentedControl
                 aria-labelledby="pa-period-label"
                 className="pa-period-options"
@@ -136,7 +136,7 @@ export function ProductAnalyticsPage() {
               />
             </div>
             <DatePickerInput
-              label="Останній день періоду"
+              label="Кінець періоду"
               value={end ?? report?.to ?? yesterday}
               minDate={MIN_END}
               maxDate={yesterday}
@@ -161,7 +161,7 @@ export function ProductAnalyticsPage() {
               onShowArchive={() => update({ source: 'dntrade', product: product && CATALOG_ID.test(product) ? product : undefined, page: undefined, search: undefined }, false)} />
             {product && !report.selectedProduct ? (
               <p className="pa-coverage" role="status">
-                Товар за цим посиланням відсутній у вибраному джерелі. Оберіть інший товар зі списку нижче або натисніть «Усі товари».
+                Цього товару немає у вибраному каналі. Оберіть інший товар зі списку нижче або натисніть «Усі товари».
               </p>
             ) : null}
             <AnalyticsReport report={report} canOpenProduct={can(PermissionKeys.Catalog.ViewProducts)} onSelectProduct={selectProduct} />
@@ -177,17 +177,17 @@ export function ProductAnalyticsPage() {
               onPageChange={(value) => update({ page: value === 1 ? undefined : String(value) })}
               onSelect={selectProduct}
             />}
-            {inventory && <details className="pa-methods"><summary>Поточні залишки інтернет-магазину</summary>{inventory}</details>}
+            {inventory && <details className="pa-methods"><summary>Залишки на сайті</summary>{inventory}</details>}
             {report.trend.length > 0 && <details className="pa-methods">
               <summary>Як розраховані показники</summary>
               <p>Дати згруповано за київським часом. Зміни порівнюються з попереднім періодом такої самої тривалості.</p>
-              {source === 'dntrade' ? <p>Межі архіву визначаються за датами імпортованих документів. Якщо імпорт частковий, показники відображають лише завантажені операції.</p> : null}
-              <p>Чиста виручка враховує доступні товарні повернення. ABC-клас показує внесок SKU у виручку вибраного джерела за період.</p>
-              <p>Залишок береться з каталогу сайту після резервів. Дні запасу розраховуються для інтернет-магазину за актуальний період, коли відомий темп продажів.</p>
+              {source === 'dntrade' ? <p>Період облікового архіву обмежений датами завантажених документів продажу й повернень.</p> : null}
+              <p>Чиста виручка враховує повернення покупців. Група ABC показує частку товару в загальній виручці за період (A — основні продажі, B — середній внесок, C — найменша частка).</p>
+              <p>Залишок береться з каталогу сайту після відрахування резервів. Кількість днів запасу розраховується для сайту за актуальний період за поточним темпом продажів.</p>
             </details>}
           </div>
         ) : query.isFetching ? <Loading /> : (
-          <PageState kind="error" description="Сервіс не повернув товарний звіт за вибраний період." onRetry={query.reload} />
+          <PageState kind="error" description="Не вдалося отримати звіт за вибраний період." onRetry={query.reload} />
         )}
       </div>
     </>
@@ -206,17 +206,17 @@ function Coverage({ report, onSetEnd, onShowArchive }: { report: ProductAnalytic
       <IconDatabase size={20} stroke={1.7} aria-hidden="true" />
       <div>
         <strong>{dateRange(report.from, report.to)}</strong>
-        <p>{firstSourceDay && lastSourceDay ? `${archive ? 'Дані джерела' : 'Зафіксовані операції'}: ${dateRange(firstSourceDay, lastSourceDay)}` : 'У джерелі ще немає підтверджених даних про продажі.'}</p>
-        {noOverlap ? <p>Історія цього джерела не охоплює вибрані дати.</p> : null}
-        {partial ? <p>Історія цього джерела покриває лише частину вибраного періоду.</p> : null}
-        {!returnsAvailable && report.trend.length > 0 ? <p>Повернення недоступні або неповні. Виручка показана за продажами.</p> : null}
+        <p>{firstSourceDay && lastSourceDay ? `${archive ? 'Доступні облікові дані' : 'Зафіксовані продажі на сайті'}: ${dateRange(firstSourceDay, lastSourceDay)}` : 'У вибраному каналі ще немає підтверджених продажів.'}</p>
+        {noOverlap ? <p>У вибраному каналі немає даних за вибрані дати.</p> : null}
+        {partial ? <p>Дані вибраного каналу покривають лише частину вибраного періоду.</p> : null}
+        {!returnsAvailable && report.trend.length > 0 ? <p>Дані про повернення недоступні або неповні — виручка показана без їх вирахування.</p> : null}
         {ignoredDocuments > 0 ? <p>Пропущено документів: {formatAmount(ignoredDocuments)}.</p> : null}
         {unmatchedLines > 0 ? <p>Позицій без відповідника в каталозі: {formatAmount(unmatchedLines)}.</p> : null}
       </div>
       {archive && lastSourceDay && lastBeforePeriodEnd ? (
         <Button variant="default" size="xs" onClick={() => onSetEnd(lastSourceDay)}>Завершити період {dateLabel(lastSourceDay)}</Button>
       ) : null}
-      {!archive && !firstSourceDay && <Button variant="default" size="xs" onClick={onShowArchive}>Переглянути продажі DNTrade</Button>}
+      {!archive && !firstSourceDay && <Button variant="default" size="xs" onClick={onShowArchive}>Переглянути облікові продажі</Button>}
     </div>
   )
 }

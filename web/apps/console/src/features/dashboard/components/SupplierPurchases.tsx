@@ -10,7 +10,7 @@ import { SeasonIndicator, SupplierBasket, type Basket } from './SupplierBasket'
 
 const priceFormat = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 6 })
 const issueText = {
-  ambiguous: 'Останню накладну не вдалося визначити однозначно.',
+  ambiguous: 'Кілька прибуткових накладних за останню дату — закупівельну ціну не визначено.',
   unit: 'Для розрахунку суми потрібно звірити одиниці виміру.',
   price: 'Ціну в гривнях потрібно уточнити за накладною.',
 }
@@ -41,7 +41,7 @@ export function BudgetBySupplier({ budget, count, through, days, cover, seasonal
     return <details key={group.id ?? 'unknown'} className="dash-budget-group">
       <summary>
         <span className="dash-budget-supplier"><TableChip tone={group.name ? 'document' : 'neutral'} value={group.name || 'Уточнити постачальника'} /><small>{numberFormat.format(group.items.length)} поз.
-          {group.unpriced > 0 && <> · без оцінки {numberFormat.format(group.unpriced)}</>}</small></span>
+          {group.unpriced > 0 && <> · без ціни: {numberFormat.format(group.unpriced)}</>}</small></span>
         <strong>{group.items.length > group.unpriced ? formatPrice(group.subtotal) : 'Сума невідома'}</strong>
         <IconChevronDown size={15} aria-hidden="true" />
       </summary>
@@ -75,7 +75,7 @@ export function BudgetBySupplier({ budget, count, through, days, cover, seasonal
       <div className="dash-budget-context"><span>Продажі за {days} днів</span><span>Запас на {cover} днів</span>
         {seasonal ? <TableChip tone="success" value="З урахуванням сезону" /> : <span>За поточним темпом</span>}</div>
     </div>
-    {historical.length > 0 && <details className="dash-price-history"><summary>Товари з цінами, старшими за рік <TableChip tone="warning" value={numberFormat.format(historical.length) + ' поз.'} /><IconChevronDown size={16} aria-hidden="true" /></summary>
+    {historical.length > 0 && <details className="dash-price-history"><summary>Товари із застарілою закупівельною ціною (понад рік) <TableChip tone="warning" value={numberFormat.format(historical.length) + ' поз.'} /><IconChevronDown size={16} aria-hidden="true" /></summary>
       <ul>{historical.map(({ item, supplier }) => <li key={item.id}>
         <div className="dash-history-item"><strong>{item.name}</strong><TableChip tone={supplier ? 'document' : 'neutral'} value={supplier || 'Уточнити постачальника'} /></div>
         <div className="dash-history-amount"><span>{numberFormat.format(item.quantity)} {item.unit}{item.unitPrice != null && <> × {priceFormat.format(item.unitPrice)} ₴</>}</span>
@@ -85,7 +85,7 @@ export function BudgetBySupplier({ budget, count, through, days, cover, seasonal
     <SupplierBasket basket={basket} groups={budget.suppliers} days={days} cover={cover} through={through} seasonal={seasonal} />
     {basket.error && <p role="alert">{basket.error}</p>}
     {groups.length > 0 && <details className="dash-budget-list">
-      <summary>Додати постачальників
+      <summary>Обрати товари за постачальниками
         <TableChip value={numberFormat.format(groups.length)} /><IconChevronDown size={16} aria-hidden="true" /></summary>
       {groups}
     </details>}

@@ -11,8 +11,8 @@ export function WorkQueue({ summary, canOrders, canRequests }: { summary?: Dashb
 
   return (
     <section className="dash-card dash-work">
-      <header className="dash-card-head"><h2 className="dash-card-title">Черга на обробку</h2></header>
-      <ul className="dash-queue" aria-label="Черга на обробку">
+      <header className="dash-card-head"><h2 className="dash-card-title">Потребує обробки (сайт)</h2></header>
+      <ul className="dash-queue" aria-label="Потребує обробки (сайт)">
       {items.map((item) => (
         <QueueTile key={item.href} count={item.n} label={item.label} hot={item.hot} href={item.allowed ? item.href : undefined} busy={!summary} />
       ))}

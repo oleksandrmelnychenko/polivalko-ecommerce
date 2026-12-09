@@ -24,7 +24,7 @@ const INSIGHT_TYPES: Record<string, string> = {
   trend: 'Попит',
   anomaly: 'Зміна продажів',
   replenish: 'Поповнення',
-  'slow-stock': 'Повільний оборот',
+  'slow-stock': 'Залежаний товар',
   coverage: 'Якість даних',
   forecast: 'Прогноз',
   returns: 'Повернення',
@@ -55,7 +55,7 @@ export function AnalyticsReport({ report, canOpenProduct, onSelectProduct }: Pro
           <div>
             <h2>{selectedProduct.name}</h2>
             <p>{selectedProduct.sku || 'Без артикула'}</p>
-            {!report.trend.length && selectedProduct.stock != null ? <p>Залишок сайту зараз: {formatUnits(selectedProduct.stock)}</p> : null}
+            {!report.trend.length && selectedProduct.stock != null ? <p>Залишок на сайті: {formatUnits(selectedProduct.stock)}</p> : null}
           </div>
           {selectedProduct.catalogProductId && canOpenProduct ? (
             <Button component={Link} to={`/catalog/products/${selectedProduct.catalogProductId}`} variant="default" size="xs" rightSection={<IconArrowUpRight size={15} />}>
@@ -67,25 +67,30 @@ export function AnalyticsReport({ report, canOpenProduct, onSelectProduct }: Pro
       {report.trend.length ? (
         <div className="pa-metrics">
           <div className="pa-metric">
-            <MetricLabel icon={IconWallet}>{revenueLabel}</MetricLabel>
+            <MetricLabel
+              icon={IconWallet}
+              hint={coverage.returnsAvailable
+                ? 'Продажі мінус повернення покупців за вибраний період.'
+                : 'Сума продажів за вибраний період (дані про повернення недоступні).'}
+            >{revenueLabel}</MetricLabel>
             <strong>{formatPrice(coverage.returnsAvailable ? metrics.netRevenue : metrics.grossRevenue)}</strong>
             {coverage.returnsAvailable ? <small>{formatPrice(metrics.grossRevenue)} до повернень</small> : null}
             <small><DemandChange current={metrics.netRevenue} previous={metrics.previousNetRevenue} /> до попереднього періоду</small>
           </div>
           {!allProducts && <div className="pa-metric">
-            <MetricLabel icon={IconChartLine}>Продано</MetricLabel>
+            <MetricLabel icon={IconChartLine}>Продано, од.</MetricLabel>
             <strong>{formatUnits(metrics.soldUnits)}</strong>
             <small><DemandChange current={metrics.soldUnits} previous={metrics.previousSoldUnits} /> до попереднього періоду</small>
           </div>}
           <div className="pa-metric">
-            <MetricLabel icon={IconReceiptRefund}>Повернення</MetricLabel>
+            <MetricLabel icon={IconReceiptRefund}>Повернення покупців</MetricLabel>
             <strong>{!coverage.returnsAvailable ? '—' : allProducts ? formatPrice(metrics.returnValue) : formatUnits(metrics.returnedUnits)}</strong>
-            <small>{!coverage.returnsAvailable ? 'Джерело не надає повних даних' : allProducts ? 'Сума повернень за період' : formatPrice(metrics.returnValue)}</small>
+            <small>{!coverage.returnsAvailable ? 'Дані про повернення недоступні' : allProducts ? 'Сума повернень за період' : formatPrice(metrics.returnValue)}</small>
           </div>
           <div className="pa-metric">
-            <MetricLabel icon={IconPackage}>{selectedProduct ? 'Залишок сайту зараз' : 'Товари з продажами'}</MetricLabel>
+            <MetricLabel icon={IconPackage}>{selectedProduct ? 'Залишок на сайті' : 'Товари з продажами'}</MetricLabel>
             <strong>{selectedProduct ? selectedProduct.stock == null ? '—' : formatUnits(selectedProduct.stock) : formatAmount(metrics.activeProducts)}</strong>
-            <small>{selectedProduct ? selectedProduct.stockDays == null ? 'Покриття запасу не розраховано' : `Запасу орієнтовно на ${formatDays(selectedProduct.stockDays)}` : 'У вибраному періоді'}</small>
+            <small>{selectedProduct ? selectedProduct.stockDays == null ? 'Кількість днів запасу не визначено' : `Запасу орієнтовно на ${formatDays(selectedProduct.stockDays)}` : 'У вибраному періоді'}</small>
           </div>
         </div>
       ) : null}
@@ -134,8 +139,8 @@ export function AnalyticsReport({ report, canOpenProduct, onSelectProduct }: Pro
 
         {report.forecast && <AnalyticsCard title="Прогноз попиту" description="Очікувані продажі в одиницях за тижнями.">
           <div className="pa-forecast-meta">
-            <span>{FORECAST_METHODS[report.forecast.method] ?? 'Модель часових рядів'}</span>
-            <span title="Зважена абсолютна відсоткова помилка на минулих продажах">Помилка на історії {formatPercent(report.forecast.validationWape / 100)}</span>
+            <span>{FORECAST_METHODS[report.forecast.method] ?? 'Статистичний прогноз'}</span>
+            <span title="Середнє відхилення прогнозу від фактичних продажів на минулих тижнях">Середня похибка: {formatPercent(report.forecast.validationWape / 100)}</span>
           </div>
           <AnalyticsChart
             label="Прогноз попиту за тижнями"
@@ -143,7 +148,7 @@ export function AnalyticsReport({ report, canOpenProduct, onSelectProduct }: Pro
             points={report.forecast.points.map((item) => ({ label: dateRange(item.from, item.to), axisLabel: axisDate(item.from), value: item.soldUnits, low: item.low, high: item.high }))}
             format={formatUnits}
           />
-          <p className="pa-forecast-note"><span aria-hidden="true" /> Діапазон невизначеності за історичними похибками</p>
+          <p className="pa-forecast-note"><span aria-hidden="true" /> Можливий коридор відхилень на основі минулих продажів</p>
         </AnalyticsCard>}
       </div>}
 

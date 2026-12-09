@@ -24,33 +24,33 @@ const weekLabel = (week: Week) => dates.formatRange(new Date(week.start), new Da
 
 function CohortRow({ name, group }: { name: string; group: Cohort }) {
   return <tr><th scope="row">{name}</th><td>{group.count}</td><td>{uah(group.ticket)}</td>
-    <td>{uah(group.actual)} <small className="winter-coverage" title="Оцінено чеків із усіх покупок">{group.known}/{group.count}</small></td>
-    <td>{uah(group.estimate)} <small className="winter-coverage" title="Оцінено чеків із усіх покупок">{group.estimated}/{group.count}</small></td></tr>
+    <td>{uah(group.actual)} <small className="winter-coverage" title="Оцінено чеків із усіх продажів">{group.known}/{group.count}</small></td>
+    <td>{uah(group.estimate)} <small className="winter-coverage" title="Оцінено чеків із усіх продажів">{group.estimated}/{group.count}</small></td></tr>
 }
 
 function StatisticalOfferResults({ group }: { group: StatisticalOffers }) {
   const partial = group.costed < group.shipments
   return <AnalyticsCard title={<MetricLabel icon={IconSend}>Пропозиції за статистикою продажів</MetricLabel>}
-    description="За тижнем видачі пропозиції. Оборот і валовий прибуток включають повну суму прив’язаних видаткових накладних, зокрема пізніших тижнів, до повернень.">
+    description="За тижнем видачі пропозиції. Сума відвантажень і валовий прибуток включають повну суму прив’язаних видаткових накладних (зокрема пізніших тижнів) до вирахування повернень.">
     <ul className="winter-metrics">
       <MetricTile icon={IconSend} label="Видано пропозицій"><strong>{group.issued}</strong></MetricTile>
-      <MetricTile icon={IconTruck} label="Пропозицій з відвантаженням"><strong>{group.converted}</strong></MetricTile>
-      <MetricTile icon={IconFileInvoice} label="Оборот за накладними"><strong>{uah(group.turnover)}</strong></MetricTile>
+      <MetricTile icon={IconTruck} label="Пропозицій із відвантаженням"><strong>{group.converted}</strong></MetricTile>
+      <MetricTile icon={IconFileInvoice} label="Сума відвантажень"><strong>{uah(group.turnover)}</strong></MetricTile>
       <MetricTile icon={IconWallet} label={partial ? 'Прибуток за оціненими накладними' : 'Валовий прибуток'}><strong>{uah(group.profit)}</strong></MetricTile>
     </ul>
     {group.shipments > 0 && <p>Собівартість визначено для {group.costed} із {group.shipments} накладних.
       {group.estimated > 0 && ' Для ' + group.estimated + ' накладних використано ціни попередніх закупівель.'}</p>}
-    {group.unknownBasis > 0 && <p>За цей тиждень є пропозиції без збереженого способу підбору ({group.unknownBasis}). Їх виключено з показників.</p>}
+    {group.unknownBasis > 0 && <p>За цей тиждень є пропозиції без збереженого способу підбору ({group.unknownBasis}) — їх виключено з показників.</p>}
     {group.offers.length ? <div className="ba-table"><table>
-      <thead><tr><th>Контрагент і дата видачі</th><th>Відвантаження</th><th>Оборот</th><th>Валовий прибуток</th></tr></thead>
+      <thead><tr><th>Клієнт і дата видачі</th><th>Відвантаження</th><th>Сума відвантаження</th><th>Валовий прибуток</th></tr></thead>
       <tbody>{group.offers.map(offer => {
-        const label = <>{offer.partner}<br /><small>{dates.format(new Date(offer.day))} · {offer.focus === 'irrigation' ? 'Полив' : 'Асортимент'} · {offer.id.slice(0,8)}</small></>
+        const label = <>{offer.partner}<br /><small>{dates.format(new Date(offer.day))} · {offer.focus === 'irrigation' ? 'Полив' : 'Асортимент'}</small></>
         return offer.invoices.length ? offer.invoices.map((invoice,index) => <tr key={invoice.id}>
           {index === 0 && <th scope="row" rowSpan={offer.invoices.length}>{label}</th>}
-          <td>{invoice.number || invoice.id.slice(0,8)} · {dates.format(new Date(invoice.day))}</td>
+          <td>{invoice.number || 'Накладна без номера'} · {dates.format(new Date(invoice.day))}</td>
           <td>{uah(invoice.amount)}</td><td>{uah(invoice.profit)}{invoice.estimated && ' (оцінка)'}</td>
         </tr>) : <tr key={offer.id}><th scope="row">{label}</th><td>Очікує відвантаження</td><td>—</td><td>—</td></tr>
-      })}</tbody></table></div> : <p>За цей тиждень немає зареєстрованих пропозицій зі статистичним підбором.</p>}
+      })}</tbody></table></div> : <p>За цей тиждень немає зареєстрованих пропозицій за статистикою продажів.</p>}
   </AnalyticsCard>
 }
 
@@ -82,21 +82,21 @@ export function WinterSales() {
     </div>
     {!week ? <p className="pa-card winter-status" role="status">{result.isFetching ? 'Завантажуємо тижні…' : result.problem?.title ?? 'За цей сезон даних немає.'}
       {!result.isFetching && <Button variant="default" onClick={result.reload}>Повторити</Button>}</p> : <>
-      <AnalyticsCard title={<MetricLabel icon={IconPlant}>Розсада · середній чек і прибуток на покупку</MetricLabel>}
-        description="Комплект — це покупка ґрунту разом із горщиком або насінням. Порівнюємо повну суму чеків.">
-        <div className="ba-table"><table><thead><tr><th>Тип покупки</th><th>Покупки</th><th>Середній чек</th>
-          <th>Прибуток за собівартістю</th><th>Оцінка прибутку</th></tr></thead><tbody>
+      <AnalyticsCard title={<MetricLabel icon={IconPlant}>Розсада · середній чек і прибуток із продажу</MetricLabel>}
+        description="Комплект — це продаж ґрунту разом із горщиком або насінням. Порівнюємо повну суму чеків.">
+        <div className="ba-table"><table><thead><tr><th>Тип продажу</th><th>Продажів</th><th>Середній чек</th>
+          <th>Прибуток (факт)</th><th>Оцінка прибутку</th></tr></thead><tbody>
           <CohortRow name="З комплектом" group={week.kit} /><CohortRow name="Без комплекту" group={week.soil} />
-          <tr className="winter-difference"><th scope="row">Різниця на покупку</th><td>—</td><td>{difference(week.kit.ticket,week.soil.ticket)}</td>
+          <tr className="winter-difference"><th scope="row">Різниця на продаж</th><td>—</td><td>{difference(week.kit.ticket,week.soil.ticket)}</td>
             <td>{difference(week.kit.actual,week.soil.actual)}</td><td>{difference(week.kit.estimate,week.soil.estimate)}</td></tr>
         </tbody></table></div>
-        <details className="winter-method"><summary>Як розраховано показники</summary><p>Дріб біля суми показує кількість повністю оцінених чеків із усіх покупок групи. Суми на момент продажу, до наступних повернень.
+        <details className="winter-method"><summary>Як розраховано показники</summary><p>Дріб біля суми показує кількість повністю оцінених чеків із усіх продажів групи. Суми на момент продажу, до наступних повернень.
           {result.data?.marginThrough && ' Для оцінки відсутньої собівартості використано історичну маржу кожного товару зі звіту до ' + result.data.marginThrough + '.'}
           {' '}Різниця описує кошики покупців. Вплив самої акції потребує порівняння з контрольною групою.</p></details>
       </AnalyticsCard>
       <details className="pa-card winter-history"><summary><MetricLabel icon={IconChartBar}>Динаміка комплектів за тижнями</MetricLabel><IconChevronDown size={16} aria-hidden="true" /></summary>
-        <div className="ba-table"><table><thead><tr><th>Період</th><th>Комплекти / покупки ґрунту</th>
-          <th>Середній чек усіх покупок ґрунту</th><th>Різниця чека</th><th>Різниця прибутку за собівартістю</th></tr></thead>
+        <div className="ba-table"><table><thead><tr><th>Період</th><th>Комплекти / продажі ґрунту</th>
+          <th>Середній чек усіх продажів ґрунту</th><th>Різниця чека</th><th>Різниця прибутку (факт)</th></tr></thead>
           <tbody>{weeks.map(w => {
             const count = w.kit.count + w.soil.count
             const avg = count ? ((w.kit.ticket ?? 0)*w.kit.count + (w.soil.ticket ?? 0)*w.soil.count)/count : null
@@ -112,10 +112,10 @@ export function WinterSales() {
             <MetricTile icon={IconSend} label="Видано розрахунків"><strong>{rows.length}</strong></MetricTile>
             <MetricTile icon={IconFileInvoice} label="З відвантаженням"><strong>{shipped.length}</strong></MetricTile>
             <MetricTile icon={IconPercentage} label="Конверсія"><strong>{rows.length ? Math.round(100*shipped.length/rows.length) + '%' : '—'}</strong></MetricTile>
-            <MetricTile icon={IconWallet} label="За накладними"><strong>{uah(shipped.reduce((sum,o) => sum+o.shipped,0))}</strong></MetricTile>
+            <MetricTile icon={IconWallet} label="Сума відвантажень"><strong>{uah(shipped.reduce((sum,o) => sum+o.shipped,0))}</strong></MetricTile>
           </ul>
           <div className="winter-ledger"><OfferLedger showFocusFilter={false} rows={rows} changed={() => { offers.reload(); result.reload() }} /></div>
-        </> : <p className="winter-status" role="status">{offers.isFetching ? 'Завантаження розрахунків…' : 'Не вдалося прочитати реєстр розрахунків.'}
+        </> : <p className="winter-status" role="status">{offers.isFetching ? 'Завантаження розрахунків…' : 'Не вдалося завантажити розрахунки.'}
           {!offers.isFetching && <Button variant="default" radius="xl" onClick={offers.reload}>Повторити</Button>}</p>}
       </AnalyticsCard>
     </>}

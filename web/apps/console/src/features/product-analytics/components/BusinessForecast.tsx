@@ -1,19 +1,25 @@
 import { useState } from 'react'
 import { Button } from '@mantine/core'
 import { kyivDay } from '@/shared/lib/kyivTime'
+import { formatUnitLabel } from '@/shared/lib/salesFormat'
 import { writeBusiness, type Series } from '../api/businessAnalytics'
+import { dateLabel } from '../lib/format'
 import { AnalyticsChart } from './AnalyticsChart'
 
 export const formatValue = (n: number | null | undefined) =>
   n == null ? '—' : n.toLocaleString('uk-UA', { maximumFractionDigits: 2 })
 const weeklyModelNames: Record<string, string> = {
-  ridge: 'регресія за недавнім та торішнім попитом', mean4: 'середнє за 4 тижні',
-  ridgeRecent: 'регресія за останнім тижнем і середнім попитом за чотири тижні',
-  mean8: 'середнє за 8 тижнів', season52: 'відповідні тижні торік', intermittent: 'частота та обсяг нерегулярних продажів',
-  seasonScaled: 'відповідні тижні торік із поправкою на річну зміну продажів',
+  ridge: 'Поточний темп із урахуванням торішнього сезону',
+  mean4: 'Середній попит за 4 тижні',
+  ridgeRecent: 'Останній тиждень і середній попит за 4 тижні',
+  mean8: 'Середній попит за 8 тижнів',
+  season52: 'Ті самі тижні торік',
+  intermittent: 'Періодичний попит (рідкісні продажі)',
+  seasonScaled: 'Торішні тижні з поправкою на зміну продажів',
 }
 const shift = (s: string, days: number) =>
   new Date(Date.parse(s + 'T12:00:00Z') + days * 86400000).toISOString().slice(0, 10)
+const shortDay = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}`
 
 type PolicyEditorProps = { saved: () => void; onDirty: (dirty: boolean) => void; onBusy: (busy: boolean) => void }
 
@@ -137,45 +143,53 @@ export function ForecastDetail({
   start: string
   edit: boolean
 } & PolicyEditorProps) {
+  const unit = formatUnitLabel(row.unit, 'од.')
+  const formatQty = (value: number) => `${formatValue(value)} ${unit}`
   const points = [
-    ...row.history.map((value, i) => ({
-      label: 'Факт · ' + shift(start, 7 * (i - row.history.length)),
-      axisLabel: shift(start, 7 * (i - row.history.length)).slice(5),
-      value,
-    })),
-    ...row.weeks.map((w, i) => ({
-      label: 'Прогноз · ' + shift(start, 7 * i),
-      axisLabel: shift(start, 7 * i).slice(5),
-      ...w,
-    })),
+    ...row.history.map((value, i) => {
+      const day = shift(start, 7 * (i - row.history.length))
+      return {
+        label: 'Факт · ' + dateLabel(day),
+        axisLabel: shortDay(day),
+        value,
+      }
+    }),
+    ...row.weeks.map((w, i) => {
+      const day = shift(start, 7 * i)
+      return {
+        label: 'Прогноз · ' + dateLabel(day),
+        axisLabel: shortDay(day),
+        ...w,
+      }
+    }),
   ]
   return (
     <section className="ba-detail">
       {row.reason ? <p>{row.reason}</p> : (
         <dl className="ba-model-facts">
-          <div><dt>Модель</dt><dd>{weeklyModelNames[row.model ?? ''] ?? row.model ?? '—'}</dd></div>
-          <div><dt>Контрольних періодів</dt><dd>{formatValue(row.folds)}{row.seasonFolds ? ` і ще ${row.seasonFolds} у ті самі тижні минулих років` : ''}</dd></div>
-          {row.wape != null && <div><dt>Похибка WAPE</dt><dd>{formatValue(row.wape * 100)}%</dd></div>}
-          {row.bias != null && <div><dt>Зміщення</dt><dd>{formatValue(row.bias * 100)}%</dd></div>}
+          <div><dt>Спосіб розрахунку</dt><dd>{weeklyModelNames[row.model ?? ''] ?? row.model ?? '—'}</dd></div>
+          <div><dt>Перевірено періодів</dt><dd>{formatValue(row.folds)}{row.seasonFolds ? ` і ще ${row.seasonFolds} у ті самі тижні минулих років` : ''}</dd></div>
+          {row.wape != null && <div><dt>Середня похибка</dt><dd>{formatValue(row.wape * 100)}%</dd></div>}
+          {row.bias != null && <div><dt>Відхилення прогнозу</dt><dd>{formatValue(row.bias * 100)}%</dd></div>}
         </dl>
       )}
       {!row.reason && !!row.staleWeeks && <p>Останні {row.staleWeeks} тиж. товару не було на складі або бракує даних. Прогноз спирається на продажі до цієї перерви.</p>}
-      {row.baselineWape != null && <p>Похибка найкращої простої моделі на тому самому контрольному періоді · {formatValue(row.baselineWape * 100)}%</p>}
-      {row.wape != null && row.wape >= 1 && <p>На останній перевірці сума абсолютних помилок сягнула обсягу фактичних продажів або перевищила його. Прогноз цього ряду має низьку точність.</p>}
+      {row.baselineWape != null && <p>Похибка простого орієнтира на тій самій перевірці: {formatValue(row.baselineWape * 100)}%</p>}
+      {row.wape != null && row.wape >= 1 && <p>На останній перевірці похибка перевищила обсяг фактичних продажів — прогноз для цієї позиції має низьку точність.</p>}
       <AnalyticsChart
-        label={'Тижневий попит. Прогноз із ' + start}
+        label={`Тижневий попит (${unit}) · прогноз із ${dateLabel(start)}`}
         points={points}
-        format={formatValue}
+        format={formatQty}
         variant="forecast"
       />
-      {row.weeks.length > 0 && <p className="ba-interval-note">Межі прогнозу показують розкид помилок на історичних даних.</p>}
+      {row.weeks.length > 0 && <p className="ba-interval-note">Затінена зона показує можливий коридор відхилень на основі минулих продажів.</p>}
       {row.purchase && (
         <p>
           {[
-            row.purchase.reason ?? 'До закупівлі ' + formatValue(row.purchase.order),
-            row.purchase.available != null && 'Доступно ' + formatValue(row.purchase.available),
-            row.purchase.incoming != null && 'Надходження ' + formatValue(row.purchase.incoming),
-            row.purchase.stockout && 'Вичерпання запасу ' + row.purchase.stockout,
+            row.purchase.reason ?? `До закупівлі: ${formatValue(row.purchase.order)} ${unit}`,
+            row.purchase.available != null && `Вільний залишок: ${formatValue(row.purchase.available)} ${unit}`,
+            row.purchase.incoming != null && `Очікується поставка: ${formatValue(row.purchase.incoming)} ${unit}`,
+            row.purchase.stockout && `Орієнтовно закінчиться: ${dateLabel(row.purchase.stockout)}`,
           ].filter(Boolean).join(' · ')}
         </p>
       )}

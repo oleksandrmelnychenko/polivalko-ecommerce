@@ -7,6 +7,7 @@ import { formatUnitLabel } from '@/shared/lib/salesFormat'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import type { Projection, Series } from '../api/businessAnalytics'
+import { dateLabel } from '../lib/format'
 import { ForecastDetail, formatValue } from './BusinessForecast'
 
 type Props = {
@@ -100,14 +101,14 @@ export function DemandForecastReport({ forecast, kind, loading, error, edit, rel
       {error ? <div role="alert" className="pa-card ba-load-error">Не вдалося оновити прогноз. <Button variant="default" onClick={reload}>Повторити</Button></div> : <>
         {coverage && !loading && (
           <div className="ba-overview-metrics ba-demand-metrics">
-            <div className="pa-card"><MetricLabel icon={IconChartDots}>Ряди з прогнозом</MetricLabel><strong>{formatValue(coverage.ready)} <small>з {formatValue(total)}</small></strong></div>
-            <div className="pa-card"><MetricLabel icon={IconChartLine}>Регресійна модель</MetricLabel><strong>{formatValue(coverage.regression)}</strong></div>
-            <div className="pa-card"><MetricLabel icon={IconWaveSine}>Модель нерегулярного попиту</MetricLabel><strong>{formatValue(coverage.intermittent)}</strong></div>
+            <div className="pa-card"><MetricLabel icon={IconChartDots}>Позицій із прогнозом</MetricLabel><strong>{formatValue(coverage.ready)} <small>з {formatValue(total)}</small></strong></div>
+            <div className="pa-card"><MetricLabel icon={IconChartLine}>Сезонний і трендовий прогноз</MetricLabel><strong>{formatValue(coverage.regression)}</strong></div>
+            <div className="pa-card"><MetricLabel icon={IconWaveSine}>Періодичний попит</MetricLabel><strong>{formatValue(coverage.intermittent)}</strong></div>
           </div>
         )}
         <section className="pa-card ba-demand-list">
           <header className="pa-card-header">
-            <div><h2><MetricLabel icon={IconCalendarStats}>Попит і потреба в закупівлі</MetricLabel></h2><p>Продажі враховано до <time dateTime={forecast.asOf}>{forecast.asOf}</time></p></div>
+            <div><h2><MetricLabel icon={IconCalendarStats}>Попит і потреба в закупівлі</MetricLabel></h2><p>Продажі враховано до <time dateTime={forecast.asOf}>{dateLabel(forecast.asOf)}</time></p></div>
             <SegmentedControl aria-label="Горизонт прогнозу" value={kind} onChange={(value) => update({ kind: value, product: '' })} data={horizons} />
           </header>
           {loading ? <p role="status">Оновлюємо прогноз…</p> : forecast.rows.length > 0 ? (
@@ -117,9 +118,9 @@ export function DemandForecastReport({ forecast, kind, loading, error, edit, rel
                   {renderSortHeader('name', kind === 'category' ? 'Категорія' : 'Товар', 'asc')}
                   <th scope="col">Організація та склад</th>
                   <th scope="col">Одиниця</th>
-                  {renderSortHeader('forecast', 'Прогноз', 'desc')}
+                  {renderSortHeader('forecast', kind === 'category' ? 'Прогноз (13 тиж.)' : 'Прогноз (4 тиж.)', 'desc')}
                   {renderSortHeader('order', 'До закупівлі', 'desc')}
-                  {renderSortHeader('reason', 'Підстава', 'asc')}
+                  {renderSortHeader('reason', 'Статус розрахунку', 'asc')}
                 </tr></thead>
                 <tbody>{sortedRows.map((row) => (
                   <tr key={keyOf(row)}>
@@ -133,7 +134,7 @@ export function DemandForecastReport({ forecast, kind, loading, error, edit, rel
                 ))}</tbody>
               </table>
             </div>
-          ) : <p>Немає рядів для прогнозу за цими фільтрами.</p>}
+          ) : <p>Немає позицій для прогнозу за цими фільтрами.</p>}
           {(pages > 1 || page > 1) && !loading && <nav className="ba-demand-pager" aria-label="Сторінки прогнозу">
             <Button variant="default" disabled={page <= 1} onClick={() => update({ page: String(page - 1) })}>Назад</Button>
             <span>{formatValue(page)} / {formatValue(pages)}</span>
@@ -149,7 +150,7 @@ export function DemandForecastReport({ forecast, kind, loading, error, edit, rel
       >
         {selected && <div className="ba-demand-detail">
           <p className="ba-demand-context">{[orgs.get(selected.org) ?? selected.org, stores.get(selected.store) ?? selected.store, formatUnitLabel(selected.unit, 'од. товару')].join(' · ')}</p>
-          {moved && <p role="status">Список оновлено, і цей рядок перейшов на іншу сторінку. Розрахунок у вікні застарів: закрийте його й відкрийте товар зі списку.</p>}
+          {moved && <p role="status">Список оновився, і ця позиція перейшла на іншу сторінку. Закрийте вікно та відкрийте її знову, щоб побачити актуальний розрахунок.</p>}
           <ForecastDetail key={keyOf(selected)} row={selected} start={forecast.start} edit={edit && !moved} saved={reload} onDirty={setDirty} onBusy={setBusy} />
           {selected.kind === 'sku' && selected.reason && <Button variant="default" disabled={busy || dirty} onClick={() => {
             setOpened(false)

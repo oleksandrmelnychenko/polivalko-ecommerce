@@ -188,12 +188,12 @@ export const PosTerminalCard = forwardRef<
           <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
             <IconCreditCardPay size={15} />
             <Text size="xs" fw={600} truncate>
-              POS-термінал
+              Банківський термінал
             </Text>
             {isAlreadyApproved ? (
               <TableChip dot tone="success" value="Оплачено" />
             ) : activeTerminal?.autoSendOnCard ? (
-              <TableChip dot tone="neutral" value="Авто" />
+              <TableChip dot tone="neutral" value="Автооплата" />
             ) : null}
           </Group>
           {enabledTerminals.length > 1 ? (
@@ -208,7 +208,7 @@ export const PosTerminalCard = forwardRef<
             />
           ) : (
             <Text size="xs" c="dimmed" truncate>
-              {activeTerminal?.label} ({activeTerminal?.host})
+              {activeTerminal?.label}
             </Text>
           )}
         </Group>
@@ -249,7 +249,7 @@ export const PosTerminalCard = forwardRef<
             </Button>
             {activeTerminal?.autoSendOnCard ? (
               <Text size="xs" c="dimmed">
-                або авто при «Провести»
+                або надішлеться автоматично при оплаті
               </Text>
             ) : null}
           </Group>
@@ -262,7 +262,7 @@ export const PosTerminalCard = forwardRef<
               {onManualCheckout ? (
                 <div>
                   <Button size="compact-xs" variant="white" color="red" disabled={disabled || charging} onClick={onManualCheckout}>
-                    Провести без термінала (оплачено вручну)
+                    Оформити без термінала (оплатили вручну)
                   </Button>
                 </div>
               ) : null}

@@ -3,11 +3,14 @@ import { DocumentLink } from '@/shared/ui/DocumentLink'
 import type { SupplierSupply } from '../api/dashboardApi'
 import { numberFormat } from '../lib/insights'
 
-// A delivery that needs checking is not part of the plan, but the lower bound of the need assumes it arrives.
-const lowerBound = ' · у нижній межі потреби вважаємо, що надійде'
 const timingText = {
-  within: 'Враховано в плані', later: 'Після планового періоду', overdue: 'Дата минула' + lowerBound, undated: 'Строк не вказано' + lowerBound,
-  review: 'Стан або приймання потребує звірки' + lowerBound, units: 'Звірити одиниці виміру' + lowerBound, 'other-store': 'Інший склад або організація',
+  within: 'Надійде в межах запасу (враховано)',
+  later: 'Очікується після вибраного періоду запасу',
+  overdue: 'Планова дата минула — уточніть, чи надійде',
+  undated: 'Дату поставки не вказано — уточніть',
+  review: 'Потребує звірки статусу або приймання',
+  units: 'Інші одиниці виміру — звірте із залишком',
+  'other-store': 'Інший склад або організація (не враховано)',
 }
 
 export function SupplierOrders({ supply, unit }: { supply: SupplierSupply; unit: string | null }) {
@@ -28,10 +31,10 @@ export function SupplierOrders({ supply, unit }: { supply: SupplierSupply; unit:
   return <details className="app-cell-sub">
     <summary>{own.length ? `${quantity}. ${next?.eta ? 'Очікуємо ' + dateLabel(next.eta) : 'Дату надходження слід уточнити'}`
       : 'Є замовлення лише для іншого складу або організації'}</summary>
-    <div>Підтверджено до отримання · {numberFormat.format(supply.confirmed)} {unit} · з них відправлено {numberFormat.format(supply.inTransit)} {unit}</div>
+    <div>Підтверджено до отримання · {numberFormat.format(supply.confirmed)} {unit || 'од.'} · у дорозі {numberFormat.format(supply.inTransit)} {unit || 'од.'}</div>
     {supply.orders.map((o, index) => <div key={o.id + '-' + index}>
       <DocumentLink id={o.id}>Замовлення №{o.number || '—'} від {dateLabel(o.day)}</DocumentLink>
-      <div>Замовлено {numberFormat.format(o.ordered)} {o.unit} · прийнято за зв’язаними накладними {o.received == null ? '—' : numberFormat.format(o.received) + ' ' + o.unit} · залишилось {o.remaining == null ? '—' : numberFormat.format(o.remaining) + ' ' + o.unit}</div>
+      <div>Замовлено {numberFormat.format(o.ordered)} {o.unit} · прийнято за прибутковими накладними {o.received == null ? '—' : numberFormat.format(o.received) + ' ' + o.unit} · залишилось {o.remaining == null ? '—' : numberFormat.format(o.remaining) + ' ' + o.unit}</div>
       <div>{o.eta ? 'Планове надходження ' + dateLabel(o.eta) : 'Планову дату не вказано'} · {timingText[o.timing]}</div>
     </div>)}
   </details>

@@ -86,7 +86,7 @@ internal static class GetConsoleDashboard
         {
             return TypedResults.ValidationProblem(new Dictionary<string, string[]>
             {
-                ["compare"] = ["Допустимі режими порівняння: previous, yoy, custom."],
+                ["compare"] = ["Некоректний режим порівняння періодів."],
             });
         }
 

@@ -1,7 +1,7 @@
 import { Button, Stack, Text } from '@mantine/core'
 import { useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { formatDateTime } from '@polivalko/shared/lib/format'
+import { formatDateTime, plural } from '@polivalko/shared/lib/format'
 import { deliveryMethodLabel } from '@polivalko/shared/lib/labels'
 import { problemMessage } from '@/shared/api/problem'
 import type { ApiQueryStatus } from '@/shared/api/useApiQuery'
@@ -24,10 +24,10 @@ const columns: DataTableColumn<LatestOrder>[] = [
     cell: (row) => <CellStack code title={<CopyText value={row.number} />} sub={formatDateTime(row.createdAt)} />,
   },
   { id: 'customer', header: 'Покупець', width: 220, fill: true, cell: (row) => <CellStack title={row.customerName} sub={row.phone} /> },
-  { id: 'total', header: 'Сума', width: 130, align: 'right', numeric: true, cell: (row) => <Money value={row.total} sub={`${row.itemsCount} поз.`} /> },
+  { id: 'total', header: 'Сума', width: 130, align: 'right', numeric: true, cell: (row) => <Money value={row.total} sub={`${row.itemsCount} ${plural(row.itemsCount, 'товар', 'товари', 'товарів')}`} /> },
   { id: 'status', header: 'Статус', width: 190, cell: (row) => <OrderStatusChip status={row.status} /> },
   { id: 'paymentStatus', header: 'Оплата', width: 200, cell: (row) => <PaymentStatusChip status={row.paymentStatus} /> },
-  { id: 'delivery', header: 'Отримання', width: 170, cell: (row) => deliveryMethodLabel[row.deliveryMethod] ?? row.deliveryMethod },
+  { id: 'delivery', header: 'Доставка', width: 170, cell: (row) => deliveryMethodLabel[row.deliveryMethod] ?? 'Інший спосіб' },
 ]
 
 type LatestOrdersProps = {
@@ -59,11 +59,11 @@ export function LatestOrders({ items, status, problem, isLoading, isFetching, on
   return (
     <DashboardCard
       className="dash-latest"
-      title="Останні замовлення"
+      title="Останні замовлення із сайту"
       flush
     >
       <DataTable
-        ariaLabel="Останні замовлення"
+        ariaLabel="Останні замовлення із сайту"
         columns={columns}
         data={rows}
         getRowId={getRowId}

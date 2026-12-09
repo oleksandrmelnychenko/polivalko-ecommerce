@@ -114,9 +114,9 @@ function parseMaybeDoubleJson(text: string): unknown {
   return typeof first === 'string' ? JSON.parse(first) : first
 }
 
-function bridgeHintError(bridgeUrl: string): Error {
+function bridgeHintError(): Error {
   return new Error(
-    `Локальний міст (${bridgeUrl}) не відповідає. Запустіть start-bridge.bat (Windows) або «node tools/terminal-bridge/server.mjs» на касовому ПК.`,
+    'Немає зв’язку з програмою термінала на цьому комп’ютері. Перевірте, чи вона запущена, або прийміть оплату вручну.',
   )
 }
 
@@ -135,7 +135,7 @@ export async function checkBridgeHealth(bridgeUrl?: string | null): Promise<Brid
       busyTerminals: data.busyTerminals,
     }
   } catch {
-    return { online: false, message: 'Міст не запущений на цьому ПК' }
+    return { online: false, message: 'Програма термінала не запущена на цьому комп’ютері' }
   } finally {
     globalThis.clearTimeout(timer)
   }
@@ -173,7 +173,7 @@ export async function discoverTerminalDevices(config: TerminalEndpointConfig): P
       }),
     })
   } catch {
-    throw bridgeHintError(base)
+    throw bridgeHintError()
   }
   const payload = (await res.json().catch(() => ({}))) as { devices?: DiscoveredTerminalDevice[]; error?: string }
   if (!res.ok) throw new Error(payload.error || `Помилка пошуку пристроїв (HTTP ${res.status}).`)
@@ -186,7 +186,7 @@ export async function pingTerminal(config: TerminalEndpointConfig): Promise<Term
       let devId = (config.deviceId ?? '').trim()
       if (!devId) {
         const list = await discoverTerminalDevices(config)
-        if (!list.length) throw new Error('PayLink не повернув жодного підключеного пристрою.')
+        if (!list.length) throw new Error('Термінал не підключено. Перевірте кабель або зв’язок.')
         devId = (list.find((d) => d.connected) ?? list[0]!).id
       }
       const res = await fetch(`http://${config.host}:${config.port}/api/pos/${encodeURIComponent(devId)}/ping`, {
@@ -225,7 +225,7 @@ export async function pingTerminal(config: TerminalEndpointConfig): Promise<Term
       }),
     })
   } catch {
-    throw bridgeHintError(base)
+    throw bridgeHintError()
   }
   const payload = (await res.json().catch(() => ({}))) as { ok?: boolean; deviceId?: string | null; message?: string; error?: string }
   if (!res.ok) throw new Error(payload.error || `Помилка зв’язку (HTTP ${res.status}).`)
@@ -250,7 +250,7 @@ export async function chargeTerminal(
       let devId = (config.deviceId ?? '').trim()
       if (!devId) {
         const list = await discoverTerminalDevices(config)
-        if (!list.length) throw new Error('PayLink не повернув жодного підключеного пристрою.')
+        if (!list.length) throw new Error('Термінал не підключено. Перевірте кабель або зв’язок.')
         devId = (list.find((d) => d.connected) ?? list[0]!).id
       }
       const res = await fetch(`http://${config.host}:${config.port}/api/pos/${encodeURIComponent(devId)}/purchase`, {
@@ -265,7 +265,7 @@ export async function chargeTerminal(
         result?: Record<string, unknown>
       }
       if (!payload.success || payload.error) {
-        throw new Error(payload.error || `Термінал відхилив оплату (HTTP ${res.status}).`)
+        throw new Error(payload.error || 'Термінал відхилив оплату. Спробуйте ще раз або прийміть оплату вручну.')
       }
       const r = payload.result ?? {}
       return {
@@ -296,7 +296,7 @@ export async function chargeTerminal(
     })
     const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>
     if (!res.ok || payload.approved === false || payload.error) {
-      throw new Error(String(payload.error || payload.message || `Помилка термінала (HTTP ${res.status}).`))
+      throw new Error(String(payload.error || payload.message || 'Помилка термінала. Спробуйте ще раз або прийміть оплату вручну.'))
     }
     const r = (payload.result && typeof payload.result === 'object' ? payload.result : payload) as Record<string, unknown>
     return {
@@ -336,12 +336,12 @@ export async function chargeTerminal(
     if (err instanceof DOMException && err.name === 'AbortError') {
       throw new Error('Операцію на терміналі скасовано касиром.')
     }
-    throw bridgeHintError(base)
+    throw bridgeHintError()
   }
 
   const payload = (await res.json().catch(() => ({}))) as Partial<TerminalSaleReceipt> & { error?: string }
   if (!res.ok || !payload.approved) {
-    throw new Error(payload.error || `Термінал відхилив оплату (HTTP ${res.status}).`)
+    throw new Error(payload.error || 'Термінал відхилив оплату. Спробуйте ще раз або прийміть оплату вручну.')
   }
   return payload as TerminalSaleReceipt
 }

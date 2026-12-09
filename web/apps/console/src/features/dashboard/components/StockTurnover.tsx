@@ -34,11 +34,16 @@ function stockCoverageLabel(available: number, days: number | null) {
   return 'Вистачить на ' + daysWithUnit.format(days)
 }
 const decisionText = {
-  covered: 'Докупити 0 · запасу вистачає', 'no-demand': 'Докупити 0 · немає додатних продажів після повернень',
-  sales: 'Бракує підтверджених продажів', units: 'Звірити одиниці продажу й залишку',
-  price: 'Перевірити ціну й рентабельність', cost: 'Уточнити собівартість', reserves: 'Звірити непокриті резерви',
-  incoming: 'Докупити 0 · потребу покриває поставка', 'supply-review': 'Уточнити поставку перед закупівлею',
-  'season-review': 'Перевірити перед сезоном · поточного попиту для оцінки прибутку бракує',
+  covered: 'Запасу вистачає — докуповувати не потрібно',
+  'no-demand': 'Докуповувати не потрібно — за період не було продажів',
+  sales: 'Недостатньо даних про продажі для розрахунку',
+  units: 'Різні одиниці виміру на складі й у продажах — перевірте',
+  price: 'Перевірити ціну й рентабельність',
+  cost: 'Уточнити собівартість',
+  reserves: 'Резерви перевищують залишок — перевірте',
+  incoming: 'Докуповувати не потрібно — потребу покриває поставка',
+  'supply-review': 'Уточнити поставку перед закупівлею',
+  'season-review': 'Сезонний товар: зараз продажів немає, перевірте потребу вручну',
 }
 
 function formatShare(value: number) {
@@ -97,29 +102,29 @@ function StockReport({ days, account, purchasesOpen, openPurchases, closePurchas
   const showStock = (stock: string) => setFilters(current => ({ ...current, stock, page: 1 }))
   const sources = new Map(report?.supplierBudget?.suppliers.flatMap(group => group.items.map(item => [item.id, { group, item }] as const)))
   return (
-    <DashboardCard title={<span id="zakupivli">Закінчуються</span>} className="dash-product-report dash-stock-impact report-card" flush
-      aside={<button type="button" className="report-action" title="Закупівлі за постачальниками"
-        aria-label="Закупівлі за постачальниками" aria-haspopup="dialog" onClick={openPurchases}><IconShoppingCart size={19} aria-hidden="true" /></button>}>
+    <DashboardCard title={<span id="zakupivli">Потреба в закупівлі</span>} className="dash-product-report dash-stock-impact report-card" flush
+      aside={<button type="button" className="report-action" title="План закупівель у постачальників"
+        aria-label="План закупівель у постачальників" aria-haspopup="dialog" onClick={openPurchases}><IconShoppingCart size={19} aria-hidden="true" /></button>}>
       {report ? <ProductReportOverview value={report.incompleteSales ? '—' : numberFormat.format(report.buyCount)}
-        label={report.incompleteSales ? 'Бракує даних для розрахунку закупівлі' : 'Товарних позицій до закупівлі'}
+        label={report.incompleteSales ? 'Бракує даних для розрахунку закупівлі' : 'Товарів до закупівлі'}
         period={dateRange(report.start, report.through)}
         groups={[{ label: 'Немає в наявності', count: report.outCount }, { label: 'Малий залишок', count: report.lowCount }]} />
         : query.isLoading ? <DashboardSkeleton inset label="Завантаження залишків" />
         : <DashboardState kind={query.status === 'ready' ? 'empty' : query.status} onRetry={reload}
-            description={problemMessage(query.problem, 'Не вдалося завантажити залишки й оборот товарів.')} />}
+            description={problemMessage(query.problem, 'Не вдалося завантажити залишки й продажі товарів.')} />}
       <ProductReportDetails label="Залишки та закупівлі">
       {report && <div className="dash-product-summary">
-        <span className="dash-with-info">Чистий оборот усіх товарів із малим залишком
+        <span className="dash-with-info">Оборот товарів із малим залишком (до {numberFormat.format(report.threshold)} од.)
           <CalculationInfo title="Які товари враховано в обороті">
-            <p>Оборот охоплює всі товари, для яких доступно до {numberFormat.format(report.threshold)} од. після резервів, незалежно від вибраного фільтра. У підсумку враховано лише підтверджені суми.</p>
-            {report.share != null && <p>Частка від загального обороту за період · {formatPrice(report.periodNet)}.</p>}
+            <p>Оборот охоплює всі товари, яких залишилося до {numberFormat.format(report.threshold)} од. після резервів (незалежно від обраного фільтра).</p>
+            {report.share != null && <p>Частка від загального чистого обороту за період · {formatPrice(report.periodNet)}.</p>}
           </CalculationInfo>
         </span>
         <div className="dash-product-summary-value"><strong>{report.net != null ? formatPrice(report.net) : 'Оборот невідомий'}</strong>
           {report.share != null && <TableChip tone="product" value={formatShare(report.share) + ' обороту'} />}</div>
         <small>{dateRange(report.start, report.through)}</small>
-        {report.periodNet <= 0 && <small>Частка доступна за додатного загального обороту.</small>}
-        {report.unknownCount > 0 && <small>Товарів без підтвердженого обороту · {numberFormat.format(report.unknownCount)}.</small>}
+        {report.periodNet <= 0 && <small>Частка доступна, коли загальний оборот додатний.</small>}
+        {report.unknownCount > 0 && <small>Товарів без даних про оборот · {numberFormat.format(report.unknownCount)}.</small>}
       </div>}
       <div className="dash-product-tools dash-stock-search">
         <TextInput
@@ -147,7 +152,7 @@ function StockReport({ days, account, purchasesOpen, openPurchases, closePurchas
             { value: 'supply-review', label: counts ? `Уточнити поставку · ${numberFormat.format(counts.supplyReview)}` : 'Уточнити поставку' },
             { value: 'all', label: counts ? `Усі · ${numberFormat.format(counts.all)}` : 'Усі' },
             ...(filters.seasonal ? [{ value: 'season-review', label: 'Перевірити перед сезоном' + (counts ? ' · ' + counts.seasonReview : '') }] : []),
-            { value: 'ordered', label: counts ? `Із замовленнями · ${numberFormat.format(counts.ordered)}` : 'Із замовленнями' },
+            { value: 'ordered', label: counts ? `Очікується поставка · ${numberFormat.format(counts.ordered)}` : 'Очікується поставка' },
             { value: 'out', label: counts ? `Немає · ${numberFormat.format(counts.out)}` : 'Немає' },
             { value: 'low', label: counts ? `Мало · ${numberFormat.format(counts.low)}` : 'Мало' },
           ]}
@@ -156,24 +161,22 @@ function StockReport({ days, account, purchasesOpen, openPurchases, closePurchas
           data={[{ value: '7', label: '7 днів' }, { value: '14', label: '14 днів' }, { value: '30', label: '30 днів' }]}
           onChange={value => setFilters(current => ({ ...current, cover: value ?? '14', page: 1 }))} />
         <Select size="sm" radius="xl" label="Сортування" allowDeselect={false} value={filters.sort}
-          data={[{ value: 'purchase', label: 'За валовим прибутком' }, { value: 'turnover', label: 'За оборотом' }]}
+          data={[{ value: 'purchase', label: 'За очікуваним прибутком' }, { value: 'turnover', label: 'За оборотом' }]}
           onChange={value => setFilters(current => ({ ...current, sort: value ?? 'purchase', page: 1 }))} />
         <Select size="sm" radius="xl" label="План попиту" allowDeselect={false} value={filters.seasonal ? 'season' : 'rate'}
           data={[{ value: 'season', label: 'З урахуванням сезону' }, { value: 'rate', label: 'За поточним темпом' }]}
           onChange={value => setFilters(current => ({ ...current, seasonal: value === 'season', stock: current.stock === 'season-review' ? defaultStock : current.stock, page: 1 }))} />
       </div>
       {report && counts ? <>
-        {(report.incompleteSales ?? 0) > 0 && <p className="dash-report-note" role="status">Потребу в закупівлі не розраховано. У документах продажу
-          за період ({numberFormat.format(report.incompleteSales ?? 0)}) товарні рядки не сходяться із сумою документа або їх немає, тому продажі
-          за товарами не підтверджено і черга «До закупівлі» порожня. Ці документи пораховано в картці продажів за документами.</p>}
+        {(report.incompleteSales ?? 0) > 0 && <p className="dash-report-note" role="status">План закупівель тимчасово не розраховано: у {numberFormat.format(report.incompleteSales ?? 0)} документах продажу неповний або неузгоджений склад товарів. Перевірте ці документи, щоб точно оцінити попит по кожному товару.</p>}
         <div className="dash-product-count dash-stock-count">
           <span className="dash-with-info">До закупівлі · <b>{numberFormat.format(counts.buy)}</b>
           {counts.supplyReview > 0 && filters.stock !== 'supply-review' && <Button size="compact-xs" variant="subtle" onClick={() => showStock('supply-review')}>
             ще {numberFormat.format(counts.supplyReview)} · уточнити поставку</Button>}
           <CalculationInfo title="Як розраховано потребу в закупівлі">
-            <p>Темп — продана кількість за {days} днів після повернень, поділена на {days}. Період закінчується вчора: сьогоднішній день ще триває і занизив би темп. Від потреби на {report.coverDays} днів віднімаємо доступний залишок після резервів. Штучні товари округлюємо вгору до цілої штуки.</p>
-            {report.seasonal && <p>Порівнюємо денні продажі до й після цієї календарної межі у відповідні тижні останніх трьох років. Напрям зміни має повторитися щонайменше двічі. Перевагу має історія товару. Для категорії потрібно щонайменше три товари в тих самих одиницях, які продавалися в обох періодах. Її поправка обмежена множниками 0,67–1,5. За браком історії використовуємо поточний темп.</p>}
-            <p>Поставку враховуємо з планової дати, після вирахування вже прийнятої кількості. Для товару з прив’язаним складом враховуємо його склад та організацію, для решти — замовлення бізнесу. Замовлення, строк якого минув чи не вказаний або стан якого потребує звірки, у нижній межі потреби вважаємо таким, що надійде: «Докупити» показує цю нижню межу, а поруч — скільки знадобиться без такої поставки. Якщо нижня межа нульова, товар переходить у список «Уточнити поставку». Чергу сортуємо за очікуваним валовим прибутком від кількості, якої бракуватиме навіть у разі надходження цих замовлень.</p>
+            <p>Середні продажі на день — кількість проданого за останні {days} завершених днів (за мінусом повернень), поділена на {days}. Від потреби на {report.coverDays} днів віднімаємо вільний залишок після резервів і округлюємо штучні товари вгору.</p>
+            {report.seasonal && <p>Сезонна поправка порівнює продажі у ці самі тижні за останні 2–3 роки (спочатку за самим товаром, інакше за категорією). Якщо історії замало, використовуємо поточний темп.</p>}
+            <p>Підтверджені поставки від постачальників зменшують потребу. Якщо поставка прострочена, без дати або потребує звірки, показуємо мінімальну потребу (якщо поставка дійде) і повну потребу без неї. Список відсортовано за очікуваним валовим прибутком.</p>
           </CalculationInfo>
           </span>
           <span aria-live="polite">Показано <b>{report.rows.length ? numberFormat.format((report.page - 1) * report.pageSize + 1) + '–' + numberFormat.format((report.page - 1) * report.pageSize + report.rows.length) : '0'} із {numberFormat.format(report.matches)}</b></span>
@@ -185,14 +188,14 @@ function StockReport({ days, account, purchasesOpen, openPurchases, closePurchas
               {item.sku && <div className="report-tile-meta">Арт. {item.sku}</div>}
             </header>
             <div className="report-tile-metric">
-              <span className="report-metric-label">{item.purchaseStatus === 'buy' ? 'Докупити' : 'Доступно після резервів'}</span>
+              <span className="report-metric-label">{item.purchaseStatus === 'buy' ? 'Докупити' : 'Вільний залишок'}</span>
               <div className="report-metric-line">
                 <strong>{numberFormat.format(item.purchaseStatus === 'buy' ? item.buyQuantity : item.available)} {formatUnitLabel(item.unit, 'од.')}</strong>
                 <TableChip tone="product" value={stockCoverageLabel(item.available, item.stockDays)} />
               </div>
               <div className="stock-metric-context">
-                {item.purchaseStatus === 'buy' && <span>Доступно після резервів · {numberFormat.format(item.available)} {formatUnitLabel(item.unit, 'од.')}</span>}
-                <span>Ціль · {daysWithUnit.format(report.coverDays)}</span>
+                {item.purchaseStatus === 'buy' && <span>Вільний залишок · {numberFormat.format(item.available)} {formatUnitLabel(item.unit, 'од.')}</span>}
+                <span>Запас на {daysWithUnit.format(report.coverDays)}</span>
                 {item.stockDays != null && item.season && item.season.factor !== 1 && <TableChip tone="success" value="З урахуванням сезону" />}
               </div>
               {item.available > 0 && item.stockDays != null && item.stockDays > 0 && report.coverDays > 0 &&
@@ -202,11 +205,11 @@ function StockReport({ days, account, purchasesOpen, openPurchases, closePurchas
               {item.purchaseStatus === 'buy'
                 ? <div className="stock-purchase-costs">
                   <dl className="report-tile-facts">
-                    {item.lastPurchase?.amount != null && <div><dt>Сума закупівлі</dt><dd>{formatPrice(item.lastPurchase.amount)}</dd></div>}
+                    {item.lastPurchase?.amount != null && <div><dt>Оцінка закупівлі</dt><dd>{formatPrice(item.lastPurchase.amount)}</dd></div>}
                     <div><dt>Очікуваний валовий прибуток</dt><dd>{formatPrice(item.priorityProfit)}</dd></div>
                   </dl>
                   {item.need != null && item.minimumNeed != null && item.minimumNeed < item.need && <div className="app-cell-sub">
-                    Це нижня межа. Без поставки, яку слід уточнити, знадобиться <b>{numberFormat.format(item.need)} {item.unit}</b>.</div>}
+                    Мінімально (якщо очікувана поставка дійде). Без неї знадобиться <b>{numberFormat.format(item.need)} {item.unit || 'од.'}</b>.</div>}
                 </div>
                 : <span>{decisionText[item.purchaseStatus]}{item.purchaseStatus === 'supply-review' && item.need != null &&
                   <span className="app-cell-sub"> Без цієї поставки знадобиться <b>{numberFormat.format(item.need)} {item.unit || 'од.'}</b>.</span>}</span>}
@@ -227,7 +230,7 @@ function StockReport({ days, account, purchasesOpen, openPurchases, closePurchas
               <div className="dash-stock-breakdown-body">
                 <dl className="dash-stock-facts">
                   <div><dt>На складі / у резерві</dt><dd>{numberFormat.format(item.onHand)} / {numberFormat.format(item.reserved)} {item.unit || 'од.'}</dd></div>
-                  {item.season && item.season.factor !== 1 && item.dailyRate != null && item.dailyRate > 0 && <div><dt>Очікуваний попит на день · із сезонною поправкою</dt>
+                  {item.season && item.season.factor !== 1 && item.dailyRate != null && item.dailyRate > 0 && <div><dt>Прогноз продажів на день (з сезоном)</dt>
                     <dd>{numberFormat.format(item.dailyRate * item.season.factor)} {item.unit || 'од.'}</dd></div>}
                   {item.dailyRate != null && <div><dt>Продажі на день</dt><dd>{item.dailyRate > 0 && item.dailyRate < 0.001 ? '< 0,001' : numberFormat.format(item.dailyRate)} {item.unit || 'од.'}</dd></div>}
                   <div><dt>Чистий оборот</dt><dd>{item.net == null ? 'Невідомий' : formatPrice(item.net)}</dd></div>
@@ -236,13 +239,13 @@ function StockReport({ days, account, purchasesOpen, openPurchases, closePurchas
                     <dt>Маржа</dt><dd>{item.margin == null ? 'невідома' : formatShare(item.margin)}</dd>
                   </div>}
                 </dl>
-                {item.unitSource === 'sales' && <span className="app-cell-sub">Одиницю «{item.unit}» взято з документів продажу: у звіті про залишки одиниці для цього товару немає.</span>}
+                {item.unitSource === 'sales' && <span className="app-cell-sub">Одиницю «{item.unit}» взято з продажів, бо в залишках вона не вказана.</span>}
                 {report.seasonal && item.dailyRate != null && item.dailyRate > 0 && <p className="dash-stock-season">{item.season
-                  ? `Сезонна поправка за історією ${item.season.source === 'product' ? 'товару' : 'категорії'} × ${numberFormat.format(item.season.factor)}. Враховано сезонів · ${numberFormat.format(item.season.years)}.`
-                  : `Потребу визначено за продажами за ${days} днів. Історії зіставних сезонів бракує для поправки.`}</p>}
+                  ? `Сезонний коефіцієнт за історією ${item.season.source === 'product' ? 'товару' : 'категорії'}: ×${numberFormat.format(item.season.factor)} (враховано сезонів: ${numberFormat.format(item.season.years)}).`
+                  : `Потребу визначено за продажами за ${days} днів — для сезонної поправки замало історії.`}</p>}
                 {item.historicalDemand != null && <span className="app-cell-sub">У відповідні тижні попередніх сезонів ({item.historicalSeasons}) продавалося близько {numberFormat.format(item.historicalDemand)} {item.unit} за {report.coverDays} дн.</span>}
-                {item.supply.within > 0 && <span className="app-cell-sub">Надійде в межах плану · {numberFormat.format(item.supply.within)} {item.unit}
-                  {item.needBeforeIncoming != null && ' · потреба до поставок ' + numberFormat.format(item.needBeforeIncoming) + ' ' + (item.unit || '')}</span>}
+                {item.supply.within > 0 && <span className="app-cell-sub">Очікується поставка вчасно: {numberFormat.format(item.supply.within)} {item.unit}
+                  {item.needBeforeIncoming != null && ' (загальна потреба без поставок — ' + numberFormat.format(item.needBeforeIncoming) + ' ' + (item.unit || 'од.') + ')'}</span>}
                 {item.purchaseStatus !== 'buy' && item.need != null && item.need > 0 && item.minimumNeed === item.need && <span className="app-cell-sub">Розрахункова потреба · {numberFormat.format(item.need)} {item.unit || 'од.'}</span>}
                 {item.minimumNeed != null && item.need != null && item.minimumNeed < item.need && <span className="app-cell-sub">
                   Потреба · {numberFormat.format(item.minimumNeed)}–{numberFormat.format(item.need)} {item.unit || 'од.'} залежно від підтвердження поставки.</span>}
@@ -250,7 +253,7 @@ function StockReport({ days, account, purchasesOpen, openPurchases, closePurchas
               </div>
             </details>
           </li>)}</ul>
-        </> : <p className="dash-rank-empty">{report.total === 0 ? 'У каталозі немає товарів із підтвердженим малим або нульовим залишком.' : 'За цими умовами товарів немає.'}</p>}
+        </> : <p className="dash-rank-empty">{report.total === 0 ? 'Усі товари є в достатній кількості.' : 'За цими умовами товарів немає.'}</p>}
         {report.matches > report.pageSize && <div className="dash-product-tools">
           <Paginator page={report.page} pageSize={report.pageSize} totalPages={Math.ceil(report.matches / report.pageSize)}
             onPageChange={page => setFilters(current => ({ ...current, page, pageDays: days }))} />

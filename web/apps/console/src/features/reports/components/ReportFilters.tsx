@@ -41,15 +41,15 @@ type ReportFiltersProps = {
 const PRIMARY_PRESETS: { value: ReportPreset; label: string }[] = [
   { value: 'today', label: 'Сьогодні' },
   { value: 'yesterday', label: 'Вчора' },
-  { value: 'week', label: 'Тиждень' },
+  { value: 'week', label: 'Цей тиждень' },
   { value: 'last_7d', label: '7 днів' },
-  { value: 'day', label: 'По дню' },
-  { value: 'custom', label: 'Період' },
+  { value: 'day', label: 'Обрати день' },
+  { value: 'custom', label: 'Свій період' },
 ]
 
 const EXTRA_PRESETS: { value: ReportPreset; label: string; hint: string }[] = [
   { value: 'last_week', label: 'Минулий тиждень', hint: 'Пн–Нд попереднього тижня' },
-  { value: 'last_30d', label: '30 днів', hint: 'Останні 30 календарних днів' },
+  { value: 'last_30d', label: 'Останні 30 днів', hint: 'Останні 30 календарних днів' },
 ]
 
 export function ReportFilters({ state, report, canAccounting, isFetching = false, onChange }: ReportFiltersProps) {
@@ -271,7 +271,7 @@ export function ReportFilters({ state, report, canAccounting, isFetching = false
             <strong>{currentRangeLabel}</strong>
             {compareRangeLabel ? (
               <>
-                <span className="rep-period-vs">vs</span>
+                <span className="rep-period-vs">проти</span>
                 <span>{compareRangeLabel}</span>
               </>
             ) : (
@@ -282,16 +282,16 @@ export function ReportFilters({ state, report, canAccounting, isFetching = false
           {report && !report.includesAccounting ? (
             <span className="rep-meta-note">
               <IconInfoCircle size={14} stroke={1.7} aria-hidden="true" />
-              Показано лише інтернет-магазин (немає права на облік / POS).
+              Показано лише інтернет-магазин — дані каси та накладних недоступні для вашої ролі.
             </span>
           ) : null}
 
           {report && report.posLinkedPickupOrders > 0 ? (
             <span className="rep-meta-note">
               <IconInfoCircle size={14} stroke={1.7} aria-hidden="true" />
-              {report.posLinkedPickupOrders}{' '}
-              {plural(report.posLinkedPickupOrders, 'самовивіз', 'самовивози', 'самовивозів')} (
-              {formatPrice(moneyAmount(report.posLinkedPickupRevenue))}) оплачено на касі та враховано один раз у каналі «Каса (POS)».
+              {report.channel === 'online'
+                ? `${report.posLinkedPickupOrders} ${plural(report.posLinkedPickupOrders, 'самовивіз', 'самовивози', 'самовивозів')} (${formatPrice(moneyAmount(report.posLinkedPickupRevenue))}) оплачено на касі — не входять у цей фільтр і враховані в каналі «Каса магазину».`
+                : `${report.posLinkedPickupOrders} ${plural(report.posLinkedPickupOrders, 'самовивіз', 'самовивози', 'самовивозів')} із сайту (${formatPrice(moneyAmount(report.posLinkedPickupRevenue))}) оплачено на касі та враховано один раз — у каналі «Каса магазину».`}
             </span>
           ) : null}
         </div>

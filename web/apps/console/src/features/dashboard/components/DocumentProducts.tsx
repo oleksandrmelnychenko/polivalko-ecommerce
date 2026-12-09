@@ -53,8 +53,8 @@ export function DocumentProducts({
             value={scope}
             onChange={(value) => onScopeChange(value === 'dashboard' ? 'dashboard' : 'month_yoy')}
             data={[
-              { value: 'month_yoy', label: 'Цей місяць' },
-              { value: 'dashboard', label: 'Період дашборду' },
+              { value: 'month_yoy', label: 'Цей місяць до торішнього' },
+              { value: 'dashboard', label: 'Обраний період' },
             ]}
           />
         )}
@@ -123,7 +123,7 @@ function PeriodProducts({ data, scope, open }: { data: DocumentSales; scope: Pro
   const missingDays = trailingEmptyDays(data.start, data.through, data.latest)
   const latestHint = missingDays >= 2 && data.latest ? ` · док. по ${shortDayMonthYear(data.latest)}` : ''
   const periodLabel = scope === 'month_yoy'
-    ? `Поточний місяць (${shortDayMonthYear(data.start)}–${shortDayMonthYear(data.through)}${latestHint})${compareText ? ` · торік: ${compareText}` : ''}`
+    ? `Цей місяць (${shortDayMonthYear(data.start)}–${shortDayMonthYear(data.through)}${latestHint})${compareText ? ` проти торішнього (${compareText})` : ''}`
     : `${dateRange(data.start, data.through)}${latestHint}${compareText ? ` · порівняння: ${compareText}` : ''}`
   const overviewCompare = data.incompleteProducts
     ? undefined
@@ -136,21 +136,21 @@ function PeriodProducts({ data, scope, open }: { data: DocumentSales; scope: Pro
 
   return <>
     <ProductReportOverview value={formatPrice(totalNet)}
-      label={data.incompleteProducts ? 'Чиста виручка за підтвердженими товарними рядками' : 'Чиста виручка від продажу товарів'}
+      label={data.incompleteProducts ? 'Виручка за товарами (без неповних документів)' : 'Чистий оборот за товарами'}
       period={periodLabel}
       comparison={overviewCompare}
-      groups={[{ label: 'З відомим прибутком', count: withProfit },
-        { label: 'Без оцінки прибутку', count: data.products.length - withProfit }]} />
+      groups={[{ label: 'Прибуток пораховано', count: withProfit },
+        { label: 'Без собівартості', count: data.products.length - withProfit }]} />
     <ProductReportDetails label={`Список товарів (${formatAmount(data.products.length)})`}>
     <div className="dash-products-period dash-with-info"><span>{periodLabel}</span>
       <CalculationInfo title="Як розраховано показники продажів">
-        <section><strong>Як розраховано собівартість і прибуток</strong>
-          <p>Беремо собівартість із рядка продажу. Якщо її немає, використовуємо закупівельну ціну останнього дня надходження на цей склад для тієї самої організації, товару й одиниці. Ціна дорівнює сумі товарних рядків у гривнях, поділеній на кількість. У день продажу враховуємо лише накладні з відомим ранішим часом.</p>
-          <p>Повернення зменшує вартість відповідної кількості з первісного продажу. Прибуток дорівнює чистій виручці мінус собівартість, маржа — його частка в додатній чистій виручці. Використано суми товарних рядків із документів. Оцінка за ціною надходження може відрізнятися від облікового списання партій. Товари з неповними даними показано в кінці рейтингу прибутку.</p>
+        <section><strong>Собівартість, прибуток і маржа</strong>
+          <p>Собівартість беремо з документа продажу. Якщо вона не вказана — беремо закупівельну ціну з останньої прибуткової накладної на цей склад. У день продажу враховуються лише поставки, оформлені раніше за продаж.</p>
+          <p>Повернення покупців зменшують і виручку, і собівартість. Валовий прибуток = виручка мінус собівартість; маржа = частка прибутку у виручці. Товари без відомої собівартості показано в кінці рейтингу прибутку.</p>
         </section>
-        <section><strong>Як розраховано частку та групу ABC</strong>
-          <p>Частка дорівнює виручці товару після повернень, поділеній на весь чистий оборот за вибрані дні. За нульового або від’ємного обороту частка невизначена.</p>
-          <p>Для ABC товари впорядковано за додатною виручкою. Група A формує перші 80 %, B — наступні 15 %, C — решту. Товар на межі та товари з однаковою виручкою входять до групи, з якої почали відлік.</p>
+        <section><strong>Частка обороту та групи ABC</strong>
+          <p>Частка — це виручка товару після повернень, поділена на весь чистий оборот за період.</p>
+          <p>Групи ABC показують внесок товару у виручку: A — основні товари (дають перші 80% виручки), B — середні (наступні 15%), C — решта 5%.</p>
         </section>
       </CalculationInfo>
     </div>
@@ -166,22 +166,22 @@ function PeriodProducts({ data, scope, open }: { data: DocumentSales; scope: Pro
         onChange={e => { setSearch(e.currentTarget.value); setLimit(batch) }}
       />
       <Select size="sm" radius="xl" aria-label="Сортування товарів за період" allowDeselect={false} value={effectiveOrder}
-        data={[{value:'highest', label:'Найбільша виручка'}, {value:'lowest', label:'Найменша виручка'},
-          ...(hasPreviousProducts ? [{value:'yoy_growth', label:'Найбільший ріст до минулого року'}] : []),
+        data={[{value:'highest', label:'Найбільший оборот'}, {value:'lowest', label:'Найменший оборот'},
+          ...(hasPreviousProducts ? [{value:'yoy_growth', label: data.compareMode === 'yoy' ? 'Найбільший ріст до минулого року' : 'Найбільший ріст до порівняння'}] : []),
           ...(withProfit ? [{value:'profit',label:'Найбільший прибуток'}, {value:'loss',label:'Найменший прибуток'},
             {value:'margin',label:'Найвища маржа'}] : [])]}
         onChange={v => { setOrder(v ?? 'highest'); setLimit(batch) }} />
     </div>
     <div className="dash-product-count" aria-live="polite"><span>Показано <b>{formatAmount(visible.length)} із {formatAmount(matches.length)}</b></span>
-      <span>З відомим прибутком <b>{formatAmount(withProfit)} із {formatAmount(data.products.length)}</b></span></div>
+      <span>Прибуток пораховано для <b>{formatAmount(withProfit)} із {formatAmount(data.products.length)}</b></span></div>
     {visible.length > 0 ? <ol className="report-tiles" aria-label="Продажі товарів за період">
       {visible.map((p, i) => <li className="report-tile" key={JSON.stringify([p.account, p.code, p.sku, p.name])}>
         <header className="report-tile-head">
           <h3>{p.code ? <button className="dash-product-link" aria-haspopup="dialog" title="Відкрити звіт про прибуток цього товару" onClick={() => open(p)}>{p.name}</button> : p.name}</h3>
-          <div className="report-tile-meta"><span>№ {i + 1}</span>{p.sku && <span>Арт. {p.sku}</span>}{p.abc && <span>Група {p.abc}</span>}</div>
+          <div className="report-tile-meta"><span>№ {i + 1}</span>{p.sku && <span>Арт. {p.sku}</span>}{p.abc && <span title={`Група ABC (${p.abc}): внесок товару у виручку`}>ABC: {p.abc}</span>}</div>
         </header>
         <div className="report-tile-metric">
-          <span className="report-metric-label">Виручка</span>
+          <span className="report-metric-label">Чистий оборот</span>
           <div className="report-metric-line">
             <strong>{formatPrice(p.net)}</strong>
             {p.previousNet != null && <DeltaChip current={p.net} previous={p.previousNet} />}
@@ -189,7 +189,7 @@ function PeriodProducts({ data, scope, open }: { data: DocumentSales; scope: Pro
           </div>
           {p.previousNet != null && (
             <span className="stock-metric-context">
-              {data.compareMode === 'yoy' ? 'Торік' : 'Порівняння'}: {formatPrice(p.previousNet)}
+              {data.compareMode === 'yoy' ? 'Торік' : data.compareMode === 'previous' ? 'Попередній період' : 'Обраний період'}: {formatPrice(p.previousNet)}
             </span>
           )}
         </div>
@@ -198,15 +198,15 @@ function PeriodProducts({ data, scope, open }: { data: DocumentSales; scope: Pro
           <div className="report-tile-body">
             <dl className="report-tile-facts">
               <div><dt>Прибуток</dt><dd data-loss={p.profit != null && p.profit < 0 || undefined}>{p.profit == null ? '—' : formatPrice(p.profit)}</dd>
-                {!!p.purchaseSources?.length && p.profit != null && <dd className="app-cell-sub">розрахунковий</dd>}</div>
+                {!!p.purchaseSources?.length && p.profit != null && <dd className="app-cell-sub">за останньою закупівлею</dd>}</div>
               <div><dt>Маржа</dt><dd data-loss={p.margin != null && p.margin < 0 || undefined}>{share(p.margin)}</dd></div>
               {p.cost != null && <div><dt>Собівартість</dt><dd>{formatPrice(p.cost)}</dd></div>}
               {p.share == null && <div><dt>Частка обороту</dt><dd>—</dd></div>}
             </dl>
             {!!p.purchaseSources?.length && <PurchaseInvoices invoices={p.purchaseSources} />}
             {p.profit == null && p.lines != null && <span className="app-cell-sub">
-              Бракує собівартості · рядків {formatAmount(p.lines - p.costedLines)} із {formatAmount(p.lines)}.
-              {p.costedLines > 0 && <> Прибуток лише за оціненими рядками {formatPrice(p.coveredNet - p.coveredCost)}.</>}
+              Немає собівартості для {formatAmount(p.lines - p.costedLines)} із {formatAmount(p.lines)} продажів.
+              {p.costedLines > 0 && <> За рештою прибуток — {formatPrice(p.coveredNet - p.coveredCost)}.</>}
             </span>}
           </div>
         </details>
@@ -216,7 +216,7 @@ function PeriodProducts({ data, scope, open }: { data: DocumentSales; scope: Pro
       {visible.length < matches.length && <Button variant="default" size="xs" onClick={() => setLimit(limit + batch)}>Показати ще {Math.min(batch, matches.length-limit)}</Button>}
       {limit > batch && <Button variant="subtle" size="xs" onClick={() => setLimit(batch)}>Згорнути</Button>}
     </div>}
-    {data.incompleteProducts > 0 && <p className="dash-report-note">Документів із нерозподіленою між товарами сумою · {formatAmount(data.incompleteProducts)}.</p>}
+    {data.incompleteProducts > 0 && <p className="dash-report-note">Ще {formatAmount(data.incompleteProducts)} документів не вдалося розбити по товарах (неповний склад позицій).</p>}
     </ProductReportDetails>
   </>
 }
@@ -236,9 +236,9 @@ function HistoricalProfit({ picked, clear }: { picked: Product | null; clear: ()
   const query = useApiQuery('product-profit?' + params, (signal) => getProductProfit(params, signal), { keepPrevious: true })
   const report = query.data
   const totals = report?.available && <section className="dash-profit-totals">
-    <header><h3>Загалом у звіті DNTrade</h3><span>{dateRange(report.start, report.through)}</span></header>
+    <header><h3>Підсумки архівного звіту про прибуток</h3><span>{dateRange(report.start, report.through)}</span></header>
     <dl>
-      <div><dt>Продажі</dt><dd>{formatPrice(report.net)}</dd></div>
+      <div><dt>Оборот</dt><dd>{formatPrice(report.net)}</dd></div>
       <div><dt>Валовий прибуток</dt><dd>{formatPrice(report.profit)}</dd></div>
       <div><dt>Товарів</dt><dd>{formatAmount(report.total)}</dd></div>
       <div><dt>Збиткових товарів</dt><dd>{formatAmount(report.lossCount)}</dd></div>
@@ -264,11 +264,11 @@ function HistoricalProfit({ picked, clear }: { picked: Product | null; clear: ()
       />
       <Select size="sm" radius="xl" aria-label="Сортування товарів у звіті" allowDeselect={false} value={sort}
         data={[{value:'profit',label:'Найбільший прибуток'}, {value:'lowest',label:'Найменший прибуток'},
-          {value:'margin',label:'Найвища маржа'}, {value:'sales',label:'Найбільші продажі'}]}
+          {value:'margin',label:'Найвища маржа'}, {value:'sales',label:'Найбільший оборот'}]}
         onChange={v => { search.flush(); setSort(v ?? 'profit'); setPage(1) }} />
     </div>}
     {query.status !== 'ready' ? <DashboardState kind={query.status} onRetry={query.reload} /> :
-      !report?.available ? <p className="dash-rank-empty">Звіт DNTrade про валовий прибуток ще недоступний.</p> : <>
+      !report?.available ? <p className="dash-rank-empty">Історичний звіт про валовий прибуток ще недоступний.</p> : <>
         {!picked && totals}
         {report.rows.length > 0 && <ol className="dash-profit-rows" data-selected={picked ? true : undefined}>
           {report.rows.map((p,i) => <li key={p.code}>
@@ -277,13 +277,13 @@ function HistoricalProfit({ picked, clear }: { picked: Product | null; clear: ()
             <div className="dash-profit-amount"><span>Валовий прибуток</span>
               <strong data-loss={p.profit < 0 || undefined}>{formatPrice(p.profit)}</strong></div>
             <dl className="dash-finance-chips">
-              <div className="dash-revenue-chip"><dt>Продажі</dt><dd>{formatPrice(p.net)}</dd></div>
-              <div><dt>Закупівля</dt><dd>{formatPrice(p.cost)}</dd></div>
+              <div className="dash-revenue-chip"><dt>Оборот</dt><dd>{formatPrice(p.net)}</dd></div>
+              <div><dt>Собівартість</dt><dd>{formatPrice(p.cost)}</dd></div>
               <div data-margin={p.margin ? (p.margin > 0 ? 'positive' : 'negative') : undefined}><dt>Маржа</dt><dd>{share(p.margin)}</dd></div>
-              <div className="dash-turnover-share-chip"><dt><IconChartPie size={13} aria-hidden="true" />Частка продажів</dt><dd>{share(p.share)}</dd></div>
+              <div className="dash-turnover-share-chip"><dt><IconChartPie size={13} aria-hidden="true" />Частка обороту</dt><dd>{share(p.share)}</dd></div>
             </dl>
           </li>)}</ol>}
-        {report.matches === 0 && <p className="dash-rank-empty">{picked ? 'У цьому звіті немає рядка з таким кодом товару й джерелом обліку.' : 'За пошуком товарів немає.'}</p>}
+        {report.matches === 0 && <p className="dash-rank-empty">{picked ? 'Цього товару немає в архівному звіті про прибуток за цей період.' : 'За пошуком товарів немає.'}</p>}
         {picked && totals}
         {report.matches > 25 && <div className="dash-product-tools"><Pagination size="sm" siblings={0} total={Math.ceil(report.matches/25)} value={page} onChange={setPage} /></div>}
       </>}

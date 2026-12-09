@@ -23,10 +23,10 @@ import { defaultRanking } from './RecommendationRankings'
 import { numberFormat, PERIODS } from '../lib/insights'
 import './client-recommendations.css'
 
-const signals = { due: 'Час повторної покупки', season: 'Купував у цей сезон', repeat: 'Купує повторно', single: 'Уточнити потребу' }
+const signals = { due: 'Час повторної покупки', season: 'Купував у цей сезон', repeat: 'Купує повторно', single: 'Разова покупка — уточнити потребу' }
 const periods = PERIODS.map(n => ({ value: String(n), label: n + ' днів' }))
 const quantityLabel = (value: number, unit: string) => numberFormat.format(value) + ' ' + unit
-const views = [{ value: 'clients', label: 'За клієнтами' }, { value: 'stock', label: 'Спільні товари' }]
+const views = [{ value: 'clients', label: 'За клієнтами' }, { value: 'stock', label: 'Товари для кількох клієнтів' }]
 const workflowViews = [...views, { value: 'offers', label: 'Журнал пропозицій' }]
 const statusLabels = { offered: 'Вже запропоновано', reserved: 'Зарезервовано', declined: 'Відмовився', released: 'Резерв знято', fulfilled: 'Відвантажено' }
 const OFFER_STATUS_OPTIONS = [
@@ -39,7 +39,7 @@ const OFFER_STATUS_OPTIONS = [
 ]
 // Stock kept for an offer without an answer is not a shortage: it is free again as soon as that customer declines.
 const waitingReason = (item: ClientSuggestion) => item.held
-  ? 'Утримано до відповіді на пропозицію · ' + quantityLabel(item.held, item.unit) : 'Очікує поповнення'
+  ? 'Зайнято іншими пропозиціями (очікує відповіді) · ' + quantityLabel(item.held, item.unit) : 'Очікує поповнення'
 
 // The quantity of an offer can be changed until the customer answers, and a closed offer can be made again with one.
 function QuantityAction({ offer, label, changeOnly, disabled, submit }: {
@@ -112,16 +112,16 @@ function SharedStock({ clients, actions }: { clients: SuggestedClient[] } & Acti
           <IconChevronDown size={16} aria-hidden="true" /></summary>
         <div className="client-rec-stock-body">
           <dl><div><dt>Потреба</dt><dd>{quantityLabel(requested, product.unit)}</dd></div>
-            <div><dt>Після резервів</dt><dd>{quantityLabel(product.available, product.unit)}</dd></div>
-            <div><dt>Розподілено</dt><dd>{quantityLabel(allocated, product.unit)}</dd></div></dl>
+            <div><dt>Вільний залишок</dt><dd>{quantityLabel(product.available, product.unit)}</dd></div>
+            <div><dt>Виділено під пропозиції</dt><dd>{quantityLabel(allocated, product.unit)}</dd></div></dl>
           <ol aria-label={'Черга покупців — ' + product.name}>{buyers.map(({ client, item }) =>
             <li key={client.id}><div><PartnerDetailLink id={client.id}>{client.name}</PartnerDetailLink>
               <strong>{quantityLabel(item.quantity, item.unit)}</strong></div>
               <div className="client-rec-facts">
                 <TableChip tone={item.signal === 'due' || item.signal === 'season' ? 'success' : 'neutral'} value={signals[item.signal]} />
                 {item.dueOn && <TableChip value={'Очікувана дата · ' + dateLabel(item.dueOn)} />}
-                {item.seasons > 0 && <TableChip tone="success" value={`Сезонів · ${item.seasons} із 2`} />}
-                <TableChip tone="document" value={'Документів · ' + item.purchases} />
+                {item.seasons > 0 && <TableChip tone="success" value={`Сезонів із покупками · ${item.seasons} із 2`} />}
+                <TableChip tone="document" value={'Документів продажу · ' + item.purchases} />
               </div>
               <small>Остання покупка {dateLabel(item.last)}</small>
               {!item.offerId && item.quantity < item.requested && <small>{item.quantity ? 'Покрито частково' : waitingReason(item)} · потреба {quantityLabel(item.requested, item.unit)}</small>}
@@ -145,12 +145,12 @@ function Suggestion({ item, children }: { item: ClientSuggestion; children: Reac
       <TableChip tone="document" value={'Документів продажу · ' + item.purchases} />
       {item.interval != null && <TableChip value={`Звичний інтервал · ${item.interval} дн.`} />}
       {item.seasons > 0 && <TableChip tone="success" value={`Сезонів із покупками · ${item.seasons} із 2`} />}
-      <TableChip value={'Після резервів · ' + quantityLabel(item.available, item.unit)} />
+      <TableChip value={'Вільний залишок · ' + quantityLabel(item.available, item.unit)} />
       {item.buyers > 1 && <TableChip value={`У черзі · ${item.rank} із ${item.buyers}`} />}
       {item.requested > item.quantity && <TableChip tone="warning" value={'Потреба · ' + quantityLabel(item.requested, item.unit)} />}
     </div></div>
     {(item.quantity > 0 || !item.offerId) && <div className="client-rec-quantity">
-      {item.quantity > 0 ? <><span>{item.offerId ? 'Розподілено' : 'До пропозиції'}</span>
+      {item.quantity > 0 ? <><span>{item.offerId ? 'Виділено під пропозицію' : 'До пропозиції'}</span>
         <strong>{formatPrice(item.amount)}</strong><small>{quantityLabel(item.quantity, item.unit)} × {formatPrice(item.price)}</small></>
         : <strong>{waitingReason(item)} · до пропозиції 0 {item.unit}</strong>}
     </div>}
@@ -398,7 +398,7 @@ export function ClientRecommendations({ opened, onClose, days, setPeriod }: {
       </>}
       {canEdit && (offer.status === 'declined' || offer.status === 'released') && <QuantityAction key={offer.id + ':' + offer.status + offer.quantity}
         offer={offer} label="Запропонувати знову" disabled={disabled}
-        submit={quantity => record(offer.id + '/reopen', { quantity }, 'Пропозицію повернуто за поточною ціною. Очікуємо відповідь клієнта.')} />}
+        submit={quantity => record(offer.id + '/reopen', { quantity }, 'Пропозицію поновлено за поточною ціною. Очікуємо відповідь клієнта.')} />}
       {canReserve && offer.status === 'reserved' && <Button size="xs" variant="default" disabled={disabled}
         onClick={() => record(offer.id + '/release', {}, 'Резерв знято. Кількість повернуто в розподіл.')}>
         {offer.invoiceId ? 'Скасувати чернетку і зняти резерв' : 'Зняти резерв'}</Button>}
@@ -428,13 +428,13 @@ export function ClientRecommendations({ opened, onClose, days, setPeriod }: {
   return <AppEditorModal opened={opened} onClose={onClose} size="standard" className="client-rec-modal"
     title={<MetricLabel icon={IconUsers}>Рекомендації клієнтам</MetricLabel>}>
     <div className="client-rec-panel">
-      <div className="client-rec-toolbar"><div className="client-rec-period"><span className="dash-with-info">{journal ? 'Записи журналу за' : 'Клієнти з покупкою за'}{journal && offers && method}</span>
+      <div className="client-rec-toolbar"><div className="client-rec-period"><span className="dash-with-info">{journal ? 'Записи журналу за' : 'Клієнти, які купували за'}{journal && offers && method}</span>
         <SegmentedControl aria-label={journal ? 'Період журналу' : 'Період активності клієнтів'} value={String(days)} data={periods} onChange={setPeriod} /></div>
         {report && <Button size="xs" radius="xl" leftSection={<IconRefresh size={14} />}
           loading={query.isFetching || (journal && results.isFetching)} onClick={reload}>{journal ? 'Оновити журнал' : 'Оновити залишки'}</Button>}
       </div>
       {notice && <p role="status" className="client-rec-notice">{notice}</p>}
-      {report && typeof report.offeredClients !== 'number' ? <p role="status">Оновлюється розрахунок спільного залишку.</p> : report ? <>
+      {report && typeof report.offeredClients !== 'number' ? <p role="status">Оновлюється розподіл вільних залишків…</p> : report ? <>
         {!journal && <div className="client-rec-summary"><h3 className="dash-with-info">Кому запропонувати товар {method}</h3>
           <div><strong>{numberFormat.format(report.offeredClients)}</strong><TableChip value={'із ' + numberFormat.format(report.active) + ' активних клієнтів'} /></div>
           <small>{dateRange(report.start, report.through)}</small></div>}
@@ -456,7 +456,7 @@ export function ClientRecommendations({ opened, onClose, days, setPeriod }: {
           : report.clients.length ? view === 'stock' ? <SharedStock key={days} clients={report.clients} actions={actions} />
           : <ClientList key={days} clients={report.clients} actions={actions} /> : <p role="status">{report.active
           ? 'Для цих клієнтів немає раніше придбаних товарів із підтвердженою ціною та вільним залишком.'
-          : 'За цей період немає підтверджених покупок із визначеним клієнтом.'}</p>}
+          : 'За цей період немає проведених продажів ідентифікованим клієнтам.'}</p>}
       </> : <DashboardState kind={query.status === 'ready' ? 'empty' : query.status}
         description={problemMessage(query.problem, 'Не вдалося завантажити рекомендації.')} onRetry={query.reload} />}
     </div>

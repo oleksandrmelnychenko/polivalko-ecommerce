@@ -53,12 +53,12 @@ import {
 import './dashboard.css'
 
 const PRESET_OPTIONS = [
-  { value: '7', label: '7 дн' },
-  { value: '30', label: '30 дн' },
-  { value: '90', label: '90 дн' },
-  { value: 'month', label: 'Місяць' },
-  { value: 'year', label: 'Рік' },
-  { value: 'custom', label: 'Період' },
+  { value: '7', label: '7 дн.' },
+  { value: '30', label: '30 дн.' },
+  { value: '90', label: '90 дн.' },
+  { value: 'month', label: 'Цей місяць' },
+  { value: 'year', label: 'Цей рік' },
+  { value: 'custom', label: 'Інші дати' },
 ]
 
 const COMPARE_OPTIONS: { value: CompareMode; label: string }[] = [
@@ -177,10 +177,10 @@ export function DashboardPage() {
   const customers = useApiQuery('dashboard-customers', getDashboardCustomers, { enabled: canCustomers })
   const requests = useApiQuery('dashboard-requests', getDashboardRequests, { enabled: canRequests })
   const totals = [
-    { allowed: canCatalog, query: productCounts, count: productCounts.data?.all, label: 'Товари' },
-    { allowed: canOrders, query: latest, count: latest.data?.totalItems, label: 'Вебзамовлення' },
-    { allowed: canCustomers, query: customers, count: customers.data?.totalItems, label: 'Покупці сайту' },
-    { allowed: canRequests, query: requests, count: requests.data?.totalItems, label: 'Заявки на послуги' },
+    { allowed: canCatalog, query: productCounts, count: productCounts.data?.all, label: 'Товарів у каталозі' },
+    { allowed: canOrders, query: latest, count: latest.data?.totalItems, label: 'Замовлень із сайту' },
+    { allowed: canCustomers, query: customers, count: customers.data?.totalItems, label: 'Покупців сайту' },
+    { allowed: canRequests, query: requests, count: requests.data?.totalItems, label: 'Заявок на послуги' },
   ].filter((item) => item.allowed && item.query.status !== 'forbidden')
   const reloadSummary = summary.reload
 
@@ -380,13 +380,13 @@ export function DashboardPage() {
   const toolbarControls = (
     <>
       {documents && canCatalog && (
-        <Tooltip label="Закупівлі за постачальниками">
+        <Tooltip label="План закупівель у постачальників">
           <Button
             className="dash-purchases-trigger"
             size="xs"
             radius="xl"
             variant="default"
-            aria-label="Закупівлі за постачальниками"
+            aria-label="План закупівель у постачальників"
             aria-haspopup="dialog"
             onClick={() => setHeaderDialog('purchases')}
           >
@@ -419,18 +419,18 @@ export function DashboardPage() {
               size="xs"
               radius="xl"
               variant="default"
-              title={'Джерело продажів: ' + (documents ? 'Документи продажу' : 'Інтернет-магазин')}
-              aria-label={'Джерело продажів: ' + (documents ? 'Документи продажу' : 'Інтернет-магазин')}
+              title={'Джерело даних: ' + (documents ? 'Усі продажі (каса й накладні)' : 'Лише замовлення із сайту')}
+              aria-label={'Джерело даних: ' + (documents ? 'Усі продажі (каса й накладні)' : 'Лише замовлення із сайту')}
             >
               <IconDatabase size={15} aria-hidden="true" />
-              <span>{documents ? 'Документи' : 'Сайт'}</span>
+              <span>{documents ? 'Усі продажі' : 'Лише сайт'}</span>
             </Button>
           </Menu.Target>
           <Menu.Dropdown>
-            <Menu.Label>Джерело продажів</Menu.Label>
+            <Menu.Label>Які продажі показувати</Menu.Label>
             {[
-              ['documents', 'Документи продажу'],
-              ['web', 'Інтернет-магазин'],
+              ['documents', 'Усі продажі (каса й накладні)'],
+              ['web', 'Лише замовлення із сайту'],
             ].map(([value, label]) => (
               <Menu.Item
                 key={value}
@@ -487,7 +487,7 @@ export function DashboardPage() {
         <section className="dash-card dash-totals-compact" aria-labelledby="dash-totals-title">
           <header className="dash-card-head">
             <h2 className="dash-card-title" id="dash-totals-title">
-              У системі за весь час
+              Усього на сайті та в каталозі
             </h2>
           </header>
           <ul className="dash-totals-grid">
@@ -666,13 +666,13 @@ export function DashboardPage() {
               {sales.status === 'error' || sales.status === 'forbidden' ? (
                 <PageState
                   kind={sales.status}
-                  description={problemMessage(sales.problem, 'Не вдалося завантажити продажі за документами.')}
+                  description={problemMessage(sales.problem, 'Не вдалося завантажити дані про продажі.')}
                   onRetry={sales.reload}
                 />
               ) : report ? (
                 <DocumentSalesFeatures data={report} metric={metric} onMetric={setMetric} />
               ) : (
-                sales.isLoading && <DashboardSkeleton shape="chart" label="Завантаження продажів за документами" />
+                sales.isLoading && <DashboardSkeleton shape="chart" label="Завантаження даних про продажі" />
               )}
             </div>
             {sideQueueStack}
@@ -736,7 +736,7 @@ export function DashboardPage() {
 
         {report && report.excluded > 0 && (
           <p className="dash-muted" role="status">
-            Документів із непідтвердженою сумою або статусом · {report.excluded.toLocaleString('uk-UA')}.
+            Не враховано в підсумках: {report.excluded.toLocaleString('uk-UA')} документів (чернетки, скасовані, без суми або не в грн).
           </p>
         )}
 

@@ -579,7 +579,7 @@ def product_page(
 
     effective_sort = (sort or "").strip().lower() or ("relevance" if pq is not None else "net_desc")
     if effective_sort not in ALLOWED_SORTS:
-        raise ValueError("Invalid report sort")
+        raise ValueError("Невідоме сортування звіту")
     _sort_products(filtered, effective_sort, scores)
 
     effective_size = PAGE_SIZE if page_size is None else max(1, min(MAX_PAGE_SIZE, int(page_size)))

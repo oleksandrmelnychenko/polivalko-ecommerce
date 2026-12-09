@@ -11,7 +11,7 @@ import { CalculationInfo } from './CalculationInfo'
 function ProfitNotes({ period }: { period: RecommendationPeriod }) {
   return <>
     {period.profit === null && <small>{period.priced ? formatPrice(period.coveredProfit) + ' за ' + period.priced + ' із ' + period.invoices + ' накл.' : 'Собівартість невідома'}</small>}
-    {period.estimated > 0 && <small>За ціною закупівлі · {period.estimated} накл.</small>}
+    {period.estimated > 0 && <small>Собівартість за закупівлею · {period.estimated} накл.</small>}
   </>
 }
 
@@ -36,7 +36,7 @@ export function RecommendationResults({ report, days, ranking, onRanking }: {
       </dl>}
       <details open={!selected}><summary>Порівняти періоди <IconChevronDown size={16} aria-hidden="true" /></summary>
       <div className="rec-results-scroll"><table aria-label="Пропозиції за періодами">
-        <thead><tr><th>Період</th><th>Зробили</th><th>Погодили</th><th>Дійшли до продажу</th></tr></thead>
+        <thead><tr><th>Період</th><th>Запропоновано</th><th>Погоджено</th><th>Продано</th></tr></thead>
         <tbody>{report.periods.map(p => <tr key={p.days} data-selected={p.days === days}>
           <th scope="row">{p.days} днів</th><td>{p.offered}</td><td>{p.accepted}</td><td>{p.sold}</td>
         </tr>)}</tbody>
@@ -51,14 +51,14 @@ export function RecommendationResults({ report, days, ranking, onRanking }: {
       </h3>
       {selected && <dl className="rec-result-metrics">
         <div><dt>Накладних</dt><dd>{selected.invoices}</dd></div>
-        <div><dt>Оборот</dt><dd>{formatPrice(selected.turnover)}</dd></div>
+        <div><dt>Виручка</dt><dd>{formatPrice(selected.turnover)}</dd></div>
         <div><dt>Валовий прибуток</dt><dd>{selected.profit !== null ? formatPrice(selected.profit) : 'Неповні дані'}<ProfitNotes period={selected} /></dd></div>
       </dl>}
       <details open={!selected}><summary>Порівняти періоди <IconChevronDown size={16} aria-hidden="true" /></summary>
-      <div className="rec-results-scroll"><table aria-label="Оборот і валовий прибуток з рекомендацій">
-        <thead><tr><th>Період</th><th>Накладних</th><th>Оборот</th><th>Валовий прибуток{' '}
+      <div className="rec-results-scroll"><table aria-label="Виручка і валовий прибуток з рекомендацій">
+        <thead><tr><th>Період</th><th>Накладних</th><th>Виручка</th><th>Валовий прибуток{' '}
           <CalculationInfo title="Як визначено собівартість для валового прибутку">
-            <p>Валовий прибуток тут оцінковий. Накладні з рекомендацій не містять власної собівартості, тому беремо ціну останньої прибуткової накладної того самого товару, організації та складу до дати накладної. Якщо такої накладної немає, вона того самого дня або не пройшла перевірку, собівартість невідома і прибуток не показуємо.</p>
+            <p>Валовий прибуток тут оцінковий. Накладні з рекомендацій не містять власної собівартості, тому беремо ціну останньої прибуткової накладної того самого товару, організації та складу до дати накладної. Якщо такої накладної немає, вона датована тим самим днем або має неповні дані (валюту, одиниці чи суму), собівартість невідома і прибуток не показуємо.</p>
           </CalculationInfo>
         </th></tr></thead>
         <tbody>{report.periods.map(p => <tr key={p.days} data-selected={p.days === days}>
@@ -71,12 +71,12 @@ export function RecommendationResults({ report, days, ranking, onRanking }: {
       {invoices.length > 0 && <details>
         <summary><IconFileText size={15} aria-hidden="true" />Проведені накладні за {days} днів <TableChip value={invoices.length} /><IconChevronDown size={16} aria-hidden="true" /></summary>
         <div className="rec-results-scroll"><table aria-label="Накладні з рекомендацій">
-          <thead><tr><th>Накладна</th><th>Оборот</th><th>Валовий прибуток</th></tr></thead>
+          <thead><tr><th>Накладна</th><th>Виручка</th><th>Валовий прибуток</th></tr></thead>
           <tbody>{invoices.slice(0,limit).map(i => <tr key={i.id}>
             <th scope="row"><DocumentLink id={i.id}>{i.number}</DocumentLink>
               <small>{i.soldDay && i.soldDay !== i.day ? `Проведено ${dateLabel(i.soldDay)} · дата накладної ${dateLabel(i.day)}` : dateLabel(i.day)}</small></th>
             <td>{formatPrice(i.turnover)}</td><td>{i.profit === null ? 'Собівартість невідома' : formatPrice(i.profit)}
-              {i.estimated && <small>За ціною закупівлі</small>}</td>
+              {i.estimated && <small>Собівартість за закупівлею</small>}</td>
           </tr>)}</tbody>
         </table></div>
         {invoices.length > limit && <Button size="xs" variant="default" onClick={() => setLimit(n => n + 20)}>Показати ще</Button>}

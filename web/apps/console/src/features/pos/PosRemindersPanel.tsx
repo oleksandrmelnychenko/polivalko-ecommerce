@@ -162,7 +162,7 @@ export function PosReminderEditorModal({
       return
     }
     if (!title.trim()) {
-      setError('Вкажіть назву внесення або обробки.')
+      setError('Напишіть, про що нагадати клієнту.')
       return
     }
     if (!remindOn) {
@@ -243,7 +243,7 @@ export function PosReminderEditorModal({
             size="xs"
             required
             label="Клієнт"
-            placeholder="Ім’я / контрагент"
+            placeholder="Ім’я клієнта"
             value={clientName}
             onChange={(e) => {
               const v = e.currentTarget.value
@@ -322,7 +322,7 @@ export function PosReminderEditorModal({
           <NumberInput
             size="xs"
             hideControls
-            label="Інтервал повтору (днів)"
+            label="Повторювати через (днів)"
             placeholder="Напр. 14 або 30"
             min={1}
             max={3650}
@@ -530,9 +530,9 @@ export function PosRemindersPanel({
           value={scope}
           onChange={(v) => setScope(v as 'due' | 'pending' | 'upcoming' | 'done')}
           data={[
-            { value: 'due', label: `Сьогодні (${dueCount})` },
-            { value: 'pending', label: `Активні (${data?.totalPendingCount ?? 0})` },
-            { value: 'upcoming', label: `Заплановані (${data?.upcomingCount ?? 0})` },
+            { value: 'due', label: `На сьогодні (${dueCount})` },
+            { value: 'pending', label: `Усі відкриті (${data?.totalPendingCount ?? 0})` },
+            { value: 'upcoming', label: `На майбутнє (${data?.upcomingCount ?? 0})` },
             { value: 'done', label: 'Архів' },
           ]}
         />
@@ -603,7 +603,7 @@ export function PosRemindersPanel({
                       loading={busyId === item.id}
                       onClick={() => void handleComplete(item, false)}
                     >
-                      Нагадано
+                      Готово
                     </Button>
                     <Button
                       size="compact-xs"
@@ -612,25 +612,29 @@ export function PosRemindersPanel({
                       loading={busyId === item.id}
                       onClick={() => void handleComplete(item, true)}
                     >
-                      Нагадано + наступне ({item.intervalDays ?? 14} дн.)
+                      Готово і повторити ({item.intervalDays ?? 14} дн.)
                     </Button>
-                    <Button
-                      size="compact-xs"
-                      variant="default"
-                      leftSection={<IconClockPause size={13} />}
-                      disabled={busyId === item.id}
-                      onClick={() => void handleSnooze(item, 3)}
-                    >
-                      +3 дн.
-                    </Button>
-                    <Button
-                      size="compact-xs"
-                      variant="default"
-                      disabled={busyId === item.id}
-                      onClick={() => void handleSnooze(item, 7)}
-                    >
-                      +7 дн.
-                    </Button>
+                    <Tooltip label="Відкласти на 3 дні">
+                      <Button
+                        size="compact-xs"
+                        variant="default"
+                        leftSection={<IconClockPause size={13} />}
+                        disabled={busyId === item.id}
+                        onClick={() => void handleSnooze(item, 3)}
+                      >
+                        +3 дн.
+                      </Button>
+                    </Tooltip>
+                    <Tooltip label="Відкласти на 7 днів">
+                      <Button
+                        size="compact-xs"
+                        variant="default"
+                        disabled={busyId === item.id}
+                        onClick={() => void handleSnooze(item, 7)}
+                      >
+                        +7 дн.
+                      </Button>
+                    </Tooltip>
                     <ActionIcon
                       size="sm"
                       variant="subtle"

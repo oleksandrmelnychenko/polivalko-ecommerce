@@ -10,11 +10,11 @@ import { dateLabel, formatAmount, formatChange, formatDays, formatPrice, formatU
 import { AnalyticsCard } from './AnalyticsCard'
 
 const SORT_OPTIONS: { value: ProductAnalyticsSort; label: string }[] = [
-  { value: 'net_desc', label: 'Виручка: спадання' },
-  { value: 'net_asc', label: 'Виручка: зростання' },
-  { value: 'units_desc', label: 'Продано: спадання' },
-  { value: 'units_asc', label: 'Продано: зростання' },
-  { value: 'trend_desc', label: 'Зміна попиту: спадання' },
+  { value: 'net_desc', label: 'Виручка: більше спочатку' },
+  { value: 'net_asc', label: 'Виручка: менше спочатку' },
+  { value: 'units_desc', label: 'Продано: більше спочатку' },
+  { value: 'units_asc', label: 'Продано: менше спочатку' },
+  { value: 'trend_desc', label: 'Зміна попиту: зростання спочатку' },
   { value: 'name_asc', label: 'Назва: А → Я' },
   { value: 'name_desc', label: 'Назва: Я → А' },
   { value: 'sku_asc', label: 'Артикул: А → Я' },
@@ -104,7 +104,7 @@ export function AnalyticsProducts({ products, search, sort, productKey, returnsA
                   {renderSortButton('Товар', 'name_asc', 'name_desc', 'asc')}
                 </th>
                 <th scope="col" aria-sort={sort === 'units_asc' ? 'ascending' : sort === 'units_desc' ? 'descending' : 'none'}>
-                  {renderSortButton('Продано', 'units_asc', 'units_desc', 'desc')}
+                  {renderSortButton('Продано, од.', 'units_asc', 'units_desc', 'desc')}
                 </th>
                 <th scope="col" aria-sort={sort === 'net_asc' ? 'ascending' : sort === 'net_desc' ? 'descending' : 'none'}>
                   {renderSortButton(returnsAvailable ? 'Чиста виручка' : 'Виручка', 'net_asc', 'net_desc', 'desc')}
@@ -120,9 +120,9 @@ export function AnalyticsProducts({ products, search, sort, productKey, returnsA
                     {sort === 'trend_desc' ? <IconArrowDown size={14} stroke={1.8} aria-hidden="true" /> : <IconArrowsSort size={14} stroke={1.8} aria-hidden="true" style={{ opacity: 0.45 }} />}
                   </button>
                 </th>
-                <th scope="col" title="ABC-клас за часткою у виручці">ABC</th>
+                <th scope="col" title="Частка товару у виручці: A — основні продажі (до 80%), B — середній внесок, C — найменша частка">Група ABC</th>
                 <th scope="col" aria-sort={sort === 'stock_asc' ? 'ascending' : sort === 'stock_desc' ? 'descending' : 'none'}>
-                  {renderSortButton('Залишок сайту зараз', 'stock_asc', 'stock_desc', 'desc')}
+                  {renderSortButton('Залишок на сайті', 'stock_asc', 'stock_desc', 'desc')}
                 </th>
                 <th scope="col" aria-sort={sort === 'cover_asc' ? 'ascending' : sort === 'cover_desc' ? 'descending' : 'none'}>
                   {renderSortButton('Запас на', 'cover_asc', 'cover_desc', 'asc')}

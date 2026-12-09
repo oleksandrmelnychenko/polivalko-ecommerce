@@ -164,7 +164,7 @@ export function PosGiftCertificatesModal({
         }),
       )
       if (!res.data) {
-        const msg = problemMessage(res.error, 'Не вдалося оформити продаж сертифікату.')
+        const msg = problemMessage(res.error, 'Не вдалося оформити продаж сертифіката.')
         setSubmitError(msg)
         notifyError(msg)
         return
@@ -196,9 +196,9 @@ export function PosGiftCertificatesModal({
         if (soldCert?.id === id) setSoldCert(res.data)
         await loadRegistry()
         if (res.data.fiscalReceipt?.fiscalCode) {
-          notifySuccess(`Фіскальний чек видано: ${res.data.fiscalReceipt.fiscalCode}`)
+          notifySuccess(`Електронний чек видано: ${res.data.fiscalReceipt.fiscalCode}`)
         } else if (res.data.fiscalError) {
-          notifyError(res.data.fiscalError)
+          notifyError(`Не вдалося видати чек: ${res.data.fiscalError}`)
         }
       }
     } finally {
@@ -212,10 +212,10 @@ export function PosGiftCertificatesModal({
     try {
       const res = await withCsrf((headers) => cancelPosCertificate(headers, cert.id))
       if (!res.data) {
-        notifyError(problemMessage(res.error, 'Не вдалося анулювати сертифікат.'))
+        notifyError(problemMessage(res.error, 'Не вдалося скасувати сертифікат.'))
         return
       }
-      notifySuccess(`Сертифікат ${cert.code} анульовано.`)
+      notifySuccess(`Сертифікат ${cert.code} скасовано.`)
       await loadRegistry()
     } finally {
       setBusyId(null)
@@ -247,7 +247,7 @@ export function PosGiftCertificatesModal({
           onChange={(v) => setTab(v as 'sell' | 'registry')}
           data={[
             { value: 'sell', label: 'Продати сертифікат' },
-            { value: 'registry', label: `Реєстр (${registry?.items.length ?? 0})` },
+            { value: 'registry', label: `Усі сертифікати (${registry?.items.length ?? 0})` },
           ]}
         />
 
@@ -257,9 +257,9 @@ export function PosGiftCertificatesModal({
               <Alert color="brand" variant="light" title={`Сертифікат ${soldCert.code} оформлено`}>
                 <Stack gap={6}>
                   <Text size="xs">
-                    Номінал: <strong>{formatPosMoney(soldCert.nominalAmount)} ₴</strong>
+                    Сума: <strong>{formatPosMoney(soldCert.nominalAmount)} ₴</strong>
                     {soldCert.expiresOn ? ` · Дійсний до ${formatPosDateTime(soldCert.expiresOn, null)}` : ' · Безстроковий'}
-                    {soldCert.fiscalReceipt?.fiscalCode ? ` · Чек Checkbox: ${soldCert.fiscalReceipt.fiscalCode}` : ''}
+                    {soldCert.fiscalReceipt?.fiscalCode ? ` · Електронний чек № ${soldCert.fiscalReceipt.fiscalCode}` : ''}
                   </Text>
                   {soldCert.fiscalError ? <Text size="xs" c="orange.8">{soldCert.fiscalError}</Text> : null}
                   <Group gap={6} wrap="wrap">
@@ -279,7 +279,7 @@ export function PosGiftCertificatesModal({
                         variant="default"
                         rightSection={<IconExternalLink size={12} />}
                       >
-                        Checkbox
+                        Відкрити чек
                       </Button>
                     ) : !soldCert.fiscalReceipt?.fiscalCode && (soldCert.issueFiscalReceipt || soldCert.fiscalError) ? (
                       <Button
@@ -304,7 +304,7 @@ export function PosGiftCertificatesModal({
                     size="xs"
                     hideControls
                     style={{ flex: '1 1 140px' }}
-                    label="Номінал, грн"
+                    label="Сума, грн"
                     min={1}
                     max={1000000}
                     allowNegative={false}
@@ -337,8 +337,8 @@ export function PosGiftCertificatesModal({
                 <Group grow align="flex-start" gap="xs">
                   <TextInput
                     size="xs"
-                    label="Код / штрихкод сертифікату"
-                    placeholder="Порожньо — автогенерація"
+                    label="Код / штрихкод сертифіката"
+                    placeholder="Не заповнюйте — код створиться сам"
                     maxLength={64}
                     value={code}
                     onChange={(e) => setCode(e.currentTarget.value)}
@@ -361,12 +361,12 @@ export function PosGiftCertificatesModal({
                 </Group>
 
                 <Group grow gap="xs">
-                  <TextInput size="xs" label="Покупець (необов’язково)" placeholder="ПІБ" value={buyerName} onChange={(e) => setBuyerName(e.currentTarget.value)} />
+                  <TextInput size="xs" label="Покупець (необов’язково)" placeholder="Ім’я та прізвище" value={buyerName} onChange={(e) => setBuyerName(e.currentTarget.value)} />
                   <TextInput size="xs" label="Телефон покупця" placeholder="+380 …" value={buyerPhone} onChange={(e) => setBuyerPhone(e.currentTarget.value)} />
                 </Group>
 
                 <Group grow gap="xs">
-                  <TextInput size="xs" label="Отримувач подарунку (необов’язково)" placeholder="ПІБ" value={recipientName} onChange={(e) => setRecipientName(e.currentTarget.value)} />
+                  <TextInput size="xs" label="Кому дарують (необов’язково)" placeholder="Ім’я та прізвище" value={recipientName} onChange={(e) => setRecipientName(e.currentTarget.value)} />
                   <TextInput size="xs" label="Телефон отримувача" placeholder="+380 …" value={recipientPhone} onChange={(e) => setRecipientPhone(e.currentTarget.value)} />
                 </Group>
 
@@ -437,7 +437,7 @@ export function PosGiftCertificatesModal({
                   checked={issueFiscal && Boolean(register?.enabled)}
                   disabled={!register?.enabled}
                   onChange={(e) => setIssueFiscal(e.currentTarget.checked)}
-                  label={register?.enabled ? `Видати фіскальний чек Checkbox (${register.label})` : 'ПРРО Checkbox не активний'}
+                  label={register?.enabled ? `Видати електронний чек (${register.label})` : 'Онлайн-каса вимкнена'}
                 />
 
                 {submitError ? (
@@ -513,7 +513,7 @@ export function PosGiftCertificatesModal({
                         ? 'Використаний'
                         : cert.status === 'expired'
                           ? 'Прострочений'
-                          : 'Анульований'
+                          : 'Скасований'
                   return (
                     <div key={cert.id} className="pos-debt-history-row">
                       <div style={{ minWidth: 0 }}>
@@ -546,7 +546,7 @@ export function PosGiftCertificatesModal({
                               onClose()
                             }}
                           >
-                            У чек
+                            Оплатити ним
                           </Button>
                         ) : null}
                         <Button size="compact-xs" variant="default" leftSection={<IconPrinter size={12} />} onClick={() => void printGiftCertificateReceipt(cert, '58mm')}>
@@ -560,11 +560,11 @@ export function PosGiftCertificatesModal({
                             loading={busyId === cert.id}
                             onClick={() => void handleRetryFiscal(cert.id)}
                           >
-                            ПРРО
+                            Повторити чек
                           </Button>
                         ) : null}
                         {canCancel && cert.status === 'active' && cert.remainingAmount === cert.nominalAmount ? (
-                          <Tooltip label="Анулювати невикористаний сертифікат">
+                          <Tooltip label="Скасувати невикористаний сертифікат">
                             <ActionIcon
                               size="sm"
                               variant="subtle"

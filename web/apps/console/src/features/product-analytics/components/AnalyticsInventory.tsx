@@ -11,7 +11,7 @@ export function AnalyticsInventory({ inventory }: { inventory: ProductAnalytics[
   ]
 
   return (
-    <AnalyticsCard title="Наявність товарів" description="Активні товари в каталозі сайту · після резервів">
+    <AnalyticsCard title="Наявність товарів" description="Активні товари в каталозі сайту (після відрахування резервів)">
       <div className="pa-inventory">
         {levels.some(({ count }) => count > 0) ? (
           <div className="pa-inventory-bar" aria-hidden="true">

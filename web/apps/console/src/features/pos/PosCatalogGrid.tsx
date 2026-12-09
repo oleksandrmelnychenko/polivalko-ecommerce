@@ -117,7 +117,7 @@ export function PosCatalogGrid({
               ? `За запитом «${searchQuery.trim()}» нічого не знайдено${inStockOnly ? ' серед товарів у наявності' : ''}.`
               : inStockOnly
                 ? 'У цій категорії зараз немає товарів у наявності на вибраному складі.'
-                : 'У цій категорії поки немає активних товарів.'}
+                : 'У цій категорії поки немає товарів.'}
           </Text>
           {inStockOnly ? (
             <Button size="xs" variant="light" mt="sm" onClick={onToggleInStockOnly}>
@@ -149,13 +149,13 @@ export function PosCatalogGrid({
                       </div>
                     )}
                     {inCartQty > 0 ? (
-                      <span className="pos-product-cart-badge" title={`У кошику: ${formatQty(inCartQty)} ${item.unit}`}>
+                      <span className="pos-product-cart-badge" title={`У чеку: ${formatQty(inCartQty)} ${item.unit}`}>
                         ×{formatQty(inCartQty)}
                       </span>
                     ) : null}
                     <span className="pos-product-stock-pill" data-empty={outOfStock || undefined}>
                       <span className="pos-stock-dot" />
-                      {outOfStock ? '0' : `${formatQty(item.stock)} ${item.unit}`}
+                      {outOfStock ? 'Немає' : `${formatQty(item.stock)} ${item.unit}`}
                     </span>
                   </div>
 
