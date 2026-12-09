@@ -77,12 +77,27 @@
   background: rgba(224, 49, 49, 0.08);
 }
 
+.prices-product-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 240px;
+  max-width: 460px;
+}
+
+.prices-product-row .catalog-thumb {
+  background: var(--app-ground);
+  border: 0;
+  border-radius: 10px;
+  object-fit: contain;
+}
+
 .prices-product-cell {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  min-width: 200px;
-  max-width: 420px;
+  min-width: 0;
+  flex: 1;
 }
 
 .prices-product-link {

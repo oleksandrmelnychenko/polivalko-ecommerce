@@ -54,6 +54,7 @@ import {
   type ProductsQuery,
 } from '../api/catalogApi'
 import { getBrands } from '../api/dictionariesApi'
+import { ProductThumb } from '../components/ProductThumb'
 import { categorySearchMeta, consoleCategoryOptions, descendantIds } from '../lib/categoryTree'
 import {
   computeFormulaPrice,
@@ -284,17 +285,20 @@ const PriceTableRow = memo(function PriceTableRow({
         />
       </td>
       <td>
-        <div className="prices-product-cell">
-          <Link to={productHref(row.id)} className="prices-product-link">
-            {productName(snapshot)}
-          </Link>
-          <span className="prices-product-meta">
-            Арт. {snapshot.sku} · {snapshot.categoryName}
-          </span>
-          {conflictMsg ? <span className="prices-row-conflict">Конфлікт: {conflictMsg}</span> : null}
-          {!conflictMsg && risks.length > 0 ? (
-            <span className="prices-row-risk">{risks.map((r) => r.message).join(' · ')}</span>
-          ) : null}
+        <div className="prices-product-row">
+          <ProductThumb url={snapshot.imageUrl} size={38} />
+          <div className="prices-product-cell">
+            <Link to={productHref(row.id)} className="prices-product-link">
+              {productName(snapshot)}
+            </Link>
+            <span className="prices-product-meta">
+              Арт. {snapshot.sku} · {snapshot.categoryName}
+            </span>
+            {conflictMsg ? <span className="prices-row-conflict">Конфлікт: {conflictMsg}</span> : null}
+            {!conflictMsg && risks.length > 0 ? (
+              <span className="prices-row-risk">{risks.map((r) => r.message).join(' · ')}</span>
+            ) : null}
+          </div>
         </div>
       </td>
       <td className="num">{qtyFormat.format(snapshot.availableQuantity ?? snapshot.stock)}</td>

@@ -124,6 +124,20 @@
   overflow-wrap: anywhere;
 }
 
+.catalog-row-category-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.catalog-cell-empty {
+  color: var(--mantine-color-gray-5);
+}
+
 .catalog-row-date,
 .catalog-row-figures dt {
   color: var(--mantine-color-gray-7);
@@ -191,7 +205,8 @@
   }
 }
 
-.catalog-row-category .catalog-label-chip {
+.catalog-row-category .catalog-label-chip,
+.catalog-row-labels .catalog-label-chip {
   border-radius: 999px;
   text-transform: none;
 }

@@ -1,7 +1,7 @@
 import { DocTable } from './DocumentTable'
 import { FilterBar } from '@/shared/ui/FilterBar'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
-import { Alert, Button, CloseButton, Group, Menu, SegmentedControl, Select, Stack, Switch, Table, Text, TextInput, Tooltip } from '@mantine/core'
+import { ActionIcon, Alert, Button, CloseButton, Group, Menu, SegmentedControl, Select, Stack, Switch, Table, Text, TextInput, Tooltip } from '@mantine/core'
 import { IconArrowDownLeft, IconArrowsSort, IconBuilding, IconBuildingWarehouse, IconChecklist, IconChevronDown, IconDots, IconFilterOff, IconWallet, IconHistory, IconLink, IconLinkOff, IconPackage, IconPlus, IconSearch, IconListCheck, IconSettings, IconTruckDelivery } from '@tabler/icons-react'
 import type { components } from '@polivalko/shared/api/schema'
 import { ukCompare } from '@polivalko/shared/lib/searchEngine'
@@ -451,12 +451,28 @@ export function WarehouseBalances() {
           </span>
           <small>Доступно <b>{count(r.shopQuantity == null || r.reserved == null ? null : r.shopQuantity - r.reserved)}</b> · резерв <b>{count(r.reserved)}</b></small>
         </Table.Td>
-        <Table.Td className="wh-actions"><Group gap={6}>
+        <Table.Td className="wh-actions"><Group gap={6} wrap="nowrap">
           <Button size="compact-xs" variant="default" leftSection={<IconHistory size={14} />} onClick={() => setHistory(r)}>Рух товару</Button>
           {!activeSource(r) && r.shopQuantity != null && can(PermissionKeys.Catalog.RunImport) &&
             <Button size="compact-xs" variant="default" onClick={() => setSource(r)}>Підключити склад</Button>}
-          {activeSource(r) && can(PermissionKeys.Catalog.RunImport) &&
-            <Button size="compact-xs" variant="subtle" color="red" leftSection={<IconLinkOff size={13} />} onClick={() => setDisconnectRow(r)}>Відв’язати</Button>}
+          {activeSource(r) && can(PermissionKeys.Catalog.RunImport) && (
+            <Menu position="bottom-end" shadow="sm" withinPortal>
+              <Menu.Target>
+                <ActionIcon size="sm" variant="subtle" color="gray" aria-label={`Додаткові дії для ${r.product}`}>
+                  <IconDots size={15} />
+                </ActionIcon>
+              </Menu.Target>
+              <Menu.Dropdown>
+                <Menu.Item
+                  color="red"
+                  leftSection={<IconLinkOff size={14} />}
+                  onClick={() => setDisconnectRow(r)}
+                >
+                  Відв’язати від складу
+                </Menu.Item>
+              </Menu.Dropdown>
+            </Menu>
+          )}
         </Group></Table.Td>
       </Table.Tr>
     )
