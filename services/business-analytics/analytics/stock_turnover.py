@@ -1,12 +1,12 @@
 """Turnover of catalog products with little or no stock available to the shop."""
-from collections import defaultdict
+from collections import OrderedDict, defaultdict
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_CEILING
 import logging
 from threading import Lock, Thread
 from time import monotonic
 
-from .dashboard import cached_dashboard, dashboard as _dashboard_impl
+from .dashboard import cached_dashboard, dashboard as _dashboard_impl, prime_catalog_links
 from .purchase_season import history, profiles
 from .register import identifier
 from .search_utils import build_category_tree, expand_category_filter, prepare_query, score_record, uk_sort_key
@@ -170,29 +170,39 @@ def purchase_plan(sales, known, stock_unit, available, days, cover_days, arrival
 def _evaluate_catalog(report, catalog, cover_days=DEFAULT_COVER_DAYS, supplier_docs=(), register=None, receipt_prices=(), season_profiles=None,
                       today=None):
     catalog = list(catalog)
-    by_id = {p["id"]: p for p in catalog}
+    by_id = {}
     by_external = defaultdict(set)
+    ext_by_pid = {}
+    need_cat_fallback = False
     for p in catalog:
+        pid = p["id"]
+        by_id[pid] = p
         external = identifier(p.get("external"))
+        ext_by_pid[pid] = external
         if external:
-            by_external[external].add(p["id"])
+            by_external[external].add(pid)
+        if not need_cat_fallback and p.get("category") and (not p.get("category_path") or not p.get("category_ancestors")):
+            need_cat_fallback = True
 
-    # Build Python fallback category hierarchy when SQL cat_tree is not populated (e.g. unit tests)
-    cat_entries = [
-        {
-            "id": p.get("category"),
-            "name": p.get("category_name") or p.get("category"),
-            "parent_id": p.get("category_parent_id"),
-        }
-        for p in catalog
-        if p.get("category")
-    ]
-    cat_names, _, cat_paths = build_category_tree(cat_entries)
+    # Build Python fallback category hierarchy only when SQL cat_tree is not populated (e.g. unit tests)
+    cat_names = {}
+    cat_paths = {}
     cat_parents = {}
-    for entry in cat_entries:
-        cid = entry["id"]
-        if cid and (cid not in cat_parents or entry["parent_id"] is not None):
-            cat_parents[cid] = entry["parent_id"]
+    if need_cat_fallback:
+        cat_entries = [
+            {
+                "id": p.get("category"),
+                "name": p.get("category_name") or p.get("category"),
+                "parent_id": p.get("category_parent_id"),
+            }
+            for p in catalog
+            if p.get("category")
+        ]
+        cat_names, _, cat_paths = build_category_tree(cat_entries)
+        for entry in cat_entries:
+            cid = entry["id"]
+            if cid and (cid not in cat_parents or entry["parent_id"] is not None):
+                cat_parents[cid] = entry["parent_id"]
 
     # The sales period ends before the day of the plan; deliveries and prices are judged on that day.
     today = today or date.fromisoformat(report["through"])
@@ -240,7 +250,7 @@ def _evaluate_catalog(report, catalog, cover_days=DEFAULT_COVER_DAYS, supplier_d
         if not p["visible"] or p["on_hand"] is None or p["reserved"] is None:
             continue
         available = p["on_hand"] - p["reserved"]
-        external = identifier(p.get("external"))
+        external = ext_by_pid[p["id"]]
         imported = external.startswith("dntrade-code:") and len(external) > len("dntrade-code:")
         identified = p["id"] in matched or (imported and len(by_external[external]) == 1)
         known = identified and p["id"] not in ambiguous and p["id"] not in incomplete_ids
@@ -341,6 +351,8 @@ _profiles = {}
 _stale_until = {}
 _key_locks = {}
 _refreshing = set()
+_cat_tree_cache: OrderedDict = OrderedDict()
+_supplier_group_cache: OrderedDict = OrderedDict()
 
 
 def clear_cache():
@@ -351,6 +363,8 @@ def clear_cache():
         _profiles.clear()
         _stale_until.clear()
         _refreshing.clear()
+        _cat_tree_cache.clear()
+        _supplier_group_cache.clear()
 
 
 def _load_base_datasets(conn, through, refresh):
@@ -361,6 +375,7 @@ def _load_base_datasets(conn, through, refresh):
             if saved is not None and saved[0] > now_mono:
                 return saved[1]
     catalog_rows = list(conn.execute(CATALOG))
+    prime_catalog_links(catalog_rows)
     supplier_docs = list(conn.execute(DOCUMENTS, (through, through)))
     receipt_sql = RECEIPT_PRICES_PROJECTED if has_purchase_lines(conn) else RECEIPT_PRICES
     prices = list(conn.execute(receipt_sql, (through,)))
@@ -395,6 +410,15 @@ def _compute_stock(through, days, cover_days, seasonal, refresh, report=None):
                                              load_seasons if seasonal else None, today=through)
     now_mono = monotonic()
     with _lock:
+        old_entry = _cache.get(cache_key)
+        if old_entry is not None:
+            old_rows = old_entry[2].get("rows") if isinstance(old_entry[2], dict) else None
+            if old_rows is not None:
+                _cat_tree_cache.pop(id(old_rows), None)
+        old_all = _catalog_cache.get(cache_key)
+        if old_all is not None:
+            _cat_tree_cache.pop(id(old_all), None)
+            _supplier_group_cache.pop(id(old_all), None)
         _cache[cache_key] = report, now_mono + FRESH_TTL, result
         _catalog_cache[cache_key] = all_rows
         _stale_until[cache_key] = now_mono + STALE_TTL
@@ -455,9 +479,10 @@ def _cached_stock(through, days, cover_days, seasonal, refresh):
 
 
 def _row_search_fields(row, extra_fields=()):
-    purchase = row.get("lastPurchase") or {}
-    supply = row.get("supply") or {}
-    order_numbers = " ".join(str(o.get("number") or "") for o in (supply.get("orders") or ()) if o.get("number"))
+    purchase = row.get("lastPurchase")
+    supply = row.get("supply")
+    orders = supply.get("orders") if supply else None
+    order_numbers = " ".join(str(o.get("number") or "") for o in orders if o.get("number")) if orders else ""
     fields = [
         (row.get("sku"), 3.0, True),
         (row.get("external"), 2.8, True),
@@ -469,8 +494,8 @@ def _row_search_fields(row, extra_fields=()):
         (row.get("variantGroup"), 1.3),
         (row.get("categoryName"), 1.4),
         (row.get("categoryPath"), 1.3),
-        (purchase.get("supplier"), 1.6),
-        (purchase.get("number"), 2.0, True),
+        (purchase.get("supplier") if purchase else None, 1.6),
+        (purchase.get("number") if purchase else None, 2.0, True),
         (order_numbers, 2.0, True),
     ]
     if extra_fields:
@@ -478,46 +503,75 @@ def _row_search_fields(row, extra_fields=()):
     return fields
 
 
-def _matches_category_row(row, category_filter, expanded_ids):
+def _matches_category_row(row, category_filter, expanded_ids, target_cf=None):
     if not category_filter:
         return True
-    target = category_filter.strip().casefold()
+    target = target_cf if target_cf is not None else category_filter.strip().casefold()
     if not target:
         return True
     cat_id = str(row.get("category") or "").strip().casefold()
+    raw_ancestors = row.get("categoryAncestors")
+    if expanded_ids:
+        if cat_id in expanded_ids:
+            return True
+        if raw_ancestors:
+            for a in raw_ancestors:
+                if a and str(a).strip().casefold() in expanded_ids:
+                    return True
     cat_name = str(row.get("categoryName") or "").strip().casefold()
     cat_path = str(row.get("categoryPath") or "").strip().casefold()
-    ancestors = [str(a).strip().casefold() for a in (row.get("categoryAncestors") or ()) if a]
-    if expanded_ids and (cat_id in expanded_ids or any(a in expanded_ids for a in ancestors)):
+    if cat_id == target or cat_name == target or cat_path == target:
         return True
-    if cat_id == target or cat_name == target or cat_path == target or target in ancestors:
-        return True
-    if cat_path and target in [seg.strip() for seg in cat_path.split("/") if seg.strip()]:
+    if raw_ancestors:
+        for a in raw_ancestors:
+            if a and str(a).strip().casefold() == target:
+                return True
+    if cat_path and "/" in cat_path and target in [seg.strip() for seg in cat_path.split("/") if seg.strip()]:
         return True
     return False
+
+
+def _row_category_tree(rows):
+    row_id = id(rows)
+    row_len = len(rows)
+    with _lock:
+        entry = _cat_tree_cache.get(row_id)
+        if entry is not None and entry[0] is rows and entry[1] == row_len:
+            _cat_tree_cache.move_to_end(row_id)
+            return entry[2]
+    cat_names = {}
+    parents = {}
+    for r in rows:
+        anc = r.get("categoryAncestors")
+        cid = r.get("category")
+        if cid:
+            cat_names.setdefault(str(cid), str(r.get("categoryName") or cid))
+        if anc:
+            cpath = r.get("categoryPath")
+            path_parts = [p.strip() for p in str(cpath).split("/")] if cpath else []
+            for idx, aid in enumerate(anc):
+                s_aid = str(aid)
+                if idx < len(path_parts) and path_parts[idx]:
+                    cat_names.setdefault(s_aid, path_parts[idx])
+                else:
+                    cat_names.setdefault(s_aid, s_aid)
+                parents.setdefault(s_aid, str(anc[idx - 1]) if idx > 0 else None)
+    tree = build_category_tree(cat_names, parents) if cat_names else None
+    with _lock:
+        _cat_tree_cache[row_id] = (rows, row_len, tree)
+        _cat_tree_cache.move_to_end(row_id)
+        while len(_cat_tree_cache) > 8:
+            _cat_tree_cache.popitem(last=False)
+    return tree
 
 
 def _expand_row_categories(rows, category_filter):
     if not category_filter or not category_filter.strip():
         return None
-    cat_names = {}
-    parents = {}
-    for r in rows:
-        anc = list(r.get("categoryAncestors") or ())
-        cid = r.get("category")
-        if cid:
-            cat_names.setdefault(str(cid), str(r.get("categoryName") or cid))
-        if anc:
-            path_parts = [p.strip() for p in str(r.get("categoryPath") or "").split("/")] if r.get("categoryPath") else []
-            for idx, aid in enumerate(anc):
-                if idx < len(path_parts) and path_parts[idx]:
-                    cat_names.setdefault(str(aid), path_parts[idx])
-                else:
-                    cat_names.setdefault(str(aid), str(aid))
-                parents.setdefault(str(aid), str(anc[idx - 1]) if idx > 0 else None)
-    if not cat_names:
+    tree = _row_category_tree(rows)
+    if tree is None:
         return None
-    names, descendants, paths = build_category_tree(cat_names, parents)
+    names, descendants, paths = tree
     return expand_category_filter(category_filter, names, descendants, paths)
 
 
@@ -620,12 +674,13 @@ def stock_page(through, days, page, stock, search, cover_days=DEFAULT_COVER_DAYS
     result, _ = _cached_stock(through, days, cover_days, seasonal, refresh)
     pq = prepare_query(search, max_len=160)
     category_clean = (category or "").strip()
+    category_cf = category_clean.casefold() if category_clean else None
     expanded_cats = _expand_row_categories(result["rows"], category_clean) if category_clean else None
 
     searched = []
     scores = {}
     for r in result["rows"]:
-        if category_clean and not _matches_category_row(r, category_clean, expanded_cats):
+        if category_clean and not _matches_category_row(r, category_clean, expanded_cats, category_cf):
             continue
         if pq is not None:
             s = score_record(pq, _row_search_fields(r))
@@ -722,27 +777,44 @@ def supplier_stock_page(through, days, page=1, supplier="", stock="all", search=
     result, all_rows = _cached_stock(through, days, cover_days, seasonal, refresh)
     pq = prepare_query(search, max_len=160)
     category_clean = (category or "").strip()
+    category_cf = category_clean.casefold() if category_clean else None
     expanded_cats = _expand_row_categories(all_rows, category_clean) if category_clean else None
 
-    grouped_rows = defaultdict(list)
-    supplier_names = {}
-    for row in all_rows:
-        sid, sname = _supplier_key(row)
-        supplier_names[sid] = sname
-        grouped_rows[sid].append(row)
+    all_id = id(all_rows)
+    all_len = len(all_rows)
+    cached_groups = None
+    with _lock:
+        entry = _supplier_group_cache.get(all_id)
+        if entry is not None and entry[0] is all_rows and entry[1] == all_len:
+            _supplier_group_cache.move_to_end(all_id)
+            cached_groups = entry[2]
+    if cached_groups is None:
+        grouped_rows = defaultdict(list)
+        supplier_names = {}
+        for row in all_rows:
+            sid, sname = _supplier_key(row)
+            supplier_names[sid] = sname
+            grouped_rows[sid].append(row)
+        cached_groups = (dict(grouped_rows), supplier_names)
+        with _lock:
+            _supplier_group_cache[all_id] = (all_rows, all_len, cached_groups)
+            _supplier_group_cache.move_to_end(all_id)
+            while len(_supplier_group_cache) > 8:
+                _supplier_group_cache.popitem(last=False)
+    grouped_rows, supplier_names = cached_groups
 
     suppliers_list = []
     scores = {}
     for sid, raw_rows in grouped_rows.items():
         sname = supplier_names[sid]
-        extra_supplier_fields = [
+        extra_supplier_fields = (
             (sname, 2.2),
             (sid if sid != "__none__" else "", 1.8, True),
-        ]
+        )
         matching_rows = []
         best_group_score = 0.0
         for r in raw_rows:
-            if category_clean and not _matches_category_row(r, category_clean, expanded_cats):
+            if category_clean and not _matches_category_row(r, category_clean, expanded_cats, category_cf):
                 continue
             if pq is not None:
                 # Unified scoring across BOTH supplier fields and product fields so combined

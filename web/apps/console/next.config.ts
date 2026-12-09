@@ -10,7 +10,7 @@ export default function consoleConfig(phase: string): NextConfig {
     turbopack: { root: workspaceRoot },
     transpilePackages: ['@polivalko/shared'],
     experimental: {
-      optimizePackageImports: ['@mantine/core', '@mantine/dates', '@mantine/hooks', '@tabler/icons-react'],
+      optimizePackageImports: ['@mantine/core', '@mantine/dates', '@mantine/hooks', '@mantine/notifications', '@tabler/icons-react'],
     },
     env: { SITE_URL: process.env.SITE_URL ?? 'http://localhost:8080' },
     poweredByHeader: false,

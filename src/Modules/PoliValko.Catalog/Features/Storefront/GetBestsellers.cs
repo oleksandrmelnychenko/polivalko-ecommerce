@@ -48,8 +48,7 @@ internal static class GetBestsellers
         }
 
         var supplierSettings = await SupplierAvailability.LoadSettingsAsync(settings, ct);
-        var supplierSummaries = await SupplierAvailability.LoadEligibleSummariesAsync(db, supplierSettings, time.GetUtcNow(), ct);
-        var supplierEligibleIds = supplierSummaries.Keys.ToArray();
+        var (supplierSummaries, supplierEligibleIds) = await SupplierAvailability.LoadEligibleAsync(db, supplierSettings, time.GetUtcNow(), ct);
         var categories = await CatalogVisibility.CategoriesAsync(db, ct);
         var purchasable = CatalogVisibility.Products(db, categories.Select(c => c.Id).ToArray())
             .Where(ProductListing.PurchasableFor(supplierEligibleIds));

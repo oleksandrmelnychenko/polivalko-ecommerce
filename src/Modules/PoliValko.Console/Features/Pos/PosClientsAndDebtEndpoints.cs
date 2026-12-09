@@ -268,30 +268,32 @@ internal static class PosClientsAndDebtEndpoints
                       )
                   )
             ),
-            debt_agg AS (
-                SELECT cpb.partner_id, coalesce(sum(cpb.receivable), 0) AS total_debt
-                FROM accounting.current_partner_balances cpb
-                WHERE cpb.receivable > 0
-                  AND cpb.partner_id IN (SELECT id FROM matched_partners)
-                GROUP BY cpb.partner_id
+            receivable_items AS (
+                SELECT io.partner_id, io.org_id, io.currency, io.due
+                FROM accounting.invoice_operations io
+                WHERE io.status = 'posted'
+                  AND io.kind IN ('out', 'supplierReturn')
+                  AND io.partner_id IN (SELECT id FROM matched_partners)
+                UNION ALL
+                SELECT pob.partner_id, pob.org_id, 'UAH'::text AS currency, pob.due
+                FROM accounting.partner_opening_balances pob
+                WHERE pob.direction = 'receivable'
+                  AND pob.partner_id IN (SELECT id FROM matched_partners)
             ),
-            open_cnt AS (
-                SELECT x.partner_id, count(*)::int AS cnt
+            debt_stats AS (
+                SELECT
+                    per_org.partner_id,
+                    coalesce(sum(per_org.org_receivable) FILTER (WHERE per_org.org_receivable > 0), 0) AS total_debt,
+                    coalesce(sum(per_org.open_cnt), 0)::int AS open_debt_count
                 FROM (
-                    SELECT io.partner_id
-                    FROM accounting.invoice_operations io
-                    WHERE io.status = 'posted'
-                      AND io.kind IN ('out', 'supplierReturn')
-                      AND io.due > 0
-                      AND io.partner_id IN (SELECT id FROM matched_partners)
-                    UNION ALL
-                    SELECT pob.partner_id
-                    FROM accounting.partner_opening_balances pob
-                    WHERE pob.direction = 'receivable'
-                      AND pob.due > 0
-                      AND pob.partner_id IN (SELECT id FROM matched_partners)
-                ) x
-                GROUP BY x.partner_id
+                    SELECT
+                        ri.partner_id,
+                        coalesce(sum(ri.due), 0) AS org_receivable,
+                        count(*) FILTER (WHERE ri.due > 0)::int AS open_cnt
+                    FROM receivable_items ri
+                    GROUP BY ri.partner_id, ri.org_id, ri.currency
+                ) per_org
+                GROUP BY per_org.partner_id
             ),
             rem_agg AS (
                 SELECT r.partner_id, count(*)::int AS cnt
@@ -308,20 +310,19 @@ internal static class PosClientsAndDebtEndpoints
                 p.category,
                 p.phone,
                 p.discount_percent,
-                coalesce(d.total_debt, 0) AS total_debt,
-                coalesce(oc.cnt, 0) AS open_debt_count,
+                coalesce(ds.total_debt, 0) AS total_debt,
+                coalesce(ds.open_debt_count, 0) AS open_debt_count,
                 coalesce(ra.cnt, 0) AS due_reminders_count,
                 p.note
             FROM matched_partners p
-            LEFT JOIN debt_agg d ON d.partner_id = p.id
-            LEFT JOIN open_cnt oc ON oc.partner_id = p.id
+            LEFT JOIN debt_stats ds ON ds.partner_id = p.id
             LEFT JOIN rem_agg ra ON ra.partner_id = p.id
             ORDER BY
                 CASE WHEN {hasDigits} AND p.phone_digits IS NOT NULL AND (p.phone_digits = {normDigitsValue} OR ({suffix9} <> '' AND right(p.phone_digits, 9) = {suffix9})) THEN 0 ELSE 1 END ASC,
                 CASE WHEN {hasDigits} AND p.phone_digits IS NOT NULL AND p.phone_digits LIKE {digitsPattern} THEN 0 ELSE 1 END ASC,
-                CASE WHEN NOT {hasQuery} AND (p.phone IS NOT NULL OR p.discount_percent > 0 OR coalesce(d.total_debt, 0) > 0) THEN 0 ELSE 1 END ASC,
+                CASE WHEN NOT {hasQuery} AND (p.phone IS NOT NULL OR p.discount_percent > 0 OR coalesce(ds.total_debt, 0) > 0) THEN 0 ELSE 1 END ASC,
                 (p.discount_percent > 0) DESC,
-                (coalesce(d.total_debt, 0) > 0) DESC,
+                (coalesce(ds.total_debt, 0) > 0) DESC,
                 lower(p.title) ASC,
                 p.id ASC
             LIMIT {take}
@@ -1038,6 +1039,30 @@ internal static class PosClientsAndDebtEndpoints
 
     private static Task<PosClientDto?> LoadSingleClientAsync(PoliValkoDbContext db, Guid id, DateOnly today, CancellationToken ct) =>
         db.Database.SqlQuery<PosClientDto>($"""
+            WITH receivable_items AS (
+                SELECT io.org_id, io.currency, io.due
+                FROM accounting.invoice_operations io
+                WHERE io.partner_id = {id}
+                  AND io.status = 'posted'
+                  AND io.kind IN ('out', 'supplierReturn')
+                UNION ALL
+                SELECT pob.org_id, 'UAH'::text AS currency, pob.due
+                FROM accounting.partner_opening_balances pob
+                WHERE pob.partner_id = {id}
+                  AND pob.direction = 'receivable'
+            ),
+            debt_stats AS (
+                SELECT
+                    coalesce(sum(per_org.org_receivable) FILTER (WHERE per_org.org_receivable > 0), 0) AS total_debt,
+                    coalesce(sum(per_org.open_cnt), 0)::int AS open_debt_count
+                FROM (
+                    SELECT
+                        coalesce(sum(ri.due), 0) AS org_receivable,
+                        count(*) FILTER (WHERE ri.due > 0)::int AS open_cnt
+                    FROM receivable_items ri
+                    GROUP BY ri.org_id, ri.currency
+                ) per_org
+            )
             SELECT
                 p.id,
                 p.title,
@@ -1045,14 +1070,12 @@ internal static class PosClientsAndDebtEndpoints
                 p.details->'category'->>'title' AS category,
                 p.phone,
                 p.discount_percent,
-                coalesce((SELECT sum(b.receivable) FROM accounting.current_partner_balances b WHERE b.partner_id = p.id AND b.receivable > 0), 0) AS total_debt,
-                (
-                    (SELECT count(*) FROM accounting.invoice_operations io WHERE io.partner_id = p.id AND io.status = 'posted' AND io.kind IN ('out', 'supplierReturn') AND io.due > 0)
-                    + (SELECT count(*) FROM accounting.partner_opening_balances ob WHERE ob.partner_id = p.id AND ob.direction = 'receivable' AND ob.due > 0)
-                )::int AS open_debt_count,
+                coalesce(ds.total_debt, 0) AS total_debt,
+                coalesce(ds.open_debt_count, 0) AS open_debt_count,
                 (SELECT count(*)::int FROM accounting.pos_client_reminders r WHERE r.partner_id = p.id AND r.status = 'pending' AND r.remind_on <= {today}) AS due_reminders_count,
                 p.note
             FROM accounting.partners p
+            CROSS JOIN debt_stats ds
             WHERE p.id = {id} AND p.merged_into IS NULL
             """).SingleOrDefaultAsync(ct);
 

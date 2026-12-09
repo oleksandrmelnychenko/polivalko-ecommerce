@@ -93,7 +93,10 @@ internal static partial class GetSalesReport
               AND NOT (
                   d.entity_type = 'invoice'
                   AND lower(btrim(coalesce(d.kind, ''))) IN (
-                      'in', '2', 'order', '17', '18', 'supplierreturn', 'purchaseinvoice', 'incominginvoice'
+                      'in', '2', 'comming', 'back_from_provider', 'backfromprovider',
+                      'order', '1', '4', '5', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18',
+                      'start', 'move', 'inventarization', 'correct', 'writeoff',
+                      'supplierreturn', 'purchaseinvoice', 'incominginvoice'
                   )
               )
             """).ToListAsync(ct);
@@ -138,7 +141,10 @@ internal static partial class GetSalesReport
                   AND NOT (
                       d.entity_type = 'invoice'
                       AND lower(btrim(coalesce(d.kind, ''))) IN (
-                          'in', '2', 'order', '17', '18', 'supplierreturn', 'purchaseinvoice', 'incominginvoice'
+                          'in', '2', 'comming', 'back_from_provider', 'backfromprovider',
+                          'order', '1', '4', '5', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18',
+                          'start', 'move', 'inventarization', 'correct', 'writeoff',
+                          'supplierreturn', 'purchaseinvoice', 'incominginvoice'
                       )
                   )
                   AND (

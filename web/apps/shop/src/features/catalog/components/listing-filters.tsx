@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type MutableRefObject, type ReactNode } from "react";
 import { CircleCheckIcon, GridIcon, TagIcon, WalletIcon } from "@polivalko/shared/ui/icons";
 import { formatMoney } from "@polivalko/shared/lib/format";
 import { searchRecords } from "@polivalko/shared/lib/searchEngine";
@@ -91,25 +91,16 @@ function FacetGroup({ title, options, icon }: { title: string; options: Option[]
   );
 }
 
-export function ListingFilters({
+function PriceFilter({
   facets,
-  basePath,
-  fixed,
-  saleOnly = false,
-  lockBrand = false,
-  allowCategory = false,
   compact,
+  applyPriceRef,
 }: {
-  // Only the facets cross into the client: the listed products would be serialized into the payload a second time.
   facets: ExtendedProductFacets;
-  basePath: string;
-  fixed: Record<string, string>;
-  saleOnly?: boolean;
-  lockBrand?: boolean;
-  allowCategory?: boolean;
   compact: boolean;
+  applyPriceRef: MutableRefObject<(() => void) | null>;
 }) {
-  const { selection, pending, apply } = useListingNavigation();
+  const { selection, apply } = useListingNavigation();
   const minValue = selection.priceMin?.toString() ?? "";
   const maxValue = selection.priceMax?.toString() ?? "";
   const [priceMin, setPriceMin] = useState(minValue);
@@ -133,10 +124,12 @@ export function ListingFilters({
     if (min !== selection.priceMin || max !== selection.priceMax) apply({ priceMin: min, priceMax: max });
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    applyPrice();
-  }
+  useEffect(() => {
+    applyPriceRef.current = applyPrice;
+    return () => {
+      applyPriceRef.current = null;
+    };
+  });
 
   function applyOnEnter(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key !== "Enter") return;
@@ -157,6 +150,102 @@ export function ListingFilters({
   const sliderMaxThumb = hasRange ? Math.min(high, Math.max(low, parsePriceValue(priceMax) ?? high)) : 0;
   const sliderBounds: [number, number] =
     sliderMinThumb <= sliderMaxThumb ? [sliderMinThumb, sliderMaxThumb] : [sliderMaxThumb, sliderMinThumb];
+
+  return (
+    <fieldset className="fw">
+      <legend className="fw__title">{compact && <WalletIcon />}Ціна, ₴</legend>
+      <div className="range">
+        <label className="visually-hidden" htmlFor={`${priceId}-min`}>
+          Ціна від
+        </label>
+        <input
+          id={`${priceId}-min`}
+          name="priceMin"
+          className="money"
+          autoComplete="off"
+          type="number"
+          inputMode="decimal"
+          step="any"
+          min={0}
+          max={MAX_PRICE}
+          placeholder={low !== undefined ? `від ${low}` : "від"}
+          value={priceMin}
+          onChange={(event) => setPriceMin(event.currentTarget.value)}
+          onBlur={applyPrice}
+          onKeyDown={applyOnEnter}
+        />
+        <label className="visually-hidden" htmlFor={`${priceId}-max`}>
+          Ціна до
+        </label>
+        <input
+          id={`${priceId}-max`}
+          name="priceMax"
+          className="money"
+          autoComplete="off"
+          type="number"
+          inputMode="decimal"
+          step="any"
+          min={0}
+          max={MAX_PRICE}
+          placeholder={high !== undefined ? `до ${high}` : "до"}
+          value={priceMax}
+          onChange={(event) => setPriceMax(event.currentTarget.value)}
+          onBlur={applyPrice}
+          onKeyDown={applyOnEnter}
+        />
+      </div>
+      {hasRange && (
+        <Slider.Root
+          className="price-slider"
+          min={low}
+          max={high}
+          value={sliderBounds}
+          onValueChange={(values) => {
+            const bounds = sliderPrices(values);
+            setPriceMin(bounds.priceMin?.toString() ?? "");
+            setPriceMax(bounds.priceMax?.toString() ?? "");
+          }}
+          onValueCommit={(values) => apply(sliderPrices(values))}
+        >
+          <Slider.Track className="price-slider__track"><Slider.Range className="price-slider__fill" /></Slider.Track>
+          <Slider.Thumb className="price-slider__thumb" aria-label="Мінімальна ціна, грн" />
+          <Slider.Thumb className="price-slider__thumb" aria-label="Максимальна ціна, грн" />
+        </Slider.Root>
+      )}
+      {!compact && facets.priceMin && facets.priceMax && Number(facets.priceMax.value) > 0 && (
+        <p className="fw__hint">
+          У розділі від <span className="money">{formatMoney(facets.priceMin)}</span> до <span className="money">{formatMoney(facets.priceMax)}</span>
+        </p>
+      )}
+    </fieldset>
+  );
+}
+
+export function ListingFilters({
+  facets,
+  basePath,
+  fixed,
+  saleOnly = false,
+  lockBrand = false,
+  allowCategory = false,
+  compact,
+}: {
+  // Only the facets cross into the client: the listed products would be serialized into the payload a second time.
+  facets: ExtendedProductFacets;
+  basePath: string;
+  fixed: Record<string, string>;
+  saleOnly?: boolean;
+  lockBrand?: boolean;
+  allowCategory?: boolean;
+  compact: boolean;
+}) {
+  const { selection, pending, apply } = useListingNavigation();
+  const applyPriceRef = useRef<(() => void) | null>(null);
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    applyPriceRef.current?.();
+  }
 
   const showOnSale = !saleOnly && (selection.onSale || facets.onSaleCount === undefined || facets.onSaleCount > 0);
   const availability: Option[] = [
@@ -218,72 +307,7 @@ export function ListingFilters({
 
       <FacetGroup title="Наявність" options={availability} icon={compact && <CircleCheckIcon />} />
 
-      <fieldset className="fw">
-        <legend className="fw__title">{compact && <WalletIcon />}Ціна, ₴</legend>
-        <div className="range">
-          <label className="visually-hidden" htmlFor={`${priceId}-min`}>
-            Ціна від
-          </label>
-          <input
-            id={`${priceId}-min`}
-            name="priceMin"
-            className="money"
-            autoComplete="off"
-            type="number"
-            inputMode="decimal"
-            step="any"
-            min={0}
-            max={MAX_PRICE}
-            placeholder={low !== undefined ? `від ${low}` : "від"}
-            value={priceMin}
-            onChange={(event) => setPriceMin(event.currentTarget.value)}
-            onBlur={applyPrice}
-            onKeyDown={applyOnEnter}
-          />
-          <label className="visually-hidden" htmlFor={`${priceId}-max`}>
-            Ціна до
-          </label>
-          <input
-            id={`${priceId}-max`}
-            name="priceMax"
-            className="money"
-            autoComplete="off"
-            type="number"
-            inputMode="decimal"
-            step="any"
-            min={0}
-            max={MAX_PRICE}
-            placeholder={high !== undefined ? `до ${high}` : "до"}
-            value={priceMax}
-            onChange={(event) => setPriceMax(event.currentTarget.value)}
-            onBlur={applyPrice}
-            onKeyDown={applyOnEnter}
-          />
-        </div>
-        {hasRange && (
-          <Slider.Root
-            className="price-slider"
-            min={low}
-            max={high}
-            value={sliderBounds}
-            onValueChange={(values) => {
-              const bounds = sliderPrices(values);
-              setPriceMin(bounds.priceMin?.toString() ?? "");
-              setPriceMax(bounds.priceMax?.toString() ?? "");
-            }}
-            onValueCommit={(values) => apply(sliderPrices(values))}
-          >
-            <Slider.Track className="price-slider__track"><Slider.Range className="price-slider__fill" /></Slider.Track>
-            <Slider.Thumb className="price-slider__thumb" aria-label="Мінімальна ціна, грн" />
-            <Slider.Thumb className="price-slider__thumb" aria-label="Максимальна ціна, грн" />
-          </Slider.Root>
-        )}
-        {!compact && facets.priceMin && facets.priceMax && Number(facets.priceMax.value) > 0 && (
-          <p className="fw__hint">
-            У розділі від <span className="money">{formatMoney(facets.priceMin)}</span> до <span className="money">{formatMoney(facets.priceMax)}</span>
-          </p>
-        )}
-      </fieldset>
+      <PriceFilter facets={facets} compact={compact} applyPriceRef={applyPriceRef} />
 
       {/* One brand is no choice: on a brand page, or in a section that sells one brand. */}
       {!lockBrand && facets.brands.length > 1 && (

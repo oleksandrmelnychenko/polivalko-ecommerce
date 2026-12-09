@@ -1,6 +1,7 @@
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, tzinfo
 from decimal import Decimal, InvalidOperation
+from functools import lru_cache
 from graphlib import CycleError, TopologicalSorter
 from itertools import groupby
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -147,22 +148,66 @@ UNIT_LABELS = {
 }
 
 
+_EMPTY_IDS = frozenset({"", "0", "00000000-0000-0000-0000-000000000000"})
+_MAX_NUMBER = Decimal(10**15)
+_VALID_UAH_RAW = frozenset({"UAH", "uah", "980"})
+_VALID_UAH_OPT = frozenset({"", "0", "UAH", "uah", "980"})
+
+
+@lru_cache(maxsize=2048)
+def _unit_label_str(raw: str) -> str:
+    cleaned = raw.strip().lower().rstrip(".")
+    return UNIT_LABELS.get(cleaned, cleaned)
+
+
 def unit_label(value):
-    value = str(value or "").strip().lower().rstrip(".")
-    return UNIT_LABELS.get(value, value)
+    if not value:
+        return ""
+    return _unit_label_str(value if type(value) is str else str(value))
 
 
 def identifier(value):
-    if isinstance(value, dict):
-        value = value.get("external_id") or value.get("id")
-    text = str(value or "").strip().lower()
-    return "" if text in {"0", "00000000-0000-0000-0000-000000000000"} else text
+    if value is None:
+        return ""
+    t = type(value)
+    if t is str:
+        text = value.strip().lower()
+    elif t is dict or isinstance(value, dict):
+        v = value.get("external_id") or value.get("id")
+        if v is None:
+            return ""
+        text = (v if type(v) is str else str(v)).strip().lower()
+    else:
+        text = str(value or "").strip().lower()
+    return "" if text in _EMPTY_IDS else text
+
+
+@lru_cache(maxsize=16384)
+def _number_str(raw: str):
+    if not raw:
+        return None
+    try:
+        n = Decimal(raw)
+        return n if n.is_finite() and n.copy_abs() <= _MAX_NUMBER else None
+    except InvalidOperation:
+        return None
 
 
 def number(value):
+    if value is None:
+        return None
+    t = type(value)
+    if t is Decimal:
+        return value if value.is_finite() and value.copy_abs() <= _MAX_NUMBER else None
+    if t is str:
+        return _number_str(value)
+    if t is int:
+        return Decimal(value) if -10**15 <= value <= 10**15 else None
+    if t is bool:
+        return None
     try:
         n = Decimal(str(value))
-        return n if n.is_finite() and n.copy_abs() <= 10**15 else None
+        return n if n.is_finite() and n.copy_abs() <= _MAX_NUMBER else None
     except InvalidOperation:
         return None
 
@@ -294,7 +339,23 @@ def apply_inventory_cost(facts, events):
                 r["cost"] = next(iter(costs)) * r["qty"]
 
 
-def kind_of(doc):
+@lru_cache(maxsize=2048)
+def _kind_of_external(code, kind, raw_kind, requested, status, raw_status):
+    v0 = "".join(ch for ch in identifier(code) if ch.isalnum())
+    v1 = "".join(ch for ch in identifier(kind) if ch.isalnum())
+    v2 = "".join(ch for ch in identifier(raw_kind) if ch.isalnum())
+    kinds = [k for value in (v0, v1, v2) for k, aliases in KINDS.items() if value in aliases]
+    if not kinds or (v0.isdigit() and v0 not in {"3", "6", "7"}):
+        return None
+    statuses = {identifier(requested), identifier(status), identifier(raw_status)}
+    if statuses & INACTIVE:
+        return None
+    if not statuses & ACTIVE or ("return" in kinds and len(set(kinds)) > 1):
+        return "invalid"
+    return kinds[0]
+
+
+def kind_of(doc, *, ignore_code=False):
     if doc["account"] == "polivalko-native":
         if doc["status"] != "posted":
             return None
@@ -310,13 +371,28 @@ def kind_of(doc):
                 or entity == "customerReturn"):
             return "return"
         return None
+    code = None if ignore_code else doc.get("code")
+    kind = doc.get("kind")
+    raw_kind = doc.get("raw_kind")
+    requested = doc.get("requested")
+    status = doc.get("status")
+    raw_status = doc.get("raw_status")
+    if (
+        (code is None or type(code) in (str, int))
+        and (kind is None or type(kind) in (str, int))
+        and (raw_kind is None or type(raw_kind) in (str, int))
+        and (requested is None or type(requested) in (str, int))
+        and (status is None or type(status) in (str, int))
+        and (raw_status is None or type(raw_status) in (str, int))
+    ):
+        return _kind_of_external(code, kind, raw_kind, requested, status, raw_status)
     values = [
-        "".join(ch for ch in identifier(doc.get(k)) if ch.isalnum()) for k in ("code", "kind", "raw_kind")
+        "".join(ch for ch in identifier(v) if ch.isalnum()) for v in (code, kind, raw_kind)
     ]
     kinds = [k for value in values for k, aliases in KINDS.items() if value in aliases]
     if not kinds or (values[0].isdigit() and values[0] not in {"3", "6", "7"}):
         return None
-    statuses = {identifier(doc.get(k)) for k in ("requested", "status", "raw_status")}
+    statuses = {identifier(requested), identifier(status), identifier(raw_status)}
     if statuses & INACTIVE:
         return None
     if not statuses & ACTIVE or ("return" in kinds and len(set(kinds)) > 1):
@@ -325,14 +401,23 @@ def kind_of(doc):
 
 
 def sale_line(line, refund):
-    if not isinstance(line, dict) or not isinstance(line.get("product"), dict):
+    if type(line) is not dict and not isinstance(line, dict):
         return None
-    p = line["product"]
-    code, pid, sku = (identifier(p.get(k)) for k in ("code", "id", "sku"))
-    qty, amount = number(line.get("quantity")), number(line.get("total"))
-    if not (pid or code or sku) or not qty or amount is None or (not refund and min(qty, amount) < 0):
+    p = line.get("product")
+    if type(p) is not dict and not isinstance(p, dict):
         return None
-    return p, code, pid, sku, abs(qty), abs(amount)
+    code = identifier(p.get("code"))
+    pid = identifier(p.get("id"))
+    sku = identifier(p.get("sku"))
+    if not (pid or code or sku):
+        return None
+    qty = number(line.get("quantity"))
+    if not qty:
+        return None
+    amount = number(line.get("total"))
+    if amount is None or (not refund and (qty < 0 or amount < 0)):
+        return None
+    return p, code, pid, sku, qty.copy_abs(), amount.copy_abs()
 
 
 def reconcile(documents, website, catalog, refs, as_of, categories_rows=None):
@@ -368,8 +453,43 @@ def reconcile(documents, website, catalog, refs, as_of, categories_rows=None):
                 category_parents[cid] = pid
     categories[UNKNOWN] = "Без категорії"
     category_paths[UNKNOWN] = "Без категорії"
+    prod_meta = {}
+    for pid_key, meta in products.items():
+        cat_id = meta.get("category") or UNKNOWN
+        prod_meta[pid_key] = (
+            meta.get("name") or "",
+            meta.get("catalog_name") or "",
+            meta.get("sku") or "",
+            meta.get("navkolo_id") or "",
+            meta.get("brand") or "",
+            meta.get("variant_group") or "",
+            meta.get("variant_label") or "",
+            cat_id,
+            meta.get("category_name") or categories.get(cat_id, ""),
+            meta.get("unit") or "",
+        )
+    unknown_cat_name = categories.get(UNKNOWN, "")
+
+    loc_cache = {}
+    day_str_cache = {}
+    prod_meta_get = prod_meta.get
+    ext_get = external.get
 
     def location(account, kind, key):
+        if key is None or type(key) is str:
+            ckey = (account, kind, key)
+            cached = loc_cache.get(ckey)
+            if cached is not None:
+                return cached
+            value = identifier(key)
+            if not value:
+                res = UNKNOWN
+            elif value in titles:
+                res = value
+            else:
+                res = ref_index.get((account, kind, value), f"{account}/{kind}/{value}")
+            loc_cache[ckey] = res
+            return res
         value = identifier(key)
         if not value:
             return UNKNOWN
@@ -380,12 +500,12 @@ def reconcile(documents, website, catalog, refs, as_of, categories_rows=None):
     diagnostics = Counter()
     audits, candidates, orders, aliases = [], {}, {}, {}
     for d in documents:
-        account = d["account"]
-        ref = identifier(d.get("external")) or identifier(d["ref"])
         day = d["day"]
         if not day or day > as_of:
             continue
+        account = d["account"]
         if d["entity"] == "order":
+            ref = identifier(d.get("external")) or identifier(d["ref"])
             keys = {ref, identifier(d["ref"]), identifier(d.get("client"))} - {""}
             for key in keys:
                 orders[account, key] = keys
@@ -393,71 +513,130 @@ def reconcile(documents, website, catalog, refs, as_of, categories_rows=None):
         kind = kind_of(d)
         if not kind:
             continue
-        currencies = {identifier(d.get(k)) for k in ("currency", "raw_currency")} - {""}
-        if not currencies or currencies - {"uah", "980"} or kind == "invalid":
+        c1 = d.get("currency")
+        c2 = d.get("raw_currency")
+        if c1 in _VALID_UAH_RAW and (c2 is None or c2 in _VALID_UAH_OPT):
+            curr_ok = True
+        else:
+            currencies = {identifier(c1), identifier(c2)} - {""}
+            curr_ok = bool(currencies) and not (currencies - {"uah", "980"})
+        if not curr_ok or kind == "invalid":
             diagnostics["unverifiedDocuments"] += 1
             continue
-        raw_stores = d["store_ids"] or []
+        raw_stores = d["store_ids"] or ()
         org = location(account, "organization", d["org"])
         default_store = raw_stores[0] if len(raw_stores) == 1 else None
+        day_str = day_str_cache.get(day)
+        if day_str is None:
+            day_str = str(day)
+            day_str_cache[day] = day_str
+        doc_id = d["id"]
+        doc_number = d.get("number") or d["ref"]
+        partner = d.get("partner_title") or d.get("partner") or ""
+        ttn = d.get("ttn") or ""
+        is_return = kind == "return"
+        is_native = account == "polivalko-native"
+        is_dntrade = account == "valko-dntrade"
         rows = []
         invalid = 0
         raw_lines = d.get("products")
-        for line in raw_lines if isinstance(raw_lines, list) else []:
-            parsed = sale_line(line, kind == "return")
-            if parsed is None:
-                invalid += 1
-                continue
-            p, code, pid, sku, qty, amount = parsed
-            identity = pid or code or sku
-            key = None
-            if account == "polivalko-native" and pid in products:
-                key = pid
-            elif account == "valko-dntrade":
-                key = external.get("dntrade-code:" + code) or external.get(pid)
-            key = key or f"{account}/product/{identity}"
-            meta = products.get(key, {})
-            store = location(account, "store", identifier(line.get("store")) or default_store)
-            if isinstance(line.get("store"), dict) and line["store"].get("title"):
-                titles.setdefault(store, line["store"]["title"])
-            unit = p.get("unit") or line.get("unit")
-            if isinstance(unit, dict):
-                unit = unit.get("title") or unit.get("name") or unit.get("external_id") or unit.get("id")
-            unit = unit_label(unit or meta.get("unit") or "")
-            cost = number(line.get("cogs_total"))
-            cat_id = meta.get("category") or UNKNOWN
-            rows.append(
-                {
-                    "day": str(day),
-                    "doc": d["id"],
-                    "number": d.get("number") or d["ref"],
-                    "origin": "accounting",
-                    "product": key,
-                    "name": meta.get("name") or p.get("title") or identity,
-                    "catalog_name": meta.get("catalog_name") or "",
-                    "sku": meta.get("sku") or p.get("sku") or "",
-                    "code": code or "",
-                    "navkolo_id": meta.get("navkolo_id") or "",
-                    "brand": meta.get("brand") or "",
-                    "variant_group": meta.get("variant_group") or "",
-                    "variant_label": meta.get("variant_label") or "",
-                    "category": cat_id,
-                    "category_name": meta.get("category_name") or categories.get(cat_id, ""),
-                    "partner": d.get("partner_title") or d.get("partner") or "",
-                    "ttn": d.get("ttn") or "",
-                    "org": org,
-                    "store": store,
-                    "unit": unit,
-                    "qty": abs(qty),
-                    "amount": abs(amount),
-                    "cost": abs(cost) if cost is not None else None,
-                    "refund": kind == "return",
-                }
-            )
+        if type(raw_lines) is list or isinstance(raw_lines, list):
+            for line in raw_lines:
+                parsed = sale_line(line, is_return)
+                if parsed is None:
+                    invalid += 1
+                    continue
+                p, code, pid, sku, qty, amount = parsed
+                identity = pid or code or sku
+                key = None
+                if is_native:
+                    if pid in products:
+                        key = pid
+                elif is_dntrade:
+                    key = (ext_get("dntrade-code:" + code) if code else None) or (ext_get(pid) if pid else None)
+                if key is None:
+                    key = f"{account}/product/{identity}"
+                    pm = None
+                else:
+                    pm = prod_meta_get(key)
+                line_store = line.get("store")
+                if line_store is None:
+                    store = location(account, "store", default_store)
+                elif type(line_store) is str:
+                    store = location(account, "store", line_store or default_store)
+                else:
+                    store = location(account, "store", identifier(line_store) or default_store)
+                    if isinstance(line_store, dict) and line_store.get("title"):
+                        titles.setdefault(store, line_store["title"])
+                unit = p.get("unit") or line.get("unit")
+                if isinstance(unit, dict):
+                    unit = unit.get("title") or unit.get("name") or unit.get("external_id") or unit.get("id")
+                raw_cogs = line.get("cogs_total")
+                cost = number(raw_cogs) if raw_cogs is not None else None
+                if pm is not None:
+                    m_name, m_cat_name_raw, m_sku, m_nav, m_brand, m_vg, m_vl, cat_id, cat_name, m_unit = pm
+                    rows.append(
+                        {
+                            "day": day_str,
+                            "doc": doc_id,
+                            "number": doc_number,
+                            "origin": "accounting",
+                            "product": key,
+                            "name": m_name or p.get("title") or identity,
+                            "catalog_name": m_cat_name_raw,
+                            "sku": m_sku or p.get("sku") or "",
+                            "code": code,
+                            "navkolo_id": m_nav,
+                            "brand": m_brand,
+                            "variant_group": m_vg,
+                            "variant_label": m_vl,
+                            "category": cat_id,
+                            "category_name": cat_name,
+                            "partner": partner,
+                            "ttn": ttn,
+                            "org": org,
+                            "store": store,
+                            "unit": unit_label(unit or m_unit),
+                            "qty": qty,
+                            "amount": amount,
+                            "cost": cost.copy_abs() if cost is not None else None,
+                            "refund": is_return,
+                        }
+                    )
+                else:
+                    rows.append(
+                        {
+                            "day": day_str,
+                            "doc": doc_id,
+                            "number": doc_number,
+                            "origin": "accounting",
+                            "product": key,
+                            "name": p.get("title") or identity,
+                            "catalog_name": "",
+                            "sku": p.get("sku") or "",
+                            "code": code,
+                            "navkolo_id": "",
+                            "brand": "",
+                            "variant_group": "",
+                            "variant_label": "",
+                            "category": UNKNOWN,
+                            "category_name": unknown_cat_name,
+                            "partner": partner,
+                            "ttn": ttn,
+                            "org": org,
+                            "store": store,
+                            "unit": unit_label(unit or ""),
+                            "qty": qty,
+                            "amount": amount,
+                            "cost": cost.copy_abs() if cost is not None else None,
+                            "refund": is_return,
+                        }
+                    )
         if not rows:
             diagnostics["emptyDocuments"] += 1
             diagnostics["invalidLines"] += invalid
             continue
+        ref = identifier(d.get("external")) or identifier(d["ref"])
         parent = identifier(d.get("parent_document")) or identifier(d.get("parent"))
         pos_order = identifier(d.get("pos_order"))
         if not pos_order and isinstance(d.get("pos"), dict):
@@ -468,18 +647,18 @@ def reconcile(documents, website, catalog, refs, as_of, categories_rows=None):
             "client": identifier(d.get("client")),
             "pos_order": pos_order,
             "kind": kind,
-            "day": str(day),
-            "id": d["id"],
+            "day": day_str,
+            "id": doc_id,
             "rows": rows,
             "total": number(d.get("total")),
             "invalid": invalid,
         }
-        key = (account, ref, kind == "return")
+        key = (account, ref, is_return)
         aliases[account, identifier(d["ref"])] = ref
         old = candidates.get(key)
         if old:
             diagnostics["duplicateDocuments"] += 1
-        if not old or (kind == "receipt", invalid, d["id"]) < (
+        if not old or (kind == "receipt", invalid, doc_id) < (
             old["kind"] == "receipt",
             old["invalid"],
             old["id"],

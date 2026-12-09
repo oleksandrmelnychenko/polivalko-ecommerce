@@ -106,6 +106,8 @@
   border: 1px solid var(--app-line);
   border-radius: 12px;
   background: var(--app-ground);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 54px;
 }
 
 .exp-check-item[data-paid] {
@@ -211,6 +213,8 @@
   background: white;
   border: 1px solid var(--app-line);
   font-size: 13px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 44px;
 }
 
 .exp-tx-meta {

@@ -1,4 +1,5 @@
 import json
+from bisect import bisect_left, bisect_right
 from collections import OrderedDict, defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
@@ -111,6 +112,34 @@ def _snapshot_signature(snapshot):
     )
 
 
+def _build_coverage_rows(cov_acc, first_month, as_of_month):
+    expected_by_year = {}
+    coverage = []
+    for (year, store) in sorted(cov_acc):
+        gross, returns, covered, cost, net_covered, covered_lines, docs, months_set, mm_docs = cov_acc[year, store]
+        exp = expected_by_year.get(year)
+        if exp is None:
+            exp = sum(first_month <= f"{year}-{m:02}" <= as_of_month for m in range(1, 13))
+            expected_by_year[year] = exp
+        total_flow = gross + returns
+        coverage.append(
+            {
+                "year": year,
+                "store": store,
+                "months": len(months_set),
+                "expected": exp,
+                "mismatches": len(mm_docs),
+                "gross": gross,
+                "returns": returns,
+                "net": gross - returns,
+                "profit": net_covered - cost if covered_lines else None,
+                "coverage": covered / total_flow if total_flow else None,
+                "documents": len(docs),
+            }
+        )
+    return coverage
+
+
 def _snapshot_meta(snapshot):
     sig = _snapshot_signature(snapshot)
     with _cache_lock:
@@ -126,13 +155,92 @@ def _snapshot_meta(snapshot):
             paths[cid] = cpath
     facts = snapshot.get("facts") or ()
     models = snapshot.get("models") or ()
+    audits_list = snapshot.get("audits") or ()
+    audits = {a["doc"]: a for a in audits_list}
+    mismatches = {a["doc"] for a in audits_list if a["invalid"] or a["difference"] not in (0, None)}
+
+    years_set = set()
+    first_month = ""
+    fact_days = []
+    is_sorted = True
+    prev_day = ""
+    all_annual = defaultdict(lambda: defaultdict(Decimal))
+    cov_acc = {}
+    fact_orgs = set()
+    fact_stores = set()
+    fact_cats = set()
+    fact_prods = set()
+    zero = Decimal(0)
+
+    for r in facts:
+        day = r["day"]
+        if is_sorted:
+            if day < prev_day:
+                is_sorted = False
+            prev_day = day
+            fact_days.append(day)
+        ym = day[:7]
+        if not first_month or ym < first_month:
+            first_month = ym
+        year = day[:4]
+        years_set.add(year)
+        month_num = int(day[5:7])
+        amt = r["amount"]
+        refund = r["refund"]
+        cat = r["category"]
+        store = r["store"]
+        fact_orgs.add(str(r.get("org") or "").strip().casefold())
+        fact_stores.add(str(store or "").strip().casefold())
+        fact_cats.add(str(cat or "").strip().casefold())
+        fact_prods.add(str(r.get("product") or "").strip().casefold())
+        all_annual[cat, year][month_num] += -amt if refund else amt
+
+        ckey = (year, store)
+        acc = cov_acc.get(ckey)
+        if acc is None:
+            acc = [zero, zero, zero, zero, zero, 0, set(), set(), set()]
+            cov_acc[ckey] = acc
+        if refund:
+            acc[1] += amt
+        else:
+            acc[0] += amt
+        rcost = r["cost"]
+        if rcost is not None:
+            acc[5] += 1
+            acc[2] += amt
+            if refund:
+                acc[4] -= amt
+                acc[3] -= rcost
+            else:
+                acc[4] += amt
+                acc[3] += rcost
+        doc_id = r["doc"]
+        acc[6].add(doc_id)
+        acc[7].add(ym)
+        if doc_id in mismatches:
+            acc[8].add(doc_id)
+
     report_options = {
         **dimension_options(snapshot, chain(facts, models)),
-        "years": sorted({r["day"][:4] for r in facts}, reverse=True),
+        "years": sorted(years_set, reverse=True),
     }
     forecast_options = dimension_options(snapshot, models)
-    audits = {a["doc"]: a for a in (snapshot.get("audits") or ())}
-    meta = (names, descendants, paths, report_options, forecast_options, audits)
+    as_of_month = (snapshot.get("asOf") or "")[:7]
+    all_coverage = _build_coverage_rows(cov_acc, first_month, as_of_month)
+    index = {
+        "fact_days": fact_days if is_sorted else None,
+        "first_month": first_month,
+        "mismatches": mismatches,
+        "all_annual": {k: dict(v) for k, v in all_annual.items()},
+        "all_coverage": all_coverage,
+        "fact_dims": {
+            "org": frozenset(fact_orgs),
+            "store": frozenset(fact_stores),
+            "category": frozenset(fact_cats),
+            "product": frozenset(fact_prods),
+        },
+    }
+    meta = (names, descendants, paths, report_options, forecast_options, audits, index)
     with _cache_lock:
         _snap_meta_cache[sig] = meta
         while len(_snap_meta_cache) > 4:
@@ -141,7 +249,7 @@ def _snapshot_meta(snapshot):
 
 
 def _category_context(snapshot):
-    names, descendants, paths, _, _, _ = _snapshot_meta(snapshot)
+    names, descendants, paths, _, _, _, _ = _snapshot_meta(snapshot)
     return names, descendants, paths
 
 
@@ -191,6 +299,71 @@ def prev_year(day, closing=False):
     return result
 
 
+def _compile_matcher(query, category_ids=None, fact_dims=None):
+    org_f = str(query.get("org") or "").strip().casefold()
+    store_f = str(query.get("store") or "").strip().casefold()
+    prod_f = str(query.get("product") or "").strip().casefold()
+    cat_raw = query.get("category") or query.get("categoryId")
+    cat_f = str(cat_raw or "").strip().casefold()
+    if not (org_f or store_f or prod_f or cat_f):
+        return None, True
+    if fact_dims is not None:
+        noop = (
+            (not org_f or fact_dims["org"] <= {org_f})
+            and (not store_f or fact_dims["store"] <= {store_f})
+            and (not prod_f or fact_dims["product"] <= {prod_f})
+            and (
+                not cat_f
+                or (fact_dims["category"] <= category_ids if category_ids is not None else fact_dims["category"] <= {cat_f})
+            )
+        )
+        if noop:
+            return None, True
+
+    org_cache = {}
+    store_cache = {}
+    prod_cache = {}
+    cat_cache = {}
+
+    def _match(row):
+        if org_f:
+            rv = row.get("org")
+            ok = org_cache.get(rv)
+            if ok is None:
+                ok = str(rv or "").strip().casefold() == org_f
+                org_cache[rv] = ok
+            if not ok:
+                return False
+        if store_f:
+            rv = row.get("store")
+            ok = store_cache.get(rv)
+            if ok is None:
+                ok = str(rv or "").strip().casefold() == store_f
+                store_cache[rv] = ok
+            if not ok:
+                return False
+        if prod_f:
+            rv = row.get("product")
+            ok = prod_cache.get(rv)
+            if ok is None:
+                ok = str(rv or "").strip().casefold() == prod_f
+                prod_cache[rv] = ok
+            if not ok:
+                return False
+        if cat_f:
+            rv = row.get("category")
+            ok = cat_cache.get(rv)
+            if ok is None:
+                norm_c = str(rv or "").strip().casefold()
+                ok = (norm_c in category_ids) if category_ids is not None else (norm_c == cat_f)
+                cat_cache[rv] = ok
+            if not ok:
+                return False
+        return True
+
+    return _match, False
+
+
 def matches(row, query, category_ids=None):
     for key in ("org", "store", "product"):
         raw = query.get(key)
@@ -230,27 +403,45 @@ def page(rows, query, default_size=DEFAULT_PAGE_SIZE):
 
 
 def aggregate(rows):
+    if not rows:
+        return {
+            "gross": None,
+            "returns": None,
+            "net": None,
+            "profit": None,
+            "coverage": None,
+            "documents": 0,
+        }
     gross = returns = covered = cost = net_covered = Decimal(0)
     covered_lines = 0
+    docs = set()
+    docs_add = docs.add
     for row in rows:
         amount = row["amount"]
-        if row["refund"]:
+        refund = row["refund"]
+        if refund:
             returns += amount
         else:
             gross += amount
-        if row["cost"] is not None:
+        rcost = row["cost"]
+        if rcost is not None:
             covered_lines += 1
-            sign = -1 if row["refund"] else 1
             covered += amount
-            net_covered += sign * amount
-            cost += sign * row["cost"]
+            if refund:
+                net_covered -= amount
+                cost -= rcost
+            else:
+                net_covered += amount
+                cost += rcost
+        docs_add(row["doc"])
+    total_flow = gross + returns
     return {
-        "gross": gross if rows else None,
-        "returns": returns if rows else None,
-        "net": gross - returns if rows else None,
+        "gross": gross,
+        "returns": returns,
+        "net": gross - returns,
         "profit": net_covered - cost if covered_lines else None,
-        "coverage": covered / (gross + returns) if gross + returns else None,
-        "documents": len({r["doc"] for r in rows}),
+        "coverage": covered / total_flow if total_flow else None,
+        "documents": len(docs),
     }
 
 
@@ -375,14 +566,75 @@ def report(snapshot, q):
             base_payload, cached_products = cached
             return {**base_payload, "products": page(cached_products, q)}
 
-    cat_names, cat_descendants, cat_paths, report_options, _, _ = _snapshot_meta(snapshot)
+    cat_names, cat_descendants, cat_paths, report_options, _, _, index = _snapshot_meta(snapshot)
     cat_ids = expand_category_filter(cat_filter or None, cat_names, cat_descendants, cat_paths)
     facts = snapshot["facts"]
-    scoped = [r for r in facts if matches(r, q, cat_ids)]
     current_start, current_end = str(start), str(end)
     previous_start, previous_end = str(prev_year(start)), str(prev_year(end, closing=True))
-    rows = [r for r in scoped if current_start <= r["day"] <= current_end]
-    before = [r for r in scoped if previous_start <= r["day"] <= previous_end]
+    matcher, is_unfiltered = _compile_matcher(q, cat_ids, index["fact_dims"])
+    fact_days = index["fact_days"]
+    first_month = index["first_month"]
+    mismatches = index["mismatches"]
+    as_of_month = snapshot["asOf"][:7]
+
+    if is_unfiltered:
+        if fact_days is not None:
+            rows = facts[bisect_left(fact_days, current_start) : bisect_right(fact_days, current_end)]
+            before = facts[bisect_left(fact_days, previous_start) : bisect_right(fact_days, previous_end)]
+        else:
+            rows = [r for r in facts if current_start <= r["day"] <= current_end]
+            before = [r for r in facts if previous_start <= r["day"] <= previous_end]
+        annual = {
+            (cat, year): months_map
+            for (cat, year), months_map in index["all_annual"].items()
+            if year + "-12-31" <= current_end
+        }
+        coverage = index["all_coverage"]
+    else:
+        rows = []
+        before = []
+        annual = defaultdict(lambda: defaultdict(Decimal))
+        cov_acc = {}
+        zero = Decimal(0)
+        for r in facts:
+            if not matcher(r):
+                continue
+            day = r["day"]
+            if current_start <= day <= current_end:
+                rows.append(r)
+            if previous_start <= day <= previous_end:
+                before.append(r)
+            year = day[:4]
+            amt = r["amount"]
+            refund = r["refund"]
+            if year + "-12-31" <= current_end:
+                annual[r["category"], year][int(day[5:7])] += -amt if refund else amt
+            ckey = (year, r["store"])
+            acc = cov_acc.get(ckey)
+            if acc is None:
+                acc = [zero, zero, zero, zero, zero, 0, set(), set(), set()]
+                cov_acc[ckey] = acc
+            if refund:
+                acc[1] += amt
+            else:
+                acc[0] += amt
+            rcost = r["cost"]
+            if rcost is not None:
+                acc[5] += 1
+                acc[2] += amt
+                if refund:
+                    acc[4] -= amt
+                    acc[3] -= rcost
+                else:
+                    acc[4] += amt
+                    acc[3] += rcost
+            doc_id = r["doc"]
+            acc[6].add(doc_id)
+            acc[7].add(day[:7])
+            if doc_id in mismatches:
+                acc[8].add(doc_id)
+        coverage = _build_coverage_rows(cov_acc, first_month, as_of_month)
+
     monthly = group(rows, lambda r: r["day"][:7])
     earlier = group(before, lambda r: r["day"][:7])
     months = []
@@ -404,7 +656,8 @@ def report(snapshot, q):
     products = []
     scores = {}
     for (product, unit), items in group(rows, lambda r: (r["product"], unit_label(r["unit"]))).items():
-        sold = sum(r["qty"] for r in items if not r["refund"])
+        sold = sum((r["qty"] for r in items if not r["refund"]), Decimal(0))
+        returned_qty = sum((r["qty"] for r in items if r["refund"]), Decimal(0))
         stats = aggregate(items)
         first = items[0]
         cat_id = first.get("category") or ""
@@ -416,7 +669,7 @@ def report(snapshot, q):
             sku=first.get("sku") or "",
             unit=unit,
             sold=sold,
-            returned=sum(r["qty"] for r in items if r["refund"]),
+            returned=returned_qty,
             price=stats["gross"] / sold if sold else None,
             **stats,
         )
@@ -449,11 +702,6 @@ def report(snapshot, q):
             [dict(id=k, **aggregate(v)) for k, v in group(rows, itemgetter(dim)).items()],
             key=lambda r: (-(r["net"] or Decimal(0)), uk_sort_key(labels.get(r["id"], r["id"])), r["id"]),
         )
-    annual = defaultdict(lambda: defaultdict(Decimal))
-    for r in scoped:
-        year = r["day"][:4]
-        if year + "-12-31" <= current_end:
-            annual[r["category"], year][int(r["day"][5:7])] += -r["amount"] if r["refund"] else r["amount"]
     seasonal = defaultdict(list)
     for (category, _), values in annual.items():
         total = sum(values.values())
@@ -479,21 +727,6 @@ def report(snapshot, q):
                     for m in range(1, 13)
                 ],
             }
-        )
-    coverage = []
-    mismatches = {a["doc"] for a in snapshot["audits"] if a["invalid"] or a["difference"] not in (0, None)}
-    # A year can have documents only from the first month of the history to the month of the snapshot.
-    span = (min((r["day"][:7] for r in facts), default=""), snapshot["asOf"][:7])
-    for (year, store), items in sorted(group(scoped, lambda r: (r["day"][:4], r["store"])).items()):
-        coverage.append(
-            dict(
-                year=year,
-                store=store,
-                months=len({r["day"][:7] for r in items}),
-                expected=sum(span[0] <= f"{year}-{m:02}" <= span[1] for m in range(1, 13)),
-                mismatches=len(mismatches.intersection(r["doc"] for r in items)),
-                **aggregate(items),
-            )
         )
 
     base_payload = {
@@ -542,7 +775,7 @@ def documents(snapshot, q):
             _docs_cache.move_to_end(cache_key)
             return page(cached, q)
 
-    cat_names, cat_descendants, cat_paths, _, _, audits = _snapshot_meta(snapshot)
+    cat_names, cat_descendants, cat_paths, _, _, audits, index = _snapshot_meta(snapshot)
     cat_ids = expand_category_filter(cat_filter or None, cat_names, cat_descendants, cat_paths)
 
     pq = prepare_query(search_text, max_len=MAX_SEARCH_LEN)
@@ -551,16 +784,22 @@ def documents(snapshot, q):
     else:
         effective_sort = "relevance" if pq is not None else "day_desc"
 
-    by_doc = group(
-        (
-            r
-            for r in snapshot["facts"]
-            if matches(r, q, cat_ids)
-            and str(start) <= r["day"] <= str(end)
-            and (not origin_filter or str(r.get("origin") or "").strip().casefold() == origin_filter)
-        ),
-        lambda r: r["doc"],
-    )
+    start_s, end_s = str(start), str(end)
+    facts = snapshot["facts"]
+    fact_days = index["fact_days"]
+    if fact_days is not None:
+        window_facts = facts[bisect_left(fact_days, start_s) : bisect_right(fact_days, end_s)]
+    else:
+        window_facts = (r for r in facts if start_s <= r["day"] <= end_s)
+
+    matcher, is_unfiltered = _compile_matcher(q, cat_ids, index["fact_dims"])
+    by_doc = defaultdict(list)
+    for r in window_facts:
+        if not is_unfiltered and not matcher(r):
+            continue
+        if origin_filter and str(r.get("origin") or "").strip().casefold() != origin_filter:
+            continue
+        by_doc[r["doc"]].append(r)
     data = []
     scores = {}
     for doc, rows in by_doc.items():
@@ -661,9 +900,10 @@ def forecasts(snapshot, q, policies, today):
     pq = prepare_query(search_text, max_len=MAX_SEARCH_LEN)
     effective_sort = raw_sort or ("relevance" if pq is not None else "order_desc")
 
-    cat_names, cat_descendants, cat_paths, _, forecast_options, _ = _snapshot_meta(snapshot)
+    cat_names, cat_descendants, cat_paths, _, forecast_options, _, _ = _snapshot_meta(snapshot)
     cat_filter = q.get("category") or q.get("categoryId")
     cat_ids = expand_category_filter(cat_filter, cat_names, cat_descendants, cat_paths)
+    matcher, is_unfiltered = _compile_matcher(q, cat_ids)
     locations = snapshot.get("locations") or {}
     stock_meta = snapshot.get("stockMeta") or {}
 
@@ -677,7 +917,7 @@ def forecasts(snapshot, q, policies, today):
     rows = []
     scores = {}
     for m in snapshot["models"]:
-        if m["kind"] != kind or not matches(m, q, cat_ids):
+        if m["kind"] != kind or (not is_unfiltered and not matcher(m)):
             continue
         row = {k: v for k, v in m.items() if k != "signature"}
         row["unit"] = unit_label(row["unit"])

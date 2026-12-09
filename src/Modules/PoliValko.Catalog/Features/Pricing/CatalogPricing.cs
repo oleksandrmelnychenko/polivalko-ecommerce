@@ -10,7 +10,9 @@ namespace PoliValko.Catalog.Features.Pricing;
 internal sealed class CatalogPricing(PoliValkoDbContext db, ISettingsStore settings, TimeProvider time) : ICatalogPricing
 {
     public async Task<IReadOnlyDictionary<Guid, string>> NavkoloIdsAsync(IReadOnlyCollection<Guid> productIds, CancellationToken ct) =>
-        await db.Set<Product>().Where(p => productIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.NavkoloId, ct);
+        productIds.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await db.Set<Product>().AsNoTracking().Where(p => productIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.NavkoloId, ct);
 
     public Task<SupplierAvailabilitySettings> GetSupplierAvailabilitySettingsAsync(CancellationToken ct) =>
         SupplierAvailability.LoadSettingsAsync(settings, ct);
@@ -60,9 +62,15 @@ internal sealed class CatalogPricing(PoliValkoDbContext db, ISettingsStore setti
 
         var availabilitySettings = await SupplierAvailability.LoadSettingsAsync(settings, ct);
         var now = time.GetUtcNow();
+        var supplierCheckIds = rows
+            .Where(r => r.Amount > 0m
+                && (!requireVisible || r.IsVisible)
+                && (!ProductAvailabilityModes.IsValid(r.AvailabilityMode) || r.AvailabilityMode == ProductAvailabilityModes.Auto))
+            .Select(r => r.Id)
+            .ToArray();
         var summaries = await SupplierAvailability.LoadProductSummariesAsync(
             db,
-            rows.Select(r => r.Id).ToArray(),
+            supplierCheckIds,
             availabilitySettings,
             now,
             ct);

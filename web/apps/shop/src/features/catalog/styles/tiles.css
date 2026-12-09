@@ -47,6 +47,7 @@
 }
 
 .tile--shop { gap: 0; height: 100%; }
+.tiles--listing > .tile--shop { content-visibility: auto; contain-intrinsic-size: auto 380px; }
 .tile--shop .tile__photo { aspect-ratio: 4 / 4.2; border: 1px solid var(--color-rule); padding: 2px; border-radius: var(--radius-card); background: #fff; transition: border-color var(--dur-micro) var(--ease-out); }
 .tile--shop .tile__image { position: absolute; inset: 0; overflow: hidden; }
 .tile--shop .tile__photo img { transition: transform 0.6s var(--ease-soft); }

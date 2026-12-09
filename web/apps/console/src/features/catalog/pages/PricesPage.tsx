@@ -31,7 +31,7 @@ import {
   IconSearch,
   IconX,
 } from '@tabler/icons-react'
-import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { components } from '@polivalko/shared/api/schema'
 import { withCsrf } from '@/shared/api/csrf'
@@ -190,6 +190,244 @@ function resolveNextOldPrice(row: ProductRow, draft: RowDraft, nextPrice: number
     draft.oldPriceMode === 'set' ? parsePriceInput(draft.oldPriceInput) : null,
   )
 }
+
+function baseDraftFor(row: ProductRow, currentMap: Record<string, PendingEntry>): RowDraft {
+  return (
+    currentMap[row.id]?.draft ?? {
+      priceInput: formatPriceInput(rowCurrentPrice(row)),
+      oldPriceMode: 'unchanged',
+      oldPriceInput: '',
+    }
+  )
+}
+
+type PriceTableRowProps = {
+  row: ProductRow
+  rowIndex: number
+  entry: PendingEntry | undefined
+  conflictMsg: string | undefined
+  selected: boolean
+  saving: boolean
+  onToggleRow: (id: string) => void
+  onSetRowPrice: (row: ProductRow, value: string) => void
+  onSetRowOldPrice: (row: ProductRow, value: string) => void
+  onToggleClearOldPrice: (row: ProductRow) => void
+  onResetRow: (id: string) => void
+  onPriceKeyDown: (index: number, rowId: string, event: KeyboardEvent<HTMLInputElement>) => void
+  onRegisterInputRef: (rowId: string, el: HTMLInputElement | null) => void
+}
+
+const PriceTableRow = memo(function PriceTableRow({
+  row,
+  rowIndex,
+  entry,
+  conflictMsg,
+  selected,
+  saving,
+  onToggleRow,
+  onSetRowPrice,
+  onSetRowOldPrice,
+  onToggleClearOldPrice,
+  onResetRow,
+  onPriceKeyDown,
+  onRegisterInputRef,
+}: PriceTableRowProps) {
+  const snapshot = entry?.snapshot ?? row
+  const draft = entry?.draft
+  const current = rowCurrentPrice(snapshot)
+  const currentOld = rowCurrentOldPrice(snapshot)
+  const lastCost = rowLastPurchasePrice(snapshot)
+  const modified = Boolean(entry && isRowModified(snapshot, draft))
+  const priceInput = draft ? draft.priceInput : formatPriceInput(current)
+  const parsedNew = parsePriceInput(priceInput)
+  const invalidPrice = modified && parsedNew === null
+  const invalidOld = draft?.oldPriceMode === 'set' && parsePriceInput(draft.oldPriceInput) === null
+  const rowInvalid = invalidPrice || invalidOld
+  const effectivePrice = parsedNew ?? current
+  const resolvedOld = draft
+    ? resolveNextOldPrice(snapshot, draft, effectivePrice)
+    : { oldPrice: currentOld, autoCleared: false }
+  const risks =
+    modified && !rowInvalid && parsedNew !== null
+      ? evaluatePriceRisks(current, parsedNew, resolvedOld.oldPrice, lastCost)
+      : []
+  const margin = computeMarginMetrics(effectivePrice, lastCost)
+  const marginTone = !margin
+    ? 'neutral'
+    : margin.isBelowCost
+      ? 'loss'
+      : margin.markupPct < 15
+        ? 'low'
+        : 'healthy'
+
+  const delta = parsedNew !== null ? Math.round((parsedNew - current) * 100) / 100 : null
+  const pct = parsedNew !== null ? diffPercent(current, parsedNew) : null
+  const deltaClass = delta === null || delta === 0 ? 'neutral' : delta > 0 ? 'up' : 'down'
+
+  const rowClass = conflictMsg
+    ? 'is-conflict'
+    : rowInvalid
+      ? 'is-invalid'
+      : risks.length > 0
+        ? 'is-risky'
+        : modified
+          ? 'is-dirty'
+          : undefined
+
+  return (
+    <tr className={rowClass}>
+      <td>
+        <Checkbox
+          aria-label={`Вибрати ${productName(snapshot)}`}
+          checked={selected}
+          onChange={() => onToggleRow(row.id)}
+        />
+      </td>
+      <td>
+        <div className="prices-product-cell">
+          <Link to={productHref(row.id)} className="prices-product-link">
+            {productName(snapshot)}
+          </Link>
+          <span className="prices-product-meta">
+            Арт. {snapshot.sku} · {snapshot.categoryName}
+          </span>
+          {conflictMsg ? <span className="prices-row-conflict">Конфлікт: {conflictMsg}</span> : null}
+          {!conflictMsg && risks.length > 0 ? (
+            <span className="prices-row-risk">{risks.map((r) => r.message).join(' · ')}</span>
+          ) : null}
+        </div>
+      </td>
+      <td className="num">{qtyFormat.format(snapshot.availableQuantity ?? snapshot.stock)}</td>
+      <td className="num">
+        {snapshot.lastPurchasePrice && lastCost !== null ? (
+          <Tooltip
+            label={
+              margin
+                ? `${snapshot.lastPurchaseDay ? `Закупка від ${snapshot.lastPurchaseDay} · ` : ''}Прибуток: ${signedMoneyFormat.format(margin.profit)} ₴/од. · Націнка: ${signedPctFormat.format(margin.markupPct)}%${margin.marginPct !== null ? ` · Маржа: ${Math.round(margin.marginPct * 10) / 10}%` : ''}`
+                : snapshot.lastPurchaseDay
+                  ? `Остання закупівля: ${snapshot.lastPurchaseDay}`
+                  : 'Остання закупівельна ціна'
+            }
+          >
+            <div className="prices-cost-cell">
+              <span>{formatMoney(snapshot.lastPurchasePrice)}</span>
+              {margin && effectivePrice > 0 ? (
+                <span className={`prices-margin-tag ${marginTone}`}>
+                  {signedPctFormat.format(margin.markupPct)}%
+                  {margin.marginPct !== null ? ` · м.${Math.round(margin.marginPct)}%` : ''}
+                </span>
+              ) : null}
+            </div>
+          </Tooltip>
+        ) : (
+          <span className="prices-delta neutral">—</span>
+        )}
+      </td>
+      <td className="num">
+        <div className="prices-current-cell">
+          <span>{formatMoney(snapshot.price)}</span>
+          {snapshot.oldPrice && currentOld !== null && currentOld > current ? (
+            <span className="prices-current-old">{formatMoney(snapshot.oldPrice)}</span>
+          ) : null}
+        </div>
+      </td>
+      <td className="num">
+        <Group justify="flex-end" gap={4} wrap="nowrap">
+          <TextInput
+            ref={(el) => onRegisterInputRef(row.id, el)}
+            className="prices-input"
+            size="xs"
+            inputMode="decimal"
+            aria-label={`Нова ціна для ${snapshot.sku}`}
+            value={priceInput}
+            error={invalidPrice}
+            disabled={saving}
+            onChange={(e) => onSetRowPrice(row, e.currentTarget.value)}
+            onKeyDown={(e) => onPriceKeyDown(rowIndex, row.id, e)}
+          />
+        </Group>
+      </td>
+      <td className="num">
+        <Group justify="flex-end" gap={4} wrap="nowrap">
+          {draft?.oldPriceMode === 'clear' ? (
+            <span className="prices-old-clear-tag">Прибрати стару ціну</span>
+          ) : (
+            <TextInput
+              className="prices-input"
+              size="xs"
+              inputMode="decimal"
+              placeholder={
+                resolvedOld.autoCleared
+                  ? 'Зніметься авто'
+                  : currentOld !== null
+                    ? formatPriceInput(currentOld)
+                    : 'Не змінювати'
+              }
+              aria-label={`Стара ціна для ${snapshot.sku}`}
+              value={draft?.oldPriceMode === 'set' ? draft.oldPriceInput : ''}
+              error={invalidOld}
+              disabled={saving}
+              onChange={(e) => onSetRowOldPrice(row, e.currentTarget.value)}
+            />
+          )}
+          <Tooltip
+            label={
+              draft?.oldPriceMode === 'clear'
+                ? 'Залишити стару ціну як є'
+                : currentOld === null && draft?.oldPriceMode === 'set'
+                  ? 'Очистити введену стару ціну'
+                  : 'Прибрати перекреслену ціну'
+            }
+          >
+            <ActionIcon
+              size="sm"
+              variant={draft?.oldPriceMode === 'clear' ? 'filled' : 'subtle'}
+              color={draft?.oldPriceMode === 'clear' ? 'orange' : 'gray'}
+              aria-label="Прибрати перекреслену ціну"
+              disabled={saving || (currentOld === null && draft?.oldPriceMode !== 'set' && draft?.oldPriceMode !== 'clear')}
+              onClick={() => onToggleClearOldPrice(row)}
+            >
+              <IconX size={13} />
+            </ActionIcon>
+          </Tooltip>
+        </Group>
+      </td>
+      <td className="num">
+        <Group justify="flex-end" gap={4} wrap="nowrap">
+          {risks.length > 0 ? (
+            <Tooltip label={risks.map((r) => r.message).join(' · ')}>
+              <Badge size="xs" color="orange" variant="light" leftSection={<IconAlertTriangle size={11} />}>
+                Перевірте
+              </Badge>
+            </Tooltip>
+          ) : null}
+          {modified && delta !== null ? (
+            <span className={`prices-delta ${deltaClass}`}>
+              {delta !== 0 ? `${signedMoneyFormat.format(delta)} ₴` : 'Лише акція'}
+              {pct !== null && delta !== 0 ? ` (${signedPctFormat.format(pct)}%)` : ''}
+            </span>
+          ) : (
+            <span className="prices-delta neutral">—</span>
+          )}
+          {modified ? (
+            <Tooltip label="Повернути поточну ціну (Esc)">
+              <ActionIcon
+                size="sm"
+                variant="subtle"
+                color="gray"
+                aria-label="Скинути рядок"
+                disabled={saving}
+                onClick={() => onResetRow(row.id)}
+              >
+                <IconRotate2 size={14} />
+              </ActionIcon>
+            </Tooltip>
+          ) : null}
+        </Group>
+      </td>
+    </tr>
+  )
+})
 
 export function PricesPage() {
   const [params, setParams] = useSearchParams()
@@ -423,27 +661,29 @@ export function PricesPage() {
     }
   }
 
-  function toggleRow(id: string) {
+  const displayedRowsRef = useRef(displayedRows)
+  const totalDirtyCountRef = useRef(totalDirtyCount)
+  useEffect(() => {
+    displayedRowsRef.current = displayedRows
+    totalDirtyCountRef.current = totalDirtyCount
+  }, [displayedRows, totalDirtyCount])
+
+  const registerPriceInputRef = useCallback((rowId: string, el: HTMLInputElement | null) => {
+    if (el) priceInputRefs.current.set(rowId, el)
+    else priceInputRefs.current.delete(rowId)
+  }, [])
+
+  const toggleRow = useCallback((id: string) => {
     setSelected((prev) => {
       const next = new Set(prev)
       if (next.has(id)) next.delete(id)
       else next.add(id)
       return next
     })
-  }
+  }, [])
 
-  function baseDraftFor(row: ProductRow, currentMap: Record<string, PendingEntry>): RowDraft {
-    return (
-      currentMap[row.id]?.draft ?? {
-        priceInput: formatPriceInput(rowCurrentPrice(row)),
-        oldPriceMode: 'unchanged',
-        oldPriceInput: '',
-      }
-    )
-  }
-
-  function updateDraft(row: ProductRow, transform: (draft: RowDraft) => RowDraft) {
-    if (totalDirtyCount === 0) setShowChangedOnly(false)
+  const updateDraft = useCallback((row: ProductRow, transform: (draft: RowDraft) => RowDraft) => {
+    if (totalDirtyCountRef.current === 0) setShowChangedOnly(false)
     setSaveError(null)
     setUndoSnapshot(null)
     setConflictsById((prev) => {
@@ -462,20 +702,20 @@ export function PricesPage() {
       }
       return { ...prev, [row.id]: { snapshot, draft: nextDraft } }
     })
-  }
+  }, [])
 
-  function setRowPrice(row: ProductRow, value: string) {
+  const setRowPrice = useCallback((row: ProductRow, value: string) => {
     updateDraft(row, (base) => ({ ...base, priceInput: value }))
-  }
+  }, [updateDraft])
 
-  function setRowOldPrice(row: ProductRow, value: string) {
+  const setRowOldPrice = useCallback((row: ProductRow, value: string) => {
     const trimmed = value.trim()
     updateDraft(row, (base) =>
       trimmed ? { ...base, oldPriceMode: 'set', oldPriceInput: value } : { ...base, oldPriceMode: 'unchanged', oldPriceInput: '' },
     )
-  }
+  }, [updateDraft])
 
-  function toggleClearOldPrice(row: ProductRow) {
+  const toggleClearOldPrice = useCallback((row: ProductRow) => {
     const hasExistingOld = rowCurrentOldPrice(row) !== null
     updateDraft(row, (base) => {
       if (!hasExistingOld) {
@@ -485,9 +725,9 @@ export function PricesPage() {
         ? { ...base, oldPriceMode: 'unchanged', oldPriceInput: '' }
         : { ...base, oldPriceMode: 'clear', oldPriceInput: '' }
     })
-  }
+  }, [updateDraft])
 
-  function resetRow(id: string) {
+  const resetRow = useCallback((id: string) => {
     setUndoSnapshot(null)
     setConflictsById((prev) => {
       if (!(id in prev)) return prev
@@ -500,7 +740,7 @@ export function PricesPage() {
       delete rest[id]
       return rest
     })
-  }
+  }, [])
 
   function discardAll() {
     setPending({})
@@ -524,7 +764,7 @@ export function PricesPage() {
     notifyInfo(`Скинуто ${countFormat.format(conflictIds.size)} конфліктних рядків і оновлено таблицю.`)
   }
 
-  function handlePriceKeyDown(index: number, rowId: string, event: KeyboardEvent<HTMLInputElement>) {
+  const handlePriceKeyDown = useCallback((index: number, rowId: string, event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Escape') {
       event.preventDefault()
       resetRow(rowId)
@@ -533,7 +773,7 @@ export function PricesPage() {
     if (event.key === 'Enter' || event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
       const nextIndex = event.key === 'ArrowUp' ? index - 1 : index + 1
-      const targetRow = displayedRows[nextIndex]
+      const targetRow = displayedRowsRef.current[nextIndex]
       if (!targetRow) return
       const input = priceInputRefs.current.get(targetRow.id)
       if (input) {
@@ -541,7 +781,7 @@ export function PricesPage() {
         input.select()
       }
     }
-  }
+  }, [resetRow])
 
   const bulkValueTrimmed = bulkValue.trim()
   const parsedBulkValue = parseSignedDecimal(bulkValue)
@@ -1150,208 +1390,24 @@ export function PricesPage() {
                   </td>
                 </tr>
               ) : (
-                displayedRows.map((row, rowIndex) => {
-                  const entry = pending[row.id]
-                  const snapshot = entry?.snapshot ?? row
-                  const draft = entry?.draft
-                  const current = rowCurrentPrice(snapshot)
-                  const currentOld = rowCurrentOldPrice(snapshot)
-                  const lastCost = rowLastPurchasePrice(snapshot)
-                  const modified = Boolean(entry && isRowModified(snapshot, draft))
-                  const priceInput = draft ? draft.priceInput : formatPriceInput(current)
-                  const parsedNew = parsePriceInput(priceInput)
-                  const invalidPrice = modified && parsedNew === null
-                  const invalidOld = draft?.oldPriceMode === 'set' && parsePriceInput(draft.oldPriceInput) === null
-                  const rowInvalid = invalidPrice || invalidOld
-                  const conflictMsg = conflictsById[row.id]
-                  const effectivePrice = parsedNew ?? current
-                  const resolvedOld = draft
-                    ? resolveNextOldPrice(snapshot, draft, effectivePrice)
-                    : { oldPrice: currentOld, autoCleared: false }
-                  const risks =
-                    modified && !rowInvalid && parsedNew !== null
-                      ? evaluatePriceRisks(current, parsedNew, resolvedOld.oldPrice, lastCost)
-                      : []
-                  const margin = computeMarginMetrics(effectivePrice, lastCost)
-                  const marginTone = !margin
-                    ? 'neutral'
-                    : margin.isBelowCost
-                      ? 'loss'
-                      : margin.markupPct < 15
-                        ? 'low'
-                        : 'healthy'
-
-                  const delta = parsedNew !== null ? Math.round((parsedNew - current) * 100) / 100 : null
-                  const pct = parsedNew !== null ? diffPercent(current, parsedNew) : null
-                  const deltaClass = delta === null || delta === 0 ? 'neutral' : delta > 0 ? 'up' : 'down'
-
-                  const rowClass = conflictMsg
-                    ? 'is-conflict'
-                    : rowInvalid
-                      ? 'is-invalid'
-                      : risks.length > 0
-                        ? 'is-risky'
-                        : modified
-                          ? 'is-dirty'
-                          : undefined
-
-                  return (
-                    <tr key={row.id} className={rowClass}>
-                      <td>
-                        <Checkbox
-                          aria-label={`Вибрати ${productName(snapshot)}`}
-                          checked={selected.has(row.id)}
-                          onChange={() => toggleRow(row.id)}
-                        />
-                      </td>
-                      <td>
-                        <div className="prices-product-cell">
-                          <Link to={productHref(row.id)} className="prices-product-link">
-                            {productName(snapshot)}
-                          </Link>
-                          <span className="prices-product-meta">
-                            Арт. {snapshot.sku} · {snapshot.categoryName}
-                          </span>
-                          {conflictMsg ? <span className="prices-row-conflict">Конфлікт: {conflictMsg}</span> : null}
-                          {!conflictMsg && risks.length > 0 ? (
-                            <span className="prices-row-risk">{risks.map((r) => r.message).join(' · ')}</span>
-                          ) : null}
-                        </div>
-                      </td>
-                      <td className="num">{qtyFormat.format(snapshot.availableQuantity ?? snapshot.stock)}</td>
-                      <td className="num">
-                        {snapshot.lastPurchasePrice && lastCost !== null ? (
-                          <Tooltip
-                            label={
-                              margin
-                                ? `${snapshot.lastPurchaseDay ? `Закупка від ${snapshot.lastPurchaseDay} · ` : ''}Прибуток: ${signedMoneyFormat.format(margin.profit)} ₴/од. · Націнка: ${signedPctFormat.format(margin.markupPct)}%${margin.marginPct !== null ? ` · Маржа: ${Math.round(margin.marginPct * 10) / 10}%` : ''}`
-                                : snapshot.lastPurchaseDay
-                                  ? `Остання закупівля: ${snapshot.lastPurchaseDay}`
-                                  : 'Остання закупівельна ціна'
-                            }
-                          >
-                            <div className="prices-cost-cell">
-                              <span>{formatMoney(snapshot.lastPurchasePrice)}</span>
-                              {margin && effectivePrice > 0 ? (
-                                <span className={`prices-margin-tag ${marginTone}`}>
-                                  {signedPctFormat.format(margin.markupPct)}%
-                                  {margin.marginPct !== null ? ` · м.${Math.round(margin.marginPct)}%` : ''}
-                                </span>
-                              ) : null}
-                            </div>
-                          </Tooltip>
-                        ) : (
-                          <span className="prices-delta neutral">—</span>
-                        )}
-                      </td>
-                      <td className="num">
-                        <div className="prices-current-cell">
-                          <span>{formatMoney(snapshot.price)}</span>
-                          {snapshot.oldPrice && currentOld !== null && currentOld > current ? (
-                            <span className="prices-current-old">{formatMoney(snapshot.oldPrice)}</span>
-                          ) : null}
-                        </div>
-                      </td>
-                      <td className="num">
-                        <Group justify="flex-end" gap={4} wrap="nowrap">
-                          <TextInput
-                            ref={(el) => {
-                              if (el) priceInputRefs.current.set(row.id, el)
-                              else priceInputRefs.current.delete(row.id)
-                            }}
-                            className="prices-input"
-                            size="xs"
-                            inputMode="decimal"
-                            aria-label={`Нова ціна для ${snapshot.sku}`}
-                            value={priceInput}
-                            error={invalidPrice}
-                            disabled={saving}
-                            onChange={(e) => setRowPrice(row, e.currentTarget.value)}
-                            onKeyDown={(e) => handlePriceKeyDown(rowIndex, row.id, e)}
-                          />
-                        </Group>
-                      </td>
-                      <td className="num">
-                        <Group justify="flex-end" gap={4} wrap="nowrap">
-                          {draft?.oldPriceMode === 'clear' ? (
-                            <span className="prices-old-clear-tag">Прибрати стару ціну</span>
-                          ) : (
-                            <TextInput
-                              className="prices-input"
-                              size="xs"
-                              inputMode="decimal"
-                              placeholder={
-                                resolvedOld.autoCleared
-                                  ? 'Зніметься авто'
-                                  : currentOld !== null
-                                    ? formatPriceInput(currentOld)
-                                    : 'Не змінювати'
-                              }
-                              aria-label={`Стара ціна для ${snapshot.sku}`}
-                              value={draft?.oldPriceMode === 'set' ? draft.oldPriceInput : ''}
-                              error={invalidOld}
-                              disabled={saving}
-                              onChange={(e) => setRowOldPrice(row, e.currentTarget.value)}
-                            />
-                          )}
-                          <Tooltip
-                            label={
-                              draft?.oldPriceMode === 'clear'
-                                ? 'Залишити стару ціну як є'
-                                : currentOld === null && draft?.oldPriceMode === 'set'
-                                  ? 'Очистити введену стару ціну'
-                                  : 'Прибрати перекреслену ціну'
-                            }
-                          >
-                            <ActionIcon
-                              size="sm"
-                              variant={draft?.oldPriceMode === 'clear' ? 'filled' : 'subtle'}
-                              color={draft?.oldPriceMode === 'clear' ? 'orange' : 'gray'}
-                              aria-label="Прибрати перекреслену ціну"
-                              disabled={saving || (currentOld === null && draft?.oldPriceMode !== 'set' && draft?.oldPriceMode !== 'clear')}
-                              onClick={() => toggleClearOldPrice(row)}
-                            >
-                              <IconX size={13} />
-                            </ActionIcon>
-                          </Tooltip>
-                        </Group>
-                      </td>
-                      <td className="num">
-                        <Group justify="flex-end" gap={4} wrap="nowrap">
-                          {risks.length > 0 ? (
-                            <Tooltip label={risks.map((r) => r.message).join(' · ')}>
-                              <Badge size="xs" color="orange" variant="light" leftSection={<IconAlertTriangle size={11} />}>
-                                Перевірте
-                              </Badge>
-                            </Tooltip>
-                          ) : null}
-                          {modified && delta !== null ? (
-                            <span className={`prices-delta ${deltaClass}`}>
-                              {delta !== 0 ? `${signedMoneyFormat.format(delta)} ₴` : 'Лише акція'}
-                              {pct !== null && delta !== 0 ? ` (${signedPctFormat.format(pct)}%)` : ''}
-                            </span>
-                          ) : (
-                            <span className="prices-delta neutral">—</span>
-                          )}
-                          {modified ? (
-                            <Tooltip label="Повернути поточну ціну (Esc)">
-                              <ActionIcon
-                                size="sm"
-                                variant="subtle"
-                                color="gray"
-                                aria-label="Скинути рядок"
-                                disabled={saving}
-                                onClick={() => resetRow(row.id)}
-                              >
-                                <IconRotate2 size={14} />
-                              </ActionIcon>
-                            </Tooltip>
-                          ) : null}
-                        </Group>
-                      </td>
-                    </tr>
-                  )
-                })
+                displayedRows.map((row, rowIndex) => (
+                  <PriceTableRow
+                    key={row.id}
+                    row={row}
+                    rowIndex={rowIndex}
+                    entry={pending[row.id]}
+                    conflictMsg={conflictsById[row.id]}
+                    selected={selected.has(row.id)}
+                    saving={saving}
+                    onToggleRow={toggleRow}
+                    onSetRowPrice={setRowPrice}
+                    onSetRowOldPrice={setRowOldPrice}
+                    onToggleClearOldPrice={toggleClearOldPrice}
+                    onResetRow={resetRow}
+                    onPriceKeyDown={handlePriceKeyDown}
+                    onRegisterInputRef={registerPriceInputRef}
+                  />
+                ))
               )}
             </tbody>
           </table>

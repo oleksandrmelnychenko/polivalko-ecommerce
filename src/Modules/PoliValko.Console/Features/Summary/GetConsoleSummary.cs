@@ -6,7 +6,6 @@ using PoliValko.Catalog.Contracts;
 using PoliValko.Content.Contracts;
 using PoliValko.Infrastructure.Outbox;
 using PoliValko.Infrastructure.Persistence;
-using PoliValko.Infrastructure.Sync;
 using PoliValko.Navkolo.Contracts;
 using PoliValko.Ordering.Contracts;
 
@@ -14,6 +13,8 @@ namespace PoliValko.Console.Features.Summary;
 
 internal static class GetConsoleSummary
 {
+    private sealed record InfraSummaryRow(int FailedOutbox, DateTimeOffset? LastSyncAt);
+
     public static async Task<Ok<ConsoleSummaryDto>> HandleAsync(
         PoliValkoDbContext db,
         [FromServices] IOrderReporting orders,
@@ -24,8 +25,11 @@ internal static class GetConsoleSummary
         var byStatus = await orders.CountOpenByStatusAsync(ct);
         var newRequests = await serviceRequests.CountNewAsync(ct);
         var pendingRefunds = await orders.CountPendingRefundsAsync(ct);
-        var failed = await db.OutboxMessages.CountAsync(m => m.Status == OutboxStatus.Failed, ct);
-        var lastSync = await db.Set<SyncState>().Where(s => s.Job == NavkoloJobs.PriceStock).Select(s => s.LastSuccessAt).FirstOrDefaultAsync(ct);
+        var failedStatus = nameof(OutboxStatus.Failed);
+        var infra = await db.Database.SqlQuery<InfraSummaryRow>($"""
+            SELECT (SELECT count(*)::int FROM integration.outbox_messages WHERE status = {failedStatus}) AS failed_outbox,
+                   (SELECT last_success_at FROM integration.sync_states WHERE job = {NavkoloJobs.PriceStock} LIMIT 1) AS last_sync_at
+            """).SingleAsync(ct);
 
         return TypedResults.Ok(new ConsoleSummaryDto(
             byStatus.GetValueOrDefault(OrderStatus.New),
@@ -33,8 +37,8 @@ internal static class GetConsoleSummary
             byStatus.GetValueOrDefault(OrderStatus.AwaitingConfirmation),
             newRequests,
             pendingRefunds,
-            failed,
+            infra.FailedOutbox,
             await freshness.IsFreshAsync(ct),
-            lastSync));
+            infra.LastSyncAt));
     }
 }

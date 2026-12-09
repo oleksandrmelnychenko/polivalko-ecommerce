@@ -2,7 +2,6 @@
 from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
-from itertools import chain
 import logging
 from threading import Lock, Thread
 from time import monotonic
@@ -11,7 +10,7 @@ from .invoices import INDEPENDENT_RECEIPT_ROWS, PARENT_REF, body_in_hryvnia, cur
 from .product_contribution import turnover_ranking
 from .purchase_cost import LINES, ORG, direct_cost, enrich_costs
 from .register import identifier, kind_of, number, sale_line, unit_label
-from .source import production
+from .source import non_sale_invoice_filter, production
 
 logger = logging.getLogger(__name__)
 FRESH_TTL = 300
@@ -27,8 +26,10 @@ SELECT d.day, d.entity_type, d.source_account AS account, d.kind, d.status, d.cu
        CASE WHEN d.day >= %s THEN {LINES} END AS lines
 FROM accounting.documents d
 """
-HEADERS = FIELDS + "WHERE d.entity_type IN ('invoice','customerReturn') AND d.day >= %s AND d.day < %s"
+_NON_SALE_INVOICE = non_sale_invoice_filter("d")
+HEADERS = FIELDS + f"WHERE d.entity_type IN ('invoice','customerReturn') AND {_NON_SALE_INVOICE} AND d.day >= %s AND d.day < %s"
 RECEIPTS = FIELDS + INDEPENDENT_RECEIPT_ROWS
+DOCS = HEADERS + "\nUNION ALL\n" + RECEIPTS
 
 FIELDS_RANGE = f"""
 SELECT d.day, d.entity_type, d.source_account AS account, d.kind, d.status, d.currency, d.total,
@@ -38,13 +39,14 @@ SELECT d.day, d.entity_type, d.source_account AS account, d.kind, d.status, d.cu
 FROM accounting.documents d
 """
 HEADERS_RANGE = FIELDS_RANGE + (
-    "WHERE d.entity_type IN ('invoice','customerReturn') "
+    f"WHERE d.entity_type IN ('invoice','customerReturn') AND {_NON_SALE_INVOICE} "
     "AND ((d.day >= %s AND d.day < %s) OR (d.day >= %s AND d.day < %s))"
 )
 RECEIPTS_RANGE = FIELDS_RANGE + INDEPENDENT_RECEIPT_ROWS.replace(
     "d.day >= %s AND d.day < %s",
     "((d.day >= %s AND d.day < %s) OR (d.day >= %s AND d.day < %s))",
 )
+DOCS_RANGE = HEADERS_RANGE + "\nUNION ALL\n" + RECEIPTS_RANGE
 
 FIELDS_SUMMARY_RANGE = f"""
 SELECT d.day, d.entity_type, d.source_account AS account, d.kind, d.status, d.currency, d.total,
@@ -54,13 +56,14 @@ SELECT d.day, d.entity_type, d.source_account AS account, d.kind, d.status, d.cu
 FROM accounting.documents d
 """
 HEADERS_SUMMARY_RANGE = FIELDS_SUMMARY_RANGE + (
-    "WHERE d.entity_type IN ('invoice','customerReturn') "
+    f"WHERE d.entity_type IN ('invoice','customerReturn') AND {_NON_SALE_INVOICE} "
     "AND ((d.day >= %s AND d.day < %s) OR (d.day >= %s AND d.day < %s))"
 )
 RECEIPTS_SUMMARY_RANGE = FIELDS_SUMMARY_RANGE + INDEPENDENT_RECEIPT_ROWS.replace(
     "d.day >= %s AND d.day < %s",
     "((d.day >= %s AND d.day < %s) OR (d.day >= %s AND d.day < %s))",
 )
+DOCS_SUMMARY_RANGE = HEADERS_SUMMARY_RANGE + "\nUNION ALL\n" + RECEIPTS_SUMMARY_RANGE
 
 CATALOG_LINKS = """
 SELECT id::text AS id, lower(navkolo_id) AS external, sku, coalesce(nullif(display_name,''), name) AS name
@@ -145,29 +148,40 @@ def summarize_range(
     days = (through - start).days + 1
     compare_days = (compare_through - compare_start).days + 1
     current, previous = totals(), totals()
-    by_day = {str(start + timedelta(days=i)): dict(net=Decimal(0), purchases=0) for i in range(days)}
+    by_day = {start + timedelta(days=i): dict(net=Decimal(0), purchases=0) for i in range(days)}
     compare_by_day = {
-        str(compare_start + timedelta(days=i)): dict(net=Decimal(0), purchases=0)
+        compare_start + timedelta(days=i): dict(net=Decimal(0), purchases=0)
         for i in range(compare_days)
     }
-    by_id = {identifier(p["id"]): p for p in (catalog or ()) if identifier(p.get("id"))} if include_products else {}
+    by_id = {}
     by_external = defaultdict(set)
-    if include_products:
-        for p in (catalog or ()):
-            ext = identifier(p.get("external") or p.get("navkolo_id"))
+    if include_products and catalog:
+        for p in catalog:
             pid = identifier(p.get("id"))
-            if ext and pid:
-                by_external[ext].add(pid)
+            if pid:
+                by_id[pid] = p
+                ext = identifier(p.get("external") or p.get("navkolo_id"))
+                if ext:
+                    by_external[ext].add(pid)
+    by_external_get = by_external.get
+    kind_bucket = {"sale": "invoices", "receipt": "receipts", "return": "refunds"}
 
     def canonical_product(account, code, pid):
         if account == "polivalko-native":
             return pid if pid in by_id else None
         if account == "valko-dntrade":
-            candidates = (by_external.get("dntrade-code:" + code, set()) if code else set()) | (
-                by_external.get(pid, set()) if pid else set()
-            )
-            if len(candidates) == 1:
-                return next(iter(candidates))
+            c1 = by_external_get("dntrade-code:" + code) if code else None
+            c2 = by_external_get(pid) if pid else None
+            if c1 is None:
+                if c2 is not None and len(c2) == 1:
+                    return next(iter(c2))
+            elif c2 is None:
+                if len(c1) == 1:
+                    return next(iter(c1))
+            else:
+                merged = c1 | c2
+                if len(merged) == 1:
+                    return next(iter(merged))
         return None
 
     products = {}
@@ -175,84 +189,96 @@ def summarize_range(
     incomplete_refs = set()
     excluded = incomplete_products = 0
     latest_current = latest_previous = None
+    empty_meta = {}
     for row in rows:
-        kind = "receipt" if row["entity_type"] == "receipt" else kind_of(row)
-        if kind not in ("sale", "receipt", "return", "invalid") or (kind == "receipt" and row["entity_type"] != "receipt"):
-            continue
-        amount = number(row["total"])
         day = row["day"]
         in_current = start <= day <= through
         in_compare = compare_start <= day <= compare_through
         if not in_current and not in_compare:
             continue
-        if kind == "invalid" or amount is None or not (body_in_hryvnia if kind == "receipt" else currency_valid)(row):
-            excluded += int(in_current)
+        entity_type = row["entity_type"]
+        kind = "receipt" if entity_type == "receipt" else kind_of(row)
+        if kind not in ("sale", "receipt", "return", "invalid") or (kind == "receipt" and entity_type != "receipt"):
             continue
-        amount = abs(amount)
+        amount = number(row["total"])
+        if kind == "invalid" or amount is None or not (body_in_hryvnia if kind == "receipt" else currency_valid)(row):
+            if in_current:
+                excluded += 1
+            continue
+        amount = amount.copy_abs()
         refund = kind == "return"
         sign = -1 if refund else 1
+        bucket_key = kind_bucket[kind]
+        row_lines = row["lines"] or ()
+        account = row["account"]
+        parsed_shared = None
 
         if in_compare:
             if compare_mode == "previous" and day <= through:
-                latest_previous = max(latest_previous or day, day)
-            previous[{"sale": "invoices", "receipt": "receipts", "return": "refunds"}[kind]] += 1
+                if latest_previous is None or day > latest_previous:
+                    latest_previous = day
+            previous[bucket_key] += 1
             previous["returned" if refund else "gross"] += amount
-            c_daily = compare_by_day[str(day)]
-            c_daily["net"] += sign * amount
-            c_daily["purchases"] += int(not refund)
+            c_daily = compare_by_day[day]
+            c_daily["net"] += -amount if refund else amount
+            if not refund:
+                c_daily["purchases"] += 1
             if include_products and include_compare_products:
-                parsed_cmp = [sale_line(line, refund) for line in (row["lines"] or [])]
+                parsed_cmp = [sale_line(line, refund) for line in row_lines]
+                parsed_shared = parsed_cmp
                 if parsed_cmp and all(parsed_cmp) and sum(line[-1] for line in parsed_cmp) == amount:
-                    for _line, (_product, code, pid, sku, quantity, value) in zip(row["lines"], parsed_cmp):
+                    for _product, code, pid, sku, quantity, value in parsed_cmp:
                         identity = pid or code or sku
-                        cid = canonical_product(row["account"], code, pid)
-                        key = ("catalog", cid) if cid else (row["account"], "id" if pid else "code" if code else "sku", identity)
+                        cid = canonical_product(account, code, pid)
+                        key = ("catalog", cid) if cid else (account, "id" if pid else "code" if code else "sku", identity)
                         bucket = compare_products[key]
-                        bucket["net"] += sign * value
-                        bucket["quantity"] += sign * quantity
+                        bucket["net"] += -value if refund else value
+                        bucket["quantity"] += -quantity if refund else quantity
 
         if not in_current:
             continue
 
-        latest_current = max(latest_current or day, day)
+        if latest_current is None or day > latest_current:
+            latest_current = day
 
-        current[{"sale": "invoices", "receipt": "receipts", "return": "refunds"}[kind]] += 1
+        current[bucket_key] += 1
         current["returned" if refund else "gross"] += amount
-        daily = by_day[str(day)]
-        daily["net"] += sign * amount
-        daily["purchases"] += int(not refund)
+        daily = by_day[day]
+        daily["net"] += -amount if refund else amount
+        if not refund:
+            daily["purchases"] += 1
         if not include_products:
             continue
-        parsed = [sale_line(line, refund) for line in (row["lines"] or [])]
+        parsed = parsed_shared if parsed_shared is not None else [sale_line(line, refund) for line in row_lines]
         if not parsed or not all(parsed) or sum(line[-1] for line in parsed) != amount:
             incomplete_products += 1
-            for raw_line in (row["lines"] or []):
+            for raw_line in row_lines:
                 if not isinstance(raw_line, dict) or not isinstance(raw_line.get("product"), dict):
                     continue
                 p = raw_line["product"]
                 code = identifier(p.get("code"))
                 pid = identifier(p.get("id"))
-                cid = canonical_product(row["account"], code, pid)
+                cid = canonical_product(account, code, pid)
                 if cid or pid or code:
-                    incomplete_refs.add((row["account"], cid or "", pid, code))
+                    incomplete_refs.add((account, cid or "", pid, code))
             continue
-        for line, (product, code, pid, sku, quantity, value) in zip(row["lines"], parsed):
+        for line, (product, code, pid, sku, quantity, value) in zip(row_lines, parsed):
             identity = pid or code or sku
-            cid = canonical_product(row["account"], code, pid)
-            key = ("catalog", cid) if cid else (row["account"], "id" if pid else "code" if code else "sku", identity)
+            cid = canonical_product(account, code, pid)
+            key = ("catalog", cid) if cid else (account, "id" if pid else "code" if code else "sku", identity)
             raw_unit = line.get("unit")
             line_unit = unit_label(raw_unit) or None if raw_unit is not None else None
-            if key not in products:
-                meta = by_id.get(cid, {}) if cid else {}
+            item = products.get(key)
+            if item is None:
+                meta = by_id.get(cid, empty_meta) if cid else empty_meta
                 item = products[key] = dict(name=str(meta.get("name") or product.get("title") or identity),
                                             sku=str(meta.get("sku") or product.get("sku") or ""),
-                                            code=code, productRef=pid, catalogId=cid, account=row["account"],
+                                            code=code, productRef=pid, catalogId=cid, account=account,
                                             net=Decimal(0), profit=Decimal(0), netQuantity=Decimal(0),
                                             salesUnit=line_unit, _unitConflict=False, _key=key,
                                             lines=0, costedLines=0, coveredNet=Decimal(0), coveredCost=Decimal(0),
                                             purchaseSources={})
             else:
-                item = products[key]
                 if code:
                     if item["code"] and item["code"] != code:
                         item["code"] = None
@@ -260,27 +286,31 @@ def summarize_range(
                         item["code"] = code
                 elif not cid and item["code"] != code:
                     item["code"] = None
-                if cid and row["account"] == "valko-dntrade":
+                if cid and account == "valko-dntrade":
                     item["account"] = "valko-dntrade"
                     if pid and not item["productRef"]:
                         item["productRef"] = pid
                 item["salesUnit"], item["_unitConflict"] = _merge_unit(item["salesUnit"], item["_unitConflict"], line_unit)
-            item["netQuantity"] += sign * quantity
-            item["net"] += sign * value
+            signed_qty = -quantity if refund else quantity
+            signed_val = -value if refund else value
+            item["netQuantity"] += signed_qty
+            item["net"] += signed_val
             item["lines"] += 1
             cost = direct_cost(line)
             if cost is None:
                 cost = line.get("derived_cost")
-                for ref, label, source_day in line.get("purchase_sources", ()):
-                    item["purchaseSources"][ref] = dict(id=ref, number=label, day=source_day)
+                if cost is not None:
+                    for ref, label, source_day in line.get("purchase_sources", ()):
+                        item["purchaseSources"][ref] = dict(id=ref, number=label, day=source_day)
             if cost is None or (cost <= 0 and not refund):
                 item["profit"] = None
             else:
+                abs_cost = cost.copy_abs()
                 item["costedLines"] += 1
-                item["coveredNet"] += sign * value
-                item["coveredCost"] += sign * abs(cost)
+                item["coveredNet"] += signed_val
+                item["coveredCost"] += -abs_cost if refund else abs_cost
                 if item["profit"] is not None:
-                    item["profit"] += sign * (value - abs(cost))
+                    item["profit"] += sign * (value - abs_cost)
     latest = latest_current or latest_previous
     for period in (current, previous):
         period["purchases"] = period["receipts"] + period["invoices"]
@@ -305,8 +335,8 @@ def summarize_range(
         latest=str(latest) if latest else None,
         current=current,
         previous=previous,
-        byDay=[dict(day=d, **v) for d, v in by_day.items()],
-        compareByDay=[dict(day=d, **v) for d, v in compare_by_day.items()],
+        byDay=[dict(day=str(d), **v) for d, v in by_day.items()],
+        compareByDay=[dict(day=str(d), **v) for d, v in compare_by_day.items()],
         products=ranking,
         excluded=excluded,
         incompleteProducts=incomplete_products,
@@ -322,13 +352,52 @@ _cache = {}
 _stale_until = {}
 _key_locks = {}
 _refreshing = set()
+_catalog_links_lock = Lock()
+_catalog_links_cache = None
 
 
 def clear_cache():
+    global _catalog_links_cache
     with _lock:
         _cache.clear()
         _stale_until.clear()
         _refreshing.clear()
+    with _catalog_links_lock:
+        _catalog_links_cache = None
+
+
+def prime_catalog_links(rows):
+    """Populate the shared short-TTL catalog-links cache from an existing catalog query (e.g. stock_turnover)."""
+    global _catalog_links_cache
+    if not rows:
+        return
+    slim = [
+        {
+            "id": p.get("id"),
+            "external": (p.get("external") or p.get("navkolo_id") or "").lower() or None,
+            "sku": p.get("sku"),
+            "name": p.get("name"),
+        }
+        for p in rows
+    ]
+    with _catalog_links_lock:
+        _catalog_links_cache = (monotonic() + FRESH_TTL, slim)
+
+
+def _load_catalog_links(active_conn, *, use_cache=True):
+    global _catalog_links_cache
+    if use_cache:
+        now_mono = monotonic()
+        with _catalog_links_lock:
+            if _catalog_links_cache is not None and _catalog_links_cache[0] > now_mono:
+                return _catalog_links_cache[1]
+    with _catalog_links_lock:
+        if use_cache and _catalog_links_cache is not None and _catalog_links_cache[0] > monotonic():
+            return _catalog_links_cache[1]
+        links = list(active_conn.execute(CATALOG_LINKS))
+        if use_cache:
+            _catalog_links_cache = (monotonic() + FRESH_TTL, links)
+        return links
 
 
 def cached_dashboard(through, days):
@@ -359,14 +428,14 @@ def _prune_cache(now_mono, through):
                 _key_locks.pop(key, None)
 
 
-def _compute(through, days, conn=None, catalog=None):
+def _compute(through, days, conn=None, catalog=None, refresh=False):
     start = through - timedelta(days=days - 1)
     bounds = start, start - timedelta(days=days), through + timedelta(days=1)
 
     def run(active_conn):
-        rows = list(chain(active_conn.execute(HEADERS, bounds), active_conn.execute(RECEIPTS, bounds)))
+        rows = list(active_conn.execute(DOCS, bounds + bounds))
         enrich_costs(active_conn, rows, start)
-        links = catalog if catalog is not None else list(active_conn.execute(CATALOG_LINKS))
+        links = catalog if catalog is not None else _load_catalog_links(active_conn, use_cache=(conn is None and not refresh))
         return summarize(rows, through, days, links)
 
     if conn is not None:
@@ -392,6 +461,7 @@ def _compute_range(
     include_products=True,
     conn=None,
     catalog=None,
+    refresh=False,
 ):
     end_excl = through + timedelta(days=1)
     cmp_end_excl = compare_through + timedelta(days=1)
@@ -409,17 +479,12 @@ def _compute_range(
                 compare_start,
                 cmp_end_excl,
             )
-            rows = list(chain(active_conn.execute(HEADERS_RANGE, bounds), active_conn.execute(RECEIPTS_RANGE, bounds)))
+            rows = list(active_conn.execute(DOCS_RANGE, bounds + bounds))
             enrich_costs(active_conn, [row for row in rows if start <= row["day"] <= through], start)
-            links = catalog if catalog is not None else list(active_conn.execute(CATALOG_LINKS))
+            links = catalog if catalog is not None else _load_catalog_links(active_conn, use_cache=(conn is None and not refresh))
         else:
             summary_bounds = (start, end_excl, compare_start, cmp_end_excl)
-            rows = list(
-                chain(
-                    active_conn.execute(HEADERS_SUMMARY_RANGE, summary_bounds),
-                    active_conn.execute(RECEIPTS_SUMMARY_RANGE, summary_bounds),
-                )
-            )
+            rows = list(active_conn.execute(DOCS_SUMMARY_RANGE, summary_bounds + summary_bounds))
             links = None
         return summarize_range(
             rows,
@@ -492,7 +557,7 @@ def dashboard(through, days, refresh=False, conn=None, catalog=None):
                 saved = _cache.get(key)
                 if saved and saved[0] > monotonic():
                     return saved[1]
-        return _compute(through, days, conn=conn, catalog=catalog)
+        return _compute(through, days, conn=conn, catalog=catalog, refresh=refresh)
 
 
 def _background_refresh_range(start, through, c_start, c_through, mode, inc_cmp_prod, inc_prod):
@@ -573,4 +638,5 @@ def dashboard_range(
             include_products=inc_prod,
             conn=conn,
             catalog=catalog,
+            refresh=refresh,
         )

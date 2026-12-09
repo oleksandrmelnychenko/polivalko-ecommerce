@@ -151,6 +151,7 @@ internal sealed class OrderPayments(PoliValkoDbContext db, ICatalogReservations 
 
     public async Task<decimal> SumProviderRefundsAsync(Guid orderId, CancellationToken ct) =>
         await db.Set<OrderRefund>()
+            .AsNoTracking()
             .Where(r => r.OrderId == orderId && r.Method == RefundMethod.Provider && r.Status != RefundStatus.Failed)
             .SumAsync(r => r.Amount, ct);
 

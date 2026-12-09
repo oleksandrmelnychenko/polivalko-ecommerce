@@ -1,13 +1,16 @@
 import { CatalogSectionTitle } from './CatalogSectionTitle'
 import { ActionIcon, Alert, Button, Loader, Text, Tooltip } from '@mantine/core'
 import { IconAlertCircle, IconArrowLeft, IconArrowRight, IconCheck, IconPhotoOff, IconPhoto, IconStar, IconTrash, IconUpload } from '@tabler/icons-react'
-import { useEffect, useRef, useState, type DragEvent } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type DragEvent } from 'react'
 import { withCsrf } from '@/shared/api/csrf'
 import { NETWORK_ERROR, problemMessage } from '@/shared/api/problem'
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog'
 import { deleteImage, reorderImages, uploadProductImage, type Product, type ProductImage } from '../api/catalogApi'
 import { ProductImageAlt } from './ProductImageAlt'
-import { ProductPhotoViewer } from './ProductPhotoViewer'
+
+const ProductPhotoViewer = lazy(() =>
+  import('./ProductPhotoViewer').then((m) => ({ default: m.ProductPhotoViewer })),
+)
 
 const MAX_IMAGES = 20
 const MAX_BYTES = 10 * 1024 * 1024
@@ -216,8 +219,10 @@ export function ProductEditorImages({ product, viewing, onViewingChange, readOnl
         </ul>
       )}
       {viewing && selected && (
-        <ProductPhotoViewer images={images} index={selectedIndex} productName={product.displayName || product.navkolo.name}
-          onSelect={setSelectedId} onClose={() => onViewingChange(false)} />
+        <Suspense fallback={null}>
+          <ProductPhotoViewer images={images} index={selectedIndex} productName={product.displayName || product.navkolo.name}
+            onSelect={setSelectedId} onClose={() => onViewingChange(false)} />
+        </Suspense>
       )}
       {selected && !readOnly && (
         <div className="catalog-image-actions">

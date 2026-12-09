@@ -486,6 +486,8 @@
 }
 
 .pos-product-tile {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 215px;
   display: flex;
   flex-direction: column;
   text-align: left;

@@ -58,28 +58,29 @@ export const PosCategoriesSidebar = memo(function PosCategoriesSidebar({
     [tree],
   )
 
-  const ancestorIds = useMemo(() => {
+  const parentById = useMemo(() => {
     const map = new Map<string, string | null>()
     for (const c of categories) map.set(c.id, c.parentId)
+    return map
+  }, [categories])
+
+  const ancestorIds = useMemo(() => {
     const set = new Set<string>()
     let cur = selectedCategoryId
     let guard = 0
     while (cur && guard < 16) {
-      const parent = map.get(cur) ?? null
+      const parent = parentById.get(cur) ?? null
       if (parent) set.add(parent)
       cur = parent
       guard++
     }
     return set
-  }, [categories, selectedCategoryId])
+  }, [parentById, selectedCategoryId])
 
   const trimmedFilter = filterTerm.trim()
   const filteredMatches = useMemo(() => {
     if (!trimmedFilter) return null
-    return searchCategoryTree(
-      categories.map((c) => ({ ...c, slug: c.slug })),
-      trimmedFilter,
-    ).matches
+    return searchCategoryTree(categories, trimmedFilter).matches
   }, [categories, trimmedFilter])
 
   const toggleExpand = (id: string) => {

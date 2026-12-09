@@ -2,7 +2,7 @@ import { ActionIcon, Button, Tooltip } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
 import { ScreenTabs } from '@/shared/ui/ScreenTabs'
 import { IconPackage, IconPackageOff, IconPhotoOff, IconCertificate, IconArrowMerge, IconFilterOff, IconPlus, IconRefresh } from '@tabler/icons-react'
-import { useCallback, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useMemo, useState } from 'react'
 import { searchRecords, ukCompare } from '@polivalko/shared/lib/searchEngine'
 import { usePermissions } from '@/features/auth'
 import { withCsrf } from '@/shared/api/csrf'
@@ -23,7 +23,6 @@ import { deleteBrand, getBrands, type Brand } from '../api/dictionariesApi'
 import { BrandDetailPane } from '../components/BrandDetailPane'
 import { BrandForm } from '../components/BrandForm'
 import { BrandMark } from '../components/BrandMark'
-import { BrandMergeDialog } from '../components/BrandMergeDialog'
 import { EditorDrawerFooter } from '../components/EditorDrawerFooter'
 import { listEmptyText } from '../components/ListEmpty'
 import { ListSearch } from '../components/ListSearch'
@@ -34,6 +33,10 @@ import '../components/catalog-dictionaries.css'
 import '@/shared/ui/split/split.css'
 import '../components/catalog-detail.css'
 import '../components/catalog-brands.css'
+
+const BrandMergeDialog = lazy(() =>
+  import('../components/BrandMergeDialog').then((m) => ({ default: m.BrandMergeDialog })),
+)
 
 const FORM_ID = 'catalog-brand-form'
 const PARAM_KEYS = ['q', 'usage'] as const
@@ -291,7 +294,11 @@ export function BrandsPage() {
         onClose={() => drawer.setConfirming(false)}
       />
 
-      <BrandMergeDialog source={merging} brands={all} onMerged={merged} onClose={() => setMerging(null)} />
+      {merging ? (
+        <Suspense fallback={null}>
+          <BrandMergeDialog source={merging} brands={all} onMerged={merged} onClose={() => setMerging(null)} />
+        </Suspense>
+      ) : null}
     </ListPage>
   )
 }

@@ -1,6 +1,6 @@
 import { Alert, Button, Checkbox, Group, Modal, Select, Stack, Table, Text, TextInput, Title } from '@mantine/core'
 import { IconCopy, IconRotateClockwise, IconTrash, IconTruckDelivery } from '@tabler/icons-react'
-import { useContext, useMemo, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useContext, useMemo, useState, type FormEvent } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import type { components } from '@polivalko/shared/api/schema'
 import { usePermissions } from '@/features/auth'
@@ -12,13 +12,16 @@ import { PageState } from '@/shared/ui/PageState'
 import { DocumentLink, OverlayRouteContext } from '@/shared/ui/DocumentLink'
 import { Grid } from './RegisterTable'
 import { formatKopecks, money, remove, save, useRegister, type Doc, type Card } from './api'
-import { EditRegister } from './EditRegister'
-import { DropshipModal } from './DropshipModal'
 import { SupplierReturnEditor, SupplierReturnHistory } from './SupplierReturnEditor'
 import { conflictsWithShopReservation } from './lib/stockImpact'
 import { changedReturnAmount, supplierSelection, type SupplierReturn, type SupplierReceipt } from './lib/supplierReturn'
 import { groupMoneyAccountOptions, sortMoneyAccounts, type MoneyAccountRow } from './MoneyAccounts'
-import { SupplierPaperForm } from './SupplierPaperForm'
+
+const EditRegister = lazy(() => import('./EditRegister').then((m) => ({ default: m.EditRegister })))
+const DropshipModal = lazy(() => import('./DropshipModal').then((m) => ({ default: m.DropshipModal })))
+const SupplierPaperForm = lazy(() => import('./SupplierPaperForm').then((m) => ({ default: m.SupplierPaperForm })))
+
+const kyivDateFmt = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' })
 
 const amount = (value: string) => money(value, 'UAH')
 const qtyFmt = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 3 })
@@ -262,7 +265,7 @@ export function InvoiceActions({
     ? supplierSelection(source.data.lines, Object.fromEntries(recovery.data.lines.map(l => [l.position, String(l.quantity)]))) : null
   const changedAmount = supplier && draft && recovery.data && source.data
     ? changedReturnAmount(source.data.lines, recovery.data.lines) : null
-  const futureHandover = supplier && Boolean(recovery.data && recovery.data.day > new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date()))
+  const futureHandover = supplier && Boolean(recovery.data && recovery.data.day > kyivDateFmt.format(new Date()))
   const returnBlocked = supplier && (futureHandover || !returnSelection || returnSelection.invalid || Boolean(returnSelection.shortage)
     || changedAmount !== null || !handed || reviewedRevision !== revision
     || source.isFetching || source.status !== 'ready' || source.data?.status !== 'posted')
@@ -304,16 +307,18 @@ export function InvoiceActions({
           )}
         </Group>
         {action === 'copy' && copyTemplate && (
-          <EditRegister
-            kind="out"
-            template={copyTemplate}
-            onClose={close}
-            onSaved={() => {
-              setAction(null)
-              onDialogChange(false)
-              refresh()
-            }}
-          />
+          <Suspense fallback={null}>
+            <EditRegister
+              kind="out"
+              template={copyTemplate}
+              onClose={close}
+              onSaved={() => {
+                setAction(null)
+                onDialogChange(false)
+                refresh()
+              }}
+            />
+          </Suspense>
         )}
         {((action && action !== 'copy') || reversingPayment) && <Modal opened onClose={close} title="Документ уже скасовано">
           <Stack>
@@ -331,10 +336,12 @@ export function InvoiceActions({
       {state.provisionalPurchase && <Text size="sm">{state.supplierInvoiceNumber
         ? 'Накладна постачальника № ' + state.supplierInvoiceNumber + ' від ' + state.supplierInvoiceDay
         : 'Очікується накладна постачальника. Вартість приймання попередня.'}</Text>}
-      {action === 'paper' && <SupplierPaperForm id={doc.id} revision={state.revision} lines={lines} close={close}
-        saved={() => { close(); reloadOperations(); refresh() }} />}
-      {action === 'dropship' && <DropshipModal documentId={doc.id} onClose={close}
-        onPosted={() => { close(); reloadOperations(); refresh() }} />}
+      <Suspense fallback={null}>
+        {action === 'paper' && <SupplierPaperForm id={doc.id} revision={state.revision} lines={lines} close={close}
+          saved={() => { close(); reloadOperations(); refresh() }} />}
+        {action === 'dropship' && <DropshipModal documentId={doc.id} onClose={close}
+          onPosted={() => { close(); reloadOperations(); refresh() }} />}
+      </Suspense>
       <Group justify="space-between" wrap="wrap">
         <div>
           <Text size="sm" c="dimmed">
@@ -699,46 +706,48 @@ export function InvoiceActions({
       {(action === 'newSupplierReturn' || (action === 'edit' && supplier)) && receiptId &&
         <SupplierReturnEditor receiptId={receiptId} draft={supplier ? recovery.data ?? undefined : undefined}
           onClose={close} onSaved={() => { setAction(null); reloadOperations(); refresh() }} />}
-      {action === 'copy' && copyTemplate && (
-        <EditRegister
-          kind="out"
-          template={copyTemplate}
-          onClose={close}
-          onSaved={() => {
-            setAction(null)
-            onDialogChange(false)
-            refresh()
-          }}
-        />
-      )}
-      {action === 'edit' && !supplier && doc.partnerId && (
-        <EditRegister
-          kind={isReturn ? 'customerReturn' : doc.kind!}
-          initial={{
-            id: doc.id,
-            agreed: Boolean(state.offerReservation),
-            provisional: state.provisionalPurchase,
-            revision: state.revision,
-            number: doc.number ?? '',
-            day: doc.day ?? '',
-            org: state.orgId,
-            store: state.storeId,
-            partner: { id: doc.partnerId, title: doc.partnerTitle ?? '' },
-            lines: lines.map((l) => ({
-              productId: l.productRef!,
-              title: l.product || l.sku || '',
-              quantity: l.quantity!,
-              price: l.price!,
-            })),
-          }}
-          onClose={close}
-          onSaved={() => {
-            setAction(null)
-            query.reload()
-            refresh()
-          }}
-        />
-      )}
+      <Suspense fallback={null}>
+        {action === 'copy' && copyTemplate && (
+          <EditRegister
+            kind="out"
+            template={copyTemplate}
+            onClose={close}
+            onSaved={() => {
+              setAction(null)
+              onDialogChange(false)
+              refresh()
+            }}
+          />
+        )}
+        {action === 'edit' && !supplier && doc.partnerId && (
+          <EditRegister
+            kind={isReturn ? 'customerReturn' : doc.kind!}
+            initial={{
+              id: doc.id,
+              agreed: Boolean(state.offerReservation),
+              provisional: state.provisionalPurchase,
+              revision: state.revision,
+              number: doc.number ?? '',
+              day: doc.day ?? '',
+              org: state.orgId,
+              store: state.storeId,
+              partner: { id: doc.partnerId, title: doc.partnerTitle ?? '' },
+              lines: lines.map((l) => ({
+                productId: l.productRef!,
+                title: l.product || l.sku || '',
+                quantity: l.quantity!,
+                price: l.price!,
+              })),
+            }}
+            onClose={close}
+            onSaved={() => {
+              setAction(null)
+              query.reload()
+              refresh()
+            }}
+          />
+        )}
+      </Suspense>
     </Stack>
   )
 }
@@ -802,7 +811,7 @@ export function PaymentForm({
   const [id] = useState(() => crypto.randomUUID())
   const [value, setValue] = useState(due)
   const [day, setDay] = useState(
-    () => [minDay, new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date())].sort()[1],
+    () => [minDay, kyivDateFmt.format(new Date())].sort()[1],
   )
   const [accountId, setAccountId] = useState<string | null>(null)
   const [reference, setReference] = useState('')

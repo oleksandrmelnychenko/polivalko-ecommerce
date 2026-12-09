@@ -16,7 +16,7 @@ import {
   IconUser,
   IconUsers,
 } from '@tabler/icons-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import type { components } from '@polivalko/shared/api/schema'
 import { searchRecords, ukCompare } from '@polivalko/shared/lib/searchEngine'
@@ -38,17 +38,18 @@ import { PartnerDetailLink } from '@/shared/ui/DocumentLink'
 import { TableChip } from '@/shared/ui/TableChip'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { normalizePageSize } from '@/shared/ui/paginator/pageSize'
-import { EditRegister } from './EditRegister'
 import { compareDirectional } from './lib/accountingSearch'
 import { duplicateKey, partnerRole } from './lib/partnerNames'
 import { namesToClean, PARTNER_NAMES_CHANGED, PartnerNameCleanup, PartnerNameEditor } from './PartnerNames'
-import { PartnerDocuments } from './PartnerDocuments'
-import { PartnerMergeDialog, unmergePartner } from './PartnerMerges'
-import { PartnerOffsets } from './PartnerOffsets'
-import { SupplierOffersPanel } from './SupplierOffersPanel'
-import { PartnerOpeningList } from './PartnerOpenings'
 import { Grid } from './RegisterTable'
 import { currencyLabel, money, read, save, useRegister, type Page, type Partner, type PartnerCard } from './api'
+
+const EditRegister = lazy(() => import('./EditRegister').then((m) => ({ default: m.EditRegister })))
+const PartnerDocuments = lazy(() => import('./PartnerDocuments').then((m) => ({ default: m.PartnerDocuments })))
+const PartnerMergeDialog = lazy(() => import('./PartnerMerges').then((m) => ({ default: m.PartnerMergeDialog })))
+const PartnerOffsets = lazy(() => import('./PartnerOffsets').then((m) => ({ default: m.PartnerOffsets })))
+const SupplierOffersPanel = lazy(() => import('./SupplierOffersPanel').then((m) => ({ default: m.SupplierOffersPanel })))
+const PartnerOpeningList = lazy(() => import('./PartnerOpenings').then((m) => ({ default: m.PartnerOpeningList })))
 
 type DistinctPair = components['schemas']['DistinctPair']
 import './partners.css'
@@ -74,16 +75,18 @@ const partnerBaseSortOptions = [
 ]
 const validPartnerSorts = new Set([...partnerBaseSortOptions.map((o) => o.value), 'relevance'])
 
+const DIRECTORY_PAGE_SIZE = 200
+
 async function loadDirectory(signal?: AbortSignal) {
-  const first = await read<Page<Partner>>('partners', { signal })
+  const first = await read<Page<Partner>>('partners?pageSize=' + DIRECTORY_PAGE_SIZE, { signal })
   if (!first.data) return { ...first, data: undefined }
   const records = new Map(first.data.items.map((row) => [row.id, row]))
-  const batchSize = first.data.items.length || 50
+  const batchSize = first.data.items.length || DIRECTORY_PAGE_SIZE
   const pages = Math.ceil(first.data.total / batchSize)
   for (let page = 2; page <= pages; page += 4) {
     const batch = await Promise.all(
       Array.from({ length: Math.min(4, pages - page + 1) }, (_, index) =>
-        read<Page<Partner>>('partners?page=' + (page + index), { signal }),
+        read<Page<Partner>>('partners?pageSize=' + DIRECTORY_PAGE_SIZE + '&page=' + (page + index), { signal }),
       ),
     )
     for (const result of batch) {
@@ -148,7 +151,7 @@ function DirectoryList() {
     [rawSort, update],
   )
   const searchInput = useDebouncedSearch(search, commitSearch, 300)
-  const activeQuery = searchInput.text.trim()
+  const activeQuery = useDeferredValue(searchInput.text.trim())
   const sortValue = validPartnerSorts.has(rawSort)
     ? rawSort === 'relevance' && !activeQuery
       ? 'title_asc'
@@ -178,7 +181,9 @@ function DirectoryList() {
     const groups = new Map<string, Partner[]>()
     for (const row of rows) {
       const key = keys.get(row.id) ?? ''
-      groups.set(key, [...(groups.get(key) ?? []), row])
+      const list = groups.get(key)
+      if (list) list.push(row)
+      else groups.set(key, [row])
     }
     return groups
   }, [rows, keys])
@@ -203,15 +208,23 @@ function DirectoryList() {
     }
   }
   const activeRoleTab = role === 'supplier' || role === 'client' || role === 'other' ? role : 'all'
-  const categories = [
-    ...new Set(
-      rows
-        .filter((row) => activeRoleTab === 'all' || partnerRole(row.category) === activeRoleTab)
-        .flatMap((row) => (row.category ? [row.category] : [])),
-    ),
-  ].sort((a, b) => ukCompare(a, b))
-  const kinds = [...new Set(rows.flatMap((row) => (row.kind ? [row.kind] : [])))].sort((a, b) =>
-    ukCompare(kindLabel(a), kindLabel(b)),
+  const categories = useMemo(
+    () =>
+      [
+        ...new Set(
+          rows
+            .filter((row) => activeRoleTab === 'all' || partnerRole(row.category) === activeRoleTab)
+            .flatMap((row) => (row.category ? [row.category] : [])),
+        ),
+      ].sort((a, b) => ukCompare(a, b)),
+    [activeRoleTab, rows],
+  )
+  const kindOptions = useMemo(
+    () =>
+      [...new Set(rows.flatMap((row) => (row.kind ? [row.kind] : [])))]
+        .sort((a, b) => ukCompare(kindLabel(a), kindLabel(b)))
+        .map((value) => ({ value, label: kindLabel(value) })),
+    [rows],
   )
   const title = role === 'supplier' ? 'Постачальники' : role === 'client' ? 'Клієнти' : 'Контрагенти'
   const filtered = useMemo(() => {
@@ -262,7 +275,19 @@ function DirectoryList() {
       }
     })
   }, [activeQuery, category, check, duplicate, keys, kind, rawSort, role, rows, sortValue, unclean])
-  const group = (row: Partner) => filtered.filter((r) => keys.get(r.id) === keys.get(row.id) && duplicate(r))
+  const duplicateGroups = useMemo(() => {
+    const map = new Map<string, Partner[]>()
+    if (check !== 'duplicates') return map
+    for (const r of filtered) {
+      if (!duplicate(r)) continue
+      const key = keys.get(r.id) ?? ''
+      const list = map.get(key)
+      if (list) list.push(r)
+      else map.set(key, [r])
+    }
+    return map
+  }, [check, duplicate, filtered, keys])
+  const group = (row: Partner) => duplicateGroups.get(keys.get(row.id) ?? '') ?? []
   const pages = Math.max(1, Math.ceil(filtered.length / size))
   const requestedPage = Math.trunc(Number(list.get('page'))) || 1
   const page = Math.min(pages, Math.max(1, requestedPage))
@@ -371,7 +396,7 @@ function DirectoryList() {
           placeholder="Усі види"
           clearable
           value={kind || null}
-          data={kinds.map((value) => ({ value, label: kindLabel(value) }))}
+          data={kindOptions}
           onChange={(value) => {
             searchInput.flush()
             update({ kind: value ?? '' })
@@ -421,18 +446,22 @@ function DirectoryList() {
                       </span>
                     </PartnerDetailLink>
                     {duplicate(row) && <TableChip tone="warning" value="Можливий дубль" />}
-                    {check === 'duplicates' && can(PermissionKeys.Accounting.Edit) && duplicate(row) && group(row)[0]?.id === row.id && (
-                      <>
-                        <Button size="compact-xs" variant="default" leftSection={<IconArrowMerge size={13} />} ml={6}
-                          onClick={() => setMerging(group(row))}>
-                          Об’єднати групу
-                        </Button>
-                        <Button size="compact-xs" variant="subtle" ml={4} loading={markingDistinct === row.id}
-                          title="Однакова назва, але це різні контрагенти" onClick={() => markDistinct(group(row))}>
-                          Це різні
-                        </Button>
-                      </>
-                    )}
+                    {check === 'duplicates' && can(PermissionKeys.Accounting.Edit) && duplicate(row) && (() => {
+                      const members = group(row)
+                      if (members[0]?.id !== row.id) return null
+                      return (
+                        <>
+                          <Button size="compact-xs" variant="default" leftSection={<IconArrowMerge size={13} />} ml={6}
+                            onClick={() => setMerging(members)}>
+                            Об’єднати групу
+                          </Button>
+                          <Button size="compact-xs" variant="subtle" ml={4} loading={markingDistinct === row.id}
+                            title="Однакова назва, але це різні контрагенти" onClick={() => markDistinct(members)}>
+                            Це різні
+                          </Button>
+                        </>
+                      )
+                    })()}
                   </td>
                   <td data-label="Телефон">
                     {row.phone ? (
@@ -462,25 +491,27 @@ function DirectoryList() {
           </table>
         )}
       </section>
-      {merging && (
-        <PartnerMergeDialog initial={merging} close={() => setMerging(null)} saved={() => setMerging(null)} />
-      )}
+      <Suspense fallback={null}>
+        {merging && (
+          <PartnerMergeDialog initial={merging} close={() => setMerging(null)} saved={() => setMerging(null)} />
+        )}
+        {adding && (
+          <EditRegister
+            kind="partner"
+            onClose={() => setAdding(false)}
+            onSaved={() => {
+              setAdding(false)
+              query.reload()
+            }}
+          />
+        )}
+      </Suspense>
       {cleaning && (
         <PartnerNameCleanup
           rows={rows}
           close={() => setCleaning(false)}
           saved={() => {
             setCleaning(false)
-            query.reload()
-          }}
-        />
-      )}
-      {adding && (
-        <EditRegister
-          kind="partner"
-          onClose={() => setAdding(false)}
-          onSaved={() => {
-            setAdding(false)
             query.reload()
           }}
         />
@@ -525,6 +556,7 @@ function PartnerProfile({ id, overlayState }: { id: string; overlayState?: unkno
     setUnmerging(card)
     setMergeError('')
     try {
+      const { unmergePartner } = await import('./PartnerMerges')
       const message = await unmergePartner(card)
       if (message) setMergeError(message)
       else detail.reload()
@@ -646,10 +678,18 @@ function PartnerProfile({ id, overlayState }: { id: string; overlayState?: unkno
                 aria-current={active === key ? 'page' : undefined}>{label}</Link>
             })}
           </nav>
-          {active === 'documents' && <section className="ledger-card partner-block"><PartnerDocuments id={id} /></section>}
+          {active === 'documents' && (
+            <section className="ledger-card partner-block">
+              <Suspense fallback={<PageState kind="loading" />}>
+                <PartnerDocuments id={id} />
+              </Suspense>
+            </section>
+          )}
           {active === 'offers' && (
             <section className="ledger-card partner-block">
-              <SupplierOffersPanel partnerId={id} disabled={Boolean(partner.mergedInto)} onDialogChange={setOperationOpen} />
+              <Suspense fallback={<PageState kind="loading" />}>
+                <SupplierOffersPanel partnerId={id} disabled={Boolean(partner.mergedInto)} onDialogChange={setOperationOpen} />
+              </Suspense>
             </section>
           )}
           {active === 'balances' && <>
@@ -679,28 +719,30 @@ function PartnerProfile({ id, overlayState }: { id: string; overlayState?: unkno
                 <p className="partner-balance-empty">Облікових залишків немає.</p>
               )}
             </section>
-            <section className="ledger-card partner-block">
-              <PartnerOffsets
-                key={'offsets-' + balanceTick}
-                partnerId={id}
-                refresh={() => {
-                  positions.reload()
-                  setBalanceTick((n) => n + 1)
-                }}
-                onDialogChange={setOperationOpen}
-              />
-            </section>
-            <section className="ledger-card partner-block">
-              <PartnerOpeningList
-                key={'openings-' + balanceTick}
-                partnerId={id}
-                refresh={() => {
-                  positions.reload()
-                  setBalanceTick((n) => n + 1)
-                }}
-                onDialogChange={setOperationOpen}
-              />
-            </section>
+            <Suspense fallback={null}>
+              <section className="ledger-card partner-block">
+                <PartnerOffsets
+                  key={'offsets-' + balanceTick}
+                  partnerId={id}
+                  refresh={() => {
+                    positions.reload()
+                    setBalanceTick((n) => n + 1)
+                  }}
+                  onDialogChange={setOperationOpen}
+                />
+              </section>
+              <section className="ledger-card partner-block">
+                <PartnerOpeningList
+                  key={'openings-' + balanceTick}
+                  partnerId={id}
+                  refresh={() => {
+                    positions.reload()
+                    setBalanceTick((n) => n + 1)
+                  }}
+                  onDialogChange={setOperationOpen}
+                />
+              </section>
+            </Suspense>
           </>}
           {active === 'agreements' && (
             <section className="ledger-card partner-block">
@@ -725,15 +767,17 @@ function PartnerProfile({ id, overlayState }: { id: string; overlayState?: unkno
         </>
       )}
       {merging && partner && (
-        <PartnerMergeDialog
-          initial={[partner]}
-          mainId={partner.id}
-          close={() => setMerging(false)}
-          saved={() => {
-            setMerging(false)
-            detail.reload()
-          }}
-        />
+        <Suspense fallback={null}>
+          <PartnerMergeDialog
+            initial={[partner]}
+            mainId={partner.id}
+            close={() => setMerging(false)}
+            saved={() => {
+              setMerging(false)
+              detail.reload()
+            }}
+          />
+        </Suspense>
       )}
       {renaming && partner && (
         <PartnerNameEditor

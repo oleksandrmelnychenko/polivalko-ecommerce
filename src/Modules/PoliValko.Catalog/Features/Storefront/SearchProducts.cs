@@ -154,8 +154,7 @@ internal static class SearchProducts
             : preCategoryScope;
 
         var supplierSettings = await SupplierAvailability.LoadSettingsAsync(settings, ct);
-        var supplierSummaries = await SupplierAvailability.LoadEligibleSummariesAsync(db, supplierSettings, time.GetUtcNow(), ct);
-        var supplierEligibleIds = supplierSummaries.Keys.ToArray();
+        var (supplierSummaries, supplierEligibleIds) = await SupplierAvailability.LoadEligibleAsync(db, supplierSettings, time.GetUtcNow(), ct);
 
         var normalizedAttrFilters = attributeFilters!
             .ToDictionary(kv => kv.Key, kv => kv.Value.ToHashSet(StringComparer.Ordinal), StringComparer.Ordinal);

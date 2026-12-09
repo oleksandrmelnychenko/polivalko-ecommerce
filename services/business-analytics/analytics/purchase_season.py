@@ -52,7 +52,7 @@ def history(conn, through, days, cover):
         params.extend((lo, hi))
     for row in conn.execute(_HISTORY, tuple(params) * 2):
         # A position's code is the product code; kind_of reads that name as the document type code.
-        kind = "receipt" if row["entity_type"] == "receipt" else kind_of({**row, "code": None})
+        kind = "receipt" if row["entity_type"] == "receipt" else kind_of(row, ignore_code=True)
         if (kind not in ("sale", "receipt", "return") or not currency_valid(row)
                 or (kind != "return" and not row["sale_signs"])):
             continue

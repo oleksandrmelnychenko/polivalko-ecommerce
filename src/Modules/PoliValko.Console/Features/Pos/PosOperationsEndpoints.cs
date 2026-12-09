@@ -184,17 +184,44 @@ internal static class PosOperationsEndpoints
         Guid? CheckboxShiftId,
         string? ClosingSnapshot);
 
-    private sealed record SalesAggRow(
-        int Count,
-        decimal Gross,
-        decimal Discounts,
-        decimal Total,
-        decimal Cash,
-        decimal Card,
-        decimal Debt,
-        decimal Certificate);
+    private sealed record SalesAndReturnsAggRow(
+        int SalesCount,
+        decimal SalesGross,
+        decimal SalesDiscounts,
+        decimal SalesTotal,
+        decimal SalesCash,
+        decimal SalesCard,
+        decimal SalesDebt,
+        decimal SalesCertificate,
+        int ReturnsCount,
+        decimal ReturnsTotal,
+        decimal ReturnsCash,
+        decimal ReturnsCard);
 
     private sealed record SimpleMoneyAggRow(int Count, decimal Total, decimal Cash, decimal Card);
+
+    private sealed record RefTitleRow(Guid Id, string Title);
+
+    private sealed record SearchedPosDocRow(
+        Guid Id,
+        string Number,
+        DateOnly Day,
+        decimal Total,
+        Guid OrgId,
+        string Organization,
+        Guid StoreId,
+        string StoreTitle,
+        Guid PartnerId,
+        string PartnerTitle,
+        string? PartnerPhone,
+        string? ParentRef,
+        string Details,
+        int TotalCount)
+    {
+        public PosEndpoints.RecentPosDocRow ToDocRow() => new(
+            Id, Number, Day, Total, OrgId, Organization, StoreId, StoreTitle,
+            PartnerId, PartnerTitle, PartnerPhone, ParentRef, Details);
+    }
 
     private sealed record CashOpRawRow(
         Guid Id,
@@ -465,7 +492,7 @@ internal static class PosOperationsEndpoints
 
         var report = await BuildXReportAsync(
             db, fiscalPos, time, locked.OrgId, locked.StoreId, locked.RegisterId,
-            locked, day: null, includeCheckbox: false, ct);
+            locked, day: null, includeCheckbox: false, ct, registers);
         var expected = report.ExpectedCashInDrawer;
         var diff = decimal.Round(req.ClosingCash - expected, 2, MidpointRounding.AwayFromZero);
         var closingReport = report with { PeriodTo = now, ScopeLabel = $"Z-звіт закриття зміни ({locked.OpenedAt.ToLocalTime():dd.MM.yyyy HH:mm})" };
@@ -745,102 +772,108 @@ internal static class PosOperationsEndpoints
         var textPattern = hasQuery ? $"%{term}%" : "";
         var digitsPattern = hasDigits ? $"%{rawDigits}%" : "";
 
-        var orgTaxIds = await PosEndpoints.LoadOrgTaxIdsAsync(db, ct);
+        Task<List<SearchedPosDocRow>> QuerySalesPageAsync(int take, int skip) =>
+            db.Database.SqlQuery<SearchedPosDocRow>($"""
+                WITH filtered AS (
+                    SELECT
+                        d.id, d.number, d.day, d.total,
+                        d.native_org_id AS org_id, d.organization,
+                        d.native_store_id AS store_id,
+                        d.native_partner_id AS partner_id, d.partner_title, p.phone AS partner_phone,
+                        d.parent_ref, d.details
+                    FROM accounting.documents d
+                    LEFT JOIN accounting.partners p ON p.id = d.native_partner_id
+                    WHERE d.source_account = 'polivalko-native'
+                      AND d.entity_type = 'invoice'
+                      AND d.kind = 'out'
+                      AND d.status = 'posted'
+                      AND d.details->>'origin' = 'pos'
+                      AND ({from}::date IS NULL OR d.day >= {from}::date)
+                      AND ({to}::date IS NULL OR d.day <= {to}::date)
+                      AND (
+                          {normalizedFilter} = 'all'
+                          OR ({normalizedFilter} = 'cash' AND coalesce((d.details->'pos'->>'cashAmount')::numeric, 0) > 0)
+                          OR ({normalizedFilter} = 'card' AND coalesce((d.details->'pos'->>'cardAmount')::numeric, 0) > 0)
+                          OR ({normalizedFilter} = 'debt' AND coalesce((d.details->'pos'->>'debtAmount')::numeric, 0) > 0)
+                          OR ({normalizedFilter} = 'certificate' AND coalesce((d.details->'pos'->>'giftCertificateAmount')::numeric, 0) > 0)
+                          OR ({normalizedFilter} = 'returned' AND EXISTS (
+                              SELECT 1 FROM accounting.documents r
+                              WHERE r.source_account = 'polivalko-native'
+                                AND r.parent_kind = 'invoice'
+                                AND lower(r.parent_ref) = lower(d.id::text)
+                                AND r.entity_type = 'customerReturn'
+                                AND r.status = 'posted'
+                          ))
+                          OR ({normalizedFilter} = 'no_fiscal'
+                              AND nullif(coalesce(d.details->'fiscalReceipt'->>'fiscalCode', ''), '') IS NULL
+                              AND (coalesce((d.details->'pos'->>'issueFiscalReceipt')::boolean, false) OR nullif(coalesce(d.details->>'fiscalError', ''), '') IS NOT NULL))
+                      )
+                      AND (
+                          NOT {hasQuery}
+                          OR d.number ILIKE {textPattern}
+                          OR d.partner_title ILIKE {textPattern}
+                          OR d.organization ILIKE {textPattern}
+                          OR coalesce(p.phone, '') ILIKE {textPattern}
+                          OR ({hasDigits} AND p.phone_digits IS NOT NULL AND p.phone_digits LIKE {digitsPattern})
+                          OR coalesce(d.details->'pos'->>'orderNumber', '') ILIKE {textPattern}
+                          OR coalesce(d.details->'pos'->>'giftCertificateCode', '') ILIKE {textPattern}
+                          OR coalesce(d.details->'fiscalReceipt'->>'fiscalCode', '') ILIKE {textPattern}
+                          OR coalesce(d.details->>'products', '') ILIKE {textPattern}
+                      )
+                ),
+                paged AS MATERIALIZED (
+                    SELECT
+                        f.id, f.number, f.day, f.total,
+                        f.org_id, f.organization,
+                        f.store_id, f.partner_id, f.partner_title, f.partner_phone,
+                        f.parent_ref, f.details::text AS details,
+                        count(*) OVER()::int AS total_count
+                    FROM filtered f
+                    ORDER BY CASE WHEN (f.details->'pos'->>'createdAt') ~ '^[0-9][0-9][0-9][0-9]-' THEN (f.details->'pos'->>'createdAt')::timestamptz END DESC NULLS LAST, f.day DESC, f.id DESC
+                    LIMIT {take} OFFSET {skip}
+                ),
+                numbered AS (
+                    SELECT pg.*, row_number() OVER () AS rn
+                    FROM paged pg
+                )
+                SELECT
+                    pg.id, pg.number, pg.day, pg.total,
+                    pg.org_id, pg.organization,
+                    pg.store_id, coalesce(s.title, '') AS store_title,
+                    pg.partner_id, pg.partner_title, pg.partner_phone,
+                    pg.parent_ref, pg.details, pg.total_count
+                FROM numbered pg
+                LEFT JOIN accounting.references s ON s.id = pg.store_id
+                ORDER BY pg.rn
+                """).ToListAsync(ct);
 
-        var total = await db.Database.SqlQuery<int>($"""
-            SELECT count(*)::int AS "Value"
-            FROM accounting.documents d
-            LEFT JOIN accounting.partners p ON p.id = d.native_partner_id
-            WHERE d.source_account = 'polivalko-native'
-              AND d.entity_type = 'invoice'
-              AND d.kind = 'out'
-              AND d.status = 'posted'
-              AND d.details->>'origin' = 'pos'
-              AND ({from}::date IS NULL OR d.day >= {from}::date)
-              AND ({to}::date IS NULL OR d.day <= {to}::date)
-              AND (
-                  {normalizedFilter} = 'all'
-                  OR ({normalizedFilter} = 'cash' AND coalesce((d.details->'pos'->>'cashAmount')::numeric, 0) > 0)
-                  OR ({normalizedFilter} = 'card' AND coalesce((d.details->'pos'->>'cardAmount')::numeric, 0) > 0)
-                  OR ({normalizedFilter} = 'debt' AND coalesce((d.details->'pos'->>'debtAmount')::numeric, 0) > 0)
-                  OR ({normalizedFilter} = 'certificate' AND coalesce((d.details->'pos'->>'giftCertificateAmount')::numeric, 0) > 0)
-                  OR ({normalizedFilter} = 'returned' AND EXISTS (
-                      SELECT 1 FROM accounting.documents r
-                      WHERE r.source_account = 'polivalko-native'
-                        AND r.parent_kind = 'invoice'
-                        AND lower(r.parent_ref) = lower(d.id::text)
-                        AND r.entity_type = 'customerReturn'
-                        AND r.status = 'posted'
-                  ))
-                  OR ({normalizedFilter} = 'no_fiscal'
-                      AND nullif(coalesce(d.details->'fiscalReceipt'->>'fiscalCode', ''), '') IS NULL
-                      AND (coalesce((d.details->'pos'->>'issueFiscalReceipt')::boolean, false) OR nullif(coalesce(d.details->>'fiscalError', ''), '') IS NOT NULL))
-              )
-              AND (
-                  NOT {hasQuery}
-                  OR d.number ILIKE {textPattern}
-                  OR d.partner_title ILIKE {textPattern}
-                  OR d.organization ILIKE {textPattern}
-                  OR coalesce(p.phone, '') ILIKE {textPattern}
-                  OR ({hasDigits} AND p.phone_digits IS NOT NULL AND p.phone_digits LIKE {digitsPattern})
-                  OR coalesce(d.details->'pos'->>'orderNumber', '') ILIKE {textPattern}
-                  OR coalesce(d.details->'pos'->>'giftCertificateCode', '') ILIKE {textPattern}
-                  OR coalesce(d.details->'fiscalReceipt'->>'fiscalCode', '') ILIKE {textPattern}
-                  OR coalesce(d.details->>'products', '') ILIKE {textPattern}
-              )
-            """).SingleAsync(ct);
-
-        if (total == 0)
+        var pageRows = await QuerySalesPageAsync(normalizedSize, offset);
+        int total;
+        if (pageRows.Count > 0)
         {
-            return Results.Ok(new PosSalesSearchPageDto([], 0, normalizedPage, normalizedSize));
+            total = pageRows[0].TotalCount;
+        }
+        else if (normalizedPage > 1)
+        {
+            var probe = await QuerySalesPageAsync(1, 0);
+            total = probe.Count > 0 ? probe[0].TotalCount : 0;
+        }
+        else
+        {
+            total = 0;
         }
 
-        var saleIds = await db.Database.SqlQuery<Guid>($"""
-            SELECT d.id AS "Value"
-            FROM accounting.documents d
-            LEFT JOIN accounting.partners p ON p.id = d.native_partner_id
-            WHERE d.source_account = 'polivalko-native'
-              AND d.entity_type = 'invoice'
-              AND d.kind = 'out'
-              AND d.status = 'posted'
-              AND d.details->>'origin' = 'pos'
-              AND ({from}::date IS NULL OR d.day >= {from}::date)
-              AND ({to}::date IS NULL OR d.day <= {to}::date)
-              AND (
-                  {normalizedFilter} = 'all'
-                  OR ({normalizedFilter} = 'cash' AND coalesce((d.details->'pos'->>'cashAmount')::numeric, 0) > 0)
-                  OR ({normalizedFilter} = 'card' AND coalesce((d.details->'pos'->>'cardAmount')::numeric, 0) > 0)
-                  OR ({normalizedFilter} = 'debt' AND coalesce((d.details->'pos'->>'debtAmount')::numeric, 0) > 0)
-                  OR ({normalizedFilter} = 'certificate' AND coalesce((d.details->'pos'->>'giftCertificateAmount')::numeric, 0) > 0)
-                  OR ({normalizedFilter} = 'returned' AND EXISTS (
-                      SELECT 1 FROM accounting.documents r
-                      WHERE r.source_account = 'polivalko-native'
-                        AND r.parent_kind = 'invoice'
-                        AND lower(r.parent_ref) = lower(d.id::text)
-                        AND r.entity_type = 'customerReturn'
-                        AND r.status = 'posted'
-                  ))
-                  OR ({normalizedFilter} = 'no_fiscal'
-                      AND nullif(coalesce(d.details->'fiscalReceipt'->>'fiscalCode', ''), '') IS NULL
-                      AND (coalesce((d.details->'pos'->>'issueFiscalReceipt')::boolean, false) OR nullif(coalesce(d.details->>'fiscalError', ''), '') IS NOT NULL))
-              )
-              AND (
-                  NOT {hasQuery}
-                  OR d.number ILIKE {textPattern}
-                  OR d.partner_title ILIKE {textPattern}
-                  OR d.organization ILIKE {textPattern}
-                  OR coalesce(p.phone, '') ILIKE {textPattern}
-                  OR ({hasDigits} AND p.phone_digits IS NOT NULL AND p.phone_digits LIKE {digitsPattern})
-                  OR coalesce(d.details->'pos'->>'orderNumber', '') ILIKE {textPattern}
-                  OR coalesce(d.details->'pos'->>'giftCertificateCode', '') ILIKE {textPattern}
-                  OR coalesce(d.details->'fiscalReceipt'->>'fiscalCode', '') ILIKE {textPattern}
-                  OR coalesce(d.details->>'products', '') ILIKE {textPattern}
-              )
-            ORDER BY CASE WHEN (d.details->'pos'->>'createdAt') ~ '^[0-9][0-9][0-9][0-9]-' THEN (d.details->'pos'->>'createdAt')::timestamptz END DESC NULLS LAST, d.day DESC, d.id DESC
-            LIMIT {normalizedSize} OFFSET {offset}
-            """).ToListAsync(ct);
+        if (pageRows.Count == 0)
+        {
+            return Results.Ok(new PosSalesSearchPageDto([], total, normalizedPage, normalizedSize));
+        }
 
-        var items = await PosEndpoints.LoadSalesByIdsAsync(db, saleIds, orgTaxIds, ct);
+        var orgTaxIds = await PosEndpoints.LoadOrgTaxIdsAsync(db, ct);
+        var items = await PosEndpoints.HydrateRecentSalesAsync(
+            db,
+            pageRows.Select(r => r.ToDocRow()).ToList(),
+            orgTaxIds,
+            ct);
         return Results.Ok(new PosSalesSearchPageDto(items, total, normalizedPage, normalizedSize));
     }
 
@@ -909,7 +942,7 @@ internal static class PosOperationsEndpoints
         var registersById = registers.ToDictionary(r => r.Id);
 
         var openShift = await FindOpenShiftRawAsync(db, orgId, storeId, registerId, ct);
-        var liveReport = await BuildXReportAsync(db, fiscalPos, time, orgId, storeId, registerId, openShift, day: null, includeCheckbox: false, ct);
+        var liveReport = await BuildXReportAsync(db, fiscalPos, time, orgId, storeId, registerId, openShift, day: null, includeCheckbox: false, ct, registers);
 
         var recentClosedRaw = await db.Database.SqlQuery<ShiftRawRow>($"""
             SELECT
@@ -968,21 +1001,41 @@ internal static class PosOperationsEndpoints
         ShiftRawRow? shift,
         DateOnly? day,
         bool includeCheckbox,
-        CancellationToken ct)
+        CancellationToken ct,
+        IReadOnlyList<PosRegisterInfo>? preloadedRegisters = null)
     {
         var now = time.GetUtcNow();
         var today = day ?? PosEndpoints.KyivToday(time);
-        var orgTitle = await db.Database.SqlQuery<string>(
-            $"SELECT title AS \"Value\" FROM accounting.references WHERE id = {orgId}").SingleOrDefaultAsync(ct) ?? "";
+
+        string orgTitle;
         string? storeTitle = null;
-        if (storeId is { } sid && sid != Guid.Empty)
+        if (shift is not null && shift.OrgId == orgId && (storeId is null || storeId == Guid.Empty || shift.StoreId == storeId))
         {
-            storeTitle = await db.Database.SqlQuery<string>(
-                $"SELECT title AS \"Value\" FROM accounting.references WHERE id = {sid}").SingleOrDefaultAsync(ct);
+            orgTitle = shift.Organization;
+            if (storeId is { } sid && sid != Guid.Empty)
+            {
+                storeTitle = shift.Store;
+            }
+        }
+        else
+        {
+            var refIds = storeId is { } sid && sid != Guid.Empty && sid != orgId
+                ? new[] { orgId, sid }
+                : new[] { orgId };
+            var refs = await db.Database.SqlQuery<RefTitleRow>($"""
+                SELECT id, title
+                FROM accounting.references
+                WHERE id = ANY({refIds})
+                """).ToDictionaryAsync(r => r.Id, r => r.Title, ct);
+            orgTitle = refs.GetValueOrDefault(orgId) ?? "";
+            if (storeId is { } resolvedSid && resolvedSid != Guid.Empty)
+            {
+                storeTitle = refs.GetValueOrDefault(resolvedSid);
+            }
         }
 
         var orgTaxIds = await PosEndpoints.LoadOrgTaxIdsAsync(db, ct);
-        var registers = await fiscalPos.ListPosRegistersAsync(ct);
+        var registers = preloadedRegisters ?? await fiscalPos.ListPosRegistersAsync(ct);
         var register = (shift?.RegisterId ?? registerId) is { } rid && rid != Guid.Empty
             ? registers.SingleOrDefault(r => r.Id == rid)
             : null;
@@ -993,52 +1046,28 @@ internal static class PosOperationsEndpoints
         var shiftOpenedAt = useShiftScope ? shift!.OpenedAt : (DateTimeOffset?)null;
         var openingCash = useShiftScope ? shift!.OpeningCash : 0m;
 
-        // Sales aggregation
-        var salesAgg = await db.Database.SqlQuery<SalesAggRow>($"""
+        // Combined sales + returns aggregation in a single scan over ix_documents_pos_org_day
+        var docsAgg = await db.Database.SqlQuery<SalesAndReturnsAggRow>($"""
             SELECT
-                count(*)::int AS count,
-                coalesce(sum(coalesce((d.details->'pos'->>'subtotal')::numeric, d.total)), 0) AS gross,
-                coalesce(sum(coalesce((d.details->'pos'->>'discountAmount')::numeric, 0)), 0) AS discounts,
-                coalesce(sum(d.total), 0) AS total,
-                coalesce(sum(coalesce((d.details->'pos'->>'cashAmount')::numeric, 0)), 0) AS cash,
-                coalesce(sum(coalesce((d.details->'pos'->>'cardAmount')::numeric, 0)), 0) AS card,
-                coalesce(sum(coalesce((d.details->'pos'->>'debtAmount')::numeric, 0)), 0) AS debt,
-                coalesce(sum(coalesce((d.details->'pos'->>'giftCertificateAmount')::numeric, 0)), 0) AS certificate
+                count(*) FILTER (WHERE d.entity_type = 'invoice' AND d.kind = 'out')::int AS sales_count,
+                coalesce(sum(coalesce((d.details->'pos'->>'subtotal')::numeric, d.total)) FILTER (WHERE d.entity_type = 'invoice' AND d.kind = 'out'), 0) AS sales_gross,
+                coalesce(sum(coalesce((d.details->'pos'->>'discountAmount')::numeric, 0)) FILTER (WHERE d.entity_type = 'invoice' AND d.kind = 'out'), 0) AS sales_discounts,
+                coalesce(sum(d.total) FILTER (WHERE d.entity_type = 'invoice' AND d.kind = 'out'), 0) AS sales_total,
+                coalesce(sum(coalesce((d.details->'pos'->>'cashAmount')::numeric, 0)) FILTER (WHERE d.entity_type = 'invoice' AND d.kind = 'out'), 0) AS sales_cash,
+                coalesce(sum(coalesce((d.details->'pos'->>'cardAmount')::numeric, 0)) FILTER (WHERE d.entity_type = 'invoice' AND d.kind = 'out'), 0) AS sales_card,
+                coalesce(sum(coalesce((d.details->'pos'->>'debtAmount')::numeric, 0)) FILTER (WHERE d.entity_type = 'invoice' AND d.kind = 'out'), 0) AS sales_debt,
+                coalesce(sum(coalesce((d.details->'pos'->>'giftCertificateAmount')::numeric, 0)) FILTER (WHERE d.entity_type = 'invoice' AND d.kind = 'out'), 0) AS sales_certificate,
+                count(*) FILTER (WHERE d.entity_type = 'customerReturn' AND d.kind = 'customerReturn')::int AS returns_count,
+                coalesce(sum(d.total) FILTER (WHERE d.entity_type = 'customerReturn' AND d.kind = 'customerReturn'), 0) AS returns_total,
+                coalesce(sum(coalesce((d.details->'pos'->>'cashAmount')::numeric, 0)) FILTER (WHERE d.entity_type = 'customerReturn' AND d.kind = 'customerReturn'), 0) AS returns_cash,
+                coalesce(sum(coalesce((d.details->'pos'->>'cardAmount')::numeric, 0)) FILTER (WHERE d.entity_type = 'customerReturn' AND d.kind = 'customerReturn'), 0) AS returns_card
             FROM accounting.documents d
             WHERE d.source_account = 'polivalko-native'
-              AND d.entity_type = 'invoice'
-              AND d.kind = 'out'
               AND d.status = 'posted'
               AND d.details->>'origin' = 'pos'
               AND d.native_org_id = {orgId}
-              AND ({storeId}::uuid IS NULL OR d.native_store_id = {storeId}::uuid)
-              AND (
-                  ({useShiftScope} AND (
-                      lower(coalesce(d.details->'pos'->>'shiftId', '')) = lower({shiftIdText})
-                      OR (
-                          nullif(coalesce(d.details->'pos'->>'shiftId', ''), '') IS NULL
-                          AND (d.details->'pos'->>'createdAt') ~ '^[0-9][0-9][0-9][0-9]-'
-                          AND (d.details->'pos'->>'createdAt')::timestamptz >= {shiftOpenedAt}
-                      )
-                  ))
-                  OR (NOT {useShiftScope} AND d.day = {today})
-              )
-            """).SingleAsync(ct);
-
-        // Returns aggregation
-        var returnsAgg = await db.Database.SqlQuery<SimpleMoneyAggRow>($"""
-            SELECT
-                count(*)::int AS count,
-                coalesce(sum(d.total), 0) AS total,
-                coalesce(sum(coalesce((d.details->'pos'->>'cashAmount')::numeric, 0)), 0) AS cash,
-                coalesce(sum(coalesce((d.details->'pos'->>'cardAmount')::numeric, 0)), 0) AS card
-            FROM accounting.documents d
-            WHERE d.source_account = 'polivalko-native'
-              AND d.entity_type = 'customerReturn'
-              AND d.kind = 'customerReturn'
-              AND d.status = 'posted'
-              AND d.details->>'origin' = 'pos'
-              AND d.native_org_id = {orgId}
+              AND ((d.entity_type = 'invoice' AND d.kind = 'out')
+                   OR (d.entity_type = 'customerReturn' AND d.kind = 'customerReturn'))
               AND ({storeId}::uuid IS NULL OR d.native_store_id = {storeId}::uuid)
               AND (
                   ({useShiftScope} AND (
@@ -1114,8 +1143,8 @@ internal static class PosOperationsEndpoints
         var cashInTotal = cashInOps.Sum(x => x.Amount);
         var cashOutTotal = cashOutOps.Sum(x => x.Amount);
 
-        var netCashReceipts = salesAgg.Cash + debtRepayAgg.Cash + certSalesAgg.Cash - returnsAgg.Cash;
-        var netCardReceipts = salesAgg.Card + debtRepayAgg.Card + certSalesAgg.Card - returnsAgg.Card;
+        var netCashReceipts = docsAgg.SalesCash + debtRepayAgg.Cash + certSalesAgg.Cash - docsAgg.ReturnsCash;
+        var netCardReceipts = docsAgg.SalesCard + debtRepayAgg.Card + certSalesAgg.Card - docsAgg.ReturnsCard;
         var expectedCashInDrawer = openingCash + netCashReceipts + cashInTotal - cashOutTotal;
 
         string? cbText = null;
@@ -1153,18 +1182,18 @@ internal static class PosOperationsEndpoints
             register?.Id,
             register?.Label,
             openingCash,
-            salesAgg.Count,
-            salesAgg.Gross,
-            salesAgg.Discounts,
-            salesAgg.Total,
-            salesAgg.Cash,
-            salesAgg.Card,
-            salesAgg.Debt,
-            salesAgg.Certificate,
-            returnsAgg.Count,
-            returnsAgg.Total,
-            returnsAgg.Cash,
-            returnsAgg.Card,
+            docsAgg.SalesCount,
+            docsAgg.SalesGross,
+            docsAgg.SalesDiscounts,
+            docsAgg.SalesTotal,
+            docsAgg.SalesCash,
+            docsAgg.SalesCard,
+            docsAgg.SalesDebt,
+            docsAgg.SalesCertificate,
+            docsAgg.ReturnsCount,
+            docsAgg.ReturnsTotal,
+            docsAgg.ReturnsCash,
+            docsAgg.ReturnsCard,
             debtRepayAgg.Count,
             debtRepayAgg.Total,
             debtRepayAgg.Cash,

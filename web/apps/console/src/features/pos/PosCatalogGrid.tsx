@@ -37,6 +37,58 @@ function formatQty(value: number): string {
   return qtyFormat.format(value)
 }
 
+type PosProductTileProps = {
+  item: PosLookupItem
+  inCartQty: number
+  onAdd: (item: PosLookupItem) => void
+}
+
+const PosProductTile = memo(function PosProductTile({ item, inCartQty, onAdd }: PosProductTileProps) {
+  const outOfStock = item.stock <= 0
+  return (
+    <button
+      type="button"
+      className="pos-product-tile"
+      data-in-cart={inCartQty > 0 || undefined}
+      data-empty={outOfStock || undefined}
+      onClick={() => onAdd(item)}
+    >
+      <div className="pos-product-stage">
+        {item.imageUrl ? (
+          <img src={item.imageUrl} alt="" loading="lazy" decoding="async" className="pos-product-img" />
+        ) : (
+          <div className="pos-product-placeholder">
+            <IconPackage size={26} stroke={1.4} />
+          </div>
+        )}
+        {inCartQty > 0 ? (
+          <span className="pos-product-cart-badge" title={`У чеку: ${formatQty(inCartQty)} ${item.unit}`}>
+            ×{formatQty(inCartQty)}
+          </span>
+        ) : null}
+        <span className="pos-product-stock-pill" data-empty={outOfStock || undefined}>
+          <span className="pos-stock-dot" />
+          {outOfStock ? 'Немає' : `${formatQty(item.stock)} ${item.unit}`}
+        </span>
+      </div>
+
+      <div className="pos-product-body">
+        <div className="pos-product-name" title={item.name}>
+          {item.name}
+        </div>
+        <div className="pos-product-sku">{item.sku}</div>
+      </div>
+
+      <div className="pos-product-foot">
+        <span className="pos-product-price">{formatMoney(item.price)} ₴</span>
+        <span className="pos-product-add" aria-hidden="true">
+          <IconPlus size={14} stroke={2.4} />
+        </span>
+      </div>
+    </button>
+  )
+})
+
 export const PosCatalogGrid = memo(function PosCatalogGrid({
   items,
   total,
@@ -133,53 +185,14 @@ export const PosCatalogGrid = memo(function PosCatalogGrid({
       ) : (
         <>
           <div className="pos-product-grid" data-loading={loading || undefined}>
-            {items.map((item) => {
-              const inCartQty = cartQtyByProductId[item.id] ?? 0
-              const outOfStock = item.stock <= 0
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  className="pos-product-tile"
-                  data-in-cart={inCartQty > 0 || undefined}
-                  data-empty={outOfStock || undefined}
-                  onClick={() => onAddProduct(item)}
-                >
-                  <div className="pos-product-stage">
-                    {item.imageUrl ? (
-                      <img src={item.imageUrl} alt="" loading="lazy" className="pos-product-img" />
-                    ) : (
-                      <div className="pos-product-placeholder">
-                        <IconPackage size={26} stroke={1.4} />
-                      </div>
-                    )}
-                    {inCartQty > 0 ? (
-                      <span className="pos-product-cart-badge" title={`У чеку: ${formatQty(inCartQty)} ${item.unit}`}>
-                        ×{formatQty(inCartQty)}
-                      </span>
-                    ) : null}
-                    <span className="pos-product-stock-pill" data-empty={outOfStock || undefined}>
-                      <span className="pos-stock-dot" />
-                      {outOfStock ? 'Немає' : `${formatQty(item.stock)} ${item.unit}`}
-                    </span>
-                  </div>
-
-                  <div className="pos-product-body">
-                    <div className="pos-product-name" title={item.name}>
-                      {item.name}
-                    </div>
-                    <div className="pos-product-sku">{item.sku}</div>
-                  </div>
-
-                  <div className="pos-product-foot">
-                    <span className="pos-product-price">{formatMoney(item.price)} ₴</span>
-                    <span className="pos-product-add" aria-hidden="true">
-                      <IconPlus size={14} stroke={2.4} />
-                    </span>
-                  </div>
-                </button>
-              )
-            })}
+            {items.map((item) => (
+              <PosProductTile
+                key={item.id}
+                item={item}
+                inCartQty={cartQtyByProductId[item.id] ?? 0}
+                onAdd={onAddProduct}
+              />
+            ))}
           </div>
 
           {hasMore ? (

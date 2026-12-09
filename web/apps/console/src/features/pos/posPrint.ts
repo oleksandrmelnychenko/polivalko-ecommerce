@@ -1,4 +1,3 @@
-import QRCode from 'qrcode'
 import { printHtmlDocument } from '@/shared/lib/barcodes'
 import type {
   PosCashOperation,
@@ -39,32 +38,38 @@ export type ThermalReceiptPayload = {
   fiscalReceipt: PosFiscalReceipt | null
 }
 
+const posMoneyFormat = new Intl.NumberFormat('uk-UA', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+})
+
+const posQtyFormat = new Intl.NumberFormat('uk-UA', {
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 3,
+})
+
+const posDateTimeFormat = new Intl.DateTimeFormat('uk-UA', {
+  timeZone: 'Europe/Kyiv',
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+})
+
 export function formatPosMoney(value: number): string {
-  return new Intl.NumberFormat('uk-UA', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(value)
+  return posMoneyFormat.format(value)
 }
 
 export function formatPosQty(value: number): string {
-  return new Intl.NumberFormat('uk-UA', {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 3,
-  }).format(value)
+  return posQtyFormat.format(value)
 }
 
 export function formatPosDateTime(day: string | null | undefined, iso: string | null | undefined): string {
   if (iso) {
     const parsed = new Date(iso)
     if (!Number.isNaN(parsed.getTime())) {
-      return new Intl.DateTimeFormat('uk-UA', {
-        timeZone: 'Europe/Kyiv',
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      }).format(parsed)
+      return posDateTimeFormat.format(parsed)
     }
   }
   if (!day) return '—'
@@ -95,6 +100,7 @@ function safeHttpUrl(raw: string | null | undefined): string | null {
 async function makeQrSvg(value: string | null | undefined): Promise<string> {
   if (!value) return ''
   try {
+    const { default: QRCode } = await import('qrcode')
     return await QRCode.toString(value, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' })
   } catch {
     return ''

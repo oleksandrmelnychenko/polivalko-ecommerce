@@ -1,6 +1,8 @@
 import type { ComboboxItem, ComboboxParsedItem, OptionsFilter } from '@mantine/core'
-import { searchRecords } from '@polivalko/shared/lib/searchEngine'
+import { createSearchIndex, type SearchField, type SearchIndex } from '@polivalko/shared/lib/searchEngine'
 import { useCallback, useEffect, useRef, useState } from 'react'
+
+const LEADING_DECORATION_RE = /^[·—\s]+/
 
 function isGroup(item: ComboboxParsedItem): item is { group: string; items: ComboboxItem[] } {
   return 'group' in item && Array.isArray(item.items)
@@ -26,6 +28,27 @@ export function createSmartOptionsFilter(
     return (metaByValue as Readonly<Record<string, string | readonly (string | null | undefined)[]>>)[value]
   }
 
+  const flatIndexCache = new WeakMap<readonly ComboboxItem[], SearchIndex<ComboboxItem>>()
+  const flatFields: readonly SearchField<ComboboxItem>[] = [
+    { name: 'label', weight: 9, value: (item) => item.label.replace(LEADING_DECORATION_RE, '') },
+    { name: 'meta', weight: 6, value: (item) => getMeta(item.value) },
+    { name: 'value', weight: 2, isCode: true, value: (item) => item.value },
+  ]
+
+  const getIndex = (items: readonly ComboboxItem[], groupName?: string): SearchIndex<ComboboxItem> => {
+    if (groupName === undefined) {
+      const cached = flatIndexCache.get(items)
+      if (cached) return cached
+      const created = createSearchIndex(items, flatFields)
+      flatIndexCache.set(items, created)
+      return created
+    }
+    return createSearchIndex(items, [
+      ...flatFields,
+      { name: 'group', weight: 4, value: () => groupName },
+    ])
+  }
+
   return ({ options, search, limit }) => {
     const query = search.trim()
     if (!query) {
@@ -33,13 +56,7 @@ export function createSmartOptionsFilter(
     }
 
     const filterItems = (items: readonly ComboboxItem[], groupName?: string): ComboboxItem[] => {
-      const hits = searchRecords(items, query, {
-        fields: [
-          { name: 'label', weight: 9, value: (item) => item.label.replace(/^[·—\s]+/, '') },
-          { name: 'meta', weight: 6, value: (item) => getMeta(item.value) },
-          { name: 'group', weight: 4, value: () => groupName },
-          { name: 'value', weight: 2, isCode: true, value: (item) => item.value },
-        ],
+      const hits = getIndex(items, groupName).search(query, {
         limit: typeof limit === 'number' && limit > 0 ? limit : undefined,
       })
       return hits.map((h) => h.item)
@@ -58,8 +75,9 @@ export function createSmartOptionsFilter(
           remaining -= sliced.length
         }
       } else {
-        // Collect flat items in one pass below if options are flat
-        const flat = options.filter((o): o is ComboboxItem => !isGroup(o))
+        // When all entries are flat ComboboxItems, reuse `options` directly so WeakMap index stays warm across keystrokes.
+        const allFlat = options.every((o) => !isGroup(o))
+        const flat = allFlat ? (options as readonly ComboboxItem[]) : options.filter((o): o is ComboboxItem => !isGroup(o))
         return filterItems(flat)
       }
     }

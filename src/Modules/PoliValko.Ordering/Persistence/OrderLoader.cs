@@ -9,7 +9,7 @@ internal static class OrderLoader
     public static async Task<bool> MatchesAccessTokenAsync(PoliValkoDbContext db, string number, string? token, CancellationToken ct)
     {
         if (string.IsNullOrEmpty(token)) return false;
-        var hash = await db.Set<Order>().Where(o => o.Number == number).Select(o => o.AccessTokenHash).FirstOrDefaultAsync(ct);
+        var hash = await db.Set<Order>().AsNoTracking().Where(o => o.Number == number).Select(o => o.AccessTokenHash).FirstOrDefaultAsync(ct);
         return hash is not null && OrderTokens.Matches(token, hash);
     }
 

@@ -178,7 +178,7 @@ public static partial class PosEndpoints
         return await HydrateRecentSalesAsync(db, sales, orgTaxIds, ct);
     }
 
-    private static async Task<List<PosRecentSaleDto>> HydrateRecentSalesAsync(
+    internal static async Task<List<PosRecentSaleDto>> HydrateRecentSalesAsync(
         PoliValkoDbContext db,
         List<RecentPosDocRow> sales,
         Dictionary<Guid, string?> orgTaxIds,

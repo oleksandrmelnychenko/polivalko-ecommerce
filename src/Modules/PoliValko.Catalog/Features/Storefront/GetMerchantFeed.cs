@@ -48,12 +48,28 @@ internal static class GetMerchantFeed
             .ToListAsync(ct);
 
         var supplierSettings = await SupplierAvailability.LoadSettingsAsync(settings, ct);
+        var checkIds = rows
+            .Where(r => SupplierAvailability.NeedsStorefrontSupplierSummary(r.Amount, r.IsVisible, r.Quantity, r.AvailabilityMode))
+            .Select(r => r.Id)
+            .ToArray();
         var summaries = await SupplierAvailability.LoadProductSummariesAsync(
             db,
-            rows.Select(r => r.Id).ToArray(),
+            checkIds,
             supplierSettings,
             time.GetUtcNow(),
             ct);
+
+        var pathCache = new Dictionary<Guid, List<string>>(categories.Count);
+        List<string> CachedPath(Guid categoryId)
+        {
+            if (!pathCache.TryGetValue(categoryId, out var path))
+            {
+                path = PathTo(categoryId, categories);
+                pathCache[categoryId] = path;
+            }
+
+            return path;
+        }
 
         return TypedResults.Ok(rows.Select(r =>
         {
@@ -75,7 +91,7 @@ internal static class GetMerchantFeed
                 MoneyDto.Hryvnia(r.Amount),
                 ProductListing.OldPrice(r.Amount, r.OldAmount),
                 effective.InStock,
-                PathTo(r.CategoryId, categories),
+                CachedPath(r.CategoryId),
                 r.Images,
                 r.Attributes,
                 effective.DeliveryNote);

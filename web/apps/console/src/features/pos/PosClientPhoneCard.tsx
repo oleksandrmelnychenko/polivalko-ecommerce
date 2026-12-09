@@ -24,7 +24,7 @@ import {
   IconWallet,
   IconX,
 } from '@tabler/icons-react'
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { withCsrf } from '@/shared/api/csrf'
 import { problemMessage } from '@/shared/api/problem'
 import { TableChip } from '@/shared/ui/TableChip'
@@ -47,7 +47,7 @@ type PosClientPhoneCardProps = {
   forceOpenNonce?: number
 }
 
-export function PosClientPhoneCard({
+export const PosClientPhoneCard = memo(function PosClientPhoneCard({
   selectedClient,
   canEditClients,
   onSelectClient,
@@ -571,4 +571,4 @@ export function PosClientPhoneCard({
       </Modal>
     </div>
   )
-}
+})

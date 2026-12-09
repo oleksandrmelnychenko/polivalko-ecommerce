@@ -1206,6 +1206,16 @@ export function PosPage() {
     setDebtModalOpen(true)
   }, [])
 
+  const handleSelectSidebarCategory = useCallback((nextId: string | null) => {
+    setSelectedCategoryId(nextId)
+    setCenterTab('catalog')
+  }, [])
+
+  const handleOpenClientReminders = useCallback((client: PosClient) => {
+    setRemindersFilterQuery(client.phone || client.title)
+    setCenterTab('reminders')
+  }, [])
+
   const openShiftModal = useCallback((initial: ShiftModalTab) => {
     setShiftModalTab(initial)
     setShiftModalOpen(true)
@@ -1845,6 +1855,23 @@ export function PosPage() {
     }
   }
 
+  const storeOptions = useMemo(
+    () => (context?.stores ?? []).map((s) => ({ value: s.id, label: s.title })),
+    [context?.stores],
+  )
+  const quickBills = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          [50, 100, 200, 500, 1000]
+            .map((step) => Math.ceil(remainingAfterCert / step) * step)
+            .filter((val) => val > remainingAfterCert),
+        ),
+      )
+        .sort((a, b) => a - b)
+        .slice(0, 4),
+    [remainingAfterCert],
+  )
   const shiftBadge = shiftLabel(shift?.status)
   const recentSales = useMemo(() => context?.recentSales ?? [], [context?.recentSales])
   const displayedSales = salesPage?.items ?? recentSales
@@ -1868,7 +1895,7 @@ export function PosPage() {
                 leftSection={<IconBuildingWarehouse size={15} />}
                 value={effectiveStoreId}
                 onChange={(value) => setSelectedStoreId(value)}
-                data={context.stores.map((s) => ({ value: s.id, label: s.title }))}
+                data={storeOptions}
                 allowDeselect={false}
               />
             </div>
@@ -1885,10 +1912,7 @@ export function PosPage() {
             categories={categories}
             loading={categoriesQuery.status === 'loading'}
             selectedCategoryId={selectedCategoryId}
-            onSelectCategory={(nextId) => {
-              setSelectedCategoryId(nextId)
-              setCenterTab('catalog')
-            }}
+            onSelectCategory={handleSelectSidebarCategory}
           />
 
           {/* Center column: POS Operations Bar + Pickup Banner + Scanner/Search + Visual Product Grid / Recent Sales */}
@@ -2252,7 +2276,7 @@ export function PosPage() {
                   onToggleInStockOnly={handleToggleInStockOnly}
                   categoryPath={categoryPath}
                   onSelectCategory={setSelectedCategoryId}
-                  searchQuery={query}
+                  searchQuery={catalogItems.length === 0 ? query.trim() : ''}
                   cartQtyByProductId={cartQtyByProductId}
                   onAddProduct={handleCatalogAddProduct}
                   onLoadMore={handleLoadMoreCatalogClick}
@@ -2838,11 +2862,8 @@ export function PosPage() {
                     selectedClient={selectedClient}
                     canEditClients={canSell}
                     onSelectClient={handleSelectClient}
-                    onOpenDebtRepayment={(partnerId) => openDebtModal(partnerId)}
-                    onOpenClientReminders={(client) => {
-                      setRemindersFilterQuery(client.phone || client.title)
-                      setCenterTab('reminders')
-                    }}
+                    onOpenDebtRepayment={openDebtModal}
+                    onOpenClientReminders={handleOpenClientReminders}
                     forceOpenNonce={forceClientSearchNonce}
                   />
 
@@ -3069,16 +3090,7 @@ export function PosPage() {
                             >
                               Точно
                             </button>
-                            {Array.from(
-                              new Set(
-                                [50, 100, 200, 500, 1000]
-                                  .map((step) => Math.ceil(remainingAfterCert / step) * step)
-                                  .filter((val) => val > remainingAfterCert),
-                              ),
-                            )
-                              .sort((a, b) => a - b)
-                              .slice(0, 4)
-                              .map((bill) => (
+                            {quickBills.map((bill) => (
                                 <button
                                   key={bill}
                                   type="button"

@@ -11,7 +11,6 @@ import {
 import {
   CategoryBrandScreen,
   getBrandPage,
-  getBrandPages,
   getCategory,
   summarizeProducts,
 } from "@/features/catalog/server";
@@ -34,15 +33,23 @@ export async function generateMetadata({ params, searchParams }: CategoryBrandPa
     });
   }
 
-  const [category, brandPage] = await Promise.all([getCategory(slug), getBrandPage(brand)]);
+  const [category, brandPage, initialPreview] = await Promise.all([
+    getCategory(slug),
+    getBrandPage(brand),
+    summarizeProducts({ category: slug, brandPage: brand, includeFacets: false }).catch(() => null),
+  ]);
   if (!category || !brandPage) {
     return { title: "Сторінку не знайдено", robots: null };
   }
 
-  const preview = await summarizeProducts({
-    category: category.slug,
-    brandPage: brandPage.slug,
-  }).catch(() => null);
+  const preview =
+    category.slug === slug && brandPage.slug === brand
+      ? initialPreview
+      : await summarizeProducts({
+          category: category.slug,
+          brandPage: brandPage.slug,
+          includeFacets: false,
+        }).catch(() => null);
   const totalProducts = preview?.totalItems ?? 0;
 
   const decision = resolveCatalogRobotsAndCanonical({
@@ -79,33 +86,15 @@ export default async function CategoryBrandPage({ params, searchParams }: Catego
   const duplicate = duplicateSubcategoryRedirect(slug, brand);
   if (duplicate) permanentRedirect(duplicate);
 
-  const [category, brandPage, allBrands, categoryPreview] = await Promise.all([
-    getCategory(slug),
-    getBrandPage(brand),
-    getBrandPages().catch(() => []),
-    summarizeProducts({ category: slug }).catch(() => null),
-  ]);
+  const [category, brandPage] = await Promise.all([getCategory(slug), getBrandPage(brand)]);
 
   if (!category || !brandPage) return redirectMissingPath(`/catalog/${slug}/${brand}`);
-
-  // Only link to brands that actually have products inside THIS category (prevents dead/thin internal links)
-  const brandByLowerName = new Map(allBrands.map((b) => [b.name.trim().toLowerCase(), b]));
-  const totals = new Map<string, { slug: string; name: string; productCount: number }>();
-  for (const facet of categoryPreview?.facets.brands ?? []) {
-    const matched = brandByLowerName.get(facet.name.trim().toLowerCase());
-    if (!matched) continue;
-    const existing = totals.get(matched.slug);
-    if (existing) existing.productCount += facet.count;
-    else totals.set(matched.slug, { slug: matched.slug, name: matched.name, productCount: facet.count });
-  }
-  const relatedBrands = [...totals.values()].sort((a, b) => b.productCount - a.productCount);
 
   return (
     <CategoryBrandScreen
       category={category}
       brand={brandPage}
       searchParams={searchParams}
-      relatedBrands={relatedBrands}
       after={<CategoryServiceLink slug={category.slug} ancestors={category.breadcrumbs} />}
     />
   );

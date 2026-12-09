@@ -49,17 +49,30 @@ FROM wanted
 """
 
 
+_WAYBILL_STRIP_RE = re.compile(r"[\s-]+")
+_WAYBILL_VALID_RE = re.compile(r"[A-Z0-9]{8,35}")
+_PV_ORDER_RE = re.compile(r"PV-\d+")
+_SENT_DATE_RE = re.compile(r"^[1-9]\d{3}-\d\d-\d\d")
+
+
 def waybill(value):
-    compact = re.sub(r"[\s-]+", "", (value or "").upper())
-    if re.fullmatch(r"[A-Z0-9]{8,35}", compact) and any(c.isdigit() for c in compact) and len(set(compact)) > 1:
+    if not value:
+        return ""
+    compact = _WAYBILL_STRIP_RE.sub("", value.upper())
+    if _WAYBILL_VALID_RE.fullmatch(compact) and any(c.isdigit() for c in compact) and len(set(compact)) > 1:
         return compact
     return ""
 
 
 def keys(row):
-    return (("number", (row.get("order_number") or "").strip()),
-            ("ttn", waybill(row.get("waybill"))),
-            ("ref", (row.get("order_ref") or "").strip().lower()))
+    order_num = row.get("order_number")
+    wb = row.get("waybill")
+    ref = row.get("order_ref")
+    return (
+        ("number", order_num.strip() if order_num else ""),
+        ("ttn", waybill(wb) if wb else ""),
+        ("ref", ref.strip().lower() if ref else ""),
+    )
 
 
 def dispatched(row):
@@ -69,7 +82,7 @@ def dispatched(row):
         value("order_status") in {"draft", "cancelled", "canceled", "deleted", "скасовано", "видалено"} or
         value("state") in {"cancelled", "canceled", "deleted", "скасовано", "відмінено", "анульовано"}):
         return False
-    if (value("started") in {"1", "true"} or re.match(r"^[1-9]\d{3}-\d\d-\d\d", value("sent_at")) or
+    if (value("started") in {"1", "true"} or _SENT_DATE_RE.match(value("sent_at")) or
         value("state") in {"shipped", "delivered", "відправлено", "відправлено одержувачу", "доставлено", "отримано"}):
         return True
     return bool(waybill(row.get("ttn"))) and value("started") not in {"0", "false"}
@@ -122,32 +135,38 @@ class ShipmentIndex:
         params = (numbers, numbers, sorted(wanted["ttn"]), refs, refs, sorted(web_ids))
         return cls(conn.execute(ARCHIVE_ORDERS, params), web)
 
-    def match(self, row):
+    def match(self, row, supplied=None):
+        if supplied is None:
+            supplied = keys(row)
+        if not self.aliases:
+            return Match()
         matches = []
-        supplied = keys(row)
+        account = row["account"]
         for kind, value in supplied:
             if not value:
                 continue
-            found = self.aliases.get((row["account"],kind,value), set())
-            if kind == "number" and re.fullmatch(r"PV-\d+", value):
-                found = found | self.aliases.get((None, kind, value), set())
+            found = self.aliases.get((account, kind, value))
+            if kind == "number" and _PV_ORDER_RE.fullmatch(value):
+                web_found = self.aliases.get((None, kind, value))
+                if web_found:
+                    found = (found | web_found) if found else web_found
             if found:
-                matches.append((kind,found))
+                matches.append((kind, found))
         if not matches:
             return Match()
-        common = set.intersection(*(ids for _,ids in matches))
+        common = matches[0][1] if len(matches) == 1 else set.intersection(*(ids for _, ids in matches))
         if len(common) != 1:
             return Match("ambiguous")
         identity = next(iter(common))
         for kind, value in supplied:
-            known = self.known_keys.get((identity,kind))
+            known = self.known_keys.get((identity, kind))
             if value and known and value not in known:
                 return Match("ambiguous")
         destination = self.destinations.get(identity)
         if destination is None:
             return Match()
-        kind = next(k for k in ("ttn","number","ref") if any(m[0] == k for m in matches))
-        return Match(kind,*destination)
+        kind = next(k for k in ("ttn", "number", "ref") if any(m[0] == k for m in matches))
+        return Match(kind, *destination)
 
 
 def check_shipment_sources(year):

@@ -1,7 +1,7 @@
 import { Button } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
 import { IconArchive, IconPlus } from '@tabler/icons-react'
-import { useCallback, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Can, usePermissions } from '@/features/auth'
 import { withCsrf } from '@/shared/api/csrf'
@@ -11,7 +11,7 @@ import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { DataTable } from '@/shared/ui/data-table/DataTable'
 import { usePageSelection } from '@/shared/ui/data-table/usePageSelection'
 import { ListPage, ListPageBody } from '@/shared/ui/ListPage'
-import { LabelPrintModal, type LabelPrintItem } from '@/shared/ui/LabelPrintModal'
+import type { LabelPrintItem } from '@/shared/ui/LabelPrintModal'
 import { notifyError, notifyInfo, notifySuccess } from '@/shared/ui/notify'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
@@ -19,10 +19,9 @@ import { bulkUpdateProducts, getCategories, getProductCounts, getProducts, setPr
 import { getBrands, getLabels } from '../api/dictionariesApi'
 import { listEmptyText } from '../components/ListEmpty'
 import { ProductsBulkBar, type BulkQuickAction } from '../components/ProductsBulkBar'
-import { NO_BRAND, ProductsBulkDialog, type BulkAction } from '../components/ProductsBulkDialog'
+import type { BulkAction } from '../components/ProductsBulkDialog'
 import { mobileProductsColumns, productsColumns } from '../components/productsColumns'
 import { ProductsFilters } from '../components/ProductsFilters'
-import { CreateProductModal } from '../components/CreateProductModal'
 import { ProductsTabs } from '../components/ProductsTabs'
 import { ProductsTiles } from '../components/ProductsTiles'
 import { ProductsViewToggle } from '../components/ProductsViewToggle'
@@ -33,6 +32,17 @@ import { useProductsState } from '../lib/useProductsState'
 import { useProductsView } from '../lib/useProductsView'
 import '../components/catalog.css'
 
+const CreateProductModal = lazy(() =>
+  import('../components/CreateProductModal').then((m) => ({ default: m.CreateProductModal })),
+)
+const LabelPrintModal = lazy(() =>
+  import('@/shared/ui/LabelPrintModal').then((m) => ({ default: m.LabelPrintModal })),
+)
+const ProductsBulkDialog = lazy(() =>
+  import('../components/ProductsBulkDialog').then((m) => ({ default: m.ProductsBulkDialog })),
+)
+
+const NO_BRAND = '__none__'
 const getRowId = (row: ProductRow) => row.id
 const countFormat = new Intl.NumberFormat('uk-UA')
 
@@ -252,22 +262,26 @@ export function ProductsPage() {
       />
 
       {!state.archived && <ProductsTabs value={tab} counts={counts.status === 'ready' ? counts.data : undefined} onChange={changeTab} />}
-      <CreateProductModal
-        opened={creating}
-        categories={categories}
-        categoryMeta={categoryMeta}
-        brands={brandOptions}
-        labels={manualLabels}
-        defaultCategoryId={state.categoryId || null}
-        onClose={() => setCreating(false)}
-        onCreated={(id, options) => {
-          reloadAll()
-          if (!options?.keepAdding) {
-            setCreating(false)
-            navigate(productHref(id))
-          }
-        }}
-      />
+      {creating ? (
+        <Suspense fallback={null}>
+          <CreateProductModal
+            opened
+            categories={categories}
+            categoryMeta={categoryMeta}
+            brands={brandOptions}
+            labels={manualLabels}
+            defaultCategoryId={state.categoryId || null}
+            onClose={() => setCreating(false)}
+            onCreated={(id, options) => {
+              reloadAll()
+              if (!options?.keepAdding) {
+                setCreating(false)
+                navigate(productHref(id))
+              }
+            }}
+          />
+        </Suspense>
+      ) : null}
 
       <ProductsFilters
         state={state}
@@ -341,28 +355,34 @@ export function ProductsPage() {
       ) : null}
 
       {labelsOpen && selectedLabelItems.length > 0 ? (
-        <LabelPrintModal
-          opened
-          title={`Друк цінників · ${selectedLabelItems.length} поз.`}
-          items={selectedLabelItems}
-          onClose={() => setLabelsOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <LabelPrintModal
+            opened
+            title={`Друк цінників · ${selectedLabelItems.length} поз.`}
+            items={selectedLabelItems}
+            onClose={() => setLabelsOpen(false)}
+          />
+        </Suspense>
       ) : null}
 
-      <ProductsBulkDialog
-        action={selected.size > 0 ? bulkAction : null}
-        count={selected.size}
-        categories={categories}
-        categoryMeta={categoryMeta}
-        brands={brandOptions ? [{ value: NO_BRAND, label: 'Без бренду (прибрати бренд)' }, ...brandOptions] : []}
-        labels={manualLabels ?? []}
-        busy={bulkBusy}
-        error={bulkError}
-        onSubmit={(action, value) => void applyBulk(action, value)}
-        onClose={() => {
-          if (!bulkBusy) setBulkAction(null)
-        }}
-      />
+      {selected.size > 0 && bulkAction ? (
+        <Suspense fallback={null}>
+          <ProductsBulkDialog
+            action={bulkAction}
+            count={selected.size}
+            categories={categories}
+            categoryMeta={categoryMeta}
+            brands={brandOptions ? [{ value: NO_BRAND, label: 'Без бренду (прибрати бренд)' }, ...brandOptions] : []}
+            labels={manualLabels ?? []}
+            busy={bulkBusy}
+            error={bulkError}
+            onSubmit={(action, value) => void applyBulk(action, value)}
+            onClose={() => {
+              if (!bulkBusy) setBulkAction(null)
+            }}
+          />
+        </Suspense>
+      ) : null}
     </ListPage>
   )
 }

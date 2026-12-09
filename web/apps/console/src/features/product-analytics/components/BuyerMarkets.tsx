@@ -70,11 +70,16 @@ function bestCoveredSource(data: Markets | undefined): Source {
 
 function SettlementMap({ region, metric }: { region: Region; metric: Metric }) {
   const [selected, setSelected] = useState('')
-  const points = [...(region.settlements ?? [])].sort((a, b) => b[metric] - a[metric] || a.name.localeCompare(b.name, 'uk') || a.code.localeCompare(b.code))
-  const plotted = points.filter(p => p[metric] > 0)
-  const peak = plotted[0]?.[metric] ?? 0
-  const active = points.find(p => p.code === selected) ?? plotted[0]
-  const known = points.reduce((totals, p) => ({ count: totals.count + p.count, amount: totals.amount + p.amount }), { count: 0, amount: 0 })
+  const { points, plotted, peak, known } = useMemo(() => {
+    const sorted = [...(region.settlements ?? [])].sort((a, b) => b[metric] - a[metric] || a.name.localeCompare(b.name, 'uk') || a.code.localeCompare(b.code))
+    const visible = sorted.filter((p) => p[metric] > 0)
+    const totals = sorted.reduce(
+      (acc, p) => ({ count: acc.count + p.count, amount: acc.amount + p.amount }),
+      { count: 0, amount: 0 },
+    )
+    return { points: sorted, plotted: visible, peak: visible[0]?.[metric] ?? 0, known: totals }
+  }, [metric, region.settlements])
+  const active = points.find((p) => p.code === selected) ?? plotted[0]
   const { path, bounds } = paths[region.code]
   const maxRadius = Math.min(bounds[2], bounds[3]) * .045
   return <>
@@ -112,11 +117,14 @@ function SettlementMap({ region, metric }: { region: Region; metric: Metric }) {
 function RegionalMap({ data, metric, regionCode, onRegion }: {
   data: Geography; metric: Metric; regionCode: string; onRegion: (code: string) => void
 }) {
-  const recorded = data.regions.filter(r => r.count || r.returns)
-  const ranking = recorded.filter(r => r[metric] > 0).sort((a, b) => b[metric] - a[metric] || a.name.localeCompare(b.name, 'uk'))
-  const peak = ranking[0]?.[metric] ?? 0
-  const selected = data.regions.find(r => r.code === regionCode)
-  const known = recorded.reduce((sum, r) => sum + r.count, 0)
+  const { recorded, sortedRecorded, peak, known } = useMemo(() => {
+    const rec = data.regions.filter((r) => r.count || r.returns)
+    const ranked = rec.filter((r) => r[metric] > 0).sort((a, b) => b[metric] - a[metric] || a.name.localeCompare(b.name, 'uk'))
+    const byMetric = [...rec].sort((a, b) => b[metric] - a[metric])
+    const knownCount = rec.reduce((sum, r) => sum + r.count, 0)
+    return { recorded: rec, sortedRecorded: byMetric, peak: ranked[0]?.[metric] ?? 0, known: knownCount }
+  }, [data.regions, metric])
+  const selected = data.regions.find((r) => r.code === regionCode)
   const total = known + data.unknown.count
   const share = total ? (known / total).toLocaleString('uk-UA', { style: 'percent', maximumFractionDigits: 2 }) : null
   return <>
@@ -149,7 +157,7 @@ function RegionalMap({ data, metric, regionCode, onRegion }: {
       {metric === 'amount' && <><i style={{ background: '#a26154' }} /><span>Від’ємний оборот</span></>}</p>
     </div>
     {recorded.length > 0 && <div className="ba-table"><table><thead><tr><th>Область</th><th>Продажів</th><th>Оборот, грн</th></tr></thead>
-      <tbody>{[...recorded].sort((a,b) => b[metric]-a[metric]).map(r => <tr key={r.code}>
+      <tbody>{sortedRecorded.map(r => <tr key={r.code}>
         <th><button onClick={() => onRegion(r.code)}>{r.name}</button></th><td>{formatValue(r.count)}</td><td>{money.format(r.amount)}</td></tr>)}</tbody></table></div>}
     </div>
     {!known && <p role="status">{total ? 'У вибраних продажах немає підтвердженої області — лідера визначити неможливо.' : 'За цей рік у вибраному джерелі немає продажів.'}</p>}
@@ -235,8 +243,9 @@ function MarketReport({ year, years }: { year: number; years: number[] }) {
   const failed = query.status === 'error' || query.status === 'forbidden'
   const data = !failed && query.data?.year === year && Boolean(query.data.shipmentLinks?.novaPoshta) === withCarrier ? query.data : undefined
   const carrier = data?.shipmentLinks?.novaPoshta
+  const defaultSource = useMemo(() => bestCoveredSource(data), [data])
   const source = (rawSource === 'combined' && data?.combined) || rawSource === 'documents' || rawSource === 'registered' || rawSource === 'online'
-    ? rawSource : bestCoveredSource(data)
+    ? rawSource : defaultSource
   const geography = data?.[source]
   const regionOptions = useMemo(
     () => (geography?.regions ?? []).map(r => ({ value: r.code, label: r.name })),

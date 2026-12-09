@@ -6,15 +6,15 @@ from threading import Lock
 from time import monotonic
 
 from .register import INACTIVE, identifier, kind_of, number, sale_line
-from .source import ARCHIVE_SQL, archived_rows, production
+from .source import ARCHIVE_SQL, archived_rows, non_sale_invoice_filter, production
 
 
-HEADERS = """
+HEADERS = f"""
 SELECT id::text, source_account AS account, entity_type, day, kind, status, currency, total, number,
        source_id AS ref, details->>'type' AS raw_kind, details->>'status' AS raw_status,
        details->>'currency_iso' AS raw_currency
 FROM accounting.documents
-WHERE entity_type IN ('invoice','customerReturn') AND day >= %s AND day < %s
+WHERE entity_type IN ('invoice','customerReturn') AND {non_sale_invoice_filter()} AND day >= %s AND day < %s
 ORDER BY day,id
 """
 NATIVE_LINES = """
@@ -266,7 +266,7 @@ def read_year(year, through=None):
     with production() as conn:
         headers = conn.execute(HEADERS, (start, end)).fetchall()
         native = conn.execute(NATIVE_LINES, (start, end)).fetchall()
-        archive = archived_rows(conn, ARCHIVE_LINES, (start, last), limit=1500)
+        archive = archived_rows(conn, ARCHIVE_LINES, (start, last), limit=3000)
         report = compare(year, headers, chain(archive, native), last)
         add_cash(report, conn.execute(CASH_MONTHS, (start, end)))
         # Listing repeats the pass over the archived bodies, so it runs only when the monthly count found something.

@@ -90,12 +90,14 @@ public static partial class AccountingRegisters
         var hasHomoglyphTokens = query.HasHomoglyphTokens;
         var hasTranslitTokens = query.HasTranslitTokens;
         var hasFallbackLiteral = query.HasFallbackLiteral;
+        var needsPrimaryText = hasTokens || hasRawTokens;
+        var needsSearchText = hasTokens || hasRawTokens || hasAltTokens || hasHomoglyphTokens || hasTranslitTokens || hasFallbackLiteral;
 
         var rows = await db.Database.SqlQuery<AccountingProductLookupDto>($"""
             WITH RECURSIVE cat_path AS (
                 SELECT c.id, c.name::text AS path_text, 0 AS depth
                 FROM catalog.categories c
-                WHERE c.parent_id IS NULL
+                WHERE {needsSearchText} AND c.parent_id IS NULL
                 UNION ALL
                 SELECT c.id, cp.path_text || ' ' || c.name, cp.depth + 1
                 FROM catalog.categories c
@@ -108,31 +110,31 @@ public static partial class AccountingRegisters
                     coalesce(nullif(p.display_name, ''), p.name) AS name,
                     translate(lower(coalesce(nullif(p.display_name, ''), p.name)), {normFrom}, {normTo}) AS name_norm,
                     p.sku,
-                    lower(trim(p.sku)) AS sku_lower,
+                    lower(btrim(p.sku)) AS sku_lower,
                     regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g') AS sku_compact,
                     EXISTS (
                         SELECT 1 FROM catalog.product_attributes a
                         WHERE a.product_id = p.id
-                          AND lower(trim(a.name)) = ANY({barcodeAttrNames})
+                          AND lower(btrim(a.name)) = ANY({barcodeAttrNames})
                           AND (
-                              replace(lower(trim(a.value)), ' ', '') = ANY({barcodeCandidates})
-                              OR (length(replace(trim(a.value), ' ', '')) = 15
-                                  AND left(replace(lower(trim(a.value)), ' ', ''), 13) = ANY({barcodeCandidates}))
-                              OR (length(replace(trim(a.value), ' ', '')) = 15
-                                  AND length(trim(p.sku)) BETWEEN 3 AND 6
-                                  AND left(replace(lower(trim(a.value)), ' ', ''), length(trim(p.sku))) = lower(trim(p.sku))
+                              replace(lower(btrim(a.value)), ' ', '') = ANY({barcodeCandidates})
+                              OR (length(replace(btrim(a.value), ' ', '')) = 15
+                                  AND left(replace(lower(btrim(a.value)), ' ', ''), 13) = ANY({barcodeCandidates}))
+                              OR (length(replace(btrim(a.value), ' ', '')) = 15
+                                  AND length(btrim(p.sku)) BETWEEN 3 AND 6
+                                  AND left(replace(lower(btrim(a.value)), ' ', ''), length(btrim(p.sku))) = lower(btrim(p.sku))
                                   AND EXISTS (
                                       SELECT 1 FROM unnest({barcodeCandidates}) AS bc
                                       WHERE length(bc) >= 12
-                                        AND substr(replace(lower(trim(a.value)), ' ', ''), length(trim(p.sku)) + 1) = left(bc, 15 - length(trim(p.sku)))
+                                        AND substr(replace(lower(btrim(a.value)), ' ', ''), length(btrim(p.sku)) + 1) = left(bc, 15 - length(btrim(p.sku)))
                                   ))
                           )
                     ) AS exact_barcode,
                     (
-                        lower(trim(p.sku)) = {lower}
-                        OR lower(trim(p.sku)) = ANY({barcodeCandidates})
-                        OR lower(trim(p.navkolo_id)) = {lower}
-                        OR lower(trim(p.navkolo_id)) = 'dntrade-code:' || {lower}
+                        lower(btrim(p.sku)) = {lower}
+                        OR lower(btrim(p.sku)) = ANY({barcodeCandidates})
+                        OR lower(btrim(p.navkolo_id)) = {lower}
+                        OR lower(btrim(p.navkolo_id)) = 'dntrade-code:' || {lower}
                         OR lower(p.slug) = {lower}
                         OR ({compactCode} <> '' AND regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g') = {compactCode})
                         OR ({altCompactCode} <> '' AND regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g') = {altCompactCode})
@@ -140,9 +142,9 @@ public static partial class AccountingRegisters
                         OR EXISTS (
                             SELECT 1 FROM catalog.product_attributes a
                             WHERE a.product_id = p.id
-                              AND lower(trim(a.name)) = ANY({codeAttrNames})
+                              AND lower(btrim(a.name)) = ANY({codeAttrNames})
                               AND (
-                                  replace(lower(trim(a.value)), ' ', '') = ANY({barcodeCandidates})
+                                  replace(lower(btrim(a.value)), ' ', '') = ANY({barcodeCandidates})
                                   OR ({compactCode} <> '' AND regexp_replace(lower(a.value), '[^a-zа-яіїєґ0-9]+', '', 'g') = {compactCode})
                                   OR ({altCompactCode} <> '' AND regexp_replace(lower(a.value), '[^a-zа-яіїєґ0-9]+', '', 'g') = {altCompactCode})
                                   OR ({homoglyphCompact} <> '' AND translate(regexp_replace(lower(a.value), '[^a-zа-яіїєґ0-9]+', '', 'g'), {homoglyphFrom}, {homoglyphTo}) = {homoglyphCompact})
@@ -151,16 +153,16 @@ public static partial class AccountingRegisters
                         OR EXISTS (
                             SELECT 1 FROM accounting.supplier_offers so
                             WHERE so.product_id = p.id
-                              AND nullif(trim(so.supplier_sku), '') IS NOT NULL
+                              AND nullif(btrim(so.supplier_sku), '') IS NOT NULL
                               AND (
-                                  replace(lower(trim(so.supplier_sku)), ' ', '') = ANY({barcodeCandidates})
+                                  replace(lower(btrim(so.supplier_sku)), ' ', '') = ANY({barcodeCandidates})
                                   OR ({compactCode} <> '' AND regexp_replace(lower(so.supplier_sku), '[^a-zа-яіїєґ0-9]+', '', 'g') = {compactCode})
                                   OR ({altCompactCode} <> '' AND regexp_replace(lower(so.supplier_sku), '[^a-zа-яіїєґ0-9]+', '', 'g') = {altCompactCode})
                                   OR ({homoglyphCompact} <> '' AND translate(regexp_replace(lower(so.supplier_sku), '[^a-zа-яіїєґ0-9]+', '', 'g'), {homoglyphFrom}, {homoglyphTo}) = {homoglyphCompact})
                               )
                         )
                     ) AS exact_sku,
-                    translate(lower(concat_ws(' ',
+                    CASE WHEN {needsPrimaryText} THEN translate(lower(concat_ws(' ',
                         p.name,
                         coalesce(p.display_name, ''),
                         p.sku,
@@ -168,8 +170,8 @@ public static partial class AccountingRegisters
                         coalesce(cp.path_text, cat.name, ''),
                         coalesce(p.variant_group, ''),
                         coalesce(p.variant_label, '')
-                    )), {normFrom}, {normTo}) AS primary_text,
-                    translate(lower(concat_ws(' ',
+                    )), {normFrom}, {normTo}) ELSE '' END AS primary_text,
+                    CASE WHEN {needsSearchText} THEN translate(lower(concat_ws(' ',
                         p.name,
                         coalesce(p.display_name, ''),
                         p.sku,
@@ -182,7 +184,7 @@ public static partial class AccountingRegisters
                         coalesce((SELECT string_agg(a.name || ' ' || a.value, ' ') FROM catalog.product_attributes a WHERE a.product_id = p.id), ''),
                         coalesce((SELECT string_agg(l.name, ' ') FROM catalog.product_label_links pl JOIN catalog.product_labels l ON l.id = pl.label_id WHERE pl.product_id = p.id), ''),
                         coalesce((SELECT string_agg(coalesce(so.supplier_sku, '') || ' ' || coalesce(so.supplier_name, ''), ' ') FROM accounting.supplier_offers so WHERE so.product_id = p.id), '')
-                    )), {normFrom}, {normTo}) AS search_text
+                    )), {normFrom}, {normTo}) ELSE '' END AS search_text
                 FROM catalog.products p
                 LEFT JOIN catalog.categories cat ON cat.id = p.category_id
                 LEFT JOIN cat_path cp ON cp.id = p.category_id
@@ -402,6 +404,15 @@ public static partial class AccountingRegisters
         public ProductMovement ToDto() => new(DocumentId, Position, Day, Number, EntityType, Kind, Status, Title, Sku, Store, Quantity, Price, Total, Currency);
     }
 
+    private sealed record ProductMovementFastPagedRow(
+        Guid DocumentId, int Position, DateOnly? Day, string? Number, string? EntityType,
+        string? Kind, string? Status, string? Title, string? Sku, string? Store,
+        string? Quantity, string? Price, string? Total, string? Currency,
+        int TotalCount)
+    {
+        public ProductMovement ToDto() => new(DocumentId, Position, Day, Number, EntityType, Kind, Status, Title, Sku, Store, Quantity, Price, Total, Currency);
+    }
+
     private static async Task<IResult> ProductHistory(string? account, string? productRef, PoliValkoDbContext db,
         string? q = null, DateOnly? from = null, DateOnly? to = null, string? status = null, string? sort = null,
         int page = 1, int? pageSize = null, CancellationToken ct = default)
@@ -418,6 +429,74 @@ public static partial class AccountingRegisters
 
         var size = AccountingSearch.ClampPageSize(pageSize);
         var search = AccountingSearch.Build(q, enableBarcodeParsing: false);
+        var effectiveSort = sort ?? "day_desc";
+
+        // Fast single-query path when no text search or numeric line-value sorting is requested:
+        // filters and paginates using document header columns first, then extracts details->'products' JSONB
+        // ONLY for the <= pageSize paged rows instead of decompressing TOASTed details blobs twice across all rows.
+        if (!search.HasQuery && effectiveSort is "day_desc" or "day_asc" or "number_asc")
+        {
+            var offset = (page - 1) * size;
+            Task<List<ProductMovementFastPagedRow>> QueryFastHistoryPageAsync(int take, int skip) =>
+                db.Database.SqlQuery<ProductMovementFastPagedRow>($"""
+                    WITH paged AS MATERIALIZED (
+                        SELECT d.id AS document_id, l.position, d.day, d.number, d.entity_type, d.kind, d.status, d.currency,
+                               count(*) OVER()::int AS total_count
+                        FROM accounting.product_document_lines l
+                        JOIN accounting.documents d ON d.id = l.document_id
+                        WHERE l.source_account = {account}
+                          AND l.product_ref = lower({productRef})
+                          AND ({from}::date IS NULL OR d.day >= {from}::date)
+                          AND ({to}::date IS NULL OR d.day <= {to}::date)
+                          AND ({status}::text IS NULL OR d.status = {status}::text)
+                        ORDER BY
+                            CASE WHEN {effectiveSort} = 'number_asc' THEN (CASE WHEN d.number IS NULL THEN 1 ELSE 0 END) END ASC,
+                            CASE WHEN {effectiveSort} = 'number_asc' THEN d.number END ASC,
+                            (CASE WHEN d.day IS NULL THEN 1 ELSE 0 END) ASC,
+                            CASE WHEN {effectiveSort} = 'day_asc' THEN d.day END ASC,
+                            CASE WHEN {effectiveSort} <> 'day_asc' THEN d.day END DESC,
+                            CASE WHEN {effectiveSort} = 'day_asc' THEN d.id END ASC,
+                            CASE WHEN {effectiveSort} <> 'day_asc' THEN d.id END DESC,
+                            l.position ASC
+                        LIMIT {take} OFFSET {skip}
+                    ),
+                    numbered AS (
+                        SELECT pg.*, row_number() OVER () AS rn
+                        FROM paged pg
+                    )
+                    SELECT pg.document_id, pg.position, pg.day, pg.number, pg.entity_type, pg.kind, pg.status,
+                           v.item->'product'->>'title' AS title,
+                           v.item->'product'->>'sku' AS sku,
+                           v.item->'store'->>'title' AS store,
+                           v.item->>'quantity' AS quantity,
+                           v.item->>'price' AS price,
+                           v.item->>'total' AS total,
+                           pg.currency,
+                           pg.total_count
+                    FROM numbered pg
+                    JOIN accounting.documents d ON d.id = pg.document_id
+                    CROSS JOIN LATERAL (SELECT d.details->'products'->(pg.position - 1) AS item) v
+                    ORDER BY pg.rn
+                    """).ToListAsync(ct);
+
+            var fastRows = await QueryFastHistoryPageAsync(size, offset);
+            int fastTotal;
+            if (fastRows.Count > 0)
+            {
+                fastTotal = fastRows[0].TotalCount;
+            }
+            else if (page > 1)
+            {
+                var probe = await QueryFastHistoryPageAsync(1, 0);
+                fastTotal = probe.Count > 0 ? probe[0].TotalCount : 0;
+            }
+            else
+            {
+                fastTotal = 0;
+            }
+
+            return Results.Ok(new RegisterPage<ProductMovement>(fastRows.Select(r => r.ToDto()).ToList(), fastTotal));
+        }
 
         IQueryable<ProductMovementRow> rows;
         if (!search.HasQuery)

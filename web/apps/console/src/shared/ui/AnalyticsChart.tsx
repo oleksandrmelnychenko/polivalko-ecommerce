@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from 'react'
+import { memo, useMemo, useState, type KeyboardEvent } from 'react'
 import { useElementClientWidth } from '@/shared/ui/data-table/useElementClientWidth'
 import './analytics-chart.css'
 
@@ -24,28 +24,115 @@ const HEIGHT = 215
 const PAD = { left: 52, right: 16, top: 15, bottom: 28 }
 const compact = new Intl.NumberFormat('uk-UA', { notation: 'compact', maximumFractionDigits: 1 })
 
+const AnalyticsChartTable = memo(function AnalyticsChartTable({
+  points,
+  paired,
+  previousLabel,
+  variant,
+  format,
+}: {
+  points: readonly ChartPoint[]
+  paired: boolean
+  previousLabel: string
+  variant: 'bars' | 'forecast'
+  format: (value: number) => string
+}) {
+  return (
+    <details className="pa-chart-details">
+      <summary>Значення в таблиці</summary>
+      <div className="pa-table-scroll">
+        <table className="pa-table">
+          <thead><tr><th scope="col">Період</th><th scope="col">Значення</th>{paired && <th scope="col">{previousLabel}</th>}{variant === 'forecast' ? <th scope="col">Діапазон</th> : null}</tr></thead>
+          <tbody>
+            {points.map((item) => (
+              <tr key={item.label}>
+                <td>{item.label}</td>
+                <td>{item.value === null ? '—' : format(item.value)}</td>
+                {paired && <td>{item.previous == null ? '—' : format(item.previous)}</td>}
+                {variant === 'forecast' ? <td>{item.low === undefined || item.high === undefined ? '—' : `${format(item.low)} – ${format(item.high)}`}</td> : null}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  )
+})
+
 export function AnalyticsChart({ label, points, format, variant, baseline, previousLabel = 'Рік тому' }: Props) {
   const [element, setElement] = useState<HTMLDivElement | null>(null)
   const [active, setActive] = useState<number | null>(null)
   const width = useElementClientWidth(element)
   const bottom = HEIGHT - PAD.bottom
-  const paired = variant === 'bars' && points.some(point => point.previous !== undefined)
-  const values = points.flatMap((point) => [point.low, point.value, point.high, point.previous].filter((value): value is number => value != null))
-  const dataMin = Math.min(0, ...values)
-  const dataMax = Math.max(0, baseline ?? 0, ...values)
-  const tickSize = tickStep(dataMax - dataMin)
-  const min = Math.floor(dataMin / tickSize) * tickSize
-  const max = Math.ceil(dataMax / tickSize) * tickSize || tickSize
-  const span = max - min
-  const ticks = Array.from({ length: Math.round(span / tickSize) + 1 }, (_, i) => min + i * tickSize)
-  const tickLabels = ticks.map((tick) => compact.format(tick))
-  const padLeft = Math.max(66, Math.ceil(Math.max(3, ...tickLabels.map((text) => text.length)) * 7.2) + 14)
-  const plotWidth = Math.max(0, width - padLeft - PAD.right)
-  const band = plotWidth / Math.max(1, points.length)
+
+  const geometry = useMemo(() => {
+    const paired = variant === 'bars' && points.some((point) => point.previous !== undefined)
+    let dataMin = 0
+    let dataMax = Math.max(0, baseline ?? 0)
+    for (const p of points) {
+      if (p.low != null) {
+        if (p.low < dataMin) dataMin = p.low
+        if (p.low > dataMax) dataMax = p.low
+      }
+      if (p.value != null) {
+        if (p.value < dataMin) dataMin = p.value
+        if (p.value > dataMax) dataMax = p.value
+      }
+      if (p.high != null) {
+        if (p.high < dataMin) dataMin = p.high
+        if (p.high > dataMax) dataMax = p.high
+      }
+      if (p.previous != null) {
+        if (p.previous < dataMin) dataMin = p.previous
+        if (p.previous > dataMax) dataMax = p.previous
+      }
+    }
+    const tickSize = tickStep(dataMax - dataMin)
+    const min = Math.floor(dataMin / tickSize) * tickSize
+    const max = Math.ceil(dataMax / tickSize) * tickSize || tickSize
+    const span = max - min
+    const ticks = Array.from({ length: Math.round(span / tickSize) + 1 }, (_, i) => min + i * tickSize)
+    const tickLabels = ticks.map((tick) => compact.format(tick))
+    const maxLabelLen = tickLabels.reduce((acc, text) => Math.max(acc, text.length), 3)
+    const padLeft = Math.max(66, Math.ceil(maxLabelLen * 7.2) + 14)
+    const plotWidth = Math.max(0, width - padLeft - PAD.right)
+    const band = plotWidth / Math.max(1, points.length)
+    const x = (i: number) => padLeft + (i + 0.5) * band
+    const y = (value: number) => bottom - ((value - min) * (bottom - PAD.top)) / span
+    const zero = y(0)
+    const labelEvery = Math.max(1, Math.ceil(points.length / Math.max(1, Math.floor(plotWidth / 54))))
+
+    let linePath = ''
+    let bandPoints = ''
+    if (variant === 'forecast' && plotWidth > 0) {
+      const lineCommands: string[] = []
+      const upper: string[] = []
+      const lower: string[] = []
+      let connecting = false
+      for (let index = 0; index < points.length; index++) {
+        const item = points[index]
+        const px = x(index)
+        if (item.high !== undefined) upper.push(`${px},${y(item.high)}`)
+        if (item.low !== undefined) lower.push(`${px},${y(item.low)}`)
+        if (item.value === null) {
+          connecting = false
+          continue
+        }
+        lineCommands.push(`${connecting ? 'L' : 'M'}${px},${y(item.value)}`)
+        connecting = true
+      }
+      linePath = lineCommands.join(' ')
+      if (upper.length > 1 && upper.length === lower.length) {
+        bandPoints = [...upper, ...lower.reverse()].join(' ')
+      }
+    }
+    const barWidth = Math.max(1, Math.min(22, band * (paired ? 0.34 : 0.62)))
+    return { paired, min, span, ticks, tickLabels, padLeft, plotWidth, band, zero, labelEvery, linePath, bandPoints, barWidth }
+  }, [baseline, bottom, points, variant, width])
+
+  const { paired, min, span, ticks, tickLabels, padLeft, plotWidth, band, zero, labelEvery, linePath, bandPoints, barWidth } = geometry
   const x = (i: number) => padLeft + (i + 0.5) * band
-  const y = (value: number) => bottom - (value - min) * (bottom - PAD.top) / span
-  const zero = y(0)
-  const labelEvery = Math.max(1, Math.ceil(points.length / Math.max(1, Math.floor(plotWidth / 54))))
+  const y = (value: number) => bottom - ((value - min) * (bottom - PAD.top)) / span
   const point = active === null ? undefined : points[active]
 
   function onKeyDown(event: KeyboardEvent<SVGSVGElement>) {
@@ -58,20 +145,6 @@ export function AnalyticsChart({ label, points, format, variant, baseline, previ
       setActive((index) => Math.max(0, Math.min(points.length - 1, (index ?? 0) + direction)))
     }
   }
-
-  const lineCommands: string[] = []
-  let connecting = false
-  for (const [index, item] of points.entries()) {
-    if (item.value === null) {
-      connecting = false
-      continue
-    }
-    lineCommands.push(`${connecting ? 'L' : 'M'}${x(index)},${y(item.value)}`)
-    connecting = true
-  }
-
-  const upper = points.flatMap((item, i) => item.high === undefined ? [] : [`${x(i)},${y(item.high)}`])
-  const lower = points.flatMap((item, i) => item.low === undefined ? [] : [`${x(i)},${y(item.low)}`])
 
   return (
     <div className="pa-chart" ref={setElement}>
@@ -104,20 +177,19 @@ export function AnalyticsChart({ label, points, format, variant, baseline, previ
             {baseline !== undefined ? (
               <line className="pa-chart-reference" x1={padLeft} x2={width - PAD.right} y1={y(baseline)} y2={y(baseline)} />
             ) : null}
-            {variant === 'forecast' && upper.length > 1 && upper.length === lower.length ? (
-              <polygon className="pa-chart-band" points={[...upper, ...lower.reverse()].join(' ')} />
+            {bandPoints ? (
+              <polygon className="pa-chart-band" points={bandPoints} />
             ) : null}
-            {variant === 'forecast' ? <path className="pa-chart-line" d={lineCommands.join(' ')} /> : null}
+            {variant === 'forecast' ? <path className="pa-chart-line" d={linePath} /> : null}
             {points.map((item, i) => {
               const position = x(i)
               const height = item.value === null ? 0 : Math.abs(zero - y(item.value))
-              const barWidth = Math.max(1, Math.min(22, band * (paired ? 0.34 : 0.62)))
               return (
                 <g key={item.label}>
                   {variant === 'bars' && item.value !== null && height > 0 ? (
                     <rect className="pa-chart-bar" data-active={i === active || undefined} x={position - barWidth * (paired ? 1 : 0.5)} y={Math.min(zero, y(item.value))} width={barWidth} height={height} rx={Math.min(3, barWidth / 2)} />
                   ) : null}
-                  {paired && item.previous != null && <rect fill="#8291a6" x={position} y={Math.min(zero,y(item.previous))} width={barWidth} height={Math.abs(zero-y(item.previous))} rx={2}/>}
+                  {paired && item.previous != null && <rect fill="#8291a6" x={position} y={Math.min(zero, y(item.previous))} width={barWidth} height={Math.abs(zero - y(item.previous))} rx={2} />}
                   {i === active ? (
                     <>
                       <line className="pa-chart-cursor" x1={position} x2={position} y1={PAD.top} y2={bottom} />
@@ -134,24 +206,7 @@ export function AnalyticsChart({ label, points, format, variant, baseline, previ
           </g>
         </svg>
       ) : null}
-      <details className="pa-chart-details">
-        <summary>Значення в таблиці</summary>
-        <div className="pa-table-scroll">
-          <table className="pa-table">
-            <thead><tr><th scope="col">Період</th><th scope="col">Значення</th>{paired && <th scope="col">{previousLabel}</th>}{variant === 'forecast' ? <th scope="col">Діапазон</th> : null}</tr></thead>
-            <tbody>
-              {points.map((item) => (
-                <tr key={item.label}>
-                  <td>{item.label}</td>
-                  <td>{item.value === null ? '—' : format(item.value)}</td>
-                  {paired && <td>{item.previous == null ? '—' : format(item.previous)}</td>}
-                  {variant === 'forecast' ? <td>{item.low === undefined || item.high === undefined ? '—' : `${format(item.low)} – ${format(item.high)}`}</td> : null}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </details>
+      <AnalyticsChartTable points={points} paired={paired} previousLabel={previousLabel} variant={variant} format={format} />
     </div>
   )
 }

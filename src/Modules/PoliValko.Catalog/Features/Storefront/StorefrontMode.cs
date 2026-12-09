@@ -37,7 +37,7 @@ internal static class StorefrontMode
 
     public static async Task<StorefrontModeDto> CurrentAsync(PoliValkoDbContext db, DateOnly today, CancellationToken ct)
     {
-        var value = await db.Set<PlatformSetting>().Where(s => s.Key == Key).Select(s => s.Value).SingleOrDefaultAsync(ct);
+        var value = await db.Set<PlatformSetting>().AsNoTracking().Where(s => s.Key == Key).Select(s => s.Value).SingleOrDefaultAsync(ct);
         return value is null ? Default : InForce(JsonSerializer.Deserialize<StorefrontModeDto>(value, JsonSerializerOptions.Web)!, today);
     }
 
@@ -77,8 +77,7 @@ internal static class StorefrontMode
             q is { Length: > 128 } || q?.Any(char.IsControl) == true) return TypedResults.BadRequest();
         response.Headers.CacheControl = "private, no-store";
         var supplierSettings = await SupplierAvailability.LoadSettingsAsync(settings, ct);
-        var supplierSummaries = await SupplierAvailability.LoadEligibleSummariesAsync(db, supplierSettings, time.GetUtcNow(), ct);
-        var supplierEligibleIds = supplierSummaries.Keys.ToArray();
+        var (supplierSummaries, supplierEligibleIds) = await SupplierAvailability.LoadEligibleAsync(db, supplierSettings, time.GetUtcNow(), ct);
         var categories = await CategoryQueries.LoadVisibleCategoriesAsync(db, ct);
         var products = CatalogVisibility.Products(db, categories.Select(c => c.Id).ToArray());
         var today = KyivTime.Today(time);

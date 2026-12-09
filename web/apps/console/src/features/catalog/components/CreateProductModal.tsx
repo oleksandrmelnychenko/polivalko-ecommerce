@@ -8,6 +8,7 @@ import {
   NumberInput,
   Select,
   SimpleGrid,
+  Skeleton,
   Stack,
   Switch,
   Text,
@@ -29,13 +30,12 @@ import {
   IconUpload,
 } from '@tabler/icons-react'
 import { isGlobalGtin } from '@polivalko/shared/lib/gtin'
-import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent } from 'react'
 import { withCsrf } from '@/shared/api/csrf'
 import { fieldErrors, NETWORK_ERROR, problemMessage } from '@/shared/api/problem'
 import { generateInternalEan13, isValidEan13, renderBarcodeSvg } from '@/shared/lib/barcodes'
 import { createSmartOptionsFilter, smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { notifyError, notifySuccess } from '@/shared/ui/notify'
-import { RichTextField } from '@/shared/ui/RichTextField'
 import {
   createCatalogProduct,
   PRODUCT_AVAILABILITY_MODE_OPTIONS,
@@ -47,6 +47,10 @@ import type { AttributeRow } from '../lib/attributeRows'
 import { CatalogEditorModal } from './CatalogEditorModal'
 import { CatalogSectionTitle } from './CatalogSectionTitle'
 import { ProductEditorAttributes } from './ProductEditorAttributes'
+
+const RichTextField = lazy(() =>
+  import('@/shared/ui/RichTextField').then((m) => ({ default: m.RichTextField })),
+)
 
 type Option = { value: string; label: string }
 
@@ -586,13 +590,15 @@ export function CreateProductModal({
             </section>
 
             <section className="catalog-card">
-              <RichTextField
-                label="Опис товару"
-                value={descriptionHtml}
-                onChange={setDescriptionHtml}
-                error={errors.descriptionHtml}
-                minRows={5}
-              />
+              <Suspense fallback={<Skeleton height={180} radius="sm" />}>
+                <RichTextField
+                  label="Опис товару"
+                  value={descriptionHtml}
+                  onChange={setDescriptionHtml}
+                  error={errors.descriptionHtml}
+                  minRows={5}
+                />
+              </Suspense>
             </section>
 
             <ProductEditorAttributes

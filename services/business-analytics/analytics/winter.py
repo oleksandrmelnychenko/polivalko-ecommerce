@@ -20,6 +20,17 @@ WITH RECURSIVE cat_tree AS (
     SELECT c.id, c.name, c.parent_id, ct.ancestor_ids || c.id::text, ct.ancestors || c.name::text
     FROM catalog.categories c JOIN cat_tree ct ON c.parent_id = ct.id
     WHERE NOT (c.id::text = ANY(ct.ancestor_ids))
+), cat_by_id AS (
+    SELECT lower(p.id::text) AS pid, c.name, ct.ancestors
+    FROM catalog.products p JOIN catalog.categories c ON c.id=p.category_id
+    LEFT JOIN cat_tree ct ON ct.id=c.id
+), cat_by_navkolo AS (
+    SELECT DISTINCT ON (lower(p.navkolo_id))
+           lower(p.navkolo_id) AS ext_key, p.id, c.name, ct.ancestors
+    FROM catalog.products p JOIN catalog.categories c ON c.id=p.category_id
+    LEFT JOIN cat_tree ct ON ct.id=c.id
+    WHERE p.navkolo_id IS NOT NULL
+    ORDER BY lower(p.navkolo_id), p.id
 ), sales AS (
     SELECT d.id, d.day, d.source_account, d.entity_type, d.kind, d.status, d.currency, d.details, d.total, {ORG} AS org, d.native_store_id
     FROM accounting.documents d
@@ -37,28 +48,28 @@ WITH RECURSIVE cat_tree AS (
            d.details->>'type' AS raw_kind, d.details->>'status' AS raw_status, d.details->>'currency_iso' AS raw_currency,
            d.total, d.org, d.details->>'date' AS stamp,
            {STORE} AS store, {UNIT} AS unit, l AS item,
-           coalesce(nullif(l#>>'{{product,category,title}}',''), cat_native.name, cat_dntrade.name) AS category,
-           coalesce(cat_native.ancestors, cat_dntrade.ancestors, ARRAY[nullif(l#>>'{{product,category,title}}','')]) AS category_ancestors
+           coalesce(
+               nullif(l#>>'{{product,category,title}}',''),
+               cat_native.name,
+               CASE WHEN cat_dn_id.id IS NOT NULL AND (cat_dn_code.id IS NULL OR cat_dn_id.id <= cat_dn_code.id)
+                    THEN cat_dn_id.name ELSE cat_dn_code.name END
+           ) AS category,
+           coalesce(
+               cat_native.ancestors,
+               CASE WHEN cat_dn_id.id IS NOT NULL AND (cat_dn_code.id IS NULL OR cat_dn_id.id <= cat_dn_code.id)
+                    THEN cat_dn_id.ancestors ELSE cat_dn_code.ancestors END,
+               ARRAY[nullif(l#>>'{{product,category,title}}','')]
+           ) AS category_ancestors
     FROM sales d CROSS JOIN LATERAL jsonb_array_elements(
         CASE WHEN jsonb_typeof(d.details->'products')='array' THEN d.details->'products' ELSE '[]'::jsonb END
     ) l
-    LEFT JOIN LATERAL (
-        SELECT c.name, ct.ancestors
-        FROM catalog.products p JOIN catalog.categories c ON c.id=p.category_id
-        LEFT JOIN cat_tree ct ON ct.id=c.id
-        WHERE (l#>>'{{product,id}}') ~ '^[0-9a-fA-F]{{8}}-[0-9a-fA-F]{{4}}-[0-9a-fA-F]{{4}}-[0-9a-fA-F]{{4}}-[0-9a-fA-F]{{12}}$'
-          AND p.id=(l#>>'{{product,id}}')::uuid
-        LIMIT 1
-    ) cat_native ON d.source_account='polivalko-native'
-    LEFT JOIN LATERAL (
-        SELECT c.name, ct.ancestors
-        FROM catalog.products p JOIN catalog.categories c ON c.id=p.category_id
-        LEFT JOIN cat_tree ct ON ct.id=c.id
-        WHERE lower(p.navkolo_id)=lower(l#>>'{{product,id}}')
-           OR (nullif(l#>>'{{product,code}}','') IS NOT NULL
-               AND lower(p.navkolo_id)='dntrade-code:'||lower(l#>>'{{product,code}}'))
-        ORDER BY p.id LIMIT 1
-    ) cat_dntrade ON d.source_account='valko-dntrade'
+    LEFT JOIN cat_by_id cat_native
+      ON d.source_account='polivalko-native' AND cat_native.pid=lower(l#>>'{{product,id}}')
+    LEFT JOIN cat_by_navkolo cat_dn_id
+      ON d.source_account='valko-dntrade' AND cat_dn_id.ext_key=lower(l#>>'{{product,id}}')
+    LEFT JOIN cat_by_navkolo cat_dn_code
+      ON d.source_account='valko-dntrade' AND nullif(l#>>'{{product,code}}','') IS NOT NULL
+     AND cat_dn_code.ext_key='dntrade-code:'||lower(l#>>'{{product,code}}')
 ), soil_baskets AS (
     SELECT id FROM lines
     WHERE category='Грунти та добавки' OR 'Грунти та добавки' = ANY(category_ancestors)

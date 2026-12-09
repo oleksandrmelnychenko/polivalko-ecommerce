@@ -1,10 +1,15 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Form from "next/form";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { CloseIcon, SearchIcon } from "@polivalko/shared/ui/icons";
-import { SearchSuggestions } from "./search-suggestions";
+
+const SearchSuggestions = dynamic(() => import("./search-suggestions").then((m) => m.SearchSuggestions), { ssr: false });
+const preloadSearchSuggestions = () => {
+  void import("./search-suggestions");
+};
 
 const SEARCH_PATH = "/search";
 
@@ -162,7 +167,10 @@ export function SearchButton() {
             setQuery(e.target.value);
             setExpanded(true);
           }}
-          onFocus={() => setExpanded(true)}
+          onFocus={() => {
+            preloadSearchSuggestions();
+            setExpanded(true);
+          }}
           onClick={() => setExpanded(true)}
           placeholder="Пошук товарів, категорій, артикулів…"
           aria-label="Пошук у каталозі"

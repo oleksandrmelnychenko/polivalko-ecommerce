@@ -191,21 +191,46 @@ internal static class ExpenseConstructor
 
     private static string Money(decimal value) => value.ToString("0.00", CultureInfo.InvariantCulture);
 
-    private static IQueryable<ExpenseCategoryRow> CategoryRows(PoliValkoDbContext db) =>
+    private static IQueryable<ExpenseCategoryRow> CategoryDefinitions(PoliValkoDbContext db) =>
         db.Database.SqlQuery<ExpenseCategoryRow>($"""
             SELECT c.id, c.title, c.group_name, c.is_owner_draw, c.is_recurring,
                 c.monthly_plan::text AS monthly_plan,
                 c.default_account_id, a.title AS default_account_title,
                 c.sort_order, c.is_archived,
+                0::int AS transaction_count
+            FROM accounting.expense_categories c
+            LEFT JOIN accounting.money_accounts a ON a.id = c.default_account_id
+            """);
+
+    private static IQueryable<ExpenseCategoryRow> CategoryRows(PoliValkoDbContext db) =>
+        db.Database.SqlQuery<ExpenseCategoryRow>($"""
+            WITH mt_counts AS (
+                SELECT expense_category_id,
+                       CASE WHEN expense_category_id IS NULL THEN lower(coalesce(category, '')) END AS fallback_title,
+                       count(*)::int AS cnt
+                FROM accounting.money_transactions
+                WHERE kind = 'expense'
+                GROUP BY 1, 2
+            ),
+            de_counts AS (
+                SELECT expense_category_id,
+                       CASE WHEN expense_category_id IS NULL THEN lower(coalesce(category, '')) END AS fallback_title,
+                       count(*)::int AS cnt
+                FROM accounting.direct_expenses
+                GROUP BY 1, 2
+            )
+            SELECT c.id, c.title, c.group_name, c.is_owner_draw, c.is_recurring,
+                c.monthly_plan::text AS monthly_plan,
+                c.default_account_id, a.title AS default_account_title,
+                c.sort_order, c.is_archived,
                 (
-                    (SELECT count(*)::int FROM accounting.money_transactions t
-                     WHERE t.kind = 'expense'
-                       AND (t.expense_category_id = c.id
-                            OR (t.expense_category_id IS NULL AND lower(coalesce(t.category, '')) = lower(c.title))))
+                    coalesce((SELECT sum(mt.cnt)::int FROM mt_counts mt
+                              WHERE mt.expense_category_id = c.id
+                                 OR (mt.expense_category_id IS NULL AND mt.fallback_title = lower(c.title))), 0)
                     +
-                    (SELECT count(*)::int FROM accounting.direct_expenses d
-                     WHERE d.expense_category_id = c.id
-                        OR (d.expense_category_id IS NULL AND lower(coalesce(d.category, '')) = lower(c.title)))
+                    coalesce((SELECT sum(de.cnt)::int FROM de_counts de
+                              WHERE de.expense_category_id = c.id
+                                 OR (de.expense_category_id IS NULL AND de.fallback_title = lower(c.title))), 0)
                 ) AS transaction_count
             FROM accounting.expense_categories c
             LEFT JOIN accounting.money_accounts a ON a.id = c.default_account_id
@@ -759,7 +784,7 @@ internal static class ExpenseConstructor
             ? $"{start.Year:D4}-{start.Month:D2}"
             : null;
 
-        var categories = await CategoryRows(db)
+        var categories = await CategoryDefinitions(db)
             .OrderBy(c => c.IsOwnerDraw)
             .ThenBy(c => c.SortOrder)
             .ThenBy(c => c.Title)
@@ -924,33 +949,48 @@ internal static class ExpenseConstructor
             var fromUtc = KyivTime.StartOfDay(start);
             var toUtc = KyivTime.StartOfDay(end.AddDays(1));
             onlineSalesRevenue = await db.Database.SqlQuery<decimal>($"""
-                WITH pos_linked AS (
-                    SELECT DISTINCT (d.details->'pos'->>'orderId') AS order_id_text
-                    FROM accounting.documents d
-                    WHERE d.source_account = 'polivalko-native'
-                      AND d.entity_type = 'invoice'
-                      AND d.kind = 'out'
-                      AND d.status = 'posted'
-                      AND d.details->>'origin' = 'pos'
-                      AND nullif(d.details->'pos'->>'orderId', '') IS NOT NULL
-                ),
-                eligible_orders AS (
-                    SELECT o.id, o.created_at, o.total
-                    FROM ordering.orders o
-                    WHERE NOT EXISTS (SELECT 1 FROM pos_linked pl WHERE pl.order_id_text = o.id::text)
-                      AND (o.status IN ('Confirmed', 'Paid', 'Shipped', 'ReadyForPickup', 'Completed')
-                           OR (o.status = 'Cancelled'
-                               AND EXISTS (SELECT 1 FROM ordering.order_refunds r WHERE r.order_id = o.id AND r.status = 'Succeeded')))
-                )
                 SELECT (
-                    coalesce((SELECT sum(eo.total) FROM eligible_orders eo WHERE eo.created_at >= {fromUtc} AND eo.created_at < {toUtc}), 0)
+                    coalesce((
+                        SELECT sum(o.total)
+                        FROM ordering.orders o
+                        WHERE o.created_at >= {fromUtc}
+                          AND o.created_at < {toUtc}
+                          AND (o.status IN ('Confirmed', 'Paid', 'Shipped', 'ReadyForPickup', 'Completed')
+                               OR (o.status = 'Cancelled'
+                                   AND EXISTS (SELECT 1 FROM ordering.order_refunds r WHERE r.order_id = o.id AND r.status = 'Succeeded')))
+                          AND NOT EXISTS (
+                              SELECT 1
+                              FROM accounting.documents d
+                              WHERE d.source_account = 'polivalko-native'
+                                AND d.entity_type = 'invoice'
+                                AND d.kind = 'out'
+                                AND d.status = 'posted'
+                                AND d.details->>'origin' = 'pos'
+                                AND d.details->'pos'->>'orderId' IS NOT NULL
+                                AND d.details->'pos'->>'orderId' = o.id::text
+                          )
+                    ), 0)
                     -
-                    coalesce((SELECT sum(r.amount)
-                              FROM ordering.order_refunds r
-                              JOIN eligible_orders eo ON eo.id = r.order_id
-                              WHERE r.status = 'Succeeded'
-                                AND r.completed_at >= {fromUtc}
-                                AND r.completed_at < {toUtc}), 0)
+                    coalesce((
+                        SELECT sum(r.amount)
+                        FROM ordering.order_refunds r
+                        JOIN ordering.orders o ON o.id = r.order_id
+                        WHERE r.status = 'Succeeded'
+                          AND r.completed_at >= {fromUtc}
+                          AND r.completed_at < {toUtc}
+                          AND o.status IN ('Confirmed', 'Paid', 'Shipped', 'ReadyForPickup', 'Completed', 'Cancelled')
+                          AND NOT EXISTS (
+                              SELECT 1
+                              FROM accounting.documents d
+                              WHERE d.source_account = 'polivalko-native'
+                                AND d.entity_type = 'invoice'
+                                AND d.kind = 'out'
+                                AND d.status = 'posted'
+                                AND d.details->>'origin' = 'pos'
+                                AND d.details->'pos'->>'orderId' IS NOT NULL
+                                AND d.details->'pos'->>'orderId' = o.id::text
+                          )
+                    ), 0)
                 ) AS "Value"
                 """).SingleAsync(ct);
         }

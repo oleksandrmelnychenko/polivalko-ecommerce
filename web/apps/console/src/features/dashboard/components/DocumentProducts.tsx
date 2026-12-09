@@ -1,23 +1,34 @@
-import { Button, CloseButton, Pagination, SegmentedControl, Select, TextInput } from '@mantine/core'
-import { IconArrowLeft, IconChartBar, IconChartPie, IconChevronDown, IconSearch } from '@tabler/icons-react'
-import { useCallback, useDeferredValue, useMemo, useState } from 'react'
-import { searchRecords, ukCompare } from '@polivalko/shared/lib/searchEngine'
+import { Button, CloseButton, SegmentedControl, Select, TextInput } from '@mantine/core'
+import { IconChartBar, IconChevronDown, IconSearch } from '@tabler/icons-react'
+import { lazy, memo, Suspense, useCallback, useDeferredValue, useMemo, useState } from 'react'
+import { createSearchIndex, ukCompare, type SearchField } from '@polivalko/shared/lib/searchEngine'
 import { PurchaseInvoices } from './PurchaseInvoices'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { TableChip } from '@/shared/ui/TableChip'
 import { dateRange, formatAmount, formatPrice } from '@/shared/lib/salesFormat'
-import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
-import { useApiQuery } from '@/shared/api/useApiQuery'
-import { DashboardState } from './DashboardSkeleton'
-import { getProductProfit, type DocumentSales } from '../api/dashboardApi'
+import { DashboardSkeleton } from './DashboardSkeleton'
+import type { DocumentSales } from '../api/dashboardApi'
 import { shortDayMonthYear, trailingEmptyDays } from '../lib/insights'
 import { CalculationInfo } from './CalculationInfo'
 import { DashboardCard } from './DashboardCard'
 import { DeltaChip } from './DeltaChip'
 import { ProductReportDetails, ProductReportOverview } from './ProductReportOverview'
 
+const LazyHistoricalProfit = lazy(() =>
+  import('./HistoricalProfitPanel').then((m) => ({ default: m.HistoricalProfit })),
+)
+
 type Product = DocumentSales['products'][number]
+const PRODUCT_SEARCH_FIELDS: readonly SearchField<Product>[] = [
+  { name: 'sku', weight: 10, isCode: true, value: (p) => p.sku },
+  { name: 'code', weight: 10, isCode: true, value: (p) => p.code },
+  { name: 'name', weight: 9, value: (p) => p.name },
+]
+const SCOPE_OPTIONS = [
+  { value: 'month_yoy', label: 'Цей місяць до торішнього' },
+  { value: 'dashboard', label: 'Обраний період' },
+]
 const batch = 10
 const percent = new Intl.NumberFormat('uk-UA', { style: 'percent', maximumFractionDigits: 2 })
 const share = (n: number | null) => {
@@ -28,7 +39,7 @@ const share = (n: number | null) => {
 
 export type ProductSalesScope = 'month_yoy' | 'dashboard'
 
-export function DocumentProducts({
+export const DocumentProducts = memo(function DocumentProducts({
   data,
   scope = 'month_yoy',
   onScopeChange,
@@ -39,10 +50,12 @@ export function DocumentProducts({
 }) {
   const [opened, setOpened] = useState(false)
   const [picked, setPicked] = useState<Product | null>(null)
-  function openProfit(product: Product | null) {
+  const openProfit = useCallback((product: Product | null) => {
     setPicked(product)
     setOpened(true)
-  }
+  }, [])
+  const clearPicked = useCallback(() => setPicked(null), [])
+  const closeModal = useCallback(() => setOpened(false), [])
   return <DashboardCard flush className="dash-product-report report-card" title="Продажі товарів"
     aside={
       <div className="dash-products-aside">
@@ -52,10 +65,7 @@ export function DocumentProducts({
             aria-label="Період продажів товарів"
             value={scope}
             onChange={(value) => onScopeChange(value === 'dashboard' ? 'dashboard' : 'month_yoy')}
-            data={[
-              { value: 'month_yoy', label: 'Цей місяць до торішнього' },
-              { value: 'dashboard', label: 'Обраний період' },
-            ]}
+            data={SCOPE_OPTIONS}
           />
         )}
         <button type="button" className="report-action" aria-label="Звіт про прибуток" title="Звіт про прибуток"
@@ -63,16 +73,20 @@ export function DocumentProducts({
       </div>
     }>
     <PeriodProducts data={data} scope={scope} open={openProfit} />
-    <AppEditorModal opened={opened} onClose={() => setOpened(false)} size="standard" className="dash-profit-modal"
+    <AppEditorModal opened={opened} onClose={closeModal} size="standard" className="dash-profit-modal"
       title={<MetricLabel icon={IconChartBar}>Валовий прибуток за товарами</MetricLabel>}>
       <div className="dash-product-report dash-profit-panel">
-        <HistoricalProfit key={picked ? JSON.stringify([picked.account, picked.code]) : 'all'} picked={picked} clear={() => setPicked(null)} />
+        {opened && (
+          <Suspense fallback={<DashboardSkeleton inset label="Завантаження звіту про прибуток" />}>
+            <LazyHistoricalProfit key={picked ? JSON.stringify([picked.account, picked.code]) : 'all'} picked={picked} clear={clearPicked} />
+          </Suspense>
+        )}
       </div>
     </AppEditorModal>
   </DashboardCard>
-}
+})
 
-function PeriodProducts({ data, scope, open }: { data: DocumentSales; scope: ProductSalesScope; open: (p: Product) => void }) {
+const PeriodProducts = memo(function PeriodProducts({ data, scope, open }: { data: DocumentSales; scope: ProductSalesScope; open: (p: Product) => void }) {
   const [limit, setLimit] = useState(batch)
   const [search, setSearch] = useState('')
   const deferredSearch = useDeferredValue(search)
@@ -87,6 +101,7 @@ function PeriodProducts({ data, scope, open }: { data: DocumentSales; scope: Pro
     }
     return { withProfit: profitCount, hasPreviousProducts: hasPrev, totalNet: netSum }
   }, [data.products])
+  const searchIndex = useMemo(() => createSearchIndex(data.products, PRODUCT_SEARCH_FIELDS), [data.products])
   const [order, setOrder] = useState(withProfit > 0 ? 'profit' : 'highest')
   const effectiveOrder = withProfit === 0 && ['profit', 'loss', 'margin'].includes(order)
     ? 'highest'
@@ -97,13 +112,7 @@ function PeriodProducts({ data, scope, open }: { data: DocumentSales; scope: Pro
   const matches = useMemo(() => {
     const queryText = deferredSearch.trim()
     const filtered = queryText
-      ? searchRecords(data.products, queryText, {
-          fields: [
-            { name: 'sku', weight: 10, isCode: true, value: p => p.sku },
-            { name: 'code', weight: 10, isCode: true, value: p => p.code },
-            { name: 'name', weight: 9, value: p => p.name },
-          ],
-        }).map(hit => hit.item)
+      ? searchIndex.search(queryText).map((hit) => hit.item)
       : [...data.products]
 
     if (effectiveOrder === 'lowest') {
@@ -124,7 +133,7 @@ function PeriodProducts({ data, scope, open }: { data: DocumentSales; scope: Pro
       })
     }
     return filtered
-  }, [data.products, deferredSearch, effectiveOrder])
+  }, [data.products, deferredSearch, effectiveOrder, searchIndex])
 
   const visible = matches.slice(0, limit)
   const compareText = data.compareStart && data.compareThrough
@@ -229,73 +238,4 @@ function PeriodProducts({ data, scope, open }: { data: DocumentSales; scope: Pro
     {data.incompleteProducts > 0 && <p className="dash-report-note">Ще {formatAmount(data.incompleteProducts)} документів не вдалося розбити по товарах (неповний склад позицій).</p>}
     </ProductReportDetails>
   </>
-}
-
-function HistoricalProfit({ picked, clear }: { picked: Product | null; clear: () => void }) {
-  const [page, setPage] = useState(1)
-  const [sort, setSort] = useState('profit')
-  const [committedSearch, setCommittedSearch] = useState('')
-  const handleCommitSearch = useCallback((next: string) => {
-    setCommittedSearch(next.trim())
-    setPage(1)
-  }, [])
-  const search = useDebouncedSearch(committedSearch, handleCommitSearch, 300)
-
-  const params = new URLSearchParams({ page: String(page), sort, search: committedSearch })
-  if (picked?.code) { params.set('code', picked.code); params.set('account', picked.account) }
-  const query = useApiQuery('product-profit?' + params, (signal) => getProductProfit(params, signal), { keepPrevious: true, staleTime: 120_000 })
-  const report = query.data
-  const totals = report?.available && <section className="dash-profit-totals">
-    <header><h3>Підсумки архівного звіту про прибуток</h3><span>{dateRange(report.start, report.through)}</span></header>
-    <dl>
-      <div><dt>Оборот</dt><dd>{formatPrice(report.net)}</dd></div>
-      <div><dt>Валовий прибуток</dt><dd>{formatPrice(report.profit)}</dd></div>
-      <div><dt>Товарів</dt><dd>{formatAmount(report.total)}</dd></div>
-      <div><dt>Збиткових товарів</dt><dd>{formatAmount(report.lossCount)}</dd></div>
-    </dl>
-  </section>
-  return <>
-    {picked && <header className="dash-profit-product-head">
-      <div><h3>{picked.name}</h3><small>Код {picked.code}</small></div>
-      <Button size="xs" radius="xl" variant="default" leftSection={<IconArrowLeft size={14} />} onClick={clear}>Усі товари</Button>
-    </header>}
-    {!picked && <div className="dash-product-tools">
-      <TextInput
-        size="sm"
-        radius="xl"
-        leftSection={<IconSearch size={16} />}
-        rightSection={search.text ? <CloseButton size="sm" aria-label="Очистити пошук" onClick={search.clear} /> : null}
-        aria-label="Пошук у звіті про прибуток"
-        placeholder="Назва або код"
-        maxLength={160}
-        value={search.text}
-        onChange={e => search.changeText(e.currentTarget.value)}
-        onKeyDown={e => { if (e.key === 'Enter') search.flush() }}
-      />
-      <Select size="sm" radius="xl" aria-label="Сортування товарів у звіті" allowDeselect={false} value={sort}
-        data={[{value:'profit',label:'Найбільший прибуток'}, {value:'lowest',label:'Найменший прибуток'},
-          {value:'margin',label:'Найвища маржа'}, {value:'sales',label:'Найбільший оборот'}]}
-        onChange={v => { search.flush(); setSort(v ?? 'profit'); setPage(1) }} />
-    </div>}
-    {query.status !== 'ready' ? <DashboardState kind={query.status} onRetry={query.reload} /> :
-      !report?.available ? <p className="dash-rank-empty">Історичний звіт про валовий прибуток ще недоступний.</p> : <>
-        {!picked && totals}
-        {report.rows.length > 0 && <ol className="dash-profit-rows" data-selected={picked ? true : undefined}>
-          {report.rows.map((p,i) => <li key={p.code}>
-            {!picked && <div className="dash-profit-identity"><span className="dash-invoice-count">{(page-1)*25+i+1}</span>
-              <div><strong>{p.name}</strong><small>Код {p.code}</small></div></div>}
-            <div className="dash-profit-amount"><span>Валовий прибуток</span>
-              <strong data-loss={p.profit < 0 || undefined}>{formatPrice(p.profit)}</strong></div>
-            <dl className="dash-finance-chips">
-              <div className="dash-revenue-chip"><dt>Оборот</dt><dd>{formatPrice(p.net)}</dd></div>
-              <div><dt>Собівартість</dt><dd>{formatPrice(p.cost)}</dd></div>
-              <div data-margin={p.margin ? (p.margin > 0 ? 'positive' : 'negative') : undefined}><dt>Маржа</dt><dd>{share(p.margin)}</dd></div>
-              <div className="dash-turnover-share-chip"><dt><IconChartPie size={13} aria-hidden="true" />Частка обороту</dt><dd>{share(p.share)}</dd></div>
-            </dl>
-          </li>)}</ol>}
-        {report.matches === 0 && <p className="dash-rank-empty">{picked ? 'Цього товару немає в архівному звіті про прибуток за цей період.' : 'За пошуком товарів немає.'}</p>}
-        {picked && totals}
-        {report.matches > 25 && <div className="dash-product-tools"><Pagination size="sm" siblings={0} total={Math.ceil(report.matches/25)} value={page} onChange={setPage} /></div>}
-      </>}
-  </>
-}
+})

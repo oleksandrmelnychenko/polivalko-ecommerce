@@ -1,1 +1,2 @@
-export { CompareButton, CompareLink, CompareIcon, CompareScreen } from "./compare";
+export { CompareButton, CompareLink, CompareIcon } from "./compare";
+export { CompareScreen } from "./screen";

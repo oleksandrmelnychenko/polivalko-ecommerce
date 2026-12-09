@@ -15,7 +15,7 @@ import { normalizePageSize } from '@/shared/ui/paginator/pageSize'
 import { applyDateRangeChange, normalizeDateRange } from './lib/accountingSearch'
 import { PartnerDocumentsGrid } from './PartnerDocumentsGrid'
 import type { OrganizationRequisitesRow } from './OrganizationsPage'
-import { printPartnerReconciliationAct, type PartnerReconciliationActParams } from './printDocuments'
+import type { PartnerReconciliationActParams } from './printDocuments'
 import {
   ACCOUNTING_DOCUMENT_CHANGED,
   currencyLabel,
@@ -107,6 +107,7 @@ const partnerDocSortOptions = [
   { value: 'total_asc', label: 'Сума: менші спочатку' },
 ]
 const validPartnerDocSorts = new Set(partnerDocSortOptions.map((o) => o.value))
+const partnerDocStatusOptions = Object.entries(statusNames).map(([value, label]) => ({ value, label }))
 
 function sortParamToTableSorting(sort: string): DataTableSortingState {
   switch (sort) {
@@ -230,7 +231,8 @@ export function PartnerDocuments({ id }: { id: string }) {
     [searchInput, updateParams],
   )
 
-  function printSection(reconciliation: PartnerReconciliationResponse, section: PartnerReconciliationSection) {
+  async function printSection(reconciliation: PartnerReconciliationResponse, section: PartnerReconciliationSection) {
+    const { printPartnerReconciliationAct } = await import('./printDocuments')
     printPartnerReconciliationAct(buildReconciliationActParams(reconciliation, section, reqs.data ?? []))
   }
 
@@ -250,7 +252,7 @@ export function PartnerDocuments({ id }: { id: string }) {
         return
       }
       if (res.data.sections.length === 1) {
-        printSection(res.data, res.data.sections[0])
+        await printSection(res.data, res.data.sections[0])
         return
       }
       setActPicker(res.data)
@@ -362,7 +364,7 @@ export function PartnerDocuments({ id }: { id: string }) {
           label="Статус"
           placeholder="Усі"
           clearable
-          data={Object.entries(statusNames).map(([value, label]) => ({ value, label }))}
+          data={partnerDocStatusOptions}
           value={params.get('status')}
           onChange={(value) => change('status', value ?? '')}
         />
@@ -412,7 +414,7 @@ export function PartnerDocuments({ id }: { id: string }) {
                   variant="default"
                   leftSection={<IconPrinter size={14} />}
                   onClick={() => {
-                    printSection(actPicker, section)
+                    void printSection(actPicker, section)
                     setActPicker(null)
                   }}
                 >

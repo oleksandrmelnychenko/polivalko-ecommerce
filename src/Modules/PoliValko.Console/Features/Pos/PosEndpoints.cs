@@ -31,6 +31,7 @@ public static partial class PosEndpoints
 
     private sealed record OrgAccountRow(Guid Id, Guid OrgId, string Title, string Kind);
     private sealed record StoreRow(Guid Id, string Title);
+    private sealed record PosRefTitleRow(Guid Id, string Kind, string Title);
     private sealed record PartnerInfoRow(Guid Id, string Title, string SourceId, string? Phone = null);
     private sealed record GiftCertificateLockRow(Guid Id, string Code, decimal RemainingAmount, string Status, DateOnly? ExpiresOn);
     private sealed record ProductCatalogRow(Guid Id, string Name, string Sku);
@@ -51,7 +52,7 @@ public static partial class PosEndpoints
         string? ParentRef,
         string Details);
 
-    private sealed record RecentPosDocRow(
+    internal sealed record RecentPosDocRow(
         Guid Id,
         string Number,
         DateOnly Day,

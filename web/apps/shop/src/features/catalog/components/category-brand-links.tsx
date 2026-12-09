@@ -3,6 +3,7 @@ import Link from "next/link";
 import type { BrandPage, Category } from "@polivalko/shared/api/types";
 import { breadcrumbJsonLd, JsonLd } from "@/features/seo";
 import { Breadcrumbs } from "@/shared/ui/breadcrumbs";
+import { getBrandPages, summarizeProducts } from "../api/server";
 import {
   categoryBrandHref,
   MIN_PRODUCTS_FOR_CATEGORY_BRAND,
@@ -73,7 +74,7 @@ export function CategoryBrandScreen({
   category,
   brand,
   searchParams,
-  relatedBrands = [],
+  relatedBrands,
   after,
 }: {
   category: Category;
@@ -99,14 +100,24 @@ export function CategoryBrandScreen({
         <h1>{h1}</h1>
         <CategoryNavigation category={category} withinCategory />
         <Suspense fallback={null}>
-          <FirstPageUnfiltered basePath={basePath} searchParams={searchParams}>
-            <CategoryBrandLinks
+          {relatedBrands !== undefined ? (
+            <FirstPageUnfiltered basePath={basePath} searchParams={searchParams}>
+              <CategoryBrandLinks
+                categorySlug={category.slug}
+                categoryName={category.name}
+                brands={relatedBrands}
+                currentBrandSlug={brand.slug}
+              />
+            </FirstPageUnfiltered>
+          ) : (
+            <StreamedCategoryBrandLinks
               categorySlug={category.slug}
               categoryName={category.name}
-              brands={relatedBrands}
               currentBrandSlug={brand.slug}
+              basePath={basePath}
+              searchParams={searchParams}
             />
-          </FirstPageUnfiltered>
+          )}
         </Suspense>
       </header>
 
@@ -142,6 +153,49 @@ export function CategoryBrandScreen({
         {after}
       </div>
     </div>
+  );
+}
+
+async function StreamedCategoryBrandLinks({
+  categorySlug,
+  categoryName,
+  currentBrandSlug,
+  basePath,
+  searchParams,
+}: {
+  categorySlug: string;
+  categoryName: string;
+  currentBrandSlug: string;
+  basePath: string;
+  searchParams: Promise<SearchParams>;
+}) {
+  const { page, filtered } = listingIndexState(await searchParams, basePath);
+  if (page > 1 || filtered) return null;
+
+  const [allBrands, categoryPreview] = await Promise.all([
+    getBrandPages().catch(() => []),
+    summarizeProducts({ category: categorySlug }).catch(() => null),
+  ]);
+  if (allBrands.length === 0 || !categoryPreview?.facets.brands.length) return null;
+
+  const brandByLowerName = new Map(allBrands.map((b) => [b.name.trim().toLowerCase(), b]));
+  const totals = new Map<string, CategoryBrandLinkItem>();
+  for (const facet of categoryPreview.facets.brands) {
+    const matched = brandByLowerName.get(facet.name.trim().toLowerCase());
+    if (!matched) continue;
+    const existing = totals.get(matched.slug);
+    if (existing) existing.productCount += facet.count;
+    else totals.set(matched.slug, { slug: matched.slug, name: matched.name, productCount: facet.count });
+  }
+  const brands = [...totals.values()].sort((a, b) => b.productCount - a.productCount);
+
+  return (
+    <CategoryBrandLinks
+      categorySlug={categorySlug}
+      categoryName={categoryName}
+      brands={brands}
+      currentBrandSlug={currentBrandSlug}
+    />
   );
 }
 

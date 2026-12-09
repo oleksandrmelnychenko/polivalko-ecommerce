@@ -1,23 +1,13 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { track } from "@/features/analytics";
 import { clamp, INITIAL, connect, flushQuantities, watchCart, refreshCart, settledCart, getSnapshot, subscribe, update, setQuantity, type CartLine, type CartProduct } from "../lib/cart-store";
 
 import { refreshSession, useCustomer } from "@/features/customer";
 
-type CartContextValue = {
-  ready: boolean;
-  saving: boolean;
-  error: string | null;
-  cart: ReturnType<typeof getSnapshot>["cart"];
-  owner: ReturnType<typeof getSnapshot>["owner"];
-  refresh: () => Promise<void>;
+type CartActionsValue = {
   settled: typeof settledCart;
-  lines: CartLine[];
-  count: number;
-  subtotal: number;
-  isOpen: boolean;
   add: (product: CartProduct, quantity?: number) => void;
   setQuantity: (productId: string, quantity: number) => void;
   remove: (productId: string) => void;
@@ -26,16 +16,38 @@ type CartContextValue = {
   close: () => void;
 };
 
+type CartContextValue = CartActionsValue & {
+  ready: boolean;
+  saving: boolean;
+  error: string | null;
+  cart: ReturnType<typeof getSnapshot>["cart"];
+  owner: ReturnType<typeof getSnapshot>["owner"];
+  refresh: () => Promise<void>;
+  lines: CartLine[];
+  count: number;
+  subtotal: number;
+  isOpen: boolean;
+};
+
 const CartContext = createContext<CartContextValue | null>(null);
+const CartActionsContext = createContext<CartActionsValue | null>(null);
+const CartOwnerContext = createContext<string | null>(null);
+
+const removeProduct = (productId: string) => update((current) => current.filter((l) => l.productId !== productId));
+const clearCart = () => update(() => []);
 
 export function CartProvider({ children }: { children: ReactNode }) {
   const snapshot = useSyncExternalStore(subscribe, getSnapshot, () => INITIAL);
   const customer = useCustomer();
   const owner = customer.status === "unknown" ? null : customer.me?.id ?? "guest";
+  const ownerRef = useRef<string | null>(owner);
   const state = snapshot.owner === owner ? snapshot : INITIAL;
   const { lines } = state;
   const sessionFailed = customer.status === "unknown" && Boolean(customer.failed);
-  useEffect(() => { if (owner) connect(owner); }, [owner]);
+  useEffect(() => {
+    ownerRef.current = owner;
+    if (owner) connect(owner);
+  }, [owner]);
   useEffect(watchCart, []);
   const [isOpen, setOpen] = useState(false);
 
@@ -55,37 +67,80 @@ export function CartProvider({ children }: { children: ReactNode }) {
     setOpen(true);
   }, []);
 
+  const open = useCallback(() => {
+    const currentOwner = ownerRef.current;
+    const currentSnapshot = getSnapshot();
+    if (!(currentSnapshot.owner === currentOwner && currentSnapshot.cart) && currentOwner) {
+      void refreshCart();
+    }
+    setOpen(true);
+  }, []);
+
+  const close = useCallback(() => {
+    flushQuantities();
+    setOpen(false);
+  }, []);
+
+  const actions = useMemo<CartActionsValue>(
+    () => ({
+      settled: settledCart,
+      add,
+      setQuantity,
+      remove: removeProduct,
+      clear: clearCart,
+      open,
+      close,
+    }),
+    [add, open, close],
+  );
+
   const value = useMemo<CartContextValue>(
     () => ({
       ...state,
+      ...actions,
       error: state.error ?? (sessionFailed ? "Немає зв'язку з сервером. Кошик завантажиться, щойно зв'язок відновиться." : null),
       refresh: () => (sessionFailed ? refreshSession().then(() => undefined) : refreshCart(true)),
-      settled: settledCart,
       lines,
       count: lines.reduce((n, l) => n + l.quantity, 0),
       subtotal: lines.reduce((sum, l) => sum + Number(l.price) * l.quantity, 0),
       isOpen,
-      add,
-      setQuantity,
-      remove: (productId) => update((current) => current.filter((l) => l.productId !== productId)),
-      clear: () => update(() => []),
-      open: () => {
-        if (!state.cart && owner) void refreshCart();
-        setOpen(true);
-      },
-      close: () => {
-        flushQuantities();
-        setOpen(false);
-      },
     }),
-    [state, lines, isOpen, add, sessionFailed, owner],
+    [state, actions, lines, isOpen, sessionFailed],
   );
 
-  return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
+  return (
+    <CartOwnerContext.Provider value={owner}>
+      <CartActionsContext.Provider value={actions}>
+        <CartContext.Provider value={value}>{children}</CartContext.Provider>
+      </CartActionsContext.Provider>
+    </CartOwnerContext.Provider>
+  );
 }
 
 export function useCart() {
   const context = useContext(CartContext);
   if (!context) throw new Error("useCart: немає CartProvider");
   return context;
+}
+
+/** Stable cart mutations that never change identity when cart lines or drawer state change. */
+export function useCartActions() {
+  const context = useContext(CartActionsContext);
+  if (!context) throw new Error("useCartActions: немає CartProvider");
+  return context;
+}
+
+/** Narrow primitive-number subscription so changing one cart item does not re-render every product card. */
+export function useCartItemQuantity(productId: string): number {
+  const owner = useContext(CartOwnerContext);
+  return useSyncExternalStore(
+    subscribe,
+    () => {
+      const current = getSnapshot();
+      if (current.owner !== owner) return 0;
+      const line = current.lines.find((item) => item.productId === productId);
+      return line ? line.quantity : 0;
+    },
+    () => 0,
+  );
 }

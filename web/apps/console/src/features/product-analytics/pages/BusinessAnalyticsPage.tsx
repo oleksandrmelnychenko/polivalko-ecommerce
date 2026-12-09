@@ -1,7 +1,7 @@
 import { DocumentLink } from '@/shared/ui/DocumentLink'
 import { Button, CloseButton, Loader, SegmentedControl, Select, TextInput, Tooltip } from '@mantine/core'
 import { IconAdjustmentsHorizontal, IconBuildingWarehouse, IconCategory, IconChartLine, IconChartPie, IconCoins, IconFileInvoice, IconReceiptRefund, IconRefresh, IconReportMoney, IconSearch, IconWallet } from '@tabler/icons-react'
-import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
 import { invalidateApiCache, useApiQuery } from '@/shared/api/useApiQuery'
@@ -124,6 +124,9 @@ const runLabel: Record<string, string> = {
   error: 'Помилка оновлення',
 }
 
+let lastWritableUpdated: string | null = null
+const formatHryvnia = (v: number) => `${fmt(v)} ₴`
+
 const kpiDefinitions = [
   {
     key: 'gross',
@@ -210,39 +213,58 @@ export function BusinessAnalyticsPage() {
     enabled: usesReport,
     staleTime: 15_000,
   })
-  const statusSettled = !usesReport || status.status !== 'loading'
-  // Hosted instances build the same business day at different wall-clock times.
-  const updated = status.data?.policiesWritable ? status.data.updated ?? '' : kyivDay(new Date())
+  // Fire status and report/forecast in parallel on cold load (avoiding a sequential status->report waterfall).
+  // When local snapshot rebuilds advance `status.data.updated`, the effect below invalidates and reloads.
+  const todayKey = useMemo(() => kyivDay(new Date()), [])
   const reportKey = reportParams.toString()
   const report = useApiQuery(
-    `ba-report:${reportKey}|${updated}`,
+    `ba-report:${reportKey}|${todayKey}`,
     (signal) => readBusiness<BusinessReport>('report', reportKey, signal),
     {
       keepPrevious: true,
-      enabled: usesReport && statusSettled && tab !== 'demand',
+      enabled: usesReport && tab !== 'demand',
       staleTime: 180_000,
     },
   )
   const forecastKey = forecastParams.toString()
   const forecast = useApiQuery(
-    `ba-forecast:${forecastKey}|${updated}`,
+    `ba-forecast:${forecastKey}|${todayKey}`,
     (signal) => readBusiness<Projection>('forecast', forecastKey, signal),
     {
-      enabled: tab === 'demand' && statusSettled,
+      enabled: tab === 'demand',
       keepPrevious: true,
       staleTime: 180_000,
     },
   )
   const docKey = docParams.toString()
   const docs = useApiQuery(
-    `ba-docs:${docKey}|${updated}`,
+    `ba-docs:${docKey}|${todayKey}`,
     (signal) => readBusiness<Paged<DocumentRow>>('documents', docKey, signal),
     {
-      enabled: showDocs && statusSettled && can(PermissionKeys.Accounting.View) && tab !== 'demand' && usesReport,
+      enabled: showDocs && can(PermissionKeys.Accounting.View) && tab !== 'demand' && usesReport,
       staleTime: 180_000,
     },
   )
   const reloadStatus = status.reload
+  const reloadReport = report.reload
+  const reloadForecast = forecast.reload
+  const reloadDocs = docs.reload
+  const writableUpdated = status.data?.policiesWritable ? (status.data.updated ?? null) : null
+  useEffect(() => {
+    if (!writableUpdated) return
+    const prev = lastWritableUpdated
+    lastWritableUpdated = writableUpdated
+    if (prev !== null && prev !== writableUpdated) {
+      invalidateApiCache('ba-report:')
+      invalidateApiCache('ba-forecast:')
+      invalidateApiCache('ba-docs:')
+      if (tab === 'demand') reloadForecast()
+      else if (usesReport) {
+        reloadReport()
+        if (showDocs) reloadDocs()
+      }
+    }
+  }, [reloadDocs, reloadForecast, reloadReport, showDocs, tab, usesReport, writableUpdated])
   useEffect(() => {
     if (!usesReport) return undefined
     const interval = setInterval(
@@ -279,8 +301,25 @@ export function BusinessAnalyticsPage() {
         ? { org: '', store: '', category: '', product: '', search: '', sort: '' }
         : { from: '', to: '', org: '', store: '', category: '', product: '', search: '', sort: '' },
     )
-  const label = (key: 'store' | 'org' | 'category', id: string) =>
-    view?.options?.[key].find((x) => x.value === id)?.label ?? id
+  const optionLabels = useMemo(() => {
+    const opts = view?.options
+    return {
+      store: new Map((opts?.store ?? []).map((x) => [x.value, x.label])),
+      org: new Map((opts?.org ?? []).map((x) => [x.value, x.label])),
+      category: new Map((opts?.category ?? []).map((x) => [x.value, x.label])),
+    }
+  }, [view?.options])
+  const label = (key: 'store' | 'org' | 'category', id: string) => optionLabels[key].get(id) ?? id
+  const overviewChartPoints = useMemo(
+    () =>
+      (r?.months ?? []).map((m) => ({
+        label: m.month,
+        axisLabel: m.month,
+        value: m.current?.[metric] ?? null,
+        previous: m.previous?.[metric] ?? null,
+      })),
+    [metric, r?.months],
+  )
   const changePage = (n: number) => update({ page: String(n) })
   const title = 'Бізнес-аналітика'
   async function refresh() {
@@ -531,13 +570,8 @@ export function BusinessAnalyticsPage() {
                     <AnalyticsChart
                       label="Порівняння з минулим роком, грн"
                       variant="bars"
-                      format={(v) => `${fmt(v)} ₴`}
-                      points={r.months.map((m) => ({
-                        label: m.month,
-                        axisLabel: m.month,
-                        value: m.current?.[metric] ?? null,
-                        previous: m.previous?.[metric] ?? null,
-                      }))}
+                      format={formatHryvnia}
+                      points={overviewChartPoints}
                     />
                     <Grid headings={['Місяць', 'Чистий оборот, грн', 'Минулий рік, грн', 'Зміна, грн', 'Валовий прибуток, грн', 'Покриття собівартістю, %']}>
                       {r.months.map((m) => (

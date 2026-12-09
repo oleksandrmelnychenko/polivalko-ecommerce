@@ -475,19 +475,24 @@ public static partial class PosEndpoints
 
             if (unlinkedRestores.Count > 0)
             {
-                foreach (var (productId, qty) in unlinkedRestores.OrderBy(x => x.ProductId))
-                {
-                    var updated = await db.Database.ExecuteSqlAsync($"""
-                        UPDATE catalog.product_stock
-                        SET quantity = quantity + {qty}, updated_at = now()
-                        WHERE product_id = {productId}
-                          AND warehouse_store_id IS NULL
-                          AND quantity + {qty} <= 999999999.999
-                        """, ct);
-                    if (updated != 1)
-                        return Conflict("Не вдалося відновити залишок товару в каталозі (перевищено ліміт або змінено прив’язку складу).");
-                    totalSynced++;
-                }
+                var orderedUnlinked = unlinkedRestores
+                    .GroupBy(x => x.ProductId)
+                    .OrderBy(g => g.Key)
+                    .Select(g => (ProductId: g.Key, Qty: g.Sum(x => x.Qty)))
+                    .ToList();
+                var unlinkedIds = orderedUnlinked.Select(x => x.ProductId).ToArray();
+                var unlinkedQtys = orderedUnlinked.Select(x => x.Qty).ToArray();
+                var updated = await db.Database.ExecuteSqlAsync($"""
+                    UPDATE catalog.product_stock ps
+                    SET quantity = ps.quantity + u.qty, updated_at = now()
+                    FROM unnest({unlinkedIds}, {unlinkedQtys}) AS u(product_id, qty)
+                    WHERE ps.product_id = u.product_id
+                      AND ps.warehouse_store_id IS NULL
+                      AND ps.quantity + u.qty <= 999999999.999
+                    """, ct);
+                if (updated != orderedUnlinked.Count)
+                    return Conflict("Не вдалося відновити залишок товару в каталозі (перевищено ліміт або змінено прив’язку складу).");
+                totalSynced += updated;
             }
 
             if (totalSynced > 0)
@@ -512,24 +517,41 @@ public static partial class PosEndpoints
                         NULL, NULL, false, {now}, {now})
                     """, ct);
 
-                var newlyReturnedByItemId = new Dictionary<Guid, int>();
-                foreach (var line in syncedOrderRefundLines)
+                var newlyReturnedByItemId = new Dictionary<Guid, int>(syncedOrderRefundLines.Count);
+                if (syncedOrderRefundLines.Count > 0)
                 {
-                    var lineId = Guid.CreateVersion7(now);
+                    var refundLineIds = new Guid[syncedOrderRefundLines.Count];
+                    var orderItemIds = new Guid[syncedOrderRefundLines.Count];
+                    var quantities = new int[syncedOrderRefundLines.Count];
+                    var amounts = new decimal[syncedOrderRefundLines.Count];
+                    for (var i = 0; i < syncedOrderRefundLines.Count; i++)
+                    {
+                        var line = syncedOrderRefundLines[i];
+                        refundLineIds[i] = Guid.CreateVersion7(now);
+                        orderItemIds[i] = line.OrderItemId;
+                        quantities[i] = line.Quantity;
+                        amounts[i] = line.Amount;
+                        newlyReturnedByItemId[line.OrderItemId] = newlyReturnedByItemId.GetValueOrDefault(line.OrderItemId) + line.Quantity;
+                    }
+
                     await db.Database.ExecuteSqlAsync($"""
                         INSERT INTO ordering.order_refund_lines(id, refund_id, order_item_id, quantity, amount)
-                        VALUES ({lineId}, {refundId}, {line.OrderItemId}, {line.Quantity}, {line.Amount})
+                        SELECT u.id, {refundId}, u.order_item_id, u.quantity, u.amount
+                        FROM unnest({refundLineIds}, {orderItemIds}, {quantities}, {amounts}) AS u(id, order_item_id, quantity, amount)
                         """, ct);
-                    newlyReturnedByItemId[line.OrderItemId] = newlyReturnedByItemId.GetValueOrDefault(line.OrderItemId) + line.Quantity;
-                }
 
-                foreach (var grp in syncedOrderRefundLines.GroupBy(l => l.ProductId))
-                {
-                    var decQty = grp.Sum(x => x.Quantity);
+                    var resGroups = syncedOrderRefundLines
+                        .GroupBy(l => l.ProductId)
+                        .OrderBy(g => g.Key)
+                        .Select(g => (ProductId: g.Key, Qty: g.Sum(x => x.Quantity)))
+                        .ToList();
+                    var resProductIds = resGroups.Select(x => x.ProductId).ToArray();
+                    var resDecQtys = resGroups.Select(x => x.Qty).ToArray();
                     await db.Database.ExecuteSqlAsync($"""
-                        UPDATE catalog.stock_reservations
-                        SET quantity = GREATEST(0, quantity - {decQty}), released = true
-                        WHERE order_id = {linkedOrder.Id} AND product_id = {grp.Key}
+                        UPDATE catalog.stock_reservations sr
+                        SET quantity = GREATEST(0, sr.quantity - u.dec_qty), released = true
+                        FROM unnest({resProductIds}, {resDecQtys}) AS u(product_id, dec_qty)
+                        WHERE sr.order_id = {linkedOrder.Id} AND sr.product_id = u.product_id
                         """, ct);
                 }
 

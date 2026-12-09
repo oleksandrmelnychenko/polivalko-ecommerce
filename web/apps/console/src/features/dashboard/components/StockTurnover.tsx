@@ -1,6 +1,6 @@
 import { Button, CloseButton, Select, TextInput } from '@mantine/core'
 import { IconChevronDown, IconAdjustmentsHorizontal, IconSearch, IconShoppingCart } from '@tabler/icons-react'
-import { useCallback, useContext, useEffect, useId, useMemo, useState } from 'react'
+import { memo, useCallback, useContext, useEffect, useId, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '@/features/auth'
 import { useApiQuery } from '@/shared/api/useApiQuery'
@@ -54,11 +54,11 @@ function formatShare(value: number) {
 
 type StockTurnoverProps = { days: number; purchasesOpen: boolean; openPurchases: () => void; closePurchases: () => void }
 
-export function StockTurnover(props: StockTurnoverProps) {
+export const StockTurnover = memo(function StockTurnover(props: StockTurnoverProps) {
   const { me } = useAuth()
   const accountKey = supplierBasketAccountKey(me)
   return accountKey ? <StockReport key={accountKey} account={accountKey} {...props} /> : null
-}
+})
 
 function StockReport({ days, account, purchasesOpen, openPurchases, closePurchases }: StockTurnoverProps & { account: string }) {
   const documentOpen = useContext(DocumentOverlayContext)
@@ -96,6 +96,10 @@ function StockReport({ days, account, purchasesOpen, openPurchases, closePurchas
   const sources = useMemo(
     () => new Map(report?.supplierBudget?.suppliers.flatMap(group => group.items.map(item => [item.id, { group, item }] as const))),
     [report?.supplierBudget?.suppliers],
+  )
+  const pickedById = useMemo(
+    () => new Map(basket.picked.map((row) => [row.id, row])),
+    [basket.picked],
   )
   return (
     <DashboardCard title={<span id="zakupivli">Потреба в закупівлі</span>} className="dash-product-report dash-stock-impact report-card" flush
@@ -210,16 +214,20 @@ function StockReport({ days, account, purchasesOpen, openPurchases, closePurchas
                 : <span>{decisionText[item.purchaseStatus]}{item.purchaseStatus === 'supply-review' && item.need != null &&
                   <span className="app-cell-sub"> Без цієї поставки знадобиться <b>{numberFormat.format(item.need)} {item.unit || 'од.'}</b>.</span>}</span>}
             </div>
-            {((report.supplierBudget && item.purchaseStatus === 'buy') || sources.has(item.id)) && <footer className="stock-purchase-footer">
-              {report.supplierBudget && item.purchaseStatus === 'buy' && <ReceiptPrice purchase={item.lastPurchase} />}
-              {sources.has(item.id) && (basket.picked.some(row => row.id === item.id && row.supplier === sources.get(item.id)?.group.id && row.unit === item.unit)
-                ? <TableChip tone="success" value="У кошику" />
-                : <Button size="compact-xs" radius="xl" color="dark" leftSection={<IconShoppingCart size={14} aria-hidden="true" />}
-                  onClick={() => {
-                    const source = sources.get(item.id)!
-                    basket.add([{ ...source.group, items: [source.item] }])
-                  }}>Додати до кошика</Button>)}
-            </footer>}
+            {((report.supplierBudget && item.purchaseStatus === 'buy') || sources.has(item.id)) && (() => {
+              const source = sources.get(item.id)
+              const pickedRow = source ? pickedById.get(item.id) : undefined
+              const inBasket = pickedRow !== undefined && source !== undefined && pickedRow.supplier === source.group.id && pickedRow.unit === item.unit
+              return (
+                <footer className="stock-purchase-footer">
+                  {report.supplierBudget && item.purchaseStatus === 'buy' && <ReceiptPrice purchase={item.lastPurchase} />}
+                  {source && (inBasket
+                    ? <TableChip tone="success" value="У кошику" />
+                    : <Button size="compact-xs" radius="xl" color="dark" leftSection={<IconShoppingCart size={14} aria-hidden="true" />}
+                      onClick={() => basket.add([{ ...source.group, items: [source.item] }])}>Додати до кошика</Button>)}
+                </footer>
+              )
+            })()}
             <SupplierOrders supply={item.supply} unit={item.unit} />
             <details className="report-tile-details">
               <summary aria-label={`Деталі закупівлі · ${item.name}`} title="Деталі закупівлі"><IconChevronDown size={17} aria-hidden="true" /></summary>
@@ -260,10 +268,10 @@ function StockReport({ days, account, purchasesOpen, openPurchases, closePurchas
         overlayProps={{ backgroundOpacity: 0.25, blur: 0, style: { backdropFilter: 'none' } }}
         closeOnEscape={!documentOpen} closeOnClickOutside={!documentOpen} trapFocus={!documentOpen}
         title={<MetricLabel icon={IconShoppingCart}>Закупівлі за постачальниками</MetricLabel>}>
-        {report?.supplierBudget ? <BudgetBySupplier basket={basket} budget={report.supplierBudget}
+        {purchasesOpen && (report?.supplierBudget ? <BudgetBySupplier basket={basket} budget={report.supplierBudget}
           count={report.buyCount} through={report.asOf ?? report.through} cover={report.coverDays} days={days} seasonal={!!report.seasonal} />
           : <DashboardState kind={query.status === 'ready' ? 'empty' : query.status} onRetry={reload}
-              description={problemMessage(query.problem, 'Розрахунок закупівель недоступний.')} />}
+              description={problemMessage(query.problem, 'Розрахунок закупівель недоступний.')} />)}
       </AppEditorModal>
     </DashboardCard>
   )

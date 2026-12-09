@@ -37,6 +37,11 @@ internal static class ListOrders
 
         var page = PageRequest.From(query.Page, query.PageSize);
         var total = await orders.CountAsync(ct);
+        if (total == 0)
+        {
+            return TypedResults.Ok(PagedResponse<ConsoleOrderListItemDto>.Create([], page, 0));
+        }
+
         var rows = await filter.ApplySort(orders)
             .Skip(page.Skip)
             .Take(page.PageSize)
@@ -55,9 +60,13 @@ internal static class ListOrders
             })
             .ToListAsync(ct);
 
-        var reservationsByOrder = rows.Count == 0
+        var activeOrderIds = rows
+            .Where(r => r.Status is not (OrderStatus.Cancelled or OrderStatus.Shipped or OrderStatus.Completed))
+            .Select(r => r.Id)
+            .ToArray();
+        var reservationsByOrder = activeOrderIds.Length == 0
             ? new Dictionary<Guid, IReadOnlyList<OrderProductReservationDto>>()
-            : await reservations.GetOrdersReservationsAsync(rows.Select(r => r.Id).ToArray(), ct);
+            : await reservations.GetOrdersReservationsAsync(activeOrderIds, ct);
 
         var items = rows.Select(r =>
             {

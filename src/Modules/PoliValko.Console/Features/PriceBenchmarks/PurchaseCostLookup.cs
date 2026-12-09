@@ -47,22 +47,23 @@ internal static class PurchaseCostLookup
                        lc.price AS purchase_cost,
                        lc.day AS purchase_date,
                        coalesce(
-                           (SELECT nullif(trim(coalesce(m.title, c.title)), '')
-                            FROM accounting.partners c
-                            LEFT JOIN accounting.partners m ON m.id = c.merged_into
-                            WHERE d.native_partner_id IS NOT NULL AND c.id = d.native_partner_id),
-                           (SELECT nullif(trim(coalesce(m.title, c.title)), '')
-                            FROM accounting.partners c
-                            LEFT JOIN accounting.partners m ON m.id = c.merged_into
-                            WHERE d.partner_ref IS NOT NULL
-                              AND c.source_account = d.source_account
-                              AND lower(c.source_id) = lower(d.partner_ref)
-                            LIMIT 1),
+                           nullif(trim(coalesce(m_nat.title, p_nat.title)), ''),
+                           p_ext.title,
                            nullif(trim(d.partner_title), ''),
                            nullif(trim(d.details->'partner'->>'title'), '')
                        ) AS supplier_name
                 FROM accounting.product_last_costs lc
                 LEFT JOIN accounting.documents d ON d.id = lc.document_id
+                LEFT JOIN accounting.partners p_nat ON d.native_partner_id IS NOT NULL AND p_nat.id = d.native_partner_id
+                LEFT JOIN accounting.partners m_nat ON m_nat.id = p_nat.merged_into
+                LEFT JOIN LATERAL (
+                    SELECT nullif(trim(coalesce(m.title, c.title)), '') AS title
+                    FROM accounting.partners c
+                    LEFT JOIN accounting.partners m ON m.id = c.merged_into
+                    WHERE c.source_account = d.source_account
+                      AND lower(c.source_id) = lower(d.partner_ref)
+                    LIMIT 1
+                ) p_ext ON nullif(trim(coalesce(m_nat.title, p_nat.title)), '') IS NULL AND d.partner_ref IS NOT NULL
                 WHERE lc.product_id = ANY({ids})
                 """).ToListAsync(ct);
 
@@ -175,27 +176,35 @@ internal static class PurchaseCostLookup
                            cl.product_id,
                            cl.unit_cost AS purchase_cost,
                            cl.purchase_date,
-                           coalesce(
-                               (SELECT nullif(trim(coalesce(m.title, c.title)), '')
-                                FROM accounting.partners c
-                                LEFT JOIN accounting.partners m ON m.id = c.merged_into
-                                WHERE cl.native_partner_id IS NOT NULL AND c.id = cl.native_partner_id),
-                               (SELECT nullif(trim(coalesce(m.title, c.title)), '')
-                                FROM accounting.partners c
-                                LEFT JOIN accounting.partners m ON m.id = c.merged_into
-                                WHERE cl.partner_ref IS NOT NULL
-                                  AND c.source_account = cl.source_account
-                                  AND lower(c.source_id) = lower(cl.partner_ref)
-                                LIMIT 1),
-                               nullif(trim(cl.partner_title), ''),
-                               nullif(trim(cl.details_partner_title), '')
-                           ) AS supplier_name
+                           cl.source_account,
+                           cl.native_partner_id,
+                           cl.partner_ref,
+                           cl.partner_title,
+                           cl.details_partner_title
                     FROM candidate_lines cl
                     WHERE cl.unit_cost IS NOT NULL AND cl.unit_cost > 0
                     ORDER BY cl.product_id, cl.purchase_date DESC NULLS LAST, cl.doc_stamp DESC NULLS LAST, cl.doc_id DESC, cl.line_pos DESC
                 )
-                SELECT product_id, purchase_cost, purchase_date, supplier_name
-                FROM latest_per_product
+                SELECT lp.product_id,
+                       lp.purchase_cost,
+                       lp.purchase_date,
+                       coalesce(
+                           nullif(trim(coalesce(m_nat.title, p_nat.title)), ''),
+                           p_ext.title,
+                           nullif(trim(lp.partner_title), ''),
+                           nullif(trim(lp.details_partner_title), '')
+                       ) AS supplier_name
+                FROM latest_per_product lp
+                LEFT JOIN accounting.partners p_nat ON lp.native_partner_id IS NOT NULL AND p_nat.id = lp.native_partner_id
+                LEFT JOIN accounting.partners m_nat ON m_nat.id = p_nat.merged_into
+                LEFT JOIN LATERAL (
+                    SELECT nullif(trim(coalesce(m.title, c.title)), '') AS title
+                    FROM accounting.partners c
+                    LEFT JOIN accounting.partners m ON m.id = c.merged_into
+                    WHERE c.source_account = lp.source_account
+                      AND lower(c.source_id) = lower(lp.partner_ref)
+                    LIMIT 1
+                ) p_ext ON nullif(trim(coalesce(m_nat.title, p_nat.title)), '') IS NULL AND lp.partner_ref IS NOT NULL
                 """).ToListAsync(ct);
         }
         else

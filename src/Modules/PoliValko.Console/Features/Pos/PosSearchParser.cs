@@ -81,10 +81,9 @@ internal static class PosSearchParser
             altTokens = [];
         }
 
-        var sqlTerms = SqlSearch.Build(raw, PosOptions);
         var translitTokens = analyzed.IsBarcodeOnlyIntent
             ? []
-            : ExtractTranslitSqlTokens(analyzed.RequiredTokens, tokens, sqlTerms.TranslitStems);
+            : ExtractTranslitSqlTokens(analyzed.RequiredTokens, tokens, SqlSearch.Build(raw, PosOptions).TranslitStems);
 
         var homoglyphTokens = analyzed.IsBarcodeOnlyIntent
             ? []

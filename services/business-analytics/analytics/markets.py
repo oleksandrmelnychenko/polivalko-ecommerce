@@ -2,6 +2,7 @@
 from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
+from functools import lru_cache
 import logging
 from threading import Lock, Thread
 from time import monotonic
@@ -97,6 +98,7 @@ NAMES.update({
 })
 
 
+@lru_cache(maxsize=4096)
 def region_code(raw, city=None):
     value = (raw or "").strip().casefold().replace("’", "'").replace("ʼ", "'").replace("ё", "е")
     if value.startswith("ua-") and value[3:] in REGIONS:
@@ -243,10 +245,17 @@ def placed(row, match):
 
 
 def add(bucket_, count, amount, refund=False, last=None):
-    bucket_["returns" if refund else "count"] += count
-    bucket_["amount"] += -amount if refund else amount
-    if last and not refund:
-        bucket_["lastPurchase"] = max(bucket_["lastPurchase"] or str(last), str(last))
+    if refund:
+        bucket_["returns"] += count
+        bucket_["amount"] -= amount
+    else:
+        bucket_["count"] += count
+        bucket_["amount"] += amount
+        if last:
+            last_str = last if type(last) is str else str(last)
+            prev = bucket_["lastPurchase"]
+            if prev is None or last_str > prev:
+                bucket_["lastPurchase"] = last_str
 
 
 class Geography:
@@ -262,11 +271,13 @@ class Geography:
         add(self.regions[code], count, amount, refund, last)
         if place:
             places = self.places[code]
-            if place.code not in places:
+            pcode = place.code
+            pb = places.get(pcode)
+            if pb is None:
                 prefix = {"M": "м.", "C": "с.", "X": "с-ще"}.get(place.kind, "")
-                places[place.code] = dict(code=place.code, name=f"{prefix} {place.name}".strip(),
+                pb = places[pcode] = dict(code=pcode, name=f"{prefix} {place.name}".strip(),
                                           x=place.x, y=place.y, **bucket())
-            add(places[place.code], count, amount, refund, last)
+            add(pb, count, amount, refund, last)
         return code, place
 
     def report(self):
@@ -310,49 +321,71 @@ def summarize(headers, web, shipments=None, carrier=None):
     )
     # Where each sale that has a return was counted. Sales come first so that a return finds its sale.
     sold = defaultdict(set)
+    non_returns = []
+    returns_list = []
+    day_str_cache = {}
+    kind_bucket = {"sale": "invoices", "receipt": "receipts", "return": "returns"}
     for row in headers:
-        if row.get("earlier") and row.get("link"):
-            ekind = "receipt" if row["entity_type"] == "receipt" else kind_of(row)
-            if ekind not in ("sale", "receipt") or (ekind == "receipt" and row["entity_type"] != "receipt"):
-                continue
-            if row["entity_type"] != "receipt" and not currency_valid(row):
-                continue
-            sold[row["account"], row["link"]].add(placed(row, shipments.match(row)))
-    for row in sorted(headers, key=lambda r: r["entity_type"] != "receipt" and kind_of(r) == "return"):
+        entity_type = row["entity_type"]
+        kind = "receipt" if entity_type == "receipt" else kind_of(row)
         if row.get("earlier"):
+            if row.get("link"):
+                if kind not in ("sale", "receipt") or (kind == "receipt" and entity_type != "receipt"):
+                    continue
+                if entity_type != "receipt" and not currency_valid(row):
+                    continue
+                sold[row["account"], row["link"]].add(placed(row, shipments.match(row)))
             continue
-        kind = "receipt" if row["entity_type"] == "receipt" else kind_of(row)
-        if kind not in ("sale", "return", "receipt", "invalid") or (kind == "receipt" and row["entity_type"] != "receipt"):
+        if kind not in ("sale", "return", "receipt", "invalid") or (kind == "receipt" and entity_type != "receipt"):
             continue
-        if row["entity_type"] != "receipt" and (kind == "invalid" or not currency_valid(row)):
+        if kind == "return":
+            returns_list.append((row, kind))
+        else:
+            non_returns.append((row, kind))
+
+    ordered_rows = non_returns
+    ordered_rows.extend(returns_list)
+    for row, kind in ordered_rows:
+        entity_type = row["entity_type"]
+        if entity_type != "receipt" and (kind == "invalid" or not currency_valid(row)):
             invalid += row["count"]
             continue
         invalid += row["invalid"]
         count = row["count"] - row["invalid"]
         if not count or row["amount"] is None:
             continue
-        breakdown[{"sale": "invoices", "receipt": "receipts", "return": "returns"}[kind]] += count
+        breakdown[kind_bucket[kind]] += count
         key = row["partner"]
         names[key] = row["name"] or ""
-        values = count, row["amount"], kind == "return", row["last_day"]
+        last_day = row["last_day"]
+        if last_day is None:
+            last_str = None
+        else:
+            last_str = day_str_cache.get(last_day)
+            if last_str is None:
+                last_str = str(last_day)
+                day_str_cache[last_day] = last_str
+        is_return = kind == "return"
+        values = count, row["amount"], is_return, last_str
         add(buyers[key], *values)
-        match = shipments.match(row)
-        if kind != "return" and any(value for _, value in shipment_keys(row)):
+        supplied_keys = shipment_keys(row)
+        match = shipments.match(row, supplied_keys) if hasattr(shipments, "aliases") else shipments.match(row)
+        if not is_return and (supplied_keys[0][1] or supplied_keys[1][1] or supplied_keys[2][1]):
             purchases_with_key += count
         linked = match.status in ("ttn", "number", "ref")
-        if kind != "return" and (linked or match.status == "ambiguous"):
+        if not is_return and (linked or match.status == "ambiguous"):
             linkage[match.status] += count
         delivery = (row["region"], row.get("city"))
         if linked:
             code, place = resolve(region_code(match.region), match.city, not (match.region or "").strip())
             if code:
                 delivery = (match.region, match.city)
-                if place and kind != "return":
+                if place and not is_return:
                     linkage["mapped"] += count
                     regional = linkage["mappedByRegion"]
                     regional["UA"+code] = regional.get("UA"+code, 0) + count
         buyer = (row["buyer_region"], row.get("buyer_city"))
-        if carrier is not None and kind == "sale" and row["entity_type"] == "invoice":
+        if carrier is not None and kind == "sale" and entity_type == "invoice":
             hit = carrier.match(row)
             if hit.status == "ambiguous":
                 carrier_links["ambiguous"] += count
@@ -374,16 +407,18 @@ def summarize(headers, web, shipments=None, carrier=None):
                     if place or (code and not old_code):
                         delivery = (hit.region, hit.city)
         link = row.get("link") and (row["account"], row["link"])
-        if link and kind != "return":
+        if link and not is_return:
             sold[link].add(delivery)
         elif link and len(sold[link]) == 1:
             # A return rarely repeats the delivery address. Subtract it where its sale was added,
             # otherwise the region keeps the returned amount and "region unknown" goes negative.
             delivery, = sold[link]
-        known, deliv_place = regions.record(*delivery, *values, has_address=row.get("has_delivery_address"))
-        reg_code, reg_place = registered.record(*buyer, *values, has_address=row.get("has_buyer_address"))
+        has_deliv_addr = row.get("has_delivery_address")
+        has_buyer_addr = row.get("has_buyer_address")
+        known, deliv_place = regions.record(*delivery, *values, has_address=has_deliv_addr)
+        reg_code, reg_place = registered.record(*buyer, *values, has_address=has_buyer_addr)
         comb_code, comb_place = combined.record(*(delivery if known else buyer), *values,
-                                                has_address=row.get("has_delivery_address") or row.get("has_buyer_address"))
+                                                has_address=has_deliv_addr or has_buyer_addr)
         if key:
             meta = partner_meta[key]
             if row.get("partner_source_id"):

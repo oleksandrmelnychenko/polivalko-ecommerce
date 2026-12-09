@@ -163,20 +163,50 @@ internal static class PaymentBills
                    OR lower(coalesce(b.note, '')) LIKE {search})
             """).SingleAsync(ct);
 
-        var total = await db.Database.SqlQuery<int>($"""
-            SELECT count(*)::int AS "Value"
-            FROM accounting.payment_bills b
-            WHERE ({status}::text IS NULL OR b.status = {status})
-              AND ({from}::date IS NULL OR b.day >= {from}::date)
-              AND ({to}::date IS NULL OR b.day <= {to}::date)
-              AND ({search}::text IS NULL OR lower(b.number) LIKE {search}
-                   OR lower(b.buyer_name) LIKE {search}
-                   OR lower(coalesce(b.buyer_tax_id, '')) LIKE {search}
-                   OR lower(coalesce(b.buyer_phone, '')) LIKE {search}
-                   OR lower(coalesce(b.note, '')) LIKE {search})
-            """).SingleAsync(ct);
+        var total = status switch
+        {
+            "issued" => counts.IssuedCount,
+            "paid" => counts.PaidCount,
+            "shipped" => counts.ShippedCount,
+            "cancelled" => counts.CancelledCount,
+            _ => counts.AllCount,
+        };
+
+        if (total == 0 || offset >= total)
+        {
+            return Results.Ok(new PaymentBillListResponse(
+                [],
+                total,
+                counts.AllCount,
+                counts.IssuedCount,
+                counts.PaidCount,
+                counts.ShippedCount,
+                counts.CancelledCount));
+        }
 
         var items = await db.Database.SqlQuery<PaymentBillRow>($"""
+            WITH paged AS MATERIALIZED (
+                SELECT
+                    b.id, b.number, b.day, b.valid_until, b.status,
+                    b.organization_id, b.store_id, b.partner_id,
+                    b.buyer_name, b.buyer_tax_id, b.buyer_phone, b.note,
+                    b.total, b.converted_document_id, b.created_by, b.created_at
+                FROM accounting.payment_bills b
+                WHERE ({status}::text IS NULL OR b.status = {status})
+                  AND ({from}::date IS NULL OR b.day >= {from}::date)
+                  AND ({to}::date IS NULL OR b.day <= {to}::date)
+                  AND ({search}::text IS NULL OR lower(b.number) LIKE {search}
+                       OR lower(b.buyer_name) LIKE {search}
+                       OR lower(coalesce(b.buyer_tax_id, '')) LIKE {search}
+                       OR lower(coalesce(b.buyer_phone, '')) LIKE {search}
+                       OR lower(coalesce(b.note, '')) LIKE {search})
+                ORDER BY b.day DESC, b.created_at DESC, b.id DESC
+                LIMIT {pageSize} OFFSET {offset}
+            ),
+            numbered AS (
+                SELECT pg.*, row_number() OVER () AS rn
+                FROM paged pg
+            )
             SELECT
                 b.id,
                 b.number,
@@ -198,20 +228,11 @@ internal static class PaymentBills
                 doc.number AS converted_document_number,
                 b.created_by,
                 b.created_at
-            FROM accounting.payment_bills b
+            FROM numbered b
             LEFT JOIN accounting.references org ON org.id = b.organization_id
             LEFT JOIN accounting.references st ON st.id = b.store_id
             LEFT JOIN accounting.documents doc ON doc.id = b.converted_document_id
-            WHERE ({status}::text IS NULL OR b.status = {status})
-              AND ({from}::date IS NULL OR b.day >= {from}::date)
-              AND ({to}::date IS NULL OR b.day <= {to}::date)
-              AND ({search}::text IS NULL OR lower(b.number) LIKE {search}
-                   OR lower(b.buyer_name) LIKE {search}
-                   OR lower(coalesce(b.buyer_tax_id, '')) LIKE {search}
-                   OR lower(coalesce(b.buyer_phone, '')) LIKE {search}
-                   OR lower(coalesce(b.note, '')) LIKE {search})
-            ORDER BY b.day DESC, b.created_at DESC, b.id DESC
-            LIMIT {pageSize} OFFSET {offset}
+            ORDER BY b.rn
             """).ToListAsync(ct);
 
         return Results.Ok(new PaymentBillListResponse(
@@ -642,13 +663,36 @@ internal static class PaymentBills
 
     private static async Task InsertLinesAsync(PoliValkoDbContext db, Guid billId, List<PaymentBillLineDto> lines, CancellationToken ct)
     {
-        foreach (var line in lines)
+        if (lines.Count == 0) return;
+
+        var positions = new int[lines.Count];
+        var productIds = new Guid?[lines.Count];
+        var skus = new string?[lines.Count];
+        var titles = new string[lines.Count];
+        var units = new string[lines.Count];
+        var quantities = new decimal[lines.Count];
+        var prices = new decimal[lines.Count];
+        var totals = new decimal[lines.Count];
+
+        for (var i = 0; i < lines.Count; i++)
         {
-            await db.Database.ExecuteSqlAsync($"""
-                INSERT INTO accounting.payment_bill_lines(bill_id, position, product_id, sku, title, unit, quantity, price, total)
-                VALUES ({billId}, {line.Position}, {line.ProductId}, {line.Sku}, {line.Title}, {line.Unit}, {line.Quantity}, {line.Price}, {line.Total})
-                """, ct);
+            var line = lines[i];
+            positions[i] = line.Position;
+            productIds[i] = line.ProductId;
+            skus[i] = line.Sku;
+            titles[i] = line.Title;
+            units[i] = line.Unit;
+            quantities[i] = line.Quantity;
+            prices[i] = line.Price;
+            totals[i] = line.Total;
         }
+
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO accounting.payment_bill_lines(bill_id, position, product_id, sku, title, unit, quantity, price, total)
+            SELECT {billId}, u.position, u.product_id, u.sku, u.title, u.unit, u.quantity, u.price, u.total
+            FROM unnest({positions}, {productIds}, {skus}, {titles}, {units}, {quantities}, {prices}, {totals})
+                AS u(position, product_id, sku, title, unit, quantity, price, total)
+            """, ct);
     }
 
     private static async Task<PaymentBillDetail?> LoadDetailAsync(PoliValkoDbContext db, Guid id, CancellationToken ct, bool forUpdate = false)

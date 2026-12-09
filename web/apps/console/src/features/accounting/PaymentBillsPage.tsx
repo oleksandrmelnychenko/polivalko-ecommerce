@@ -30,7 +30,6 @@ import { TableChip } from '@/shared/ui/TableChip'
 import { applyDateRangeChange, normalizeDateRange, useAccountingAsyncSelect } from './lib/accountingSearch'
 import { BarcodeScannerBar, formatPriceInput, incrementLineQuantity, searchAccountingProducts, type AccountingProductLookup, type ScanOutcome } from './BarcodeScannerBar'
 import type { OrganizationRequisitesRow } from './OrganizationsPage'
-import { printPaymentBill } from './printDocuments'
 import { Grid } from './RegisterTable'
 import { formatKopecks, money, read, remove, save, useRegister, type Page, type Partner, type Ref } from './api'
 
@@ -101,8 +100,10 @@ const STATUS_META: Record<BillStatus, { label: string; tone: 'document' | 'succe
   cancelled: { label: 'Скасовано', tone: 'danger' },
 }
 
+const kyivDateFmt = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' })
+
 function todayKyiv(): string {
-  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date())
+  return kyivDateFmt.format(new Date())
 }
 
 function addDays(isoDate: string, days: number): string {
@@ -184,17 +185,30 @@ export function PaymentBillsPage() {
     updateParams({ from: nextRange.from || null, to: nextRange.to || null })
   }
 
+  const orgRequisitesIndex = useMemo(() => {
+    const byId = new Map<string, OrganizationRequisitesRow>()
+    const byTitle = new Map<string, OrganizationRequisitesRow>()
+    for (const o of reqs.data ?? []) {
+      byId.set(o.orgId, o)
+      if (!byTitle.has(o.title)) byTitle.set(o.title, o)
+    }
+    return { byId, byTitle }
+  }, [reqs.data])
+
   const findOrgRequisites = useCallback(
     (orgId: string, orgTitle: string) =>
-      (reqs.data ?? []).find((o) => o.orgId === orgId || o.title === orgTitle) ?? null,
-    [reqs.data],
+      orgRequisitesIndex.byId.get(orgId) ?? orgRequisitesIndex.byTitle.get(orgTitle) ?? null,
+    [orgRequisitesIndex],
   )
 
   async function quickPrint(row: PaymentBillRow) {
     if (printingId) return
     setPrintingId(row.id)
     try {
-      const res = await read<PaymentBillDetail>('payment-bills/' + row.id)
+      const [res, { printPaymentBill }] = await Promise.all([
+        read<PaymentBillDetail>('payment-bills/' + row.id),
+        import('./printDocuments'),
+      ])
       if (!res.response.ok || !res.data) {
         notifyError(problemMessage(res.error, 'Не вдалося завантажити рахунок для друку.'))
         return
@@ -503,7 +517,11 @@ function PaymentBillDetailModal({
                   size="xs"
                   radius="xl"
                   leftSection={<IconPrinter size={14} />}
-                  onClick={() => void printPaymentBill({ ...bill, lines: detail.lines }, findOrgRequisites(bill.organizationId, bill.organization))}
+                  onClick={() => {
+                    void import('./printDocuments').then(({ printPaymentBill }) =>
+                      printPaymentBill({ ...bill, lines: detail.lines }, findOrgRequisites(bill.organizationId, bill.organization)),
+                    )
+                  }}
                 >
                   Друк / PDF (QR НБУ)
                 </Button>
@@ -851,8 +869,10 @@ function PaymentBillEditorModal({
   const [error, setError] = useState('')
 
   const refs = useRegister<{ organizations: Ref[]; stores: Ref[] }>('references')
-  const organizations = refs.data?.organizations ?? []
-  const stores = refs.data?.stores ?? []
+  const organizations = useMemo(() => refs.data?.organizations ?? [], [refs.data?.organizations])
+  const stores = useMemo(() => refs.data?.stores ?? [], [refs.data?.stores])
+  const orgOptions = useMemo(() => organizations.map((o) => ({ value: o.id, label: o.title })), [organizations])
+  const storeOptions = useMemo(() => stores.map((s) => ({ value: s.id, label: s.title })), [stores])
   const effectiveOrgId = orgId ?? (organizations.length === 1 ? organizations[0].id : null)
   const effectiveStoreId = storeTouched ? storeId : (storeId ?? (stores.length === 1 ? stores[0].id : null))
 
@@ -886,8 +906,11 @@ function PaymentBillEditorModal({
     clearInputOnSelect: true,
   })
 
-  const amounts = lines.map(lineKopecks)
-  const total = amounts.reduce<bigint | null>((sum, val) => (sum === null || val === null ? null : sum + val), 0n)
+  const { amounts, total } = useMemo(() => {
+    const nextAmounts = lines.map(lineKopecks)
+    const nextTotal = nextAmounts.reduce<bigint | null>((sum, val) => (sum === null || val === null ? null : sum + val), 0n)
+    return { amounts: nextAmounts, total: nextTotal }
+  }, [lines])
 
   function handleScanned(product: AccountingProductLookup): ScanOutcome {
     const idx = lines.findIndex((l) => l.productId === product.id)
@@ -1026,7 +1049,7 @@ function PaymentBillEditorModal({
               filter={smartOptionsFilter}
               label="Організація (ФОП)"
               placeholder="Оберіть ФОП"
-              data={organizations.map((o) => ({ value: o.id, label: o.title }))}
+              data={orgOptions}
               value={effectiveOrgId}
               onChange={setOrgId}
             />
@@ -1036,7 +1059,7 @@ function PaymentBillEditorModal({
               filter={smartOptionsFilter}
               label="Склад (для подальшого відвантаження)"
               placeholder="Оберіть склад"
-              data={stores.map((s) => ({ value: s.id, label: s.title }))}
+              data={storeOptions}
               value={effectiveStoreId}
               onChange={(val) => {
                 setStoreTouched(true)

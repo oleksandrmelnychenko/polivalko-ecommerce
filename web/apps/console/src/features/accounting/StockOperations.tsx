@@ -1,6 +1,6 @@
 import { ActionIcon, Alert, Button, Checkbox, CloseButton, Group, Loader, Menu, Modal, Select, Stack, Table, Text, TextInput, Textarea, Title, Tooltip } from '@mantine/core'
 import { IconArrowsSort, IconChevronDown, IconFileInvoice, IconFilePencil, IconFilterOff, IconPackage, IconPlus, IconRotateClockwise, IconSearch, IconTrash } from '@tabler/icons-react'
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import type { components } from '@polivalko/shared/api/schema'
 import { ukCompare } from '@polivalko/shared/lib/searchEngine'
@@ -19,7 +19,6 @@ import { PageState } from '@/shared/ui/PageState'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { DocumentStatus, documentIcon } from './DocumentTable'
 import { Grid } from './RegisterTable'
-import { EditRegister } from './EditRegister'
 import {
   BarcodeScannerBar,
   formatPriceInput,
@@ -46,8 +45,15 @@ export type StockKind = 'income' | 'writeOff' | 'recount' | 'transfer'
 type LineInput = { productId: string; title: string; quantity: string; price: string }
 type Initial = { state: State; lines: LineInput[] }
 
+const EditRegister = lazy(() => import('./EditRegister').then((m) => ({ default: m.EditRegister })))
+const kyivDateFmt = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' })
 const option = (r: Ref) => ({ value: r.id, label: r.title })
-const today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date())
+const today = () => kyivDateFmt.format(new Date())
+const stockStatusOptions = [
+  { value: 'draft', label: statusNames.draft },
+  { value: 'posted', label: statusNames.posted },
+  { value: 'cancelled', label: statusNames.cancelled },
+]
 const quantity = (value: number) => value.toLocaleString('uk-UA', { maximumFractionDigits: 3 })
 const signed = (value: number) => (value > 0 ? '+' : '') + quantity(value)
 
@@ -128,6 +134,7 @@ export function StockOperationRegister({ kind, headerPrefix }: { kind: StockKind
   const text = copy[kind]
   const refs = useRegister<{ stores: Ref[] }>('references')
   const stores = useMemo(() => [...(refs.data?.stores ?? [])].sort((a, b) => ukCompare(a.title, b.title)), [refs.data?.stores])
+  const storeOptions = useMemo(() => stores.map(option), [stores])
   const dateRange = normalizeDateRange(params.get('from'), params.get('to'))
   const sortOptions = kind === 'income' ? stockOpIncomeSortOptions : stockOpBaseSortOptions
   const rawSort = params.get('sort') ?? ''
@@ -142,7 +149,7 @@ export function StockOperationRegister({ kind, headerPrefix }: { kind: StockKind
   if (storeParam) filter.set('store', storeParam)
   if (sortValue !== 'day_desc') filter.set('sort', sortValue)
   const query = useRegister<Page<Doc>>('documents?' + filter)
-  const drafts = useRegister<Page<Doc>>('documents?' + new URLSearchParams({ register: kind, status: 'draft' }))
+  const drafts = useRegister<Page<Doc>>('documents?' + new URLSearchParams({ register: kind, status: 'draft' }), true, { staleTime: 15_000 })
   const draftsOnly = statusParam === 'draft'
   const page = Math.max(1, Number(params.get('page')) || 1)
   const updateParams = useCallback(
@@ -310,7 +317,7 @@ export function StockOperationRegister({ kind, headerPrefix }: { kind: StockKind
               searchable
               filter={smartOptionsFilter}
               placeholder="Усі склади"
-              data={stores.map(option)}
+              data={storeOptions}
               value={storeParam}
               onChange={(v) => change('store', v ?? '')}
             />
@@ -319,11 +326,7 @@ export function StockOperationRegister({ kind, headerPrefix }: { kind: StockKind
             label="Статус"
             clearable
             placeholder="Усі"
-            data={[
-              { value: 'draft', label: statusNames.draft },
-              { value: 'posted', label: statusNames.posted },
-              { value: 'cancelled', label: statusNames.cancelled },
-            ]}
+            data={stockStatusOptions}
             value={statusParam}
             onChange={(v) => change('status', v ?? '')}
           />
@@ -346,7 +349,11 @@ export function StockOperationRegister({ kind, headerPrefix }: { kind: StockKind
       </section>
       {create && <StockOperationForm kind={kind} onClose={() => setCreate(false)}
         onSaved={() => { setCreate(false); query.reload(); drafts.reload() }} />}
-      {purchase && <EditRegister kind="in" provisional onClose={() => setPurchase(false)} onSaved={() => setPurchase(false)} />}
+      {purchase && (
+        <Suspense fallback={null}>
+          <EditRegister kind="in" provisional onClose={() => setPurchase(false)} onSaved={() => setPurchase(false)} />
+        </Suspense>
+      )}
     </Stack>
   )
 }

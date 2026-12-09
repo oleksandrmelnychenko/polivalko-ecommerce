@@ -25,7 +25,8 @@ internal static class SupplierAvailability
         long Generation,
         bool DisallowUnprofitableOffers,
         long MinuteBucket,
-        Dictionary<Guid, ProductSupplierSummary> Value);
+        IReadOnlyDictionary<Guid, ProductSupplierSummary> Value,
+        Guid[] Ids);
 
     public static async Task<SupplierAvailabilitySettings> LoadSettingsAsync(ISettingsStore settings, CancellationToken ct) =>
         Normalize(await settings.GetAsync<SupplierAvailabilitySettings>(SupplierAvailabilitySettings.SettingsKey, ct));
@@ -73,11 +74,21 @@ internal static class SupplierAvailability
         DateTimeOffset now,
         CancellationToken ct)
     {
-        var summaries = await LoadEligibleSummariesAsync(db, settings, now, ct);
-        return summaries.Keys.ToArray();
+        var (_, ids) = await LoadEligibleAsync(db, settings, now, ct);
+        return ids;
     }
 
-    public static async Task<Dictionary<Guid, ProductSupplierSummary>> LoadEligibleSummariesAsync(
+    public static async Task<IReadOnlyDictionary<Guid, ProductSupplierSummary>> LoadEligibleSummariesAsync(
+        PoliValkoDbContext db,
+        SupplierAvailabilitySettings settings,
+        DateTimeOffset now,
+        CancellationToken ct)
+    {
+        var (summaries, _) = await LoadEligibleAsync(db, settings, now, ct);
+        return summaries;
+    }
+
+    public static async Task<(IReadOnlyDictionary<Guid, ProductSupplierSummary> Summaries, Guid[] Ids)> LoadEligibleAsync(
         PoliValkoDbContext db,
         SupplierAvailabilitySettings settings,
         DateTimeOffset now,
@@ -85,7 +96,7 @@ internal static class SupplierAvailability
     {
         if (!settings.Enabled)
         {
-            return [];
+            return (EmptySummaries, []);
         }
 
         long? generation = null;
@@ -116,7 +127,7 @@ internal static class SupplierAvailability
                 && cached.DisallowUnprofitableOffers == settings.DisallowUnprofitableOffers
                 && cached.MinuteBucket == minuteBucket)
             {
-                return new Dictionary<Guid, ProductSupplierSummary>(cached.Value);
+                return (cached.Value, cached.Ids);
             }
         }
 
@@ -142,15 +153,18 @@ internal static class SupplierAvailability
             r => new ProductSupplierSummary(
                 (int)Math.Clamp(Math.Floor(r.TotalStock), 0m, int.MaxValue),
                 r.MinLeadTimeDays));
+        Guid[] ids = dict.Count == 0 ? [] : dict.Keys.ToArray();
 
         if (generation is > 0)
         {
-            _eligibleCache = new CachedEligibleSummaries(generation.Value, settings.DisallowUnprofitableOffers, minuteBucket, dict);
-            return new Dictionary<Guid, ProductSupplierSummary>(dict);
+            _eligibleCache = new CachedEligibleSummaries(generation.Value, settings.DisallowUnprofitableOffers, minuteBucket, dict, ids);
         }
 
-        return dict;
+        return (dict, ids);
     }
+
+    private static readonly IReadOnlyDictionary<Guid, ProductSupplierSummary> EmptySummaries =
+        new Dictionary<Guid, ProductSupplierSummary>();
 
     public static bool NeedsStorefrontSupplierSummary(
         decimal price,

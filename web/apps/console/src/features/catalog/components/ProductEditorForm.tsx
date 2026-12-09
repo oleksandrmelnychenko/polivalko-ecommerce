@@ -1,11 +1,10 @@
 import { siteUrl } from '@/shared/lib/siteUrl'
 import { CatalogSectionTitle } from './CatalogSectionTitle'
-import { RichTextField } from '@/shared/ui/RichTextField'
 import { SeoSnippetFields } from '@/shared/ui/site/SeoSnippetFields'
 import { htmlToSnippetText } from '@/shared/ui/site/seoSnippetText'
-import { ActionIcon, Alert, Badge, Button, Group, Loader, Modal, NumberInput, Select, SimpleGrid, Stack, Switch, Text, TextInput } from '@mantine/core'
+import { ActionIcon, Alert, Badge, Button, Group, Loader, Modal, NumberInput, Select, SimpleGrid, Skeleton, Stack, Switch, Text, TextInput } from '@mantine/core'
 import { IconAlertCircle, IconBuildingStore, IconAlignLeft, IconSearch, IconBarcode, IconChartHistogram, IconExternalLink, IconPencil, IconPlus, IconPrinter, IconSparkles, IconTruckDelivery } from '@tabler/icons-react'
-import { useCallback, useMemo, useState, type ReactNode, type FormEvent } from 'react'
+import { lazy, Suspense, useCallback, useMemo, useState, type ReactNode, type FormEvent } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { isBarcodeAttribute } from '@polivalko/shared/lib/gtin'
 import { ukCompare } from '@polivalko/shared/lib/searchEngine'
@@ -17,7 +16,6 @@ import { useReportDirty } from '@/shared/lib/useReportDirty'
 import { withCsrf } from '@/shared/api/csrf'
 import { fieldErrors, NETWORK_ERROR, problemMessage } from '@/shared/api/problem'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
-import { LabelPrintModal } from '@/shared/ui/LabelPrintModal'
 import { LeaveGuard } from '@/shared/ui/LeaveGuard'
 import { notifyError, notifySuccess } from '@/shared/ui/notify'
 import {
@@ -34,6 +32,13 @@ import { attributeRows, newAttributeRow, type AttributeRow } from '../lib/attrib
 import { cleanProductName } from '@/shared/lib/cleanProductName'
 import { ProductEditorAttributes } from './ProductEditorAttributes'
 import { ProductEditorLabels } from './ProductEditorLabels'
+
+const RichTextField = lazy(() =>
+  import('@/shared/ui/RichTextField').then((m) => ({ default: m.RichTextField })),
+)
+const LabelPrintModal = lazy(() =>
+  import('@/shared/ui/LabelPrintModal').then((m) => ({ default: m.LabelPrintModal })),
+)
 
 type Fields = {
   displayName: string
@@ -335,13 +340,15 @@ export function ProductEditorForm({ gallery, formId, product, categories, catego
 
           <section className="catalog-card" aria-labelledby="description-title">
             <CatalogSectionTitle id="description-title" icon={IconAlignLeft}>Опис</CatalogSectionTitle>
-            <RichTextField
-              label="Опис товару"
-              value={description}
-              error={errors.descriptionHtml}
-              hint="Абзаци, списки й підзаголовки так і з’являться на сторінці товару."
-              onChange={setDescription}
-            />
+            <Suspense fallback={<Skeleton height={220} radius="sm" />}>
+              <RichTextField
+                label="Опис товару"
+                value={description}
+                error={errors.descriptionHtml}
+                hint="Абзаци, списки й підзаголовки так і з’являться на сторінці товару."
+                onChange={setDescription}
+              />
+            </Suspense>
           </section>
 
           <ProductEditorAttributes attributes={attributes} setAttributes={setAttributes} categoryId={fields.categoryId} readOnly={readOnly} error={errors.attributes} />
@@ -429,28 +436,30 @@ export function ProductEditorForm({ gallery, formId, product, categories, catego
           <ProductEditorLabels product={product} labels={labels} value={labelIds} onChange={setLabelIds} error={errors.labelIds} />
         </fieldset>
         {labelsOpen ? (
-          <LabelPrintModal
-            opened
-            title={`Цінники · ${fields.displayName.trim() || account.name}`}
-            items={[
-              {
-                id: product.id,
-                name: fields.displayName.trim() || cleanProductName(account.name),
-                sku: account.sku,
-                barcode: currentBarcode || null,
-                price: Number.isFinite(Number(String(product.navkolo.price.value).replace(',', '.')))
-                  ? Number(String(product.navkolo.price.value).replace(',', '.'))
-                  : null,
-                oldPrice:
-                  product.navkolo.oldPrice && Number.isFinite(Number(String(product.navkolo.oldPrice.value).replace(',', '.')))
-                    ? Number(String(product.navkolo.oldPrice.value).replace(',', '.'))
+          <Suspense fallback={null}>
+            <LabelPrintModal
+              opened
+              title={`Цінники · ${fields.displayName.trim() || account.name}`}
+              items={[
+                {
+                  id: product.id,
+                  name: fields.displayName.trim() || cleanProductName(account.name),
+                  sku: account.sku,
+                  barcode: currentBarcode || null,
+                  price: Number.isFinite(Number(String(product.navkolo.price.value).replace(',', '.')))
+                    ? Number(String(product.navkolo.price.value).replace(',', '.'))
                     : null,
-                unit: currentUnit,
-                quantity: 1,
-              },
-            ]}
-            onClose={() => setLabelsOpen(false)}
-          />
+                  oldPrice:
+                    product.navkolo.oldPrice && Number.isFinite(Number(String(product.navkolo.oldPrice.value).replace(',', '.')))
+                      ? Number(String(product.navkolo.oldPrice.value).replace(',', '.'))
+                      : null,
+                  unit: currentUnit,
+                  quantity: 1,
+                },
+              ]}
+              onClose={() => setLabelsOpen(false)}
+            />
+          </Suspense>
         ) : null}
         <ProductSupplierStockCard
           productId={product.id}

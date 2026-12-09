@@ -47,33 +47,51 @@ function HomeSkeleton() {
   );
 }
 
+const HERO_SALE_LINK = /^\/sale(?:[/?#]|$)/;
+const HERO_CATALOG_LINK = /^\/catalog\/?(?:[?#]|$)/;
+const HERO_BESTSELLER_LINK = /^\/bestseller\/?(?:[?#]|$)/;
+
 async function HomeContent() {
   await connection();
-  const [home, deals, featured, storeFeatured, tree] = await Promise.all([
-    getSiteHome().catch(() => null),
-    heroDeals(),
-    heroFeatured(),
-    heroStoreFeatured(),
-    getCategoryTree().catch(() => []),
-  ]);
+  const home = await getSiteHome().catch(() => null);
   const blocks = homeBlocks(home?.blocks);
   const banners = home?.banners ?? [];
   if (blocks.includes("hero")) preloadHeroPhoto(banners);
-  const categoryData = blocks.includes("hero") ? await heroCategories(banners, tree) : {};
-  const data: HeroData = blocks.includes("hero") ? { deals, featured, storeFeatured, ...categoryData } : {};
-  const fromBanners = bannerSlides(banners, data);
-  const slides = fromBanners.length ? fromBanners : heroSlides(data);
   return (
     <>
       <SiteJsonLd />
       {!blocks.includes("hero") && <h1 className="visually-hidden">Poli Valko: товари для саду, городу й дому</h1>}
       {blocks.map((block) => (
-        <HomeBlock key={block} block={block} home={home} slides={slides} />
+        <HomeBlock key={block} block={block} home={home} banners={banners} />
       ))}
       <JournalPreview />
       <HomeFaq />
     </>
   );
+}
+
+async function HomeHero({ banners }: { banners: Banner[] }) {
+  const hasNonBestsellerBanner = banners.some((banner) => !HERO_BESTSELLER_LINK.test(banner.link?.trim() ?? ""));
+  const needDeals = !hasNonBestsellerBanner || banners.some((banner) => HERO_SALE_LINK.test(banner.link?.trim() ?? ""));
+  const needFeatured = !hasNonBestsellerBanner || banners.some((banner) => HERO_BESTSELLER_LINK.test(banner.link?.trim() ?? ""));
+  const needStoreFeatured = !hasNonBestsellerBanner || banners.some((banner) => HERO_CATALOG_LINK.test(banner.link?.trim() ?? ""));
+  const needCategories = bannerCategorySlugs(banners).length > 0;
+
+  const [deals, featured, storeFeatured, categoryData] = await Promise.all([
+    needDeals ? heroDeals() : Promise.resolve(undefined),
+    needFeatured ? heroFeatured() : Promise.resolve(undefined),
+    needStoreFeatured ? heroStoreFeatured() : Promise.resolve(undefined),
+    needCategories
+      ? getCategoryTree()
+          .catch(() => [])
+          .then((tree) => heroCategories(banners, tree))
+      : Promise.resolve<Pick<HeroData, "categories" | "categoryFeatured">>({}),
+  ]);
+
+  const data: HeroData = { deals, featured, storeFeatured, ...categoryData };
+  const fromBanners = bannerSlides(banners, data);
+  const slides: HeroSlide[] = fromBanners.length ? fromBanners : heroSlides(data);
+  return <HeroSlider slides={slides} />;
 }
 
 /** Starts the LCP photo download now instead of after the hero data (see firstHeroPhoto). */
@@ -130,16 +148,21 @@ async function heroDeals(): Promise<HeroDeals | undefined> {
 
 async function heroFeatured(): Promise<HeroFeatured | undefined> {
   try {
-    return bestsellerFeature(await getBestsellers(1));
+    // Share the exact cache key with CollectionPairs (take=5) instead of issuing a second bestsellers API call.
+    return bestsellerFeature(await getBestsellers(5));
   } catch {
     return undefined;
   }
 }
 
-function HomeBlock({ block, home, slides }: { block: HomeBlockKey; home: SiteHome | null; slides: HeroSlide[] }) {
+function HomeBlock({ block, home, banners }: { block: HomeBlockKey; home: SiteHome | null; banners: Banner[] }) {
   switch (block) {
     case "hero":
-      return <HeroSlider slides={slides} />;
+      return (
+        <Suspense fallback={<div className="hero" aria-hidden="true" />}>
+          <HomeHero banners={banners} />
+        </Suspense>
+      );
     case "offers":
       return null;
     case "collections":

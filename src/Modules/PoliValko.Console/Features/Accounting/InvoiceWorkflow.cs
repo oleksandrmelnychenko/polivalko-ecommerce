@@ -57,7 +57,14 @@ internal sealed record NativeInvoiceState(Guid Id, string Status, string Kind, D
 internal sealed record OpeningLockInfo(DateOnly Day, Guid OrgId, string Direction);
 internal sealed record PaymentTarget(Guid Id, Guid? DocumentId, Guid? OpeningId, DateOnly Day, decimal Amount,
     string Method, string AccountTitle, string Reference, Guid? AccountId);
-internal sealed record InvoiceSafetyMeta(bool HasFiscalReceipt, string? LinkedOrderNumber);
+internal sealed record InvoiceStateDocRow(
+    string Store,
+    string Revision,
+    bool Provisional,
+    string? Number,
+    DateOnly? Day,
+    bool HasFiscalReceipt,
+    string? LinkedOrderNumber);
 internal sealed record PairedDropshipReceipt(Guid Id, string Number, Guid PartnerId, Guid OrgId, Guid StoreId, decimal Total, string? DropshipJson);
 
 internal static class InvoiceWorkflow
@@ -117,6 +124,16 @@ internal static class InvoiceWorkflow
         decimal Quantity, decimal Opening, decimal? ShopQuantity, decimal? Reserved, Guid? SourceOrgId, Guid? SourceStoreId,
         string? SourceOrganization, string? SourceStore, bool Visible, string? ImageUrl, Guid? SupplierId, string? Supplier,
         int SearchRank, float FuzzyScore)
+    {
+        public WarehouseBalance ToDto() => new(OrgId, StoreId, Organization, Store, ProductId, Product, Sku, Quantity, Opening,
+            ShopQuantity, Reserved, SourceOrgId, SourceStoreId, SourceOrganization, SourceStore, Visible, ImageUrl, SupplierId, Supplier);
+    }
+
+    private sealed record WarehouseFastPagedRow(
+        Guid OrgId, Guid StoreId, string Organization, string Store, Guid ProductId, string Product, string Sku,
+        decimal Quantity, decimal Opening, decimal? ShopQuantity, decimal? Reserved, Guid? SourceOrgId, Guid? SourceStoreId,
+        string? SourceOrganization, string? SourceStore, bool Visible, string? ImageUrl, Guid? SupplierId, string? Supplier,
+        int TotalCount)
     {
         public WarehouseBalance ToDto() => new(OrgId, StoreId, Organization, Store, ProductId, Product, Sku, Quantity, Opening,
             ShopQuantity, Reserved, SourceOrgId, SourceStoreId, SourceOrganization, SourceStore, Visible, ImageUrl, SupplierId, Supplier);
@@ -342,7 +359,6 @@ internal static class InvoiceWorkflow
                     coalesce(op.quantity, 0) AS opening, c.quantity AS shop_quantity, c.reserved_quantity AS reserved,
                     c.warehouse_org_id AS source_org_id, c.warehouse_store_id AS source_store_id,
                     so.title AS source_organization, ss.title AS source_store, p.is_visible AS visible,
-                    (SELECT img.url FROM catalog.product_images img WHERE img.product_id = p.id ORDER BY img.sort_order, img.id LIMIT 1) AS image_url,
                     coalesce(li.supplier_id, os.supplier_id) AS supplier_id,
                     coalesce(li.supplier, os.supplier) AS supplier,
                     translate(lower(coalesce(nullif(p.display_name, ''), p.name)), {normFrom}, {normTo}) AS name_norm,
@@ -492,15 +508,18 @@ internal static class InvoiceWorkflow
                               )
                         )
                     ) AS code_partial_match,
-                    GREATEST(
+                    CASE WHEN pr.exact_barcode OR pr.exact_code THEN 0::real
+                    ELSE GREATEST(
                         CASE WHEN {fuzzyTerm} <> '' THEN word_similarity({fuzzyTerm}, pr.primary_text) ELSE 0::real END,
                         CASE WHEN {altFuzzyTerm} <> '' THEN word_similarity({altFuzzyTerm}, pr.primary_text) ELSE 0::real END
-                    ) AS fuzzy_score
+                    ) END AS fuzzy_score
                 FROM prepared pr
             )
             SELECT s.org_id, s.store_id, s.organization, s.store, s.product_id, s.product, s.sku, s.quantity, s.opening,
                 s.shop_quantity, s.reserved, s.source_org_id, s.source_store_id, s.source_organization, s.source_store,
-                s.visible, s.image_url, s.supplier_id, s.supplier,
+                s.visible,
+                (SELECT img.url FROM catalog.product_images img WHERE img.product_id = s.product_id ORDER BY img.sort_order, img.id LIMIT 1) AS image_url,
+                s.supplier_id, s.supplier,
                 CASE
                     WHEN s.exact_barcode THEN 6
                     WHEN s.exact_code THEN 5
@@ -562,10 +581,187 @@ internal static class InvoiceWorkflow
 
         var size = AccountingSearch.ClampPageSize(pageSize);
         var search = AccountingSearch.Build(q, enableBarcodeParsing: true);
-        var rows = BuildWarehouseQuery(db, search, store, orgId, categoryId, brand, visible, shopLinked, stock, includeArchived, filterNoSupplier, supplierGuid);
-
         var grouped = groupBy == "supplier";
         var effectiveSort = sort ?? (search.HasQuery ? "relevance" : "product_asc");
+
+        // Fast single-query path when no search / supplier filter / supplier grouping or sorting is requested:
+        // paginates warehouse_stock first, then resolves latest purchase supplier, supplier_offers, and image_url
+        // ONLY for the <= pageSize paged products instead of scanning all of purchase_lines & supplier_offers twice.
+        if (!search.HasQuery && !filterNoSupplier && supplierGuid is null && !grouped
+            && effectiveSort is not ("supplier_asc" or "supplier_desc"))
+        {
+            var fastSortKey = effectiveSort switch
+            {
+                "name_desc" or "product_desc" => "product_desc",
+                "qty_desc" => "qty_desc",
+                "qty_asc" => "qty_asc",
+                "sku_asc" => "sku_asc",
+                "sku_desc" => "sku_desc",
+                _ => "product_asc",
+            };
+            var offset = (page - 1) * size;
+
+            Task<List<WarehouseFastPagedRow>> QueryFastPageAsync(int take, int skip) =>
+                db.Database.SqlQuery<WarehouseFastPagedRow>($"""
+                    WITH RECURSIVE cat_descendants AS (
+                        SELECT c.id, 0 AS depth
+                        FROM catalog.categories c
+                        WHERE {categoryId}::uuid IS NOT NULL AND c.id = {categoryId}::uuid
+                        UNION ALL
+                        SELECT child.id, d.depth + 1
+                        FROM catalog.categories child
+                        JOIN cat_descendants d ON child.parent_id = d.id
+                        WHERE d.depth < 16
+                    ),
+                    base AS (
+                        SELECT w.org_id, w.store_id, org.title AS organization, s.title AS store,
+                            p.id AS product_id, coalesce(nullif(p.display_name, ''), p.name) AS product, p.sku, p.navkolo_id,
+                            w.quantity, coalesce(op.quantity, 0) AS opening,
+                            c.quantity AS shop_quantity, c.reserved_quantity AS reserved,
+                            c.warehouse_org_id AS source_org_id, c.warehouse_store_id AS source_store_id,
+                            so.title AS source_organization, ss.title AS source_store, p.is_visible AS visible
+                        FROM accounting.warehouse_stock w
+                        JOIN catalog.products p ON p.id = w.product_id
+                        JOIN accounting.references org ON org.id = w.org_id
+                        JOIN accounting.references s ON s.id = w.store_id
+                        LEFT JOIN accounting.stock_openings op ON op.org_id = w.org_id AND op.store_id = w.store_id AND op.product_id = w.product_id
+                        LEFT JOIN catalog.product_stock c ON c.product_id = w.product_id
+                        LEFT JOIN accounting.references so ON so.id = c.warehouse_org_id
+                        LEFT JOIN accounting.references ss ON ss.id = c.warehouse_store_id
+                        WHERE ({includeArchived} OR NOT p.is_archived)
+                          AND ({store}::uuid IS NULL OR w.store_id = {store}::uuid)
+                          AND ({orgId}::uuid IS NULL OR w.org_id = {orgId}::uuid)
+                          AND ({categoryId}::uuid IS NULL OR p.category_id IN (SELECT id FROM cat_descendants))
+                          AND ({brand}::text IS NULL OR lower(trim(coalesce(p.brand, ''))) = lower({brand}::text))
+                          AND ({visible}::boolean IS NULL OR p.is_visible = {visible}::boolean)
+                          AND ({shopLinked}::boolean IS NULL OR coalesce(c.warehouse_org_id = w.org_id AND c.warehouse_store_id = w.store_id, false) = {shopLinked}::boolean)
+                          AND ({stock}::text IS NULL OR ({stock}::text = 'in_stock' AND w.quantity > 0) OR ({stock}::text = 'zero' AND w.quantity <= 0))
+                    ),
+                    paged AS MATERIALIZED (
+                        SELECT b.*, count(*) OVER()::int AS total_count
+                        FROM base b
+                        ORDER BY
+                            CASE WHEN {fastSortKey} = 'product_desc' THEN b.product END DESC,
+                            CASE WHEN {fastSortKey} = 'qty_desc' THEN b.quantity END DESC,
+                            CASE WHEN {fastSortKey} = 'qty_asc' THEN b.quantity END ASC,
+                            CASE WHEN {fastSortKey} = 'sku_asc' THEN b.sku END ASC,
+                            CASE WHEN {fastSortKey} = 'sku_desc' THEN b.sku END DESC,
+                            CASE WHEN {fastSortKey} <> 'product_desc' THEN b.product END ASC,
+                            b.product_id ASC,
+                            b.org_id ASC,
+                            b.store_id ASC
+                        LIMIT {take} OFFSET {skip}
+                    ),
+                    numbered AS (
+                        SELECT pg.*, row_number() OVER () AS rn
+                        FROM paged pg
+                    ),
+                    page_products AS (
+                        SELECT DISTINCT
+                            pg.product_id,
+                            lower(pg.product_id::text) AS product_id_text,
+                            CASE
+                                WHEN left(lower(coalesce(pg.navkolo_id, '')), 13) = 'dntrade-code:'
+                                    THEN substring(lower(pg.navkolo_id) FROM 14)
+                            END AS dntrade_code
+                        FROM paged pg
+                    ),
+                    page_latest_in AS (
+                        SELECT DISTINCT ON (src.product_id)
+                            src.product_id,
+                            coalesce(pt_main.id, pt_native.id, pt_ext.id) AS supplier_id,
+                            coalesce(pt_main.title, pt_native.title, pt_ext.title) AS supplier
+                        FROM (
+                            SELECT
+                                pp.product_id,
+                                pl.source_account,
+                                pl.native_partner_id,
+                                pl.partner_ref,
+                                pl.day,
+                                pl.document_id
+                            FROM page_products pp
+                            JOIN accounting.purchase_lines pl
+                              ON pl.source_account = 'polivalko-native'
+                             AND nullif(pl.product_ref, '') IS NOT NULL
+                             AND pl.product_ref = pp.product_id_text
+                             AND pl.entity_type = 'invoice'
+                             AND pl.kind = 'in'
+                            UNION ALL
+                            SELECT
+                                pp.product_id,
+                                pl.source_account,
+                                pl.native_partner_id,
+                                pl.partner_ref,
+                                pl.day,
+                                pl.document_id
+                            FROM page_products pp
+                            JOIN accounting.purchase_lines pl
+                              ON pp.dntrade_code IS NOT NULL
+                             AND pp.dntrade_code <> ''
+                             AND pl.source_account = 'valko-dntrade'
+                             AND nullif(pl.external_code, '') IS NOT NULL
+                             AND pl.external_code = pp.dntrade_code
+                             AND pl.entity_type = 'invoice'
+                             AND pl.kind = 'in'
+                        ) src
+                        LEFT JOIN accounting.partners pt_native ON pt_native.id = src.native_partner_id
+                        LEFT JOIN accounting.partners pt_ext
+                            ON src.native_partner_id IS NULL
+                           AND src.partner_ref IS NOT NULL
+                           AND pt_ext.source_account = src.source_account
+                           AND lower(pt_ext.source_id) = lower(src.partner_ref)
+                        LEFT JOIN accounting.partner_merges pm ON pm.duplicate_id = coalesce(pt_native.id, pt_ext.id)
+                        LEFT JOIN accounting.partners pt_main ON pt_main.id = pm.main_id
+                        WHERE coalesce(pt_main.id, pt_native.id, pt_ext.id) IS NOT NULL
+                          AND coalesce(pt_main.title, pt_native.title, pt_ext.title) IS NOT NULL
+                        ORDER BY src.product_id, src.day DESC NULLS LAST, src.document_id DESC
+                    ),
+                    page_offer_sup AS (
+                        SELECT DISTINCT ON (o.product_id)
+                            o.product_id,
+                            coalesce(pt_main.id, pt.id) AS supplier_id,
+                            coalesce(pt_main.title, pt.title) AS supplier
+                        FROM accounting.supplier_offers o
+                        JOIN accounting.partners pt ON pt.id = o.partner_id
+                        LEFT JOIN accounting.partner_merges pm ON pm.duplicate_id = pt.id
+                        LEFT JOIN accounting.partners pt_main ON pt_main.id = pm.main_id
+                        WHERE o.product_id IN (SELECT product_id FROM page_products)
+                          AND NOT o.is_disabled
+                        ORDER BY o.product_id, (o.stock_quantity > 0) DESC, o.purchase_price ASC, o.id
+                    )
+                    SELECT pg.org_id, pg.store_id, pg.organization, pg.store, pg.product_id, pg.product, pg.sku,
+                        pg.quantity, pg.opening, pg.shop_quantity, pg.reserved,
+                        pg.source_org_id, pg.source_store_id, pg.source_organization, pg.source_store, pg.visible,
+                        (SELECT img.url FROM catalog.product_images img WHERE img.product_id = pg.product_id ORDER BY img.sort_order, img.id LIMIT 1) AS image_url,
+                        coalesce(li.supplier_id, os.supplier_id) AS supplier_id,
+                        coalesce(li.supplier, os.supplier) AS supplier,
+                        pg.total_count
+                    FROM numbered pg
+                    LEFT JOIN page_latest_in li ON li.product_id = pg.product_id
+                    LEFT JOIN page_offer_sup os ON os.product_id = pg.product_id
+                    ORDER BY pg.rn
+                    """).ToListAsync(ct);
+
+            var fastRows = await QueryFastPageAsync(size, offset);
+            int fastTotal;
+            if (fastRows.Count > 0)
+            {
+                fastTotal = fastRows[0].TotalCount;
+            }
+            else if (page > 1)
+            {
+                var probe = await QueryFastPageAsync(1, 0);
+                fastTotal = probe.Count > 0 ? probe[0].TotalCount : 0;
+            }
+            else
+            {
+                fastTotal = 0;
+            }
+
+            return Results.Ok(new RegisterPage<WarehouseBalance>(fastRows.Select(r => r.ToDto()).ToList(), fastTotal));
+        }
+
+        var rows = BuildWarehouseQuery(db, search, store, orgId, categoryId, brand, visible, shopLinked, stock, includeArchived, filterNoSupplier, supplierGuid);
         IOrderedQueryable<WarehouseScoredRow> ordered = (grouped, effectiveSort) switch
         {
             (true, "qty_desc") => rows.OrderBy(r => r.Supplier == null).ThenBy(r => r.Supplier).ThenBy(r => r.SupplierId).ThenByDescending(r => r.Quantity).ThenBy(r => r.Product),
@@ -734,7 +930,20 @@ internal static class InvoiceWorkflow
             SELECT id,status,kind,day,total,org_id,store_id,paid,due FROM accounting.invoice_operations WHERE id={id}
             """).SingleOrDefaultAsync(ct);
         if (invoice is null) return Results.NotFound();
-        var store = await db.Database.SqlQuery<string>($"SELECT title AS \"Value\" FROM accounting.references WHERE id={invoice.StoreId}").SingleAsync(ct);
+        var docMeta = await db.Database.SqlQuery<InvoiceStateDocRow>($"""
+            SELECT st.title AS store,
+                md5((d.details->'request')::text) AS revision,
+                coalesce((d.details->'request'->>'AwaitingSupplierInvoice')::boolean, false) AS provisional,
+                d.details->'supplierInvoice'->>'number' AS number,
+                (d.details->'supplierInvoice'->>'day')::date AS day,
+                (d.details ? 'fiscalReceipt' AND jsonb_typeof(d.details->'fiscalReceipt') = 'object') AS has_fiscal_receipt,
+                CASE WHEN d.details->>'origin' = 'pos' AND nullif(d.details->'pos'->>'orderId', '') IS NOT NULL
+                    THEN coalesce(nullif(d.details->'pos'->>'orderNumber', ''), d.details->'pos'->>'orderId')
+                END AS linked_order_number
+            FROM accounting.documents d
+            JOIN accounting.references st ON st.id = {invoice.StoreId}
+            WHERE d.id = {id}
+            """).SingleAsync(ct);
         var payments = await db.Database.SqlQuery<InvoicePayment>($"""
             SELECT p.id,p.day,p.amount,p.method,coalesce(a.title,p.account_title) AS account_title,p.reference,p.account_id
             FROM accounting.invoice_payments p LEFT JOIN accounting.money_accounts a ON a.id=p.account_id
@@ -746,20 +955,8 @@ internal static class InvoiceWorkflow
             SELECT coalesce(sum(amount),0) AS "Value" FROM accounting.settlement_offsets
             WHERE is_automatic AND (receivable_document_id={id} OR payable_document_id={id})
             """).SingleAsync(ct) : 0m;
-        var stamp = await db.Database.SqlQuery<PurchaseDocumentStamp>($"""
-            SELECT md5((details->'request')::text) AS revision, coalesce((details->'request'->>'AwaitingSupplierInvoice')::boolean,false) AS provisional,
-                details->'supplierInvoice'->>'number' AS number,(details->'supplierInvoice'->>'day')::date AS day
-            FROM accounting.documents WHERE id={id}
-            """).SingleAsync(ct);
         static string Money(decimal value) => value.ToString("F2", CultureInfo.InvariantCulture);
         var offer = await RecommendationOfferWorkflow.ForInvoice(id, db, ct);
-        var safety = await db.Database.SqlQuery<InvoiceSafetyMeta>($"""
-            SELECT (details ? 'fiscalReceipt' AND jsonb_typeof(details->'fiscalReceipt') = 'object') AS has_fiscal_receipt,
-                CASE WHEN details->>'origin' = 'pos' AND nullif(details->'pos'->>'orderId', '') IS NOT NULL
-                    THEN coalesce(nullif(details->'pos'->>'orderNumber', ''), details->'pos'->>'orderId')
-                END AS linked_order_number
-            FROM accounting.documents WHERE id={id}
-            """).SingleAsync(ct);
         var pairedDropshipCount = invoice.Kind == "out" && invoice.Status == "posted"
             ? await db.Database.SqlQuery<int>($"""
                 SELECT count(*)::int AS "Value" FROM accounting.documents
@@ -785,12 +982,12 @@ internal static class InvoiceWorkflow
                   AND o.status='posted'
                 """).SingleOrDefaultAsync(ct)
             : null;
-        return Results.Ok(new InvoiceState(invoice.Status, invoice.OrgId, invoice.StoreId, store, stamp.Revision, Money(invoice.Total), Money(invoice.Paid),
+        return Results.Ok(new InvoiceState(invoice.Status, invoice.OrgId, invoice.StoreId, docMeta.Store, docMeta.Revision, Money(invoice.Total), Money(invoice.Paid),
             invoice.Due is { } dueValue ? Money(dueValue) : null, await Impact(id, db, ct),
             payments.Select(p => new RecordedPayment(p.Id, p.Day, Money(p.Amount), p.Method, p.AccountTitle, p.Reference, p.AccountId)).ToList(),
             offer == null ? null : new InvoiceOfferReservation(offer.Quantity, offer.Unit),
-            Money(offsetTotal), Money(automaticOffset), stamp.Provisional, stamp.Number, stamp.Day,
-            pairedDropshipCount, safety.HasFiscalReceipt, safety.LinkedOrderNumber, hasPostedCustomerReturns, pairedDropshipOutgoingNumber));
+            Money(offsetTotal), Money(automaticOffset), docMeta.Provisional, docMeta.Number, docMeta.Day,
+            pairedDropshipCount, docMeta.HasFiscalReceipt, docMeta.LinkedOrderNumber, hasPostedCustomerReturns, pairedDropshipOutgoingNumber));
     }
 
     private static async Task<NativeInvoice?> Lock(Guid id, PoliValkoDbContext db, CancellationToken ct, bool forPayment = false) =>
@@ -1088,28 +1285,28 @@ internal static class InvoiceWorkflow
                 var (conflict, reversedSynced) = await StockPosting.ReverseAsync(db, receipt.Id, receipt.OrgId, receiptMovements, ct);
                 if (conflict != null) return Conflict(conflict);
                 synced += reversedSynced;
-                if (TryParseDropshipSupplierDecrements(receipt.DropshipJson, out var recordedDecrements))
+                var restoreItems = TryParseDropshipSupplierDecrements(receipt.DropshipJson, out var recordedDecrements)
+                    ? recordedDecrements
+                        .Where(kv => kv.Value > 0m)
+                        .OrderBy(kv => kv.Key)
+                        .Select(kv => (ProductId: kv.Key, Qty: kv.Value))
+                        .ToList()
+                    : receiptMovements
+                        .Where(x => x.Delta > 0m)
+                        .GroupBy(x => x.ProductId)
+                        .OrderBy(g => g.Key)
+                        .Select(g => (ProductId: g.Key, Qty: g.Sum(x => x.Delta)))
+                        .ToList();
+                if (restoreItems.Count > 0)
                 {
-                    foreach (var (productId, decrementedQty) in recordedDecrements.OrderBy(kv => kv.Key))
-                    {
-                        if (decrementedQty <= 0m) continue;
-                        await db.Database.ExecuteSqlAsync($"""
-                            UPDATE accounting.supplier_offers
-                            SET stock_quantity = stock_quantity + {decrementedQty}, updated_at = now()
-                            WHERE partner_id = {receipt.PartnerId} AND product_id = {productId}
-                            """, ct);
-                    }
-                }
-                else
-                {
-                    foreach (var m in receiptMovements.Where(x => x.Delta > 0))
-                    {
-                        await db.Database.ExecuteSqlAsync($"""
-                            UPDATE accounting.supplier_offers
-                            SET stock_quantity = stock_quantity + {m.Delta}, updated_at = now()
-                            WHERE partner_id = {receipt.PartnerId} AND product_id = {m.ProductId}
-                            """, ct);
-                    }
+                    var restoreIds = restoreItems.Select(x => x.ProductId).ToArray();
+                    var restoreQtys = restoreItems.Select(x => x.Qty).ToArray();
+                    await db.Database.ExecuteSqlAsync($"""
+                        UPDATE accounting.supplier_offers so
+                        SET stock_quantity = so.stock_quantity + u.qty, updated_at = now()
+                        FROM unnest({restoreIds}, {restoreQtys}) AS u(product_id, qty)
+                        WHERE so.partner_id = {receipt.PartnerId} AND so.product_id = u.product_id
+                        """, ct);
                 }
             }
             await db.Database.ExecuteSqlAsync($"""
@@ -1120,17 +1317,20 @@ internal static class InvoiceWorkflow
         }
         if (posUnlinked.Count > 0)
         {
-            foreach (var (productId, qty) in posUnlinked.OrderBy(kv => kv.Key))
-            {
-                var restored = await db.Database.ExecuteSqlAsync($"""
-                    UPDATE catalog.product_stock SET quantity=quantity+{qty},updated_at=now()
-                    WHERE product_id={productId} AND warehouse_store_id IS NULL
-                      AND quantity+{qty}<=999999999.999
-                    """, ct);
-                if (restored == 0)
-                    return Conflict("Товар уже прив’язано до складу після проведення касового продажу. Відв’яжіть склад або відкоригуйте залишок вручну.");
-                synced += restored;
-            }
+            var orderedUnlinked = posUnlinked.OrderBy(kv => kv.Key).ToList();
+            var unlinkedIds = orderedUnlinked.Select(kv => kv.Key).ToArray();
+            var unlinkedQtys = orderedUnlinked.Select(kv => kv.Value).ToArray();
+            var restored = await db.Database.ExecuteSqlAsync($"""
+                UPDATE catalog.product_stock ps
+                SET quantity = ps.quantity + u.qty, updated_at = now()
+                FROM unnest({unlinkedIds}, {unlinkedQtys}) AS u(product_id, qty)
+                WHERE ps.product_id = u.product_id
+                  AND ps.warehouse_store_id IS NULL
+                  AND ps.quantity + u.qty <= 999999999.999
+                """, ct);
+            if (restored != orderedUnlinked.Count)
+                return Conflict("Товар уже прив’язано до складу після проведення касового продажу. Відв’яжіть склад або відкоригуйте залишок вручну.");
+            synced += restored;
         }
         if (offer != null && offer.Status == "fulfilled")
         {

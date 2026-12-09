@@ -1,7 +1,7 @@
 import { ActionIcon, Button, Menu, SegmentedControl, Select, TextInput, Tooltip } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
 import { IconAlertCircle, IconCalendar, IconCheck, IconDatabase, IconGitCompare, IconRefresh, IconShoppingCart, IconUsers } from '@tabler/icons-react'
-import { lazy, Suspense, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
 import { problemMessage } from '@/shared/api/problem'
@@ -362,18 +362,23 @@ export function DashboardPage() {
     notifySummaryStale()
   }
 
-  function setHeaderDialog(dialog: 'purchases' | 'recommendations' | null) {
-    setParams(
-      (current) => {
-        const next = new URLSearchParams(current)
-        next.delete('purchases')
-        next.delete('recommendations')
-        if (dialog) next.set(dialog, '1')
-        return next
-      },
-      { replace: true, preventScrollReset: true },
-    )
-  }
+  const setHeaderDialog = useCallback(
+    (dialog: 'purchases' | 'recommendations' | null) => {
+      setParams(
+        (current) => {
+          const next = new URLSearchParams(current)
+          next.delete('purchases')
+          next.delete('recommendations')
+          if (dialog) next.set(dialog, '1')
+          return next
+        },
+        { replace: true, preventScrollReset: true },
+      )
+    },
+    [setParams],
+  )
+  const openPurchases = useCallback(() => setHeaderDialog('purchases'), [setHeaderDialog])
+  const closePurchases = useCallback(() => setHeaderDialog(null), [setHeaderDialog])
 
   const todayIso = kyivTodayIso()
   const showDateStrip = period.preset === 'custom' || period.compare === 'custom'
@@ -773,8 +778,8 @@ export function DashboardPage() {
               <StockTurnover
                 days={stockDays}
                 purchasesOpen={params.get('purchases') === '1' && params.get('recommendations') !== '1'}
-                openPurchases={() => setHeaderDialog('purchases')}
-                closePurchases={() => setHeaderDialog(null)}
+                openPurchases={openPurchases}
+                closePurchases={closePurchases}
               />
             )}
           </div>

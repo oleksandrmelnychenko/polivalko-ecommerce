@@ -159,15 +159,18 @@ public static partial class PosEndpoints
                 return Results.Ok(existingResult);
             }
 
-            var orgTitle = await db.Database.SqlQuery<string>($"""
-                SELECT title AS "Value" FROM accounting.references WHERE id = {orgId} AND kind = 'organization'
-                """).SingleOrDefaultAsync(ct);
+            var refRows = await db.Database.SqlQuery<PosRefTitleRow>($"""
+                SELECT id, kind, title
+                FROM accounting.references
+                WHERE (id = {orgId} AND kind = 'organization')
+                   OR (id = {req.StoreId} AND kind = 'store')
+                """).ToListAsync(ct);
+
+            var orgTitle = refRows.FirstOrDefault(r => r.Id == orgId && r.Kind == "organization")?.Title;
             if (orgTitle is null)
                 return ValidationError("orgId", "Організацію (ФОП) не знайдено.");
 
-            var storeTitle = await db.Database.SqlQuery<string>($"""
-                SELECT title AS "Value" FROM accounting.references WHERE id = {req.StoreId} AND kind = 'store'
-                """).SingleOrDefaultAsync(ct);
+            var storeTitle = refRows.FirstOrDefault(r => r.Id == req.StoreId && r.Kind == "store")?.Title;
             if (storeTitle is null)
                 return ValidationError("storeId", "Склад не знайдено.");
 
@@ -522,19 +525,27 @@ public static partial class PosEndpoints
 
             if (unlinkedDeductions.Count > 0)
             {
-                foreach (var (productId, qty) in unlinkedDeductions.OrderBy(x => x.ProductId))
+                var orderedUnlinked = unlinkedDeductions.OrderBy(x => x.ProductId).ToList();
+                var unlinkedIds = orderedUnlinked.Select(x => x.ProductId).ToArray();
+                var unlinkedQtys = orderedUnlinked.Select(x => x.Qty).ToArray();
+                var updated = await db.Database.ExecuteSqlAsync($"""
+                    UPDATE catalog.product_stock ps
+                    SET quantity = ps.quantity - u.qty, updated_at = now()
+                    FROM unnest({unlinkedIds}, {unlinkedQtys}) AS u(product_id, qty)
+                    WHERE ps.product_id = u.product_id
+                      AND ps.warehouse_store_id IS NULL
+                      AND ps.quantity - u.qty >= ps.reserved_quantity
+                    """, ct);
+                if (updated != orderedUnlinked.Count)
                 {
-                    var updated = await db.Database.ExecuteSqlAsync($"""
-                        UPDATE catalog.product_stock
-                        SET quantity = quantity - {qty}, updated_at = now()
-                        WHERE product_id = {productId}
-                          AND warehouse_store_id IS NULL
-                          AND quantity - {qty} >= reserved_quantity
-                        """, ct);
-                    if (updated != 1)
-                        return Conflict($"Недостатньо товару «{products[productId].Name}» в каталозі.");
-                    totalSynced++;
+                    var failedItem = orderedUnlinked.FirstOrDefault(x =>
+                        !catStocks.TryGetValue(x.ProductId, out var cs)
+                        || cs.WarehouseStoreId is not null
+                        || cs.Quantity - x.Qty < cs.ReservedQuantity);
+                    var failedId = failedItem.ProductId != Guid.Empty ? failedItem.ProductId : orderedUnlinked[0].ProductId;
+                    return Conflict($"Недостатньо товару «{products[failedId].Name}» в каталозі.");
                 }
+                totalSynced += updated;
             }
 
             if (totalSynced > 0)

@@ -54,6 +54,14 @@ internal static class PriceBenchmarkFormulaCalculator
         PriceBenchmarkFormulaDto formula)
     {
         var eligiblePrices = GetEligibleCompetitorPrices(input.CompetitorOffers, formula.IgnoreOutOfStockCompetitors);
+        return Calculate(input, formula, eligiblePrices);
+    }
+
+    public static PriceBenchmarkFormulaResult Calculate(
+        PriceBenchmarkFormulaInput input,
+        PriceBenchmarkFormulaDto formula,
+        IReadOnlyList<decimal> eligiblePrices)
+    {
         var basePrice = ResolveBasePrice(input, formula, eligiblePrices);
         if (basePrice is null || basePrice.Value <= 0m)
         {

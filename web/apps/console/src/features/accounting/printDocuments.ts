@@ -24,16 +24,19 @@ function esc(value: string | null | undefined): string {
   return (value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
 
+const moneyFmt = new Intl.NumberFormat('uk-UA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const qtyFmt = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 3 })
+
 function fmtMoney(value: string | number | null | undefined): string {
   const num = typeof value === 'number' ? value : Number(String(value ?? '0').replace(',', '.'))
   if (!Number.isFinite(num)) return '0,00'
-  return new Intl.NumberFormat('uk-UA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(num)
+  return moneyFmt.format(num)
 }
 
 function fmtQty(value: string | number | null | undefined): string {
   const num = typeof value === 'number' ? value : Number(String(value ?? '0').replace(',', '.'))
   if (!Number.isFinite(num)) return '0'
-  return new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 3 }).format(num)
+  return qtyFmt.format(num)
 }
 
 function fmtDateUk(day: string | null | undefined): string {

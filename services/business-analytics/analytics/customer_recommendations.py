@@ -93,18 +93,25 @@ def rank_clients(rows, catalog, today):
     customers = {}
     sales = defaultdict(lambda: defaultdict(Decimal))
     refunds = defaultdict(Decimal)
+    active_cutoff = today - timedelta(days=89)
+    day_str_cache = {}
     for row in rows:
         # A position's code is the product code; kind_of reads that name as the document type code.
-        kind = "receipt" if row["entity_type"] == "receipt" else kind_of({**row, "code": None})
+        kind = "receipt" if row["entity_type"] == "receipt" else kind_of(row, ignore_code=True)
         if kind not in ("sale", "return", "receipt") or not currency_valid(row):
             continue
         if kind != "return" and (not row["sale_signs"] or (kind == "receipt" and row["entity_type"] != "receipt")):
             continue
         client = row["client"]
-        if kind != "return" and row["day"] >= today-timedelta(days=89):
+        rday = row["day"]
+        if kind != "return" and rday >= active_cutoff:
+            rday_str = day_str_cache.get(rday)
+            if rday_str is None:
+                rday_str = str(rday)
+                day_str_cache[rday] = rday_str
             current = customers.get(client)
-            if not current or current["lastSale"] < str(row["day"]):
-                customers[client] = dict(id=client, name=row["name"], lastSale=str(row["day"]), items=[])
+            if not current or current["lastSale"] < rday_str:
+                customers[client] = dict(id=client, name=row["name"], lastSale=rday_str, items=[])
         ref = identifier(row["ref"])
         if row["account"] == "polivalko-native":
             product = products.get(ref)
@@ -149,8 +156,9 @@ def rank_clients(rows, catalog, today):
 
 def buyer_priority(entry):
     client_id, item = entry
+    last = item["last"]
     return (SIGNAL_PRIORITY[item["signal"]], item["dueOn"] or "", -item["seasons"], -item["purchases"],
-            -date.fromisoformat(item["last"]).toordinal(), client_id, item["unit"])
+            -int(last[:4]), -int(last[5:7]), -int(last[8:10]), client_id, item["unit"])
 
 
 OFFER_LOG = """

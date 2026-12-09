@@ -40,17 +40,23 @@ WITH positions AS (
     FROM checked WHERE day=latest
     GROUP BY account,doc,number,day,stamp,org,store,ref,code,partner,unit,
              native_partner_id,partner_ref,partner_title,raw_partner_title
+), partner_names AS (
+    SELECT DISTINCT ON (c.source_account, lower(c.source_id))
+           c.source_account, lower(c.source_id) AS ref,
+           nullif(trim(coalesce(m.title, c.title)), '') AS title
+    FROM accounting.partners c LEFT JOIN accounting.partners m ON m.id=c.merged_into
+    WHERE c.source_id IS NOT NULL
+    ORDER BY c.source_account, lower(c.source_id), c.id
 )
 SELECT r.account,r.doc,r.number,r.day,r.stamp,r.org,r.store,r.ref,r.code,r.partner,
        coalesce(nullif(trim(np.title),''),
-                (SELECT nullif(trim(coalesce(m.title,c.title)),'') FROM accounting.partners c
-                 LEFT JOIN accounting.partners m ON m.id=c.merged_into
-                 WHERE r.native_partner_id IS NULL AND c.source_account=r.account
-                   AND lower(c.source_id)=lower(r.partner_ref) LIMIT 1),
+                pn.title,
                 nullif(trim(r.partner_title),''),nullif(trim(r.raw_partner_title),'')) AS supplier,
        r.unit,r.qty,r.amount
 FROM latest_rows r
 LEFT JOIN accounting.partners np ON np.id=r.native_partner_id
+LEFT JOIN partner_names pn ON r.native_partner_id IS NULL AND pn.source_account=r.account
+                          AND pn.ref=lower(r.partner_ref)
 """
 
 RECEIPT_PRICES_PROJECTED = """
@@ -79,17 +85,23 @@ WITH ranked AS (
     FROM ranked WHERE day = latest
     GROUP BY account, doc, number, day, stamp, org, store, ref, code, partner, unit,
              native_partner_id, partner_ref, partner_title, raw_partner_title
+), partner_names AS (
+    SELECT DISTINCT ON (c.source_account, lower(c.source_id))
+           c.source_account, lower(c.source_id) AS ref,
+           nullif(trim(coalesce(m.title, c.title)), '') AS title
+    FROM accounting.partners c LEFT JOIN accounting.partners m ON m.id = c.merged_into
+    WHERE c.source_id IS NOT NULL
+    ORDER BY c.source_account, lower(c.source_id), c.id
 )
 SELECT r.account, r.doc, r.number, r.day, r.stamp, r.org, r.store, r.ref, r.code, r.partner,
        coalesce(nullif(trim(np.title), ''),
-                (SELECT nullif(trim(coalesce(m.title, c.title)), '') FROM accounting.partners c
-                 LEFT JOIN accounting.partners m ON m.id = c.merged_into
-                 WHERE r.native_partner_id IS NULL AND c.source_account = r.account
-                   AND lower(c.source_id) = lower(r.partner_ref) LIMIT 1),
+                pn.title,
                 nullif(trim(r.partner_title), ''), nullif(trim(r.raw_partner_title), '')) AS supplier,
        r.unit, r.qty, r.amount
 FROM latest_rows r
 LEFT JOIN accounting.partners np ON np.id = r.native_partner_id
+LEFT JOIN partner_names pn ON r.native_partner_id IS NULL AND pn.source_account = r.account
+                          AND pn.ref = lower(r.partner_ref)
 """
 
 

@@ -18,7 +18,7 @@ export async function CollectionPairs() {
   const [bestsellers, categories, result, collections] = await Promise.all([
     getBestsellers(5).catch(() => null),
     getCategoryTree().catch(() => []),
-    searchProducts({ inStock: true, pageSize: 48 }).catch(() => null),
+    searchProducts({ inStock: true, pageSize: 48, includeFacets: false }).catch(() => null),
     getCollections().catch(() => []),
   ]);
   const popular = bestsellers?.items.map(item => item.product) ?? [];

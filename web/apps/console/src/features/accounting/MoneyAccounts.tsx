@@ -75,8 +75,10 @@ export type MoneyTransactionRow = {
   canDelete: boolean
 }
 
+const kyivDateFmt = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' })
+
 function todayKyiv() {
-  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date())
+  return kyivDateFmt.format(new Date())
 }
 
 function sumMoney(values: string[]) {
@@ -120,6 +122,7 @@ const moneyTxSortOptions = [
   { value: 'account_asc', label: 'Рахунок (А → Я)' },
 ]
 const validMoneyTxSorts = new Set(moneyTxSortOptions.map((o) => o.value))
+const txKindOptions = Object.entries(txKindLabels).map(([value, label]) => ({ value, label }))
 
 export function MoneyAccountsPage() {
   const { can } = usePermissions()
@@ -133,9 +136,9 @@ export function MoneyAccountsPage() {
   const [busyDelete, setBusyDelete] = useState(false)
   const [deleteError, setDeleteError] = useState('')
 
-  const accountsQuery = useRegister<MoneyAccountRow[]>('accounts?includeArchived=true')
+  const accountsQuery = useRegister<MoneyAccountRow[]>('accounts?includeArchived=true', true, { staleTime: 15_000 })
   const balanceDay = params.get('asOf') ?? ''
-  const historical = useRegister<MoneyAccountRow[]>('accounts?includeArchived=true&asOf=' + balanceDay, Boolean(balanceDay))
+  const historical = useRegister<MoneyAccountRow[]>('accounts?includeArchived=true&asOf=' + balanceDay, Boolean(balanceDay), { staleTime: 15_000 })
   const balances = balanceDay ? historical : accountsQuery
   const balanceAccounts = useMemo(() => balances.data ?? [], [balances.data])
   const accounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data])
@@ -182,11 +185,15 @@ export function MoneyAccountsPage() {
   } = useMemo(() => computeMoneyAccountTotals(balanceAccounts, showArchived), [balanceAccounts, showArchived])
   const balanceText = (amount: string) => balances.status === 'ready' ? money(amount, 'UAH') : balances.status === 'loading' ? 'Завантаження…' : 'Недоступно'
 
-  function reloadAll() {
-    accountsQuery.reload()
-    if (balanceDay) historical.reload()
-    txQuery.reload()
-  }
+  const { reload: reloadAccounts } = accountsQuery
+  const { reload: reloadHistorical } = historical
+  const { reload: reloadTx } = txQuery
+  const reloadAll = useCallback(() => {
+    reloadAccounts()
+    if (balanceDay) reloadHistorical()
+    reloadTx()
+  }, [balanceDay, reloadAccounts, reloadHistorical, reloadTx])
+  const accountFilterOptions = useMemo(() => groupMoneyAccountOptions(accounts, { showOrg: true }), [accounts])
 
   const updateAsOf = useCallback(
     (nextAsOf: string) => {
@@ -566,7 +573,7 @@ export function MoneyAccountsPage() {
             placeholder="Усі"
             value={params.get('accountId')}
             onChange={(v) => updateFilter('accountId', v ?? '')}
-            data={groupMoneyAccountOptions(accounts, { showOrg: true })}
+            data={accountFilterOptions}
           />
           <Select
             label="Тип операції"
@@ -574,7 +581,7 @@ export function MoneyAccountsPage() {
             placeholder="Усі"
             value={params.get('kind')}
             onChange={(v) => updateFilter('kind', v ?? '')}
-            data={Object.entries(txKindLabels).map(([value, label]) => ({ value, label }))}
+            data={txKindOptions}
           />
           <TextInput
             type="date"

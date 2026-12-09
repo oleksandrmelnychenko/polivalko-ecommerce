@@ -30,21 +30,17 @@ internal static class BrandPages
             {
                 Name = g.Key,
                 Count = g.Count(),
+                WithPhoto = g.Sum(p => p.Images.Any() ? 1 : 0),
                 Product = g.Max(p => p.UpdatedAt),
                 Price = g.Max(p => p.Price.UpdatedAt),
             })
             .ToListAsync(ct);
-        var withPhoto = await visibleProducts
-            .Where(p => p.Brand != null && p.Images.Any())
-            .GroupBy(p => p.Brand!)
-            .Select(g => new { Name = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.Name, x => x.Count, ct);
         var brands = await db.Set<Brand>().AsNoTracking().ToListAsync(ct);
         var byName = brands.ToDictionary(b => b.NormalizedName);
 
         return counts
             .GroupBy(c => Brand.Normalize(c.Name))
-            .Where(g => byName.ContainsKey(g.Key) && g.Sum(c => withPhoto.GetValueOrDefault(c.Name)) >= MinProductsWithPhoto)
+            .Where(g => byName.ContainsKey(g.Key) && g.Sum(c => c.WithPhoto) >= MinProductsWithPhoto)
             .Select(g => new Page(
                 byName[g.Key],
                 g.Select(c => c.Name).Order(StringComparer.Ordinal).ToList(),
@@ -56,6 +52,35 @@ internal static class BrandPages
             .ToList();
     }
 
+    private static async Task<Page?> LoadOneAsync(PoliValkoDbContext db, IQueryable<Product> visibleProducts, string slug, CancellationToken ct)
+    {
+        var normalized = slug.Trim().ToLowerInvariant();
+        var brand = await db.Set<Brand>().AsNoTracking()
+            .FirstOrDefaultAsync(b => b.Slug.ToLower() == normalized, ct);
+        if (brand is null) return null;
+
+        var counts = await visibleProducts
+            .Where(p => p.Brand != null && p.Brand.Trim().ToUpper() == brand.NormalizedName)
+            .GroupBy(p => p.Brand!)
+            .Select(g => new
+            {
+                Name = g.Key,
+                Count = g.Count(),
+                WithPhoto = g.Sum(p => p.Images.Any() ? 1 : 0),
+                Product = g.Max(p => p.UpdatedAt),
+                Price = g.Max(p => p.Price.UpdatedAt),
+            })
+            .ToListAsync(ct);
+
+        if (counts.Sum(c => c.WithPhoto) < MinProductsWithPhoto) return null;
+
+        return new Page(
+            brand,
+            counts.Select(c => c.Name).Order(StringComparer.Ordinal).ToList(),
+            counts.Sum(c => c.Count),
+            counts.Max(c => c.Product > c.Price ? c.Product : c.Price));
+    }
+
     public static async Task<Ok<List<BrandSummaryDto>>> ListAsync(PoliValkoDbContext db, CancellationToken ct)
     {
         var pages = await LoadAsync(db, await CatalogVisibility.ProductsAsync(db, ct), ct);
@@ -65,20 +90,15 @@ internal static class BrandPages
     public static async Task<Results<Ok<BrandPageDto>, ProblemHttpResult>> GetAsync(string slug, PoliValkoDbContext db, CancellationToken ct)
     {
         var normalized = slug.Trim();
-        var pages = await LoadAsync(db, await CatalogVisibility.ProductsAsync(db, ct), ct);
-        var page = pages.FirstOrDefault(p => string.Equals(p.Brand.Slug, normalized, StringComparison.OrdinalIgnoreCase));
+        var page = await LoadOneAsync(db, await CatalogVisibility.ProductsAsync(db, ct), normalized, ct);
         if (page is null) return NotFound(normalized);
         return TypedResults.Ok(new BrandPageDto(
             page.Brand.Name, page.Brand.Slug, page.Brand.Description, page.Brand.LogoUrl, page.ProductCount, page.UpdatedAt));
     }
 
     /// <summary>The spellings of a brand page's brand on products, or null when the brand has no page.</summary>
-    public static async Task<IReadOnlyList<string>?> NamesAsync(PoliValkoDbContext db, IQueryable<Product> visibleProducts, string slug, CancellationToken ct)
-    {
-        var normalized = slug.Trim();
-        return (await LoadAsync(db, visibleProducts, ct))
-            .FirstOrDefault(p => string.Equals(p.Brand.Slug, normalized, StringComparison.OrdinalIgnoreCase))?.Names;
-    }
+    public static async Task<IReadOnlyList<string>?> NamesAsync(PoliValkoDbContext db, IQueryable<Product> visibleProducts, string slug, CancellationToken ct) =>
+        (await LoadOneAsync(db, visibleProducts, slug, ct))?.Names;
 
     /// <summary>The page slug for a product's brand, or null when the brand has no page.</summary>
     public static async Task<string?> SlugForAsync(PoliValkoDbContext db, IQueryable<Product> visibleProducts, string? brand, CancellationToken ct)

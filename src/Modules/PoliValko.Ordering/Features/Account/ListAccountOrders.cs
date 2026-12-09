@@ -45,6 +45,11 @@ internal static class ListAccountOrders
         }
 
         var total = await orders.CountAsync(ct);
+        if (total == 0)
+        {
+            return TypedResults.Ok(PagedResponse<AccountOrderListItemDto>.Create([], request, 0));
+        }
+
         var rows = await orders
             .OrderByDescending(o => o.CreatedAt)
             .ThenByDescending(o => o.Number)

@@ -593,6 +593,7 @@ internal static class PriceBenchmarkEndpoints
                 .ToList();
         }
 
+        var siteIdStrings = orderedSites.ToDictionary(s => s.Id, s => s.Id.ToString());
         var rows = new List<PriceBenchmarkRowDto>(products.Count);
         var linkedProductsCount = 0;
         var withPurchaseCostCount = 0;
@@ -611,7 +612,8 @@ internal static class PriceBenchmarkEndpoints
             foreach (var link in productLinks)
             {
                 var cell = PriceBenchmarkJson.ToCellDto(link);
-                cellMap[link.SiteId.ToString()] = cell;
+                var siteKey = siteIdStrings.TryGetValue(link.SiteId, out var cachedKey) ? cachedKey : link.SiteId.ToString();
+                cellMap[siteKey] = cell;
 
                 if (!string.IsNullOrWhiteSpace(link.LastError))
                 {
@@ -642,11 +644,11 @@ internal static class PriceBenchmarkEndpoints
                 costInfo?.PurchaseCost,
                 offerInputs);
 
-            var formulaResult = PriceBenchmarkFormulaCalculator.Calculate(formulaInput, workspace.Formula);
-
             var eligiblePrices = PriceBenchmarkFormulaCalculator.GetEligibleCompetitorPrices(
                 offerInputs,
                 workspace.Formula.IgnoreOutOfStockCompetitors);
+            var formulaResult = PriceBenchmarkFormulaCalculator.Calculate(formulaInput, workspace.Formula, eligiblePrices);
+
             if (eligiblePrices.Count > 0)
             {
                 var minMarket = eligiblePrices[0];
@@ -901,6 +903,20 @@ internal static class PriceBenchmarkEndpoints
             query = query.Where(l => explicitProductIds.Contains(l.ProductId));
         }
 
+        if (explicitLinkIds.Length == 0)
+        {
+            var enabledIds = await db.Set<PriceBenchmarkSite>().AsNoTracking()
+                .Where(s => s.IsEnabled)
+                .Select(s => s.Id)
+                .ToArrayAsync(ct);
+            if (enabledIds.Length == 0)
+            {
+                return TypedResults.Ok(new RefreshCompetitorLinksResultDto(0, 0, 0, []));
+            }
+
+            query = query.Where(l => enabledIds.Contains(l.SiteId));
+        }
+
         var links = await query.ToListAsync(ct);
         if (links.Count == 0)
         {
@@ -911,16 +927,6 @@ internal static class PriceBenchmarkEndpoints
         var sites = await db.Set<PriceBenchmarkSite>().AsNoTracking()
             .Where(s => siteIds.Contains(s.Id))
             .ToDictionaryAsync(s => s.Id, ct);
-
-        if (explicitLinkIds.Length == 0)
-        {
-            links = links.Where(l => sites.TryGetValue(l.SiteId, out var site) && site.IsEnabled).ToList();
-        }
-
-        if (links.Count == 0)
-        {
-            return TypedResults.Ok(new RefreshCompetitorLinksResultDto(0, 0, 0, []));
-        }
 
         var profilesBySite = sites.ToDictionary(
             kvp => kvp.Key,

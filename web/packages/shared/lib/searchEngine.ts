@@ -355,17 +355,26 @@ export function foldHomoglyphs(input: string): string {
   return out;
 }
 
+const UNIT_EXTRACT_RE = /(\d+(?:\.\d+)?)\s*(мм|mm|см|cm|кг|kg|мл|ml|гр|шт|pcs|бар|bar|атм|квт|kw|вт|м|m|г|g|л|l|в|v|w)(?![a-z\u0400-\u04ff])/gi;
+const FRAC_EXTRACT_RE = /(\d+\/\d+)"?/g;
+const TOKEN_MATCH_RE = /[a-z0-9\u0400-\u04ff]+(?:[./][a-z0-9\u0400-\u04ff]+)*"?/gi;
+const TRIM_QUOTES_RE = /^"+|"+$/g;
+const FRAC_INCH_RE = /^\d+\/\d+"$/;
+const GLUED_UNIT_RE = /^(\d+(?:\.\d+)?)([a-z\u0400-\u04ff]+)$/i;
+const DIM_RE = /^\d+x\d+$/i;
+const NON_CODE_CHARS_RE = /[^a-z0-9\u0400-\u04ff]/g;
+
 export function compactCode(input: string | null | undefined): string {
   if (!input) return "";
   const norm = normalizeSearchText(input);
-  return foldHomoglyphs(norm).replace(/[^a-z0-9\u0400-\u04ff]/g, "");
+  return foldHomoglyphs(norm).replace(NON_CODE_CHARS_RE, "");
 }
 
 export function normalizeUnits(normalizedText: string): string[] {
   const extras: string[] = [];
-  const regex = /(\d+(?:\.\d+)?)\s*(мм|mm|см|cm|кг|kg|мл|ml|гр|шт|pcs|бар|bar|атм|квт|kw|вт|м|m|г|g|л|l|в|v|w)(?![a-z\u0400-\u04ff])/gi;
+  UNIT_EXTRACT_RE.lastIndex = 0;
   let match: RegExpExecArray | null;
-  while ((match = regex.exec(normalizedText)) !== null) {
+  while ((match = UNIT_EXTRACT_RE.exec(normalizedText)) !== null) {
     const num = match[1];
     const unitKey = match[2].toLowerCase();
     const canon = UNIT_CANONICAL[unitKey];
@@ -382,8 +391,8 @@ export function normalizeUnits(normalizedText: string): string[] {
     }
   }
   // Fractions with optional inches: 1/2" <-> 1/2
-  const fracRegex = /(\d+\/\d+)"?/g;
-  while ((match = fracRegex.exec(normalizedText)) !== null) {
+  FRAC_EXTRACT_RE.lastIndex = 0;
+  while ((match = FRAC_EXTRACT_RE.exec(normalizedText)) !== null) {
     extras.push(match[1]);
     extras.push(`${match[1]}"`);
   }
@@ -392,7 +401,7 @@ export function normalizeUnits(normalizedText: string): string[] {
 
 export function tokenizeSearch(normalizedText: string): string[] {
   if (!normalizedText) return [];
-  const raw = normalizedText.match(/[a-z0-9\u0400-\u04ff]+(?:[./][a-z0-9\u0400-\u04ff]+)*"?/gi) ?? [];
+  const raw = normalizedText.match(TOKEN_MATCH_RE) ?? [];
   const seen = new Set<string>();
   const tokens: string[] = [];
 
@@ -404,15 +413,15 @@ export function tokenizeSearch(normalizedText: string): string[] {
   };
 
   for (const tok of raw) {
-    const clean = tok.replace(/^"+|"+$/g, "");
-    if (tok.endsWith('"') && /^\d+\/\d+"$/.test(tok)) {
+    const clean = tok.replace(TRIM_QUOTES_RE, "");
+    if (tok.endsWith('"') && FRAC_INCH_RE.test(tok)) {
       push(tok);
       push(clean);
     } else {
       push(clean);
     }
     // Split glued number+unit like "25мм" -> "25", "мм", "25mm"
-    const glued = clean.match(/^(\d+(?:\.\d+)?)([a-z\u0400-\u04ff]+)$/i);
+    const glued = clean.match(GLUED_UNIT_RE);
     if (glued) {
       const unitKey = glued[2].toLowerCase();
       const canon = UNIT_CANONICAL[unitKey];
@@ -423,7 +432,7 @@ export function tokenizeSearch(normalizedText: string): string[] {
       }
     }
     // Split dimension like "20x25" -> "20", "25"
-    if (/^\d+x\d+$/i.test(clean)) {
+    if (DIM_RE.test(clean)) {
       const parts = clean.toLowerCase().split("x");
       for (const p of parts) push(p);
     }
@@ -511,6 +520,19 @@ export function flipKeyboardLayout(text: string): string[] {
   return Array.from(results);
 }
 
+let dlBufA = new Int32Array(64);
+let dlBufB = new Int32Array(64);
+let dlBufC = new Int32Array(64);
+
+function ensureDlBuffers(minSize: number) {
+  if (dlBufA.length >= minSize) return;
+  let size = dlBufA.length;
+  while (size < minSize) size *= 2;
+  dlBufA = new Int32Array(size);
+  dlBufB = new Int32Array(size);
+  dlBufC = new Int32Array(size);
+}
+
 export function damerauLevenshtein(a: string, b: string, maxDistance: number): number {
   const lenA = a.length;
   const lenB = b.length;
@@ -519,9 +541,10 @@ export function damerauLevenshtein(a: string, b: string, maxDistance: number): n
   if (lenA === 0) return lenB;
   if (lenB === 0) return lenA;
 
-  let prevPrev = new Int32Array(lenB + 1);
-  let prev = new Int32Array(lenB + 1);
-  let curr = new Int32Array(lenB + 1);
+  ensureDlBuffers(lenB + 1);
+  let prevPrev = dlBufA;
+  let prev = dlBufB;
+  let curr = dlBufC;
 
   for (let j = 0; j <= lenB; j++) prev[j] = j;
 
@@ -708,8 +731,20 @@ type PreparedFieldValue = {
   norm: string;
   compact: string;
   tokens: string[];
-  latinTokens: string[];
+  latinTokens: string[] | null;
 };
+
+function getLatinTokens(field: PreparedFieldValue): string[] {
+  if (field.latinTokens !== null) return field.latinTokens;
+  const latinSet = new Set<string>();
+  for (const t of field.tokens) {
+    for (const lv of cyrillicToLatin(t)) {
+      if (lv) latinSet.add(lv);
+    }
+  }
+  field.latinTokens = Array.from(latinSet);
+  return field.latinTokens;
+}
 
 type TokenMatchScore = {
   multiplier: number;
@@ -755,17 +790,20 @@ function scoreTokenAgainstField(
   }
 
   // 3. Transliteration, homoglyphs, canonical units, aliases
-  for (const v of qTok.variants) {
-    for (const ft of field.tokens) {
-      if (ft === v) return { multiplier: 0.88, exact: false, approximate: false };
-      if (ft.startsWith(v)) return { multiplier: 0.8, exact: false, approximate: false };
-    }
-    for (const lt of field.latinTokens) {
-      if (lt === v) return { multiplier: 0.85, exact: false, approximate: false };
-      if (lt.startsWith(v)) return { multiplier: 0.78, exact: false, approximate: false };
-    }
-    if (v.length >= 3 && field.norm.includes(v)) {
-      return { multiplier: 0.68, exact: false, approximate: false };
+  if (qTok.variants.length > 0) {
+    const latinTokens = getLatinTokens(field);
+    for (const v of qTok.variants) {
+      for (const ft of field.tokens) {
+        if (ft === v) return { multiplier: 0.88, exact: false, approximate: false };
+        if (ft.startsWith(v)) return { multiplier: 0.8, exact: false, approximate: false };
+      }
+      for (const lt of latinTokens) {
+        if (lt === v) return { multiplier: 0.85, exact: false, approximate: false };
+        if (lt.startsWith(v)) return { multiplier: 0.78, exact: false, approximate: false };
+      }
+      if (v.length >= 3 && field.norm.includes(v)) {
+        return { multiplier: 0.68, exact: false, approximate: false };
+      }
     }
   }
 
@@ -852,21 +890,15 @@ function prepareFieldsForItem<T>(
     const norm = normalizeSearchText(joined);
     if (!norm) continue;
     const tokens = tokenizeSearch(norm);
-    const latinSet = new Set<string>();
-    for (const t of tokens) {
-      for (const lv of cyrillicToLatin(t)) {
-        if (lv) latinSet.add(lv);
-      }
-    }
 
     prepared.push({
       fieldName: field.name,
       weight: field.weight ?? 1,
       isCode: Boolean(field.isCode),
       norm,
-      compact: compactCode(joined),
+      compact: foldHomoglyphs(norm).replace(NON_CODE_CHARS_RE, ""),
       tokens,
-      latinTokens: Array.from(latinSet),
+      latinTokens: null,
     });
   }
   return prepared;

@@ -414,27 +414,34 @@ internal static class SupplierOffers
         if (!search.HasQuery)
         {
             rows = db.Database.SqlQuery<SupplierOfferScoredRow>($"""
+                WITH our_wh_stock AS (
+                    SELECT w.product_id, sum(w.quantity) AS total_qty
+                    FROM accounting.warehouse_stock w
+                    WHERE w.product_id IN (
+                        SELECT o2.product_id FROM accounting.supplier_offers o2 WHERE o2.partner_id = {effectivePartnerId}
+                    )
+                    GROUP BY w.product_id
+                )
                 SELECT o.id,
                        o.partner_id,
                        pt.title AS partner_title,
                        o.product_id,
                        coalesce(nullif(p.display_name, ''), p.name) AS product_name,
                        p.sku,
-                       (SELECT nullif(trim(a.value), '')
+                       (SELECT nullif(btrim(a.value), '')
                         FROM catalog.product_attributes a
                         WHERE a.product_id = p.id
-                          AND lower(trim(a.name)) = ANY({barcodeAttrNames})
+                          AND lower(btrim(a.name)) = ANY({barcodeAttrNames})
                         ORDER BY a.sort_order, a.id
                         LIMIT 1) AS barcode,
-                       (SELECT nullif(trim(a.value), '')
+                       (SELECT nullif(btrim(a.value), '')
                         FROM catalog.product_attributes a
                         WHERE a.product_id = p.id
-                          AND lower(trim(a.name)) = ANY({unitAttrNames})
+                          AND lower(btrim(a.name)) = ANY({unitAttrNames})
                         ORDER BY a.sort_order, a.id
                         LIMIT 1) AS unit,
                        pp.amount AS retail_price,
-                       coalesce((SELECT sum(w.quantity) FROM accounting.warehouse_stock w WHERE w.product_id = p.id),
-                                coalesce(ps.quantity, 0)) AS our_stock,
+                       coalesce(wh.total_qty, coalesce(ps.quantity, 0)) AS our_stock,
                        o.supplier_sku,
                        o.supplier_name,
                        o.purchase_price,
@@ -452,6 +459,7 @@ internal static class SupplierOffers
                 JOIN catalog.products p ON p.id = o.product_id
                 LEFT JOIN catalog.product_prices pp ON pp.product_id = p.id
                 LEFT JOIN catalog.product_stock ps ON ps.product_id = p.id
+                LEFT JOIN our_wh_stock wh ON wh.product_id = p.id
                 WHERE o.partner_id = {effectivePartnerId}
                   AND NOT p.is_archived
                   AND ({!inStockOnly} OR (o.stock_quantity > 0 AND NOT o.is_disabled))
@@ -505,21 +513,8 @@ internal static class SupplierOffers
                            o.product_id,
                            coalesce(nullif(p.display_name, ''), p.name) AS product_name,
                            p.sku,
-                           (SELECT nullif(trim(a.value), '')
-                            FROM catalog.product_attributes a
-                            WHERE a.product_id = p.id
-                              AND lower(trim(a.name)) = ANY({barcodeAttrNames})
-                            ORDER BY a.sort_order, a.id
-                            LIMIT 1) AS barcode,
-                           (SELECT nullif(trim(a.value), '')
-                            FROM catalog.product_attributes a
-                            WHERE a.product_id = p.id
-                              AND lower(trim(a.name)) = ANY({unitAttrNames})
-                            ORDER BY a.sort_order, a.id
-                            LIMIT 1) AS unit,
                            pp.amount AS retail_price,
-                           coalesce((SELECT sum(w.quantity) FROM accounting.warehouse_stock w WHERE w.product_id = p.id),
-                                    coalesce(ps.quantity, 0)) AS our_stock,
+                           coalesce(ps.quantity, 0) AS fallback_stock,
                            o.supplier_sku,
                            o.supplier_name,
                            o.purchase_price,
@@ -530,24 +525,24 @@ internal static class SupplierOffers
                            o.is_disabled,
                            (ss.freshness_days IS NOT NULL AND o.updated_at < {now} - make_interval(days => ss.freshness_days)) AS is_stale,
                            translate(lower(coalesce(nullif(p.display_name, ''), p.name)), {normFrom}, {normTo}) AS name_norm,
-                           lower(trim(p.sku)) AS sku_lower,
+                           lower(btrim(p.sku)) AS sku_lower,
                            regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g') AS sku_compact,
                            regexp_replace(lower(coalesce(o.supplier_sku, '')), '[^a-zа-яіїєґ0-9]+', '', 'g') AS sup_sku_compact,
                            EXISTS (
                                SELECT 1 FROM catalog.product_attributes a
                                WHERE a.product_id = p.id
-                                 AND lower(trim(a.name)) = ANY({barcodeAttrNames})
+                                 AND lower(btrim(a.name)) = ANY({barcodeAttrNames})
                                  AND (
-                                     replace(lower(trim(a.value)), ' ', '') = ANY({barcodeCandidates})
-                                     OR (length(replace(trim(a.value), ' ', '')) = 15
-                                         AND left(replace(lower(trim(a.value)), ' ', ''), 13) = ANY({barcodeCandidates}))
-                                     OR (length(replace(trim(a.value), ' ', '')) = 15
-                                         AND length(trim(p.sku)) BETWEEN 3 AND 6
-                                         AND left(replace(lower(trim(a.value)), ' ', ''), length(trim(p.sku))) = lower(trim(p.sku))
+                                     replace(lower(btrim(a.value)), ' ', '') = ANY({barcodeCandidates})
+                                     OR (length(replace(btrim(a.value), ' ', '')) = 15
+                                         AND left(replace(lower(btrim(a.value)), ' ', ''), 13) = ANY({barcodeCandidates}))
+                                     OR (length(replace(btrim(a.value), ' ', '')) = 15
+                                         AND length(btrim(p.sku)) BETWEEN 3 AND 6
+                                         AND left(replace(lower(btrim(a.value)), ' ', ''), length(btrim(p.sku))) = lower(btrim(p.sku))
                                          AND EXISTS (
                                              SELECT 1 FROM unnest({barcodeCandidates}) AS bc
                                              WHERE length(bc) >= 12
-                                               AND substr(replace(lower(trim(a.value)), ' ', ''), length(trim(p.sku)) + 1) = left(bc, 15 - length(trim(p.sku)))
+                                               AND substr(replace(lower(btrim(a.value)), ' ', ''), length(btrim(p.sku)) + 1) = left(bc, 15 - length(btrim(p.sku)))
                                          ))
                                  )
                            ) AS exact_barcode,
@@ -648,14 +643,30 @@ internal static class SupplierOffers
                                      )
                                )
                            ) AS code_partial_match,
-                           GREATEST(
+                           CASE WHEN pr.exact_barcode OR pr.exact_code THEN 0::real
+                           ELSE GREATEST(
                                CASE WHEN {fuzzyTerm} <> '' THEN word_similarity({fuzzyTerm}, pr.primary_text) ELSE 0::real END,
                                CASE WHEN {altFuzzyTerm} <> '' THEN word_similarity({altFuzzyTerm}, pr.primary_text) ELSE 0::real END
-                           ) AS fuzzy_score
+                           ) END AS fuzzy_score
                     FROM prepared pr
                 )
-                SELECT s.id, s.partner_id, s.partner_title, s.product_id, s.product_name, s.sku, s.barcode, s.unit,
-                       s.retail_price, s.our_stock, s.supplier_sku, s.supplier_name, s.purchase_price, s.stock_quantity,
+                SELECT s.id, s.partner_id, s.partner_title, s.product_id, s.product_name, s.sku,
+                       (SELECT nullif(btrim(a.value), '')
+                        FROM catalog.product_attributes a
+                        WHERE a.product_id = s.product_id
+                          AND lower(btrim(a.name)) = ANY({barcodeAttrNames})
+                        ORDER BY a.sort_order, a.id
+                        LIMIT 1) AS barcode,
+                       (SELECT nullif(btrim(a.value), '')
+                        FROM catalog.product_attributes a
+                        WHERE a.product_id = s.product_id
+                          AND lower(btrim(a.name)) = ANY({unitAttrNames})
+                        ORDER BY a.sort_order, a.id
+                        LIMIT 1) AS unit,
+                       s.retail_price,
+                       coalesce((SELECT sum(w.quantity) FROM accounting.warehouse_stock w WHERE w.product_id = s.product_id),
+                                s.fallback_stock) AS our_stock,
+                       s.supplier_sku, s.supplier_name, s.purchase_price, s.stock_quantity,
                        s.lead_time_days, s.note, s.updated_at, s.is_disabled, s.is_stale,
                        CASE
                            WHEN s.exact_barcode THEN 6
@@ -1059,25 +1070,72 @@ internal static class SupplierOffers
         if (!dryRun && (matchedByProduct.Count > 0 || zeroedCount > 0))
         {
             await using var tx = await db.Database.BeginTransactionAsync(ct);
+
+            var bothRows = new List<(Guid ProductId, string? SupplierSku, string? SupplierName, decimal Price, decimal Stock)>(matchedByProduct.Count);
+            var priceOnlyRows = new List<(Guid ProductId, string? SupplierSku, string? SupplierName, decimal Price, decimal Stock)>();
+            var stockOnlyRows = new List<(Guid ProductId, string? SupplierSku, string? SupplierName, decimal Price, decimal Stock)>();
+
             foreach (var (productId, entry) in matchedByProduct)
             {
                 var supplierSku = NormalizeOptional(entry.Row.Code, 120);
                 var supplierName = NormalizeOptional(entry.Row.Name, 300);
                 var hasPrice = entry.Row.Price.HasValue;
                 var hasStock = entry.Row.Stock.HasValue;
-
-                await db.Database.ExecuteSqlAsync($"""
-                    INSERT INTO accounting.supplier_offers(id, partner_id, product_id, supplier_sku, supplier_name, purchase_price, stock_quantity, lead_time_days, updated_at)
-                    VALUES ({Guid.CreateVersion7()}, {partner.Id}, {productId}, {supplierSku}, {supplierName}, {entry.Price}, {entry.Stock}, {normalizedLeadTime}, now())
-                    ON CONFLICT (partner_id, product_id) DO UPDATE SET
-                        supplier_sku = coalesce(EXCLUDED.supplier_sku, accounting.supplier_offers.supplier_sku),
-                        supplier_name = coalesce(EXCLUDED.supplier_name, accounting.supplier_offers.supplier_name),
-                        purchase_price = CASE WHEN {hasPrice} THEN EXCLUDED.purchase_price ELSE accounting.supplier_offers.purchase_price END,
-                        stock_quantity = CASE WHEN {hasStock} THEN EXCLUDED.stock_quantity ELSE accounting.supplier_offers.stock_quantity END,
-                        lead_time_days = coalesce({normalizedLeadTime}, accounting.supplier_offers.lead_time_days),
-                        updated_at = now()
-                    """, ct);
+                var item = (productId, supplierSku, supplierName, entry.Price, entry.Stock);
+                if (hasPrice && hasStock)
+                    bothRows.Add(item);
+                else if (hasPrice)
+                    priceOnlyRows.Add(item);
+                else
+                    stockOnlyRows.Add(item);
             }
+
+            const int BatchSize = 500;
+
+            async Task UpsertBatchAsync(
+                List<(Guid ProductId, string? SupplierSku, string? SupplierName, decimal Price, decimal Stock)> bucket,
+                bool updatePrice,
+                bool updateStock)
+            {
+                for (var offset = 0; offset < bucket.Count; offset += BatchSize)
+                {
+                    var count = Math.Min(BatchSize, bucket.Count - offset);
+                    var ids = new Guid[count];
+                    var productIds = new Guid[count];
+                    var supplierSkus = new string?[count];
+                    var supplierNames = new string?[count];
+                    var prices = new decimal[count];
+                    var stocks = new decimal[count];
+                    for (var i = 0; i < count; i++)
+                    {
+                        var row = bucket[offset + i];
+                        ids[i] = Guid.CreateVersion7();
+                        productIds[i] = row.ProductId;
+                        supplierSkus[i] = row.SupplierSku;
+                        supplierNames[i] = row.SupplierName;
+                        prices[i] = row.Price;
+                        stocks[i] = row.Stock;
+                    }
+
+                    await db.Database.ExecuteSqlAsync($"""
+                        INSERT INTO accounting.supplier_offers(id, partner_id, product_id, supplier_sku, supplier_name, purchase_price, stock_quantity, lead_time_days, updated_at)
+                        SELECT u.id, {partner.Id}, u.product_id, u.supplier_sku, u.supplier_name, u.purchase_price, u.stock_quantity, {normalizedLeadTime}, now()
+                        FROM unnest({ids}, {productIds}, {supplierSkus}, {supplierNames}, {prices}, {stocks})
+                            AS u(id, product_id, supplier_sku, supplier_name, purchase_price, stock_quantity)
+                        ON CONFLICT (partner_id, product_id) DO UPDATE SET
+                            supplier_sku = coalesce(EXCLUDED.supplier_sku, accounting.supplier_offers.supplier_sku),
+                            supplier_name = coalesce(EXCLUDED.supplier_name, accounting.supplier_offers.supplier_name),
+                            purchase_price = CASE WHEN {updatePrice} THEN EXCLUDED.purchase_price ELSE accounting.supplier_offers.purchase_price END,
+                            stock_quantity = CASE WHEN {updateStock} THEN EXCLUDED.stock_quantity ELSE accounting.supplier_offers.stock_quantity END,
+                            lead_time_days = coalesce({normalizedLeadTime}, accounting.supplier_offers.lead_time_days),
+                            updated_at = now()
+                        """, ct);
+                }
+            }
+
+            if (bothRows.Count > 0) await UpsertBatchAsync(bothRows, updatePrice: true, updateStock: true);
+            if (priceOnlyRows.Count > 0) await UpsertBatchAsync(priceOnlyRows, updatePrice: true, updateStock: false);
+            if (stockOnlyRows.Count > 0) await UpsertBatchAsync(stockOnlyRows, updatePrice: false, updateStock: true);
 
             if (zeroMissing)
             {

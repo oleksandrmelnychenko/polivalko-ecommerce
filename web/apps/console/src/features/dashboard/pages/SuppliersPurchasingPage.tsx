@@ -146,17 +146,23 @@ function SuppliersWorkspace({ account }: { account: string }) {
   )
 
   const report = query.status === 'ready' ? query.data : undefined
-  const activeSupplier: SupplierStockSummary | undefined = report?.suppliers.find(
-    (s) => s.id === report.selectedSupplier,
+  const activeSupplier: SupplierStockSummary | undefined = useMemo(
+    () => report?.suppliers.find((s) => s.id === report.selectedSupplier),
+    [report],
   )
   const budgetGroups = useMemo(() => report?.supplierBudget.suppliers ?? [], [report?.supplierBudget.suppliers])
   const sources = useMemo(
     () => new Map(budgetGroups.flatMap((group) => group.items.map((item) => [item.id, { group, item }] as const))),
     [budgetGroups],
   )
-  const activeBudgetGroup = activeSupplier
-    ? budgetGroups.find((g) => (g.id ?? '__none__') === activeSupplier.id)
-    : undefined
+  const pickedById = useMemo(
+    () => new Map(basket.picked.map((row) => [row.id, row])),
+    [basket.picked],
+  )
+  const activeBudgetGroup = useMemo(
+    () => (activeSupplier ? budgetGroups.find((g) => (g.id ?? '__none__') === activeSupplier.id) : undefined),
+    [activeSupplier, budgetGroups],
+  )
 
   function refresh() {
     forceRefresh.current = true
@@ -405,11 +411,12 @@ function SuppliersWorkspace({ account }: { account: string }) {
                       {report.products.map((item) => {
                         const unit = formatUnitLabel(item.unit, 'од.')
                         const source = sources.get(item.id)
+                        const pickedRow = source ? pickedById.get(item.id) : undefined
                         const inBasket =
                           source != null &&
-                          basket.picked.some(
-                            (row) => row.id === item.id && row.supplier === source.group.id && row.unit === item.unit,
-                          )
+                          pickedRow !== undefined &&
+                          pickedRow.supplier === source.group.id &&
+                          pickedRow.unit === item.unit
                         return (
                           <li key={item.id} className="sup-product-row">
                             <div className="sup-product-main">

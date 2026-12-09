@@ -7,7 +7,7 @@ import { FilterBar } from '@/shared/ui/FilterBar'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { lazy, Suspense, useCallback, useContext, useState } from 'react'
+import { lazy, Suspense, useCallback, useContext, useMemo, useState } from 'react'
 import { isCashierOnlyUser, useAuth, usePermissions } from '@/features/auth'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
@@ -127,27 +127,36 @@ function DocumentDetails({
   const partnerLabel = (d.entityType === 'invoice' && d.kind === 'in') || d.entityType === 'supplierReturn' ? 'Постачальник'
     : (d.entityType === 'invoice' && d.kind === 'out') || d.entityType === 'customerReturn' ? 'Покупець' : 'Контрагент'
   const isNativeInvoice = d.sourceAccount === 'polivalko-native' && ['invoice', 'customerReturn', 'supplierReturn'].includes(d.entityType ?? '')
-  const matchedOrg = (reqs.data ?? []).find((o) => (d.organizationId && o.orgId === d.organizationId) || (d.organization && o.title === d.organization)) ?? null
+  const matchedOrg = useMemo(
+    () =>
+      (reqs.data ?? []).find(
+        (o) => (d.organizationId && o.orgId === d.organizationId) || (d.organization && o.title === d.organization),
+      ) ?? null,
+    [d.organization, d.organizationId, reqs.data],
+  )
   const isOutgoing = d.entityType === 'invoice' && d.kind === 'out'
   const isIncoming = d.entityType === 'invoice' && d.kind === 'in'
   const supportsLabels = lines.length > 0 && (isIncoming || isOutgoing || (d.entityType === 'stockOperation' && (d.kind === 'income' || d.kind === 'inventory')))
-  const labelItems: LabelPrintItem[] = lines.map((l) => {
-    const ext = l as typeof l & { barcode?: string | null; unit?: string | null; retailPrice?: string | null }
-    const retailNum = ext.retailPrice ? Number(String(ext.retailPrice).replace(',', '.')) : null
-    const lineNum = l.price ? Number(String(l.price).replace(',', '.')) : null
-    // For incoming supplier invoices, ALWAYS prefer retail catalog price so purchase cost is never printed on customer labels.
-    const price = isIncoming ? (Number.isFinite(retailNum) ? retailNum : null) : (Number.isFinite(retailNum) ? retailNum : Number.isFinite(lineNum) ? lineNum : null)
-    const qty = Number(String(l.quantity ?? '1').replace(',', '.'))
-    return {
-      id: `${l.position}-${l.sku ?? l.productRef ?? ''}`,
-      name: l.product || l.productRef || 'Товар',
-      sku: l.sku || l.productRef || '',
-      barcode: ext.barcode ?? null,
-      price,
-      unit: ext.unit ?? 'шт',
-      quantity: Number.isFinite(qty) && qty > 0 ? qty : 1,
-    }
-  })
+  const labelItems: LabelPrintItem[] = useMemo(() => {
+    if (!labelsOpen) return []
+    return lines.map((l) => {
+      const ext = l as typeof l & { barcode?: string | null; unit?: string | null; retailPrice?: string | null }
+      const retailNum = ext.retailPrice ? Number(String(ext.retailPrice).replace(',', '.')) : null
+      const lineNum = l.price ? Number(String(l.price).replace(',', '.')) : null
+      // For incoming supplier invoices, ALWAYS prefer retail catalog price so purchase cost is never printed on customer labels.
+      const price = isIncoming ? (Number.isFinite(retailNum) ? retailNum : null) : (Number.isFinite(retailNum) ? retailNum : Number.isFinite(lineNum) ? lineNum : null)
+      const qty = Number(String(l.quantity ?? '1').replace(',', '.'))
+      return {
+        id: `${l.position}-${l.sku ?? l.productRef ?? ''}`,
+        name: l.product || l.productRef || 'Товар',
+        sku: l.sku || l.productRef || '',
+        barcode: ext.barcode ?? null,
+        price,
+        unit: ext.unit ?? 'шт',
+        quantity: Number.isFinite(qty) && qty > 0 ? qty : 1,
+      }
+    })
+  }, [isIncoming, labelsOpen, lines])
 
   function openLabels() {
     setLabelsOpen(true)
@@ -363,6 +372,12 @@ const documentTypeOptions = [
   { value: 'debtAdjustment', label: 'Коригування боргу' },
 ]
 const validDocumentTypes = new Set(documentTypeOptions.map((o) => o.value))
+const allDocumentStatusOptions = Object.entries(statusNames).map(([value, label]) => ({ value, label }))
+const invoiceStatusOptions = [
+  { value: 'draft', label: statusNames.draft },
+  { value: 'posted', label: statusNames.posted },
+  { value: 'cancelled', label: statusNames.cancelled },
+]
 
 function Register({ section }: { section: string }) {
   const [params, setParams] = useSearchParams()
@@ -395,7 +410,11 @@ function Register({ section }: { section: string }) {
   else filter.delete('register')
   const query = useRegister<Page<Doc>>('documents?' + filter)
   // Drafts waiting to be posted are part of the invoice journal, not a separate workplace queue.
-  const drafts = useRegister<Page<Doc>>('documents?' + new URLSearchParams({ register: editableKind ?? 'in', status: 'draft' }), !!editableKind)
+  const drafts = useRegister<Page<Doc>>(
+    'documents?' + new URLSearchParams({ register: editableKind ?? 'in', status: 'draft' }),
+    !!editableKind,
+    { staleTime: 15_000 },
+  )
   const draftsOnly = params.get('status') === 'draft'
   const page = Math.max(1, Number(params.get('page')) || 1)
   const updateParams = useCallback(
@@ -536,15 +555,7 @@ function Register({ section }: { section: string }) {
             label="Статус"
             clearable
             placeholder="Усі"
-            data={
-              section === 'documents'
-                ? Object.entries(statusNames).map(([value, label]) => ({ value, label }))
-                : [
-                    { value: 'draft', label: statusNames.draft },
-                    { value: 'posted', label: statusNames.posted },
-                    { value: 'cancelled', label: statusNames.cancelled },
-                  ]
-            }
+            data={section === 'documents' ? allDocumentStatusOptions : invoiceStatusOptions}
             value={params.get('status')}
             onChange={(v) => change('status', v ?? '')}
           />

@@ -201,10 +201,20 @@ def fit(values, horizon):
 def weekly_series(snapshot):
     """Weekly sales of every SKU and category, oldest week first. A week without stock or documents is None."""
     end = date.fromisoformat(snapshot["asOf"])
+    end_ord = end.toordinal()
     seen, totals, meta, outages = defaultdict(set), defaultdict(dict), {}, defaultdict(set)
+    day_ages: dict[str, int] = {}
+
+    def _age_of(day_str: str) -> int:
+        age = day_ages.get(day_str)
+        if age is None:
+            age = (end_ord - date.fromisoformat(day_str).toordinal()) // 7
+            day_ages[day_str] = age
+        return age
+
     for row in snapshot["outages"]:
-        age = (end - date.fromisoformat(row["day"])).days // 7
-        until = (end - date.fromisoformat(row.get("through", row["day"]))).days // 7
+        age = _age_of(row["day"])
+        until = _age_of(row.get("through", row["day"]))
         outages[row["org"], row["store"], row["product"]].update(
             range(max(0, until), min(WEEKS - 1, age) + 1)
         )
@@ -212,49 +222,112 @@ def weekly_series(snapshot):
     categories = snapshot.get("categories") or {}
     category_paths = snapshot.get("categoryPaths") or {}
     for row in snapshot["facts"]:
-        age = (end - date.fromisoformat(row["day"])).days // 7
+        day_str = row["day"]
+        age = day_ages.get(day_str)
+        if age is None:
+            age = (end_ord - date.fromisoformat(day_str).toordinal()) // 7
+            day_ages[day_str] = age
         if not 0 <= age < WEEKS:
             continue
-        org, store, cat, prod = (row[k] for k in ("org", "store", "category", "product"))
+        org = row["org"]
+        store = row["store"]
+        cat = row["category"]
+        prod = row["product"]
         unit = unit_label(row["unit"])
         seen[org, store].add(age)
-        series = [("sku", prod, unit, "qty"), ("category", cat, "грн", "amount")]
+        refund = row["refund"]
+        qty_delta = 0.0 if refund else float(row["qty"])
+        amt_delta = 0.0 if refund else float(row["amount"])
+
+        # 1. SKU quantity series
+        sku_idx = ("sku", org, store, prod, unit)
+        if sku_idx not in meta:
+            cat_name = categories.get(cat, cat)
+            meta[sku_idx] = {
+                "kind": "sku",
+                "org": org,
+                "store": store,
+                "org_name": locations.get(org, org),
+                "store_name": locations.get(store, store),
+                "product": prod,
+                "category": cat,
+                "category_name": cat_name,
+                "category_path": category_paths.get(cat) or cat_name,
+                "name": row["name"],
+                "catalog_name": row.get("catalog_name", ""),
+                "sku": row.get("sku") or "",
+                "code": row.get("code") or "",
+                "navkolo_id": row.get("navkolo_id") or "",
+                "brand": row.get("brand") or "",
+                "variant_group": row.get("variant_group") or "",
+                "variant_label": row.get("variant_label") or "",
+                "unit": unit,
+            }
+        sku_vals = totals[sku_idx]
+        sku_vals[age] = sku_vals.get(age, 0.0) + qty_delta
+
+        # 2. Category UAH series
+        cat_amt_idx = ("category", org, store, cat, "грн")
+        if cat_amt_idx not in meta:
+            cat_name = categories.get(cat, cat)
+            meta[cat_amt_idx] = {
+                "kind": "category",
+                "org": org,
+                "store": store,
+                "org_name": locations.get(org, org),
+                "store_name": locations.get(store, store),
+                "product": None,
+                "category": cat,
+                "category_name": cat_name,
+                "category_path": category_paths.get(cat) or cat_name,
+                "name": cat_name,
+                "catalog_name": "",
+                "sku": "",
+                "code": "",
+                "navkolo_id": "",
+                "brand": "",
+                "variant_group": "",
+                "variant_label": "",
+                "unit": "грн",
+            }
+        cat_amt_vals = totals[cat_amt_idx]
+        cat_amt_vals[age] = cat_amt_vals.get(age, 0.0) + amt_delta
+
+        # 3. Category unit quantity series (when unit is known)
         if unit:
-            series.append(("category", cat, unit, "qty"))
-        cat_name = categories.get(cat, cat)
-        cat_path = category_paths.get(cat) or cat_name
-        org_name = locations.get(org, org)
-        store_name = locations.get(store, store)
-        for kind, key, measure, field in series:
-            index = (kind, org, store, key, measure)
-            if index not in meta:
-                meta[index] = {
-                    "kind": kind,
+            cat_qty_idx = ("category", org, store, cat, unit)
+            if cat_qty_idx not in meta:
+                cat_name = categories.get(cat, cat)
+                meta[cat_qty_idx] = {
+                    "kind": "category",
                     "org": org,
                     "store": store,
-                    "org_name": org_name,
-                    "store_name": store_name,
-                    "product": prod if kind == "sku" else None,
+                    "org_name": locations.get(org, org),
+                    "store_name": locations.get(store, store),
+                    "product": None,
                     "category": cat,
                     "category_name": cat_name,
-                    "category_path": cat_path,
-                    "name": row["name"] if kind == "sku" else cat_name,
-                    "catalog_name": row.get("catalog_name", "") if kind == "sku" else "",
-                    "sku": (row.get("sku") or "") if kind == "sku" else "",
-                    "code": (row.get("code") or "") if kind == "sku" else "",
-                    "navkolo_id": (row.get("navkolo_id") or "") if kind == "sku" else "",
-                    "brand": (row.get("brand") or "") if kind == "sku" else "",
-                    "variant_group": (row.get("variant_group") or "") if kind == "sku" else "",
-                    "variant_label": (row.get("variant_label") or "") if kind == "sku" else "",
-                    "unit": measure,
+                    "category_path": category_paths.get(cat) or cat_name,
+                    "name": cat_name,
+                    "catalog_name": "",
+                    "sku": "",
+                    "code": "",
+                    "navkolo_id": "",
+                    "brand": "",
+                    "variant_group": "",
+                    "variant_label": "",
+                    "unit": unit,
                 }
-            values = totals[index]
-            values[age] = values.get(age, 0.0) + (0 if row["refund"] else float(row[field]))
+            cat_qty_vals = totals[cat_qty_idx]
+            cat_qty_vals[age] = cat_qty_vals.get(age, 0.0) + qty_delta
+
+    empty_set = set()
     for key, weekly in totals.items():
-        _, org, store, identity, _ = key
-        censored = outages[org, store, identity] if key[0] == "sku" else set()
+        kind, org, store, identity, _ = key
+        org_seen = seen[org, store]
+        censored = outages.get((org, store, identity), empty_set) if kind == "sku" else empty_set
         series = [
-            weekly.get(i, 0.0) if i in seen[org, store] and i not in censored else None
+            weekly.get(i, 0.0) if i in org_seen and i not in censored else None
             for i in range(max(weekly), -1, -1)
         ]
         yield key, meta[key], series, len(censored)

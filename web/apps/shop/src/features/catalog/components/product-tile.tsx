@@ -34,7 +34,18 @@ export function ProductTile({ product, priority }: { product: ProductListItem; p
         <ProductLabels labels={withoutSaleLabel(product.labels, showDiscount)} className="tile__flashes" />
         <div className="tile__bar">
           <FavoriteButton productId={product.id} name={product.name} />
-          <CompareButton product={product} />
+          <CompareButton
+            product={{
+              id: product.id,
+              slug: product.slug,
+              name: product.name,
+              sku: product.sku,
+              price: product.price,
+              inStock: product.inStock,
+              brand: product.brand,
+              imageUrl: product.imageUrl,
+            }}
+          />
         </div>
       </figure>
       <div className="tile__body">

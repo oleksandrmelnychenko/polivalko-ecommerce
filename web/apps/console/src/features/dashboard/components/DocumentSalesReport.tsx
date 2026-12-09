@@ -1,11 +1,17 @@
 import { SegmentedControl } from '@mantine/core'
 import { IconCash, IconReceiptRefund, IconShoppingBag, IconWallet } from '@tabler/icons-react'
+import { memo, useMemo } from 'react'
 import { dateLabel, dateRange, formatAmount, formatPrice } from '@/shared/lib/salesFormat'
 import type { DocumentSales } from '../api/dashboardApi'
 import { compareShortLabel, shortDayMonthYear, type Metric } from '../lib/insights'
 import { DashboardCard } from './DashboardCard'
 import { KpiTiles } from './KpiList'
 import { RevenueChart } from './RevenueChart'
+
+const METRIC_OPTIONS = [
+  { value: 'revenue', label: 'Оборот, грн' },
+  { value: 'orders', label: 'Продажі, шт.' },
+]
 
 const metrics = [
   {
@@ -38,7 +44,7 @@ const metrics = [
   },
 ] as const
 
-export function DocumentSalesFeatures({ data, metric, onMetric }: { data: DocumentSales; metric: Metric; onMetric: (value: Metric) => void }) {
+export const DocumentSalesFeatures = memo(function DocumentSalesFeatures({ data, metric, onMetric }: { data: DocumentSales; metric: Metric; onMetric: (value: Metric) => void }) {
   const turnover = metric === 'revenue'
   const primaryLabel = `Обраний (${shortDayMonthYear(data.start)}–${shortDayMonthYear(data.through)})`
   const cmpLabel = compareShortLabel(data.compareMode, data.compareStart, data.compareThrough)
@@ -49,6 +55,14 @@ export function DocumentSalesFeatures({ data, metric, onMetric }: { data: Docume
   ]
     .filter(Boolean)
     .join(' · ')
+  const chartDays = useMemo(
+    () => data.byDay.map((d) => ({ date: d.day, count: d.purchases, amount: d.net })),
+    [data.byDay],
+  )
+  const compareChartDays = useMemo(
+    () => data.compareByDay?.map((d) => ({ date: d.day, count: d.purchases, amount: d.net })),
+    [data.compareByDay],
+  )
 
   return (
     <DashboardCard
@@ -64,10 +78,7 @@ export function DocumentSalesFeatures({ data, metric, onMetric }: { data: Docume
           size="xs"
           aria-label="Показник графіка"
           value={metric}
-          data={[
-            { value: 'revenue', label: 'Оборот, грн' },
-            { value: 'orders', label: 'Продажі, шт.' },
-          ]}
+          data={METRIC_OPTIONS}
           onChange={(value) => onMetric(value === 'orders' ? 'orders' : 'revenue')}
         />
       }
@@ -75,17 +86,17 @@ export function DocumentSalesFeatures({ data, metric, onMetric }: { data: Docume
       <RevenueChart
         documents
         metric={metric}
-        days={data.byDay.map((d) => ({ date: d.day, count: d.purchases, amount: d.net }))}
-        compareDays={data.compareByDay?.map((d) => ({ date: d.day, count: d.purchases, amount: d.net }))}
+        days={chartDays}
+        compareDays={compareChartDays}
         compareMode={data.compareMode}
         primaryLabel={primaryLabel}
         compareLabel={cmpLabel}
       />
     </DashboardCard>
   )
-}
+})
 
-export function DocumentKpis({ data }: { data: DocumentSales }) {
+export const DocumentKpis = memo(function DocumentKpis({ data }: { data: DocumentSales }) {
   const cmpLabel = compareShortLabel(data.compareMode, data.compareStart, data.compareThrough)
   return (
     <KpiTiles
@@ -102,4 +113,4 @@ export function DocumentKpis({ data }: { data: DocumentSales }) {
       }))}
     />
   )
-}
+})

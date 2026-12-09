@@ -1,5 +1,6 @@
 import { ActionIcon, Box, Button, Tooltip } from '@mantine/core'
 import { IconCalendarEvent, IconInfoCircle, IconRefresh } from '@tabler/icons-react'
+import { useCallback } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
 import { problemMessage } from '@/shared/api/problem'
@@ -50,22 +51,56 @@ export function ReportsPage() {
   const report: SalesReport | undefined = query.data
   const dimmed = query.isFetching && report !== undefined
 
-  function updateState(next: ReportQueryState, replace = true) {
-    setParams(buildReportSearchParams(next), { replace, preventScrollReset: true })
-  }
+  const updateState = useCallback(
+    (next: ReportQueryState, replace = true) => {
+      setParams(buildReportSearchParams(next), { replace, preventScrollReset: true })
+    },
+    [setParams],
+  )
 
-  function handleSelectDay(isoDay: string) {
-    const picked = pickSingleDay(isoDay, kyivDay(new Date()))
-    updateState({ ...requestState, ...picked, from: undefined, to: undefined }, false)
-  }
+  const handleSelectDay = useCallback(
+    (isoDay: string) => {
+      const nowToday = kyivDay(new Date())
+      const picked = pickSingleDay(isoDay, nowToday)
+      setParams(
+        (prev) => {
+          const cur = parseReportParams(prev, nowToday)
+          const channel: ReportChannel =
+            !canAccounting && (cur.channel === 'pos' || cur.channel === 'wholesale') ? 'all' : cur.channel
+          return buildReportSearchParams({ ...cur, channel, ...picked, from: undefined, to: undefined })
+        },
+        { replace: false, preventScrollReset: true },
+      )
+    },
+    [canAccounting, setParams],
+  )
 
-  function handleSelectLast30Days() {
-    updateState({ ...requestState, preset: 'last_30d', date: undefined, from: undefined, to: undefined }, false)
-  }
+  const handleSelectLast30Days = useCallback(() => {
+    const nowToday = kyivDay(new Date())
+    setParams(
+      (prev) => {
+        const cur = parseReportParams(prev, nowToday)
+        const channel: ReportChannel =
+          !canAccounting && (cur.channel === 'pos' || cur.channel === 'wholesale') ? 'all' : cur.channel
+        return buildReportSearchParams({ ...cur, channel, preset: 'last_30d', date: undefined, from: undefined, to: undefined })
+      },
+      { replace: false, preventScrollReset: true },
+    )
+  }, [canAccounting, setParams])
 
-  function handleSelectChannel(channel: ReportChannel) {
-    updateState({ ...requestState, channel })
-  }
+  const handleSelectChannel = useCallback(
+    (channel: ReportChannel) => {
+      const nowToday = kyivDay(new Date())
+      setParams(
+        (prev) => {
+          const cur = parseReportParams(prev, nowToday)
+          return buildReportSearchParams({ ...cur, channel })
+        },
+        { replace: true, preventScrollReset: true },
+      )
+    },
+    [setParams],
+  )
 
   const updatedTime = report?.asOfUtc
     ? new Date(report.asOfUtc).toLocaleTimeString('uk-UA', {

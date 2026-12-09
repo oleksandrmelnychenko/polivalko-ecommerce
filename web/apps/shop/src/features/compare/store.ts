@@ -47,6 +47,9 @@ function save(products: CompareProduct[]) {
 }
 
 export const useComparison = () => useSyncExternalStore(subscribe, read, () => EMPTY);
+export const useComparisonCount = () => useSyncExternalStore(subscribe, () => read().length, () => 0);
+export const useIsCompared = (id: string) =>
+  useSyncExternalStore(subscribe, () => read().some((p) => p.id === id), () => false);
 export function removeComparison(id: string) {
   const current = read();
   const product = current.find(p => p.id === id);

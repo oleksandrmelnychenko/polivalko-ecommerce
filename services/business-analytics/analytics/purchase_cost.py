@@ -439,6 +439,33 @@ class PurchaseBook:
                 unit_cost = sum(r["amount"] for r in best) / sum(r["qty"] for r in best)
                 self.groups[key][day].append(dict(first, amount=first["qty"] * unit_cost))
         self.days = {key: sorted(groups) for key, groups in self.groups.items()}
+        self._day_prices = {}
+        self._day_stamps = {}
+
+    def _prior_day_price(self, key, day):
+        cache_key = (key, day)
+        cached = self._day_prices.get(cache_key)
+        if cached is not None:
+            return cached
+        receipts = self.groups[key][day]
+        if any(p["amount"] is None or p["amount"] <= 0 or not p["qty"] or p["qty"] <= 0 for p in receipts):
+            result = (None, ())
+        else:
+            day_str = str(day)
+            unit_cost = sum(p["amount"] for p in receipts) / sum(p["qty"] for p in receipts)
+            refs = tuple((p["id"], p["number"], day_str) for p in receipts)
+            result = (unit_cost, refs)
+        self._day_prices[cache_key] = result
+        return result
+
+    def _same_day_stamps(self, key, day, purchases):
+        cache_key = (key, day)
+        cached = self._day_stamps.get(cache_key)
+        if cached is not None:
+            return cached
+        parsed = tuple((p, timestamp(p["stamp"], day)) for p in purchases)
+        self._day_stamps[cache_key] = parsed
+        return parsed
 
     def cost(self, doc, line, qty):
         key = stock_key(doc, line)
@@ -447,22 +474,24 @@ class PurchaseBook:
             return None, ()
         day = doc["day"]
         groups = self.groups[key]
-        moment = timestamp(doc.get("stamp"), day)
-        receipts = []
-        if moment:
-            for purchase in groups.get(day, ()):
-                posted = timestamp(purchase["stamp"], day)
-                if posted and posted < moment:
-                    receipts.append(purchase)
-        if not receipts:
-            index = bisect_left(days, day) - 1
-            if index < 0:
-                return None, ()
-            receipts = groups[days[index]]
-        if any(p["amount"] is None or p["amount"] <= 0 or not p["qty"] or p["qty"] <= 0 for p in receipts):
+        same_day = groups.get(day)
+        if same_day:
+            moment = timestamp(doc.get("stamp"), day)
+            if moment:
+                receipts = [p for p, posted in self._same_day_stamps(key, day, same_day) if posted and posted < moment]
+                if receipts:
+                    if any(p["amount"] is None or p["amount"] <= 0 or not p["qty"] or p["qty"] <= 0 for p in receipts):
+                        return None, ()
+                    unit_cost = sum(p["amount"] for p in receipts) / sum(p["qty"] for p in receipts)
+                    day_str = str(day)
+                    return qty * unit_cost, tuple((p["id"], p["number"], day_str) for p in receipts)
+        index = bisect_left(days, day) - 1
+        if index < 0:
             return None, ()
-        unit_cost = sum(p["amount"] for p in receipts) / sum(p["qty"] for p in receipts)
-        return qty * unit_cost, tuple((p["id"], p["number"], str(p["day"])) for p in receipts)
+        unit_cost, refs = self._prior_day_price(key, days[index])
+        if unit_cost is None:
+            return None, ()
+        return qty * unit_cost, refs
 
 
 def original_sale(row):

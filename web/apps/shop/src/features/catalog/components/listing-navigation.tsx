@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useOptimistic, useRef, useTransition, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useOptimistic, useRef, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { hrefFor, priceOrder, type Parsed } from "../lib/listing-params";
 
@@ -75,8 +75,13 @@ export function ListingNavigation({ basePath, fixed, parsed, children }: {
     [basePath, fixed, selection],
   );
 
+  const value = useMemo<ListingState>(
+    () => ({ basePath, fixed, selection, pending, apply, clearAll, hrefForPatch }),
+    [basePath, fixed, selection, pending, apply, clearAll, hrefForPatch],
+  );
+
   return (
-    <Navigation.Provider value={{ basePath, fixed, selection, pending, apply, clearAll, hrefForPatch }}>
+    <Navigation.Provider value={value}>
       {children}
     </Navigation.Provider>
   );

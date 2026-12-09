@@ -15,7 +15,23 @@ internal sealed class DnTradeProductSales(PoliValkoDbContext db, ICatalogReporti
         db.Database.SqlQuery<AccountingSalesRow>($"""
             SELECT id, source_account, source_id, entity_type, kind, day, status, currency, parent_ref, details::text AS details
             FROM accounting.documents
-            WHERE entity_type IN ('invoice', 'receipt', 'customerReturn') AND day IS NOT NULL
+            WHERE entity_type IN ('invoice', 'receipt', 'customerReturn')
+              AND day IS NOT NULL
+              AND lower(btrim(coalesce(status, ''))) NOT IN (
+                  'deactivated', 'deleted', 'inactive', 'draft', 'cancelled', 'canceled',
+                  'видалений', 'видалена', 'деактивований', 'деактивована', 'чернетка'
+              )
+              AND NOT (
+                  entity_type = 'invoice'
+                  AND lower(btrim(coalesce(kind, ''))) IN (
+                      '1', '2', '4', '5', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18',
+                      'start', 'in', 'comming', 'move', 'inventarization', 'backfromprovider', 'back_from_provider',
+                      'correct', 'order', 'paymentinvoice', 'purchaseinvoice', 'incominginvoice', 'stockreceipt',
+                      'stocktransfer', 'writeoff', 'employeesale', 'inventory', 'employeereturn', 'supplierreturn',
+                      'purchaseorder', 'onlineorder'
+                  )
+                  AND lower(btrim(coalesce(details->>'providerTypeCode', ''))) NOT IN ('3', '6', '7')
+              )
             """);
 
     public async Task<ProductSalesData> ReadAsync(DateOnly from, DateOnly to, CancellationToken ct)
@@ -72,14 +88,29 @@ internal sealed class DnTradeProductSales(PoliValkoDbContext db, ICatalogReporti
     // The day of the first record, in the given order, that reads as a sales document.
     private static async Task<DateOnly?> BoundaryAsync(IQueryable<AccountingSalesRow> ordered, CancellationToken ct)
     {
-        await foreach (var record in ordered.AsAsyncEnumerable().WithCancellation(ct))
+        const int batchSize = 64;
+        for (var skip = 0; ; skip += batchSize)
         {
-            if (DnTradeSalesDocument.ReadDocument(record.SourceAccount, record.SourceId, record.Kind,
-                record.Status, record.Currency, record.ParentRef, record.Details, record.Day, out _) is not null)
-                return record.Day;
-        }
+            var batch = await ordered.Skip(skip).Take(batchSize).ToListAsync(ct);
+            if (batch.Count == 0)
+            {
+                return null;
+            }
 
-        return null;
+            foreach (var record in batch)
+            {
+                if (DnTradeSalesDocument.ReadDocument(record.SourceAccount, record.SourceId, record.Kind,
+                    record.Status, record.Currency, record.ParentRef, record.Details, record.Day, out _) is not null)
+                {
+                    return record.Day;
+                }
+            }
+
+            if (batch.Count < batchSize)
+            {
+                return null;
+            }
+        }
     }
 
     private static async Task FindReferencedInvoicesAsync(IQueryable<AccountingSalesRow> docs, HashSet<string> invoiceKeys,

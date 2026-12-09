@@ -42,10 +42,11 @@ import {
   IconUserDollar,
 } from '@tabler/icons-react'
 import { searchRecords, ukCompare } from '@polivalko/shared/lib/searchEngine'
-import { Fragment, useCallback, useDeferredValue, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { Fragment, memo, useCallback, useDeferredValue, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
 import { problemMessage } from '@/shared/api/problem'
+import { invalidateApiCache } from '@/shared/api/useApiQuery'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
@@ -334,7 +335,7 @@ export function ExpensesPage() {
   if (sourceFilter === DIRECT_CASH) reportFilter.set('source', 'direct_cash')
   else if (sourceFilter) reportFilter.set('accountId', sourceFilter)
 
-  const reportQuery = useRegister<ExpenseReport>('expenses/report?' + reportFilter, true, { staleTime: 30_000 })
+  const reportQuery = useRegister<ExpenseReport>('expenses/report?' + reportFilter, mode === 'report', { staleTime: 30_000 })
   const categoriesQuery = useRegister<ExpenseCategoryRow[]>('expense-categories?includeArchived=true', true, { staleTime: 60_000 })
   const accountsQuery = useRegister<MoneyAccountRow[]>('accounts?includeArchived=false', canViewAccounts, { staleTime: 60_000 })
   const refsQuery = useRegister<{ organizations: Ref[] }>('references')
@@ -344,7 +345,22 @@ export function ExpensesPage() {
   const spendAccounts = useMemo(() => (canSpendFromAccount ? accounts : []), [canSpendFromAccount, accounts])
   const categories = useMemo(() => categoriesQuery.data ?? [], [categoriesQuery.data])
   const activeCategories = useMemo(() => categories.filter((c) => !c.isArchived), [categories])
+  const activeCategorySelectOptions = useMemo(
+    () => activeCategories.map((c) => ({ value: c.id, label: c.title })),
+    [activeCategories],
+  )
   const organizations = useMemo(() => refsQuery.data?.organizations ?? [], [refsQuery.data])
+  const orgSelectOptions = useMemo(
+    () => organizations.map((o) => ({ value: o.id, label: o.title })),
+    [organizations],
+  )
+  const sourceSelectOptions = useMemo(
+    () =>
+      groupMoneyAccountOptions(orgAccounts, {
+        directCash: { value: DIRECT_CASH, label: DIRECT_CASH_LABEL },
+      }),
+    [orgAccounts],
+  )
 
   const groupSuggestions = useMemo(() => {
     const set = new Set(DEFAULT_GROUPS)
@@ -395,11 +411,21 @@ export function ExpensesPage() {
     })
   }
 
-  function reloadAll() {
-    reportQuery.reload()
-    categoriesQuery.reload()
-    accountsQuery.reload()
-  }
+  const { reload: reloadReport } = reportQuery
+  const { reload: reloadCategories } = categoriesQuery
+  const { reload: reloadAccounts } = accountsQuery
+
+  const reloadAll = useCallback(() => {
+    invalidateApiCache('accounting:expenses/report?')
+    if (mode === 'report') reloadReport()
+    reloadCategories()
+    if (canViewAccounts) reloadAccounts()
+  }, [canViewAccounts, mode, reloadAccounts, reloadCategories, reloadReport])
+
+  const reloadBuilderCategories = useCallback(() => {
+    invalidateApiCache('accounting:expenses/report?')
+    reloadCategories()
+  }, [reloadCategories])
 
   async function confirmDeleteTx() {
     if (!deletingTx || busyDeleteTx) return
@@ -547,10 +573,15 @@ export function ExpensesPage() {
   const planDiff = planNum > 0 ? planNum - operatingNum : null
   const planPercent = planNum > 0 ? Math.min(100, Math.round((operatingNum / planNum) * 100)) : 0
 
-  const thisMonth = currentMonthRange()
-  const prevMonth = prevMonthRange()
-  const quarter = currentQuarterRange()
-  const year = currentYearRange()
+  const periodPresets = useMemo(
+    () => [
+      { label: 'Цей місяць', range: currentMonthRange() },
+      { label: 'Минулий місяць', range: prevMonthRange() },
+      { label: 'Квартал', range: currentQuarterRange() },
+      { label: 'Рік', range: currentYearRange() },
+    ],
+    [],
+  )
 
   return (
     <Stack gap="sm" className="ledger-workspace doc-register exp-page">
@@ -615,7 +646,7 @@ export function ExpensesPage() {
           onRetry={categoriesQuery.reload}
           onCreate={() => setEditingCategory('new')}
           onEdit={(cat) => setEditingCategory(cat)}
-          onChanged={reloadAll}
+          onChanged={reloadBuilderCategories}
         />
       ) : (
         <>
@@ -629,12 +660,7 @@ export function ExpensesPage() {
           <section className="ledger-card exp-period-bar exp-no-print" aria-label="Період і фільтри витрат">
             <div className="exp-period-row">
               <div className="exp-period-presets">
-                {[
-                  { label: 'Цей місяць', range: thisMonth },
-                  { label: 'Минулий місяць', range: prevMonth },
-                  { label: 'Квартал', range: quarter },
-                  { label: 'Рік', range: year },
-                ].map((preset) => {
+                {periodPresets.map((preset) => {
                   const active = from === preset.range.from && to === preset.range.to
                   return (
                     <Button
@@ -728,7 +754,7 @@ export function ExpensesPage() {
                   filter={smartOptionsFilter}
                   w={195}
                   value={org || null}
-                  data={organizations.map((o) => ({ value: o.id, label: o.title }))}
+                  data={orgSelectOptions}
                   onChange={(v) => {
                     searchInput.flush()
                     const keepSource =
@@ -752,9 +778,7 @@ export function ExpensesPage() {
                 filter={smartOptionsFilter}
                 w={245}
                 value={sourceFilter || null}
-                data={groupMoneyAccountOptions(orgAccounts, {
-                  directCash: { value: DIRECT_CASH, label: DIRECT_CASH_LABEL },
-                })}
+                data={sourceSelectOptions}
                 onChange={(v) => {
                   searchInput.flush()
                   updateParams({ sourceFilter: v })
@@ -1010,7 +1034,7 @@ export function ExpensesPage() {
                                               placeholder="Змінити статтю"
                                               disabled={assigningTxId === tx.id}
                                               value={row.categoryId}
-                                              data={activeCategories.map((c) => ({ value: c.id, label: c.title }))}
+                                              data={activeCategorySelectOptions}
                                               onChange={(val) => val && val !== row.categoryId && assignCategory(tx, val)}
                                             />
                                           )}
@@ -1324,7 +1348,7 @@ export function ExpensesPage() {
   )
 }
 
-function QuickExpenseStrip({
+const QuickExpenseStrip = memo(function QuickExpenseStrip({
   categories,
   accounts,
   defaultDay,
@@ -1348,6 +1372,23 @@ function QuickExpenseStrip({
     setSeenDefaultDay(defaultDay)
     setDay(defaultDay)
   }
+
+  const categoryOptions = useMemo(
+    () =>
+      categories.map((c) => ({
+        value: c.id,
+        label: c.isOwnerDraw ? `${c.title} (власні потреби)` : c.title,
+      })),
+    [categories],
+  )
+  const accountOptions = useMemo(
+    () =>
+      groupMoneyAccountOptions(accounts, {
+        showBalance: true,
+        directCash: { value: DIRECT_CASH, label: DIRECT_CASH_LABEL },
+      }),
+    [accounts],
+  )
 
   const selectedCat = categories.find((c) => c.id === categoryId)
   const effectiveSource = accountId ?? selectedCat?.defaultAccountId ?? DIRECT_CASH
@@ -1414,10 +1455,7 @@ function QuickExpenseStrip({
                 setAccountId(cat.defaultAccountId)
               }
             }}
-            data={categories.map((c) => ({
-              value: c.id,
-              label: c.isOwnerDraw ? `${c.title} (власні потреби)` : c.title,
-            }))}
+            data={categoryOptions}
           />
           <TextInput
             label="Сума, грн"
@@ -1438,10 +1476,7 @@ function QuickExpenseStrip({
             allowDeselect={false}
             value={effectiveSource}
             onChange={setAccountId}
-            data={groupMoneyAccountOptions(accounts, {
-              showBalance: true,
-              directCash: { value: DIRECT_CASH, label: DIRECT_CASH_LABEL },
-            })}
+            data={accountOptions}
           />
           <TextInput
             label="Дата"
@@ -1470,7 +1505,7 @@ function QuickExpenseStrip({
       </form>
     </section>
   )
-}
+})
 
 function CategoryBuilderSection({
   categories,
@@ -1498,9 +1533,12 @@ function CategoryBuilderSection({
   const [busyId, setBusyId] = useState<string | null>(null)
   const [error, setError] = useState('')
 
-  const displayed = showArchived ? categories : categories.filter((c) => !c.isArchived)
-  const operating = displayed.filter((c) => !c.isOwnerDraw)
-  const ownerDraw = displayed.filter((c) => c.isOwnerDraw)
+  const displayed = useMemo(
+    () => (showArchived ? categories : categories.filter((c) => !c.isArchived)),
+    [categories, showArchived],
+  )
+  const operating = useMemo(() => displayed.filter((c) => !c.isOwnerDraw), [displayed])
+  const ownerDraw = useMemo(() => displayed.filter((c) => c.isOwnerDraw), [displayed])
 
   async function moveOrder(list: ExpenseCategoryRow[], index: number, delta: -1 | 1) {
     const updates = computeSwapCategoryOrders(list, index, delta)
@@ -1848,6 +1886,22 @@ function ExpenseEntryModal({
   const selectedCat = categories.find((c) => c.id === categoryId)
   const isDirectCash = !accountId || accountId === DIRECT_CASH
   const selectedAccount = isDirectCash ? undefined : accounts.find((a) => a.id === accountId)
+  const categoryOptions = useMemo(
+    () =>
+      categories.map((c) => ({
+        value: c.id,
+        label: c.isOwnerDraw ? `${c.title} (власні потреби)` : c.title,
+      })),
+    [categories],
+  )
+  const accountOptions = useMemo(
+    () =>
+      groupMoneyAccountOptions(accounts, {
+        showBalance: true,
+        directCash: { value: DIRECT_CASH, label: DIRECT_CASH_LABEL },
+      }),
+    [accounts],
+  )
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
@@ -1925,10 +1979,7 @@ function ExpenseEntryModal({
                     }
                   }
                 }}
-                data={categories.map((c) => ({
-                  value: c.id,
-                  label: c.isOwnerDraw ? `${c.title} (власні потреби)` : c.title,
-                }))}
+                data={categoryOptions}
               />
               {canCreateCategory && (
                 <Tooltip label="Додати нову статтю в конструктор">
@@ -1951,10 +2002,7 @@ function ExpenseEntryModal({
               allowDeselect={false}
               value={accountId ?? DIRECT_CASH}
               onChange={setAccountId}
-              data={groupMoneyAccountOptions(accounts, {
-                showBalance: true,
-                directCash: { value: DIRECT_CASH, label: DIRECT_CASH_LABEL },
-              })}
+              data={accountOptions}
             />
             <Group grow>
               <TextInput

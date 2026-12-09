@@ -1,6 +1,6 @@
 import { ActionIcon, Checkbox, Skeleton, Tooltip } from '@mantine/core'
 import { IconExternalLink, IconPhoto } from '@tabler/icons-react'
-import type { ReactNode } from 'react'
+import { memo, useCallback, useEffect, useRef, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { formatDateTime } from '@polivalko/shared/lib/format'
 import { sized } from '@polivalko/shared/lib/images'
@@ -29,6 +29,12 @@ type ProductsTilesProps = {
 }
 
 export function ProductsTiles({ rows, isLoading, isFetching, skeletons, emptyText, selection }: ProductsTilesProps) {
+  const { search } = useLocation()
+  const selectionRef = useRef(selection)
+  useEffect(() => {
+    selectionRef.current = selection
+  }, [selection])
+
   const selectedOnPage = selection ? rows.filter((row) => selection.selected.has(row.id)).length : 0
   const allSelected = rows.length > 0 && selectedOnPage === rows.length
 
@@ -42,13 +48,16 @@ export function ProductsTiles({ rows, isLoading, isFetching, skeletons, emptyTex
     selection.onChange(next)
   }
 
-  function toggle(id: string) {
-    if (!selection) return
-    const next = new Set(selection.selected)
+  const toggle = useCallback((id: string) => {
+    const current = selectionRef.current
+    if (!current) return
+    const next = new Set(current.selected)
     if (next.has(id)) next.delete(id)
     else next.add(id)
-    selection.onChange(next)
-  }
+    current.onChange(next)
+  }, [])
+
+  const onToggleRow = selection ? toggle : undefined
 
   return (
     <div className="catalog-tiles-view" aria-busy={isLoading || isFetching || undefined}>
@@ -82,7 +91,13 @@ export function ProductsTiles({ rows, isLoading, isFetching, skeletons, emptyTex
       ) : (
         <ul className="catalog-tiles" aria-label="Товари" data-fetching={isFetching || undefined}>
           {rows.map((row) => (
-            <ProductTile key={row.id} row={row} selected={selection?.selected.has(row.id) ?? false} onToggle={selection ? () => toggle(row.id) : undefined} />
+            <ProductTile
+              key={row.id}
+              row={row}
+              search={search}
+              selected={selection?.selected.has(row.id) ?? false}
+              onToggle={onToggleRow}
+            />
           ))}
         </ul>
       )}
@@ -92,18 +107,18 @@ export function ProductsTiles({ rows, isLoading, isFetching, skeletons, emptyTex
 
 type ProductTileProps = {
   row: ProductRow
+  search: string
   selected: boolean
-  onToggle?: () => void
+  onToggle?: (id: string) => void
 }
 
-function ProductTile({ row, selected, onToggle }: ProductTileProps) {
-  const { search } = useLocation()
+const ProductTile = memo(function ProductTile({ row, search, selected, onToggle }: ProductTileProps) {
   const name = productName(row)
   return (
     <li className="catalog-tile" data-selected={selected || undefined} data-hidden={!row.isVisible || undefined}>
       <div className="catalog-tile-photo">
         {row.imageUrl ? (
-          <img {...sized(row.imageUrl, TILE_SIZES, 330)} alt="" loading="lazy" />
+          <img {...sized(row.imageUrl, TILE_SIZES, 330)} alt="" loading="lazy" decoding="async" />
         ) : (
           <span className="catalog-tile-photo-empty">
             <IconPhoto size={28} stroke={1.4} aria-hidden="true" />
@@ -119,7 +134,7 @@ function ProductTile({ row, selected, onToggle }: ProductTileProps) {
         ) : null}
         {onToggle ? (
           <span className="catalog-tile-check">
-            <Checkbox size="xs" aria-label={`Вибрати «${name}»`} checked={selected} onChange={onToggle} />
+            <Checkbox size="xs" aria-label={`Вибрати «${name}»`} checked={selected} onChange={() => onToggle(row.id)} />
           </span>
         ) : null}
         <Tooltip label="На сайті">
@@ -180,4 +195,4 @@ function ProductTile({ row, selected, onToggle }: ProductTileProps) {
       </div>
     </li>
   )
-}
+})

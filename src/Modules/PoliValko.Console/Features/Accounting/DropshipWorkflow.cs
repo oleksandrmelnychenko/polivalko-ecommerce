@@ -127,6 +127,8 @@ internal static class DropshipWorkflow
         string PartnerTitle,
         decimal PurchasePrice);
 
+    private sealed record SupplierOfferStockLockRow(Guid ProductId, decimal StockQuantity);
+
     private static async Task<IResult> Preview(Guid id, PoliValkoDbContext db, CancellationToken ct)
     {
         var doc = await db.Database.SqlQuery<OutgoingDocHeader>($"""
@@ -518,27 +520,48 @@ internal static class DropshipWorkflow
             totalSynced += inSynced;
 
             // Decrement supplier offer stock where tracked in supplier_offers and record exact decremented amounts for lossless unpost.
+            var reqByProduct = receiptLines
+                .GroupBy(l => l.ProductId)
+                .OrderBy(g => g.Key)
+                .Select(g => (ProductId: g.Key, Qty: g.Sum(x => x.Quantity)))
+                .ToList();
+            var reqProductIds = reqByProduct.Select(x => x.ProductId).ToArray();
+            var lockedOffers = (await db.Database.SqlQuery<SupplierOfferStockLockRow>($"""
+                SELECT product_id, stock_quantity
+                FROM accounting.supplier_offers
+                WHERE partner_id = {supplier.Id} AND product_id = ANY({reqProductIds})
+                ORDER BY product_id
+                FOR UPDATE
+                """).ToListAsync(ct)).ToDictionary(x => x.ProductId, x => x.StockQuantity);
+
             var supplierStockDecrements = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
-            foreach (var l in receiptLines)
+            var decIds = new List<Guid>(lockedOffers.Count);
+            var decQtys = new List<decimal>(lockedOffers.Count);
+            foreach (var (productId, reqQty) in reqByProduct)
             {
-                var prevQty = await db.Database.SqlQuery<decimal?>($"""
-                    SELECT stock_quantity AS "Value"
-                    FROM accounting.supplier_offers
-                    WHERE partner_id = {supplier.Id} AND product_id = {l.ProductId}
-                    FOR UPDATE
-                    """).SingleOrDefaultAsync(ct);
-                if (prevQty is { } available && available > 0m)
+                if (lockedOffers.TryGetValue(productId, out var available) && available > 0m)
                 {
-                    var decremented = Math.Min(available, l.Quantity);
-                    await db.Database.ExecuteSqlAsync($"""
-                        UPDATE accounting.supplier_offers
-                        SET stock_quantity = GREATEST(0, stock_quantity - {decremented}),
-                            updated_at = now()
-                        WHERE partner_id = {supplier.Id} AND product_id = {l.ProductId}
-                        """, ct);
-                    var key = l.ProductId.ToString("D");
-                    supplierStockDecrements[key] = supplierStockDecrements.GetValueOrDefault(key) + decremented;
+                    var decremented = Math.Min(available, reqQty);
+                    if (decremented > 0m)
+                    {
+                        decIds.Add(productId);
+                        decQtys.Add(decremented);
+                        supplierStockDecrements[productId.ToString("D")] = decremented;
+                    }
                 }
+            }
+
+            if (decIds.Count > 0)
+            {
+                var decIdsArr = decIds.ToArray();
+                var decQtysArr = decQtys.ToArray();
+                await db.Database.ExecuteSqlAsync($"""
+                    UPDATE accounting.supplier_offers so
+                    SET stock_quantity = GREATEST(0, so.stock_quantity - u.dec),
+                        updated_at = now()
+                    FROM unnest({decIdsArr}, {decQtysArr}) AS u(product_id, dec)
+                    WHERE so.partner_id = {supplier.Id} AND so.product_id = u.product_id
+                    """, ct);
             }
             var decrementsJson = JsonSerializer.Serialize(supplierStockDecrements);
             await db.Database.ExecuteSqlAsync($"""

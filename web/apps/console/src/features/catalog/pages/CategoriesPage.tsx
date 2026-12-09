@@ -1,7 +1,7 @@
 import { ActionIcon, Button, CloseButton, Group, Select, Stack, Text, TextInput, Tooltip } from '@mantine/core'
 import { searchCategoryTree, ukCompare } from '@polivalko/shared/lib/searchEngine'
 import { IconChevronLeft, IconFileImport, IconFilterOff, IconPlus, IconRefresh, IconSearch, IconTrash } from '@tabler/icons-react'
-import { useCallback, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useMemo, useState } from 'react'
 import { usePermissions } from '@/features/auth'
 import { withCsrf } from '@/shared/api/csrf'
 import { NETWORK_ERROR, problemMessage } from '@/shared/api/problem'
@@ -20,7 +20,6 @@ import { deleteCategory, getCategories, type ConsoleCategory } from '../api/cata
 import { getAttributes } from '../api/dictionariesApi'
 import { CategoryDetailPane } from '../components/CategoryDetailPane'
 import { CategoryForm } from '../components/CategoryForm'
-import { CategoryImportDialog } from '../components/CategoryImportDialog'
 import { CategoryMark } from '../components/CategoryMark'
 import { categoryIcon } from '../lib/categoryIcons'
 import { isHidden, orderCategories, type OrderedCategory } from '../lib/categoryTree'
@@ -29,6 +28,10 @@ import '../components/catalog.css'
 import '@/shared/ui/split/split.css'
 import '../components/catalog-detail.css'
 import { DrawerCancelButton } from '@/shared/ui/DrawerCancelButton'
+
+const CategoryImportDialog = lazy(() =>
+  import('../components/CategoryImportDialog').then((m) => ({ default: m.CategoryImportDialog })),
+)
 
 const FORM_ID = 'catalog-category-form'
 const getRowId = (row: CategoryDisplayRow) => row.id
@@ -362,7 +365,11 @@ export function CategoriesPage() {
         </div>
       </ListPageBody>
 
-      {canImport && importOpened ? <CategoryImportDialog onClose={() => setImportOpened(false)} onImported={categories.reload} /> : null}
+      {canImport && importOpened ? (
+        <Suspense fallback={null}>
+          <CategoryImportDialog onClose={() => setImportOpened(false)} onImported={categories.reload} />
+        </Suspense>
+      ) : null}
 
       <CatalogEditorModal
         icon={categoryIcon(current?.name ?? '', Boolean(current?.parentId) || !current)}

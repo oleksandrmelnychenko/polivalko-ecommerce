@@ -7,7 +7,7 @@ import { MAX_QUANTITY } from "@/shared/lib/quantity";
 import { PurchaseIcon } from "./purchase-icon";
 import { QuantityStepper } from "@/shared/ui/quantity-stepper";
 import type { CartProduct } from "../lib/cart-store";
-import { useCart } from "./cart-provider";
+import { useCartActions, useCartItemQuantity } from "./cart-provider";
 
 export function BuyForm({
   product,
@@ -24,8 +24,8 @@ export function BuyForm({
   children?: ReactNode;
   aside?: ReactNode;
 }) {
-  const { add, lines } = useCart();
-  const line = lines.find((item) => item.productId === product.productId);
+  const { add } = useCartActions();
+  const inCartQuantity = useCartItemQuantity(product.productId);
   // The page may be minutes old: the live answer decides, the page's own value holds until it arrives.
   const live = useLiveStock(product.productId);
   const inStockNow = live ? live.inStock : inStock;
@@ -33,7 +33,7 @@ export function BuyForm({
 
   function onSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!line && live !== null && inStockNow) {
+    if (inCartQuantity === 0 && live !== null && inStockNow) {
       add(product, Math.min(MAX_QUANTITY, Math.max(1, quantity)));
     }
   }
@@ -42,8 +42,8 @@ export function BuyForm({
     <form className={className} onSubmit={onSubmit} aria-label={`До кошика: ${product.name}`}>
       {children}
       <div className={actionsClassName}>
-        {line ? (
-          <InCartButton name={product.name} quantity={line.quantity} className="btn btn--graphite" />
+        {inCartQuantity > 0 ? (
+          <InCartButton name={product.name} quantity={inCartQuantity} className="btn btn--graphite" />
         ) : live === null ? (
           <button type="button" className="btn btn--quiet" onClick={() => recheckStock(product.productId)}>
             Повторити перевірку наявності

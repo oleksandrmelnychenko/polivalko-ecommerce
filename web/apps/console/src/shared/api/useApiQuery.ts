@@ -28,6 +28,7 @@ const MAX_CACHE_ENTRIES = 150
 const cache = new Map<string, CacheEntry<unknown>>()
 const inFlight = new Map<string, InFlightEntry<unknown>>()
 const cacheListeners = new Map<string, Set<() => void>>()
+const noopUnsubscribe = () => {}
 
 function notifyKey(key: string) {
   const listeners = cacheListeners.get(key)
@@ -114,7 +115,7 @@ export function useApiQuery<T>(
   const fetchData = useEffectEvent(load)
 
   const cachedEntry = useSyncExternalStore(
-    useCallback((listener) => (staleTime > 0 ? subscribeCache(key, listener) : () => {}), [key, staleTime]),
+    useCallback((listener) => (staleTime > 0 ? subscribeCache(key, listener) : noopUnsubscribe), [key, staleTime]),
     useCallback(
       () => (staleTime > 0 ? (cache.get(key) as CacheEntry<T> | undefined) : undefined),
       [key, staleTime],
@@ -136,7 +137,7 @@ export function useApiQuery<T>(
         }
       }
     }
-    const shareInFlight = nonce === 0 && staleTime > 0
+    const shareInFlight = nonce === 0
     let entry: InFlightEntry<T> | undefined
     let controller: AbortController
 

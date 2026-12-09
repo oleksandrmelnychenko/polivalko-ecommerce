@@ -254,7 +254,36 @@ public static partial class AccountingRegisters
             : (await AllPartners(db).SingleOrDefaultAsync(p => p.Id == effectiveId, ct))?.Title ?? partner.Title;
 
         var entries = await db.Database.SqlQuery<PartnerReconciliationEntry>($"""
-            WITH raw_entries AS (
+            WITH partner_aliases AS (
+                SELECT p.source_account, lower(p.source_id) AS source_id_lower
+                FROM accounting.partners p
+                WHERE (p.id = {effectiveId} OR p.merged_into = {effectiveId})
+                  AND p.source_account <> 'polivalko-native'
+                  AND (
+                      SELECT count(*)
+                      FROM accounting.partners p2
+                      WHERE p2.source_account = p.source_account
+                        AND lower(p2.source_id) = lower(p.source_id)
+                  ) = 1
+            ),
+            legacy_docs AS (
+                SELECT doc.id, doc.entity_type, doc.kind, doc.number, doc.day, doc.status,
+                       doc.source_account, doc.source_id, doc.organization, doc.organization_id,
+                       doc.currency, doc.total, doc.details
+                FROM partner_aliases pa
+                JOIN accounting.documents doc
+                  ON doc.source_account = pa.source_account
+                 AND lower(doc.partner_ref) = pa.source_id_lower
+                WHERE doc.native_partner_id IS NULL
+                UNION ALL
+                SELECT doc.id, doc.entity_type, doc.kind, doc.number, doc.day, doc.status,
+                       doc.source_account, doc.source_id, doc.organization, doc.organization_id,
+                       doc.currency, doc.total, doc.details
+                FROM accounting.documents doc
+                WHERE doc.native_partner_id = {effectiveId}
+                  AND doc.source_account <> 'polivalko-native'
+            ),
+            raw_entries AS (
                 -- 1. Confirmed opening balances (native)
                 SELECT o.org_id AS org_id,
                        org.title AS organization,
@@ -392,70 +421,67 @@ public static partial class AccountingRegisters
 
                 -- 6. Legacy active/posted settlement documents (DNTrade)
                 SELECT org.id AS org_id,
-                       coalesce(org.title, nullif(trim(d.organization), ''), '—') AS organization,
-                       CASE lower(btrim(coalesce(d.currency, '')))
+                       coalesce(org.title, nullif(trim(doc.organization), ''), '—') AS organization,
+                       CASE lower(btrim(coalesce(doc.currency, '')))
                            WHEN '' THEN 'UAH'
                            WHEN '980' THEN 'UAH'
                            WHEN 'uah' THEN 'UAH'
                            WHEN '840' THEN 'USD'
                            WHEN '978' THEN 'EUR'
-                           ELSE upper(btrim(d.currency))
+                           ELSE upper(btrim(doc.currency))
                        END AS currency,
-                       d.day,
-                       CASE WHEN d.entity_type IN ('bankPayment', 'cashOrder') THEN 30 ELSE 20 END AS sort_order,
-                       d.id AS row_id,
+                       doc.day,
+                       CASE WHEN doc.entity_type IN ('bankPayment', 'cashOrder') THEN 30 ELSE 20 END AS sort_order,
+                       doc.id AS row_id,
                        ((CASE
-                           WHEN d.entity_type = 'supplierReturn'
-                                OR (d.entity_type = 'invoice' AND lower(coalesce(d.kind, '')) = 'back_from_provider')
+                           WHEN doc.entity_type = 'supplierReturn'
+                                OR (doc.entity_type = 'invoice' AND lower(coalesce(doc.kind, '')) = 'back_from_provider')
                            THEN 'Повернення постачальнику'
-                           WHEN d.entity_type = 'customerReturn' THEN 'Повернення'
-                           WHEN d.entity_type = 'invoice' AND lower(coalesce(d.kind, '')) = 'out' THEN 'Видаткова накладна'
-                           WHEN d.entity_type = 'invoice' AND lower(coalesce(d.kind, '')) IN ('in', 'comming') THEN 'Прибуткова накладна'
-                           WHEN d.entity_type = 'bankPayment' AND lower(coalesce(d.kind, '')) = 'out' THEN 'Банківський платіж (вихідний)'
-                           WHEN d.entity_type = 'bankPayment' THEN 'Банківський платіж (вхідний)'
-                           WHEN d.entity_type = 'cashOrder' AND lower(coalesce(d.kind, '')) = 'out' THEN 'Видатковий касовий ордер'
+                           WHEN doc.entity_type = 'customerReturn' THEN 'Повернення'
+                           WHEN doc.entity_type = 'invoice' AND lower(coalesce(doc.kind, '')) = 'out' THEN 'Видаткова накладна'
+                           WHEN doc.entity_type = 'invoice' AND lower(coalesce(doc.kind, '')) IN ('in', 'comming') THEN 'Прибуткова накладна'
+                           WHEN doc.entity_type = 'bankPayment' AND lower(coalesce(doc.kind, '')) = 'out' THEN 'Банківський платіж (вихідний)'
+                           WHEN doc.entity_type = 'bankPayment' THEN 'Банківський платіж (вхідний)'
+                           WHEN doc.entity_type = 'cashOrder' AND lower(coalesce(doc.kind, '')) = 'out' THEN 'Видатковий касовий ордер'
                            ELSE 'Прибутковий касовий ордер'
-                         END) || ' № ' || coalesce(nullif(d.number, ''), d.source_id))::text AS title,
+                         END) || ' № ' || coalesce(nullif(doc.number, ''), doc.source_id))::text AS title,
                        CASE
-                           WHEN (d.entity_type = 'invoice' AND lower(coalesce(d.kind, '')) IN ('out', 'back_from_provider'))
-                                OR d.entity_type = 'supplierReturn'
-                                OR (d.entity_type IN ('bankPayment', 'cashOrder') AND lower(coalesce(d.kind, '')) = 'out')
+                           WHEN (doc.entity_type = 'invoice' AND lower(coalesce(doc.kind, '')) IN ('out', 'back_from_provider'))
+                                OR doc.entity_type = 'supplierReturn'
+                                OR (doc.entity_type IN ('bankPayment', 'cashOrder') AND lower(coalesce(doc.kind, '')) = 'out')
                            THEN abs(doc.total)
                            ELSE 0::numeric
                        END AS debit,
                        CASE
-                           WHEN (d.entity_type = 'invoice' AND lower(coalesce(d.kind, '')) IN ('in', 'comming'))
-                                OR d.entity_type = 'customerReturn'
-                                OR (d.entity_type IN ('bankPayment', 'cashOrder') AND lower(coalesce(d.kind, '')) = 'in')
+                           WHEN (doc.entity_type = 'invoice' AND lower(coalesce(doc.kind, '')) IN ('in', 'comming'))
+                                OR doc.entity_type = 'customerReturn'
+                                OR (doc.entity_type IN ('bankPayment', 'cashOrder') AND lower(coalesce(doc.kind, '')) = 'in')
                            THEN abs(doc.total)
                            ELSE 0::numeric
                        END AS credit
-                FROM accounting.document_register d
-                JOIN accounting.documents doc ON doc.id = d.id
+                FROM legacy_docs doc
                 LEFT JOIN accounting.references org
                     ON org.kind = 'organization'
                    AND org.source_account = doc.source_account
                    AND nullif(doc.organization_id, '') IS NOT NULL
                    AND lower(org.source_id) = lower(doc.organization_id)
-                WHERE d.partner_id = {effectiveId}
-                  AND d.source_account <> 'polivalko-native'
-                  AND d.day IS NOT NULL
+                WHERE doc.day IS NOT NULL
                   AND doc.total IS NOT NULL
-                  AND lower(btrim(coalesce(nullif(btrim(d.status), ''), doc.details->>'status', ''))) IN ('active', 'posted', 'активний', 'активна')
-                  AND ((d.entity_type = 'invoice' AND lower(coalesce(d.kind, '')) IN ('in', 'comming', 'out', 'back_from_provider'))
-                       OR d.entity_type IN ('supplierReturn', 'customerReturn')
-                       OR (d.entity_type IN ('bankPayment', 'cashOrder') AND lower(coalesce(d.kind, '')) IN ('in', 'out')))
+                  AND lower(btrim(coalesce(nullif(btrim(doc.status), ''), doc.details->>'status', ''))) IN ('active', 'posted', 'активний', 'активна')
+                  AND ((doc.entity_type = 'invoice' AND lower(coalesce(doc.kind, '')) IN ('in', 'comming', 'out', 'back_from_provider'))
+                       OR doc.entity_type IN ('supplierReturn', 'customerReturn')
+                       OR (doc.entity_type IN ('bankPayment', 'cashOrder') AND lower(coalesce(doc.kind, '')) IN ('in', 'out')))
                   AND NOT (
-                      lower(btrim(coalesce(d.currency, ''))) IN ('', '980', 'uah')
+                      lower(btrim(coalesce(doc.currency, ''))) IN ('', '980', 'uah')
                       AND EXISTS (
                           SELECT 1
                           FROM accounting.partner_openings po
                           JOIN accounting.references po_org ON po_org.id = po.org_id
                           WHERE po.partner_id = {effectiveId}
-                            AND d.day <= po.day
+                            AND doc.day <= po.day
                             AND (
                                 (org.id IS NOT NULL AND po.org_id = org.id)
-                                OR lower(btrim(po_org.title)) = lower(btrim(coalesce(org.title, d.organization, '')))
+                                OR lower(btrim(po_org.title)) = lower(btrim(coalesce(org.title, doc.organization, '')))
                             )
                       )
                   )

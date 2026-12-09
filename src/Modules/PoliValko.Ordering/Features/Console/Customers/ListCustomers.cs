@@ -187,6 +187,11 @@ internal static class ListCustomers
             });
 
         var total = await customers.CountAsync(ct);
+        if (total == 0)
+        {
+            return TypedResults.Ok(PagedResponse<ConsoleCustomerDto>.Create([], page, 0));
+        }
+
         var sorted = sort switch
         {
             ConsoleCustomerSorts.TotalSpent or ConsoleCustomerSorts.SpentDesc =>

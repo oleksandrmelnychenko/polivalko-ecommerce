@@ -58,6 +58,15 @@ const apiMock = {
     posted: 'Проведено',
     cancelled: 'Скасовано',
   },
+  txKindLabels: {
+    income: 'Внесення',
+    expense: 'Витрата',
+    transfer_in: 'Переказ (вхідний)',
+    transfer_out: 'Переказ (вихідний)',
+    invoice_payment: 'Оплата документа',
+    order_payment: 'Оплата замовлення',
+    order_refund: 'Повернення замовлення',
+  },
   useRegister: () => ({ status: 'ready', data: null, reload: () => {} }),
 }
 
@@ -520,4 +529,27 @@ test('MoneyAccounts: computeMoneyAccountTotals keeps KPIs consistent with displa
     hiddenArchivedCount: 0,
     hiddenArchivedBalance: '0.00',
   })
+})
+
+// --- Bundle / optimization regression guards ---
+
+test('Bundle hygiene: accounting pages dynamically import printDocuments (no static qrcode bloat)', () => {
+  const files = ['./AccountingPage.tsx', './PaymentBillsPage.tsx', './PartnerDocuments.tsx']
+  const staticRuntimePrintImport = /^import\s+(?!type\b).*from\s+['"]\.\/printDocuments['"]/m
+  for (const rel of files) {
+    const src = readFileSync(new URL(rel, import.meta.url), 'utf8')
+    assert.equal(staticRuntimePrintImport.test(src), false, `${rel} must not statically import ./printDocuments`)
+    assert.match(src, /import\(['"]\.\/printDocuments['"]\)/, `${rel} should dynamically import ./printDocuments`)
+  }
+})
+
+test('Optimization guards: Partners lazy-loads heavy tabs/modals with 200-row directory pages and ExpensesPage gates reportQuery by mode', () => {
+  const partnersSrc = readFileSync(new URL('./Partners.tsx', import.meta.url), 'utf8')
+  assert.match(partnersSrc, /DIRECTORY_PAGE_SIZE\s*=\s*200/)
+  assert.match(partnersSrc, /lazy\(\(\)\s*=>\s*import\(['"]\.\/PartnerDocuments['"]\)/)
+  assert.match(partnersSrc, /lazy\(\(\)\s*=>\s*import\(['"]\.\/SupplierOffersPanel['"]\)/)
+  assert.match(partnersSrc, /lazy\(\(\)\s*=>\s*import\(['"]\.\/EditRegister['"]\)/)
+
+  const expensesSrc = readFileSync(new URL('./ExpensesPage.tsx', import.meta.url), 'utf8')
+  assert.match(expensesSrc, /'expenses\/report\?' \+ reportFilter,\s*mode === 'report'/)
 })

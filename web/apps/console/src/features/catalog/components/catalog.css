@@ -1048,6 +1048,8 @@ details.catalog-run[open] > .catalog-run-summary .catalog-run-chevron {
   border: 1px solid var(--mantine-color-gray-2);
   border-radius: var(--app-panel-radius);
   box-shadow: var(--app-card-shadow);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 340px;
   display: flex;
   flex-direction: column;
   min-width: 0;

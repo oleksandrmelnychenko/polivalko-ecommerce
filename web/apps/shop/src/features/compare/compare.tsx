@@ -3,23 +3,21 @@
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { CircleCheckIcon, ComparisonBarsIcon } from "@polivalko/shared/ui/icons";
-import { addComparison, removeComparison, useComparison } from "./store";
+import { addComparison, removeComparison, useComparisonCount, useIsCompared } from "./store";
 import type { CompareProduct } from "./model";
 import { notifyComparison } from "./notice";
 export type { CompareProduct } from "./model";
-export { CompareScreen } from "./screen";
 export function CompareIcon() {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="9" width="6" height="11" rx="1" /><rect x="14" y="4" width="6" height="16" rx="1" /></svg>;
 }
 
 export function CompareLink() {
-  const products = useComparison();
-  return <Link href="/compare" prefetch={false} className="icon-btn icon-btn--chrome compare-link" title="Перейти до порівняння" aria-label={`Порівняти товари: ${products.length}`}><ComparisonBarsIcon />{products.length > 0 && <span className="cart-button__count">{products.length}</span>}</Link>;
+  const count = useComparisonCount();
+  return <Link href="/compare" prefetch={false} className="icon-btn icon-btn--chrome compare-link" title="Перейти до порівняння" aria-label={`Порівняти товари: ${count}`}><ComparisonBarsIcon />{count > 0 && <span className="cart-button__count">{count}</span>}</Link>;
 }
 
 export function CompareButton({ product, text = false, showLink = false }: { product: CompareProduct; text?: boolean; showLink?: boolean }) {
-  const products = useComparison();
-  const selected = products.some(p => p.id === product.id);
+  const selected = useIsCompared(product.id);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pending = useRef(false);

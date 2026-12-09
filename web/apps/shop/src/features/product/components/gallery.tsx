@@ -1,10 +1,15 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useState, type ReactNode } from "react";
 import { sized, thumb } from "@/shared/lib/images";
 import { ChevronLeftIcon, ChevronRightIcon, SearchIcon } from "@polivalko/shared/ui/icons";
-import { PhotoViewer } from "./photo-viewer";
 import { GalleryPhoto } from "./gallery-photo";
+
+const PhotoViewer = dynamic(() => import("./photo-viewer").then((m) => m.PhotoViewer), { ssr: false });
+const preloadPhotoViewer = () => {
+  void import("./photo-viewer");
+};
 
 type Image = { url: string; alt: string };
 
@@ -14,6 +19,7 @@ export function Gallery({ images, name, labels }: { images: Image[]; name: strin
   const [active, setActive] = useState(0);
   const [direction, setDirection] = useState(1);
   const [viewing, setViewing] = useState(false);
+  const [viewerMounted, setViewerMounted] = useState(false);
   const current = images[active];
   const main = current ? sized(current.url, GALLERY_SIZES, 960) : null;
   function select(index: number, step = index - active) {
@@ -21,12 +27,23 @@ export function Gallery({ images, name, labels }: { images: Image[]; name: strin
     setDirection(Math.sign(step));
     setActive(index);
   }
+  function openViewer() {
+    setViewerMounted(true);
+    setViewing(true);
+  }
 
   return (
     <div className="gallery" data-backward={direction < 0 || undefined}>
       <figure className="gallery__main">
         {current && main ? (
-          <button type="button" className="gallery__open" onClick={() => setViewing(true)} aria-label={`Відкрити фото: ${current.alt || name}`}>
+          <button
+            type="button"
+            className="gallery__open"
+            onPointerEnter={preloadPhotoViewer}
+            onFocus={preloadPhotoViewer}
+            onClick={openViewer}
+            aria-label={`Відкрити фото: ${current.alt || name}`}
+          >
             <GalleryPhoto {...main} alt={current.alt || name} width={960} height={960} fetchPriority="high" decoding="async" />
             <span className="gallery__hint" aria-hidden="true">
               <SearchIcon />
@@ -53,7 +70,7 @@ export function Gallery({ images, name, labels }: { images: Image[]; name: strin
           ))}
         </ul>
       )}
-      {current && <PhotoViewer images={images} name={name} index={active} open={viewing} onIndex={select} onClose={() => setViewing(false)} />}
+      {current && viewerMounted && <PhotoViewer images={images} name={name} index={active} open={viewing} onIndex={select} onClose={() => setViewing(false)} />}
     </div>
   );
 }

@@ -288,16 +288,69 @@ FROM catalog.products p LEFT JOIN catalog.categories c ON c.id=p.category_id
 REFERENCES = (
     "SELECT id::text, source_account AS account, kind, source_id AS ref, title FROM accounting.references"
 )
+def non_sale_invoice_filter(alias=""):
+    """SQL predicate dropping known non-sale invoice kinds (e.g. purchases, stocktakes) when body/envelope agrees."""
+    p = f"{alias}." if alias else ""
+    return (
+        f"NOT ({p}entity_type='invoice' "
+        f"AND lower(btrim(coalesce({p}kind,''))) IN ("
+        "'in','2','order','17','18','start','comming','inventarization','move','writeoff','correct','back_from_provider'"
+        ") "
+        f"AND lower(btrim(coalesce({p}details->>'type',''))) NOT IN ("
+        "'3','6','7','out','cash','back','sale','receipt','return','salesinvoice','outgoinginvoice',"
+        "'salereceipt','salebyreceipt','customerreturn','видаткованакладна','видаткова накладна',"
+        "'продажпочеку','продаж по чеку','продажапочеку','продажа по чеку','поверненнятовару','повернення товару'"
+        ") "
+        f"AND {p}details->'raw' IS NULL)"
+    )
+
+
+_ARCHIVE_PAYLOAD = """CASE WHEN r.details IS NULL THEN NULL WHEN r.details ? 'raw' THEN r.details
+ELSE jsonb_build_object(
+    'status', r.details->'status',
+    'type', r.details->'type',
+    'external_id', r.details->'external_id',
+    'client_external_id', r.details->'client_external_id',
+    'currency_iso', r.details->'currency_iso',
+    'number', r.details->'number',
+    'parent_document', r.details->'parent_document',
+    'partner', CASE WHEN jsonb_typeof(r.details->'partner')='object'
+                    THEN jsonb_build_object('title', r.details#>'{partner,title}') END,
+    'delivery_ttn', r.details->'delivery_ttn',
+    'delivery', CASE WHEN jsonb_typeof(r.details->'delivery')='object'
+                     THEN jsonb_build_object('delivery_ttn', r.details#>'{delivery,delivery_ttn}') END,
+    'ttn', r.details->'ttn',
+    'tracking_number', r.details->'tracking_number',
+    'products', CASE WHEN r.entity_type<>'order' AND jsonb_typeof(r.details->'products')='array' THEN (
+        SELECT coalesce(jsonb_agg(CASE WHEN jsonb_typeof(l)='object' THEN jsonb_build_object(
+            'quantity', l->'quantity',
+            'total', l->'total',
+            'cogs_total', l->'cogs_total',
+            'store', l->'store',
+            'unit', l->'unit',
+            'product', CASE WHEN jsonb_typeof(l->'product')='object' THEN jsonb_build_object(
+                'id', l#>'{product,id}',
+                'code', l#>'{product,code}',
+                'sku', l#>'{product,sku}',
+                'title', l#>'{product,title}',
+                'unit', l#>'{product,unit}'
+            ) ELSE l->'product' END
+        ) ELSE l END), '[]'::jsonb)
+        FROM jsonb_array_elements(r.details->'products') l
+    ) END
+) END"""
+
 # Read imported documents directly from accounting.documents.
 # The day of a document is the date written in it. DNTrade marks the shop's own clock
 # time as UTC: reading the stamp as an instant would move late-evening documents to the next day.
-ARCHIVE_SQL = """
-SELECT r.id::text, r.source_account AS account, r.source_id AS ref, r.entity_type AS entity,
-       r.day AS day, r.kind AS kind, r.status, r.currency, r.total, r.store_ids, r.organization_id AS org,
-       r.parent_ref AS parent, r.partner_title, r.details AS payload
-FROM accounting.documents r
-WHERE r.native_partner_id IS NULL AND r.entity_type IN ('invoice','receipt','customerReturn','order') AND DAY_FILTER
-"""
+ARCHIVE_SQL = (
+    "SELECT r.id::text, r.source_account AS account, r.source_id AS ref, r.entity_type AS entity,\n"
+    "       r.day AS day, r.kind AS kind, r.status, r.currency, r.total, r.store_ids, r.organization_id AS org,\n"
+    f"       r.parent_ref AS parent, r.partner_title, {_ARCHIVE_PAYLOAD} AS payload\n"
+    "FROM accounting.documents r\n"
+    "WHERE r.native_partner_id IS NULL AND r.entity_type IN ('invoice','receipt','customerReturn','order')\n"
+    f"  AND {non_sale_invoice_filter('r')} AND DAY_FILTER\n"
+)
 ARCHIVE = ARCHIVE_SQL.replace("DAY_FILTER", "r.day <= %s")
 NATIVE = """
 SELECT id::text, source_account AS account,source_id AS ref,entity_type AS entity,day,kind,status,currency,total,
@@ -405,7 +458,7 @@ def read_register(as_of):
         native = conn.execute(NATIVE, (as_of,)).fetchall()
         from itertools import chain
 
-        source = reconcile(chain(archived_rows(conn, ARCHIVE, (as_of,), limit=1500), native),
+        source = reconcile(chain(archived_rows(conn, ARCHIVE, (as_of,), limit=3000), native),
                            conn.execute(WEB, (as_of, as_of)), catalog, refs, as_of,
                            categories_rows=categories_rows)
         source["stocks"] = conn.execute(STOCK).fetchall()
