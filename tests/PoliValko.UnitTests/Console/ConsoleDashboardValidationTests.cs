@@ -27,6 +27,7 @@ public sealed class ConsoleDashboardValidationTests
             compareTo: null,
             orders: new ThrowingOrderReporting(),
             catalog: new ThrowingCatalogReporting(),
+            db: null!,
             time: TimeProvider.System,
             ct: TestContext.Current.CancellationToken);
 
@@ -52,6 +53,7 @@ public sealed class ConsoleDashboardValidationTests
             compareTo: new DateOnly(cmpToY, cmpToM, cmpToD),
             orders: new ThrowingOrderReporting(),
             catalog: new ThrowingCatalogReporting(),
+            db: null!,
             time: TimeProvider.System,
             ct: TestContext.Current.CancellationToken);
 

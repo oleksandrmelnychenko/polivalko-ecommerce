@@ -1,7 +1,9 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using PoliValko.Catalog.Contracts;
+using PoliValko.Infrastructure.Persistence;
 using PoliValko.Ordering.Contracts;
 using PoliValko.SharedKernel;
 
@@ -30,6 +32,9 @@ internal static class GetConsoleDashboard
         public bool CountsForGrossRevenue => Counts || CountRevenueWhenCancelled;
     }
 
+    private sealed record AccountingDayRow(DateOnly Day, int SalesCount, decimal NetRevenue);
+    private sealed record AccountingTopProductRow(Guid ProductId, int Quantity, decimal Revenue);
+
     public static async Task<Results<Ok<ConsoleDashboardDto>, ValidationProblem>> HandleAsync(
         int? days,
         DateOnly? from,
@@ -39,6 +44,7 @@ internal static class GetConsoleDashboard
         DateOnly? compareTo,
         [FromServices] IOrderReporting orders,
         [FromServices] ICatalogReporting catalog,
+        [FromServices] PoliValkoDbContext db,
         TimeProvider time,
         CancellationToken ct)
     {
@@ -162,9 +168,26 @@ internal static class GetConsoleDashboard
             previousRefunds = await orders.ListRefundsForPeriodAsync(previousFrom, previousTo, ct);
         }
 
-        var byDay = BuildByDay(firstDay, n, current, currentRefunds);
+        List<AccountingDayRow> currentAccounting;
+        List<AccountingDayRow> previousAccounting;
+        if (prevLastDay.AddDays(1) == firstDay)
+        {
+            var combined = await LoadAccountingDaysAsync(db, prevFirstDay, lastDay, ct);
+            currentAccounting = combined.Where(d => d.Day >= firstDay).ToList();
+            previousAccounting = combined.Where(d => d.Day < firstDay).ToList();
+        }
+        else
+        {
+            currentAccounting = await LoadAccountingDaysAsync(db, firstDay, lastDay, ct);
+            previousAccounting = await LoadAccountingDaysAsync(db, prevFirstDay, prevLastDay, ct);
+        }
+
+        var currentAccountingCustomers = await LoadAccountingDistinctCustomersAsync(db, firstDay, lastDay, ct);
+        var previousAccountingCustomers = await LoadAccountingDistinctCustomersAsync(db, prevFirstDay, prevLastDay, ct);
+
+        var byDay = BuildByDay(firstDay, n, current, currentRefunds, currentAccounting);
         var prevDays = prevLastDay.DayNumber - prevFirstDay.DayNumber + 1;
-        var compareByDay = BuildByDay(prevFirstDay, prevDays, previous, previousRefunds);
+        var compareByDay = BuildByDay(prevFirstDay, prevDays, previous, previousRefunds, previousAccounting);
 
         var counted = current.Where(r => r.Counts).ToList();
         var byStatus = OrderStatusCounts.From(current.GroupBy(r => r.Status).Select(g => (g.Key, g.Count())));
@@ -178,11 +201,11 @@ internal static class GetConsoleDashboard
 
         return TypedResults.Ok(new ConsoleDashboardDto(
             n,
-            Totals(current, currentRefunds),
-            Totals(previous, previousRefunds),
+            Totals(current, currentRefunds, currentAccounting, currentAccountingCustomers),
+            Totals(previous, previousRefunds, previousAccounting, previousAccountingCustomers),
             byDay,
             byStatus,
-            await TopProductsAsync(orders, catalog, currentFrom, currentTo, ct),
+            await TopProductsAsync(orders, catalog, db, currentFrom, currentTo, firstDay, lastDay, ct),
             await LowStockAsync(catalog, ct),
             byDelivery,
             firstDay,
@@ -193,49 +216,289 @@ internal static class GetConsoleDashboard
             compareByDay));
     }
 
+    private static Task<List<AccountingDayRow>> LoadAccountingDaysAsync(
+        PoliValkoDbContext db,
+        DateOnly from,
+        DateOnly to,
+        CancellationToken ct) =>
+        db.Database.SqlQuery<AccountingDayRow>($"""
+            SELECT d.day,
+                   count(*) FILTER (WHERE d.entity_type <> 'customerReturn')::int AS sales_count,
+                   round(coalesce(sum(CASE WHEN d.entity_type = 'customerReturn' THEN -abs(d.total) ELSE abs(d.total) END), 0), 2) AS net_revenue
+            FROM accounting.documents d
+            WHERE d.day >= {from}
+              AND d.day <= {to}
+              AND d.total IS NOT NULL
+              AND d.entity_type IN ('invoice', 'customerReturn', 'receipt')
+              AND lower(btrim(coalesce(nullif(d.currency, ''), d.details->>'currency_iso', 'uah'))) IN ('uah', '980', '')
+              AND (
+                  (d.source_account = 'polivalko-native'
+                   AND d.status = 'posted'
+                   AND NOT (d.details->>'origin' = 'pos' AND nullif(d.details->'pos'->>'orderId', '') IS NOT NULL)
+                   AND ((d.entity_type = 'invoice' AND d.kind = 'out')
+                        OR (d.entity_type = 'customerReturn' AND d.kind = 'customerReturn')))
+                  OR
+                  (d.source_account <> 'polivalko-native'
+                   AND lower(btrim(coalesce(nullif(d.status, ''), d.details->>'status', ''))) IN ('active', 'активна', 'активний', 'posted')
+                   AND lower(btrim(coalesce(d.details->>'status', ''))) NOT IN (
+                       'inactive', 'deactivated', 'deleted', 'draft', 'cancelled', 'canceled',
+                       'видалений', 'видалена', 'деактивований', 'деактивована', 'чернетка'
+                   )
+                   AND (
+                       (d.entity_type = 'invoice'
+                        AND lower(btrim(coalesce(nullif(d.kind, ''), d.details->>'type', ''))) IN (
+                            'out', '3', 'sale', 'salesinvoice', 'outgoinginvoice',
+                            'видаткова накладна', 'видаткованакладна'
+                        ))
+                       OR d.entity_type = 'customerReturn'
+                       OR (d.entity_type = 'receipt'
+                           AND NOT EXISTS (
+                               SELECT 1
+                               FROM accounting.documents i
+                               WHERE i.source_account = d.source_account
+                                 AND lower(i.source_id) = lower(coalesce(
+                                     nullif(btrim(d.parent_ref), ''),
+                                     CASE jsonb_typeof(d.details->'parent_document')
+                                         WHEN 'string' THEN nullif(btrim(d.details->>'parent_document'), '')
+                                         WHEN 'number' THEN d.details->>'parent_document'
+                                         WHEN 'object' THEN nullif(coalesce(
+                                             nullif(btrim(d.details->'parent_document'->>'external_id'), ''),
+                                             btrim(d.details->'parent_document'->>'id')
+                                         ), '')
+                                     END
+                                 ))
+                                 AND i.entity_type = 'invoice'
+                                 AND lower(btrim(coalesce(nullif(i.kind, ''), i.details->>'type', ''))) IN (
+                                     'out', '3', 'sale', 'salesinvoice', 'outgoinginvoice',
+                                     'видаткова накладна', 'видаткованакладна'
+                                 )
+                                 AND lower(btrim(coalesce(nullif(i.status, ''), i.details->>'status', ''))) IN (
+                                     'active', 'активна', 'активний', 'posted'
+                                 )
+                                 AND lower(btrim(coalesce(i.details->>'status', ''))) NOT IN (
+                                     'inactive', 'deactivated', 'deleted', 'draft', 'cancelled', 'canceled',
+                                     'видалений', 'видалена', 'деактивований', 'деактивована', 'чернетка'
+                                 )
+                           ))
+                   ))
+              )
+            GROUP BY d.day
+            ORDER BY d.day
+            """).ToListAsync(ct);
+
+    private static Task<int> LoadAccountingDistinctCustomersAsync(
+        PoliValkoDbContext db,
+        DateOnly from,
+        DateOnly to,
+        CancellationToken ct) =>
+        db.Database.SqlQuery<int>($"""
+            SELECT count(DISTINCT coalesce(d.native_partner_id::text, lower(nullif(btrim(d.partner_ref), ''))))::int AS "Value"
+            FROM accounting.documents d
+            WHERE d.day >= {from}
+              AND d.day <= {to}
+              AND d.total IS NOT NULL
+              AND d.entity_type IN ('invoice', 'receipt')
+              AND lower(btrim(coalesce(nullif(d.currency, ''), d.details->>'currency_iso', 'uah'))) IN ('uah', '980', '')
+              AND (
+                  (d.source_account = 'polivalko-native'
+                   AND d.status = 'posted'
+                   AND d.entity_type = 'invoice'
+                   AND d.kind = 'out'
+                   AND NOT (d.details->>'origin' = 'pos' AND nullif(d.details->'pos'->>'orderId', '') IS NOT NULL))
+                  OR
+                  (d.source_account <> 'polivalko-native'
+                   AND lower(btrim(coalesce(nullif(d.status, ''), d.details->>'status', ''))) IN ('active', 'активна', 'активний', 'posted')
+                   AND lower(btrim(coalesce(d.details->>'status', ''))) NOT IN (
+                       'inactive', 'deactivated', 'deleted', 'draft', 'cancelled', 'canceled',
+                       'видалений', 'видалена', 'деактивований', 'деактивована', 'чернетка'
+                   )
+                   AND (
+                       (d.entity_type = 'invoice'
+                        AND lower(btrim(coalesce(nullif(d.kind, ''), d.details->>'type', ''))) IN (
+                            'out', '3', 'sale', 'salesinvoice', 'outgoinginvoice',
+                            'видаткова накладна', 'видаткованакладна'
+                        ))
+                       OR d.entity_type = 'receipt'
+                   ))
+              )
+            """).SingleAsync(ct);
+
+    private static Task<List<AccountingTopProductRow>> LoadAccountingTopProductsAsync(
+        PoliValkoDbContext db,
+        DateOnly from,
+        DateOnly to,
+        CancellationToken ct) =>
+        db.Database.SqlQuery<AccountingTopProductRow>($"""
+            WITH sale_docs AS (
+                SELECT d.id, d.source_account, d.details->'products' AS products
+                FROM accounting.documents d
+                WHERE d.day >= {from}
+                  AND d.day <= {to}
+                  AND d.total IS NOT NULL
+                  AND jsonb_typeof(d.details->'products') = 'array'
+                  AND d.entity_type IN ('invoice', 'receipt')
+                  AND lower(btrim(coalesce(nullif(d.currency, ''), d.details->>'currency_iso', 'uah'))) IN ('uah', '980', '')
+                  AND (
+                      (d.source_account = 'polivalko-native'
+                       AND d.status = 'posted'
+                       AND d.entity_type = 'invoice'
+                       AND d.kind = 'out'
+                       AND NOT (d.details->>'origin' = 'pos' AND nullif(d.details->'pos'->>'orderId', '') IS NOT NULL))
+                      OR
+                      (d.source_account <> 'polivalko-native'
+                       AND lower(btrim(coalesce(nullif(d.status, ''), d.details->>'status', ''))) IN ('active', 'активна', 'активний', 'posted')
+                       AND lower(btrim(coalesce(d.details->>'status', ''))) NOT IN (
+                           'inactive', 'deactivated', 'deleted', 'draft', 'cancelled', 'canceled',
+                           'видалений', 'видалена', 'деактивований', 'деактивована', 'чернетка'
+                       )
+                       AND (
+                           (d.entity_type = 'invoice'
+                            AND lower(btrim(coalesce(nullif(d.kind, ''), d.details->>'type', ''))) IN (
+                                'out', '3', 'sale', 'salesinvoice', 'outgoinginvoice',
+                                'видаткова накладна', 'видаткованакладна'
+                            ))
+                           OR (d.entity_type = 'receipt'
+                               AND NOT EXISTS (
+                                   SELECT 1
+                                   FROM accounting.documents i
+                                   WHERE i.source_account = d.source_account
+                                     AND lower(i.source_id) = lower(coalesce(
+                                         nullif(btrim(d.parent_ref), ''),
+                                         CASE jsonb_typeof(d.details->'parent_document')
+                                             WHEN 'string' THEN nullif(btrim(d.details->>'parent_document'), '')
+                                             WHEN 'number' THEN d.details->>'parent_document'
+                                             WHEN 'object' THEN nullif(coalesce(
+                                                 nullif(btrim(d.details->'parent_document'->>'external_id'), ''),
+                                                 btrim(d.details->'parent_document'->>'id')
+                                             ), '')
+                                         END
+                                     ))
+                                     AND i.entity_type = 'invoice'
+                                     AND lower(btrim(coalesce(nullif(i.kind, ''), i.details->>'type', ''))) IN (
+                                         'out', '3', 'sale', 'salesinvoice', 'outgoinginvoice',
+                                         'видаткова накладна', 'видаткованакладна'
+                                     )
+                                     AND lower(btrim(coalesce(nullif(i.status, ''), i.details->>'status', ''))) IN (
+                                         'active', 'активна', 'активний', 'posted'
+                                     )
+                                     AND lower(btrim(coalesce(i.details->>'status', ''))) NOT IN (
+                                         'inactive', 'deactivated', 'deleted', 'draft', 'cancelled', 'canceled',
+                                         'видалений', 'видалена', 'деактивований', 'деактивована', 'чернетка'
+                                     )
+                               ))
+                       ))
+                  )
+            ),
+            lines AS (
+                SELECT p.id AS product_id,
+                       coalesce(accounting.stock_number(l->>'quantity'), 0) AS qty,
+                       coalesce(accounting.stock_number(l->>'total'), 0) AS rev
+                FROM sale_docs sd
+                CROSS JOIN LATERAL jsonb_array_elements(sd.products) AS l
+                JOIN catalog.products p
+                  ON (sd.source_account <> 'polivalko-native'
+                      AND nullif(btrim(l->'product'->>'code'), '') IS NOT NULL
+                      AND p.navkolo_id = 'dntrade-code:' || btrim(l->'product'->>'code'))
+                  OR (sd.source_account = 'polivalko-native'
+                      AND length(l->'product'->>'id') = 36
+                      AND lower(l->'product'->>'id') ~ '^[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]$'
+                      AND p.id = (l->'product'->>'id')::uuid)
+            )
+            SELECT product_id,
+                   greatest(1, round(sum(qty))::int) AS quantity,
+                   round(sum(rev), 2) AS revenue
+            FROM lines
+            WHERE qty > 0 AND rev > 0
+            GROUP BY product_id
+            ORDER BY sum(rev) DESC, sum(qty) DESC
+            LIMIT 10
+            """).ToListAsync(ct);
+
     private static List<DashboardDayDto> BuildByDay(
         DateOnly startDay,
         int count,
         IReadOnlyCollection<OrderRow> rows,
-        IReadOnlyCollection<RefundPeriodRow> refunds)
+        IReadOnlyCollection<RefundPeriodRow> refunds,
+        IReadOnlyCollection<AccountingDayRow> accounting)
     {
         var perDayOrders = rows.Where(r => r.Counts).ToLookup(r => KyivTime.DateOf(r.CreatedAt));
         var perDayGross = rows.Where(r => r.CountsForGrossRevenue).ToLookup(r => KyivTime.DateOf(r.CreatedAt));
         var perDayRefunds = refunds.ToLookup(r => KyivTime.DateOf(r.CompletedAt));
+        var perDayAccounting = accounting.ToDictionary(a => a.Day);
         return Enumerable.Range(0, count)
             .Select(i => startDay.AddDays(i))
-            .Select(day => new DashboardDayDto(
-                day,
-                perDayOrders[day].Count(),
-                MoneyDto.Hryvnia(perDayGross[day].Sum(r => r.Total) - perDayRefunds[day].Sum(r => r.Amount))))
+            .Select(day =>
+            {
+                var acct = perDayAccounting.GetValueOrDefault(day);
+                var dayCount = perDayOrders[day].Count() + (acct?.SalesCount ?? 0);
+                var dayRevenue = perDayGross[day].Sum(r => r.Total) - perDayRefunds[day].Sum(r => r.Amount) + (acct?.NetRevenue ?? 0m);
+                return new DashboardDayDto(day, dayCount, MoneyDto.Hryvnia(dayRevenue));
+            })
             .ToList();
     }
 
-    private static DashboardTotalsDto Totals(IReadOnlyCollection<OrderRow> rows, IReadOnlyCollection<RefundPeriodRow> refunds)
+    private static DashboardTotalsDto Totals(
+        IReadOnlyCollection<OrderRow> rows,
+        IReadOnlyCollection<RefundPeriodRow> refunds,
+        IReadOnlyCollection<AccountingDayRow> accounting,
+        int accountingCustomers)
     {
         var counted = rows.Where(r => r.Counts).ToList();
-        var revenue = rows.Where(r => r.CountsForGrossRevenue).Sum(r => r.Total) - refunds.Sum(r => r.Amount);
+        var totalSalesCount = counted.Count + accounting.Sum(a => a.SalesCount);
+        var revenue = rows.Where(r => r.CountsForGrossRevenue).Sum(r => r.Total)
+            - refunds.Sum(r => r.Amount)
+            + accounting.Sum(a => a.NetRevenue);
         var cancelled = rows.Count(r => r.Status == OrderStatus.Cancelled);
+        var customers = counted.Select(r => r.Phone).Distinct(StringComparer.Ordinal).Count() + accountingCustomers;
         return new DashboardTotalsDto(
             MoneyDto.Hryvnia(revenue),
-            counted.Count,
-            MoneyDto.Hryvnia(counted.Count == 0 ? 0m : revenue / counted.Count),
-            counted.Select(r => r.Phone).Distinct(StringComparer.Ordinal).Count(),
+            totalSalesCount,
+            MoneyDto.Hryvnia(totalSalesCount == 0 ? 0m : revenue / totalSalesCount),
+            customers,
             cancelled);
     }
 
     private static async Task<List<DashboardTopProductDto>> TopProductsAsync(
         IOrderReporting orders,
         ICatalogReporting products,
+        PoliValkoDbContext db,
         DateTimeOffset from,
         DateTimeOffset to,
+        DateOnly firstDay,
+        DateOnly lastDay,
         CancellationToken ct)
     {
-        var top = await orders.TopProductsAsync(from, to, 5, ct);
-        if (top.Count == 0)
+        var onlineTop = await orders.TopProductsAsync(from, to, 10, ct);
+        var accountingTop = await LoadAccountingTopProductsAsync(db, firstDay, lastDay, ct);
+
+        var merged = new Dictionary<Guid, (int Quantity, decimal Revenue)>();
+        foreach (var item in onlineTop)
+        {
+            merged[item.ProductId] = (item.Quantity, item.Revenue);
+        }
+        foreach (var item in accountingTop)
+        {
+            if (merged.TryGetValue(item.ProductId, out var prev))
+            {
+                merged[item.ProductId] = (prev.Quantity + item.Quantity, prev.Revenue + item.Revenue);
+            }
+            else
+            {
+                merged[item.ProductId] = (item.Quantity, item.Revenue);
+            }
+        }
+
+        if (merged.Count == 0)
         {
             return [];
         }
+
+        var top = merged
+            .OrderByDescending(kv => kv.Value.Revenue)
+            .ThenByDescending(kv => kv.Value.Quantity)
+            .Take(5)
+            .Select(kv => (ProductId: kv.Key, kv.Value.Quantity, kv.Value.Revenue))
+            .ToList();
 
         var ids = top.Select(t => t.ProductId).ToList();
         var catalog = (await products.GetProductCardsAsync(ids, ct))

@@ -1016,7 +1016,7 @@ export function ExpensesPage() {
                                           <Text size="xs" fw={600}>{formatDayUk(tx.day)}</Text>
                                           <Text size="xs" c="dimmed">{tx.accountTitle}</Text>
                                           <Text size="sm">
-                                            {tx.source === 'stock_writeoff' ? (
+                                            {tx.source === 'stock_writeoff' || tx.source === 'dntrade' ? (
                                               <DocumentLink id={tx.id}>{tx.reference}</DocumentLink>
                                             ) : (
                                               tx.reference
@@ -1025,7 +1025,7 @@ export function ExpensesPage() {
                                           </Text>
                                         </div>
                                         <div className="exp-tx-actions">
-                                          {canManage && tx.source !== 'stock_writeoff' && activeCategories.length > 0 && (
+                                          {canManage && tx.source !== 'stock_writeoff' && tx.source !== 'dntrade' && activeCategories.length > 0 && (
                                             <Select
                                               size="xs"
                                               w={190}
@@ -1041,7 +1041,7 @@ export function ExpensesPage() {
                                           <Text fw={600} size="sm" c="red">
                                             {money(tx.amount, 'UAH')}
                                           </Text>
-                                          {canManage && tx.source !== 'stock_writeoff' && tx.canDelete && (tx.source === 'direct_cash' || (canSpendFromAccount && canPost)) && (
+                                          {canManage && tx.source !== 'stock_writeoff' && tx.source !== 'dntrade' && tx.canDelete && (tx.source === 'direct_cash' || (canSpendFromAccount && canPost)) && (
                                             <Tooltip label="Редагувати витрату">
                                               <ActionIcon
                                                 size="sm"
@@ -1148,7 +1148,7 @@ export function ExpensesPage() {
                                             <Text size="xs" fw={600}>{formatDayUk(tx.day)}</Text>
                                             <Text size="xs" c="dimmed">{tx.accountTitle}</Text>
                                             <Text size="sm">
-                                              {tx.source === 'stock_writeoff' ? (
+                                              {tx.source === 'stock_writeoff' || tx.source === 'dntrade' ? (
                                                 <DocumentLink id={tx.id}>{tx.reference}</DocumentLink>
                                               ) : (
                                                 tx.reference
@@ -1160,7 +1160,7 @@ export function ExpensesPage() {
                                             <Text fw={600} size="sm" c="red">
                                               {money(tx.amount, 'UAH')}
                                             </Text>
-                                            {canManage && tx.source !== 'stock_writeoff' && tx.canDelete && (tx.source === 'direct_cash' || (canSpendFromAccount && canPost)) && (
+                                            {canManage && tx.source !== 'stock_writeoff' && tx.source !== 'dntrade' && tx.canDelete && (tx.source === 'direct_cash' || (canSpendFromAccount && canPost)) && (
                                               <Tooltip label="Редагувати витрату">
                                                 <ActionIcon
                                                   size="sm"

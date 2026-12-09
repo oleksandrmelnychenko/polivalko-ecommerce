@@ -425,6 +425,138 @@ internal static class MoneyAccounts
         if (!search.HasQuery)
         {
             query = db.Database.SqlQuery<MoneyTransactionScoredRow>($"""
+                WITH acct_map AS MATERIALIZED (
+                    SELECT DISTINCT ON (ma.org_id, ma.kind)
+                           ma.id, ma.title, ma.kind, ma.org_id,
+                           lower(o.source_id) AS org_src, o.title AS organization
+                    FROM accounting.money_accounts ma
+                    JOIN accounting.references o
+                      ON o.id = ma.org_id AND o.kind = 'organization' AND o.source_account = 'valko-dntrade' AND o.source_id IS NOT NULL
+                    WHERE NOT ma.is_archived
+                    ORDER BY ma.org_id, ma.kind, ma.id
+                ),
+                dntrade_primary AS (
+                    SELECT
+                        d.id,
+                        a.id AS account_id,
+                        a.title AS account_title,
+                        a.kind AS account_kind,
+                        a.org_id,
+                        a.organization,
+                        d.day,
+                        d.day AS value_day,
+                        CASE
+                            WHEN d.entity_type = 'receipt' THEN 'order_payment'
+                            WHEN d.entity_type = 'customerReturn' THEN 'order_refund'
+                            WHEN (d.entity_type = 'cashOrder' AND d.kind IN ('in', 'in_start'))
+                              OR (d.entity_type = 'bankPayment' AND d.kind = 'in') THEN 'income'
+                            ELSE 'expense'
+                        END AS kind,
+                        round(CASE
+                            WHEN d.entity_type = 'receipt' AND d.details->>'payment_type' = 'mixed'
+                                THEN d.total - coalesce(nullif(d.details->>'cashless', '')::numeric, 0)
+                            WHEN d.entity_type = 'receipt' THEN d.total
+                            WHEN d.entity_type = 'customerReturn' THEN -d.total
+                            WHEN (d.entity_type = 'cashOrder' AND d.kind IN ('in', 'in_start'))
+                              OR (d.entity_type = 'bankPayment' AND d.kind = 'in') THEN d.total
+                            ELSE -d.total
+                        END, 2) AS amount_numeric,
+                        CASE
+                            WHEN d.entity_type = 'receipt' AND d.details->>'payment_type' = 'cashless' THEN 'Продаж карткою (DNTrade)'
+                            WHEN d.entity_type = 'receipt' THEN 'Продаж готівкою (DNTrade)'
+                            WHEN d.entity_type = 'customerReturn' THEN 'Повернення покупцю (DNTrade)'
+                            WHEN d.entity_type = 'cashOrder' AND d.kind IN ('in', 'in_start') THEN 'Внесення в касу (DNTrade)'
+                            WHEN d.entity_type = 'cashOrder' AND d.kind = 'correct' THEN 'Інкасація / вилучення (DNTrade)'
+                            WHEN d.entity_type = 'cashOrder' THEN coalesce(nullif(btrim(d.details->'cost'->>'title'), ''), 'Видача з каси (DNTrade)')
+                            WHEN d.entity_type = 'bankPayment' AND d.kind = 'in' THEN 'Надходження на рахунок (DNTrade)'
+                            WHEN d.entity_type = 'bankPayment' AND d.kind = 'salary' THEN 'Зарплата (DNTrade)'
+                            ELSE 'Списання з рахунку (DNTrade)'
+                        END AS category,
+                        CASE
+                            WHEN d.entity_type = 'receipt' THEN 'Чек №' || coalesce(d.number, d.source_id)
+                            WHEN d.entity_type = 'customerReturn' THEN 'Повернення №' || coalesce(d.number, d.source_id)
+                            WHEN d.entity_type = 'cashOrder' AND d.kind IN ('in', 'in_start') THEN 'ПКО №' || coalesce(d.number, d.source_id)
+                            WHEN d.entity_type = 'cashOrder' AND d.kind = 'correct' THEN 'Вилучення №' || coalesce(d.number, d.source_id)
+                            WHEN d.entity_type = 'cashOrder' THEN 'ВКО №' || coalesce(d.number, d.source_id)
+                            ELSE 'Банк №' || coalesce(d.number, d.source_id)
+                        END AS reference,
+                        nullif(btrim(concat_ws(' · ',
+                            CASE WHEN lower(btrim(coalesce(d.partner_title, ''))) IN ('клієнти', 'основеий роздрібний покупець', 'основний роздрібний покупець')
+                                 THEN NULL
+                                 ELSE nullif(btrim(d.partner_title), '')
+                            END,
+                            nullif(btrim(d.details->>'note'), '')
+                        )), '') AS note,
+                        CASE WHEN nullif(btrim(d.details->'user'->>'name'), '') IS NOT NULL
+                             THEN btrim(d.details->'user'->>'name') || ' · DNTrade'
+                             ELSE 'DNTrade'
+                        END AS created_by,
+                        CASE WHEN d.details->>'date' ~ '^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T' THEN (d.details->>'date')::timestamptz ELSE d.day::timestamptz END AS created_at
+                    FROM accounting.documents d
+                    JOIN acct_map a
+                      ON a.org_src = lower(coalesce(nullif(d.organization_id, ''), d.details->'organization'->>'external_id'))
+                     AND a.kind = CASE
+                            WHEN d.entity_type = 'receipt' AND d.details->>'payment_type' = 'cashless' THEN 'bank'
+                            WHEN d.entity_type = 'customerReturn' AND d.details->>'payment_type' = 'cashless' THEN 'bank'
+                            WHEN d.entity_type = 'bankPayment' THEN 'bank'
+                            ELSE 'cash'
+                         END
+                    WHERE d.source_account = 'valko-dntrade'
+                      AND d.status = 'active'
+                      AND d.day IS NOT NULL
+                      AND d.total IS NOT NULL
+                      AND d.total <> 0
+                      AND (
+                          d.entity_type IN ('receipt', 'customerReturn')
+                          OR (d.entity_type = 'cashOrder' AND d.kind IN ('in', 'in_start', 'correct', 'out', 'costs_out', 'advance'))
+                          OR (d.entity_type = 'bankPayment' AND d.kind IN ('in', 'out', 'salary'))
+                      )
+                      AND ({accountId}::uuid IS NULL OR a.id = {accountId}::uuid)
+                      AND ({org}::uuid IS NULL OR a.org_id = {org}::uuid)
+                      AND ({from}::date IS NULL OR d.day >= {from}::date)
+                      AND ({to}::date IS NULL OR d.day <= {to}::date)
+                ),
+                dntrade_mixed_bank AS (
+                    SELECT
+                        md5(d.id::text || ':bank')::uuid AS id,
+                        a.id AS account_id,
+                        a.title AS account_title,
+                        a.kind AS account_kind,
+                        a.org_id,
+                        a.organization,
+                        d.day,
+                        d.day AS value_day,
+                        'order_payment'::text AS kind,
+                        round(coalesce(nullif(d.details->>'cashless', '')::numeric, 0), 2) AS amount_numeric,
+                        'Продаж карткою (DNTrade)'::text AS category,
+                        'Чек №' || coalesce(d.number, d.source_id) AS reference,
+                        nullif(btrim(concat_ws(' · ',
+                            CASE WHEN lower(btrim(coalesce(d.partner_title, ''))) IN ('клієнти', 'основеий роздрібний покупець', 'основний роздрібний покупець')
+                                 THEN NULL
+                                 ELSE nullif(btrim(d.partner_title), '')
+                            END,
+                            nullif(btrim(d.details->>'note'), '')
+                        )), '') AS note,
+                        CASE WHEN nullif(btrim(d.details->'user'->>'name'), '') IS NOT NULL
+                             THEN btrim(d.details->'user'->>'name') || ' · DNTrade'
+                             ELSE 'DNTrade'
+                        END AS created_by,
+                        CASE WHEN d.details->>'date' ~ '^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T' THEN (d.details->>'date')::timestamptz ELSE d.day::timestamptz END AS created_at
+                    FROM accounting.documents d
+                    JOIN acct_map a
+                      ON a.org_src = lower(coalesce(nullif(d.organization_id, ''), d.details->'organization'->>'external_id'))
+                     AND a.kind = 'bank'
+                    WHERE d.source_account = 'valko-dntrade'
+                      AND d.status = 'active'
+                      AND d.entity_type = 'receipt'
+                      AND d.details->>'payment_type' = 'mixed'
+                      AND d.day IS NOT NULL
+                      AND ({accountId}::uuid IS NULL OR a.id = {accountId}::uuid)
+                      AND ({org}::uuid IS NULL OR a.org_id = {org}::uuid)
+                      AND ({kind}::text IS NULL OR {kind}::text = 'order_payment')
+                      AND ({from}::date IS NULL OR d.day >= {from}::date)
+                      AND ({to}::date IS NULL OR d.day <= {to}::date)
+                )
                 SELECT t.id, t.account_id, a.title AS account_title, a.kind AS account_kind,
                     a.org_id, o.title AS organization, t.day, t.value_day, t.kind, t.amount::text AS amount,
                     t.category, t.reference, t.note, t.transfer_pair_id, t.invoice_payment_id, t.order_id,
@@ -442,6 +574,21 @@ internal static class MoneyAccounts
                   AND ({kind}::text IS NULL OR t.kind = {kind}::text)
                   AND ({from}::date IS NULL OR t.day >= {from}::date)
                   AND ({to}::date IS NULL OR t.day <= {to}::date)
+                UNION ALL
+                SELECT p.id, p.account_id, p.account_title, p.account_kind,
+                    p.org_id, p.organization, p.day, p.value_day, p.kind, p.amount_numeric::text AS amount,
+                    p.category, p.reference, p.note, NULL::uuid, NULL::uuid, NULL::uuid,
+                    p.created_by, p.created_at, false, p.amount_numeric, 0::int, 0::real
+                FROM dntrade_primary p
+                WHERE p.amount_numeric <> 0
+                  AND ({kind}::text IS NULL OR p.kind = {kind}::text)
+                UNION ALL
+                SELECT m.id, m.account_id, m.account_title, m.account_kind,
+                    m.org_id, m.organization, m.day, m.value_day, m.kind, m.amount_numeric::text AS amount,
+                    m.category, m.reference, m.note, NULL::uuid, NULL::uuid, NULL::uuid,
+                    m.created_by, m.created_at, false, m.amount_numeric, 0::int, 0::real
+                FROM dntrade_mixed_bank m
+                WHERE m.amount_numeric <> 0
                 """);
         }
         else
@@ -474,7 +621,17 @@ internal static class MoneyAccounts
             var fuzzyThreshold = search.FuzzyThreshold;
 
             query = db.Database.SqlQuery<MoneyTransactionScoredRow>($"""
-                WITH prepared AS (
+                WITH acct_map AS (
+                    SELECT DISTINCT ON (ma.org_id, ma.kind)
+                           ma.id, ma.title, ma.kind, ma.org_id, ma.iban,
+                           lower(o.source_id) AS org_src, o.title AS organization
+                    FROM accounting.money_accounts ma
+                    JOIN accounting.references o
+                      ON o.id = ma.org_id AND o.kind = 'organization' AND o.source_account = 'valko-dntrade' AND o.source_id IS NOT NULL
+                    WHERE NOT ma.is_archived
+                    ORDER BY ma.org_id, ma.kind, ma.id
+                ),
+                prepared AS (
                     SELECT t.id, t.account_id, a.title AS account_title, a.kind AS account_kind,
                         a.org_id, o.title AS organization, t.day, t.value_day, t.kind, t.amount::text AS amount,
                         t.category, t.reference, t.note, t.transfer_pair_id, t.invoice_payment_id, t.order_id,
@@ -543,6 +700,159 @@ internal static class MoneyAccounts
                       AND ({kind}::text IS NULL OR t.kind = {kind}::text)
                       AND ({from}::date IS NULL OR t.day >= {from}::date)
                       AND ({to}::date IS NULL OR t.day <= {to}::date)
+                    UNION ALL
+                    SELECT
+                        CASE WHEN leg.leg_kind = 'bank' AND d.entity_type = 'receipt' AND lower(coalesce(d.details->>'payment_type','')) = 'mixed'
+                             THEN md5(d.id::text || ':bank')::uuid
+                             ELSE d.id
+                        END AS id,
+                        a.id AS account_id,
+                        a.title AS account_title,
+                        a.kind AS account_kind,
+                        a.org_id,
+                        a.organization,
+                        d.day,
+                        d.day AS value_day,
+                        leg.tx_kind AS kind,
+                        round(leg.amount, 2)::text AS amount,
+                        leg.category,
+                        leg.reference,
+                        leg.note,
+                        NULL::uuid AS transfer_pair_id,
+                        NULL::uuid AS invoice_payment_id,
+                        NULL::uuid AS order_id,
+                        leg.created_by,
+                        CASE WHEN d.details->>'date' ~ '^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T' THEN (d.details->>'date')::timestamptz ELSE d.day::timestamptz END AS created_at,
+                        false AS can_delete,
+                        round(leg.amount, 2) AS amount_numeric,
+                        lower(trim(leg.reference)) AS ref_norm,
+                        lower(trim(coalesce(a.iban, ''))) AS iban_norm,
+                        ''::text AS order_number_norm,
+                        lower(trim(coalesce(d.number, ''))) AS doc_number_norm,
+                        regexp_replace(lower(concat_ws(' ',
+                            leg.reference,
+                            coalesce(a.iban, ''),
+                            coalesce(d.number, ''),
+                            coalesce(d.source_id, '')
+                        )), '[^a-zа-яіїєґ0-9]+', '', 'g') AS codes_compact,
+                        translate(lower(concat_ws(' ',
+                            leg.reference,
+                            coalesce(leg.note, ''),
+                            coalesce(leg.category, ''),
+                            a.title,
+                            a.organization,
+                            coalesce(d.number, ''),
+                            coalesce(d.partner_title, '')
+                        )), {normFrom}, {normTo}) AS primary_text,
+                        translate(lower(concat_ws(' ',
+                            leg.reference,
+                            coalesce(leg.note, ''),
+                            coalesce(leg.category, ''),
+                            a.title,
+                            a.organization,
+                            leg.created_by,
+                            coalesce(a.iban, ''),
+                            round(leg.amount, 2)::text,
+                            coalesce(d.number, ''),
+                            coalesce(d.source_id, ''),
+                            coalesce(d.partner_title, '')
+                        )), {normFrom}, {normTo}) AS full_text,
+                        concat_ws(' ', leg.reference, coalesce(leg.note, '')) AS phone_haystack
+                    FROM accounting.documents d
+                    CROSS JOIN LATERAL (
+                        SELECT 'cash'::text AS leg_kind, 'order_payment'::text AS tx_kind,
+                               CASE WHEN lower(coalesce(d.details->>'payment_type','')) = 'mixed'
+                                    THEN d.total - coalesce(nullif(d.details->>'cashless','')::numeric, 0)
+                                    ELSE d.total
+                               END AS amount,
+                               'Продаж готівкою (DNTrade)'::text AS category,
+                               'Чек №' || coalesce(d.number, d.source_id) AS reference,
+                               nullif(btrim(concat_ws(' · ',
+                                   CASE WHEN lower(btrim(coalesce(d.partner_title, ''))) IN ('клієнти', 'основеий роздрібний покупець', 'основний роздрібний покупець') THEN NULL ELSE nullif(btrim(d.partner_title), '') END,
+                                   nullif(btrim(d.details->>'note'), '')
+                               )), '') AS note,
+                               CASE WHEN nullif(btrim(d.details->'user'->>'name'), '') IS NOT NULL THEN btrim(d.details->'user'->>'name') || ' · DNTrade' ELSE 'DNTrade' END AS created_by
+                        WHERE d.entity_type = 'receipt' AND lower(coalesce(d.details->>'payment_type','cash')) IN ('cash', 'mixed', '')
+                        UNION ALL
+                        SELECT 'bank', 'order_payment',
+                               CASE WHEN lower(coalesce(d.details->>'payment_type','')) = 'mixed'
+                                    THEN coalesce(nullif(d.details->>'cashless','')::numeric, 0)
+                                    ELSE d.total
+                               END,
+                               'Продаж карткою (DNTrade)',
+                               'Чек №' || coalesce(d.number, d.source_id),
+                               nullif(btrim(concat_ws(' · ',
+                                   CASE WHEN lower(btrim(coalesce(d.partner_title, ''))) IN ('клієнти', 'основеий роздрібний покупець', 'основний роздрібний покупець') THEN NULL ELSE nullif(btrim(d.partner_title), '') END,
+                                   nullif(btrim(d.details->>'note'), '')
+                               )), ''),
+                               CASE WHEN nullif(btrim(d.details->'user'->>'name'), '') IS NOT NULL THEN btrim(d.details->'user'->>'name') || ' · DNTrade' ELSE 'DNTrade' END
+                        WHERE d.entity_type = 'receipt' AND lower(coalesce(d.details->>'payment_type','')) IN ('cashless', 'mixed')
+                        UNION ALL
+                        SELECT CASE WHEN lower(coalesce(d.details->>'payment_type','')) = 'cashless' THEN 'bank' ELSE 'cash' END,
+                               'order_refund', -d.total,
+                               'Повернення покупцю (DNTrade)',
+                               'Повернення №' || coalesce(d.number, d.source_id),
+                               nullif(btrim(concat_ws(' · ',
+                                   CASE WHEN lower(btrim(coalesce(d.partner_title, ''))) IN ('клієнти', 'основеий роздрібний покупець', 'основний роздрібний покупець') THEN NULL ELSE nullif(btrim(d.partner_title), '') END,
+                                   nullif(btrim(d.details->>'note'), '')
+                               )), ''),
+                               CASE WHEN nullif(btrim(d.details->'user'->>'name'), '') IS NOT NULL THEN btrim(d.details->'user'->>'name') || ' · DNTrade' ELSE 'DNTrade' END
+                        WHERE d.entity_type = 'customerReturn'
+                        UNION ALL
+                        SELECT 'cash', 'income', d.total,
+                               'Внесення в касу (DNTrade)',
+                               'ПКО №' || coalesce(d.number, d.source_id),
+                               nullif(btrim(concat_ws(' · ',
+                                   CASE WHEN lower(btrim(coalesce(d.partner_title, ''))) IN ('клієнти', 'основеий роздрібний покупець', 'основний роздрібний покупець') THEN NULL ELSE nullif(btrim(d.partner_title), '') END,
+                                   nullif(btrim(d.details->>'note'), '')
+                               )), ''),
+                               CASE WHEN nullif(btrim(d.details->'user'->>'name'), '') IS NOT NULL THEN btrim(d.details->'user'->>'name') || ' · DNTrade' ELSE 'DNTrade' END
+                        WHERE d.entity_type = 'cashOrder' AND lower(coalesce(d.kind,'')) IN ('in', 'in_start')
+                        UNION ALL
+                        SELECT 'cash', 'expense', -d.total,
+                               CASE WHEN lower(coalesce(d.kind,'')) = 'correct' THEN 'Інкасація / вилучення (DNTrade)' ELSE coalesce(nullif(btrim(d.details->'cost'->>'title'), ''), 'Видача з каси (DNTrade)') END,
+                               CASE WHEN lower(coalesce(d.kind,'')) = 'correct' THEN 'Вилучення №' ELSE 'ВКО №' END || coalesce(d.number, d.source_id),
+                               nullif(btrim(concat_ws(' · ',
+                                   CASE WHEN lower(btrim(coalesce(d.partner_title, ''))) IN ('клієнти', 'основеий роздрібний покупець', 'основний роздрібний покупець') THEN NULL ELSE nullif(btrim(d.partner_title), '') END,
+                                   nullif(btrim(d.details->>'note'), '')
+                               )), ''),
+                               CASE WHEN nullif(btrim(d.details->'user'->>'name'), '') IS NOT NULL THEN btrim(d.details->'user'->>'name') || ' · DNTrade' ELSE 'DNTrade' END
+                        WHERE d.entity_type = 'cashOrder' AND lower(coalesce(d.kind,'')) IN ('correct', 'out', 'costs_out', 'advance')
+                        UNION ALL
+                        SELECT 'bank', 'income', d.total,
+                               'Надходження на рахунок (DNTrade)',
+                               'Банк №' || coalesce(d.number, d.source_id),
+                               nullif(btrim(concat_ws(' · ',
+                                   CASE WHEN lower(btrim(coalesce(d.partner_title, ''))) IN ('клієнти', 'основеий роздрібний покупець', 'основний роздрібний покупець') THEN NULL ELSE nullif(btrim(d.partner_title), '') END,
+                                   nullif(btrim(d.details->>'note'), '')
+                               )), ''),
+                               CASE WHEN nullif(btrim(d.details->'user'->>'name'), '') IS NOT NULL THEN btrim(d.details->'user'->>'name') || ' · DNTrade' ELSE 'DNTrade' END
+                        WHERE d.entity_type = 'bankPayment' AND lower(coalesce(d.kind,'')) = 'in'
+                        UNION ALL
+                        SELECT 'bank', 'expense', -d.total,
+                               CASE WHEN lower(coalesce(d.kind,'')) = 'salary' THEN 'Зарплата (DNTrade)' ELSE 'Списання з рахунку (DNTrade)' END,
+                               'Банк №' || coalesce(d.number, d.source_id),
+                               nullif(btrim(concat_ws(' · ',
+                                   CASE WHEN lower(btrim(coalesce(d.partner_title, ''))) IN ('клієнти', 'основеий роздрібний покупець', 'основний роздрібний покупець') THEN NULL ELSE nullif(btrim(d.partner_title), '') END,
+                                   nullif(btrim(d.details->>'note'), '')
+                               )), ''),
+                               CASE WHEN nullif(btrim(d.details->'user'->>'name'), '') IS NOT NULL THEN btrim(d.details->'user'->>'name') || ' · DNTrade' ELSE 'DNTrade' END
+                        WHERE d.entity_type = 'bankPayment' AND lower(coalesce(d.kind,'')) IN ('out', 'salary')
+                    ) leg
+                    JOIN acct_map a
+                      ON a.org_src = lower(coalesce(nullif(d.organization_id, ''), d.details->'organization'->>'external_id'))
+                     AND a.kind = leg.leg_kind
+                    WHERE d.source_account = 'valko-dntrade'
+                      AND d.status = 'active'
+                      AND d.day IS NOT NULL
+                      AND d.total IS NOT NULL
+                      AND d.entity_type IN ('receipt', 'customerReturn', 'cashOrder', 'bankPayment')
+                      AND round(leg.amount, 2) <> 0
+                      AND ({accountId}::uuid IS NULL OR a.id = {accountId}::uuid)
+                      AND ({org}::uuid IS NULL OR a.org_id = {org}::uuid)
+                      AND ({kind}::text IS NULL OR leg.tx_kind = {kind}::text)
+                      AND ({from}::date IS NULL OR d.day >= {from}::date)
+                      AND ({to}::date IS NULL OR d.day <= {to}::date)
                 ),
                 scored AS (
                     SELECT pr.*,

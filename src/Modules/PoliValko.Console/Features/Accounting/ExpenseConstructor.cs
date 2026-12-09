@@ -772,7 +772,7 @@ internal static class ExpenseConstructor
             return Results.BadRequest(new { title = "Вкажіть коректний період (2000–2100)." });
         if (end < start) return Results.BadRequest(new { title = "Дата завершення не може бути меншою за дату початку." });
         var normalizedSource = string.IsNullOrWhiteSpace(source) ? null : source.Trim().ToLowerInvariant();
-        if (normalizedSource is not (null or "account" or "direct_cash" or "stock_writeoff"))
+        if (normalizedSource is not (null or "account" or "direct_cash" or "stock_writeoff" or "dntrade"))
             return Results.BadRequest(new { title = "Некоректний фільтр джерела витрат." });
         if (accountId is not null && normalizedSource is "direct_cash" or "stock_writeoff")
             return Results.BadRequest(new { title = "Не можна одночасно вказати рахунок і позарахункове джерело витрат." });
@@ -794,6 +794,7 @@ internal static class ExpenseConstructor
         var includeAccounts = normalizedSource is null or "account";
         var includeDirectCash = normalizedSource is null or "direct_cash" && accountId is null;
         var includeWriteOffs = normalizedSource is null or "stock_writeoff" && accountId is null;
+        var includeDnTrade = normalizedSource is null or "dntrade" or "account";
 
         var txs = new List<ExpenseRawTx>();
         if (includeAccounts)
@@ -866,6 +867,87 @@ internal static class ExpenseConstructor
                 ORDER BY d.day DESC, d.id DESC
                 """).ToListAsync(ct);
             txs.AddRange(writeOffTxs);
+        }
+
+        if (includeDnTrade)
+        {
+            var dnTradeTxs = await db.Database.SqlQuery<ExpenseRawTx>($"""
+                WITH org_accts AS (
+                    SELECT DISTINCT ON (ma.org_id, ma.kind)
+                           ma.id, ma.title, ma.kind, ma.org_id,
+                           lower(o.source_id) AS org_src, o.title AS org_title
+                    FROM accounting.money_accounts ma
+                    JOIN accounting.references o
+                      ON o.id = ma.org_id AND o.kind = 'organization' AND o.source_account = 'valko-dntrade' AND o.source_id IS NOT NULL
+                    WHERE NOT ma.is_archived
+                    ORDER BY ma.org_id, ma.kind, ma.id
+                )
+                SELECT d.id,
+                       d.day,
+                       'dntrade'::text AS source,
+                       a.id AS account_id,
+                       coalesce(a.title, 'DNTrade') AS account_title,
+                       coalesce(a.org_title, d.organization, '')::text AS organization,
+                       round(abs(d.total), 2) AS amount,
+                       CASE
+                           WHEN d.entity_type = 'bankPayment' AND lower(coalesce(d.kind, '')) = 'salary'
+                               THEN 'Зарплата (банк №' || coalesce(d.number, d.source_id) || ')'
+                           WHEN nullif(btrim(d.details->'cost'->>'title'), '') IS NOT NULL
+                               THEN btrim(d.details->'cost'->>'title') || ' · №' || coalesce(d.number, d.source_id)
+                           ELSE 'Витрата DNTrade №' || coalesce(d.number, d.source_id)
+                       END AS reference,
+                       nullif(btrim(concat_ws(' · ',
+                           CASE WHEN lower(btrim(coalesce(d.partner_title, ''))) IN ('клієнти', 'основеий роздрібний покупець', 'основний роздрібний покупець')
+                                THEN NULL
+                                ELSE nullif(btrim(d.partner_title), '')
+                           END,
+                           nullif(btrim(d.details->>'note'), '')
+                       )), '') AS note,
+                       CASE
+                           WHEN d.entity_type = 'bankPayment' AND lower(coalesce(d.kind, '')) = 'salary' THEN 'Зарплата персоналу'
+                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%зарплат%'
+                             OR lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%заплат%' THEN 'Зарплата персоналу'
+                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%комунал%' THEN 'Комунальні платежі та інтернет'
+                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%оренд%' THEN 'Оренда приміщення'
+                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%податк%'
+                            AND lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%найм%' THEN 'Податки за найманих'
+                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%податк%' THEN 'Податки ФОП'
+                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%доставк%' THEN 'Доставки'
+                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%магазин%' THEN 'Поточні витрати на магазин'
+                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%програмн%' THEN 'Програмне забезпечення (Навколо, Checkbox)'
+                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%звязк%'
+                             OR lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%зв''язк%'
+                             OR lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%зв’язк%' THEN 'Послуги зв’язку'
+                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%коміс%' THEN 'Комісія банку'
+                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%власн%' THEN '__owner_draw__'
+                           ELSE nullif(btrim(d.details->'cost'->>'title'), '')
+                       END AS category,
+                       NULL::uuid AS expense_category_id,
+                       CASE WHEN nullif(btrim(d.details->'user'->>'name'), '') IS NOT NULL
+                            THEN btrim(d.details->'user'->>'name') || ' · DNTrade'
+                            ELSE 'DNTrade'
+                       END AS created_by,
+                       false AS can_delete
+                FROM accounting.documents d
+                LEFT JOIN org_accts a
+                  ON a.org_src = lower(coalesce(nullif(d.organization_id, ''), d.details->'organization'->>'external_id'))
+                 AND a.kind = CASE WHEN d.entity_type = 'bankPayment' THEN 'bank' ELSE 'cash' END
+                WHERE d.source_account = 'valko-dntrade'
+                  AND d.status = 'active'
+                  AND d.day IS NOT NULL
+                  AND d.total IS NOT NULL
+                  AND d.total > 0
+                  AND d.day >= {start}
+                  AND d.day <= {end}
+                  AND (
+                      (d.entity_type = 'cashOrder' AND lower(coalesce(d.kind, '')) IN ('other_cost', 'costs_out'))
+                      OR (d.entity_type = 'bankPayment' AND lower(coalesce(d.kind, '')) = 'salary')
+                  )
+                  AND ({org}::uuid IS NULL OR a.org_id = {org}::uuid)
+                  AND ({accountId}::uuid IS NULL OR a.id = {accountId}::uuid)
+                ORDER BY d.day DESC, d.id DESC
+                """).ToListAsync(ct);
+            txs.AddRange(dnTradeTxs);
         }
 
         txs = txs
