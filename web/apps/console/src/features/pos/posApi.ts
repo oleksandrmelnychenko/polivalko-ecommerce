@@ -83,7 +83,7 @@ export type PosClient = S['PosClientDto']
 export type PosDebtorOrgBreakdown = S['PosDebtorOrgBreakdownDto']
 export type PosDebtor = S['PosDebtorDto']
 export type PosOpenDebtItem = Omit<S['PosOpenDebtItemDto'], 'itemKind'> & {
-  itemKind: 'invoice' | 'opening'
+  itemKind: 'invoice' | 'opening' | 'dntrade'
 }
 export type PosDebtRepaymentAllocation = S['PosDebtRepaymentAllocationDto']
 export type PosDebtRepayment = S['PosDebtRepaymentDto']

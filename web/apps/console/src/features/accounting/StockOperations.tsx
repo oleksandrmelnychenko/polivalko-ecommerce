@@ -49,11 +49,7 @@ const EditRegister = lazy(() => import('./EditRegister').then((m) => ({ default:
 const kyivDateFmt = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' })
 const option = (r: Ref) => ({ value: r.id, label: r.title })
 const today = () => kyivDateFmt.format(new Date())
-const stockStatusOptions = [
-  { value: 'draft', label: statusNames.draft },
-  { value: 'posted', label: statusNames.posted },
-  { value: 'cancelled', label: statusNames.cancelled },
-]
+const stockStatusOptions = Object.entries(statusNames).map(([value, label]) => ({ value, label }))
 const quantity = (value: number) => value.toLocaleString('uk-UA', { maximumFractionDigits: 3 })
 const signed = (value: number) => (value > 0 ? '+' : '') + quantity(value)
 

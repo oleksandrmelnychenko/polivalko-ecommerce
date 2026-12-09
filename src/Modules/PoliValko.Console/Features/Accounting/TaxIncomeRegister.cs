@@ -100,7 +100,7 @@ internal static class TaxIncomeRegister
         return Results.Ok(closed);
     }
 
-    private sealed record Reviewable(DateOnly Day, string Rule, decimal Amount, string Treatment, string? Proof, Guid? Revision);
+    private sealed record Reviewable(DateOnly Day, string Rule, decimal Amount, string Treatment, string? Proof, Guid? Revision, Guid? DocumentId);
 
     private static async Task<IResult> Review(Guid orgId, Guid id, ReviewTaxIncome input, PoliValkoDbContext db, IAuditLog audit, CancellationToken ct)
     {
@@ -108,13 +108,27 @@ internal static class TaxIncomeRegister
         if (input.Treatment is not ("receipt" or "refund" or "excluded") || proof is not { Length: > 0 and <= 300 })
             return Results.BadRequest(new { title = "Вкажіть рішення й підставу за первинним документом." });
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var locked = await db.Database.SqlQuery<Guid>($"""
+        var lockedTx = await db.Database.SqlQuery<Guid>($"""
             SELECT t.id AS "Value" FROM accounting.money_transactions t JOIN accounting.money_accounts a ON a.id=t.account_id
             WHERE t.id={id} AND a.org_id={orgId} FOR UPDATE OF t
             """).ToListAsync(ct);
-        if (locked.Count == 0) return Results.NotFound();
+        var isDocumentEntry = false;
+        if (lockedTx.Count == 0)
+        {
+            var docRow = await db.Database.SqlQuery<Guid?>($"""
+                SELECT document_id AS "Value" FROM accounting.tax_income_register
+                WHERE id={id} AND org_id={orgId} AND document_id IS NOT NULL
+                LIMIT 1
+                """).SingleOrDefaultAsync(ct);
+            if (docRow is not { } docId) return Results.NotFound();
+            var lockedDoc = await db.Database.SqlQuery<Guid>($"""
+                SELECT id AS "Value" FROM accounting.documents WHERE id={docId} FOR UPDATE
+                """).ToListAsync(ct);
+            if (lockedDoc.Count == 0) return Results.NotFound();
+            isDocumentEntry = true;
+        }
         var row = await db.Database.SqlQuery<Reviewable>($"""
-            SELECT day,rule,amount,treatment,proof,revision FROM accounting.tax_income_register WHERE id={id} AND org_id={orgId}
+            SELECT day,rule,amount,treatment,proof,revision,document_id FROM accounting.tax_income_register WHERE id={id} AND org_id={orgId}
             """).SingleAsync(ct);
         if (row.Rule != "review" || (input.Treatment == "receipt" && row.Amount <= 0) || (input.Treatment == "refund" && row.Amount >= 0))
             return Results.BadRequest(new { title = "Це рішення не відповідає виду операції або напряму руху." });
@@ -122,11 +136,23 @@ internal static class TaxIncomeRegister
         if (row.Revision != input.ExpectedRevision) return Results.Conflict(new { title = "Рішення вже змінено. Оновіть реєстр." });
         await db.Database.ExecuteSqlAsync($"SELECT accounting.check_tax_period({orgId},{row.Day},{row.Day})", ct);
         var revision = Guid.NewGuid();
-        await db.Database.ExecuteSqlAsync($"""
-            INSERT INTO accounting.tax_income_reviews(transaction_id,treatment,proof,revision) VALUES({id},{input.Treatment},{proof},{revision})
-            ON CONFLICT(transaction_id) DO UPDATE SET treatment=EXCLUDED.treatment,proof=EXCLUDED.proof,revision=EXCLUDED.revision
-            """, ct);
-        audit.Record("accounting.tax_income_reviewed", "MoneyTransaction", id.ToString(), new { orgId, before=row, input.Treatment, proof, revision });
+        if (isDocumentEntry)
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO accounting.tax_income_document_reviews(entry_id,document_id,treatment,proof,revision)
+                VALUES({id},{row.DocumentId!.Value},{input.Treatment},{proof},{revision})
+                ON CONFLICT(entry_id) DO UPDATE SET treatment=EXCLUDED.treatment,proof=EXCLUDED.proof,revision=EXCLUDED.revision
+                """, ct);
+        }
+        else
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO accounting.tax_income_reviews(transaction_id,treatment,proof,revision) VALUES({id},{input.Treatment},{proof},{revision})
+                ON CONFLICT(transaction_id) DO UPDATE SET treatment=EXCLUDED.treatment,proof=EXCLUDED.proof,revision=EXCLUDED.revision
+                """, ct);
+        }
+        audit.Record("accounting.tax_income_reviewed", isDocumentEntry ? "AccountingDocument" : "MoneyTransaction", id.ToString(),
+            new { orgId, before = row, input.Treatment, proof, revision });
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return Results.Ok(revision);

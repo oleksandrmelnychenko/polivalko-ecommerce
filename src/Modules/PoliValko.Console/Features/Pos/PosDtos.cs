@@ -84,7 +84,8 @@ public sealed record PosRecentSaleDto(
     string? GiftCertificateCode = null,
     decimal GiftCertificateAmount = 0m,
     Guid? ShiftId = null,
-    decimal CurrentDue = 0m);
+    decimal CurrentDue = 0m,
+    string SourceAccount = "polivalko-native");
 
 public sealed record PosContextDto(
     List<PosRegisterContextDto> Registers,

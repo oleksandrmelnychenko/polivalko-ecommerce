@@ -116,7 +116,11 @@ export function PosDebtRepaymentModal({
         setSelectedOrgId(firstOrg)
         setSelectedItemKey('auto')
         const orgDue = firstOrg
-          ? roundMoney(res.data.openItems.filter((i) => i.orgId === firstOrg).reduce((s, i) => s + i.due, 0))
+          ? roundMoney(
+              res.data.openItems
+                .filter((i) => i.orgId === firstOrg && i.itemKind !== 'dntrade')
+                .reduce((s, i) => s + i.due, 0),
+            )
           : 0
         setAmount(orgDue)
         setMixedCash(roundMoney(orgDue / 2))
@@ -179,13 +183,18 @@ export function PosDebtRepaymentModal({
     [detail, selectedOrgId],
   )
 
+  const repayableOrgItems = useMemo(
+    () => orgOpenItems.filter((i) => i.itemKind !== 'dntrade'),
+    [orgOpenItems],
+  )
+
   const maxRepayable = useMemo(() => {
     if (selectedItemKey === 'auto') {
-      return roundMoney(orgOpenItems.reduce((s, i) => s + i.due, 0))
+      return roundMoney(repayableOrgItems.reduce((s, i) => s + i.due, 0))
     }
-    const found = orgOpenItems.find((i) => `${i.itemKind}:${i.itemId}` === selectedItemKey)
+    const found = repayableOrgItems.find((i) => `${i.itemKind}:${i.itemId}` === selectedItemKey)
     return found ? found.due : 0
-  }, [orgOpenItems, selectedItemKey])
+  }, [repayableOrgItems, selectedItemKey])
 
   const matchingRegister = useMemo(() => {
     if (!selectedOrgId) return activeRegister
@@ -206,7 +215,11 @@ export function PosDebtRepaymentModal({
     setSelectedItemKey('auto')
     setMixedDraft(null)
     const due = nextOrgId && detail
-      ? roundMoney(detail.openItems.filter((i) => i.orgId === nextOrgId).reduce((s, i) => s + i.due, 0))
+      ? roundMoney(
+          detail.openItems
+            .filter((i) => i.orgId === nextOrgId && i.itemKind !== 'dntrade')
+            .reduce((s, i) => s + i.due, 0),
+        )
       : 0
     setAmount(due)
     setMixedCash(roundMoney(due / 2))
@@ -216,11 +229,11 @@ export function PosDebtRepaymentModal({
     setSelectedItemKey(key)
     setMixedDraft(null)
     if (key === 'auto') {
-      const total = roundMoney(orgOpenItems.reduce((s, i) => s + i.due, 0))
+      const total = roundMoney(repayableOrgItems.reduce((s, i) => s + i.due, 0))
       setAmount(total)
       setMixedCash(roundMoney(total / 2))
     } else {
-      const found = orgOpenItems.find((i) => `${i.itemKind}:${i.itemId}` === key)
+      const found = repayableOrgItems.find((i) => `${i.itemKind}:${i.itemId}` === key)
       if (found) {
         setAmount(found.due)
         setMixedCash(roundMoney(found.due / 2))
@@ -468,29 +481,33 @@ export function PosDebtRepaymentModal({
 
                     {/* Open documents table */}
                     <div className="pos-debt-items-list">
-                      <button
-                        type="button"
-                        className="pos-debt-doc-row"
-                        data-active={selectedItemKey === 'auto' || undefined}
-                        onClick={() => handleSelectItem('auto')}
-                      >
-                        <div>
-                          <strong>Автоматично (від найдавнішого боргу)</strong>
-                          <small>Закриє найстаріші покупки ({orgOpenItems.length} шт.)</small>
-                        </div>
-                        <span className="pos-debt-doc-due">
-                          {formatPosMoney(orgOpenItems.reduce((s, i) => s + i.due, 0))} ₴
-                        </span>
-                      </button>
+                      {repayableOrgItems.length > 0 ? (
+                        <button
+                          type="button"
+                          className="pos-debt-doc-row"
+                          data-active={selectedItemKey === 'auto' || undefined}
+                          onClick={() => handleSelectItem('auto')}
+                        >
+                          <div>
+                            <strong>Автоматично (від найдавнішого боргу)</strong>
+                            <small>Закриє найстаріші покупки ({repayableOrgItems.length} шт.)</small>
+                          </div>
+                          <span className="pos-debt-doc-due">
+                            {formatPosMoney(repayableOrgItems.reduce((s, i) => s + i.due, 0))} ₴
+                          </span>
+                        </button>
+                      ) : null}
                       {orgOpenItems.map((item) => {
                         const key = `${item.itemKind}:${item.itemId}`
+                        const isDnTrade = item.itemKind === 'dntrade'
                         return (
                           <button
                             key={key}
                             type="button"
                             className="pos-debt-doc-row"
-                            data-active={selectedItemKey === key || undefined}
-                            onClick={() => handleSelectItem(key)}
+                            disabled={isDnTrade}
+                            data-active={!isDnTrade && selectedItemKey === key || undefined}
+                            onClick={() => { if (!isDnTrade) handleSelectItem(key) }}
                           >
                             <div>
                               <Group gap={6}>
@@ -501,10 +518,13 @@ export function PosDebtRepaymentModal({
                                 ) : (
                                   <strong>{item.number}</strong>
                                 )}
+                                {isDnTrade ? <TableChip tone="source" value="DNTrade" /> : null}
                                 <Text size="xs" c="dimmed">{formatPosDateTime(item.day, null)}</Text>
                               </Group>
                               <small>
-                                Сума {formatPosMoney(item.total)} ₴ · Сплачено {formatPosMoney(item.paid)} ₴
+                                {isDnTrade
+                                  ? 'Борг із DNTrade — для погашення проведіть оплату в DNTrade або звірку в обліку'
+                                  : `Сума ${formatPosMoney(item.total)} ₴ · Сплачено ${formatPosMoney(item.paid)} ₴`}
                               </small>
                             </div>
                             <span className="pos-debt-doc-due">{formatPosMoney(item.due)} ₴</span>

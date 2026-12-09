@@ -52,12 +52,17 @@ public static partial class AccountingRegisters
                            d.organization, d.organization_id, d.partner_title, d.partner_ref, d.partner_id, d.agreement,
                            d.currency, d.amount, d.parent_ref, d.parent_kind,
                            CASE WHEN i.status = 'posted' THEN i.paid::text END AS paid,
-                           i.due::text AS due,
-                           CASE WHEN i.due = 0 THEN 'settled' WHEN i.paid > 0 THEN 'partial' WHEN i.due > 0 THEN 'unpaid' END AS payment_status,
+                           coalesce(i.due, dq.due)::text AS due,
+                           CASE
+                               WHEN i.id IS NOT NULL THEN CASE WHEN i.due = 0 THEN 'settled' WHEN i.paid > 0 THEN 'partial' WHEN i.due > 0 THEN 'unpaid' END
+                               WHEN dq.id IS NOT NULL THEN 'unpaid'
+                           END AS payment_status,
+                           dq.queue_kind AS dntrade_queue_kind,
                            doc.total AS total_numeric
                     FROM accounting.document_register d
                     JOIN accounting.documents doc ON doc.id = d.id
                     LEFT JOIN accounting.invoice_operations i ON i.id = d.id
+                    LEFT JOIN accounting.dntrade_queue_documents dq ON dq.id = d.id
                     WHERE ({partnerId}::uuid IS NULL OR d.partner_id = {partnerId}::uuid)
                       AND ({status}::text IS NULL OR d.status = {status}::text)
                       AND ({type}::text IS NULL OR d.entity_type = {type}::text)
@@ -68,9 +73,27 @@ public static partial class AccountingRegisters
                       AND ({maxAmount}::numeric IS NULL OR doc.total <= {maxAmount}::numeric)
                       AND ({register}::text IS NULL
                            OR ({register}::text = 'customerReturn' AND d.entity_type = 'customerReturn')
-                           OR ({register}::text = 'supplierReturn' AND d.entity_type = 'supplierReturn')
-                           OR ({register}::text IN ('in', 'out') AND d.entity_type = 'invoice' AND d.kind = {register}::text)
-                           OR ({register}::text IN ('income', 'writeOff', 'recount', 'transfer') AND d.entity_type = 'stockOperation' AND d.kind = {register}::text))
+                           OR ({register}::text = 'supplierReturn' AND (
+                               d.entity_type = 'supplierReturn'
+                               OR (d.entity_type = 'invoice' AND lower(coalesce(d.kind, '')) = 'back_from_provider')
+                           ))
+                           OR ({register}::text IN ('in', 'out') AND d.entity_type = 'invoice' AND lower(coalesce(d.kind, '')) = {register}::text)
+                           OR ({register}::text = 'income' AND (
+                               (d.entity_type = 'stockOperation' AND d.kind = 'income')
+                               OR (d.entity_type = 'invoice' AND lower(coalesce(d.kind, '')) = 'comming')
+                           ))
+                           OR ({register}::text = 'writeOff' AND (
+                               (d.entity_type = 'stockOperation' AND d.kind = 'writeOff')
+                               OR (d.entity_type = 'invoice' AND lower(coalesce(d.kind, '')) = 'writeoff')
+                           ))
+                           OR ({register}::text = 'recount' AND (
+                               (d.entity_type = 'stockOperation' AND d.kind = 'recount')
+                               OR (d.entity_type = 'invoice' AND lower(coalesce(d.kind, '')) = 'inventarization')
+                           ))
+                           OR ({register}::text = 'transfer' AND (
+                               (d.entity_type = 'stockOperation' AND d.kind = 'transfer')
+                               OR (d.entity_type = 'invoice' AND lower(coalesce(d.kind, '')) = 'move')
+                           )))
                       AND ({orgId}::uuid IS NULL
                            OR doc.native_org_id = {orgId}::uuid
                            OR lower(coalesce(doc.organization_id, '')) = lower(coalesce({orgIdText}::text, ''))
@@ -97,15 +120,18 @@ public static partial class AccountingRegisters
                 FROM base_docs b
                 WHERE ({paymentStatus}::text IS NULL OR b.payment_status = {paymentStatus}::text)
                   AND ({queue}::text IS NULL OR (
-                      b.source_account = 'polivalko-native'
-                      AND b.entity_type IN ('invoice', 'customerReturn', 'supplierReturn')
-                      AND (
-                          ({queue}::text = 'drafts' AND b.status = 'draft')
-                          OR ({queue}::text = 'postedPurchases' AND b.entity_type = 'invoice' AND b.kind = 'in' AND b.status = 'posted')
-                          OR ({queue}::text = 'receivable' AND b.kind IN ('out', 'supplierReturn') AND b.payment_status IN ('partial', 'unpaid'))
-                          OR ({queue}::text = 'payable' AND b.kind IN ('in', 'customerReturn') AND b.payment_status IN ('partial', 'unpaid'))
-                          OR ({queue}::text = 'settled' AND b.payment_status = 'settled')
+                      (
+                          b.source_account = 'polivalko-native'
+                          AND b.entity_type IN ('invoice', 'customerReturn', 'supplierReturn')
+                          AND (
+                              ({queue}::text = 'drafts' AND b.status = 'draft')
+                              OR ({queue}::text = 'postedPurchases' AND b.entity_type = 'invoice' AND b.kind = 'in' AND b.status = 'posted')
+                              OR ({queue}::text = 'receivable' AND b.kind IN ('out', 'supplierReturn') AND b.payment_status IN ('partial', 'unpaid'))
+                              OR ({queue}::text = 'payable' AND b.kind IN ('in', 'customerReturn') AND b.payment_status IN ('partial', 'unpaid'))
+                              OR ({queue}::text = 'settled' AND b.payment_status = 'settled')
+                          )
                       )
+                      OR ({queue}::text IN ('receivable', 'payable') AND b.dntrade_queue_kind = {queue}::text)
                   ))
                 """);
 
@@ -433,8 +459,12 @@ public static partial class AccountingRegisters
                            doc.total::text AS amount,
                            doc.parent_ref, doc.parent_kind,
                            CASE WHEN i.status = 'posted' THEN i.paid::text END AS paid,
-                           i.due::text AS due,
-                           CASE WHEN i.due = 0 THEN 'settled' WHEN i.paid > 0 THEN 'partial' WHEN i.due > 0 THEN 'unpaid' END AS payment_status,
+                           coalesce(i.due, dq.due)::text AS due,
+                           CASE
+                               WHEN i.id IS NOT NULL THEN CASE WHEN i.due = 0 THEN 'settled' WHEN i.paid > 0 THEN 'partial' WHEN i.due > 0 THEN 'unpaid' END
+                               WHEN dq.id IS NOT NULL THEN 'unpaid'
+                           END AS payment_status,
+                           dq.queue_kind AS dntrade_queue_kind,
                            doc.total AS total_numeric,
                            doc.native_org_id, doc.native_store_id, doc.store_ids, doc.details,
                            pt.title AS pt_title, pt.source_title AS pt_source_title, pt.source_id AS pt_source_id,
@@ -450,6 +480,7 @@ public static partial class AccountingRegisters
                     ) p_link ON doc.native_partner_id IS NULL AND doc.partner_ref IS NOT NULL
                     LEFT JOIN accounting.partners pt ON pt.id = coalesce(doc.native_partner_id, p_link.id)
                     LEFT JOIN accounting.invoice_operations i ON i.id = doc.id
+                    LEFT JOIN accounting.dntrade_queue_documents dq ON dq.id = doc.id
                     WHERE ({partnerId}::uuid IS NULL OR coalesce(doc.native_partner_id, p_link.id) = {partnerId}::uuid)
                       AND ({status}::text IS NULL OR doc.status = {status}::text)
                       AND ({type}::text IS NULL OR doc.entity_type = {type}::text)
@@ -460,9 +491,27 @@ public static partial class AccountingRegisters
                       AND ({maxAmount}::numeric IS NULL OR doc.total <= {maxAmount}::numeric)
                       AND ({register}::text IS NULL
                            OR ({register}::text = 'customerReturn' AND doc.entity_type = 'customerReturn')
-                           OR ({register}::text = 'supplierReturn' AND doc.entity_type = 'supplierReturn')
-                           OR ({register}::text IN ('in', 'out') AND doc.entity_type = 'invoice' AND doc.kind = {register}::text)
-                           OR ({register}::text IN ('income', 'writeOff', 'recount', 'transfer') AND doc.entity_type = 'stockOperation' AND doc.kind = {register}::text))
+                           OR ({register}::text = 'supplierReturn' AND (
+                               doc.entity_type = 'supplierReturn'
+                               OR (doc.entity_type = 'invoice' AND lower(coalesce(doc.kind, '')) = 'back_from_provider')
+                           ))
+                           OR ({register}::text IN ('in', 'out') AND doc.entity_type = 'invoice' AND lower(coalesce(doc.kind, '')) = {register}::text)
+                           OR ({register}::text = 'income' AND (
+                               (doc.entity_type = 'stockOperation' AND doc.kind = 'income')
+                               OR (doc.entity_type = 'invoice' AND lower(coalesce(doc.kind, '')) = 'comming')
+                           ))
+                           OR ({register}::text = 'writeOff' AND (
+                               (doc.entity_type = 'stockOperation' AND doc.kind = 'writeOff')
+                               OR (doc.entity_type = 'invoice' AND lower(coalesce(doc.kind, '')) = 'writeoff')
+                           ))
+                           OR ({register}::text = 'recount' AND (
+                               (doc.entity_type = 'stockOperation' AND doc.kind = 'recount')
+                               OR (doc.entity_type = 'invoice' AND lower(coalesce(doc.kind, '')) = 'inventarization')
+                           ))
+                           OR ({register}::text = 'transfer' AND (
+                               (doc.entity_type = 'stockOperation' AND doc.kind = 'transfer')
+                               OR (doc.entity_type = 'invoice' AND lower(coalesce(doc.kind, '')) = 'move')
+                           )))
                       AND ({orgId}::uuid IS NULL
                            OR doc.native_org_id = {orgId}::uuid
                            OR lower(coalesce(doc.organization_id, '')) = lower(coalesce({orgIdText}::text, ''))
@@ -487,15 +536,18 @@ public static partial class AccountingRegisters
                     FROM base_docs b
                     WHERE ({paymentStatus}::text IS NULL OR b.payment_status = {paymentStatus}::text)
                       AND ({queue}::text IS NULL OR (
-                          b.source_account = 'polivalko-native'
-                          AND b.entity_type IN ('invoice', 'customerReturn', 'supplierReturn')
-                          AND (
-                              ({queue}::text = 'drafts' AND b.status = 'draft')
-                              OR ({queue}::text = 'postedPurchases' AND b.entity_type = 'invoice' AND b.kind = 'in' AND b.status = 'posted')
-                              OR ({queue}::text = 'receivable' AND b.kind IN ('out', 'supplierReturn') AND b.payment_status IN ('partial', 'unpaid'))
-                              OR ({queue}::text = 'payable' AND b.kind IN ('in', 'customerReturn') AND b.payment_status IN ('partial', 'unpaid'))
-                              OR ({queue}::text = 'settled' AND b.payment_status = 'settled')
+                          (
+                              b.source_account = 'polivalko-native'
+                              AND b.entity_type IN ('invoice', 'customerReturn', 'supplierReturn')
+                              AND (
+                                  ({queue}::text = 'drafts' AND b.status = 'draft')
+                                  OR ({queue}::text = 'postedPurchases' AND b.entity_type = 'invoice' AND b.kind = 'in' AND b.status = 'posted')
+                                  OR ({queue}::text = 'receivable' AND b.kind IN ('out', 'supplierReturn') AND b.payment_status IN ('partial', 'unpaid'))
+                                  OR ({queue}::text = 'payable' AND b.kind IN ('in', 'customerReturn') AND b.payment_status IN ('partial', 'unpaid'))
+                                  OR ({queue}::text = 'settled' AND b.payment_status = 'settled')
+                              )
                           )
+                          OR ({queue}::text IN ('receivable', 'payable') AND b.dntrade_queue_kind = {queue}::text)
                       ))
                 ),
                 prepared AS (

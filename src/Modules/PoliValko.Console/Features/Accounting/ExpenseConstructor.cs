@@ -218,6 +218,53 @@ internal static class ExpenseConstructor
                        count(*)::int AS cnt
                 FROM accounting.direct_expenses
                 GROUP BY 1, 2
+            ),
+            dn_mapped AS (
+                SELECT CASE
+                           WHEN d.entity_type = 'bankPayment' AND lower(coalesce(d.kind, '')) = 'salary' THEN lower('Зарплата персоналу')
+                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%зарплат%'
+                             OR lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%заплат%' THEN lower('Зарплата персоналу')
+                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%комунал%' THEN lower('Комунальні платежі та інтернет')
+                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%оренд%' THEN lower('Оренда приміщення')
+                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%податк%'
+                            AND lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%найм%' THEN lower('Податки за найманих')
+                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%податк%' THEN lower('Податки ФОП')
+                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%доставк%' THEN lower('Доставки')
+                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%магазин%' THEN lower('Поточні витрати на магазин')
+                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%програмн%' THEN lower('Програмне забезпечення (Навколо, Checkbox)')
+                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%звязк%'
+                             OR lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%зв''язк%'
+                             OR lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%зв’язк%' THEN lower('Послуги зв’язку')
+                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%коміс%' THEN lower('Комісія банку')
+                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%власн%' THEN '__owner_draw__'
+                           ELSE lower(nullif(btrim(d.details->'cost'->>'title'), ''))
+                       END AS mapped_title
+                FROM accounting.documents d
+                WHERE d.source_account = 'valko-dntrade'
+                  AND d.status = 'active'
+                  AND d.day IS NOT NULL
+                  AND d.total IS NOT NULL
+                  AND d.total > 0
+                  AND (
+                      (d.entity_type = 'cashOrder' AND lower(coalesce(d.kind, '')) IN ('other_cost', 'costs_out'))
+                      OR (d.entity_type = 'bankPayment' AND (
+                          lower(coalesce(d.kind, '')) IN ('salary', 'costs_out', 'other_cost')
+                          OR (lower(coalesce(d.kind, '')) = 'out' AND nullif(btrim(d.details->'cost'->>'title'), '') IS NOT NULL)
+                      ))
+                  )
+            ),
+            dn_counts AS (
+                SELECT mapped_title, count(*)::int AS cnt
+                FROM dn_mapped
+                WHERE mapped_title IS NOT NULL
+                GROUP BY mapped_title
+            ),
+            default_owner_cat AS (
+                SELECT id
+                FROM accounting.expense_categories
+                WHERE is_owner_draw
+                ORDER BY is_archived ASC, sort_order ASC, title ASC, id ASC
+                LIMIT 1
             )
             SELECT c.id, c.title, c.group_name, c.is_owner_draw, c.is_recurring,
                 c.monthly_plan::text AS monthly_plan,
@@ -231,6 +278,10 @@ internal static class ExpenseConstructor
                     coalesce((SELECT sum(de.cnt)::int FROM de_counts de
                               WHERE de.expense_category_id = c.id
                                  OR (de.expense_category_id IS NULL AND de.fallback_title = lower(c.title))), 0)
+                    +
+                    coalesce((SELECT sum(dn.cnt)::int FROM dn_counts dn
+                              WHERE dn.mapped_title = lower(btrim(c.title))
+                                 OR (dn.mapped_title = '__owner_draw__' AND c.id = (SELECT id FROM default_owner_cat))), 0)
                 ) AS transaction_count
             FROM accounting.expense_categories c
             LEFT JOIN accounting.money_accounts a ON a.id = c.default_account_id
@@ -941,7 +992,10 @@ internal static class ExpenseConstructor
                   AND d.day <= {end}
                   AND (
                       (d.entity_type = 'cashOrder' AND lower(coalesce(d.kind, '')) IN ('other_cost', 'costs_out'))
-                      OR (d.entity_type = 'bankPayment' AND lower(coalesce(d.kind, '')) = 'salary')
+                      OR (d.entity_type = 'bankPayment' AND (
+                          lower(coalesce(d.kind, '')) IN ('salary', 'costs_out', 'other_cost')
+                          OR (lower(coalesce(d.kind, '')) = 'out' AND nullif(btrim(d.details->'cost'->>'title'), '') IS NOT NULL)
+                      ))
                   )
                   AND ({org}::uuid IS NULL OR a.org_id = {org}::uuid)
                   AND ({accountId}::uuid IS NULL OR a.id = {accountId}::uuid)

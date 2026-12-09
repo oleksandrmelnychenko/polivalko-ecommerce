@@ -8907,6 +8907,8 @@ export interface components {
             fiscalCode: null | string;
             fiscalUrl: null | string;
             fiscalError: null | string;
+            /** @default polivalko-native */
+            sourceAccount: string;
         };
         PosCatalogPageDto: {
             items: components["schemas"]["PosLookupItemDto"][];
@@ -9235,6 +9237,8 @@ export interface components {
              * @default 0
              */
             currentDue: number;
+            /** @default polivalko-native */
+            sourceAccount: string;
         };
         PosRecentSaleLineDto: {
             /** Format: uuid */

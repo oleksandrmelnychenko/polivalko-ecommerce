@@ -257,13 +257,77 @@ internal static class MoneyAccounts
 
     private static IQueryable<MoneyAccountRow> AccountRows(PoliValkoDbContext db, DateOnly? asOf) =>
         db.Database.SqlQuery<MoneyAccountRow>($"""
+            WITH acct_map AS MATERIALIZED (
+                SELECT DISTINCT ON (ma.org_id, ma.kind)
+                       ma.id, ma.kind, ma.org_id, lower(o.source_id) AS org_src
+                FROM accounting.money_accounts ma
+                JOIN accounting.references o
+                  ON o.id = ma.org_id AND o.kind = 'organization' AND o.source_account = 'valko-dntrade' AND o.source_id IS NOT NULL
+                WHERE NOT ma.is_archived
+                ORDER BY ma.org_id, ma.kind, ma.id
+            ),
+            dntrade_legs AS (
+                SELECT a.id AS account_id,
+                       d.day,
+                       round(leg.amount, 2) AS amount
+                FROM accounting.documents d
+                CROSS JOIN LATERAL (
+                    SELECT 'cash'::text AS leg_kind,
+                           CASE WHEN lower(coalesce(d.details->>'payment_type', '')) = 'mixed'
+                                THEN d.total - coalesce(accounting.stock_number(d.details->>'cashless'), 0)
+                                ELSE d.total
+                           END AS amount
+                    WHERE d.entity_type = 'receipt' AND lower(coalesce(d.details->>'payment_type', 'cash')) <> 'cashless'
+                    UNION ALL
+                    SELECT 'bank',
+                           CASE WHEN lower(coalesce(d.details->>'payment_type', '')) = 'mixed'
+                                THEN coalesce(accounting.stock_number(d.details->>'cashless'), 0)
+                                ELSE d.total
+                           END
+                    WHERE d.entity_type = 'receipt' AND lower(coalesce(d.details->>'payment_type', '')) IN ('cashless', 'mixed')
+                    UNION ALL
+                    SELECT CASE WHEN lower(coalesce(d.details->>'payment_type', '')) = 'cashless' THEN 'bank' ELSE 'cash' END,
+                           -d.total
+                    WHERE d.entity_type = 'customerReturn'
+                    UNION ALL
+                    SELECT 'cash', d.total
+                    WHERE d.entity_type = 'cashOrder' AND lower(coalesce(d.kind, '')) IN ('in', 'in_start')
+                    UNION ALL
+                    SELECT 'cash', -d.total
+                    WHERE d.entity_type = 'cashOrder' AND lower(coalesce(d.kind, '')) IN ('correct', 'out', 'costs_out', 'advance')
+                    UNION ALL
+                    SELECT 'bank', d.total
+                    WHERE d.entity_type = 'bankPayment' AND lower(coalesce(d.kind, '')) = 'in'
+                    UNION ALL
+                    SELECT 'bank', -d.total
+                    WHERE d.entity_type = 'bankPayment' AND lower(coalesce(d.kind, '')) IN ('out', 'salary', 'costs_out')
+                ) leg
+                JOIN acct_map a
+                  ON a.org_src = lower(coalesce(nullif(d.organization_id, ''), d.details->'organization'->>'external_id'))
+                 AND a.kind = leg.leg_kind
+                WHERE d.source_account = 'valko-dntrade'
+                  AND d.status = 'active'
+                  AND d.day IS NOT NULL
+                  AND d.total IS NOT NULL
+                  AND d.total <> 0
+                  AND d.entity_type IN ('receipt', 'customerReturn', 'cashOrder', 'bankPayment')
+                  AND round(leg.amount, 2) <> 0
+            ),
+            dntrade_stats AS (
+                SELECT account_id,
+                       count(*) FILTER (WHERE {asOf}::date IS NULL OR day <= {asOf})::int AS cnt_upto,
+                       coalesce(sum(amount) FILTER (WHERE {asOf}::date IS NOT NULL AND day > {asOf}), 0) AS delta_after
+                FROM dntrade_legs
+                GROUP BY account_id
+            )
             SELECT a.id, a.org_id, o.title AS organization, a.title, a.kind, a.currency, a.iban,
                 a.opening_balance::text, a.opening_day,
-                round(a.opening_balance + coalesce(t.delta, 0),2)::text AS balance,
-                round(coalesce(t.pending, 0),2)::text AS in_transit,
-                a.is_archived, coalesce(t.cnt, 0)::int AS transaction_count
+                round(a.opening_balance + coalesce(t.delta, 0) - coalesce(dn.delta_after, 0), 2)::text AS balance,
+                round(coalesce(t.pending, 0), 2)::text AS in_transit,
+                a.is_archived, (coalesce(t.cnt, 0) + coalesce(dn.cnt_upto, 0))::int AS transaction_count
             FROM accounting.money_accounts a
             JOIN accounting.references o ON o.id = a.org_id
+            LEFT JOIN dntrade_stats dn ON dn.account_id = a.id
             LEFT JOIN LATERAL (
                 SELECT sum(amount) FILTER (WHERE value_day IS NOT NULL AND ({asOf}::date IS NULL OR value_day <= {asOf})) AS delta,
                     sum(amount) FILTER (WHERE value_day IS NULL OR value_day > {asOf}::date) AS pending,
@@ -271,7 +335,7 @@ internal static class MoneyAccounts
                 FROM accounting.money_value_dates
                 WHERE account_id = a.id AND ({asOf}::date IS NULL OR day <= {asOf})
             ) t ON true
-            WHERE ({asOf}::date IS NULL OR a.opening_day <= {asOf})
+            WHERE ({asOf}::date IS NULL OR a.opening_day <= {asOf} OR coalesce(dn.cnt_upto, 0) > 0)
             """);
 
     private static async Task<IResult> CreateAccount(
@@ -453,12 +517,12 @@ internal static class MoneyAccounts
                             ELSE 'expense'
                         END AS kind,
                         round(CASE
-                            WHEN d.entity_type = 'receipt' AND d.details->>'payment_type' = 'mixed'
-                                THEN d.total - coalesce(nullif(d.details->>'cashless', '')::numeric, 0)
+                            WHEN d.entity_type = 'receipt' AND lower(coalesce(d.details->>'payment_type', '')) = 'mixed'
+                                THEN d.total - coalesce(accounting.stock_number(d.details->>'cashless'), 0)
                             WHEN d.entity_type = 'receipt' THEN d.total
                             WHEN d.entity_type = 'customerReturn' THEN -d.total
-                            WHEN (d.entity_type = 'cashOrder' AND d.kind IN ('in', 'in_start'))
-                              OR (d.entity_type = 'bankPayment' AND d.kind = 'in') THEN d.total
+                            WHEN (d.entity_type = 'cashOrder' AND lower(coalesce(d.kind, '')) IN ('in', 'in_start'))
+                              OR (d.entity_type = 'bankPayment' AND lower(coalesce(d.kind, '')) = 'in') THEN d.total
                             ELSE -d.total
                         END, 2) AS amount_numeric,
                         CASE
@@ -491,13 +555,17 @@ internal static class MoneyAccounts
                              THEN btrim(d.details->'user'->>'name') || ' · DNTrade'
                              ELSE 'DNTrade'
                         END AS created_by,
-                        CASE WHEN d.details->>'date' ~ '^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T' THEN (d.details->>'date')::timestamptz ELSE d.day::timestamptz END AS created_at
+                        CASE
+                            WHEN d.details->>'date' ~ '^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T' THEN (d.details->>'date')::timestamptz
+                            WHEN d.details->>'date' ~ '^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]' THEN (d.details->>'date')::timestamp AT TIME ZONE 'Europe/Kyiv'
+                            ELSE (d.day::timestamp AT TIME ZONE 'Europe/Kyiv')
+                        END AS created_at
                     FROM accounting.documents d
                     JOIN acct_map a
                       ON a.org_src = lower(coalesce(nullif(d.organization_id, ''), d.details->'organization'->>'external_id'))
                      AND a.kind = CASE
-                            WHEN d.entity_type = 'receipt' AND d.details->>'payment_type' = 'cashless' THEN 'bank'
-                            WHEN d.entity_type = 'customerReturn' AND d.details->>'payment_type' = 'cashless' THEN 'bank'
+                            WHEN d.entity_type = 'receipt' AND lower(coalesce(d.details->>'payment_type', '')) = 'cashless' THEN 'bank'
+                            WHEN d.entity_type = 'customerReturn' AND lower(coalesce(d.details->>'payment_type', '')) = 'cashless' THEN 'bank'
                             WHEN d.entity_type = 'bankPayment' THEN 'bank'
                             ELSE 'cash'
                          END
@@ -508,8 +576,8 @@ internal static class MoneyAccounts
                       AND d.total <> 0
                       AND (
                           d.entity_type IN ('receipt', 'customerReturn')
-                          OR (d.entity_type = 'cashOrder' AND d.kind IN ('in', 'in_start', 'correct', 'out', 'costs_out', 'advance'))
-                          OR (d.entity_type = 'bankPayment' AND d.kind IN ('in', 'out', 'salary'))
+                          OR (d.entity_type = 'cashOrder' AND lower(coalesce(d.kind, '')) IN ('in', 'in_start', 'correct', 'out', 'costs_out', 'advance'))
+                          OR (d.entity_type = 'bankPayment' AND lower(coalesce(d.kind, '')) IN ('in', 'out', 'salary', 'costs_out'))
                       )
                       AND ({accountId}::uuid IS NULL OR a.id = {accountId}::uuid)
                       AND ({org}::uuid IS NULL OR a.org_id = {org}::uuid)
@@ -527,7 +595,7 @@ internal static class MoneyAccounts
                         d.day,
                         d.day AS value_day,
                         'order_payment'::text AS kind,
-                        round(coalesce(nullif(d.details->>'cashless', '')::numeric, 0), 2) AS amount_numeric,
+                        round(coalesce(accounting.stock_number(d.details->>'cashless'), 0), 2) AS amount_numeric,
                         'Продаж карткою (DNTrade)'::text AS category,
                         'Чек №' || coalesce(d.number, d.source_id) AS reference,
                         nullif(btrim(concat_ws(' · ',
@@ -541,7 +609,11 @@ internal static class MoneyAccounts
                              THEN btrim(d.details->'user'->>'name') || ' · DNTrade'
                              ELSE 'DNTrade'
                         END AS created_by,
-                        CASE WHEN d.details->>'date' ~ '^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T' THEN (d.details->>'date')::timestamptz ELSE d.day::timestamptz END AS created_at
+                        CASE
+                            WHEN d.details->>'date' ~ '^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T' THEN (d.details->>'date')::timestamptz
+                            WHEN d.details->>'date' ~ '^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]' THEN (d.details->>'date')::timestamp AT TIME ZONE 'Europe/Kyiv'
+                            ELSE (d.day::timestamp AT TIME ZONE 'Europe/Kyiv')
+                        END AS created_at
                     FROM accounting.documents d
                     JOIN acct_map a
                       ON a.org_src = lower(coalesce(nullif(d.organization_id, ''), d.details->'organization'->>'external_id'))
@@ -722,7 +794,11 @@ internal static class MoneyAccounts
                         NULL::uuid AS invoice_payment_id,
                         NULL::uuid AS order_id,
                         leg.created_by,
-                        CASE WHEN d.details->>'date' ~ '^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T' THEN (d.details->>'date')::timestamptz ELSE d.day::timestamptz END AS created_at,
+                        CASE
+                            WHEN d.details->>'date' ~ '^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T' THEN (d.details->>'date')::timestamptz
+                            WHEN d.details->>'date' ~ '^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]' THEN (d.details->>'date')::timestamp AT TIME ZONE 'Europe/Kyiv'
+                            ELSE (d.day::timestamp AT TIME ZONE 'Europe/Kyiv')
+                        END AS created_at,
                         false AS can_delete,
                         round(leg.amount, 2) AS amount_numeric,
                         lower(trim(leg.reference)) AS ref_norm,
@@ -762,7 +838,7 @@ internal static class MoneyAccounts
                     CROSS JOIN LATERAL (
                         SELECT 'cash'::text AS leg_kind, 'order_payment'::text AS tx_kind,
                                CASE WHEN lower(coalesce(d.details->>'payment_type','')) = 'mixed'
-                                    THEN d.total - coalesce(nullif(d.details->>'cashless','')::numeric, 0)
+                                    THEN d.total - coalesce(accounting.stock_number(d.details->>'cashless'), 0)
                                     ELSE d.total
                                END AS amount,
                                'Продаж готівкою (DNTrade)'::text AS category,
@@ -772,11 +848,11 @@ internal static class MoneyAccounts
                                    nullif(btrim(d.details->>'note'), '')
                                )), '') AS note,
                                CASE WHEN nullif(btrim(d.details->'user'->>'name'), '') IS NOT NULL THEN btrim(d.details->'user'->>'name') || ' · DNTrade' ELSE 'DNTrade' END AS created_by
-                        WHERE d.entity_type = 'receipt' AND lower(coalesce(d.details->>'payment_type','cash')) IN ('cash', 'mixed', '')
+                        WHERE d.entity_type = 'receipt' AND lower(coalesce(d.details->>'payment_type','cash')) <> 'cashless'
                         UNION ALL
                         SELECT 'bank', 'order_payment',
                                CASE WHEN lower(coalesce(d.details->>'payment_type','')) = 'mixed'
-                                    THEN coalesce(nullif(d.details->>'cashless','')::numeric, 0)
+                                    THEN coalesce(accounting.stock_number(d.details->>'cashless'), 0)
                                     ELSE d.total
                                END,
                                'Продаж карткою (DNTrade)',
@@ -837,7 +913,7 @@ internal static class MoneyAccounts
                                    nullif(btrim(d.details->>'note'), '')
                                )), ''),
                                CASE WHEN nullif(btrim(d.details->'user'->>'name'), '') IS NOT NULL THEN btrim(d.details->'user'->>'name') || ' · DNTrade' ELSE 'DNTrade' END
-                        WHERE d.entity_type = 'bankPayment' AND lower(coalesce(d.kind,'')) IN ('out', 'salary')
+                        WHERE d.entity_type = 'bankPayment' AND lower(coalesce(d.kind,'')) IN ('out', 'salary', 'costs_out')
                     ) leg
                     JOIN acct_map a
                       ON a.org_src = lower(coalesce(nullif(d.organization_id, ''), d.details->'organization'->>'external_id'))

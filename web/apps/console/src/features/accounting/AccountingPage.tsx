@@ -373,11 +373,6 @@ const documentTypeOptions = [
 ]
 const validDocumentTypes = new Set(documentTypeOptions.map((o) => o.value))
 const allDocumentStatusOptions = Object.entries(statusNames).map(([value, label]) => ({ value, label }))
-const invoiceStatusOptions = [
-  { value: 'draft', label: statusNames.draft },
-  { value: 'posted', label: statusNames.posted },
-  { value: 'cancelled', label: statusNames.cancelled },
-]
 
 function Register({ section }: { section: string }) {
   const [params, setParams] = useSearchParams()
@@ -555,7 +550,7 @@ function Register({ section }: { section: string }) {
             label="Статус"
             clearable
             placeholder="Усі"
-            data={section === 'documents' ? allDocumentStatusOptions : invoiceStatusOptions}
+            data={allDocumentStatusOptions}
             value={params.get('status')}
             onChange={(v) => change('status', v ?? '')}
           />

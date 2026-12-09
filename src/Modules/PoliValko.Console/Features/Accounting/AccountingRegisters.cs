@@ -81,9 +81,14 @@ public static partial class AccountingRegisters
 
     private static IQueryable<DocumentRow> AllDocuments(PoliValkoDbContext db) =>
         db.Database.SqlQuery<DocumentRow>($"""
-            SELECT d.*,CASE WHEN i.status='posted' THEN i.paid::text END AS paid,i.due::text AS due,
-                CASE WHEN i.due=0 THEN 'settled' WHEN i.paid>0 THEN 'partial' WHEN i.due>0 THEN 'unpaid' END AS payment_status
-            FROM accounting.document_register d LEFT JOIN accounting.invoice_operations i ON i.id=d.id
+            SELECT d.*,CASE WHEN i.status='posted' THEN i.paid::text END AS paid,coalesce(i.due,dq.due)::text AS due,
+                CASE
+                    WHEN i.id IS NOT NULL THEN CASE WHEN i.due=0 THEN 'settled' WHEN i.paid>0 THEN 'partial' WHEN i.due>0 THEN 'unpaid' END
+                    WHEN dq.id IS NOT NULL THEN 'unpaid'
+                END AS payment_status
+            FROM accounting.document_register d
+            LEFT JOIN accounting.invoice_operations i ON i.id=d.id
+            LEFT JOIN accounting.dntrade_queue_documents dq ON dq.id=d.id
             """);
 
     private static IQueryable<PartnerRow> AllPartners(PoliValkoDbContext db) =>

@@ -279,6 +279,12 @@ internal static class PosClientsAndDebtEndpoints
                 FROM accounting.partner_opening_balances pob
                 WHERE pob.direction = 'receivable'
                   AND pob.partner_id IN (SELECT id FROM matched_partners)
+                UNION ALL
+                SELECT dpb.partner_id, dpb.org_id, dpb.currency, dpb.net_balance AS due
+                FROM accounting.dntrade_partner_balances dpb
+                WHERE dpb.currency = 'UAH'
+                  AND dpb.net_balance > 0
+                  AND dpb.partner_id IN (SELECT id FROM matched_partners)
             ),
             debt_stats AS (
                 SELECT
@@ -467,6 +473,10 @@ internal static class PosClientsAndDebtEndpoints
                 SELECT partner_id, org_id, due, day
                 FROM accounting.partner_opening_balances
                 WHERE direction = 'receivable' AND due > 0
+                UNION ALL
+                SELECT partner_id, org_id, net_balance AS due, oldest_day AS day
+                FROM accounting.dntrade_partner_balances
+                WHERE currency = 'UAH' AND net_balance > 0
             ),
             grouped AS (
                 SELECT
@@ -574,6 +584,22 @@ internal static class PosClientsAndDebtEndpoints
             WHERE ob.partner_id = {partnerId}
               AND ob.direction = 'receivable'
               AND ob.due > 0
+            UNION ALL
+            SELECT
+                'dntrade'::text AS item_kind,
+                dpb.org_id AS item_id,
+                'Сальдо DNTrade'::text AS number,
+                dpb.oldest_day AS day,
+                dpb.org_id,
+                org.title AS organization,
+                dpb.net_balance AS total,
+                0::numeric AS paid,
+                dpb.net_balance AS due
+            FROM accounting.dntrade_partner_balances dpb
+            JOIN accounting.references org ON org.id = dpb.org_id
+            WHERE dpb.partner_id = {partnerId}
+              AND dpb.currency = 'UAH'
+              AND dpb.net_balance > 0
             ORDER BY day ASC, number ASC
             """).ToListAsync(ct);
 
@@ -1050,6 +1076,12 @@ internal static class PosClientsAndDebtEndpoints
                 FROM accounting.partner_opening_balances pob
                 WHERE pob.partner_id = {id}
                   AND pob.direction = 'receivable'
+                UNION ALL
+                SELECT dpb.org_id, dpb.currency, dpb.net_balance AS due
+                FROM accounting.dntrade_partner_balances dpb
+                WHERE dpb.partner_id = {id}
+                  AND dpb.currency = 'UAH'
+                  AND dpb.net_balance > 0
             ),
             debt_stats AS (
                 SELECT

@@ -106,10 +106,17 @@ internal static class InvoiceWorkflow
 
     private static Task<WorkCounts> Counts(PoliValkoDbContext db, CancellationToken ct) =>
         db.Database.SqlQuery<WorkCounts>($"""
-            SELECT count(*) FILTER (WHERE status='draft')::int AS drafts,
-                count(*) FILTER (WHERE kind IN ('out','supplierReturn') AND due>0)::int AS receivable,
-                count(*) FILTER (WHERE kind IN ('in','customerReturn') AND due>0)::int AS payable,
-                count(*) FILTER (WHERE due=0)::int AS settled FROM accounting.invoice_operations
+            SELECT
+                (SELECT count(*) FILTER (WHERE status='draft')::int FROM accounting.invoice_operations) AS drafts,
+                (
+                    (SELECT count(*) FILTER (WHERE kind IN ('out','supplierReturn') AND due>0)::int FROM accounting.invoice_operations)
+                    + (SELECT count(*) FILTER (WHERE queue_kind='receivable')::int FROM accounting.dntrade_queue_documents)
+                ) AS receivable,
+                (
+                    (SELECT count(*) FILTER (WHERE kind IN ('in','customerReturn') AND due>0)::int FROM accounting.invoice_operations)
+                    + (SELECT count(*) FILTER (WHERE queue_kind='payable')::int FROM accounting.dntrade_queue_documents)
+                ) AS payable,
+                (SELECT count(*) FILTER (WHERE due=0)::int FROM accounting.invoice_operations) AS settled
             """).SingleAsync(ct);
 
     private static Task<List<PartnerPosition>> Positions(Guid id, PoliValkoDbContext db, CancellationToken ct) =>

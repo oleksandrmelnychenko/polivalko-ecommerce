@@ -99,8 +99,7 @@ internal sealed class DnTradeNightlyStockSync(
     private sealed record MoneyAccountSyncRow(
         Guid Id,
         string OrgSourceId,
-        string Kind,
-        DateOnly? EarliestTxDay);
+        string Kind);
 
     private sealed record OperationsSyncStats(
         int PartnersCreated,
@@ -489,12 +488,11 @@ internal sealed class DnTradeNightlyStockSync(
         }
 
         // Apply net DNTrade cash & bank deltas to accounting.money_accounts.
-        // Never move opening_day past an existing native accounting.money_transactions row.
+        // Preserve opening_day so historical asOf balance queries and backdated native entries keep working.
         var accounts = await db.Database.SqlQuery<MoneyAccountSyncRow>($"""
             SELECT a.id,
                    lower(r.source_id) AS org_source_id,
-                   a.kind,
-                   (SELECT min(t.day) FROM accounting.money_transactions t WHERE t.account_id = a.id) AS earliest_tx_day
+                   a.kind
             FROM accounting.money_accounts a
             JOIN accounting.references r ON r.id = a.org_id AND r.kind = 'organization' AND r.source_id IS NOT NULL
             WHERE NOT a.is_archived
@@ -513,32 +511,12 @@ internal sealed class DnTradeNightlyStockSync(
 
             if (delta != 0m)
             {
-                if (account.EarliestTxDay is null)
-                {
-                    await db.Database.ExecuteSqlAsync($"""
-                        UPDATE accounting.money_accounts
-                        SET opening_balance = round(opening_balance + {delta}, 2),
-                            opening_day = GREATEST(opening_day, {kyivToday})
-                        WHERE id = {account.Id}
-                        """, ct);
-                }
-                else
-                {
-                    await db.Database.ExecuteSqlAsync($"""
-                        UPDATE accounting.money_accounts
-                        SET opening_balance = round(opening_balance + {delta}, 2)
-                        WHERE id = {account.Id}
-                        """, ct);
-                }
-                accountsAdjusted++;
-            }
-            else if (account.EarliestTxDay is null)
-            {
                 await db.Database.ExecuteSqlAsync($"""
                     UPDATE accounting.money_accounts
-                    SET opening_day = GREATEST(opening_day, {kyivToday})
+                    SET opening_balance = round(opening_balance + {delta}, 2)
                     WHERE id = {account.Id}
                     """, ct);
+                accountsAdjusted++;
             }
         }
 
@@ -875,7 +853,7 @@ internal sealed class DnTradeNightlyStockSync(
             {
                 var k = kind?.ToLowerInvariant();
                 if (k == "in") return (0m, tot);
-                if (k is "out" or "salary") return (0m, -tot);
+                if (k is "out" or "salary" or "costs_out") return (0m, -tot);
                 return (0m, 0m);
             }
             default:

@@ -2411,7 +2411,16 @@ export function PosPage() {
                       const remainingTotalQty = sale.lines.reduce((acc, l) => acc + l.remainingQuantity, 0)
                       const hasReturns = sale.returns.length > 0
                       const fullyReturned = remainingTotalQty <= 0 && sale.lines.length > 0
-                      const isNamedClient = Boolean(sale.partnerId && sale.partnerId !== context.walkInPartnerId)
+                      const isExternalSale = Boolean(sale.sourceAccount && sale.sourceAccount !== 'polivalko-native')
+                      const normalizedPartner = sale.partnerTitle.trim().toLowerCase()
+                      const isGenericWalkIn =
+                        normalizedPartner === 'кінцевий споживач' ||
+                        normalizedPartner === 'клієнти' ||
+                        normalizedPartner === 'основний роздрібний покупець' ||
+                        normalizedPartner === 'основеий роздрібний покупець'
+                      const isNamedClient = Boolean(
+                        !isGenericWalkIn && ((sale.partnerId && sale.partnerId !== context.walkInPartnerId) || (isExternalSale && normalizedPartner)),
+                      )
                       return (
                         <div key={sale.documentId} className="pos-recent-sale">
                           <div className="pos-recent-head">
@@ -2420,7 +2429,9 @@ export function PosPage() {
                                 <DocumentLink id={sale.documentId} className="pos-recent-num">
                                   {sale.number}
                                 </DocumentLink>
-                                {sale.fiscalReceipt?.fiscalCode ? (
+                                {isExternalSale ? (
+                                  <TableChip tone="source" value="DNTrade" />
+                                ) : sale.fiscalReceipt?.fiscalCode ? (
                                   <TableChip
                                     tone="success"
                                     value={`Чек ${sale.fiscalReceipt.fiscalCode}`}
@@ -2533,7 +2544,7 @@ export function PosPage() {
                                   Видати чек ще раз
                                 </Button>
                               ) : null}
-                              {canSell ? (
+                              {!isExternalSale && canSell ? (
                                 <Tooltip label="Створити нагадування клієнту по цьому чеку">
                                   <Button
                                     size="compact-xs"
@@ -2560,7 +2571,7 @@ export function PosPage() {
                                   Погасити борг
                                 </Button>
                               ) : null}
-                              {canSell && !fullyReturned ? (
+                              {!isExternalSale && canSell && !fullyReturned ? (
                                 <Button
                                   size="compact-xs"
                                   variant="light"

@@ -18,10 +18,16 @@ export function DocumentStatus({ doc }: { doc: Doc }) {
 }
 
 export function documentIcon(doc: Doc) {
-  if (doc.entityType === 'customerReturn' || doc.entityType === 'supplierReturn') return IconArrowBackUp
+  if (doc.entityType === 'customerReturn' || doc.entityType === 'supplierReturn' || doc.kind === 'back_from_provider') return IconArrowBackUp
   if (doc.entityType === 'receipt') return IconReceipt
   if (doc.entityType === 'invoice' && doc.kind === 'out') return IconPackageExport
   if (doc.entityType === 'invoice' && doc.kind === 'in') return IconPackageImport
+  if (doc.entityType === 'invoice') {
+    if (doc.kind === 'comming') return IconTransferIn
+    if (doc.kind === 'writeoff') return IconTrashX
+    if (doc.kind === 'move') return IconArrowsExchange
+    if (doc.kind === 'inventarization') return IconListCheck
+  }
   if (doc.entityType === 'stockOperation') {
     if (doc.kind === 'income') return IconTransferIn
     if (doc.kind === 'writeOff') return IconTrashX

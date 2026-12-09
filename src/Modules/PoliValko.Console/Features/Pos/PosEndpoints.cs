@@ -54,6 +54,8 @@ public static partial class PosEndpoints
 
     internal sealed record RecentPosDocRow(
         Guid Id,
+        string SourceAccount,
+        string SourceId,
         string Number,
         DateOnly Day,
         decimal Total,
@@ -126,7 +128,11 @@ public static partial class PosEndpoints
         decimal Quantity,
         decimal Price,
         decimal ListPrice,
-        decimal Total);
+        decimal Total,
+        string? Code = null,
+        decimal DiscountTotal = 0m);
+
+    private sealed record CatalogCodeIdRow(Guid Id, string NavkoloId);
 
     private sealed record LookupSqlRow(
         Guid Id,

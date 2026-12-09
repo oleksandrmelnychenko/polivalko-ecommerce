@@ -78,6 +78,7 @@ export function kindName(d: { entityType: string | null; kind: string | null }) 
       {
         in: 'Прибуткова накладна',
         out: 'Видаткова накладна',
+        comming: 'Оприбуткування',
         start: 'Початкові залишки',
         move: 'Переміщення',
         correct: 'Коригування',

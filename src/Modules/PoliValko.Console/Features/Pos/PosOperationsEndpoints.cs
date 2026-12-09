@@ -36,7 +36,8 @@ public sealed record PosCashOperationDto(
     string? FiscalReceiptId,
     string? FiscalCode,
     string? FiscalUrl,
-    string? FiscalError);
+    string? FiscalError,
+    string SourceAccount = "polivalko-native");
 
 public sealed record PosXReportDto(
     Guid? ShiftId,
@@ -214,8 +215,23 @@ internal static class PosOperationsEndpoints
         string? Note,
         string? UserName);
 
+    private sealed record DnTradeCashOrderListRow(
+        Guid Id,
+        Guid OrgId,
+        string Organization,
+        string Kind,
+        decimal Amount,
+        string Number,
+        DateOnly Day,
+        string? RawDate,
+        string? CostTitle,
+        string? Note,
+        string? UserName);
+
     private sealed record SearchedPosDocRow(
         Guid Id,
+        string SourceAccount,
+        string SourceId,
         string Number,
         DateOnly Day,
         decimal Total,
@@ -231,7 +247,7 @@ internal static class PosOperationsEndpoints
         int TotalCount)
     {
         public PosEndpoints.RecentPosDocRow ToDocRow() => new(
-            Id, Number, Day, Total, OrgId, Organization, StoreId, StoreTitle,
+            Id, SourceAccount, SourceId, Number, Day, Total, OrgId, Organization, StoreId, StoreTitle,
             PartnerId, PartnerTitle, PartnerPhone, ParentRef, Details);
     }
 
@@ -576,7 +592,7 @@ internal static class PosOperationsEndpoints
         CancellationToken ct = default)
     {
         var take = Math.Clamp(limit, 1, 100);
-        var rows = await db.Database.SqlQuery<CashOpRawRow>($"""
+        var nativeRows = await db.Database.SqlQuery<CashOpRawRow>($"""
             SELECT
                 c.id, c.shift_id, c.register_id, c.org_id, o.title AS organization,
                 c.store_id, s.title AS store,
@@ -595,7 +611,59 @@ internal static class PosOperationsEndpoints
             LIMIT {take}
             """).ToListAsync(ct);
 
-        return Results.Ok(rows.Select(ToCashOpDto).ToList());
+        var combined = nativeRows.Select(ToCashOpDto).ToList();
+
+        // Include synced DNTrade cash orders when listing general/org cash operations (not pinned to a native shift).
+        if (shiftId is null)
+        {
+            var dnTradeRows = await db.Database.SqlQuery<DnTradeCashOrderListRow>($"""
+                SELECT
+                    d.id,
+                    coalesce(org_ref.id, '00000000-0000-0000-0000-000000000000'::uuid) AS org_id,
+                    coalesce(org_ref.title, nullif(btrim(d.organization), ''), '') AS organization,
+                    CASE WHEN lower(coalesce(d.kind, '')) IN ('in', 'in_start') THEN 'cash_in' ELSE 'cash_out' END AS kind,
+                    round(abs(d.total), 2) AS amount,
+                    coalesce(nullif(btrim(d.number), ''), d.source_id) AS number,
+                    d.day,
+                    d.details->>'date' AS raw_date,
+                    nullif(btrim(d.details->'cost'->>'title'), '') AS cost_title,
+                    nullif(btrim(d.details->>'note'), '') AS note,
+                    nullif(btrim(d.details->'user'->>'name'), '') AS user_name
+                FROM accounting.documents d
+                LEFT JOIN accounting.references org_ref
+                  ON org_ref.kind = 'organization'
+                 AND org_ref.source_account = 'valko-dntrade'
+                 AND lower(org_ref.source_id) = lower(coalesce(nullif(d.organization_id, ''), d.details->'organization'->>'external_id'))
+                WHERE d.source_account = 'valko-dntrade'
+                  AND d.entity_type = 'cashOrder'
+                  AND lower(btrim(coalesce(d.status, ''))) = 'active'
+                  AND d.day IS NOT NULL
+                  AND d.total IS NOT NULL
+                  AND d.total <> 0
+                  AND lower(coalesce(d.kind, '')) IN ('in', 'in_start', 'correct', 'out', 'costs_out', 'advance')
+                  AND ({orgId}::uuid IS NULL OR org_ref.id = {orgId}::uuid)
+                ORDER BY d.day DESC, d.id DESC
+                LIMIT {take}
+                """).ToListAsync(ct);
+
+            foreach (var row in dnTradeRows)
+            {
+                combined.Add(ToDnTradeCashOpDto(
+                    new DnTradeCashOrderRow(row.Id, row.Kind, row.Amount, row.Number, row.Day, row.RawDate, row.CostTitle, row.Note, row.UserName),
+                    row.OrgId,
+                    row.Organization,
+                    Guid.Empty,
+                    ""));
+            }
+
+            combined = combined
+                .OrderByDescending(x => x.CreatedAt)
+                .ThenByDescending(x => x.Id)
+                .Take(take)
+                .ToList();
+        }
+
+        return Results.Ok(combined);
     }
 
     private static async Task<IResult> CreateCashOperationAsync(
@@ -788,12 +856,23 @@ internal static class PosOperationsEndpoints
             db.Database.SqlQuery<SearchedPosDocRow>($"""
                 WITH filtered AS (
                     SELECT
-                        d.id, d.number, d.day, d.total,
-                        d.native_org_id AS org_id, d.organization,
-                        d.native_store_id AS store_id,
-                        d.native_partner_id AS partner_id, d.partner_title, p.phone AS partner_phone,
-                        d.parent_ref, d.details
+                        d.id, d.source_account, d.source_id,
+                        coalesce(nullif(d.number, ''), d.source_id) AS number,
+                        d.day, coalesce(d.total, 0) AS total,
+                        coalesce(d.native_org_id, '00000000-0000-0000-0000-000000000000'::uuid) AS org_id,
+                        coalesce(d.organization, '') AS organization,
+                        coalesce(d.native_store_id, '00000000-0000-0000-0000-000000000000'::uuid) AS store_id,
+                        coalesce(s.title, '') AS store_title,
+                        coalesce(d.native_partner_id, '00000000-0000-0000-0000-000000000000'::uuid) AS partner_id,
+                        coalesce(d.partner_title, 'Кінцевий споживач') AS partner_title,
+                        p.phone AS partner_phone,
+                        d.parent_ref, d.details,
+                        CASE
+                            WHEN (d.details->'pos'->>'createdAt') ~ '^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' THEN (d.details->'pos'->>'createdAt')::timestamptz
+                            ELSE (d.day::timestamp AT TIME ZONE 'Europe/Kyiv')
+                        END AS sort_at
                     FROM accounting.documents d
+                    LEFT JOIN accounting.references s ON s.id = d.native_store_id
                     LEFT JOIN accounting.partners p ON p.id = d.native_partner_id
                     WHERE d.source_account = 'polivalko-native'
                       AND d.entity_type = 'invoice'
@@ -832,31 +911,122 @@ internal static class PosOperationsEndpoints
                           OR coalesce(d.details->'fiscalReceipt'->>'fiscalCode', '') ILIKE {textPattern}
                           OR coalesce(d.details->>'products', '') ILIKE {textPattern}
                       )
+
+                    UNION ALL
+
+                    SELECT
+                        d.id, d.source_account, d.source_id,
+                        coalesce(nullif(d.number, ''), d.source_id) AS number,
+                        d.day, round(abs(d.total), 2) AS total,
+                        coalesce(org_ref.id, '00000000-0000-0000-0000-000000000000'::uuid) AS org_id,
+                        coalesce(org_ref.title, nullif(btrim(d.organization), ''), '') AS organization,
+                        coalesce(st_ref.id, '00000000-0000-0000-0000-000000000000'::uuid) AS store_id,
+                        coalesce(st_ref.title, '') AS store_title,
+                        coalesce(pt.id, '00000000-0000-0000-0000-000000000000'::uuid) AS partner_id,
+                        coalesce(pt.title, nullif(btrim(d.partner_title), ''), 'Кінцевий споживач') AS partner_title,
+                        pt.phone AS partner_phone,
+                        d.parent_ref, d.details,
+                        CASE
+                            WHEN (d.details->>'date') ~ '^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T' THEN (d.details->>'date')::timestamptz
+                            WHEN (d.details->>'date') ~ '^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]' THEN (d.details->>'date')::timestamp AT TIME ZONE 'Europe/Kyiv'
+                            ELSE (d.day::timestamp AT TIME ZONE 'Europe/Kyiv')
+                        END AS sort_at
+                    FROM accounting.documents d
+                    LEFT JOIN accounting.references org_ref
+                      ON org_ref.kind = 'organization'
+                     AND org_ref.source_account = d.source_account
+                     AND lower(org_ref.source_id) = lower(coalesce(nullif(d.organization_id, ''), d.details->'organization'->>'external_id'))
+                    LEFT JOIN LATERAL (
+                        SELECT sr.id, sr.title
+                        FROM accounting.references sr
+                        WHERE sr.kind = 'store'
+                          AND sr.source_account = d.source_account
+                          AND d.store_ids IS NOT NULL
+                          AND EXISTS (SELECT 1 FROM unnest(d.store_ids) sid WHERE lower(sid) = lower(sr.source_id))
+                        ORDER BY sr.title, sr.id
+                        LIMIT 1
+                    ) st_ref ON true
+                    LEFT JOIN LATERAL (
+                        SELECT coalesce(m.id, ep.id) AS id,
+                               coalesce(m.title, ep.title) AS title,
+                               coalesce(m.phone, ep.phone) AS phone,
+                               coalesce(m.phone_digits, ep.phone_digits) AS phone_digits
+                        FROM accounting.partners ep
+                        LEFT JOIN accounting.partners m ON m.id = ep.merged_into
+                        WHERE ep.source_account = d.source_account
+                          AND d.partner_ref IS NOT NULL
+                          AND lower(ep.source_id) = lower(d.partner_ref)
+                        LIMIT 1
+                    ) pt ON true
+                    WHERE d.source_account = 'valko-dntrade'
+                      AND d.entity_type = 'receipt'
+                      AND lower(btrim(coalesce(d.status, ''))) = 'active'
+                      AND d.day IS NOT NULL
+                      AND d.total IS NOT NULL
+                      AND d.total > 0
+                      AND ({from}::date IS NULL OR d.day >= {from}::date)
+                      AND ({to}::date IS NULL OR d.day <= {to}::date)
+                      AND (
+                          {normalizedFilter} = 'all'
+                          OR ({normalizedFilter} = 'cash' AND (
+                              lower(coalesce(d.details->>'payment_type', 'cash')) NOT IN ('cashless', 'mixed')
+                              OR (lower(coalesce(d.details->>'payment_type', '')) = 'mixed'
+                                  AND abs(d.total) - coalesce(accounting.stock_number(d.details->>'cashless'), 0) > 0)
+                          ))
+                          OR ({normalizedFilter} = 'card' AND (
+                              lower(coalesce(d.details->>'payment_type', '')) = 'cashless'
+                              OR (lower(coalesce(d.details->>'payment_type', '')) = 'mixed'
+                                  AND coalesce(accounting.stock_number(d.details->>'cashless'), 0) > 0)
+                          ))
+                          OR ({normalizedFilter} = 'returned' AND EXISTS (
+                              SELECT 1 FROM accounting.documents r
+                              WHERE r.source_account = 'valko-dntrade'
+                                AND r.entity_type = 'customerReturn'
+                                AND lower(btrim(coalesce(r.status, ''))) = 'active'
+                                AND lower(coalesce(
+                                    nullif(btrim(r.parent_ref), ''),
+                                    CASE jsonb_typeof(r.details->'parent_document')
+                                        WHEN 'string' THEN nullif(btrim(r.details->>'parent_document'), '')
+                                        WHEN 'number' THEN r.details->>'parent_document'
+                                        WHEN 'object' THEN nullif(coalesce(
+                                            nullif(btrim(r.details->'parent_document'->>'external_id'), ''),
+                                            btrim(r.details->'parent_document'->>'id')
+                                        ), '')
+                                    END,
+                                    ''
+                                )) = lower(d.source_id)
+                          ))
+                      )
+                      AND (
+                          NOT {hasQuery}
+                          OR coalesce(d.number, '') ILIKE {textPattern}
+                          OR d.source_id ILIKE {textPattern}
+                          OR coalesce(d.partner_title, '') ILIKE {textPattern}
+                          OR coalesce(pt.title, '') ILIKE {textPattern}
+                          OR coalesce(org_ref.title, d.organization, '') ILIKE {textPattern}
+                          OR coalesce(pt.phone, '') ILIKE {textPattern}
+                          OR ({hasDigits} AND pt.phone_digits IS NOT NULL AND pt.phone_digits LIKE {digitsPattern})
+                          OR coalesce(d.details->>'products', '') ILIKE {textPattern}
+                      )
                 ),
                 paged AS MATERIALIZED (
                     SELECT
-                        f.id, f.number, f.day, f.total,
+                        f.id, f.source_account, f.source_id, f.number, f.day, f.total,
                         f.org_id, f.organization,
-                        f.store_id, f.partner_id, f.partner_title, f.partner_phone,
+                        f.store_id, f.store_title, f.partner_id, f.partner_title, f.partner_phone,
                         f.parent_ref, f.details::text AS details,
                         count(*) OVER()::int AS total_count
                     FROM filtered f
-                    ORDER BY CASE WHEN (f.details->'pos'->>'createdAt') ~ '^[0-9][0-9][0-9][0-9]-' THEN (f.details->'pos'->>'createdAt')::timestamptz END DESC NULLS LAST, f.day DESC, f.id DESC
+                    ORDER BY f.sort_at DESC NULLS LAST, f.day DESC, f.id DESC
                     LIMIT {take} OFFSET {skip}
-                ),
-                numbered AS (
-                    SELECT pg.*, row_number() OVER () AS rn
-                    FROM paged pg
                 )
                 SELECT
-                    pg.id, pg.number, pg.day, pg.total,
+                    pg.id, pg.source_account, pg.source_id, pg.number, pg.day, pg.total,
                     pg.org_id, pg.organization,
-                    pg.store_id, coalesce(s.title, '') AS store_title,
+                    pg.store_id, pg.store_title,
                     pg.partner_id, pg.partner_title, pg.partner_phone,
                     pg.parent_ref, pg.details, pg.total_count
-                FROM numbered pg
-                LEFT JOIN accounting.references s ON s.id = pg.store_id
-                ORDER BY pg.rn
+                FROM paged pg
                 """).ToListAsync(ct);
 
         var pageRows = await QuerySalesPageAsync(normalizedSize, offset);
@@ -1549,10 +1719,11 @@ internal static class PosOperationsEndpoints
             FiscalReceiptId: null,
             FiscalCode: null,
             FiscalUrl: null,
-            FiscalError: null);
+            FiscalError: null,
+            SourceAccount: "valko-dntrade");
     }
 
-    private static DateTimeOffset ParseDnTradeTimestamp(string? rawDate, DateOnly fallbackDay)
+    internal static DateTimeOffset ParseDnTradeTimestamp(string? rawDate, DateOnly fallbackDay)
     {
         if (!string.IsNullOrWhiteSpace(rawDate))
         {

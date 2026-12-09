@@ -903,6 +903,9 @@ export function PosShiftAndCashModal({
                             value={op.kind === 'cash_in' ? 'У касу' : 'З каси'}
                           />
                           <Text size="xs" fw={600}>{op.reason}</Text>
+                          {op.sourceAccount && op.sourceAccount !== 'polivalko-native' ? (
+                            <TableChip tone="source" value="DNTrade" />
+                          ) : null}
                           {op.fiscalCode ? <TableChip tone="success" value={`Чек ${op.fiscalCode}`} /> : null}
                         </Group>
                         <Text size="xs" c="dimmed">
