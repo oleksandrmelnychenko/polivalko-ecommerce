@@ -204,6 +204,7 @@ public static partial class PosEndpoints
                   AND d.entity_type = 'receipt'
                   AND lower(btrim(coalesce(d.status, ''))) = 'active'
                   AND d.day IS NOT NULL
+                  AND d.day <= ((now() AT TIME ZONE 'Europe/Kyiv')::date + 1)
                   AND d.total IS NOT NULL
                   AND d.total > 0
             )
