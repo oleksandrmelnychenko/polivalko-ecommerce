@@ -13,6 +13,7 @@ import {
 } from '@mantine/core'
 import {
   IconCheck,
+  IconDownload,
   IconHelpCircle,
   IconPlus,
   IconRadar,
@@ -169,6 +170,17 @@ export function PosTerminalsSection({
             <div className="fiscal-register-actions">
               <Group gap={6} wrap="nowrap">
                 <Button
+                  component="a"
+                  href="/downloads/polivalko-terminal-bridge.zip"
+                  download="polivalko-terminal-bridge.zip"
+                  size="xs"
+                  variant="light"
+                  color="teal"
+                  leftSection={<IconDownload size={14} />}
+                >
+                  Завантажити міст (.zip)
+                </Button>
+                <Button
                   size="xs"
                   variant="subtle"
                   color="gray"
@@ -194,14 +206,16 @@ export function PosTerminalsSection({
             <Alert color="gray" variant="light">
               <Stack gap={6}>
                 <Text size="xs" fw={600}>
-                  Запуск локального моста на комп’ютері касира (Windows / macOS):
+                  Встановлення локального моста на ПК касира (Windows / macOS):
                 </Text>
                 <Text size="xs">
-                  1. Запустіть <Code>tools/terminal-bridge/start-bridge.bat</Code> (Windows) або команду у терміналі:
+                  1. Натисніть <b>«Завантажити міст (.zip)»</b> і розпакуйте архів у папку (наприклад, <Code>C:\polivalko-bridge</Code>).
                 </Text>
-                <Code block>node tools/terminal-bridge/server.mjs</Code>
+                <Text size="xs">
+                  2. Для запуску двічі клікніть <Code>start-bridge.bat</Code>, або <Code>install-autostart-windows.bat</Code> — щоб міст запускався автоматично при старті Windows.
+                </Text>
                 <Text size="xs" c="dimmed">
-                  Міст слухає лише 127.0.0.1:17440, підтримує PayLink (Castles, порт 9020), ПриватБанк JSON (порт 2000) та HTTP-шлюзи, і захищає від подвійного списання.
+                  Міст працює на Node.js (LTS), слухає лише 127.0.0.1:17440, підтримує PayLink (Castles, порт 9020), ПриватБанк JSON (порт 2000) та HTTP-шлюзи.
                 </Text>
               </Stack>
             </Alert>

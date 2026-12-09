@@ -1,5 +1,5 @@
 import { Alert, Button, Group, Select, Stack, Text } from '@mantine/core'
-import { IconCheck, IconCreditCardPay, IconX } from '@tabler/icons-react'
+import { IconCheck, IconCreditCardPay, IconDownload, IconX } from '@tabler/icons-react'
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { TableChip } from '@/shared/ui/TableChip'
@@ -259,13 +259,26 @@ export const PosTerminalCard = forwardRef<
           <Alert color="red" variant="light" p={6}>
             <Stack gap={6}>
               <Text size="xs">{errorText}</Text>
-              {onManualCheckout ? (
-                <div>
+              <Group gap={6} wrap="wrap">
+                {onManualCheckout ? (
                   <Button size="compact-xs" variant="white" color="red" disabled={disabled || charging} onClick={onManualCheckout}>
                     Оформити без термінала (оплатили вручну)
                   </Button>
-                </div>
-              ) : null}
+                ) : null}
+                {errorText.includes('Локальний міст') ? (
+                  <Button
+                    component="a"
+                    href="/downloads/polivalko-terminal-bridge.zip"
+                    download="polivalko-terminal-bridge.zip"
+                    size="compact-xs"
+                    variant="light"
+                    color="teal"
+                    leftSection={<IconDownload size={12} />}
+                  >
+                    Завантажити міст (.zip)
+                  </Button>
+                ) : null}
+              </Group>
             </Stack>
           </Alert>
         ) : null}
