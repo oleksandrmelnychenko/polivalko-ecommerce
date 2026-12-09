@@ -46,7 +46,8 @@ public sealed class ConsoleDashboardApiTests(ApiFactory api)
         after.Current.Orders.ShouldBe(before.Current.Orders + 1);
         Amount(after.Current.Revenue).ShouldBe(Amount(before.Current.Revenue) + 1462m);
         after.ByDay.Sum(d => d.Orders).ShouldBe(after.Current.Orders);
-        after.ByStatus.Sum(s => s.Count).ShouldBeGreaterThanOrEqualTo(after.Current.Orders + after.Current.Cancelled);
+        after.ByStatus.Sum(s => s.Count).ShouldBe(before.ByStatus.Sum(s => s.Count) + 1);
+        after.ByDelivery.Sum(d => d.Count).ShouldBe(before.ByDelivery.Sum(d => d.Count) + 1);
         after.ByStatus.Select(s => s.Status).ShouldBeInOrder();
         after.ByDelivery.ShouldContain(d => d.Method == DeliveryCodes.NovaPoshta);
         after.TopProducts.Count.ShouldBeLessThanOrEqualTo(5);
@@ -80,8 +81,8 @@ public sealed class ConsoleDashboardApiTests(ApiFactory api)
         after.Current.Customers.ShouldBe(before.Current.Customers + 1);
         Amount(after.Current.Revenue).ShouldBe(Amount(before.Current.Revenue) + 1000m);
         after.ByDay.Sum(d => d.Orders).ShouldBe(after.Current.Orders);
-        after.ByDelivery.Sum(d => d.Count).ShouldBe(after.Current.Orders);
-        after.ByStatus.Sum(s => s.Count).ShouldBeGreaterThanOrEqualTo(after.Current.Orders + after.Current.Cancelled);
+        after.ByDelivery.Sum(d => d.Count).ShouldBe(before.ByDelivery.Sum(d => d.Count) + 1);
+        after.ByStatus.Sum(s => s.Count).ShouldBe(before.ByStatus.Sum(s => s.Count) + 2);
         Amount(after.Current.AverageOrder).ShouldBe(Math.Round(Amount(after.Current.Revenue) / after.Current.Orders, 2, MidpointRounding.AwayFromZero));
     }
 
