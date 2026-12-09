@@ -2600,14 +2600,13 @@ export function PosPage() {
               <div className="pos-card-head pos-card-head-tight">
                 <h2 className="pos-card-title">
                   <IconShoppingCart size={16} />
-                  Чек ({cart.length})
+                  <span>Чек</span>
+                  {cart.length > 0 ? <span className="pos-cart-count">{cart.length}</span> : null}
                 </h2>
                 {cart.length > 0 ? (
-                  <Button
-                    size="compact-xs"
-                    variant="subtle"
-                    color="red"
-                    leftSection={<IconTrash size={13} />}
+                  <button
+                    type="button"
+                    className="pos-cart-clear-btn"
                     onClick={() => {
                       setCart([])
                       setDiscountPercent(selectedClient?.discountPercent ?? 0)
@@ -2624,8 +2623,9 @@ export function PosPage() {
                       scannerRef.current?.focus()
                     }}
                   >
-                    Очистити
-                  </Button>
+                    <IconTrash size={13} />
+                    <span>Очистити</span>
+                  </button>
                 ) : null}
               </div>
 
@@ -2649,30 +2649,32 @@ export function PosPage() {
                             <div style={{ minWidth: 0 }}>
                               <div className="pos-cart-item-title">{item.name}</div>
                               <div className="pos-cart-item-sub">
-                                {item.sku}
+                                <span className="pos-cart-item-sku">{item.sku}</span>
                                 {' · '}
                                 <span className={exceedsStock ? 'pos-cart-item-warn' : undefined}>
                                   Зал: {formatQty(item.stock)} {item.unit}
                                 </span>
-                                {normalizedDiscount > 0 ? ` · −${normalizedDiscount}%` : ''}
+                                {normalizedDiscount > 0 ? (
+                                  <span className="pos-cart-item-discount">−{normalizedDiscount}%</span>
+                                ) : null}
                               </div>
                             </div>
-                            <ActionIcon
-                              size="xs"
-                              variant="subtle"
-                              color="red"
+                            <button
+                              type="button"
+                              className="pos-cart-remove-btn"
                               aria-label={`Прибрати ${item.name}`}
+                              title="Прибрати з чека"
                               onClick={() => removeCartItem(item.productId)}
                             >
                               <IconTrash size={14} />
-                            </ActionIcon>
+                            </button>
                           </div>
 
                           <div className="pos-cart-compact-bottom">
                             <div className="pos-qty-stepper">
-                              <ActionIcon
-                                size="xs"
-                                variant="default"
+                              <button
+                                type="button"
+                                className="pos-qty-btn"
                                 aria-label={`Зменшити кількість ${item.name}`}
                                 onClick={() =>
                                   item.quantity <= 1
@@ -2680,8 +2682,8 @@ export function PosPage() {
                                     : updateCartQty(item.productId, roundQty(item.quantity - 1))
                                 }
                               >
-                                <IconMinus size={12} />
-                              </ActionIcon>
+                                <IconMinus size={12} stroke={2.1} />
+                              </button>
                               <NumberInput
                                 size="xs"
                                 hideControls
@@ -2695,30 +2697,33 @@ export function PosPage() {
                                 className="pos-qty-input"
                                 aria-label={`Кількість ${item.name}`}
                               />
-                              <ActionIcon
-                                size="xs"
-                                variant="default"
+                              <button
+                                type="button"
+                                className="pos-qty-btn"
                                 aria-label={`Збільшити кількість ${item.name}`}
                                 onClick={() => updateCartQty(item.productId, roundQty(item.quantity + 1))}
                               >
-                                <IconPlus size={12} />
-                              </ActionIcon>
+                                <IconPlus size={12} stroke={2.1} />
+                              </button>
                             </div>
 
-                            <NumberInput
-                              size="xs"
-                              hideControls
-                              min={0.01}
-                              decimalScale={2}
-                              suffix=" ₴"
-                              value={item.price}
-                              onChange={(val) => {
-                                const parsed = parsePosNumberInput(val)
-                                if (typeof parsed === 'number' && parsed > 0) updateCartPrice(item.productId, parsed)
-                              }}
-                              className="pos-price-input pos-price-input-compact"
-                              aria-label={`Ціна ${item.name}`}
-                            />
+                            <div className="pos-cart-price-wrap">
+                              <span className="pos-cart-times" aria-hidden="true">×</span>
+                              <NumberInput
+                                size="xs"
+                                hideControls
+                                min={0.01}
+                                decimalScale={2}
+                                suffix=" ₴"
+                                value={item.price}
+                                onChange={(val) => {
+                                  const parsed = parsePosNumberInput(val)
+                                  if (typeof parsed === 'number' && parsed > 0) updateCartPrice(item.productId, parsed)
+                                }}
+                                className="pos-price-input pos-price-input-compact"
+                                aria-label={`Ціна ${item.name}`}
+                              />
+                            </div>
 
                             <div className="pos-line-sum">{formatMoney(lineTotal)} ₴</div>
                           </div>
@@ -2728,15 +2733,15 @@ export function PosPage() {
                   </div>
 
                   <div className="pos-cart-footer pos-cart-footer-compact">
-                    <div>
+                    <div className="pos-cart-footer-meta">
                       <div className="pos-cart-total-label">Разом до сплати</div>
-                      <Text size="xs" c="dimmed">
+                      <div className="pos-cart-footer-client">
                         {selectedClient
                           ? `${selectedClient.title}${selectedClient.phone ? ` · ${selectedClient.phone}` : ''}`
                           : pickupOrder
                             ? `${pickupOrder.customerName} (#${pickupOrder.number})`
                             : context.walkInPartnerTitle}
-                      </Text>
+                      </div>
                       {discountAmount > 0 ? (
                         <div className="pos-discount-saving">
                           Знижка {normalizedDiscount}%: −{formatMoney(discountAmount)} ₴
@@ -2748,7 +2753,7 @@ export function PosPage() {
                         </div>
                       ) : null}
                     </div>
-                    <div style={{ textAlign: 'right' }}>
+                    <div className="pos-cart-footer-sum">
                       {discountAmount > 0 ? (
                         <span className="pos-subtotal-strike">{formatMoney(subtotal)} ₴</span>
                       ) : null}
