@@ -4,8 +4,16 @@ import json
 import logging
 import socket
 import ssl
+from collections import defaultdict
 from contextlib import contextmanager
 from decimal import Decimal
+from threading import Lock
+from time import monotonic
+
+try:
+    import simplejson as _fast_json
+except ImportError:  # pragma: no cover -- fallback for minimal test environments without simplejson
+    _fast_json = None
 
 try:
     from pg8000 import dbapi
@@ -16,6 +24,12 @@ try:
     from websocket import create_connection
 except ImportError:  # pragma: no cover -- only needed when connecting over Neon WebSockets
     create_connection = None
+
+
+def _loads_json_decimal(value):
+    if _fast_json is not None:
+        return _fast_json.loads(value, use_decimal=True)
+    return json.loads(value, parse_float=Decimal)
 
 
 class FrameStream(io.RawIOBase):
@@ -86,13 +100,56 @@ class Rows:
         return list(self.rows)
 
 
-@contextmanager
-def connect(settings):
+_POOL_MAX_SIZE = 4
+_POOL_MAX_IDLE_SEC = 75.0
+_POOL_MAX_AGE_SEC = 540.0
+_POOL_PING_AFTER_SEC = 15.0
+_pool_lock = Lock()
+_pool: dict[tuple, list] = defaultdict(list)
+
+
+class _PooledConnection:
+    __slots__ = ("raw", "tls", "ws", "connection", "session", "created_at", "last_used")
+
+    def __init__(self, raw, tls, ws, connection):
+        now = monotonic()
+        self.raw = raw
+        self.tls = tls
+        self.ws = ws
+        self.connection = connection
+        self.session = Session(connection)
+        self.created_at = now
+        self.last_used = now
+
+    def close(self):
+        for fn in (
+            self.connection.close,
+            lambda: self.ws.close(timeout=2),
+            self.tls.close,
+            self.raw.close,
+        ):
+            try:
+                fn()
+            except Exception:  # noqa: BLE001 -- best-effort cleanup of broken socket/session
+                pass
+
+
+def _pool_key(settings):
+    return (
+        settings["host"].split(",")[0],
+        settings["dbname"],
+        settings["user"],
+        settings.get("sslrootcert", ""),
+    )
+
+
+def _open_connection(settings):
     host = settings["host"].split(",")[0]
     certs = ssl.create_default_context(cafile=settings["sslrootcert"])
     # Use only the addresses validated by the production configuration. Prefer IPv4 on Vercel.
     addresses = sorted(settings["hostaddr"].split(","), key=lambda address: ":" in address)
     failures = []
+    raw = None
     for address in addresses:
         try:
             raw = socket.create_connection((address, 443), timeout=12)
@@ -102,9 +159,125 @@ def connect(settings):
             if address == addresses[-1]:
                 logging.getLogger(__name__).error("Neon HTTPS endpoint unreachable (%s)", failures)
                 raise
-    with raw, certs.wrap_socket(raw, server_hostname=host) as tls:
-        with websocket_session(tls, settings, host) as session:
-            yield session
+    tls = None
+    ws = None
+    try:
+        tls = certs.wrap_socket(raw, server_hostname=host)
+        try:
+            ws = create_connection(
+                "wss://" + host + "/v2",
+                socket=tls,
+                timeout=15,
+                redirect_limit=0,
+                suppress_origin=True,
+            )
+        except Exception as exc:
+            logging.getLogger(__name__).error(
+                "Neon WebSocket upgrade failed (%s, HTTP %s)",
+                type(exc).__name__,
+                getattr(exc, "status_code", None),
+            )
+            raise
+        ws.settimeout(130)
+        # TLS with hostname verification is established before any Postgres credentials are sent.
+        connection = dbapi.connect(
+            user=settings["user"],
+            password=settings["password"],
+            database=settings["dbname"],
+            host=host,
+            sock=FrameStream(ws),
+            ssl_context=False,
+            application_name="polivalko-business-analytics",
+        )
+        for oid in (114, 3802):
+            connection.register_in_adapter(oid, _loads_json_decimal)
+        return _PooledConnection(raw, tls, ws, connection)
+    except Exception:
+        for fn in (
+            (lambda: ws.close(timeout=2)) if ws is not None else None,
+            tls.close if tls is not None else None,
+            raw.close if raw is not None else None,
+        ):
+            if fn is not None:
+                try:
+                    fn()
+                except Exception:  # noqa: BLE001
+                    pass
+        raise
+
+
+def _acquire(settings):
+    key = _pool_key(settings)
+    while True:
+        candidate = None
+        expired = []
+        now = monotonic()
+        with _pool_lock:
+            bucket = _pool.get(key)
+            while bucket:
+                entry = bucket.pop()
+                if (now - entry.last_used) > _POOL_MAX_IDLE_SEC or (now - entry.created_at) > _POOL_MAX_AGE_SEC:
+                    expired.append(entry)
+                else:
+                    candidate = entry
+                    break
+        for old in expired:
+            old.close()
+        if candidate is None:
+            return _open_connection(settings)
+        if (now - candidate.last_used) > _POOL_PING_AFTER_SEC:
+            try:
+                candidate.session.execute("SELECT 1").fetchone()
+                candidate.connection.rollback()
+            except Exception:  # noqa: BLE001 -- discard stale Neon WebSocket and reconnect
+                candidate.close()
+                continue
+        return candidate
+
+
+def _release(settings, entry, healthy):
+    if not healthy:
+        entry.close()
+        return
+    now = monotonic()
+    if (now - entry.created_at) > _POOL_MAX_AGE_SEC:
+        entry.close()
+        return
+    try:
+        entry.connection.rollback()
+    except Exception:  # noqa: BLE001
+        entry.close()
+        return
+    entry.last_used = now
+    key = _pool_key(settings)
+    evict = None
+    with _pool_lock:
+        bucket = _pool[key]
+        if len(bucket) < _POOL_MAX_SIZE:
+            bucket.append(entry)
+        else:
+            evict = entry
+    if evict is not None:
+        evict.close()
+
+
+def close_pool():
+    with _pool_lock:
+        entries = [entry for bucket in _pool.values() for entry in bucket]
+        _pool.clear()
+    for entry in entries:
+        entry.close()
+
+
+@contextmanager
+def connect(settings):
+    entry = _acquire(settings)
+    healthy = False
+    try:
+        yield entry.session
+        healthy = True
+    finally:
+        _release(settings, entry, healthy)
 
 
 @contextmanager
@@ -123,7 +296,7 @@ def websocket_session(tls, settings, host):
                            host=host, sock=FrameStream(ws), ssl_context=False,
                            application_name="polivalko-business-analytics") as connection:
             for oid in (114, 3802):
-                connection.register_in_adapter(oid, lambda value: json.loads(value, parse_float=Decimal))
+                connection.register_in_adapter(oid, _loads_json_decimal)
             yield Session(connection)
     finally:
         ws.close(timeout=2)

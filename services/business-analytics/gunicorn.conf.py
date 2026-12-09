@@ -6,7 +6,7 @@ workers = 1
 worker_class = "gthread"
 threads = 4
 timeout = 120
-worker_tmp_dir = "/tmp"
+worker_tmp_dir = "/dev/shm"
 
 
 def post_worker_init(worker):

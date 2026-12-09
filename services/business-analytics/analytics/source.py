@@ -7,6 +7,19 @@ from decimal import Decimal
 from functools import partial
 from ipaddress import ip_address
 from pathlib import Path
+from threading import Lock
+from time import monotonic
+
+try:
+    import simplejson as _fast_json
+except ImportError:  # pragma: no cover -- fallback for minimal test environments without simplejson
+    _fast_json = None
+
+
+def _loads_decimal(text):
+    if _fast_json is not None:
+        return _fast_json.loads(text, use_decimal=True)
+    return json.loads(text, parse_float=Decimal)
 
 try:
     import psycopg
@@ -50,7 +63,46 @@ def hosted():
     return bool(os.environ.get("ANALYTICS_PRODUCTION_PROJECT"))
 
 
+_target_lock = Lock()
+_target_cache: tuple | None = None
+_TARGET_CACHE_TTL = 60.0
+
+
+def _target_env_key():
+    pg_items = tuple(sorted((k, v) for k, v in os.environ.items() if k.startswith("PG")))
+    if hosted():
+        return (
+            "hosted",
+            os.environ.get("ANALYTICS_PRODUCTION_PROJECT"),
+            os.environ.get("VERCEL_ENV"),
+            os.environ.get("VERCEL_PROJECT_ID"),
+            pg_items,
+            id(socket.getaddrinfo),
+        )
+    dsn_file = os.environ.get("PRODUCTION_ANALYTICS_DSN_FILE", "")
+    try:
+        mtime = os.path.getmtime(dsn_file) if dsn_file else None
+    except OSError:
+        mtime = None
+    return (
+        "direct",
+        os.environ.get("PRODUCTION_ANALYTICS_HOST"),
+        os.environ.get("PRODUCTION_ANALYTICS_DATABASE"),
+        os.environ.get("PRODUCTION_ANALYTICS_CLUSTER_ID"),
+        dsn_file,
+        mtime,
+        pg_items,
+        id(socket.getaddrinfo),
+    )
+
+
 def target():
+    global _target_cache
+    env_key = _target_env_key()
+    now = monotonic()
+    with _target_lock:
+        if _target_cache is not None and _target_cache[0] == env_key and _target_cache[1] > now:
+            return dict(_target_cache[2])
     if hosted():
         if (os.environ.get("VERCEL_ENV") != "production"
                 or os.environ.get("VERCEL_PROJECT_ID") != os.environ["ANALYTICS_PRODUCTION_PROJECT"]):
@@ -116,6 +168,8 @@ def target():
     )
     if not hosted():
         connection["options"] = "-c default_transaction_read_only=on -c statement_timeout=120000 -c lock_timeout=3000"
+    with _target_lock:
+        _target_cache = (env_key, monotonic() + _TARGET_CACHE_TTL, dict(connection))
     return connection
 
 
@@ -129,14 +183,18 @@ def production():
         connection = psycopg.connect(**settings, row_factory=dict_row)
     with connection as conn:
         if not hosted():
-            set_json_loads(partial(json.loads, parse_float=Decimal), conn)
+            set_json_loads(_loads_decimal, conn)
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         if hosted():
-            conn.execute("SET LOCAL statement_timeout = '120s'")
-            conn.execute("SET LOCAL lock_timeout = '3s'")
-        check = conn.execute(
-            "SELECT current_database() AS db, current_setting('transaction_read_only') AS ro"
-        ).fetchone()
+            check = conn.execute(
+                "SELECT set_config('statement_timeout', '120s', true), "
+                "set_config('lock_timeout', '3s', true), "
+                "current_database() AS db, current_setting('transaction_read_only') AS ro"
+            ).fetchone()
+        else:
+            check = conn.execute(
+                "SELECT current_database() AS db, current_setting('transaction_read_only') AS ro"
+            ).fetchone()
         database = os.environ["PGDATABASE" if hosted() else "PRODUCTION_ANALYTICS_DATABASE"]
         if check["db"] != database or check["ro"] != "on":
             raise RuntimeError("Не вдалося підтвердити виробниче підключення")
@@ -150,11 +208,10 @@ def production():
         yield conn
 
 
-def archived_rows(conn, query, params):
+def archived_rows(conn, query, params, *, limit=128):
     # Page on the (day, id) index inside the caller's repeatable-read
     # transaction. Each statement releases its execution memory before the next.
     after = ()
-    limit = 128
     while True:
         seek = " AND (r.day, r.id) > (%s::date, %s::uuid)" if after else ""
         batch = conn.execute(query + seek + " ORDER BY r.day, r.id LIMIT %s",
@@ -162,7 +219,7 @@ def archived_rows(conn, query, params):
         for row in batch:
             payload = row.pop("payload")
             if isinstance(payload, str):
-                payload = json.loads(payload, parse_float=Decimal)
+                payload = _loads_decimal(payload)
             payload = payload if isinstance(payload, dict) else {}
             if "raw" in payload and isinstance(payload["raw"], dict):
                 envelope, raw = payload, payload["raw"]
@@ -327,7 +384,7 @@ def read_register(as_of):
         native = conn.execute(NATIVE, (as_of,)).fetchall()
         from itertools import chain
 
-        source = reconcile(chain(archived_rows(conn, ARCHIVE, (as_of,)), native),
+        source = reconcile(chain(archived_rows(conn, ARCHIVE, (as_of,), limit=1500), native),
                            conn.execute(WEB, (as_of, as_of)), catalog, refs, as_of,
                            categories_rows=categories_rows)
         source["stocks"] = conn.execute(STOCK).fetchall()
