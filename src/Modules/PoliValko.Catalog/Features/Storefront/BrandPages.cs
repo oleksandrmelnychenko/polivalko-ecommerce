@@ -23,16 +23,22 @@ internal static class BrandPages
 
     public static async Task<List<Page>> LoadAsync(PoliValkoDbContext db, IQueryable<Product> visibleProducts, CancellationToken ct)
     {
-        var counts = await visibleProducts
-            .Where(p => p.Brand != null)
-            .GroupBy(p => p.Brand!)
-            .Select(g => new
+        var photoProductIds = db.Set<ProductImage>()
+            .Select(i => (Guid?)i.ProductId)
+            .Distinct();
+        var counts = await (
+            from p in visibleProducts
+            where p.Brand != null
+            join photoId in photoProductIds on (Guid?)p.Id equals photoId into photoJoin
+            from photoId in photoJoin.DefaultIfEmpty()
+            group new { p, HasPhoto = photoId != null } by p.Brand! into g
+            select new
             {
                 Name = g.Key,
                 Count = g.Count(),
-                WithPhoto = g.Sum(p => p.Images.Any() ? 1 : 0),
-                Product = g.Max(p => p.UpdatedAt),
-                Price = g.Max(p => p.Price.UpdatedAt),
+                WithPhoto = g.Sum(x => x.HasPhoto ? 1 : 0),
+                Product = g.Max(x => x.p.UpdatedAt),
+                Price = g.Max(x => x.p.Price.UpdatedAt),
             })
             .ToListAsync(ct);
         var brands = await db.Set<Brand>().AsNoTracking().ToListAsync(ct);
@@ -59,16 +65,22 @@ internal static class BrandPages
             .FirstOrDefaultAsync(b => b.Slug.ToLower() == normalized, ct);
         if (brand is null) return null;
 
-        var counts = await visibleProducts
-            .Where(p => p.Brand != null && p.Brand.Trim().ToUpper() == brand.NormalizedName)
-            .GroupBy(p => p.Brand!)
-            .Select(g => new
+        var photoProductIds = db.Set<ProductImage>()
+            .Select(i => (Guid?)i.ProductId)
+            .Distinct();
+        var counts = await (
+            from p in visibleProducts
+            where p.Brand != null && p.Brand.Trim().ToUpper() == brand.NormalizedName
+            join photoId in photoProductIds on (Guid?)p.Id equals photoId into photoJoin
+            from photoId in photoJoin.DefaultIfEmpty()
+            group new { p, HasPhoto = photoId != null } by p.Brand! into g
+            select new
             {
                 Name = g.Key,
                 Count = g.Count(),
-                WithPhoto = g.Sum(p => p.Images.Any() ? 1 : 0),
-                Product = g.Max(p => p.UpdatedAt),
-                Price = g.Max(p => p.Price.UpdatedAt),
+                WithPhoto = g.Sum(x => x.HasPhoto ? 1 : 0),
+                Product = g.Max(x => x.p.UpdatedAt),
+                Price = g.Max(x => x.p.Price.UpdatedAt),
             })
             .ToListAsync(ct);
 
