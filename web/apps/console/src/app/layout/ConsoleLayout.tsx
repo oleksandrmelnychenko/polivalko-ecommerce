@@ -54,18 +54,17 @@ function ConsoleShell({
     setAdminOverride({ sectionId: activeSectionId, open: false })
   }, [activeSectionId])
 
-  const hideSidebar = cashierOnly || sidebarCollapsed
-
   return (
     <>
       <AppShell
         header={{ height: { base: 60, sm: 68 } }}
-        navbar={{ width: 248, breakpoint: '64em', collapsed: { mobile: true, desktop: hideSidebar } }}
+        navbar={{ width: sidebarCollapsed ? 68 : 248, breakpoint: '64em', collapsed: { mobile: true, desktop: cashierOnly } }}
         padding={0}
       >
         {!cashierOnly ? (
-          <AppShell.Navbar className="console-sidebar">
+          <AppShell.Navbar className="console-sidebar" data-collapsed={sidebarCollapsed || undefined}>
             <ConsoleSectionNav
+              collapsed={sidebarCollapsed}
               adminMenuOpen={adminMenuOpen}
               onToggleAdminMenu={handleToggleAdminMenu}
               onSelectPrimary={handleCloseAdminMenu}

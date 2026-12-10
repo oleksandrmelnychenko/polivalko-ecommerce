@@ -1,3 +1,4 @@
+import { Tooltip } from '@mantine/core'
 import { IconChevronDown, IconChevronRight, IconSettings } from '@tabler/icons-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -7,6 +8,7 @@ import { NavBadge } from './NavBadge'
 
 interface ConsoleSectionNavProps {
   onNavigate?: () => void
+  collapsed?: boolean
   inlineAdmin?: boolean
   adminMenuOpen?: boolean
   onToggleAdminMenu?: () => void
@@ -15,6 +17,7 @@ interface ConsoleSectionNavProps {
 
 export function ConsoleSectionNav({
   onNavigate,
+  collapsed = false,
   inlineAdmin = false,
   adminMenuOpen = false,
   onToggleAdminMenu,
@@ -62,22 +65,30 @@ export function ConsoleSectionNav({
       {section.items.map((item) => {
         const ItemIcon = item.icon
         const current = item.id === currentId
-        return (
+        const link = (
           <Link
             key={item.id}
             ref={current ? activeLinkRef : undefined}
             to={item.path}
             className={`console-mobile-link${current ? ' is-active' : ''}`}
             aria-current={current ? 'page' : undefined}
+            aria-label={collapsed ? item.label : undefined}
             onClick={() => {
               if (isPrimary) onSelectPrimary?.()
               onNavigate?.()
             }}
           >
-            <ItemIcon size={18} stroke={1.7} aria-hidden="true" />
+            <ItemIcon size={collapsed ? 20 : 18} stroke={1.7} aria-hidden="true" />
             <span>{item.label}</span>
             <NavBadge count={badgeOf(item)} tone={item.badgeTone} label={item.label} />
           </Link>
+        )
+        return collapsed ? (
+          <Tooltip key={item.id} label={item.label} position="right" withArrow openDelay={150}>
+            {link}
+          </Tooltip>
+        ) : (
+          link
         )
       })}
     </div>
@@ -85,30 +96,40 @@ export function ConsoleSectionNav({
 
   const triggerActive = inlineAdmin ? !inlineOpen && activeInAdmin : activeInAdmin
   const triggerOpen = !inlineAdmin && !activeInAdmin && adminMenuOpen
+  const adminTrigger = (
+    <button
+      type="button"
+      className={`console-mobile-link console-nav-group-trigger${triggerActive ? ' is-active' : ''}${triggerOpen ? ' is-open' : ''}`}
+      aria-expanded={inlineAdmin ? inlineOpen : adminMenuOpen}
+      aria-label={collapsed ? 'Адміністрування' : undefined}
+      onClick={() => {
+        if (inlineAdmin) setMobileAdminExpanded(!inlineOpen)
+        else onToggleAdminMenu?.()
+      }}
+    >
+      <IconSettings size={collapsed ? 20 : 18} stroke={1.7} aria-hidden="true" />
+      <span>Адміністрування</span>
+      <NavBadge count={adminBadge.count} tone={adminBadge.tone} label="Адміністрування" />
+      {inlineAdmin && inlineOpen ? (
+        <IconChevronDown size={15} stroke={1.8} className="console-nav-group-chevron" aria-hidden="true" />
+      ) : (
+        <IconChevronRight size={15} stroke={1.8} className="console-nav-group-chevron" aria-hidden="true" />
+      )}
+    </button>
+  )
 
   return (
     <nav className="console-section-nav" aria-label="Розділи консолі">
       {primarySections.map((section) => renderSection(section, true))}
       {adminSections.length > 0 ? (
         <div className="console-mobile-section">
-          <button
-            type="button"
-            className={`console-mobile-link console-nav-group-trigger${triggerActive ? ' is-active' : ''}${triggerOpen ? ' is-open' : ''}`}
-            aria-expanded={inlineAdmin ? inlineOpen : adminMenuOpen}
-            onClick={() => {
-              if (inlineAdmin) setMobileAdminExpanded(!inlineOpen)
-              else onToggleAdminMenu?.()
-            }}
-          >
-            <IconSettings size={18} stroke={1.7} aria-hidden="true" />
-            <span>Адміністрування</span>
-            <NavBadge count={adminBadge.count} tone={adminBadge.tone} label="Адміністрування" />
-            {inlineAdmin && inlineOpen ? (
-              <IconChevronDown size={15} stroke={1.8} className="console-nav-group-chevron" aria-hidden="true" />
-            ) : (
-              <IconChevronRight size={15} stroke={1.8} className="console-nav-group-chevron" aria-hidden="true" />
-            )}
-          </button>
+          {collapsed ? (
+            <Tooltip label="Адміністрування" position="right" withArrow openDelay={150} disabled={adminMenuOpen}>
+              {adminTrigger}
+            </Tooltip>
+          ) : (
+            adminTrigger
+          )}
           {inlineAdmin && inlineOpen ? (
             <div className="console-nav-submenu">
               {adminSections.map((section) => renderSection(section, false, true))}

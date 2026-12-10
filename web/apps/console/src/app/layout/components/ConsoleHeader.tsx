@@ -49,7 +49,7 @@ export function ConsoleHeader({
   const { canAny } = usePermissions()
   const canSwitchFiscalRegisters = canAny([PermissionKeys.Settings.SwitchFiscalRegisters, PermissionKeys.Settings.ManagePayments])
   const brandTo = cashierOnly ? null : (firstAllowedPath ?? '/')
-  const toggleLabel = sidebarCollapsed ? 'Показати меню' : 'Сховати меню'
+  const toggleLabel = sidebarCollapsed ? 'Розгорнути меню' : 'Згорнути меню'
 
   return (
     <AppShell.Header className="console-header">
