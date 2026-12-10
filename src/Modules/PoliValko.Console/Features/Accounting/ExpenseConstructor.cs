@@ -139,8 +139,6 @@ internal sealed record EditableAccountExpense(Guid Id, Guid AccountId, Guid OrgI
 
 internal static class ExpenseConstructor
 {
-    private const string DirectCashLabel = "Необоротні кошти (поза касами)";
-
     internal static void Map(RouteGroupBuilder group)
     {
         group.MapGet("/expense-categories", ListCategories)
@@ -204,27 +202,13 @@ internal static class ExpenseConstructor
 
     private static IQueryable<ExpenseCategoryRow> CategoryRows(PoliValkoDbContext db) =>
         db.Database.SqlQuery<ExpenseCategoryRow>($"""
-            WITH mt_counts AS (
+            WITH exp_counts AS (
                 SELECT expense_category_id,
-                       CASE WHEN expense_category_id IS NULL THEN lower(coalesce(category, '')) END AS fallback_title,
+                       CASE WHEN expense_category_id IS NULL THEN category_lower END AS fallback_title,
                        count(*)::int AS cnt
-                FROM accounting.money_transactions
-                WHERE kind = 'expense'
+                FROM accounting.expense_ledger
+                WHERE counts_in_category_totals
                 GROUP BY 1, 2
-            ),
-            de_counts AS (
-                SELECT expense_category_id,
-                       CASE WHEN expense_category_id IS NULL THEN lower(coalesce(category, '')) END AS fallback_title,
-                       count(*)::int AS cnt
-                FROM accounting.direct_expenses
-                GROUP BY 1, 2
-            ),
-            dn_counts AS (
-                SELECT expense_category_lower AS mapped_title, count(*)::int AS cnt
-                FROM accounting.dntrade_money_entries
-                WHERE in_expenses
-                  AND expense_category_lower IS NOT NULL
-                GROUP BY expense_category_lower
             ),
             default_owner_cat AS (
                 SELECT id
@@ -237,19 +221,13 @@ internal static class ExpenseConstructor
                 c.monthly_plan::text AS monthly_plan,
                 c.default_account_id, a.title AS default_account_title,
                 c.sort_order, c.is_archived,
-                (
-                    coalesce((SELECT sum(mt.cnt)::int FROM mt_counts mt
-                              WHERE mt.expense_category_id = c.id
-                                 OR (mt.expense_category_id IS NULL AND mt.fallback_title = lower(c.title))), 0)
-                    +
-                    coalesce((SELECT sum(de.cnt)::int FROM de_counts de
-                              WHERE de.expense_category_id = c.id
-                                 OR (de.expense_category_id IS NULL AND de.fallback_title = lower(c.title))), 0)
-                    +
-                    coalesce((SELECT sum(dn.cnt)::int FROM dn_counts dn
-                              WHERE dn.mapped_title = lower(btrim(c.title))
-                                 OR (dn.mapped_title = '__owner_draw__' AND c.id = (SELECT id FROM default_owner_cat))), 0)
-                ) AS transaction_count
+                coalesce((
+                    SELECT sum(ec.cnt)::int
+                    FROM exp_counts ec
+                    WHERE ec.expense_category_id = c.id
+                       OR (ec.expense_category_id IS NULL AND ec.fallback_title = lower(btrim(c.title)))
+                       OR (ec.expense_category_id IS NULL AND ec.fallback_title = '__owner_draw__' AND c.id = (SELECT id FROM default_owner_cat))
+                ), 0) AS transaction_count
             FROM accounting.expense_categories c
             LEFT JOIN accounting.money_accounts a ON a.id = c.default_account_id
             """);
@@ -809,199 +787,32 @@ internal static class ExpenseConstructor
             .ThenBy(c => c.Id)
             .ToListAsync(ct);
 
-        var includeAccounts = normalizedSource is null or "account";
-        var includeDirectCash = normalizedSource is null or "direct_cash" && accountId is null;
-        var includeWriteOffs = normalizedSource is null or "stock_writeoff" && accountId is null;
-        var includeDnTrade = normalizedSource is null or "dntrade" or "account";
-
-        var txs = new List<ExpenseRawTx>();
-        if (includeAccounts)
-        {
-            var accountTxs = await db.Database.SqlQuery<ExpenseRawTx>($"""
-                SELECT t.id, t.day, 'account'::text AS source, t.account_id, a.title AS account_title, o.title AS organization,
-                    abs(t.amount) AS amount, t.reference, t.note, t.category, t.expense_category_id, t.created_by,
-                    (t.invoice_payment_id IS NULL AND t.order_id IS NULL AND t.order_payment_id IS NULL AND t.order_refund_id IS NULL
-                     AND NOT EXISTS (SELECT FROM accounting.payout_lines l WHERE l.transaction_id = t.id)) AS can_delete
-                FROM accounting.money_transactions t
-                JOIN accounting.money_accounts a ON a.id = t.account_id
-                JOIN accounting.references o ON o.id = a.org_id
-                WHERE t.kind = 'expense'
-                  AND t.day >= {start}
-                  AND t.day <= {end}
-                  AND ({org}::uuid IS NULL OR a.org_id = {org}::uuid)
-                  AND ({accountId}::uuid IS NULL OR t.account_id = {accountId}::uuid)
-                ORDER BY t.day DESC, t.created_at DESC, t.id DESC
-                """).ToListAsync(ct);
-            txs.AddRange(accountTxs);
-        }
-
-        if (includeDirectCash)
-        {
-            var directTxs = await db.Database.SqlQuery<ExpenseRawTx>($"""
-                SELECT d.id, d.day, 'direct_cash'::text AS source, NULL::uuid AS account_id,
-                    {DirectCashLabel}::text AS account_title,
-                    coalesce(o.title, '')::text AS organization,
-                    d.amount, d.reference, d.note, d.category, d.expense_category_id, d.created_by,
-                    true AS can_delete
-                FROM accounting.direct_expenses d
-                LEFT JOIN accounting.references o ON o.id = d.org_id
-                WHERE d.day >= {start}
-                  AND d.day <= {end}
-                  AND ({org}::uuid IS NULL OR d.org_id = {org}::uuid)
-                ORDER BY d.day DESC, d.created_at DESC, d.id DESC
-                """).ToListAsync(ct);
-            txs.AddRange(directTxs);
-        }
-
-        if (includeWriteOffs)
-        {
-            var writeOffTxs = await db.Database.SqlQuery<ExpenseRawTx>($"""
-                SELECT d.id, d.day, 'stock_writeoff'::text AS source, NULL::uuid AS account_id,
-                    'Товар зі складу (собівартість)'::text AS account_title,
-                    coalesce(d.organization, '')::text AS organization,
-                    d.total AS amount,
-                    CASE WHEN d.details->>'reason' = 'owner_draw'
-                         THEN 'Списання № ' || coalesce(d.number, d.source_id) || ' · Вилучення власника товаром'
-                         ELSE 'Списання № ' || coalesce(d.number, d.source_id) || ' · На потреби магазину'
-                    END AS reference,
-                    d.details->>'comment' AS note,
-                    CASE WHEN d.details->>'reason' = 'owner_draw'
-                         THEN '__owner_draw__'
-                         ELSE 'Поточні витрати на магазин'
-                    END AS category,
-                    NULL::uuid AS expense_category_id,
-                    'Склад'::text AS created_by,
-                    false AS can_delete
-                FROM accounting.documents d
-                WHERE d.entity_type = 'stockOperation'
-                  AND d.kind = 'writeOff'
-                  AND d.status = 'posted'
-                  AND d.total IS NOT NULL
-                  AND d.total > 0
-                  AND (d.details->>'reason') IN ('owner_draw', 'own')
-                  AND d.day >= {start}
-                  AND d.day <= {end}
-                  AND ({org}::uuid IS NULL OR d.native_org_id = {org}::uuid)
-                ORDER BY d.day DESC, d.id DESC
-                """).ToListAsync(ct);
-            txs.AddRange(writeOffTxs);
-        }
-
-        if (includeDnTrade)
-        {
-            var dnTradeTxs = await db.Database.SqlQuery<ExpenseRawTx>($"""
-                WITH org_accts AS MATERIALIZED (
-                    SELECT DISTINCT ON (ma.org_id, ma.kind)
-                           ma.id, ma.title, ma.kind, ma.org_id,
-                           lower(o.source_id) AS org_src, o.title AS org_title
-                    FROM accounting.money_accounts ma
-                    JOIN accounting.references o
-                      ON o.id = ma.org_id AND o.kind = 'organization' AND o.source_account = 'valko-dntrade' AND o.source_id IS NOT NULL
-                    WHERE NOT ma.is_archived
-                    ORDER BY ma.org_id, ma.kind, ma.id
-                )
-                SELECT e.document_id AS id,
-                       e.day,
-                       'dntrade'::text AS source,
-                       a.id AS account_id,
-                       coalesce(a.title, 'DNTrade') AS account_title,
-                       coalesce(a.org_title, e.organization, '')::text AS organization,
-                       e.expense_amount AS amount,
-                       e.expense_reference AS reference,
-                       e.note,
-                       e.expense_category AS category,
-                       NULL::uuid AS expense_category_id,
-                       e.created_by,
-                       false AS can_delete
-                FROM accounting.dntrade_money_entries e
-                LEFT JOIN org_accts a
-                  ON a.org_src = e.org_src
-                 AND a.kind = e.account_kind
-                WHERE e.in_expenses
-                  AND e.day >= {start}
-                  AND e.day <= {end}
-                  AND ({org}::uuid IS NULL OR a.org_id = {org}::uuid)
-                  AND ({accountId}::uuid IS NULL OR a.id = {accountId}::uuid)
-                ORDER BY e.day DESC, e.document_id DESC
-                """).ToListAsync(ct);
-            txs.AddRange(dnTradeTxs);
-        }
-
-        txs = txs
-            .OrderByDescending(t => t.Day)
-            .ThenByDescending(t => t.Id)
-            .ToList();
+        var txs = await db.Database.SqlQuery<ExpenseRawTx>($"""
+            SELECT id, day, source, account_id, account_title, organization,
+                   amount, reference, note, category, expense_category_id, created_by, can_delete
+            FROM accounting.expense_ledger
+            WHERE day >= {start}
+              AND day <= {end}
+              AND ({org}::uuid IS NULL OR org_id = {org}::uuid)
+              AND ({accountId}::uuid IS NULL OR account_id = {accountId}::uuid)
+              AND (
+                  {normalizedSource}::text IS NULL
+                  OR ({normalizedSource}::text = 'account' AND is_account_source)
+                  OR source = {normalizedSource}::text
+              )
+            ORDER BY day DESC, id DESC
+            """).ToListAsync(ct);
 
         var accountingSalesRevenue = await db.Database.SqlQuery<decimal>($"""
             SELECT coalesce(sum(
-                CASE WHEN d.entity_type = 'customerReturn' THEN -abs(d.total) ELSE abs(d.total) END
+                CASE WHEN doc_kind = 'return' THEN -total ELSE total END
             ), 0) AS "Value"
-            FROM accounting.documents d
-            WHERE d.day >= {start}
-              AND d.day <= {end}
-              AND d.total IS NOT NULL
-              AND d.entity_type IN ('invoice', 'customerReturn', 'receipt')
-              AND lower(btrim(coalesce(nullif(d.currency, ''), d.details->>'currency_iso', 'uah'))) IN ('uah', '980', '')
-              AND (
-                  (d.source_account = 'polivalko-native'
-                   AND d.status = 'posted'
-                   AND ((d.entity_type = 'invoice' AND d.kind = 'out')
-                        OR (d.entity_type = 'customerReturn' AND d.kind = 'customerReturn')))
-                  OR
-                  (d.source_account <> 'polivalko-native'
-                   AND lower(btrim(coalesce(nullif(d.status, ''), d.details->>'status', ''))) IN ('active', 'активна', 'активний', 'posted')
-                   AND lower(btrim(coalesce(d.details->>'status', ''))) NOT IN (
-                       'inactive', 'deactivated', 'deleted', 'draft', 'cancelled', 'canceled',
-                       'видалений', 'видалена', 'деактивований', 'деактивована', 'чернетка'
-                   )
-                   AND (
-                       (d.entity_type = 'invoice'
-                        AND lower(btrim(coalesce(nullif(d.kind, ''), d.details->>'type', ''))) IN (
-                            'out', '3', 'sale', 'salesinvoice', 'outgoinginvoice',
-                            'видаткова накладна', 'видаткованакладна'
-                        ))
-                       OR d.entity_type = 'customerReturn'
-                       OR (d.entity_type = 'receipt'
-                           AND (
-                               (d.parent_ref IS NULL AND NOT (d.details ? 'parent_document'))
-                               OR NOT EXISTS (
-                               SELECT 1
-                               FROM accounting.documents i
-                               WHERE i.source_account = d.source_account
-                                 AND lower(i.source_id) = lower(coalesce(
-                                     nullif(btrim(d.parent_ref), ''),
-                                     CASE jsonb_typeof(d.details->'parent_document')
-                                         WHEN 'string' THEN nullif(btrim(d.details->>'parent_document'), '')
-                                         WHEN 'number' THEN d.details->>'parent_document'
-                                         WHEN 'object' THEN nullif(coalesce(
-                                             nullif(btrim(d.details->'parent_document'->>'external_id'), ''),
-                                             btrim(d.details->'parent_document'->>'id')
-                                         ), '')
-                                     END
-                                 ))
-                                 AND i.entity_type = 'invoice'
-                                 AND lower(btrim(coalesce(nullif(i.kind, ''), i.details->>'type', ''))) IN (
-                                     'out', '3', 'sale', 'salesinvoice', 'outgoinginvoice',
-                                     'видаткова накладна', 'видаткованакладна'
-                                 )
-                                 AND lower(btrim(coalesce(nullif(i.status, ''), i.details->>'status', ''))) IN (
-                                     'active', 'активна', 'активний', 'posted'
-                                 )
-                                 AND lower(btrim(coalesce(i.details->>'status', ''))) NOT IN (
-                                     'inactive', 'deactivated', 'deleted', 'draft', 'cancelled', 'canceled',
-                                     'видалений', 'видалена', 'деактивований', 'деактивована', 'чернетка'
-                                 )
-                           )))
-                   ))
-              )
-              AND ({org}::uuid IS NULL
-                   OR d.native_org_id = {org}::uuid
-                   OR EXISTS (
-                       SELECT 1 FROM accounting.references org_ref
-                       WHERE org_ref.id = {org}::uuid AND org_ref.kind = 'organization'
-                         AND org_ref.source_account = d.source_account
-                         AND lower(org_ref.source_id) = lower(coalesce(d.organization_id, ''))
-                   ))
+            FROM accounting.sales_ledger
+            WHERE counts_in_revenue
+              AND is_uah
+              AND day >= {start}
+              AND day <= {end}
+              AND ({org}::uuid IS NULL OR org_id = {org}::uuid)
             """).SingleAsync(ct);
 
         var onlineSalesRevenue = 0m;
@@ -1021,14 +832,8 @@ internal static class ExpenseConstructor
                                    AND EXISTS (SELECT 1 FROM ordering.order_refunds r WHERE r.order_id = o.id AND r.status = 'Succeeded')))
                           AND NOT EXISTS (
                               SELECT 1
-                              FROM accounting.documents d
-                              WHERE d.source_account = 'polivalko-native'
-                                AND d.entity_type = 'invoice'
-                                AND d.kind = 'out'
-                                AND d.status = 'posted'
-                                AND d.details->>'origin' = 'pos'
-                                AND d.details->'pos'->>'orderId' IS NOT NULL
-                                AND d.details->'pos'->>'orderId' = o.id::text
+                              FROM accounting.sales_ledger sl
+                              WHERE sl.linked_order_id = o.id
                           )
                     ), 0)
                     -
@@ -1042,14 +847,8 @@ internal static class ExpenseConstructor
                           AND o.status IN ('Confirmed', 'Paid', 'Shipped', 'ReadyForPickup', 'Completed', 'Cancelled')
                           AND NOT EXISTS (
                               SELECT 1
-                              FROM accounting.documents d
-                              WHERE d.source_account = 'polivalko-native'
-                                AND d.entity_type = 'invoice'
-                                AND d.kind = 'out'
-                                AND d.status = 'posted'
-                                AND d.details->>'origin' = 'pos'
-                                AND d.details->'pos'->>'orderId' IS NOT NULL
-                                AND d.details->'pos'->>'orderId' = o.id::text
+                              FROM accounting.sales_ledger sl
+                              WHERE sl.linked_order_id = o.id
                           )
                     ), 0)
                 ) AS "Value"

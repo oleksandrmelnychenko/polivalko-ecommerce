@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -52,13 +51,22 @@ public static partial class PosEndpoints
         string? ParentRef,
         string Details);
 
-    internal sealed record RecentPosDocRow(
-        Guid Id,
+    internal sealed record UnifiedPosDocRow(
+        Guid DocumentId,
         string SourceAccount,
-        string SourceId,
         string Number,
         DateOnly Day,
+        DateTimeOffset OccurredAt,
+        decimal Subtotal,
+        decimal DiscountPercent,
+        decimal DiscountAmount,
         decimal Total,
+        decimal CashAmount,
+        decimal CardAmount,
+        decimal DebtAmount,
+        decimal DebtOffsetAmount,
+        string? GiftCertificateCode,
+        decimal GiftCertificateAmount,
         Guid OrgId,
         string Organization,
         Guid StoreId,
@@ -66,8 +74,24 @@ public static partial class PosEndpoints
         Guid PartnerId,
         string PartnerTitle,
         string? PartnerPhone,
-        string? ParentRef,
-        string Details);
+        Guid? ShiftId,
+        Guid? RegisterId,
+        bool IssueFiscalReceipt,
+        string? OrderNumber,
+        string? Reason,
+        Guid? ParentDocumentId,
+        string? FiscalReceiptJson,
+        string? FiscalError);
+
+    private sealed record UnifiedPosLineRow(
+        Guid DocumentId,
+        Guid ProductId,
+        string Name,
+        string Sku,
+        decimal Quantity,
+        decimal Price,
+        decimal ListPrice,
+        decimal Total);
 
     private sealed record PickupOrderRow(
         Guid Id,
@@ -131,8 +155,6 @@ public static partial class PosEndpoints
         decimal Total,
         string? Code = null,
         decimal DiscountTotal = 0m);
-
-    private sealed record CatalogCodeIdRow(Guid Id, string NavkoloId);
 
     private sealed record LookupSqlRow(
         Guid Id,

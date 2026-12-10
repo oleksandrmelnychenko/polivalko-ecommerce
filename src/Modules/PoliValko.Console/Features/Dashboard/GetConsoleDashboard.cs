@@ -222,71 +222,17 @@ internal static class GetConsoleDashboard
         DateOnly to,
         CancellationToken ct) =>
         db.Database.SqlQuery<AccountingDayRow>($"""
-            SELECT d.day,
-                   count(*) FILTER (WHERE d.entity_type <> 'customerReturn')::int AS sales_count,
-                   round(coalesce(sum(CASE WHEN d.entity_type = 'customerReturn' THEN -abs(d.total) ELSE abs(d.total) END), 0), 2) AS net_revenue
-            FROM accounting.documents d
-            WHERE d.day >= {from}
-              AND d.day <= {to}
-              AND d.total IS NOT NULL
-              AND d.entity_type IN ('invoice', 'customerReturn', 'receipt')
-              AND lower(btrim(coalesce(nullif(d.currency, ''), d.details->>'currency_iso', 'uah'))) IN ('uah', '980', '')
-              AND (
-                  (d.source_account = 'polivalko-native'
-                   AND d.status = 'posted'
-                   AND NOT (d.details->>'origin' = 'pos' AND nullif(d.details->'pos'->>'orderId', '') IS NOT NULL)
-                   AND ((d.entity_type = 'invoice' AND d.kind = 'out')
-                        OR (d.entity_type = 'customerReturn' AND d.kind = 'customerReturn')))
-                  OR
-                  (d.source_account <> 'polivalko-native'
-                   AND lower(btrim(coalesce(nullif(d.status, ''), d.details->>'status', ''))) IN ('active', 'активна', 'активний', 'posted')
-                   AND lower(btrim(coalesce(d.details->>'status', ''))) NOT IN (
-                       'inactive', 'deactivated', 'deleted', 'draft', 'cancelled', 'canceled',
-                       'видалений', 'видалена', 'деактивований', 'деактивована', 'чернетка'
-                   )
-                   AND (
-                       (d.entity_type = 'invoice'
-                        AND lower(btrim(coalesce(nullif(d.kind, ''), d.details->>'type', ''))) IN (
-                            'out', '3', 'sale', 'salesinvoice', 'outgoinginvoice',
-                            'видаткова накладна', 'видаткованакладна'
-                        ))
-                       OR d.entity_type = 'customerReturn'
-                       OR (d.entity_type = 'receipt'
-                           AND (
-                               (nullif(btrim(d.parent_ref), '') IS NULL AND (d.details IS NULL OR NOT (d.details ? 'parent_document')))
-                               OR NOT EXISTS (
-                                   SELECT 1
-                                   FROM accounting.documents i
-                                   WHERE i.source_account = d.source_account
-                                     AND lower(i.source_id) = lower(coalesce(
-                                         nullif(btrim(d.parent_ref), ''),
-                                         CASE jsonb_typeof(d.details->'parent_document')
-                                             WHEN 'string' THEN nullif(btrim(d.details->>'parent_document'), '')
-                                             WHEN 'number' THEN d.details->>'parent_document'
-                                             WHEN 'object' THEN nullif(coalesce(
-                                                 nullif(btrim(d.details->'parent_document'->>'external_id'), ''),
-                                                 btrim(d.details->'parent_document'->>'id')
-                                             ), '')
-                                         END
-                                     ))
-                                     AND i.entity_type = 'invoice'
-                                     AND lower(btrim(coalesce(nullif(i.kind, ''), i.details->>'type', ''))) IN (
-                                         'out', '3', 'sale', 'salesinvoice', 'outgoinginvoice',
-                                         'видаткова накладна', 'видаткованакладна'
-                                     )
-                                     AND lower(btrim(coalesce(nullif(i.status, ''), i.details->>'status', ''))) IN (
-                                         'active', 'активна', 'активний', 'posted'
-                                     )
-                                     AND lower(btrim(coalesce(i.details->>'status', ''))) NOT IN (
-                                         'inactive', 'deactivated', 'deleted', 'draft', 'cancelled', 'canceled',
-                                         'видалений', 'видалена', 'деактивований', 'деактивована', 'чернетка'
-                                     )
-                               )
-                           ))
-                   ))
-              )
-            GROUP BY d.day
-            ORDER BY d.day
+            SELECT sl.day,
+                   count(*) FILTER (WHERE sl.doc_kind = 'sale')::int AS sales_count,
+                   round(coalesce(sum(CASE WHEN sl.doc_kind = 'return' THEN -sl.total ELSE sl.total END), 0), 2) AS net_revenue
+            FROM accounting.sales_ledger sl
+            WHERE sl.counts_in_revenue
+              AND sl.is_uah
+              AND sl.linked_order_id IS NULL
+              AND sl.day >= {from}
+              AND sl.day <= {to}
+            GROUP BY sl.day
+            ORDER BY sl.day
             """).ToListAsync(ct);
 
     private sealed record DistinctCustomersPairRow(int CurrentCount, int PreviousCount);
@@ -301,37 +247,16 @@ internal static class GetConsoleDashboard
     {
         var row = await db.Database.SqlQuery<DistinctCustomersPairRow>($"""
             SELECT
-                count(DISTINCT coalesce(d.native_partner_id::text, lower(nullif(btrim(d.partner_ref), ''))))
-                    FILTER (WHERE d.day >= {currentFrom} AND d.day <= {currentTo})::int AS current_count,
-                count(DISTINCT coalesce(d.native_partner_id::text, lower(nullif(btrim(d.partner_ref), ''))))
-                    FILTER (WHERE d.day >= {prevFrom} AND d.day <= {prevTo})::int AS previous_count
-            FROM accounting.documents d
-            WHERE ((d.day >= {currentFrom} AND d.day <= {currentTo}) OR (d.day >= {prevFrom} AND d.day <= {prevTo}))
-              AND d.total IS NOT NULL
-              AND d.entity_type IN ('invoice', 'receipt')
-              AND lower(btrim(coalesce(nullif(d.currency, ''), d.details->>'currency_iso', 'uah'))) IN ('uah', '980', '')
-              AND (
-                  (d.source_account = 'polivalko-native'
-                   AND d.status = 'posted'
-                   AND d.entity_type = 'invoice'
-                   AND d.kind = 'out'
-                   AND NOT (d.details->>'origin' = 'pos' AND nullif(d.details->'pos'->>'orderId', '') IS NOT NULL))
-                  OR
-                  (d.source_account <> 'polivalko-native'
-                   AND lower(btrim(coalesce(nullif(d.status, ''), d.details->>'status', ''))) IN ('active', 'активна', 'активний', 'posted')
-                   AND lower(btrim(coalesce(d.details->>'status', ''))) NOT IN (
-                       'inactive', 'deactivated', 'deleted', 'draft', 'cancelled', 'canceled',
-                       'видалений', 'видалена', 'деактивований', 'деактивована', 'чернетка'
-                   )
-                   AND (
-                       (d.entity_type = 'invoice'
-                        AND lower(btrim(coalesce(nullif(d.kind, ''), d.details->>'type', ''))) IN (
-                            'out', '3', 'sale', 'salesinvoice', 'outgoinginvoice',
-                            'видаткова накладна', 'видаткованакладна'
-                        ))
-                       OR d.entity_type = 'receipt'
-                   ))
-              )
+                count(DISTINCT sl.partner_key)
+                    FILTER (WHERE sl.day >= {currentFrom} AND sl.day <= {currentTo})::int AS current_count,
+                count(DISTINCT sl.partner_key)
+                    FILTER (WHERE sl.day >= {prevFrom} AND sl.day <= {prevTo})::int AS previous_count
+            FROM accounting.sales_ledger sl
+            WHERE sl.doc_kind = 'sale'
+              AND sl.counts_in_revenue
+              AND sl.is_uah
+              AND sl.linked_order_id IS NULL
+              AND ((sl.day >= {currentFrom} AND sl.day <= {currentTo}) OR (sl.day >= {prevFrom} AND sl.day <= {prevTo}))
             """).SingleAsync(ct);
         return (row.CurrentCount, row.PreviousCount);
     }
@@ -342,103 +267,21 @@ internal static class GetConsoleDashboard
         DateOnly to,
         CancellationToken ct) =>
         db.Database.SqlQuery<AccountingTopProductRow>($"""
-            WITH sale_docs AS (
-                SELECT d.id, d.source_account, d.details->'products' AS products
-                FROM accounting.documents d
-                WHERE d.day >= {from}
-                  AND d.day <= {to}
-                  AND d.total IS NOT NULL
-                  AND jsonb_typeof(d.details->'products') = 'array'
-                  AND d.entity_type IN ('invoice', 'receipt')
-                  AND lower(btrim(coalesce(nullif(d.currency, ''), d.details->>'currency_iso', 'uah'))) IN ('uah', '980', '')
-                  AND (
-                      (d.source_account = 'polivalko-native'
-                       AND d.status = 'posted'
-                       AND d.entity_type = 'invoice'
-                       AND d.kind = 'out'
-                       AND NOT (d.details->>'origin' = 'pos' AND nullif(d.details->'pos'->>'orderId', '') IS NOT NULL))
-                      OR
-                      (d.source_account <> 'polivalko-native'
-                       AND lower(btrim(coalesce(nullif(d.status, ''), d.details->>'status', ''))) IN ('active', 'активна', 'активний', 'posted')
-                       AND lower(btrim(coalesce(d.details->>'status', ''))) NOT IN (
-                           'inactive', 'deactivated', 'deleted', 'draft', 'cancelled', 'canceled',
-                           'видалений', 'видалена', 'деактивований', 'деактивована', 'чернетка'
-                       )
-                       AND (
-                           (d.entity_type = 'invoice'
-                            AND lower(btrim(coalesce(nullif(d.kind, ''), d.details->>'type', ''))) IN (
-                                'out', '3', 'sale', 'salesinvoice', 'outgoinginvoice',
-                                'видаткова накладна', 'видаткованакладна'
-                            ))
-                           OR (d.entity_type = 'receipt'
-                               AND (
-                                   (nullif(btrim(d.parent_ref), '') IS NULL AND (d.details IS NULL OR NOT (d.details ? 'parent_document')))
-                                   OR NOT EXISTS (
-                                       SELECT 1
-                                       FROM accounting.documents i
-                                       WHERE i.source_account = d.source_account
-                                         AND lower(i.source_id) = lower(coalesce(
-                                             nullif(btrim(d.parent_ref), ''),
-                                             CASE jsonb_typeof(d.details->'parent_document')
-                                                 WHEN 'string' THEN nullif(btrim(d.details->>'parent_document'), '')
-                                                 WHEN 'number' THEN d.details->>'parent_document'
-                                                 WHEN 'object' THEN nullif(coalesce(
-                                                     nullif(btrim(d.details->'parent_document'->>'external_id'), ''),
-                                                     btrim(d.details->'parent_document'->>'id')
-                                                 ), '')
-                                             END
-                                         ))
-                                         AND i.entity_type = 'invoice'
-                                         AND lower(btrim(coalesce(nullif(i.kind, ''), i.details->>'type', ''))) IN (
-                                             'out', '3', 'sale', 'salesinvoice', 'outgoinginvoice',
-                                             'видаткова накладна', 'видаткованакладна'
-                                         )
-                                         AND lower(btrim(coalesce(nullif(i.status, ''), i.details->>'status', ''))) IN (
-                                             'active', 'активна', 'активний', 'posted'
-                                         )
-                                         AND lower(btrim(coalesce(i.details->>'status', ''))) NOT IN (
-                                             'inactive', 'deactivated', 'deleted', 'draft', 'cancelled', 'canceled',
-                                             'видалений', 'видалена', 'деактивований', 'деактивована', 'чернетка'
-                                         )
-                                   )
-                               ))
-                       ))
-                  )
-            ),
-            lines AS (
-                SELECT p.id AS product_id,
-                       coalesce(accounting.stock_number(l->>'quantity'), 0) AS qty,
-                       coalesce(accounting.stock_number(l->>'total'), 0) AS rev
-                FROM sale_docs sd
-                CROSS JOIN LATERAL jsonb_array_elements(sd.products) AS l
-                JOIN catalog.products p
-                  ON p.navkolo_id = 'dntrade-code:' || btrim(l->'product'->>'code')
-                WHERE sd.source_account <> 'polivalko-native'
-                  AND nullif(btrim(l->'product'->>'code'), '') IS NOT NULL
-                UNION ALL
-                SELECT p.id AS product_id,
-                       coalesce(accounting.stock_number(l->>'quantity'), 0) AS qty,
-                       coalesce(accounting.stock_number(l->>'total'), 0) AS rev
-                FROM sale_docs sd
-                CROSS JOIN LATERAL jsonb_array_elements(sd.products) AS l
-                JOIN catalog.products p
-                  ON p.id = CASE
-                      WHEN sd.source_account = 'polivalko-native'
-                       AND length(l->'product'->>'id') = 36
-                       AND lower(l->'product'->>'id') ~ '^[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]$'
-                      THEN (l->'product'->>'id')::uuid
-                  END
-                WHERE sd.source_account = 'polivalko-native'
-                  AND length(l->'product'->>'id') = 36
-                  AND lower(l->'product'->>'id') ~ '^[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]$'
-            )
-            SELECT product_id,
-                   greatest(1, round(sum(qty))::int) AS quantity,
-                   round(sum(rev), 2) AS revenue
-            FROM lines
-            WHERE qty > 0 AND rev > 0
-            GROUP BY product_id
-            ORDER BY sum(rev) DESC, sum(qty) DESC
+            SELECT l.catalog_product_id AS product_id,
+                   greatest(1, round(sum(l.quantity))::int) AS quantity,
+                   round(sum(l.line_total), 2) AS revenue
+            FROM accounting.sales_lines_view l
+            WHERE l.doc_kind = 'sale'
+              AND l.counts_in_revenue
+              AND l.is_uah
+              AND l.linked_order_id IS NULL
+              AND l.catalog_product_id IS NOT NULL
+              AND l.day >= {from}
+              AND l.day <= {to}
+              AND l.quantity > 0
+              AND l.line_total > 0
+            GROUP BY l.catalog_product_id
+            ORDER BY sum(l.line_total) DESC, sum(l.quantity) DESC
             LIMIT 10
             """).ToListAsync(ct);
 

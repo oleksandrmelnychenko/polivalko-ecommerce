@@ -268,24 +268,6 @@ internal static class PosClientsAndDebtEndpoints
                       )
                   )
             ),
-            receivable_items AS (
-                SELECT io.partner_id, io.org_id, io.currency, io.due
-                FROM accounting.invoice_operations io
-                WHERE io.status = 'posted'
-                  AND io.kind IN ('out', 'supplierReturn')
-                  AND io.partner_id IN (SELECT id FROM matched_partners)
-                UNION ALL
-                SELECT pob.partner_id, pob.org_id, 'UAH'::text AS currency, pob.due
-                FROM accounting.partner_opening_balances pob
-                WHERE pob.direction = 'receivable'
-                  AND pob.partner_id IN (SELECT id FROM matched_partners)
-                UNION ALL
-                SELECT dpb.partner_id, dpb.org_id, dpb.currency, dpb.net_balance AS due
-                FROM accounting.dntrade_partner_balances dpb
-                WHERE dpb.currency = 'UAH'
-                  AND dpb.net_balance > 0
-                  AND dpb.partner_id IN (SELECT id FROM matched_partners)
-            ),
             debt_stats AS (
                 SELECT
                     per_org.partner_id,
@@ -296,7 +278,8 @@ internal static class PosClientsAndDebtEndpoints
                         ri.partner_id,
                         coalesce(sum(ri.due), 0) AS org_receivable,
                         count(*) FILTER (WHERE ri.due > 0)::int AS open_cnt
-                    FROM receivable_items ri
+                    FROM accounting.partner_open_receivables ri
+                    WHERE ri.partner_id IN (SELECT id FROM matched_partners)
                     GROUP BY ri.partner_id, ri.org_id, ri.currency
                 ) per_org
                 GROUP BY per_org.partner_id
@@ -465,28 +448,16 @@ internal static class PosClientsAndDebtEndpoints
         var digitsPattern = hasDigits ? $"%{rawDigits}%" : "";
 
         var raw = await db.Database.SqlQuery<DebtorRawRow>($"""
-            WITH open_items AS (
-                SELECT partner_id, org_id, due, day
-                FROM accounting.invoice_operations
-                WHERE status = 'posted' AND kind IN ('out', 'supplierReturn') AND due > 0
-                UNION ALL
-                SELECT partner_id, org_id, due, day
-                FROM accounting.partner_opening_balances
-                WHERE direction = 'receivable' AND due > 0
-                UNION ALL
-                SELECT partner_id, org_id, net_balance AS due, oldest_day AS day
-                FROM accounting.dntrade_partner_balances
-                WHERE currency = 'UAH' AND net_balance > 0
-            ),
-            grouped AS (
+            WITH grouped AS (
                 SELECT
                     oi.partner_id,
                     oi.org_id,
                     sum(oi.due) AS debt,
                     count(*)::int AS open_items_count,
                     min(oi.day) AS oldest_day
-                FROM open_items oi
-                WHERE ({orgId}::uuid IS NULL OR oi.org_id = {orgId}::uuid)
+                FROM accounting.partner_open_receivables oi
+                WHERE oi.due > 0
+                  AND ({orgId}::uuid IS NULL OR oi.org_id = {orgId}::uuid)
                 GROUP BY oi.partner_id, oi.org_id
                 HAVING sum(oi.due) > 0
             )
@@ -551,55 +522,10 @@ internal static class PosClientsAndDebtEndpoints
         if (client is null) return Results.NotFound();
 
         var openItems = await db.Database.SqlQuery<PosOpenDebtItemDto>($"""
-            SELECT
-                'invoice'::text AS item_kind,
-                d.id AS item_id,
-                coalesce(nullif(d.number, ''), d.source_id) AS number,
-                d.day,
-                io.org_id,
-                org.title AS organization,
-                io.total,
-                io.paid,
-                io.due
-            FROM accounting.invoice_operations io
-            JOIN accounting.documents d ON d.id = io.id
-            JOIN accounting.references org ON org.id = io.org_id
-            WHERE io.partner_id = {partnerId}
-              AND io.status = 'posted'
-              AND io.kind IN ('out', 'supplierReturn')
-              AND io.due > 0
-            UNION ALL
-            SELECT
-                'opening'::text AS item_kind,
-                ob.id AS item_id,
-                ('Початковий борг #' || ob.position::text) AS number,
-                ob.day,
-                ob.org_id,
-                org.title AS organization,
-                ob.amount AS total,
-                (ob.amount - ob.due) AS paid,
-                ob.due
-            FROM accounting.partner_opening_balances ob
-            JOIN accounting.references org ON org.id = ob.org_id
-            WHERE ob.partner_id = {partnerId}
-              AND ob.direction = 'receivable'
-              AND ob.due > 0
-            UNION ALL
-            SELECT
-                'dntrade'::text AS item_kind,
-                dpb.org_id AS item_id,
-                'Сальдо DNTrade'::text AS number,
-                dpb.oldest_day AS day,
-                dpb.org_id,
-                org.title AS organization,
-                dpb.net_balance AS total,
-                0::numeric AS paid,
-                dpb.net_balance AS due
-            FROM accounting.dntrade_partner_balances dpb
-            JOIN accounting.references org ON org.id = dpb.org_id
-            WHERE dpb.partner_id = {partnerId}
-              AND dpb.currency = 'UAH'
-              AND dpb.net_balance > 0
+            SELECT item_kind, item_id, number, day, org_id, organization, total, paid, due
+            FROM accounting.partner_open_receivables
+            WHERE partner_id = {partnerId}
+              AND due > 0
             ORDER BY day ASC, number ASC
             """).ToListAsync(ct);
 
@@ -1065,25 +991,7 @@ internal static class PosClientsAndDebtEndpoints
 
     private static Task<PosClientDto?> LoadSingleClientAsync(PoliValkoDbContext db, Guid id, DateOnly today, CancellationToken ct) =>
         db.Database.SqlQuery<PosClientDto>($"""
-            WITH receivable_items AS (
-                SELECT io.org_id, io.currency, io.due
-                FROM accounting.invoice_operations io
-                WHERE io.partner_id = {id}
-                  AND io.status = 'posted'
-                  AND io.kind IN ('out', 'supplierReturn')
-                UNION ALL
-                SELECT pob.org_id, 'UAH'::text AS currency, pob.due
-                FROM accounting.partner_opening_balances pob
-                WHERE pob.partner_id = {id}
-                  AND pob.direction = 'receivable'
-                UNION ALL
-                SELECT dpb.org_id, dpb.currency, dpb.net_balance AS due
-                FROM accounting.dntrade_partner_balances dpb
-                WHERE dpb.partner_id = {id}
-                  AND dpb.currency = 'UAH'
-                  AND dpb.net_balance > 0
-            ),
-            debt_stats AS (
+            WITH debt_stats AS (
                 SELECT
                     coalesce(sum(per_org.org_receivable) FILTER (WHERE per_org.org_receivable > 0), 0) AS total_debt,
                     coalesce(sum(per_org.open_cnt), 0)::int AS open_debt_count
@@ -1091,7 +999,8 @@ internal static class PosClientsAndDebtEndpoints
                     SELECT
                         coalesce(sum(ri.due), 0) AS org_receivable,
                         count(*) FILTER (WHERE ri.due > 0)::int AS open_cnt
-                    FROM receivable_items ri
+                    FROM accounting.partner_open_receivables ri
+                    WHERE ri.partner_id = {id}
                     GROUP BY ri.org_id, ri.currency
                 ) per_org
             )

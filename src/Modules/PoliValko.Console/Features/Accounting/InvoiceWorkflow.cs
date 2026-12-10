@@ -69,8 +69,6 @@ internal sealed record PairedDropshipReceipt(Guid Id, string Number, Guid Partne
 
 internal static class InvoiceWorkflow
 {
-    private const string UuidPattern = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
-
     internal static void Map(RouteGroupBuilder group)
     {
         group.MapGet("/work", Counts).WithName("ConsoleAccountingWork");
@@ -106,27 +104,12 @@ internal static class InvoiceWorkflow
 
     private static Task<WorkCounts> Counts(PoliValkoDbContext db, CancellationToken ct) =>
         db.Database.SqlQuery<WorkCounts>($"""
-            WITH inv AS (
-                SELECT
-                    count(*) FILTER (WHERE status = 'draft')::int AS drafts,
-                    count(*) FILTER (WHERE kind IN ('out', 'supplierReturn') AND due > 0)::int AS receivable,
-                    count(*) FILTER (WHERE kind IN ('in', 'customerReturn') AND due > 0)::int AS payable,
-                    count(*) FILTER (WHERE due = 0)::int AS settled
-                FROM accounting.invoice_operations
-            ),
-            dn AS (
-                SELECT
-                    count(*) FILTER (WHERE queue_kind = 'receivable')::int AS receivable,
-                    count(*) FILTER (WHERE queue_kind = 'payable')::int AS payable
-                FROM accounting.dntrade_queue_documents
-            )
             SELECT
-                inv.drafts,
-                (inv.receivable + dn.receivable)::int AS receivable,
-                (inv.payable + dn.payable)::int AS payable,
-                inv.settled
-            FROM inv
-            CROSS JOIN dn
+                count(*) FILTER (WHERE queue_bucket = 'drafts')::int AS drafts,
+                count(*) FILTER (WHERE queue_bucket = 'receivable')::int AS receivable,
+                count(*) FILTER (WHERE queue_bucket = 'payable')::int AS payable,
+                count(*) FILTER (WHERE queue_bucket = 'settled')::int AS settled
+            FROM accounting.document_payment_status
             """).SingleAsync(ct);
 
     private static Task<List<PartnerPosition>> Positions(Guid id, PoliValkoDbContext db, CancellationToken ct) =>
@@ -184,44 +167,17 @@ internal static class InvoiceWorkflow
                     WHERE d.depth < 16
                 ),
                 latest_in AS (
-                    SELECT DISTINCT ON (src.product_id)
-                        src.product_id,
-                        coalesce(pt_main.id, pt_native.id, pt_ext.id) AS supplier_id,
-                        coalesce(pt_main.title, pt_native.title, pt_ext.title) AS supplier
-                    FROM (
-                        SELECT
-                            CASE
-                                WHEN pl.source_account = 'polivalko-native'
-                                 AND pl.product_ref ~ {UuidPattern}
-                                    THEN pl.product_ref::uuid
-                                WHEN pl.source_account = 'valko-dntrade'
-                                    THEN ip.id
-                            END AS product_id,
-                            pl.source_account,
-                            pl.native_partner_id,
-                            pl.partner_ref,
-                            pl.day,
-                            pl.document_id
-                        FROM accounting.purchase_lines pl
-                        LEFT JOIN catalog.products ip
-                            ON pl.source_account = 'valko-dntrade'
-                           AND nullif(pl.external_code, '') IS NOT NULL
-                           AND lower(ip.navkolo_id) = 'dntrade-code:' || pl.external_code
-                        WHERE pl.entity_type = 'invoice'
-                          AND pl.kind = 'in'
-                    ) src
-                    LEFT JOIN accounting.partners pt_native ON pt_native.id = src.native_partner_id
-                    LEFT JOIN accounting.partners pt_ext
-                        ON src.native_partner_id IS NULL
-                       AND src.partner_ref IS NOT NULL
-                       AND pt_ext.source_account = src.source_account
-                       AND lower(pt_ext.source_id) = lower(src.partner_ref)
-                    LEFT JOIN accounting.partner_merges pm ON pm.duplicate_id = coalesce(pt_native.id, pt_ext.id)
-                    LEFT JOIN accounting.partners pt_main ON pt_main.id = pm.main_id
-                    WHERE src.product_id IS NOT NULL
-                      AND coalesce(pt_main.id, pt_native.id, pt_ext.id) IS NOT NULL
-                      AND coalesce(pt_main.title, pt_native.title, pt_ext.title) IS NOT NULL
-                    ORDER BY src.product_id, src.day DESC NULLS LAST, src.document_id DESC
+                    SELECT DISTINCT ON (pl.product_id)
+                        pl.product_id,
+                        pl.partner_id AS supplier_id,
+                        pl.partner_title AS supplier
+                    FROM accounting.purchase_lines_unified pl
+                    WHERE pl.entity_type = 'invoice'
+                      AND pl.kind = 'in'
+                      AND pl.product_id IS NOT NULL
+                      AND pl.partner_id IS NOT NULL
+                      AND pl.partner_title IS NOT NULL
+                    ORDER BY pl.product_id, pl.day DESC NULLS LAST, pl.document_id DESC
                 ),
                 offer_sup AS (
                     SELECT DISTINCT ON (o.product_id)
@@ -319,44 +275,17 @@ internal static class InvoiceWorkflow
                 WHERE cp.depth < 16
             ),
             latest_in AS (
-                SELECT DISTINCT ON (src.product_id)
-                    src.product_id,
-                    coalesce(pt_main.id, pt_native.id, pt_ext.id) AS supplier_id,
-                    coalesce(pt_main.title, pt_native.title, pt_ext.title) AS supplier
-                FROM (
-                    SELECT
-                        CASE
-                            WHEN pl.source_account = 'polivalko-native'
-                             AND pl.product_ref ~ {UuidPattern}
-                                THEN pl.product_ref::uuid
-                            WHEN pl.source_account = 'valko-dntrade'
-                                THEN ip.id
-                        END AS product_id,
-                        pl.source_account,
-                        pl.native_partner_id,
-                        pl.partner_ref,
-                        pl.day,
-                        pl.document_id
-                    FROM accounting.purchase_lines pl
-                    LEFT JOIN catalog.products ip
-                        ON pl.source_account = 'valko-dntrade'
-                       AND nullif(pl.external_code, '') IS NOT NULL
-                       AND lower(ip.navkolo_id) = 'dntrade-code:' || pl.external_code
-                    WHERE pl.entity_type = 'invoice'
-                      AND pl.kind = 'in'
-                ) src
-                LEFT JOIN accounting.partners pt_native ON pt_native.id = src.native_partner_id
-                LEFT JOIN accounting.partners pt_ext
-                    ON src.native_partner_id IS NULL
-                   AND src.partner_ref IS NOT NULL
-                   AND pt_ext.source_account = src.source_account
-                   AND lower(pt_ext.source_id) = lower(src.partner_ref)
-                LEFT JOIN accounting.partner_merges pm ON pm.duplicate_id = coalesce(pt_native.id, pt_ext.id)
-                LEFT JOIN accounting.partners pt_main ON pt_main.id = pm.main_id
-                WHERE src.product_id IS NOT NULL
-                  AND coalesce(pt_main.id, pt_native.id, pt_ext.id) IS NOT NULL
-                  AND coalesce(pt_main.title, pt_native.title, pt_ext.title) IS NOT NULL
-                ORDER BY src.product_id, src.day DESC NULLS LAST, src.document_id DESC
+                SELECT DISTINCT ON (pl.product_id)
+                    pl.product_id,
+                    pl.partner_id AS supplier_id,
+                    pl.partner_title AS supplier
+                FROM accounting.purchase_lines_unified pl
+                WHERE pl.entity_type = 'invoice'
+                  AND pl.kind = 'in'
+                  AND pl.product_id IS NOT NULL
+                  AND pl.partner_id IS NOT NULL
+                  AND pl.partner_title IS NOT NULL
+                ORDER BY pl.product_id, pl.day DESC NULLS LAST, pl.document_id DESC
             ),
             offer_sup AS (
                 SELECT DISTINCT ON (o.product_id)
@@ -632,7 +561,7 @@ internal static class InvoiceWorkflow
                     ),
                     base AS (
                         SELECT w.org_id, w.store_id, org.title AS organization, s.title AS store,
-                            p.id AS product_id, coalesce(nullif(p.display_name, ''), p.name) AS product, p.sku, p.navkolo_id,
+                            p.id AS product_id, coalesce(nullif(p.display_name, ''), p.name) AS product, p.sku,
                             w.quantity, coalesce(op.quantity, 0) AS opening,
                             c.quantity AS shop_quantity, c.reserved_quantity AS reserved,
                             c.warehouse_org_id AS source_org_id, c.warehouse_store_id AS source_store_id,
@@ -674,64 +603,21 @@ internal static class InvoiceWorkflow
                         FROM paged pg
                     ),
                     page_products AS (
-                        SELECT DISTINCT
-                            pg.product_id,
-                            lower(pg.product_id::text) AS product_id_text,
-                            CASE
-                                WHEN left(lower(coalesce(pg.navkolo_id, '')), 13) = 'dntrade-code:'
-                                    THEN substring(lower(pg.navkolo_id) FROM 14)
-                            END AS dntrade_code
+                        SELECT DISTINCT pg.product_id
                         FROM paged pg
                     ),
                     page_latest_in AS (
-                        SELECT DISTINCT ON (src.product_id)
-                            src.product_id,
-                            coalesce(pt_main.id, pt_native.id, pt_ext.id) AS supplier_id,
-                            coalesce(pt_main.title, pt_native.title, pt_ext.title) AS supplier
-                        FROM (
-                            SELECT
-                                pp.product_id,
-                                pl.source_account,
-                                pl.native_partner_id,
-                                pl.partner_ref,
-                                pl.day,
-                                pl.document_id
-                            FROM page_products pp
-                            JOIN accounting.purchase_lines pl
-                              ON pl.source_account = 'polivalko-native'
-                             AND nullif(pl.product_ref, '') IS NOT NULL
-                             AND pl.product_ref = pp.product_id_text
-                             AND pl.entity_type = 'invoice'
-                             AND pl.kind = 'in'
-                            UNION ALL
-                            SELECT
-                                pp.product_id,
-                                pl.source_account,
-                                pl.native_partner_id,
-                                pl.partner_ref,
-                                pl.day,
-                                pl.document_id
-                            FROM page_products pp
-                            JOIN accounting.purchase_lines pl
-                              ON pp.dntrade_code IS NOT NULL
-                             AND pp.dntrade_code <> ''
-                             AND pl.source_account = 'valko-dntrade'
-                             AND nullif(pl.external_code, '') IS NOT NULL
-                             AND pl.external_code = pp.dntrade_code
-                             AND pl.entity_type = 'invoice'
-                             AND pl.kind = 'in'
-                        ) src
-                        LEFT JOIN accounting.partners pt_native ON pt_native.id = src.native_partner_id
-                        LEFT JOIN accounting.partners pt_ext
-                            ON src.native_partner_id IS NULL
-                           AND src.partner_ref IS NOT NULL
-                           AND pt_ext.source_account = src.source_account
-                           AND lower(pt_ext.source_id) = lower(src.partner_ref)
-                        LEFT JOIN accounting.partner_merges pm ON pm.duplicate_id = coalesce(pt_native.id, pt_ext.id)
-                        LEFT JOIN accounting.partners pt_main ON pt_main.id = pm.main_id
-                        WHERE coalesce(pt_main.id, pt_native.id, pt_ext.id) IS NOT NULL
-                          AND coalesce(pt_main.title, pt_native.title, pt_ext.title) IS NOT NULL
-                        ORDER BY src.product_id, src.day DESC NULLS LAST, src.document_id DESC
+                        SELECT DISTINCT ON (pl.product_id)
+                            pl.product_id,
+                            pl.partner_id AS supplier_id,
+                            pl.partner_title AS supplier
+                        FROM accounting.purchase_lines_unified pl
+                        WHERE pl.product_id IN (SELECT product_id FROM page_products)
+                          AND pl.entity_type = 'invoice'
+                          AND pl.kind = 'in'
+                          AND pl.partner_id IS NOT NULL
+                          AND pl.partner_title IS NOT NULL
+                        ORDER BY pl.product_id, pl.day DESC NULLS LAST, pl.document_id DESC
                     ),
                     page_offer_sup AS (
                         SELECT DISTINCT ON (o.product_id)

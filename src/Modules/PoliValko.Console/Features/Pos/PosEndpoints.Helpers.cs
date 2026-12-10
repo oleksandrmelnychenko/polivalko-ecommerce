@@ -130,49 +130,13 @@ public static partial class PosEndpoints
         Dictionary<Guid, string?> orgTaxIds,
         CancellationToken ct)
     {
-        // Push LIMIT 60 into each indexed branch BEFORE detoasting details::text or running LATERAL joins.
         var topIds = await db.Database.SqlQuery<Guid>($"""
-            WITH native_top AS (
-                SELECT d.id, d.day,
-                       CASE
-                           WHEN (d.details->'pos'->>'createdAt') ~ '^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' THEN (d.details->'pos'->>'createdAt')::timestamptz
-                           ELSE (d.day::timestamp AT TIME ZONE 'Europe/Kyiv')
-                       END AS sort_at
-                FROM accounting.documents d
-                WHERE d.source_account = 'polivalko-native'
-                  AND d.entity_type = 'invoice'
-                  AND d.kind = 'out'
-                  AND d.status = 'posted'
-                  AND d.details->>'origin' = 'pos'
-                ORDER BY d.day DESC, d.id DESC
-                LIMIT 60
-            ),
-            dntrade_top AS (
-                SELECT d.id, d.day,
-                       CASE
-                           WHEN (d.details->>'date') ~ '^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T' THEN (d.details->>'date')::timestamptz
-                           WHEN (d.details->>'date') ~ '^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]' THEN (d.details->>'date')::timestamp AT TIME ZONE 'Europe/Kyiv'
-                           ELSE (d.day::timestamp AT TIME ZONE 'Europe/Kyiv')
-                       END AS sort_at
-                FROM accounting.documents d
-                WHERE d.source_account = 'valko-dntrade'
-                  AND d.entity_type = 'receipt'
-                  AND lower(btrim(coalesce(d.status, ''))) = 'active'
-                  AND d.day IS NOT NULL
-                  AND d.day <= ((now() AT TIME ZONE 'Europe/Kyiv')::date + 1)
-                  AND d.total IS NOT NULL
-                  AND d.total > 0
-                ORDER BY d.day DESC, d.id DESC
-                LIMIT 60
-            ),
-            combined AS (
-                SELECT id, day, sort_at FROM native_top
-                UNION ALL
-                SELECT id, day, sort_at FROM dntrade_top
-            )
-            SELECT id AS "Value"
-            FROM combined
-            ORDER BY sort_at DESC NULLS LAST, day DESC, id DESC
+            SELECT document_id AS "Value"
+            FROM accounting.sales_ledger
+            WHERE channel = 'pos'
+              AND doc_kind = 'sale'
+              AND day <= ((now() AT TIME ZONE 'Europe/Kyiv')::date + 1)
+            ORDER BY occurred_at DESC, day DESC, document_id DESC
             LIMIT 30
             """).ToListAsync(ct);
 
@@ -187,298 +151,151 @@ public static partial class PosEndpoints
     {
         if (saleIds.Count == 0) return [];
         var idArray = saleIds.ToArray();
-        var sales = await db.Database.SqlQuery<RecentPosDocRow>($"""
-            SELECT d.id, d.source_account, d.source_id,
-                   coalesce(nullif(d.number, ''), d.source_id) AS number,
-                   d.day, coalesce(d.total, 0) AS total,
-                   coalesce(d.native_org_id, org_ref.id, '00000000-0000-0000-0000-000000000000'::uuid) AS org_id,
-                   coalesce(org_ref.title, nullif(btrim(d.organization), ''), '') AS organization,
-                   coalesce(d.native_store_id, st_ref.id, '00000000-0000-0000-0000-000000000000'::uuid) AS store_id,
-                   coalesce(s.title, st_ref.title, '') AS store_title,
-                   coalesce(d.native_partner_id, pt.id, '00000000-0000-0000-0000-000000000000'::uuid) AS partner_id,
-                   coalesce(p.title, pt.title, nullif(btrim(d.partner_title), ''), 'Кінцевий споживач') AS partner_title,
-                   coalesce(p.phone, pt.phone) AS partner_phone,
-                   d.parent_ref, d.details::text AS details
-            FROM accounting.documents d
-            LEFT JOIN accounting.references s ON s.id = d.native_store_id
-            LEFT JOIN accounting.partners p ON p.id = d.native_partner_id
-            LEFT JOIN accounting.references org_ref
-              ON d.native_org_id IS NULL
-             AND org_ref.kind = 'organization'
-             AND org_ref.source_account = d.source_account
-             AND lower(org_ref.source_id) = lower(coalesce(nullif(d.organization_id, ''), d.details->'organization'->>'external_id'))
-            LEFT JOIN LATERAL (
-                SELECT sr.id, sr.title
-                FROM accounting.references sr
-                WHERE d.native_store_id IS NULL
-                  AND sr.kind = 'store'
-                  AND sr.source_account = d.source_account
-                  AND d.store_ids IS NOT NULL
-                  AND EXISTS (SELECT 1 FROM unnest(d.store_ids) sid WHERE lower(sid) = lower(sr.source_id))
-                ORDER BY sr.title, sr.id
-                LIMIT 1
-            ) st_ref ON true
-            LEFT JOIN LATERAL (
-                SELECT coalesce(m.id, ep.id) AS id,
-                       coalesce(m.title, ep.title) AS title,
-                       coalesce(m.phone, ep.phone) AS phone
-                FROM accounting.partners ep
-                LEFT JOIN accounting.partners m ON m.id = ep.merged_into
-                WHERE d.native_partner_id IS NULL
-                  AND ep.source_account = d.source_account
-                  AND d.partner_ref IS NOT NULL
-                  AND lower(ep.source_id) = lower(d.partner_ref)
-                LIMIT 1
-            ) pt ON true
-            WHERE d.id = ANY({idArray})
+        var sales = await db.Database.SqlQuery<UnifiedPosDocRow>($"""
+            SELECT
+                document_id, source_account, number, day, occurred_at,
+                subtotal, discount_percent, discount_amount, total,
+                cash_amount, card_amount, debt_amount, debt_offset_amount,
+                gift_certificate_code, gift_certificate_amount,
+                coalesce(org_id, '00000000-0000-0000-0000-000000000000'::uuid) AS org_id,
+                organization,
+                coalesce(store_id, '00000000-0000-0000-0000-000000000000'::uuid) AS store_id,
+                store_title,
+                coalesce(partner_id, '00000000-0000-0000-0000-000000000000'::uuid) AS partner_id,
+                partner_title, partner_phone,
+                shift_id, register_id, issue_fiscal_receipt, order_number,
+                reason, parent_document_id, fiscal_receipt_json, fiscal_error
+            FROM accounting.pos_sales_view
+            WHERE document_id = ANY({idArray})
             """).ToListAsync(ct);
 
         var orderMap = saleIds
             .Select((id, idx) => (id, idx))
             .ToDictionary(x => x.id, x => x.idx);
-        sales = sales.OrderBy(s => orderMap.GetValueOrDefault(s.Id, int.MaxValue)).ToList();
+        sales = sales.OrderBy(s => orderMap.GetValueOrDefault(s.DocumentId, int.MaxValue)).ToList();
         return await HydrateRecentSalesAsync(db, sales, orgTaxIds, ct);
     }
 
     internal static async Task<List<PosRecentSaleDto>> HydrateRecentSalesAsync(
         PoliValkoDbContext db,
-        List<RecentPosDocRow> sales,
+        List<UnifiedPosDocRow> sales,
         Dictionary<Guid, string?> orgTaxIds,
         CancellationToken ct)
     {
         if (sales.Count == 0) return [];
 
-        var nativeSaleIdRefs = sales
-            .Where(s => s.SourceAccount == "polivalko-native")
-            .Select(s => s.Id.ToString().ToLowerInvariant())
-            .ToArray();
+        var saleIds = sales.Select(s => s.DocumentId).ToArray();
 
-        var dnTradeSaleSourceIds = sales
-            .Where(s => s.SourceAccount == "valko-dntrade" && !string.IsNullOrWhiteSpace(s.SourceId))
-            .Select(s => s.SourceId.Trim().ToLowerInvariant())
-            .Distinct(StringComparer.Ordinal)
-            .ToArray();
+        var childReturns = await db.Database.SqlQuery<UnifiedPosDocRow>($"""
+            SELECT
+                document_id, source_account, number, day, occurred_at,
+                subtotal, discount_percent, discount_amount, total,
+                cash_amount, card_amount, debt_amount, debt_offset_amount,
+                gift_certificate_code, gift_certificate_amount,
+                coalesce(org_id, '00000000-0000-0000-0000-000000000000'::uuid) AS org_id,
+                organization,
+                coalesce(store_id, '00000000-0000-0000-0000-000000000000'::uuid) AS store_id,
+                store_title,
+                coalesce(partner_id, '00000000-0000-0000-0000-000000000000'::uuid) AS partner_id,
+                partner_title, partner_phone,
+                shift_id, register_id, issue_fiscal_receipt, order_number,
+                reason, parent_document_id, fiscal_receipt_json, fiscal_error
+            FROM accounting.pos_sales_view
+            WHERE parent_document_id = ANY({saleIds})
+              AND doc_kind = 'return'
+            ORDER BY occurred_at DESC, day DESC, document_id DESC
+            """).ToListAsync(ct);
 
-        List<RecentPosDocRow> nativeReturns = [];
-        if (nativeSaleIdRefs.Length > 0)
-        {
-            nativeReturns = await db.Database.SqlQuery<RecentPosDocRow>($"""
-                SELECT d.id, d.source_account, d.source_id,
-                       coalesce(nullif(d.number, ''), d.source_id) AS number,
-                       d.day, coalesce(d.total, 0) AS total,
-                       coalesce(d.native_org_id, '00000000-0000-0000-0000-000000000000'::uuid) AS org_id,
-                       coalesce(d.organization, '') AS organization,
-                       coalesce(d.native_store_id, '00000000-0000-0000-0000-000000000000'::uuid) AS store_id,
-                       coalesce(s.title, '') AS store_title,
-                       coalesce(d.native_partner_id, '00000000-0000-0000-0000-000000000000'::uuid) AS partner_id,
-                       coalesce(d.partner_title, '') AS partner_title,
-                       NULL::text AS partner_phone,
-                       d.parent_ref, d.details::text AS details
-                FROM accounting.documents d
-                LEFT JOIN accounting.references s ON s.id = d.native_store_id
-                WHERE d.source_account = 'polivalko-native'
-                  AND d.parent_kind = 'invoice'
-                  AND lower(d.parent_ref) = ANY({nativeSaleIdRefs})
-                  AND d.entity_type = 'customerReturn'
-                  AND d.kind = 'customerReturn'
-                  AND d.status = 'posted'
-                  AND d.details->>'origin' = 'pos'
-                ORDER BY CASE WHEN (d.details->'pos'->>'createdAt') ~ '^[0-9][0-9][0-9][0-9]-' THEN (d.details->'pos'->>'createdAt')::timestamptz END DESC NULLS LAST, d.day DESC, d.id DESC
-                """).ToListAsync(ct);
-        }
+        var allDocIds = saleIds.Concat(childReturns.Select(r => r.DocumentId)).Distinct().ToArray();
 
-        List<RecentPosDocRow> dnTradeReturns = [];
-        if (dnTradeSaleSourceIds.Length > 0)
-        {
-            dnTradeReturns = await db.Database.SqlQuery<RecentPosDocRow>($"""
-                SELECT d.id, d.source_account, d.source_id,
-                       coalesce(nullif(d.number, ''), d.source_id) AS number,
-                       d.day, round(abs(coalesce(d.total, 0)), 2) AS total,
-                       '00000000-0000-0000-0000-000000000000'::uuid AS org_id,
-                       coalesce(d.organization, '') AS organization,
-                       '00000000-0000-0000-0000-000000000000'::uuid AS store_id,
-                       ''::text AS store_title,
-                       '00000000-0000-0000-0000-000000000000'::uuid AS partner_id,
-                       coalesce(d.partner_title, '') AS partner_title,
-                       NULL::text AS partner_phone,
-                       coalesce(
-                           nullif(btrim(d.parent_ref), ''),
-                           CASE jsonb_typeof(d.details->'parent_document')
-                               WHEN 'string' THEN nullif(btrim(d.details->>'parent_document'), '')
-                               WHEN 'number' THEN d.details->>'parent_document'
-                               WHEN 'object' THEN nullif(coalesce(
-                                   nullif(btrim(d.details->'parent_document'->>'external_id'), ''),
-                                   btrim(d.details->'parent_document'->>'id')
-                               ), '')
-                           END
-                       ) AS parent_ref,
-                       d.details::text AS details
-                FROM accounting.documents d
-                WHERE d.source_account = 'valko-dntrade'
-                  AND d.entity_type = 'customerReturn'
-                  AND lower(btrim(coalesce(d.status, ''))) = 'active'
-                  AND d.day IS NOT NULL
-                  AND lower(coalesce(
-                      nullif(btrim(d.parent_ref), ''),
-                      CASE jsonb_typeof(d.details->'parent_document')
-                          WHEN 'string' THEN nullif(btrim(d.details->>'parent_document'), '')
-                          WHEN 'number' THEN d.details->>'parent_document'
-                          WHEN 'object' THEN nullif(coalesce(
-                              nullif(btrim(d.details->'parent_document'->>'external_id'), ''),
-                              btrim(d.details->'parent_document'->>'id')
-                          ), '')
-                      END,
-                      ''
-                  )) = ANY({dnTradeSaleSourceIds})
-                ORDER BY d.day DESC, d.id DESC
-                """).ToListAsync(ct);
-        }
+        var allLines = await db.Database.SqlQuery<UnifiedPosLineRow>($"""
+            SELECT
+                document_id,
+                effective_product_id AS product_id,
+                product_name AS name,
+                product_sku AS sku,
+                quantity,
+                price,
+                list_price,
+                line_total AS total
+            FROM accounting.sales_lines_view
+            WHERE document_id = ANY({allDocIds})
+            ORDER BY document_id, position
+            """).ToListAsync(ct);
 
-        var nativeSaleGuids = sales
-            .Where(s => s.SourceAccount == "polivalko-native")
-            .Select(s => s.Id)
-            .ToArray();
-        Dictionary<Guid, decimal> duesBySale = nativeSaleGuids.Length > 0
-            ? (await db.Database.SqlQuery<SaleDueRow>($"""
-                SELECT id, coalesce(due, 0) AS due
-                FROM accounting.invoice_operations
-                WHERE id = ANY({nativeSaleGuids})
-                """).ToListAsync(ct)).ToDictionary(x => x.Id, x => x.Due)
-            : [];
+        var duesBySale = (await db.Database.SqlQuery<SaleDueRow>($"""
+            SELECT document_id AS id, coalesce(due, 0) AS due
+            FROM accounting.document_payment_status
+            WHERE document_id = ANY({saleIds})
+            """).ToListAsync(ct)).ToDictionary(x => x.Id, x => x.Due);
 
-        var returnsByNativeSale = nativeReturns
-            .Where(r => r.ParentRef is not null && Guid.TryParse(r.ParentRef, out _))
-            .GroupBy(r => Guid.Parse(r.ParentRef!))
+        var linesByDoc = allLines
+            .GroupBy(l => l.DocumentId)
             .ToDictionary(g => g.Key, g => g.ToList());
 
-        var returnsByDnTradeSourceId = dnTradeReturns
-            .Where(r => !string.IsNullOrWhiteSpace(r.ParentRef))
-            .GroupBy(r => r.ParentRef!.Trim().ToLowerInvariant(), StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
+        var returnsBySale = childReturns
+            .Where(r => r.ParentDocumentId.HasValue)
+            .GroupBy(r => r.ParentDocumentId!.Value)
+            .ToDictionary(g => g.Key, g => g.ToList());
 
-        // Pre-parse lines & batch-resolve catalog product IDs for DNTrade codes
-        var parsedSaleLinesMap = new Dictionary<Guid, List<ParsedProductLine>>(sales.Count);
-        var parsedRetLinesMap = new Dictionary<Guid, List<ParsedProductLine>>(nativeReturns.Count + dnTradeReturns.Count);
-        var dnTradeCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var sale in sales)
+        static PosFiscalReceiptDto? DeserializeFiscal(string? json)
         {
-            var isExternal = sale.SourceAccount != "polivalko-native";
-            var lines = ParseProductLines(sale.Details, allowNonGuidIds: isExternal);
-            parsedSaleLinesMap[sale.Id] = lines;
-            if (isExternal)
+            if (string.IsNullOrWhiteSpace(json)) return null;
+            try
             {
-                foreach (var l in lines)
-                {
-                    if (!string.IsNullOrWhiteSpace(l.Code)) dnTradeCodes.Add("dntrade-code:" + l.Code.Trim());
-                }
+                return JsonSerializer.Deserialize<PosFiscalReceiptDto>(json, Json);
             }
-        }
-
-        foreach (var ret in nativeReturns.Concat(dnTradeReturns))
-        {
-            var isExternal = ret.SourceAccount != "polivalko-native";
-            var lines = ParseProductLines(ret.Details, allowNonGuidIds: isExternal);
-            parsedRetLinesMap[ret.Id] = lines;
-            if (isExternal)
+            catch
             {
-                foreach (var l in lines)
-                {
-                    if (!string.IsNullOrWhiteSpace(l.Code)) dnTradeCodes.Add("dntrade-code:" + l.Code.Trim());
-                }
+                return null;
             }
-        }
-
-        Dictionary<string, Guid> catalogByNavkolo = new(StringComparer.OrdinalIgnoreCase);
-        if (dnTradeCodes.Count > 0)
-        {
-            var codeArray = dnTradeCodes.ToArray();
-            var catalogRows = await db.Database.SqlQuery<CatalogCodeIdRow>($"""
-                SELECT id, navkolo_id
-                FROM catalog.products
-                WHERE navkolo_id = ANY({codeArray})
-                """).ToListAsync(ct);
-            foreach (var cr in catalogRows)
-            {
-                catalogByNavkolo.TryAdd(cr.NavkoloId, cr.Id);
-            }
-        }
-
-        Guid ResolveLineProductId(ParsedProductLine line, bool isExternal, int lineIdx, Guid docId)
-        {
-            if (isExternal && !string.IsNullOrWhiteSpace(line.Code)
-                && catalogByNavkolo.TryGetValue("dntrade-code:" + line.Code.Trim(), out var catId))
-            {
-                return catId;
-            }
-            if (line.ProductId != Guid.Empty) return line.ProductId;
-            var seed = !string.IsNullOrWhiteSpace(line.Code)
-                ? $"dntrade:code:{line.Code.Trim().ToLowerInvariant()}"
-                : !string.IsNullOrWhiteSpace(line.Sku)
-                    ? $"dntrade:sku:{line.Sku.Trim().ToLowerInvariant()}"
-                    : $"dntrade:line:{docId}:{lineIdx}:{line.Name}";
-            return new Guid(MD5.HashData(System.Text.Encoding.UTF8.GetBytes(seed)));
         }
 
         var result = new List<PosRecentSaleDto>(sales.Count);
         foreach (var sale in sales)
         {
-            var isExternal = sale.SourceAccount != "polivalko-native";
-            var saleReturnsRaw = isExternal
-                ? returnsByDnTradeSourceId.GetValueOrDefault(sale.SourceId.Trim().ToLowerInvariant(), [])
-                : returnsByNativeSale.GetValueOrDefault(sale.Id, []);
+            var saleReturnsRaw = returnsBySale.GetValueOrDefault(sale.DocumentId, []);
             var returnedByProduct = new Dictionary<Guid, decimal>();
             var returnDtos = new List<PosRecentReturnDto>(saleReturnsRaw.Count);
 
             foreach (var ret in saleReturnsRaw)
             {
-                var retIsExternal = ret.SourceAccount != "polivalko-native";
-                var rawRetLines = parsedRetLinesMap.GetValueOrDefault(ret.Id, []);
+                var rawRetLines = linesByDoc.GetValueOrDefault(ret.DocumentId, []);
                 var retLines = new List<PosReturnLineDto>(rawRetLines.Count);
-                for (var idx = 0; idx < rawRetLines.Count; idx++)
+                foreach (var pl in rawRetLines)
                 {
-                    var pl = rawRetLines[idx];
-                    var resolvedPid = ResolveLineProductId(pl, retIsExternal, idx, ret.Id);
-                    retLines.Add(new PosReturnLineDto(resolvedPid, pl.Name, pl.Sku, pl.Quantity, pl.Price, pl.Total));
-                    returnedByProduct[resolvedPid] = returnedByProduct.GetValueOrDefault(resolvedPid) + pl.Quantity;
+                    retLines.Add(new PosReturnLineDto(pl.ProductId, pl.Name, pl.Sku, pl.Quantity, pl.Price, pl.Total));
+                    returnedByProduct[pl.ProductId] = returnedByProduct.GetValueOrDefault(pl.ProductId) + pl.Quantity;
                 }
 
-                var retMeta = retIsExternal
-                    ? ParseDnTradeMetadata(ret.Details, ret.Day, ret.Total, rawRetLines)
-                    : ParsePosMetadata(ret.Details);
                 returnDtos.Add(new PosRecentReturnDto(
-                    ret.Id,
+                    ret.DocumentId,
                     ret.Number,
                     ret.Day,
-                    retMeta.CreatedAt,
+                    ret.OccurredAt,
                     ret.Total,
-                    retMeta.CashAmount,
-                    retMeta.CardAmount,
-                    retMeta.Reason,
-                    retMeta.IssueFiscalReceipt,
-                    retMeta.FiscalReceipt,
-                    retMeta.FiscalError,
+                    ret.CashAmount,
+                    ret.CardAmount,
+                    ret.Reason,
+                    ret.IssueFiscalReceipt,
+                    DeserializeFiscal(ret.FiscalReceiptJson),
+                    ret.FiscalError,
                     retLines,
-                    DebtOffsetAmount: retMeta.DebtOffsetAmount));
+                    DebtOffsetAmount: ret.DebtOffsetAmount));
             }
 
-            var parsedSaleLines = parsedSaleLinesMap.GetValueOrDefault(sale.Id, []);
-            var saleMeta = isExternal
-                ? ParseDnTradeMetadata(sale.Details, sale.Day, sale.Total, parsedSaleLines)
-                : ParsePosMetadata(sale.Details);
+            var saleLinesRaw = linesByDoc.GetValueOrDefault(sale.DocumentId, []);
             var remainingReturnedTracker = new Dictionary<Guid, decimal>(returnedByProduct);
-            var saleLineDtos = new List<PosRecentSaleLineDto>(parsedSaleLines.Count);
+            var saleLineDtos = new List<PosRecentSaleLineDto>(saleLinesRaw.Count);
 
-            for (var idx = 0; idx < parsedSaleLines.Count; idx++)
+            foreach (var pl in saleLinesRaw)
             {
-                var pl = parsedSaleLines[idx];
-                var resolvedPid = ResolveLineProductId(pl, isExternal, idx, sale.Id);
-                var alreadyRet = remainingReturnedTracker.GetValueOrDefault(resolvedPid);
+                var alreadyRet = remainingReturnedTracker.GetValueOrDefault(pl.ProductId);
                 var appliedRet = Math.Min(pl.Quantity, alreadyRet);
-                remainingReturnedTracker[resolvedPid] = Math.Max(0m, alreadyRet - appliedRet);
+                remainingReturnedTracker[pl.ProductId] = Math.Max(0m, alreadyRet - appliedRet);
                 var remaining = Math.Max(0m, pl.Quantity - appliedRet);
                 saleLineDtos.Add(new PosRecentSaleLineDto(
-                    resolvedPid,
+                    pl.ProductId,
                     pl.Name,
                     pl.Sku,
                     pl.Quantity,
@@ -489,44 +306,44 @@ public static partial class PosEndpoints
                     pl.Total));
             }
 
-            var computedSubtotal = saleMeta.Subtotal > 0m
-                ? saleMeta.Subtotal
+            var computedSubtotal = sale.Subtotal > 0m
+                ? sale.Subtotal
                 : saleLineDtos.Sum(l => decimal.Round(l.Quantity * l.ListPrice, 2, MidpointRounding.AwayFromZero));
-            var computedDiscountAmount = saleMeta.DiscountAmount > 0m
-                ? saleMeta.DiscountAmount
+            var computedDiscountAmount = sale.DiscountAmount > 0m
+                ? sale.DiscountAmount
                 : Math.Max(0m, computedSubtotal - sale.Total);
 
             result.Add(new PosRecentSaleDto(
-                sale.Id,
+                sale.DocumentId,
                 sale.Number,
                 sale.Day,
-                saleMeta.CreatedAt,
+                sale.OccurredAt,
                 computedSubtotal,
-                saleMeta.DiscountPercent,
+                sale.DiscountPercent,
                 computedDiscountAmount,
                 sale.Total,
-                saleMeta.CashAmount,
-                saleMeta.CardAmount,
+                sale.CashAmount,
+                sale.CardAmount,
                 sale.OrgId,
                 sale.Organization,
                 orgTaxIds.GetValueOrDefault(sale.OrgId),
                 sale.StoreId,
                 sale.StoreTitle,
                 sale.PartnerTitle,
-                saleMeta.RegisterId,
-                saleMeta.IssueFiscalReceipt,
-                saleMeta.OrderNumber,
-                saleMeta.FiscalReceipt,
-                saleMeta.FiscalError,
+                sale.RegisterId,
+                sale.IssueFiscalReceipt,
+                sale.OrderNumber,
+                DeserializeFiscal(sale.FiscalReceiptJson),
+                sale.FiscalError,
                 saleLineDtos,
                 returnDtos,
                 PartnerId: sale.PartnerId == Guid.Empty ? null : sale.PartnerId,
                 PartnerPhone: sale.PartnerPhone,
-                DebtAmount: saleMeta.DebtAmount,
-                GiftCertificateCode: saleMeta.GiftCertificateCode,
-                GiftCertificateAmount: saleMeta.GiftCertificateAmount,
-                ShiftId: saleMeta.ShiftId,
-                CurrentDue: Math.Max(0m, duesBySale.GetValueOrDefault(sale.Id, 0m)),
+                DebtAmount: sale.DebtAmount,
+                GiftCertificateCode: sale.GiftCertificateCode,
+                GiftCertificateAmount: sale.GiftCertificateAmount,
+                ShiftId: sale.ShiftId,
+                CurrentDue: Math.Max(0m, duesBySale.GetValueOrDefault(sale.DocumentId, 0m)),
                 SourceAccount: sale.SourceAccount));
         }
 
@@ -966,65 +783,6 @@ public static partial class PosEndpoints
         }
 
         return (stockOrgs, unlinked);
-    }
-
-    private static ParsedPosMetadata ParseDnTradeMetadata(
-        string detailsJson,
-        DateOnly day,
-        decimal total,
-        IReadOnlyList<ParsedProductLine> lines)
-    {
-        var tot = Math.Round(Math.Abs(total), 2, MidpointRounding.AwayFromZero);
-        decimal cashAmount = tot;
-        decimal cardAmount = 0m;
-        string? rawDate = null;
-        string? note = null;
-
-        if (!string.IsNullOrWhiteSpace(detailsJson))
-        {
-            using var parsed = JsonDocument.Parse(detailsJson);
-            var root = parsed.RootElement;
-            var paymentType = ReadJsonString(root, "payment_type")?.Trim().ToLowerInvariant();
-            if (paymentType == "cashless")
-            {
-                cashAmount = 0m;
-                cardAmount = tot;
-            }
-            else if (paymentType == "mixed")
-            {
-                cardAmount = Math.Round(Math.Clamp(ReadJsonDecimal(root, "cashless"), 0m, tot), 2, MidpointRounding.AwayFromZero);
-                cashAmount = Math.Round(Math.Max(0m, tot - cardAmount), 2, MidpointRounding.AwayFromZero);
-            }
-
-            rawDate = ReadJsonString(root, "date");
-            note = ReadJsonString(root, "note") ?? ReadJsonString(root, "comment");
-        }
-
-        var discountAmount = Math.Round(lines.Sum(l => l.DiscountTotal), 2, MidpointRounding.AwayFromZero);
-        var subtotal = Math.Round(tot + discountAmount, 2, MidpointRounding.AwayFromZero);
-        var discountPercent = subtotal > 0m && discountAmount > 0m
-            ? Math.Round(discountAmount / subtotal * 100m, 2, MidpointRounding.AwayFromZero)
-            : 0m;
-
-        var createdAt = PosOperationsEndpoints.ParseDnTradeTimestamp(rawDate, day);
-        return new ParsedPosMetadata(
-            CashAmount: cashAmount,
-            CardAmount: cardAmount,
-            DebtAmount: 0m,
-            DebtOffsetAmount: 0m,
-            GiftCertificateCode: null,
-            GiftCertificateAmount: 0m,
-            ShiftId: null,
-            Subtotal: subtotal,
-            DiscountPercent: discountPercent,
-            DiscountAmount: discountAmount,
-            RegisterId: null,
-            IssueFiscalReceipt: false,
-            OrderNumber: null,
-            Reason: note,
-            CreatedAt: createdAt,
-            FiscalReceipt: null,
-            FiscalError: null);
     }
 
     private static string? ReadJsonString(JsonElement obj, string prop)

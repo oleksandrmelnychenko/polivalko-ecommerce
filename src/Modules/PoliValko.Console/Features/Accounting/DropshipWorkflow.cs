@@ -224,23 +224,20 @@ internal static class DropshipWorkflow
             }
 
             var history = await db.Database.SqlQuery<HistoricalPurchaseRow>($"""
-                SELECT DISTINCT ON (pl.product_ref)
-                       pl.product_ref::uuid AS product_id,
-                       pl.native_partner_id AS partner_id,
-                       coalesce(pt.title, pl.partner_title, '') AS partner_title,
-                       pl.unit_price AS purchase_price
-                FROM accounting.purchase_lines pl
-                JOIN accounting.partners pt ON pt.id = pl.native_partner_id AND pt.merged_into IS NULL
-                WHERE pl.source_account = 'polivalko-native'
-                  AND pl.entity_type = 'invoice'
-                  AND pl.kind = 'in'
-                  AND pl.doc_status = 'posted'
-                  AND pl.native_partner_id IS NOT NULL
-                  AND nullif(pl.product_ref, '') IS NOT NULL
-                  AND pl.product_ref = ANY({productIds.Select(g => g.ToString().ToLowerInvariant()).ToArray()})
-                  AND pl.unit_price IS NOT NULL
-                  AND pl.unit_price >= 0
-                ORDER BY pl.product_ref, pl.day DESC NULLS LAST, pl.document_id DESC, pl.position DESC
+                SELECT DISTINCT ON (pl.product_id)
+                       pl.product_id,
+                       pl.partner_id,
+                       coalesce(pl.supplier_name, '') AS partner_title,
+                       coalesce(pl.unit_price, pl.effective_unit_cost) AS purchase_price
+                FROM accounting.purchase_lines_unified pl
+                WHERE pl.entity_type = 'invoice'
+                  AND pl.kind IN ('in', 'comming')
+                  AND pl.is_posted
+                  AND pl.product_id = ANY({productIds})
+                  AND pl.partner_id IS NOT NULL
+                  AND coalesce(pl.unit_price, pl.effective_unit_cost) IS NOT NULL
+                  AND coalesce(pl.unit_price, pl.effective_unit_cost) >= 0
+                ORDER BY pl.product_id, pl.day DESC NULLS LAST, pl.document_id DESC, pl.position DESC
                 """).ToListAsync(ct);
 
             foreach (var h in history)

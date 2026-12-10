@@ -132,106 +132,14 @@ internal static partial class GetSalesReport
         if (includePos || includeWholesale)
         {
             var accountingDays = await db.Database.SqlQuery<DateOnly>($"""
-                SELECT d.day AS "Value"
-                FROM accounting.documents d
-                WHERE d.day IS NOT NULL
-                  AND d.day <= {today}
-                  AND (
-                      d.total IS NOT NULL
-                      OR nullif(btrim(coalesce(d.details->'raw'->>'total', d.details->>'total', '')), '') IS NOT NULL
-                  )
-                  AND d.entity_type IN ('invoice', 'receipt')
-                  AND lower(btrim(coalesce(d.currency, ''))) IN ('', '0', 'uah', '980')
-                  AND lower(btrim(coalesce(d.details->'raw'->>'currency_iso', d.details->>'currency_iso', ''))) IN ('', '0', 'uah', '980')
-                  AND NOT (
-                      d.entity_type = 'invoice'
-                      AND lower(btrim(coalesce(d.kind, ''))) IN (
-                          'in', '2', 'comming', 'back_from_provider', 'backfromprovider',
-                          'order', '1', '4', '5', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18',
-                          'start', 'move', 'inventarization', 'correct', 'writeoff',
-                          'supplierreturn', 'purchaseinvoice', 'incominginvoice'
-                      )
-                  )
-                  AND (
-                      (
-                          lower(d.source_account) = 'polivalko-native'
-                          AND lower(btrim(coalesce(d.status, ''))) = 'posted'
-                          AND (
-                              (d.entity_type = 'invoice' AND lower(btrim(coalesce(d.kind, ''))) = 'out')
-                              OR (d.entity_type = 'receipt' AND lower(btrim(coalesce(d.kind, ''))) IN (
-                                  '', 'out', 'sale', '6', 'cash', 'receipt', 'salereceipt', 'salebyreceipt',
-                                  'продаж по чеку', 'продажа по чеку', 'продажпочеку', 'продажапочеку'
-                              ))
-                          )
-                      )
-                      OR (
-                          lower(d.source_account) <> 'polivalko-native'
-                          AND lower(btrim(coalesce(d.status, ''))) NOT IN (
-                              'inactive', 'deactivated', 'deleted', 'draft', 'cancelled', 'canceled',
-                              'видалений', 'видалена', 'деактивований', 'деактивована', 'чернетка'
-                          )
-                          AND lower(btrim(coalesce(d.details->'raw'->>'status', d.details->>'status', ''))) NOT IN (
-                              'inactive', 'deactivated', 'deleted', 'draft', 'cancelled', 'canceled',
-                              'видалений', 'видалена', 'деактивований', 'деактивована', 'чернетка'
-                          )
-                          AND lower(btrim(coalesce(d.details->>'requestedStatus', ''))) NOT IN (
-                              'inactive', 'deactivated', 'deleted', 'draft', 'cancelled', 'canceled',
-                              'видалений', 'видалена', 'деактивований', 'деактивована', 'чернетка'
-                          )
-                          AND (
-                              lower(btrim(coalesce(d.status, ''))) IN ('active', 'posted', 'активний', 'активна')
-                              OR lower(btrim(coalesce(d.details->'raw'->>'status', d.details->>'status', ''))) IN ('active', 'posted', 'активний', 'активна')
-                              OR lower(btrim(coalesce(d.details->>'requestedStatus', ''))) IN ('active', 'posted', 'активний', 'активна')
-                          )
-                          AND (
-                              (d.entity_type = 'invoice' AND (
-                                  lower(btrim(coalesce(d.kind, ''))) IN ('3', 'out', 'sale', 'salesinvoice', 'outgoinginvoice', 'видаткова накладна', 'видаткованакладна')
-                                  OR lower(btrim(coalesce(d.details->'raw'->>'type', d.details->>'type', ''))) IN ('3', 'out', 'sale', 'salesinvoice', 'outgoinginvoice', 'видаткова накладна', 'видаткованакладна')
-                                  OR lower(btrim(coalesce(d.details->>'providerTypeCode', ''))) = '3'
-                              ))
-                              OR (d.entity_type = 'receipt' AND (
-                                  lower(btrim(coalesce(d.kind, ''))) IN ('6', 'cash', 'receipt', 'salereceipt', 'salebyreceipt', 'продаж по чеку', 'продажа по чеку', 'продажпочеку', 'продажапочеку')
-                                  OR lower(btrim(coalesce(d.details->'raw'->>'type', d.details->>'type', ''))) IN ('6', 'cash', 'receipt', 'salereceipt', 'salebyreceipt', 'продаж по чеку', 'продажа по чеку', 'продажпочеку', 'продажапочеку')
-                              ))
-                          )
-                      )
-                  )
-                  AND (
-                      d.entity_type <> 'receipt'
-                      OR NOT EXISTS (
-                          SELECT 1
-                          FROM accounting.documents i
-                          WHERE i.source_account = d.source_account
-                            AND lower(i.source_id) = lower(coalesce(
-                                nullif(btrim(d.parent_ref), ''),
-                                CASE jsonb_typeof(d.details->'parent_document')
-                                    WHEN 'string' THEN nullif(btrim(d.details->>'parent_document'), '')
-                                    WHEN 'number' THEN d.details->>'parent_document'
-                                    WHEN 'object' THEN nullif(coalesce(
-                                        nullif(btrim(d.details->'parent_document'->>'external_id'), ''),
-                                        btrim(d.details->'parent_document'->>'id')
-                                    ), '')
-                                END
-                            ))
-                            AND i.entity_type = 'invoice'
-                            AND lower(btrim(coalesce(nullif(i.kind, ''), i.details->>'type', ''))) IN (
-                                'out', '3', 'sale', 'salesinvoice', 'outgoinginvoice',
-                                'видаткова накладна', 'видаткованакладна'
-                            )
-                            AND lower(btrim(coalesce(nullif(i.status, ''), i.details->>'status', ''))) IN (
-                                'active', 'активна', 'активний', 'posted'
-                            )
-                            AND lower(btrim(coalesce(i.details->>'status', ''))) NOT IN (
-                                'inactive', 'deactivated', 'deleted', 'draft', 'cancelled', 'canceled',
-                                'видалений', 'видалена', 'деактивований', 'деактивована', 'чернетка'
-                            )
-                      )
-                  )
-                  AND (
-                      ({includePos} AND (coalesce(lower(d.details->>'origin'), '') = 'pos' OR d.entity_type = 'receipt'))
-                      OR ({includeWholesale} AND coalesce(lower(d.details->>'origin'), '') <> 'pos' AND d.entity_type = 'invoice')
-                  )
-                ORDER BY d.day DESC, d.id DESC
+                SELECT sl.day AS "Value"
+                FROM accounting.sales_ledger sl
+                WHERE sl.doc_kind = 'sale'
+                  AND sl.counts_in_revenue
+                  AND sl.is_uah
+                  AND sl.day <= {today}
+                  AND (({includePos} AND sl.channel = 'pos') OR ({includeWholesale} AND sl.channel = 'wholesale'))
+                ORDER BY sl.day DESC, sl.document_id DESC
                 LIMIT 1
                 """).ToListAsync(ct);
 

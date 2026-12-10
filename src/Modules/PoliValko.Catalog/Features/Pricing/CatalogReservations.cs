@@ -494,14 +494,8 @@ internal sealed class CatalogReservations(PoliValkoDbContext db, TimeProvider ti
     private Task<bool> IsPosFulfilledOrderAsync(Guid orderId, CancellationToken ct) =>
         db.Database.SqlQuery<int>($"""
             SELECT 1 AS "Value"
-            FROM accounting.documents d
-            WHERE d.source_account = 'polivalko-native'
-              AND d.entity_type = 'invoice'
-              AND d.kind = 'out'
-              AND d.status = 'posted'
-              AND d.details->>'origin' = 'pos'
-              AND d.details->'pos'->>'orderId' IS NOT NULL
-              AND d.details->'pos'->>'orderId' = {orderId.ToString()}
+            FROM accounting.sales_ledger
+            WHERE linked_order_id = {orderId}
             LIMIT 1
             """).AnyAsync(ct);
 

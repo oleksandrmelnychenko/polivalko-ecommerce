@@ -382,29 +382,19 @@ internal static partial class GetSalesReport
                 var candidateOrderIds = allOrderData.Orders.Select(o => o.OrderId)
                     .Concat(allOrderData.Refunds.Select(r => r.OrderId))
                     .Distinct()
-                    .Select(id => id.ToString())
                     .ToArray();
 
                 if (candidateOrderIds.Length > 0)
                 {
-                    var linkedStrings = await db.Database.SqlQuery<string>($"""
-                        SELECT DISTINCT (d.details->'pos'->>'orderId') AS "Value"
-                        FROM accounting.documents d
-                        WHERE d.source_account = 'polivalko-native'
-                          AND d.entity_type = 'invoice'
-                          AND d.kind = 'out'
-                          AND d.status = 'posted'
-                          AND d.details->>'origin' = 'pos'
-                          AND d.details->'pos'->>'orderId' IS NOT NULL
-                          AND d.details->'pos'->>'orderId' = ANY({candidateOrderIds})
+                    var linkedIds = await db.Database.SqlQuery<Guid>($"""
+                        SELECT DISTINCT linked_order_id AS "Value"
+                        FROM accounting.sales_ledger
+                        WHERE linked_order_id = ANY({candidateOrderIds})
                         """).ToListAsync(ct);
 
-                    foreach (var raw in linkedStrings)
+                    foreach (var linkedId in linkedIds)
                     {
-                        if (Guid.TryParse(raw, out var parsed))
-                        {
-                            posLinkedOrderIds.Add(parsed);
-                        }
+                        posLinkedOrderIds.Add(linkedId);
                     }
                 }
             }
@@ -724,29 +714,19 @@ internal static partial class GetSalesReport
                 var candidateOrderIds = orderData.Orders.Select(o => o.OrderId)
                     .Concat(orderData.Refunds.Select(r => r.OrderId))
                     .Distinct()
-                    .Select(id => id.ToString())
                     .ToArray();
 
                 if (candidateOrderIds.Length > 0)
                 {
-                    var linkedStrings = await db.Database.SqlQuery<string>($"""
-                        SELECT DISTINCT (d.details->'pos'->>'orderId') AS "Value"
-                        FROM accounting.documents d
-                        WHERE d.source_account = 'polivalko-native'
-                          AND d.entity_type = 'invoice'
-                          AND d.kind = 'out'
-                          AND d.status = 'posted'
-                          AND d.details->>'origin' = 'pos'
-                          AND d.details->'pos'->>'orderId' IS NOT NULL
-                          AND d.details->'pos'->>'orderId' = ANY({candidateOrderIds})
+                    var linkedIds = await db.Database.SqlQuery<Guid>($"""
+                        SELECT DISTINCT linked_order_id AS "Value"
+                        FROM accounting.sales_ledger
+                        WHERE linked_order_id = ANY({candidateOrderIds})
                         """).ToListAsync(ct);
 
-                    foreach (var raw in linkedStrings)
+                    foreach (var linkedId in linkedIds)
                     {
-                        if (Guid.TryParse(raw, out var parsed))
-                        {
-                            posLinkedOrderIds.Add(parsed);
-                        }
+                        posLinkedOrderIds.Add(linkedId);
                     }
                 }
             }

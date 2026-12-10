@@ -43,7 +43,6 @@ public static partial class AccountingRegisters
         var orgIdText = orgId?.ToString();
         var storeIdText = storeId?.ToString();
         var search = AccountingSearch.Build(q, enableBarcodeParsing: true);
-        var needDnTradeQueue = sourceAccount != "polivalko-native" && queue is not ("drafts" or "postedPurchases" or "settled");
 
         if (!search.HasQuery)
         {
@@ -54,18 +53,15 @@ public static partial class AccountingRegisters
                         SELECT d.id, d.entity_type, d.kind, d.number, d.day, d.status, d.source_account, d.source_id,
                                d.organization, d.organization_id, d.partner_title, d.partner_ref, d.partner_id, d.agreement,
                                d.currency, d.amount, d.parent_ref, d.parent_kind,
-                               CASE WHEN i.status = 'posted' THEN i.paid::text END AS paid,
-                               coalesce(i.due, dq.due)::text AS due,
-                               CASE
-                                   WHEN i.id IS NOT NULL THEN CASE WHEN i.due = 0 THEN 'settled' WHEN i.paid > 0 THEN 'partial' WHEN i.due > 0 THEN 'unpaid' END
-                                   WHEN dq.id IS NOT NULL THEN 'unpaid'
-                               END AS payment_status,
-                               dq.queue_kind AS dntrade_queue_kind,
+                               ps.paid::text AS paid,
+                               ps.due::text AS due,
+                               ps.payment_status,
+                               ps.queue_bucket,
+                               ps.is_posted_purchase,
                                doc.total AS total_numeric
                         FROM accounting.document_register d
                         JOIN accounting.documents doc ON doc.id = d.id
-                        LEFT JOIN accounting.invoice_operations i ON i.id = d.id
-                        LEFT JOIN accounting.dntrade_queue_documents dq ON {needDnTradeQueue} AND dq.id = d.id
+                        LEFT JOIN accounting.document_payment_status ps ON ps.document_id = d.id
                         WHERE ({partnerId}::uuid IS NULL OR d.partner_id = {partnerId}::uuid)
                           AND ({status}::text IS NULL OR d.status = {status}::text)
                           AND ({type}::text IS NULL OR d.entity_type = {type}::text)
@@ -123,20 +119,9 @@ public static partial class AccountingRegisters
                                b.total_numeric
                         FROM base_docs b
                         WHERE ({paymentStatus}::text IS NULL OR b.payment_status = {paymentStatus}::text)
-                          AND ({queue}::text IS NULL OR (
-                              (
-                                  b.source_account = 'polivalko-native'
-                                  AND b.entity_type IN ('invoice', 'customerReturn', 'supplierReturn')
-                                  AND (
-                                      ({queue}::text = 'drafts' AND b.status = 'draft')
-                                      OR ({queue}::text = 'postedPurchases' AND b.entity_type = 'invoice' AND b.kind = 'in' AND b.status = 'posted')
-                                      OR ({queue}::text = 'receivable' AND b.kind IN ('out', 'supplierReturn') AND b.payment_status IN ('partial', 'unpaid'))
-                                      OR ({queue}::text = 'payable' AND b.kind IN ('in', 'customerReturn') AND b.payment_status IN ('partial', 'unpaid'))
-                                      OR ({queue}::text = 'settled' AND b.payment_status = 'settled')
-                                  )
-                              )
-                              OR ({queue}::text IN ('receivable', 'payable') AND b.dntrade_queue_kind = {queue}::text)
-                          ))
+                          AND ({queue}::text IS NULL
+                               OR b.queue_bucket = {queue}::text
+                               OR ({queue}::text = 'postedPurchases' AND b.is_posted_purchase))
                     )
                     SELECT f.id, f.entity_type, f.kind, f.number, f.day, f.status, f.source_account, f.source_id,
                            f.organization, f.organization_id, f.partner_title, f.partner_ref, f.partner_id, f.agreement,
@@ -210,10 +195,6 @@ public static partial class AccountingRegisters
                     SELECT DISTINCT source_account FROM accounting.partners
                     UNION
                     SELECT DISTINCT source_account FROM accounting.references
-                    UNION
-                    SELECT 'polivalko-native'::text
-                    UNION
-                    SELECT 'valko-dntrade'::text
                 ),
                 matched_partner_seeds AS (
                     SELECT p.id, coalesce(p.merged_into, p.id) AS canonical_id
@@ -294,19 +275,8 @@ public static partial class AccountingRegisters
                 barcode_matched_docs AS (
                     SELECT DISTINCT l.document_id
                     FROM barcode_matched_products bp
-                    JOIN catalog.products cp ON cp.id = bp.id
                     JOIN accounting.product_document_lines l
-                      ON l.source_account = 'polivalko-native' AND l.product_ref = lower(cp.id::text)
-                    UNION
-                    SELECT DISTINCT l.document_id
-                    FROM barcode_matched_products bp
-                    JOIN catalog.products cp ON cp.id = bp.id
-                    JOIN accounting.product_document_lines l
-                      ON l.source_account = 'valko-dntrade'
-                     AND l.product_ref IN (
-                         lower(cp.navkolo_id),
-                         lower(regexp_replace(cp.navkolo_id, '^dntrade-code:', ''))
-                     )
+                      ON l.catalog_product_id = bp.id
                 ),
                 matched_products AS (
                     SELECT p.id, p.navkolo_id, p.name, p.display_name, p.sku, p.brand
@@ -341,24 +311,12 @@ public static partial class AccountingRegisters
                     )
                 ),
                 product_matched_docs AS (
-                    SELECT x.document_id,
-                           string_agg(DISTINCT concat_ws(' ', x.name, coalesce(x.display_name, ''), x.sku, coalesce(x.brand, '')), ' ') AS matched_product_text
-                    FROM (
-                        SELECT l.document_id, mp.name, mp.display_name, mp.sku, mp.brand
-                        FROM matched_products mp
-                        JOIN accounting.product_document_lines l
-                          ON l.source_account = 'polivalko-native' AND l.product_ref = lower(mp.id::text)
-                        UNION ALL
-                        SELECT l.document_id, mp.name, mp.display_name, mp.sku, mp.brand
-                        FROM matched_products mp
-                        JOIN accounting.product_document_lines l
-                          ON l.source_account = 'valko-dntrade'
-                         AND l.product_ref IN (
-                             lower(mp.navkolo_id),
-                             lower(regexp_replace(mp.navkolo_id, '^dntrade-code:', ''))
-                         )
-                    ) x
-                    GROUP BY x.document_id
+                    SELECT l.document_id,
+                           string_agg(DISTINCT concat_ws(' ', mp.name, coalesce(mp.display_name, ''), mp.sku, coalesce(mp.brand, '')), ' ') AS matched_product_text
+                    FROM matched_products mp
+                    JOIN accounting.product_document_lines l
+                      ON l.catalog_product_id = mp.id
+                    GROUP BY l.document_id
                 ),
                 candidate_doc_ids AS MATERIALIZED (
                     SELECT doc.id FROM accounting.documents doc
@@ -425,7 +383,7 @@ public static partial class AccountingRegisters
                     UNION
                     SELECT doc.id
                     FROM accounting.documents doc
-                    WHERE doc.source_account = 'polivalko-native'
+                    WHERE doc.native_org_id IS NOT NULL
                       AND (
                           (doc.details->'supplierInvoice'->>'number') ILIKE {p1}
                           OR (doc.details->>'orderNumber') ILIKE {p1}
@@ -471,13 +429,11 @@ public static partial class AccountingRegisters
                            doc.currency,
                            doc.total::text AS amount,
                            doc.parent_ref, doc.parent_kind,
-                           CASE WHEN i.status = 'posted' THEN i.paid::text END AS paid,
-                           coalesce(i.due, dq.due)::text AS due,
-                           CASE
-                               WHEN i.id IS NOT NULL THEN CASE WHEN i.due = 0 THEN 'settled' WHEN i.paid > 0 THEN 'partial' WHEN i.due > 0 THEN 'unpaid' END
-                               WHEN dq.id IS NOT NULL THEN 'unpaid'
-                           END AS payment_status,
-                           dq.queue_kind AS dntrade_queue_kind,
+                           ps.paid::text AS paid,
+                           ps.due::text AS due,
+                           ps.payment_status,
+                           ps.queue_bucket,
+                           ps.is_posted_purchase,
                            doc.total AS total_numeric,
                            doc.native_org_id, doc.native_store_id, doc.store_ids, doc.details,
                            pt.title AS pt_title, pt.source_title AS pt_source_title, pt.source_id AS pt_source_id,
@@ -492,8 +448,7 @@ public static partial class AccountingRegisters
                         HAVING count(*) = 1
                     ) p_link ON doc.native_partner_id IS NULL AND doc.partner_ref IS NOT NULL
                     LEFT JOIN accounting.partners pt ON pt.id = coalesce(doc.native_partner_id, p_link.id)
-                    LEFT JOIN accounting.invoice_operations i ON i.id = doc.id
-                    LEFT JOIN accounting.dntrade_queue_documents dq ON dq.id = doc.id
+                    LEFT JOIN accounting.document_payment_status ps ON ps.document_id = doc.id
                     WHERE ({partnerId}::uuid IS NULL OR coalesce(doc.native_partner_id, p_link.id) = {partnerId}::uuid)
                       AND ({status}::text IS NULL OR doc.status = {status}::text)
                       AND ({type}::text IS NULL OR doc.entity_type = {type}::text)
@@ -548,20 +503,9 @@ public static partial class AccountingRegisters
                     SELECT *
                     FROM base_docs b
                     WHERE ({paymentStatus}::text IS NULL OR b.payment_status = {paymentStatus}::text)
-                      AND ({queue}::text IS NULL OR (
-                          (
-                              b.source_account = 'polivalko-native'
-                              AND b.entity_type IN ('invoice', 'customerReturn', 'supplierReturn')
-                              AND (
-                                  ({queue}::text = 'drafts' AND b.status = 'draft')
-                                  OR ({queue}::text = 'postedPurchases' AND b.entity_type = 'invoice' AND b.kind = 'in' AND b.status = 'posted')
-                                  OR ({queue}::text = 'receivable' AND b.kind IN ('out', 'supplierReturn') AND b.payment_status IN ('partial', 'unpaid'))
-                                  OR ({queue}::text = 'payable' AND b.kind IN ('in', 'customerReturn') AND b.payment_status IN ('partial', 'unpaid'))
-                                  OR ({queue}::text = 'settled' AND b.payment_status = 'settled')
-                              )
-                          )
-                          OR ({queue}::text IN ('receivable', 'payable') AND b.dntrade_queue_kind = {queue}::text)
-                      ))
+                      AND ({queue}::text IS NULL
+                           OR b.queue_bucket = {queue}::text
+                           OR ({queue}::text = 'postedPurchases' AND b.is_posted_purchase))
                 ),
                 prepared AS (
                     SELECT

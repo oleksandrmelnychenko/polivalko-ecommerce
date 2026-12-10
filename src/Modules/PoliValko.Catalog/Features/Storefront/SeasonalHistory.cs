@@ -39,27 +39,23 @@ internal static class SeasonalHistory
         // when the window began from one first sold inside it.
         var first = windows[^1].Start.AddDays(-SeasonVerdict.WindowDays);
         // Hidden products count too: what a section sold in past years tells its season even if those goods are gone.
-        // One receipt is one purchase, however many lines or units of the product it holds. Receipts are counted
-        // by product code before the catalog is joined: reading the receipt bodies is then nearly the whole cost
-        // (0.5 s for 60 000 receipts; joining the catalog to every line first took 1.4 s).
+        // One receipt is one purchase, however many lines or units of the product it holds.
         var sold = await db.Database.SqlQuery<Sold>($"""
-            WITH sold AS (
-                SELECT line->'product'->>'code' AS code,
-                    count(DISTINCT d.id) FILTER (WHERE d.day BETWEEN {windows[0].Start} AND {windows[0].End})::int AS w1,
-                    count(DISTINCT d.id) FILTER (WHERE d.day BETWEEN {windows[1].Start} AND {windows[1].End})::int AS w2,
-                    count(DISTINCT d.id) FILTER (WHERE d.day BETWEEN {windows[2].Start} AND {windows[2].End})::int AS w3,
-                    count(DISTINCT d.id)::int AS total, min(d.day) AS first_day
-                FROM accounting.documents d
-                CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(d.details->'products')='array'
-                    THEN d.details->'products' ELSE '[]'::jsonb END) line
-                WHERE d.entity_type='receipt' AND d.kind='cash' AND d.status='active'
-                    AND d.source_account='valko-dntrade' AND d.total>0 AND d.day BETWEEN {first} AND {last}
-                    AND CASE WHEN line->>'quantity' ~ '^[0-9]+([.][0-9]+)?$'
-                        THEN (line->>'quantity')::numeric > 0 ELSE false END
-                GROUP BY 1
-            )
-            SELECT p.id AS product_id, p.category_id, s.w1, s.w2, s.w3, s.total, s.first_day
-            FROM sold s JOIN catalog.products p ON p.navkolo_id='dntrade-code:'||s.code
+            SELECT p.id AS product_id,
+                   p.category_id,
+                   count(DISTINCT l.document_id) FILTER (WHERE l.day BETWEEN {windows[0].Start} AND {windows[0].End})::int AS w1,
+                   count(DISTINCT l.document_id) FILTER (WHERE l.day BETWEEN {windows[1].Start} AND {windows[1].End})::int AS w2,
+                   count(DISTINCT l.document_id) FILTER (WHERE l.day BETWEEN {windows[2].Start} AND {windows[2].End})::int AS w3,
+                   count(DISTINCT l.document_id)::int AS total,
+                   min(l.day) AS first_day
+            FROM accounting.sales_lines_view l
+            JOIN catalog.products p ON p.id = l.catalog_product_id
+            WHERE l.channel = 'pos'
+              AND l.doc_kind = 'sale'
+              AND l.is_uah
+              AND l.day BETWEEN {first} AND {last}
+              AND l.quantity > 0
+            GROUP BY p.id, p.category_id
             """).ToArrayAsync(ct);
 
         var verdicts = new int[sold.Length];

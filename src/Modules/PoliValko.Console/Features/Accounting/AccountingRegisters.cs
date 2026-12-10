@@ -81,111 +81,9 @@ public static partial class AccountingRegisters
 
     private static IQueryable<DocumentRow> AllDocuments(PoliValkoDbContext db) =>
         db.Database.SqlQuery<DocumentRow>($"""
-            SELECT d.*,CASE WHEN i.status='posted' THEN i.paid::text END AS paid,coalesce(i.due,dq.due)::text AS due,
-                CASE
-                    WHEN i.id IS NOT NULL THEN CASE WHEN i.due=0 THEN 'settled' WHEN i.paid>0 THEN 'partial' WHEN i.due>0 THEN 'unpaid' END
-                    WHEN dq.id IS NOT NULL THEN 'unpaid'
-                END AS payment_status
+            SELECT d.*, ps.paid::text AS paid, ps.due::text AS due, ps.payment_status
             FROM accounting.document_register d
-            LEFT JOIN accounting.invoice_operations i ON i.id=d.id
-            LEFT JOIN LATERAL (
-                SELECT s.document_id AS id, s.due::numeric AS due
-                FROM accounting.dntrade_settlement_docs s
-                JOIN accounting.references org
-                  ON org.kind = 'organization'
-                 AND org.source_account = 'valko-dntrade'
-                 AND org.source_id IS NOT NULL
-                 AND lower(org.source_id) = s.org_src
-                LEFT JOIN LATERAL (
-                    SELECT (array_agg(coalesce(p.merged_into, p.id)))[1] AS partner_id
-                    FROM accounting.partners p
-                    WHERE p.source_account = 'valko-dntrade'
-                      AND nullif(btrim(p.source_id), '') IS NOT NULL
-                      AND lower(p.source_id) = s.partner_ref_lower
-                    HAVING count(*) = 1
-                ) pm ON s.native_partner_id IS NULL AND s.partner_ref_lower IS NOT NULL
-                LEFT JOIN LATERAL (
-                    SELECT r.day AS report_day
-                    FROM accounting.opening_reports o
-                    JOIN accounting.balance_reports r ON r.id = o.report_id
-                    WHERE o.source_account = 'valko-dntrade'
-                    LIMIT 1
-                ) oc ON true
-                CROSS JOIN LATERAL (
-                    SELECT coalesce(s.native_partner_id, pm.partner_id) AS partner_id
-                ) rp
-                WHERE s.document_id = d.id
-                  AND s.queue_kind IN ('receivable', 'payable')
-                  AND rp.partner_id IS NOT NULL
-                  AND NOT (
-                      s.is_uah
-                      AND (
-                          (oc.report_day IS NOT NULL AND s.day <= oc.report_day)
-                          OR EXISTS (
-                              SELECT 1
-                              FROM accounting.partner_openings po
-                              WHERE po.partner_id = rp.partner_id
-                                AND po.org_id = org.id
-                                AND s.day <= po.day
-                          )
-                      )
-                  )
-                  AND (
-                      SELECT CASE
-                          WHEN s.queue_kind = 'receivable' THEN round(coalesce(sum(ps.debit - ps.credit), 0), 2) > 0
-                          WHEN s.queue_kind = 'payable' THEN round(coalesce(sum(ps.debit - ps.credit), 0), 2) < 0
-                          ELSE false
-                      END
-                      FROM (
-                          SELECT s2.debit, s2.credit, s2.is_uah, s2.day
-                          FROM accounting.dntrade_settlement_docs s2
-                          WHERE s2.org_src = s.org_src
-                            AND s2.native_partner_id = rp.partner_id
-                            AND s2.currency = s.currency
-                          UNION ALL
-                          SELECT s2.debit, s2.credit, s2.is_uah, s2.day
-                          FROM accounting.dntrade_settlement_docs s2
-                          WHERE s2.org_src = s.org_src
-                            AND s2.native_partner_id IS NULL
-                            AND s2.currency = s.currency
-                            AND s2.partner_ref_lower IN (
-                                SELECT lower(p.source_id)
-                                FROM accounting.partners p
-                                WHERE p.source_account = 'valko-dntrade'
-                                  AND nullif(btrim(p.source_id), '') IS NOT NULL
-                                  AND coalesce(p.merged_into, p.id) = rp.partner_id
-                                  AND (
-                                      SELECT count(*)
-                                      FROM accounting.partners p2
-                                      WHERE p2.source_account = 'valko-dntrade'
-                                        AND lower(p2.source_id) = lower(p.source_id)
-                                  ) = 1
-                            )
-                      ) ps
-                      WHERE NOT (
-                          ps.is_uah
-                          AND (
-                              (oc.report_day IS NOT NULL AND ps.day <= oc.report_day)
-                              OR EXISTS (
-                                  SELECT 1
-                                  FROM accounting.partner_openings po
-                                  WHERE po.partner_id = rp.partner_id
-                                    AND po.org_id = org.id
-                                    AND ps.day <= po.day
-                              )
-                          )
-                      )
-                  )
-            ) dq ON d.source_account = 'valko-dntrade'
-            """);
-
-    private static IQueryable<DocumentRow> NativeDocuments(PoliValkoDbContext db) =>
-        db.Database.SqlQuery<DocumentRow>($"""
-            SELECT d.*,CASE WHEN i.status='posted' THEN i.paid::text END AS paid,i.due::text AS due,
-                CASE WHEN i.due=0 THEN 'settled' WHEN i.paid>0 THEN 'partial' WHEN i.due>0 THEN 'unpaid' END AS payment_status
-            FROM accounting.document_register d
-            LEFT JOIN accounting.invoice_operations i ON i.id=d.id
-            WHERE d.source_account='polivalko-native'
+            LEFT JOIN accounting.document_payment_status ps ON ps.document_id = d.id
             """);
 
     private static IQueryable<PartnerRow> AllPartners(PoliValkoDbContext db) =>
@@ -243,9 +141,7 @@ public static partial class AccountingRegisters
             LEFT JOIN catalog.product_prices pp ON pp.product_id=l.catalog_id
             WHERE l.document_id={id} ORDER BY l.position
             """).ToListAsync(ct);
-        var documents = doc.SourceAccount == "polivalko-native"
-            ? NativeDocuments(db)
-            : AllDocuments(db).Where(x => x.SourceAccount == doc.SourceAccount);
+        var documents = AllDocuments(db).Where(x => x.SourceAccount == doc.SourceAccount);
         List<DocumentRow> parents = [];
         if (doc.ParentRef is { } parent && doc.ParentKind != null)
         {

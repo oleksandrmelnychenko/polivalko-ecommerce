@@ -256,40 +256,27 @@ internal static class MoneyAccounts
 
     private static IQueryable<MoneyAccountRow> AccountRows(PoliValkoDbContext db, DateOnly? asOf) =>
         db.Database.SqlQuery<MoneyAccountRow>($"""
-            WITH acct_map AS MATERIALIZED (
-                SELECT DISTINCT ON (ma.org_id, ma.kind)
-                       ma.id, ma.kind, ma.org_id, lower(o.source_id) AS org_src
-                FROM accounting.money_accounts ma
-                JOIN accounting.references o
-                  ON o.id = ma.org_id AND o.kind = 'organization' AND o.source_account = 'valko-dntrade' AND o.source_id IS NOT NULL
-                WHERE NOT ma.is_archived
-                ORDER BY ma.org_id, ma.kind, ma.id
-            ),
-            dntrade_stats AS (
-                SELECT a.id AS account_id,
-                       count(*) FILTER (WHERE {asOf}::date IS NULL OR e.day <= {asOf})::int AS cnt_upto,
-                       coalesce(sum(e.amount) FILTER (WHERE {asOf}::date IS NOT NULL AND e.day > {asOf}), 0) AS delta_after
-                FROM accounting.dntrade_money_entries e
-                JOIN acct_map a ON a.org_src = e.org_src AND a.kind = e.account_kind
-                WHERE e.in_money_accounts
-                GROUP BY a.id
+            WITH ledger_stats AS (
+                SELECT
+                    m.account_id,
+                    coalesce(sum(m.amount) FILTER (WHERE NOT m.is_baked_into_opening AND m.value_day IS NOT NULL AND ({asOf}::date IS NULL OR m.value_day <= {asOf})), 0) AS native_delta,
+                    coalesce(sum(m.amount) FILTER (WHERE NOT m.is_baked_into_opening AND (m.value_day IS NULL OR m.value_day > {asOf}::date)), 0) AS pending,
+                    coalesce(sum(m.amount) FILTER (WHERE m.is_baked_into_opening AND {asOf}::date IS NOT NULL AND m.day > {asOf}), 0) AS baked_after,
+                    count(*) FILTER (WHERE {asOf}::date IS NULL OR m.day <= {asOf})::int AS cnt_upto,
+                    count(*) FILTER (WHERE m.is_baked_into_opening AND ({asOf}::date IS NULL OR m.day <= {asOf}))::int AS baked_cnt_upto
+                FROM accounting.money_ledger m
+                GROUP BY m.account_id
             )
             SELECT a.id, a.org_id, o.title AS organization, a.title, a.kind, a.currency, a.iban,
                 a.opening_balance::text, a.opening_day,
-                round(a.opening_balance + coalesce(t.delta, 0) - coalesce(dn.delta_after, 0), 2)::text AS balance,
-                round(coalesce(t.pending, 0), 2)::text AS in_transit,
-                a.is_archived, (coalesce(t.cnt, 0) + coalesce(dn.cnt_upto, 0))::int AS transaction_count
+                round(a.opening_balance + coalesce(ls.native_delta, 0) - coalesce(ls.baked_after, 0), 2)::text AS balance,
+                round(coalesce(ls.pending, 0), 2)::text AS in_transit,
+                a.is_archived,
+                coalesce(ls.cnt_upto, 0)::int AS transaction_count
             FROM accounting.money_accounts a
             JOIN accounting.references o ON o.id = a.org_id
-            LEFT JOIN dntrade_stats dn ON dn.account_id = a.id
-            LEFT JOIN LATERAL (
-                SELECT sum(amount) FILTER (WHERE value_day IS NOT NULL AND ({asOf}::date IS NULL OR value_day <= {asOf})) AS delta,
-                    sum(amount) FILTER (WHERE value_day IS NULL OR value_day > {asOf}::date) AS pending,
-                    count(*) AS cnt
-                FROM accounting.money_value_dates
-                WHERE account_id = a.id AND ({asOf}::date IS NULL OR day <= {asOf})
-            ) t ON true
-            WHERE ({asOf}::date IS NULL OR a.opening_day <= {asOf} OR coalesce(dn.cnt_upto, 0) > 0)
+            LEFT JOIN ledger_stats ls ON ls.account_id = a.id
+            WHERE ({asOf}::date IS NULL OR a.opening_day <= {asOf} OR coalesce(ls.baked_cnt_upto, 0) > 0)
             """);
 
     private static async Task<IResult> CreateAccount(
@@ -443,62 +430,27 @@ internal static class MoneyAccounts
         {
             Task<List<MoneyTransactionPagedRow>> QueryBasePageAsync(int take, int skip) =>
                 db.Database.SqlQuery<MoneyTransactionPagedRow>($"""
-                    WITH acct_map AS MATERIALIZED (
-                        SELECT DISTINCT ON (ma.org_id, ma.kind)
-                               ma.id, ma.title, ma.kind, ma.org_id,
-                               lower(o.source_id) AS org_src, o.title AS organization
-                        FROM accounting.money_accounts ma
-                        JOIN accounting.references o
-                          ON o.id = ma.org_id AND o.kind = 'organization' AND o.source_account = 'valko-dntrade' AND o.source_id IS NOT NULL
-                        WHERE NOT ma.is_archived
-                        ORDER BY ma.org_id, ma.kind, ma.id
-                    ),
-                    combined AS (
-                        SELECT t.id, t.account_id, a.title AS account_title, a.kind AS account_kind,
-                            a.org_id, o.title AS organization, t.day, t.value_day, t.kind, t.amount::text AS amount,
-                            t.category, t.reference, t.note, t.transfer_pair_id, t.invoice_payment_id, t.order_id,
-                            t.created_by, t.created_at,
-                            (t.invoice_payment_id IS NULL AND t.order_id IS NULL AND t.order_payment_id IS NULL AND t.order_refund_id IS NULL
-                              AND NOT EXISTS (SELECT FROM accounting.payout_lines l WHERE l.transaction_id = t.id)) AS can_delete,
-                            t.amount AS amount_numeric
-                        FROM accounting.money_value_dates t
-                        JOIN accounting.money_accounts a ON a.id = t.account_id
-                        JOIN accounting.references o ON o.id = a.org_id
-                        WHERE ({accountId}::uuid IS NULL OR t.account_id = {accountId}::uuid)
-                          AND ({org}::uuid IS NULL OR a.org_id = {org}::uuid)
-                          AND ({kind}::text IS NULL OR t.kind = {kind}::text)
-                          AND ({from}::date IS NULL OR t.day >= {from}::date)
-                          AND ({to}::date IS NULL OR t.day <= {to}::date)
-                        UNION ALL
-                        SELECT e.entry_id AS id, a.id AS account_id, a.title AS account_title, a.kind AS account_kind,
-                            a.org_id, a.organization, e.day, e.day AS value_day, e.tx_kind AS kind, e.amount::text AS amount,
-                            e.category, e.reference, e.note, NULL::uuid, NULL::uuid, NULL::uuid,
-                            e.created_by, e.created_at, false AS can_delete, e.amount AS amount_numeric
-                        FROM accounting.dntrade_money_entries e
-                        JOIN acct_map a ON a.org_src = e.org_src AND a.kind = e.account_kind
-                        WHERE e.in_money_accounts
-                          AND ({accountId}::uuid IS NULL OR a.id = {accountId}::uuid)
-                          AND ({org}::uuid IS NULL OR a.org_id = {org}::uuid)
-                          AND ({kind}::text IS NULL OR e.tx_kind = {kind}::text)
-                          AND ({from}::date IS NULL OR e.day >= {from}::date)
-                          AND ({to}::date IS NULL OR e.day <= {to}::date)
-                    )
-                    SELECT c.id, c.account_id, c.account_title, c.account_kind, c.org_id, c.organization, c.day, c.value_day,
-                           c.kind, c.amount, c.category, c.reference, c.note, c.transfer_pair_id, c.invoice_payment_id, c.order_id,
-                           c.created_by, c.created_at, c.can_delete,
+                    SELECT m.id, m.account_id, m.account_title, m.account_kind, m.org_id, m.organization, m.day, m.value_day,
+                           m.kind, m.amount::text AS amount, m.category, m.reference, m.note, m.transfer_pair_id, m.invoice_payment_id, m.order_id,
+                           m.created_by, m.created_at, m.can_delete,
                            count(*) OVER()::int AS total_count
-                    FROM combined c
+                    FROM accounting.money_ledger m
+                    WHERE ({accountId}::uuid IS NULL OR m.account_id = {accountId}::uuid)
+                      AND ({org}::uuid IS NULL OR m.org_id = {org}::uuid)
+                      AND ({kind}::text IS NULL OR m.kind = {kind}::text)
+                      AND ({from}::date IS NULL OR m.day >= {from}::date)
+                      AND ({to}::date IS NULL OR m.day <= {to}::date)
                     ORDER BY
-                        CASE WHEN {effectiveSort} = 'day_asc' THEN c.day END ASC,
-                        CASE WHEN {effectiveSort} = 'day_asc' THEN c.created_at END ASC,
-                        CASE WHEN {effectiveSort} = 'day_asc' THEN c.id END ASC,
-                        CASE WHEN {effectiveSort} = 'amount_desc' THEN c.amount_numeric END DESC,
-                        CASE WHEN {effectiveSort} = 'amount_asc' THEN c.amount_numeric END ASC,
-                        CASE WHEN {effectiveSort} = 'account_asc' THEN c.account_title END ASC,
-                        CASE WHEN {effectiveSort} = 'account_asc' THEN c.account_id END ASC,
-                        c.day DESC,
-                        c.created_at DESC,
-                        c.id DESC
+                        CASE WHEN {effectiveSort} = 'day_asc' THEN m.day END ASC,
+                        CASE WHEN {effectiveSort} = 'day_asc' THEN m.created_at END ASC,
+                        CASE WHEN {effectiveSort} = 'day_asc' THEN m.id END ASC,
+                        CASE WHEN {effectiveSort} = 'amount_desc' THEN m.amount END DESC,
+                        CASE WHEN {effectiveSort} = 'amount_asc' THEN m.amount END ASC,
+                        CASE WHEN {effectiveSort} = 'account_asc' THEN m.account_title END ASC,
+                        CASE WHEN {effectiveSort} = 'account_asc' THEN m.account_id END ASC,
+                        m.day DESC,
+                        m.created_at DESC,
+                        m.id DESC
                     LIMIT {take} OFFSET {skip}
                     """).ToListAsync(ct);
 
@@ -538,56 +490,44 @@ internal static class MoneyAccounts
 
         Task<List<MoneyTransactionPagedRow>> QuerySearchPageAsync(int take, int skip) =>
             db.Database.SqlQuery<MoneyTransactionPagedRow>($"""
-                WITH acct_map AS MATERIALIZED (
-                    SELECT DISTINCT ON (ma.org_id, ma.kind)
-                           ma.id, ma.title, ma.kind, ma.org_id, ma.iban,
-                           lower(o.source_id) AS org_src, o.title AS organization
-                    FROM accounting.money_accounts ma
-                    JOIN accounting.references o
-                      ON o.id = ma.org_id AND o.kind = 'organization' AND o.source_account = 'valko-dntrade' AND o.source_id IS NOT NULL
-                    WHERE NOT ma.is_archived
-                    ORDER BY ma.org_id, ma.kind, ma.id
-                ),
-                prepared AS (
-                    SELECT t.id, t.account_id, a.title AS account_title, a.kind AS account_kind,
-                        a.org_id, o.title AS organization, t.day, t.value_day, t.kind, t.amount::text AS amount,
-                        t.category, t.reference, t.note, t.transfer_pair_id, t.invoice_payment_id, t.order_id,
-                        t.created_by, t.created_at,
-                        (t.invoice_payment_id IS NULL AND t.order_id IS NULL AND t.order_payment_id IS NULL AND t.order_refund_id IS NULL
-                          AND NOT EXISTS (SELECT FROM accounting.payout_lines l WHERE l.transaction_id = t.id)) AS can_delete,
-                        t.amount AS amount_numeric,
-                        lower(trim(t.reference)) AS ref_norm,
-                        lower(trim(coalesce(a.iban, ''))) AS iban_norm,
+                WITH prepared AS (
+                    SELECT m.id, m.account_id, m.account_title, m.account_kind,
+                        m.org_id, m.organization, m.day, m.value_day, m.kind, m.amount::text AS amount,
+                        m.category, m.reference, m.note, m.transfer_pair_id, m.invoice_payment_id, m.order_id,
+                        m.created_by, m.created_at, m.can_delete,
+                        m.amount AS amount_numeric,
+                        lower(trim(m.reference)) AS ref_norm,
+                        lower(trim(coalesce(m.account_iban, ''))) AS iban_norm,
                         lower(trim(coalesce(ord.number, ''))) AS order_number_norm,
                         lower(trim(coalesce(doc.number, ''))) AS doc_number_norm,
                         regexp_replace(lower(concat_ws(' ',
-                            t.reference,
-                            coalesce(a.iban, ''),
+                            m.reference,
+                            coalesce(m.account_iban, ''),
                             coalesce(ord.number, ''),
                             coalesce(doc.number, ''),
                             coalesce(doc.source_id, ''),
                             coalesce(ip.reference, '')
                         )), '[^a-zа-яіїєґ0-9]+', '', 'g') AS codes_compact,
                         translate(lower(concat_ws(' ',
-                            t.reference,
-                            coalesce(t.note, ''),
-                            coalesce(t.category, ''),
-                            a.title,
-                            o.title,
+                            m.reference,
+                            coalesce(m.note, ''),
+                            coalesce(m.category, ''),
+                            m.account_title,
+                            m.organization,
                             coalesce(ord.number, ''),
                             coalesce(ord.customer_name, ''),
                             coalesce(doc.number, ''),
                             coalesce(pt.title, doc.partner_title, '')
                         )), {normFrom}, {normTo}) AS primary_text,
                         translate(lower(concat_ws(' ',
-                            t.reference,
-                            coalesce(t.note, ''),
-                            coalesce(t.category, ''),
-                            a.title,
-                            o.title,
-                            t.created_by,
-                            coalesce(a.iban, ''),
-                            t.amount::text,
+                            m.reference,
+                            coalesce(m.note, ''),
+                            coalesce(m.category, ''),
+                            m.account_title,
+                            m.organization,
+                            m.created_by,
+                            coalesce(m.account_iban, ''),
+                            m.amount::text,
                             coalesce(ord.number, ''),
                             coalesce(ord.customer_name, ''),
                             coalesce(ord.customer_phone, ''),
@@ -603,84 +543,18 @@ internal static class MoneyAccounts
                             coalesce(pt.note, ''),
                             coalesce((SELECT string_agg(concat_ws(' ', alias.title, coalesce(alias.source_title, ''), alias.source_id), ' ') FROM accounting.partners alias WHERE alias.merged_into = pt.id), '')
                         )), {normFrom}, {normTo}) AS full_text,
-                        concat_ws(' ', coalesce(ord.customer_phone, ''), t.reference, coalesce(t.note, '')) AS phone_haystack
-                    FROM accounting.money_value_dates t
-                    JOIN accounting.money_accounts a ON a.id = t.account_id
-                    JOIN accounting.references o ON o.id = a.org_id
-                    LEFT JOIN ordering.orders ord ON ord.id = t.order_id
-                    LEFT JOIN accounting.invoice_payments ip ON ip.id = t.invoice_payment_id
-                    LEFT JOIN accounting.documents doc ON doc.id = ip.document_id
+                        concat_ws(' ', coalesce(ord.customer_phone, ''), m.reference, coalesce(m.note, '')) AS phone_haystack
+                    FROM accounting.money_ledger m
+                    LEFT JOIN ordering.orders ord ON ord.id = m.order_id
+                    LEFT JOIN accounting.invoice_payments ip ON ip.id = m.invoice_payment_id
+                    LEFT JOIN accounting.documents doc ON doc.id = coalesce(ip.document_id, m.document_id)
                     LEFT JOIN accounting.partner_openings po ON po.id = ip.opening_id
                     LEFT JOIN accounting.partners pt ON pt.id = coalesce(doc.native_partner_id, po.partner_id)
-                    WHERE ({accountId}::uuid IS NULL OR t.account_id = {accountId}::uuid)
-                      AND ({org}::uuid IS NULL OR a.org_id = {org}::uuid)
-                      AND ({kind}::text IS NULL OR t.kind = {kind}::text)
-                      AND ({from}::date IS NULL OR t.day >= {from}::date)
-                      AND ({to}::date IS NULL OR t.day <= {to}::date)
-                    UNION ALL
-                    SELECT
-                        e.entry_id AS id,
-                        a.id AS account_id,
-                        a.title AS account_title,
-                        a.kind AS account_kind,
-                        a.org_id,
-                        a.organization,
-                        e.day,
-                        e.day AS value_day,
-                        e.tx_kind AS kind,
-                        e.amount::text AS amount,
-                        e.category,
-                        e.reference,
-                        e.note,
-                        NULL::uuid AS transfer_pair_id,
-                        NULL::uuid AS invoice_payment_id,
-                        NULL::uuid AS order_id,
-                        e.created_by,
-                        e.created_at,
-                        false AS can_delete,
-                        e.amount AS amount_numeric,
-                        lower(trim(e.reference)) AS ref_norm,
-                        lower(trim(coalesce(a.iban, ''))) AS iban_norm,
-                        ''::text AS order_number_norm,
-                        lower(trim(coalesce(d.number, ''))) AS doc_number_norm,
-                        regexp_replace(lower(concat_ws(' ',
-                            e.reference,
-                            coalesce(a.iban, ''),
-                            coalesce(d.number, ''),
-                            coalesce(d.source_id, '')
-                        )), '[^a-zа-яіїєґ0-9]+', '', 'g') AS codes_compact,
-                        translate(lower(concat_ws(' ',
-                            e.reference,
-                            coalesce(e.note, ''),
-                            coalesce(e.category, ''),
-                            a.title,
-                            a.organization,
-                            coalesce(d.number, ''),
-                            coalesce(d.partner_title, '')
-                        )), {normFrom}, {normTo}) AS primary_text,
-                        translate(lower(concat_ws(' ',
-                            e.reference,
-                            coalesce(e.note, ''),
-                            coalesce(e.category, ''),
-                            a.title,
-                            a.organization,
-                            e.created_by,
-                            coalesce(a.iban, ''),
-                            e.amount::text,
-                            coalesce(d.number, ''),
-                            coalesce(d.source_id, ''),
-                            coalesce(d.partner_title, '')
-                        )), {normFrom}, {normTo}) AS full_text,
-                        concat_ws(' ', e.reference, coalesce(e.note, '')) AS phone_haystack
-                    FROM accounting.dntrade_money_entries e
-                    JOIN acct_map a ON a.org_src = e.org_src AND a.kind = e.account_kind
-                    LEFT JOIN accounting.documents d ON d.id = e.document_id
-                    WHERE e.in_money_accounts
-                      AND ({accountId}::uuid IS NULL OR a.id = {accountId}::uuid)
-                      AND ({org}::uuid IS NULL OR a.org_id = {org}::uuid)
-                      AND ({kind}::text IS NULL OR e.tx_kind = {kind}::text)
-                      AND ({from}::date IS NULL OR e.day >= {from}::date)
-                      AND ({to}::date IS NULL OR e.day <= {to}::date)
+                    WHERE ({accountId}::uuid IS NULL OR m.account_id = {accountId}::uuid)
+                      AND ({org}::uuid IS NULL OR m.org_id = {org}::uuid)
+                      AND ({kind}::text IS NULL OR m.kind = {kind}::text)
+                      AND ({from}::date IS NULL OR m.day >= {from}::date)
+                      AND ({to}::date IS NULL OR m.day <= {to}::date)
                 ),
                 scored AS (
                     SELECT pr.*,

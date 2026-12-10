@@ -28,7 +28,7 @@ internal static class GetConsoleSummary
         var failedStatus = nameof(OutboxStatus.Failed);
         var infra = await db.Database.SqlQuery<InfraSummaryRow>($"""
             SELECT (SELECT count(*)::int FROM integration.outbox_messages WHERE status = {failedStatus}) AS failed_outbox,
-                   (SELECT max(last_success_at) FROM integration.sync_states WHERE job IN ({NavkoloJobs.PriceStock}, {NavkoloJobs.NightlyStock})) AS last_sync_at
+                   (SELECT max(last_success_at) FROM integration.sync_states WHERE job IN ({NavkoloJobs.PriceStock}, {NavkoloJobs.NightlyStock}, {NavkoloJobs.DaytimeOperations})) AS last_sync_at
             """).SingleAsync(ct);
 
         return TypedResults.Ok(new ConsoleSummaryDto(

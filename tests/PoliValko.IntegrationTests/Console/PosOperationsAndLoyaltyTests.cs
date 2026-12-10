@@ -567,4 +567,103 @@ public sealed class PosOperationsAndLoyaltyTests(ApiFactory api)
             });
         }
     }
+
+    [Fact]
+    public async Task Pos_open_shift_live_x_report_includes_dntrade_operations_after_shift_open_only()
+    {
+        using var admin = await Staff.AdminAsync(api);
+        var suffix = Guid.NewGuid().ToString("N")[..8];
+        var orgId = Guid.NewGuid();
+        var storeId = Guid.NewGuid();
+        var shiftId = Guid.NewGuid();
+        var orgExtId = $"dnt-sh-org-{suffix}";
+        var storeExtId = $"dnt-sh-store-{suffix}";
+        var orgName = $"ФОП Гібрид {suffix}";
+        var storeName = $"Склад Гібрид {suffix}";
+
+        var kyivNow = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv"));
+        var openAtKyiv = kyivNow.AddMinutes(-10);
+        var beforeOpenAt = openAtKyiv.AddMinutes(-15);
+        var afterOpenSaleAt = openAtKyiv.AddMinutes(2);
+        var afterOpenCashInAt = openAtKyiv.AddMinutes(4);
+        var beforeOpenDay = DateOnly.FromDateTime(beforeOpenAt.DateTime);
+        var afterOpenSaleDay = DateOnly.FromDateTime(afterOpenSaleAt.DateTime);
+        var afterOpenCashInDay = DateOnly.FromDateTime(afterOpenCashInAt.DateTime);
+        var beforeOpenStr = beforeOpenAt.ToString("yyyy-MM-dd HH:mm:ss");
+        var afterOpenSaleStr = afterOpenSaleAt.ToString("yyyy-MM-dd HH:mm:ss");
+        var afterOpenCashInStr = afterOpenCashInAt.ToString("yyyy-MM-dd HH:mm:ss");
+
+        var preShiftRecId = Guid.NewGuid();
+        var postShiftRecId = Guid.NewGuid();
+        var postShiftCashInId = Guid.NewGuid();
+        Guid[] insertedDocIds = [preShiftRecId, postShiftRecId, postShiftCashInId];
+
+        try
+        {
+            await api.WithDbAsync(async db =>
+            {
+                await db.Database.ExecuteSqlAsync($"""
+                    INSERT INTO accounting.references (id, source_account, kind, source_id, title)
+                    VALUES
+                        ({orgId}, 'valko-dntrade', 'organization', {orgExtId}, {orgName}),
+                        ({storeId}, 'valko-dntrade', 'store', {storeExtId}, {storeName})
+                    """, Ct);
+                return 0;
+            });
+
+            var openShift = await (await admin.PostAsJsonAsync($"{PosRoot}/store-shift/open",
+                new OpenPosStoreShiftRequest(shiftId, orgId, storeId, RegisterId: null, OpeningCash: 1000m, OpeningNote: "Гібрид", OpenCheckboxShift: false), Ct))
+                .ReadAsync<PosStoreShiftStateDto>();
+            openShift.CurrentShift.ShouldNotBeNull();
+
+            // Pin shift opened_at to 10 minutes ago so we can test both pre-shift and post-shift imported operations.
+            var shiftOpenedUtc = openAtKyiv.ToUniversalTime();
+            await api.WithDbAsync(async db =>
+            {
+                await db.Database.ExecuteSqlAsync(
+                    $"UPDATE accounting.pos_shifts SET opened_at = {shiftOpenedUtc} WHERE id = {shiftId}", Ct);
+
+                var preJson = $$"""{"payment_type":"cash","date":"{{beforeOpenStr}}"}""";
+                var postSaleJson = $$"""{"payment_type":"mixed","cashless":200,"date":"{{afterOpenSaleStr}}"}""";
+                var postCashInJson = $$"""{"date":"{{afterOpenCashInStr}}","note":"Розмін під час зміни"}""";
+
+                await db.Database.ExecuteSqlAsync($"""
+                    INSERT INTO accounting.documents (
+                        id, source_account, source_id, entity_type, kind, number, day, status,
+                        organization_id, organization, store_ids, currency, total, details)
+                    VALUES
+                        ({preShiftRecId}, 'valko-dntrade', {$"pre-{suffix}"}, 'receipt', 'cash', 'PRE-1', {beforeOpenDay}, 'active',
+                         {orgExtId}, {orgName}, ARRAY[{storeExtId}], 'UAH', 999.00, {preJson}::jsonb),
+                        ({postShiftRecId}, 'valko-dntrade', {$"post-{suffix}"}, 'receipt', 'cash', 'POST-1', {afterOpenSaleDay}, 'active',
+                         {orgExtId}, {orgName}, ARRAY[{storeExtId}], 'UAH', 500.00, {postSaleJson}::jsonb),
+                        ({postShiftCashInId}, 'valko-dntrade', {$"pko-{suffix}"}, 'cashOrder', 'in', 'PKO-POST', {afterOpenCashInDay}, 'active',
+                         {orgExtId}, {orgName}, ARRAY[]::text[], 'UAH', 150.00, {postCashInJson}::jsonb)
+                    """, Ct);
+                return 0;
+            });
+
+            var state = await admin.ReadAsync<PosStoreShiftStateDto>($"{PosRoot}/store-shift?orgId={orgId}&storeId={storeId}");
+            state.CurrentShift.ShouldNotBeNull();
+            var live = state.LiveReport;
+            live.ShiftId.ShouldBe(shiftId);
+            live.OpeningCash.ShouldBe(1000m);
+            live.SalesCount.ShouldBe(1);             // excludes preShiftRecId (999), includes postShiftRecId (500)
+            live.SalesTotal.ShouldBe(500m);
+            live.SalesCash.ShouldBe(300m);
+            live.SalesCard.ShouldBe(200m);
+            live.CashInCount.ShouldBe(1);
+            live.CashInTotal.ShouldBe(150m);
+            live.ExpectedCashInDrawer.ShouldBe(1450m); // 1000 + 300 + 150
+        }
+        finally
+        {
+            await api.WithDbAsync(async db =>
+            {
+                await db.Database.ExecuteSqlAsync($"DELETE FROM accounting.documents WHERE id = ANY({insertedDocIds})", Ct);
+                await db.Database.ExecuteSqlAsync($"DELETE FROM accounting.pos_shifts WHERE id = {shiftId}", Ct);
+                await db.Database.ExecuteSqlAsync($"DELETE FROM accounting.references WHERE id IN ({orgId}, {storeId})", Ct);
+                return 0;
+            });
+        }
+    }
 }

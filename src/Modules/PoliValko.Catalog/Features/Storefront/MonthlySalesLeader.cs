@@ -66,22 +66,20 @@ internal static class MonthlySalesLeader
     {
         var recent = cutoff.AddYears(-1);
         return db.Database.SqlQuery<MonthlySales>($"""
-            WITH monthly AS (
-                SELECT line->'product'->>'code' AS code, extract(month FROM d.day)::int AS month,
-                    count(DISTINCT d.id) FILTER (WHERE d.day >= {recent}) * 3
-                    + count(DISTINCT d.id) FILTER (WHERE d.day < {recent}) * 2 AS score
-                FROM accounting.documents d
-                CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(d.details->'products')='array'
-                    THEN d.details->'products' ELSE '[]'::jsonb END) line
-                WHERE d.source_account='valko-dntrade' AND d.entity_type='receipt' AND d.kind='cash'
-                    AND d.status='active' AND d.total>0 AND d.day >= {cutoff.AddYears(-2)} AND d.day < {cutoff}
-                    AND CASE WHEN line->>'quantity' ~ '^[0-9]+([.][0-9]+)?$'
-                        THEN (line->>'quantity')::numeric > 0 ELSE false END
-                GROUP BY 1,2
-            )
-            SELECT p.id AS product_id, m.month, m.score FROM monthly m
-            JOIN catalog.products p ON p.navkolo_id='dntrade-code:'||m.code
-            ORDER BY m.month, m.score DESC, p.id
+            SELECT l.catalog_product_id AS product_id,
+                   extract(month FROM l.day)::int AS month,
+                   count(DISTINCT l.document_id) FILTER (WHERE l.day >= {recent}) * 3
+                   + count(DISTINCT l.document_id) FILTER (WHERE l.day < {recent}) * 2 AS score
+            FROM accounting.sales_lines_view l
+            WHERE l.channel = 'pos'
+              AND l.doc_kind = 'sale'
+              AND l.is_uah
+              AND l.catalog_product_id IS NOT NULL
+              AND l.day >= {cutoff.AddYears(-2)}
+              AND l.day < {cutoff}
+              AND l.quantity > 0
+            GROUP BY l.catalog_product_id, extract(month FROM l.day)::int
+            ORDER BY month, score DESC, l.catalog_product_id
             """).ToArrayAsync(ct);
     }
 }

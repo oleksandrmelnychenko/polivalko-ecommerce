@@ -158,33 +158,16 @@ internal static class StockOperations
                 SELECT p.id AS product_id,
                        coalesce(
                          (SELECT lc.price FROM accounting.product_last_costs lc WHERE lc.product_id = p.id),
-                         (SELECT x.unit_price
-                          FROM (
-                              SELECT pl.unit_price, pl.day, pl.document_id, pl.position
-                              FROM accounting.purchase_lines pl
-                              WHERE pl.source_account = 'polivalko-native'
-                                AND pl.doc_status = 'posted'
-                                AND pl.uah
-                                AND pl.unit_price IS NOT NULL
-                                AND pl.unit_price > 0
-                                AND ((pl.entity_type = 'invoice' AND pl.kind = 'in') OR (pl.entity_type = 'stockOperation' AND pl.kind = 'income'))
-                                AND nullif(pl.product_ref, '') IS NOT NULL
-                                AND pl.product_ref = lower(p.id::text)
-                              UNION ALL
-                              SELECT pl.unit_price, pl.day, pl.document_id, pl.position
-                              FROM accounting.purchase_lines pl
-                              WHERE pl.source_account = 'valko-dntrade'
-                                AND pl.doc_status = 'active'
-                                AND pl.uah
-                                AND pl.unit_price IS NOT NULL
-                                AND pl.unit_price > 0
-                                AND pl.entity_type = 'invoice'
-                                AND pl.kind IN ('in', 'comming')
-                                AND p.navkolo_id LIKE 'dntrade-code:%'
-                                AND nullif(pl.external_code, '') IS NOT NULL
-                                AND pl.external_code = lower(substring(p.navkolo_id FROM 14))
-                          ) x
-                          ORDER BY x.day DESC NULLS LAST, x.document_id DESC, x.position DESC
+                         (SELECT pl.effective_unit_cost
+                          FROM accounting.purchase_lines_unified pl
+                          WHERE pl.product_id = p.id
+                            AND pl.is_posted
+                            AND pl.uah
+                            AND pl.effective_unit_cost IS NOT NULL
+                            AND pl.effective_unit_cost > 0
+                            AND ((pl.entity_type = 'invoice' AND pl.kind IN ('in', 'comming'))
+                                 OR (pl.entity_type = 'stockOperation' AND pl.kind = 'income'))
+                          ORDER BY pl.day DESC NULLS LAST, pl.document_id DESC, pl.position DESC
                           LIMIT 1),
                          (SELECT pp.amount FROM catalog.product_prices pp WHERE pp.product_id = p.id LIMIT 1),
                          0::numeric

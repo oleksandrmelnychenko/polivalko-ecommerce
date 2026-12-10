@@ -33,6 +33,7 @@ internal sealed class DnTradeNightlyStockSync(
     private static readonly Guid FallbackUncategorizedId = Guid.Parse("01a1f3c0-0626-7154-bc16-2406ba950927");
     private const string SourceAccount = "valko-dntrade";
     private const int OperationsLookbackDays = 14;
+    private const int DaytimeOperationsLookbackDays = 2;
     private const string InvoiceDocTypes = "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19";
     private const string CashOrderDocTypes = "20,21,22,23,24,25,26,27,28,29,30";
     private const string BankPaymentDocTypes = "41,42,43,44,45,46,47,48,49";
@@ -131,7 +132,7 @@ internal sealed class DnTradeNightlyStockSync(
         if (config.SyncOperations)
         {
             pulledPartners = await PullPartnersAsync(config.ApiKey, ct);
-            pulledDocs = await PullDocumentsAsync(config.ApiKey, kyivToday, ct);
+            pulledDocs = await PullDocumentsAsync(config.ApiKey, kyivToday, OperationsLookbackDays, ct);
         }
 
         var openingRef = $"Нічна синхронізація DNTrade на {kyivToday:yyyy-MM-dd}";
@@ -313,49 +314,105 @@ internal sealed class DnTradeNightlyStockSync(
             []);
     }
 
+    public async Task<SyncResult> RunOperationsOnlyAsync(int lookbackDays = DaytimeOperationsLookbackDays, CancellationToken ct = default)
+    {
+        var config = await settingsStore.ResolveAsync(ct);
+        if (string.IsNullOrWhiteSpace(config.ApiKey))
+        {
+            throw new NavkoloUnavailableException("API-ключ DNTrade не налаштовано.");
+        }
+
+        if (!config.SyncOperations)
+        {
+            return new SyncResult("DNTrade: синхронізацію операцій вимкнено в налаштуваннях.", []);
+        }
+
+        var now = time.GetUtcNow();
+        var kyivToday = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, ResolveKyivTimeZone()).DateTime);
+
+        var pulledDocs = await PullDocumentsAsync(config.ApiKey, kyivToday, lookbackDays, ct);
+        List<DnTradePartner> pulledPartners = [];
+        var docPartnerRefs = pulledDocs
+            .Select(d => d.PartnerRef)
+            .Where(r => !string.IsNullOrWhiteSpace(r))
+            .Select(r => r!.ToLowerInvariant())
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+
+        if (docPartnerRefs.Length > 0)
+        {
+            var knownCount = await db.Database.SqlQuery<int>($"""
+                SELECT count(DISTINCT lower(source_id))::int AS "Value"
+                FROM accounting.partners
+                WHERE source_account = {SourceAccount}
+                  AND source_id IS NOT NULL
+                  AND lower(source_id) = ANY({docPartnerRefs})
+                """).SingleAsync(ct);
+
+            if (knownCount < docPartnerRefs.Length)
+            {
+                pulledPartners = await PullPartnersAsync(config.ApiKey, ct);
+            }
+        }
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({"navkolo.inventory-sync"}, 0))", ct);
+
+        var opsStats = await SyncOperationsInTransactionAsync(pulledPartners, pulledDocs, kyivToday, ct);
+
+        await tx.CommitAsync(ct);
+
+        return new SyncResult(
+            $"DNTrade (оперативне оновлення {lookbackDays} дн.): +{opsStats.DocsInserted} нових / {opsStats.DocsUpdated} оновлено, контрагентів: +{opsStats.PartnersCreated}, кас/рахунків скориговано: {opsStats.MoneyAccountsAdjusted}.",
+            []);
+    }
+
     private async Task<OperationsSyncStats> SyncOperationsInTransactionAsync(
         List<DnTradePartner> pulledPartners,
         List<DnTradeDocument> pulledDocs,
         DateOnly kyivToday,
         CancellationToken ct)
     {
-        var existingPartners = await db.Database.SqlQuery<ExistingPartnerRow>($"""
-            SELECT id, source_id
-            FROM accounting.partners
-            WHERE source_account = {SourceAccount} AND source_id IS NOT NULL
-            """).ToListAsync(ct);
-
-        var partnerBySourceId = new Dictionary<string, Guid>(existingPartners.Count, StringComparer.OrdinalIgnoreCase);
-        foreach (var p in existingPartners)
-        {
-            partnerBySourceId.TryAdd(p.SourceId, p.Id);
-        }
-
         var partnersCreated = 0;
         var partnersRefreshed = 0;
-        foreach (var partner in pulledPartners)
+        if (pulledPartners.Count > 0)
         {
-            if (partnerBySourceId.TryGetValue(partner.SourceId, out var existingId))
+            var existingPartners = await db.Database.SqlQuery<ExistingPartnerRow>($"""
+                SELECT id, source_id
+                FROM accounting.partners
+                WHERE source_account = {SourceAccount} AND source_id IS NOT NULL
+                """).ToListAsync(ct);
+
+            var partnerBySourceId = new Dictionary<string, Guid>(existingPartners.Count, StringComparer.OrdinalIgnoreCase);
+            foreach (var p in existingPartners)
             {
-                // Preserve manually cleaned title, note, and merged_into; refresh raw JSON details only.
-                await db.Database.ExecuteSqlAsync($"""
-                    UPDATE accounting.partners
-                    SET details = {partner.RawJson}::jsonb,
-                        kind = COALESCE(kind, {partner.Kind})
-                    WHERE id = {existingId}
-                    """, ct);
-                partnersRefreshed++;
+                partnerBySourceId.TryAdd(p.SourceId, p.Id);
             }
-            else
+
+            foreach (var partner in pulledPartners)
             {
-                var partnerId = Guid.CreateVersion7();
-                await db.Database.ExecuteSqlAsync($"""
-                    INSERT INTO accounting.partners (id, source_account, source_id, title, kind, details, source_title)
-                    VALUES ({partnerId}, {SourceAccount}, {partner.SourceId}, {partner.Title}, {partner.Kind}, {partner.RawJson}::jsonb, {partner.Title})
-                    ON CONFLICT DO NOTHING
-                    """, ct);
-                partnerBySourceId[partner.SourceId] = partnerId;
-                partnersCreated++;
+                if (partnerBySourceId.TryGetValue(partner.SourceId, out var existingId))
+                {
+                    // Preserve manually cleaned title, note, and merged_into; refresh raw JSON details only.
+                    await db.Database.ExecuteSqlAsync($"""
+                        UPDATE accounting.partners
+                        SET details = {partner.RawJson}::jsonb,
+                            kind = COALESCE(kind, {partner.Kind})
+                        WHERE id = {existingId}
+                        """, ct);
+                    partnersRefreshed++;
+                }
+                else
+                {
+                    var partnerId = Guid.CreateVersion7();
+                    await db.Database.ExecuteSqlAsync($"""
+                        INSERT INTO accounting.partners (id, source_account, source_id, title, kind, details, source_title)
+                        VALUES ({partnerId}, {SourceAccount}, {partner.SourceId}, {partner.Title}, {partner.Kind}, {partner.RawJson}::jsonb, {partner.Title})
+                        ON CONFLICT DO NOTHING
+                        """, ct);
+                    partnerBySourceId[partner.SourceId] = partnerId;
+                    partnersCreated++;
+                }
             }
         }
 
@@ -424,26 +481,8 @@ internal sealed class DnTradeNightlyStockSync(
                     WHERE id = {existing.Id}
                     """, ct);
 
-                // register_product_lines trigger is AFTER INSERT only; refresh lines explicitly on UPDATE.
-                // maintain_purchase_lines and maintain_product_last_costs triggers fire automatically on INSERT & UPDATE.
-                await db.Database.ExecuteSqlAsync($"""
-                    DELETE FROM accounting.product_document_lines
-                    WHERE document_id = {existing.Id}
-                    """, ct);
-
-                await db.Database.ExecuteSqlAsync($"""
-                    INSERT INTO accounting.product_document_lines
-                    SELECT d.id, n::int, d.source_account, lower(p->'product'->>'id')
-                    FROM accounting.documents d,
-                         jsonb_array_elements(
-                             CASE WHEN jsonb_typeof(d.details->'products') = 'array'
-                                  THEN d.details->'products'
-                                  ELSE '[]'::jsonb
-                             END) WITH ORDINALITY AS t(p, n)
-                    WHERE d.id = {existing.Id}
-                      AND nullif(p->'product'->>'id', '') IS NOT NULL
-                    """, ct);
-
+                // register_product_lines, maintain_purchase_lines, maintain_product_last_costs,
+                // sync_sales_ledger, and sync_dntrade_document_projections triggers fire automatically on INSERT & UPDATE.
                 docsUpdated++;
             }
             else
@@ -615,10 +654,10 @@ internal sealed class DnTradeNightlyStockSync(
         return [.. byId.Values];
     }
 
-    private async Task<List<DnTradeDocument>> PullDocumentsAsync(string apiKey, DateOnly kyivToday, CancellationToken ct)
+    private async Task<List<DnTradeDocument>> PullDocumentsAsync(string apiKey, DateOnly kyivToday, int lookbackDays, CancellationToken ct)
     {
         var http = httpFactory.CreateClient("DNTrade");
-        var fromStr = $"{kyivToday.AddDays(-OperationsLookbackDays):yyyy-MM-dd} 00:00:00";
+        var fromStr = $"{kyivToday.AddDays(-lookbackDays):yyyy-MM-dd} 00:00:00";
         var toStr = $"{kyivToday.AddDays(1):yyyy-MM-dd} 23:59:59";
         var byKey = new Dictionary<(string SourceIdLower, string EntityType), DnTradeDocument>();
 
