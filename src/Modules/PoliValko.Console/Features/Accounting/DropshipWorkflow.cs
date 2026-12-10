@@ -233,6 +233,7 @@ internal static class DropshipWorkflow
                 WHERE pl.entity_type = 'invoice'
                   AND pl.kind IN ('in', 'comming')
                   AND pl.is_posted
+                  AND pl.uah
                   AND pl.product_id = ANY({productIds})
                   AND pl.partner_id IS NOT NULL
                   AND coalesce(pl.unit_price, pl.effective_unit_cost) IS NOT NULL

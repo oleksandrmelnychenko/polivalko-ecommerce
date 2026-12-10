@@ -15,6 +15,7 @@ const icons: Record<string, typeof IconRefresh> = {
   'navkolo.catalog': IconPackages,
   'navkolo.import': IconFileImport,
   'dntrade.nightly-stock': IconMoonStars,
+  'dntrade.daytime-ops': IconRefresh,
   'novaposhta.directory': IconTruckDelivery,
   'payments.reconcile': IconCreditCard,
   'catalog.supplier-freshness': IconBuildingStore,

@@ -45,6 +45,7 @@ public static class PlatformModule
         services.AddScoped<ISettingsStore, SettingsStore>();
         services.AddOptions<StorefrontOptions>().BindConfiguration("Web");
         services.AddHttpClient<IStorefrontCache, StorefrontCache>(client => client.Timeout = TimeSpan.FromSeconds(5));
+        services.AddHostedService<UnifiedLedgerBackfillService>();
         return services;
     }
 

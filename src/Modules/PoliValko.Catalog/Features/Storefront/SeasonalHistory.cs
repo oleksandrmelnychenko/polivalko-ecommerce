@@ -52,6 +52,7 @@ internal static class SeasonalHistory
             JOIN catalog.products p ON p.id = l.catalog_product_id
             WHERE l.channel = 'pos'
               AND l.doc_kind = 'sale'
+              AND l.counts_in_revenue
               AND l.is_uah
               AND l.day BETWEEN {first} AND {last}
               AND l.quantity > 0

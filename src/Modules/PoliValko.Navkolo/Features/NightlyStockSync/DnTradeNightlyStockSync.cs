@@ -298,7 +298,7 @@ internal sealed class DnTradeNightlyStockSync(
 
         if (stockUpdated + newCreated > 0)
         {
-            await storefront.InvalidateAsync([StorefrontTags.Catalog, StorefrontTags.Products, StorefrontTags.Collections], ct);
+            await storefront.InvalidateAsync([StorefrontTags.Catalog, StorefrontTags.Products, StorefrontTags.Collections, StorefrontTags.Stock], ct);
         }
 
         var newSummary = config.ImportNewProducts
@@ -317,14 +317,14 @@ internal sealed class DnTradeNightlyStockSync(
     public async Task<SyncResult> RunOperationsOnlyAsync(int lookbackDays = DaytimeOperationsLookbackDays, CancellationToken ct = default)
     {
         var config = await settingsStore.ResolveAsync(ct);
+        if (!config.Enabled || !config.SyncOperations)
+        {
+            return new SyncResult("DNTrade: синхронізацію операцій вимкнено в налаштуваннях.", []);
+        }
+
         if (string.IsNullOrWhiteSpace(config.ApiKey))
         {
             throw new NavkoloUnavailableException("API-ключ DNTrade не налаштовано.");
-        }
-
-        if (!config.SyncOperations)
-        {
-            return new SyncResult("DNTrade: синхронізацію операцій вимкнено в налаштуваннях.", []);
         }
 
         var now = time.GetUtcNow();
@@ -526,15 +526,22 @@ internal sealed class DnTradeNightlyStockSync(
             }
         }
 
-        // Apply net DNTrade cash & bank deltas to accounting.money_accounts.
+        // Apply net DNTrade cash & bank deltas to the single canonical money account per (org_id, kind),
+        // matching accounting.money_ledger / expense_ledger / tax_income_register mapping.
         // Preserve opening_day so historical asOf balance queries and backdated native entries keep working.
         var accounts = await db.Database.SqlQuery<MoneyAccountSyncRow>($"""
-            SELECT a.id,
+            SELECT DISTINCT ON (a.org_id, a.kind)
+                   a.id,
                    lower(r.source_id) AS org_source_id,
                    a.kind
             FROM accounting.money_accounts a
-            JOIN accounting.references r ON r.id = a.org_id AND r.kind = 'organization' AND r.source_id IS NOT NULL
+            JOIN accounting.references r
+              ON r.id = a.org_id
+             AND r.kind = 'organization'
+             AND r.source_account = {SourceAccount}
+             AND r.source_id IS NOT NULL
             WHERE NOT a.is_archived
+            ORDER BY a.org_id, a.kind, a.id
             """).ToListAsync(ct);
 
         var accountsAdjusted = 0;
@@ -855,6 +862,16 @@ internal sealed class DnTradeNightlyStockSync(
         decimal? total)
     {
         if (!string.Equals(status, "active", StringComparison.OrdinalIgnoreCase))
+        {
+            return (0m, 0m);
+        }
+
+        // Only UAH documents adjust UAH cashbox/bank opening_balance (matches money_ledger / expense_ledger).
+        var curIso = ReadString(details, "currency_iso")?.Trim();
+        if (!string.IsNullOrEmpty(curIso)
+            && !curIso.Equals("980", StringComparison.OrdinalIgnoreCase)
+            && !curIso.Equals("UAH", StringComparison.OrdinalIgnoreCase)
+            && !curIso.Equals("0", StringComparison.OrdinalIgnoreCase))
         {
             return (0m, 0m);
         }

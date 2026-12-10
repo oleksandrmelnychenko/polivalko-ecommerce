@@ -431,6 +431,27 @@ public static partial class AccountingRegisters
         var search = AccountingSearch.Build(q, enableBarcodeParsing: false);
         var effectiveSort = sort ?? "day_desc";
 
+        // Resolve canonical catalog product ID once so product history spans ALL sources (native + imported) unified.
+        Guid? catalogProductId = null;
+        if (Guid.TryParse(productRef, out var directProductId)
+            && await db.Database.SqlQuery<int>($"""
+                SELECT 1 AS "Value" FROM catalog.products WHERE id = {directProductId} LIMIT 1
+                """).AnyAsync(ct))
+        {
+            catalogProductId = directProductId;
+        }
+        else
+        {
+            catalogProductId = await db.Database.SqlQuery<Guid?>($"""
+                SELECT l.catalog_product_id AS "Value"
+                FROM accounting.product_document_lines l
+                WHERE l.source_account = {account}
+                  AND l.product_ref = lower({productRef})
+                  AND l.catalog_product_id IS NOT NULL
+                LIMIT 1
+                """).FirstOrDefaultAsync(ct);
+        }
+
         // Fast single-query path when no text search or numeric line-value sorting is requested:
         // filters and paginates using document header columns first, then extracts details->'products' JSONB
         // ONLY for the <= pageSize paged rows instead of decompressing TOASTed details blobs twice across all rows.
@@ -438,46 +459,86 @@ public static partial class AccountingRegisters
         {
             var offset = (page - 1) * size;
             Task<List<ProductMovementFastPagedRow>> QueryFastHistoryPageAsync(int take, int skip) =>
-                db.Database.SqlQuery<ProductMovementFastPagedRow>($"""
-                    WITH paged AS MATERIALIZED (
-                        SELECT d.id AS document_id, l.position, d.day, d.number, d.entity_type, d.kind, d.status, d.currency,
-                               count(*) OVER()::int AS total_count
-                        FROM accounting.product_document_lines l
-                        JOIN accounting.documents d ON d.id = l.document_id
-                        WHERE l.source_account = {account}
-                          AND l.product_ref = lower({productRef})
-                          AND ({from}::date IS NULL OR d.day >= {from}::date)
-                          AND ({to}::date IS NULL OR d.day <= {to}::date)
-                          AND ({status}::text IS NULL OR d.status = {status}::text)
-                        ORDER BY
-                            CASE WHEN {effectiveSort} = 'number_asc' THEN (CASE WHEN d.number IS NULL THEN 1 ELSE 0 END) END ASC,
-                            CASE WHEN {effectiveSort} = 'number_asc' THEN d.number END ASC,
-                            (CASE WHEN d.day IS NULL THEN 1 ELSE 0 END) ASC,
-                            CASE WHEN {effectiveSort} = 'day_asc' THEN d.day END ASC,
-                            CASE WHEN {effectiveSort} <> 'day_asc' THEN d.day END DESC,
-                            CASE WHEN {effectiveSort} = 'day_asc' THEN d.id END ASC,
-                            CASE WHEN {effectiveSort} <> 'day_asc' THEN d.id END DESC,
-                            l.position ASC
-                        LIMIT {take} OFFSET {skip}
-                    ),
-                    numbered AS (
-                        SELECT pg.*, row_number() OVER () AS rn
-                        FROM paged pg
-                    )
-                    SELECT pg.document_id, pg.position, pg.day, pg.number, pg.entity_type, pg.kind, pg.status,
-                           v.item->'product'->>'title' AS title,
-                           v.item->'product'->>'sku' AS sku,
-                           v.item->'store'->>'title' AS store,
-                           v.item->>'quantity' AS quantity,
-                           v.item->>'price' AS price,
-                           v.item->>'total' AS total,
-                           pg.currency,
-                           pg.total_count
-                    FROM numbered pg
-                    JOIN accounting.documents d ON d.id = pg.document_id
-                    CROSS JOIN LATERAL (SELECT d.details->'products'->(pg.position - 1) AS item) v
-                    ORDER BY pg.rn
-                    """).ToListAsync(ct);
+                catalogProductId is { } resolvedProdId
+                    ? db.Database.SqlQuery<ProductMovementFastPagedRow>($"""
+                        WITH paged AS MATERIALIZED (
+                            SELECT d.id AS document_id, l.position, d.day, d.number, d.entity_type, d.kind, d.status, d.currency,
+                                   count(*) OVER()::int AS total_count
+                            FROM accounting.product_document_lines l
+                            JOIN accounting.documents d ON d.id = l.document_id
+                            WHERE l.catalog_product_id = {resolvedProdId}
+                              AND ({from}::date IS NULL OR d.day >= {from}::date)
+                              AND ({to}::date IS NULL OR d.day <= {to}::date)
+                              AND ({status}::text IS NULL OR d.status = {status}::text)
+                            ORDER BY
+                                CASE WHEN {effectiveSort} = 'number_asc' THEN (CASE WHEN d.number IS NULL THEN 1 ELSE 0 END) END ASC,
+                                CASE WHEN {effectiveSort} = 'number_asc' THEN d.number END ASC,
+                                (CASE WHEN d.day IS NULL THEN 1 ELSE 0 END) ASC,
+                                CASE WHEN {effectiveSort} = 'day_asc' THEN d.day END ASC,
+                                CASE WHEN {effectiveSort} <> 'day_asc' THEN d.day END DESC,
+                                CASE WHEN {effectiveSort} = 'day_asc' THEN d.id END ASC,
+                                CASE WHEN {effectiveSort} <> 'day_asc' THEN d.id END DESC,
+                                l.position ASC
+                            LIMIT {take} OFFSET {skip}
+                        ),
+                        numbered AS (
+                            SELECT pg.*, row_number() OVER () AS rn
+                            FROM paged pg
+                        )
+                        SELECT pg.document_id, pg.position, pg.day, pg.number, pg.entity_type, pg.kind, pg.status,
+                               v.item->'product'->>'title' AS title,
+                               v.item->'product'->>'sku' AS sku,
+                               v.item->'store'->>'title' AS store,
+                               v.item->>'quantity' AS quantity,
+                               v.item->>'price' AS price,
+                               v.item->>'total' AS total,
+                               pg.currency,
+                               pg.total_count
+                        FROM numbered pg
+                        JOIN accounting.documents d ON d.id = pg.document_id
+                        CROSS JOIN LATERAL (SELECT d.details->'products'->(pg.position - 1) AS item) v
+                        ORDER BY pg.rn
+                        """).ToListAsync(ct)
+                    : db.Database.SqlQuery<ProductMovementFastPagedRow>($"""
+                        WITH paged AS MATERIALIZED (
+                            SELECT d.id AS document_id, l.position, d.day, d.number, d.entity_type, d.kind, d.status, d.currency,
+                                   count(*) OVER()::int AS total_count
+                            FROM accounting.product_document_lines l
+                            JOIN accounting.documents d ON d.id = l.document_id
+                            WHERE l.source_account = {account}
+                              AND l.product_ref = lower({productRef})
+                              AND ({from}::date IS NULL OR d.day >= {from}::date)
+                              AND ({to}::date IS NULL OR d.day <= {to}::date)
+                              AND ({status}::text IS NULL OR d.status = {status}::text)
+                            ORDER BY
+                                CASE WHEN {effectiveSort} = 'number_asc' THEN (CASE WHEN d.number IS NULL THEN 1 ELSE 0 END) END ASC,
+                                CASE WHEN {effectiveSort} = 'number_asc' THEN d.number END ASC,
+                                (CASE WHEN d.day IS NULL THEN 1 ELSE 0 END) ASC,
+                                CASE WHEN {effectiveSort} = 'day_asc' THEN d.day END ASC,
+                                CASE WHEN {effectiveSort} <> 'day_asc' THEN d.day END DESC,
+                                CASE WHEN {effectiveSort} = 'day_asc' THEN d.id END ASC,
+                                CASE WHEN {effectiveSort} <> 'day_asc' THEN d.id END DESC,
+                                l.position ASC
+                            LIMIT {take} OFFSET {skip}
+                        ),
+                        numbered AS (
+                            SELECT pg.*, row_number() OVER () AS rn
+                            FROM paged pg
+                        )
+                        SELECT pg.document_id, pg.position, pg.day, pg.number, pg.entity_type, pg.kind, pg.status,
+                               v.item->'product'->>'title' AS title,
+                               v.item->'product'->>'sku' AS sku,
+                               v.item->'store'->>'title' AS store,
+                               v.item->>'quantity' AS quantity,
+                               v.item->>'price' AS price,
+                               v.item->>'total' AS total,
+                               pg.currency,
+                               pg.total_count
+                        FROM numbered pg
+                        JOIN accounting.documents d ON d.id = pg.document_id
+                        CROSS JOIN LATERAL (SELECT d.details->'products'->(pg.position - 1) AS item) v
+                        ORDER BY pg.rn
+                        """).ToListAsync(ct);
 
             var fastRows = await QueryFastHistoryPageAsync(size, offset);
             int fastTotal;
@@ -512,8 +573,8 @@ public static partial class AccountingRegisters
                 FROM accounting.product_document_lines l
                 JOIN accounting.documents d ON d.id = l.document_id
                 CROSS JOIN LATERAL (SELECT d.details->'products'->(l.position - 1) AS item) v
-                WHERE l.source_account = {account}
-                  AND l.product_ref = lower({productRef})
+                WHERE (({catalogProductId}::uuid IS NOT NULL AND l.catalog_product_id = {catalogProductId}::uuid)
+                       OR ({catalogProductId}::uuid IS NULL AND l.source_account = {account} AND l.product_ref = lower({productRef})))
                   AND ({from}::date IS NULL OR d.day >= {from}::date)
                   AND ({to}::date IS NULL OR d.day <= {to}::date)
                   AND ({status}::text IS NULL OR d.status = {status}::text)
@@ -567,7 +628,7 @@ public static partial class AccountingRegisters
                                    WHEN d.entity_type = 'stockOperation' AND d.kind = 'writeOff' THEN 'списання'
                                    WHEN d.entity_type = 'stockOperation' AND d.kind = 'recount' THEN 'перерахунок'
                                    WHEN d.entity_type = 'stockOperation' AND d.kind = 'transfer' THEN 'переміщення'
-                                   WHEN d.entity_type = 'invoice' AND d.kind = 'in' THEN 'прибуткова накладна'
+                                   WHEN d.entity_type = 'invoice' AND d.kind IN ('in', 'comming') THEN 'прибуткова накладна'
                                    WHEN d.entity_type = 'invoice' AND d.kind = 'out' THEN 'видаткова накладна'
                                    WHEN d.entity_type = 'invoice' AND d.kind = 'start' THEN 'початкові залишки'
                                    WHEN d.entity_type = 'invoice' AND d.kind = 'move' THEN 'переміщення'
@@ -596,8 +657,8 @@ public static partial class AccountingRegisters
                     FROM accounting.product_document_lines l
                     JOIN accounting.documents d ON d.id = l.document_id
                     CROSS JOIN LATERAL (SELECT d.details->'products'->(l.position - 1) AS item) v
-                    WHERE l.source_account = {account}
-                      AND l.product_ref = lower({productRef})
+                    WHERE (({catalogProductId}::uuid IS NOT NULL AND l.catalog_product_id = {catalogProductId}::uuid)
+                           OR ({catalogProductId}::uuid IS NULL AND l.source_account = {account} AND l.product_ref = lower({productRef})))
                       AND ({from}::date IS NULL OR d.day >= {from}::date)
                       AND ({to}::date IS NULL OR d.day <= {to}::date)
                       AND ({status}::text IS NULL OR d.status = {status}::text)

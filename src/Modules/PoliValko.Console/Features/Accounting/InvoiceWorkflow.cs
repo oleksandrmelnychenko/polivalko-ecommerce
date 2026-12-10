@@ -173,7 +173,8 @@ internal static class InvoiceWorkflow
                         pl.partner_title AS supplier
                     FROM accounting.purchase_lines_unified pl
                     WHERE pl.entity_type = 'invoice'
-                      AND pl.kind = 'in'
+                      AND pl.kind IN ('in', 'comming')
+                      AND pl.is_posted
                       AND pl.product_id IS NOT NULL
                       AND pl.partner_id IS NOT NULL
                       AND pl.partner_title IS NOT NULL
@@ -281,7 +282,8 @@ internal static class InvoiceWorkflow
                     pl.partner_title AS supplier
                 FROM accounting.purchase_lines_unified pl
                 WHERE pl.entity_type = 'invoice'
-                  AND pl.kind = 'in'
+                  AND pl.kind IN ('in', 'comming')
+                  AND pl.is_posted
                   AND pl.product_id IS NOT NULL
                   AND pl.partner_id IS NOT NULL
                   AND pl.partner_title IS NOT NULL
@@ -614,7 +616,8 @@ internal static class InvoiceWorkflow
                         FROM accounting.purchase_lines_unified pl
                         WHERE pl.product_id IN (SELECT product_id FROM page_products)
                           AND pl.entity_type = 'invoice'
-                          AND pl.kind = 'in'
+                          AND pl.kind IN ('in', 'comming')
+                          AND pl.is_posted
                           AND pl.partner_id IS NOT NULL
                           AND pl.partner_title IS NOT NULL
                         ORDER BY pl.product_id, pl.day DESC NULLS LAST, pl.document_id DESC

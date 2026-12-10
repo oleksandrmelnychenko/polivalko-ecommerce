@@ -111,6 +111,11 @@ internal sealed class DnTradeNightlyStockJob(
         var kyivTz = DnTradeNightlyStockSync.ResolveKyivTimeZone();
         var kyivNow = TimeZoneInfo.ConvertTime(now, kyivTz);
         var scheduledLocal = new DateTime(kyivNow.Year, kyivNow.Month, kyivNow.Day, config.RunHourKyiv, 0, 0, DateTimeKind.Unspecified);
+        // On Ukraine spring-forward Sunday (last Sunday of March), 03:00 local time does not exist; shift forward by 1 hour.
+        if (kyivTz.IsInvalidTime(scheduledLocal))
+        {
+            scheduledLocal = scheduledLocal.AddHours(1);
+        }
         var scheduledUtc = new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(scheduledLocal, kyivTz), TimeSpan.Zero);
 
         // 1. Nightly full sync once per day at or after configured Kyiv hour.

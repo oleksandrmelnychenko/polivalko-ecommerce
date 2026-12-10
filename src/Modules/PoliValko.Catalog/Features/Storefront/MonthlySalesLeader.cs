@@ -73,6 +73,7 @@ internal static class MonthlySalesLeader
             FROM accounting.sales_lines_view l
             WHERE l.channel = 'pos'
               AND l.doc_kind = 'sale'
+              AND l.counts_in_revenue
               AND l.is_uah
               AND l.catalog_product_id IS NOT NULL
               AND l.day >= {cutoff.AddYears(-2)}

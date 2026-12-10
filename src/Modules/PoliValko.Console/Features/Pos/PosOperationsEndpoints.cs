@@ -518,7 +518,7 @@ internal static class PosOperationsEndpoints
             locked, day: null, includeCheckbox: false, ct, registers);
         var expected = report.ExpectedCashInDrawer;
         var diff = decimal.Round(req.ClosingCash - expected, 2, MidpointRounding.AwayFromZero);
-        var closingReport = report with { PeriodTo = now, ScopeLabel = $"Z-звіт закриття зміни ({locked.OpenedAt.ToLocalTime():dd.MM.yyyy HH:mm})" };
+        var closingReport = report with { PeriodTo = now, ScopeLabel = $"Z-звіт закриття зміни ({PosEndpoints.ToKyivTime(locked.OpenedAt):dd.MM.yyyy HH:mm})" };
         var snapshotJson = JsonSerializer.Serialize(closingReport, Json);
 
         await db.Database.ExecuteSqlAsync($"""
@@ -581,15 +581,33 @@ internal static class PosOperationsEndpoints
 
     private static async Task<IResult> ListCashOperationsAsync(
         PoliValkoDbContext db,
+        TimeProvider time,
         Guid? shiftId = null,
         Guid? orgId = null,
         int limit = 30,
         CancellationToken ct = default)
     {
         var take = Math.Clamp(limit, 1, 100);
+        ShiftRawRow? shift = shiftId is { } sid && sid != Guid.Empty
+            ? await LoadShiftByIdAsync(db, sid, forUpdate: false, ct)
+            : null;
+        var hasShift = shift is not null;
+        var shiftOrgId = shift?.OrgId;
+        var shiftStoreId = shift?.StoreId;
+        var shiftOpenedAt = shift?.OpenedAt;
+        var shiftWindowEnd = shift?.ClosedAt ?? time.GetUtcNow();
+        var shiftDayFloor = shift is not null
+            ? DateOnly.FromDateTime(shift.OpenedAt.UtcDateTime).AddDays(-1)
+            : (DateOnly?)null;
+        var shiftDayCeiling = shift is not null
+            ? DateOnly.FromDateTime(shiftWindowEnd.UtcDateTime).AddDays(1)
+            : (DateOnly?)null;
+
         var rows = await db.Database.SqlQuery<CashOpRawRow>($"""
             SELECT
-                id, shift_id, register_id, org_id, organization,
+                id, shift_id, register_id,
+                coalesce(org_id, '00000000-0000-0000-0000-000000000000'::uuid) AS org_id,
+                organization,
                 coalesce(store_id, '00000000-0000-0000-0000-000000000000'::uuid) AS store_id,
                 store,
                 cash_account_id, cash_account_title,
@@ -598,7 +616,16 @@ internal static class PosOperationsEndpoints
                 fiscal_receipt_id, fiscal_code, fiscal_url, fiscal_error,
                 source_account
             FROM accounting.pos_cash_ledger
-            WHERE ({shiftId}::uuid IS NULL OR shift_id = {shiftId}::uuid)
+            WHERE (
+                  {shiftId}::uuid IS NULL
+                  OR shift_id = {shiftId}::uuid
+                  OR ({hasShift} AND shift_id IS NULL
+                      AND org_id = {shiftOrgId}::uuid
+                      AND ({shiftStoreId}::uuid IS NULL OR store_id IS NULL OR store_id = {shiftStoreId}::uuid)
+                      AND day >= {shiftDayFloor}::date AND day <= {shiftDayCeiling}::date
+                      AND created_at >= {shiftOpenedAt}::timestamptz
+                      AND created_at <= {shiftWindowEnd}::timestamptz)
+              )
               AND ({orgId}::uuid IS NULL OR org_id = {orgId}::uuid)
             ORDER BY created_at DESC, id DESC
             LIMIT {take}
@@ -813,7 +840,8 @@ internal static class PosOperationsEndpoints
                 WHERE v.channel = 'pos'
                   AND v.doc_kind = 'sale'
                   AND ({from}::date IS NULL OR v.day >= {from}::date)
-                  AND ({to}::date IS NULL OR v.day <= {to}::date)
+                  AND (({to}::date IS NOT NULL AND v.day <= {to}::date)
+                       OR ({to}::date IS NULL AND v.day <= ((now() AT TIME ZONE 'Europe/Kyiv')::date + 1)))
                   AND (
                       {normalizedFilter} = 'all'
                       OR ({normalizedFilter} = 'cash' AND v.cash_amount > 0)
@@ -1012,7 +1040,7 @@ internal static class PosOperationsEndpoints
         var shiftDayFloor = useShiftScope
             ? DateOnly.FromDateTime(shift!.OpenedAt.UtcDateTime).AddDays(-1)
             : today;
-        var shiftDayCeiling = today.AddDays(1);
+        var shiftDayCeiling = today;
         var openingCash = useShiftScope ? shift!.OpeningCash : 0m;
 
         string orgTitle;
@@ -1071,7 +1099,7 @@ internal static class PosOperationsEndpoints
               AND (
                   ({useShiftScope} AND day >= {shiftDayFloor} AND day <= {shiftDayCeiling} AND (
                       shift_id = {shiftId}::uuid
-                      OR (shift_id IS NULL AND occurred_at >= {shiftOpenedAt})
+                      OR (shift_id IS NULL AND occurred_at >= {shiftOpenedAt} AND occurred_at <= {now})
                   ))
                   OR (NOT {useShiftScope} AND day = {today})
               )
@@ -1088,7 +1116,7 @@ internal static class PosOperationsEndpoints
             WHERE org_id = {orgId}
               AND ({storeId}::uuid IS NULL OR store_id IS NULL OR store_id = {storeId}::uuid)
               AND (
-                  ({useShiftScope} AND (shift_id = {shiftId}::uuid OR (shift_id IS NULL AND created_at >= {shiftOpenedAt})))
+                  ({useShiftScope} AND (shift_id = {shiftId}::uuid OR (shift_id IS NULL AND created_at >= {shiftOpenedAt} AND created_at <= {now})))
                   OR (NOT {useShiftScope} AND day = {today})
               )
             """).SingleAsync(ct);
@@ -1105,7 +1133,7 @@ internal static class PosOperationsEndpoints
               AND org_id = {orgId}
               AND ({storeId}::uuid IS NULL OR store_id = {storeId}::uuid)
               AND (
-                  ({useShiftScope} AND (shift_id = {shiftId}::uuid OR (shift_id IS NULL AND created_at >= {shiftOpenedAt})))
+                  ({useShiftScope} AND (shift_id = {shiftId}::uuid OR (shift_id IS NULL AND created_at >= {shiftOpenedAt} AND created_at <= {now})))
                   OR (NOT {useShiftScope} AND issued_day = {today})
               )
             """).SingleAsync(ct);
@@ -1130,7 +1158,7 @@ internal static class PosOperationsEndpoints
               AND (
                   ({useShiftScope} AND day >= {shiftDayFloor} AND day <= {shiftDayCeiling} AND (
                       shift_id = {shiftId}::uuid
-                      OR (shift_id IS NULL AND created_at >= {shiftOpenedAt})
+                      OR (shift_id IS NULL AND created_at >= {shiftOpenedAt} AND created_at <= {now})
                   ))
                   OR (NOT {useShiftScope} AND day = {today})
               )

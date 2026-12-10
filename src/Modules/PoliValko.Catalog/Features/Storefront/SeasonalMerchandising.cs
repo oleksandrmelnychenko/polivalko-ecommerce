@@ -160,7 +160,9 @@ internal sealed class SeasonalMerchandising(IMemoryCache cache) : IDisposable
                     FROM accounting.sales_lines_view l
                     WHERE l.channel = 'pos'
                       AND l.doc_kind = 'sale'
+                      AND l.counts_in_revenue
                       AND l.is_uah
+                      AND l.linked_order_id IS NULL
                       AND l.catalog_product_id IS NOT NULL
                       AND l.day BETWEEN {since} AND {today}
                       AND l.quantity > 0
@@ -177,7 +179,7 @@ internal sealed class SeasonalMerchandising(IMemoryCache cache) : IDisposable
                     JOIN accounting.inventory_reports r ON r.id = l.report_id
                     WHERE nullif(btrim(l.unit), '') IS NOT NULL
                       AND lower(l.code) IN (SELECT code_lower FROM needed_codes)
-                    GROUP BY lower(l.code) HAVING count(DISTINCT lower(trim(l.unit))) = 1
+                    GROUP BY lower(l.code) HAVING count(DISTINCT trim(trailing '.' from lower(trim(l.unit)))) = 1
                 ), purchases AS (
                     SELECT r.product_id AS id,
                            2 AS weight,

@@ -22,7 +22,9 @@ public static class ApiDatabase
         var db = scope.ServiceProvider.GetRequiredService<PoliValkoDbContext>();
         if (migrate)
         {
+            db.Database.SetCommandTimeout(TimeSpan.FromMinutes(3));
             await db.Database.MigrateAsync();
+            db.Database.SetCommandTimeout(null);
         }
 
         if ((await db.Database.GetPendingMigrationsAsync()).Any())

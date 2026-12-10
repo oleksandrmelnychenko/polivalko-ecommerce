@@ -224,9 +224,9 @@ public static partial class PosEndpoints
             """).ToListAsync(ct);
 
         var duesBySale = (await db.Database.SqlQuery<SaleDueRow>($"""
-            SELECT document_id AS id, coalesce(due, 0) AS due
-            FROM accounting.document_payment_status
-            WHERE document_id = ANY({saleIds})
+            SELECT id, coalesce(due, 0) AS due
+            FROM accounting.invoice_operations
+            WHERE id = ANY({saleIds})
             """).ToListAsync(ct)).ToDictionary(x => x.Id, x => x.Due);
 
         var linesByDoc = allLines

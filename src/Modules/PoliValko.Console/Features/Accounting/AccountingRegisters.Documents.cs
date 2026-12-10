@@ -195,6 +195,8 @@ public static partial class AccountingRegisters
                     SELECT DISTINCT source_account FROM accounting.partners
                     UNION
                     SELECT DISTINCT source_account FROM accounting.references
+                    UNION
+                    SELECT 'polivalko-native'::text
                 ),
                 matched_partner_seeds AS (
                     SELECT p.id, coalesce(p.merged_into, p.id) AS canonical_id
