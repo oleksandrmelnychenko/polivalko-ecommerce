@@ -2479,10 +2479,15 @@ public sealed class UnifiedAccountingLedger : Migration
         LEFT JOIN accounting.partners pt_direct ON pt_direct.id = pl.partner_id
         LEFT JOIN accounting.partners pt_merged ON pt_merged.id = pt_direct.merged_into;
 
-        -- Upgrade accounting.product_document_lines with catalog_product_id & UPDATE trigger
+        -- Upgrade accounting.product_document_lines with catalog_product_id, cascade delete & UPDATE trigger
         ALTER TABLE accounting.product_document_lines
             ADD COLUMN IF NOT EXISTS catalog_product_id uuid NULL,
             ADD COLUMN IF NOT EXISTS product_code text NULL;
+
+        ALTER TABLE accounting.product_document_lines
+            DROP CONSTRAINT IF EXISTS product_document_lines_document_id_fkey,
+            ADD CONSTRAINT product_document_lines_document_id_fkey
+                FOREIGN KEY (document_id) REFERENCES accounting.documents(id) ON DELETE CASCADE;
 
         CREATE INDEX IF NOT EXISTS ix_product_document_lines_catalog_product
             ON accounting.product_document_lines (catalog_product_id, document_id)
@@ -2898,6 +2903,9 @@ public sealed class UnifiedAccountingLedger : Migration
         DROP INDEX IF EXISTS accounting.ix_product_document_lines_unresolved_ref;
         DROP INDEX IF EXISTS accounting.ix_product_document_lines_catalog_product;
         ALTER TABLE accounting.product_document_lines
+            DROP CONSTRAINT IF EXISTS product_document_lines_document_id_fkey,
+            ADD CONSTRAINT product_document_lines_document_id_fkey
+                FOREIGN KEY (document_id) REFERENCES accounting.documents(id),
             DROP COLUMN IF EXISTS product_code,
             DROP COLUMN IF EXISTS catalog_product_id;
 

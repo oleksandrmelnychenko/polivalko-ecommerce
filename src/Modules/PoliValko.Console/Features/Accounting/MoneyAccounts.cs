@@ -259,8 +259,8 @@ internal static class MoneyAccounts
             WITH ledger_stats AS (
                 SELECT
                     m.account_id,
-                    coalesce(sum(m.amount) FILTER (WHERE NOT m.is_baked_into_opening AND m.value_day IS NOT NULL AND ({asOf}::date IS NULL OR m.value_day <= {asOf})), 0) AS native_delta,
-                    coalesce(sum(m.amount) FILTER (WHERE NOT m.is_baked_into_opening AND (m.value_day IS NULL OR m.value_day > {asOf}::date)), 0) AS pending,
+                    coalesce(sum(m.amount) FILTER (WHERE NOT m.is_baked_into_opening AND ({asOf}::date IS NULL OR m.day <= {asOf}) AND m.value_day IS NOT NULL AND ({asOf}::date IS NULL OR m.value_day <= {asOf})), 0) AS native_delta,
+                    coalesce(sum(m.amount) FILTER (WHERE NOT m.is_baked_into_opening AND ({asOf}::date IS NULL OR m.day <= {asOf}) AND (m.value_day IS NULL OR m.value_day > {asOf}::date)), 0) AS pending,
                     coalesce(sum(m.amount) FILTER (WHERE m.is_baked_into_opening AND {asOf}::date IS NOT NULL AND m.day > {asOf}), 0) AS baked_after,
                     count(*) FILTER (WHERE {asOf}::date IS NULL OR m.day <= {asOf})::int AS cnt_upto,
                     count(*) FILTER (WHERE m.is_baked_into_opening AND ({asOf}::date IS NULL OR m.day <= {asOf}))::int AS baked_cnt_upto
