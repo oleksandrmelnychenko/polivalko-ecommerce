@@ -13,7 +13,7 @@ export function ConsoleMobileNav({ opened, onClose, brandTo }: { opened: boolean
       closeButtonProps={{ 'aria-label': 'Закрити меню' }}
       classNames={{ content: 'console-mobile-nav', body: 'console-mobile-nav-body' }}
     >
-      <ConsoleSectionNav onNavigate={onClose} />
+      <ConsoleSectionNav onNavigate={onClose} inlineAdmin />
     </Drawer>
   )
 }

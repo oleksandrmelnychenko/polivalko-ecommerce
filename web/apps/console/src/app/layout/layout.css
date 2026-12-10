@@ -7,11 +7,20 @@
   overflow: hidden;
 }
 
+.console-main-body {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
 .console-content {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   min-height: 0;
+  min-width: 0;
   padding: 10px 12px 12px;
 }
 
@@ -623,6 +632,127 @@
   color: var(--brand-accent);
 }
 
+.console-nav-group-trigger {
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  font-family: inherit;
+  text-align: left;
+  width: 100%;
+}
+
+.console-nav-group-chevron {
+  color: var(--mantine-color-gray-6);
+  flex: none;
+}
+
+.console-nav-group-trigger.is-open {
+  background: rgb(25 25 32 / 7%);
+  color: var(--brand-ink);
+  font-weight: 600;
+}
+
+.console-nav-group-trigger.is-active .console-nav-group-chevron {
+  color: white;
+}
+
+.console-nav-group-trigger.is-open .console-nav-group-chevron {
+  color: var(--brand-ink);
+}
+
+.console-nav-submenu {
+  border-left: 1px solid var(--mantine-color-gray-3);
+  margin: 4px 0 0 18px;
+  padding-left: 8px;
+}
+
+.console-nav-sub-section + .console-nav-sub-section {
+  border-top: 1px solid var(--mantine-color-gray-2);
+  margin-top: 6px;
+  padding-top: 6px;
+}
+
+.console-admin-nav {
+  background: var(--mantine-color-white);
+  border: 1px solid var(--app-line);
+  border-radius: var(--app-panel-radius);
+  box-shadow: var(--app-card-shadow);
+  display: flex;
+  flex: 0 0 232px;
+  flex-direction: column;
+  margin: 10px 0 12px 12px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.console-admin-nav-header {
+  align-items: center;
+  border-bottom: 1px solid var(--app-line);
+  display: flex;
+  flex: none;
+  padding: 13px 14px 12px;
+}
+
+.console-admin-nav-title {
+  color: var(--brand-ink);
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.console-admin-nav-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 8px 10px 14px;
+}
+
+.console-admin-nav-body::-webkit-scrollbar {
+  width: 4px;
+}
+
+.console-admin-nav-body::-webkit-scrollbar-button {
+  display: none;
+}
+
+.console-admin-nav-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.console-admin-nav-body::-webkit-scrollbar-thumb {
+  background: rgb(25 25 32 / 14%);
+  border-radius: 999px;
+}
+
+.console-admin-nav-body:hover::-webkit-scrollbar-thumb {
+  background: rgb(25 25 32 / 24%);
+}
+
+.console-admin-nav-body::-webkit-scrollbar-thumb:hover {
+  background: rgb(25 25 32 / 38%);
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .console-admin-nav-body {
+    scrollbar-color: rgb(25 25 32 / 18%) transparent;
+    scrollbar-width: thin;
+  }
+}
+
+.console-admin-nav .console-mobile-link {
+  min-height: 38px;
+}
+
+.console-admin-nav .console-mobile-link:not(.is-active):hover {
+  background: rgb(25 25 32 / 5%);
+}
+
+.console-admin-nav .console-mobile-link:focus-visible {
+  outline: 2px solid var(--brand-accent);
+  outline-offset: -2px;
+}
+
 .mantine-AppShell-navbar.console-sidebar {
   background: transparent;
   border: 0;
@@ -778,6 +908,7 @@
 
   .console-sidebar-toggle,
   .console-sidebar,
+  .console-admin-nav,
   .console-header-main .console-brand-word,
   .console-header-main .console-brand-release,
   .console-clock-date,

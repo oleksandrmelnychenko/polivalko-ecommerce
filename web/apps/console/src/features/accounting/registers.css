@@ -53,7 +53,50 @@
 .work-queues[data-cols='3'] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .money-accounts-card th:nth-child(5),
 .money-accounts-card th:nth-child(6),
-.money-tx-card th:nth-child(5) { text-align: end; }
+.money-tx-card th:nth-child(5),
+.unallocated-money-card th:nth-child(6) { text-align: end; }
+.unallocated-money-card .doc-code { white-space: nowrap; }
+.unallocated-money-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 2px var(--app-card-inset-inline) 12px;
+}
+.unallocated-money-totals {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.unallocated-money-pill {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--app-line);
+  background: var(--app-ground);
+  font-size: 12.5px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.unallocated-money-pill-label {
+  color: var(--mantine-color-gray-7);
+}
+.unallocated-money-pill-value {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--brand-ink);
+}
+.unallocated-money-pill-value.is-in {
+  color: var(--mantine-color-teal-7);
+}
+.unallocated-money-pill-value.is-out {
+  color: var(--mantine-color-red-7);
+}
 .ledger-card, .ledger-form-block {
   min-width: 0; background: white; border: 1px solid var(--app-line);
   border-radius: var(--app-panel-radius); box-shadow: var(--app-card-shadow);

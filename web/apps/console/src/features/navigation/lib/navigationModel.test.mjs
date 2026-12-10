@@ -188,7 +188,13 @@ test('allows /settings/payments for Settings.ManagePayments as well as Integrati
 })
 
 test('exposes sales reports tab under analytics section gated by Dashboard.View', () => {
-  const analytics = NAV_SECTIONS.find((s) => s.id === 'analytics')
+  const ids = NAV_SECTIONS.map((s) => s.id)
+  const salesIdx = ids.indexOf('sales')
+  const analyticsIdx = ids.indexOf('analytics')
+  assert.ok(salesIdx >= 0)
+  assert.equal(analyticsIdx, salesIdx + 1)
+
+  const analytics = NAV_SECTIONS[analyticsIdx]
   assert.ok(analytics)
   assert.deepEqual(
     analytics.items.map((i) => i.id),

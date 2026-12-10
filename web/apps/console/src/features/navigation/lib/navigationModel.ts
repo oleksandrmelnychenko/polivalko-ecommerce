@@ -132,6 +132,16 @@ export const NAV_SECTIONS: readonly NavSection[] = [
     ],
   },
   {
+    id: 'analytics',
+    label: 'Аналітика',
+    prefix: '/analytics',
+    items: [
+      { id: 'reports', label: 'Звіти', path: '/analytics/reports', permissionKey: PermissionKeys.Dashboard.View, icon: IconReportAnalytics },
+      { id: 'business-analytics', label: 'Бізнес-аналітика', path: '/analytics/business', permissionKey: PermissionKeys.Analytics.ViewProducts, icon: IconChartLine },
+      { id: 'product-analytics', label: 'Аналітика товарів', path: '/analytics/products', permissionKey: PermissionKeys.Analytics.ViewProducts, icon: IconChartHistogram },
+    ],
+  },
+  {
     id: 'catalog',
     label: 'Каталог',
     prefix: '/catalog',
@@ -270,16 +280,6 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         permissionKey: PermissionKeys.Accounting.View,
         icon: IconBuildingCommunity,
       },
-    ],
-  },
-  {
-    id: 'analytics',
-    label: 'Аналітика',
-    prefix: '/analytics',
-    items: [
-      { id: 'reports', label: 'Звіти', path: '/analytics/reports', permissionKey: PermissionKeys.Dashboard.View, icon: IconReportAnalytics },
-      { id: 'business-analytics', label: 'Бізнес-аналітика', path: '/analytics/business', permissionKey: PermissionKeys.Analytics.ViewProducts, icon: IconChartLine },
-      { id: 'product-analytics', label: 'Аналітика товарів', path: '/analytics/products', permissionKey: PermissionKeys.Analytics.ViewProducts, icon: IconChartHistogram },
     ],
   },
   {

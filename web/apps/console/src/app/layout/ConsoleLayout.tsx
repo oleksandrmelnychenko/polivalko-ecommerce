@@ -2,9 +2,10 @@ import { AppShell } from '@mantine/core'
 import { useCallback, useState, type ReactNode } from 'react'
 import { Outlet, useMatch } from 'react-router-dom'
 import { isCashierOnlyUser, useAuth } from '@/features/auth'
-import { NavigationProvider } from '@/features/navigation'
+import { NavigationProvider, useNavigation } from '@/features/navigation'
 import { SearchPalette } from '@/features/search'
 import { PageHeaderActionsProvider } from '@/shared/ui/page-header-actions/PageHeaderActions'
+import { ADMIN_SECTION_IDS, ConsoleAdminNav } from './components/ConsoleAdminNav'
 import { ConsoleHeader } from './components/ConsoleHeader'
 import { ConsoleMain } from './components/ConsoleMain'
 import { ConsoleSectionNav } from './components/ConsoleSectionNav'
@@ -18,6 +19,76 @@ function readSidebarCollapsed(): boolean {
   } catch {
     return false
   }
+}
+
+function ConsoleShell({
+  isPos,
+  cashierOnly,
+  sidebarCollapsed,
+  onToggleSidebar,
+  overlay,
+}: {
+  isPos: boolean
+  cashierOnly: boolean
+  sidebarCollapsed: boolean
+  onToggleSidebar: () => void
+  overlay?: ReactNode
+}) {
+  const { activeSection } = useNavigation()
+  const activeSectionId = activeSection?.id
+  const activeInAdmin = Boolean(activeSectionId && ADMIN_SECTION_IDS.has(activeSectionId))
+  const [adminOverride, setAdminOverride] = useState<{ sectionId: string | undefined; open: boolean } | null>(null)
+
+  const adminMenuOpen =
+    !cashierOnly &&
+    (adminOverride && adminOverride.sectionId === activeSectionId ? adminOverride.open : activeInAdmin)
+
+  const handleToggleAdminMenu = useCallback(() => {
+    setAdminOverride((prev) => {
+      const currentOpen = prev && prev.sectionId === activeSectionId ? prev.open : activeInAdmin
+      return { sectionId: activeSectionId, open: !currentOpen }
+    })
+  }, [activeInAdmin, activeSectionId])
+
+  const handleCloseAdminMenu = useCallback(() => {
+    setAdminOverride({ sectionId: activeSectionId, open: false })
+  }, [activeSectionId])
+
+  const hideSidebar = cashierOnly || sidebarCollapsed
+
+  return (
+    <>
+      <AppShell
+        header={{ height: { base: 60, sm: 68 } }}
+        navbar={{ width: 248, breakpoint: '64em', collapsed: { mobile: true, desktop: hideSidebar } }}
+        padding={0}
+      >
+        {!cashierOnly ? (
+          <AppShell.Navbar className="console-sidebar">
+            <ConsoleSectionNav
+              adminMenuOpen={adminMenuOpen}
+              onToggleAdminMenu={handleToggleAdminMenu}
+              onSelectPrimary={handleCloseAdminMenu}
+            />
+          </AppShell.Navbar>
+        ) : null}
+        <ConsoleHeader
+          isPos={isPos}
+          cashierOnly={cashierOnly}
+          sidebarCollapsed={sidebarCollapsed}
+          onToggleSidebar={onToggleSidebar}
+        />
+        <ConsoleMain
+          isPos={isPos}
+          secondaryNav={adminMenuOpen ? <ConsoleAdminNav /> : null}
+        >
+          <Outlet />
+        </ConsoleMain>
+      </AppShell>
+      {!cashierOnly ? <SearchPalette /> : null}
+      {overlay}
+    </>
+  )
 }
 
 export function ConsoleLayout({ overlay }: { overlay?: ReactNode }) {
@@ -36,32 +107,17 @@ export function ConsoleLayout({ overlay }: { overlay?: ReactNode }) {
       return next
     })
   }, [])
-  const hideSidebar = cashierOnly || sidebarCollapsed
+
   return (
     <NavigationProvider>
       <PageHeaderActionsProvider>
-        <AppShell
-          header={{ height: { base: 60, sm: 68 } }}
-          navbar={{ width: 248, breakpoint: '64em', collapsed: { mobile: true, desktop: hideSidebar } }}
-          padding={0}
-        >
-          {!cashierOnly ? (
-            <AppShell.Navbar className="console-sidebar">
-              <ConsoleSectionNav />
-            </AppShell.Navbar>
-          ) : null}
-          <ConsoleHeader
-            isPos={isPos}
-            cashierOnly={cashierOnly}
-            sidebarCollapsed={sidebarCollapsed}
-            onToggleSidebar={toggleSidebar}
-          />
-          <ConsoleMain isPos={isPos}>
-            <Outlet />
-          </ConsoleMain>
-        </AppShell>
-        {!cashierOnly ? <SearchPalette /> : null}
-        {overlay}
+        <ConsoleShell
+          isPos={isPos}
+          cashierOnly={cashierOnly}
+          sidebarCollapsed={sidebarCollapsed}
+          onToggleSidebar={toggleSidebar}
+          overlay={overlay}
+        />
       </PageHeaderActionsProvider>
     </NavigationProvider>
   )
