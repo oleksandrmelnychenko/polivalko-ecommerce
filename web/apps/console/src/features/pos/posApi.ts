@@ -534,6 +534,25 @@ export async function getPosXReport(
   return parseResult(await apiFetch(`/api/v1/console/pos/x-report?${params.toString()}`, { cache: 'no-store', signal }))
 }
 
+export type PosOrgOption = {
+  orgId: string
+  title: string
+}
+
+export async function listPosOrganizations(signal?: AbortSignal): Promise<PosOrgOption[]> {
+  try {
+    const res = await parseResult<Array<{ orgId: string; title: string }>>(
+      await apiFetch('/api/v1/console/accounting/organizations/requisites', { cache: 'no-store', signal }),
+    )
+    if (!Array.isArray(res.data)) return []
+    return res.data
+      .filter((o) => Boolean(o.orgId) && Boolean(o.title?.trim()))
+      .map((o) => ({ orgId: o.orgId, title: o.title.trim() }))
+  } catch {
+    return []
+  }
+}
+
 export async function createPosCashOperation(
   headers: CsrfHeaders,
   body: {

@@ -4067,8 +4067,10 @@ export function PosPage() {
             opened
             initialTab={shiftModalTab}
             orgId={effectiveOrgId}
+            defaultOrgId={context?.defaultStockOrgId ?? null}
             storeId={effectiveStoreId}
             register={effectiveRegister}
+            allRegisters={context?.registers ?? []}
             canManageShift={canManageShift}
             onClose={() => setShiftModalOpen(false)}
             onChanged={() => {
