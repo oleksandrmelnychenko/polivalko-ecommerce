@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense, type ReactNode } from "react";
 import { AlertIcon, PhoneIcon } from "@polivalko/shared/ui/icons";
-import { getContacts, getPage } from "../api/server";
+import { getContacts, getPage, getSeller } from "../api/server";
 import { htmlSections } from "../lib/html-sections";
 import { PageHead } from "./page-head";
 
@@ -29,9 +29,23 @@ export function InfoPage({ slug, title, children, layout = "document" }: InfoPag
 
 async function InfoContent({ slug, title, children, layout }: InfoPageProps) {
   await connection();
-  const page = await getPage(slug);
+  const isReturns = layout === "returns";
+  const [page, contacts, seller] = await Promise.all([
+    getPage(slug),
+    isReturns ? getContacts().catch(() => null) : Promise.resolve(null),
+    isReturns ? getSeller().catch(() => null) : Promise.resolve(null),
+  ]);
   if (!page) notFound();
-  const phone = page.bodyHtml ? null : (await getContacts().catch(() => null))?.storePhone?.trim() || null;
+  const phone = page.bodyHtml
+    ? null
+    : (contacts ?? (await getContacts().catch(() => null)))?.storePhone?.trim() || null;
+  const returnAddress =
+    contacts?.address?.trim() ||
+    seller?.address?.trim() ||
+    "м. Буча, вул. Депутатська, 1-В, ТК «Варшавський», павільйон 8–12, Київська обл., 08292";
+  const returnContact = [contacts?.storePhone?.trim() || seller?.phone?.trim(), contacts?.email?.trim() || seller?.email?.trim()]
+    .filter(Boolean)
+    .join(" · ");
   const { intro, sections } = page.bodyHtml ? htmlSections(page.bodyHtml) : { intro: "", sections: [] };
   const anchor = (index: number) => `part-${index + 1}`;
   const leafSeparated = layout === "offer" || layout === "privacy" || layout === "returns";
@@ -81,6 +95,47 @@ async function InfoContent({ slug, title, children, layout }: InfoPageProps) {
                 </p>
               )}
             </div>
+          )}
+          {isReturns && (
+            <section className="doc__section doc__seller" aria-labelledby="returns-summary-title">
+              <h2 id="returns-summary-title">Основні умови повернення та обміну</h2>
+              <dl className="doc__facts">
+                <div>
+                  <dt>Термін повернення та обміну</dt>
+                  <dd>14 календарних днів із дня отримання замовлення</dd>
+                </div>
+                <div>
+                  <dt>Які товари приймаємо</dt>
+                  <dd>Нові товари належної якості (без слідів використання, у повній комплектації) та товари з виробничим браком або помилкою комплектації; доступний обмін</dd>
+                </div>
+                <div>
+                  <dt>Способи повернення</dt>
+                  <dd>У магазині в Бучі, у відділенні/поштоматі або поштовим відправленням Новою поштою</dd>
+                </div>
+                <div>
+                  <dt>Адреса для повернення</dt>
+                  <dd>{returnAddress}</dd>
+                </div>
+                <div>
+                  <dt>Вартість доставки повернення</dt>
+                  <dd>Для товару належної якості — за рахунок покупця (за тарифами Нової пошти) або безкоштовно в магазині; у разі браку чи помилки комплектації — за рахунок продавця</dd>
+                </div>
+                <div>
+                  <dt>Комісія за повернення</dt>
+                  <dd>Безкоштовно (0 грн)</dd>
+                </div>
+                <div>
+                  <dt>Термін повернення коштів</dt>
+                  <dd>До 2 робочих днів після отримання та перевірки товару (на ту саму картку або за узгодженими реквізитами)</dd>
+                </div>
+                {returnContact && (
+                  <div>
+                    <dt>Контакти для звернення</dt>
+                    <dd translate="no">{returnContact}</dd>
+                  </div>
+                )}
+              </dl>
+            </section>
           )}
           {children}
           {layout === "privacy" && page.bodyHtml && (

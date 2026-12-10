@@ -99,6 +99,7 @@ test("organizationJsonLd unifies brand identity, Bucha geo, areaServed, priceRan
 
     assert.equal(org.address.addressLocality, "Буча");
     assert.equal(org.address.addressRegion, "Київська область");
+    assert.equal(org.address.postalCode, "08292");
     assert.equal(org.address.addressCountry, "UA");
 
     const areaNames = org.areaServed.map((area) => area.name);

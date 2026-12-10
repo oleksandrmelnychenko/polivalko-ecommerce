@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import Link from "@/shared/ui/idle-link";
-import { getContacts, socialLinks, SpecialDays } from "@/features/content/server";
+import { getContacts, getSeller, socialLinks, SpecialDays } from "@/features/content/server";
 import { ClockIcon, PhoneIcon, PinIcon } from "@polivalko/shared/ui/icons";
 import { SocialLinksList } from "@/features/content/server";
 import { contactPhones } from "../lib/contact-phones";
@@ -16,6 +16,7 @@ export async function FooterContacts() {
   await connection();
   const contacts = await getContacts().catch(() => null);
   const socials = socialLinks(contacts).filter((item) => !item.placeholder && isRealSocialProfile(item.url));
+  const addressLabel = contacts?.address?.trim() || "Як нас знайти";
   return (
     <>
       <ul className="footer__contacts">
@@ -36,10 +37,19 @@ export async function FooterContacts() {
         <li>
           <PinIcon />
           {contacts?.mapUrl
-            ? <a href={contacts.mapUrl} target="_blank" rel="noopener noreferrer">Як нас знайти</a>
-            : <Link href="/contacts">Як нас знайти</Link>}
+            ? <a href={contacts.mapUrl} target="_blank" rel="noopener noreferrer">{addressLabel}</a>
+            : <Link href="/contacts">{addressLabel}</Link>}
         </li>
       </ul>
     </>
   );
+}
+
+export async function FooterSeller() {
+  await connection();
+  const seller = await getSeller().catch(() => null);
+  const name = seller?.name?.trim();
+  if (!name) return null;
+  const tax = seller?.taxId?.trim();
+  return <> · {name}{tax ? ` (РНОКПП ${tax})` : ""}</>;
 }

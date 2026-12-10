@@ -11,7 +11,7 @@ import { PageHead } from "./page-head";
 const SLUG = "payment-delivery";
 const FALLBACK_TITLE = "Доставка й оплата";
 const FALLBACK_LEAD = "Як отримати й оплатити замовлення?";
-const CARRIER_RATE = "за тарифами перевізника";
+const CARRIER_RATE = "від 80 грн (за тарифами Нової пошти)";
 
 type Method = Awaited<ReturnType<typeof getDeliveryMethods>>[number];
 type PickupLocation = { address?: string | null; schedule?: string | null; mapUrl?: string | null; instructions?: string | null };
@@ -21,13 +21,17 @@ const PAYMENTS: Record<string, { title: string; text: string }> = {
     title: "Онлайн карткою",
     text: "На захищеній сторінці платіжної системи. Коли платіж пройде, статус оплати зміниться на сторінці замовлення.",
   },
+  bank_transfer: {
+    title: "Оплата за реквізитами IBAN",
+    text: "Безготівковий переказ на рахунок продавця (IBAN) після оформлення замовлення. Реквізити відображаються на сторінці замовлення.",
+  },
   cash_on_delivery: {
     title: "Післяплата",
-    text: "Оплата у відділенні Нової пошти або кур'єру, коли отримуєте посилку.",
+    text: "Оплата у відділенні Нової пошти або кур'єру під час отримання посилки. Перевізник додатково стягує комісію за переказ коштів (20 грн + 2% від суми замовлення).",
   },
   pay_on_pickup: {
     title: "У магазині",
-    text: "Оплата в магазині, коли забираєте замовлення.",
+    text: "Оплата в магазині готівкою або карткою, коли забираєте замовлення.",
   },
 };
 
@@ -149,9 +153,21 @@ function DeliveryOption({ method, location }: { method: Method; location: Pickup
         ? "Оберіть населений пункт і відділення або поштомат під час оформлення."
         : method.description;
   const facts: { label: string; value: string }[] = [];
-  if (pickup && location.address) facts.push({ label: "Адреса", value: location.address });
-  if (pickup && location.schedule) facts.push({ label: "Графік", value: location.schedule });
-  if (courier && method.description) facts.push({ label: "Зона", value: method.description });
+  if (pickup) {
+    facts.push({ label: "Підготовка", value: "0–1 робочий день" });
+    if (location.address) facts.push({ label: "Адреса", value: location.address });
+    if (location.schedule) facts.push({ label: "Графік", value: location.schedule });
+  } else if (courier || method.code === "nova_poshta") {
+    facts.push({ label: "Обробка замовлення", value: "0–1 робочий день" });
+    facts.push({ label: "Термін доставки", value: "1–3 робочі дні по Україні (разом 1–4 роб. дн.)" });
+    if (courier && method.description) facts.push({ label: "Зона", value: method.description });
+  }
+
+  const rateLabel = pickup
+    ? method.priceNote || "Безкоштовно (0 грн)"
+    : courier || method.code === "nova_poshta"
+      ? CARRIER_RATE
+      : method.priceNote || CARRIER_RATE;
 
   return (
     <li className={pickup ? "delivery-option delivery-option--pickup" : "delivery-option"}>
@@ -159,7 +175,7 @@ function DeliveryOption({ method, location }: { method: Method; location: Pickup
         {pickup ? <StoreIcon /> : (courier || method.code === "nova_poshta") && <img src="/brand/nova-poshta.svg" width={20} height={20} alt="" aria-hidden="true" />}
         <h3>{method.name}</h3>
       </div>
-      <span className="delivery-option__rate">{method.priceNote || (pickup ? "Безкоштовно" : CARRIER_RATE)}</span>
+      <span className="delivery-option__rate">{rateLabel}</span>
       <div className="delivery-option__body">
         {text && <p>{text}</p>}
         {facts.length > 0 && <dl className="delivery-facts">

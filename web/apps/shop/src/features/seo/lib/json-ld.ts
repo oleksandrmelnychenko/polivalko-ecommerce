@@ -254,6 +254,7 @@ function postalAddress(value?: string | null) {
     "@type": "PostalAddress",
     addressLocality: locality,
     addressRegion: locality && /^буча$/iu.test(locality) ? "Київська область" : undefined,
+    postalCode: locality && /^буча$/iu.test(locality) ? "08292" : undefined,
     streetAddress: parts?.[2] ?? address,
     addressCountry: "UA",
   };

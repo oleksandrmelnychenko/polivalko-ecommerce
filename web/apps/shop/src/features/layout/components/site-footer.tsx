@@ -3,7 +3,7 @@ import { purchasePages, privacyPage } from "@/shared/lib/customer-pages";
 import { JOURNAL_ENABLED } from "@/features/journal";
 import { Suspense } from "react";
 import { FooterColumn } from "./footer-column";
-import { FooterContacts } from "./footer-contacts";
+import { FooterContacts, FooterSeller } from "./footer-contacts";
 import { FooterLinks } from "./footer-links";
 import { FooterYear } from "./footer-year";
 import { HeaderMascot } from "./header-mascot";
@@ -50,7 +50,7 @@ export function SiteFooter() {
         </div>
         <p className="footer__statement">Магазин для саду, городу й дому.</p>
         <div className="footer__legal" data-nosnippet="">
-          <p>© <Suspense fallback={null}><FooterYear /></Suspense> Poli-Valko. Усі права захищені.</p>
+          <p>© <Suspense fallback={null}><FooterYear /></Suspense> Poli-Valko<Suspense fallback={null}><FooterSeller /></Suspense>. Усі права захищені.</p>
           <a className="footer__credit" href="https://www.horizon-dynamics.tech/" target="_blank" rel="noopener noreferrer" lang="en">
             <span>Powered by</span>
             <img src="/brand/horizon-emblem.svg" width={16} height={19} alt="" aria-hidden="true" />
