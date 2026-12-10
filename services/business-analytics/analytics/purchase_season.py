@@ -4,9 +4,10 @@ from datetime import timedelta
 from decimal import Decimal
 from statistics import median
 
-from .invoices import INDEPENDENT_RECEIPTS, currency_valid
+from .invoices import INDEPENDENT_RECEIPTS, currency_valid, header_not_inactive_filter
 from .purchase_cost import UNIT
 from .register import identifier, kind_of
+from .source import non_sale_invoice_filter
 from .supplier_orders import unit_label
 
 
@@ -16,7 +17,7 @@ _HEAD = """SELECT d.id,d.day,d.source_account AS account,d.entity_type,d.kind,d.
 _MULTI_RANGE = "((d.day >= %s AND d.day < %s) OR (d.day >= %s AND d.day < %s) OR (d.day >= %s AND d.day < %s))"
 _DOCS = (
     _HEAD
-    + f"WHERE d.entity_type IN ('invoice','customerReturn') AND d.kind NOT IN ('in','order') AND {_MULTI_RANGE} UNION ALL "
+    + f"WHERE d.entity_type IN ('invoice','customerReturn') AND {non_sale_invoice_filter('d')} AND {header_not_inactive_filter('d')} AND d.kind NOT IN ('in','order') AND {_MULTI_RANGE} UNION ALL "
     + _HEAD
     + INDEPENDENT_RECEIPTS.replace("d.day >= %s AND d.day < %s", _MULTI_RANGE)
 )

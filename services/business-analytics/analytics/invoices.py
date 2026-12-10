@@ -9,12 +9,22 @@ from .register import INACTIVE, identifier, kind_of, number, sale_line
 from .source import ARCHIVE_SQL, archived_rows, non_sale_invoice_filter, production
 
 
+_INACTIVE_SQL_LIST = ",".join(f"'{status}'" for status in sorted(INACTIVE))
+
+
+def header_not_inactive_filter(alias=""):
+    """SQL predicate dropping documents whose header status is already inactive (draft/deleted/cancelled)."""
+    p = f"{alias}." if alias else ""
+    return f"lower(btrim(coalesce({p}status,''))) NOT IN ({_INACTIVE_SQL_LIST})"
+
+
 HEADERS = f"""
 SELECT id::text, source_account AS account, entity_type, day, kind, status, currency, total, number,
        source_id AS ref, details->>'type' AS raw_kind, details->>'status' AS raw_status,
        details->>'currency_iso' AS raw_currency
 FROM accounting.documents
-WHERE entity_type IN ('invoice','customerReturn') AND {non_sale_invoice_filter()} AND day >= %s AND day < %s
+WHERE entity_type IN ('invoice','customerReturn') AND {non_sale_invoice_filter()} AND {header_not_inactive_filter()}
+  AND day >= %s AND day < %s
 ORDER BY day,id
 """
 NATIVE_LINES = """
@@ -35,8 +45,7 @@ PARENT_REF = """coalesce(nullif(btrim(d.parent_ref),''), CASE jsonb_typeof(d.det
 
 # The register's status and currency come from the document header. A sales invoice is also checked
 # against its own body (kind_of, currency_valid), so a receipt gets the same two checks.
-BODY_ACTIVE = ("lower(btrim(coalesce(d.details->>'status',''))) NOT IN ("
-               + ",".join(f"'{status}'" for status in sorted(INACTIVE)) + ")")
+BODY_ACTIVE = f"lower(btrim(coalesce(d.details->>'status',''))) NOT IN ({_INACTIVE_SQL_LIST})"
 PARENT_BODY_ACTIVE = BODY_ACTIVE.replace("d.details", "i.details")
 BODY_IN_HRYVNIA = "lower(btrim(coalesce(d.details->>'currency_iso',''))) IN ('','0','uah','980')"
 
@@ -48,11 +57,14 @@ WHERE d.entity_type='receipt'
        OR (d.source_account='polivalko-native' AND lower(btrim(coalesce(d.kind,''))) IN ('','out','sale')))
   AND lower(btrim(d.status)) IN ('active','активна','активний','posted') AND lower(btrim(d.currency)) IN ('uah','980')
   AND d.day >= %s AND d.day < %s AND BODY_ACTIVE
-  AND NOT EXISTS (
-      SELECT 1 FROM accounting.documents i
-      WHERE i.source_account=d.source_account AND lower(i.source_id)=lower(PARENT_REF)
-        AND i.entity_type='invoice' AND lower(btrim(i.kind)) IN ('out','3','sale','salesinvoice','outgoinginvoice','видаткова накладна','видаткованакладна')
-        AND lower(btrim(i.status)) IN ('active','активна','активний','posted') AND PARENT_BODY_ACTIVE
+  AND (
+      (nullif(btrim(d.parent_ref),'') IS NULL AND (d.details IS NULL OR NOT (d.details ? 'parent_document')))
+      OR NOT EXISTS (
+          SELECT 1 FROM accounting.documents i
+          WHERE i.source_account=d.source_account AND lower(i.source_id)=lower(PARENT_REF)
+            AND i.entity_type='invoice' AND lower(btrim(i.kind)) IN ('out','3','sale','salesinvoice','outgoinginvoice','видаткова накладна','видаткованакладна')
+            AND lower(btrim(i.status)) IN ('active','активна','активний','posted') AND PARENT_BODY_ACTIVE
+      )
   )
 """.replace("PARENT_REF", PARENT_REF).replace("PARENT_BODY_ACTIVE", PARENT_BODY_ACTIVE).replace("BODY_ACTIVE", BODY_ACTIVE)
 # Sum the cash register in PostgreSQL so annual charts do not need to transfer
@@ -123,10 +135,13 @@ def report_years(today, refresh=False):
 def read_years(today):
     bounds = date(1900, 1, 1), today + timedelta(days=1)
     with production() as conn:
-        headers = conn.execute("""
+        headers = conn.execute(f"""
             SELECT DISTINCT extract(year FROM day)::int AS year, source_account AS account, entity_type, kind, status, currency,
                    details->>'type' AS raw_kind, details->>'status' AS raw_status, details->>'currency_iso' AS raw_currency
-            FROM accounting.documents WHERE entity_type IN ('invoice','customerReturn') AND day >= %s AND day < %s
+            FROM accounting.documents
+            WHERE entity_type IN ('invoice','customerReturn')
+              AND {non_sale_invoice_filter()} AND {header_not_inactive_filter()}
+              AND day >= %s AND day < %s
             """, bounds)
         years = {r["year"] for r in headers if kind_of(r) in ("sale", "return") and currency_valid(r)}
         years.update(r["year"] for r in conn.execute(

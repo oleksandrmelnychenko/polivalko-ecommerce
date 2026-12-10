@@ -23,7 +23,7 @@ internal static class GetAccountOrder
             return OrderProblems.NotFound();
         }
 
-        var order = await OrderLoader.LoadAsync(db, number, tracking: false, ct, customerId);
+        var order = await OrderLoader.LoadAsync(db, number, tracking: false, ct, customerId, includeRefunds: false);
         if (order is null)
         {
             return OrderProblems.NotFound();

@@ -158,18 +158,33 @@ internal static class StockOperations
                 SELECT p.id AS product_id,
                        coalesce(
                          (SELECT lc.price FROM accounting.product_last_costs lc WHERE lc.product_id = p.id),
-                         (SELECT dl.price::numeric
-                          FROM accounting.document_lines dl
-                          JOIN accounting.documents d ON d.id = dl.document_id
-                          WHERE dl.catalog_id = p.id
-                            AND ((d.source_account = 'polivalko-native' AND d.status = 'posted'
-                                  AND ((d.entity_type = 'invoice' AND d.kind = 'in') OR (d.entity_type = 'stockOperation' AND d.kind = 'income')))
-                                 OR (d.source_account = 'valko-dntrade' AND d.status = 'active'
-                                     AND d.entity_type = 'invoice' AND d.kind IN ('in', 'comming')))
-                            AND lower(coalesce(d.currency, 'uah')) IN ('uah', '980', '')
-                            AND dl.price ~ '^[0-9]+(\.[0-9]+)?$'
-                            AND dl.price::numeric > 0
-                          ORDER BY d.day DESC NULLS LAST, d.id DESC, dl.position DESC
+                         (SELECT x.unit_price
+                          FROM (
+                              SELECT pl.unit_price, pl.day, pl.document_id, pl.position
+                              FROM accounting.purchase_lines pl
+                              WHERE pl.source_account = 'polivalko-native'
+                                AND pl.doc_status = 'posted'
+                                AND pl.uah
+                                AND pl.unit_price IS NOT NULL
+                                AND pl.unit_price > 0
+                                AND ((pl.entity_type = 'invoice' AND pl.kind = 'in') OR (pl.entity_type = 'stockOperation' AND pl.kind = 'income'))
+                                AND nullif(pl.product_ref, '') IS NOT NULL
+                                AND pl.product_ref = lower(p.id::text)
+                              UNION ALL
+                              SELECT pl.unit_price, pl.day, pl.document_id, pl.position
+                              FROM accounting.purchase_lines pl
+                              WHERE pl.source_account = 'valko-dntrade'
+                                AND pl.doc_status = 'active'
+                                AND pl.uah
+                                AND pl.unit_price IS NOT NULL
+                                AND pl.unit_price > 0
+                                AND pl.entity_type = 'invoice'
+                                AND pl.kind IN ('in', 'comming')
+                                AND p.navkolo_id LIKE 'dntrade-code:%'
+                                AND nullif(pl.external_code, '') IS NOT NULL
+                                AND pl.external_code = lower(substring(p.navkolo_id FROM 14))
+                          ) x
+                          ORDER BY x.day DESC NULLS LAST, x.document_id DESC, x.position DESC
                           LIMIT 1),
                          (SELECT pp.amount FROM catalog.product_prices pp WHERE pp.product_id = p.id LIMIT 1),
                          0::numeric

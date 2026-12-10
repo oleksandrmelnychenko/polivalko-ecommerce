@@ -6,7 +6,13 @@ import logging
 from threading import Lock, Thread
 from time import monotonic
 
-from .invoices import INDEPENDENT_RECEIPT_ROWS, PARENT_REF, body_in_hryvnia, currency_valid
+from .invoices import (
+    INDEPENDENT_RECEIPT_ROWS,
+    PARENT_REF,
+    body_in_hryvnia,
+    currency_valid,
+    header_not_inactive_filter,
+)
 from .product_contribution import turnover_ranking
 from .purchase_cost import LINES, ORG, direct_cost, enrich_costs
 from .register import identifier, kind_of, number, sale_line, unit_label
@@ -27,7 +33,8 @@ SELECT d.day, d.entity_type, d.source_account AS account, d.kind, d.status, d.cu
 FROM accounting.documents d
 """
 _NON_SALE_INVOICE = non_sale_invoice_filter("d")
-HEADERS = FIELDS + f"WHERE d.entity_type IN ('invoice','customerReturn') AND {_NON_SALE_INVOICE} AND d.day >= %s AND d.day < %s"
+_HEADER_NOT_INACTIVE = header_not_inactive_filter("d")
+HEADERS = FIELDS + f"WHERE d.entity_type IN ('invoice','customerReturn') AND {_NON_SALE_INVOICE} AND {_HEADER_NOT_INACTIVE} AND d.day >= %s AND d.day < %s"
 RECEIPTS = FIELDS + INDEPENDENT_RECEIPT_ROWS
 DOCS = HEADERS + "\nUNION ALL\n" + RECEIPTS
 
@@ -39,7 +46,7 @@ SELECT d.day, d.entity_type, d.source_account AS account, d.kind, d.status, d.cu
 FROM accounting.documents d
 """
 HEADERS_RANGE = FIELDS_RANGE + (
-    f"WHERE d.entity_type IN ('invoice','customerReturn') AND {_NON_SALE_INVOICE} "
+    f"WHERE d.entity_type IN ('invoice','customerReturn') AND {_NON_SALE_INVOICE} AND {_HEADER_NOT_INACTIVE} "
     "AND ((d.day >= %s AND d.day < %s) OR (d.day >= %s AND d.day < %s))"
 )
 RECEIPTS_RANGE = FIELDS_RANGE + INDEPENDENT_RECEIPT_ROWS.replace(
@@ -56,7 +63,7 @@ SELECT d.day, d.entity_type, d.source_account AS account, d.kind, d.status, d.cu
 FROM accounting.documents d
 """
 HEADERS_SUMMARY_RANGE = FIELDS_SUMMARY_RANGE + (
-    f"WHERE d.entity_type IN ('invoice','customerReturn') AND {_NON_SALE_INVOICE} "
+    f"WHERE d.entity_type IN ('invoice','customerReturn') AND {_NON_SALE_INVOICE} AND {_HEADER_NOT_INACTIVE} "
     "AND ((d.day >= %s AND d.day < %s) OR (d.day >= %s AND d.day < %s))"
 )
 RECEIPTS_SUMMARY_RANGE = FIELDS_SUMMARY_RANGE + INDEPENDENT_RECEIPT_ROWS.replace(

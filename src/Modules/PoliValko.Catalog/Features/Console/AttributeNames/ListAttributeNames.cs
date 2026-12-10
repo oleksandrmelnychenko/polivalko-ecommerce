@@ -25,15 +25,11 @@ internal static class ListAttributeNames
             attributes = attributes.Where(p => ids.Contains(p.CategoryId));
         }
 
-        var pairs = await attributes
+        var used = await attributes
             .SelectMany(p => p.Attributes)
-            .Select(a => new { a.Name, a.ProductId })
-            .Distinct()
-            .ToListAsync(ct);
-        var used = pairs
             .GroupBy(a => a.Name)
-            .Select(g => new AttributeNameDto(g.Key, g.Count()))
-            .ToList();
+            .Select(g => new AttributeNameDto(g.Key, g.Select(a => a.ProductId).Distinct().Count()))
+            .ToListAsync(ct);
         var seen = used.Select(a => AttributeDefinition.Normalize(a.Name)).ToHashSet(StringComparer.Ordinal);
         var dictionary = await db.Set<AttributeDefinition>().AsNoTracking()
             .OrderBy(d => d.SortOrder)

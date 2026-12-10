@@ -1,4 +1,3 @@
-using System.Data;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -30,9 +29,9 @@ internal static class PartnerOpenings
             .RequirePermission(PermissionKeys.AccountingPay).Produces<Guid>();
     }
 
-    private sealed record CurrentPartnerBalanceScoredRow(
+    private sealed record CurrentPartnerBalancePagedRow(
         Guid PartnerId, string Partner, Guid OrgId, string Organization, string Currency, string Receivable, string Payable,
-        decimal ReceivableNumeric, decimal PayableNumeric, int SearchRank, float FuzzyScore)
+        int TotalCount)
     {
         public CurrentPartnerBalance ToDto() => new(PartnerId, Partner, OrgId, Organization, Currency, Receivable, Payable);
     }
@@ -55,55 +54,76 @@ internal static class PartnerOpenings
             return Results.BadRequest();
 
         var size = AccountingSearch.ClampPageSize(pageSize);
+        var offset = (page - 1) * size;
         var search = AccountingSearch.Build(q, enableBarcodeParsing: false);
+        var effectiveSort = sort ?? (search.HasQuery ? "relevance" : "partner_asc");
 
-        IQueryable<CurrentPartnerBalanceScoredRow> rows;
         if (!search.HasQuery)
         {
-            rows = db.Database.SqlQuery<CurrentPartnerBalanceScoredRow>($"""
-                SELECT d.partner_id, p.title AS partner, d.org_id, o.title AS organization, d.currency,
-                       d.receivable::text AS receivable, d.payable::text AS payable,
-                       d.receivable AS receivable_numeric, d.payable AS payable_numeric,
-                       0::int AS search_rank, 0::real AS fuzzy_score
-                FROM accounting.current_partner_balances d
-                JOIN accounting.partners p ON p.id = d.partner_id
-                JOIN accounting.references o ON o.id = d.org_id
-                WHERE (d.receivable > 0 OR d.payable > 0)
-                  AND ({org}::uuid IS NULL OR d.org_id = {org}::uuid)
-                  AND ({direction}::text IS DISTINCT FROM 'receivable' OR d.receivable > 0)
-                  AND ({direction}::text IS DISTINCT FROM 'payable' OR d.payable > 0)
-                """);
-        }
-        else
-        {
-            var lower = search.Lower;
-            var layoutAlt = search.LayoutAlt;
-            var compactCode = search.CompactCode;
-            var altCompactCode = search.AltCompactCode;
-            var homoglyphCompact = search.HomoglyphCompactCode;
-            var phoneDigits = search.PhoneDigits;
-            var normFrom = SqlSearch.NormalizeFrom;
-            var normTo = SqlSearch.NormalizeTo;
-            var homoglyphFrom = SqlSearch.HomoglyphFrom;
-            var homoglyphTo = SqlSearch.HomoglyphTo;
-            var tokens = search.Tokens;
-            var rawTokens = search.RawTokens;
-            var altTokens = search.AltTokens;
-            var homoglyphTokens = search.HomoglyphTokens;
-            var translitTokens = search.TranslitTokens;
-            var hasTokens = search.HasTokens;
-            var hasRawTokens = search.HasRawTokens;
-            var hasAltTokens = search.HasAltTokens;
-            var hasHomoglyphTokens = search.HasHomoglyphTokens;
-            var hasTranslitTokens = search.HasTranslitTokens;
-            var hasPhoneDigits = search.HasPhoneDigits;
-            var hasFallbackLiteral = search.HasFallbackLiteral;
-            var allowFuzzy = search.AllowFuzzy;
-            var fuzzyTerm = search.FuzzyTerm;
-            var altFuzzyTerm = search.AltFuzzyTerm;
-            var fuzzyThreshold = search.FuzzyThreshold;
+            Task<List<CurrentPartnerBalancePagedRow>> QueryBasePageAsync(int take, int skip) =>
+                db.Database.SqlQuery<CurrentPartnerBalancePagedRow>($"""
+                    WITH base AS (
+                        SELECT d.partner_id, p.title AS partner, d.org_id, o.title AS organization, d.currency,
+                               d.receivable::text AS receivable, d.payable::text AS payable,
+                               d.receivable AS receivable_numeric, d.payable AS payable_numeric
+                        FROM accounting.current_partner_balances d
+                        JOIN accounting.partners p ON p.id = d.partner_id
+                        JOIN accounting.references o ON o.id = d.org_id
+                        WHERE (d.receivable > 0 OR d.payable > 0)
+                          AND ({org}::uuid IS NULL OR d.org_id = {org}::uuid)
+                          AND ({direction}::text IS DISTINCT FROM 'receivable' OR d.receivable > 0)
+                          AND ({direction}::text IS DISTINCT FROM 'payable' OR d.payable > 0)
+                    )
+                    SELECT b.partner_id, b.partner, b.org_id, b.organization, b.currency, b.receivable, b.payable,
+                           count(*) OVER()::int AS total_count
+                    FROM base b
+                    ORDER BY
+                        CASE WHEN {effectiveSort} = 'partner_desc' THEN b.partner END DESC,
+                        CASE WHEN {effectiveSort} = 'partner_desc' THEN b.partner_id END DESC,
+                        CASE WHEN {effectiveSort} = 'receivable_desc' THEN b.receivable_numeric END DESC,
+                        CASE WHEN {effectiveSort} = 'payable_desc' THEN b.payable_numeric END DESC,
+                        CASE WHEN {effectiveSort} = 'org_asc' THEN b.organization END ASC,
+                        CASE WHEN {effectiveSort} = 'org_asc' THEN b.org_id END ASC,
+                        b.partner ASC, b.partner_id ASC, b.organization ASC, b.org_id ASC, b.currency ASC
+                    LIMIT {take} OFFSET {skip}
+                    """).ToListAsync(ct);
 
-            rows = db.Database.SqlQuery<CurrentPartnerBalanceScoredRow>($"""
+            var baseRows = await QueryBasePageAsync(size, offset);
+            var baseTotal = baseRows.Count > 0
+                ? baseRows[0].TotalCount
+                : (page > 1 ? ((await QueryBasePageAsync(1, 0)).FirstOrDefault()?.TotalCount ?? 0) : 0);
+            return Results.Ok(new RegisterPage<CurrentPartnerBalance>(baseRows.Select(r => r.ToDto()).ToList(), baseTotal));
+        }
+
+        var lower = search.Lower;
+        var layoutAlt = search.LayoutAlt;
+        var compactCode = search.CompactCode;
+        var altCompactCode = search.AltCompactCode;
+        var homoglyphCompact = search.HomoglyphCompactCode;
+        var phoneDigits = search.PhoneDigits;
+        var normFrom = SqlSearch.NormalizeFrom;
+        var normTo = SqlSearch.NormalizeTo;
+        var homoglyphFrom = SqlSearch.HomoglyphFrom;
+        var homoglyphTo = SqlSearch.HomoglyphTo;
+        var tokens = search.Tokens;
+        var rawTokens = search.RawTokens;
+        var altTokens = search.AltTokens;
+        var homoglyphTokens = search.HomoglyphTokens;
+        var translitTokens = search.TranslitTokens;
+        var hasTokens = search.HasTokens;
+        var hasRawTokens = search.HasRawTokens;
+        var hasAltTokens = search.HasAltTokens;
+        var hasHomoglyphTokens = search.HasHomoglyphTokens;
+        var hasTranslitTokens = search.HasTranslitTokens;
+        var hasPhoneDigits = search.HasPhoneDigits;
+        var hasFallbackLiteral = search.HasFallbackLiteral;
+        var allowFuzzy = search.AllowFuzzy;
+        var fuzzyTerm = search.FuzzyTerm;
+        var altFuzzyTerm = search.AltFuzzyTerm;
+        var fuzzyThreshold = search.FuzzyThreshold;
+
+        Task<List<CurrentPartnerBalancePagedRow>> QuerySearchPageAsync(int take, int skip) =>
+            db.Database.SqlQuery<CurrentPartnerBalancePagedRow>($"""
                 WITH prepared AS (
                     SELECT d.partner_id, p.title AS partner, d.org_id, o.title AS organization, d.currency,
                            d.receivable::text AS receivable, d.payable::text AS payable,
@@ -188,48 +208,52 @@ internal static class PartnerOpenings
                                CASE WHEN {altFuzzyTerm} <> '' THEN word_similarity({altFuzzyTerm}, pr.primary_text) ELSE 0::real END
                            ) AS fuzzy_score
                     FROM prepared pr
+                ),
+                matched AS (
+                    SELECT s.partner_id, s.partner, s.org_id, s.organization, s.currency, s.receivable, s.payable,
+                           s.receivable_numeric, s.payable_numeric,
+                           CASE
+                               WHEN s.exact_match THEN 5
+                               WHEN s.prefix_match THEN 4
+                               WHEN s.primary_tokens_match THEN 3
+                               WHEN s.all_tokens_match THEN 2
+                               WHEN s.alt_tokens_match OR s.homoglyph_tokens_match OR s.translit_tokens_match OR s.phone_match OR s.code_partial_match THEN 1
+                               ELSE 0
+                           END::int AS search_rank,
+                           s.fuzzy_score
+                    FROM scored s
+                    WHERE s.exact_match
+                       OR s.prefix_match
+                       OR s.primary_tokens_match
+                       OR s.all_tokens_match
+                       OR s.alt_tokens_match
+                       OR s.homoglyph_tokens_match
+                       OR s.translit_tokens_match
+                       OR s.phone_match
+                       OR s.code_partial_match
+                       OR ({allowFuzzy} AND s.fuzzy_score >= {fuzzyThreshold})
                 )
-                SELECT s.partner_id, s.partner, s.org_id, s.organization, s.currency, s.receivable, s.payable,
-                       s.receivable_numeric, s.payable_numeric,
-                       CASE
-                           WHEN s.exact_match THEN 5
-                           WHEN s.prefix_match THEN 4
-                           WHEN s.primary_tokens_match THEN 3
-                           WHEN s.all_tokens_match THEN 2
-                           WHEN s.alt_tokens_match OR s.homoglyph_tokens_match OR s.translit_tokens_match OR s.phone_match OR s.code_partial_match THEN 1
-                           ELSE 0
-                       END::int AS search_rank,
-                       s.fuzzy_score
-                FROM scored s
-                WHERE s.exact_match
-                   OR s.prefix_match
-                   OR s.primary_tokens_match
-                   OR s.all_tokens_match
-                   OR s.alt_tokens_match
-                   OR s.homoglyph_tokens_match
-                   OR s.translit_tokens_match
-                   OR s.phone_match
-                   OR s.code_partial_match
-                   OR ({allowFuzzy} AND s.fuzzy_score >= {fuzzyThreshold})
-                """);
-        }
+                SELECT m.partner_id, m.partner, m.org_id, m.organization, m.currency, m.receivable, m.payable,
+                       count(*) OVER()::int AS total_count
+                FROM matched m
+                ORDER BY
+                    CASE WHEN {effectiveSort} = 'relevance' THEN m.search_rank END DESC,
+                    CASE WHEN {effectiveSort} = 'relevance' THEN m.fuzzy_score END DESC,
+                    CASE WHEN {effectiveSort} = 'partner_desc' THEN m.partner END DESC,
+                    CASE WHEN {effectiveSort} = 'partner_desc' THEN m.partner_id END DESC,
+                    CASE WHEN {effectiveSort} = 'receivable_desc' THEN m.receivable_numeric END DESC,
+                    CASE WHEN {effectiveSort} = 'payable_desc' THEN m.payable_numeric END DESC,
+                    CASE WHEN {effectiveSort} = 'org_asc' THEN m.organization END ASC,
+                    CASE WHEN {effectiveSort} = 'org_asc' THEN m.org_id END ASC,
+                    m.partner ASC, m.partner_id ASC, m.organization ASC, m.org_id ASC, m.currency ASC
+                LIMIT {take} OFFSET {skip}
+                """).ToListAsync(ct);
 
-        var effectiveSort = sort ?? (search.HasQuery ? "relevance" : "partner_asc");
-        IOrderedQueryable<CurrentPartnerBalanceScoredRow> ordered = effectiveSort switch
-        {
-            "partner_desc" => rows.OrderByDescending(r => r.Partner).ThenByDescending(r => r.PartnerId).ThenBy(r => r.Organization).ThenBy(r => r.OrgId).ThenBy(r => r.Currency),
-            "receivable_desc" => rows.OrderByDescending(r => r.ReceivableNumeric).ThenBy(r => r.Partner).ThenBy(r => r.PartnerId).ThenBy(r => r.Organization).ThenBy(r => r.OrgId).ThenBy(r => r.Currency),
-            "payable_desc" => rows.OrderByDescending(r => r.PayableNumeric).ThenBy(r => r.Partner).ThenBy(r => r.PartnerId).ThenBy(r => r.Organization).ThenBy(r => r.OrgId).ThenBy(r => r.Currency),
-            "org_asc" => rows.OrderBy(r => r.Organization).ThenBy(r => r.OrgId).ThenBy(r => r.Partner).ThenBy(r => r.PartnerId).ThenBy(r => r.Currency),
-            "relevance" => rows.OrderByDescending(r => r.SearchRank).ThenByDescending(r => r.FuzzyScore).ThenBy(r => r.Partner).ThenBy(r => r.PartnerId).ThenBy(r => r.Organization).ThenBy(r => r.OrgId).ThenBy(r => r.Currency),
-            _ => rows.OrderBy(r => r.Partner).ThenBy(r => r.PartnerId).ThenBy(r => r.Organization).ThenBy(r => r.OrgId).ThenBy(r => r.Currency),
-        };
-
-        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
-        var total = await rows.CountAsync(ct);
-        var result = (await ordered.Skip((page - 1) * size).Take(size).ToListAsync(ct)).Select(r => r.ToDto()).ToList();
-        await tx.CommitAsync(ct);
-        return Results.Ok(new RegisterPage<CurrentPartnerBalance>(result, total));
+        var searchRows = await QuerySearchPageAsync(size, offset);
+        var total = searchRows.Count > 0
+            ? searchRows[0].TotalCount
+            : (page > 1 ? ((await QuerySearchPageAsync(1, 0)).FirstOrDefault()?.TotalCount ?? 0) : 0);
+        return Results.Ok(new RegisterPage<CurrentPartnerBalance>(searchRows.Select(r => r.ToDto()).ToList(), total));
     }
 
     private static Task<List<PartnerOpening>> List(Guid id, PoliValkoDbContext db, CancellationToken ct) =>

@@ -106,17 +106,27 @@ internal static class InvoiceWorkflow
 
     private static Task<WorkCounts> Counts(PoliValkoDbContext db, CancellationToken ct) =>
         db.Database.SqlQuery<WorkCounts>($"""
+            WITH inv AS (
+                SELECT
+                    count(*) FILTER (WHERE status = 'draft')::int AS drafts,
+                    count(*) FILTER (WHERE kind IN ('out', 'supplierReturn') AND due > 0)::int AS receivable,
+                    count(*) FILTER (WHERE kind IN ('in', 'customerReturn') AND due > 0)::int AS payable,
+                    count(*) FILTER (WHERE due = 0)::int AS settled
+                FROM accounting.invoice_operations
+            ),
+            dn AS (
+                SELECT
+                    count(*) FILTER (WHERE queue_kind = 'receivable')::int AS receivable,
+                    count(*) FILTER (WHERE queue_kind = 'payable')::int AS payable
+                FROM accounting.dntrade_queue_documents
+            )
             SELECT
-                (SELECT count(*) FILTER (WHERE status='draft')::int FROM accounting.invoice_operations) AS drafts,
-                (
-                    (SELECT count(*) FILTER (WHERE kind IN ('out','supplierReturn') AND due>0)::int FROM accounting.invoice_operations)
-                    + (SELECT count(*) FILTER (WHERE queue_kind='receivable')::int FROM accounting.dntrade_queue_documents)
-                ) AS receivable,
-                (
-                    (SELECT count(*) FILTER (WHERE kind IN ('in','customerReturn') AND due>0)::int FROM accounting.invoice_operations)
-                    + (SELECT count(*) FILTER (WHERE queue_kind='payable')::int FROM accounting.dntrade_queue_documents)
-                ) AS payable,
-                (SELECT count(*) FILTER (WHERE due=0)::int FROM accounting.invoice_operations) AS settled
+                inv.drafts,
+                (inv.receivable + dn.receivable)::int AS receivable,
+                (inv.payable + dn.payable)::int AS payable,
+                inv.settled
+            FROM inv
+            CROSS JOIN dn
             """).SingleAsync(ct);
 
     private static Task<List<PartnerPosition>> Positions(Guid id, PoliValkoDbContext db, CancellationToken ct) =>

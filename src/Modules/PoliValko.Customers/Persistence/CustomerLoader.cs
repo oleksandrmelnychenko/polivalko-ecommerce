@@ -8,7 +8,7 @@ namespace PoliValko.Customers.Persistence;
 
 internal static class CustomerLoader
 {
-    public static async Task<Customer?> LoadAsync(PoliValkoDbContext db, ClaimsPrincipal user, CancellationToken ct, bool forUpdate = false)
+    public static async Task<Customer?> LoadAsync(PoliValkoDbContext db, ClaimsPrincipal user, CancellationToken ct, bool forUpdate = false, bool asNoTracking = false)
     {
         var id = user.CustomerId();
         var stamp = user.FindFirst(CustomerClaims.SecurityStamp)?.Value;
@@ -19,7 +19,8 @@ internal static class CustomerLoader
 
         if (!forUpdate)
         {
-            return await db.Set<Customer>().FirstOrDefaultAsync(c => c.Id == id.Value && c.SecurityStamp == stamp && c.BlockedAt == null, ct);
+            var query = asNoTracking ? db.Set<Customer>().AsNoTracking() : db.Set<Customer>();
+            return await query.FirstOrDefaultAsync(c => c.Id == id.Value && c.SecurityStamp == stamp && c.BlockedAt == null, ct);
         }
 
         var customer = await LockByIdAsync(db, id.Value, ct);

@@ -52,7 +52,7 @@ internal sealed class OrderReporting(PoliValkoDbContext db) : IOrderReporting
                 o.PaymentMethod,
                 o.CustomerPhone,
                 o.Total,
-                o.Items.Sum(i => (decimal?)i.Quantity) ?? 0m,
+                0m,
                 o.Status == OrderStatus.Cancelled
                     && (o.PaymentStatus == PaymentStatus.Refunded
                         || o.PaymentStatus == PaymentStatus.PartiallyRefunded
@@ -140,7 +140,7 @@ internal sealed class OrderReporting(PoliValkoDbContext db) : IOrderReporting
 
     public async Task<IReadOnlyList<ProductSalesRow>> TopProductsAsync(DateTimeOffset from, DateTimeOffset to, int take, CancellationToken ct) =>
         await db.Database.SqlQuery<ProductSalesRow>($"""
-            WITH eligible_orders AS (
+            WITH eligible_orders AS NOT MATERIALIZED (
                 SELECT o.id, o.created_at
                 FROM ordering.orders o
                 WHERE o.status IN ('Confirmed', 'Paid', 'Shipped', 'ReadyForPickup', 'Completed')

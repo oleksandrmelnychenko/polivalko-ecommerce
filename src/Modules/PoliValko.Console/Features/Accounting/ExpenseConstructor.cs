@@ -219,45 +219,12 @@ internal static class ExpenseConstructor
                 FROM accounting.direct_expenses
                 GROUP BY 1, 2
             ),
-            dn_mapped AS (
-                SELECT CASE
-                           WHEN d.entity_type = 'bankPayment' AND lower(coalesce(d.kind, '')) = 'salary' THEN lower('Зарплата персоналу')
-                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%зарплат%'
-                             OR lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%заплат%' THEN lower('Зарплата персоналу')
-                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%комунал%' THEN lower('Комунальні платежі та інтернет')
-                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%оренд%' THEN lower('Оренда приміщення')
-                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%податк%'
-                            AND lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%найм%' THEN lower('Податки за найманих')
-                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%податк%' THEN lower('Податки ФОП')
-                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%доставк%' THEN lower('Доставки')
-                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%магазин%' THEN lower('Поточні витрати на магазин')
-                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%програмн%' THEN lower('Програмне забезпечення (Навколо, Checkbox)')
-                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%звязк%'
-                             OR lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%зв''язк%'
-                             OR lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%зв’язк%' THEN lower('Послуги зв’язку')
-                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%коміс%' THEN lower('Комісія банку')
-                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%власн%' THEN '__owner_draw__'
-                           ELSE lower(nullif(btrim(d.details->'cost'->>'title'), ''))
-                       END AS mapped_title
-                FROM accounting.documents d
-                WHERE d.source_account = 'valko-dntrade'
-                  AND d.status = 'active'
-                  AND d.day IS NOT NULL
-                  AND d.total IS NOT NULL
-                  AND d.total > 0
-                  AND (
-                      (d.entity_type = 'cashOrder' AND lower(coalesce(d.kind, '')) IN ('other_cost', 'costs_out'))
-                      OR (d.entity_type = 'bankPayment' AND (
-                          lower(coalesce(d.kind, '')) IN ('salary', 'costs_out', 'other_cost')
-                          OR (lower(coalesce(d.kind, '')) = 'out' AND nullif(btrim(d.details->'cost'->>'title'), '') IS NOT NULL)
-                      ))
-                  )
-            ),
             dn_counts AS (
-                SELECT mapped_title, count(*)::int AS cnt
-                FROM dn_mapped
-                WHERE mapped_title IS NOT NULL
-                GROUP BY mapped_title
+                SELECT expense_category_lower AS mapped_title, count(*)::int AS cnt
+                FROM accounting.dntrade_money_entries
+                WHERE in_expenses
+                  AND expense_category_lower IS NOT NULL
+                GROUP BY expense_category_lower
             ),
             default_owner_cat AS (
                 SELECT id
@@ -923,7 +890,7 @@ internal static class ExpenseConstructor
         if (includeDnTrade)
         {
             var dnTradeTxs = await db.Database.SqlQuery<ExpenseRawTx>($"""
-                WITH org_accts AS (
+                WITH org_accts AS MATERIALIZED (
                     SELECT DISTINCT ON (ma.org_id, ma.kind)
                            ma.id, ma.title, ma.kind, ma.org_id,
                            lower(o.source_id) AS org_src, o.title AS org_title
@@ -933,73 +900,29 @@ internal static class ExpenseConstructor
                     WHERE NOT ma.is_archived
                     ORDER BY ma.org_id, ma.kind, ma.id
                 )
-                SELECT d.id,
-                       d.day,
+                SELECT e.document_id AS id,
+                       e.day,
                        'dntrade'::text AS source,
                        a.id AS account_id,
                        coalesce(a.title, 'DNTrade') AS account_title,
-                       coalesce(a.org_title, d.organization, '')::text AS organization,
-                       round(abs(d.total), 2) AS amount,
-                       CASE
-                           WHEN d.entity_type = 'bankPayment' AND lower(coalesce(d.kind, '')) = 'salary'
-                               THEN 'Зарплата (банк №' || coalesce(d.number, d.source_id) || ')'
-                           WHEN nullif(btrim(d.details->'cost'->>'title'), '') IS NOT NULL
-                               THEN btrim(d.details->'cost'->>'title') || ' · №' || coalesce(d.number, d.source_id)
-                           ELSE 'Витрата DNTrade №' || coalesce(d.number, d.source_id)
-                       END AS reference,
-                       nullif(btrim(concat_ws(' · ',
-                           CASE WHEN lower(btrim(coalesce(d.partner_title, ''))) IN ('клієнти', 'основеий роздрібний покупець', 'основний роздрібний покупець')
-                                THEN NULL
-                                ELSE nullif(btrim(d.partner_title), '')
-                           END,
-                           nullif(btrim(d.details->>'note'), '')
-                       )), '') AS note,
-                       CASE
-                           WHEN d.entity_type = 'bankPayment' AND lower(coalesce(d.kind, '')) = 'salary' THEN 'Зарплата персоналу'
-                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%зарплат%'
-                             OR lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%заплат%' THEN 'Зарплата персоналу'
-                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%комунал%' THEN 'Комунальні платежі та інтернет'
-                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%оренд%' THEN 'Оренда приміщення'
-                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%податк%'
-                            AND lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%найм%' THEN 'Податки за найманих'
-                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%податк%' THEN 'Податки ФОП'
-                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%доставк%' THEN 'Доставки'
-                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%магазин%' THEN 'Поточні витрати на магазин'
-                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%програмн%' THEN 'Програмне забезпечення (Навколо, Checkbox)'
-                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%звязк%'
-                             OR lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%зв''язк%'
-                             OR lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%зв’язк%' THEN 'Послуги зв’язку'
-                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%коміс%' THEN 'Комісія банку'
-                           WHEN lower(coalesce(d.details->'cost'->>'title', '')) LIKE '%власн%' THEN '__owner_draw__'
-                           ELSE nullif(btrim(d.details->'cost'->>'title'), '')
-                       END AS category,
+                       coalesce(a.org_title, e.organization, '')::text AS organization,
+                       e.expense_amount AS amount,
+                       e.expense_reference AS reference,
+                       e.note,
+                       e.expense_category AS category,
                        NULL::uuid AS expense_category_id,
-                       CASE WHEN nullif(btrim(d.details->'user'->>'name'), '') IS NOT NULL
-                            THEN btrim(d.details->'user'->>'name') || ' · DNTrade'
-                            ELSE 'DNTrade'
-                       END AS created_by,
+                       e.created_by,
                        false AS can_delete
-                FROM accounting.documents d
+                FROM accounting.dntrade_money_entries e
                 LEFT JOIN org_accts a
-                  ON a.org_src = lower(coalesce(nullif(d.organization_id, ''), d.details->'organization'->>'external_id'))
-                 AND a.kind = CASE WHEN d.entity_type = 'bankPayment' THEN 'bank' ELSE 'cash' END
-                WHERE d.source_account = 'valko-dntrade'
-                  AND d.status = 'active'
-                  AND d.day IS NOT NULL
-                  AND d.total IS NOT NULL
-                  AND d.total > 0
-                  AND d.day >= {start}
-                  AND d.day <= {end}
-                  AND (
-                      (d.entity_type = 'cashOrder' AND lower(coalesce(d.kind, '')) IN ('other_cost', 'costs_out'))
-                      OR (d.entity_type = 'bankPayment' AND (
-                          lower(coalesce(d.kind, '')) IN ('salary', 'costs_out', 'other_cost')
-                          OR (lower(coalesce(d.kind, '')) = 'out' AND nullif(btrim(d.details->'cost'->>'title'), '') IS NOT NULL)
-                      ))
-                  )
+                  ON a.org_src = e.org_src
+                 AND a.kind = e.account_kind
+                WHERE e.in_expenses
+                  AND e.day >= {start}
+                  AND e.day <= {end}
                   AND ({org}::uuid IS NULL OR a.org_id = {org}::uuid)
                   AND ({accountId}::uuid IS NULL OR a.id = {accountId}::uuid)
-                ORDER BY d.day DESC, d.id DESC
+                ORDER BY e.day DESC, e.document_id DESC
                 """).ToListAsync(ct);
             txs.AddRange(dnTradeTxs);
         }
@@ -1039,7 +962,9 @@ internal static class ExpenseConstructor
                         ))
                        OR d.entity_type = 'customerReturn'
                        OR (d.entity_type = 'receipt'
-                           AND NOT EXISTS (
+                           AND (
+                               (d.parent_ref IS NULL AND NOT (d.details ? 'parent_document'))
+                               OR NOT EXISTS (
                                SELECT 1
                                FROM accounting.documents i
                                WHERE i.source_account = d.source_account
@@ -1066,7 +991,7 @@ internal static class ExpenseConstructor
                                      'inactive', 'deactivated', 'deleted', 'draft', 'cancelled', 'canceled',
                                      'видалений', 'видалена', 'деактивований', 'деактивована', 'чернетка'
                                  )
-                           ))
+                           )))
                    ))
               )
               AND ({org}::uuid IS NULL

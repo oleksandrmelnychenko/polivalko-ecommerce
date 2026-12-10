@@ -150,7 +150,7 @@ internal sealed class SeasonalMerchandising(IMemoryCache cache) : IDisposable
         {
             var since = today.AddDays(-27);
             var bought = await db.Database.SqlQuery<Recent>($"""
-                WITH receipts AS (
+                WITH receipts AS MATERIALIZED (
                     SELECT d.id, line->'product'->>'code' AS code,
                         trim(trailing '.' from lower(trim(coalesce(line->'product'->'unit'->>'title',line->'product'->>'unit')))) AS unit,
                         sum((line->>'quantity')::numeric) AS qty
@@ -162,17 +162,24 @@ internal sealed class SeasonalMerchandising(IMemoryCache cache) : IDisposable
                         AND CASE WHEN line->>'quantity' ~ '^[0-9]+([.][0-9]+)?$'
                             THEN (line->>'quantity')::numeric > 0 ELSE false END
                     GROUP BY 1,2,3
+                ), needed_codes AS (
+                    SELECT DISTINCT lower(code) AS code_lower
+                    FROM receipts
+                    WHERE code IS NOT NULL AND btrim(code) <> ''
                 ), base_units AS (
-                    SELECT code, min(trim(trailing '.' from lower(trim(unit)))) AS unit
-                    FROM accounting.inventory_lines l JOIN accounting.inventory_reports r ON r.id=l.report_id
-                    WHERE r.source_account='valko-dntrade' AND nullif(trim(unit),'') IS NOT NULL
-                    GROUP BY code HAVING count(DISTINCT lower(trim(unit)))=1
+                    SELECT lower(l.code) AS code_lower, min(trim(trailing '.' from lower(trim(l.unit)))) AS unit
+                    FROM accounting.inventory_lines l
+                    JOIN accounting.inventory_reports r ON r.id=l.report_id
+                    WHERE r.source_account='valko-dntrade'
+                      AND nullif(btrim(l.unit),'') IS NOT NULL
+                      AND lower(l.code) IN (SELECT code_lower FROM needed_codes)
+                    GROUP BY lower(l.code) HAVING count(DISTINCT lower(trim(l.unit)))=1
                 ), purchases AS (
                     SELECT p.id, 2 AS weight, sum(r.qty) AS qty, bool_and(coalesce(u.unit = CASE r.unit
                             WHEN '2009' THEN 'шт' WHEN '0301' THEN 'кг' WHEN '301' THEN 'кг'
                             WHEN '0138' THEN 'л' WHEN '138' THEN 'л' ELSE r.unit END,false)) AS comparable
                     FROM receipts r JOIN catalog.products p ON p.navkolo_id='dntrade-code:'||r.code
-                    LEFT JOIN base_units u ON u.code=r.code GROUP BY p.id,r.id
+                    LEFT JOIN base_units u ON u.code_lower=lower(r.code) GROUP BY p.id,r.id
                     UNION ALL
                     SELECT i.product_id, 1, sum(i.quantity), true
                     FROM ordering.orders o JOIN ordering.order_items i ON i.order_id=o.id

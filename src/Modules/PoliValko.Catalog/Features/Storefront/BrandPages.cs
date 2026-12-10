@@ -62,7 +62,7 @@ internal static class BrandPages
     {
         var normalized = slug.Trim().ToLowerInvariant();
         var brand = await db.Set<Brand>().AsNoTracking()
-            .FirstOrDefaultAsync(b => b.Slug.ToLower() == normalized, ct);
+            .FirstOrDefaultAsync(b => b.Slug == normalized, ct);
         if (brand is null) return null;
 
         var photoProductIds = db.Set<ProductImage>()
@@ -124,7 +124,10 @@ internal static class BrandPages
             .Select(b => new
             {
                 b.Slug,
-                WithPhoto = visibleProducts.Count(p => p.Brand != null && p.Brand.Trim().ToUpper() == normalized && p.Images.Any()),
+                WithPhoto = visibleProducts
+                    .Where(p => p.Brand != null && p.Brand.Trim().ToUpper() == normalized && p.Images.Any())
+                    .Take(MinProductsWithPhoto)
+                    .Count(),
             })
             .FirstOrDefaultAsync(ct);
         return page is { WithPhoto: >= MinProductsWithPhoto } ? page.Slug : null;

@@ -13,16 +13,20 @@ internal static class OrderLoader
         return hash is not null && OrderTokens.Matches(token, hash);
     }
 
-    public static Task<Order?> LoadAsync(PoliValkoDbContext db, string number, bool tracking, CancellationToken ct, Guid? customerId = null)
+    public static Task<Order?> LoadAsync(PoliValkoDbContext db, string number, bool tracking, CancellationToken ct, Guid? customerId = null, bool includeRefunds = true)
     {
         var matchingOrder = db.Set<Order>().Where(o => o.Number == number);
         if (customerId is { } id) matchingOrder = matchingOrder.Where(o => o.CustomerId == id);
 
-        var query = matchingOrder
+        IQueryable<Order> query = matchingOrder
             .Include(o => o.Items)
-            .Include(o => o.History)
-            .Include(o => o.Refunds).ThenInclude(r => r.Lines)
-            .AsSplitQuery();
+            .Include(o => o.History);
+        if (includeRefunds)
+        {
+            query = query.Include(o => o.Refunds).ThenInclude(r => r.Lines);
+        }
+
+        query = query.AsSplitQuery();
         return (tracking ? query : query.AsNoTracking()).FirstOrDefaultAsync(ct);
     }
 }

@@ -1,4 +1,3 @@
-using System.Data;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -40,119 +39,134 @@ public static partial class AccountingRegisters
             return Invalid();
 
         var size = AccountingSearch.ClampPageSize(pageSize);
+        var offset = (page - 1) * size;
         var orgIdText = orgId?.ToString();
         var storeIdText = storeId?.ToString();
         var search = AccountingSearch.Build(q, enableBarcodeParsing: true);
+        var needDnTradeQueue = sourceAccount != "polivalko-native" && queue is not ("drafts" or "postedPurchases" or "settled");
 
         if (!search.HasQuery)
         {
-            var rows = db.Database.SqlQuery<DocumentScoredRow>($"""
-                WITH base_docs AS (
-                    SELECT d.id, d.entity_type, d.kind, d.number, d.day, d.status, d.source_account, d.source_id,
-                           d.organization, d.organization_id, d.partner_title, d.partner_ref, d.partner_id, d.agreement,
-                           d.currency, d.amount, d.parent_ref, d.parent_kind,
-                           CASE WHEN i.status = 'posted' THEN i.paid::text END AS paid,
-                           coalesce(i.due, dq.due)::text AS due,
-                           CASE
-                               WHEN i.id IS NOT NULL THEN CASE WHEN i.due = 0 THEN 'settled' WHEN i.paid > 0 THEN 'partial' WHEN i.due > 0 THEN 'unpaid' END
-                               WHEN dq.id IS NOT NULL THEN 'unpaid'
-                           END AS payment_status,
-                           dq.queue_kind AS dntrade_queue_kind,
-                           doc.total AS total_numeric
-                    FROM accounting.document_register d
-                    JOIN accounting.documents doc ON doc.id = d.id
-                    LEFT JOIN accounting.invoice_operations i ON i.id = d.id
-                    LEFT JOIN accounting.dntrade_queue_documents dq ON dq.id = d.id
-                    WHERE ({partnerId}::uuid IS NULL OR d.partner_id = {partnerId}::uuid)
-                      AND ({status}::text IS NULL OR d.status = {status}::text)
-                      AND ({type}::text IS NULL OR d.entity_type = {type}::text)
-                      AND ({from}::date IS NULL OR d.day >= {from}::date)
-                      AND ({to}::date IS NULL OR d.day <= {to}::date)
-                      AND ({sourceAccount}::text IS NULL OR d.source_account = {sourceAccount}::text)
-                      AND ({minAmount}::numeric IS NULL OR doc.total >= {minAmount}::numeric)
-                      AND ({maxAmount}::numeric IS NULL OR doc.total <= {maxAmount}::numeric)
-                      AND ({register}::text IS NULL
-                           OR ({register}::text = 'customerReturn' AND d.entity_type = 'customerReturn')
-                           OR ({register}::text = 'supplierReturn' AND (
-                               d.entity_type = 'supplierReturn'
-                               OR (d.entity_type = 'invoice' AND lower(coalesce(d.kind, '')) = 'back_from_provider')
-                           ))
-                           OR ({register}::text IN ('in', 'out') AND d.entity_type = 'invoice' AND lower(coalesce(d.kind, '')) = {register}::text)
-                           OR ({register}::text = 'income' AND (
-                               (d.entity_type = 'stockOperation' AND d.kind = 'income')
-                               OR (d.entity_type = 'invoice' AND lower(coalesce(d.kind, '')) = 'comming')
-                           ))
-                           OR ({register}::text = 'writeOff' AND (
-                               (d.entity_type = 'stockOperation' AND d.kind = 'writeOff')
-                               OR (d.entity_type = 'invoice' AND lower(coalesce(d.kind, '')) = 'writeoff')
-                           ))
-                           OR ({register}::text = 'recount' AND (
-                               (d.entity_type = 'stockOperation' AND d.kind = 'recount')
-                               OR (d.entity_type = 'invoice' AND lower(coalesce(d.kind, '')) = 'inventarization')
-                           ))
-                           OR ({register}::text = 'transfer' AND (
-                               (d.entity_type = 'stockOperation' AND d.kind = 'transfer')
-                               OR (d.entity_type = 'invoice' AND lower(coalesce(d.kind, '')) = 'move')
-                           )))
-                      AND ({orgId}::uuid IS NULL
-                           OR doc.native_org_id = {orgId}::uuid
-                           OR lower(coalesce(doc.organization_id, '')) = lower(coalesce({orgIdText}::text, ''))
-                           OR EXISTS (
-                               SELECT 1 FROM accounting.references org_ref
-                               WHERE org_ref.id = {orgId}::uuid AND org_ref.kind = 'organization'
-                                 AND org_ref.source_account = doc.source_account
-                                 AND lower(org_ref.source_id) = lower(coalesce(doc.organization_id, ''))
-                           ))
-                      AND ({storeId}::uuid IS NULL
-                           OR doc.native_store_id = {storeId}::uuid
-                           OR coalesce({storeIdText}::text, '') = ANY(doc.store_ids)
-                           OR EXISTS (
-                               SELECT 1 FROM accounting.references store_ref
-                               WHERE store_ref.id = {storeId}::uuid AND store_ref.kind = 'store'
-                                 AND store_ref.source_account = doc.source_account
-                                 AND EXISTS (SELECT 1 FROM unnest(doc.store_ids) sid WHERE lower(sid) = lower(store_ref.source_id))
-                           ))
-                )
-                SELECT b.id, b.entity_type, b.kind, b.number, b.day, b.status, b.source_account, b.source_id,
-                       b.organization, b.organization_id, b.partner_title, b.partner_ref, b.partner_id, b.agreement,
-                       b.currency, b.amount, b.parent_ref, b.parent_kind, b.paid, b.due, b.payment_status,
-                       b.total_numeric, 0::int AS search_rank, 0::real AS fuzzy_score
-                FROM base_docs b
-                WHERE ({paymentStatus}::text IS NULL OR b.payment_status = {paymentStatus}::text)
-                  AND ({queue}::text IS NULL OR (
-                      (
-                          b.source_account = 'polivalko-native'
-                          AND b.entity_type IN ('invoice', 'customerReturn', 'supplierReturn')
-                          AND (
-                              ({queue}::text = 'drafts' AND b.status = 'draft')
-                              OR ({queue}::text = 'postedPurchases' AND b.entity_type = 'invoice' AND b.kind = 'in' AND b.status = 'posted')
-                              OR ({queue}::text = 'receivable' AND b.kind IN ('out', 'supplierReturn') AND b.payment_status IN ('partial', 'unpaid'))
-                              OR ({queue}::text = 'payable' AND b.kind IN ('in', 'customerReturn') AND b.payment_status IN ('partial', 'unpaid'))
-                              OR ({queue}::text = 'settled' AND b.payment_status = 'settled')
-                          )
-                      )
-                      OR ({queue}::text IN ('receivable', 'payable') AND b.dntrade_queue_kind = {queue}::text)
-                  ))
-                """);
-
             var baseSort = sort ?? "day_desc";
-            IOrderedQueryable<DocumentScoredRow> ordered = baseSort switch
-            {
-                "day_asc" => rows.OrderByDescending(d => d.Day.HasValue).ThenBy(d => d.Day).ThenBy(d => d.Id),
-                "number_asc" => rows.OrderBy(d => d.Number == null).ThenBy(d => d.Number).ThenByDescending(d => d.Day.HasValue).ThenByDescending(d => d.Day).ThenByDescending(d => d.Id),
-                "number_desc" => rows.OrderBy(d => d.Number == null).ThenByDescending(d => d.Number).ThenByDescending(d => d.Day.HasValue).ThenByDescending(d => d.Day).ThenByDescending(d => d.Id),
-                "partner_asc" => rows.OrderBy(d => d.PartnerTitle == null).ThenBy(d => d.PartnerTitle).ThenByDescending(d => d.Day.HasValue).ThenByDescending(d => d.Day).ThenByDescending(d => d.Id),
-                "partner_desc" => rows.OrderBy(d => d.PartnerTitle == null).ThenByDescending(d => d.PartnerTitle).ThenByDescending(d => d.Day.HasValue).ThenByDescending(d => d.Day).ThenByDescending(d => d.Id),
-                "total_desc" => rows.OrderBy(d => d.TotalNumeric == null).ThenByDescending(d => d.TotalNumeric).ThenByDescending(d => d.Day.HasValue).ThenByDescending(d => d.Day).ThenByDescending(d => d.Id),
-                "total_asc" => rows.OrderBy(d => d.TotalNumeric == null).ThenBy(d => d.TotalNumeric).ThenByDescending(d => d.Day.HasValue).ThenByDescending(d => d.Day).ThenByDescending(d => d.Id),
-                _ => rows.OrderByDescending(d => d.Day.HasValue).ThenByDescending(d => d.Day).ThenByDescending(d => d.Id),
-            };
+            Task<List<DocumentSearchPagedRow>> QueryBasePageAsync(int take, int skip) =>
+                db.Database.SqlQuery<DocumentSearchPagedRow>($"""
+                    WITH base_docs AS (
+                        SELECT d.id, d.entity_type, d.kind, d.number, d.day, d.status, d.source_account, d.source_id,
+                               d.organization, d.organization_id, d.partner_title, d.partner_ref, d.partner_id, d.agreement,
+                               d.currency, d.amount, d.parent_ref, d.parent_kind,
+                               CASE WHEN i.status = 'posted' THEN i.paid::text END AS paid,
+                               coalesce(i.due, dq.due)::text AS due,
+                               CASE
+                                   WHEN i.id IS NOT NULL THEN CASE WHEN i.due = 0 THEN 'settled' WHEN i.paid > 0 THEN 'partial' WHEN i.due > 0 THEN 'unpaid' END
+                                   WHEN dq.id IS NOT NULL THEN 'unpaid'
+                               END AS payment_status,
+                               dq.queue_kind AS dntrade_queue_kind,
+                               doc.total AS total_numeric
+                        FROM accounting.document_register d
+                        JOIN accounting.documents doc ON doc.id = d.id
+                        LEFT JOIN accounting.invoice_operations i ON i.id = d.id
+                        LEFT JOIN accounting.dntrade_queue_documents dq ON {needDnTradeQueue} AND dq.id = d.id
+                        WHERE ({partnerId}::uuid IS NULL OR d.partner_id = {partnerId}::uuid)
+                          AND ({status}::text IS NULL OR d.status = {status}::text)
+                          AND ({type}::text IS NULL OR d.entity_type = {type}::text)
+                          AND ({from}::date IS NULL OR d.day >= {from}::date)
+                          AND ({to}::date IS NULL OR d.day <= {to}::date)
+                          AND ({sourceAccount}::text IS NULL OR d.source_account = {sourceAccount}::text)
+                          AND ({minAmount}::numeric IS NULL OR doc.total >= {minAmount}::numeric)
+                          AND ({maxAmount}::numeric IS NULL OR doc.total <= {maxAmount}::numeric)
+                          AND ({register}::text IS NULL
+                               OR ({register}::text = 'customerReturn' AND d.entity_type = 'customerReturn')
+                               OR ({register}::text = 'supplierReturn' AND (
+                                   d.entity_type = 'supplierReturn'
+                                   OR (d.entity_type = 'invoice' AND lower(coalesce(d.kind, '')) = 'back_from_provider')
+                               ))
+                               OR ({register}::text IN ('in', 'out') AND d.entity_type = 'invoice' AND lower(coalesce(d.kind, '')) = {register}::text)
+                               OR ({register}::text = 'income' AND (
+                                   (d.entity_type = 'stockOperation' AND d.kind = 'income')
+                                   OR (d.entity_type = 'invoice' AND lower(coalesce(d.kind, '')) = 'comming')
+                               ))
+                               OR ({register}::text = 'writeOff' AND (
+                                   (d.entity_type = 'stockOperation' AND d.kind = 'writeOff')
+                                   OR (d.entity_type = 'invoice' AND lower(coalesce(d.kind, '')) = 'writeoff')
+                               ))
+                               OR ({register}::text = 'recount' AND (
+                                   (d.entity_type = 'stockOperation' AND d.kind = 'recount')
+                                   OR (d.entity_type = 'invoice' AND lower(coalesce(d.kind, '')) = 'inventarization')
+                               ))
+                               OR ({register}::text = 'transfer' AND (
+                                   (d.entity_type = 'stockOperation' AND d.kind = 'transfer')
+                                   OR (d.entity_type = 'invoice' AND lower(coalesce(d.kind, '')) = 'move')
+                               )))
+                          AND ({orgId}::uuid IS NULL
+                               OR doc.native_org_id = {orgId}::uuid
+                               OR lower(coalesce(doc.organization_id, '')) = lower(coalesce({orgIdText}::text, ''))
+                               OR EXISTS (
+                                   SELECT 1 FROM accounting.references org_ref
+                                   WHERE org_ref.id = {orgId}::uuid AND org_ref.kind = 'organization'
+                                     AND org_ref.source_account = doc.source_account
+                                     AND lower(org_ref.source_id) = lower(coalesce(doc.organization_id, ''))
+                               ))
+                          AND ({storeId}::uuid IS NULL
+                               OR doc.native_store_id = {storeId}::uuid
+                               OR coalesce({storeIdText}::text, '') = ANY(doc.store_ids)
+                               OR EXISTS (
+                                   SELECT 1 FROM accounting.references store_ref
+                                   WHERE store_ref.id = {storeId}::uuid AND store_ref.kind = 'store'
+                                     AND store_ref.source_account = doc.source_account
+                                     AND EXISTS (SELECT 1 FROM unnest(doc.store_ids) sid WHERE lower(sid) = lower(store_ref.source_id))
+                               ))
+                    ),
+                    filtered AS (
+                        SELECT b.id, b.entity_type, b.kind, b.number, b.day, b.status, b.source_account, b.source_id,
+                               b.organization, b.organization_id, b.partner_title, b.partner_ref, b.partner_id, b.agreement,
+                               b.currency, b.amount, b.parent_ref, b.parent_kind, b.paid, b.due, b.payment_status,
+                               b.total_numeric
+                        FROM base_docs b
+                        WHERE ({paymentStatus}::text IS NULL OR b.payment_status = {paymentStatus}::text)
+                          AND ({queue}::text IS NULL OR (
+                              (
+                                  b.source_account = 'polivalko-native'
+                                  AND b.entity_type IN ('invoice', 'customerReturn', 'supplierReturn')
+                                  AND (
+                                      ({queue}::text = 'drafts' AND b.status = 'draft')
+                                      OR ({queue}::text = 'postedPurchases' AND b.entity_type = 'invoice' AND b.kind = 'in' AND b.status = 'posted')
+                                      OR ({queue}::text = 'receivable' AND b.kind IN ('out', 'supplierReturn') AND b.payment_status IN ('partial', 'unpaid'))
+                                      OR ({queue}::text = 'payable' AND b.kind IN ('in', 'customerReturn') AND b.payment_status IN ('partial', 'unpaid'))
+                                      OR ({queue}::text = 'settled' AND b.payment_status = 'settled')
+                                  )
+                              )
+                              OR ({queue}::text IN ('receivable', 'payable') AND b.dntrade_queue_kind = {queue}::text)
+                          ))
+                    )
+                    SELECT f.id, f.entity_type, f.kind, f.number, f.day, f.status, f.source_account, f.source_id,
+                           f.organization, f.organization_id, f.partner_title, f.partner_ref, f.partner_id, f.agreement,
+                           f.currency, f.amount, f.parent_ref, f.parent_kind, f.paid, f.due, f.payment_status,
+                           count(*) OVER()::int AS total_count
+                    FROM filtered f
+                    ORDER BY
+                        CASE WHEN {baseSort} = 'day_asc' THEN (CASE WHEN f.day IS NULL THEN 1 ELSE 0 END) END ASC,
+                        CASE WHEN {baseSort} = 'day_asc' THEN f.day END ASC,
+                        CASE WHEN {baseSort} = 'day_asc' THEN f.id END ASC,
+                        CASE WHEN {baseSort} IN ('number_asc', 'number_desc') THEN (CASE WHEN f.number IS NULL THEN 1 ELSE 0 END) END ASC,
+                        CASE WHEN {baseSort} = 'number_asc' THEN f.number END ASC,
+                        CASE WHEN {baseSort} = 'number_desc' THEN f.number END DESC,
+                        CASE WHEN {baseSort} IN ('partner_asc', 'partner_desc') THEN (CASE WHEN f.partner_title IS NULL THEN 1 ELSE 0 END) END ASC,
+                        CASE WHEN {baseSort} = 'partner_asc' THEN f.partner_title END ASC,
+                        CASE WHEN {baseSort} = 'partner_desc' THEN f.partner_title END DESC,
+                        CASE WHEN {baseSort} IN ('total_asc', 'total_desc') THEN (CASE WHEN f.total_numeric IS NULL THEN 1 ELSE 0 END) END ASC,
+                        CASE WHEN {baseSort} = 'total_desc' THEN f.total_numeric END DESC,
+                        CASE WHEN {baseSort} = 'total_asc' THEN f.total_numeric END ASC,
+                        (CASE WHEN f.day IS NULL THEN 1 ELSE 0 END) ASC,
+                        f.day DESC,
+                        f.id DESC
+                    LIMIT {take} OFFSET {skip}
+                    """).ToListAsync(ct);
 
-            await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
-            var baseTotal = await rows.CountAsync(ct);
-            var baseItems = (await ordered.Skip((page - 1) * size).Take(size).ToListAsync(ct)).Select(r => r.ToDto()).ToList();
-            await tx.CommitAsync(ct);
-            return Results.Ok(new RegisterPage<DocumentRow>(baseItems, baseTotal));
+            var baseRows = await QueryBasePageAsync(size, offset);
+            var baseTotal = baseRows.Count > 0
+                ? baseRows[0].TotalCount
+                : (page > 1 ? ((await QueryBasePageAsync(1, 0)).FirstOrDefault()?.TotalCount ?? 0) : 0);
+            return Results.Ok(new RegisterPage<DocumentRow>(baseRows.Select(r => r.ToDto()).ToList(), baseTotal));
         }
 
         var lower = search.Lower;
@@ -189,7 +203,6 @@ public static partial class AccountingRegisters
         var (p1, p2, pAlt, pTranslit, barcodeTrgm, phoneLike, trgmFuzzy, trgmAltFuzzy) =
             AccountingSearch.BuildDocumentCandidatePatterns(search);
         var effectiveSort = sort ?? "relevance";
-        var offset = (page - 1) * size;
 
         Task<List<DocumentSearchPagedRow>> QuerySearchPageAsync(int take, int skip) =>
             db.Database.SqlQuery<DocumentSearchPagedRow>($"""

@@ -57,7 +57,92 @@ public static partial class PosEndpoints
         List<LookupSqlRow> rows;
         if (parsed.IsBarcodeOnlyIntent)
         {
+            // Fast indexed exact-match lookup via ix_product_attributes_barcode_norm & ix_products_sku_compact (<1ms for barcode scans).
             rows = await db.Database.SqlQuery<LookupSqlRow>($"""
+                WITH exact_candidates AS MATERIALIZED (
+                    SELECT a.product_id AS id, true AS exact_barcode, false AS exact_sku
+                    FROM catalog.product_attributes a
+                    WHERE lower(btrim(a.name)) IN (
+                              'штрихкод', 'штрих-код', 'штрих код', 'barcode', 'ean', 'ean-13', 'ean13', 'ean-8', 'gtin', 'gtin-13', 'gtin13', 'upc',
+                              'артикул виробника', 'артикул dntrade', 'артикул', 'код виробника', 'код товару', 'manufacturer_sku', 'mpn', 'sku'
+                          )
+                      AND replace(lower(btrim(a.value)), ' ', '') = ANY({barcodeCandidates})
+                    UNION ALL
+                    SELECT p.id, false, true
+                    FROM catalog.products p
+                    WHERE NOT p.is_archived
+                      AND ({compactCode} <> '' AND regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g') = {compactCode})
+                    UNION ALL
+                    SELECT p.id, false, true
+                    FROM catalog.products p
+                    WHERE NOT p.is_archived
+                      AND ({altCompactCode} <> '' AND {altCompactCode} <> {compactCode}
+                           AND regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g') = {altCompactCode})
+                ),
+                grouped AS (
+                    SELECT ec.id, bool_or(ec.exact_barcode) AS exact_barcode, bool_or(ec.exact_sku) AS exact_sku
+                    FROM exact_candidates ec
+                    GROUP BY ec.id
+                ),
+                top15 AS MATERIALIZED (
+                    SELECT p.id, coalesce(nullif(btrim(p.display_name), ''), p.name) AS name, p.sku, g.exact_barcode, g.exact_sku
+                    FROM grouped g
+                    JOIN catalog.products p ON p.id = g.id AND NOT p.is_archived
+                    ORDER BY g.exact_barcode DESC, g.exact_sku DESC, lower(coalesce(nullif(btrim(p.display_name), ''), p.name)) ASC, p.id ASC
+                    LIMIT 15
+                ),
+                numbered AS (
+                    SELECT t.*, row_number() OVER () AS rn
+                    FROM top15 t
+                )
+                SELECT
+                    t.id,
+                    t.name,
+                    t.sku,
+                    (SELECT a.value FROM catalog.product_attributes a
+                     WHERE a.product_id = t.id
+                       AND lower(btrim(a.name)) IN ('штрихкод', 'штрих-код', 'штрих код', 'barcode', 'ean', 'ean-13', 'ean13', 'ean-8', 'gtin', 'gtin-13', 'gtin13', 'upc')
+                     ORDER BY a.sort_order, a.id LIMIT 1) AS barcode,
+                    coalesce((SELECT a.value FROM catalog.product_attributes a
+                     WHERE a.product_id = t.id
+                       AND lower(btrim(a.name)) IN ('одиниця виміру', 'од. виміру', 'unit')
+                     ORDER BY a.sort_order, a.id LIMIT 1), 'шт') AS unit,
+                    coalesce(pp.amount, 0) AS price,
+                    GREATEST(0::numeric, COALESCE(
+                        ss.org_avail,
+                        ss.linked_avail,
+                        ss.default_avail,
+                        ss.max_avail,
+                        CASE WHEN ps.warehouse_store_id IS NULL THEN coalesce(ps.quantity, 0) - coalesce(ps.reserved_quantity, 0) ELSE 0 END,
+                        0
+                    )) AS stock,
+                    (SELECT img.url FROM catalog.product_images img
+                     WHERE img.product_id = t.id
+                     ORDER BY img.sort_order, img.id LIMIT 1) AS image_url,
+                    true AS exact_match
+                FROM numbered t
+                LEFT JOIN catalog.product_prices pp ON pp.product_id = t.id
+                LEFT JOIN catalog.product_stock ps ON ps.product_id = t.id
+                LEFT JOIN LATERAL (
+                    SELECT
+                        max(w.quantity - CASE WHEN ps.warehouse_org_id = w.org_id AND ps.warehouse_store_id = w.store_id THEN coalesce(ps.reserved_quantity, 0) ELSE 0 END)
+                            FILTER (WHERE {orgId}::uuid IS NOT NULL AND w.org_id = {orgId}::uuid AND w.quantity > 0) AS org_avail,
+                        max(w.quantity - coalesce(ps.reserved_quantity, 0))
+                            FILTER (WHERE ps.warehouse_store_id = {effectiveStoreId}::uuid AND ps.warehouse_org_id = w.org_id) AS linked_avail,
+                        max(w.quantity - CASE WHEN ps.warehouse_org_id = w.org_id AND ps.warehouse_store_id = w.store_id THEN coalesce(ps.reserved_quantity, 0) ELSE 0 END)
+                            FILTER (WHERE {defaultOrgId}::uuid IS NOT NULL AND w.org_id = {defaultOrgId}::uuid) AS default_avail,
+                        max(w.quantity - CASE WHEN ps.warehouse_org_id = w.org_id AND ps.warehouse_store_id = w.store_id THEN coalesce(ps.reserved_quantity, 0) ELSE 0 END) AS max_avail
+                    FROM accounting.warehouse_stock w
+                    WHERE {effectiveStoreId}::uuid IS NOT NULL
+                      AND w.store_id = {effectiveStoreId}::uuid
+                      AND w.product_id = t.id
+                ) ss ON true
+                ORDER BY t.rn
+                """).ToListAsync(ct);
+
+            if (rows.Count == 0)
+            {
+                rows = await db.Database.SqlQuery<LookupSqlRow>($"""
                 WITH prepared AS (
                     SELECT
                         p.id,
@@ -212,6 +297,7 @@ public static partial class PosEndpoints
                 ) ss ON true
                 ORDER BY t.rn
                 """).ToListAsync(ct);
+            }
         }
         else
         {

@@ -130,76 +130,31 @@ public static partial class PosEndpoints
         Dictionary<Guid, string?> orgTaxIds,
         CancellationToken ct)
     {
-        var sales = await db.Database.SqlQuery<RecentPosDocRow>($"""
-            WITH combined AS (
-                SELECT d.id, d.source_account, d.source_id,
-                       coalesce(nullif(d.number, ''), d.source_id) AS number,
-                       d.day, coalesce(d.total, 0) AS total,
-                       coalesce(d.native_org_id, '00000000-0000-0000-0000-000000000000'::uuid) AS org_id,
-                       coalesce(d.organization, '') AS organization,
-                       coalesce(d.native_store_id, '00000000-0000-0000-0000-000000000000'::uuid) AS store_id,
-                       coalesce(s.title, '') AS store_title,
-                       coalesce(d.native_partner_id, '00000000-0000-0000-0000-000000000000'::uuid) AS partner_id,
-                       coalesce(d.partner_title, 'Кінцевий споживач') AS partner_title,
-                       p.phone AS partner_phone,
-                       d.parent_ref, d.details::text AS details,
+        // Push LIMIT 60 into each indexed branch BEFORE detoasting details::text or running LATERAL joins.
+        var topIds = await db.Database.SqlQuery<Guid>($"""
+            WITH native_top AS (
+                SELECT d.id, d.day,
                        CASE
                            WHEN (d.details->'pos'->>'createdAt') ~ '^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' THEN (d.details->'pos'->>'createdAt')::timestamptz
                            ELSE (d.day::timestamp AT TIME ZONE 'Europe/Kyiv')
                        END AS sort_at
                 FROM accounting.documents d
-                LEFT JOIN accounting.references s ON s.id = d.native_store_id
-                LEFT JOIN accounting.partners p ON p.id = d.native_partner_id
                 WHERE d.source_account = 'polivalko-native'
                   AND d.entity_type = 'invoice'
                   AND d.kind = 'out'
                   AND d.status = 'posted'
                   AND d.details->>'origin' = 'pos'
-
-                UNION ALL
-
-                SELECT d.id, d.source_account, d.source_id,
-                       coalesce(nullif(d.number, ''), d.source_id) AS number,
-                       d.day, round(abs(d.total), 2) AS total,
-                       coalesce(org_ref.id, '00000000-0000-0000-0000-000000000000'::uuid) AS org_id,
-                       coalesce(org_ref.title, nullif(btrim(d.organization), ''), '') AS organization,
-                       coalesce(st_ref.id, '00000000-0000-0000-0000-000000000000'::uuid) AS store_id,
-                       coalesce(st_ref.title, '') AS store_title,
-                       coalesce(pt.id, '00000000-0000-0000-0000-000000000000'::uuid) AS partner_id,
-                       coalesce(pt.title, nullif(btrim(d.partner_title), ''), 'Кінцевий споживач') AS partner_title,
-                       pt.phone AS partner_phone,
-                       d.parent_ref, d.details::text AS details,
+                ORDER BY d.day DESC, d.id DESC
+                LIMIT 60
+            ),
+            dntrade_top AS (
+                SELECT d.id, d.day,
                        CASE
                            WHEN (d.details->>'date') ~ '^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T' THEN (d.details->>'date')::timestamptz
                            WHEN (d.details->>'date') ~ '^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]' THEN (d.details->>'date')::timestamp AT TIME ZONE 'Europe/Kyiv'
                            ELSE (d.day::timestamp AT TIME ZONE 'Europe/Kyiv')
                        END AS sort_at
                 FROM accounting.documents d
-                LEFT JOIN accounting.references org_ref
-                  ON org_ref.kind = 'organization'
-                 AND org_ref.source_account = d.source_account
-                 AND lower(org_ref.source_id) = lower(coalesce(nullif(d.organization_id, ''), d.details->'organization'->>'external_id'))
-                LEFT JOIN LATERAL (
-                    SELECT sr.id, sr.title
-                    FROM accounting.references sr
-                    WHERE sr.kind = 'store'
-                      AND sr.source_account = d.source_account
-                      AND d.store_ids IS NOT NULL
-                      AND EXISTS (SELECT 1 FROM unnest(d.store_ids) sid WHERE lower(sid) = lower(sr.source_id))
-                    ORDER BY sr.title, sr.id
-                    LIMIT 1
-                ) st_ref ON true
-                LEFT JOIN LATERAL (
-                    SELECT coalesce(m.id, p.id) AS id,
-                           coalesce(m.title, p.title) AS title,
-                           coalesce(m.phone, p.phone) AS phone
-                    FROM accounting.partners p
-                    LEFT JOIN accounting.partners m ON m.id = p.merged_into
-                    WHERE p.source_account = d.source_account
-                      AND d.partner_ref IS NOT NULL
-                      AND lower(p.source_id) = lower(d.partner_ref)
-                    LIMIT 1
-                ) pt ON true
                 WHERE d.source_account = 'valko-dntrade'
                   AND d.entity_type = 'receipt'
                   AND lower(btrim(coalesce(d.status, ''))) = 'active'
@@ -207,17 +162,21 @@ public static partial class PosEndpoints
                   AND d.day <= ((now() AT TIME ZONE 'Europe/Kyiv')::date + 1)
                   AND d.total IS NOT NULL
                   AND d.total > 0
+                ORDER BY d.day DESC, d.id DESC
+                LIMIT 60
+            ),
+            combined AS (
+                SELECT id, day, sort_at FROM native_top
+                UNION ALL
+                SELECT id, day, sort_at FROM dntrade_top
             )
-            SELECT id, source_account, source_id, number, day, total,
-                   org_id, organization, store_id, store_title,
-                   partner_id, partner_title, partner_phone,
-                   parent_ref, details
+            SELECT id AS "Value"
             FROM combined
             ORDER BY sort_at DESC NULLS LAST, day DESC, id DESC
             LIMIT 30
             """).ToListAsync(ct);
 
-        return await HydrateRecentSalesAsync(db, sales, orgTaxIds, ct);
+        return await LoadSalesByIdsAsync(db, topIds, orgTaxIds, ct);
     }
 
     internal static async Task<List<PosRecentSaleDto>> LoadSalesByIdsAsync(

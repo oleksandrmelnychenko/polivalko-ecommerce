@@ -91,6 +91,15 @@ public static partial class AccountingRegisters
             LEFT JOIN accounting.dntrade_queue_documents dq ON dq.id=d.id
             """);
 
+    private static IQueryable<DocumentRow> NativeDocuments(PoliValkoDbContext db) =>
+        db.Database.SqlQuery<DocumentRow>($"""
+            SELECT d.*,CASE WHEN i.status='posted' THEN i.paid::text END AS paid,i.due::text AS due,
+                CASE WHEN i.due=0 THEN 'settled' WHEN i.paid>0 THEN 'partial' WHEN i.due>0 THEN 'unpaid' END AS payment_status
+            FROM accounting.document_register d
+            LEFT JOIN accounting.invoice_operations i ON i.id=d.id
+            WHERE d.source_account='polivalko-native'
+            """);
+
     private static IQueryable<PartnerRow> AllPartners(PoliValkoDbContext db) =>
         db.Database.SqlQuery<PartnerRow>($"""
             SELECT id,title,kind,source_account,source_id,details->'category'->>'title' AS category,source_title,note,merged_into,phone,discount_percent
@@ -101,16 +110,6 @@ public static partial class AccountingRegisters
         string? SourceTitle, string? Note, Guid? MergedInto, string? Phone, decimal DiscountPercent, int SearchRank, float FuzzyScore)
     {
         public PartnerRow ToDto() => new(Id, Title, Kind, SourceAccount, SourceId, Category, SourceTitle, Note, MergedInto, Phone, DiscountPercent);
-    }
-
-    private sealed record DocumentScoredRow(Guid Id, string EntityType, string? Kind, string? Number, DateOnly? Day, string? Status,
-        string SourceAccount, string SourceId, string? Organization, string? OrganizationId,
-        string? PartnerTitle, string? PartnerRef, Guid? PartnerId, string? Agreement,
-        string? Currency, string? Amount, string? ParentRef, string? ParentKind, string? Paid, string? Due, string? PaymentStatus,
-        decimal? TotalNumeric, int SearchRank, float FuzzyScore)
-    {
-        public DocumentRow ToDto() => new(Id, EntityType, Kind, Number, Day, Status, SourceAccount, SourceId, Organization, OrganizationId,
-            PartnerTitle, PartnerRef, PartnerId, Agreement, Currency, Amount, ParentRef, ParentKind, Paid, Due, PaymentStatus);
     }
 
     private sealed record DocumentSearchPagedRow(Guid Id, string EntityType, string? Kind, string? Number, DateOnly? Day, string? Status,
@@ -156,7 +155,9 @@ public static partial class AccountingRegisters
             LEFT JOIN catalog.product_prices pp ON pp.product_id=l.catalog_id
             WHERE l.document_id={id} ORDER BY l.position
             """).ToListAsync(ct);
-        var documents = AllDocuments(db).Where(x => x.SourceAccount == doc.SourceAccount);
+        var documents = doc.SourceAccount == "polivalko-native"
+            ? NativeDocuments(db)
+            : AllDocuments(db).Where(x => x.SourceAccount == doc.SourceAccount);
         List<DocumentRow> parents = [];
         if (doc.ParentRef is { } parent && doc.ParentKind != null)
         {

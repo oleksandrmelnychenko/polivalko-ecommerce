@@ -1193,6 +1193,9 @@ internal static class PosOperationsEndpoints
         var shiftId = useShiftScope ? shift!.Id : (Guid?)null;
         var shiftIdText = shiftId?.ToString() ?? "";
         var shiftOpenedAt = useShiftScope ? shift!.OpenedAt : (DateTimeOffset?)null;
+        var shiftDayFloor = useShiftScope
+            ? DateOnly.FromDateTime(shift!.OpenedAt.UtcDateTime).AddDays(-1)
+            : today;
         var openingCash = useShiftScope ? shift!.OpeningCash : 0m;
 
         string orgTitle;
@@ -1272,7 +1275,7 @@ internal static class PosOperationsEndpoints
                    OR (d.entity_type = 'customerReturn' AND d.kind = 'customerReturn'))
               AND ({storeId}::uuid IS NULL OR d.native_store_id = {storeId}::uuid)
               AND (
-                  ({useShiftScope} AND (
+                  ({useShiftScope} AND d.day >= {shiftDayFloor} AND (
                       lower(coalesce(d.details->'pos'->>'shiftId', '')) = lower({shiftIdText})
                       OR (
                           nullif(coalesce(d.details->'pos'->>'shiftId', ''), '') IS NULL

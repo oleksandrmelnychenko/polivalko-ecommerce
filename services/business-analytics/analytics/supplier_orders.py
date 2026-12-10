@@ -9,15 +9,27 @@ from .register import KYIV, identifier, number, unit_label
 # 17 is a supplier order; 18 is a customer order. Read directly from accounting.documents.
 DOCUMENTS = """
 WITH orders AS MATERIALIZED (
-    SELECT source_id FROM accounting.documents
-    WHERE source_account='valko-dntrade' AND entity_type='invoice' AND kind='order'
-      AND status='active' AND day<=%s
-), candidates AS (
     SELECT d.id, lower(d.source_id) AS ref, d.day, d.kind,
            d.details AS raw, d.organization_id, d.parent_ref, d.parent_kind
     FROM accounting.documents d
-    WHERE d.source_account='valko-dntrade' AND d.entity_type='invoice' AND d.kind IN ('order','in')
+    WHERE d.source_account='valko-dntrade' AND d.entity_type='invoice' AND d.kind='order'
       AND d.status='active' AND d.day<=%s
+), order_refs AS MATERIALIZED (
+    SELECT DISTINCT ref FROM orders WHERE ref IS NOT NULL
+), candidates AS (
+    SELECT id, ref, day, kind, raw, organization_id, parent_ref, parent_kind
+    FROM orders
+    UNION ALL
+    SELECT d.id, lower(d.source_id) AS ref, d.day, d.kind,
+           d.details AS raw, d.organization_id, d.parent_ref, d.parent_kind
+    FROM accounting.documents d
+    WHERE EXISTS (SELECT 1 FROM order_refs)
+      AND d.source_account='valko-dntrade' AND d.entity_type='invoice' AND d.kind='in'
+      AND d.status='active' AND d.day<=%s
+      AND (
+          lower(d.parent_ref) IN (SELECT ref FROM order_refs)
+          OR (nullif(d.parent_ref,'') IS NULL AND d.details ? 'parent_document')
+      )
 ), linked AS (
     SELECT c.*, lower(coalesce(nullif(raw#>>'{parent_document,external_id}',''),
         CASE WHEN jsonb_typeof(raw->'parent_document')='string' THEN raw->>'parent_document' END,
@@ -36,7 +48,7 @@ SELECT l.ref,l.id::text AS id,l.day,l.kind,l.parent,l.raw->>'number' AS number,
         FROM jsonb_array_elements(CASE WHEN jsonb_typeof(l.raw->'products')='array' THEN l.raw->'products' ELSE '[]'::jsonb END) p) AS lines
 FROM linked l
 WHERE lower(coalesce(l.raw->>'status','active'))='active' AND coalesce(l.raw->>'type',l.kind)=l.kind
-  AND (l.kind='order' OR (l.parent IN (SELECT lower(source_id) FROM orders)
+  AND (l.kind='order' OR (l.parent IN (SELECT ref FROM order_refs)
     AND coalesce(nullif(l.raw#>>'{parent_document,type}',''),l.parent_kind,'order') IN ('17','order')))
 """
 

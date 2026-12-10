@@ -7,13 +7,13 @@ import logging
 from threading import Lock, Thread
 from time import monotonic
 
-from .invoices import INDEPENDENT_RECEIPTS, PARENT_REF, currency_valid
+from .invoices import INDEPENDENT_RECEIPTS, PARENT_REF, currency_valid, header_not_inactive_filter
 from .nova_poshta import read_history, sender_api_key
 from .register import kind_of
 from .search_utils import prepare_query, score_record, uk_sort_key
 from .settlements import address_fields, resolve
 from .shipments import ShipmentIndex, keys as shipment_keys
-from .source import production
+from .source import non_sale_invoice_filter, production
 
 
 MARKET_SORTS = frozenset(
@@ -126,10 +126,12 @@ WITH returned AS NOT MATERIALIZED (
  -- PostgreSQL keep every document of the year in memory to read it twice. The list is used twice;
  -- kept as one stored result, it was compared with every sale row by row instead of by hash.
  SELECT DISTINCT d.source_account AS account,lower(""" + PARENT_REF + """) AS ref FROM accounting.documents d
- WHERE d.entity_type IN ('invoice','customerReturn') AND d.day >= %s AND d.day < %s AND""" + REFUND + """
+ WHERE d.entity_type IN ('invoice','customerReturn') AND """ + header_not_inactive_filter("d") + """
+   AND d.day >= %s AND d.day < %s AND""" + REFUND + """
    AND """ + PARENT_REF + """ IS NOT NULL
 ), sales AS (
  SELECT d.*,false AS earlier FROM accounting.documents d WHERE d.entity_type IN ('invoice','customerReturn')
+   AND """ + non_sale_invoice_filter("d") + """ AND """ + header_not_inactive_filter("d") + """
    AND d.day >= %s AND d.day < %s
  UNION ALL SELECT d.*,false FROM accounting.documents d
 """ + INDEPENDENT_RECEIPTS + """

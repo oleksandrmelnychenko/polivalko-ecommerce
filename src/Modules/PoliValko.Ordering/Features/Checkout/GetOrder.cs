@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Ordering.Contracts;
+using PoliValko.Ordering.Domain;
 using PoliValko.Ordering.Features.Shop;
 using PoliValko.Ordering.Persistence;
 
@@ -17,13 +18,13 @@ internal static class GetOrder
         CancellationToken ct)
     {
         http.Response.Headers.CacheControl = "no-store";
-        if (!await OrderLoader.MatchesAccessTokenAsync(db, number, token, ct))
+        if (string.IsNullOrEmpty(token))
         {
             return OrderProblems.NotFound();
         }
 
-        var order = await OrderLoader.LoadAsync(db, number, tracking: false, ct);
-        if (order is null)
+        var order = await OrderLoader.LoadAsync(db, number, tracking: false, ct, includeRefunds: false);
+        if (order is null || !OrderTokens.Matches(token, order.AccessTokenHash))
         {
             return OrderProblems.NotFound();
         }

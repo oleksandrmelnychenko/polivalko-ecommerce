@@ -115,6 +115,7 @@ internal static class PurchaseCostLookup
                     FROM target_products tp
                     JOIN accounting.purchase_lines pl
                       ON pl.source_account = 'polivalko-native'
+                     AND nullif(pl.product_ref, '') IS NOT NULL
                      AND pl.product_ref = tp.product_id_text
                      AND pl.entity_type = 'invoice'
                      AND pl.kind IN ('in', 'comming')
@@ -139,6 +140,7 @@ internal static class PurchaseCostLookup
                     JOIN accounting.purchase_lines pl
                       ON tp.navkolo_id_lower IS NOT NULL
                      AND pl.source_account = 'valko-dntrade'
+                     AND nullif(pl.product_ref, '') IS NOT NULL
                      AND pl.product_ref = tp.navkolo_id_lower
                      AND pl.entity_type = 'invoice'
                      AND pl.kind IN ('in', 'comming')
@@ -164,6 +166,7 @@ internal static class PurchaseCostLookup
                     JOIN accounting.purchase_lines pl
                       ON nullif(tp.navkolo_code, '') IS NOT NULL
                      AND pl.source_account = 'valko-dntrade'
+                     AND nullif(pl.external_code, '') IS NOT NULL
                      AND pl.external_code = tp.navkolo_code
                      AND pl.entity_type = 'invoice'
                      AND pl.kind IN ('in', 'comming')

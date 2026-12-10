@@ -29,6 +29,16 @@ internal static class TaxIncomeRegister
             .RequirePermission(PermissionKeys.AccountingEdit).Produces<Guid>();
     }
 
+    private sealed record TaxIncomePagedLine(
+        Guid Id, DateOnly Day, string Kind, string Account, string Currency, string Amount,
+        string Reference, Guid SourceId, string? OrderNumber, Guid? DocumentId, string Rule, string Treatment,
+        string? Proof, Guid? Revision,
+        string TotalReceipts, string TotalRefunds, string TotalNet, int TotalPending, int TotalCount)
+    {
+        public TaxIncomeLine ToLine() => new(Id, Day, Kind, Account, Currency, Amount, Reference, SourceId, OrderNumber, DocumentId, Rule, Treatment, Proof, Revision);
+        public TaxIncomeTotals ToTotals() => new(TotalReceipts, TotalRefunds, TotalNet, TotalPending, TotalCount);
+    }
+
     private static async Task<IResult> List(Guid orgId, DateOnly month, PoliValkoDbContext db, CancellationToken ct, int page = 1, int? pageSize = null)
     {
         var size = pageSize ?? 50;
@@ -37,23 +47,96 @@ internal static class TaxIncomeRegister
         var end = month.AddMonths(1);
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         if (!await AccountingEntry.Organizations(db).AnyAsync(o => o.Id == orgId.ToString(), ct)) return Results.NotFound();
-        var totals = await db.Database.SqlQuery<TaxIncomeTotals>($"""
-            SELECT coalesce(sum(amount) FILTER (WHERE treatment='receipt'),0)::text AS receipts,
-                   coalesce(-sum(amount) FILTER (WHERE treatment='refund'),0)::text AS refunds,
-                   coalesce(sum(amount) FILTER (WHERE treatment IN ('receipt','refund')),0)::text AS net,
-                   (count(*) FILTER (WHERE treatment IN ('review','profile','unmatched_transfer')))::int AS pending,
-                   count(*)::int AS total FROM accounting.tax_income_reporting
-            WHERE org_id={orgId} AND day>={month} AND day<{end}
-            """).SingleAsync(ct);
-        var lines = await db.Database.SqlQuery<TaxIncomeLine>($"""
-            SELECT id,day,kind,account,currency,amount::text AS amount,reference,source_id,order_number,document_id,
-                   rule,treatment,proof,revision FROM accounting.tax_income_reporting
-            WHERE org_id={orgId} AND day>={month} AND day<{end}
-            ORDER BY day DESC,id DESC LIMIT {size} OFFSET {offset}
-            """).ToListAsync(ct);
+
         var closure = await ReadClosure(db, orgId, month, ct);
+        List<TaxIncomePagedLine> paged;
+        TaxIncomeTotals totals;
+
+        if (closure is not null)
+        {
+            // Closed month: read directly from immutable snapshot table by PK (org_id, month) — skips tax_income_register completely.
+            paged = await db.Database.SqlQuery<TaxIncomePagedLine>($"""
+                WITH rows AS MATERIALIZED (
+                    SELECT id, day, kind, account, currency, amount, reference, source_id, order_number, document_id,
+                           rule, treatment, proof, revision
+                    FROM accounting.tax_month_lines
+                    WHERE org_id = {orgId} AND month = {month}
+                ),
+                agg AS (
+                    SELECT coalesce(sum(amount) FILTER (WHERE treatment = 'receipt'), 0)::text AS total_receipts,
+                           coalesce(-sum(amount) FILTER (WHERE treatment = 'refund'), 0)::text AS total_refunds,
+                           coalesce(sum(amount) FILTER (WHERE treatment IN ('receipt', 'refund')), 0)::text AS total_net,
+                           (count(*) FILTER (WHERE treatment IN ('review', 'profile', 'unmatched_transfer')))::int AS total_pending,
+                           count(*)::int AS total_count
+                    FROM rows
+                )
+                SELECT r.id, r.day, r.kind, r.account, r.currency, r.amount::text AS amount, r.reference, r.source_id,
+                       r.order_number, r.document_id, r.rule, r.treatment, r.proof, r.revision,
+                       a.total_receipts, a.total_refunds, a.total_net, a.total_pending, a.total_count
+                FROM rows r
+                CROSS JOIN agg a
+                ORDER BY r.day DESC, r.id DESC
+                LIMIT {size} OFFSET {offset}
+                """).ToListAsync(ct);
+
+            totals = paged.Count > 0
+                ? paged[0].ToTotals()
+                : (page > 1
+                    ? await db.Database.SqlQuery<TaxIncomeTotals>($"""
+                        SELECT coalesce(sum(amount) FILTER (WHERE treatment = 'receipt'), 0)::text AS receipts,
+                               coalesce(-sum(amount) FILTER (WHERE treatment = 'refund'), 0)::text AS refunds,
+                               coalesce(sum(amount) FILTER (WHERE treatment IN ('receipt', 'refund')), 0)::text AS net,
+                               (count(*) FILTER (WHERE treatment IN ('review', 'profile', 'unmatched_transfer')))::int AS pending,
+                               count(*)::int AS total
+                        FROM accounting.tax_month_lines
+                        WHERE org_id = {orgId} AND month = {month}
+                        """).SingleAsync(ct)
+                    : new TaxIncomeTotals("0", "0", "0", 0, 0));
+        }
+        else
+        {
+            // Open month: evaluate tax_income_register ONCE in a materialized CTE for both totals and page.
+            paged = await db.Database.SqlQuery<TaxIncomePagedLine>($"""
+                WITH rows AS MATERIALIZED (
+                    SELECT id, day, kind, account, currency, amount, reference, source_id, order_number, document_id,
+                           rule, treatment, proof, revision
+                    FROM accounting.tax_income_register
+                    WHERE org_id = {orgId} AND day >= {month} AND day < {end}
+                ),
+                agg AS (
+                    SELECT coalesce(sum(amount) FILTER (WHERE treatment = 'receipt'), 0)::text AS total_receipts,
+                           coalesce(-sum(amount) FILTER (WHERE treatment = 'refund'), 0)::text AS total_refunds,
+                           coalesce(sum(amount) FILTER (WHERE treatment IN ('receipt', 'refund')), 0)::text AS total_net,
+                           (count(*) FILTER (WHERE treatment IN ('review', 'profile', 'unmatched_transfer')))::int AS total_pending,
+                           count(*)::int AS total_count
+                    FROM rows
+                )
+                SELECT r.id, r.day, r.kind, r.account, r.currency, r.amount::text AS amount, r.reference, r.source_id,
+                       r.order_number, r.document_id, r.rule, r.treatment, r.proof, r.revision,
+                       a.total_receipts, a.total_refunds, a.total_net, a.total_pending, a.total_count
+                FROM rows r
+                CROSS JOIN agg a
+                ORDER BY r.day DESC, r.id DESC
+                LIMIT {size} OFFSET {offset}
+                """).ToListAsync(ct);
+
+            totals = paged.Count > 0
+                ? paged[0].ToTotals()
+                : (page > 1
+                    ? await db.Database.SqlQuery<TaxIncomeTotals>($"""
+                        SELECT coalesce(sum(amount) FILTER (WHERE treatment = 'receipt'), 0)::text AS receipts,
+                               coalesce(-sum(amount) FILTER (WHERE treatment = 'refund'), 0)::text AS refunds,
+                               coalesce(sum(amount) FILTER (WHERE treatment IN ('receipt', 'refund')), 0)::text AS net,
+                               (count(*) FILTER (WHERE treatment IN ('review', 'profile', 'unmatched_transfer')))::int AS pending,
+                               count(*)::int AS total
+                        FROM accounting.tax_income_register
+                        WHERE org_id = {orgId} AND day >= {month} AND day < {end}
+                        """).SingleAsync(ct)
+                    : new TaxIncomeTotals("0", "0", "0", 0, 0));
+        }
+
         await tx.CommitAsync(ct);
-        return Results.Ok(new TaxIncomeMonth(totals, lines, closure));
+        return Results.Ok(new TaxIncomeMonth(totals, paged.Select(r => r.ToLine()).ToList(), closure));
     }
 
     private static Task<TaxMonthClosure?> ReadClosure(PoliValkoDbContext db, Guid orgId, DateOnly month, CancellationToken ct) =>

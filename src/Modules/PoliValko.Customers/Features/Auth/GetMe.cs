@@ -12,7 +12,7 @@ internal static class GetMe
         PoliValkoDbContext db,
         CancellationToken ct)
     {
-        var customer = await CustomerLoader.LoadAsync(db, http.User, ct);
+        var customer = await CustomerLoader.LoadAsync(db, http.User, ct, asNoTracking: true);
         return customer is null ? AccountProblems.SignedOut() : TypedResults.Ok(CustomerMapping.ToMe(customer));
     }
 }

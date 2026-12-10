@@ -6,10 +6,10 @@ from statistics import fmean
 from threading import Lock
 from time import monotonic
 
-from .invoices import INDEPENDENT_RECEIPTS, currency_valid
+from .invoices import INDEPENDENT_RECEIPTS, currency_valid, header_not_inactive_filter
 from .learning import lag_regression
 from .register import kind_of
-from .source import production
+from .source import non_sale_invoice_filter, production
 
 
 def month(day, offset=0):
@@ -19,12 +19,15 @@ def month(day, offset=0):
 
 # Aggregate headers by the exact inputs used by the annual reconciliation.
 # This keeps invoice identifiers, product lines and customer data inside PostgreSQL.
-HEADER_MONTHS = """
+HEADER_MONTHS = f"""
 SELECT date_trunc('month',day)::date AS month, source_account AS account, kind, status, currency,
        details->>'type' AS raw_kind, details->>'status' AS raw_status, details->>'currency_iso' AS raw_currency,
        max(day) AS last_day, sum(abs(total)) AS amount,
        count(*) FILTER (WHERE total IS NULL OR abs(total)>1e15) AS invalid
-FROM accounting.documents WHERE entity_type IN ('invoice','customerReturn') AND day >= %s AND day < %s
+FROM accounting.documents
+WHERE entity_type IN ('invoice','customerReturn')
+  AND {non_sale_invoice_filter()} AND {header_not_inactive_filter()}
+  AND day >= %s AND day < %s
 GROUP BY 1,2,3,4,5,6,7,8
 """
 RECEIPT_MONTHS = """

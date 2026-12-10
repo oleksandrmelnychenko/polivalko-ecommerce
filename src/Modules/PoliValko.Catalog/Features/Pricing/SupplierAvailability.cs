@@ -131,37 +131,59 @@ internal static class SupplierAvailability
             }
         }
 
-        var rows = await db.Database.SqlQuery<SupplierSummaryRow>($"""
-            SELECT o.product_id,
-                   coalesce(sum(o.stock_quantity), 0) AS total_stock,
-                   coalesce(min(nullif(o.lead_time_days, 0)), min(nullif(ss.default_lead_time_days, 0))) AS min_lead_time_days
-            FROM accounting.supplier_offers o
-            JOIN accounting.supplier_shop_settings ss ON ss.partner_id = o.partner_id AND ss.shop_enabled = true
-            JOIN accounting.partners pt ON pt.id = o.partner_id AND pt.merged_into IS NULL
-            JOIN catalog.products p ON p.id = o.product_id AND NOT p.is_archived
-            JOIN catalog.product_prices pp ON pp.product_id = p.id AND pp.amount > 0
-            WHERE NOT o.is_disabled
-              AND o.stock_quantity > 0
-              AND o.stock_quantity >= ss.min_stock_quantity
-              AND (ss.freshness_days IS NULL OR o.updated_at >= {now} - make_interval(days => ss.freshness_days))
-              AND ({!settings.DisallowUnprofitableOffers} OR (o.purchase_price > 0 AND o.purchase_price < pp.amount))
-            GROUP BY o.product_id
-            """).ToListAsync(ct);
-
-        var dict = rows.ToDictionary(
-            r => r.ProductId,
-            r => new ProductSupplierSummary(
-                (int)Math.Clamp(Math.Floor(r.TotalStock), 0m, int.MaxValue),
-                r.MinLeadTimeDays));
-        Guid[] ids = dict.Count == 0 ? [] : dict.Keys.ToArray();
-
-        if (generation is > 0)
+        await _eligibleGate.WaitAsync(ct);
+        try
         {
-            _eligibleCache = new CachedEligibleSummaries(generation.Value, settings.DisallowUnprofitableOffers, minuteBucket, dict, ids);
-        }
+            if (generation is > 0)
+            {
+                var recheck = _eligibleCache;
+                if (recheck is not null
+                    && recheck.Generation == generation.Value
+                    && recheck.DisallowUnprofitableOffers == settings.DisallowUnprofitableOffers
+                    && recheck.MinuteBucket == minuteBucket)
+                {
+                    return (recheck.Value, recheck.Ids);
+                }
+            }
 
-        return (dict, ids);
+            var rows = await db.Database.SqlQuery<SupplierSummaryRow>($"""
+                SELECT o.product_id,
+                       coalesce(sum(o.stock_quantity), 0) AS total_stock,
+                       coalesce(min(nullif(o.lead_time_days, 0)), min(nullif(ss.default_lead_time_days, 0))) AS min_lead_time_days
+                FROM accounting.supplier_offers o
+                JOIN accounting.supplier_shop_settings ss ON ss.partner_id = o.partner_id AND ss.shop_enabled = true
+                JOIN accounting.partners pt ON pt.id = o.partner_id AND pt.merged_into IS NULL
+                JOIN catalog.products p ON p.id = o.product_id AND NOT p.is_archived
+                JOIN catalog.product_prices pp ON pp.product_id = p.id AND pp.amount > 0
+                WHERE NOT o.is_disabled
+                  AND o.stock_quantity > 0
+                  AND o.stock_quantity >= ss.min_stock_quantity
+                  AND (ss.freshness_days IS NULL OR o.updated_at >= {now} - make_interval(days => ss.freshness_days))
+                  AND ({!settings.DisallowUnprofitableOffers} OR (o.purchase_price > 0 AND o.purchase_price < pp.amount))
+                GROUP BY o.product_id
+                """).ToListAsync(ct);
+
+            var dict = rows.ToDictionary(
+                r => r.ProductId,
+                r => new ProductSupplierSummary(
+                    (int)Math.Clamp(Math.Floor(r.TotalStock), 0m, int.MaxValue),
+                    r.MinLeadTimeDays));
+            Guid[] ids = dict.Count == 0 ? [] : dict.Keys.ToArray();
+
+            if (generation is > 0)
+            {
+                _eligibleCache = new CachedEligibleSummaries(generation.Value, settings.DisallowUnprofitableOffers, minuteBucket, dict, ids);
+            }
+
+            return (dict, ids);
+        }
+        finally
+        {
+            _eligibleGate.Release();
+        }
     }
+
+    private static readonly SemaphoreSlim _eligibleGate = new(1, 1);
 
     private static readonly IReadOnlyDictionary<Guid, ProductSupplierSummary> EmptySummaries =
         new Dictionary<Guid, ProductSupplierSummary>();

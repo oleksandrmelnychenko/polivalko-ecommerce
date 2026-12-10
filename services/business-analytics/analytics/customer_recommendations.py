@@ -6,17 +6,18 @@ from statistics import median
 from threading import Lock, Thread
 from time import monotonic
 
-from .invoices import INDEPENDENT_RECEIPTS, currency_valid
+from .invoices import INDEPENDENT_RECEIPTS, currency_valid, header_not_inactive_filter
 from .purchase_cost import UNIT
 from .register import identifier, kind_of
 from .search_utils import uk_sort_key
-from .source import INVENTORY_UNITS, production
+from .source import INVENTORY_UNITS, non_sale_invoice_filter, production
 from .supplier_orders import unit_label
 
 
 SIGNAL_PRIORITY = {"due": 0, "season": 1, "repeat": 2, "single": 3}
 _HEAD = """SELECT d.* FROM accounting.documents d """
-_SALES = _HEAD + """WHERE d.day >= %s AND d.day < %s AND d.entity_type IN ('invoice','customerReturn')
+_SALES = _HEAD + f"""WHERE d.day >= %s AND d.day < %s AND d.entity_type IN ('invoice','customerReturn')
+    AND {non_sale_invoice_filter('d')} AND {header_not_inactive_filter('d')}
     AND d.kind NOT IN ('in','order') UNION ALL """ + _HEAD + INDEPENDENT_RECEIPTS
 RETAIL_PLACEHOLDER = (r"(^| )(роздрібний покупець|роздрібні покупці|розничный покупатель|розничные покупатели)"
                       r"( *[(].*[)])?$")
@@ -57,7 +58,10 @@ SELECT p.id::text,p.navkolo_id,p.sku,coalesce(nullif(p.display_name,''),p.name) 
 FROM catalog.products p LEFT JOIN catalog.product_prices price ON price.product_id=p.id
 LEFT JOIN catalog.product_stock s ON s.product_id=p.id
 """ + INVENTORY_UNITS + """
-WHERE p.id::text = ANY(%s::text[]) OR lower(trim(p.navkolo_id)) = ANY(%s::text[])
+WHERE p.id IN (
+    SELECT x::uuid FROM unnest(%s::text[]) AS x
+    WHERE x ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+) OR lower(p.navkolo_id) = ANY(%s::text[])
 """
 
 

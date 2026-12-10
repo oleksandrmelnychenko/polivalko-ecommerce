@@ -10,14 +10,18 @@ from analytics import (
     forecast,
     invoices,
     markets,
+    offer_statistics,
     purchase_cost,
+    purchase_season,
     register,
     reports,
     search_utils,
     shipments,
     source,
     stock_turnover,
+    supplier_orders,
     supplier_prices,
+    turnover,
     winter,
 )
 
@@ -126,6 +130,57 @@ class SqlAndRoundTripOptimizationTests(unittest.TestCase):
             with self.subTest(name):
                 self.assertIn("partner_names AS (", sql)
                 self.assertNotIn("LIMIT 1),", sql)
+
+    def test_wave2_sql_optimizations_keep_sargable_indexes_and_short_circuits(self):
+        # Covering index on inventory_lines (lower(code), report_id) INCLUDE (unit)
+        self.assertIn("GROUP BY lower(l.code)", source.INVENTORY_UNITS)
+        self.assertIn("u.navkolo_id=lower(p.navkolo_id)", source.INVENTORY_UNITS)
+
+        # Sargable posted_at ranges on order_shipments & order_returns + purchase_lines projection
+        for name, sql in (("COST_EVENTS", source.COST_EVENTS), ("COST_EVENTS_PROJECTED", source.COST_EVENTS_PROJECTED)):
+            with self.subTest(name):
+                self.assertEqual(sql.count("%s"), 3)
+                self.assertNotIn("(posted_at AT TIME ZONE 'Europe/Kyiv')::date<=", sql)
+                self.assertIn("posted_at < ((%s::date + 1)::timestamp AT TIME ZONE 'Europe/Kyiv')", sql)
+        self.assertIn("accounting.purchase_lines pl", source.COST_EVENTS_PROJECTED)
+
+        # Short-circuit parent invoice NOT EXISTS when receipt has no parent reference
+        for name, sql in (
+            ("invoices.INDEPENDENT_RECEIPT_ROWS", invoices.INDEPENDENT_RECEIPT_ROWS),
+            ("offer_statistics.SALES", offer_statistics.SALES),
+        ):
+            with self.subTest(name):
+                self.assertIn("NOT (d.details ? 'parent_document')", sql)
+
+        # Non-sale & inactive header filters applied across long-horizon readers
+        for name, sql in (
+            ("turnover.HEADER_MONTHS", turnover.HEADER_MONTHS),
+            ("markets.DOCUMENTS", markets.DOCUMENTS),
+            ("purchase_season._DOCS", purchase_season._DOCS),
+            ("customer_recommendations._SALES", customer_recommendations._SALES),
+            ("dashboard.HEADERS", dashboard.HEADERS),
+            ("invoices.HEADERS", invoices.HEADERS),
+        ):
+            with self.subTest(name):
+                self.assertIn("inventarization", sql)
+                self.assertIn("'чернетка'", sql)
+
+        # Supplier orders short-circuits kind='in' via order_refs and keeps exact param count
+        self.assertEqual(supplier_orders.DOCUMENTS.count("%s"), 2)
+        self.assertIn("order_refs AS MATERIALIZED", supplier_orders.DOCUMENTS)
+        self.assertIn("EXISTS (SELECT 1 FROM order_refs)", supplier_orders.DOCUMENTS)
+        self.assertIn("lower(d.parent_ref) IN (SELECT ref FROM order_refs)", supplier_orders.DOCUMENTS)
+
+        # UUID indexable joins in purchase_cost and customer_recommendations.CATALOG
+        for name, sql in (("PURCHASES", purchase_cost.PURCHASES), ("PURCHASES_PROJECTED", purchase_cost.PURCHASES_PROJECTED)):
+            with self.subTest(name):
+                self.assertIn("ON prod.id=n.prod_uuid", sql)
+                self.assertIn("AND d.native_org_id=n.org_uuid AND d.native_target_store_id=n.store_uuid", sql)
+                self.assertNotIn("lower(prod.id::text)", sql)
+        self.assertEqual(customer_recommendations.CATALOG.count("%s"), 2)
+        self.assertIn("unnest(%s::text[])", customer_recommendations.CATALOG)
+        self.assertIn("lower(p.navkolo_id) = ANY(%s::text[])", customer_recommendations.CATALOG)
+        self.assertNotIn("p.id::text = ANY", customer_recommendations.CATALOG)
 
 
 class CpuAndCacheEquivalenceTests(unittest.TestCase):

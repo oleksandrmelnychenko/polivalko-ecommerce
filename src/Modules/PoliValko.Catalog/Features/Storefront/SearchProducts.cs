@@ -212,8 +212,9 @@ internal static class SearchProducts
 
         foreach (var (normAttrName, values) in attributeFilters!)
         {
+            var normAttrNameLower = normAttrName.ToLowerInvariant();
             var valArray = values.ToArray();
-            products = products.Where(p => p.Attributes.Any(a => a.Name.Trim().ToUpper() == normAttrName && valArray.Contains(a.Value.Trim())));
+            products = products.Where(p => p.Attributes.Any(a => a.Name.Trim().ToLower() == normAttrNameLower && valArray.Contains(a.Value.Trim())));
         }
 
         if (priceMin is { } min)

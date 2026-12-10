@@ -91,8 +91,17 @@ internal sealed class ProductAnalyticsSourceCache(IMemoryCache cache) : IDisposa
         Func<CancellationToken, Task<AnalyticsCatalogInventory>> loadInventory,
         CancellationToken ct)
     {
-        var key = (typeof(ProductAnalyticsSourceCache), "catalog", VersionOf(sales), extraProductId);
-        if (cache.TryGetValue<(IReadOnlyList<AnalyticsCatalogProduct>, AnalyticsCatalogInventory)>(key, out var cached))
+        var version = VersionOf(sales);
+        var baseKey = (typeof(ProductAnalyticsSourceCache), "catalog", version, Guid.Empty);
+        if (cache.TryGetValue<(IReadOnlyList<AnalyticsCatalogProduct> Products, AnalyticsCatalogInventory Inventory)>(baseKey, out var baseCached)
+            && (extraProductId == Guid.Empty || baseCached.Products.Any(p => p.Id == extraProductId)))
+        {
+            return baseCached;
+        }
+
+        var key = (typeof(ProductAnalyticsSourceCache), "catalog", version, extraProductId);
+        if (extraProductId != Guid.Empty
+            && cache.TryGetValue<(IReadOnlyList<AnalyticsCatalogProduct>, AnalyticsCatalogInventory)>(key, out var cached))
         {
             return cached;
         }
@@ -100,15 +109,26 @@ internal sealed class ProductAnalyticsSourceCache(IMemoryCache cache) : IDisposa
         await _catalog.WaitAsync(ct);
         try
         {
-            if (cache.TryGetValue<(IReadOnlyList<AnalyticsCatalogProduct>, AnalyticsCatalogInventory)>(key, out cached))
+            if (cache.TryGetValue<(IReadOnlyList<AnalyticsCatalogProduct> Products, AnalyticsCatalogInventory Inventory)>(baseKey, out baseCached)
+                && (extraProductId == Guid.Empty || baseCached.Products.Any(p => p.Id == extraProductId)))
+            {
+                return baseCached;
+            }
+
+            if (extraProductId != Guid.Empty
+                && cache.TryGetValue<(IReadOnlyList<AnalyticsCatalogProduct>, AnalyticsCatalogInventory)>(key, out cached))
             {
                 return cached;
             }
 
             var products = await loadProducts(ct);
-            var inventory = await loadInventory(ct);
+            var inventory = baseCached.Inventory is not null ? baseCached.Inventory : await loadInventory(ct);
             var snapshot = (products, inventory);
             cache.Set(key, snapshot, Expiration);
+            if (extraProductId == Guid.Empty)
+            {
+                cache.Set(baseKey, snapshot, Expiration);
+            }
             return snapshot;
         }
         finally

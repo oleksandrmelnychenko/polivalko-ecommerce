@@ -96,12 +96,8 @@ internal static class CrossdockWorkflow
             WHERE d.source_account = 'polivalko-native'
               AND d.entity_type = 'invoice'
               AND d.kind = 'in'
-              AND jsonb_typeof(d.details->'crossdockOrderIds') = 'array'
-              AND EXISTS (
-                  SELECT 1
-                  FROM jsonb_array_elements_text(d.details->'crossdockOrderIds') AS oid
-                  WHERE lower(oid) = lower({orderIdText})
-              )
+              AND d.details ? 'crossdockOrderIds'
+              AND d.details->'crossdockOrderIds' @> to_jsonb(ARRAY[{orderIdText}])
             ORDER BY d.day DESC NULLS LAST, d.id DESC
             """).ToListAsync(ct);
 

@@ -11,6 +11,8 @@ internal static partial class GetSalesReport
     private static Task<List<AccountingDocRow>> LoadAccountingDocumentsAsync(
         DateOnly from,
         DateOnly to,
+        bool includePos,
+        bool includeWholesale,
         PoliValkoDbContext db,
         CancellationToken ct) =>
         db.Database.SqlQuery<AccountingDocRow>($"""
@@ -31,7 +33,8 @@ internal static partial class GetSalesReport
                    coalesce(d.details->>'origin', '') AS origin,
                    d.details::text AS details_json,
                    CASE
-                       WHEN d.entity_type = 'receipt' THEN EXISTS (
+                       WHEN d.entity_type = 'receipt'
+                        AND (d.parent_ref IS NOT NULL OR d.details ? 'parent_document') THEN EXISTS (
                            SELECT 1
                            FROM accounting.documents i
                            WHERE i.source_account = d.source_account
@@ -67,8 +70,7 @@ internal static partial class GetSalesReport
             LEFT JOIN LATERAL (
                 SELECT r.details::text AS details_json
                 FROM accounting.documents r
-                WHERE d.entity_type = 'customerReturn'
-                  AND r.source_account = d.source_account
+                WHERE r.source_account = d.source_account
                   AND lower(r.source_id) = lower(coalesce(
                       nullif(btrim(d.parent_ref), ''),
                       CASE jsonb_typeof(d.details->'parent_document')
@@ -82,10 +84,13 @@ internal static partial class GetSalesReport
                   ))
                   AND r.entity_type = 'receipt'
                 LIMIT 1
-            ) parent_rcpt ON true
+            ) parent_rcpt ON d.entity_type = 'customerReturn' AND (d.parent_ref IS NOT NULL OR d.details ? 'parent_document')
             WHERE d.day >= {from}
               AND d.day <= {to}
               AND d.entity_type IN ('invoice', 'customerReturn', 'receipt')
+              AND ({includePos} OR d.entity_type <> 'receipt')
+              AND ({includePos} OR coalesce(d.details->>'origin', '') <> 'pos')
+              AND ({includeWholesale} OR d.entity_type IN ('receipt', 'customerReturn') OR coalesce(d.details->>'origin', '') = 'pos')
               AND lower(btrim(coalesce(d.status, ''))) NOT IN (
                   'inactive', 'deactivated', 'deleted', 'draft', 'cancelled', 'canceled',
                   'видалений', 'видалена', 'деактивований', 'деактивована', 'чернетка'

@@ -395,6 +395,7 @@ internal static partial class GetSalesReport
                           AND d.kind = 'out'
                           AND d.status = 'posted'
                           AND d.details->>'origin' = 'pos'
+                          AND d.details->'pos'->>'orderId' IS NOT NULL
                           AND d.details->'pos'->>'orderId' = ANY({candidateOrderIds})
                         """).ToListAsync(ct);
 
@@ -414,7 +415,7 @@ internal static partial class GetSalesReport
         ExternalCatalogResolution? catalogMatches = null;
         if (includePos || includeWholesale)
         {
-            var rawDocs = await LoadAccountingDocumentsAsync(previousFrom, currentTo, db, ct);
+            var rawDocs = await LoadAccountingDocumentsAsync(previousFrom, currentTo, includePos, includeWholesale, db, ct);
             allParsedDocs = rawDocs
                 .Select(ClassifyAndParseAccountingDoc)
                 .Where(d => d is not null && ((d.IsPos && includePos) || (!d.IsPos && includeWholesale)))
@@ -736,6 +737,7 @@ internal static partial class GetSalesReport
                           AND d.kind = 'out'
                           AND d.status = 'posted'
                           AND d.details->>'origin' = 'pos'
+                          AND d.details->'pos'->>'orderId' IS NOT NULL
                           AND d.details->'pos'->>'orderId' = ANY({candidateOrderIds})
                         """).ToListAsync(ct);
 
@@ -755,7 +757,7 @@ internal static partial class GetSalesReport
         ExternalCatalogResolution? catalogMatches = null;
         if (includePos || includeWholesale)
         {
-            var rawDocs = await LoadAccountingDocumentsAsync(from, to, db, ct);
+            var rawDocs = await LoadAccountingDocumentsAsync(from, to, includePos, includeWholesale, db, ct);
             parsedDocs = rawDocs
                 .Select(ClassifyAndParseAccountingDoc)
                 .Where(d => d is not null && ((d.IsPos && includePos) || (!d.IsPos && includeWholesale)))

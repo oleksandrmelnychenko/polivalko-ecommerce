@@ -27,7 +27,7 @@ internal sealed class WebsiteProductSales(PoliValkoDbContext db) : IWebsiteProdu
         var end = KyivTime.StartOfDay(to.AddDays(1));
 
         var bounds = await db.Database.SqlQuery<BoundaryRow>($"""
-            WITH eligible_orders AS (
+            WITH eligible_orders AS NOT MATERIALIZED (
                 SELECT o.id, o.created_at
                 FROM ordering.orders o
                 WHERE o.status IN ('Confirmed', 'Paid', 'Shipped', 'ReadyForPickup', 'Completed')
@@ -40,28 +40,37 @@ internal sealed class WebsiteProductSales(PoliValkoDbContext db) : IWebsiteProdu
                                    WHERE r.order_id = o.id
                                      AND r.status = 'Succeeded'
                                      AND EXISTS (SELECT 1 FROM ordering.order_refund_lines l WHERE l.refund_id = r.id)))
-            ),
-            sold_orders AS (
-                SELECT eo.created_at
-                FROM eligible_orders eo
-                WHERE eo.created_at < {end}
-                  AND EXISTS (SELECT 1 FROM ordering.order_items i WHERE i.order_id = eo.id)
-            ),
-            succeeded_refunds AS (
-                SELECT r.id, r.created_at, r.completed_at,
-                       EXISTS (SELECT 1 FROM ordering.order_refund_lines l WHERE l.refund_id = r.id) AS has_lines
-                FROM ordering.order_refunds r
-                JOIN eligible_orders eo ON eo.id = r.order_id
-                WHERE r.status = 'Succeeded'
             )
             SELECT
-                (SELECT min(created_at) FROM sold_orders) AS first_sale,
-                (SELECT max(created_at) FROM sold_orders) AS last_sale,
-                (SELECT max(completed_at) FROM succeeded_refunds WHERE completed_at < {end} AND has_lines) AS last_return,
-                (SELECT count(*)::int FROM succeeded_refunds
-                 WHERE coalesce(completed_at, created_at) >= {start}
-                   AND coalesce(completed_at, created_at) < {end}
-                   AND (completed_at IS NULL OR NOT has_lines)) AS ignored
+                (SELECT eo.created_at
+                 FROM eligible_orders eo
+                 WHERE eo.created_at < {end}
+                   AND EXISTS (SELECT 1 FROM ordering.order_items i WHERE i.order_id = eo.id)
+                 ORDER BY eo.created_at ASC
+                 LIMIT 1) AS first_sale,
+                (SELECT eo.created_at
+                 FROM eligible_orders eo
+                 WHERE eo.created_at < {end}
+                   AND EXISTS (SELECT 1 FROM ordering.order_items i WHERE i.order_id = eo.id)
+                 ORDER BY eo.created_at DESC
+                 LIMIT 1) AS last_sale,
+                (SELECT r.completed_at
+                 FROM ordering.order_refunds r
+                 JOIN eligible_orders eo ON eo.id = r.order_id
+                 WHERE r.status = 'Succeeded'
+                   AND r.completed_at IS NOT NULL
+                   AND r.completed_at < {end}
+                   AND EXISTS (SELECT 1 FROM ordering.order_refund_lines l WHERE l.refund_id = r.id)
+                 ORDER BY r.completed_at DESC
+                 LIMIT 1) AS last_return,
+                (SELECT count(*)::int
+                 FROM ordering.order_refunds r
+                 JOIN eligible_orders eo ON eo.id = r.order_id
+                 WHERE r.status = 'Succeeded'
+                   AND coalesce(r.completed_at, r.created_at) >= {start}
+                   AND coalesce(r.completed_at, r.created_at) < {end}
+                   AND (r.completed_at IS NULL
+                        OR NOT EXISTS (SELECT 1 FROM ordering.order_refund_lines l WHERE l.refund_id = r.id))) AS ignored
             """).SingleAsync(ct);
 
         var saleDays = await db.Database.SqlQuery<DailyLineRow>($"""

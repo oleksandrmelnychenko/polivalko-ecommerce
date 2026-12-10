@@ -263,8 +263,8 @@ internal static class PosClientsAndDebtEndpoints
                               OR (p.phone IS NOT NULL AND regexp_replace(p.phone, '[^0-9]+', '', 'g') LIKE {digitsPattern})
                           ))
                           OR p.title ILIKE {textPattern}
-                          OR coalesce(p.phone, '') ILIKE {textPattern}
-                          OR coalesce(p.note, '') ILIKE {textPattern}
+                          OR (p.phone IS NOT NULL AND p.phone ILIKE {textPattern})
+                          OR (p.note IS NOT NULL AND p.note ILIKE {textPattern})
                       )
                   )
             ),
@@ -507,7 +507,7 @@ internal static class PosClientsAndDebtEndpoints
               AND (
                   NOT {hasQuery}
                   OR p.title ILIKE {textPattern}
-                  OR coalesce(p.phone, '') ILIKE {textPattern}
+                  OR (p.phone IS NOT NULL AND p.phone ILIKE {textPattern})
                   OR ({hasDigits} AND p.phone_digits IS NOT NULL AND p.phone_digits LIKE {digitsPattern})
               )
             ORDER BY g.debt DESC, lower(p.title) ASC

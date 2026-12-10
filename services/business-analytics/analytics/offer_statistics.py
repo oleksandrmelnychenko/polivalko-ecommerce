@@ -14,11 +14,13 @@ SALES = """
     AND ((d.entity_type='invoice' AND lower(btrim(d.kind)) IN ('out','3','sale','salesinvoice','outgoinginvoice','видаткова накладна','видаткованакладна')
           AND coalesce(lower(btrim(d.details->>'type')),'out') IN ('out','3','sale','salesinvoice','outgoinginvoice','видаткова накладна','видаткованакладна'))
       OR (d.entity_type='receipt' AND lower(btrim(d.kind)) IN ('cash','6','receipt','salereceipt','salebyreceipt','продаж по чеку','продажа по чеку','продажпочеку','продажапочеку')
-          AND NOT EXISTS (
-            SELECT 1 FROM accounting.documents i WHERE i.source_account=d.source_account
-              AND lower(i.source_id)=lower(PARENT_REF) AND i.entity_type='invoice'
-              AND lower(btrim(i.kind)) IN ('out','3','sale','salesinvoice','outgoinginvoice','видаткова накладна','видаткованакладна')
-              AND lower(btrim(i.status)) IN ('active','активна','активний','posted') AND PARENT_BODY_ACTIVE))
+          AND (
+            (nullif(btrim(d.parent_ref),'') IS NULL AND (d.details IS NULL OR NOT (d.details ? 'parent_document')))
+            OR NOT EXISTS (
+              SELECT 1 FROM accounting.documents i WHERE i.source_account=d.source_account
+                AND lower(i.source_id)=lower(PARENT_REF) AND i.entity_type='invoice'
+                AND lower(btrim(i.kind)) IN ('out','3','sale','salesinvoice','outgoinginvoice','видаткова накладна','видаткованакладна')
+                AND lower(btrim(i.status)) IN ('active','активна','активний','posted') AND PARENT_BODY_ACTIVE)))
       OR ((d.entity_type='customerReturn' AND lower(btrim(coalesce(d.kind,'back'))) IN ('back','7','return','customerreturn','поверненнятовару'))
           OR (d.entity_type='invoice' AND lower(btrim(d.kind)) IN ('back','7','return','customerreturn','поверненнятовару'))))
 """.replace("PARENT_REF", PARENT_REF).replace("PARENT_BODY_ACTIVE", PARENT_BODY_ACTIVE).replace("BODY_ACTIVE", BODY_ACTIVE).replace("BODY_IN_HRYVNIA", BODY_IN_HRYVNIA)

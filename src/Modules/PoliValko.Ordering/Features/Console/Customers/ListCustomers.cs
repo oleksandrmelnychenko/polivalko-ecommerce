@@ -91,32 +91,43 @@ internal static class ListCustomers
                         SELECT DISTINCT ON (o.customer_phone)
                             o.customer_phone AS phone,
                             o.customer_name AS name,
-                            (
-                                SELECT o2.customer_email
-                                FROM ordering.orders o2
-                                WHERE o2.customer_phone = o.customer_phone
-                                  AND nullif(btrim(o2.customer_email), '') IS NOT NULL
-                                ORDER BY o2.created_at DESC, o2.id DESC
-                                LIMIT 1
-                            ) AS email,
                             o.number AS last_order_number
                         FROM ordering.orders o
                         WHERE ({hasFilter} = false OR o.customer_phone = ANY({matchingPhones}))
                         ORDER BY o.customer_phone, o.created_at DESC, o.id DESC
+                    ),
+                    paged AS MATERIALIZED (
+                        SELECT
+                            a.phone,
+                            l.name,
+                            a.orders,
+                            a.total_spent,
+                            a.first_order_at,
+                            a.last_order_at,
+                            l.last_order_number
+                        FROM agg a
+                        JOIN latest l ON l.phone = a.phone
+                        ORDER BY lower(l.name) ASC, a.last_order_at DESC, a.phone ASC
+                        LIMIT {page.PageSize} OFFSET {page.Skip}
                     )
                     SELECT
-                        a.phone,
-                        l.name,
-                        l.email,
-                        a.orders,
-                        a.total_spent,
-                        a.first_order_at,
-                        a.last_order_at,
-                        l.last_order_number
-                    FROM agg a
-                    JOIN latest l ON l.phone = a.phone
-                    ORDER BY lower(l.name) ASC, a.last_order_at DESC, a.phone ASC
-                    LIMIT {page.PageSize} OFFSET {page.Skip}
+                        p.phone,
+                        p.name,
+                        (
+                            SELECT o2.customer_email
+                            FROM ordering.orders o2
+                            WHERE o2.customer_phone = p.phone
+                              AND nullif(btrim(o2.customer_email), '') IS NOT NULL
+                            ORDER BY o2.created_at DESC, o2.id DESC
+                            LIMIT 1
+                        ) AS email,
+                        p.orders,
+                        p.total_spent,
+                        p.first_order_at,
+                        p.last_order_at,
+                        p.last_order_number
+                    FROM paged p
+                    ORDER BY lower(p.name) ASC, p.last_order_at DESC, p.phone ASC
                     """).ToListAsync(ct)
                 : await db.Database.SqlQuery<NameSortedCustomerRow>($"""
                     WITH agg AS (
@@ -134,32 +145,43 @@ internal static class ListCustomers
                         SELECT DISTINCT ON (o.customer_phone)
                             o.customer_phone AS phone,
                             o.customer_name AS name,
-                            (
-                                SELECT o2.customer_email
-                                FROM ordering.orders o2
-                                WHERE o2.customer_phone = o.customer_phone
-                                  AND nullif(btrim(o2.customer_email), '') IS NOT NULL
-                                ORDER BY o2.created_at DESC, o2.id DESC
-                                LIMIT 1
-                            ) AS email,
                             o.number AS last_order_number
                         FROM ordering.orders o
                         WHERE ({hasFilter} = false OR o.customer_phone = ANY({matchingPhones}))
                         ORDER BY o.customer_phone, o.created_at DESC, o.id DESC
+                    ),
+                    paged AS MATERIALIZED (
+                        SELECT
+                            a.phone,
+                            l.name,
+                            a.orders,
+                            a.total_spent,
+                            a.first_order_at,
+                            a.last_order_at,
+                            l.last_order_number
+                        FROM agg a
+                        JOIN latest l ON l.phone = a.phone
+                        ORDER BY lower(l.name) DESC, a.last_order_at DESC, a.phone ASC
+                        LIMIT {page.PageSize} OFFSET {page.Skip}
                     )
                     SELECT
-                        a.phone,
-                        l.name,
-                        l.email,
-                        a.orders,
-                        a.total_spent,
-                        a.first_order_at,
-                        a.last_order_at,
-                        l.last_order_number
-                    FROM agg a
-                    JOIN latest l ON l.phone = a.phone
-                    ORDER BY lower(l.name) DESC, a.last_order_at DESC, a.phone ASC
-                    LIMIT {page.PageSize} OFFSET {page.Skip}
+                        p.phone,
+                        p.name,
+                        (
+                            SELECT o2.customer_email
+                            FROM ordering.orders o2
+                            WHERE o2.customer_phone = p.phone
+                              AND nullif(btrim(o2.customer_email), '') IS NOT NULL
+                            ORDER BY o2.created_at DESC, o2.id DESC
+                            LIMIT 1
+                        ) AS email,
+                        p.orders,
+                        p.total_spent,
+                        p.first_order_at,
+                        p.last_order_at,
+                        p.last_order_number
+                    FROM paged p
+                    ORDER BY lower(p.name) DESC, p.last_order_at DESC, p.phone ASC
                     """).ToListAsync(ct);
 
             var nameItems = nameRows.Select(r => new ConsoleCustomerDto(

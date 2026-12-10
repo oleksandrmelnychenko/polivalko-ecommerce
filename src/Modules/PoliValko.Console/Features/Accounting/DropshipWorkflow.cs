@@ -224,22 +224,23 @@ internal static class DropshipWorkflow
             }
 
             var history = await db.Database.SqlQuery<HistoricalPurchaseRow>($"""
-                SELECT DISTINCT ON (l.product_ref)
-                       l.product_ref::uuid AS product_id,
-                       d.native_partner_id AS partner_id,
-                       coalesce(pt.title, d.partner_title, '') AS partner_title,
-                       (d.details->'products'->(l.position - 1)->>'price')::numeric AS purchase_price
-                FROM accounting.product_document_lines l
-                JOIN accounting.documents d ON d.id = l.document_id
-                JOIN accounting.partners pt ON pt.id = d.native_partner_id AND pt.merged_into IS NULL
-                WHERE l.source_account = 'polivalko-native'
-                  AND l.product_ref = ANY({productIds.Select(g => g.ToString().ToLowerInvariant()).ToArray()})
-                  AND d.status = 'posted'
-                  AND d.entity_type = 'invoice'
-                  AND d.kind = 'in'
-                  AND d.native_partner_id IS NOT NULL
-                  AND (d.details->'products'->(l.position - 1)->>'price') ~ '^[0-9]+(\.[0-9]+)?$'
-                ORDER BY l.product_ref, d.day DESC NULLS LAST, d.id DESC, l.position DESC
+                SELECT DISTINCT ON (pl.product_ref)
+                       pl.product_ref::uuid AS product_id,
+                       pl.native_partner_id AS partner_id,
+                       coalesce(pt.title, pl.partner_title, '') AS partner_title,
+                       pl.unit_price AS purchase_price
+                FROM accounting.purchase_lines pl
+                JOIN accounting.partners pt ON pt.id = pl.native_partner_id AND pt.merged_into IS NULL
+                WHERE pl.source_account = 'polivalko-native'
+                  AND pl.entity_type = 'invoice'
+                  AND pl.kind = 'in'
+                  AND pl.doc_status = 'posted'
+                  AND pl.native_partner_id IS NOT NULL
+                  AND nullif(pl.product_ref, '') IS NOT NULL
+                  AND pl.product_ref = ANY({productIds.Select(g => g.ToString().ToLowerInvariant()).ToArray()})
+                  AND pl.unit_price IS NOT NULL
+                  AND pl.unit_price >= 0
+                ORDER BY pl.product_ref, pl.day DESC NULLS LAST, pl.document_id DESC, pl.position DESC
                 """).ToListAsync(ct);
 
             foreach (var h in history)

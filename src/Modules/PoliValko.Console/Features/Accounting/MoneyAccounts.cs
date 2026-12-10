@@ -1,4 +1,3 @@
-using System.Data;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -266,59 +265,14 @@ internal static class MoneyAccounts
                 WHERE NOT ma.is_archived
                 ORDER BY ma.org_id, ma.kind, ma.id
             ),
-            dntrade_legs AS (
-                SELECT a.id AS account_id,
-                       d.day,
-                       round(leg.amount, 2) AS amount
-                FROM accounting.documents d
-                CROSS JOIN LATERAL (
-                    SELECT 'cash'::text AS leg_kind,
-                           CASE WHEN lower(coalesce(d.details->>'payment_type', '')) = 'mixed'
-                                THEN d.total - coalesce(accounting.stock_number(d.details->>'cashless'), 0)
-                                ELSE d.total
-                           END AS amount
-                    WHERE d.entity_type = 'receipt' AND lower(coalesce(d.details->>'payment_type', 'cash')) <> 'cashless'
-                    UNION ALL
-                    SELECT 'bank',
-                           CASE WHEN lower(coalesce(d.details->>'payment_type', '')) = 'mixed'
-                                THEN coalesce(accounting.stock_number(d.details->>'cashless'), 0)
-                                ELSE d.total
-                           END
-                    WHERE d.entity_type = 'receipt' AND lower(coalesce(d.details->>'payment_type', '')) IN ('cashless', 'mixed')
-                    UNION ALL
-                    SELECT CASE WHEN lower(coalesce(d.details->>'payment_type', '')) = 'cashless' THEN 'bank' ELSE 'cash' END,
-                           -d.total
-                    WHERE d.entity_type = 'customerReturn'
-                    UNION ALL
-                    SELECT 'cash', d.total
-                    WHERE d.entity_type = 'cashOrder' AND lower(coalesce(d.kind, '')) IN ('in', 'in_start')
-                    UNION ALL
-                    SELECT 'cash', -d.total
-                    WHERE d.entity_type = 'cashOrder' AND lower(coalesce(d.kind, '')) IN ('correct', 'out', 'costs_out', 'advance')
-                    UNION ALL
-                    SELECT 'bank', d.total
-                    WHERE d.entity_type = 'bankPayment' AND lower(coalesce(d.kind, '')) = 'in'
-                    UNION ALL
-                    SELECT 'bank', -d.total
-                    WHERE d.entity_type = 'bankPayment' AND lower(coalesce(d.kind, '')) IN ('out', 'salary', 'costs_out')
-                ) leg
-                JOIN acct_map a
-                  ON a.org_src = lower(coalesce(nullif(d.organization_id, ''), d.details->'organization'->>'external_id'))
-                 AND a.kind = leg.leg_kind
-                WHERE d.source_account = 'valko-dntrade'
-                  AND d.status = 'active'
-                  AND d.day IS NOT NULL
-                  AND d.total IS NOT NULL
-                  AND d.total <> 0
-                  AND d.entity_type IN ('receipt', 'customerReturn', 'cashOrder', 'bankPayment')
-                  AND round(leg.amount, 2) <> 0
-            ),
             dntrade_stats AS (
-                SELECT account_id,
-                       count(*) FILTER (WHERE {asOf}::date IS NULL OR day <= {asOf})::int AS cnt_upto,
-                       coalesce(sum(amount) FILTER (WHERE {asOf}::date IS NOT NULL AND day > {asOf}), 0) AS delta_after
-                FROM dntrade_legs
-                GROUP BY account_id
+                SELECT a.id AS account_id,
+                       count(*) FILTER (WHERE {asOf}::date IS NULL OR e.day <= {asOf})::int AS cnt_upto,
+                       coalesce(sum(e.amount) FILTER (WHERE {asOf}::date IS NOT NULL AND e.day > {asOf}), 0) AS delta_after
+                FROM accounting.dntrade_money_entries e
+                JOIN acct_map a ON a.org_src = e.org_src AND a.kind = e.account_kind
+                WHERE e.in_money_accounts
+                GROUP BY a.id
             )
             SELECT a.id, a.org_id, o.title AS organization, a.title, a.kind, a.currency, a.iban,
                 a.opening_balance::text, a.opening_day,
@@ -433,7 +387,7 @@ internal static class MoneyAccounts
     private static Task<MoneyAccountRow> ReadSingleAccountAsync(PoliValkoDbContext db, Guid id, CancellationToken ct) =>
         AccountRows(db, null).SingleAsync(a => a.Id == id, ct);
 
-    private sealed record MoneyTransactionScoredRow(
+    private sealed record MoneyTransactionPagedRow(
         Guid Id,
         Guid AccountId,
         string AccountTitle,
@@ -453,9 +407,7 @@ internal static class MoneyAccounts
         string CreatedBy,
         DateTimeOffset CreatedAt,
         bool CanDelete,
-        decimal AmountNumeric,
-        int SearchRank,
-        float FuzzyScore)
+        int TotalCount)
     {
         public MoneyTransactionRow ToDto() => new(
             Id, AccountId, AccountTitle, AccountKind, OrgId, Organization, Day, ValueDay, Kind, Amount,
@@ -483,217 +435,110 @@ internal static class MoneyAccounts
             return Results.BadRequest();
 
         var size = AccountingSearch.ClampPageSize(pageSize);
+        var offset = (page - 1) * size;
         var search = AccountingSearch.Build(q, enableBarcodeParsing: false);
+        var effectiveSort = sort ?? (search.HasQuery ? "relevance" : "day_desc");
 
-        IQueryable<MoneyTransactionScoredRow> query;
         if (!search.HasQuery)
         {
-            query = db.Database.SqlQuery<MoneyTransactionScoredRow>($"""
-                WITH acct_map AS MATERIALIZED (
-                    SELECT DISTINCT ON (ma.org_id, ma.kind)
-                           ma.id, ma.title, ma.kind, ma.org_id,
-                           lower(o.source_id) AS org_src, o.title AS organization
-                    FROM accounting.money_accounts ma
-                    JOIN accounting.references o
-                      ON o.id = ma.org_id AND o.kind = 'organization' AND o.source_account = 'valko-dntrade' AND o.source_id IS NOT NULL
-                    WHERE NOT ma.is_archived
-                    ORDER BY ma.org_id, ma.kind, ma.id
-                ),
-                dntrade_primary AS (
-                    SELECT
-                        d.id,
-                        a.id AS account_id,
-                        a.title AS account_title,
-                        a.kind AS account_kind,
-                        a.org_id,
-                        a.organization,
-                        d.day,
-                        d.day AS value_day,
-                        CASE
-                            WHEN d.entity_type = 'receipt' THEN 'order_payment'
-                            WHEN d.entity_type = 'customerReturn' THEN 'order_refund'
-                            WHEN (d.entity_type = 'cashOrder' AND d.kind IN ('in', 'in_start'))
-                              OR (d.entity_type = 'bankPayment' AND d.kind = 'in') THEN 'income'
-                            ELSE 'expense'
-                        END AS kind,
-                        round(CASE
-                            WHEN d.entity_type = 'receipt' AND lower(coalesce(d.details->>'payment_type', '')) = 'mixed'
-                                THEN d.total - coalesce(accounting.stock_number(d.details->>'cashless'), 0)
-                            WHEN d.entity_type = 'receipt' THEN d.total
-                            WHEN d.entity_type = 'customerReturn' THEN -d.total
-                            WHEN (d.entity_type = 'cashOrder' AND lower(coalesce(d.kind, '')) IN ('in', 'in_start'))
-                              OR (d.entity_type = 'bankPayment' AND lower(coalesce(d.kind, '')) = 'in') THEN d.total
-                            ELSE -d.total
-                        END, 2) AS amount_numeric,
-                        CASE
-                            WHEN d.entity_type = 'receipt' AND d.details->>'payment_type' = 'cashless' THEN 'Продаж карткою (DNTrade)'
-                            WHEN d.entity_type = 'receipt' THEN 'Продаж готівкою (DNTrade)'
-                            WHEN d.entity_type = 'customerReturn' THEN 'Повернення покупцю (DNTrade)'
-                            WHEN d.entity_type = 'cashOrder' AND d.kind IN ('in', 'in_start') THEN 'Внесення в касу (DNTrade)'
-                            WHEN d.entity_type = 'cashOrder' AND d.kind = 'correct' THEN 'Інкасація / вилучення (DNTrade)'
-                            WHEN d.entity_type = 'cashOrder' THEN coalesce(nullif(btrim(d.details->'cost'->>'title'), ''), 'Видача з каси (DNTrade)')
-                            WHEN d.entity_type = 'bankPayment' AND d.kind = 'in' THEN 'Надходження на рахунок (DNTrade)'
-                            WHEN d.entity_type = 'bankPayment' AND d.kind = 'salary' THEN 'Зарплата (DNTrade)'
-                            ELSE 'Списання з рахунку (DNTrade)'
-                        END AS category,
-                        CASE
-                            WHEN d.entity_type = 'receipt' THEN 'Чек №' || coalesce(d.number, d.source_id)
-                            WHEN d.entity_type = 'customerReturn' THEN 'Повернення №' || coalesce(d.number, d.source_id)
-                            WHEN d.entity_type = 'cashOrder' AND d.kind IN ('in', 'in_start') THEN 'ПКО №' || coalesce(d.number, d.source_id)
-                            WHEN d.entity_type = 'cashOrder' AND d.kind = 'correct' THEN 'Вилучення №' || coalesce(d.number, d.source_id)
-                            WHEN d.entity_type = 'cashOrder' THEN 'ВКО №' || coalesce(d.number, d.source_id)
-                            ELSE 'Банк №' || coalesce(d.number, d.source_id)
-                        END AS reference,
-                        nullif(btrim(concat_ws(' · ',
-                            CASE WHEN lower(btrim(coalesce(d.partner_title, ''))) IN ('клієнти', 'основеий роздрібний покупець', 'основний роздрібний покупець')
-                                 THEN NULL
-                                 ELSE nullif(btrim(d.partner_title), '')
-                            END,
-                            nullif(btrim(d.details->>'note'), '')
-                        )), '') AS note,
-                        CASE WHEN nullif(btrim(d.details->'user'->>'name'), '') IS NOT NULL
-                             THEN btrim(d.details->'user'->>'name') || ' · DNTrade'
-                             ELSE 'DNTrade'
-                        END AS created_by,
-                        CASE
-                            WHEN d.details->>'date' ~ '^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T' THEN (d.details->>'date')::timestamptz
-                            WHEN d.details->>'date' ~ '^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]' THEN (d.details->>'date')::timestamp AT TIME ZONE 'Europe/Kyiv'
-                            ELSE (d.day::timestamp AT TIME ZONE 'Europe/Kyiv')
-                        END AS created_at
-                    FROM accounting.documents d
-                    JOIN acct_map a
-                      ON a.org_src = lower(coalesce(nullif(d.organization_id, ''), d.details->'organization'->>'external_id'))
-                     AND a.kind = CASE
-                            WHEN d.entity_type = 'receipt' AND lower(coalesce(d.details->>'payment_type', '')) = 'cashless' THEN 'bank'
-                            WHEN d.entity_type = 'customerReturn' AND lower(coalesce(d.details->>'payment_type', '')) = 'cashless' THEN 'bank'
-                            WHEN d.entity_type = 'bankPayment' THEN 'bank'
-                            ELSE 'cash'
-                         END
-                    WHERE d.source_account = 'valko-dntrade'
-                      AND d.status = 'active'
-                      AND d.day IS NOT NULL
-                      AND d.total IS NOT NULL
-                      AND d.total <> 0
-                      AND (
-                          d.entity_type IN ('receipt', 'customerReturn')
-                          OR (d.entity_type = 'cashOrder' AND lower(coalesce(d.kind, '')) IN ('in', 'in_start', 'correct', 'out', 'costs_out', 'advance'))
-                          OR (d.entity_type = 'bankPayment' AND lower(coalesce(d.kind, '')) IN ('in', 'out', 'salary', 'costs_out'))
-                      )
-                      AND ({accountId}::uuid IS NULL OR a.id = {accountId}::uuid)
-                      AND ({org}::uuid IS NULL OR a.org_id = {org}::uuid)
-                      AND ({from}::date IS NULL OR d.day >= {from}::date)
-                      AND ({to}::date IS NULL OR d.day <= {to}::date)
-                ),
-                dntrade_mixed_bank AS (
-                    SELECT
-                        md5(d.id::text || ':bank')::uuid AS id,
-                        a.id AS account_id,
-                        a.title AS account_title,
-                        a.kind AS account_kind,
-                        a.org_id,
-                        a.organization,
-                        d.day,
-                        d.day AS value_day,
-                        'order_payment'::text AS kind,
-                        round(coalesce(accounting.stock_number(d.details->>'cashless'), 0), 2) AS amount_numeric,
-                        'Продаж карткою (DNTrade)'::text AS category,
-                        'Чек №' || coalesce(d.number, d.source_id) AS reference,
-                        nullif(btrim(concat_ws(' · ',
-                            CASE WHEN lower(btrim(coalesce(d.partner_title, ''))) IN ('клієнти', 'основеий роздрібний покупець', 'основний роздрібний покупець')
-                                 THEN NULL
-                                 ELSE nullif(btrim(d.partner_title), '')
-                            END,
-                            nullif(btrim(d.details->>'note'), '')
-                        )), '') AS note,
-                        CASE WHEN nullif(btrim(d.details->'user'->>'name'), '') IS NOT NULL
-                             THEN btrim(d.details->'user'->>'name') || ' · DNTrade'
-                             ELSE 'DNTrade'
-                        END AS created_by,
-                        CASE
-                            WHEN d.details->>'date' ~ '^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T' THEN (d.details->>'date')::timestamptz
-                            WHEN d.details->>'date' ~ '^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]' THEN (d.details->>'date')::timestamp AT TIME ZONE 'Europe/Kyiv'
-                            ELSE (d.day::timestamp AT TIME ZONE 'Europe/Kyiv')
-                        END AS created_at
-                    FROM accounting.documents d
-                    JOIN acct_map a
-                      ON a.org_src = lower(coalesce(nullif(d.organization_id, ''), d.details->'organization'->>'external_id'))
-                     AND a.kind = 'bank'
-                    WHERE d.source_account = 'valko-dntrade'
-                      AND d.status = 'active'
-                      AND d.entity_type = 'receipt'
-                      AND d.details->>'payment_type' = 'mixed'
-                      AND d.day IS NOT NULL
-                      AND ({accountId}::uuid IS NULL OR a.id = {accountId}::uuid)
-                      AND ({org}::uuid IS NULL OR a.org_id = {org}::uuid)
-                      AND ({kind}::text IS NULL OR {kind}::text = 'order_payment')
-                      AND ({from}::date IS NULL OR d.day >= {from}::date)
-                      AND ({to}::date IS NULL OR d.day <= {to}::date)
-                )
-                SELECT t.id, t.account_id, a.title AS account_title, a.kind AS account_kind,
-                    a.org_id, o.title AS organization, t.day, t.value_day, t.kind, t.amount::text AS amount,
-                    t.category, t.reference, t.note, t.transfer_pair_id, t.invoice_payment_id, t.order_id,
-                    t.created_by, t.created_at,
-                    (t.invoice_payment_id IS NULL AND t.order_id IS NULL AND t.order_payment_id IS NULL AND t.order_refund_id IS NULL
-                      AND NOT EXISTS (SELECT FROM accounting.payout_lines l WHERE l.transaction_id = t.id)) AS can_delete,
-                    t.amount AS amount_numeric,
-                    0::int AS search_rank,
-                    0::real AS fuzzy_score
-                FROM accounting.money_value_dates t
-                JOIN accounting.money_accounts a ON a.id = t.account_id
-                JOIN accounting.references o ON o.id = a.org_id
-                WHERE ({accountId}::uuid IS NULL OR t.account_id = {accountId}::uuid)
-                  AND ({org}::uuid IS NULL OR a.org_id = {org}::uuid)
-                  AND ({kind}::text IS NULL OR t.kind = {kind}::text)
-                  AND ({from}::date IS NULL OR t.day >= {from}::date)
-                  AND ({to}::date IS NULL OR t.day <= {to}::date)
-                UNION ALL
-                SELECT p.id, p.account_id, p.account_title, p.account_kind,
-                    p.org_id, p.organization, p.day, p.value_day, p.kind, p.amount_numeric::text AS amount,
-                    p.category, p.reference, p.note, NULL::uuid, NULL::uuid, NULL::uuid,
-                    p.created_by, p.created_at, false, p.amount_numeric, 0::int, 0::real
-                FROM dntrade_primary p
-                WHERE p.amount_numeric <> 0
-                  AND ({kind}::text IS NULL OR p.kind = {kind}::text)
-                UNION ALL
-                SELECT m.id, m.account_id, m.account_title, m.account_kind,
-                    m.org_id, m.organization, m.day, m.value_day, m.kind, m.amount_numeric::text AS amount,
-                    m.category, m.reference, m.note, NULL::uuid, NULL::uuid, NULL::uuid,
-                    m.created_by, m.created_at, false, m.amount_numeric, 0::int, 0::real
-                FROM dntrade_mixed_bank m
-                WHERE m.amount_numeric <> 0
-                """);
-        }
-        else
-        {
-            var lower = search.Lower;
-            var layoutAlt = search.LayoutAlt;
-            var compactCode = search.CompactCode;
-            var altCompactCode = search.AltCompactCode;
-            var homoglyphCompact = search.HomoglyphCompactCode;
-            var phoneDigits = search.PhoneDigits;
-            var normFrom = SqlSearch.NormalizeFrom;
-            var normTo = SqlSearch.NormalizeTo;
-            var homoglyphFrom = SqlSearch.HomoglyphFrom;
-            var homoglyphTo = SqlSearch.HomoglyphTo;
-            var tokens = search.Tokens;
-            var rawTokens = search.RawTokens;
-            var altTokens = search.AltTokens;
-            var homoglyphTokens = search.HomoglyphTokens;
-            var translitTokens = search.TranslitTokens;
-            var hasTokens = search.HasTokens;
-            var hasRawTokens = search.HasRawTokens;
-            var hasAltTokens = search.HasAltTokens;
-            var hasHomoglyphTokens = search.HasHomoglyphTokens;
-            var hasTranslitTokens = search.HasTranslitTokens;
-            var hasPhoneDigits = search.HasPhoneDigits;
-            var hasFallbackLiteral = search.HasFallbackLiteral;
-            var allowFuzzy = search.AllowFuzzy;
-            var fuzzyTerm = search.FuzzyTerm;
-            var altFuzzyTerm = search.AltFuzzyTerm;
-            var fuzzyThreshold = search.FuzzyThreshold;
+            Task<List<MoneyTransactionPagedRow>> QueryBasePageAsync(int take, int skip) =>
+                db.Database.SqlQuery<MoneyTransactionPagedRow>($"""
+                    WITH acct_map AS MATERIALIZED (
+                        SELECT DISTINCT ON (ma.org_id, ma.kind)
+                               ma.id, ma.title, ma.kind, ma.org_id,
+                               lower(o.source_id) AS org_src, o.title AS organization
+                        FROM accounting.money_accounts ma
+                        JOIN accounting.references o
+                          ON o.id = ma.org_id AND o.kind = 'organization' AND o.source_account = 'valko-dntrade' AND o.source_id IS NOT NULL
+                        WHERE NOT ma.is_archived
+                        ORDER BY ma.org_id, ma.kind, ma.id
+                    ),
+                    combined AS (
+                        SELECT t.id, t.account_id, a.title AS account_title, a.kind AS account_kind,
+                            a.org_id, o.title AS organization, t.day, t.value_day, t.kind, t.amount::text AS amount,
+                            t.category, t.reference, t.note, t.transfer_pair_id, t.invoice_payment_id, t.order_id,
+                            t.created_by, t.created_at,
+                            (t.invoice_payment_id IS NULL AND t.order_id IS NULL AND t.order_payment_id IS NULL AND t.order_refund_id IS NULL
+                              AND NOT EXISTS (SELECT FROM accounting.payout_lines l WHERE l.transaction_id = t.id)) AS can_delete,
+                            t.amount AS amount_numeric
+                        FROM accounting.money_value_dates t
+                        JOIN accounting.money_accounts a ON a.id = t.account_id
+                        JOIN accounting.references o ON o.id = a.org_id
+                        WHERE ({accountId}::uuid IS NULL OR t.account_id = {accountId}::uuid)
+                          AND ({org}::uuid IS NULL OR a.org_id = {org}::uuid)
+                          AND ({kind}::text IS NULL OR t.kind = {kind}::text)
+                          AND ({from}::date IS NULL OR t.day >= {from}::date)
+                          AND ({to}::date IS NULL OR t.day <= {to}::date)
+                        UNION ALL
+                        SELECT e.entry_id AS id, a.id AS account_id, a.title AS account_title, a.kind AS account_kind,
+                            a.org_id, a.organization, e.day, e.day AS value_day, e.tx_kind AS kind, e.amount::text AS amount,
+                            e.category, e.reference, e.note, NULL::uuid, NULL::uuid, NULL::uuid,
+                            e.created_by, e.created_at, false AS can_delete, e.amount AS amount_numeric
+                        FROM accounting.dntrade_money_entries e
+                        JOIN acct_map a ON a.org_src = e.org_src AND a.kind = e.account_kind
+                        WHERE e.in_money_accounts
+                          AND ({accountId}::uuid IS NULL OR a.id = {accountId}::uuid)
+                          AND ({org}::uuid IS NULL OR a.org_id = {org}::uuid)
+                          AND ({kind}::text IS NULL OR e.tx_kind = {kind}::text)
+                          AND ({from}::date IS NULL OR e.day >= {from}::date)
+                          AND ({to}::date IS NULL OR e.day <= {to}::date)
+                    )
+                    SELECT c.id, c.account_id, c.account_title, c.account_kind, c.org_id, c.organization, c.day, c.value_day,
+                           c.kind, c.amount, c.category, c.reference, c.note, c.transfer_pair_id, c.invoice_payment_id, c.order_id,
+                           c.created_by, c.created_at, c.can_delete,
+                           count(*) OVER()::int AS total_count
+                    FROM combined c
+                    ORDER BY
+                        CASE WHEN {effectiveSort} = 'day_asc' THEN c.day END ASC,
+                        CASE WHEN {effectiveSort} = 'day_asc' THEN c.created_at END ASC,
+                        CASE WHEN {effectiveSort} = 'day_asc' THEN c.id END ASC,
+                        CASE WHEN {effectiveSort} = 'amount_desc' THEN c.amount_numeric END DESC,
+                        CASE WHEN {effectiveSort} = 'amount_asc' THEN c.amount_numeric END ASC,
+                        CASE WHEN {effectiveSort} = 'account_asc' THEN c.account_title END ASC,
+                        CASE WHEN {effectiveSort} = 'account_asc' THEN c.account_id END ASC,
+                        c.day DESC,
+                        c.created_at DESC,
+                        c.id DESC
+                    LIMIT {take} OFFSET {skip}
+                    """).ToListAsync(ct);
 
-            query = db.Database.SqlQuery<MoneyTransactionScoredRow>($"""
-                WITH acct_map AS (
+            var pageRows = await QueryBasePageAsync(size, offset);
+            var totalBase = pageRows.Count > 0
+                ? pageRows[0].TotalCount
+                : (page > 1 ? ((await QueryBasePageAsync(1, 0)).FirstOrDefault()?.TotalCount ?? 0) : 0);
+            return Results.Ok(new RegisterPage<MoneyTransactionRow>(pageRows.Select(r => r.ToDto()).ToList(), totalBase));
+        }
+
+        var lower = search.Lower;
+        var layoutAlt = search.LayoutAlt;
+        var compactCode = search.CompactCode;
+        var altCompactCode = search.AltCompactCode;
+        var homoglyphCompact = search.HomoglyphCompactCode;
+        var phoneDigits = search.PhoneDigits;
+        var normFrom = SqlSearch.NormalizeFrom;
+        var normTo = SqlSearch.NormalizeTo;
+        var homoglyphFrom = SqlSearch.HomoglyphFrom;
+        var homoglyphTo = SqlSearch.HomoglyphTo;
+        var tokens = search.Tokens;
+        var rawTokens = search.RawTokens;
+        var altTokens = search.AltTokens;
+        var homoglyphTokens = search.HomoglyphTokens;
+        var translitTokens = search.TranslitTokens;
+        var hasTokens = search.HasTokens;
+        var hasRawTokens = search.HasRawTokens;
+        var hasAltTokens = search.HasAltTokens;
+        var hasHomoglyphTokens = search.HasHomoglyphTokens;
+        var hasTranslitTokens = search.HasTranslitTokens;
+        var hasPhoneDigits = search.HasPhoneDigits;
+        var hasFallbackLiteral = search.HasFallbackLiteral;
+        var allowFuzzy = search.AllowFuzzy;
+        var fuzzyTerm = search.FuzzyTerm;
+        var altFuzzyTerm = search.AltFuzzyTerm;
+        var fuzzyThreshold = search.FuzzyThreshold;
+
+        Task<List<MoneyTransactionPagedRow>> QuerySearchPageAsync(int take, int skip) =>
+            db.Database.SqlQuery<MoneyTransactionPagedRow>($"""
+                WITH acct_map AS MATERIALIZED (
                     SELECT DISTINCT ON (ma.org_id, ma.kind)
                            ma.id, ma.title, ma.kind, ma.org_id, ma.iban,
                            lower(o.source_id) AS org_src, o.title AS organization
@@ -774,161 +619,68 @@ internal static class MoneyAccounts
                       AND ({to}::date IS NULL OR t.day <= {to}::date)
                     UNION ALL
                     SELECT
-                        CASE WHEN leg.leg_kind = 'bank' AND d.entity_type = 'receipt' AND lower(coalesce(d.details->>'payment_type','')) = 'mixed'
-                             THEN md5(d.id::text || ':bank')::uuid
-                             ELSE d.id
-                        END AS id,
+                        e.entry_id AS id,
                         a.id AS account_id,
                         a.title AS account_title,
                         a.kind AS account_kind,
                         a.org_id,
                         a.organization,
-                        d.day,
-                        d.day AS value_day,
-                        leg.tx_kind AS kind,
-                        round(leg.amount, 2)::text AS amount,
-                        leg.category,
-                        leg.reference,
-                        leg.note,
+                        e.day,
+                        e.day AS value_day,
+                        e.tx_kind AS kind,
+                        e.amount::text AS amount,
+                        e.category,
+                        e.reference,
+                        e.note,
                         NULL::uuid AS transfer_pair_id,
                         NULL::uuid AS invoice_payment_id,
                         NULL::uuid AS order_id,
-                        leg.created_by,
-                        CASE
-                            WHEN d.details->>'date' ~ '^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T' THEN (d.details->>'date')::timestamptz
-                            WHEN d.details->>'date' ~ '^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]' THEN (d.details->>'date')::timestamp AT TIME ZONE 'Europe/Kyiv'
-                            ELSE (d.day::timestamp AT TIME ZONE 'Europe/Kyiv')
-                        END AS created_at,
+                        e.created_by,
+                        e.created_at,
                         false AS can_delete,
-                        round(leg.amount, 2) AS amount_numeric,
-                        lower(trim(leg.reference)) AS ref_norm,
+                        e.amount AS amount_numeric,
+                        lower(trim(e.reference)) AS ref_norm,
                         lower(trim(coalesce(a.iban, ''))) AS iban_norm,
                         ''::text AS order_number_norm,
                         lower(trim(coalesce(d.number, ''))) AS doc_number_norm,
                         regexp_replace(lower(concat_ws(' ',
-                            leg.reference,
+                            e.reference,
                             coalesce(a.iban, ''),
                             coalesce(d.number, ''),
                             coalesce(d.source_id, '')
                         )), '[^a-zа-яіїєґ0-9]+', '', 'g') AS codes_compact,
                         translate(lower(concat_ws(' ',
-                            leg.reference,
-                            coalesce(leg.note, ''),
-                            coalesce(leg.category, ''),
+                            e.reference,
+                            coalesce(e.note, ''),
+                            coalesce(e.category, ''),
                             a.title,
                             a.organization,
                             coalesce(d.number, ''),
                             coalesce(d.partner_title, '')
                         )), {normFrom}, {normTo}) AS primary_text,
                         translate(lower(concat_ws(' ',
-                            leg.reference,
-                            coalesce(leg.note, ''),
-                            coalesce(leg.category, ''),
+                            e.reference,
+                            coalesce(e.note, ''),
+                            coalesce(e.category, ''),
                             a.title,
                             a.organization,
-                            leg.created_by,
+                            e.created_by,
                             coalesce(a.iban, ''),
-                            round(leg.amount, 2)::text,
+                            e.amount::text,
                             coalesce(d.number, ''),
                             coalesce(d.source_id, ''),
                             coalesce(d.partner_title, '')
                         )), {normFrom}, {normTo}) AS full_text,
-                        concat_ws(' ', leg.reference, coalesce(leg.note, '')) AS phone_haystack
-                    FROM accounting.documents d
-                    CROSS JOIN LATERAL (
-                        SELECT 'cash'::text AS leg_kind, 'order_payment'::text AS tx_kind,
-                               CASE WHEN lower(coalesce(d.details->>'payment_type','')) = 'mixed'
-                                    THEN d.total - coalesce(accounting.stock_number(d.details->>'cashless'), 0)
-                                    ELSE d.total
-                               END AS amount,
-                               'Продаж готівкою (DNTrade)'::text AS category,
-                               'Чек №' || coalesce(d.number, d.source_id) AS reference,
-                               nullif(btrim(concat_ws(' · ',
-                                   CASE WHEN lower(btrim(coalesce(d.partner_title, ''))) IN ('клієнти', 'основеий роздрібний покупець', 'основний роздрібний покупець') THEN NULL ELSE nullif(btrim(d.partner_title), '') END,
-                                   nullif(btrim(d.details->>'note'), '')
-                               )), '') AS note,
-                               CASE WHEN nullif(btrim(d.details->'user'->>'name'), '') IS NOT NULL THEN btrim(d.details->'user'->>'name') || ' · DNTrade' ELSE 'DNTrade' END AS created_by
-                        WHERE d.entity_type = 'receipt' AND lower(coalesce(d.details->>'payment_type','cash')) <> 'cashless'
-                        UNION ALL
-                        SELECT 'bank', 'order_payment',
-                               CASE WHEN lower(coalesce(d.details->>'payment_type','')) = 'mixed'
-                                    THEN coalesce(accounting.stock_number(d.details->>'cashless'), 0)
-                                    ELSE d.total
-                               END,
-                               'Продаж карткою (DNTrade)',
-                               'Чек №' || coalesce(d.number, d.source_id),
-                               nullif(btrim(concat_ws(' · ',
-                                   CASE WHEN lower(btrim(coalesce(d.partner_title, ''))) IN ('клієнти', 'основеий роздрібний покупець', 'основний роздрібний покупець') THEN NULL ELSE nullif(btrim(d.partner_title), '') END,
-                                   nullif(btrim(d.details->>'note'), '')
-                               )), ''),
-                               CASE WHEN nullif(btrim(d.details->'user'->>'name'), '') IS NOT NULL THEN btrim(d.details->'user'->>'name') || ' · DNTrade' ELSE 'DNTrade' END
-                        WHERE d.entity_type = 'receipt' AND lower(coalesce(d.details->>'payment_type','')) IN ('cashless', 'mixed')
-                        UNION ALL
-                        SELECT CASE WHEN lower(coalesce(d.details->>'payment_type','')) = 'cashless' THEN 'bank' ELSE 'cash' END,
-                               'order_refund', -d.total,
-                               'Повернення покупцю (DNTrade)',
-                               'Повернення №' || coalesce(d.number, d.source_id),
-                               nullif(btrim(concat_ws(' · ',
-                                   CASE WHEN lower(btrim(coalesce(d.partner_title, ''))) IN ('клієнти', 'основеий роздрібний покупець', 'основний роздрібний покупець') THEN NULL ELSE nullif(btrim(d.partner_title), '') END,
-                                   nullif(btrim(d.details->>'note'), '')
-                               )), ''),
-                               CASE WHEN nullif(btrim(d.details->'user'->>'name'), '') IS NOT NULL THEN btrim(d.details->'user'->>'name') || ' · DNTrade' ELSE 'DNTrade' END
-                        WHERE d.entity_type = 'customerReturn'
-                        UNION ALL
-                        SELECT 'cash', 'income', d.total,
-                               'Внесення в касу (DNTrade)',
-                               'ПКО №' || coalesce(d.number, d.source_id),
-                               nullif(btrim(concat_ws(' · ',
-                                   CASE WHEN lower(btrim(coalesce(d.partner_title, ''))) IN ('клієнти', 'основеий роздрібний покупець', 'основний роздрібний покупець') THEN NULL ELSE nullif(btrim(d.partner_title), '') END,
-                                   nullif(btrim(d.details->>'note'), '')
-                               )), ''),
-                               CASE WHEN nullif(btrim(d.details->'user'->>'name'), '') IS NOT NULL THEN btrim(d.details->'user'->>'name') || ' · DNTrade' ELSE 'DNTrade' END
-                        WHERE d.entity_type = 'cashOrder' AND lower(coalesce(d.kind,'')) IN ('in', 'in_start')
-                        UNION ALL
-                        SELECT 'cash', 'expense', -d.total,
-                               CASE WHEN lower(coalesce(d.kind,'')) = 'correct' THEN 'Інкасація / вилучення (DNTrade)' ELSE coalesce(nullif(btrim(d.details->'cost'->>'title'), ''), 'Видача з каси (DNTrade)') END,
-                               CASE WHEN lower(coalesce(d.kind,'')) = 'correct' THEN 'Вилучення №' ELSE 'ВКО №' END || coalesce(d.number, d.source_id),
-                               nullif(btrim(concat_ws(' · ',
-                                   CASE WHEN lower(btrim(coalesce(d.partner_title, ''))) IN ('клієнти', 'основеий роздрібний покупець', 'основний роздрібний покупець') THEN NULL ELSE nullif(btrim(d.partner_title), '') END,
-                                   nullif(btrim(d.details->>'note'), '')
-                               )), ''),
-                               CASE WHEN nullif(btrim(d.details->'user'->>'name'), '') IS NOT NULL THEN btrim(d.details->'user'->>'name') || ' · DNTrade' ELSE 'DNTrade' END
-                        WHERE d.entity_type = 'cashOrder' AND lower(coalesce(d.kind,'')) IN ('correct', 'out', 'costs_out', 'advance')
-                        UNION ALL
-                        SELECT 'bank', 'income', d.total,
-                               'Надходження на рахунок (DNTrade)',
-                               'Банк №' || coalesce(d.number, d.source_id),
-                               nullif(btrim(concat_ws(' · ',
-                                   CASE WHEN lower(btrim(coalesce(d.partner_title, ''))) IN ('клієнти', 'основеий роздрібний покупець', 'основний роздрібний покупець') THEN NULL ELSE nullif(btrim(d.partner_title), '') END,
-                                   nullif(btrim(d.details->>'note'), '')
-                               )), ''),
-                               CASE WHEN nullif(btrim(d.details->'user'->>'name'), '') IS NOT NULL THEN btrim(d.details->'user'->>'name') || ' · DNTrade' ELSE 'DNTrade' END
-                        WHERE d.entity_type = 'bankPayment' AND lower(coalesce(d.kind,'')) = 'in'
-                        UNION ALL
-                        SELECT 'bank', 'expense', -d.total,
-                               CASE WHEN lower(coalesce(d.kind,'')) = 'salary' THEN 'Зарплата (DNTrade)' ELSE 'Списання з рахунку (DNTrade)' END,
-                               'Банк №' || coalesce(d.number, d.source_id),
-                               nullif(btrim(concat_ws(' · ',
-                                   CASE WHEN lower(btrim(coalesce(d.partner_title, ''))) IN ('клієнти', 'основеий роздрібний покупець', 'основний роздрібний покупець') THEN NULL ELSE nullif(btrim(d.partner_title), '') END,
-                                   nullif(btrim(d.details->>'note'), '')
-                               )), ''),
-                               CASE WHEN nullif(btrim(d.details->'user'->>'name'), '') IS NOT NULL THEN btrim(d.details->'user'->>'name') || ' · DNTrade' ELSE 'DNTrade' END
-                        WHERE d.entity_type = 'bankPayment' AND lower(coalesce(d.kind,'')) IN ('out', 'salary', 'costs_out')
-                    ) leg
-                    JOIN acct_map a
-                      ON a.org_src = lower(coalesce(nullif(d.organization_id, ''), d.details->'organization'->>'external_id'))
-                     AND a.kind = leg.leg_kind
-                    WHERE d.source_account = 'valko-dntrade'
-                      AND d.status = 'active'
-                      AND d.day IS NOT NULL
-                      AND d.total IS NOT NULL
-                      AND d.entity_type IN ('receipt', 'customerReturn', 'cashOrder', 'bankPayment')
-                      AND round(leg.amount, 2) <> 0
+                        concat_ws(' ', e.reference, coalesce(e.note, '')) AS phone_haystack
+                    FROM accounting.dntrade_money_entries e
+                    JOIN acct_map a ON a.org_src = e.org_src AND a.kind = e.account_kind
+                    LEFT JOIN accounting.documents d ON d.id = e.document_id
+                    WHERE e.in_money_accounts
                       AND ({accountId}::uuid IS NULL OR a.id = {accountId}::uuid)
                       AND ({org}::uuid IS NULL OR a.org_id = {org}::uuid)
-                      AND ({kind}::text IS NULL OR leg.tx_kind = {kind}::text)
-                      AND ({from}::date IS NULL OR d.day >= {from}::date)
-                      AND ({to}::date IS NULL OR d.day <= {to}::date)
+                      AND ({kind}::text IS NULL OR e.tx_kind = {kind}::text)
+                      AND ({from}::date IS NULL OR e.day >= {from}::date)
+                      AND ({to}::date IS NULL OR e.day <= {to}::date)
                 ),
                 scored AS (
                     SELECT pr.*,
@@ -966,49 +718,58 @@ internal static class MoneyAccounts
                             CASE WHEN {altFuzzyTerm} <> '' THEN word_similarity({altFuzzyTerm}, pr.primary_text) ELSE 0::real END
                         ) AS fuzzy_score
                     FROM prepared pr
+                ),
+                matched AS (
+                    SELECT s.id, s.account_id, s.account_title, s.account_kind, s.org_id, s.organization, s.day, s.value_day,
+                        s.kind, s.amount, s.category, s.reference, s.note, s.transfer_pair_id, s.invoice_payment_id, s.order_id,
+                        s.created_by, s.created_at, s.can_delete, s.amount_numeric,
+                        CASE
+                            WHEN s.exact_match THEN 5
+                            WHEN s.prefix_match THEN 4
+                            WHEN s.primary_tokens_match THEN 3
+                            WHEN s.all_tokens_match THEN 2
+                            WHEN s.alt_tokens_match OR s.homoglyph_tokens_match OR s.translit_tokens_match OR s.phone_match OR s.code_partial_match THEN 1
+                            ELSE 0
+                        END::int AS search_rank,
+                        s.fuzzy_score
+                    FROM scored s
+                    WHERE s.exact_match
+                       OR s.prefix_match
+                       OR s.primary_tokens_match
+                       OR s.all_tokens_match
+                       OR s.alt_tokens_match
+                       OR s.homoglyph_tokens_match
+                       OR s.translit_tokens_match
+                       OR s.phone_match
+                       OR s.code_partial_match
+                       OR ({allowFuzzy} AND s.fuzzy_score >= {fuzzyThreshold})
                 )
-                SELECT s.id, s.account_id, s.account_title, s.account_kind, s.org_id, s.organization, s.day, s.value_day,
-                    s.kind, s.amount, s.category, s.reference, s.note, s.transfer_pair_id, s.invoice_payment_id, s.order_id,
-                    s.created_by, s.created_at, s.can_delete, s.amount_numeric,
-                    CASE
-                        WHEN s.exact_match THEN 5
-                        WHEN s.prefix_match THEN 4
-                        WHEN s.primary_tokens_match THEN 3
-                        WHEN s.all_tokens_match THEN 2
-                        WHEN s.alt_tokens_match OR s.homoglyph_tokens_match OR s.translit_tokens_match OR s.phone_match OR s.code_partial_match THEN 1
-                        ELSE 0
-                    END::int AS search_rank,
-                    s.fuzzy_score
-                FROM scored s
-                WHERE s.exact_match
-                   OR s.prefix_match
-                   OR s.primary_tokens_match
-                   OR s.all_tokens_match
-                   OR s.alt_tokens_match
-                   OR s.homoglyph_tokens_match
-                   OR s.translit_tokens_match
-                   OR s.phone_match
-                   OR s.code_partial_match
-                   OR ({allowFuzzy} AND s.fuzzy_score >= {fuzzyThreshold})
-                """);
-        }
+                SELECT m.id, m.account_id, m.account_title, m.account_kind, m.org_id, m.organization, m.day, m.value_day,
+                    m.kind, m.amount, m.category, m.reference, m.note, m.transfer_pair_id, m.invoice_payment_id, m.order_id,
+                    m.created_by, m.created_at, m.can_delete,
+                    count(*) OVER()::int AS total_count
+                FROM matched m
+                ORDER BY
+                    CASE WHEN {effectiveSort} = 'relevance' THEN m.search_rank END DESC,
+                    CASE WHEN {effectiveSort} = 'relevance' THEN m.fuzzy_score END DESC,
+                    CASE WHEN {effectiveSort} = 'day_asc' THEN m.day END ASC,
+                    CASE WHEN {effectiveSort} = 'day_asc' THEN m.created_at END ASC,
+                    CASE WHEN {effectiveSort} = 'day_asc' THEN m.id END ASC,
+                    CASE WHEN {effectiveSort} = 'amount_desc' THEN m.amount_numeric END DESC,
+                    CASE WHEN {effectiveSort} = 'amount_asc' THEN m.amount_numeric END ASC,
+                    CASE WHEN {effectiveSort} = 'account_asc' THEN m.account_title END ASC,
+                    CASE WHEN {effectiveSort} = 'account_asc' THEN m.account_id END ASC,
+                    m.day DESC,
+                    m.created_at DESC,
+                    m.id DESC
+                LIMIT {take} OFFSET {skip}
+                """).ToListAsync(ct);
 
-        var effectiveSort = sort ?? (search.HasQuery ? "relevance" : "day_desc");
-        IOrderedQueryable<MoneyTransactionScoredRow> ordered = effectiveSort switch
-        {
-            "day_asc" => query.OrderBy(x => x.Day).ThenBy(x => x.CreatedAt).ThenBy(x => x.Id),
-            "amount_desc" => query.OrderByDescending(x => x.AmountNumeric).ThenByDescending(x => x.Day).ThenByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id),
-            "amount_asc" => query.OrderBy(x => x.AmountNumeric).ThenByDescending(x => x.Day).ThenByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id),
-            "account_asc" => query.OrderBy(x => x.AccountTitle).ThenBy(x => x.AccountId).ThenByDescending(x => x.Day).ThenByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id),
-            "relevance" => query.OrderByDescending(x => x.SearchRank).ThenByDescending(x => x.FuzzyScore).ThenByDescending(x => x.Day).ThenByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id),
-            _ => query.OrderByDescending(x => x.Day).ThenByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id),
-        };
-
-        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
-        var total = await query.CountAsync(ct);
-        var items = (await ordered.Skip((page - 1) * size).Take(size).ToListAsync(ct)).Select(r => r.ToDto()).ToList();
-        await tx.CommitAsync(ct);
-        return Results.Ok(new RegisterPage<MoneyTransactionRow>(items, total));
+        var searchRows = await QuerySearchPageAsync(size, offset);
+        var total = searchRows.Count > 0
+            ? searchRows[0].TotalCount
+            : (page > 1 ? ((await QuerySearchPageAsync(1, 0)).FirstOrDefault()?.TotalCount ?? 0) : 0);
+        return Results.Ok(new RegisterPage<MoneyTransactionRow>(searchRows.Select(r => r.ToDto()).ToList(), total));
     }
 
     private static async Task<IResult> CreateTransaction(

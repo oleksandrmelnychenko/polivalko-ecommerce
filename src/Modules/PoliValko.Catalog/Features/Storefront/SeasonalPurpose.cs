@@ -130,11 +130,23 @@ internal static class SeasonalPurpose
     }
 
     /// <summary>
-    /// Everything the matching reads, in one cheap pass over the catalog: published products with their names
-    /// and sections, and the attributes the rules look at.
+    /// O(1) catalog state token backed by catalog.search_generation (bumped by statement triggers
+    /// on products, categories, and product_attributes), avoiding a full-table hash scan per listing.
     /// </summary>
-    private static Task<string> CatalogStateAsync(PoliValkoDbContext db, CancellationToken ct) =>
-        db.Database.SqlQuery<string>($"""
+    private static async Task<string> CatalogStateAsync(PoliValkoDbContext db, CancellationToken ct)
+    {
+        var generation = await db.Database.SqlQuery<long>($"""
+            SELECT generation AS "Value"
+            FROM catalog.search_generation
+            WHERE scope = 'storefront'
+            """).FirstOrDefaultAsync(ct);
+
+        if (generation > 0)
+        {
+            return generation.ToString();
+        }
+
+        return await db.Database.SqlQuery<string>($"""
             SELECT (SELECT count(*)::text || ':' || coalesce(sum(hashtextextended(
                         p.id::text || p.category_id::text || coalesce(p.display_name,p.name), 0)), 0)::text
                     FROM catalog.products p WHERE p.is_visible AND NOT p.is_archived)
@@ -143,6 +155,7 @@ internal static class SeasonalPurpose
                         a.product_id::text || lower(a.name) || '=' || a.value, 0)), 0)::text
                     FROM catalog.product_attributes a WHERE lower(a.name) = ANY({Attributes})) AS "Value"
             """).SingleAsync(ct);
+    }
 
     /// <summary>
     /// Sections the rules name that the catalog does not have, for instance after a section was renamed.

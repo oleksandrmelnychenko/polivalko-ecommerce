@@ -272,11 +272,11 @@ def archived_rows(conn, query, params, *, limit=128):
 
 INVENTORY_UNITS = """
 LEFT JOIN (
-    SELECT 'dntrade-code:' || l.code AS navkolo_id, min(lower(trim(l.unit))) AS unit
+    SELECT 'dntrade-code:' || lower(l.code) AS navkolo_id, min(lower(trim(l.unit))) AS unit
     FROM accounting.inventory_lines l JOIN accounting.inventory_reports r ON r.id=l.report_id
     WHERE r.source_account='valko-dntrade' AND nullif(trim(l.unit),'') IS NOT NULL
-    GROUP BY l.code HAVING count(DISTINCT lower(trim(l.unit)))=1
-) u ON u.navkolo_id=p.navkolo_id
+    GROUP BY lower(l.code) HAVING count(DISTINCT lower(trim(l.unit)))=1
+) u ON u.navkolo_id=lower(p.navkolo_id)
 """
 CATEGORIES = "SELECT id::text AS id, name, parent_id::text AS parent_id FROM catalog.categories"
 CATALOG = """
@@ -399,11 +399,36 @@ WHERE d.status='posted' AND NOT m.is_reversal AND d.day<=%s
 UNION ALL
 SELECT org_id::text,store_id::text,product_id::text,(posted_at AT TIME ZONE 'Europe/Kyiv')::date,
        order_id::text,'order',-quantity,balance,NULL::numeric,extract(epoch FROM posted_at) FROM accounting.order_shipments
-WHERE (posted_at AT TIME ZONE 'Europe/Kyiv')::date<=%s
+WHERE posted_at < ((%s::date + 1)::timestamp AT TIME ZONE 'Europe/Kyiv')
 UNION ALL
 SELECT org_id::text,store_id::text,product_id::text,(posted_at AT TIME ZONE 'Europe/Kyiv')::date,
        order_id::text,'orderReturn',quantity,balance,NULL::numeric,extract(epoch FROM posted_at) FROM accounting.order_returns
-WHERE (posted_at AT TIME ZONE 'Europe/Kyiv')::date<=%s
+WHERE posted_at < ((%s::date + 1)::timestamp AT TIME ZONE 'Europe/Kyiv')
+ORDER BY org,store,product,day
+"""
+COST_EVENTS_PROJECTED = """
+SELECT d.native_org_id::text AS org,COALESCE(m.store_id,d.native_store_id)::text AS store,m.product_id::text AS product,
+       d.day,d.id::text AS doc,d.kind AS kind,m.delta,m.resulting_quantity AS balance,
+       CASE WHEN d.kind IN ('in','income') AND lower(d.currency) IN ('uah','980') THEN
+         CASE WHEN d.source_account='polivalko-native' AND (d.entity_type, d.kind) IN (('invoice','in'),('stockOperation','income'))
+           THEN (SELECT sum(pl.amount) FROM accounting.purchase_lines pl
+                 WHERE pl.document_id=m.document_id AND pl.product_ref=lower(m.product_id::text))
+           ELSE (SELECT sum((x->>'total')::numeric) FROM jsonb_array_elements(
+             CASE WHEN jsonb_typeof(d.details->'products')='array' THEN d.details->'products' ELSE '[]'::jsonb END) x
+            WHERE x#>>'{product,id}'=m.product_id::text)
+         END
+       END AS purchase,
+       extract(epoch FROM m.recorded_at) AS recorded_at
+FROM accounting.stock_movements m JOIN accounting.documents d ON d.id=m.document_id
+WHERE d.status='posted' AND NOT m.is_reversal AND d.day<=%s
+UNION ALL
+SELECT org_id::text,store_id::text,product_id::text,(posted_at AT TIME ZONE 'Europe/Kyiv')::date,
+       order_id::text,'order',-quantity,balance,NULL::numeric,extract(epoch FROM posted_at) FROM accounting.order_shipments
+WHERE posted_at < ((%s::date + 1)::timestamp AT TIME ZONE 'Europe/Kyiv')
+UNION ALL
+SELECT org_id::text,store_id::text,product_id::text,(posted_at AT TIME ZONE 'Europe/Kyiv')::date,
+       order_id::text,'orderReturn',quantity,balance,NULL::numeric,extract(epoch FROM posted_at) FROM accounting.order_returns
+WHERE posted_at < ((%s::date + 1)::timestamp AT TIME ZONE 'Europe/Kyiv')
 ORDER BY org,store,product,day
 """
 STOCK = """
@@ -470,5 +495,6 @@ def read_register(as_of):
         ]
         from .register import apply_inventory_cost
 
-        apply_inventory_cost(source["facts"], conn.execute(COST_EVENTS, (as_of, as_of, as_of)))
+        cost_sql = COST_EVENTS_PROJECTED if has_purchase_lines(conn) else COST_EVENTS
+        apply_inventory_cost(source["facts"], conn.execute(cost_sql, (as_of, as_of, as_of)))
         return source

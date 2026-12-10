@@ -55,7 +55,14 @@ def checked_purchases(document_filter=""):
 
 PURCHASES = """
 WITH needed AS (
-  SELECT * FROM jsonb_to_recordset(%s::jsonb) AS n(a text,o text,s text,p text,u text,first_day date,last_day date)
+  SELECT n.*,
+         CASE WHEN n.a='polivalko-native' AND n.p ~ '^id:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+              THEN substring(n.p from 4)::uuid END AS prod_uuid,
+         CASE WHEN n.a='polivalko-native' AND n.o ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+              THEN n.o::uuid END AS org_uuid,
+         CASE WHEN n.a='polivalko-native' AND n.s ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+              THEN n.s::uuid END AS store_uuid
+  FROM jsonb_to_recordset(%s::jsonb) AS n(a text,o text,s text,p text,u text,first_day date,last_day date)
 ), resolved AS (
   SELECT n.*,
          lower(prod.navkolo_id) AS ext_product,
@@ -64,12 +71,12 @@ WITH needed AS (
          iu.unit AS catalog_unit
   FROM needed n
   LEFT JOIN catalog.products prod
-    ON n.a='polivalko-native' AND n.p='id:'||lower(prod.id::text)
+    ON prod.id=n.prod_uuid
   LEFT JOIN accounting.references org_ref
-    ON n.a='polivalko-native' AND lower(org_ref.id::text)=n.o
+    ON org_ref.id=n.org_uuid
    AND org_ref.source_account='valko-dntrade' AND org_ref.kind='organization'
   LEFT JOIN accounting.references store_ref
-    ON n.a='polivalko-native' AND lower(store_ref.id::text)=n.s
+    ON store_ref.id=n.store_uuid
    AND store_ref.source_account='valko-dntrade' AND store_ref.kind='store'
   LEFT JOIN (
     SELECT 'dntrade-code:' || lower(l.code) AS navkolo_id, min(lower(trim(l.unit))) AS unit
@@ -113,7 +120,7 @@ WITH needed AS (
   JOIN accounting.documents d
     ON n.a='polivalko-native' AND d.source_account='polivalko-native'
    AND d.entity_type='stockOperation' AND d.kind='transfer' AND d.status='posted'
-   AND lower(d.native_org_id::text)=n.o AND lower(d.native_target_store_id::text)=n.s
+   AND d.native_org_id=n.org_uuid AND d.native_target_store_id=n.store_uuid
    AND d.day<=n.last_day
   LEFT JOIN accounting.references src_ref
     ON src_ref.id=d.native_store_id AND src_ref.source_account='valko-dntrade' AND src_ref.kind='store'
@@ -176,7 +183,14 @@ ORDER BY a,o,s,p,u,day,id
 
 PURCHASES_PROJECTED = """
 WITH needed AS (
-  SELECT * FROM jsonb_to_recordset(%s::jsonb) AS n(a text,o text,s text,p text,u text,first_day date,last_day date)
+  SELECT n.*,
+         CASE WHEN n.a='polivalko-native' AND n.p ~ '^id:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+              THEN substring(n.p from 4)::uuid END AS prod_uuid,
+         CASE WHEN n.a='polivalko-native' AND n.o ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+              THEN n.o::uuid END AS org_uuid,
+         CASE WHEN n.a='polivalko-native' AND n.s ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+              THEN n.s::uuid END AS store_uuid
+  FROM jsonb_to_recordset(%s::jsonb) AS n(a text,o text,s text,p text,u text,first_day date,last_day date)
 ), resolved AS (
   SELECT n.*,
          lower(prod.navkolo_id) AS ext_product,
@@ -185,12 +199,12 @@ WITH needed AS (
          iu.unit AS catalog_unit
   FROM needed n
   LEFT JOIN catalog.products prod
-    ON n.a='polivalko-native' AND n.p='id:'||lower(prod.id::text)
+    ON prod.id=n.prod_uuid
   LEFT JOIN accounting.references org_ref
-    ON n.a='polivalko-native' AND lower(org_ref.id::text)=n.o
+    ON org_ref.id=n.org_uuid
    AND org_ref.source_account='valko-dntrade' AND org_ref.kind='organization'
   LEFT JOIN accounting.references store_ref
-    ON n.a='polivalko-native' AND lower(store_ref.id::text)=n.s
+    ON store_ref.id=n.store_uuid
    AND store_ref.source_account='valko-dntrade' AND store_ref.kind='store'
   LEFT JOIN (
     SELECT 'dntrade-code:' || lower(l.code) AS navkolo_id, min(lower(trim(l.unit))) AS unit
@@ -263,7 +277,7 @@ WITH needed AS (
   JOIN accounting.documents d
     ON n.a='polivalko-native' AND d.source_account='polivalko-native'
    AND d.entity_type='stockOperation' AND d.kind='transfer' AND d.status='posted'
-   AND lower(d.native_org_id::text)=n.o AND lower(d.native_target_store_id::text)=n.s
+   AND d.native_org_id=n.org_uuid AND d.native_target_store_id=n.store_uuid
    AND d.day<=n.last_day
   LEFT JOIN accounting.references src_ref
     ON src_ref.id=d.native_store_id AND src_ref.source_account='valko-dntrade' AND src_ref.kind='store'
