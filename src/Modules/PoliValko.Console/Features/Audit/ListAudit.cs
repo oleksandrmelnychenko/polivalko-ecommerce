@@ -29,6 +29,19 @@ internal static class ListAudit
         string? EntityId,
         string? Details);
 
+    private sealed record AuditPagedRow(
+        Guid Id,
+        DateTimeOffset At,
+        string Actor,
+        string Action,
+        string EntityType,
+        string? EntityId,
+        string? Details,
+        int TotalCount)
+    {
+        public AuditRow ToRow() => new(Id, At, Actor, Action, EntityType, EntityId, Details);
+    }
+
     public static async Task<Results<Ok<PagedResponse<AuditEntryDto>>, ValidationProblem>> HandleAsync(
         [AsParameters] AuditQuery query,
         PoliValkoDbContext db,
@@ -130,68 +143,93 @@ internal static class ListAudit
             var homoFrom = SqlSearch.HomoglyphFrom;
             var homoTo = SqlSearch.HomoglyphTo;
             var escape = SqlLike.Escape;
+            var isAtAsc = sort == AuditSorts.AtAsc;
+            var isActionAsc = sort == AuditSorts.ActionAsc;
+            var isActionDesc = sort == AuditSorts.ActionDesc;
+            var isActorAsc = sort == AuditSorts.ActorAsc;
+            var isActorDesc = sort == AuditSorts.ActorDesc;
 
-            var sqlRows = db.Database.SqlQuery<AuditRow>($"""
-                WITH base AS (
-                    SELECT
-                        a.id,
-                        a.at,
-                        a.actor,
-                        a.action,
-                        a.entity_type,
-                        a.entity_id,
-                        a.details::text AS details,
-                        lower(concat_ws(' ',
-                            coalesce(a.entity_id, ''),
+            Task<List<AuditPagedRow>> QueryAuditPageAsync(int take, int skip) =>
+                db.Database.SqlQuery<AuditPagedRow>($"""
+                    WITH base AS (
+                        SELECT
+                            a.id,
+                            a.at,
                             a.actor,
                             a.action,
                             a.entity_type,
-                            coalesce(a.details::text, '')
-                        )) AS raw_hay
-                    FROM integration.audit_log a
-                    WHERE ({entityTypeLower}::text IS NULL OR lower(a.entity_type) = {entityTypeLower}::text)
-                      AND ({actorPattern}::text IS NULL OR a.actor ILIKE {actorPattern}::text ESCAPE {escape})
-                      AND ({actionPattern}::text IS NULL OR a.action ILIKE {actionPattern}::text ESCAPE {escape})
-                      AND ({since}::timestamptz IS NULL OR a.at >= {since}::timestamptz)
-                      AND ({until}::timestamptz IS NULL OR a.at < {until}::timestamptz)
-                )
-                SELECT b.id, b.at, b.actor, b.action, b.entity_type, b.entity_id, b.details
-                FROM base b
-                WHERE (
-                    strpos(b.raw_hay, {rawLower}) > 0
-                    OR ({hasRequiredStems} AND NOT EXISTS (
-                        SELECT 1 FROM unnest({requiredStems}) AS tok
-                        WHERE strpos(translate(b.raw_hay, {normFrom}, {normTo}), tok) = 0
-                    ))
-                    OR (cardinality({altStems}) > 0 AND NOT EXISTS (
-                        SELECT 1 FROM unnest({altStems}) AS tok
-                        WHERE strpos(translate(b.raw_hay, {normFrom}, {normTo}), tok) = 0
-                    ))
-                    OR (cardinality({translitStems}) > 0 AND NOT EXISTS (
-                        SELECT 1 FROM unnest({translitStems}) AS tok
-                        WHERE strpos(translate(b.raw_hay, {normFrom}, {normTo}), tok) = 0
-                    ))
-                    OR (cardinality({homoglyphStems}) > 0 AND NOT EXISTS (
-                        SELECT 1 FROM unnest({homoglyphStems}) AS tok
-                        WHERE strpos(translate(translate(b.raw_hay, {normFrom}, {normTo}), {homoFrom}, {homoTo}), tok) = 0
-                    ))
-                )
-                """);
+                            a.entity_id,
+                            dt.details_text AS details,
+                            h.raw_hay,
+                            translate(h.raw_hay, {normFrom}, {normTo}) AS norm_hay
+                        FROM integration.audit_log a
+                        CROSS JOIN LATERAL (SELECT a.details::text AS details_text) dt
+                        CROSS JOIN LATERAL (
+                            SELECT lower(concat_ws(' ',
+                                coalesce(a.entity_id, ''),
+                                a.actor,
+                                a.action,
+                                a.entity_type,
+                                coalesce(dt.details_text, '')
+                            )) AS raw_hay
+                        ) h
+                        WHERE ({entityTypeLower}::text IS NULL OR lower(a.entity_type) = {entityTypeLower}::text)
+                          AND ({actorPattern}::text IS NULL OR a.actor ILIKE {actorPattern}::text ESCAPE {escape})
+                          AND ({actionPattern}::text IS NULL OR a.action ILIKE {actionPattern}::text ESCAPE {escape})
+                          AND ({since}::timestamptz IS NULL OR a.at >= {since}::timestamptz)
+                          AND ({until}::timestamptz IS NULL OR a.at < {until}::timestamptz)
+                    )
+                    SELECT
+                        b.id, b.at, b.actor, b.action, b.entity_type, b.entity_id, b.details,
+                        count(*) OVER()::int AS total_count
+                    FROM base b
+                    WHERE (
+                        strpos(b.raw_hay, {rawLower}) > 0
+                        OR ({hasRequiredStems} AND NOT EXISTS (
+                            SELECT 1 FROM unnest({requiredStems}) AS tok
+                            WHERE strpos(b.norm_hay, tok) = 0
+                        ))
+                        OR (cardinality({altStems}) > 0 AND NOT EXISTS (
+                            SELECT 1 FROM unnest({altStems}) AS tok
+                            WHERE strpos(b.norm_hay, tok) = 0
+                        ))
+                        OR (cardinality({translitStems}) > 0 AND NOT EXISTS (
+                            SELECT 1 FROM unnest({translitStems}) AS tok
+                            WHERE strpos(b.norm_hay, tok) = 0
+                        ))
+                        OR (cardinality({homoglyphStems}) > 0 AND NOT EXISTS (
+                            SELECT 1 FROM unnest({homoglyphStems}) AS tok
+                            WHERE strpos(translate(b.norm_hay, {homoFrom}, {homoTo}), tok) = 0
+                        ))
+                    )
+                    ORDER BY
+                        CASE WHEN {isActionAsc} THEN lower(b.action) END ASC,
+                        CASE WHEN {isActionDesc} THEN lower(b.action) END DESC,
+                        CASE WHEN {isActorAsc} THEN lower(b.actor) END ASC,
+                        CASE WHEN {isActorDesc} THEN lower(b.actor) END DESC,
+                        CASE WHEN {isAtAsc} THEN b.at END ASC,
+                        CASE WHEN {isAtAsc} THEN b.id END ASC,
+                        b.at DESC,
+                        b.id DESC
+                    LIMIT {take} OFFSET {skip}
+                    """).ToListAsync(ct);
 
-            var sortedSql = sort switch
+            var pagedRows = await QueryAuditPageAsync(page.PageSize, page.Skip);
+            if (pagedRows.Count > 0)
             {
-                AuditSorts.AtAsc => sqlRows.OrderBy(e => e.At).ThenBy(e => e.Id),
-                AuditSorts.ActionAsc => sqlRows.OrderBy(e => e.Action.ToLower()).ThenByDescending(e => e.At).ThenByDescending(e => e.Id),
-                AuditSorts.ActionDesc => sqlRows.OrderByDescending(e => e.Action.ToLower()).ThenByDescending(e => e.At).ThenByDescending(e => e.Id),
-                AuditSorts.ActorAsc => sqlRows.OrderBy(e => e.Actor.ToLower()).ThenByDescending(e => e.At).ThenByDescending(e => e.Id),
-                AuditSorts.ActorDesc => sqlRows.OrderByDescending(e => e.Actor.ToLower()).ThenByDescending(e => e.At).ThenByDescending(e => e.Id),
-                _ => sqlRows.OrderByDescending(e => e.At).ThenByDescending(e => e.Id),
-            };
+                total = pagedRows[0].TotalCount;
+            }
+            else if (page.Skip > 0)
+            {
+                var probe = await QueryAuditPageAsync(1, 0);
+                total = probe.Count > 0 ? probe[0].TotalCount : 0;
+            }
+            else
+            {
+                total = 0;
+            }
 
-            await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
-            total = await sqlRows.CountAsync(ct);
-            rows = await sortedSql.Skip(page.Skip).Take(page.PageSize).ToListAsync(ct);
-            await tx.CommitAsync(ct);
+            rows = pagedRows.Select(r => r.ToRow()).ToList();
         }
 
         var items = rows.Select(e => new AuditEntryDto(

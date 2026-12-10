@@ -3,7 +3,7 @@ from datetime import date, timedelta
 from hashlib import sha256
 from math import ceil
 from statistics import mean, median
-from .learning import lag_regression
+from .learning import lag_regression, prepare_lag_samples
 from .register import unit_label
 from .search_utils import uk_sort_key
 
@@ -47,9 +47,10 @@ def year_ago(history, horizon):
     return weeks
 
 
-def scaled_season(history, horizon):
+def scaled_season(history, horizon, season=None):
     """Last year's same weeks at this year's level: sales of the past year against the year before."""
-    season = year_ago(history, horizon)
+    if season is None:
+        season = year_ago(history, horizon)
     if season is None:
         return None
     # Compare matching weeks over up to a whole year. A season that starts a few weeks early or
@@ -101,6 +102,55 @@ def predict(history, horizon, method):
     return [mean(tail)] * horizon if tail else None
 
 
+def _predict_batch(history, horizon, methods, precomputed_lags):
+    recent = known(history, 8, 6)
+    if recent is None:
+        return {}
+    out = {}
+    season_cache = None
+    season_computed = False
+    for method in methods:
+        if method == "mean8":
+            out[method] = [mean(recent)] * horizon
+        elif method == "mean4":
+            tail = known(history, 4, 3)
+            out[method] = [mean(tail)] * horizon if tail else None
+        elif method == "season52":
+            if not season_computed:
+                season_cache = year_ago(history, horizon)
+                season_computed = True
+            out[method] = season_cache
+        elif method == "seasonScaled":
+            if not season_computed:
+                season_cache = year_ago(history, horizon)
+                season_computed = True
+            out[method] = scaled_season(history, horizon, season=season_cache) if season_cache is not None else None
+        elif method in ("ridge", "ridgeRecent"):
+            if history[-1] is None:
+                out[method] = None
+            else:
+                lag = 52 if method == "ridge" else 1
+                out[method] = lag_regression(
+                    history, horizon, lag, nonnegative=True, precomputed=precomputed_lags.get(lag)
+                )
+        elif method == "intermittent":
+            if history[-1] is None:
+                out[method] = None
+            else:
+                observed = [v for v in history if v is not None]
+                if len(observed) < 12 or sum(v > 0 for v in observed) < 3:
+                    out[method] = None
+                else:
+                    probability = float(observed[0] > 0)
+                    size = next(v for v in observed if v > 0)
+                    for value in observed[1:]:
+                        probability += 0.1 * (int(value > 0) - probability)
+                        if value:
+                            size += 0.1 * (value - size)
+                    out[method] = [probability * size] * horizon
+    return out
+
+
 def fit(values, horizon):
     result = {
         "model": None,
@@ -125,16 +175,25 @@ def fit(values, horizon):
     origins = [i for i in range(count - horizon, 7, -horizon) if complete(i)][:7]
     if len(origins) < 3:
         return dict(result, reason="Недостатньо повних періодів для перевірки прогнозу")
-    full_predictions = {m: p for m in METHODS if (p := predict(values, horizon, m)) is not None}
+    precomputed_lags = {
+        1: prepare_lag_samples(values, 1),
+        52: prepare_lag_samples(values, 52),
+    }
+    full_batch = _predict_batch(values, horizon, METHODS, precomputed_lags)
+    full_predictions = {m: p for m, p in full_batch.items() if p is not None}
     candidates = list(full_predictions)
     if not candidates:
         return dict(result, reason="Бракує свіжих продажів: останні тижні без залишку або без даних")
 
-    def fold(i):
-        predictions = {m: predict(values[:i], horizon, m) for m in candidates}
+    def fold(i, active_methods):
+        prefix = values[:i]
+        recent = known(prefix, 8, 6)
+        if recent is None:
+            return None
+        predictions = _predict_batch(prefix, horizon, active_methods, precomputed_lags)
         return (i, values[i : i + horizon], predictions) if predictions.get("mean8") is not None else None
 
-    folds = [f for f in map(fold, origins) if f]
+    folds = [f for f in (fold(i, candidates) for i in origins) if f]
     if len(folds) < 3:
         return dict(result, reason="В історії є пропуски, тому прогноз неможливо перевірити")
     # Compare mature models on the same recent origins. Early dates before a
@@ -153,7 +212,8 @@ def fit(values, horizon):
     # the quiet period, so a flat average wins and the forecast misses the start of the season.
     # Also check the same weeks of earlier years, wherever every compared model could be trained.
     same_weeks = {count - YEAR * years + shift * horizon for years in (1, 2) for shift in (0, -1, 1)}
-    earlier = [fold(i) for i in sorted(same_weeks - set(origins), reverse=True) if complete(i)]
+    earlier_methods = list(dict.fromkeys(["mean8", *compared]))
+    earlier = [fold(i, earlier_methods) for i in sorted(same_weeks - set(origins), reverse=True) if complete(i)]
     earlier = [check for check in earlier if check]
     seasonal = [check for check in earlier if all(check[2][m] is not None for m in compared)]
     if not seasonal and not any(i in same_weeks for i, _, _ in folds[1:]):

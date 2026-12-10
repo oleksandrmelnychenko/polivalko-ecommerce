@@ -196,7 +196,8 @@ export function BusinessAnalyticsPage() {
     if (value) period.set(name, value)
   }
   const reportParams = new URLSearchParams(period)
-  if (tab === 'assortment') reportParams.set('page', params.get('page') ?? '1')
+  const assortmentPage = params.get('page')
+  if (tab === 'assortment' && assortmentPage && assortmentPage !== '1') reportParams.set('page', assortmentPage)
   const rawForecastSort = (params.get('sort') ?? '').trim().toLowerCase()
   const forecastSort = rawForecastSort && FORECAST_SORTS.has(rawForecastSort) ? rawForecastSort : ''
   const forecastParams = new URLSearchParams()

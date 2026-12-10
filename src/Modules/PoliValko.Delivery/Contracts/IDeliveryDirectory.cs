@@ -8,5 +8,13 @@ public interface IDeliveryDirectory
 
     ValueTask<IReadOnlyList<Warehouse>?> GetWarehousesAsync(string settlementRef, string? query, CancellationToken ct);
 
+    ValueTask<IReadOnlyList<Warehouse>?> GetWarehousesAsync(
+        string settlementRef,
+        string? query,
+        WarehouseType? type,
+        int? limit,
+        CancellationToken ct) =>
+        GetWarehousesAsync(settlementRef, query, ct);
+
     ValueTask<Warehouse?> FindWarehouseAsync(string reference, CancellationToken ct);
 }

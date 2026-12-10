@@ -36,7 +36,7 @@ export function StaffPage() {
   const { me } = useAuth()
   const { can, isSuperuser } = usePermissions()
   const users = useApiQuery('staff-users', () => getStaffUsers())
-  const roles = useApiQuery('staff-roles', () => getRoles())
+  const roles = useApiQuery('staff-roles', () => getRoles(), { staleTime: 120_000 })
   const roleList = useMemo(() => roles.data ?? [], [roles.data])
   const rolesById = useMemo(() => new Map(roleList.map((role) => [role.id, role])), [roleList])
   const validRoleIds = useMemo(

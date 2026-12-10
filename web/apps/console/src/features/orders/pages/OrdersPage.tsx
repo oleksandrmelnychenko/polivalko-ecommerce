@@ -98,13 +98,23 @@ export function OrdersPage() {
     setBusy(true)
     let done = 0
     const skipped: string[] = []
-    for (const number of numbers) {
-      try {
-        const result = await withCsrf((headers) => changeOrderStatus(headers, number, { status: bulkStatus, reason }))
-        if (result.data) done += 1
-        else skipped.push(`${number}: ${statusProblemText(result.error, 'не змінено').replace(/\.$/, '')}`)
-      } catch {
-        skipped.push(`${number}: немає зв'язку з сервером`)
+    const BULK_CONCURRENCY = 5
+    for (let i = 0; i < numbers.length; i += BULK_CONCURRENCY) {
+      const batch = numbers.slice(i, i + BULK_CONCURRENCY)
+      const results = await Promise.all(
+        batch.map(async (number) => {
+          try {
+            const result = await withCsrf((headers) => changeOrderStatus(headers, number, { status: bulkStatus, reason }))
+            if (result.data) return { ok: true as const }
+            return { ok: false as const, message: `${number}: ${statusProblemText(result.error, 'не змінено').replace(/\.$/, '')}` }
+          } catch {
+            return { ok: false as const, message: `${number}: немає зв'язку з сервером` }
+          }
+        }),
+      )
+      for (const r of results) {
+        if (r.ok) done += 1
+        else skipped.push(r.message)
       }
     }
     setBusy(false)

@@ -1,6 +1,8 @@
 """Rank available products from repeat purchases and the shop's seasonal basket mix."""
 from collections import Counter
 from datetime import timedelta
+from threading import Lock
+from time import monotonic
 
 from .invoices import BODY_ACTIVE, BODY_IN_HRYVNIA, PARENT_BODY_ACTIVE, PARENT_REF
 from .register import identifier
@@ -24,34 +26,72 @@ SALES = """
       OR ((d.entity_type='customerReturn' AND lower(btrim(coalesce(d.kind,'back'))) IN ('back','7','return','customerreturn','поверненнятовару'))
           OR (d.entity_type='invoice' AND lower(btrim(d.kind)) IN ('back','7','return','customerreturn','поверненнятовару'))))
 """.replace("PARENT_REF", PARENT_REF).replace("PARENT_BODY_ACTIVE", PARENT_BODY_ACTIVE).replace("BODY_ACTIVE", BODY_ACTIVE).replace("BODY_IN_HRYVNIA", BODY_IN_HRYVNIA)
-HISTORY = """
+_PERSONAL_DOCS = """
+    WITH partner_refs AS MATERIALIZED (
+        SELECT source_account, lower(source_id) AS ref
+        FROM accounting.partners
+        WHERE source_id IS NOT NULL
+        GROUP BY source_account, lower(source_id)
+        HAVING count(*) = 1 AND (array_agg(coalesce(merged_into, id)))[1] = %s::uuid
+    ), documents AS (
+        SELECT d.id,d.source_account,d.details,d.day,true AS personal,
+               CASE WHEN d.entity_type='customerReturn' OR lower(d.kind) IN ('back','7','return','customerreturn')
+                    THEN -1 ELSE 1 END AS sign
+        FROM accounting.documents d
+        WHERE d.native_partner_id=%s::uuid AND d.day BETWEEN %s AND %s AND """ + SALES + """
+        UNION ALL
+        SELECT d.id,d.source_account,d.details,d.day,true AS personal,
+               CASE WHEN d.entity_type='customerReturn' OR lower(d.kind) IN ('back','7','return','customerreturn')
+                    THEN -1 ELSE 1 END AS sign
+        FROM partner_refs pr
+        JOIN accounting.documents d
+          ON d.native_partner_id IS NULL AND d.source_account=pr.source_account AND lower(d.partner_ref)=pr.ref
+        WHERE d.day BETWEEN %s AND %s AND """ + SALES + """
+    )"""
+_BASKETS_TAIL = """
+    , baskets AS (
+        SELECT DISTINCT d.id,d.day,d.personal,d.sign,v.ref
+        FROM documents d CROSS JOIN LATERAL jsonb_array_elements(
+            CASE WHEN jsonb_typeof(d.details->'products')='array' THEN d.details->'products' ELSE '[]'::jsonb END
+        ) AS item
+        CROSS JOIN LATERAL (
+            SELECT lower(item#>>'{product,id}') AS ref WHERE d.source_account='polivalko-native'
+            UNION ALL
+            SELECT 'dntrade-code:'||lower(item#>>'{product,code}')
+            WHERE d.source_account='valko-dntrade' AND nullif(item#>>'{product,code}','') IS NOT NULL
+            UNION ALL
+            SELECT lower(item#>>'{product,id}')
+            WHERE d.source_account='valko-dntrade' AND nullif(item#>>'{product,id}','') IS NOT NULL
+        ) v
+    )
+"""
+PERSONAL_HISTORY = _PERSONAL_DOCS + _BASKETS_TAIL + """
+SELECT ref,
+       greatest(0, coalesce(sum(sign), 0))::int AS purchases,
+       max(day) FILTER (WHERE sign > 0) AS last_day,
+       greatest(0::float8, coalesce(sum(sign * power(0.5::float8,(%s::date-day)/180.0)), 0)) AS weight
+FROM baskets WHERE nullif(ref,'') IS NOT NULL GROUP BY ref
+"""
+SEASONAL_HISTORY = """
 WITH documents AS (
-    SELECT d.id,d.source_account,d.details,d.day,true AS personal,
-           CASE WHEN d.entity_type='customerReturn' OR lower(d.kind) IN ('back','7','return','customerreturn')
-                THEN -1 ELSE 1 END AS sign
-    FROM accounting.document_register r JOIN accounting.documents d ON d.id=r.id
-    WHERE r.partner_id=%s::uuid AND d.day BETWEEN %s AND %s AND """ + SALES + """
-    UNION ALL
     SELECT d.id,d.source_account,d.details,d.day,false AS personal,
            CASE WHEN d.entity_type='customerReturn' OR lower(d.kind) IN ('back','7','return','customerreturn')
                 THEN -1 ELSE 1 END AS sign
     FROM accounting.documents d WHERE ((d.day >= %s AND d.day < %s) OR (d.day >= %s AND d.day < %s))
       AND """ + SALES + """
-), baskets AS (
-    SELECT DISTINCT d.id,d.day,d.personal,d.sign,v.ref
-    FROM documents d CROSS JOIN LATERAL jsonb_array_elements(
-        CASE WHEN jsonb_typeof(d.details->'products')='array' THEN d.details->'products' ELSE '[]'::jsonb END
-    ) AS item
-    CROSS JOIN LATERAL (
-        SELECT lower(item#>>'{product,id}') AS ref WHERE d.source_account='polivalko-native'
+)""" + _BASKETS_TAIL + """
+SELECT ref,
+       greatest(0, coalesce(sum(sign), 0))::int AS seasonal
+FROM baskets WHERE nullif(ref,'') IS NOT NULL GROUP BY ref
+"""
+HISTORY = _PERSONAL_DOCS[:-5] + """
         UNION ALL
-        SELECT 'dntrade-code:'||lower(item#>>'{product,code}')
-        WHERE d.source_account='valko-dntrade' AND nullif(item#>>'{product,code}','') IS NOT NULL
-        UNION ALL
-        SELECT lower(item#>>'{product,id}')
-        WHERE d.source_account='valko-dntrade' AND nullif(item#>>'{product,id}','') IS NOT NULL
-    ) v
-)
+        SELECT d.id,d.source_account,d.details,d.day,false AS personal,
+               CASE WHEN d.entity_type='customerReturn' OR lower(d.kind) IN ('back','7','return','customerreturn')
+                    THEN -1 ELSE 1 END AS sign
+        FROM accounting.documents d WHERE ((d.day >= %s AND d.day < %s) OR (d.day >= %s AND d.day < %s))
+          AND """ + SALES + """
+    )""" + _BASKETS_TAIL + """
 SELECT ref,
        greatest(0, coalesce(sum(sign) FILTER (WHERE personal), 0))::int AS purchases,
        max(day) FILTER (WHERE personal AND sign > 0) AS last_day,
@@ -84,11 +124,48 @@ def season_window(today, years_ago):
     return first, (first + timedelta(days=32)).replace(day=1)
 
 
+_seasonal_lock = Lock()
+_seasonal_cache: tuple | None = None
+_SEASONAL_TTL = 900.0
+
+
+def clear_cache():
+    global _seasonal_cache
+    with _seasonal_lock:
+        _seasonal_cache = None
+
+
+def _seasonal_counts(conn, today):
+    global _seasonal_cache
+    now = monotonic()
+    with _seasonal_lock:
+        if _seasonal_cache is not None and _seasonal_cache[0] == today and _seasonal_cache[1] > now:
+            return _seasonal_cache[2]
+    rows = conn.execute(SEASONAL_HISTORY, (*season_window(today, 1), *season_window(today, 2)))
+    counts = {row["ref"]: row["seasonal"] for row in rows}
+    with _seasonal_lock:
+        _seasonal_cache = (today, monotonic() + _SEASONAL_TTL, counts)
+    return counts
+
+
 def recommendations(conn, partner, focus, today):
-    history = conn.execute(HISTORY, (partner, today-timedelta(days=730), today,
-                           *season_window(today, 1), *season_window(today, 2), today))
+    since = today - timedelta(days=730)
+    personal = conn.execute(PERSONAL_HISTORY, (partner, partner, since, today, since, today, today))
+    seasonal = _seasonal_counts(conn, today)
+    merged = {}
+    for ref, count in seasonal.items():
+        merged[ref] = dict(ref=ref, purchases=0, last_day=None, weight=0.0, seasonal=count)
+    for row in personal:
+        ref = row["ref"]
+        merged[ref] = dict(
+            ref=ref,
+            purchases=row["purchases"],
+            last_day=row["last_day"],
+            weight=row["weight"],
+            seasonal=seasonal.get(ref, 0),
+        )
     catalog = conn.execute(CATALOG, (focus == "irrigation",))
-    return rank(catalog, {row["ref"]: row for row in history}, today)
+    return rank(catalog, merged, today)
 
 
 def rank(catalog, history, today):

@@ -40,7 +40,7 @@ import {
 } from '@tabler/icons-react'
 import { Fragment, lazy, Suspense, useCallback, useDeferredValue, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { compareSortableValues, searchRecords, ukCompare } from '@polivalko/shared/lib/searchEngine'
+import { compareSortableValues, createSearchIndex, ukCompare, type SearchField } from '@polivalko/shared/lib/searchEngine'
 import { usePermissions } from '@/features/auth'
 import { NETWORK_ERROR, problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
@@ -171,8 +171,8 @@ export function PriceBenchmarksPage() {
   // Load workspaces, sites, categories, brands
   const workspacesQuery = useApiQuery('pb-workspaces', () => getBenchmarkWorkspaces(), { staleTime: 60_000 })
   const sitesQuery = useApiQuery('pb-sites', () => getBenchmarkSites(), { staleTime: 60_000 })
-  const categoriesQuery = useApiQuery('pb-categories', () => getCatalogCategories(), { staleTime: 180_000 })
-  const brandsQuery = useApiQuery('pb-brands', () => getCatalogBrands(), { staleTime: 180_000 })
+  const categoriesQuery = useApiQuery('catalog-categories', () => getCatalogCategories(), { staleTime: 180_000 })
+  const brandsQuery = useApiQuery('catalog-brands', () => getCatalogBrands(), { staleTime: 180_000 })
 
   const workspaces = useMemo(() => workspacesQuery.data?.items ?? [], [workspacesQuery.data])
   const allSites = useMemo(() => sitesQuery.data?.items ?? [], [sitesQuery.data])
@@ -282,16 +282,46 @@ export function PriceBenchmarksPage() {
       {
         market: ReturnType<typeof computeMarketStats>
         evalResult: ReturnType<typeof evaluateRowFormula>
+        curMargin: ReturnType<typeof computeMarginInfo>
       }
     >()
     for (const row of allRows) {
       map.set(row.productId, {
         market: computeMarketStats(row, activeSiteIds, activeFormula.ignoreOutOfStockCompetitors),
         evalResult: evaluateRowFormula(row, activeFormula, activeSiteIds),
+        curMargin: computeMarginInfo(
+          row.price,
+          row.purchaseCost,
+          activeFormula.minMarginPercent,
+          activeFormula.minMarkupFixed,
+        ),
       })
     }
     return map
   }, [activeFormula, activeSiteIds, allRows])
+
+  const searchIndex = useMemo(
+    () =>
+      createSearchIndex<PriceBenchmarkRowDto>(allRows, [
+        { name: 'sku', weight: 10, isCode: true, value: (row) => row.sku },
+        { name: 'name', weight: 9, value: (row) => row.name },
+        {
+          name: 'competitorSku',
+          weight: 8,
+          isCode: true,
+          value: (row) => Object.values(row.links ?? {}).map((link) => link?.externalSku),
+        },
+        { name: 'brand', weight: 6, value: (row) => row.brandName },
+        {
+          name: 'competitorTitle',
+          weight: 6,
+          value: (row) => Object.values(row.links ?? {}).map((link) => link?.externalTitle),
+        },
+        { name: 'category', weight: 5, value: (row) => row.categoryName },
+        { name: 'parentCategory', weight: 4, value: (row) => row.parentCategoryName },
+      ] satisfies readonly SearchField<PriceBenchmarkRowDto>[]),
+    [allRows],
+  )
 
   const dirtyRows = useMemo(
     () => allRows.filter((row) => isDraftModified(row, drafts[row.productId])),
@@ -334,18 +364,15 @@ export function PriceBenchmarksPage() {
       const effectivePrice =
         modified && draft ? (parsePriceDraft(draft.priceInput) ?? row.price) : row.price
 
-      const curMargin = computeMarginInfo(
-        row.price,
-        row.purchaseCost,
-        activeFormula.minMarginPercent,
-        activeFormula.minMarkupFixed,
-      )
-      const projMargin = computeMarginInfo(
-        effectivePrice,
-        row.purchaseCost,
-        activeFormula.minMarginPercent,
-        activeFormula.minMarkupFixed,
-      )
+      const curMargin = info?.curMargin ?? null
+      const projMargin = modified
+        ? computeMarginInfo(
+            effectivePrice,
+            row.purchaseCost,
+            activeFormula.minMarginPercent,
+            activeFormula.minMarkupFixed,
+          )
+        : curMargin
 
       if (projMargin?.hasWarning) {
         marginWarningCount++
@@ -418,26 +445,11 @@ export function PriceBenchmarksPage() {
     })
 
     if (!deferredSearchText.trim()) return baseFiltered
-    return searchRecords(baseFiltered, deferredSearchText, {
-      fields: [
-        { name: 'sku', weight: 10, isCode: true, value: (row) => row.sku },
-        { name: 'name', weight: 9, value: (row) => row.name },
-        {
-          name: 'competitorSku',
-          weight: 8,
-          isCode: true,
-          value: (row) => Object.values(row.links ?? {}).map((link) => link?.externalSku),
-        },
-        { name: 'brand', weight: 6, value: (row) => row.brandName },
-        {
-          name: 'competitorTitle',
-          weight: 6,
-          value: (row) => Object.values(row.links ?? {}).map((link) => link?.externalTitle),
-        },
-        { name: 'category', weight: 5, value: (row) => row.categoryName },
-        { name: 'parentCategory', weight: 4, value: (row) => row.parentCategoryName },
-      ],
-    }).map((hit) => hit.item)
+    const allowedIds = new Set(baseFiltered.map((r) => r.productId))
+    return searchIndex
+      .search(deferredSearchText)
+      .filter((hit) => allowedIds.has(hit.item.productId))
+      .map((hit) => hit.item)
   }, [
     activeFormula.minMarginPercent,
     activeFormula.minMarkupFixed,
@@ -447,6 +459,7 @@ export function PriceBenchmarksPage() {
     kpiFilter,
     onlyLinkedFilter,
     rowEvaluations,
+    searchIndex,
   ])
 
   const rowComparator = useMemo(() => {
@@ -528,6 +541,7 @@ export function PriceBenchmarksPage() {
         activeFormula.ignoreOutOfStockCompetitors,
         drafts,
         rowComparator,
+        rowEvaluations,
       ),
     [
       activeFormula.ignoreOutOfStockCompetitors,
@@ -536,6 +550,7 @@ export function PriceBenchmarksPage() {
       drafts,
       filteredRows,
       rowComparator,
+      rowEvaluations,
     ],
   )
 

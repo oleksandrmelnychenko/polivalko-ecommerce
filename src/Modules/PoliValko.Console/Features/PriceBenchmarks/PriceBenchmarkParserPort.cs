@@ -41,6 +41,20 @@ internal interface IPriceBenchmarkParserService
         DiscoveredFeedItem externalItem,
         IReadOnlyList<CatalogBenchmarkProductRow> catalogProducts,
         int maxResults = 3);
+
+    IReadOnlyList<IReadOnlyList<DiscoveredCatalogCandidateDto>> SuggestMatchesBatch(
+        IReadOnlyList<DiscoveredFeedItem> externalItems,
+        IReadOnlyList<CatalogBenchmarkProductRow> catalogProducts,
+        int maxResults = 3)
+    {
+        var results = new IReadOnlyList<DiscoveredCatalogCandidateDto>[externalItems.Count];
+        for (var i = 0; i < externalItems.Count; i++)
+        {
+            results[i] = SuggestMatches(externalItems[i], catalogProducts, maxResults);
+        }
+
+        return results;
+    }
 }
 
 internal sealed class DefaultPriceBenchmarkParserService(
@@ -122,11 +136,24 @@ internal sealed class DefaultPriceBenchmarkParserService(
     public IReadOnlyList<DiscoveredCatalogCandidateDto> SuggestMatches(
         DiscoveredFeedItem externalItem,
         IReadOnlyList<CatalogBenchmarkProductRow> catalogProducts,
+        int maxResults = 3) =>
+        SuggestMatchesBatch([externalItem], catalogProducts, maxResults)[0];
+
+    public IReadOnlyList<IReadOnlyList<DiscoveredCatalogCandidateDto>> SuggestMatchesBatch(
+        IReadOnlyList<DiscoveredFeedItem> externalItems,
+        IReadOnlyList<CatalogBenchmarkProductRow> catalogProducts,
         int maxResults = 3)
     {
-        if (catalogProducts.Count == 0 || maxResults <= 0)
+        if (externalItems.Count == 0)
         {
             return [];
+        }
+
+        if (catalogProducts.Count == 0 || maxResults <= 0)
+        {
+            var empty = new IReadOnlyList<DiscoveredCatalogCandidateDto>[externalItems.Count];
+            Array.Fill(empty, Array.Empty<DiscoveredCatalogCandidateDto>());
+            return empty;
         }
 
         var byId = catalogProducts.ToDictionary(p => p.ProductId);
@@ -139,34 +166,43 @@ internal sealed class DefaultPriceBenchmarkParserService(
                 p.Barcodes))
             .ToList();
 
-        var parsedItem = new ParsedCatalogItemData(
-            externalItem.Url,
-            externalItem.Title,
-            externalItem.ExternalSku,
-            externalItem.Barcode,
-            externalItem.Price,
-            externalItem.OldPrice,
-            externalItem.InStock,
-            externalItem.ImageUrl);
+        var parsedItems = externalItems
+            .Select(static externalItem => new ParsedCatalogItemData(
+                externalItem.Url,
+                externalItem.Title,
+                externalItem.ExternalSku,
+                externalItem.Barcode,
+                externalItem.Price,
+                externalItem.OldPrice,
+                externalItem.InStock,
+                externalItem.ImageUrl))
+            .ToList();
 
-        var suggestions = productMatcher.SuggestMatches(parsedItem, candidates, maxResults);
-        var results = new List<DiscoveredCatalogCandidateDto>(suggestions.Count);
+        var batchSuggestions = productMatcher.SuggestMatchesBatch(parsedItems, candidates, maxResults);
+        var output = new IReadOnlyList<DiscoveredCatalogCandidateDto>[batchSuggestions.Count];
 
-        foreach (var suggestion in suggestions)
+        for (var i = 0; i < batchSuggestions.Count; i++)
         {
-            if (byId.TryGetValue(suggestion.ProductId, out var product))
+            var suggestions = batchSuggestions[i];
+            var results = new List<DiscoveredCatalogCandidateDto>(suggestions.Count);
+            foreach (var suggestion in suggestions)
             {
-                results.Add(new DiscoveredCatalogCandidateDto(
-                    product.ProductId,
-                    product.Sku,
-                    product.Name,
-                    product.Price,
-                    suggestion.Confidence,
-                    suggestion.MatchReason));
+                if (byId.TryGetValue(suggestion.ProductId, out var product))
+                {
+                    results.Add(new DiscoveredCatalogCandidateDto(
+                        product.ProductId,
+                        product.Sku,
+                        product.Name,
+                        product.Price,
+                        suggestion.Confidence,
+                        suggestion.MatchReason));
+                }
             }
+
+            output[i] = results;
         }
 
-        return results;
+        return output;
     }
 
     private static DomainParserProfileData? ToDomainProfile(PriceBenchmarkParserProfileDto? profile) =>

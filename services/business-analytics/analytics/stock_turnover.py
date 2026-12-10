@@ -344,6 +344,7 @@ def exposure(report, catalog, cover_days=DEFAULT_COVER_DAYS, supplier_docs=(), r
 
 
 _lock = Lock()
+_base_compute_lock = Lock()
 _cache = {}
 _catalog_cache = {}
 _base_cache = {}
@@ -374,17 +375,23 @@ def _load_base_datasets(conn, through, refresh):
             saved = _base_cache.get(through)
             if saved is not None and saved[0] > now_mono:
                 return saved[1]
-    catalog_rows = list(conn.execute(CATALOG))
-    prime_catalog_links(catalog_rows)
-    supplier_docs = list(conn.execute(DOCUMENTS, (through, through)))
-    receipt_sql = RECEIPT_PRICES_PROJECTED if has_purchase_lines(conn) else RECEIPT_PRICES
-    prices = list(conn.execute(receipt_sql, (through,)))
-    bundle = (catalog_rows, supplier_docs, prices)
-    with _lock:
-        for old_day in [d for d in _base_cache if d != through]:
-            _base_cache.pop(old_day, None)
-        _base_cache[through] = (monotonic() + FRESH_TTL, bundle)
-    return bundle
+    with _base_compute_lock:
+        if not refresh:
+            with _lock:
+                saved = _base_cache.get(through)
+                if saved is not None and saved[0] > monotonic():
+                    return saved[1]
+        catalog_rows = list(conn.execute(CATALOG))
+        prime_catalog_links(catalog_rows)
+        supplier_docs = list(conn.execute(DOCUMENTS, (through, through)))
+        receipt_sql = RECEIPT_PRICES_PROJECTED if has_purchase_lines(conn) else RECEIPT_PRICES
+        prices = list(conn.execute(receipt_sql, (through,)))
+        bundle = (catalog_rows, supplier_docs, prices)
+        with _lock:
+            for old_day in [d for d in _base_cache if d != through]:
+                _base_cache.pop(old_day, None)
+            _base_cache[through] = (monotonic() + FRESH_TTL, bundle)
+        return bundle
 
 
 def _compute_stock(through, days, cover_days, seasonal, refresh, report=None):

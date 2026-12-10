@@ -32,7 +32,7 @@ SELECT id::text, source_account AS account, entity_type, source_id AS ref, day, 
        details->'products' AS products
 FROM accounting.documents
 WHERE native_partner_id IS NOT NULL AND entity_type IN ('invoice','customerReturn')
-  AND kind IN ('out','customerReturn') AND day >= %s AND day < %s
+  AND kind IN ('out','customerReturn') AND status='posted' AND day >= %s AND day < %s
 """
 ARCHIVE_LINES = ARCHIVE_SQL.replace("DAY_FILTER", """r.day BETWEEN %s AND %s
   AND r.entity_type IN ('invoice','customerReturn')""")
@@ -97,17 +97,34 @@ SELECT d.id::text, coalesce(nullif(d.number,''), d.source_id) AS number, d.day, 
 ORDER BY d.day, d.id LIMIT 50"""
 
 
+_VALID_UAH_STRICT = frozenset({"UAH", "uah", "980"})
+_VALID_UAH_OPT = frozenset({"", "0", "UAH", "uah", "980"})
+
+
 def currency_valid(doc):
-    values = {identifier(doc.get(key)) for key in ("currency", "raw_currency")} - {""}
+    c = doc.get("currency")
+    rc = doc.get("raw_currency")
+    if (c is None or type(c) is str) and (rc is None or type(rc) is str):
+        cs = "" if c is None else c
+        rcs = "" if rc is None else rc
+        if cs in _VALID_UAH_STRICT and rcs in _VALID_UAH_OPT:
+            return True
+        if rcs in _VALID_UAH_STRICT and cs in _VALID_UAH_OPT:
+            return True
+    values = {identifier(c), identifier(rc)} - {""}
     return bool(values) and values <= {"uah", "980"}
 
 
 def body_in_hryvnia(doc):
     """The register row of an independent receipt is in hryvnia; its body must not name another currency."""
-    return identifier(doc.get("raw_currency")) in ("", "uah", "980")
+    rc = doc.get("raw_currency")
+    if rc is None or (type(rc) is str and rc in _VALID_UAH_OPT):
+        return True
+    return identifier(rc) in ("", "uah", "980")
 
 
 _years_lock = Lock()
+_years_compute_lock = Lock()
 _years = None
 _year_reports: dict[tuple, tuple] = {}
 _year_locks: dict[tuple, Lock] = {}
@@ -126,10 +143,15 @@ def report_years(today, refresh=False):
     with _years_lock:
         if not refresh and _years is not None and _years[0] == today and monotonic() < _years[1]:
             return _years[2]
-    fresh = read_years(today)
-    with _years_lock:
-        _years = today, monotonic() + 900, fresh
-        return fresh
+    with _years_compute_lock:
+        if not refresh:
+            with _years_lock:
+                if _years is not None and _years[0] == today and monotonic() < _years[1]:
+                    return _years[2]
+        fresh = read_years(today)
+        with _years_lock:
+            _years = today, monotonic() + 900, fresh
+            return fresh
 
 
 def read_years(today):

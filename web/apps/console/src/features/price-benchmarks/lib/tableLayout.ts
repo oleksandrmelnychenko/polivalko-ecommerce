@@ -260,12 +260,24 @@ export function groupBenchmarkRows(
   ignoreOutOfStock: boolean,
   drafts: Readonly<Record<string, BenchmarkRowDraft>>,
   rowComparator?: (a: PriceBenchmarkRowDto, b: PriceBenchmarkRowDto) => number,
+  precomputedEvaluations?: ReadonlyMap<string, { market: ReturnType<typeof computeMarketStats> }>,
 ): BenchmarkRowGroup[] {
   const sortRows = (list: PriceBenchmarkRowDto[]) =>
     rowComparator ? [...list].sort(rowComparator) : [...list]
 
   if (groupBy === 'none') {
-    return [buildGroup('__all__', 'Усі товари', null, sortRows([...rows]), siteIds, ignoreOutOfStock, drafts)]
+    return [
+      buildGroup(
+        '__all__',
+        'Усі товари',
+        null,
+        sortRows([...rows]),
+        siteIds,
+        ignoreOutOfStock,
+        drafts,
+        precomputedEvaluations,
+      ),
+    ]
   }
 
   const buckets = new Map<string, { label: string; sublabel: string | null; rows: PriceBenchmarkRowDto[] }>()
@@ -289,7 +301,16 @@ export function groupBenchmarkRows(
   return [...buckets.entries()]
     .sort((a, b) => ukCompare(a[1].label, b[1].label))
     .map(([key, bucket]) =>
-      buildGroup(key, bucket.label, bucket.sublabel, sortRows(bucket.rows), siteIds, ignoreOutOfStock, drafts),
+      buildGroup(
+        key,
+        bucket.label,
+        bucket.sublabel,
+        sortRows(bucket.rows),
+        siteIds,
+        ignoreOutOfStock,
+        drafts,
+        precomputedEvaluations,
+      ),
     )
 }
 
@@ -301,6 +322,7 @@ function buildGroup(
   siteIds: readonly string[],
   ignoreOutOfStock: boolean,
   drafts: Readonly<Record<string, BenchmarkRowDraft>>,
+  precomputedEvaluations?: ReadonlyMap<string, { market: ReturnType<typeof computeMarketStats> }>,
 ): BenchmarkRowGroup {
   let linkedCount = 0
   let cheaperCount = 0
@@ -310,7 +332,9 @@ function buildGroup(
   let marginCount = 0
 
   for (const row of rows) {
-    const stats = computeMarketStats(row, siteIds, ignoreOutOfStock)
+    const stats =
+      precomputedEvaluations?.get(row.productId)?.market ??
+      computeMarketStats(row, siteIds, ignoreOutOfStock)
     if (stats.totalLinked > 0) linkedCount++
     if (stats.position === 'cheaper' || stats.position === 'equal') cheaperCount++
     if (stats.position === 'pricier') pricierCount++

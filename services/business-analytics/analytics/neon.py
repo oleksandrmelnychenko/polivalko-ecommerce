@@ -69,6 +69,8 @@ class FrameStream(io.RawIOBase):
 class Session:
     def __init__(self, connection):
         self.connection = connection
+        self._session_verified_db = None
+        self._has_purchase_lines = False
 
     def execute(self, sql, params=()):
         cursor = self.connection.cursor()
@@ -191,7 +193,23 @@ def _open_connection(settings):
         )
         for oid in (114, 3802):
             connection.register_in_adapter(oid, _loads_json_decimal)
-        return _PooledConnection(raw, tls, ws, connection)
+        entry = _PooledConnection(raw, tls, ws, connection)
+        check = entry.session.execute(
+            "SELECT set_config('default_transaction_isolation', 'repeatable read', false), "
+            "set_config('default_transaction_read_only', 'on', false), "
+            "set_config('statement_timeout', '120s', false), "
+            "set_config('lock_timeout', '3s', false), "
+            "current_database() AS db, "
+            "current_setting('default_transaction_read_only') AS dro, "
+            "(to_regclass('accounting.purchase_lines') IS NOT NULL) AS has_pl"
+        ).fetchone()
+        connection.rollback()
+        if not check or check["db"] != settings["dbname"] or check["dro"] != "on":
+            entry.close()
+            raise RuntimeError("Не вдалося підтвердити виробниче підключення")
+        entry.session._session_verified_db = check["db"]
+        entry.session._has_purchase_lines = bool(check.get("has_pl"))
+        return entry
     except Exception:
         for fn in (
             (lambda: ws.close(timeout=2)) if ws is not None else None,

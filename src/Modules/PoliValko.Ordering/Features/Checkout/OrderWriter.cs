@@ -56,6 +56,20 @@ internal sealed class OrderWriter(
             return TypedResults.ValidationProblem(errors);
         }
 
+        // Load read-only metadata before taking FOR UPDATE row locks on catalog.product_stock to minimize lock duration.
+        var fresh = await freshness.IsFreshAsync(ct);
+        var supplierSettings = await calculator.GetSupplierAvailabilitySettingsAsync(ct);
+        var pickup = valid.Delivery == DeliveryMethod.Pickup ? availability.Pickup : null;
+        if (pickup?.Code == "bucha-store")
+        {
+            var address = await storeAddress.ReadAsync(ct);
+            if (!string.IsNullOrWhiteSpace(address)) pickup = pickup with { Address = address.Trim() };
+        }
+
+        var seller = await ShopSettingsStore.LoadSellerAsync(settings, sellerOptions.Value, ct);
+        var customerId = http.HttpContext.User.CustomerId()
+            ?? await customers.FindConfirmedIdByEmailAsync(valid.Email, ct);
+
         await reservations.LockAsync(request.Items!.Select(i => i.ProductId).ToArray(), ct);
         var (lines, subtotal) = await calculator.PriceAsync(request.Items!, ct);
         var issues = lines.Where(l => l.Issue is not null).ToList();
@@ -79,8 +93,6 @@ internal sealed class OrderWriter(
                 [new("total", MoneyDto.Hryvnia(subtotal))]);
         }
 
-        var fresh = await freshness.IsFreshAsync(ct);
-        var supplierSettings = await calculator.GetSupplierAvailabilitySettingsAsync(ct);
         var awaitsPayment = valid.Payment is PaymentMethod.Card or PaymentMethod.BankTransfer;
         var now = time.GetUtcNow();
         var number = await db.Database
@@ -102,14 +114,6 @@ internal sealed class OrderWriter(
             : awaitsPayment
                 ? OrderStatus.AwaitingPayment
                 : OrderStatus.New;
-        var pickup = valid.Delivery == DeliveryMethod.Pickup ? availability.Pickup : null;
-        if (pickup?.Code == "bucha-store")
-        {
-            var address = await storeAddress.ReadAsync(ct);
-            if (!string.IsNullOrWhiteSpace(address)) pickup = pickup with { Address = address.Trim() };
-        }
-
-        var seller = await ShopSettingsStore.LoadSellerAsync(settings, sellerOptions.Value, ct);
 
         var order = new Order
         {
@@ -153,8 +157,6 @@ internal sealed class OrderWriter(
             }).ToList(),
         };
         order.InitPaymentStatus();
-        var customerId = http.HttpContext.User.CustomerId()
-            ?? await customers.FindConfirmedIdByEmailAsync(valid.Email, ct);
         if (customerId is { } owner)
         {
             order.LinkCustomer(owner);

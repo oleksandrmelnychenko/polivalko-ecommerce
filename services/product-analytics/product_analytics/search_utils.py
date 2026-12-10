@@ -19,7 +19,7 @@ import re
 import unicodedata
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 from typing import Any
@@ -27,6 +27,10 @@ from typing import Any
 # ---------------------------------------------------------------------------
 # Ukrainian collation order
 # ---------------------------------------------------------------------------
+# Exact Ukrainian alphabet:
+# а б в г ґ д е є ж з и і ї й к л м н о п р с т у ф х ц ч ш щ ь ю я
+# Russian-only letters (ё, э, ы, ъ) are placed right beside their Ukrainian
+# counterparts so mixed UK/RU lists remain natural and deterministic.
 _UK_ALPHABET_RANKS: dict[str, int] = {
     "а": 100,
     "б": 102,
@@ -165,23 +169,51 @@ _CHAR_TRANSLATE = str.maketrans(
 
 _DECIMAL_COMMA_RE = re.compile(r"(\d),(\d)")
 _DIM_SEP_RE = re.compile(r"(\d)\s*[×*хx]\s*(\d)")
+_HAS_DIGIT_RE = re.compile(r"\d")
 _WHITESPACE_RE = re.compile(r"\s+")
 
-_UNIT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"(\d+(?:\.\d+)?)\s*(?:мм|mm)(?![a-zа-яіїєґ0-9])"), r"\1mm"),
-    (re.compile(r"(\d+(?:\.\d+)?)\s*(?:см|cm)(?![a-zа-яіїєґ0-9])"), r"\1cm"),
-    (re.compile(r"(\d+(?:\.\d+)?)\s*(?:км|km)(?![a-zа-яіїєґ0-9])"), r"\1km"),
-    (re.compile(r"(\d+(?:\.\d+)?)\s*(?:кг|kg)(?![a-zа-яіїєґ0-9])"), r"\1kg"),
-    (re.compile(r"(\d+(?:\.\d+)?)\s*(?:мл|ml)(?![a-zа-яіїєґ0-9])"), r"\1ml"),
-    (re.compile(r"(\d+(?:\.\d+)?)\s*(?:мг|mg)(?![a-zа-яіїєґ0-9])"), r"\1mg"),
-    (re.compile(r"(\d+(?:\.\d+)?)\s*(?:гр|г|g)(?![a-zа-яіїєґ0-9])"), r"\1g"),
-    (re.compile(r"(\d+(?:\.\d+)?)\s*(?:л|l)(?![a-zа-яіїєґ0-9])"), r"\1l"),
-    (re.compile(r"(\d+(?:\.\d+)?)\s*(?:м|m)(?![a-zа-яіїєґ0-9²³.])"), r"\1m"),
-    (re.compile(r"(\d+(?:\.\d+)?)\s*(?:шт|pcs)(?![a-zа-яіїєґ0-9])"), r"\1шт"),
-    (re.compile(r"(\d+(?:\.\d+)?)\s*(?:бар|bar)(?![a-zа-яіїєґ0-9])"), r"\1bar"),
-    (re.compile(r"(\d+(?:\.\d+)?)\s*(?:атм|atm)(?![a-zа-яіїєґ0-9])"), r"\1atm"),
-    (re.compile(r"(\d+(?:\.\d+)?)\s*(?:вт|w)(?![a-zа-яіїєґ0-9])"), r"\1w"),
+_UNIT_NORM_MAP: dict[str, str] = {
+    "мм": "mm",
+    "mm": "mm",
+    "см": "cm",
+    "cm": "cm",
+    "км": "km",
+    "km": "km",
+    "кг": "kg",
+    "kg": "kg",
+    "мл": "ml",
+    "ml": "ml",
+    "мг": "mg",
+    "mg": "mg",
+    "гр": "g",
+    "г": "g",
+    "g": "g",
+    "л": "l",
+    "l": "l",
+    "м": "m",
+    "m": "m",
+    "шт": "шт",
+    "pcs": "шт",
+    "бар": "bar",
+    "bar": "bar",
+    "атм": "atm",
+    "atm": "atm",
+    "вт": "w",
+    "w": "w",
+}
+
+# Single combined unit normalization regex (longer units before 1-letter units; м/m preserves м²/м³/м.п.)
+_UNIT_COMBINED_RE = re.compile(
+    r"(\d+(?:\.\d+)?)\s*(?:"
+    r"(мм|mm|см|cm|км|km|кг|kg|мл|ml|мг|mg|гр|г|g|л|l|шт|pcs|бар|bar|атм|atm|вт|w)(?![a-zа-яіїєґ0-9])"
+    r"|(м|m)(?![a-zа-яіїєґ0-9²³.])"
+    r")"
 )
+
+
+def _replace_unit(match: re.Match[str]) -> str:
+    return match.group(1) + _UNIT_NORM_MAP[match.group(2) or match.group(3)]
+
 
 _UNIT_TOKEN_RE = re.compile(r"^(\d+(?:\.\d+)?)(mm|cm|m|km|mg|g|kg|ml|l|шт|bar|atm|w)$")
 
@@ -196,16 +228,25 @@ def normalize_text(s: Any) -> str:
     text = s if isinstance(s, str) else str(s)
     if not text:
         return ""
-    text = _DIGIT_FRACTION_RE.sub(lambda m: f"{m.group(1)} {_FRACTIONS[m.group(2)]}", text)
-    text = _FRACTION_RE.sub(lambda m: _FRACTIONS[m.group(0)], text)
-    text = unicodedata.normalize("NFKC", text).strip().casefold()
-    text = text.translate(_CHAR_TRANSLATE)
-    text = _DECIMAL_COMMA_RE.sub(r"\1.\2", text)
-    text = _DIM_SEP_RE.sub(r"\1x\2", text)
-    text = _DIM_SEP_RE.sub(r"\1x\2", text)
-    for pattern, repl in _UNIT_PATTERNS:
-        text = pattern.sub(repl, text)
-    return _WHITESPACE_RE.sub(" ", text).strip()
+    if text.isascii():
+        text = text.strip().lower()
+        if "`" in text:
+            text = text.replace("`", "'")
+    else:
+        # Replace Unicode vulgar fractions BEFORE NFKC (NFKC emits U+2044 fraction slash).
+        if _FRACTION_RE.search(text):
+            text = _DIGIT_FRACTION_RE.sub(lambda m: f"{m.group(1)} {_FRACTIONS[m.group(2)]}", text)
+            text = _FRACTION_RE.sub(lambda m: _FRACTIONS[m.group(0)], text)
+        text = unicodedata.normalize("NFKC", text).strip().casefold()
+        text = text.translate(_CHAR_TRANSLATE)
+    if _HAS_DIGIT_RE.search(text):
+        if "," in text:
+            text = _DECIMAL_COMMA_RE.sub(r"\1.\2", text)
+        # Apply twice to normalize chained dimensions like 20 × 30 × 40 -> 20x30x40.
+        text = _DIM_SEP_RE.sub(r"\1x\2", text)
+        text = _DIM_SEP_RE.sub(r"\1x\2", text)
+        text = _UNIT_COMBINED_RE.sub(_replace_unit, text)
+    return " ".join(text.split())
 
 
 def _format_decimal(value: Decimal) -> str:
@@ -217,6 +258,7 @@ def _format_decimal(value: Decimal) -> str:
 
 
 def _unit_equivalents(token: str) -> tuple[set[str], str | None]:
+    """Return (equivalent unit tokens, bare numeric part if unit-suffixed)."""
     match = _UNIT_TOKEN_RE.match(token)
     if not match:
         return set(), None
@@ -247,6 +289,7 @@ def _unit_equivalents(token: str) -> tuple[set[str], str | None]:
 # ---------------------------------------------------------------------------
 # Homoglyphs, Transliteration, Keyboard Layout, Compact Codes
 # ---------------------------------------------------------------------------
+# Bidirectional Cyrillic <-> Latin visual lookalikes folded to one canonical form
 _HOMOGLYPH_TO_LAT = str.maketrans(
     {
         "а": "a",
@@ -286,10 +329,12 @@ _HOMOGLYPH_TO_CYR = str.maketrans(
 
 
 def fold_homoglyphs(text: str) -> str:
+    """Fold Cyrillic/Latin homoglyphs (авеікмнорстху <-> abeikmhopctxy) to a shared representation."""
     return normalize_text(text).translate(_HOMOGLYPH_TO_LAT)
 
 
 def homoglyph_to_cyr(text: str) -> str:
+    """Convert Latin visual lookalikes to Cyrillic (e.g. C -> С, P -> Р, O -> О)."""
     return normalize_text(text).translate(_HOMOGLYPH_TO_CYR)
 
 
@@ -303,6 +348,7 @@ def _compact_code_norm(norm: str) -> str:
 
 
 def compact_code(text: Any) -> str:
+    """Strip separators and fold homoglyphs for SKU/code/ID comparison (PV-123 <-> pv123)."""
     return _compact_code_norm(normalize_text(text))
 
 
@@ -313,6 +359,7 @@ def _extract_code_variants_norm(norm: str) -> set[str]:
     comp = _compact_code_norm(norm)
     if comp:
         variants.add(comp)
+    # Handle prefixed IDs like "dntrade-code:123" or "manual:abc"
     if ":" in norm:
         tail = norm.rsplit(":", 1)[-1]
         tail_comp = _compact_code_norm(tail)
@@ -325,6 +372,7 @@ def _extract_code_variants(text: Any) -> set[str]:
     return _extract_code_variants_norm(normalize_text(text))
 
 
+# UK/RU Cyrillic -> Latin phonetic transliteration
 _CYR_TO_LAT_MAP: dict[str, str] = {
     "а": "a",
     "б": "b",
@@ -422,10 +470,12 @@ def _cyr_to_lat_norm(norm: str) -> str:
 
 
 def cyr_to_lat(text: str) -> str:
+    """Transliterate Ukrainian/Russian Cyrillic text to Latin."""
     return _cyr_to_lat_norm(normalize_text(text))
 
 
 def lat_to_cyr(text: str) -> str:
+    """Transliterate Latin text to Ukrainian Cyrillic."""
     norm = normalize_text(text)
     out: list[str] = []
     i = 0
@@ -444,13 +494,16 @@ def lat_to_cyr(text: str) -> str:
     return "".join(out)
 
 
+@lru_cache(maxsize=32768)
 def _phonetic_key_norm(norm: str) -> str:
     lat = _cyr_to_lat_norm(norm)
+    # Unify common cross-language phonetic variations (h/g/kh, i/y/j, c/k, w/v, doubles)
     lat = lat.replace("shch", "sh").replace("sch", "sh").replace("kh", "h").replace("ph", "f")
     lat = lat.replace("ck", "k").replace("qu", "k").replace("w", "v")
     lat = lat.replace("ee", "i").replace("ea", "i").replace("oo", "u")
     lat = lat.replace("g", "h").replace("c", "k").replace("q", "k")
     lat = lat.replace("y", "i").replace("j", "i")
+    # Collapse repeated adjacent letters (irritec -> iritek, cellfast -> selfast)
     collapsed: list[str] = []
     for ch in lat:
         if ch.isalnum() and (not collapsed or collapsed[-1] != ch):
@@ -459,9 +512,11 @@ def _phonetic_key_norm(norm: str) -> str:
 
 
 def phonetic_key(text: str) -> str:
+    """Canonical phonetic Latin key unifying UK/RU Cyrillic and English/Latin spellings."""
     return _phonetic_key_norm(normalize_text(text))
 
 
+# Ukrainian/Russian cross-language Cyrillic fold (і/ї -> и, є -> е, ґ -> г, no apostrophes)
 _CYR_CROSS_FOLD = str.maketrans(
     {
         "і": "и",
@@ -482,6 +537,7 @@ def fold_cyrillic(text: str) -> str:
     return text.translate(_CYR_CROSS_FOLD)
 
 
+# Bidirectional QWERTY <-> ЙЦУКЕН (UK and RU) keyboard layout tables
 _QWERTY_TO_UK = str.maketrans(
     "qwertyuiop[]asdfghjkl;'zxcvbnm,.`",
     "йцукенгшщзхїфівапролджєячсмитьбю'",
@@ -534,6 +590,7 @@ _CYR_TO_QWERTY = str.maketrans(
 
 
 def flip_layout_to_cyr(token: str) -> list[str]:
+    """Convert a QWERTY-typed token to Ukrainian and Russian ЙЦУКЕН forms."""
     low = token.casefold().replace("’", "'").replace("ʼ", "'")
     if not any("a" <= ch <= "z" for ch in low):
         return []
@@ -548,6 +605,7 @@ def flip_layout_to_cyr(token: str) -> list[str]:
 
 
 def flip_layout_to_lat(token: str) -> str | None:
+    """Convert a Cyrillic ЙЦУКЕН-typed token to QWERTY Latin."""
     low = token.casefold()
     if not any("а" <= ch <= "я" or ch in "іїєґёыэъ" for ch in low):
         return None
@@ -610,26 +668,39 @@ _SLAVIC_SUFFIXES: tuple[str, ...] = (
 )
 
 
+_SLAVIC_3: frozenset[str] = frozenset(s for s in _SLAVIC_SUFFIXES if len(s) == 3)
+_SLAVIC_2: frozenset[str] = frozenset(s for s in _SLAVIC_SUFFIXES if len(s) == 2)
+_SLAVIC_1: frozenset[str] = frozenset(s for s in _SLAVIC_SUFFIXES if len(s) == 1)
+
+
+@lru_cache(maxsize=32768)
 def stem_token(token: str) -> str:
-    t = token.replace("'", "")
-    if len(t) <= 3 or t.isdigit():
+    """Lightweight UK/RU/EN stemmer preserving short roots (min stem len 3)."""
+    t = token.replace("'", "") if "'" in token else token
+    n = len(t)
+    if n <= 3 or t.isdigit():
+        return t
+    if t.isascii():
+        if t.isalpha():
+            if n > 5 and t.endswith("ies"):
+                return t[:-3] + "y"
+            if n > 4 and t.endswith("es"):
+                return t[:-2]
+            if n > 3 and t.endswith("s") and not t.endswith("ss"):
+                return t[:-1]
         return t
     if any("а" <= ch <= "я" or ch in "іїєґ" for ch in t):
-        for suffix in _SLAVIC_SUFFIXES:
-            if t.endswith(suffix) and len(t) - len(suffix) >= 3:
-                return t[: -len(suffix)]
-        return t
-    if t.isascii() and t.isalpha():
-        if t.endswith("ies") and len(t) > 5:
-            return t[:-3] + "y"
-        if t.endswith("es") and len(t) > 4:
+        if n >= 6 and t[-3:] in _SLAVIC_3:
+            return t[:-3]
+        if n >= 5 and t[-2:] in _SLAVIC_2:
             return t[:-2]
-        if t.endswith("s") and not t.endswith("ss") and len(t) > 3:
+        if n >= 4 and t[-1] in _SLAVIC_1:
             return t[:-1]
     return t
 
 
 _SYNONYM_GROUPS: tuple[tuple[str, ...], ...] = (
+    # Brands
     ("hunter", "хантер"),
     ("gardena", "гардена"),
     ("rainbird", "rain bird", "рейнберд", "рейн берд", "рейнбирд", "рейнбірд", "рейн бірд"),
@@ -647,6 +718,7 @@ _SYNONYM_GROUPS: tuple[tuple[str, ...], ...] = (
     ("valrom", "валром"),
     ("santehplast", "сантехпласт"),
     ("presto", "престо"),
+    # Irrigation & garden domain terms (UK <-> RU <-> EN)
     ("трійник", "тройник", "трийник", "tee"),
     ("коліно", "колено", "колино", "відвід", "отвод", "уголок", "кутник", "elbow"),
     ("кульовий", "шаровый", "шаровий", "кулевий", "ball"),
@@ -679,6 +751,7 @@ _SYNONYM_GROUPS: tuple[tuple[str, ...], ...] = (
     ("різьба", "резьба", "thread"),
 )
 
+# Maps normalized token / folded stem / compact phrase -> set of synonym group IDs
 _SYNONYM_INDEX: dict[str, set[int]] = defaultdict(set)
 _MULTIWORD_SYNONYMS: dict[tuple[str, str], str] = {}
 
@@ -699,6 +772,7 @@ for _gid, _group in enumerate(_SYNONYM_GROUPS):
 
 
 def synonym_groups_for(token: str) -> set[int]:
+    """Return synonym group IDs matching a normalized token."""
     out: set[int] = set()
     for variant in (token, token.replace("-", ""), fold_cyrillic(token), stem_token(token), fold_cyrillic(stem_token(token))):
         if variant in _SYNONYM_INDEX:
@@ -710,6 +784,7 @@ def synonym_groups_for(token: str) -> set[int]:
 # Bounded Damerau-Levenshtein (OSA) Distance
 # ---------------------------------------------------------------------------
 def damerau_levenshtein_bounded(a: str, b: str, max_dist: int) -> int | None:
+    """Return Damerau-Levenshtein distance if <= max_dist, else None."""
     if a == b:
         return 0
     la, lb = len(a), len(b)
@@ -722,6 +797,7 @@ def damerau_levenshtein_bounded(a: str, b: str, max_dist: int) -> int | None:
     if lb == 0:
         return la if la <= max_dist else None
 
+    # Optimal String Alignment with early row-minimum abort
     prev2: list[int] | None = None
     prev = list(range(lb + 1))
     for i in range(1, la + 1):
@@ -733,7 +809,11 @@ def damerau_levenshtein_bounded(a: str, b: str, max_dist: int) -> int | None:
         for j in range(j_start, j_end + 1):
             cb = b[j - 1]
             cost = 0 if ca == cb else 1
-            val = min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost)
+            val = min(
+                prev[j] + 1,      # deletion
+                curr[j - 1] + 1,  # insertion
+                prev[j - 1] + cost,  # substitution
+            )
             if prev2 is not None and i > 1 and j > 1 and ca == b[j - 2] and a[i - 2] == cb:
                 trans = prev2[j - 2] + 1
                 if trans < val:
@@ -810,12 +890,30 @@ def _split_tokens(norm_text: str) -> list[str]:
         if not cleaned:
             continue
         tokens.append(cleaned)
+        # Also split hyphenated/slashed compounds (e.g. "pgv-100" -> "pgv", "100")
         if "-" in cleaned or "/" in cleaned or "." in cleaned:
             if not _PURE_NUMBER_RE.match(cleaned) and not _UNIT_TOKEN_RE.match(cleaned):
                 for sub in _SUBTOKEN_SPLIT_RE.split(cleaned):
                     if sub and sub != cleaned:
                         tokens.append(sub)
     return tokens
+
+
+_CHAR_BIT_MAP: dict[str, int] = {
+    ch: 1 << idx
+    for idx, ch in enumerate("abcdefghijklmnopqrstuvwxyz0123456789абвгдежзийклмнопрстуфхцчшщъыьэюяіїєґё")
+}
+
+
+@lru_cache(maxsize=32768)
+def _char_mask(text: str) -> int:
+    mask = 0
+    get = _CHAR_BIT_MAP.get
+    for ch in text:
+        bit = get(ch)
+        if bit:
+            mask |= bit
+    return mask
 
 
 @dataclass(frozen=True, slots=True)
@@ -838,6 +936,10 @@ class QueryToken:
     is_numeric: bool
     is_stop: bool
     subtokens: tuple["QueryToken", ...] = ()
+    cyr_from_lat_folded: str = ""
+    cyr_from_lat_stem: str = ""
+    # Precomputed (cand, mult, budget, use_phonetic, char_mask) for Tier 10 fuzzy matching
+    fuzzy_candidates: tuple[tuple[str, float, int, bool, int], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -848,6 +950,7 @@ class PreparedQuery:
     homoglyph: str
     required: tuple[QueryToken, ...]
     optional: tuple[QueryToken, ...]
+    _score_cache: dict[tuple[int, str, bool], float] = field(default_factory=dict, compare=False, hash=False, repr=False)
 
 
 def _build_query_token(raw_chunk: str, norm: str, subtokens: tuple[QueryToken, ...] = ()) -> QueryToken:
@@ -881,6 +984,26 @@ def _build_query_token(raw_chunk: str, norm: str, subtokens: tuple[QueryToken, .
     is_num = bool(_PURE_NUMBER_RE.match(norm))
     is_stop = norm in STOP_WORDS and not is_num
 
+    cyr_l_folded = fold_cyrillic(cyr_l) if (not is_num and cyr_l and len(cyr_l) >= 3) else ""
+    cyr_l_stem = fold_cyrillic(stem_token(cyr_l)) if cyr_l_folded else ""
+
+    fuzzy_cands: list[tuple[str, float, int, bool, int]] = []
+    if not is_num:
+        raw_cands: list[tuple[str, float, bool]] = [(folded, 1.0, False)]
+        for lf in layout_folded:
+            raw_cands.append((lf, 0.9, False))
+        if phon and len(phon) >= 4:
+            raw_cands.append((phon, 0.85, True))
+        for cand, mult, use_phon in raw_cands:
+            budget = _fuzzy_budget(len(cand))
+            if use_phon:
+                if len(cand) < 6:
+                    continue
+                budget = min(1, budget)
+            if budget <= 0:
+                continue
+            fuzzy_cands.append((cand, mult, budget, use_phon, _char_mask(cand)))
+
     return QueryToken(
         raw=raw_chunk,
         norm=norm,
@@ -900,10 +1023,14 @@ def _build_query_token(raw_chunk: str, norm: str, subtokens: tuple[QueryToken, .
         is_numeric=is_num,
         is_stop=is_stop,
         subtokens=subtokens,
+        cyr_from_lat_folded=cyr_l_folded,
+        cyr_from_lat_stem=cyr_l_stem,
+        fuzzy_candidates=tuple(fuzzy_cands),
     )
 
 
 def prepare_query(query: Any, *, max_len: int = 160) -> PreparedQuery | None:
+    """Pre-parse a user search query once for fast multi-record scoring."""
     if query is None:
         return None
     raw_text = (query if isinstance(query, str) else str(query)).strip()
@@ -915,7 +1042,10 @@ def prepare_query(query: Any, *, max_len: int = 160) -> PreparedQuery | None:
     if not norm_full:
         return None
 
+    # First split raw text by whitespace so QWERTY->UK layout characters like
+    # `,` (б), `.` (ю), `[` (х), `]` (ї), `;` (ж), `'` (є) stay attached inside the token!
     raw_chunks = raw_text.split()
+    # Apply unit gluing across adjacent whitespace tokens (e.g. "25 мм" -> "25mm", "0,5 л" -> "0.5l")
     merged_chunks: list[tuple[str, str]] = []
     idx = 0
     while idx < len(raw_chunks):
@@ -923,6 +1053,7 @@ def prepare_query(query: Any, *, max_len: int = 160) -> PreparedQuery | None:
         if idx + 1 < len(raw_chunks):
             nxt = raw_chunks[idx + 1]
             pair_norm = normalize_text(cur + " " + nxt)
+            # Check glued unit ("25" + "мм" -> "25mm") or multi-word synonym ("rain" + "bird" -> "rainbird")
             if " " not in pair_norm:
                 merged_chunks.append((cur + " " + nxt, pair_norm))
                 idx += 2
@@ -940,9 +1071,11 @@ def prepare_query(query: Any, *, max_len: int = 160) -> PreparedQuery | None:
 
     all_tokens: list[QueryToken] = []
     for raw_chunk, chunk_norm in merged_chunks:
+        # Check if raw_chunk contains embedded QWERTY layout punctuation (e.g. "nhe,f" -> "труба")
         layout_candidates = flip_layout_to_cyr(raw_chunk)
         is_layout_word = any(cand.isalpha() and len(cand) >= 3 for cand in layout_candidates)
         if is_layout_word:
+            # Build subtokens as fallback in case the user typed "hunter,gardena"
             subs = [
                 _build_query_token(sub, sub)
                 for sub in _SUBTOKEN_SPLIT_RE.split(chunk_norm)
@@ -951,6 +1084,7 @@ def prepare_query(query: Any, *, max_len: int = 160) -> PreparedQuery | None:
             cleaned = chunk_norm.strip("'.-/") or chunk_norm
             all_tokens.append(_build_query_token(raw_chunk, cleaned, tuple(subs)))
         else:
+            # Handle normal punctuation-separated tokens (keep decimal/fraction/unit/code intact)
             pieces = [p.strip("'.-/") for p in _TOKEN_SPLIT_RE.split(chunk_norm) if p.strip("'.-/")]
             if not pieces:
                 cleaned = chunk_norm.strip("'.-/")
@@ -1005,6 +1139,8 @@ class _IndexedFieldCore:
     synonym_ids: frozenset[int]
     unit_equiv_set: frozenset[str]
     bare_num_set: frozenset[str]
+    folded_meta: tuple[tuple[str, int, int], ...]
+    phonetic_meta: tuple[tuple[str, int, int], ...]
 
 
 @dataclass(slots=True)
@@ -1025,6 +1161,33 @@ class _IndexedField:
     bare_num_set: frozenset[str]
 
 
+@lru_cache(maxsize=32768)
+def _analyze_token(
+    tok: str,
+) -> tuple[str | None, str, str, str, str, frozenset[int], frozenset[str], str | None, tuple[str, int, int], tuple[str, int, int] | None]:
+    no_apos = tok.replace("'", "") if "'" in tok else None
+    ft = fold_cyrillic(tok)
+    raw_stem = stem_token(tok)
+    st = fold_cyrillic(raw_stem)
+    homo = tok.translate(_HOMOGLYPH_TO_LAT)
+    ph = _phonetic_key_norm(tok)
+    syns: set[int] = set()
+    no_dash = tok.replace("-", "") if "-" in tok else tok
+    for variant in (tok, no_dash, ft, raw_stem, st):
+        gids = _SYNONYM_INDEX.get(variant)
+        if gids:
+            syns.update(gids)
+    if tok[0].isdigit():
+        eqs, bare_num = _unit_equivalents(tok)
+        eq_fs = frozenset(eqs)
+    else:
+        eq_fs = frozenset()
+        bare_num = None
+    ft_meta = (ft, len(ft), _char_mask(ft))
+    ph_meta = (ph, len(ph), _char_mask(ph)) if ph else None
+    return no_apos, ft, st, homo, ph, frozenset(syns), eq_fs, bare_num, ft_meta, ph_meta
+
+
 @lru_cache(maxsize=65536)
 def _index_field_core(raw: str, is_code: bool) -> _IndexedFieldCore | None:
     norm = normalize_text(raw)
@@ -1033,52 +1196,53 @@ def _index_field_core(raw: str, is_code: bool) -> _IndexedFieldCore | None:
     raw_tokens = _split_tokens(norm)
     token_set: set[str] = set()
     folded_set: set[str] = set()
+    folded_meta_map: dict[str, tuple[str, int, int]] = {}
     stem_set: set[str] = set()
     homoglyph_set: set[str] = set()
     phonetic_set: set[str] = set()
+    phonetic_meta_map: dict[str, tuple[str, int, int]] = {}
     synonym_ids: set[int] = set()
     unit_equiv_set: set[str] = set()
     bare_num_set: set[str] = set()
 
     for tok in raw_tokens:
         token_set.add(tok)
-        no_apos = tok.replace("'", "")
-        if no_apos != tok:
+        no_apos, ft, st, homo, ph, syns, eqs, bare_num, ft_meta, ph_meta = _analyze_token(tok)
+        if no_apos is not None:
             token_set.add(no_apos)
-        ft = fold_cyrillic(tok)
         folded_set.add(ft)
-        raw_stem = stem_token(tok)
-        st = fold_cyrillic(raw_stem)
+        folded_meta_map[ft] = ft_meta
         stem_set.add(st)
-        homoglyph_set.add(tok.translate(_HOMOGLYPH_TO_LAT))
-        ph = _phonetic_key_norm(tok)
+        homoglyph_set.add(homo)
         if ph:
             phonetic_set.add(ph)
-        for variant in (tok, tok.replace("-", ""), ft, raw_stem, st):
-            gids = _SYNONYM_INDEX.get(variant)
-            if gids:
-                synonym_ids.update(gids)
-        eqs, bare_num = _unit_equivalents(tok)
+            phonetic_meta_map[ph] = ph_meta  # type: ignore[assignment]
+        if syns:
+            synonym_ids.update(syns)
         if eqs:
             unit_equiv_set.update(eqs)
         if bare_num:
             bare_num_set.add(bare_num)
 
-    word_list = norm.split()
-    for a, b in zip(word_list, word_list[1:]):
-        joined = a + b
-        if (a, b) in _MULTIWORD_SYNONYMS or joined in _SYNONYM_INDEX:
-            token_set.add(joined)
-            fj = fold_cyrillic(joined)
-            folded_set.add(fj)
-            sj = stem_token(joined)
-            for variant in (joined, joined.replace("-", ""), fj, sj, fold_cyrillic(sj)):
-                gids = _SYNONYM_INDEX.get(variant)
-                if gids:
-                    synonym_ids.update(gids)
-            ph = _phonetic_key_norm(joined)
-            if ph:
-                phonetic_set.add(ph)
+    # Adjacent bigrams for multi-word brands/terms (e.g., "Rain Bird" -> "rainbird")
+    if " " in norm:
+        word_list = norm.split()
+        for a, b in zip(word_list, word_list[1:]):
+            joined = a + b
+            if (a, b) in _MULTIWORD_SYNONYMS or joined in _SYNONYM_INDEX:
+                token_set.add(joined)
+                fj = fold_cyrillic(joined)
+                folded_set.add(fj)
+                folded_meta_map[fj] = (fj, len(fj), _char_mask(fj))
+                sj = stem_token(joined)
+                for variant in (joined, joined.replace("-", ""), fj, sj, fold_cyrillic(sj)):
+                    gids = _SYNONYM_INDEX.get(variant)
+                    if gids:
+                        synonym_ids.update(gids)
+                ph = _phonetic_key_norm(joined)
+                if ph:
+                    phonetic_set.add(ph)
+                    phonetic_meta_map[ph] = (ph, len(ph), _char_mask(ph))
 
     codes = _extract_code_variants_norm(norm)
     if is_code:
@@ -1087,6 +1251,10 @@ def _index_field_core(raw: str, is_code: bool) -> _IndexedFieldCore | None:
             if c:
                 codes.add(c)
 
+    folded_list = tuple(folded_meta_map)
+    folded_meta = tuple(folded_meta_map.values())
+    phonetic_meta = tuple(phonetic_meta_map.values())
+
     return _IndexedFieldCore(
         norm=norm,
         is_code=is_code,
@@ -1094,13 +1262,15 @@ def _index_field_core(raw: str, is_code: bool) -> _IndexedFieldCore | None:
         tokens=tuple(raw_tokens),
         token_set=frozenset(token_set),
         folded_set=frozenset(folded_set),
-        folded_list=tuple(folded_set),
+        folded_list=folded_list,
         stem_set=frozenset(stem_set),
         homoglyph_set=frozenset(homoglyph_set),
         phonetic_set=frozenset(phonetic_set),
         synonym_ids=frozenset(synonym_ids),
         unit_equiv_set=frozenset(unit_equiv_set),
         bare_num_set=frozenset(bare_num_set),
+        folded_meta=folded_meta,
+        phonetic_meta=phonetic_meta,
     )
 
 
@@ -1131,128 +1301,204 @@ def _index_field(text: Any, weight: float, is_code: bool = False) -> _IndexedFie
     )
 
 
-def _score_token_in_field(qtok: QueryToken, field: _IndexedField) -> float:
-    if qtok.compact and qtok.compact in field.codes:
+def _score_token_in_field(qtok: QueryToken, field: _IndexedFieldCore | _IndexedField, min_score: float = 0.0) -> float:
+    """Compute best match score of one query token against one indexed field."""
+    # Tier 1: Exact code / compact code match (e.g. PV-123 == pv123, SKU-1 == sku1)
+    q_compact = qtok.compact
+    if q_compact and q_compact in field.codes:
         if field.is_code or qtok.norm == field.norm:
             return 1000.0
         return 620.0
 
+    # Tier 2: Exact full normalized field match
     if qtok.norm == field.norm:
         return 900.0
 
-    if field.is_code and qtok.compact and len(qtok.compact) >= 2:
-        if any(c.startswith(qtok.compact) for c in field.codes):
-            return 750.0
+    # Tier 3: Code / field prefix match
+    if field.is_code and q_compact and len(q_compact) >= 2:
+        for c in field.codes:
+            if c.startswith(q_compact):
+                return 750.0
 
-    if qtok.norm in field.token_set or qtok.folded in field.folded_set:
+    # Tier 4: Exact token match (including apostrophe-stripped / folded Cyrillic / exact unit equivalent / bare number on unit field)
+    q_norm = qtok.norm
+    q_folded = qtok.folded
+    if q_norm in field.token_set or q_folded in field.folded_set:
         return 600.0
-    if qtok.unit_equivs and (qtok.unit_equivs & field.unit_equiv_set):
+    if qtok.unit_equivs and not qtok.unit_equivs.isdisjoint(field.unit_equiv_set):
         return 580.0
-    if qtok.is_numeric and qtok.norm in field.bare_num_set:
+    if qtok.is_numeric and q_norm in field.bare_num_set:
         return 560.0
 
-    if len(qtok.norm) >= 2:
+    # Tier 5: Token prefix match
+    if len(q_norm) >= 2:
         if qtok.is_numeric:
-            if field.is_code and any(t.startswith(qtok.norm) for t in field.tokens):
-                return 490.0
+            # Strict numeric prefix boundary for non-code fields: "25" matches "25mm" (non-digit after 25),
+            # NOT "250" unless in a code field!
+            if field.is_code:
+                for t in field.tokens:
+                    if t.startswith(q_norm):
+                        return 490.0
+            q_len = len(q_norm)
             for t in field.tokens:
-                if t.startswith(qtok.norm) and len(t) > len(qtok.norm) and not t[len(qtok.norm)].isdigit():
+                if t.startswith(q_norm) and len(t) > q_len and not t[q_len].isdigit():
                     return 500.0
         else:
-            if any(ft.startswith(qtok.folded) for ft in field.folded_list):
-                return 480.0
+            for ft in field.folded_list:
+                if ft.startswith(q_folded):
+                    return 480.0
 
+    # Tier 6: Stem match (e.g. "дощувачі" <-> "дощувач", "клапани" <-> "клапан")
     if not qtok.is_numeric and len(qtok.folded_stem) >= 3 and qtok.folded_stem in field.stem_set:
         return 420.0
 
-    if qtok.homoglyph and qtok.homoglyph in field.homoglyph_set:
+    if min_score >= 380.0:
+        return 0.0
+
+    # Tier 7: Layout flip / Homoglyph / Phonetic transliteration match
+    q_homo = qtok.homoglyph
+    if q_homo and q_homo in field.homoglyph_set:
         return 380.0
-    if not qtok.is_numeric and len(qtok.homoglyph) >= 2:
-        if any(h.startswith(qtok.homoglyph) for h in field.homoglyph_set):
-            return 360.0
+    if not qtok.is_numeric and len(q_homo) >= 2:
+        for h in field.homoglyph_set:
+            if h.startswith(q_homo):
+                return 360.0
     for lf in qtok.layout_folded:
         if lf in field.folded_set:
             return 370.0
-        if len(lf) >= 3 and any(ft.startswith(lf) for ft in field.folded_list):
-            return 350.0
+        if len(lf) >= 3:
+            for ft in field.folded_list:
+                if ft.startswith(lf):
+                    return 350.0
     for ls in qtok.layout_stems:
         if len(ls) >= 3 and ls in field.stem_set:
             return 345.0
-    if not qtok.is_numeric and qtok.phonetic and len(qtok.phonetic) >= 3:
-        if qtok.phonetic in field.phonetic_set:
+    q_phon = qtok.phonetic
+    if not qtok.is_numeric and q_phon and len(q_phon) >= 3:
+        if q_phon in field.phonetic_set:
             return 360.0
-        if any(ph.startswith(qtok.phonetic) for ph in field.phonetic_set):
-            return 335.0
-    if not qtok.is_numeric and qtok.cyr_from_lat and len(qtok.cyr_from_lat) >= 3:
-        cf = fold_cyrillic(qtok.cyr_from_lat)
-        if cf in field.folded_set or fold_cyrillic(stem_token(qtok.cyr_from_lat)) in field.stem_set:
+        for ph in field.phonetic_set:
+            if ph.startswith(q_phon):
+                return 335.0
+    if qtok.cyr_from_lat_folded:
+        if qtok.cyr_from_lat_folded in field.folded_set or qtok.cyr_from_lat_stem in field.stem_set:
             return 355.0
 
-    if qtok.synonyms and (qtok.synonyms & field.synonym_ids):
+    if min_score >= 300.0:
+        return 0.0
+
+    # Tier 8: Domain / brand synonym match
+    if qtok.synonyms and not qtok.synonyms.isdisjoint(field.synonym_ids):
         return 300.0
 
-    if len(qtok.compact) >= 2 and any(qtok.compact in c for c in field.codes):
-        if field.is_code:
-            return 260.0
-        if not qtok.is_numeric or len(qtok.compact) >= 3:
-            return 220.0
-    if len(qtok.folded) >= 3 and not qtok.is_numeric:
-        if any(qtok.folded in ft for ft in field.folded_list):
-            return 210.0
+    if min_score >= 260.0:
+        return 0.0
 
-    if not qtok.is_numeric:
+    # Tier 9: Infix substring match (e.g., "100" inside "PGV-100", or "1234" inside phone/TTN)
+    if len(q_compact) >= 2:
+        for c in field.codes:
+            if q_compact in c:
+                if field.is_code:
+                    return 260.0
+                if not qtok.is_numeric or len(q_compact) >= 3:
+                    return 220.0
+                break
+    if len(q_folded) >= 3 and not qtok.is_numeric:
+        for ft in field.folded_list:
+            if q_folded in ft:
+                return 210.0
+
+    if min_score >= 150.0:
+        return 0.0
+
+    # Tier 10: Bounded Damerau-Levenshtein fuzzy match (NEVER on pure numeric tokens!)
+    fuzzy_cands = qtok.fuzzy_candidates
+    if fuzzy_cands:
         best_fuzzy = 0.0
-        candidates: list[tuple[str, float]] = [(qtok.folded, 1.0)]
-        for lf in qtok.layout_folded:
-            candidates.append((lf, 0.9))
-        if qtok.phonetic and len(qtok.phonetic) >= 4:
-            candidates.append((qtok.phonetic, 0.85))
-
-        for cand, mult in candidates:
-            budget = _fuzzy_budget(len(cand))
-            if mult == 0.85:
-                if len(cand) < 6:
-                    continue
-                budget = min(1, budget)
-            if budget <= 0:
-                continue
-            target_pool = field.phonetic_set if mult == 0.85 else field.folded_list
-            for ft in target_pool:
-                if abs(len(ft) - len(cand)) <= budget:
+        folded_meta = field.folded_meta if isinstance(field, _IndexedFieldCore) else tuple(
+            (ft, len(ft), _char_mask(ft)) for ft in field.folded_list
+        )
+        phonetic_meta = field.phonetic_meta if isinstance(field, _IndexedFieldCore) else tuple(
+            (ph, len(ph), _char_mask(ph)) for ph in field.phonetic_set
+        )
+        for cand, mult, budget, use_phon, cmask in fuzzy_cands:
+            clen = len(cand)
+            target_pool = phonetic_meta if use_phon else folded_meta
+            for ft, ft_len, fmask in target_pool:
+                diff_len = ft_len - clen
+                if -budget <= diff_len <= budget:
+                    # Exact char-set lower bound: OSA distance >= max(|A\B|, |B\A|)
+                    if (cmask & ~fmask).bit_count() > budget or (fmask & ~cmask).bit_count() > budget:
+                        continue
                     dist = damerau_levenshtein_bounded(cand, ft, budget)
                     if dist is not None:
                         base = 150.0 if dist == 1 else 95.0
-                        best_fuzzy = max(best_fuzzy, base * mult)
+                        score = base * mult
+                        if score > best_fuzzy:
+                            best_fuzzy = score
                         if dist == 1 and mult == 1.0:
                             return best_fuzzy
-                elif len(ft) > len(cand) + budget and len(cand) >= 5:
-                    dist = damerau_levenshtein_bounded(cand, ft[: len(cand)], 1)
+                # Prefix fuzzy for longer target words (e.g. "дощувч" vs "дощувач")
+                elif diff_len > budget and clen >= 5:
+                    # Every char missing from ft is also missing from ft[:clen]
+                    if (cmask & ~fmask).bit_count() > 1:
+                        continue
+                    dist = damerau_levenshtein_bounded(cand, ft[:clen], 1)
                     if dist is not None:
-                        best_fuzzy = max(best_fuzzy, 110.0 * mult)
+                        score = 110.0 * mult
+                        if score > best_fuzzy:
+                            best_fuzzy = score
         if best_fuzzy > 0.0:
             return best_fuzzy
 
     return 0.0
 
 
-def _score_query_unit(qtok: QueryToken, fields: list[_IndexedField]) -> float:
+def _score_query_unit(
+    qtok: QueryToken,
+    fields: list[tuple[_IndexedFieldCore, float]],
+    score_cache: dict[tuple[int, str, bool], float],
+) -> float:
     best = 0.0
-    for f in fields:
-        s = _score_token_in_field(qtok, f)
+    qid = id(qtok)
+    cache_get = score_cache.get
+    for core, weight in fields:
+        if best >= 1000.0 * weight:
+            continue
+        ckey = (qid, core.norm, core.is_code)
+        s = cache_get(ckey)
+        if s is None:
+            floor = best / weight if best > 0.0 else 0.0
+            s = _score_token_in_field(qtok, core, floor)
+            if floor == 0.0 or s > 0.0:
+                score_cache[ckey] = s
         if s > 0.0:
-            weighted = s * f.weight
+            weighted = s * weight
             if weighted > best:
                 best = weighted
     if best > 0.0:
         return best
+    # Fallback: if the token had subtokens (e.g. "hunter,gardena" or "pgv-100"),
+    # match if ALL subtokens match across the record's fields.
     if qtok.subtokens:
         sub_total = 0.0
         for sub in qtok.subtokens:
             sub_best = 0.0
-            for f in fields:
-                s = _score_token_in_field(sub, f)
+            sid = id(sub)
+            for core, weight in fields:
+                if sub_best >= 1000.0 * weight:
+                    continue
+                ckey = (sid, core.norm, core.is_code)
+                s = cache_get(ckey)
+                if s is None:
+                    floor = sub_best / weight if sub_best > 0.0 else 0.0
+                    s = _score_token_in_field(sub, core, floor)
+                    if floor == 0.0 or s > 0.0:
+                        score_cache[ckey] = s
                 if s > 0.0:
-                    sub_best = max(sub_best, s * f.weight)
+                    weighted = s * weight
+                    if weighted > sub_best:
+                        sub_best = weighted
             if sub_best <= 0.0:
                 return 0.0
             sub_total += sub_best
@@ -1266,44 +1512,66 @@ def score_record(
     *,
     max_len: int = 160,
 ) -> float:
+    """Score a record against a search query across weighted fields.
+
+    Each element of `weighted_fields` is either `(text, weight)` or `(text, weight, is_code)`.
+    Returns 0.0 if any required query token fails to match, else a positive relevance score.
+    """
     pq = query if isinstance(query, PreparedQuery) else prepare_query(query, max_len=max_len)
     if pq is None:
         return 1.0
 
-    indexed: list[_IndexedField] = []
+    indexed: list[tuple[_IndexedFieldCore, float]] = []
     for entry in weighted_fields:
         if len(entry) == 3:
             text, weight, is_code = entry
         else:
             text, weight = entry
             is_code = False
-        f = _index_field(text, float(weight), bool(is_code))
-        if f is not None:
-            indexed.append(f)
+        if text is None:
+            continue
+        raw = text if type(text) is str else str(text)
+        if not raw or raw.isspace():
+            continue
+        core = _index_field_core(raw, bool(is_code))
+        if core is not None:
+            indexed.append((core, float(weight)))
 
     if not indexed:
         return 0.0
 
+    # Whole-query exact code shortcut bonus
     whole_bonus = 0.0
-    for f in indexed:
-        if pq.compact and pq.compact in f.codes:
-            whole_bonus = max(whole_bonus, (1200.0 if f.is_code else 600.0) * f.weight)
-        elif pq.norm == f.norm:
-            whole_bonus = max(whole_bonus, 900.0 * f.weight)
-        elif len(pq.required) > 1 and pq.norm in f.norm:
-            whole_bonus = max(whole_bonus, 250.0 * f.weight)
+    pq_compact = pq.compact
+    pq_norm = pq.norm
+    multi_req = len(pq.required) > 1
+    for core, weight in indexed:
+        if pq_compact and pq_compact in core.codes:
+            b = (1200.0 if core.is_code else 600.0) * weight
+            if b > whole_bonus:
+                whole_bonus = b
+        elif pq_norm == core.norm:
+            b = 900.0 * weight
+            if b > whole_bonus:
+                whole_bonus = b
+        elif multi_req and pq_norm in core.norm:
+            b = 250.0 * weight
+            if b > whole_bonus:
+                whole_bonus = b
 
+    score_cache = pq._score_cache
     total = 0.0
     for qtok in pq.required:
-        token_score = _score_query_unit(qtok, indexed)
+        token_score = _score_query_unit(qtok, indexed, score_cache)
         if token_score <= 0.0:
+            # Allow whole-query exact compact code match (e.g. "PV 123" matching "PV-123")
             if whole_bonus >= 600.0:
                 return whole_bonus
             return 0.0
         total += token_score
 
     for qtok in pq.optional:
-        opt_score = _score_query_unit(qtok, indexed)
+        opt_score = _score_query_unit(qtok, indexed, score_cache)
         if opt_score > 0.0:
             total += opt_score * 0.1
 
@@ -1319,6 +1587,7 @@ def filter_and_rank(
     max_len: int = 160,
     rank: bool = True,
 ) -> list[Any]:
+    """Filter records matching `query` and optionally rank by descending relevance."""
     pq = prepare_query(query, max_len=max_len)
     if pq is None:
         return list(records)
@@ -1344,6 +1613,12 @@ def build_category_tree(
     categories: Mapping[str, str] | Iterable[Mapping[str, Any]],
     parents: Mapping[str, str | None] | None = None,
 ) -> tuple[dict[str, str], dict[str, set[str]], dict[str, str]]:
+    """Build (names, descendants, full_paths) maps from category definitions.
+
+    Accepts either:
+    - `(names_dict, parents_dict)`, or
+    - an iterable of dicts with `id`/`category`, `name`/`category_name`, `parent_id`/`category_parent_id`.
+    """
     names: dict[str, str] = {}
     parent_of: dict[str, str | None] = {}
 
@@ -1373,6 +1648,7 @@ def build_category_tree(
         if pid and pid != cid:
             children[pid].append(cid)
 
+    # Cycle-safe descendant computation
     descendants: dict[str, set[str]] = {}
     for cid in all_ids:
         visited: set[str] = set()
@@ -1385,6 +1661,7 @@ def build_category_tree(
             stack.extend(children.get(curr, ()))
         descendants[cid] = visited
 
+    # Cycle-safe full path computation ("Root / Parent / Child")
     paths: dict[str, str] = {}
     for cid in all_ids:
         chain_names: list[str] = []
@@ -1406,6 +1683,7 @@ def expand_category_filter(
     descendants: Mapping[str, set[str]],
     paths: Mapping[str, str] | None = None,
 ) -> set[str] | None:
+    """Resolve a category filter (ID or name, case-insensitive) to all matching category IDs + descendants."""
     if not filter_value or not str(filter_value).strip():
         return None
     target = str(filter_value).strip().casefold()
@@ -1420,6 +1698,7 @@ def expand_category_filter(
             matched_roots.add(cid)
 
     if not matched_roots:
+        # Unknown category filter -> match only the exact normalized value (yields 0 rows cleanly)
         return {target}
 
     expanded: set[str] = set()

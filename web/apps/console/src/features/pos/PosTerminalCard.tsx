@@ -46,7 +46,7 @@ export const PosTerminalCard = forwardRef<
     onManualCheckout?: () => void
   }
 >(function PosTerminalCard({ saleId, orgId, cardAmount, disabled, onApproved, onManualCheckout }, ref) {
-  const terminalsQuery = useApiQuery('pos-terminals', () => getPosTerminals())
+  const terminalsQuery = useApiQuery('pos-terminals', () => getPosTerminals(), { staleTime: 180_000 })
   const reloadTerminals = terminalsQuery.reload
 
   useEffect(() => {

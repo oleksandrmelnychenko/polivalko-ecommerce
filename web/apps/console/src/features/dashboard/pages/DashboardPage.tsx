@@ -189,7 +189,7 @@ export function DashboardPage() {
   // Share the 'console-summary' cache key with NavigationProvider to avoid duplicate summary requests.
   const summary = useApiQuery('console-summary', (signal) => getDashboardSummary(signal), { staleTime: 30_000 })
   const latest = useApiQuery('dashboard-latest', (signal) => getLatestOrders(signal), { enabled: canOrders, staleTime: 30_000 })
-  const productCounts = useApiQuery('dashboard-product-counts', (signal) => getProductCounts(signal), { enabled: canCatalog, staleTime: 60_000 })
+  const productCounts = useApiQuery('catalog-products-counts', (signal) => getProductCounts(signal), { enabled: canCatalog, staleTime: 60_000 })
   const customers = useApiQuery('dashboard-customers', (signal) => getDashboardCustomers(signal), { enabled: canCustomers, staleTime: 60_000 })
   const requests = useApiQuery('dashboard-requests', (signal) => getDashboardRequests(signal), { enabled: canRequests, staleTime: 60_000 })
   const totals = [

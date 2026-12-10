@@ -320,8 +320,8 @@ def apply_inventory_cost(facts, events):
                             shipments[store, e["doc"]] = (cost, -e["delta"])
                         if e.get("kind") == "transfer":
                             transfer_costs[e["doc"]] = -e["delta"] * cost
-                        matched = by_line[e["doc"], org, store, product]
-                        if sum(r["qty"] for r in matched) <= -e["delta"]:
+                        matched = by_line.get((e["doc"], org, store, product))
+                        if matched and sum(r["qty"] for r in matched) <= -e["delta"]:
                             for r in matched:
                                 r["cost"] = r["qty"] * cost
                         value += e["delta"] * cost

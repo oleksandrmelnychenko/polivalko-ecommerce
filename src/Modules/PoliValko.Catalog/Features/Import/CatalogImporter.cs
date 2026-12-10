@@ -25,25 +25,38 @@ internal sealed class CatalogImporter(
     public async Task<CatalogImportResult> ImportProductsAsync(IReadOnlyList<NavkoloProductRecord> records, CancellationToken ct)
     {
         await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
-        await reservations.LockAsync(await db.Set<ProductStock>().Select(s => s.ProductId).ToArrayAsync(ct), ct);
         var errors = new List<SyncError>();
         var valid = ImportValidation.Validate(records, errors);
 
-        var ids = valid.Select(r => r.NavkoloId!).ToList();
-        var existing = await db.Set<Product>()
-            .Include(p => p.Price)
-            .Include(p => p.Stock)
-            .Include(p => p.Images)
-            .Include(p => p.Attributes)
-            .Where(p => ids.Contains(p.NavkoloId))
-            .AsSplitQuery()
-            .ToDictionaryAsync(p => p.NavkoloId, ct);
+        var ids = valid.Select(r => r.NavkoloId!).Distinct().ToList();
+        var affectedProductIds = ids.Count == 0
+            ? Array.Empty<Guid>()
+            : await db.Set<Product>()
+                .AsNoTracking()
+                .Where(p => ids.Contains(p.NavkoloId))
+                .Select(p => p.Id)
+                .ToArrayAsync(ct);
+        await reservations.LockAsync(affectedProductIds, ct);
 
-        var skus = valid.Select(r => r.Sku!).ToList();
-        var skuOwners = await db.Set<Product>()
-            .Where(p => skus.Contains(p.Sku))
-            .Select(p => new { p.Sku, p.NavkoloId })
-            .ToListAsync(ct);
+        var existing = affectedProductIds.Length == 0
+            ? new Dictionary<string, Product>()
+            : await db.Set<Product>()
+                .Include(p => p.Price)
+                .Include(p => p.Stock)
+                .Include(p => p.Images)
+                .Include(p => p.Attributes)
+                .Where(p => affectedProductIds.Contains(p.Id))
+                .AsSplitQuery()
+                .ToDictionaryAsync(p => p.NavkoloId, ct);
+
+        var skus = valid.Select(r => r.Sku!).Distinct().ToList();
+        var skuOwners = skus.Count == 0
+            ? []
+            : await db.Set<Product>()
+                .AsNoTracking()
+                .Where(p => skus.Contains(p.Sku))
+                .Select(p => new { p.Sku, p.NavkoloId })
+                .ToListAsync(ct);
         var ownersBySku = skuOwners.ToLookup(o => o.Sku, o => o.NavkoloId, StringComparer.Ordinal);
         var categories = await db.Set<Category>().ToListAsync(ct);
         // Live API carries both category UUID and title; file imports keep the explicit mapping contract.
@@ -66,7 +79,7 @@ internal sealed class CatalogImporter(
         var byGroup = categories.Where(c => c.NavkoloRef != null)
             .GroupBy(c => c.NavkoloRef!, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.OrderByDescending(c => c.ParentId.HasValue).First(), StringComparer.OrdinalIgnoreCase);
-        var slugs = (await db.Set<Product>().Select(p => p.Slug).ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
+        var slugs = (await db.Set<Product>().AsNoTracking().Select(p => p.Slug).ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
         var hidden = options.Value.HiddenNavkoloGroups.ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         var now = time.GetUtcNow();

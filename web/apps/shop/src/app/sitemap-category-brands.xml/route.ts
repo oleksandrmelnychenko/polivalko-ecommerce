@@ -20,33 +20,40 @@ export async function GET() {
     return duplicateSubcategoryRedirect(entry.categorySlug, entry.brandSlug) === null;
   });
 
-  const resolved = await Promise.all(
-    candidates.map(async (entry): Promise<SitemapUrlEntry | null> => {
-      const preview = await summarizeProducts({
-        category: entry.categorySlug,
-        brandPage: entry.brandSlug,
-      }).catch(() => null);
-      const totalProducts = preview?.totalItems ?? 0;
-      const decision = resolveCatalogRobotsAndCanonical({
-        routeType: "category_brand",
-        categorySlug: entry.categorySlug,
-        brandSlug: entry.brandSlug,
-        totalProducts,
-      });
-      if (!decision.inSitemap) return null;
+  const resolved: (SitemapUrlEntry | null)[] = [];
+  const BATCH_SIZE = 6;
+  for (let i = 0; i < candidates.length; i += BATCH_SIZE) {
+    const batch = candidates.slice(i, i + BATCH_SIZE);
+    const batchResolved = await Promise.all(
+      batch.map(async (entry): Promise<SitemapUrlEntry | null> => {
+        const preview = await summarizeProducts({
+          category: entry.categorySlug,
+          brandPage: entry.brandSlug,
+          includeFacets: false,
+        }).catch(() => null);
+        const totalProducts = preview?.totalItems ?? 0;
+        const decision = resolveCatalogRobotsAndCanonical({
+          routeType: "category_brand",
+          categorySlug: entry.categorySlug,
+          brandSlug: entry.brandSlug,
+          totalProducts,
+        });
+        if (!decision.inSitemap) return null;
 
-      const lastModified = latestChange([
-        categoryBySlug.get(entry.categorySlug)?.updatedAt,
-        brandBySlug.get(entry.brandSlug)?.updatedAt,
-      ]);
-      return {
-        url: `${site}${decision.canonicalPath}`,
-        ...(lastModified ? { lastModified } : {}),
-        changeFrequency: "daily",
-        priority: 0.7,
-      };
-    }),
-  );
+        const lastModified = latestChange([
+          categoryBySlug.get(entry.categorySlug)?.updatedAt,
+          brandBySlug.get(entry.brandSlug)?.updatedAt,
+        ]);
+        return {
+          url: `${site}${decision.canonicalPath}`,
+          ...(lastModified ? { lastModified } : {}),
+          changeFrequency: "daily",
+          priority: 0.7,
+        };
+      }),
+    );
+    resolved.push(...batchResolved);
+  }
 
   const entries = resolved.filter((entry): entry is SitemapUrlEntry => entry !== null);
   return new Response(sitemapXml(entries), { headers: SITEMAP_XML_HEADERS });

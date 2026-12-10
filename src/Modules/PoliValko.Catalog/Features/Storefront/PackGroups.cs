@@ -85,9 +85,15 @@ internal static class PackGroups
         CancellationToken ct)
     {
         if (ids.Count == 0) return [];
+        var groups = await visibleProducts
+            .Where(p => ids.Contains(p.Id) && p.VariantGroup != null && p.VariantLabel != null)
+            .Select(p => p.VariantGroup!)
+            .Distinct()
+            .ToListAsync(ct);
+        if (groups.Count == 0) return [];
+
         var members = await visibleProducts
-            .Where(p => p.VariantGroup != null && p.VariantLabel != null && visibleProducts.Any(listed =>
-                ids.Contains(listed.Id) && listed.VariantLabel != null && listed.VariantGroup == p.VariantGroup))
+            .Where(p => p.VariantGroup != null && p.VariantLabel != null && groups.Contains(p.VariantGroup))
             .Select(p => new { p.Id, Group = p.VariantGroup!, Label = p.VariantLabel!, p.Price.Amount })
             .ToListAsync(ct);
         var groupOf = members.Where(m => ids.Contains(m.Id)).ToList();

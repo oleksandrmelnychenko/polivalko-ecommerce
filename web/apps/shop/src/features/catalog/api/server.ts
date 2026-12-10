@@ -6,7 +6,7 @@ import type { operations } from "@polivalko/shared/api/schema";
 import { loaded } from "@/shared/lib/api-result";
 import type { ExtendedProductSearch } from "../lib/search-types";
 
-export async function getCategoryTree() {
+async function _getCategoryTree() {
   "use cache";
   cacheLife("minutes");
   cacheTag("catalog", "categories");
@@ -15,7 +15,9 @@ export async function getCategoryTree() {
   return data;
 }
 
-export async function getCategory(slug: string) {
+export const getCategoryTree = cache(_getCategoryTree);
+
+async function _getCategory(slug: string) {
   "use cache";
   cacheLife("minutes");
   cacheTag("catalog", "categories", `category:${slug}`);
@@ -24,6 +26,8 @@ export async function getCategory(slug: string) {
   if (!data) throw new Error(`API: не вдалося завантажити категорію ${slug}`);
   return data;
 }
+
+export const getCategory = cache(_getCategory);
 
 export type ProductQuery = {
   q?: string;
@@ -57,8 +61,16 @@ async function storefrontMode() {
 
 const currentMode = cache(() => storefrontMode());
 
-export async function searchProducts(query: ProductQuery): Promise<ExtendedProductSearch | null> {
+const searchProductsByKey = cache(async (serializedQuery: string): Promise<ExtendedProductSearch | null> => {
+  const query = JSON.parse(serializedQuery) as ProductQuery;
   return searchSortedProducts({ query, modeRevision: query.sort ? undefined : await currentMode() });
+});
+
+export async function searchProducts(query: ProductQuery): Promise<ExtendedProductSearch | null> {
+  const sortedEntries = Object.entries(query)
+    .filter(([, value]) => value !== undefined)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return searchProductsByKey(JSON.stringify(Object.fromEntries(sortedEntries)));
 }
 
 /**
@@ -98,7 +110,7 @@ export async function getBrandPages() {
 }
 
 /** A brand with its own page; null when it has none (fewer than five products with a photo, or no such brand). */
-export async function getBrandPage(slug: string) {
+async function _getBrandPage(slug: string) {
   "use cache";
   cacheLife("minutes");
   cacheTag("catalog", "products", "brands", `brand:${slug}`);
@@ -107,6 +119,8 @@ export async function getBrandPage(slug: string) {
   if (!data) throw new Error(`API: не вдалося завантажити бренд ${slug}`);
   return data;
 }
+
+export const getBrandPage = cache(_getBrandPage);
 
 export async function getCollections() {
   "use cache";

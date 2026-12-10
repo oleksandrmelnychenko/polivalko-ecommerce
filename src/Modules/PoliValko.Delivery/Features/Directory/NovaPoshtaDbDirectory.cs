@@ -57,14 +57,22 @@ internal sealed class NovaPoshtaDbDirectory(PoliValkoDbContext db) : IDeliveryDi
             .Select(s => new Settlement(s.Ref, s.Name, s.Area))
             .FirstOrDefaultAsync(ct);
 
-    public async ValueTask<IReadOnlyList<Warehouse>?> GetWarehousesAsync(string settlementRef, string? query, CancellationToken ct)
+    public ValueTask<IReadOnlyList<Warehouse>?> GetWarehousesAsync(string settlementRef, string? query, CancellationToken ct) =>
+        GetWarehousesAsync(settlementRef, query, type: null, limit: null, ct);
+
+    public async ValueTask<IReadOnlyList<Warehouse>?> GetWarehousesAsync(
+        string settlementRef,
+        string? query,
+        WarehouseType? type,
+        int? limit,
+        CancellationToken ct)
     {
         if (!await db.Set<NpSettlement>().AnyAsync(s => s.Ref == settlementRef && s.IsActive, ct))
         {
             return null;
         }
 
-        return await WarehousesIn(db.Set<NpWarehouse>().AsNoTracking(), settlementRef, query).ToListAsync(ct);
+        return await WarehousesIn(db.Set<NpWarehouse>().AsNoTracking(), settlementRef, query, type, limit).ToListAsync(ct);
     }
 
     public async ValueTask<Warehouse?> FindWarehouseAsync(string reference, CancellationToken ct) =>
@@ -94,18 +102,15 @@ internal sealed class NovaPoshtaDbDirectory(PoliValkoDbContext db) : IDeliveryDi
             var containsPattern = "%" + NovaPoshtaText.EscapeLike(term) + "%";
 
             Expression<Func<NpSettlement, bool>> matchPred = s =>
-                EF.Functions.Like(s.SearchName, prefixPattern, SqlLike.Escape)
-                || EF.Functions.Like(s.SearchName, containsPattern, SqlLike.Escape)
+                EF.Functions.Like(s.SearchName, containsPattern, SqlLike.Escape)
                 || EF.Functions.ILike(s.Area, containsPattern, SqlLike.Escape);
 
             foreach (var variant in variants)
             {
-                var varPrefix = NovaPoshtaText.EscapeLike(variant) + "%";
                 var varContains = "%" + NovaPoshtaText.EscapeLike(variant) + "%";
                 matchPred = NovaPoshtaSearchHelper.OrElse(
                     matchPred,
-                    s => EF.Functions.Like(s.SearchName, varPrefix, SqlLike.Escape)
-                        || EF.Functions.Like(s.SearchName, varContains, SqlLike.Escape)
+                    s => EF.Functions.Like(s.SearchName, varContains, SqlLike.Escape)
                         || EF.Functions.ILike(s.Area, varContains, SqlLike.Escape));
             }
 
@@ -129,9 +134,19 @@ internal sealed class NovaPoshtaDbDirectory(PoliValkoDbContext db) : IDeliveryDi
         return found.Select(s => new Settlement(s.Ref, s.Name, s.Area));
     }
 
-    internal static IQueryable<Warehouse> WarehousesIn(IQueryable<NpWarehouse> source, string settlementRef, string? query)
+    internal static IQueryable<Warehouse> WarehousesIn(
+        IQueryable<NpWarehouse> source,
+        string settlementRef,
+        string? query,
+        WarehouseType? type = null,
+        int? limit = null)
     {
         var warehouses = source.Where(w => w.SettlementRef == settlementRef && w.IsActive);
+        if (type is { } wantedType)
+        {
+            warehouses = warehouses.Where(w => w.Type == wantedType);
+        }
+
         var tokens = NovaPoshtaSearchHelper.ExpandWarehouseTokens(query);
 
         foreach (var (_, variants, exactNum) in tokens)
@@ -170,6 +185,10 @@ internal sealed class NovaPoshtaDbDirectory(PoliValkoDbContext db) : IDeliveryDi
                 .ThenBy(w => w.Name)
                 .ThenBy(w => w.Ref);
 
-        return ordered.Select(w => new Warehouse(w.Ref, w.SettlementRef, w.Number, w.Name, w.Address, w.Type));
+        IQueryable<NpWarehouse> limited = limit is { } maxCount
+            ? ordered.Take(Math.Min(maxCount, 500))
+            : ordered;
+
+        return limited.Select(w => new Warehouse(w.Ref, w.SettlementRef, w.Number, w.Name, w.Address, w.Type));
     }
 }

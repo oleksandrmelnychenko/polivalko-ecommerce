@@ -70,12 +70,7 @@ FROM recent WHERE day>=first_day OR day=prior GROUP BY org,store,product,a,u,day
 RECEIPTS_PROJECTED = """
 WITH needed AS (SELECT * FROM jsonb_to_recordset(%s::jsonb) AS n(
     org text,store text,product text,external text,external_org text,external_store text,first_day date,last_day date)),
-ext_owner AS (
-    SELECT lower(navkolo_id) AS ext, count(*) AS cnt, min(lower(id::text)) AS sole_id
-    FROM catalog.products
-    WHERE navkolo_id IS NOT NULL
-    GROUP BY 1
-), matched_raw AS (
+matched_raw AS (
     SELECT n.org,n.store,n.product,n.first_day,
            c.source_account AS a,c.unit_key AS u,c.product_key AS p,c.external_code,
            c.day,c.document_id AS id,c.doc_number AS number,c.doc_stamp AS stamp,c.qty,c.amount,c.cost_ok AS ok
@@ -118,10 +113,16 @@ ext_owner AS (
          )
        ) AS valid,m.first_day
     FROM matched_raw m
-    LEFT JOIN ext_owner eo_id
-      ON m.a<>'polivalko-native' AND m.p LIKE 'id:%' AND eo_id.ext=substring(m.p from 4)
-    LEFT JOIN ext_owner eo_code
-      ON m.a<>'polivalko-native' AND nullif(m.external_code,'') IS NOT NULL AND eo_code.ext='dntrade-code:'||m.external_code
+    LEFT JOIN LATERAL (
+      SELECT count(*) AS cnt, min(lower(id::text)) AS sole_id
+      FROM catalog.products WHERE lower(navkolo_id)=substring(m.p from 4)
+      HAVING count(*)>0
+    ) eo_id ON m.a<>'polivalko-native' AND m.p LIKE 'id:%'
+    LEFT JOIN LATERAL (
+      SELECT count(*) AS cnt, min(lower(id::text)) AS sole_id
+      FROM catalog.products WHERE lower(navkolo_id)='dntrade-code:'||m.external_code
+      HAVING count(*)>0
+    ) eo_code ON m.a<>'polivalko-native' AND nullif(m.external_code,'') IS NOT NULL
 ), recent AS (
     SELECT *,max(day) FILTER (WHERE day<first_day) OVER (PARTITION BY org,store,product,a,u) AS prior
     FROM matched

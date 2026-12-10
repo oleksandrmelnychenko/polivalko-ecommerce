@@ -1,8 +1,9 @@
 import "server-only";
+import { cache } from "react";
 import { cacheLife, cacheTag } from "next/cache";
 import { api } from "@polivalko/shared/api/server";
 
-export async function getProduct(slug: string) {
+async function _getProduct(slug: string) {
   "use cache";
   cacheLife("minutes");
   cacheTag("catalog", "products", "stock", `product:${slug}`);
@@ -11,3 +12,5 @@ export async function getProduct(slug: string) {
   if (!data) throw new Error(`API: не вдалося завантажити товар ${slug}`);
   return data;
 }
+
+export const getProduct = cache(_getProduct);

@@ -78,17 +78,13 @@ WITH needed AS (
   LEFT JOIN accounting.references store_ref
     ON store_ref.id=n.store_uuid
    AND store_ref.source_account='valko-dntrade' AND store_ref.kind='store'
-  LEFT JOIN (
-    SELECT 'dntrade-code:' || lower(l.code) AS navkolo_id, min(lower(trim(l.unit))) AS unit
+  LEFT JOIN LATERAL (
+    SELECT min(lower(trim(l.unit))) AS unit
     FROM accounting.inventory_lines l JOIN accounting.inventory_reports r ON r.id=l.report_id
     WHERE r.source_account='valko-dntrade' AND nullif(trim(l.unit),'') IS NOT NULL
-    GROUP BY lower(l.code) HAVING count(DISTINCT lower(trim(l.unit)))=1
-  ) iu ON iu.navkolo_id=lower(prod.navkolo_id)
-), ext_owner AS (
-  SELECT lower(navkolo_id) AS ext, count(*) AS cnt, min(lower(id::text)) AS sole_id
-  FROM catalog.products
-  WHERE navkolo_id IS NOT NULL
-  GROUP BY 1
+      AND lower(l.code)=substring(lower(prod.navkolo_id) from 14)
+    HAVING count(DISTINCT lower(trim(l.unit)))=1
+  ) iu ON left(lower(prod.navkolo_id), 13)='dntrade-code:' AND length(prod.navkolo_id)>13
 ), """ + checked_purchases() + """, matched_direct AS (
   SELECT n.a,n.o,n.s,n.p,n.u,c.a AS src_a,c.u AS src_u,n.catalog_unit,
          c.day,c.stamp,c.id,c.number,c.qty,c.amount,n.first_day,
@@ -106,30 +102,47 @@ WITH needed AS (
         AND (c.p='id:'||n.ext_product
              OR (nullif(c.external_code,'') IS NOT NULL AND 'dntrade-code:'||c.external_code=n.ext_product)))
   )
-  LEFT JOIN ext_owner eo_id
-    ON c.a<>n.a AND c.p LIKE 'id:%' AND eo_id.ext=substring(c.p from 4)
-  LEFT JOIN ext_owner eo_code
-    ON c.a<>n.a AND nullif(c.external_code,'') IS NOT NULL AND eo_code.ext='dntrade-code:'||c.external_code
-), transfers AS (
-  SELECT n.a,n.o,n.s,n.p,n.u,n.catalog_unit,n.first_day,n.ext_org,n.ext_product,
-         d.id,d.number,d.day,d.details->>'date' AS stamp,
+  LEFT JOIN LATERAL (
+    SELECT count(*) AS cnt, min(lower(id::text)) AS sole_id
+    FROM catalog.products WHERE lower(navkolo_id)=substring(c.p from 4)
+    HAVING count(*)>0
+  ) eo_id ON c.a<>n.a AND c.p LIKE 'id:%'
+  LEFT JOIN LATERAL (
+    SELECT count(*) AS cnt, min(lower(id::text)) AS sole_id
+    FROM catalog.products WHERE lower(navkolo_id)='dntrade-code:'||c.external_code
+    HAVING count(*)>0
+  ) eo_code ON c.a<>n.a AND nullif(c.external_code,'') IS NOT NULL
+), transfer_targets AS (
+  SELECT DISTINCT org_uuid, store_uuid, max(last_day) AS max_day
+  FROM resolved
+  WHERE a='polivalko-native' AND org_uuid IS NOT NULL AND store_uuid IS NOT NULL
+  GROUP BY 1, 2
+), transfer_lines AS (
+  SELECT n.org_uuid, n.store_uuid, d.id, d.number, d.day, d.details->>'date' AS stamp,
          lower(d.native_store_id::text) AS src_s,
          lower(src_ref.source_id) AS src_ext_store,
+         'id:'||lower(l#>>'{product,id}') AS p,
          sum(accounting.stock_number(l->>'quantity')) AS qty
-  FROM resolved n
+  FROM transfer_targets n
   JOIN accounting.documents d
-    ON n.a='polivalko-native' AND d.source_account='polivalko-native'
+    ON d.source_account='polivalko-native'
    AND d.entity_type='stockOperation' AND d.kind='transfer' AND d.status='posted'
    AND d.native_org_id=n.org_uuid AND d.native_target_store_id=n.store_uuid
-   AND d.day<=n.last_day
+   AND d.day<=n.max_day
   LEFT JOIN accounting.references src_ref
     ON src_ref.id=d.native_store_id AND src_ref.source_account='valko-dntrade' AND src_ref.kind='store'
   CROSS JOIN LATERAL jsonb_array_elements(
     CASE WHEN jsonb_typeof(d.details->'products')='array' THEN d.details->'products' ELSE '[]'::jsonb END) l
-  WHERE 'id:'||lower(l#>>'{product,id}')=n.p
-    AND accounting.stock_number(l->>'quantity')>0
-  GROUP BY n.a,n.o,n.s,n.p,n.u,n.catalog_unit,n.first_day,n.ext_org,n.ext_product,
-           d.id,d.number,d.day,d.details->>'date',lower(d.native_store_id::text),lower(src_ref.source_id)
+  WHERE accounting.stock_number(l->>'quantity')>0
+  GROUP BY n.org_uuid, n.store_uuid, d.id, d.number, d.day, d.details->>'date',
+           lower(d.native_store_id::text), lower(src_ref.source_id), 'id:'||lower(l#>>'{product,id}')
+), transfers AS (
+  SELECT n.a,n.o,n.s,n.p,n.u,n.catalog_unit,n.first_day,n.ext_org,n.ext_product,
+         tl.id,tl.number,tl.day,tl.stamp,tl.src_s,tl.src_ext_store,tl.qty
+  FROM resolved n
+  JOIN transfer_lines tl
+    ON n.a='polivalko-native' AND tl.org_uuid=n.org_uuid AND tl.store_uuid=n.store_uuid
+   AND tl.p=n.p AND tl.day<=n.last_day
 ), transfer_priced AS (
   SELECT t.a,t.o,t.s,t.p,t.u,src.src_a,src.src_u,t.catalog_unit,
          t.day,t.stamp,t.id,t.number,t.qty,
@@ -156,10 +169,16 @@ WITH needed AS (
                  OR (nullif(c.external_code,'') IS NOT NULL AND 'dntrade-code:'||c.external_code=t.ext_product)))
       )
     ) c
-    LEFT JOIN ext_owner eo_id
-      ON c.a<>'polivalko-native' AND c.p LIKE 'id:%' AND eo_id.ext=substring(c.p from 4)
-    LEFT JOIN ext_owner eo_code
-      ON c.a<>'polivalko-native' AND nullif(c.external_code,'') IS NOT NULL AND eo_code.ext='dntrade-code:'||c.external_code
+    LEFT JOIN LATERAL (
+      SELECT count(*) AS cnt, min(lower(id::text)) AS sole_id
+      FROM catalog.products WHERE lower(navkolo_id)=substring(c.p from 4)
+      HAVING count(*)>0
+    ) eo_id ON c.a<>'polivalko-native' AND c.p LIKE 'id:%'
+    LEFT JOIN LATERAL (
+      SELECT count(*) AS cnt, min(lower(id::text)) AS sole_id
+      FROM catalog.products WHERE lower(navkolo_id)='dntrade-code:'||c.external_code
+      HAVING count(*)>0
+    ) eo_code ON c.a<>'polivalko-native' AND nullif(c.external_code,'') IS NOT NULL
     WHERE c.day=c.latest_day
     GROUP BY c.a,c.u
   ) src ON true
@@ -206,17 +225,13 @@ WITH needed AS (
   LEFT JOIN accounting.references store_ref
     ON store_ref.id=n.store_uuid
    AND store_ref.source_account='valko-dntrade' AND store_ref.kind='store'
-  LEFT JOIN (
-    SELECT 'dntrade-code:' || lower(l.code) AS navkolo_id, min(lower(trim(l.unit))) AS unit
+  LEFT JOIN LATERAL (
+    SELECT min(lower(trim(l.unit))) AS unit
     FROM accounting.inventory_lines l JOIN accounting.inventory_reports r ON r.id=l.report_id
     WHERE r.source_account='valko-dntrade' AND nullif(trim(l.unit),'') IS NOT NULL
-    GROUP BY lower(l.code) HAVING count(DISTINCT lower(trim(l.unit)))=1
-  ) iu ON iu.navkolo_id=lower(prod.navkolo_id)
-), ext_owner AS (
-  SELECT lower(navkolo_id) AS ext, count(*) AS cnt, min(lower(id::text)) AS sole_id
-  FROM catalog.products
-  WHERE navkolo_id IS NOT NULL
-  GROUP BY 1
+      AND lower(l.code)=substring(lower(prod.navkolo_id) from 14)
+    HAVING count(DISTINCT lower(trim(l.unit)))=1
+  ) iu ON left(lower(prod.navkolo_id), 13)='dntrade-code:' AND length(prod.navkolo_id)>13
 ), matched_direct_raw AS (
   SELECT n.a,n.o,n.s,n.p,n.u,n.catalog_unit,n.first_day,
          c.source_account AS src_a,c.unit_key AS src_u,c.product_key AS src_p,c.external_code,
@@ -263,30 +278,47 @@ WITH needed AS (
            )
          ) AS valid
   FROM matched_direct_raw m
-  LEFT JOIN ext_owner eo_id
-    ON m.src_a<>m.a AND m.src_p LIKE 'id:%' AND eo_id.ext=substring(m.src_p from 4)
-  LEFT JOIN ext_owner eo_code
-    ON m.src_a<>m.a AND nullif(m.external_code,'') IS NOT NULL AND eo_code.ext='dntrade-code:'||m.external_code
-), transfers AS (
-  SELECT n.a,n.o,n.s,n.p,n.u,n.catalog_unit,n.first_day,n.ext_org,n.ext_product,
-         d.id,d.number,d.day,d.details->>'date' AS stamp,
+  LEFT JOIN LATERAL (
+    SELECT count(*) AS cnt, min(lower(id::text)) AS sole_id
+    FROM catalog.products WHERE lower(navkolo_id)=substring(m.src_p from 4)
+    HAVING count(*)>0
+  ) eo_id ON m.src_a<>m.a AND m.src_p LIKE 'id:%'
+  LEFT JOIN LATERAL (
+    SELECT count(*) AS cnt, min(lower(id::text)) AS sole_id
+    FROM catalog.products WHERE lower(navkolo_id)='dntrade-code:'||m.external_code
+    HAVING count(*)>0
+  ) eo_code ON m.src_a<>m.a AND nullif(m.external_code,'') IS NOT NULL
+), transfer_targets AS (
+  SELECT DISTINCT org_uuid, store_uuid, max(last_day) AS max_day
+  FROM resolved
+  WHERE a='polivalko-native' AND org_uuid IS NOT NULL AND store_uuid IS NOT NULL
+  GROUP BY 1, 2
+), transfer_lines AS (
+  SELECT n.org_uuid, n.store_uuid, d.id, d.number, d.day, d.details->>'date' AS stamp,
          lower(d.native_store_id::text) AS src_s,
          lower(src_ref.source_id) AS src_ext_store,
+         'id:'||lower(l#>>'{product,id}') AS p,
          sum(accounting.stock_number(l->>'quantity')) AS qty
-  FROM resolved n
+  FROM transfer_targets n
   JOIN accounting.documents d
-    ON n.a='polivalko-native' AND d.source_account='polivalko-native'
+    ON d.source_account='polivalko-native'
    AND d.entity_type='stockOperation' AND d.kind='transfer' AND d.status='posted'
    AND d.native_org_id=n.org_uuid AND d.native_target_store_id=n.store_uuid
-   AND d.day<=n.last_day
+   AND d.day<=n.max_day
   LEFT JOIN accounting.references src_ref
     ON src_ref.id=d.native_store_id AND src_ref.source_account='valko-dntrade' AND src_ref.kind='store'
   CROSS JOIN LATERAL jsonb_array_elements(
     CASE WHEN jsonb_typeof(d.details->'products')='array' THEN d.details->'products' ELSE '[]'::jsonb END) l
-  WHERE 'id:'||lower(l#>>'{product,id}')=n.p
-    AND accounting.stock_number(l->>'quantity')>0
-  GROUP BY n.a,n.o,n.s,n.p,n.u,n.catalog_unit,n.first_day,n.ext_org,n.ext_product,
-           d.id,d.number,d.day,d.details->>'date',lower(d.native_store_id::text),lower(src_ref.source_id)
+  WHERE accounting.stock_number(l->>'quantity')>0
+  GROUP BY n.org_uuid, n.store_uuid, d.id, d.number, d.day, d.details->>'date',
+           lower(d.native_store_id::text), lower(src_ref.source_id), 'id:'||lower(l#>>'{product,id}')
+), transfers AS (
+  SELECT n.a,n.o,n.s,n.p,n.u,n.catalog_unit,n.first_day,n.ext_org,n.ext_product,
+         tl.id,tl.number,tl.day,tl.stamp,tl.src_s,tl.src_ext_store,tl.qty
+  FROM resolved n
+  JOIN transfer_lines tl
+    ON n.a='polivalko-native' AND tl.org_uuid=n.org_uuid AND tl.store_uuid=n.store_uuid
+   AND tl.p=n.p AND tl.day<=n.last_day
 ), transfer_priced AS (
   SELECT t.a,t.o,t.s,t.p,t.u,src.src_a,src.src_u,t.catalog_unit,
          t.day,t.stamp,t.id,t.number,t.qty,
@@ -331,10 +363,16 @@ WITH needed AS (
           AND c.day<=t.day
       ) s
     ) c
-    LEFT JOIN ext_owner eo_id
-      ON c.a<>'polivalko-native' AND c.p LIKE 'id:%' AND eo_id.ext=substring(c.p from 4)
-    LEFT JOIN ext_owner eo_code
-      ON c.a<>'polivalko-native' AND nullif(c.external_code,'') IS NOT NULL AND eo_code.ext='dntrade-code:'||c.external_code
+    LEFT JOIN LATERAL (
+      SELECT count(*) AS cnt, min(lower(id::text)) AS sole_id
+      FROM catalog.products WHERE lower(navkolo_id)=substring(c.p from 4)
+      HAVING count(*)>0
+    ) eo_id ON c.a<>'polivalko-native' AND c.p LIKE 'id:%'
+    LEFT JOIN LATERAL (
+      SELECT count(*) AS cnt, min(lower(id::text)) AS sole_id
+      FROM catalog.products WHERE lower(navkolo_id)='dntrade-code:'||c.external_code
+      HAVING count(*)>0
+    ) eo_code ON c.a<>'polivalko-native' AND nullif(c.external_code,'') IS NOT NULL
     WHERE c.day=c.latest_day
     GROUP BY c.a,c.u
   ) src ON true

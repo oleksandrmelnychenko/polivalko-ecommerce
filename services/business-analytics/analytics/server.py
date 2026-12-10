@@ -73,6 +73,7 @@ from .turnover import clear_cache as clear_turnover_cache, forecast_months, hist
 from .markets import MARKET_SORTS, clear_cache as clear_markets_cache, markets
 from .order_waybills import order_waybills
 from .winter import clear_cache as clear_winter_cache, winter
+from .offer_statistics import clear_cache as clear_offer_stats_cache
 from .offers import generate
 from .shipments import check_shipment_sources
 
@@ -103,6 +104,7 @@ def clear_caches():
     clear_markets_cache()
     clear_years_cache()
     clear_winter_cache()
+    clear_offer_stats_cache()
     clear_reports_cache()
 
 

@@ -1052,11 +1052,13 @@ internal static class PriceBenchmarkEndpoints
         }
 
         var candidatePool = await catalogProducts.QueryProductsAsync(productFilter, ct);
-        var matches = new List<DiscoveredCatalogMatchDto>(Math.Min(discovery.Items.Count, MaxDiscoveredItems));
+        var discoveredSlice = discovery.Items.Take(MaxDiscoveredItems).ToList();
+        var batchCandidates = parser.SuggestMatchesBatch(discoveredSlice, candidatePool, maxResults: 3);
+        var matches = new List<DiscoveredCatalogMatchDto>(discoveredSlice.Count);
 
-        foreach (var item in discovery.Items.Take(MaxDiscoveredItems))
+        for (var i = 0; i < discoveredSlice.Count; i++)
         {
-            var candidates = parser.SuggestMatches(item, candidatePool, maxResults: 3);
+            var item = discoveredSlice[i];
             matches.Add(new DiscoveredCatalogMatchDto(
                 item.Url,
                 item.Title,
@@ -1064,7 +1066,7 @@ internal static class PriceBenchmarkEndpoints
                 item.Price,
                 item.OldPrice,
                 item.InStock,
-                candidates));
+                batchCandidates[i]));
         }
 
         return TypedResults.Ok(new DiscoverBenchmarkMatchesResponseDto(matches));

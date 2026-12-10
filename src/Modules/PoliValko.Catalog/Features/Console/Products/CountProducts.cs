@@ -23,9 +23,7 @@ internal static class CountProducts
                    coalesce(sum(CASE WHEN
                        NOT EXISTS (SELECT 1 FROM catalog.product_images i WHERE i.product_id = p.id)
                        OR NOT EXISTS (SELECT 1 FROM catalog.product_attributes a WHERE a.product_id = p.id)
-                       OR p.description_html IS NULL
-                       OR p.description_html = ''
-                       OR length(btrim(regexp_replace(regexp_replace(p.description_html, '<[^>]+>', ' ', 'g'), '(&nbsp;|\s)+', ' ', 'g'))) = 0
+                       OR p.description_plain_length = 0
                    THEN 1 ELSE 0 END), 0)::int AS needs_filling,
                    count(*) FILTER (WHERE p.created_at >= {recentSince})::int AS recent,
                    count(*) FILTER (WHERE NOT p.is_visible AND (s.quantity - s.reserved_quantity) > 0)::int AS hidden_with_stock,

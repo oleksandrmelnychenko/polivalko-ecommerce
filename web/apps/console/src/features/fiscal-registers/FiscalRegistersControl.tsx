@@ -67,7 +67,7 @@ function computeSummary(registers: FiscalRegister[]) {
 export function FiscalRegistersControl() {
   const { can } = usePermissions()
   const canManagePayments = can(PermissionKeys.Settings.ManagePayments)
-  const query = useApiQuery('fiscal-registers-header', () => getFiscalRegisters())
+  const query = useApiQuery('fiscal-registers-header', () => getFiscalRegisters(), { staleTime: 60_000 })
   const needsFiscalFallback =
     canManagePayments &&
     Boolean(query.data) &&
@@ -75,6 +75,7 @@ export function FiscalRegistersControl() {
     query.data?.provider === undefined
   const fiscalFallback = useApiQuery('fiscal-settings-header', () => getFiscalSettings(), {
     enabled: needsFiscalFallback,
+    staleTime: 60_000,
   })
   const [opened, setOpened] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -82,11 +83,18 @@ export function FiscalRegistersControl() {
   const { reload } = query
 
   useEffect(() => {
-    const onChanged = () => reload()
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') reload()
+    let lastRefreshAt = Date.now()
+    const triggerRefresh = () => {
+      lastRefreshAt = Date.now()
+      reload()
     }
-    const timer = window.setInterval(onVisible, 30_000)
+    const onChanged = () => triggerRefresh()
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastRefreshAt >= 60_000) {
+        triggerRefresh()
+      }
+    }
+    const timer = window.setInterval(onVisible, 120_000)
     window.addEventListener(FISCAL_REGISTERS_CHANGED_EVENT, onChanged)
     document.addEventListener('visibilitychange', onVisible)
     return () => {

@@ -67,8 +67,9 @@ WITH ranked AS (
            pl.raw_partner_title, pl.partner_key AS partner,
            pl.product_ref AS ref, pl.external_code AS code,
            pl.qty, pl.amount, pl.receipt_ok AS valid,
-           max(pl.day) OVER (
+           first_value(pl.day) OVER (
                PARTITION BY pl.source_account, pl.org_key, pl.store_key, pl.product_ref, pl.external_code
+               ORDER BY pl.day DESC
            ) AS latest
     FROM accounting.purchase_lines pl
     WHERE pl.cost_eligible
@@ -85,12 +86,18 @@ WITH ranked AS (
     FROM ranked WHERE day = latest
     GROUP BY account, doc, number, day, stamp, org, store, ref, code, partner, unit,
              native_partner_id, partner_ref, partner_title, raw_partner_title
+), needed_partners AS (
+    SELECT DISTINCT account AS source_account, lower(partner_ref) AS ref
+    FROM latest_rows
+    WHERE native_partner_id IS NULL AND nullif(partner_ref, '') IS NOT NULL
 ), partner_names AS (
     SELECT DISTINCT ON (c.source_account, lower(c.source_id))
            c.source_account, lower(c.source_id) AS ref,
            nullif(trim(coalesce(m.title, c.title)), '') AS title
-    FROM accounting.partners c LEFT JOIN accounting.partners m ON m.id = c.merged_into
-    WHERE c.source_id IS NOT NULL
+    FROM needed_partners np
+    JOIN accounting.partners c
+      ON c.source_account = np.source_account AND lower(c.source_id) = np.ref
+    LEFT JOIN accounting.partners m ON m.id = c.merged_into
     ORDER BY c.source_account, lower(c.source_id), c.id
 )
 SELECT r.account, r.doc, r.number, r.day, r.stamp, r.org, r.store, r.ref, r.code, r.partner,

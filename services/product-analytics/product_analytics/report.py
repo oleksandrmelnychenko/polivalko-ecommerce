@@ -40,7 +40,11 @@ def _parse_iso_day(raw: str) -> date:
 
 
 def _to_decimal(value) -> Decimal:
-    return value if isinstance(value, Decimal) else Decimal(value)
+    if type(value) is Decimal:
+        return value
+    if value == 0 or value == "0":
+        return ZERO
+    return Decimal(value)
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,26 +149,45 @@ def _build_report(payload: dict) -> dict:
     else:
         scope = [row for row in rows if row.product_key == selected["productKey"]]
 
-    current = [row for row in scope if row.day >= start]
-    previous = [row for row in scope if previous_start <= row.day < start]
-
-    metrics = {
-        "soldUnits": sum((row.sold for row in current), ZERO),
-        "returnedUnits": sum((row.returned for row in current), ZERO),
-        "grossRevenue": sum((row.gross for row in current), ZERO),
-        "returnValue": sum((row.refunds for row in current), ZERO),
-        "netRevenue": sum((row.net for row in current), ZERO),
-        "activeProducts": len({row.product_key for row in current if row.sold > 0}),
-        "previousSoldUnits": sum((row.sold for row in previous), ZERO) if comparable else None,
-        "previousNetRevenue": sum((row.net for row in previous), ZERO) if comparable else None,
-    }
-
+    current: list[Sale] = []
+    sold_cur = ZERO
+    returned_cur = ZERO
+    gross_cur = ZERO
+    refunds_cur = ZERO
+    net_cur = ZERO
+    active_products: set[str] = set()
+    prev_sold = ZERO
+    prev_net = ZERO
     # Products are sold in pieces, metres and kilograms, and the source does not say which. Quantities can
     # be added within one product only; for all products together the common measure is money.
     in_units = selected is not None
     demand: dict[date, Decimal] = defaultdict(Decimal)
     for row in scope:
-        demand[row.day] += row.sold if in_units else row.gross
+        day = row.day
+        demand[day] += row.sold if in_units else row.gross
+        if day >= start:
+            current.append(row)
+            sold_cur += row.sold
+            returned_cur += row.returned
+            gross_cur += row.gross
+            refunds_cur += row.refunds
+            net_cur += row.gross - row.refunds
+            if row.sold > 0:
+                active_products.add(row.product_key)
+        elif comparable and day >= previous_start:
+            prev_sold += row.sold
+            prev_net += row.gross - row.refunds
+
+    metrics = {
+        "soldUnits": sold_cur,
+        "returnedUnits": returned_cur,
+        "grossRevenue": gross_cur,
+        "returnValue": refunds_cur,
+        "netRevenue": net_cur,
+        "activeProducts": len(active_products),
+        "previousSoldUnits": prev_sold if comparable else None,
+        "previousNetRevenue": prev_net if comparable else None,
+    }
 
     seasonal_cycle = None
     if not product_not_found and reliable_demand and first is not None and through is not None:
@@ -230,6 +253,7 @@ def _build_report(payload: dict) -> dict:
             category=category,
             meta=search_meta,
             catalog_items=payload["catalog"],
+            already_net_desc=True,
         ),
         "selectedProduct": selected,
         "insights": insights,
@@ -270,29 +294,51 @@ def rank_products(
         by_product[row.product_key].append(row)
 
     products = []
+    product_keys_lower: set[str] = set()
     search_meta: dict[str, dict] = {}
     # Products last sold before both periods stay in the ranking. The table leaves them out
     # (product_page); the signal about stock without recent sales must see them whatever period is shown.
     for key, group in by_product.items():
-        latest = max(group, key=lambda row: row.day)
+        latest = group[0]
+        sold_cur = ZERO
+        ret_cur = ZERO
+        net_cur = ZERO
+        sold_prev = ZERO
+        has_prev_activity = False
+        last_sale: date | None = None
+        recent_sale_days: set[date] | None = set() if stock_coverage else None
+        recent_net_sold = ZERO
+
+        for row in group:
+            day = row.day
+            if day > latest.day:
+                latest = row
+            if row.sold > 0 and (last_sale is None or day > last_sale):
+                last_sale = day
+            if day >= start:
+                sold_cur += row.sold
+                ret_cur += row.returned
+                net_cur += row.gross - row.refunds
+            elif day >= previous_start:
+                if comparable:
+                    sold_prev += row.sold
+                if not has_prev_activity and (row.sold > 0 or row.returned > 0 or row.gross != row.refunds):
+                    has_prev_activity = True
+            if stock_coverage and day >= recent_start:
+                if row.sold > 0:
+                    recent_sale_days.add(day)  # type: ignore[union-attr]
+                recent_net_sold += row.sold - row.returned
+
         catalog_item = (
             catalog.get(latest.catalog_id)
             or (catalog.get(latest.catalog_id.casefold()) if latest.catalog_id else None)
             or catalog.get(key)
             or catalog.get(key.casefold())
         )
-        current = [row for row in group if row.day >= start]
-        previous_rows = [row for row in group if previous_start <= row.day < start]
-        positive = [row for row in group if row.sold > 0]
-        last_sale = max((row.day for row in positive), default=None)
         stock = Decimal(catalog_item["stock"]) if catalog_item is not None else None
         stock_days = None
-        if stock_coverage and stock is not None:
-            recent = [row for row in group if row.day >= recent_start]
-            if len({row.day for row in recent if row.sold > 0}) >= 3:
-                net_sold = max(ZERO, sum((row.sold - row.returned for row in recent), ZERO))
-                if net_sold > 0:
-                    stock_days = round_one(stock * 28 / net_sold)
+        if stock_coverage and stock is not None and len(recent_sale_days) >= 3 and recent_net_sold > 0:  # type: ignore[arg-type]
+            stock_days = round_one(stock * 28 / recent_net_sold)
 
         raw_name = catalog_item.get("name") if catalog_item is not None else latest.name
         raw_sku = catalog_item.get("sku") if catalog_item is not None else latest.sku
@@ -302,17 +348,17 @@ def rank_products(
                 "catalogProductId": catalog_item["id"] if catalog_item is not None else None,
                 "name": str(raw_name or ""),
                 "sku": str(raw_sku or ""),
-                "soldUnits": sum((row.sold for row in current), ZERO),
-                "returnedUnits": sum((row.returned for row in current), ZERO),
-                "netRevenue": sum((row.net for row in current), ZERO),
-                "previousSoldUnits": sum((row.sold for row in previous_rows), ZERO) if comparable else None,
+                "soldUnits": sold_cur,
+                "returnedUnits": ret_cur,
+                "netRevenue": net_cur,
+                "previousSoldUnits": sold_prev if comparable else None,
                 "stock": stock,
                 "stockDays": stock_days,
                 "abcClass": None,
                 "lastSaleDay": last_sale.isoformat() if last_sale is not None else None,
             }
         )
-        has_prev_activity = any(row.sold > 0 or row.returned > 0 or row.net != 0 for row in previous_rows)
+        product_keys_lower.add(key.casefold())
         search_meta[key] = _extract_meta(catalog_item, has_previous_activity=has_prev_activity)
 
     # Insert an explicitly selected catalog product with zero sales BEFORE sorting so it
@@ -325,7 +371,7 @@ def rank_products(
     )
     if selected_item is not None:
         item_key = canonical_id(selected_item.get("id")) or str(selected_item["id"])
-        if all(row["productKey"].casefold() != item_key.casefold() for row in products):
+        if item_key.casefold() not in product_keys_lower:
             products.append(
                 {
                     "productKey": item_key,
@@ -367,9 +413,17 @@ def trend(rows: list[Sale], start: date, end: date, first: date | None, through:
     step = 1 if length <= 30 else 7 if length <= 180 else 14
     # Count the bars back from the last day. The newest bar is then always a whole step, and the
     # shorter remainder is the oldest bar instead of looking like a drop in sales at the end.
-    buckets: dict[int, list[Sale]] = defaultdict(list)
+    buckets: dict[int, list[Decimal]] = {}
+    end_ord = end.toordinal()
     for row in rows:
-        buckets[(end - row.day).days // step].append(row)
+        idx = (end_ord - row.day.toordinal()) // step
+        acc = buckets.get(idx)
+        if acc is None:
+            buckets[idx] = [row.sold, row.returned, row.gross - row.refunds]
+        else:
+            acc[0] += row.sold
+            acc[1] += row.returned
+            acc[2] += row.gross - row.refunds
 
     result = []
     for index in reversed(range(-(-length // step))):
@@ -377,14 +431,14 @@ def trend(rows: list[Sale], start: date, end: date, first: date | None, through:
         visible_to = min(end - timedelta(days=index * step), through)
         if visible_from > visible_to:
             continue
-        bucket = buckets[index]
+        acc = buckets.get(index)
         result.append(
             {
                 "from": visible_from.isoformat(),
                 "to": visible_to.isoformat(),
-                "soldUnits": sum((row.sold for row in bucket), ZERO),
-                "returnedUnits": sum((row.returned for row in bucket), ZERO),
-                "netRevenue": sum((row.net for row in bucket), ZERO),
+                "soldUnits": acc[0] if acc is not None else ZERO,
+                "returnedUnits": acc[1] if acc is not None else ZERO,
+                "netRevenue": acc[2] if acc is not None else ZERO,
             }
         )
     return result
@@ -509,15 +563,17 @@ def _sort_products(rows: list[dict], sort_key: str, scores: dict[str, float]) ->
             )
         )
     elif sort_key == "trend_desc":
-        rows.sort(
-            key=lambda r: (
-                _trend_value(r) is None,
-                -(_trend_value(r) or ZERO),
+        def _trend_key(r: dict):
+            tv = _trend_value(r)
+            return (
+                tv is None,
+                -(tv or ZERO),
                 -r["netRevenue"],
                 uk_sort_key(r.get("name")),
                 r["productKey"],
             )
-        )
+
+        rows.sort(key=_trend_key)
 
 
 def product_page(
@@ -532,6 +588,7 @@ def product_page(
     category: str | None = None,
     meta: dict[str, dict] | None = None,
     catalog_items: list[dict] | None = None,
+    already_net_desc: bool = False,
 ) -> dict:
     meta = meta or {}
     normalized_product = _normalize_product_key(product)
@@ -580,7 +637,8 @@ def product_page(
     effective_sort = (sort or "").strip().lower() or ("relevance" if pq is not None else "net_desc")
     if effective_sort not in ALLOWED_SORTS:
         raise ValueError("Невідоме сортування звіту")
-    _sort_products(filtered, effective_sort, scores)
+    if not (already_net_desc and effective_sort == "net_desc"):
+        _sort_products(filtered, effective_sort, scores)
 
     effective_size = PAGE_SIZE if page_size is None else max(1, min(MAX_PAGE_SIZE, int(page_size)))
     total_pages = max(1, (len(filtered) + effective_size - 1) // effective_size)
@@ -600,10 +658,15 @@ def optional_date(value: str | None) -> date | None:
     return date.fromisoformat(value) if value is not None else None
 
 
-def canonical_id(value: str | None) -> str | None:
-    if value is None or not isinstance(value, str):
-        return None
+@lru_cache(maxsize=16384)
+def _canonical_id_str(value: str) -> str | None:
     trimmed = value.strip()
     if len(trimmed) != 36 or _UUID_RE.match(trimmed) is None:
         return None
     return trimmed.lower()
+
+
+def canonical_id(value: str | None) -> str | None:
+    if value is None or not isinstance(value, str):
+        return None
+    return _canonical_id_str(value)

@@ -277,7 +277,7 @@ function RecordManualPaymentModal({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
-  const accountsQuery = useApiQuery('order-payment-accounts', getOrderPaymentAccounts)
+  const accountsQuery = useApiQuery('order-payment-accounts', getOrderPaymentAccounts, { staleTime: 180_000 })
   const organizations = useMemo(() => Array.from(
     new Map((accountsQuery.data ?? []).map((a) => [a.orgId, a.organization])),
     ([value, label]) => ({ value, label }),

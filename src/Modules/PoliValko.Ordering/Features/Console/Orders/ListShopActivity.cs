@@ -70,6 +70,12 @@ internal static class ListShopActivity
 
     private sealed record OpenCartRow(string ItemsJson);
 
+    private sealed record ActivitySummaryCountsRow(
+        int CartAdds,
+        int CompareAdds,
+        int FavoriteAdds,
+        int ActiveVisitors);
+
     private sealed record ActivityEventRow(
         Guid Id,
         string Kind,
@@ -80,6 +86,21 @@ internal static class ListShopActivity
         int Quantity,
         string Device,
         DateTimeOffset OccurredAt);
+
+    private sealed record ActivityEventPagedRow(
+        Guid Id,
+        string Kind,
+        string VisitorKey,
+        string VisitorTag,
+        Guid? CustomerId,
+        Guid ProductId,
+        int Quantity,
+        string Device,
+        DateTimeOffset OccurredAt,
+        int TotalCount)
+    {
+        public ActivityEventRow ToRow() => new(Id, Kind, VisitorKey, VisitorTag, CustomerId, ProductId, Quantity, Device, OccurredAt);
+    }
 
     public static async Task<Results<Ok<ConsoleShopActivityResponse>, ValidationProblem>> HandleAsync(
         string? kind,
@@ -142,24 +163,21 @@ internal static class ListShopActivity
         var since7d = now.AddDays(-7);
         var paging = PageRequest.From(page, Math.Clamp(pageSize ?? 30, 10, 100));
 
-        // 1. Summary counters (last 24h & active 15m)
-        var recentCounts = await db.Set<ShopActivityEvent>()
-            .AsNoTracking()
-            .Where(e => e.OccurredAt >= since24h)
-            .GroupBy(e => e.Kind)
-            .Select(g => new { Kind = g.Key, Count = g.Count() })
-            .ToListAsync(ct);
+        // 1. Summary counters (last 24h & active 15m in a single scan)
+        var summaryCounts = await db.Database.SqlQuery<ActivitySummaryCountsRow>($"""
+            SELECT
+                count(*) FILTER (WHERE kind = {ShopActivityKinds.CartAdd})::int AS cart_adds,
+                count(*) FILTER (WHERE kind = {ShopActivityKinds.CompareAdd})::int AS compare_adds,
+                count(*) FILTER (WHERE kind = {ShopActivityKinds.FavoriteAdd})::int AS favorite_adds,
+                count(DISTINCT visitor_key) FILTER (WHERE occurred_at >= {since15m})::int AS active_visitors
+            FROM ordering.shop_activity_events
+            WHERE occurred_at >= {since24h}
+            """).SingleAsync(ct);
 
-        var cartAdds24h = recentCounts.FirstOrDefault(x => x.Kind == ShopActivityKinds.CartAdd)?.Count ?? 0;
-        var compareAdds24h = recentCounts.FirstOrDefault(x => x.Kind == ShopActivityKinds.CompareAdd)?.Count ?? 0;
-        var favoriteAdds24h = recentCounts.FirstOrDefault(x => x.Kind == ShopActivityKinds.FavoriteAdd)?.Count ?? 0;
-
-        var activeVisitors15m = await db.Set<ShopActivityEvent>()
-            .AsNoTracking()
-            .Where(e => e.OccurredAt >= since15m)
-            .Select(e => e.VisitorKey)
-            .Distinct()
-            .CountAsync(ct);
+        var cartAdds24h = summaryCounts.CartAdds;
+        var compareAdds24h = summaryCounts.CompareAdds;
+        var favoriteAdds24h = summaryCounts.FavoriteAdds;
+        var activeVisitors15m = summaryCounts.ActiveVisitors;
 
         // 2. Open carts summary
         var openCartRows = await db.Database.SqlQuery<OpenCartRow>($"""
@@ -273,181 +291,92 @@ internal static class ListShopActivity
             var normTo = SqlSearch.NormalizeTo;
             var homoFrom = SqlSearch.HomoglyphFrom;
             var homoTo = SqlSearch.HomoglyphTo;
+            var isOldest = normalizedSort == "oldest";
 
-            totalEvents = await db.Database.SqlQuery<int>($"""
-                WITH base AS (
-                    SELECT
-                        e.id,
-                        translate(
-                            lower(
-                                coalesce(p.display_name, '') || ' ' ||
-                                coalesce(p.name, '') || ' ' ||
-                                coalesce(p.sku, '') || ' ' ||
-                                coalesce(p.slug, '') || ' ' ||
-                                coalesce(p.brand, '') || ' ' ||
-                                coalesce(p.navkolo_id, '') || ' ' ||
-                                coalesce(c.name, '') || ' ' ||
-                                coalesce(c.phone, '') || ' ' ||
-                                coalesce(c.email, '') || ' ' ||
-                                coalesce(e.visitor_tag, '') || ' ' ||
-                                coalesce(e.device, '')
-                            ),
-                            {normFrom},
-                            {normTo}
-                        ) AS hay,
-                        coalesce(c.phone, '') AS raw_phone
-                    FROM ordering.shop_activity_events e
-                    LEFT JOIN catalog.products p ON p.id = e.product_id
-                    LEFT JOIN customers.customers c ON c.id = e.customer_id
-                    WHERE ({hasKindsFilter} = false OR e.kind = ANY({kindsFilter}))
-                      AND ({hasFrom} = false OR e.occurred_at >= {fromBound})
-                      AND ({hasTo} = false OR e.occurred_at < {toBound})
-                      AND ({hasDevice} = false OR lower(e.device) = {deviceTrimmed})
-                      AND ({hasGuestFilter} = false OR (e.customer_id IS NULL) = {guestValue})
-                )
-                SELECT count(*)::int AS "Value"
-                FROM base b
-                WHERE (
-                    ({hasPhone} = true AND strpos(b.raw_phone, {phoneDigits}) > 0)
-                    OR NOT EXISTS (
-                        SELECT 1 FROM unnest({requiredStems}) AS tok WHERE strpos(b.hay, tok) = 0
+            Task<List<ActivityEventPagedRow>> QuerySearchPageAsync(int take, int skip) =>
+                db.Database.SqlQuery<ActivityEventPagedRow>($"""
+                    WITH base AS (
+                        SELECT
+                            e.id,
+                            e.kind,
+                            e.visitor_key,
+                            e.visitor_tag,
+                            e.customer_id,
+                            e.product_id,
+                            e.quantity,
+                            e.device,
+                            e.occurred_at,
+                            translate(
+                                lower(
+                                    coalesce(p.display_name, '') || ' ' ||
+                                    coalesce(p.name, '') || ' ' ||
+                                    coalesce(p.sku, '') || ' ' ||
+                                    coalesce(p.slug, '') || ' ' ||
+                                    coalesce(p.brand, '') || ' ' ||
+                                    coalesce(p.navkolo_id, '') || ' ' ||
+                                    coalesce(c.name, '') || ' ' ||
+                                    coalesce(c.phone, '') || ' ' ||
+                                    coalesce(c.email, '') || ' ' ||
+                                    coalesce(e.visitor_tag, '') || ' ' ||
+                                    coalesce(e.device, '')
+                                ),
+                                {normFrom},
+                                {normTo}
+                            ) AS hay,
+                            coalesce(c.phone, '') AS raw_phone
+                        FROM ordering.shop_activity_events e
+                        LEFT JOIN catalog.products p ON p.id = e.product_id
+                        LEFT JOIN customers.customers c ON c.id = e.customer_id
+                        WHERE ({hasKindsFilter} = false OR e.kind = ANY({kindsFilter}))
+                          AND ({hasFrom} = false OR e.occurred_at >= {fromBound})
+                          AND ({hasTo} = false OR e.occurred_at < {toBound})
+                          AND ({hasDevice} = false OR lower(e.device) = {deviceTrimmed})
+                          AND ({hasGuestFilter} = false OR (e.customer_id IS NULL) = {guestValue})
                     )
-                    OR (cardinality({altStems}) > 0 AND NOT EXISTS (
-                        SELECT 1 FROM unnest({altStems}) AS tok WHERE strpos(b.hay, tok) = 0
-                    ))
-                    OR (cardinality({translitStems}) > 0 AND NOT EXISTS (
-                        SELECT 1 FROM unnest({translitStems}) AS tok WHERE strpos(b.hay, tok) = 0
-                    ))
-                    OR (cardinality({homoglyphStems}) > 0 AND NOT EXISTS (
-                        SELECT 1 FROM unnest({homoglyphStems}) AS tok
-                        WHERE strpos(translate(b.hay, {homoFrom}, {homoTo}), tok) = 0
-                    ))
-                )
-                """).SingleAsync(ct);
+                    SELECT
+                        b.id, b.kind, b.visitor_key, b.visitor_tag, b.customer_id, b.product_id, b.quantity, b.device, b.occurred_at,
+                        count(*) OVER()::int AS total_count
+                    FROM base b
+                    WHERE (
+                        ({hasPhone} = true AND strpos(b.raw_phone, {phoneDigits}) > 0)
+                        OR NOT EXISTS (
+                            SELECT 1 FROM unnest({requiredStems}) AS tok WHERE strpos(b.hay, tok) = 0
+                        )
+                        OR (cardinality({altStems}) > 0 AND NOT EXISTS (
+                            SELECT 1 FROM unnest({altStems}) AS tok WHERE strpos(b.hay, tok) = 0
+                        ))
+                        OR (cardinality({translitStems}) > 0 AND NOT EXISTS (
+                            SELECT 1 FROM unnest({translitStems}) AS tok WHERE strpos(b.hay, tok) = 0
+                        ))
+                        OR (cardinality({homoglyphStems}) > 0 AND NOT EXISTS (
+                            SELECT 1 FROM unnest({homoglyphStems}) AS tok
+                            WHERE strpos(translate(b.hay, {homoFrom}, {homoTo}), tok) = 0
+                        ))
+                    )
+                    ORDER BY
+                        CASE WHEN {isOldest} THEN b.occurred_at END ASC,
+                        CASE WHEN {isOldest} THEN b.id END ASC,
+                        b.occurred_at DESC,
+                        b.id DESC
+                    LIMIT {take} OFFSET {skip}
+                    """).ToListAsync(ct);
 
-            pageEvents = totalEvents == 0
-                ? []
-                : normalizedSort == "oldest"
-                    ? await db.Database.SqlQuery<ActivityEventRow>($"""
-                        WITH base AS (
-                            SELECT
-                                e.id,
-                                e.kind,
-                                e.visitor_key,
-                                e.visitor_tag,
-                                e.customer_id,
-                                e.product_id,
-                                e.quantity,
-                                e.device,
-                                e.occurred_at,
-                                translate(
-                                    lower(
-                                        coalesce(p.display_name, '') || ' ' ||
-                                        coalesce(p.name, '') || ' ' ||
-                                        coalesce(p.sku, '') || ' ' ||
-                                        coalesce(p.slug, '') || ' ' ||
-                                        coalesce(p.brand, '') || ' ' ||
-                                        coalesce(p.navkolo_id, '') || ' ' ||
-                                        coalesce(c.name, '') || ' ' ||
-                                        coalesce(c.phone, '') || ' ' ||
-                                        coalesce(c.email, '') || ' ' ||
-                                        coalesce(e.visitor_tag, '') || ' ' ||
-                                        coalesce(e.device, '')
-                                    ),
-                                    {normFrom},
-                                    {normTo}
-                                ) AS hay,
-                                coalesce(c.phone, '') AS raw_phone
-                            FROM ordering.shop_activity_events e
-                            LEFT JOIN catalog.products p ON p.id = e.product_id
-                            LEFT JOIN customers.customers c ON c.id = e.customer_id
-                            WHERE ({hasKindsFilter} = false OR e.kind = ANY({kindsFilter}))
-                              AND ({hasFrom} = false OR e.occurred_at >= {fromBound})
-                              AND ({hasTo} = false OR e.occurred_at < {toBound})
-                              AND ({hasDevice} = false OR lower(e.device) = {deviceTrimmed})
-                              AND ({hasGuestFilter} = false OR (e.customer_id IS NULL) = {guestValue})
-                        )
-                        SELECT b.id, b.kind, b.visitor_key, b.visitor_tag, b.customer_id, b.product_id, b.quantity, b.device, b.occurred_at
-                        FROM base b
-                        WHERE (
-                            ({hasPhone} = true AND strpos(b.raw_phone, {phoneDigits}) > 0)
-                            OR NOT EXISTS (
-                                SELECT 1 FROM unnest({requiredStems}) AS tok WHERE strpos(b.hay, tok) = 0
-                            )
-                            OR (cardinality({altStems}) > 0 AND NOT EXISTS (
-                                SELECT 1 FROM unnest({altStems}) AS tok WHERE strpos(b.hay, tok) = 0
-                            ))
-                            OR (cardinality({translitStems}) > 0 AND NOT EXISTS (
-                                SELECT 1 FROM unnest({translitStems}) AS tok WHERE strpos(b.hay, tok) = 0
-                            ))
-                            OR (cardinality({homoglyphStems}) > 0 AND NOT EXISTS (
-                                SELECT 1 FROM unnest({homoglyphStems}) AS tok
-                                WHERE strpos(translate(b.hay, {homoFrom}, {homoTo}), tok) = 0
-                            ))
-                        )
-                        ORDER BY b.occurred_at ASC, b.id ASC
-                        LIMIT {paging.PageSize} OFFSET {paging.Skip}
-                        """).ToListAsync(ct)
-                    : await db.Database.SqlQuery<ActivityEventRow>($"""
-                        WITH base AS (
-                            SELECT
-                                e.id,
-                                e.kind,
-                                e.visitor_key,
-                                e.visitor_tag,
-                                e.customer_id,
-                                e.product_id,
-                                e.quantity,
-                                e.device,
-                                e.occurred_at,
-                                translate(
-                                    lower(
-                                        coalesce(p.display_name, '') || ' ' ||
-                                        coalesce(p.name, '') || ' ' ||
-                                        coalesce(p.sku, '') || ' ' ||
-                                        coalesce(p.slug, '') || ' ' ||
-                                        coalesce(p.brand, '') || ' ' ||
-                                        coalesce(p.navkolo_id, '') || ' ' ||
-                                        coalesce(c.name, '') || ' ' ||
-                                        coalesce(c.phone, '') || ' ' ||
-                                        coalesce(c.email, '') || ' ' ||
-                                        coalesce(e.visitor_tag, '') || ' ' ||
-                                        coalesce(e.device, '')
-                                    ),
-                                    {normFrom},
-                                    {normTo}
-                                ) AS hay,
-                                coalesce(c.phone, '') AS raw_phone
-                            FROM ordering.shop_activity_events e
-                            LEFT JOIN catalog.products p ON p.id = e.product_id
-                            LEFT JOIN customers.customers c ON c.id = e.customer_id
-                            WHERE ({hasKindsFilter} = false OR e.kind = ANY({kindsFilter}))
-                              AND ({hasFrom} = false OR e.occurred_at >= {fromBound})
-                              AND ({hasTo} = false OR e.occurred_at < {toBound})
-                              AND ({hasDevice} = false OR lower(e.device) = {deviceTrimmed})
-                              AND ({hasGuestFilter} = false OR (e.customer_id IS NULL) = {guestValue})
-                        )
-                        SELECT b.id, b.kind, b.visitor_key, b.visitor_tag, b.customer_id, b.product_id, b.quantity, b.device, b.occurred_at
-                        FROM base b
-                        WHERE (
-                            ({hasPhone} = true AND strpos(b.raw_phone, {phoneDigits}) > 0)
-                            OR NOT EXISTS (
-                                SELECT 1 FROM unnest({requiredStems}) AS tok WHERE strpos(b.hay, tok) = 0
-                            )
-                            OR (cardinality({altStems}) > 0 AND NOT EXISTS (
-                                SELECT 1 FROM unnest({altStems}) AS tok WHERE strpos(b.hay, tok) = 0
-                            ))
-                            OR (cardinality({translitStems}) > 0 AND NOT EXISTS (
-                                SELECT 1 FROM unnest({translitStems}) AS tok WHERE strpos(b.hay, tok) = 0
-                            ))
-                            OR (cardinality({homoglyphStems}) > 0 AND NOT EXISTS (
-                                SELECT 1 FROM unnest({homoglyphStems}) AS tok
-                                WHERE strpos(translate(b.hay, {homoFrom}, {homoTo}), tok) = 0
-                            ))
-                        )
-                        ORDER BY b.occurred_at DESC, b.id DESC
-                        LIMIT {paging.PageSize} OFFSET {paging.Skip}
-                        """).ToListAsync(ct);
+            var pagedRows = await QuerySearchPageAsync(paging.PageSize, paging.Skip);
+            if (pagedRows.Count > 0)
+            {
+                totalEvents = pagedRows[0].TotalCount;
+            }
+            else if (paging.Skip > 0)
+            {
+                var probe = await QuerySearchPageAsync(1, 0);
+                totalEvents = probe.Count > 0 ? probe[0].TotalCount : 0;
+            }
+            else
+            {
+                totalEvents = 0;
+            }
+
+            pageEvents = pagedRows.Select(r => r.ToRow()).ToList();
         }
 
         // 5. Bulk hydrate products & customers once across open carts, top products, and current page events

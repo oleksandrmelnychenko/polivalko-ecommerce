@@ -89,6 +89,7 @@ _cache_lock = Lock()
 _snap_meta_cache: OrderedDict = OrderedDict()
 _report_cache: OrderedDict = OrderedDict()
 _docs_cache: OrderedDict = OrderedDict()
+_forecasts_cache: OrderedDict = OrderedDict()
 
 
 def clear_cache():
@@ -96,6 +97,7 @@ def clear_cache():
         _snap_meta_cache.clear()
         _report_cache.clear()
         _docs_cache.clear()
+        _forecasts_cache.clear()
 
 
 def _snapshot_signature(snapshot):
@@ -524,21 +526,20 @@ def _sort_report_products(products, sort_key, scores):
     elif sort_key == "coverage_asc":
         products.sort(key=lambda r: (r["coverage"] is None, r["coverage"] or Decimal(0), uk_sort_key(r["name"]), r["id"], r["unit"]))
     elif sort_key == "margin_desc":
-        def margin_of(row):
-            if row["profit"] is None or not row["net"] or row["net"] <= 0:
-                return None
-            return row["profit"] / row["net"]
-
-        products.sort(
-            key=lambda r: (
-                margin_of(r) is None,
-                -(margin_of(r) or Decimal(0)),
-                -(r["net"] or Decimal(0)),
+        def _margin_key(r):
+            profit = r["profit"]
+            net = r["net"]
+            m = (profit / net) if (profit is not None and net and net > 0) else None
+            return (
+                m is None,
+                -(m or Decimal(0)),
+                -(net or Decimal(0)),
                 uk_sort_key(r["name"]),
                 r["id"],
                 r["unit"],
             )
-        )
+
+        products.sort(key=_margin_key)
 
 
 def report(snapshot, q):
@@ -655,10 +656,38 @@ def report(snapshot, q):
 
     products = []
     scores = {}
+    zero = Decimal(0)
     for (product, unit), items in group(rows, lambda r: (r["product"], unit_label(r["unit"]))).items():
-        sold = sum((r["qty"] for r in items if not r["refund"]), Decimal(0))
-        returned_qty = sum((r["qty"] for r in items if r["refund"]), Decimal(0))
-        stats = aggregate(items)
+        sold = zero
+        returned_qty = zero
+        gross = zero
+        returns_amt = zero
+        covered = zero
+        net_covered = zero
+        cost = zero
+        covered_lines = 0
+        docs = set()
+        for r in items:
+            docs.add(r["doc"])
+            amt = r["amount"]
+            rcost = r["cost"]
+            if r["refund"]:
+                returned_qty += r["qty"]
+                returns_amt += amt
+                if rcost is not None:
+                    covered_lines += 1
+                    covered += amt
+                    net_covered -= amt
+                    cost -= rcost
+            else:
+                sold += r["qty"]
+                gross += amt
+                if rcost is not None:
+                    covered_lines += 1
+                    covered += amt
+                    net_covered += amt
+                    cost += rcost
+        total_flow = gross + returns_amt
         first = items[0]
         cat_id = first.get("category") or ""
         cat_name = first.get("category_name") or cat_names.get(cat_id, "")
@@ -670,8 +699,13 @@ def report(snapshot, q):
             unit=unit,
             sold=sold,
             returned=returned_qty,
-            price=stats["gross"] / sold if sold else None,
-            **stats,
+            price=gross / sold if sold else None,
+            gross=gross,
+            returns=returns_amt,
+            net=gross - returns_amt,
+            profit=net_covered - cost if covered_lines else None,
+            coverage=covered / total_flow if total_flow else None,
+            documents=len(docs),
         )
         if pq is not None:
             fields = [
@@ -723,7 +757,10 @@ def report(snapshot, q):
                 ],
                 # A period longer than a year repeats calendar months. Show a typical month, not their sum.
                 "months": [
-                    aggregate(by_month[m])["net"] / len({r["day"][:4] for r in by_month[m]}) if by_month[m] else None
+                    sum((-r["amount"] if r["refund"] else r["amount"] for r in by_month[m]), zero)
+                    / len({r["day"][:4] for r in by_month[m]})
+                    if by_month[m]
+                    else None
                     for m in range(1, 13)
                 ],
             }
@@ -802,15 +839,17 @@ def documents(snapshot, q):
         by_doc[r["doc"]].append(r)
     data = []
     scores = {}
+    zero = Decimal(0)
     for doc, rows in by_doc.items():
         audit = audits.get(doc, {})
         first = rows[0]
+        selected_net = sum((-r["amount"] if r["refund"] else r["amount"] for r in rows), zero)
         entry = {
             "id": doc,
             "day": first["day"],
             "number": first.get("number") or "",
             "origin": first.get("origin") or "",
-            "selected": aggregate(rows)["net"],
+            "selected": selected_net,
             "recorded": audit.get("recorded"),
             "difference": audit.get("difference"),
             "invalid": audit.get("invalid", 0),
@@ -900,8 +939,32 @@ def forecasts(snapshot, q, policies, today):
     pq = prepare_query(search_text, max_len=MAX_SEARCH_LEN)
     effective_sort = raw_sort or ("relevance" if pq is not None else "order_desc")
 
+    cat_filter = q.get("category") or q.get("categoryId") or ""
+    policies_sig = (
+        tuple(sorted((k, v.get("revision"), v.get("confirmed")) for k, v in policies.items()))
+        if policies
+        else ()
+    )
+    fcache_key = (
+        _snapshot_signature(snapshot),
+        kind,
+        str(today),
+        q.get("org") or "",
+        q.get("store") or "",
+        cat_filter,
+        q.get("product") or "",
+        search_text,
+        effective_sort,
+        policies_sig,
+    )
+    with _cache_lock:
+        fcached = _forecasts_cache.get(fcache_key)
+        if fcached is not None:
+            _forecasts_cache.move_to_end(fcache_key)
+            base_payload, cached_rows = fcached
+            return {**base_payload, **page(cached_rows, q)}
+
     cat_names, cat_descendants, cat_paths, _, forecast_options, _, _ = _snapshot_meta(snapshot)
-    cat_filter = q.get("category") or q.get("categoryId")
     cat_ids = expand_category_filter(cat_filter, cat_names, cat_descendants, cat_paths)
     matcher, is_unfiltered = _compile_matcher(q, cat_ids)
     locations = snapshot.get("locations") or {}
@@ -914,6 +977,7 @@ def forecasts(snapshot, q, policies, today):
         if model["kind"] == "sku":
             units[model["org"], model["store"], model["product"]].add(unit_label(model["unit"]))
 
+    has_policies = bool(policies)
     rows = []
     scores = {}
     for m in snapshot["models"]:
@@ -955,7 +1019,7 @@ def forecasts(snapshot, q, policies, today):
 
         if row["kind"] == "sku":
             key = (row["org"], row["store"], row["product"])
-            policy = policies.get(policy_key(row))
+            policy = policies.get(policy_key(row)) if has_policies else None
             row.update(policy=policy, purchase=replenishment(row, stocks.get(key), policy, start, today))
             if len(units[key]) > 1:
                 row["purchase"].update(
@@ -1010,11 +1074,15 @@ def forecasts(snapshot, q, policies, today):
         regression=sum(r["model"] in ("ridge", "ridgeRecent") for r in rows),
         intermittent=sum(r["model"] == "intermittent" for r in rows),
     )
-    return dict(
+    base_payload = dict(
         asOf=snapshot["asOf"],
         start=str(start),
         version=snapshot["version"],
         coverage=coverage,
         options=forecast_options,
-        **page(rows, q),
     )
+    with _cache_lock:
+        _forecasts_cache[fcache_key] = (base_payload, rows)
+        while len(_forecasts_cache) > 32:
+            _forecasts_cache.popitem(last=False)
+    return {**base_payload, **page(rows, q)}

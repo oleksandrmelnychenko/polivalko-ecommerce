@@ -191,32 +191,36 @@ def production():
     else:
         connection = psycopg.connect(**settings, row_factory=dict_row)
     with connection as conn:
-        if not hosted():
-            set_json_loads(_loads_decimal, conn)
-        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-        if hosted():
-            check = conn.execute(
-                "SELECT set_config('statement_timeout', '120s', true), "
-                "set_config('lock_timeout', '3s', true), "
-                "current_database() AS db, current_setting('transaction_read_only') AS ro, "
-                "(to_regclass('accounting.purchase_lines') IS NOT NULL) AS has_pl"
-            ).fetchone()
-        else:
-            check = conn.execute(
-                "SELECT current_database() AS db, current_setting('transaction_read_only') AS ro, "
-                "(to_regclass('accounting.purchase_lines') IS NOT NULL) AS has_pl"
-            ).fetchone()
-        database = os.environ["PGDATABASE" if hosted() else "PRODUCTION_ANALYTICS_DATABASE"]
-        if check["db"] != database or check["ro"] != "on":
-            raise RuntimeError("Не вдалося підтвердити виробниче підключення")
+        is_hosted = hosted()
+        database = os.environ["PGDATABASE" if is_hosted else "PRODUCTION_ANALYTICS_DATABASE"]
         cluster = os.environ.get("PRODUCTION_ANALYTICS_CLUSTER_ID", "").strip()
-        if cluster:
-            identity = conn.execute(
-                "SELECT system_identifier::text AS id FROM pg_catalog.pg_control_system()"
-            ).fetchone()
-            if identity["id"] != cluster:
-                raise RuntimeError("Ідентифікатор виробничого кластера не збігається")
-        has_pl = bool(check.get("has_pl"))
+        if is_hosted and getattr(conn, "_session_verified_db", None) == database and not cluster:
+            has_pl = bool(getattr(conn, "_has_purchase_lines", False))
+        else:
+            if not is_hosted:
+                set_json_loads(_loads_decimal, conn)
+            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            if is_hosted:
+                check = conn.execute(
+                    "SELECT set_config('statement_timeout', '120s', true), "
+                    "set_config('lock_timeout', '3s', true), "
+                    "current_database() AS db, current_setting('transaction_read_only') AS ro, "
+                    "(to_regclass('accounting.purchase_lines') IS NOT NULL) AS has_pl"
+                ).fetchone()
+            else:
+                check = conn.execute(
+                    "SELECT current_database() AS db, current_setting('transaction_read_only') AS ro, "
+                    "(to_regclass('accounting.purchase_lines') IS NOT NULL) AS has_pl"
+                ).fetchone()
+            if check["db"] != database or check["ro"] != "on":
+                raise RuntimeError("Не вдалося підтвердити виробниче підключення")
+            if cluster:
+                identity = conn.execute(
+                    "SELECT system_identifier::text AS id FROM pg_catalog.pg_control_system()"
+                ).fetchone()
+                if identity["id"] != cluster:
+                    raise RuntimeError("Ідентифікатор виробничого кластера не збігається")
+            has_pl = bool(check.get("has_pl"))
         conn_id = id(conn)
         if has_pl:
             with _purchase_lines_lock:
@@ -306,6 +310,10 @@ def non_sale_invoice_filter(alias=""):
 
 
 _ARCHIVE_PAYLOAD = """CASE WHEN r.details IS NULL THEN NULL WHEN r.details ? 'raw' THEN r.details
+WHEN r.entity_type='order' THEN jsonb_build_object(
+    'external_id', r.details->'external_id',
+    'client_external_id', r.details->'client_external_id'
+)
 ELSE jsonb_build_object(
     'status', r.details->'status',
     'type', r.details->'type',
@@ -343,12 +351,17 @@ ELSE jsonb_build_object(
 # Read imported documents directly from accounting.documents.
 # The day of a document is the date written in it. DNTrade marks the shop's own clock
 # time as UTC: reading the stamp as an instant would move late-evening documents to the next day.
+_ARCHIVE_INACTIVE_STATUSES = (
+    "'canceled','cancelled','deactivated','deleted','draft','inactive',"
+    "'видалена','видалений','деактивована','деактивований','чернетка'"
+)
 ARCHIVE_SQL = (
     "SELECT r.id::text, r.source_account AS account, r.source_id AS ref, r.entity_type AS entity,\n"
     "       r.day AS day, r.kind AS kind, r.status, r.currency, r.total, r.store_ids, r.organization_id AS org,\n"
     f"       r.parent_ref AS parent, r.partner_title, {_ARCHIVE_PAYLOAD} AS payload\n"
     "FROM accounting.documents r\n"
     "WHERE r.native_partner_id IS NULL AND r.entity_type IN ('invoice','receipt','customerReturn','order')\n"
+    f"  AND (r.entity_type='order' OR lower(btrim(coalesce(r.status,''))) NOT IN ({_ARCHIVE_INACTIVE_STATUSES}))\n"
     f"  AND {non_sale_invoice_filter('r')} AND DAY_FILTER\n"
 )
 ARCHIVE = ARCHIVE_SQL.replace("DAY_FILTER", "r.day <= %s")
@@ -360,7 +373,7 @@ SELECT id::text, source_account AS account,source_id AS ref,entity_type AS entit
        number, partner_title,
        coalesce(nullif(details->>'delivery_ttn',''),nullif(details#>>'{delivery,delivery_ttn}',''),nullif(details->>'ttn','')) AS ttn,
        details->'products' AS products
-FROM accounting.documents WHERE native_partner_id IS NOT NULL AND kind IN ('out','customerReturn') AND day <= %s
+FROM accounting.documents WHERE native_partner_id IS NOT NULL AND kind IN ('out','customerReturn') AND status='posted' AND day <= %s
 """
 WEB = """
 SELECT o.id::text AS order_id, o.number AS number, o.navkolo_order_ref AS upstream,
@@ -404,7 +417,6 @@ UNION ALL
 SELECT org_id::text,store_id::text,product_id::text,(posted_at AT TIME ZONE 'Europe/Kyiv')::date,
        order_id::text,'orderReturn',quantity,balance,NULL::numeric,extract(epoch FROM posted_at) FROM accounting.order_returns
 WHERE posted_at < ((%s::date + 1)::timestamp AT TIME ZONE 'Europe/Kyiv')
-ORDER BY org,store,product,day
 """
 COST_EVENTS_PROJECTED = """
 SELECT d.native_org_id::text AS org,COALESCE(m.store_id,d.native_store_id)::text AS store,m.product_id::text AS product,
@@ -429,7 +441,6 @@ UNION ALL
 SELECT org_id::text,store_id::text,product_id::text,(posted_at AT TIME ZONE 'Europe/Kyiv')::date,
        order_id::text,'orderReturn',quantity,balance,NULL::numeric,extract(epoch FROM posted_at) FROM accounting.order_returns
 WHERE posted_at < ((%s::date + 1)::timestamp AT TIME ZONE 'Europe/Kyiv')
-ORDER BY org,store,product,day
 """
 STOCK = """
 SELECT w.org_id::text AS org, w.store_id::text AS store, w.product_id::text AS product,

@@ -47,7 +47,9 @@ WITH RECURSIVE cat_tree AS (
     SELECT d.id, d.day, d.source_account, d.entity_type, d.kind, d.status, d.currency,
            d.details->>'type' AS raw_kind, d.details->>'status' AS raw_status, d.details->>'currency_iso' AS raw_currency,
            d.total, d.org, d.details->>'date' AS stamp,
-           {STORE} AS store, {UNIT} AS unit, l AS item,
+           {STORE} AS store, {UNIT} AS unit,
+           l#>>'{{product,id}}' AS product_id, l#>>'{{product,code}}' AS code,
+           l->>'quantity' AS quantity, l->>'total' AS amount, l->>'cogs_total' AS cost,
            coalesce(
                nullif(l#>>'{{product,category,title}}',''),
                cat_native.name,
@@ -70,17 +72,17 @@ WITH RECURSIVE cat_tree AS (
     LEFT JOIN cat_by_navkolo cat_dn_code
       ON d.source_account='valko-dntrade' AND nullif(l#>>'{{product,code}}','') IS NOT NULL
      AND cat_dn_code.ext_key='dntrade-code:'||lower(l#>>'{{product,code}}')
-), soil_baskets AS (
-    SELECT id FROM lines
-    WHERE category='Грунти та добавки' OR 'Грунти та добавки' = ANY(category_ancestors)
-    GROUP BY id
+), marked AS (
+    SELECT l.*,
+           bool_or(l.category='Грунти та добавки' OR 'Грунти та добавки' = ANY(l.category_ancestors))
+               OVER (PARTITION BY l.id) AS has_soil
+    FROM lines l
 )
 SELECT l.id::text, l.day, l.source_account AS account, l.entity_type, l.kind, l.status, l.currency,
        l.raw_kind, l.raw_status, l.raw_currency, l.total, l.category, l.category_ancestors,
        l.org, l.stamp, l.store, l.unit,
-       l.item#>>'{{product,id}}' AS product_id, l.item#>>'{{product,code}}' AS code,
-       l.item->>'quantity' AS quantity, l.item->>'total' AS amount, l.item->>'cogs_total' AS cost
-FROM lines l JOIN soil_baskets b ON b.id=l.id ORDER BY l.day,l.id
+       l.product_id, l.code, l.quantity, l.amount, l.cost
+FROM marked l WHERE l.has_soil ORDER BY l.day,l.id
 """
 
 def season_bounds(year, today):

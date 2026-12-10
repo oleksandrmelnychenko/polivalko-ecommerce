@@ -241,8 +241,8 @@ export async function getPosPickupOrder(orderNumber: string, signal?: AbortSigna
   return parseResult(await apiFetch(`/api/v1/console/orders/${encodeURIComponent(orderNumber)}`, { cache: 'no-store', signal }))
 }
 
-export async function getPosShift(registerId: string): Promise<ApiResult<PosShiftStatus>> {
-  return parseResult(await apiFetch(`/api/v1/console/pos/shifts/${encodeURIComponent(registerId)}`, { cache: 'no-store' }))
+export async function getPosShift(registerId: string, signal?: AbortSignal): Promise<ApiResult<PosShiftStatus>> {
+  return parseResult(await apiFetch(`/api/v1/console/pos/shifts/${encodeURIComponent(registerId)}`, { cache: 'no-store', signal }))
 }
 
 export async function openPosShift(headers: CsrfHeaders, registerId: string): Promise<ApiResult<PosShiftStatus>> {

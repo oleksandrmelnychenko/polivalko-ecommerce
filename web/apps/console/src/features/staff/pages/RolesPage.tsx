@@ -59,8 +59,8 @@ export function RolesPage() {
   const { can, isSuperuser, permissionKeys } = usePermissions()
   const myRoleId = permissions?.roleId ?? null
 
-  const roles = useApiQuery('roles', () => getRoles())
-  const catalog = useApiQuery('permission-catalog', () => getPermissionCatalog())
+  const roles = useApiQuery('staff-roles', () => getRoles(), { staleTime: 120_000 })
+  const catalog = useApiQuery('permission-catalog', () => getPermissionCatalog(), { staleTime: 300_000 })
   const roleList = useMemo(() => sortRoles(roles.data ?? []), [roles.data])
   const requestedId = params.get('role') ?? ''
   const selectedRole = roleList.find((role) => role.id === requestedId) ?? roleList[0] ?? null

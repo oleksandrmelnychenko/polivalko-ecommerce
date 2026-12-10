@@ -24,7 +24,16 @@ const listeners = new Set<() => void>();
 const SIGNAL = "pv-cart-sync-v2";
 export const CART_HINT_COOKIE = "pv_cart_hint";
 const CART_HINT_RE = /(?:^|;\s*)pv_cart_hint=1(?:;|$)/;
+const SESSION_HINT_RE = /(?:^|;\s*)pv_customer_hint=1(?:;|$)/;
 const QUANTITY_DELAY = 400;
+
+function hasSessionHintCookie(): boolean {
+  try {
+    return typeof document !== "undefined" && SESSION_HINT_RE.test(document.cookie ?? "");
+  } catch {
+    return false;
+  }
+}
 
 function hasCartHint(): boolean {
   try {
@@ -179,7 +188,10 @@ export function watchCart() {
     if (owner === snapshot.owner) await refreshCart();
     else connect(owner);
   };
-  const focus = () => void syncSession(refreshSession);
+  const focus = () => {
+    if (snapshot.owner === "guest" && !snapshot.cart && canSkipGuestCartBootstrap() && !hasSessionHintCookie()) return;
+    void syncSession(refreshSession);
+  };
   const storage = (event: StorageEvent) => {
     if (event.key === SIGNAL) void syncSession(refreshSession);
     if (event.key === SESSION_SIGNAL) void syncSession(refreshChangedSession);

@@ -61,6 +61,7 @@ def read_history(today):
 
 
 _history_lock = Lock()
+_history_compute_lock = Lock()
 _cached = None
 
 
@@ -75,10 +76,15 @@ def history_for(today, refresh=False):
     with _history_lock:
         if not refresh and _cached is not None and _cached[0] == today and monotonic() < _cached[1]:
             return _cached[2]
-    fresh = read_history(today)
-    with _history_lock:
-        _cached = today, monotonic() + 900, fresh
-        return fresh
+    with _history_compute_lock:
+        if not refresh:
+            with _history_lock:
+                if _cached is not None and _cached[0] == today and monotonic() < _cached[1]:
+                    return _cached[2]
+        fresh = read_history(today)
+        with _history_lock:
+            _cached = today, monotonic() + 900, fresh
+            return fresh
 
 
 METHODS = {"recent": 3, "season": 12, "scaledSeason": 18, "ridge": 24}

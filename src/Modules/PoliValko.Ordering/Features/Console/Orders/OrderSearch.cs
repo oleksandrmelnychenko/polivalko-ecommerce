@@ -76,7 +76,7 @@ internal static class OrderSearch
         if (tokens.Count == 0)
         {
             var rawPattern = SqlLike.Contains(trimmed);
-            return orders.Where(MatchOrderPattern(rawPattern));
+            return orders.Where(OrElse(MatchOrderHeaderPattern(rawPattern), AnyItem(MatchOrderItemPattern(rawPattern))));
         }
 
         var rawWords = trimmed.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
@@ -84,11 +84,21 @@ internal static class OrderSearch
         {
             var patterns = BuildTokenPatterns(token, rawWords, maxVariants: 6);
             Expression<Func<Order, bool>>? tokenPred = null;
+            Expression<Func<OrderItem, bool>>? itemPred = null;
 
             foreach (var pattern in patterns)
             {
-                var pred = MatchOrderPattern(pattern);
-                tokenPred = tokenPred is null ? pred : OrElse(tokenPred, pred);
+                var headerPred = MatchOrderHeaderPattern(pattern);
+                tokenPred = tokenPred is null ? headerPred : OrElse(tokenPred, headerPred);
+
+                var patItemPred = MatchOrderItemPattern(pattern);
+                itemPred = itemPred is null ? patItemPred : OrElse(itemPred, patItemPred);
+            }
+
+            if (itemPred is not null)
+            {
+                var anyItemPred = AnyItem(itemPred);
+                tokenPred = tokenPred is null ? anyItemPred : OrElse(tokenPred, anyItemPred);
             }
 
             var tokenPhone = SearchTextNormalizer.ExtractPhoneSearchDigits(token.Original);
@@ -301,7 +311,15 @@ internal static class OrderSearch
         return true;
     }
 
-    private static Expression<Func<Order, bool>> MatchOrderPattern(string pattern) =>
+    private static Expression<Func<Order, bool>> AnyItem(Expression<Func<OrderItem, bool>> itemPredicate)
+    {
+        var orderParam = Expression.Parameter(typeof(Order), "o");
+        var itemsProp = Expression.Property(orderParam, nameof(Order.Items));
+        var call = Expression.Call(typeof(Enumerable), nameof(Enumerable.Any), [typeof(OrderItem)], itemsProp, itemPredicate);
+        return Expression.Lambda<Func<Order, bool>>(call, orderParam);
+    }
+
+    private static Expression<Func<Order, bool>> MatchOrderHeaderPattern(string pattern) =>
         o => EF.Functions.ILike(o.Number, pattern, SqlLike.Escape)
             || EF.Functions.ILike(o.CustomerName, pattern, SqlLike.Escape)
             || (o.CustomerEmail != null && EF.Functions.ILike(o.CustomerEmail, pattern, SqlLike.Escape))
@@ -314,11 +332,12 @@ internal static class OrderSearch
             || (o.InternalNote != null && EF.Functions.ILike(o.InternalNote, pattern, SqlLike.Escape))
             || (o.NavkoloOrderRef != null && EF.Functions.ILike(o.NavkoloOrderRef, pattern, SqlLike.Escape))
             || EF.Functions.ILike(o.SellerName, pattern, SqlLike.Escape)
-            || (o.SellerTaxId != null && EF.Functions.ILike(o.SellerTaxId, pattern, SqlLike.Escape))
-            || o.Items.Any(i =>
-                EF.Functions.ILike(i.Name, pattern, SqlLike.Escape)
-                || EF.Functions.ILike(i.Sku, pattern, SqlLike.Escape)
-                || EF.Functions.ILike(i.Slug, pattern, SqlLike.Escape));
+            || (o.SellerTaxId != null && EF.Functions.ILike(o.SellerTaxId, pattern, SqlLike.Escape));
+
+    private static Expression<Func<OrderItem, bool>> MatchOrderItemPattern(string pattern) =>
+        i => EF.Functions.ILike(i.Name, pattern, SqlLike.Escape)
+            || EF.Functions.ILike(i.Sku, pattern, SqlLike.Escape)
+            || EF.Functions.ILike(i.Slug, pattern, SqlLike.Escape);
 
     private static Expression<Func<Order, bool>> MatchCustomerOrderPattern(string pattern) =>
         o => EF.Functions.ILike(o.CustomerName, pattern, SqlLike.Escape)

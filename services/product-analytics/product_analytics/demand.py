@@ -22,7 +22,17 @@ def covers(first: date | None, through: date | None, start: date, end: date) -> 
 
 
 def weekly(demand: Mapping[date, Decimal], through: date, count: int) -> list[Decimal]:
+    if count <= 0:
+        return []
     start = through - timedelta(days=count * 7 - 1)
+    if len(demand) < count * 7:
+        totals = [ZERO] * count
+        start_ord = start.toordinal()
+        for day, qty in demand.items():
+            idx = (day.toordinal() - start_ord) // 7
+            if 0 <= idx < count:
+                totals[idx] += qty
+        return totals
     return [
         sum((demand.get(start + timedelta(days=week * 7 + day), ZERO) for day in range(7)), ZERO)
         for week in range(count)

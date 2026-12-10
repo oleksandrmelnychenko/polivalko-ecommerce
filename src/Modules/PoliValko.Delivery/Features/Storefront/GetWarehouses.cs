@@ -48,7 +48,7 @@ internal static class GetWarehouses
             return TypedResults.ValidationProblem(errors);
         }
 
-        var warehouses = await directory.GetWarehousesAsync(settlementRef!.Trim(), q, ct);
+        var warehouses = await directory.GetWarehousesAsync(settlementRef!.Trim(), q, typeFilter, limit, ct);
         if (warehouses is null)
         {
             return Problems.NotFound("delivery.settlement_not_found", "Населений пункт не знайдено", "Оберіть населений пункт зі списку.");

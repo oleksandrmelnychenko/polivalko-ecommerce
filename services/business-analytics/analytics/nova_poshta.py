@@ -6,9 +6,12 @@ import os
 import re
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
+from threading import local
 from time import monotonic, sleep
 
 from .shipments import Match, keys
+
+_tls = local()
 
 
 class RateLimited(Exception):
@@ -16,25 +19,54 @@ class RateLimited(Exception):
         self.delay = delay
 
 
+def _close_tls_conn():
+    conn = getattr(_tls, "conn", None)
+    if conn is not None:
+        _tls.conn = None
+        try:
+            conn.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def _page(key, first, last, page, timeout):
-    connection = http.client.HTTPSConnection("api.novaposhta.ua", timeout=timeout)
+    reuse = bool(getattr(_tls, "reuse", False))
+    connection = getattr(_tls, "conn", None) if reuse else None
+    if connection is None:
+        connection = http.client.HTTPSConnection("api.novaposhta.ua", timeout=timeout)
+        if reuse:
+            _tls.conn = connection
+    else:
+        connection.timeout = timeout
+        if connection.sock is not None:
+            connection.sock.settimeout(timeout)
     body = dict(apiKey=key, modelName="InternetDocument", calledMethod="getDocumentList",
                 methodProperties=dict(DateTimeFrom=first.strftime("%d.%m.%Y"),
                                       DateTimeTo=last.strftime("%d.%m.%Y"), Page=str(page)))
     try:
-        connection.request("POST", "/v2.0/json/", json.dumps(body), {"Content-Type": "application/json"})
+        headers = {"Content-Type": "application/json", "Connection": "keep-alive" if reuse else "close"}
+        connection.request("POST", "/v2.0/json/", json.dumps(body), headers)
         response = connection.getresponse()
         if response.status == 429:
+            response.read()
             retry_after = response.getheader("Retry-After", "")
             raise RateLimited(int(retry_after) if re.fullmatch(r"[0-9]{1,6}", retry_after) else 2)
         if response.status != 200:
+            response.read()
             raise ValueError("carrier HTTP " + str(response.status))
         payload = response.read(8 * 1024 * 1024 + 1)
         if len(payload) > 8 * 1024 * 1024:
             raise ValueError("oversize carrier page")
+        if response.will_close and reuse:
+            _close_tls_conn()
         return json.loads(payload)
+    except Exception:
+        if reuse:
+            _close_tls_conn()
+        raise
     finally:
-        connection.close()
+        if not reuse:
+            connection.close()
 
 
 def _read_page(key, first, last, page, deadline):
@@ -152,6 +184,8 @@ def read_history(year, today, invoices):
 def read_register(key, first, through, history, deadline):
     """Keep partial pages out of the results used to match an order."""
     seen = set()
+    prev_reuse = getattr(_tls, "reuse", False)
+    _tls.reuse = True
     try:
         while first <= through:
             last = min(date(first.year, first.month, calendar.monthrange(first.year, first.month)[1]), through)
@@ -202,4 +236,7 @@ def read_register(key, first, through, history, deadline):
     except (OSError, http.client.HTTPException, ValueError, TypeError, OverflowError):
         # A partial register cannot establish whether an order number is unique.
         history.status = "unavailable"
+    finally:
+        _close_tls_conn()
+        _tls.reuse = prev_reuse
     return history

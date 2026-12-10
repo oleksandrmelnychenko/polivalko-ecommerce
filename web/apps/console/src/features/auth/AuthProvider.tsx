@@ -34,9 +34,8 @@ async function loadPermissions(): Promise<MyPermissions | null> {
 
 async function fetchSession(): Promise<Fetched> {
   try {
-    const me = await getMe()
+    const [me, permissions] = await Promise.all([getMe(), loadPermissions()])
     if (!me.data) return me.response.status === UNAUTHORIZED ? { kind: 'anonymous' } : { kind: 'unavailable' }
-    const permissions = await loadPermissions()
     return permissions ? { kind: 'session', me: me.data, permissions } : { kind: 'unavailable' }
   } catch {
     return { kind: 'unavailable' }

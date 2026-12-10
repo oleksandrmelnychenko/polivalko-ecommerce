@@ -21,23 +21,51 @@ _SALES = _HEAD + f"""WHERE d.day >= %s AND d.day < %s AND d.entity_type IN ('inv
     AND d.kind NOT IN ('in','order') UNION ALL """ + _HEAD + INDEPENDENT_RECEIPTS
 RETAIL_PLACEHOLDER = (r"(^| )(роздрібний покупець|роздрібні покупці|розничный покупатель|розничные покупатели)"
                       r"( *[(].*[)])?$")
+_RECEIPT_NO_DAY = INDEPENDENT_RECEIPTS.replace("WHERE d.entity_type='receipt'", "d.entity_type='receipt'").replace("  AND d.day >= %s AND d.day < %s", "")
 HISTORY = f"""
 WITH identities AS (
     SELECT source_account,lower(source_id) AS ref,min(coalesce(merged_into,id)::text)::uuid AS id FROM accounting.partners
+    WHERE source_id IS NOT NULL
     GROUP BY 1,2 HAVING count(*)=1
-), recent AS (
-    SELECT DISTINCT r.partner_id AS client,p.title AS name FROM accounting.document_register r
-    JOIN accounting.partners p ON p.id=r.partner_id
-    WHERE r.day BETWEEN %s AND %s AND r.entity_type IN ('invoice','receipt') AND trim(p.title)<>''
+), recent AS MATERIALIZED (
+    SELECT DISTINCT coalesce(d.native_partner_id, i.id) AS client, p.title AS name
+    FROM accounting.documents d
+    LEFT JOIN identities i ON d.native_partner_id IS NULL AND i.source_account=d.source_account AND i.ref=lower(d.partner_ref)
+    JOIN accounting.partners p ON p.id=coalesce(d.native_partner_id, i.id)
+    WHERE d.day BETWEEN %s AND %s AND d.entity_type IN ('invoice','receipt')
+      AND (d.native_partner_id IS NOT NULL OR d.partner_ref IS NOT NULL)
+      AND trim(p.title)<>''
       AND lower(trim(p.title)) !~ '{RETAIL_PLACEHOLDER}'
       AND lower(trim(p.title)) NOT IN ('кінцевий споживач','покупець','роздріб','розница','анонімний покупець')
+), recent_ext AS MATERIALIZED (
+    SELECT r.client, r.name, i.source_account, i.ref
+    FROM recent r JOIN identities i ON i.id=r.client
+), scoped_docs AS (
+    SELECT r.client, r.name, d.id, d.source_account, d.entity_type, d.kind, d.status, d.day, d.currency, d.total, d.details
+    FROM recent r
+    JOIN accounting.documents d ON d.native_partner_id=r.client
+    WHERE d.day >= %s AND d.day < %s
+      AND lower(btrim(coalesce(d.currency,''))) IN ('','0','uah','980')
+      AND (
+        (d.entity_type IN ('invoice','customerReturn') AND {non_sale_invoice_filter('d')} AND {header_not_inactive_filter('d')} AND d.kind NOT IN ('in','order'))
+        OR ({_RECEIPT_NO_DAY})
+      )
+    UNION ALL
+    SELECT r.client, r.name, d.id, d.source_account, d.entity_type, d.kind, d.status, d.day, d.currency, d.total, d.details
+    FROM recent_ext r
+    JOIN accounting.documents d ON d.native_partner_id IS NULL AND d.source_account=r.source_account AND lower(d.partner_ref)=r.ref
+    WHERE d.day >= %s AND d.day < %s
+      AND lower(btrim(coalesce(d.currency,''))) IN ('','0','uah','980')
+      AND (
+        (d.entity_type IN ('invoice','customerReturn') AND {non_sale_invoice_filter('d')} AND {header_not_inactive_filter('d')} AND d.kind NOT IN ('in','order'))
+        OR ({_RECEIPT_NO_DAY})
+      )
 ), positions AS (
-    SELECT d.id,r.client::text,r.name,d.source_account AS account,d.entity_type,d.kind,d.status,d.day,d.currency,
+    SELECT d.id,d.client::text,d.name,d.source_account AS account,d.entity_type,d.kind,d.status,d.day,d.currency,
         d.details->>'type' AS raw_kind,d.details->>'status' AS raw_status,d.details->>'currency_iso' AS raw_currency,
         d.total,lower(l#>>'{{product,id}}') AS ref,lower(l#>>'{{product,code}}') AS code,{UNIT} AS unit,
         accounting.stock_number(l->>'quantity') AS qty,accounting.stock_number(l->>'total') AS amount
-    FROM ({_SALES}) d LEFT JOIN identities i ON i.source_account=d.source_account AND i.ref=lower(d.partner_ref)
-    JOIN recent r ON r.client=coalesce(d.native_partner_id,i.id)
+    FROM scoped_docs d
     CROSS JOIN LATERAL jsonb_array_elements(
         CASE WHEN jsonb_typeof(d.details->'products')='array' THEN d.details->'products' ELSE '[]'::jsonb END) l
 ), checked AS (
@@ -57,7 +85,13 @@ SELECT p.id::text,p.navkolo_id,p.sku,coalesce(nullif(p.display_name,''),p.name) 
        (s.quantity-s.reserved_quantity)::numeric AS available,price.amount AS price,p.is_archived
 FROM catalog.products p LEFT JOIN catalog.product_prices price ON price.product_id=p.id
 LEFT JOIN catalog.product_stock s ON s.product_id=p.id
-""" + INVENTORY_UNITS + """
+LEFT JOIN LATERAL (
+    SELECT min(lower(trim(l.unit))) AS unit
+    FROM accounting.inventory_lines l JOIN accounting.inventory_reports r ON r.id=l.report_id
+    WHERE r.source_account='valko-dntrade' AND nullif(trim(l.unit),'') IS NOT NULL
+      AND lower(l.code)=substring(lower(p.navkolo_id) from 14)
+    HAVING count(DISTINCT lower(trim(l.unit)))=1
+) u ON left(lower(p.navkolo_id), 13)='dntrade-code:' AND length(p.navkolo_id)>13
 WHERE p.id IN (
     SELECT x::uuid FROM unnest(%s::text[]) AS x
     WHERE x ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'

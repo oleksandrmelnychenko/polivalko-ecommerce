@@ -418,7 +418,7 @@ export function PosPage() {
     })
   }, [])
 
-  const categoriesQuery = useApiQuery('pos:categories', () => getPosCategories())
+  const categoriesQuery = useApiQuery('pos:categories', () => getPosCategories(), { staleTime: 180_000 })
   const categories = useMemo<PosCategory[]>(() => categoriesQuery.data ?? [], [categoriesQuery.data])
 
   const scannerRef = useRef<HTMLInputElement>(null)
@@ -577,7 +577,7 @@ export function PosPage() {
 
   // Load visual product catalog for selected category / search / warehouse.
   useEffect(() => {
-    if (contextQuery.status !== 'ready') return
+    if (contextQuery.status !== 'ready' || centerTab !== 'catalog') return
     const gen = ++catalogGenRef.current
     loadMoreControllerRef.current?.abort()
     loadMoreControllerRef.current = null
@@ -618,6 +618,7 @@ export function PosPage() {
     }
   }, [
     contextQuery.status,
+    centerTab,
     selectedCategoryId,
     query,
     effectiveStoreId,
@@ -695,11 +696,11 @@ export function PosPage() {
 
   useEffect(() => {
     if (!activeShiftRegisterId) return
-    let cancelled = false
+    const controller = new AbortController()
     const registerId = activeShiftRegisterId
-    void getPosShift(registerId)
+    void getPosShift(registerId, controller.signal)
       .then((res) => {
-        if (cancelled) return
+        if (controller.signal.aborted) return
         if (res.data) {
           setShiftState({ registerId, data: res.data, error: '' })
         } else {
@@ -711,11 +712,11 @@ export function PosPage() {
         }
       })
       .catch(() => {
-        if (cancelled) return
+        if (controller.signal.aborted) return
         setShiftState({ registerId, data: null, error: 'Немає зв’язку із сервісом чеків.' })
       })
     return () => {
-      cancelled = true
+      controller.abort()
     }
   }, [activeShiftRegisterId, shiftReloadNonce])
 
@@ -778,24 +779,36 @@ export function PosPage() {
         setCart(baseItems)
 
         // Enrich barcode/unit/live stock in background without overwriting order price/quantity.
+        // Deduplicate SKUs and cap concurrency to avoid request storms on large orders.
         const { storeId: lookupStoreId, orgId: lookupOrgId } = pickupLookupContextRef.current
-        const enrichedEntries = await Promise.all(
-          order.items.map(async (item) => {
-            if (!item.sku) return null
-            try {
-              const lookup = await lookupPosProducts(item.sku, lookupStoreId, lookupOrgId, controller.signal)
-              const match = lookup.data?.find((x) => x.id === item.productId)
-              return match ? ([item.productId, match] as const) : null
-            } catch {
-              return null
-            }
-          }),
-        )
-        if (cancelled) return
-        const enrichedById = new Map<string, PosLookupItem>()
-        for (const entry of enrichedEntries) {
-          if (entry) enrichedById.set(entry[0], entry[1])
+        const itemsBySku = new Map<string, string[]>()
+        for (const item of order.items) {
+          if (!item.sku) continue
+          const existing = itemsBySku.get(item.sku)
+          if (existing) existing.push(item.productId)
+          else itemsBySku.set(item.sku, [item.productId])
         }
+        const skuEntries = [...itemsBySku.entries()]
+        const enrichedById = new Map<string, PosLookupItem>()
+        const ENRICH_CONCURRENCY = 4
+        for (let i = 0; i < skuEntries.length && !cancelled; i += ENRICH_CONCURRENCY) {
+          const batch = skuEntries.slice(i, i + ENRICH_CONCURRENCY)
+          await Promise.all(
+            batch.map(async ([sku, productIds]) => {
+              try {
+                const lookup = await lookupPosProducts(sku, lookupStoreId, lookupOrgId, controller.signal)
+                if (!lookup.data) return
+                for (const pid of productIds) {
+                  const match = lookup.data.find((x) => x.id === pid)
+                  if (match) enrichedById.set(pid, match)
+                }
+              } catch {
+                // Best-effort enrichment.
+              }
+            }),
+          )
+        }
+        if (cancelled) return
         if (enrichedById.size > 0) {
           setCart((prev) =>
             prev.map((row) => {

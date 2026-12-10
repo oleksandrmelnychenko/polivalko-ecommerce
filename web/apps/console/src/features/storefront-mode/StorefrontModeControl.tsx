@@ -58,12 +58,18 @@ const kyivDate = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv
 const months = ['Січень', 'Лютий', 'Березень', 'Квітень', 'Травень', 'Червень', 'Липень', 'Серпень', 'Вересень', 'Жовтень', 'Листопад', 'Грудень']
 
 export function StorefrontModeControl() {
-  const state = useApiQuery('storefront-mode', () => api.GET(endpoint, { cache: 'no-store' }))
+  const state = useApiQuery('storefront-mode', () => api.GET(endpoint, { cache: 'no-store' }), { staleTime: 60_000 })
   const [opened, setOpened] = useState(false)
   const { reload } = state
   useEffect(() => {
-    const refresh = () => { if (document.visibilityState === 'visible') reload() }
-    const timer = window.setInterval(refresh, 30_000)
+    let lastRefreshAt = Date.now()
+    const refresh = () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastRefreshAt >= 60_000) {
+        lastRefreshAt = Date.now()
+        reload()
+      }
+    }
+    const timer = window.setInterval(refresh, 120_000)
     document.addEventListener('visibilitychange', refresh)
     return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', refresh) }
   }, [reload])

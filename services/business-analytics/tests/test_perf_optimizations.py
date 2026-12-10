@@ -182,6 +182,38 @@ class SqlAndRoundTripOptimizationTests(unittest.TestCase):
         self.assertIn("lower(p.navkolo_id) = ANY(%s::text[])", customer_recommendations.CATALOG)
         self.assertNotIn("p.id::text = ANY", customer_recommendations.CATALOG)
 
+    def test_wave3_python_sql_and_cache_optimizations(self):
+        # customer_recommendations.HISTORY skips document_register lateral view and drives from recent clients
+        self.assertEqual(customer_recommendations.HISTORY.count("%s"), 6)
+        self.assertNotIn("accounting.document_register", customer_recommendations.HISTORY)
+        self.assertIn("recent_ext AS MATERIALIZED", customer_recommendations.HISTORY)
+        self.assertIn("LEFT JOIN LATERAL", customer_recommendations.CATALOG)
+
+        # offer_statistics splits indexed personal query and cached seasonal counts
+        self.assertNotIn("accounting.document_register", offer_statistics.PERSONAL_HISTORY)
+        self.assertIn("partner_refs AS MATERIALIZED", offer_statistics.PERSONAL_HISTORY)
+        self.assertEqual(offer_statistics.PERSONAL_HISTORY.count("%s"), 7)
+        self.assertEqual(offer_statistics.SEASONAL_HISTORY.count("%s"), 4)
+
+        # purchase_cost avoids quadratic transfer expansion and full-table inventory_lines / ext_owner scans
+        for sql in (purchase_cost.PURCHASES, purchase_cost.PURCHASES_PROJECTED):
+            self.assertIn("transfer_targets AS (", sql)
+            self.assertIn("HAVING count(*)>0", sql)
+
+        # winter.SALES drops JSONB item blob & soil_baskets self-join
+        self.assertNotIn("soil_baskets", winter.SALES)
+        self.assertIn("bool_or(", winter.SALES)
+
+        # supplier_prices scopes partner_names to needed_partners and uses first_value ordering
+        self.assertIn("needed_partners AS (", supplier_prices.RECEIPT_PRICES_PROJECTED)
+        self.assertIn("first_value(pl.day)", supplier_prices.RECEIPT_PRICES_PROJECTED)
+
+        # source.py drops unused ORDER BY on COST_EVENTS and filters posted native docs
+        self.assertNotIn("ORDER BY org,store,product,day", source.COST_EVENTS)
+        self.assertNotIn("ORDER BY org,store,product,day", source.COST_EVENTS_PROJECTED)
+        self.assertIn("AND status='posted'", source.NATIVE)
+        self.assertIn("WHEN r.entity_type='order' THEN jsonb_build_object(", source.ARCHIVE)
+
 
 class CpuAndCacheEquivalenceTests(unittest.TestCase):
     def test_register_fast_paths_preserve_edge_case_semantics(self):

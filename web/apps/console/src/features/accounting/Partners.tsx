@@ -19,7 +19,7 @@ import {
 import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import type { components } from '@polivalko/shared/api/schema'
-import { searchRecords, ukCompare } from '@polivalko/shared/lib/searchEngine'
+import { createSearchIndex, ukCompare, type SearchField } from '@polivalko/shared/lib/searchEngine'
 import { usePermissions } from '@/features/auth'
 import { problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
@@ -117,7 +117,7 @@ function DirectoryList() {
   const [cleaning, setCleaning] = useState(false)
   const [merging, setMerging] = useState<Partner[] | null>(null)
   const { can } = usePermissions()
-  const query = useApiQuery('partner-directory', loadDirectory, { keepPrevious: true })
+  const query = useApiQuery('partner-directory', loadDirectory, { keepPrevious: true, staleTime: 180_000 })
   const { reload } = query
   useEffect(() => {
     window.addEventListener(PARTNER_NAMES_CHANGED, reload)
@@ -227,6 +227,19 @@ function DirectoryList() {
     [rows],
   )
   const title = role === 'supplier' ? 'Постачальники' : role === 'client' ? 'Клієнти' : 'Контрагенти'
+  const partnerSearchIndex = useMemo(
+    () =>
+      createSearchIndex<Partner>(rows, [
+        { name: 'title', weight: 10, value: (row) => row.title },
+        { name: 'phone', weight: 10, isCode: true, value: (row) => row.phone ?? '' },
+        { name: 'sourceId', weight: 9, isCode: true, value: (row) => row.sourceId },
+        { name: 'sourceTitle', weight: 7, value: (row) => row.sourceTitle },
+        { name: 'note', weight: 5, value: (row) => row.note },
+        { name: 'category', weight: 4, value: (row) => row.category },
+        { name: 'kind', weight: 3, value: (row) => [row.kind, kindLabel(row.kind)] },
+      ] satisfies readonly SearchField<Partner>[]),
+    [rows],
+  )
   const filtered = useMemo(() => {
     const base = rows.filter(
       (row) =>
@@ -237,18 +250,15 @@ function DirectoryList() {
         (check !== 'duplicates' || duplicate(row)),
     )
     const matched = activeQuery
-      ? searchRecords(base, activeQuery, {
-          fields: [
-            { name: 'title', weight: 10, value: (row) => row.title },
-            { name: 'phone', weight: 10, isCode: true, value: (row) => row.phone ?? '' },
-            { name: 'sourceId', weight: 9, isCode: true, value: (row) => row.sourceId },
-            { name: 'sourceTitle', weight: 7, value: (row) => row.sourceTitle },
-            { name: 'note', weight: 5, value: (row) => row.note },
-            { name: 'category', weight: 4, value: (row) => row.category },
-            { name: 'kind', weight: 3, value: (row) => [row.kind, kindLabel(row.kind)] },
-          ],
-          tieBreaker: (a, b) => ukCompare(a.title, b.title) || a.id.localeCompare(b.id),
-        }).map((m) => m.item)
+      ? (() => {
+          const allowedIds = new Set(base.map((row) => row.id))
+          return partnerSearchIndex
+            .search(activeQuery, {
+              tieBreaker: (a, b) => ukCompare(a.title, b.title) || a.id.localeCompare(b.id),
+            })
+            .filter((m) => allowedIds.has(m.item.id))
+            .map((m) => m.item)
+        })()
       : [...base]
 
     if (check === 'duplicates' && !rawSort) {
@@ -274,7 +284,7 @@ function DirectoryList() {
           return compareDirectional(a.title, b.title, 'asc') || a.id.localeCompare(b.id)
       }
     })
-  }, [activeQuery, category, check, duplicate, keys, kind, rawSort, role, rows, sortValue, unclean])
+  }, [activeQuery, category, check, duplicate, keys, kind, partnerSearchIndex, rawSort, role, rows, sortValue, unclean])
   const duplicateGroups = useMemo(() => {
     const map = new Map<string, Partner[]>()
     if (check !== 'duplicates') return map

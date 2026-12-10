@@ -14,6 +14,7 @@ from .source import production
 ORDER_NUMBER = re.compile(r"PV-[0-9]{1,19}")
 _months = {}
 _lock = Lock()
+_month_locks: dict[tuple, Lock] = {}
 
 
 class OrderRegister:
@@ -40,25 +41,39 @@ def find_waybills(number, placed, today, key, refresh=False):
     while first <= today:
         last = min(today, date(first.year, first.month, calendar.monthrange(first.year, first.month)[1]))
         cache_key = (sender, first, last)
-        if not _lock.acquire(timeout=max(0, deadline - monotonic())):
-            return {"status": "unavailable", "waybills": None}
-        try:
+        with _lock:
             now = monotonic()
             for expired in [k for k, (_, until, _) in _months.items() if until <= now]:
                 del _months[expired]
             cached = _months.get(cache_key)
-            if cached is None or (refresh and last == today and now - cached[0] >= 5):
-                register = read_register(key, first, last, OrderRegister(), deadline)
-                if register.status != "complete":
-                    return {"status": register.status, "waybills": None}
-                ttl = 60 if last == today else 3600
-                loaded = monotonic()
-                cached = _months[cache_key] = (loaded, loaded + ttl, register.by_order)
-            for day, ttn in cached[2].get(number, ()):
-                if day >= placed:
-                    matches[ttn] = day.isoformat()
-        finally:
-            _lock.release()
+            needs_fetch = cached is None or (refresh and last == today and now - cached[0] >= 5)
+            month_lock = _month_locks.setdefault(cache_key, Lock()) if needs_fetch else None
+            if len(_month_locks) > 128:
+                for k in list(_month_locks):
+                    if k not in _months and k != cache_key and not _month_locks[k].locked():
+                        _month_locks.pop(k, None)
+        if needs_fetch and month_lock is not None:
+            if not month_lock.acquire(timeout=max(0, deadline - monotonic())):
+                return {"status": "unavailable", "waybills": None}
+            try:
+                with _lock:
+                    now = monotonic()
+                    cached = _months.get(cache_key)
+                    still_needs = cached is None or (refresh and last == today and now - cached[0] >= 5)
+                if still_needs:
+                    register = read_register(key, first, last, OrderRegister(), deadline)
+                    if register.status != "complete":
+                        return {"status": register.status, "waybills": None}
+                    ttl = 60 if last == today else 3600
+                    loaded = monotonic()
+                    cached = (loaded, loaded + ttl, register.by_order)
+                    with _lock:
+                        _months[cache_key] = cached
+            finally:
+                month_lock.release()
+        for day, ttn in cached[2].get(number, ()):
+            if day >= placed:
+                matches[ttn] = day.isoformat()
         first = last + timedelta(days=1)
     return {"status": "complete", "waybills": [
         {"number": ttn, "date": day} for ttn, day in sorted(matches.items(), key=lambda item: (item[1], item[0]))

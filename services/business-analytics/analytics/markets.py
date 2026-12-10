@@ -456,11 +456,20 @@ def summarize(headers, web, shipments=None, carrier=None):
         if carrier.status == "complete":
             status.update(documents=carrier.documents, **carrier_links)
         linkage["novaPoshta"] = status
+    prepped_meta = {}
+    for pid, meta in partner_meta.items():
+        meta["_search_source_ids"] = " ".join(sorted(meta["source_ids"])) if meta["source_ids"] else ""
+        meta["_search_phones"] = " ".join(sorted(meta["phones"])) if meta["phones"] else ""
+        meta["_search_edrpous"] = " ".join(sorted(meta["edrpous"])) if meta["edrpous"] else ""
+        meta["_search_waybills"] = " ".join(sorted(meta["waybills"])) if meta["waybills"] else ""
+        meta["_search_orders"] = " ".join(sorted(meta["orders"])) if meta["orders"] else ""
+        meta["_search_places"] = " ".join(sorted(meta["places"])) if meta["places"] else ""
+        prepped_meta[pid] = meta
     return dict(partners=ordered, unlinked=buyers.get(None, bucket()), excluded=invalid,
                 documents=regions.report(), registered=registered.report(), online=online.report(),
                 combined=combined.report(), documentCounts=breakdown,
                 shipmentLinks=dict(linkage, purchasesWithKey=purchases_with_key, senderRegisterConfigured=bool(sender_api_key())),
-                _partnerMeta=dict(partner_meta))
+                _partnerMeta=prepped_meta)
 
 
 _lock = Lock()
@@ -498,12 +507,12 @@ def _partner_search_fields(partner, meta):
     return [
         (partner.get("name"), 2.4),
         (partner.get("id"), 2.2, True),
-        (" ".join(sorted(meta.get("source_ids") or ())), 2.2, True),
-        (" ".join(sorted(meta.get("phones") or ())), 2.0, True),
-        (" ".join(sorted(meta.get("edrpous") or ())), 2.0, True),
-        (" ".join(sorted(meta.get("waybills") or ())), 2.4, True),
-        (" ".join(sorted(meta.get("orders") or ())), 2.2, True),
-        (" ".join(sorted(meta.get("places") or ())), 1.8),
+        (meta.get("_search_source_ids") if "_search_source_ids" in meta else " ".join(sorted(meta.get("source_ids") or ())), 2.2, True),
+        (meta.get("_search_phones") if "_search_phones" in meta else " ".join(sorted(meta.get("phones") or ())), 2.0, True),
+        (meta.get("_search_edrpous") if "_search_edrpous" in meta else " ".join(sorted(meta.get("edrpous") or ())), 2.0, True),
+        (meta.get("_search_waybills") if "_search_waybills" in meta else " ".join(sorted(meta.get("waybills") or ())), 2.4, True),
+        (meta.get("_search_orders") if "_search_orders" in meta else " ".join(sorted(meta.get("orders") or ())), 2.2, True),
+        (meta.get("_search_places") if "_search_places" in meta else " ".join(sorted(meta.get("places") or ())), 1.8),
     ]
 
 

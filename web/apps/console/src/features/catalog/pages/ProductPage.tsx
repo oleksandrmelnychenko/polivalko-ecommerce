@@ -31,9 +31,9 @@ export function ProductPage() {
   const { id = '' } = useParams<{ id: string }>()
   const { can } = usePermissions()
   const product = useApiQuery(`catalog-product:${id}`, () => getProduct(id))
-  const categoriesQuery = useApiQuery('catalog-categories', () => getCategories())
-  const brandsQuery = useApiQuery('catalog-brands', () => getBrands())
-  const labelsQuery = useApiQuery('catalog-labels', () => getLabels())
+  const categoriesQuery = useApiQuery('catalog-categories', () => getCategories(), { staleTime: 180_000 })
+  const brandsQuery = useApiQuery('catalog-brands', () => getBrands(), { staleTime: 180_000 })
+  const labelsQuery = useApiQuery('catalog-labels', () => getLabels(), { staleTime: 180_000 })
   const categories = useMemo(() => consoleCategoryOptions(categoriesQuery.data ?? []), [categoriesQuery.data])
   const categoryMeta = useMemo(() => categorySearchMeta(categoriesQuery.data ?? []), [categoriesQuery.data])
   const brands = brandsQuery.status === 'ready' ? (brandsQuery.data ?? null) : null

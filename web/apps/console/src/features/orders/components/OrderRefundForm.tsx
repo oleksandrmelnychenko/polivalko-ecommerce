@@ -13,7 +13,7 @@ export function OrderRefundForm({ order, refund, onCancel }: { order: ConsoleOrd
   const { quantities, setQuantity, reason, setReason, returnToStock, setReturnToStock, accountId, setAccountId, busy, error, refundable, amount, canSubmit, submit } = refund
   const locked = busy || refund.awaitingConfirmation
   const method = refund.awaitingConfirmation ? (accountId ? 'manual' : 'provider') : order.refundMethod
-  const accountsQuery = useApiQuery('order-payment-accounts', getOrderPaymentAccounts, { enabled: method === 'manual' })
+  const accountsQuery = useApiQuery('order-payment-accounts', getOrderPaymentAccounts, { enabled: method === 'manual', staleTime: 180_000 })
   const activeAccounts = accountsQuery.data ?? []
   const accountOptions = groupMoneyAccountOptions(
     activeAccounts.map((a) => ({ ...a, currency: 'UAH', isArchived: false })),

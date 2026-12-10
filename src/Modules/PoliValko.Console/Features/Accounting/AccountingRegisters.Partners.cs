@@ -87,41 +87,25 @@ public static partial class AccountingRegisters
         var fuzzyTerm = search.FuzzyTerm;
         var altFuzzyTerm = search.AltFuzzyTerm;
         var fuzzyThreshold = search.FuzzyThreshold;
+        var isTitleAsc = sort == "title_asc";
+        var isTitleDesc = sort == "title_desc";
+        var computeFuzzy = allowFuzzy || (!isTitleAsc && !isTitleDesc);
+        var offset = (page - 1) * size;
 
-        var scoredRows = db.Database.SqlQuery<PartnerScoredRow>($"""
-            WITH prepared AS (
-                SELECT
-                    p.id, p.title, p.kind, p.source_account, p.source_id,
-                    p.details->'category'->>'title' AS category, p.source_title, p.note, p.merged_into,
-                    p.phone, p.phone_digits, p.discount_percent,
-                    translate(regexp_replace(lower(p.title), '[[:space:]  ]+', ' ', 'g'), {normFrom}, {normTo}) AS title_norm,
-                    lower(trim(p.source_id)) AS source_id_norm,
-                    regexp_replace(lower(p.source_id), '[^a-zа-яіїєґ0-9]+', '', 'g') AS source_id_compact,
-                    translate(regexp_replace(lower(concat_ws(' ',
-                        p.title,
-                        coalesce(p.source_title, ''),
-                        p.source_id,
-                        coalesce(p.phone, ''),
-                        coalesce(p.note, ''),
-                        coalesce(p.details->'category'->>'title', ''),
-                        coalesce((SELECT string_agg(concat_ws(' ',
+        Task<List<PartnerSearchPagedRow>> QueryPartnersPageAsync(int take, int skip) =>
+            db.Database.SqlQuery<PartnerSearchPagedRow>($"""
+                WITH alias_agg AS (
+                    SELECT
+                        alias.merged_into AS main_id,
+                        string_agg(concat_ws(' ',
                             alias.title,
                             coalesce(alias.source_title, ''),
                             alias.source_id,
                             coalesce(alias.phone, ''),
                             coalesce(alias.note, ''),
                             coalesce(alias.details->'category'->>'title', '')
-                        ), ' ') FROM accounting.partners alias WHERE alias.merged_into = p.id), '')
-                    )), '[[:space:]  ]+', ' ', 'g'), {normFrom}, {normTo}) AS primary_text,
-                    translate(regexp_replace(lower(concat_ws(' ',
-                        p.title,
-                        coalesce(p.source_title, ''),
-                        p.source_id,
-                        coalesce(p.phone, ''),
-                        coalesce(p.note, ''),
-                        coalesce(p.details->'category'->>'title', ''),
-                        coalesce(p.details::text, ''),
-                        coalesce((SELECT string_agg(concat_ws(' ',
+                        ), ' ') AS primary_alias,
+                        string_agg(concat_ws(' ',
                             alias.title,
                             coalesce(alias.source_title, ''),
                             alias.source_id,
@@ -129,96 +113,148 @@ public static partial class AccountingRegisters
                             coalesce(alias.note, ''),
                             coalesce(alias.details->'category'->>'title', ''),
                             coalesce(alias.details::text, '')
-                        ), ' ') FROM accounting.partners alias WHERE alias.merged_into = p.id), '')
-                    )), '[[:space:]  ]+', ' ', 'g'), {normFrom}, {normTo}) AS full_text,
-                    coalesce(p.details::text, '') AS details_text
-                FROM accounting.partners p
-                WHERE p.merged_into IS NULL
-                  AND ({role}::text IS NULL
-                       OR ({role}::text = 'supplier' AND (
-                           coalesce(p.details->'category'->>'title', '') ~* 'постачальн|supplier'
-                           OR EXISTS (SELECT 1 FROM accounting.supplier_offers so WHERE so.partner_id = p.id)
-                       ))
-                       OR ({role}::text = 'client' AND coalesce(p.details->'category'->>'title', '') ~* 'клієнт|покупц|client|customer'))
-            ),
-            scored AS (
+                        ), ' ') AS full_alias
+                    FROM accounting.partners alias
+                    WHERE alias.merged_into IS NOT NULL
+                    GROUP BY alias.merged_into
+                ),
+                prepared AS (
+                    SELECT
+                        p.id, p.title, p.kind, p.source_account, p.source_id,
+                        p.details->'category'->>'title' AS category, p.source_title, p.note, p.merged_into,
+                        p.phone, p.phone_digits, p.discount_percent,
+                        translate(regexp_replace(lower(p.title), '[[:space:]  ]+', ' ', 'g'), {normFrom}, {normTo}) AS title_norm,
+                        lower(trim(p.source_id)) AS source_id_norm,
+                        regexp_replace(lower(p.source_id), '[^a-zа-яіїєґ0-9]+', '', 'g') AS source_id_compact,
+                        translate(regexp_replace(lower(concat_ws(' ',
+                            p.title,
+                            coalesce(p.source_title, ''),
+                            p.source_id,
+                            coalesce(p.phone, ''),
+                            coalesce(p.note, ''),
+                            coalesce(p.details->'category'->>'title', ''),
+                            coalesce(aa.primary_alias, '')
+                        )), '[[:space:]  ]+', ' ', 'g'), {normFrom}, {normTo}) AS primary_text,
+                        translate(regexp_replace(lower(concat_ws(' ',
+                            p.title,
+                            coalesce(p.source_title, ''),
+                            p.source_id,
+                            coalesce(p.phone, ''),
+                            coalesce(p.note, ''),
+                            coalesce(p.details->'category'->>'title', ''),
+                            coalesce(p.details::text, ''),
+                            coalesce(aa.full_alias, '')
+                        )), '[[:space:]  ]+', ' ', 'g'), {normFrom}, {normTo}) AS full_text,
+                        coalesce(p.details::text, '') AS details_text
+                    FROM accounting.partners p
+                    LEFT JOIN alias_agg aa ON aa.main_id = p.id
+                    WHERE p.merged_into IS NULL
+                      AND ({role}::text IS NULL
+                           OR ({role}::text = 'supplier' AND (
+                               coalesce(p.details->'category'->>'title', '') ~* 'постачальн|supplier'
+                               OR EXISTS (SELECT 1 FROM accounting.supplier_offers so WHERE so.partner_id = p.id)
+                           ))
+                           OR ({role}::text = 'client' AND coalesce(p.details->'category'->>'title', '') ~* 'клієнт|покупц|client|customer'))
+                ),
+                scored AS (
+                    SELECT
+                        pr.id, pr.title, pr.kind, pr.source_account, pr.source_id, pr.category, pr.source_title, pr.note, pr.merged_into, pr.phone, pr.discount_percent,
+                        (
+                            pr.title_norm = {lower}
+                            OR pr.source_id_norm = {lower}
+                            OR ({hasPhoneDigits} AND pr.phone_digits IS NOT NULL AND (pr.phone_digits = {phoneDigits} OR right(pr.phone_digits, 9) = right({phoneDigits}, 9)))
+                            OR ({compactCode} <> '' AND length({compactCode}) >= 2 AND pr.source_id_compact = {compactCode})
+                            OR ({homoglyphCompact} <> '' AND length({homoglyphCompact}) >= 2 AND translate(pr.source_id_compact, {homoglyphFrom}, {homoglyphTo}) = {homoglyphCompact})
+                        ) AS exact_match,
+                        (
+                            strpos(pr.title_norm, {lower}) = 1
+                            OR strpos(pr.source_id_norm, {lower}) = 1
+                            OR ({layoutAlt} <> '' AND strpos(pr.title_norm, {layoutAlt}) = 1)
+                        ) AS prefix_match,
+                        (
+                            ({hasTokens} AND NOT EXISTS (SELECT 1 FROM unnest({tokens}) AS tok WHERE strpos(pr.primary_text, tok) = 0))
+                            OR ({hasRawTokens} AND NOT EXISTS (SELECT 1 FROM unnest({rawTokens}) AS tok WHERE strpos(pr.primary_text, tok) = 0))
+                        ) AS primary_tokens_match,
+                        (
+                            ({hasTokens} AND NOT EXISTS (SELECT 1 FROM unnest({tokens}) AS tok WHERE strpos(pr.full_text, tok) = 0))
+                            OR ({hasRawTokens} AND NOT EXISTS (SELECT 1 FROM unnest({rawTokens}) AS tok WHERE strpos(pr.full_text, tok) = 0))
+                            OR ({hasFallbackLiteral} AND strpos(pr.full_text, {lower}) > 0)
+                        ) AS all_tokens_match,
+                        ({hasAltTokens} AND NOT EXISTS (SELECT 1 FROM unnest({altTokens}) AS tok WHERE strpos(pr.full_text, tok) = 0)) AS alt_tokens_match,
+                        ({hasHomoglyphTokens} AND NOT EXISTS (SELECT 1 FROM unnest({homoglyphTokens}) AS tok WHERE strpos(translate(pr.full_text, {homoglyphFrom}, {homoglyphTo}), tok) = 0)) AS homoglyph_tokens_match,
+                        ({hasTranslitTokens} AND NOT EXISTS (SELECT 1 FROM unnest({translitTokens}) AS tok WHERE strpos(pr.full_text, tok) = 0)) AS translit_tokens_match,
+                        ({hasPhoneDigits} AND (
+                            (pr.phone_digits IS NOT NULL AND strpos(pr.phone_digits, {phoneDigits}) > 0)
+                            OR strpos(regexp_replace(pr.details_text, '[^0-9]+', '', 'g'), {phoneDigits}) > 0
+                        )) AS phone_match,
+                        (
+                            ({compactCode} <> '' AND length({compactCode}) >= 3 AND strpos(pr.source_id_compact, {compactCode}) > 0)
+                            OR ({altCompactCode} <> '' AND length({altCompactCode}) >= 3 AND strpos(pr.source_id_compact, {altCompactCode}) > 0)
+                            OR ({homoglyphCompact} <> '' AND length({homoglyphCompact}) >= 3 AND strpos(translate(pr.source_id_compact, {homoglyphFrom}, {homoglyphTo}), {homoglyphCompact}) > 0)
+                        ) AS code_partial_match,
+                        CASE WHEN {computeFuzzy} THEN
+                            GREATEST(
+                                CASE WHEN {fuzzyTerm} <> '' THEN word_similarity({fuzzyTerm}, pr.primary_text) ELSE 0::real END,
+                                CASE WHEN {altFuzzyTerm} <> '' THEN word_similarity({altFuzzyTerm}, pr.primary_text) ELSE 0::real END
+                            )
+                        ELSE 0::real END AS fuzzy_score
+                    FROM prepared pr
+                ),
+                filtered AS (
+                    SELECT
+                        s.id, s.title, s.kind, s.source_account, s.source_id, s.category, s.source_title, s.note, s.merged_into, s.phone, s.discount_percent,
+                        CASE
+                            WHEN s.exact_match THEN 5
+                            WHEN s.prefix_match THEN 4
+                            WHEN s.primary_tokens_match THEN 3
+                            WHEN s.all_tokens_match THEN 2
+                            WHEN s.alt_tokens_match OR s.homoglyph_tokens_match OR s.translit_tokens_match OR s.phone_match OR s.code_partial_match THEN 1
+                            ELSE 0
+                        END::int AS search_rank,
+                        s.fuzzy_score
+                    FROM scored s
+                    WHERE s.exact_match
+                       OR s.prefix_match
+                       OR s.primary_tokens_match
+                       OR s.all_tokens_match
+                       OR s.alt_tokens_match
+                       OR s.homoglyph_tokens_match
+                       OR s.translit_tokens_match
+                       OR s.phone_match
+                       OR s.code_partial_match
+                       OR ({allowFuzzy} AND s.fuzzy_score >= {fuzzyThreshold})
+                )
                 SELECT
-                    pr.id, pr.title, pr.kind, pr.source_account, pr.source_id, pr.category, pr.source_title, pr.note, pr.merged_into, pr.phone, pr.discount_percent,
-                    (
-                        pr.title_norm = {lower}
-                        OR pr.source_id_norm = {lower}
-                        OR ({hasPhoneDigits} AND pr.phone_digits IS NOT NULL AND (pr.phone_digits = {phoneDigits} OR right(pr.phone_digits, 9) = right({phoneDigits}, 9)))
-                        OR ({compactCode} <> '' AND length({compactCode}) >= 2 AND pr.source_id_compact = {compactCode})
-                        OR ({homoglyphCompact} <> '' AND length({homoglyphCompact}) >= 2 AND translate(pr.source_id_compact, {homoglyphFrom}, {homoglyphTo}) = {homoglyphCompact})
-                    ) AS exact_match,
-                    (
-                        strpos(pr.title_norm, {lower}) = 1
-                        OR strpos(pr.source_id_norm, {lower}) = 1
-                        OR ({layoutAlt} <> '' AND strpos(pr.title_norm, {layoutAlt}) = 1)
-                    ) AS prefix_match,
-                    (
-                        ({hasTokens} AND NOT EXISTS (SELECT 1 FROM unnest({tokens}) AS tok WHERE strpos(pr.primary_text, tok) = 0))
-                        OR ({hasRawTokens} AND NOT EXISTS (SELECT 1 FROM unnest({rawTokens}) AS tok WHERE strpos(pr.primary_text, tok) = 0))
-                    ) AS primary_tokens_match,
-                    (
-                        ({hasTokens} AND NOT EXISTS (SELECT 1 FROM unnest({tokens}) AS tok WHERE strpos(pr.full_text, tok) = 0))
-                        OR ({hasRawTokens} AND NOT EXISTS (SELECT 1 FROM unnest({rawTokens}) AS tok WHERE strpos(pr.full_text, tok) = 0))
-                        OR ({hasFallbackLiteral} AND strpos(pr.full_text, {lower}) > 0)
-                    ) AS all_tokens_match,
-                    ({hasAltTokens} AND NOT EXISTS (SELECT 1 FROM unnest({altTokens}) AS tok WHERE strpos(pr.full_text, tok) = 0)) AS alt_tokens_match,
-                    ({hasHomoglyphTokens} AND NOT EXISTS (SELECT 1 FROM unnest({homoglyphTokens}) AS tok WHERE strpos(translate(pr.full_text, {homoglyphFrom}, {homoglyphTo}), tok) = 0)) AS homoglyph_tokens_match,
-                    ({hasTranslitTokens} AND NOT EXISTS (SELECT 1 FROM unnest({translitTokens}) AS tok WHERE strpos(pr.full_text, tok) = 0)) AS translit_tokens_match,
-                    ({hasPhoneDigits} AND (
-                        (pr.phone_digits IS NOT NULL AND strpos(pr.phone_digits, {phoneDigits}) > 0)
-                        OR strpos(regexp_replace(pr.details_text, '[^0-9]+', '', 'g'), {phoneDigits}) > 0
-                    )) AS phone_match,
-                    (
-                        ({compactCode} <> '' AND length({compactCode}) >= 3 AND strpos(pr.source_id_compact, {compactCode}) > 0)
-                        OR ({altCompactCode} <> '' AND length({altCompactCode}) >= 3 AND strpos(pr.source_id_compact, {altCompactCode}) > 0)
-                        OR ({homoglyphCompact} <> '' AND length({homoglyphCompact}) >= 3 AND strpos(translate(pr.source_id_compact, {homoglyphFrom}, {homoglyphTo}), {homoglyphCompact}) > 0)
-                    ) AS code_partial_match,
-                    GREATEST(
-                        CASE WHEN {fuzzyTerm} <> '' THEN word_similarity({fuzzyTerm}, pr.primary_text) ELSE 0::real END,
-                        CASE WHEN {altFuzzyTerm} <> '' THEN word_similarity({altFuzzyTerm}, pr.primary_text) ELSE 0::real END
-                    ) AS fuzzy_score
-                FROM prepared pr
-            )
-            SELECT
-                s.id, s.title, s.kind, s.source_account, s.source_id, s.category, s.source_title, s.note, s.merged_into, s.phone, s.discount_percent,
-                CASE
-                    WHEN s.exact_match THEN 5
-                    WHEN s.prefix_match THEN 4
-                    WHEN s.primary_tokens_match THEN 3
-                    WHEN s.all_tokens_match THEN 2
-                    WHEN s.alt_tokens_match OR s.homoglyph_tokens_match OR s.translit_tokens_match OR s.phone_match OR s.code_partial_match THEN 1
-                    ELSE 0
-                END::int AS search_rank,
-                s.fuzzy_score
-            FROM scored s
-            WHERE s.exact_match
-               OR s.prefix_match
-               OR s.primary_tokens_match
-               OR s.all_tokens_match
-               OR s.alt_tokens_match
-               OR s.homoglyph_tokens_match
-               OR s.translit_tokens_match
-               OR s.phone_match
-               OR s.code_partial_match
-               OR ({allowFuzzy} AND s.fuzzy_score >= {fuzzyThreshold})
-            """);
+                    f.id, f.title, f.kind, f.source_account, f.source_id, f.category, f.source_title, f.note, f.merged_into, f.phone, f.discount_percent,
+                    count(*) OVER()::int AS total_count
+                FROM filtered f
+                ORDER BY
+                    CASE WHEN NOT {isTitleAsc} AND NOT {isTitleDesc} THEN f.search_rank END DESC,
+                    CASE WHEN NOT {isTitleAsc} AND NOT {isTitleDesc} THEN f.fuzzy_score END DESC,
+                    CASE WHEN {isTitleDesc} THEN f.title END DESC,
+                    CASE WHEN {isTitleDesc} THEN f.id END DESC,
+                    f.title ASC,
+                    f.id ASC
+                LIMIT {take} OFFSET {skip}
+                """).ToListAsync(ct);
 
-        IOrderedQueryable<PartnerScoredRow> ordered = sort switch
+        var pagedRows = await QueryPartnersPageAsync(size, offset);
+        int total;
+        if (pagedRows.Count > 0)
         {
-            "title_asc" => scoredRows.OrderBy(p => p.Title).ThenBy(p => p.Id),
-            "title_desc" => scoredRows.OrderByDescending(p => p.Title).ThenByDescending(p => p.Id),
-            _ => scoredRows.OrderByDescending(p => p.SearchRank).ThenByDescending(p => p.FuzzyScore).ThenBy(p => p.Title).ThenBy(p => p.Id),
-        };
+            total = pagedRows[0].TotalCount;
+        }
+        else if (page > 1)
+        {
+            var probe = await QueryPartnersPageAsync(1, 0);
+            total = probe.Count > 0 ? probe[0].TotalCount : 0;
+        }
+        else
+        {
+            total = 0;
+        }
 
-        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
-        var total = await scoredRows.CountAsync(ct);
-        var items = (await ordered.Skip((page - 1) * size).Take(size).ToListAsync(ct)).Select(r => r.ToDto()).ToList();
-        await tx.CommitAsync(ct);
-        return Results.Ok(new RegisterPage<PartnerRow>(items, total));
+        return Results.Ok(new RegisterPage<PartnerRow>(pagedRows.Select(r => r.ToDto()).ToList(), total));
     }
 
     private sealed record PartnerReconciliationEntry(

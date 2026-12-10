@@ -160,16 +160,13 @@ def summarize_range(
         compare_start + timedelta(days=i): dict(net=Decimal(0), purchases=0)
         for i in range(compare_days)
     }
-    by_id = {}
-    by_external = defaultdict(set)
     if include_products and catalog:
-        for p in catalog:
-            pid = identifier(p.get("id"))
-            if pid:
-                by_id[pid] = p
-                ext = identifier(p.get("external") or p.get("navkolo_id"))
-                if ext:
-                    by_external[ext].add(pid)
+        if isinstance(catalog, tuple) and len(catalog) == 2 and isinstance(catalog[0], dict):
+            by_id, by_external = catalog
+        else:
+            by_id, by_external = _index_catalog_links(catalog)
+    else:
+        by_id, by_external = {}, {}
     by_external_get = by_external.get
     kind_bucket = {"sale": "invoices", "receipt": "receipts", "return": "refunds"}
 
@@ -373,6 +370,19 @@ def clear_cache():
         _catalog_links_cache = None
 
 
+def _index_catalog_links(rows):
+    by_id = {}
+    by_external = defaultdict(set)
+    for p in rows:
+        pid = identifier(p.get("id"))
+        if pid:
+            by_id[pid] = p
+            ext = identifier(p.get("external") or p.get("navkolo_id"))
+            if ext:
+                by_external[ext].add(pid)
+    return by_id, dict(by_external)
+
+
 def prime_catalog_links(rows):
     """Populate the shared short-TTL catalog-links cache from an existing catalog query (e.g. stock_turnover)."""
     global _catalog_links_cache
@@ -387,8 +397,9 @@ def prime_catalog_links(rows):
         }
         for p in rows
     ]
+    indexed = _index_catalog_links(slim)
     with _catalog_links_lock:
-        _catalog_links_cache = (monotonic() + FRESH_TTL, slim)
+        _catalog_links_cache = (monotonic() + FRESH_TTL, indexed)
 
 
 def _load_catalog_links(active_conn, *, use_cache=True):
@@ -401,10 +412,10 @@ def _load_catalog_links(active_conn, *, use_cache=True):
     with _catalog_links_lock:
         if use_cache and _catalog_links_cache is not None and _catalog_links_cache[0] > monotonic():
             return _catalog_links_cache[1]
-        links = list(active_conn.execute(CATALOG_LINKS))
+        indexed = _index_catalog_links(active_conn.execute(CATALOG_LINKS))
         if use_cache:
-            _catalog_links_cache = (monotonic() + FRESH_TTL, links)
-        return links
+            _catalog_links_cache = (monotonic() + FRESH_TTL, indexed)
+        return indexed
 
 
 def cached_dashboard(through, days):

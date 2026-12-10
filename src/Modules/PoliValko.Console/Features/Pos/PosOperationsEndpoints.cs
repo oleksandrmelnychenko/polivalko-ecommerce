@@ -859,21 +859,19 @@ internal static class PosOperationsEndpoints
                         d.id, d.source_account, d.source_id,
                         coalesce(nullif(d.number, ''), d.source_id) AS number,
                         d.day, coalesce(d.total, 0) AS total,
-                        coalesce(d.native_org_id, '00000000-0000-0000-0000-000000000000'::uuid) AS org_id,
-                        coalesce(d.organization, '') AS organization,
-                        coalesce(d.native_store_id, '00000000-0000-0000-0000-000000000000'::uuid) AS store_id,
-                        coalesce(s.title, '') AS store_title,
-                        coalesce(d.native_partner_id, '00000000-0000-0000-0000-000000000000'::uuid) AS partner_id,
-                        coalesce(d.partner_title, 'Кінцевий споживач') AS partner_title,
-                        p.phone AS partner_phone,
-                        d.parent_ref, d.details,
+                        d.native_org_id,
+                        d.organization,
+                        d.native_store_id,
+                        d.native_partner_id,
+                        d.partner_title,
+                        d.partner_ref,
+                        d.parent_ref,
                         CASE
                             WHEN (d.details->'pos'->>'createdAt') ~ '^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' THEN (d.details->'pos'->>'createdAt')::timestamptz
                             ELSE (d.day::timestamp AT TIME ZONE 'Europe/Kyiv')
                         END AS sort_at
                     FROM accounting.documents d
-                    LEFT JOIN accounting.references s ON s.id = d.native_store_id
-                    LEFT JOIN accounting.partners p ON p.id = d.native_partner_id
+                    LEFT JOIN accounting.partners p ON {hasQuery} AND p.id = d.native_partner_id
                     WHERE d.source_account = 'polivalko-native'
                       AND d.entity_type = 'invoice'
                       AND d.kind = 'out'
@@ -918,14 +916,13 @@ internal static class PosOperationsEndpoints
                         d.id, d.source_account, d.source_id,
                         coalesce(nullif(d.number, ''), d.source_id) AS number,
                         d.day, round(abs(d.total), 2) AS total,
-                        coalesce(org_ref.id, '00000000-0000-0000-0000-000000000000'::uuid) AS org_id,
-                        coalesce(org_ref.title, nullif(btrim(d.organization), ''), '') AS organization,
-                        coalesce(st_ref.id, '00000000-0000-0000-0000-000000000000'::uuid) AS store_id,
-                        coalesce(st_ref.title, '') AS store_title,
-                        coalesce(pt.id, '00000000-0000-0000-0000-000000000000'::uuid) AS partner_id,
-                        coalesce(pt.title, nullif(btrim(d.partner_title), ''), 'Кінцевий споживач') AS partner_title,
-                        pt.phone AS partner_phone,
-                        d.parent_ref, d.details,
+                        NULL::uuid AS native_org_id,
+                        d.organization,
+                        NULL::uuid AS native_store_id,
+                        NULL::uuid AS native_partner_id,
+                        d.partner_title,
+                        d.partner_ref,
+                        d.parent_ref,
                         CASE
                             WHEN (d.details->>'date') ~ '^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T' THEN (d.details->>'date')::timestamptz
                             WHEN (d.details->>'date') ~ '^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]' THEN (d.details->>'date')::timestamp AT TIME ZONE 'Europe/Kyiv'
@@ -933,19 +930,10 @@ internal static class PosOperationsEndpoints
                         END AS sort_at
                     FROM accounting.documents d
                     LEFT JOIN accounting.references org_ref
-                      ON org_ref.kind = 'organization'
+                      ON {hasQuery}
+                     AND org_ref.kind = 'organization'
                      AND org_ref.source_account = d.source_account
                      AND lower(org_ref.source_id) = lower(coalesce(nullif(d.organization_id, ''), d.details->'organization'->>'external_id'))
-                    LEFT JOIN LATERAL (
-                        SELECT sr.id, sr.title
-                        FROM accounting.references sr
-                        WHERE sr.kind = 'store'
-                          AND sr.source_account = d.source_account
-                          AND d.store_ids IS NOT NULL
-                          AND EXISTS (SELECT 1 FROM unnest(d.store_ids) sid WHERE lower(sid) = lower(sr.source_id))
-                        ORDER BY sr.title, sr.id
-                        LIMIT 1
-                    ) st_ref ON true
                     LEFT JOIN LATERAL (
                         SELECT coalesce(m.id, ep.id) AS id,
                                coalesce(m.title, ep.title) AS title,
@@ -957,7 +945,7 @@ internal static class PosOperationsEndpoints
                           AND d.partner_ref IS NOT NULL
                           AND lower(ep.source_id) = lower(d.partner_ref)
                         LIMIT 1
-                    ) pt ON true
+                    ) pt ON {hasQuery}
                     WHERE d.source_account = 'valko-dntrade'
                       AND d.entity_type = 'receipt'
                       AND lower(btrim(coalesce(d.status, ''))) = 'active'
@@ -1012,9 +1000,9 @@ internal static class PosOperationsEndpoints
                 paged AS MATERIALIZED (
                     SELECT
                         f.id, f.source_account, f.source_id, f.number, f.day, f.total,
-                        f.org_id, f.organization,
-                        f.store_id, f.store_title, f.partner_id, f.partner_title, f.partner_phone,
-                        f.parent_ref, f.details::text AS details,
+                        f.native_org_id, f.organization,
+                        f.native_store_id, f.native_partner_id, f.partner_title, f.partner_ref,
+                        f.parent_ref, f.sort_at,
                         count(*) OVER()::int AS total_count
                     FROM filtered f
                     ORDER BY f.sort_at DESC NULLS LAST, f.day DESC, f.id DESC
@@ -1022,11 +1010,72 @@ internal static class PosOperationsEndpoints
                 )
                 SELECT
                     pg.id, pg.source_account, pg.source_id, pg.number, pg.day, pg.total,
-                    pg.org_id, pg.organization,
-                    pg.store_id, pg.store_title,
-                    pg.partner_id, pg.partner_title, pg.partner_phone,
-                    pg.parent_ref, pg.details, pg.total_count
+                    CASE
+                        WHEN pg.source_account = 'polivalko-native' THEN coalesce(pg.native_org_id, '00000000-0000-0000-0000-000000000000'::uuid)
+                        ELSE coalesce(org_ref.id, '00000000-0000-0000-0000-000000000000'::uuid)
+                    END AS org_id,
+                    CASE
+                        WHEN pg.source_account = 'polivalko-native' THEN coalesce(pg.organization, '')
+                        ELSE coalesce(org_ref.title, nullif(btrim(pg.organization), ''), '')
+                    END AS organization,
+                    CASE
+                        WHEN pg.source_account = 'polivalko-native' THEN coalesce(pg.native_store_id, '00000000-0000-0000-0000-000000000000'::uuid)
+                        ELSE coalesce(st_ref.id, '00000000-0000-0000-0000-000000000000'::uuid)
+                    END AS store_id,
+                    CASE
+                        WHEN pg.source_account = 'polivalko-native' THEN coalesce(s_nat.title, '')
+                        ELSE coalesce(st_ref.title, '')
+                    END AS store_title,
+                    CASE
+                        WHEN pg.source_account = 'polivalko-native' THEN coalesce(pg.native_partner_id, '00000000-0000-0000-0000-000000000000'::uuid)
+                        ELSE coalesce(pt_ext.id, '00000000-0000-0000-0000-000000000000'::uuid)
+                    END AS partner_id,
+                    CASE
+                        WHEN pg.source_account = 'polivalko-native' THEN coalesce(pg.partner_title, 'Кінцевий споживач')
+                        ELSE coalesce(pt_ext.title, nullif(btrim(pg.partner_title), ''), 'Кінцевий споживач')
+                    END AS partner_title,
+                    CASE
+                        WHEN pg.source_account = 'polivalko-native' THEN p_nat.phone
+                        ELSE pt_ext.phone
+                    END AS partner_phone,
+                    pg.parent_ref,
+                    d_out.details::text AS details,
+                    pg.total_count
                 FROM paged pg
+                JOIN accounting.documents d_out ON d_out.id = pg.id
+                LEFT JOIN accounting.references s_nat
+                  ON pg.source_account = 'polivalko-native'
+                 AND s_nat.id = pg.native_store_id
+                LEFT JOIN accounting.partners p_nat
+                  ON pg.source_account = 'polivalko-native'
+                 AND p_nat.id = pg.native_partner_id
+                LEFT JOIN accounting.references org_ref
+                  ON pg.source_account <> 'polivalko-native'
+                 AND org_ref.kind = 'organization'
+                 AND org_ref.source_account = pg.source_account
+                 AND lower(org_ref.source_id) = lower(coalesce(nullif(d_out.organization_id, ''), d_out.details->'organization'->>'external_id'))
+                LEFT JOIN LATERAL (
+                    SELECT sr.id, sr.title
+                    FROM accounting.references sr
+                    WHERE sr.kind = 'store'
+                      AND sr.source_account = pg.source_account
+                      AND d_out.store_ids IS NOT NULL
+                      AND EXISTS (SELECT 1 FROM unnest(d_out.store_ids) sid WHERE lower(sid) = lower(sr.source_id))
+                    ORDER BY sr.title, sr.id
+                    LIMIT 1
+                ) st_ref ON pg.source_account <> 'polivalko-native'
+                LEFT JOIN LATERAL (
+                    SELECT coalesce(m.id, ep.id) AS id,
+                           coalesce(m.title, ep.title) AS title,
+                           coalesce(m.phone, ep.phone) AS phone
+                    FROM accounting.partners ep
+                    LEFT JOIN accounting.partners m ON m.id = ep.merged_into
+                    WHERE ep.source_account = pg.source_account
+                      AND pg.partner_ref IS NOT NULL
+                      AND lower(ep.source_id) = lower(pg.partner_ref)
+                    LIMIT 1
+                ) pt_ext ON pg.source_account <> 'polivalko-native'
+                ORDER BY pg.sort_at DESC NULLS LAST, pg.day DESC, pg.id DESC
                 """).ToListAsync(ct);
 
         var pageRows = await QuerySalesPageAsync(normalizedSize, offset);

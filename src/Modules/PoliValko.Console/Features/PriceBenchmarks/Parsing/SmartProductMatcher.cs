@@ -208,6 +208,65 @@ public sealed class SmartProductMatcher
             return [];
         }
 
+        var prepared = PrepareCatalogProfiles(catalogProducts);
+        return SuggestMatchesCore(externalItem, prepared, maxResults);
+    }
+
+    public IReadOnlyList<IReadOnlyList<ProductMatchSuggestion>> SuggestMatchesBatch(
+        IReadOnlyList<ParsedCatalogItemData> externalItems,
+        IReadOnlyList<CatalogProductCandidateInput> catalogProducts,
+        int maxResults = 3)
+    {
+        ArgumentNullException.ThrowIfNull(externalItems);
+        ArgumentNullException.ThrowIfNull(catalogProducts);
+
+        if (externalItems.Count == 0)
+        {
+            return [];
+        }
+
+        if (maxResults <= 0 || catalogProducts.Count == 0)
+        {
+            var empty = new IReadOnlyList<ProductMatchSuggestion>[externalItems.Count];
+            Array.Fill(empty, Array.Empty<ProductMatchSuggestion>());
+            return empty;
+        }
+
+        // Precompute catalog item profiles once across the whole batch instead of O(M * N) re-parsing.
+        var prepared = PrepareCatalogProfiles(catalogProducts);
+        var batch = new IReadOnlyList<ProductMatchSuggestion>[externalItems.Count];
+        for (var i = 0; i < externalItems.Count; i++)
+        {
+            batch[i] = SuggestMatchesCore(externalItems[i], prepared, maxResults);
+        }
+
+        return batch;
+    }
+
+    private static (Guid ProductId, ItemProfile Profile)[] PrepareCatalogProfiles(
+        IReadOnlyList<CatalogProductCandidateInput> catalogProducts)
+    {
+        var prepared = new (Guid ProductId, ItemProfile Profile)[catalogProducts.Count];
+        for (var i = 0; i < catalogProducts.Count; i++)
+        {
+            var candidate = catalogProducts[i];
+            prepared[i] = (
+                candidate.ProductId,
+                BuildItemProfile(
+                    title: candidate.Name,
+                    sku: candidate.Sku,
+                    brandName: candidate.BrandName,
+                    barcodes: candidate.Barcodes ?? []));
+        }
+
+        return prepared;
+    }
+
+    private static List<ProductMatchSuggestion> SuggestMatchesCore(
+        ParsedCatalogItemData externalItem,
+        (Guid ProductId, ItemProfile Profile)[] preparedCatalog,
+        int maxResults)
+    {
         var extProfile = BuildItemProfile(
             title: externalItem.Title,
             sku: externalItem.ExternalSku,
@@ -216,14 +275,9 @@ public sealed class SmartProductMatcher
 
         var suggestions = new List<ProductMatchSuggestion>();
 
-        foreach (var candidate in catalogProducts)
+        for (var i = 0; i < preparedCatalog.Length; i++)
         {
-            var candProfile = BuildItemProfile(
-                title: candidate.Name,
-                sku: candidate.Sku,
-                brandName: candidate.BrandName,
-                barcodes: candidate.Barcodes ?? []);
-
+            var (productId, candProfile) = preparedCatalog[i];
             var scored = ScoreCandidate(extProfile, candProfile);
             if (scored is null || scored.Value.Confidence < MinSuggestionConfidence)
             {
@@ -231,7 +285,7 @@ public sealed class SmartProductMatcher
             }
 
             suggestions.Add(new ProductMatchSuggestion(
-                ProductId: candidate.ProductId,
+                ProductId: productId,
                 Confidence: Math.Round(Math.Clamp(scored.Value.Confidence, 0.0, 0.99), 2),
                 MatchReason: scored.Value.Reason));
         }

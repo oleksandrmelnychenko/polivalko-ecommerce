@@ -238,7 +238,7 @@ internal static class PosClientsAndDebtEndpoints
         var hasDigits = rawDigits.Length >= 3;
 
         var rows = await db.Database.SqlQuery<PosClientDto>($"""
-            WITH matched_partners AS (
+            WITH matched_partners AS MATERIALIZED (
                 SELECT
                     p.id,
                     p.title,
@@ -260,7 +260,7 @@ internal static class PosClientsAndDebtEndpoints
                                   OR ({suffix9} <> '' AND right(p.phone_digits, 9) = {suffix9})
                                   OR p.phone_digits LIKE {digitsPattern}
                               ))
-                              OR (p.phone IS NOT NULL AND regexp_replace(p.phone, '[^0-9]+', '', 'g') LIKE {digitsPattern})
+                              OR (p.phone_digits IS NULL AND p.phone IS NOT NULL AND regexp_replace(p.phone, '[^0-9]+', '', 'g') LIKE {digitsPattern})
                           ))
                           OR p.title ILIKE {textPattern}
                           OR (p.phone IS NOT NULL AND p.phone ILIKE {textPattern})

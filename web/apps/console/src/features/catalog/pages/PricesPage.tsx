@@ -484,8 +484,8 @@ export function PricesPage() {
     (signal) => getProducts(query, signal),
     { keepPrevious: true },
   )
-  const categoriesQuery = useApiQuery('catalog-categories', () => getCategories())
-  const brandsQuery = useApiQuery('catalog-brands', () => getBrands())
+  const categoriesQuery = useApiQuery('catalog-categories', () => getCategories(), { staleTime: 180_000 })
+  const brandsQuery = useApiQuery('catalog-brands', () => getBrands(), { staleTime: 180_000 })
 
   const categoryOptions = useMemo(() => consoleCategoryOptions(categoriesQuery.data ?? []), [categoriesQuery.data])
   const categoryFilter = useMemo(

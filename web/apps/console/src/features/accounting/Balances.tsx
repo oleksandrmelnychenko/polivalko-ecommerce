@@ -1,6 +1,6 @@
 import { Alert, Button, CloseButton, Group, Pagination, Select, Stack, Table, Text, TextInput } from '@mantine/core'
 import type { components } from '@polivalko/shared/api/schema'
-import { searchRecords, ukCompare } from '@polivalko/shared/lib/searchEngine'
+import { createSearchIndex, ukCompare, type SearchField } from '@polivalko/shared/lib/searchEngine'
 import { IconArrowLeft, IconArrowsExchange, IconArrowsSort, IconBuildingStore, IconFileCheck, IconFilterOff, IconHistory, IconLink, IconSearch } from '@tabler/icons-react'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { MetricLabel } from '@/shared/ui/MetricCard'
@@ -8,7 +8,7 @@ import { PartnerDetailLink } from '@/shared/ui/DocumentLink'
 import { TableChip } from '@/shared/ui/TableChip'
 import './balances.css'
 import { Link, useSearchParams } from 'react-router-dom'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useDeferredValue, useMemo, useState } from 'react'
 import { usePermissions } from '@/features/auth'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { smartOptionsFilter } from '@/shared/lib/smartSelect'
@@ -315,7 +315,7 @@ function BalanceReports() {
     searchInput.flush()
     updateReportParam(k, v)
   }
-  const term = searchInput.text.trim()
+  const term = useDeferredValue(searchInput.text.trim())
   const mode = params.get('mode') || 'all'
   const role = params.get('role') || ''
   const rawSort = params.get('sort') ?? ''
@@ -334,6 +334,27 @@ function BalanceReports() {
       r.sourceAmounts.every((v) => v != null && !v.trim().includes('\n')),
     [id, report],
   )
+  const balanceSearchIndex = useMemo(
+    () =>
+      createSearchIndex<Balance>(data.data ?? [], [
+        { name: 'partnerName', weight: 10, value: (r) => r.partnerName },
+        { name: 'partnerTitle', weight: 10, value: (r) => r.partnerTitle },
+        { name: 'account', weight: 7, value: (r) => r.account },
+        {
+          name: 'sourceId',
+          weight: 6,
+          isCode: true,
+          value: (r) => (r as Balance & { sourceId?: string | null }).sourceId ?? String(r.position),
+        },
+        {
+          name: 'note',
+          weight: 5,
+          value: (r) => (r as Balance & { note?: string | null }).note,
+        },
+        { name: 'category', weight: 4, value: (r) => r.partnerCategory },
+      ] satisfies readonly SearchField<Balance>[]),
+    [data.data],
+  )
   const selected = useMemo(() => {
     if (!data.data) return undefined
     const base = data.data.filter(
@@ -350,26 +371,13 @@ function BalanceReports() {
           (mode === 'confirmed' && !!r.openingId)),
     )
     const matched = term
-      ? searchRecords(base, term, {
-          fields: [
-            { name: 'partnerName', weight: 10, value: (r) => r.partnerName },
-            { name: 'partnerTitle', weight: 10, value: (r) => r.partnerTitle },
-            { name: 'account', weight: 7, value: (r) => r.account },
-            {
-              name: 'sourceId',
-              weight: 6,
-              isCode: true,
-              value: (r) => (r as Balance & { sourceId?: string | null }).sourceId ?? String(r.position),
-            },
-            {
-              name: 'note',
-              weight: 5,
-              value: (r) => (r as Balance & { note?: string | null }).note,
-            },
-            { name: 'category', weight: 4, value: (r) => r.partnerCategory },
-          ],
-          tieBreaker: (a, b) => a.position - b.position,
-        }).map((m) => m.item)
+      ? (() => {
+          const allowed = new Set(base)
+          return balanceSearchIndex
+            .search(term, { tieBreaker: (a, b) => a.position - b.position })
+            .filter((m) => allowed.has(m.item))
+            .map((m) => m.item)
+        })()
       : base
     if (sortValue === 'position_asc') return matched
     return [...matched].sort((a, b) => {
@@ -391,11 +399,15 @@ function BalanceReports() {
           return a.position - b.position
       }
     })
-  }, [data.data, eligible, mode, position, role, sortValue, term])
-  const footer = data.data?.find((r) => r.footer)
-  const linkable = new Set(
-    (data.data ?? []).filter((r) => !r.footer && !r.linkedPartner && r.candidateCount === 1).map((r) => r.headingPosition),
-  ).size
+  }, [balanceSearchIndex, data.data, eligible, mode, position, role, sortValue, term])
+  const footer = useMemo(() => data.data?.find((r) => r.footer), [data.data])
+  const linkable = useMemo(
+    () =>
+      new Set(
+        (data.data ?? []).filter((r) => !r.footer && !r.linkedPartner && r.candidateCount === 1).map((r) => r.headingPosition),
+      ).size,
+    [data.data],
+  )
   const hasFilters = Boolean(term || params.get('q') || role || mode !== 'all' || position || sortValue !== 'position_asc')
   return (
     <Stack gap="sm">

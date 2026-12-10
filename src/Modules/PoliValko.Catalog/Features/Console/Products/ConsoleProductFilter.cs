@@ -88,7 +88,7 @@ internal static class ConsoleProductFilter
               AND (
                   NOT EXISTS (SELECT 1 FROM catalog.product_images i WHERE i.product_id = p.id)
                   OR NOT EXISTS (SELECT 1 FROM catalog.product_attributes a WHERE a.product_id = p.id)
-                  OR length(btrim(regexp_replace(regexp_replace(coalesce(p.description_html, ''), '<[^>]+>', ' ', 'g'), '(&nbsp;|\s)+', ' ', 'g'))) = 0
+                  OR p.description_plain_length = 0
               )
             """).SingleAsync(ct);
 
@@ -97,7 +97,7 @@ internal static class ConsoleProductFilter
             SELECT p.id AS "Value"
             FROM catalog.products p
             WHERE p.is_archived = {archived}
-              AND length(btrim(regexp_replace(regexp_replace(coalesce(p.description_html, ''), '<[^>]+>', ' ', 'g'), '(&nbsp;|\s)+', ' ', 'g'))) = 0
+              AND p.description_plain_length = 0
             """).ToArrayAsync(ct);
 
     private static async Task<Guid[]> FindShortDescriptionIdsAsync(PoliValkoDbContext db, bool archived, CancellationToken ct) =>
@@ -105,7 +105,7 @@ internal static class ConsoleProductFilter
             SELECT p.id AS "Value"
             FROM catalog.products p
             WHERE p.is_archived = {archived}
-              AND length(btrim(regexp_replace(regexp_replace(coalesce(p.description_html, ''), '<[^>]+>', ' ', 'g'), '(&nbsp;|\s)+', ' ', 'g')))
+              AND p.description_plain_length
                   BETWEEN 1 AND {ProductFillFilters.ShortDescriptionLength - 1}
             """).ToArrayAsync(ct);
 
