@@ -53,7 +53,12 @@ internal sealed class CheckboxFiscalProvider(HttpClient http, IOptions<FiscalOpt
 
     internal sealed record ReportCreated(Guid Id, long? Serial = null, DateTimeOffset? CreatedAt = null);
 
-    internal sealed record ReceiptState(Guid Id, string Status, string? FiscalCode);
+    internal sealed record ReceiptState(Guid Id, string Status, string? FiscalCode, string? TaxUrl = null);
+
+    private static string ResolveReceiptUrl(ReceiptState state) =>
+        !string.IsNullOrWhiteSpace(state.TaxUrl)
+            ? state.TaxUrl.Trim()
+            : $"https://check.checkbox.ua/{state.Id}";
 
     internal sealed record ShiftStatusResult(string Status, Guid? ShiftId, DateTimeOffset? OpenedAt, decimal? CashBalance = null);
 
@@ -131,7 +136,7 @@ internal sealed class CheckboxFiscalProvider(HttpClient http, IOptions<FiscalOpt
             var state = await response.Content.ReadFromJsonAsync<ReceiptState>(Json, ct);
             if (state is { Status: "DONE" })
             {
-                return new IssuedReceipt(state.Id.ToString(), state.FiscalCode, $"https://check.checkbox.ua/{state.Id}");
+                return new IssuedReceipt(state.Id.ToString(), state.FiscalCode, ResolveReceiptUrl(state));
             }
 
             if (state is { Status: "ERROR" })
@@ -240,7 +245,7 @@ internal sealed class CheckboxFiscalProvider(HttpClient http, IOptions<FiscalOpt
             var state = await response.Content.ReadFromJsonAsync<ReceiptState>(Json, ct);
             if (state is { Status: "DONE" })
             {
-                return new IssuedReceipt(state.Id.ToString(), state.FiscalCode, $"https://check.checkbox.ua/{state.Id}");
+                return new IssuedReceipt(state.Id.ToString(), state.FiscalCode, ResolveReceiptUrl(state));
             }
 
             if (state is { Status: "ERROR" })

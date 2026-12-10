@@ -41,9 +41,11 @@ import {
   IconPackage,
   IconPlus,
   IconPrinter,
+  IconReceiptOff,
   IconRefresh,
   IconReportMoney,
   IconSearch,
+  IconShieldCheck,
   IconShoppingBag,
   IconShoppingCart,
   IconTrash,
@@ -102,6 +104,8 @@ import {
 } from './posApi'
 import { parseBarcodeScan } from './barcodeScanner'
 import {
+  buildCheckboxReceiptUrl,
+  buildDpsReceiptUrl,
   formatPosDateTime,
   formatPosMoney,
   formatPosQty,
@@ -138,7 +142,7 @@ const PosShiftAndCashModal = lazy(() =>
 type PaymentMode = 'cash' | 'card' | 'mixed' | 'debt'
 type ReturnPayMode = 'cash' | 'card' | 'mixed'
 type CenterTab = 'catalog' | 'recent' | 'reminders'
-type SalesFilter = 'all' | 'cash' | 'card' | 'debt' | 'certificate' | 'returned' | 'no_fiscal'
+type SalesFilter = 'all' | 'cash' | 'card' | 'debt' | 'certificate' | 'returned' | 'fiscal' | 'non_fiscal' | 'no_fiscal'
 
 type CartItem = {
   productId: string
@@ -1383,13 +1387,13 @@ export function PosPage() {
       })
       refreshPosData()
       if (sale.fiscalReceipt?.fiscalCode) {
-        notifySuccess(`Продаж ${sale.number} оформлено · Чек ${sale.fiscalReceipt.fiscalCode}`)
+        notifySuccess(`Продаж ${sale.number} оформлено · ДПС ${sale.fiscalReceipt.fiscalCode}`)
       } else if (sale.fiscalError) {
-        notifyError(`Продаж ${sale.number} збережено, але не вдалося видати електронний чек.`)
+        notifyError(`Продаж ${sale.number} збережено, але не вдалося передати чек у ДПС.`)
       } else if (sale.debtAmount > 0) {
         notifySuccess(`Продаж ${sale.number} оформлено в борг (${formatMoney(sale.debtAmount)} ₴).`)
       } else {
-        notifySuccess(`Продаж ${sale.number} оформлено.`)
+        notifySuccess(`Продаж ${sale.number} оформлено (нефіскальний чек).`)
       }
       if (effectiveRegister && sale.fiscalReceipt) {
         refreshShift()
@@ -1500,13 +1504,14 @@ export function PosPage() {
       if (res.data) {
         setCompletedSale({ ...completedSale, result: res.data })
         reloadContext()
+        setSalesRefreshNonce((n) => n + 1)
         if (res.data.fiscalReceipt?.fiscalCode) {
-          notifySuccess(`Електронний чек видано: ${res.data.fiscalReceipt.fiscalCode}`)
+          notifySuccess(`Чек фіскалізовано в ДПС: ${res.data.fiscalReceipt.fiscalCode}`)
         } else if (res.data.fiscalError) {
           notifyError(res.data.fiscalError)
         }
       } else {
-        notifyError(problemMessage(res.error, 'Не вдалося видати електронний чек.'))
+        notifyError(problemMessage(res.error, 'Не вдалося передати чек у ДПС.'))
       }
     } finally {
       setRetryingFiscal(false)
@@ -1520,13 +1525,14 @@ export function PosPage() {
       const res = await withCsrf((headers) => retryPosFiscalize(headers, saleDocId))
       if (res.data) {
         reloadContext()
+        setSalesRefreshNonce((n) => n + 1)
         if (res.data.fiscalReceipt?.fiscalCode) {
-          notifySuccess(`Електронний чек видано: ${res.data.fiscalReceipt.fiscalCode}`)
+          notifySuccess(`Чек фіскалізовано в ДПС: ${res.data.fiscalReceipt.fiscalCode}`)
         } else if (res.data.fiscalError) {
           notifyError(res.data.fiscalError)
         }
       } else {
-        notifyError(problemMessage(res.error, 'Не вдалося видати електронний чек.'))
+        notifyError(problemMessage(res.error, 'Не вдалося передати чек у ДПС.'))
       }
     } finally {
       setRetryingRecentId(null)
@@ -1540,8 +1546,9 @@ export function PosPage() {
       const res = await withCsrf((headers) => retryPosReturnFiscalize(headers, returnDocId))
       if (res.data) {
         reloadContext()
+        setSalesRefreshNonce((n) => n + 1)
         if (res.data.fiscalReceipt?.fiscalCode) {
-          notifySuccess(`Електронний чек повернення видано: ${res.data.fiscalReceipt.fiscalCode}`)
+          notifySuccess(`Чек повернення фіскалізовано в ДПС: ${res.data.fiscalReceipt.fiscalCode}`)
         } else if (res.data.fiscalError) {
           notifyError(res.data.fiscalError)
         }
@@ -2406,7 +2413,8 @@ export function PosPage() {
                     { value: 'debt', label: 'У борг' },
                     { value: 'certificate', label: 'Сертифікат' },
                     { value: 'returned', label: 'Повернення' },
-                    { value: 'no_fiscal', label: 'Без е-чека' },
+                    { value: 'fiscal', label: 'Фіскальні' },
+                    { value: 'non_fiscal', label: 'Нефіскальні' },
                   ]}
                 />
               </Stack>
@@ -2447,12 +2455,12 @@ export function PosPage() {
                                 ) : sale.fiscalReceipt?.fiscalCode ? (
                                   <TableChip
                                     tone="success"
-                                    value={`Чек ${sale.fiscalReceipt.fiscalCode}`}
+                                    value={`ДПС · ${sale.fiscalReceipt.fiscalCode}`}
                                   />
                                 ) : sale.issueFiscalReceipt || sale.fiscalError ? (
-                                  <TableChip tone="warning" value="Чек не видано" />
+                                  <TableChip tone="warning" value="Не передано в ДПС" />
                                 ) : (
-                                  <TableChip tone="neutral" value="Без е-чека" />
+                                  <TableChip tone="neutral" value="Нефіскальний" />
                                 )}
                                 {sale.debtAmount > 0 ? (
                                   <TableChip tone="warning" value={`Борг ${formatMoney(sale.debtAmount)} ₴`} />
@@ -2532,31 +2540,47 @@ export function PosPage() {
                               >
                                 80 мм
                               </Button>
-                              {sale.fiscalReceipt?.receiptUrl ? (
-                                <Button
-                                  component="a"
-                                  href={sale.fiscalReceipt.receiptUrl}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  size="compact-xs"
-                                  variant="subtle"
-                                  color="teal"
-                                  rightSection={<IconExternalLink size={12} />}
-                                >
-                                  Електронний чек
-                                </Button>
-                              ) : !sale.fiscalReceipt?.fiscalCode && (sale.issueFiscalReceipt || sale.fiscalError) && canSell ? (
-                                <Button
-                                  size="compact-xs"
-                                  variant="light"
-                                  color="orange"
-                                  leftSection={<IconRefresh size={13} />}
-                                  loading={retryingRecentId === sale.documentId}
-                                  onClick={() => void handleRetryRecentSaleFiscal(sale.documentId)}
-                                >
-                                  Видати чек ще раз
-                                </Button>
-                              ) : null}
+                              {(() => {
+                                const dpsUrl = buildDpsReceiptUrl(sale.fiscalReceipt, {
+                                  day: sale.day,
+                                  createdAt: sale.createdAt,
+                                  total: sale.total,
+                                })
+                                const cbUrl = buildCheckboxReceiptUrl(sale.fiscalReceipt)
+                                const linkUrl = dpsUrl ?? sale.fiscalReceipt?.receiptUrl ?? cbUrl
+                                if (linkUrl) {
+                                  return (
+                                    <Button
+                                      component="a"
+                                      href={linkUrl}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      size="compact-xs"
+                                      variant="subtle"
+                                      color="teal"
+                                      rightSection={<IconExternalLink size={12} />}
+                                    >
+                                      {dpsUrl ? 'Перевірити в ДПС' : 'Електронний чек'}
+                                    </Button>
+                                  )
+                                }
+                                if (!isExternalSale && !sale.fiscalReceipt?.fiscalCode && canSell && (sale.registerId || (context?.registers ?? []).some((r) => r.enabled && r.orgId === sale.orgId))) {
+                                  const isRetry = Boolean(sale.issueFiscalReceipt || sale.fiscalError)
+                                  return (
+                                    <Button
+                                      size="compact-xs"
+                                      variant="light"
+                                      color={isRetry ? 'orange' : 'teal'}
+                                      leftSection={isRetry ? <IconRefresh size={13} /> : <IconShieldCheck size={13} />}
+                                      loading={retryingRecentId === sale.documentId}
+                                      onClick={() => void handleRetryRecentSaleFiscal(sale.documentId)}
+                                    >
+                                      {isRetry ? 'Повторити в ДПС' : 'Фіскалізувати в ДПС'}
+                                    </Button>
+                                  )
+                                }
+                                return null
+                              })()}
                               {!isExternalSale && canSell ? (
                                 <Tooltip label="Створити нагадування клієнту по цьому чеку">
                                   <Button
@@ -3256,6 +3280,48 @@ export function PosPage() {
                     />
                   ) : null}
 
+                  <div className="pos-fiscal-mode-box" data-fiscal={effectiveFiscal || undefined}>
+                    <div className="pos-fiscal-mode-head">
+                      <span>Тип чека (ПРРО / ДПС)</span>
+                      <span>
+                        {effectiveFiscal
+                          ? shift?.isStub
+                            ? 'Checkbox · Тест'
+                            : 'Передається в ДПС'
+                          : effectiveRegister
+                            ? 'Без передачі в ДПС'
+                            : 'ПРРО вимкнено'}
+                      </span>
+                    </div>
+                    <SegmentedControl
+                      fullWidth
+                      size="xs"
+                      value={effectiveFiscal ? 'fiscal' : 'non_fiscal'}
+                      disabled={!effectiveRegister}
+                      onChange={(val) => setIssueFiscalReceipt(val === 'fiscal')}
+                      data={[
+                        {
+                          value: 'fiscal',
+                          label: (
+                            <Group gap={5} justify="center" wrap="nowrap">
+                              <IconShieldCheck size={14} />
+                              <span>Фіскальний (ДПС)</span>
+                            </Group>
+                          ),
+                        },
+                        {
+                          value: 'non_fiscal',
+                          label: (
+                            <Group gap={5} justify="center" wrap="nowrap">
+                              <IconReceiptOff size={14} />
+                              <span>Нефіскальний</span>
+                            </Group>
+                          ),
+                        },
+                      ]}
+                    />
+                  </div>
+
                   {(() => {
                     const hasPrroIssue = Boolean(
                       missingCashAccount || missingBankAccount || (effectiveRegister && shiftError),
@@ -3283,7 +3349,7 @@ export function PosPage() {
                           </span>
                           <span className="pos-prro-summary-right">
                             <span className="pos-prro-pill" data-active={effectiveFiscal || undefined}>
-                              {effectiveFiscal ? (shift?.isStub ? 'Е-чек · Тест' : 'Е-чек') : 'Без е-чека'}
+                              {effectiveFiscal ? (shift?.isStub ? 'ДПС · Тест' : 'ДПС (ПРРО)') : 'Нефіскальний'}
                             </span>
                             {effectiveRegister ? (
                               <span className="pos-prro-shift-pill" data-tone={shiftBadge.tone}>
@@ -3312,14 +3378,6 @@ export function PosPage() {
                                 }))}
                               />
                             ) : null}
-
-                            <Switch
-                              size="xs"
-                              checked={effectiveFiscal}
-                              onChange={(e) => setIssueFiscalReceipt(e.currentTarget.checked)}
-                              label="Видати електронний чек"
-                              disabled={!effectiveRegister}
-                            />
 
                             {effectiveRegister ? (
                               <div className="pos-shift-bar pos-shift-bar-compact">
@@ -3425,12 +3483,12 @@ export function PosPage() {
                   fullWidth
                   size="md"
                   className="pos-submit-btn"
-                  leftSection={<IconCheck size={18} />}
+                  leftSection={effectiveFiscal ? <IconShieldCheck size={18} /> : <IconCheck size={18} />}
                   loading={submitting}
                   disabled={!canCheckout}
                   onClick={() => void handleCheckout()}
                 >
-                  Оформити продаж (F9)
+                  {effectiveFiscal ? 'Оформити · Фіскальний (F9)' : 'Оформити · Нефіскальний (F9)'}
                 </Button>
               </div>
             </section>
@@ -3527,38 +3585,81 @@ export function PosPage() {
             </div>
 
             {completedSale.result.fiscalReceipt ? (
-              <div className="pos-receipt-ok">
-                <Group justify="space-between" align="center">
-                  <div>
-                    <Text size="xs" c="brand.8" fw={600}>
-                      Електронний чек {completedSale.result.fiscalReceipt.isStub ? '(тестовий режим)' : ''}
-                    </Text>
-                    {completedSale.result.fiscalReceipt.fiscalCode ? (
-                      <Text size="sm" fw={700} style={{ fontVariantNumeric: 'tabular-nums' }}>
-                        Номер чека: {completedSale.result.fiscalReceipt.fiscalCode}
-                      </Text>
-                    ) : null}
+              (() => {
+                const dpsUrl = buildDpsReceiptUrl(completedSale.result.fiscalReceipt, {
+                  day: completedSale.result.day,
+                  createdAt: completedSale.result.createdAt,
+                  total: completedSale.result.total,
+                })
+                const cbUrl = buildCheckboxReceiptUrl(completedSale.result.fiscalReceipt)
+                return (
+                  <div className="pos-receipt-ok">
+                    <Group justify="space-between" align="center" wrap="wrap" gap="xs">
+                      <div>
+                        <Text size="xs" c="brand.8" fw={600}>
+                          Фіскалізовано в ДПС {completedSale.result.fiscalReceipt.isStub ? '(тестовий режим)' : ''}
+                        </Text>
+                        {completedSale.result.fiscalReceipt.fiscalCode ? (
+                          <Text size="sm" fw={700} style={{ fontVariantNumeric: 'tabular-nums' }}>
+                            Фіскальний код: {completedSale.result.fiscalReceipt.fiscalCode}
+                          </Text>
+                        ) : null}
+                        {completedSale.result.fiscalReceipt.fiscalNumber ? (
+                          <Text size="xs" c="dimmed">
+                            ФН ПРРО: {completedSale.result.fiscalReceipt.fiscalNumber}
+                          </Text>
+                        ) : null}
+                      </div>
+                      <Group gap={6} wrap="wrap">
+                        {dpsUrl ? (
+                          <Button
+                            component="a"
+                            href={dpsUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            size="xs"
+                            variant="light"
+                            color="teal"
+                            rightSection={<IconExternalLink size={14} />}
+                          >
+                            Перевірити в ДПС
+                          </Button>
+                        ) : null}
+                        {cbUrl ? (
+                          <Button
+                            component="a"
+                            href={cbUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            size="xs"
+                            variant="default"
+                            rightSection={<IconExternalLink size={14} />}
+                          >
+                            Чек Checkbox
+                          </Button>
+                        ) : !dpsUrl && completedSale.result.fiscalReceipt.receiptUrl ? (
+                          <Button
+                            component="a"
+                            href={completedSale.result.fiscalReceipt.receiptUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            size="xs"
+                            variant="default"
+                            rightSection={<IconExternalLink size={14} />}
+                          >
+                            Відкрити чек
+                          </Button>
+                        ) : null}
+                      </Group>
+                    </Group>
                   </div>
-                  {completedSale.result.fiscalReceipt.receiptUrl ? (
-                    <Button
-                      component="a"
-                      href={completedSale.result.fiscalReceipt.receiptUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      size="xs"
-                      variant="default"
-                      rightSection={<IconExternalLink size={14} />}
-                    >
-                      Відкрити чек
-                    </Button>
-                  ) : null}
-                </Group>
-              </div>
+                )
+              })()
             ) : completedSale.result.issueFiscalReceipt || completedSale.result.fiscalError ? (
-              <Alert color="orange" variant="light" title="Електронний чек ще не видано">
+              <Alert color="orange" variant="light" title="Чек ще не передано в ДПС">
                 <Stack gap="xs">
                   <Text size="xs">
-                    {completedSale.result.fiscalError || 'Електронний чек ще не сформувався. Натисніть «Видати чек ще раз».'}
+                    {completedSale.result.fiscalError || 'Фіскальний чек ще не сформувався. Натисніть «Повторити в ДПС».'}
                   </Text>
                   <Text size="xs" c="dimmed">
                     Продаж, товари та оплата вже збережені.
@@ -3571,12 +3672,33 @@ export function PosPage() {
                       loading={retryingFiscal}
                       onClick={() => void handleRetryFiscal()}
                     >
-                      Видати чек ще раз
+                      Повторити в ДПС
                     </Button>
                   </div>
                 </Stack>
               </Alert>
-            ) : null}
+            ) : (
+              <div className="pos-receipt-nonfiscal">
+                <Group justify="space-between" align="center" wrap="wrap" gap="xs">
+                  <div>
+                    <Text size="xs" fw={600}>Нефіскальний чек</Text>
+                    <Text size="xs" c="dimmed">У ДПС (ПРРО) не передавався.</Text>
+                  </div>
+                  {canSell && (completedSale.result.registerId || (context?.registers ?? []).some((r) => r.enabled && r.orgId === completedSale.result.orgId)) ? (
+                    <Button
+                      size="xs"
+                      variant="light"
+                      color="teal"
+                      leftSection={<IconShieldCheck size={14} />}
+                      loading={retryingFiscal}
+                      onClick={() => void handleRetryFiscal()}
+                    >
+                      Фіскалізувати в ДПС
+                    </Button>
+                  ) : null}
+                </Group>
+              </div>
+            )}
 
             <Group gap="xs" wrap="wrap">
               <Button
@@ -3775,7 +3897,7 @@ export function PosPage() {
                 checked={returnFiscal && (!!returnTarget.registerId || selectableRegisters.length > 0)}
                 disabled={!returnTarget.registerId && selectableRegisters.length === 0}
                 onChange={(e) => setReturnFiscal(e.currentTarget.checked)}
-                label="Видати електронний чек повернення"
+                label="Фіскалізувати повернення в ДПС (ПРРО)"
               />
             </Stack>
 
@@ -3845,38 +3967,76 @@ export function PosPage() {
             </div>
 
             {completedReturn.fiscalReceipt ? (
-              <div className="pos-receipt-ok">
-                <Group justify="space-between" align="center">
-                  <div>
-                    <Text size="xs" c="brand.8" fw={600}>
-                      Електронний чек повернення {completedReturn.fiscalReceipt.isStub ? '(тестовий режим)' : ''}
-                    </Text>
-                    {completedReturn.fiscalReceipt.fiscalCode ? (
-                      <Text size="sm" fw={700} style={{ fontVariantNumeric: 'tabular-nums' }}>
-                        Номер чека: {completedReturn.fiscalReceipt.fiscalCode}
-                      </Text>
-                    ) : null}
+              (() => {
+                const dpsUrl = buildDpsReceiptUrl(completedReturn.fiscalReceipt, {
+                  day: completedReturn.day,
+                  createdAt: completedReturn.createdAt,
+                  total: completedReturn.total,
+                })
+                const cbUrl = buildCheckboxReceiptUrl(completedReturn.fiscalReceipt)
+                return (
+                  <div className="pos-receipt-ok">
+                    <Group justify="space-between" align="center" wrap="wrap" gap="xs">
+                      <div>
+                        <Text size="xs" c="brand.8" fw={600}>
+                          Повернення фіскалізовано в ДПС {completedReturn.fiscalReceipt.isStub ? '(тестовий режим)' : ''}
+                        </Text>
+                        {completedReturn.fiscalReceipt.fiscalCode ? (
+                          <Text size="sm" fw={700} style={{ fontVariantNumeric: 'tabular-nums' }}>
+                            Фіскальний код: {completedReturn.fiscalReceipt.fiscalCode}
+                          </Text>
+                        ) : null}
+                      </div>
+                      <Group gap={6} wrap="wrap">
+                        {dpsUrl ? (
+                          <Button
+                            component="a"
+                            href={dpsUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            size="xs"
+                            variant="light"
+                            color="teal"
+                            rightSection={<IconExternalLink size={14} />}
+                          >
+                            Перевірити в ДПС
+                          </Button>
+                        ) : null}
+                        {cbUrl ? (
+                          <Button
+                            component="a"
+                            href={cbUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            size="xs"
+                            variant="default"
+                            rightSection={<IconExternalLink size={14} />}
+                          >
+                            Чек Checkbox
+                          </Button>
+                        ) : !dpsUrl && completedReturn.fiscalReceipt.receiptUrl ? (
+                          <Button
+                            component="a"
+                            href={completedReturn.fiscalReceipt.receiptUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            size="xs"
+                            variant="default"
+                            rightSection={<IconExternalLink size={14} />}
+                          >
+                            Відкрити чек
+                          </Button>
+                        ) : null}
+                      </Group>
+                    </Group>
                   </div>
-                  {completedReturn.fiscalReceipt.receiptUrl ? (
-                    <Button
-                      component="a"
-                      href={completedReturn.fiscalReceipt.receiptUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      size="xs"
-                      variant="default"
-                      rightSection={<IconExternalLink size={14} />}
-                    >
-                      Відкрити чек
-                    </Button>
-                  ) : null}
-                </Group>
-              </div>
+                )
+              })()
             ) : completedReturn.issueFiscalReceipt || completedReturn.fiscalError ? (
-              <Alert color="orange" variant="light" title="Електронний чек повернення ще не видано">
+              <Alert color="orange" variant="light" title="Чек повернення ще не передано в ДПС">
                 <Stack gap="xs">
                   <Text size="xs">
-                    {completedReturn.fiscalError || 'Електронний чек повернення ще не сформувався.'}
+                    {completedReturn.fiscalError || 'Фіскальний чек повернення ще не сформувався.'}
                   </Text>
                   <Text size="xs" c="dimmed">
                     Товари вже повернулися на склад, а суму враховано в касі.
@@ -3889,7 +4049,7 @@ export function PosPage() {
                       loading={retryingReturnFiscal}
                       onClick={() => void handleRetryReturnFiscalModal()}
                     >
-                      Видати чек ще раз
+                      Повторити в ДПС
                     </Button>
                   </div>
                 </Stack>

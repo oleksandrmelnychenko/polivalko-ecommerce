@@ -56,9 +56,15 @@ public static partial class PosEndpoints
                 issued.IsStub);
 
             var receiptJson = JsonSerializer.Serialize(receiptDto, Json);
+            var registerIdText = register.Id.ToString();
             await db.Database.ExecuteSqlAsync($"""
                 UPDATE accounting.documents
-                SET details = (details - 'fiscalError') || jsonb_build_object('fiscalReceipt', {receiptJson}::jsonb)
+                SET details = (details - 'fiscalError')
+                    || jsonb_build_object(
+                        'fiscalReceipt', {receiptJson}::jsonb,
+                        'pos', coalesce(details->'pos', jsonb_build_object())
+                            || jsonb_build_object('issueFiscalReceipt', true, 'registerId', {registerIdText})
+                    )
                 WHERE id = {documentId}
                 """, ct);
 

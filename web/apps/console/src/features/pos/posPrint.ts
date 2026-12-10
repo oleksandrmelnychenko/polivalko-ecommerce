@@ -149,18 +149,90 @@ function wrapThermalDocument(title: string, width: ThermalWidth, bodyHtml: strin
 </html>`
 }
 
-async function renderFiscalBlock(fiscalReceipt: PosFiscalReceipt | null): Promise<string> {
+function formatKyivDateParts(day?: string | null, createdAt?: string | null): { ymd: string | null; hm: string | null } {
+  let ymd: string | null = null
+  let hm: string | null = null
+  if (createdAt) {
+    const parsed = new Date(createdAt)
+    if (!Number.isNaN(parsed.getTime())) {
+      const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Europe/Kyiv',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      }).formatToParts(parsed)
+      const get = (t: string) => parts.find((p) => p.type === t)?.value ?? ''
+      const y = get('year')
+      const m = get('month')
+      const d = get('day')
+      const h = get('hour')
+      const min = get('minute')
+      if (y && m && d) ymd = `${y}${m}${d}`
+      if (h && min) hm = `${h === '24' ? '00' : h}${min}`
+    }
+  }
+  if (!ymd && day) {
+    const digits = day.replace(/[^0-9]/g, '')
+    if (digits.length === 8) ymd = digits
+  }
+  return { ymd, hm }
+}
+
+export function buildDpsReceiptUrl(
+  fiscalReceipt: PosFiscalReceipt | null | undefined,
+  meta?: { day?: string | null; createdAt?: string | null; total?: number | null },
+): string | null {
+  if (!fiscalReceipt || fiscalReceipt.isStub) return null
+  const existing = safeHttpUrl(fiscalReceipt.receiptUrl)
+  if (existing && /^https:\/\/cabinet\.tax\.gov\.ua\//i.test(existing)) {
+    return existing
+  }
+  const code = fiscalReceipt.fiscalCode?.trim()
+  if (!code) return null
+  const params = new URLSearchParams()
+  params.set('id', code)
+  const { ymd, hm } = formatKyivDateParts(meta?.day, meta?.createdAt)
+  if (ymd) params.set('date', ymd)
+  if (hm) params.set('time', hm)
+  if (fiscalReceipt.fiscalNumber?.trim()) params.set('fn', fiscalReceipt.fiscalNumber.trim())
+  if (typeof meta?.total === 'number' && Number.isFinite(meta.total) && meta.total > 0) {
+    params.set('sm', meta.total.toFixed(2))
+  }
+  return `https://cabinet.tax.gov.ua/cashregs/check?${params.toString()}`
+}
+
+export function buildCheckboxReceiptUrl(fiscalReceipt: PosFiscalReceipt | null | undefined): string | null {
+  if (!fiscalReceipt || fiscalReceipt.isStub) return null
+  const existing = safeHttpUrl(fiscalReceipt.receiptUrl)
+  if (existing && /^https:\/\/check\.checkbox\.ua\//i.test(existing)) {
+    return existing
+  }
+  const pid = fiscalReceipt.providerReceiptId?.trim()
+  if (pid && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(pid)) {
+    return `https://check.checkbox.ua/${pid}`
+  }
+  return null
+}
+
+async function renderFiscalBlock(
+  fiscalReceipt: PosFiscalReceipt | null,
+  meta?: { day?: string | null; createdAt?: string | null; total?: number | null },
+): Promise<string> {
   if (!fiscalReceipt) return ''
-  const qrUrl = safeHttpUrl(fiscalReceipt.receiptUrl)
+  const dpsUrl = buildDpsReceiptUrl(fiscalReceipt, meta)
+  const qrUrl = dpsUrl ?? safeHttpUrl(fiscalReceipt.receiptUrl)
   const qrSvg = await makeQrSvg(qrUrl)
   return `
     <div class="sep"></div>
     <div class="fiscal">
-      <div class="center bold">ФІСКАЛЬНИЙ ЧЕК${fiscalReceipt.isStub ? ' (ТЕСТ)' : ''}</div>
+      <div class="center bold">ФІСКАЛЬНИЙ ЧЕК${fiscalReceipt.isStub ? ' (ТЕСТ)' : ' (ДПС)'}</div>
       ${fiscalReceipt.fiscalNumber ? `<div class="center muted">ФН ПРРО: ${escapeHtml(fiscalReceipt.fiscalNumber)}</div>` : ''}
       <div class="center">Фіскальний код: <strong>${escapeHtml(fiscalReceipt.fiscalCode ?? fiscalReceipt.providerReceiptId)}</strong></div>
       ${qrSvg ? `<div class="qr">${qrSvg}</div>` : ''}
-      ${qrUrl ? `<div class="center muted small">${escapeHtml(qrUrl)}</div>` : ''}
+      ${dpsUrl ? `<div class="center muted small">Перевірка ДПС: cabinet.tax.gov.ua/cashregs/check</div>` : qrUrl ? `<div class="center muted small">${escapeHtml(qrUrl)}</div>` : ''}
     </div>`
 }
 
@@ -210,7 +282,11 @@ export async function printThermalReceipt(payload: ThermalReceiptPayload, width:
     paymentRows.push(`<div class="row"><span>Решта</span><span>${escapeHtml(formatPosMoney(payload.changeDue))} ₴</span></div>`)
   }
 
-  const fiscalHtml = await renderFiscalBlock(payload.fiscalReceipt)
+  const fiscalHtml = await renderFiscalBlock(payload.fiscalReceipt, {
+    day: payload.day,
+    createdAt: payload.createdAt,
+    total: payload.total,
+  })
 
   const body = `
     <div class="center bold">${escapeHtml(payload.organization)}</div>
@@ -243,7 +319,11 @@ export async function printThermalReceipt(payload: ThermalReceiptPayload, width:
 }
 
 export async function printDebtRepaymentReceipt(repayment: PosDebtRepayment, width: ThermalWidth): Promise<void> {
-  const fiscalHtml = await renderFiscalBlock(repayment.fiscalReceipt)
+  const fiscalHtml = await renderFiscalBlock(repayment.fiscalReceipt, {
+    day: repayment.day,
+    createdAt: repayment.createdAt,
+    total: repayment.totalAmount,
+  })
   const allocHtml = repayment.allocations
     .map(
       (a) => `<div class="row"><span>${escapeHtml(a.number)}</span><span>${escapeHtml(formatPosMoney(a.amount))} ₴</span></div>`,

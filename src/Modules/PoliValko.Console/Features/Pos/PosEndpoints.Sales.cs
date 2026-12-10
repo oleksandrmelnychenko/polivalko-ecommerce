@@ -716,15 +716,24 @@ public static partial class PosEndpoints
             return Results.Ok(current);
         }
 
-        if (current.RegisterId is not { } registerId || registerId == Guid.Empty)
+        var registers = await fiscalPos.ListPosRegistersAsync(ct);
+        PosRegisterInfo? register = null;
+        if (current.RegisterId is { } registerId && registerId != Guid.Empty)
         {
-            return Conflict("Для цього продажу не прив’язано ПРРО.");
+            register = registers.SingleOrDefault(r => r.Id == registerId);
+            if (register is null)
+                return Conflict("ПРРО, з якого оформлювався продаж, більше не знайдено.");
+        }
+        else
+        {
+            register = registers.FirstOrDefault(r => r.OrgId == existing.OrgId && r.ActiveInPos && r.Enabled)
+                ?? registers.FirstOrDefault(r => r.OrgId == existing.OrgId && r.Enabled);
+            if (register is null)
+                return Conflict("Для ФОПа цього продажу не знайдено активного ПРРО для передачі чека в ДПС.");
         }
 
-        var registers = await fiscalPos.ListPosRegistersAsync(ct);
-        var register = registers.SingleOrDefault(r => r.Id == registerId);
-        if (register is null)
-            return Conflict("ПРРО, з якого оформлювався продаж, більше не знайдено.");
+        if (!register.Enabled)
+            return Conflict($"ПРРО «{register.Label}» вимкнено. Увімкніть його в налаштуваннях ПРРО.");
 
         var goods = ExtractGoodsFromDetails(existing.Details);
         if (goods.Count == 0)
@@ -736,6 +745,8 @@ public static partial class PosEndpoints
 
         return Results.Ok(current with
         {
+            RegisterId = register.Id,
+            IssueFiscalReceipt = fiscalReceipt is not null || current.IssueFiscalReceipt,
             FiscalReceipt = fiscalReceipt,
             FiscalError = fiscalError,
         });

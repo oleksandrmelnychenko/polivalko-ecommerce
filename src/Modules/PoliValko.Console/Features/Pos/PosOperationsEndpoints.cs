@@ -853,6 +853,10 @@ internal static class PosOperationsEndpoints
                           WHERE r.parent_document_id = v.document_id
                             AND r.doc_kind = 'return'
                       ))
+                      OR ({normalizedFilter} = 'fiscal'
+                          AND v.fiscal_code IS NOT NULL)
+                      OR ({normalizedFilter} = 'non_fiscal'
+                          AND v.fiscal_code IS NULL)
                       OR ({normalizedFilter} = 'no_fiscal'
                           AND v.fiscal_code IS NULL
                           AND (v.issue_fiscal_receipt OR v.fiscal_error IS NOT NULL))
