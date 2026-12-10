@@ -114,7 +114,7 @@
   background: var(--app-ground);
   border: 0;
   border-radius: 12px;
-  object-fit: contain;
+  object-fit: cover;
 }
 
 .catalog-row-category {
@@ -1105,7 +1105,7 @@ details.catalog-run[open] > .catalog-run-summary .catalog-run-chevron {
 .catalog-tile-photo img {
   height: 100%;
   inset: 0;
-  object-fit: contain;
+  object-fit: cover;
   position: absolute;
   transition: opacity 200ms ease, transform 600ms ease;
   width: 100%;
