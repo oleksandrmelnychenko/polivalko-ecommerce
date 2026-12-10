@@ -391,6 +391,8 @@ internal static class PosOperationsEndpoints
             : null;
         if (req.RegisterId is { } checkRid && checkRid != Guid.Empty && register is null)
             return PosEndpoints.ValidationError("registerId", "Обраний ПРРО не знайдено.");
+        if (register is { OrgId: { } shiftRegOrg } && shiftRegOrg != req.OrgId)
+            return PosEndpoints.ValidationError("registerId", "Обраний ПРРО належить іншому ФОПу.");
 
         Guid? checkboxShiftId = null;
         if (req.OpenCheckboxShift && register is { Enabled: true })
@@ -664,13 +666,14 @@ internal static class PosOperationsEndpoints
             register = registers.SingleOrDefault(r => r.Id == rid);
             if (register is null)
                 return PosEndpoints.ValidationError("registerId", "Обраний ПРРО не знайдено.");
+            if (register.OrgId is { } cashRegOrg && cashRegOrg != req.OrgId)
+                return PosEndpoints.ValidationError("registerId", "Обраний ПРРО належить іншому ФОПу.");
             if (req.IssueFiscalReceipt && !register.Enabled)
                 return PosEndpoints.ValidationError("registerId", $"ПРРО «{register.Label}» вимкнено.");
         }
         else if (req.IssueFiscalReceipt)
         {
-            register = registers.FirstOrDefault(r => r.OrgId == req.OrgId && r.ActiveInPos && r.Enabled)
-                ?? registers.FirstOrDefault(r => r.OrgId == req.OrgId && r.Enabled);
+            register = PosEndpoints.ResolvePosFallbackRegister(registers, req.OrgId);
         }
 
         var now = time.GetUtcNow();
@@ -787,10 +790,13 @@ internal static class PosOperationsEndpoints
         var registers = await fiscalPos.ListPosRegistersAsync(ct);
         var register = row.RegisterId is { } rid
             ? registers.SingleOrDefault(r => r.Id == rid)
-            : registers.FirstOrDefault(r => r.OrgId == row.OrgId && r.ActiveInPos && r.Enabled)
-              ?? registers.FirstOrDefault(r => r.OrgId == row.OrgId && r.Enabled);
+            : PosEndpoints.ResolvePosFallbackRegister(registers, row.OrgId);
         if (register is null)
             return PosEndpoints.Conflict("ПРРО для службового чека не знайдено.");
+        if (register.OrgId is { } retryRegOrg && retryRegOrg != row.OrgId)
+            return PosEndpoints.Conflict("Прив’язаний ПРРО належить іншому ФОПу.");
+        if (!register.Enabled)
+            return PosEndpoints.Conflict($"ПРРО «{register.Label}» вимкнено.");
 
         var updated = await TryFiscalizeCashOpAsync(db, fiscalPos, audit, row, register, ct);
         return Results.Ok(ToCashOpDto(updated));
@@ -812,7 +818,11 @@ internal static class PosOperationsEndpoints
         var normalizedPage = Math.Clamp(page, 1, 10_000);
         var normalizedSize = Math.Clamp(pageSize, 1, 100);
         var offset = (normalizedPage - 1) * normalizedSize;
-        var normalizedFilter = (filter ?? "all").Trim().ToLowerInvariant();
+        var normalizedFilter = (filter ?? "all").Trim().ToLowerInvariant() switch
+        {
+            "cash" or "card" or "debt" or "certificate" or "returned" or "fiscal" or "non_fiscal" or "no_fiscal" => (filter ?? "all").Trim().ToLowerInvariant(),
+            _ => "all",
+        };
         var term = q?.Trim() ?? "";
         var rawDigits = new string(term.Where(char.IsDigit).ToArray());
         var hasQuery = term.Length > 0;
@@ -856,8 +866,10 @@ internal static class PosOperationsEndpoints
                       OR ({normalizedFilter} = 'fiscal'
                           AND v.fiscal_code IS NOT NULL)
                       OR ({normalizedFilter} = 'non_fiscal'
+                          AND v.source_account = 'polivalko-native'
                           AND v.fiscal_code IS NULL)
                       OR ({normalizedFilter} = 'no_fiscal'
+                          AND v.source_account = 'polivalko-native'
                           AND v.fiscal_code IS NULL
                           AND (v.issue_fiscal_receipt OR v.fiscal_error IS NOT NULL))
                   )

@@ -1678,6 +1678,18 @@
   font-variant-numeric: tabular-nums;
 }
 
+.pos-recent-filter-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding-bottom: 2px;
+}
+
+.pos-recent-filter-scroll .mantine-SegmentedControl-root {
+  width: max-content;
+  min-width: 100%;
+}
+
 .pos-recent-list {
   display: flex;
   flex-direction: column;
@@ -1969,6 +1981,76 @@
   border-color: var(--mantine-color-orange-3);
   background: #fff9f0;
   color: var(--mantine-color-orange-9);
+}
+
+.pos-toolbar-fiscal {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 30px;
+  padding: 2px;
+  border-radius: 999px;
+  border: 1px solid var(--app-line);
+  background: #f4f5f6;
+}
+
+@media (min-width: 1600px) {
+  .pos-toolbar-fiscal {
+    margin-left: auto;
+  }
+}
+
+.pos-toolbar-fiscal-tip {
+  display: inline-flex;
+}
+
+.pos-toolbar-fiscal[data-fiscal='true'] {
+  border-color: #b7dfc0;
+  background: #edf8ef;
+}
+
+.pos-toolbar-fiscal-opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--mantine-color-gray-7);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
+}
+
+.pos-toolbar-fiscal-opt:focus-visible {
+  outline: 2px solid #1f5e0e;
+  outline-offset: 1px;
+}
+
+.pos-toolbar-fiscal-opt:hover:not(:disabled) {
+  color: var(--brand-ink);
+}
+
+.pos-toolbar-fiscal-opt[data-active='true'] {
+  background: white;
+  color: var(--brand-ink);
+  box-shadow: 0 1px 2px rgb(16 24 40 / 10%);
+}
+
+.pos-toolbar-fiscal[data-fiscal='true'] .pos-toolbar-fiscal-opt[data-active='true'] {
+  background: #1f5e0e;
+  color: white;
+}
+
+.pos-toolbar-fiscal-opt:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .pos-toolbar-badge {

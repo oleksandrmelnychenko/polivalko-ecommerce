@@ -269,14 +269,13 @@ public static partial class PosEndpoints
 
             var saleRegisterId = ExtractPosGuid(sale.Details, "registerId");
             chosenRegister = saleRegisterId is { } srid
-                ? registers.SingleOrDefault(r => r.Id == srid)
-                : registers.FirstOrDefault(r => r.OrgId == sale.OrgId && r.ActiveInPos && r.Enabled)
-                  ?? registers.FirstOrDefault(r => r.OrgId == sale.OrgId && r.Enabled);
+                ? registers.SingleOrDefault(r => r.Id == srid && r.OrgId == sale.OrgId)
+                : ResolvePosFallbackRegister(registers, sale.OrgId);
 
             if (req.IssueFiscalReceipt)
             {
                 if (chosenRegister is null)
-                    return ValidationError("registerId", "Не знайдено ПРРО для видачі фіскального чека повернення.");
+                    return ValidationError("registerId", "Не знайдено ПРРО цього ФОПа для видачі фіскального чека повернення.");
                 if (!chosenRegister.Enabled)
                     return ValidationError("registerId", $"ПРРО «{chosenRegister.Label}» вимкнено. Увімкніть його або зніміть прапорець фіскального чека.");
             }
@@ -693,41 +692,86 @@ public static partial class PosEndpoints
         IAuditLog audit,
         CancellationToken ct)
     {
-        var existing = await LoadExistingPosReturnAsync(db, id, forUpdate: false, ct);
-        if (existing is null) return Results.NotFound();
+        if (!InFlightFiscalizations.TryAdd(id, 0))
+            return Conflict("Фіскалізація цього повернення вже виконується. Зачекайте кілька секунд.");
 
-        var storeTitle = await db.Database.SqlQuery<string>(
-            $"SELECT title AS \"Value\" FROM accounting.references WHERE id = {existing.StoreId}").SingleAsync(ct);
-        var orgTaxIds = await LoadOrgTaxIdsAsync(db, ct);
-        var saleNumber = ExtractPosString(existing.Details, "saleNumber") ?? "";
-
-        var current = ToReturnResult(existing, saleNumber, storeTitle, orgTaxIds.GetValueOrDefault(existing.OrgId));
-        if (current.FiscalReceipt is { FiscalCode: not null })
+        try
         {
-            return Results.Ok(current);
+            var registers = await fiscalPos.ListPosRegistersAsync(ct);
+            ExistingPosDocRow existing;
+            PosReturnResultDto current;
+            PosRegisterInfo register;
+            IReadOnlyList<PosReceiptGood> goods;
+
+            await using (var tx = await db.Database.BeginTransactionAsync(ct))
+            {
+                var locked = await LoadExistingPosReturnAsync(db, id, forUpdate: true, ct);
+                if (locked is null) return Results.NotFound();
+                if (locked.Status != "posted")
+                    return Conflict("Фіскалізація можлива лише для проведеного повернення.");
+
+                var storeTitle = await db.Database.SqlQuery<string>(
+                    $"SELECT title AS \"Value\" FROM accounting.references WHERE id = {locked.StoreId}").SingleAsync(ct);
+                var orgTaxIds = await LoadOrgTaxIdsAsync(db, ct);
+                var saleNumber = ExtractPosString(locked.Details, "saleNumber") ?? "";
+
+                current = ToReturnResult(locked, saleNumber, storeTitle, orgTaxIds.GetValueOrDefault(locked.OrgId));
+                if (!string.IsNullOrWhiteSpace(current.FiscalReceipt?.FiscalCode))
+                {
+                    await tx.CommitAsync(ct);
+                    return Results.Ok(current);
+                }
+
+                PosRegisterInfo? resolvedRegister = current.RegisterId is { } rid && rid != Guid.Empty
+                    ? registers.SingleOrDefault(r => r.Id == rid)
+                    : ResolvePosFallbackRegister(registers, locked.OrgId);
+
+                if (resolvedRegister is null)
+                    return Conflict("ПРРО цього ФОПа для фіскалізації повернення не знайдено.");
+                if (resolvedRegister.OrgId != locked.OrgId)
+                    return Conflict("Прив’язаний до повернення ПРРО належить іншому ФОПу. Фіскалізацію заблоковано.");
+                if (!resolvedRegister.Enabled)
+                    return Conflict($"ПРРО «{resolvedRegister.Label}» вимкнено. Увімкніть його в налаштуваннях ПРРО.");
+
+                goods = ExtractGoodsFromDetails(locked.Details);
+                if (goods.Count == 0)
+                    return Conflict("У документі повернення відсутні товарні позиції для фіскалізації.");
+
+                var resolvedRegIdText = resolvedRegister.Id.ToString();
+                await db.Database.ExecuteSqlAsync($"""
+                    UPDATE accounting.documents
+                    SET details = details || jsonb_build_object(
+                        'pos', (CASE WHEN jsonb_typeof(details->'pos') = 'object' THEN details->'pos' ELSE jsonb_build_object() END)
+                            || jsonb_build_object(
+                                'issueFiscalReceipt', true,
+                                'registerId', {resolvedRegIdText},
+                                'registerLabel', {resolvedRegister.Label},
+                                'fiscalNumber', {resolvedRegister.FiscalNumber}
+                            )
+                    )
+                    WHERE id = {id}
+                    """, ct);
+
+                await tx.CommitAsync(ct);
+                existing = locked;
+                register = resolvedRegister;
+            }
+
+            var (fiscalReceipt, fiscalError) = await TryIssueAndPersistFiscalReceiptAsync(
+                db, fiscalPos, audit, id, existing.Number, register, goods,
+                current.CashAmount, current.CardAmount, 0m, current.DebtOffsetAmount, isReturn: true, ct);
+
+            return Results.Ok(current with
+            {
+                RegisterId = register.Id,
+                IssueFiscalReceipt = true,
+                FiscalReceipt = fiscalReceipt,
+                FiscalError = fiscalError,
+            });
         }
-
-        var registers = await fiscalPos.ListPosRegistersAsync(ct);
-        PosRegisterInfo? register = current.RegisterId is { } rid && rid != Guid.Empty
-            ? registers.SingleOrDefault(r => r.Id == rid)
-            : registers.FirstOrDefault(r => r.OrgId == existing.OrgId && r.ActiveInPos && r.Enabled)
-              ?? registers.FirstOrDefault(r => r.OrgId == existing.OrgId && r.Enabled);
-
-        if (register is null)
-            return Conflict("ПРРО для фіскалізації цього повернення не знайдено.");
-
-        var goods = ExtractGoodsFromDetails(existing.Details);
-        if (goods.Count == 0)
-            return Conflict("У документі повернення відсутні товарні позиції для фіскалізації.");
-
-        var (fiscalReceipt, fiscalError) = await TryIssueAndPersistFiscalReceiptAsync(
-            db, fiscalPos, audit, id, existing.Number, register, goods,
-            current.CashAmount, current.CardAmount, 0m, current.DebtOffsetAmount, isReturn: true, ct);
-
-        return Results.Ok(current with
+        finally
         {
-            FiscalReceipt = fiscalReceipt,
-            FiscalError = fiscalError,
-        });
+            InFlightFiscalizations.TryRemove(id, out _);
+        }
     }
 }

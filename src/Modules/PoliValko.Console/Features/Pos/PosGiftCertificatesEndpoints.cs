@@ -313,13 +313,14 @@ internal static class PosGiftCertificatesEndpoints
             register = registers.SingleOrDefault(r => r.Id == rid);
             if (register is null)
                 return PosEndpoints.ValidationError("registerId", "Обраний ПРРО не знайдено.");
+            if (register.OrgId is { } regOrg && regOrg != req.OrgId)
+                return PosEndpoints.ValidationError("registerId", "Обраний ПРРО належить іншому ФОПу.");
             if (req.IssueFiscalReceipt && !register.Enabled)
                 return PosEndpoints.ValidationError("registerId", $"ПРРО «{register.Label}» вимкнено.");
         }
         else if (req.IssueFiscalReceipt)
         {
-            register = registers.FirstOrDefault(r => r.OrgId == req.OrgId && r.ActiveInPos && r.Enabled)
-                ?? registers.FirstOrDefault(r => r.OrgId == req.OrgId && r.Enabled);
+            register = PosEndpoints.ResolvePosFallbackRegister(registers, req.OrgId);
             if (register is null)
                 return PosEndpoints.ValidationError("registerId", "Не знайдено активний ПРРО для цього ФОПа.");
         }
@@ -436,19 +437,24 @@ internal static class PosGiftCertificatesEndpoints
         var today = PosEndpoints.KyivToday(time);
         var row = await LoadByIdAsync(db, id, today, ct);
         if (row is null) return Results.NotFound();
+        if (row.Status == "cancelled")
+            return PosEndpoints.Conflict("Не можна фіскалізувати анульований сертифікат.");
 
         var orgTaxIds = await PosEndpoints.LoadOrgTaxIdsAsync(db, ct);
         var dto = ToDto(row, orgTaxIds.GetValueOrDefault(row.OrgId));
-        if (dto.FiscalReceipt is { FiscalCode: not null })
+        if (!string.IsNullOrWhiteSpace(dto.FiscalReceipt?.FiscalCode))
             return Results.Ok(dto);
 
         var registers = await fiscalPos.ListPosRegistersAsync(ct);
         var register = row.RegisterId is { } rid
             ? registers.SingleOrDefault(r => r.Id == rid)
-            : registers.FirstOrDefault(r => r.OrgId == row.OrgId && r.ActiveInPos && r.Enabled)
-              ?? registers.FirstOrDefault(r => r.OrgId == row.OrgId && r.Enabled);
+            : PosEndpoints.ResolvePosFallbackRegister(registers, row.OrgId);
         if (register is null)
             return PosEndpoints.Conflict("ПРРО для фіскалізації сертифікату не знайдено.");
+        if (register.OrgId is { } regOrg && regOrg != row.OrgId)
+            return PosEndpoints.Conflict("Прив’язаний ПРРО належить іншому ФОПу.");
+        if (!register.Enabled)
+            return PosEndpoints.Conflict($"ПРРО «{register.Label}» вимкнено.");
 
         var updated = await TryFiscalizeCertAsync(db, fiscalPos, audit, row, register, today, ct);
         return Results.Ok(ToDto(updated, orgTaxIds.GetValueOrDefault(updated.OrgId)));

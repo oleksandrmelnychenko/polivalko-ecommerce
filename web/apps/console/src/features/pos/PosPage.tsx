@@ -104,12 +104,11 @@ import {
 } from './posApi'
 import { parseBarcodeScan } from './barcodeScanner'
 import {
-  buildCheckboxReceiptUrl,
-  buildDpsReceiptUrl,
   formatPosDateTime,
   formatPosMoney,
   formatPosQty,
   printThermalReceipt,
+  resolveFiscalReceiptLinks,
   type ThermalWidth,
 } from './posPrint'
 import { parsePosNumberInput, toPosDiscount, toPosMoney } from './posNumberInput'
@@ -142,7 +141,7 @@ const PosShiftAndCashModal = lazy(() =>
 type PaymentMode = 'cash' | 'card' | 'mixed' | 'debt'
 type ReturnPayMode = 'cash' | 'card' | 'mixed'
 type CenterTab = 'catalog' | 'recent' | 'reminders'
-type SalesFilter = 'all' | 'cash' | 'card' | 'debt' | 'certificate' | 'returned' | 'fiscal' | 'non_fiscal' | 'no_fiscal'
+type SalesFilter = 'all' | 'cash' | 'card' | 'debt' | 'certificate' | 'returned' | 'fiscal' | 'non_fiscal'
 
 type CartItem = {
   productId: string
@@ -452,10 +451,27 @@ export function PosPage() {
     [context?.registers],
   )
 
-  const selectableRegisters = useMemo<PosRegisterContext[]>(() => {
-    if (activeRegisters.length > 0) return activeRegisters
-    return (context?.registers ?? []).filter((r) => r.enabled)
-  }, [activeRegisters, context?.registers])
+  const posEligibleRegisters = useMemo<PosRegisterContext[]>(
+    () => (context?.registers ?? []).filter((r) => r.enabled && (!r.isEcommerce || r.activeInPos)),
+    [context?.registers],
+  )
+
+  const selectableRegisters = activeRegisters
+
+  const canFiscalizeForOrg = useCallback(
+    (targetOrgId: string | null | undefined, preferredRegisterId?: string | null): boolean => {
+      const regs = context?.registers ?? []
+      if (preferredRegisterId) {
+        const exact = regs.find((r) => r.id === preferredRegisterId)
+        if (exact) {
+          return exact.enabled && (!targetOrgId || exact.orgId === targetOrgId)
+        }
+      }
+      if (!targetOrgId) return false
+      return regs.some((r) => r.orgId === targetOrgId && r.enabled && (!r.isEcommerce || r.activeInPos))
+    },
+    [context?.registers],
+  )
 
   // Sync selected register with active POS registers from Header.
   const effectiveRegister = useMemo<PosRegisterContext | null>(() => {
@@ -764,6 +780,9 @@ export function PosPage() {
         setPickupOrder(order)
         setSaleId(newOperationId())
         setDiscountPercent(0)
+        setPaymentMode('cash')
+        setMixedDraft(null)
+        setIssueFiscalReceipt(true)
         setSubmitError('')
 
         const baseItems: CartItem[] = order.items.map((item) => {
@@ -1192,32 +1211,6 @@ export function PosPage() {
     [paymentMode],
   )
 
-  const handleLookupCertificate = useCallback(async () => {
-    const code = certCodeInput.trim()
-    if (!code || certLookupLoading) return
-    setCertLookupLoading(true)
-    setCertLookupError('')
-    try {
-      const res = await lookupPosCertificate(code)
-      if (!res.data) {
-        setCertLookupError(problemMessage(res.error, 'Сертифікат із таким кодом не знайдено.'))
-        return
-      }
-      if (!res.data.usable) {
-        setCertLookupError(res.data.blockReason || 'Сертифікат недійсний або вже використаний.')
-        return
-      }
-      setAppliedCert(res.data.certificate)
-      setCertCodeInput(res.data.certificate.code)
-      setCertPanelOpen(false)
-      notifySuccess(
-        `Сертифікат ${res.data.certificate.code} застосовано (доступно ${formatMoney(res.data.certificate.remainingAmount)} ₴).`,
-      )
-    } finally {
-      setCertLookupLoading(false)
-    }
-  }, [certCodeInput, certLookupLoading])
-
   const openDebtModal = useCallback((partnerId?: string | null) => {
     setDebtModalPartnerId(partnerId ?? null)
     setDebtModalOpen(true)
@@ -1273,6 +1266,46 @@ export function PosPage() {
       ),
     [cart, normalizedDiscount],
   )
+
+  const applyCertificateToCart = useCallback(
+    (cert: PosGiftCertificate) => {
+      setAppliedCert(cert)
+      setCertCodeInput(cert.code)
+      setCertPanelOpen(false)
+      setCertLookupError('')
+      if (paymentMode === 'debt' && grandTotal > 0 && cert.remainingAmount >= grandTotal) {
+        setPaymentMode('cash')
+        setDebtPrepayCash(0)
+        setDebtPrepayCard(0)
+        setIssueFiscalReceipt(true)
+      }
+    },
+    [paymentMode, grandTotal],
+  )
+
+  const handleLookupCertificate = useCallback(async () => {
+    const code = certCodeInput.trim()
+    if (!code || certLookupLoading) return
+    setCertLookupLoading(true)
+    setCertLookupError('')
+    try {
+      const res = await lookupPosCertificate(code)
+      if (!res.data) {
+        setCertLookupError(problemMessage(res.error, 'Сертифікат із таким кодом не знайдено.'))
+        return
+      }
+      if (!res.data.usable) {
+        setCertLookupError(res.data.blockReason || 'Сертифікат недійсний або вже використаний.')
+        return
+      }
+      applyCertificateToCart(res.data.certificate)
+      notifySuccess(
+        `Сертифікат ${res.data.certificate.code} застосовано (доступно ${formatMoney(res.data.certificate.remainingAmount)} ₴).`,
+      )
+    } finally {
+      setCertLookupLoading(false)
+    }
+  }, [certCodeInput, certLookupLoading, applyCertificateToCart])
 
   const discountAmount = useMemo(() => roundMoney(Math.max(0, subtotal - grandTotal)), [subtotal, grandTotal])
 
@@ -1497,7 +1530,7 @@ export function PosPage() {
   ])
 
   const handleRetryFiscal = async () => {
-    if (!completedSale || retryingFiscal) return
+    if (!completedSale || retryingFiscal || !canSell) return
     setRetryingFiscal(true)
     try {
       const res = await withCsrf((headers) => retryPosFiscalize(headers, completedSale.result.documentId))
@@ -1505,6 +1538,7 @@ export function PosPage() {
         setCompletedSale({ ...completedSale, result: res.data })
         reloadContext()
         setSalesRefreshNonce((n) => n + 1)
+        if (effectiveRegister && res.data.fiscalReceipt) refreshShift()
         if (res.data.fiscalReceipt?.fiscalCode) {
           notifySuccess(`Чек фіскалізовано в ДПС: ${res.data.fiscalReceipt.fiscalCode}`)
         } else if (res.data.fiscalError) {
@@ -1519,13 +1553,14 @@ export function PosPage() {
   }
 
   const handleRetryRecentSaleFiscal = async (saleDocId: string) => {
-    if (retryingRecentId) return
+    if (retryingRecentId || !canSell) return
     setRetryingRecentId(saleDocId)
     try {
       const res = await withCsrf((headers) => retryPosFiscalize(headers, saleDocId))
       if (res.data) {
         reloadContext()
         setSalesRefreshNonce((n) => n + 1)
+        if (effectiveRegister && res.data.fiscalReceipt) refreshShift()
         if (res.data.fiscalReceipt?.fiscalCode) {
           notifySuccess(`Чек фіскалізовано в ДПС: ${res.data.fiscalReceipt.fiscalCode}`)
         } else if (res.data.fiscalError) {
@@ -1540,13 +1575,14 @@ export function PosPage() {
   }
 
   const handleRetryRecentReturnFiscal = async (returnDocId: string) => {
-    if (retryingRecentId) return
+    if (retryingRecentId || !canSell) return
     setRetryingRecentId(returnDocId)
     try {
       const res = await withCsrf((headers) => retryPosReturnFiscalize(headers, returnDocId))
       if (res.data) {
         reloadContext()
         setSalesRefreshNonce((n) => n + 1)
+        if (effectiveRegister && res.data.fiscalReceipt) refreshShift()
         if (res.data.fiscalReceipt?.fiscalCode) {
           notifySuccess(`Чек повернення фіскалізовано в ДПС: ${res.data.fiscalReceipt.fiscalCode}`)
         } else if (res.data.fiscalError) {
@@ -1589,7 +1625,11 @@ export function PosPage() {
     setReturnMixedCash(defaultMode === 'mixed' ? roundMoney(Math.min(initialMoneyRefund, sale.cashAmount)) : 0)
     setReturnMixedDraft(null)
     setReturnReason('')
-    setReturnFiscal(initialMoneyRefund > 0 && sale.issueFiscalReceipt && (!!sale.registerId || selectableRegisters.length > 0))
+    setReturnFiscal(
+      initialMoneyRefund > 0 &&
+        Boolean(sale.fiscalReceipt?.fiscalCode) &&
+        canFiscalizeForOrg(sale.orgId, sale.registerId),
+    )
     setReturnError('')
   }
 
@@ -1660,7 +1700,10 @@ export function PosPage() {
           cashAmount: returnCashAmount,
           cardAmount: returnCardAmount,
           debtOffsetAmount: returnDebtOffsetAmount,
-          issueFiscalReceipt: returnFiscal,
+          issueFiscalReceipt:
+            returnFiscal &&
+            returnMoneyRefundTotal > 0 &&
+            canFiscalizeForOrg(returnTarget.orgId, returnTarget.registerId),
           reason: returnReason.trim() || null,
         }),
       )
@@ -1698,13 +1741,15 @@ export function PosPage() {
   }
 
   const handleRetryReturnFiscalModal = async () => {
-    if (!completedReturn || retryingReturnFiscal) return
+    if (!completedReturn || retryingReturnFiscal || !canSell) return
     setRetryingReturnFiscal(true)
     try {
       const res = await withCsrf((headers) => retryPosReturnFiscalize(headers, completedReturn.documentId))
       if (res.data) {
         setCompletedReturn(res.data)
         reloadContext()
+        setSalesRefreshNonce((n) => n + 1)
+        if (effectiveRegister && res.data.fiscalReceipt) refreshShift()
         if (res.data.fiscalReceipt?.fiscalCode) {
           notifySuccess(`Електронний чек повернення видано: ${res.data.fiscalReceipt.fiscalCode}`)
         } else if (res.data.fiscalError) {
@@ -2003,6 +2048,56 @@ export function PosPage() {
                   <span>Сертифікати</span>
                 </button>
               </Tooltip>
+
+              <div
+                className="pos-toolbar-fiscal"
+                role="group"
+                aria-label="Режим фіскалізації чека (ДПС)"
+                data-fiscal={effectiveFiscal || undefined}
+              >
+                <Tooltip
+                  label={
+                    effectiveRegister
+                      ? `Передавати чек у ДПС через ПРРО (${effectiveRegister.label})`
+                      : 'Увімкніть ПРРО у шапці, щоб фіскалізувати чеки в ДПС'
+                  }
+                >
+                  <span className="pos-toolbar-fiscal-tip">
+                    <button
+                      type="button"
+                      className="pos-toolbar-fiscal-opt"
+                      aria-pressed={effectiveFiscal}
+                      data-active={effectiveFiscal || undefined}
+                      disabled={!effectiveRegister}
+                      onClick={() => setIssueFiscalReceipt(true)}
+                    >
+                      <IconShieldCheck size={14} />
+                      <span>Фіскальний (ДПС)</span>
+                    </button>
+                  </span>
+                </Tooltip>
+                <Tooltip
+                  label={
+                    effectiveRegister
+                      ? 'Провести чек без передачі в ДПС (товарний чек)'
+                      : 'ПРРО вимкнено — чеки зараз проводяться як нефіскальні'
+                  }
+                >
+                  <span className="pos-toolbar-fiscal-tip">
+                    <button
+                      type="button"
+                      className="pos-toolbar-fiscal-opt"
+                      aria-pressed={!effectiveFiscal}
+                      data-active={!effectiveFiscal || undefined}
+                      disabled={!effectiveRegister}
+                      onClick={() => setIssueFiscalReceipt(false)}
+                    >
+                      <IconReceiptOff size={14} />
+                      <span>Нефіскальний</span>
+                    </button>
+                  </span>
+                </Tooltip>
+              </div>
             </div>
             {pickupLoading && orderIdParam ? (
               <Alert color="blue" variant="light" p="xs">
@@ -2399,24 +2494,26 @@ export function PosPage() {
                   ) : null}
                 </Group>
 
-                <SegmentedControl
-                  size="xs"
-                  value={recentFilter}
-                  onChange={(v) => {
-                    setRecentFilter(v as SalesFilter)
-                    setRecentPage(1)
-                  }}
-                  data={[
-                    { value: 'all', label: 'Усі' },
-                    { value: 'cash', label: 'Готівка' },
-                    { value: 'card', label: 'Картка' },
-                    { value: 'debt', label: 'У борг' },
-                    { value: 'certificate', label: 'Сертифікат' },
-                    { value: 'returned', label: 'Повернення' },
-                    { value: 'fiscal', label: 'Фіскальні' },
-                    { value: 'non_fiscal', label: 'Нефіскальні' },
-                  ]}
-                />
+                <div className="pos-recent-filter-scroll">
+                  <SegmentedControl
+                    size="xs"
+                    value={recentFilter}
+                    onChange={(v) => {
+                      setRecentFilter(v as SalesFilter)
+                      setRecentPage(1)
+                    }}
+                    data={[
+                      { value: 'all', label: 'Усі' },
+                      { value: 'cash', label: 'Готівка' },
+                      { value: 'card', label: 'Картка' },
+                      { value: 'debt', label: 'У борг' },
+                      { value: 'certificate', label: 'Сертифікат' },
+                      { value: 'returned', label: 'Повернення' },
+                      { value: 'fiscal', label: 'Фіскальні' },
+                      { value: 'non_fiscal', label: 'Нефіскальні' },
+                    ]}
+                  />
+                </div>
               </Stack>
 
               {salesLoading && displayedSales.length === 0 ? (
@@ -2455,7 +2552,7 @@ export function PosPage() {
                                 ) : sale.fiscalReceipt?.fiscalCode ? (
                                   <TableChip
                                     tone="success"
-                                    value={`ДПС · ${sale.fiscalReceipt.fiscalCode}`}
+                                    value={`ДПС · ${sale.fiscalReceipt.fiscalCode}${sale.fiscalReceipt.isStub ? ' (тест)' : ''}`}
                                   />
                                 ) : sale.issueFiscalReceipt || sale.fiscalError ? (
                                   <TableChip tone="warning" value="Не передано в ДПС" />
@@ -2541,13 +2638,15 @@ export function PosPage() {
                                 80 мм
                               </Button>
                               {(() => {
-                                const dpsUrl = buildDpsReceiptUrl(sale.fiscalReceipt, {
-                                  day: sale.day,
-                                  createdAt: sale.createdAt,
-                                  total: sale.total,
-                                })
-                                const cbUrl = buildCheckboxReceiptUrl(sale.fiscalReceipt)
-                                const linkUrl = dpsUrl ?? sale.fiscalReceipt?.receiptUrl ?? cbUrl
+                                const { dpsUrl, checkboxUrl, fallbackUrl } = resolveFiscalReceiptLinks(
+                                  sale.fiscalReceipt,
+                                  {
+                                    day: sale.day,
+                                    createdAt: sale.createdAt,
+                                    total: sale.total,
+                                  },
+                                )
+                                const linkUrl = dpsUrl ?? checkboxUrl ?? fallbackUrl
                                 if (linkUrl) {
                                   return (
                                     <Button
@@ -2564,8 +2663,16 @@ export function PosPage() {
                                     </Button>
                                   )
                                 }
-                                if (!isExternalSale && !sale.fiscalReceipt?.fiscalCode && canSell && (sale.registerId || (context?.registers ?? []).some((r) => r.enabled && r.orgId === sale.orgId))) {
-                                  const isRetry = Boolean(sale.issueFiscalReceipt || sale.fiscalError)
+                                const isRetry = Boolean(sale.issueFiscalReceipt || sale.fiscalError)
+                                const blockedByDebt = sale.debtAmount > 0 && !isRetry
+                                if (
+                                  !isExternalSale &&
+                                  !sale.fiscalReceipt?.fiscalCode &&
+                                  canSell &&
+                                  !fullyReturned &&
+                                  !blockedByDebt &&
+                                  canFiscalizeForOrg(sale.orgId, sale.registerId)
+                                ) {
                                   return (
                                     <Button
                                       size="compact-xs"
@@ -2622,59 +2729,92 @@ export function PosPage() {
                             </Group>
                           </div>
 
-                          {sale.returns.map((ret) => (
-                            <div key={ret.documentId} className="pos-recent-return">
-                              <div className="pos-recent-return-head">
-                                <Group gap={6} wrap="wrap">
-                                  <DocumentLink id={ret.documentId} className="pos-recent-num">
-                                    ↩ {ret.number}
-                                  </DocumentLink>
-                                  <Text size="xs" c="dimmed">
-                                    {formatReceiptDateTime(ret.day, ret.createdAt)} ·{' '}
-                                    {returnPaymentSummaryText(ret.cashAmount, ret.cardAmount, ret.debtOffsetAmount ?? 0)}
-                                  </Text>
-                                  {ret.fiscalReceipt?.fiscalCode ? (
-                                    <TableChip tone="success" value={`Чек ${ret.fiscalReceipt.fiscalCode}`} />
-                                  ) : ret.issueFiscalReceipt || ret.fiscalError ? (
-                                    <TableChip tone="warning" value="Чек повернення не видано" />
-                                  ) : null}
-                                </Group>
-                                <Group gap={6} wrap="wrap">
-                                  <Text size="xs" fw={700} c="orange.9" style={{ fontVariantNumeric: 'tabular-nums' }}>
-                                    −{formatMoney(ret.total)} ₴
-                                  </Text>
-                                  <Button
-                                    size="compact-xs"
-                                    variant="default"
-                                    leftSection={<IconPrinter size={12} />}
-                                    onClick={() => handlePrintRecentReturn(sale, ret, '58mm')}
-                                  >
-                                    58 мм
-                                  </Button>
-                                  <Button
-                                    size="compact-xs"
-                                    variant="default"
-                                    leftSection={<IconPrinter size={12} />}
-                                    onClick={() => handlePrintRecentReturn(sale, ret, '80mm')}
-                                  >
-                                    80 мм
-                                  </Button>
-                                  {!ret.fiscalReceipt?.fiscalCode && (ret.issueFiscalReceipt || ret.fiscalError) && canSell ? (
+                          {sale.returns.map((ret) => {
+                            const retLinks = resolveFiscalReceiptLinks(ret.fiscalReceipt, {
+                              day: ret.day,
+                              createdAt: ret.createdAt,
+                              total: ret.total,
+                            })
+                            const retLinkUrl = retLinks.dpsUrl ?? retLinks.checkboxUrl ?? retLinks.fallbackUrl
+                            const isRetRetry = Boolean(ret.issueFiscalReceipt || ret.fiscalError)
+                            const canFiscalizeRet =
+                              !isExternalSale &&
+                              !ret.fiscalReceipt?.fiscalCode &&
+                              canSell &&
+                              (ret.cashAmount > 0 || ret.cardAmount > 0) &&
+                              canFiscalizeForOrg(sale.orgId, sale.registerId)
+                            return (
+                              <div key={ret.documentId} className="pos-recent-return">
+                                <div className="pos-recent-return-head">
+                                  <Group gap={6} wrap="wrap">
+                                    <DocumentLink id={ret.documentId} className="pos-recent-num">
+                                      ↩ {ret.number}
+                                    </DocumentLink>
+                                    <Text size="xs" c="dimmed">
+                                      {formatReceiptDateTime(ret.day, ret.createdAt)} ·{' '}
+                                      {returnPaymentSummaryText(ret.cashAmount, ret.cardAmount, ret.debtOffsetAmount ?? 0)}
+                                    </Text>
+                                    {ret.fiscalReceipt?.fiscalCode ? (
+                                      <TableChip
+                                        tone="success"
+                                        value={`ДПС · ${ret.fiscalReceipt.fiscalCode}${ret.fiscalReceipt.isStub ? ' (тест)' : ''}`}
+                                      />
+                                    ) : isRetRetry ? (
+                                      <TableChip tone="warning" value="Не передано в ДПС" />
+                                    ) : !isExternalSale ? (
+                                      <TableChip tone="neutral" value="Нефіскальний" />
+                                    ) : null}
+                                  </Group>
+                                  <Group gap={6} wrap="wrap">
+                                    <Text size="xs" fw={700} c="orange.9" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                                      −{formatMoney(ret.total)} ₴
+                                    </Text>
                                     <Button
                                       size="compact-xs"
-                                      variant="light"
-                                      color="orange"
-                                      leftSection={<IconRefresh size={12} />}
-                                      loading={retryingRecentId === ret.documentId}
-                                      onClick={() => void handleRetryRecentReturnFiscal(ret.documentId)}
+                                      variant="default"
+                                      leftSection={<IconPrinter size={12} />}
+                                      onClick={() => handlePrintRecentReturn(sale, ret, '58mm')}
                                     >
-                                      Видати чек ще раз
+                                      58 мм
                                     </Button>
-                                  ) : null}
-                                </Group>
+                                    <Button
+                                      size="compact-xs"
+                                      variant="default"
+                                      leftSection={<IconPrinter size={12} />}
+                                      onClick={() => handlePrintRecentReturn(sale, ret, '80mm')}
+                                    >
+                                      80 мм
+                                    </Button>
+                                    {retLinkUrl ? (
+                                      <Button
+                                        component="a"
+                                        href={retLinkUrl}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        size="compact-xs"
+                                        variant="subtle"
+                                        color="teal"
+                                        rightSection={<IconExternalLink size={12} />}
+                                      >
+                                        {retLinks.dpsUrl ? 'Перевірити в ДПС' : 'Електронний чек'}
+                                      </Button>
+                                    ) : canFiscalizeRet ? (
+                                      <Button
+                                        size="compact-xs"
+                                        variant="light"
+                                        color={isRetRetry ? 'orange' : 'teal'}
+                                        leftSection={isRetRetry ? <IconRefresh size={12} /> : <IconShieldCheck size={12} />}
+                                        loading={retryingRecentId === ret.documentId}
+                                        onClick={() => void handleRetryRecentReturnFiscal(ret.documentId)}
+                                      >
+                                        {isRetRetry ? 'Повторити в ДПС' : 'Фіскалізувати в ДПС'}
+                                      </Button>
+                                    ) : null}
+                                  </Group>
+                                </div>
                               </div>
-                            </div>
-                          ))}
+                            )
+                          })}
                         </div>
                       )
                     })}
@@ -2730,13 +2870,16 @@ export function PosPage() {
                     onClick={() => {
                       setCart([])
                       setDiscountPercent(selectedClient?.discountPercent ?? 0)
+                      setPaymentMode('cash')
                       setCashTendered('')
                       setMixedCash(0)
+                      setMixedDraft(null)
                       setDebtPrepayCash(0)
                       setDebtPrepayCard(0)
                       setAppliedCert(null)
                       setCertCodeInput('')
                       setCertLookupError('')
+                      setIssueFiscalReceipt(true)
                       setSaleId(newOperationId())
                       setSubmitError('')
                       clearPickupOrder(false)
@@ -3586,12 +3729,14 @@ export function PosPage() {
 
             {completedSale.result.fiscalReceipt ? (
               (() => {
-                const dpsUrl = buildDpsReceiptUrl(completedSale.result.fiscalReceipt, {
-                  day: completedSale.result.day,
-                  createdAt: completedSale.result.createdAt,
-                  total: completedSale.result.total,
-                })
-                const cbUrl = buildCheckboxReceiptUrl(completedSale.result.fiscalReceipt)
+                const { dpsUrl, checkboxUrl, fallbackUrl } = resolveFiscalReceiptLinks(
+                  completedSale.result.fiscalReceipt,
+                  {
+                    day: completedSale.result.day,
+                    createdAt: completedSale.result.createdAt,
+                    total: completedSale.result.total,
+                  },
+                )
                 return (
                   <div className="pos-receipt-ok">
                     <Group justify="space-between" align="center" wrap="wrap" gap="xs">
@@ -3625,10 +3770,10 @@ export function PosPage() {
                             Перевірити в ДПС
                           </Button>
                         ) : null}
-                        {cbUrl ? (
+                        {checkboxUrl ? (
                           <Button
                             component="a"
-                            href={cbUrl}
+                            href={checkboxUrl}
                             target="_blank"
                             rel="noreferrer"
                             size="xs"
@@ -3637,10 +3782,10 @@ export function PosPage() {
                           >
                             Чек Checkbox
                           </Button>
-                        ) : !dpsUrl && completedSale.result.fiscalReceipt.receiptUrl ? (
+                        ) : !dpsUrl && fallbackUrl ? (
                           <Button
                             component="a"
-                            href={completedSale.result.fiscalReceipt.receiptUrl}
+                            href={fallbackUrl}
                             target="_blank"
                             rel="noreferrer"
                             size="xs"
@@ -3664,17 +3809,19 @@ export function PosPage() {
                   <Text size="xs" c="dimmed">
                     Продаж, товари та оплата вже збережені.
                   </Text>
-                  <div>
-                    <Button
-                      size="xs"
-                      color="orange"
-                      leftSection={<IconRefresh size={14} />}
-                      loading={retryingFiscal}
-                      onClick={() => void handleRetryFiscal()}
-                    >
-                      Повторити в ДПС
-                    </Button>
-                  </div>
+                  {canSell ? (
+                    <div>
+                      <Button
+                        size="xs"
+                        color="orange"
+                        leftSection={<IconRefresh size={14} />}
+                        loading={retryingFiscal}
+                        onClick={() => void handleRetryFiscal()}
+                      >
+                        Повторити в ДПС
+                      </Button>
+                    </div>
+                  ) : null}
                 </Stack>
               </Alert>
             ) : (
@@ -3684,7 +3831,9 @@ export function PosPage() {
                     <Text size="xs" fw={600}>Нефіскальний чек</Text>
                     <Text size="xs" c="dimmed">У ДПС (ПРРО) не передавався.</Text>
                   </div>
-                  {canSell && (completedSale.result.registerId || (context?.registers ?? []).some((r) => r.enabled && r.orgId === completedSale.result.orgId)) ? (
+                  {canSell &&
+                  completedSale.result.debtAmount <= 0 &&
+                  canFiscalizeForOrg(completedSale.result.orgId, completedSale.result.registerId) ? (
                     <Button
                       size="xs"
                       variant="light"
@@ -3893,12 +4042,18 @@ export function PosPage() {
                 maxLength={500}
               />
 
-              <Switch
-                checked={returnFiscal && (!!returnTarget.registerId || selectableRegisters.length > 0)}
-                disabled={!returnTarget.registerId && selectableRegisters.length === 0}
-                onChange={(e) => setReturnFiscal(e.currentTarget.checked)}
-                label="Фіскалізувати повернення в ДПС (ПРРО)"
-              />
+              {(() => {
+                const canFiscalizeTarget =
+                  returnMoneyRefundTotal > 0 && canFiscalizeForOrg(returnTarget.orgId, returnTarget.registerId)
+                return (
+                  <Switch
+                    checked={returnFiscal && canFiscalizeTarget}
+                    disabled={!canFiscalizeTarget}
+                    onChange={(e) => setReturnFiscal(e.currentTarget.checked)}
+                    label="Фіскалізувати повернення в ДПС (ПРРО)"
+                  />
+                )
+              })()}
             </Stack>
 
             {returnError ? (
@@ -3968,12 +4123,14 @@ export function PosPage() {
 
             {completedReturn.fiscalReceipt ? (
               (() => {
-                const dpsUrl = buildDpsReceiptUrl(completedReturn.fiscalReceipt, {
-                  day: completedReturn.day,
-                  createdAt: completedReturn.createdAt,
-                  total: completedReturn.total,
-                })
-                const cbUrl = buildCheckboxReceiptUrl(completedReturn.fiscalReceipt)
+                const { dpsUrl, checkboxUrl, fallbackUrl } = resolveFiscalReceiptLinks(
+                  completedReturn.fiscalReceipt,
+                  {
+                    day: completedReturn.day,
+                    createdAt: completedReturn.createdAt,
+                    total: completedReturn.total,
+                  },
+                )
                 return (
                   <div className="pos-receipt-ok">
                     <Group justify="space-between" align="center" wrap="wrap" gap="xs">
@@ -4002,10 +4159,10 @@ export function PosPage() {
                             Перевірити в ДПС
                           </Button>
                         ) : null}
-                        {cbUrl ? (
+                        {checkboxUrl ? (
                           <Button
                             component="a"
-                            href={cbUrl}
+                            href={checkboxUrl}
                             target="_blank"
                             rel="noreferrer"
                             size="xs"
@@ -4014,10 +4171,10 @@ export function PosPage() {
                           >
                             Чек Checkbox
                           </Button>
-                        ) : !dpsUrl && completedReturn.fiscalReceipt.receiptUrl ? (
+                        ) : !dpsUrl && fallbackUrl ? (
                           <Button
                             component="a"
-                            href={completedReturn.fiscalReceipt.receiptUrl}
+                            href={fallbackUrl}
                             target="_blank"
                             rel="noreferrer"
                             size="xs"
@@ -4041,20 +4198,45 @@ export function PosPage() {
                   <Text size="xs" c="dimmed">
                     Товари вже повернулися на склад, а суму враховано в касі.
                   </Text>
+                  {canSell ? (
+                    <div>
+                      <Button
+                        size="xs"
+                        color="orange"
+                        leftSection={<IconRefresh size={14} />}
+                        loading={retryingReturnFiscal}
+                        onClick={() => void handleRetryReturnFiscalModal()}
+                      >
+                        Повторити в ДПС
+                      </Button>
+                    </div>
+                  ) : null}
+                </Stack>
+              </Alert>
+            ) : (
+              <div className="pos-receipt-nonfiscal">
+                <Group justify="space-between" align="center" wrap="wrap" gap="xs">
                   <div>
+                    <Text size="xs" fw={600}>Нефіскальне повернення</Text>
+                    <Text size="xs" c="dimmed">У ДПС (ПРРО) не передавалося.</Text>
+                  </div>
+                  {canSell &&
+                  (completedReturn.cashAmount > 0 || completedReturn.cardAmount > 0) &&
+                  canFiscalizeForOrg(completedReturn.orgId, completedReturn.registerId) ? (
                     <Button
                       size="xs"
-                      color="orange"
-                      leftSection={<IconRefresh size={14} />}
+                      variant="light"
+                      color="teal"
+                      leftSection={<IconShieldCheck size={14} />}
                       loading={retryingReturnFiscal}
                       onClick={() => void handleRetryReturnFiscalModal()}
                     >
-                      Повторити в ДПС
+                      Фіскалізувати в ДПС
                     </Button>
-                  </div>
-                </Stack>
-              </Alert>
-            ) : null}
+                  ) : null}
+                </Group>
+              </div>
+            )}
 
             <Group gap="xs" wrap="wrap">
               <Button
@@ -4210,7 +4392,7 @@ export function PosPage() {
             opened
             initialPartnerId={debtModalPartnerId}
             activeRegister={effectiveRegister}
-            allRegisters={selectableRegisters}
+            allRegisters={posEligibleRegisters}
             storeId={effectiveStoreId}
             canPay={canSell}
             onClose={() => setDebtModalOpen(false)}
@@ -4256,10 +4438,7 @@ export function PosPage() {
               if (effectiveRegister) refreshShift()
             }}
             onApplyToCart={(cert) => {
-              setAppliedCert(cert)
-              setCertCodeInput(cert.code)
-              setCertPanelOpen(false)
-              setCertLookupError('')
+              applyCertificateToCart(cert)
               setCertModalOpen(false)
               notifySuccess(`Сертифікат ${cert.code} додано до оплати чека (${formatMoney(cert.remainingAmount)} ₴).`)
             }}

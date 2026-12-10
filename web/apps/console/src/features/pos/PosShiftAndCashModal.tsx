@@ -16,6 +16,7 @@ import {
   IconArrowUpRight,
   IconBuilding,
   IconCash,
+  IconExternalLink,
   IconLock,
   IconLockOpen,
   IconPrinter,
@@ -48,6 +49,7 @@ import {
   formatPosMoney,
   printCashOperationSlip,
   printXReportReceipt,
+  safeHttpUrl,
 } from './posPrint'
 import { toPosMoney } from './posNumberInput'
 
@@ -170,6 +172,8 @@ export function PosShiftAndCashModal({
   const [error, setError] = useState('')
   const loadSeqRef = useRef(0)
   const xReportSeqRef = useRef(0)
+  const stateAbortRef = useRef<AbortController | null>(null)
+  const xAbortRef = useRef<AbortController | null>(null)
   const xModeRef = useRef({ xAllOrgs: initialTab === 'xreport', xDay: '' })
 
   // Open shift form
@@ -189,6 +193,7 @@ export function PosShiftAndCashModal({
   const [xReport, setXReport] = useState<PosXReport | null>(null)
   const [xDay, setXDay] = useState('')
   const [xLoading, setXLoading] = useState(false)
+  const [xAllOrgsWarning, setXAllOrgsWarning] = useState('')
 
   // Cash In/Out tab
   const [cashOpKind, setCashOpKind] = useState<'cash_in' | 'cash_out'>('cash_out')
@@ -205,12 +210,16 @@ export function PosShiftAndCashModal({
 
   const findRegisterForOrg = useCallback(
     (targetOrgId: string | null): PosRegisterContext | null => {
-      if (!targetOrgId) return register
-      if (register && register.orgId === targetOrgId) return register
+      if (!targetOrgId) {
+        return register && register.enabled && (!register.isEcommerce || register.activeInPos) ? register : null
+      }
+      if (register && register.orgId === targetOrgId && register.enabled && (!register.isEcommerce || register.activeInPos)) {
+        return register
+      }
       return (
+        allRegisters.find((r) => r.orgId === targetOrgId && !r.isEcommerce && r.activeInPos && r.enabled) ??
         allRegisters.find((r) => r.orgId === targetOrgId && r.activeInPos && r.enabled) ??
-        allRegisters.find((r) => r.orgId === targetOrgId && r.enabled) ??
-        allRegisters.find((r) => r.orgId === targetOrgId) ??
+        allRegisters.find((r) => r.orgId === targetOrgId && !r.isEcommerce && r.enabled) ??
         null
       )
     },
@@ -243,6 +252,13 @@ export function PosShiftAndCashModal({
       .sort((a, b) => a.label.localeCompare(b.label, 'uk'))
   }, [extraOrgs, allRegisters, register, liveReportOrgId, liveReportOrgTitle])
 
+  const orgOptionsRef = useRef(orgOptions)
+  useEffect(() => {
+    orgOptionsRef.current = orgOptions
+  }, [orgOptions])
+
+  const orgIdsKey = useMemo(() => orgOptions.map((o) => o.value).join(','), [orgOptions])
+
   const selectOrgOptions = useMemo(() => {
     if (tab === 'xreport' && orgOptions.length > 1) {
       return [{ value: ALL_ORGS_VALUE, label: `Усі ФОПи (${orgOptions.length})` }, ...orgOptions]
@@ -252,48 +268,82 @@ export function PosShiftAndCashModal({
 
   const loadAllOrgsXReport = useCallback(
     async (dayVal: string) => {
-      if (orgOptions.length === 0) return
+      const currentOrgs = orgOptionsRef.current
+      if (currentOrgs.length === 0) return
+      xAbortRef.current?.abort()
+      const controller = new AbortController()
+      xAbortRef.current = controller
       const seq = ++xReportSeqRef.current
       setXLoading(true)
+      setXAllOrgsWarning('')
       try {
-        const results = await Promise.all(
-          orgOptions.map((opt) =>
-            getPosXReport({
-              orgId: opt.value,
-              storeId,
-              registerId: findRegisterForOrg(opt.value)?.id ?? null,
-              day: dayVal || null,
-              includeCheckbox: false,
-            }),
+        const settled = await Promise.allSettled(
+          currentOrgs.map((opt) =>
+            getPosXReport(
+              {
+                orgId: opt.value,
+                storeId,
+                registerId: findRegisterForOrg(opt.value)?.id ?? null,
+                day: dayVal || null,
+                includeCheckbox: false,
+              },
+              controller.signal,
+            ),
           ),
         )
-        if (seq !== xReportSeqRef.current) return
-        const valid = results.map((r) => r.data).filter((d): d is PosXReport => d !== null)
+        if (controller.signal.aborted || seq !== xReportSeqRef.current) return
+        const valid: PosXReport[] = []
+        const failedLabels: string[] = []
+        settled.forEach((entry, idx) => {
+          const label = currentOrgs[idx]?.label ?? 'ФОП'
+          if (entry.status === 'fulfilled' && entry.value.data != null) {
+            valid.push(entry.value.data)
+          } else {
+            failedLabels.push(label)
+          }
+        })
         const merged = mergeXReports(valid, dayVal)
         if (merged) {
           setXReport(merged)
+          if (failedLabels.length > 0) {
+            setXAllOrgsWarning(`Частковий звіт: не вдалося завантажити дані для ${failedLabels.join(', ')}.`)
+          }
         } else {
+          setXReport(null)
           notifyError('Не вдалося завантажити зведений звіт по ФОПах.')
         }
       } finally {
+        if (xAbortRef.current === controller) xAbortRef.current = null
         if (seq === xReportSeqRef.current) setXLoading(false)
       }
     },
-    [orgOptions, storeId, findRegisterForOrg],
+    [storeId, findRegisterForOrg],
   )
 
   useEffect(() => {
     xModeRef.current = { xAllOrgs, xDay }
   }, [xAllOrgs, xDay])
 
+  useEffect(() => {
+    return () => {
+      stateAbortRef.current?.abort()
+      xAbortRef.current?.abort()
+    }
+  }, [])
+
+  const activeRegisterId = activeRegister?.id ?? null
+
   const loadState = useCallback(async () => {
     if (!activeOrgId || !storeId) return
+    stateAbortRef.current?.abort()
+    const controller = new AbortController()
+    stateAbortRef.current = controller
     const seq = ++loadSeqRef.current
     setLoading(true)
     setError('')
     try {
-      const res = await getPosStoreShift(activeOrgId, storeId, activeRegister?.id ?? null)
-      if (seq !== loadSeqRef.current) return
+      const res = await getPosStoreShift(activeOrgId, storeId, activeRegisterId, controller.signal)
+      if (controller.signal.aborted || seq !== loadSeqRef.current) return
       if (!res.data) {
         setError(problemMessage(res.error, 'Не вдалося завантажити дані про зміну.'))
         return
@@ -307,12 +357,17 @@ export function PosShiftAndCashModal({
       } else {
         setClosingCash(res.data.liveReport.expectedCashInDrawer)
       }
+    } catch {
+      if (!controller.signal.aborted && seq === loadSeqRef.current) {
+        setError('Не вдалося завантажити дані про зміну.')
+      }
     } finally {
+      if (stateAbortRef.current === controller) stateAbortRef.current = null
       if (seq === loadSeqRef.current) setLoading(false)
     }
-  }, [activeOrgId, storeId, activeRegister?.id])
+  }, [activeOrgId, storeId, activeRegisterId])
 
-  const [prevModalKey, setPrevModalKey] = useState('closed')
+  const [prevModalKey, setPrevModalKey] = useState(() => (opened ? `open:${initialTab}` : 'closed'))
   const modalKey = opened ? `open:${initialTab}` : 'closed'
   if (modalKey !== prevModalKey) {
     setPrevModalKey(modalKey)
@@ -321,7 +376,9 @@ export function PosShiftAndCashModal({
       setTab(initialTab)
       setSelectedOrgId(preferredSingleOrgId)
       setXAllOrgs(defaultAll)
+      setXAllOrgsWarning('')
       setOrgsLoaded(false)
+      setState(null)
       setJustClosedShift(null)
       setLastCashOp(null)
       setCashOpError('')
@@ -349,18 +406,24 @@ export function PosShiftAndCashModal({
   useEffect(() => {
     if (!opened) return
     const timer = window.setTimeout(() => void loadState(), 0)
-    return () => window.clearTimeout(timer)
+    return () => {
+      window.clearTimeout(timer)
+      stateAbortRef.current?.abort()
+    }
   }, [opened, loadState])
 
   useEffect(() => {
     if (!opened || !orgsLoaded || !xAllOrgs) return
-    if (orgOptions.length <= 1) {
+    if (orgOptionsRef.current.length <= 1) {
       const timer = window.setTimeout(() => setXAllOrgs(false), 0)
       return () => window.clearTimeout(timer)
     }
     const timer = window.setTimeout(() => void loadAllOrgsXReport(xDay), 0)
-    return () => window.clearTimeout(timer)
-  }, [opened, orgsLoaded, xAllOrgs, orgOptions.length, xDay, loadAllOrgsXReport])
+    return () => {
+      window.clearTimeout(timer)
+      xAbortRef.current?.abort()
+    }
+  }, [opened, orgsLoaded, xAllOrgs, orgIdsKey, xDay, loadAllOrgsXReport])
 
   const openingCashNum = toPosMoney(openingCash)
   const closingCashNum = toPosMoney(closingCash)
@@ -389,7 +452,9 @@ export function PosShiftAndCashModal({
         return
       }
       setState(res.data)
-      setXReport(res.data.liveReport)
+      if (!xModeRef.current.xAllOrgs && !xModeRef.current.xDay) {
+        setXReport(res.data.liveReport)
+      }
       setClosingCash(res.data.liveReport.expectedCashInDrawer)
       setOpeningNote('')
       setJustClosedShift(null)
@@ -400,14 +465,16 @@ export function PosShiftAndCashModal({
     }
   }
 
+  const scopedState = state && state.liveReport.orgId === activeOrgId ? state : null
+
   const handleCloseShift = async () => {
-    if (!state?.currentShift || shiftBusy || !canManageShift) return
+    if (!scopedState?.currentShift || loading || shiftBusy || !canManageShift) return
     setShiftBusy(true)
     setError('')
     try {
       const res = await withCsrf((headers) =>
         closePosStoreShift(headers, {
-          shiftId: state.currentShift!.id,
+          shiftId: scopedState.currentShift!.id,
           closingCash: closingCashNum,
           closingNote: closingNote.trim() || null,
           closeCheckboxShift: closeCbShift && Boolean(activeRegister?.enabled),
@@ -439,17 +506,24 @@ export function PosShiftAndCashModal({
       const targetOrgId = overrideOrgId !== undefined ? overrideOrgId : activeOrgId
       if (!targetOrgId) return
       const targetReg = findRegisterForOrg(targetOrgId)
+      xAbortRef.current?.abort()
+      const controller = new AbortController()
+      xAbortRef.current = controller
       const seq = ++xReportSeqRef.current
       setXLoading(true)
+      setXAllOrgsWarning('')
       try {
-        const res = await getPosXReport({
-          orgId: targetOrgId,
-          storeId,
-          registerId: targetReg?.id ?? null,
-          day: dayVal || null,
-          includeCheckbox,
-        })
-        if (seq !== xReportSeqRef.current) return
+        const res = await getPosXReport(
+          {
+            orgId: targetOrgId,
+            storeId,
+            registerId: targetReg?.id ?? null,
+            day: dayVal || null,
+            includeCheckbox,
+          },
+          controller.signal,
+        )
+        if (controller.signal.aborted || seq !== xReportSeqRef.current) return
         if (res.data) {
           setXReport(res.data)
           if (includeCheckbox && res.data.checkboxReportError) {
@@ -460,7 +534,12 @@ export function PosShiftAndCashModal({
         } else {
           notifyError(problemMessage(res.error, 'Не вдалося завантажити звіт за зміну.'))
         }
+      } catch {
+        if (!controller.signal.aborted && seq === xReportSeqRef.current) {
+          notifyError('Не вдалося завантажити звіт за зміну.')
+        }
       } finally {
+        if (xAbortRef.current === controller) xAbortRef.current = null
         if (seq === xReportSeqRef.current) setXLoading(false)
       }
     },
@@ -469,6 +548,9 @@ export function PosShiftAndCashModal({
 
   const handleOrgChange = (nextVal: string | null) => {
     if (!nextVal) return
+    xAbortRef.current?.abort()
+    xReportSeqRef.current++
+    setXAllOrgsWarning('')
     setError('')
     setJustClosedShift(null)
     setLastCashOp(null)
@@ -477,29 +559,38 @@ export function PosShiftAndCashModal({
     if (nextVal === ALL_ORGS_VALUE) {
       xModeRef.current = { xAllOrgs: true, xDay }
       setXAllOrgs(true)
+      setXReport(null)
       return
+    }
+    if (nextVal !== activeOrgId) {
+      stateAbortRef.current?.abort()
+      setState(null)
+      setLoading(true)
     }
     xModeRef.current = { xAllOrgs: false, xDay }
     setXAllOrgs(false)
     setSelectedOrgId(nextVal)
+    setXReport(null)
     if (xDay) {
       void handleLoadXReport(false, xDay, nextVal)
-    } else {
-      setXReport(null)
     }
   }
 
   const handleTabChange = (nextTab: ShiftModalTab) => {
     setTab(nextTab)
     if (nextTab !== 'xreport' && xAllOrgs) {
-      xModeRef.current = { xAllOrgs: false, xDay }
+      xAbortRef.current?.abort()
+      xReportSeqRef.current++
+      xModeRef.current = { xAllOrgs: false, xDay: '' }
       setXAllOrgs(false)
-      setXReport(state?.liveReport ?? null)
+      setXDay('')
+      setXAllOrgsWarning('')
+      setXReport(scopedState?.liveReport ?? null)
     }
   }
 
   const handleSubmitCashOp = async () => {
-    if (!activeOrgId || !storeId || cashOpBusy || !canManageShift) return
+    if (!activeOrgId || !storeId || !scopedState || loading || cashOpBusy || !canManageShift) return
     const amt = toPosMoney(cashOpAmount)
     if (amt <= 0) {
       setCashOpError('Вкажіть суму більшу за 0 грн.')
@@ -549,7 +640,7 @@ export function PosShiftAndCashModal({
   }
 
   const handleRetryCashOpFiscal = async (id: string) => {
-    if (retryingOpId) return
+    if (!canManageShift || retryingOpId) return
     setRetryingOpId(id)
     try {
       const res = await withCsrf((headers) => retryPosCashOpFiscalize(headers, id))
@@ -558,21 +649,25 @@ export function PosShiftAndCashModal({
         await loadState()
         if (res.data.fiscalCode) notifySuccess(`Електронний чек оформлено: № ${res.data.fiscalCode}`)
         else if (res.data.fiscalError) notifyError(`Не вдалося оформити чек: ${res.data.fiscalError}`)
+      } else {
+        notifyError(problemMessage(res.error, 'Не вдалося передати чек у ДПС.'))
       }
     } finally {
       setRetryingOpId(null)
     }
   }
 
-  const liveReport = state?.liveReport ?? null
-  const report = xReport ?? liveReport
-  const currentShift = state?.currentShift ?? null
+  const liveReport = scopedState?.liveReport ?? null
+  const report = xAllOrgs || xDay ? xReport : (xReport ?? liveReport)
+  const currentShift = scopedState?.currentShift ?? null
   const liveDiff = currentShift && liveReport
     ? Math.round((closingCashNum - liveReport.expectedCashInDrawer) * 100) / 100
     : 0
 
-  const counterpartyAccountOptions = (state?.orgAccounts ?? [])
-    .filter((a) => a.id !== activeRegister?.cashAccountId)
+  const primaryCashAccountId =
+    activeRegister?.cashAccountId ?? scopedState?.orgAccounts.find((a) => a.kind === 'cash')?.id ?? null
+  const counterpartyAccountOptions = (scopedState?.orgAccounts ?? [])
+    .filter((a) => a.id !== primaryCashAccountId)
     .map((a) => ({
       value: a.id,
       label: `${a.title} (${a.kind === 'bank' ? 'банк' : 'каса'})`,
@@ -666,9 +761,9 @@ export function PosShiftAndCashModal({
                     <IconLockOpen size={15} className="pos-row-icon" />
                     <Text fw={700} size="xs">Відкриття касової зміни</Text>
                   </Group>
-                  {state?.cashAccountCurrentBalance != null ? (
+                  {scopedState?.cashAccountCurrentBalance != null ? (
                     <Text size="xs" c="dimmed">
-                      За програмою в касі зараз: <strong>{formatPosMoney(state.cashAccountCurrentBalance)} ₴</strong>
+                      За програмою в касі зараз: <strong>{formatPosMoney(scopedState.cashAccountCurrentBalance)} ₴</strong>
                     </Text>
                   ) : null}
                 </Group>
@@ -822,7 +917,7 @@ export function PosShiftAndCashModal({
                       color="orange"
                       leftSection={<IconLock size={14} />}
                       loading={shiftBusy}
-                      disabled={!canManageShift}
+                      disabled={!canManageShift || loading || !scopedState}
                       onClick={() => void handleCloseShift()}
                     >
                       Закрити зміну ({formatPosMoney(closingCashNum)} ₴)
@@ -833,11 +928,11 @@ export function PosShiftAndCashModal({
             )}
 
             {/* Recent Closed Shifts */}
-            {state && state.recentClosedShifts.length > 0 ? (
+            {scopedState && scopedState.recentClosedShifts.length > 0 ? (
               <div>
                 <Text size="xs" fw={700} c="dimmed" mb={6}>Останні закриті зміни</Text>
                 <Stack gap={6}>
-                  {state.recentClosedShifts.slice(0, 6).map((sh) => (
+                  {scopedState.recentClosedShifts.slice(0, 6).map((sh) => (
                     <div key={sh.id} className="pos-debt-history-row">
                       <div>
                         <Text size="xs" fw={600}>
@@ -879,8 +974,10 @@ export function PosShiftAndCashModal({
                   value={xDay}
                   onChange={(e) => {
                     const next = e.currentTarget.value
+                    xModeRef.current = { xAllOrgs, xDay: next }
                     setXDay(next)
                     if (!xAllOrgs) {
+                      setXReport(null)
                       void handleLoadXReport(false, next)
                     }
                   }}
@@ -890,8 +987,10 @@ export function PosShiftAndCashModal({
                     size="xs"
                     variant="subtle"
                     onClick={() => {
+                      xModeRef.current = { xAllOrgs, xDay: '' }
                       setXDay('')
                       if (!xAllOrgs) {
+                        setXReport(null)
                         void handleLoadXReport(false, '')
                       }
                     }}
@@ -921,6 +1020,12 @@ export function PosShiftAndCashModal({
                 ) : null}
               </Group>
             </Group>
+
+            {xAllOrgs && xAllOrgsWarning ? (
+              <Alert color="orange" variant="light" p="xs">
+                <Text size="xs">{xAllOrgsWarning}</Text>
+              </Alert>
+            ) : null}
 
             {report ? (
               <div className="pos-x-report-sheet">
@@ -1051,6 +1156,23 @@ export function PosShiftAndCashModal({
                     {lastCashOp.fiscalCode ? ` · Електронний чек № ${lastCashOp.fiscalCode}` : ''}
                   </Text>
                   <Group gap={6}>
+                    {(() => {
+                      const lastFiscalUrl = safeHttpUrl(lastCashOp.fiscalUrl)
+                      return lastFiscalUrl ? (
+                        <Button
+                          component="a"
+                          href={lastFiscalUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          size="compact-xs"
+                          variant="light"
+                          color="teal"
+                          rightSection={<IconExternalLink size={12} />}
+                        >
+                          Чек ДПС
+                        </Button>
+                      ) : null
+                    })()}
                     <Button size="compact-xs" variant="default" leftSection={<IconPrinter size={13} />} onClick={() => printCashOperationSlip(lastCashOp, '58mm')}>
                       58 мм
                     </Button>
@@ -1166,7 +1288,7 @@ export function PosShiftAndCashModal({
                     size="xs"
                     color={cashOpKind === 'cash_in' ? 'dark' : 'orange'}
                     loading={cashOpBusy}
-                    disabled={!canManageShift}
+                    disabled={!canManageShift || loading || !scopedState}
                     onClick={() => void handleSubmitCashOp()}
                   >
                     {cashOpKind === 'cash_in' ? 'Покласти в касу' : 'Забрати з каси'}
@@ -1202,10 +1324,27 @@ export function PosShiftAndCashModal({
                         <Text size="xs" fw={700} ff="monospace" c={op.kind === 'cash_in' ? 'brand.8' : 'orange.8'}>
                           {op.kind === 'cash_in' ? '+' : '−'}{formatPosMoney(op.amount)} ₴
                         </Text>
+                        {(() => {
+                          const opFiscalUrl = safeHttpUrl(op.fiscalUrl)
+                          return opFiscalUrl ? (
+                            <Button
+                              component="a"
+                              href={opFiscalUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              size="compact-xs"
+                              variant="subtle"
+                              color="teal"
+                              rightSection={<IconExternalLink size={12} />}
+                            >
+                              Чек ДПС
+                            </Button>
+                          ) : null
+                        })()}
                         <Button size="compact-xs" variant="default" onClick={() => printCashOperationSlip(op, '58mm')}>
                           58 мм
                         </Button>
-                        {!op.fiscalCode && op.fiscalError ? (
+                        {!op.fiscalCode && op.fiscalError && canManageShift ? (
                           <Button
                             size="compact-xs"
                             color="orange"

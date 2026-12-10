@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -14,6 +15,13 @@ namespace PoliValko.Console.Features.Pos;
 
 public static partial class PosEndpoints
 {
+    private static readonly ConcurrentDictionary<Guid, byte> InFlightFiscalizations = new();
+
+    internal static PosRegisterInfo? ResolvePosFallbackRegister(IReadOnlyList<PosRegisterInfo> registers, Guid orgId) =>
+        registers.FirstOrDefault(r => r.OrgId == orgId && r.ActiveInPos && r.Enabled && !r.IsEcommerce)
+        ?? registers.FirstOrDefault(r => r.OrgId == orgId && r.ActiveInPos && r.Enabled)
+        ?? registers.FirstOrDefault(r => r.OrgId == orgId && r.Enabled && !r.IsEcommerce);
+
     private static async Task<(PosFiscalReceiptDto? Receipt, string? Error)> TryIssueAndPersistFiscalReceiptAsync(
         PoliValkoDbContext db,
         IFiscalPosService fiscalPos,
@@ -62,11 +70,16 @@ public static partial class PosEndpoints
                 SET details = (details - 'fiscalError')
                     || jsonb_build_object(
                         'fiscalReceipt', {receiptJson}::jsonb,
-                        'pos', coalesce(details->'pos', jsonb_build_object())
-                            || jsonb_build_object('issueFiscalReceipt', true, 'registerId', {registerIdText})
+                        'pos', (CASE WHEN jsonb_typeof(details->'pos') = 'object' THEN details->'pos' ELSE jsonb_build_object() END)
+                            || jsonb_build_object(
+                                'issueFiscalReceipt', true,
+                                'registerId', {registerIdText},
+                                'registerLabel', {register.Label},
+                                'fiscalNumber', {register.FiscalNumber}
+                            )
                     )
                 WHERE id = {documentId}
-                """, ct);
+                """, CancellationToken.None);
 
             audit.Record(
                 isReturn ? "pos.return_receipt_fiscalized" : "pos.receipt_fiscalized",
@@ -81,7 +94,7 @@ public static partial class PosEndpoints
                     issued.IsStub,
                     isReturn,
                 });
-            await db.SaveChangesAsync(ct);
+            await db.SaveChangesAsync(CancellationToken.None);
 
             return (receiptDto, null);
         }
@@ -100,7 +113,8 @@ public static partial class PosEndpoints
                     UPDATE accounting.documents
                     SET details = details || jsonb_build_object('fiscalError', {errorJson}::jsonb)
                     WHERE id = {documentId}
-                    """, ct);
+                      AND nullif(btrim(details->'fiscalReceipt'->>'fiscalCode'), '') IS NULL
+                    """, CancellationToken.None);
             }
             catch
             {

@@ -38,7 +38,12 @@ import {
   type PosPartnerDebtDetail,
   type PosRegisterContext,
 } from './posApi'
-import { formatPosDateTime, formatPosMoney, printDebtRepaymentReceipt } from './posPrint'
+import {
+  formatPosDateTime,
+  formatPosMoney,
+  printDebtRepaymentReceipt,
+  resolveFiscalReceiptLinks,
+} from './posPrint'
 import { toPosMoney } from './posNumberInput'
 
 type PayMode = 'cash' | 'card' | 'mixed'
@@ -429,29 +434,72 @@ export function PosDebtRepaymentModal({
                       <Button size="compact-xs" variant="default" leftSection={<IconPrinter size={13} />} onClick={() => void printDebtRepaymentReceipt(lastRepayment, '80mm')}>
                         80 мм
                       </Button>
-                      {lastRepayment.fiscalReceipt?.receiptUrl ? (
-                        <Button
-                          component="a"
-                          href={lastRepayment.fiscalReceipt.receiptUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          size="compact-xs"
-                          variant="default"
-                          rightSection={<IconExternalLink size={12} />}
-                        >
-                          Відкрити чек
-                        </Button>
-                      ) : !lastRepayment.fiscalReceipt?.fiscalCode && (lastRepayment.issueFiscalReceipt || lastRepayment.fiscalError) ? (
-                        <Button
-                          size="compact-xs"
-                          color="orange"
-                          variant="light"
-                          loading={retryingId === lastRepayment.id}
-                          onClick={() => void handleRetryFiscal(lastRepayment.id)}
-                        >
-                          Видати чек ще раз
-                        </Button>
-                      ) : null}
+                      {(() => {
+                        const { dpsUrl, checkboxUrl, fallbackUrl } = resolveFiscalReceiptLinks(lastRepayment.fiscalReceipt, {
+                          day: lastRepayment.day,
+                          createdAt: lastRepayment.createdAt,
+                          total: lastRepayment.totalAmount,
+                        })
+                        if (dpsUrl || checkboxUrl || fallbackUrl) {
+                          return (
+                            <>
+                              {dpsUrl ? (
+                                <Button
+                                  component="a"
+                                  href={dpsUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  size="compact-xs"
+                                  variant="light"
+                                  color="teal"
+                                  rightSection={<IconExternalLink size={12} />}
+                                >
+                                  Перевірити в ДПС
+                                </Button>
+                              ) : null}
+                              {checkboxUrl ? (
+                                <Button
+                                  component="a"
+                                  href={checkboxUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  size="compact-xs"
+                                  variant="default"
+                                  rightSection={<IconExternalLink size={12} />}
+                                >
+                                  Чек Checkbox
+                                </Button>
+                              ) : !dpsUrl && fallbackUrl ? (
+                                <Button
+                                  component="a"
+                                  href={fallbackUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  size="compact-xs"
+                                  variant="default"
+                                  rightSection={<IconExternalLink size={12} />}
+                                >
+                                  Відкрити чек
+                                </Button>
+                              ) : null}
+                            </>
+                          )
+                        }
+                        if (canPay && !lastRepayment.fiscalReceipt?.fiscalCode && (lastRepayment.issueFiscalReceipt || lastRepayment.fiscalError)) {
+                          return (
+                            <Button
+                              size="compact-xs"
+                              color="orange"
+                              variant="light"
+                              loading={retryingId === lastRepayment.id}
+                              onClick={() => void handleRetryFiscal(lastRepayment.id)}
+                            >
+                              Повторити в ДПС
+                            </Button>
+                          )
+                        }
+                        return null
+                      })()}
                     </Group>
                   </Stack>
                 </Alert>
@@ -688,17 +736,44 @@ export function PosDebtRepaymentModal({
                           <Button size="compact-xs" variant="default" onClick={() => void printDebtRepaymentReceipt(rep, '58mm')}>
                             58 мм
                           </Button>
-                          {!rep.fiscalReceipt?.fiscalCode && (rep.issueFiscalReceipt || rep.fiscalError) ? (
-                            <Button
-                              size="compact-xs"
-                              variant="light"
-                              color="orange"
-                              loading={retryingId === rep.id}
-                              onClick={() => void handleRetryFiscal(rep.id)}
-                            >
-                              Повторити чек
-                            </Button>
-                          ) : null}
+                          {(() => {
+                            const { dpsUrl, checkboxUrl, fallbackUrl } = resolveFiscalReceiptLinks(rep.fiscalReceipt, {
+                              day: rep.day,
+                              createdAt: rep.createdAt,
+                              total: rep.totalAmount,
+                            })
+                            const linkUrl = dpsUrl ?? fallbackUrl ?? checkboxUrl
+                            if (linkUrl) {
+                              return (
+                                <Button
+                                  component="a"
+                                  href={linkUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  size="compact-xs"
+                                  variant="subtle"
+                                  color="teal"
+                                  rightSection={<IconExternalLink size={12} />}
+                                >
+                                  {dpsUrl ? 'ДПС' : 'Чек'}
+                                </Button>
+                              )
+                            }
+                            if (canPay && !rep.fiscalReceipt?.fiscalCode && (rep.issueFiscalReceipt || rep.fiscalError)) {
+                              return (
+                                <Button
+                                  size="compact-xs"
+                                  variant="light"
+                                  color="orange"
+                                  loading={retryingId === rep.id}
+                                  onClick={() => void handleRetryFiscal(rep.id)}
+                                >
+                                  Повторити в ДПС
+                                </Button>
+                              )
+                            }
+                            return null
+                          })()}
                         </Group>
                       </div>
                     ))}

@@ -588,13 +588,14 @@ internal static class PosClientsAndDebtEndpoints
             register = registers.SingleOrDefault(r => r.Id == rid);
             if (register is null)
                 return PosEndpoints.ValidationError("registerId", "Обраний ПРРО не знайдено.");
+            if (register.OrgId is { } regOrg && regOrg != req.OrgId)
+                return PosEndpoints.ValidationError("registerId", "Обраний ПРРО належить іншому ФОПу.");
             if (req.IssueFiscalReceipt && !register.Enabled)
                 return PosEndpoints.ValidationError("registerId", $"ПРРО «{register.Label}» вимкнено.");
         }
         else if (req.IssueFiscalReceipt)
         {
-            register = registers.FirstOrDefault(r => r.OrgId == req.OrgId && r.ActiveInPos && r.Enabled)
-                ?? registers.FirstOrDefault(r => r.OrgId == req.OrgId && r.Enabled);
+            register = PosEndpoints.ResolvePosFallbackRegister(registers, req.OrgId);
             if (register is null)
                 return PosEndpoints.ValidationError("registerId", "Для цього ФОПа не знайдено активного ПРРО. Вимкніть фіскальний чек або активуйте ПРРО.");
         }
@@ -860,16 +861,19 @@ internal static class PosClientsAndDebtEndpoints
 
         var orgTaxIds = await PosEndpoints.LoadOrgTaxIdsAsync(db, ct);
         var current = ToRepaymentDto(raw, orgTaxIds.GetValueOrDefault(raw.OrgId));
-        if (current.FiscalReceipt is { FiscalCode: not null })
+        if (!string.IsNullOrWhiteSpace(current.FiscalReceipt?.FiscalCode))
             return Results.Ok(current);
 
         var registers = await fiscalPos.ListPosRegistersAsync(ct);
         var register = raw.RegisterId is { } rid
             ? registers.SingleOrDefault(r => r.Id == rid)
-            : registers.FirstOrDefault(r => r.OrgId == raw.OrgId && r.ActiveInPos && r.Enabled)
-              ?? registers.FirstOrDefault(r => r.OrgId == raw.OrgId && r.Enabled);
+            : PosEndpoints.ResolvePosFallbackRegister(registers, raw.OrgId);
         if (register is null)
             return PosEndpoints.Conflict("ПРРО для фіскалізації цього погашення не знайдено.");
+        if (register.OrgId is { } regOrg && regOrg != raw.OrgId)
+            return PosEndpoints.Conflict("Прив’язаний ПРРО належить іншому ФОПу.");
+        if (!register.Enabled)
+            return PosEndpoints.Conflict($"ПРРО «{register.Label}» вимкнено.");
 
         var (fiscalReceipt, fiscalError) = await TryFiscalizeRepaymentAsync(
             db, fiscalPos, audit, id, raw.Number, raw.PartnerTitle, register, raw.TotalAmount, raw.CashAmount, raw.CardAmount, ct);

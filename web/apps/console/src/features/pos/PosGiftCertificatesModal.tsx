@@ -37,7 +37,12 @@ import {
   type PosGiftCertificatesPage,
   type PosRegisterContext,
 } from './posApi'
-import { formatPosDateTime, formatPosMoney, printGiftCertificateReceipt } from './posPrint'
+import {
+  formatPosDateTime,
+  formatPosMoney,
+  printGiftCertificateReceipt,
+  resolveFiscalReceiptLinks,
+} from './posPrint'
 import { toPosMoney } from './posNumberInput'
 
 type PayMode = 'cash' | 'card' | 'mixed'
@@ -196,10 +201,12 @@ export function PosGiftCertificatesModal({
         if (soldCert?.id === id) setSoldCert(res.data)
         await loadRegistry()
         if (res.data.fiscalReceipt?.fiscalCode) {
-          notifySuccess(`Електронний чек видано: ${res.data.fiscalReceipt.fiscalCode}`)
+          notifySuccess(`Чек фіскалізовано в ДПС: ${res.data.fiscalReceipt.fiscalCode}`)
         } else if (res.data.fiscalError) {
-          notifyError(`Не вдалося видати чек: ${res.data.fiscalError}`)
+          notifyError(`Не вдалося передати чек у ДПС: ${res.data.fiscalError}`)
         }
+      } else {
+        notifyError(problemMessage(res.error, 'Не вдалося передати чек у ДПС.'))
       }
     } finally {
       setBusyId(null)
@@ -269,29 +276,72 @@ export function PosGiftCertificatesModal({
                     <Button size="compact-xs" variant="default" leftSection={<IconPrinter size={13} />} onClick={() => void printGiftCertificateReceipt(soldCert, '80mm')}>
                       80 мм
                     </Button>
-                    {soldCert.fiscalReceipt?.receiptUrl ? (
-                      <Button
-                        component="a"
-                        href={soldCert.fiscalReceipt.receiptUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        size="compact-xs"
-                        variant="default"
-                        rightSection={<IconExternalLink size={12} />}
-                      >
-                        Відкрити чек
-                      </Button>
-                    ) : !soldCert.fiscalReceipt?.fiscalCode && (soldCert.issueFiscalReceipt || soldCert.fiscalError) ? (
-                      <Button
-                        size="compact-xs"
-                        color="orange"
-                        variant="light"
-                        loading={busyId === soldCert.id}
-                        onClick={() => void handleRetryFiscal(soldCert.id)}
-                      >
-                        Повторити чек
-                      </Button>
-                    ) : null}
+                    {(() => {
+                      const { dpsUrl, checkboxUrl, fallbackUrl } = resolveFiscalReceiptLinks(soldCert.fiscalReceipt, {
+                        day: soldCert.issuedDay,
+                        createdAt: soldCert.createdAt,
+                        total: soldCert.nominalAmount,
+                      })
+                      if (dpsUrl || checkboxUrl || fallbackUrl) {
+                        return (
+                          <>
+                            {dpsUrl ? (
+                              <Button
+                                component="a"
+                                href={dpsUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                size="compact-xs"
+                                variant="light"
+                                color="teal"
+                                rightSection={<IconExternalLink size={12} />}
+                              >
+                                Перевірити в ДПС
+                              </Button>
+                            ) : null}
+                            {checkboxUrl ? (
+                              <Button
+                                component="a"
+                                href={checkboxUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                size="compact-xs"
+                                variant="default"
+                                rightSection={<IconExternalLink size={12} />}
+                              >
+                                Чек Checkbox
+                              </Button>
+                            ) : !dpsUrl && fallbackUrl ? (
+                              <Button
+                                component="a"
+                                href={fallbackUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                size="compact-xs"
+                                variant="default"
+                                rightSection={<IconExternalLink size={12} />}
+                              >
+                                Відкрити чек
+                              </Button>
+                            ) : null}
+                          </>
+                        )
+                      }
+                      if (canSell && soldCert.status !== 'cancelled' && !soldCert.fiscalReceipt?.fiscalCode && (soldCert.issueFiscalReceipt || soldCert.fiscalError)) {
+                        return (
+                          <Button
+                            size="compact-xs"
+                            color="orange"
+                            variant="light"
+                            loading={busyId === soldCert.id}
+                            onClick={() => void handleRetryFiscal(soldCert.id)}
+                          >
+                            Повторити в ДПС
+                          </Button>
+                        )
+                      }
+                      return null
+                    })()}
                   </Group>
                 </Stack>
               </Alert>
@@ -552,17 +602,44 @@ export function PosGiftCertificatesModal({
                         <Button size="compact-xs" variant="default" leftSection={<IconPrinter size={12} />} onClick={() => void printGiftCertificateReceipt(cert, '58mm')}>
                           58 мм
                         </Button>
-                        {!cert.fiscalReceipt?.fiscalCode && (cert.issueFiscalReceipt || cert.fiscalError) ? (
-                          <Button
-                            size="compact-xs"
-                            color="orange"
-                            variant="light"
-                            loading={busyId === cert.id}
-                            onClick={() => void handleRetryFiscal(cert.id)}
-                          >
-                            Повторити чек
-                          </Button>
-                        ) : null}
+                        {(() => {
+                          const { dpsUrl, checkboxUrl, fallbackUrl } = resolveFiscalReceiptLinks(cert.fiscalReceipt, {
+                            day: cert.issuedDay,
+                            createdAt: cert.createdAt,
+                            total: cert.nominalAmount,
+                          })
+                          const linkUrl = dpsUrl ?? fallbackUrl ?? checkboxUrl
+                          if (linkUrl) {
+                            return (
+                              <Button
+                                component="a"
+                                href={linkUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                size="compact-xs"
+                                variant="subtle"
+                                color="teal"
+                                rightSection={<IconExternalLink size={12} />}
+                              >
+                                {dpsUrl ? 'ДПС' : 'Чек'}
+                              </Button>
+                            )
+                          }
+                          if (canSell && cert.status !== 'cancelled' && !cert.fiscalReceipt?.fiscalCode && (cert.issueFiscalReceipt || cert.fiscalError)) {
+                            return (
+                              <Button
+                                size="compact-xs"
+                                color="orange"
+                                variant="light"
+                                loading={busyId === cert.id}
+                                onClick={() => void handleRetryFiscal(cert.id)}
+                              >
+                                Повторити в ДПС
+                              </Button>
+                            )
+                          }
+                          return null
+                        })()}
                         {canCancel && cert.status === 'active' && cert.remainingAmount === cert.nominalAmount ? (
                           <Tooltip label="Скасувати невикористаний сертифікат">
                             <ActionIcon

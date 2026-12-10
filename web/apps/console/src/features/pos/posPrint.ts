@@ -86,7 +86,7 @@ function escapeHtml(text: string): string {
     .replace(/'/g, '&#39;')
 }
 
-function safeHttpUrl(raw: string | null | undefined): string | null {
+export function safeHttpUrl(raw: string | null | undefined): string | null {
   if (!raw) return null
   try {
     const parsed = new URL(raw)
@@ -97,11 +97,14 @@ function safeHttpUrl(raw: string | null | undefined): string | null {
   return null
 }
 
-async function makeQrSvg(value: string | null | undefined): Promise<string> {
+async function makeQrSvg(
+  value: string | null | undefined,
+  level: 'L' | 'M' = 'M',
+): Promise<string> {
   if (!value) return ''
   try {
     const { default: QRCode } = await import('qrcode')
-    return await QRCode.toString(value, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' })
+    return await QRCode.toString(value, { type: 'svg', margin: 1, errorCorrectionLevel: level })
   } catch {
     return ''
   }
@@ -162,7 +165,7 @@ function formatKyivDateParts(day?: string | null, createdAt?: string | null): { 
         day: '2-digit',
         hour: '2-digit',
         minute: '2-digit',
-        hour12: false,
+        hourCycle: 'h23',
       }).formatToParts(parsed)
       const get = (t: string) => parts.find((p) => p.type === t)?.value ?? ''
       const y = get('year')
@@ -175,10 +178,21 @@ function formatKyivDateParts(day?: string | null, createdAt?: string | null): { 
     }
   }
   if (!ymd && day) {
-    const digits = day.replace(/[^0-9]/g, '')
-    if (digits.length === 8) ymd = digits
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day.trim())
+    if (match) ymd = `${match[1]}${match[2]}${match[3]}`
   }
   return { ymd, hm }
+}
+
+function isOfficialDpsCheckUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url)
+    return parsed.protocol === 'https:'
+      && parsed.hostname.toLowerCase() === 'cabinet.tax.gov.ua'
+      && parsed.pathname.startsWith('/cashregs/check')
+  } catch {
+    return false
+  }
 }
 
 export function buildDpsReceiptUrl(
@@ -187,7 +201,7 @@ export function buildDpsReceiptUrl(
 ): string | null {
   if (!fiscalReceipt || fiscalReceipt.isStub) return null
   const existing = safeHttpUrl(fiscalReceipt.receiptUrl)
-  if (existing && /^https:\/\/cabinet\.tax\.gov\.ua\//i.test(existing)) {
+  if (existing && isOfficialDpsCheckUrl(existing)) {
     return existing
   }
   const code = fiscalReceipt.fiscalCode?.trim()
@@ -217,14 +231,28 @@ export function buildCheckboxReceiptUrl(fiscalReceipt: PosFiscalReceipt | null |
   return null
 }
 
+export function resolveFiscalReceiptLinks(
+  fiscalReceipt: PosFiscalReceipt | null | undefined,
+  meta?: { day?: string | null; createdAt?: string | null; total?: number | null },
+): { dpsUrl: string | null; checkboxUrl: string | null; fallbackUrl: string | null } {
+  if (!fiscalReceipt || fiscalReceipt.isStub) {
+    return { dpsUrl: null, checkboxUrl: null, fallbackUrl: null }
+  }
+  const dpsUrl = buildDpsReceiptUrl(fiscalReceipt, meta)
+  const checkboxUrl = buildCheckboxReceiptUrl(fiscalReceipt)
+  const fallbackUrl = safeHttpUrl(fiscalReceipt.receiptUrl)
+  return { dpsUrl, checkboxUrl, fallbackUrl }
+}
+
 async function renderFiscalBlock(
   fiscalReceipt: PosFiscalReceipt | null,
   meta?: { day?: string | null; createdAt?: string | null; total?: number | null },
+  width: ThermalWidth = '80mm',
 ): Promise<string> {
   if (!fiscalReceipt) return ''
-  const dpsUrl = buildDpsReceiptUrl(fiscalReceipt, meta)
-  const qrUrl = dpsUrl ?? safeHttpUrl(fiscalReceipt.receiptUrl)
-  const qrSvg = await makeQrSvg(qrUrl)
+  const { dpsUrl, fallbackUrl } = resolveFiscalReceiptLinks(fiscalReceipt, meta)
+  const qrUrl = dpsUrl ?? fallbackUrl
+  const qrSvg = qrUrl ? await makeQrSvg(qrUrl, width === '58mm' ? 'L' : 'M') : ''
   return `
     <div class="sep"></div>
     <div class="fiscal">
@@ -286,7 +314,7 @@ export async function printThermalReceipt(payload: ThermalReceiptPayload, width:
     day: payload.day,
     createdAt: payload.createdAt,
     total: payload.total,
-  })
+  }, width)
 
   const body = `
     <div class="center bold">${escapeHtml(payload.organization)}</div>
@@ -323,7 +351,7 @@ export async function printDebtRepaymentReceipt(repayment: PosDebtRepayment, wid
     day: repayment.day,
     createdAt: repayment.createdAt,
     total: repayment.totalAmount,
-  })
+  }, width)
   const allocHtml = repayment.allocations
     .map(
       (a) => `<div class="row"><span>${escapeHtml(a.number)}</span><span>${escapeHtml(formatPosMoney(a.amount))} ₴</span></div>`,
@@ -456,7 +484,11 @@ export function printCashOperationSlip(op: PosCashOperation, width: ThermalWidth
 
 export async function printGiftCertificateReceipt(cert: PosGiftCertificate, width: ThermalWidth): Promise<void> {
   const codeQr = await makeQrSvg(cert.code)
-  const fiscalHtml = await renderFiscalBlock(cert.fiscalReceipt)
+  const fiscalHtml = await renderFiscalBlock(cert.fiscalReceipt, {
+    day: cert.issuedDay,
+    createdAt: cert.createdAt,
+    total: cert.nominalAmount,
+  }, width)
 
   const body = `
     <div class="center bold">${escapeHtml(cert.organization)}</div>
