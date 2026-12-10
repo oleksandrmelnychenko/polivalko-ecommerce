@@ -744,9 +744,9 @@ public static partial class PosEndpoints
                         'pos', (CASE WHEN jsonb_typeof(details->'pos') = 'object' THEN details->'pos' ELSE jsonb_build_object() END)
                             || jsonb_build_object(
                                 'issueFiscalReceipt', true,
-                                'registerId', {resolvedRegIdText},
-                                'registerLabel', {resolvedRegister.Label},
-                                'fiscalNumber', {resolvedRegister.FiscalNumber}
+                                'registerId', {resolvedRegIdText}::text,
+                                'registerLabel', {resolvedRegister.Label}::text,
+                                'fiscalNumber', {resolvedRegister.FiscalNumber}::text
                             )
                     )
                     WHERE id = {id}
