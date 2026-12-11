@@ -22,6 +22,7 @@ import type {
   YoyCategoryMonthsResponse,
   YoyCategoryNode,
   YoyDelta,
+  YoyDeltaStatus,
   YoyGroupBy,
   YoyMetric,
   YoyProductMonthsResponse,
@@ -38,7 +39,6 @@ import {
   formatDeltaAbs,
   formatDeltaPct,
   formatMarginPp,
-  formatMetricValue,
   formatMoneyExact,
   formatMoneyShort,
   formatQtyValue,
@@ -182,133 +182,155 @@ function buildDemandLink(productId: string, scope?: { org?: string; store?: stri
   return `/analytics/business?${q.toString()}`
 }
 
-function renderYearPairCells(
-  yr: string,
-  cell: YoyYearCell | undefined,
-  metric: YoyMetric,
-  opts: {
-    unit: string
-    mixedUnits: boolean
-    isCompare: boolean
-    isBase: boolean
-    title: string
-    hasData?: boolean
-  },
-): ReactNode {
-  const hasData = opts.hasData ?? true
-  const mainText = hasData ? formatMetricValue(cell, metric, { unit: opts.unit, mixedUnits: opts.mixedUnits }) : '—'
-  const qtyText =
-    hasData && cell && !opts.mixedUnits && cell.qty !== null ? formatQtyValue(cell.qty, opts.unit) : '—'
-  const netText = hasData && cell && cell.net !== null ? `${formatMoneyShort(cell.net)} ₴` : '—'
-
-  if (metric === 'qty') {
-    return (
-      <Fragment key={yr}>
-        <td
-          className="is-num yoy-col-qty yoy-year-group-start"
-          data-compare={opts.isCompare || undefined}
-          data-base={opts.isBase || undefined}
-          title={opts.title}
-        >
-          <span
-            className="yoy-num-val"
-            data-empty={(!hasData || !cell) || undefined}
-            data-mixed={opts.mixedUnits || undefined}
-          >
-            {mainText}
-          </span>
-        </td>
-        <td
-          className="is-num yoy-col-year"
-          data-compare={opts.isCompare || undefined}
-          data-base={opts.isBase || undefined}
-          title={opts.title}
-        >
-          <span className="yoy-qty-val" data-empty={netText === '—' || undefined}>
-            {netText}
-          </span>
-        </td>
-      </Fragment>
-    )
-  }
-
-  return (
-    <Fragment key={yr}>
-      <td
-        className="is-num yoy-col-year yoy-year-group-start"
-        data-compare={opts.isCompare || undefined}
-        data-base={opts.isBase || undefined}
-        title={opts.title}
-      >
-        <span className="yoy-num-val" data-empty={(!hasData || !cell) || undefined}>
-          {mainText}
-        </span>
-      </td>
-      <td
-        className="is-num yoy-col-qty"
-        data-compare={opts.isCompare || undefined}
-        data-base={opts.isBase || undefined}
-        title={opts.title}
-      >
-        <span className="yoy-qty-val" data-empty={qtyText === '—' || undefined}>
-          {qtyText}
-        </span>
-      </td>
-    </Fragment>
-  )
+function blockTone(
+  abs: number | null,
+  rowStatus: YoyDeltaStatus | undefined,
+): YoyDeltaStatus | undefined {
+  if (rowStatus === 'new' || rowStatus === 'lost') return rowStatus
+  if (abs === null) return undefined
+  if (abs > 0) return 'growing'
+  if (abs < 0) return 'falling'
+  return 'flat'
 }
 
-function renderDeltaPairCells(
-  delta: YoyDelta | undefined,
-  d: { abs: number | null; pct: number | null } | null,
-  metric: YoyMetric,
-  opts: { unit: string; mixedUnits: boolean; tone?: string },
-): ReactNode {
-  const mainText = d ? formatDeltaAbs(d.abs, metric, { unit: opts.unit, mixedUnits: opts.mixedUnits }) : '—'
+function renderMetricBlocks(params: {
+  years: string[]
+  byYear: Record<string, YoyYearCell> | undefined
+  delta: YoyDelta | undefined
+  metric: YoyMetric
+  baseYear: string | null
+  compareYear: string | null
+  unit: string
+  rawUnit: string
+  mixedUnits: boolean
+  label: string
+  hasData?: boolean
+  allowDelta?: boolean
+}): ReactNode {
+  const {
+    years,
+    byYear,
+    delta,
+    metric,
+    baseYear,
+    compareYear,
+    unit,
+    rawUnit,
+    mixedUnits,
+    label,
+    hasData = true,
+    allowDelta = true,
+  } = params
 
-  if (metric === 'qty') {
-    const netText = delta && delta.netAbs !== null ? formatDeltaAbs(delta.netAbs, 'net') : '—'
-    const netTone = delta && delta.netAbs !== null ? (delta.netAbs > 0 ? 'up' : delta.netAbs < 0 ? 'down' : undefined) : undefined
-    return (
-      <>
-        <td className="is-num yoy-col-delta-qty yoy-year-group-start">
-          <span className="yoy-delta-abs" data-tone={opts.tone}>
-            {mainText}
-          </span>
-        </td>
-        <td className="is-num yoy-col-delta">
-          <span className="yoy-delta-qty-val" data-tone={netTone} data-empty={netText === '—' || undefined}>
-            {netText}
-          </span>
-        </td>
-      </>
-    )
-  }
+  const moneyMetric: 'net' | 'profit' = metric === 'profit' ? 'profit' : 'net'
+  const inlineUnit = unit && unit !== 'шт' ? unit : ''
+  const mixedTooltip = 'У групі є товари з різними одиницями виміру'
 
-  const qtyText =
-    delta && !opts.mixedUnits && delta.qtyAbs !== null
-      ? formatDeltaAbs(delta.qtyAbs, 'qty', { unit: opts.unit })
-      : '—'
-  const qtyTone =
-    delta && !opts.mixedUnits && delta.qtyAbs !== null
-      ? delta.qtyAbs > 0
-        ? 'up'
-        : delta.qtyAbs < 0
-          ? 'down'
-          : undefined
-      : undefined
+  const moneyD = allowDelta && delta ? deltaForMetric(delta, moneyMetric) : null
+  const moneyRowStatus =
+    moneyMetric === 'profit' && moneyD?.abs === null ? undefined : delta?.status
+  const moneyTone = moneyD ? blockTone(moneyD.abs, moneyRowStatus) : undefined
+  const showMoneyPill = Boolean(
+    allowDelta &&
+      delta &&
+      moneyD &&
+      (moneyD.abs !== null || (moneyMetric !== 'profit' && (delta.status === 'new' || delta.status === 'lost'))),
+  )
+  const moneyDeltaText =
+    allowDelta && moneyD && moneyD.abs !== null ? formatDeltaAbs(moneyD.abs, moneyMetric) : '—'
+
+  const qtyAbs = allowDelta && !mixedUnits && delta ? delta.qtyAbs : null
+  const qtyPct = allowDelta && !mixedUnits && delta ? delta.qtyPct : null
+  const qtyTone = !mixedUnits && allowDelta ? blockTone(qtyAbs, delta?.status) : undefined
+  const showQtyPill = Boolean(
+    allowDelta &&
+      !mixedUnits &&
+      delta &&
+      (qtyAbs !== null || delta.status === 'new' || delta.status === 'lost'),
+  )
+  const qtyDeltaText =
+    qtyAbs !== null ? formatDeltaAbs(qtyAbs, 'qty', { unit: inlineUnit }) : '—'
 
   return (
     <>
-      <td className="is-num yoy-col-delta yoy-year-group-start">
-        <span className="yoy-delta-abs" data-tone={opts.tone}>
-          {mainText}
+      {/* Block 1: Money (net revenue or gross profit) */}
+      {years.map((yr, idx) => {
+        const cell = hasData ? byYear?.[yr] : undefined
+        const val = metricValueFromCell(cell, moneyMetric)
+        const text = val !== null ? formatMoneyShort(val) : '—'
+        return (
+          <td
+            key={`m-${yr}`}
+            className={`is-num yoy-col-year${idx > 0 ? ' yoy-cell-sep' : ''}`}
+            data-compare={yr === compareYear || undefined}
+            data-base={yr === baseYear || undefined}
+            title={cellTooltip(label, yr, cell, rawUnit, mixedUnits)}
+          >
+            <span className="yoy-num-val" data-empty={val === null || undefined}>
+              {text}
+            </span>
+          </td>
+        )
+      })}
+      <td className="is-num yoy-col-delta yoy-sub-divider">
+        <span
+          className="yoy-delta-abs"
+          data-tone={showMoneyPill ? moneyTone : undefined}
+          data-empty={moneyDeltaText === '—' || undefined}
+        >
+          {moneyDeltaText}
         </span>
       </td>
-      <td className="is-num yoy-col-delta-qty">
-        <span className="yoy-delta-qty-val" data-tone={qtyTone} data-empty={qtyText === '—' || undefined}>
-          {qtyText}
+      <td className="is-num yoy-pct-col">
+        {showMoneyPill && moneyTone ? (
+          <span className="yoy-delta-pill" data-tone={moneyTone}>
+            {formatDeltaPct(moneyD?.pct, moneyTone)}
+          </span>
+        ) : (
+          <span className="yoy-num-val" data-empty="true">
+            —
+          </span>
+        )}
+      </td>
+
+      {/* Block 2: Units */}
+      {years.map((yr, idx) => {
+        const cell = hasData ? byYear?.[yr] : undefined
+        const qtyVal = !mixedUnits && cell && cell.qty !== null ? cell.qty : null
+        const text = qtyVal !== null ? formatQtyValue(qtyVal, inlineUnit) : '—'
+        return (
+          <td
+            key={`q-${yr}`}
+            className={`is-num yoy-col-qty${idx === 0 ? ' yoy-block-divider' : ' yoy-cell-sep'}`}
+            data-compare={yr === compareYear || undefined}
+            data-base={yr === baseYear || undefined}
+            title={mixedUnits ? mixedTooltip : cellTooltip(label, yr, cell, rawUnit, mixedUnits)}
+          >
+            <span className="yoy-qty-val" data-empty={qtyVal === null || undefined}>
+              {text}
+            </span>
+          </td>
+        )
+      })}
+      <td className="is-num yoy-col-delta-qty yoy-sub-divider" title={mixedUnits ? mixedTooltip : undefined}>
+        <span
+          className="yoy-delta-qty-val"
+          data-tone={showQtyPill ? qtyTone : undefined}
+          data-empty={qtyDeltaText === '—' || undefined}
+        >
+          {qtyDeltaText}
         </span>
+      </td>
+      <td className="is-num yoy-pct-col" title={mixedUnits ? mixedTooltip : undefined}>
+        {showQtyPill && qtyTone ? (
+          <span className="yoy-delta-pill" data-tone={qtyTone}>
+            {formatDeltaPct(qtyPct, qtyTone)}
+          </span>
+        ) : (
+          <span className="yoy-num-val" data-empty="true">
+            —
+          </span>
+        )}
       </td>
     </>
   )
@@ -332,7 +354,7 @@ function renderMixCells(
 
   return (
     <>
-      <td className="is-num yoy-col-margin">
+      <td className="is-num yoy-col-margin yoy-block-divider">
         {marginPct ? (
           <div className="yoy-mix-cell">
             <span className="yoy-num-val">{marginPct}</span>
@@ -410,10 +432,8 @@ const ProductRowItem = memo(function ProductRowItem({
 }) {
   const cleanName = cleanProductName(product.name)
   const unitText = formatYoyUnit(product.unit)
-  const d = deltaForMetric(product.delta, metric)
   const compareVal = compareYear ? metricValueFromCell(product.byYear[compareYear], metric) : null
   const indentPx = 8 + depth * 14
-  const showPill = d.abs !== null || product.delta.status === 'new' || product.delta.status === 'lost'
   const demandLink = buildDemandLink(product.id, demandScopeParams)
 
   return (
@@ -473,33 +493,21 @@ const ProductRowItem = memo(function ProductRowItem({
             </div>
           </div>
         </td>
-        {years.map((yr) =>
-          renderYearPairCells(yr, product.byYear[yr], metric, {
-            unit: unitText,
-            mixedUnits: false,
-            isCompare: yr === compareYear,
-            isBase: yr === baseYear,
-            title: cellTooltip(cleanName, yr, product.byYear[yr], product.unit, false),
-          }),
-        )}
-        {renderDeltaPairCells(product.delta, d, metric, {
+        {renderMetricBlocks({
+          years,
+          byYear: product.byYear,
+          delta: product.delta,
+          metric,
+          baseYear,
+          compareYear,
           unit: unitText,
+          rawUnit: product.unit,
           mixedUnits: false,
-          tone: showPill ? product.delta.status : undefined,
+          label: cleanName,
+          allowDelta: Boolean(baseYear),
         })}
-        <td className="is-num yoy-pct-col yoy-year-group-start">
-          {showPill ? (
-            <span className="yoy-delta-pill" data-tone={product.delta.status}>
-              {formatDeltaPct(d.pct, product.delta.status)}
-            </span>
-          ) : (
-            <span className="yoy-num-val" data-empty="true">
-              —
-            </span>
-          )}
-        </td>
         {showMixColumns ? renderMixCells(compareYear ? product.byYear[compareYear] : undefined, product.delta, false) : null}
-        <td className="is-num yoy-share-col">
+        <td className={`is-num yoy-share-col${showMixColumns ? '' : ' yoy-block-divider'}`}>
           <span className="yoy-share-val">{metric === 'qty' ? '—' : formatSharePct(compareVal, grandCompareTotal)}</span>
         </td>
       </tr>
@@ -762,9 +770,8 @@ export function YoyTreeTable({
   onToggleProduct,
   onRetryProductMonths,
 }: Props) {
-  const totalColSpan = 1 + years.length * 2 + 4 + (showMixColumns ? 2 : 0)
+  const totalColSpan = 1 + (years.length + 2) * 2 + (showMixColumns ? 2 : 0) + 1
   const grandCompareVal = compareYear ? metricValueFromCell(grandByYear[compareYear], metric) : null
-  const grandD = deltaForMetric(grandDelta, metric)
   const grandUnitLabel = formatYoyUnit(grandUnit)
   const pairKey = baseYear && compareYear ? `${baseYear}|${compareYear}` : null
   const windowHighlight = useMemo<WindowHighlight>(
@@ -784,18 +791,13 @@ export function YoyTreeTable({
     const canExpand = hasChildren || hasDirectProducts
     const directBucketKey = `direct:${node.id}`
     const directBucketExpanded = expandedNodes.has(directBucketKey)
-    const d = deltaForMetric(node.delta, metric)
     const compareVal = compareYear ? metricValueFromCell(node.byYear[compareYear], metric) : null
     const unitLabel = !node.mixedUnits ? formatYoyUnit(node.unit) : ''
     const indentPx = 6 + node.depth * 14
-    const showNodePill =
-      !(metric === 'qty' && node.mixedUnits) &&
-      (d.abs !== null || node.delta.status === 'new' || node.delta.status === 'lost')
 
     const pairCounts = pairKey ? node.skuPairCounts?.[pairKey] : undefined
     const directUnitLabel = !node.directMixedUnits ? formatYoyUnit(node.directUnit) : ''
     const directDelta = node.directDelta
-    const directD = directDelta ? deltaForMetric(directDelta, metric) : null
     const directCompareVal =
       compareYear && node.directByYear ? metricValueFromCell(node.directByYear[compareYear], metric) : null
 
@@ -880,33 +882,21 @@ export function YoyTreeTable({
               </button>
             </div>
           </td>
-          {years.map((yr) =>
-            renderYearPairCells(yr, node.byYear[yr], metric, {
-              unit: unitLabel,
-              mixedUnits: node.mixedUnits,
-              isCompare: yr === compareYear,
-              isBase: yr === baseYear,
-              title: cellTooltip(node.name, yr, node.byYear[yr], node.unit, node.mixedUnits),
-            }),
-          )}
-          {renderDeltaPairCells(node.delta, d, metric, {
+          {renderMetricBlocks({
+            years,
+            byYear: node.byYear,
+            delta: node.delta,
+            metric,
+            baseYear,
+            compareYear,
             unit: unitLabel,
+            rawUnit: node.unit,
             mixedUnits: node.mixedUnits,
-            tone: showNodePill ? node.delta.status : undefined,
+            label: node.name,
+            allowDelta: Boolean(baseYear),
           })}
-          <td className="is-num yoy-pct-col yoy-year-group-start">
-            {showNodePill ? (
-              <span className="yoy-delta-pill" data-tone={node.delta.status}>
-                {formatDeltaPct(d.pct, node.delta.status)}
-              </span>
-            ) : (
-              <span className="yoy-num-val" data-empty="true">
-                —
-              </span>
-            )}
-          </td>
           {showMixColumns ? renderMixCells(compareYear ? node.byYear[compareYear] : undefined, node.delta, node.mixedUnits) : null}
-          <td className="is-num yoy-share-col">
+          <td className={`is-num yoy-share-col${showMixColumns ? '' : ' yoy-block-divider'}`}>
             <span className="yoy-share-val">
               {metric === 'qty' ? '—' : formatSharePct(compareVal, grandCompareVal)}
             </span>
@@ -1005,38 +995,20 @@ export function YoyTreeTable({
                         </button>
                       </div>
                     </td>
-                    {years.map((yr) =>
-                      renderYearPairCells(yr, node.directByYear?.[yr], metric, {
-                        unit: directUnitLabel,
-                        mixedUnits: Boolean(node.directMixedUnits),
-                        isCompare: yr === compareYear,
-                        isBase: yr === baseYear,
-                        hasData: Boolean(node.directByYear),
-                        title: cellTooltip(
-                          groupBy === 'brand' ? 'Товари без категорії' : 'Товари без підкатегорії',
-                          yr,
-                          node.directByYear?.[yr],
-                          node.directUnit ?? '',
-                          Boolean(node.directMixedUnits),
-                        ),
-                      }),
-                    )}
-                    {renderDeltaPairCells(directDelta, directD, metric, {
+                    {renderMetricBlocks({
+                      years,
+                      byYear: node.directByYear,
+                      delta: directDelta,
+                      metric,
+                      baseYear,
+                      compareYear,
                       unit: directUnitLabel,
+                      rawUnit: node.directUnit ?? '',
                       mixedUnits: Boolean(node.directMixedUnits),
-                      tone: directDelta?.status,
+                      label: groupBy === 'brand' ? 'Товари без категорії' : 'Товари без підкатегорії',
+                      hasData: Boolean(node.directByYear),
+                      allowDelta: Boolean(baseYear),
                     })}
-                    <td className="is-num yoy-pct-col yoy-year-group-start">
-                      {directDelta && directD && (directD.abs !== null || directDelta.status === 'new' || directDelta.status === 'lost') ? (
-                        <span className="yoy-delta-pill" data-tone={directDelta.status}>
-                          {formatDeltaPct(directD.pct, directDelta.status)}
-                        </span>
-                      ) : (
-                        <span className="yoy-num-val" data-empty="true">
-                          —
-                        </span>
-                      )}
-                    </td>
                     {showMixColumns
                       ? renderMixCells(
                           compareYear ? node.directByYear?.[compareYear] : undefined,
@@ -1044,7 +1016,7 @@ export function YoyTreeTable({
                           Boolean(node.directMixedUnits),
                         )
                       : null}
-                    <td className="is-num yoy-share-col">
+                    <td className={`is-num yoy-share-col${showMixColumns ? '' : ' yoy-block-divider'}`}>
                       <span className="yoy-share-val">
                         {metric === 'qty' ? '—' : formatSharePct(directCompareVal, grandCompareVal)}
                       </span>
@@ -1083,17 +1055,121 @@ export function YoyTreeTable({
     )
   }
 
-  const grandPillVisible =
-    Boolean(baseYear) &&
-    !(metric === 'qty' && grandMixedUnits) &&
-    (grandD.abs !== null || grandDelta.status === 'new' || grandDelta.status === 'lost')
-
   const nameActive = sort === 'name_asc' || sort === 'name_desc'
   const nameDir = sort === 'name_asc' ? 'asc' : sort === 'name_desc' ? 'desc' : null
   const deltaActive = sort === 'delta_desc' || sort === 'delta_asc'
   const deltaDir = sort === 'delta_asc' ? 'asc' : sort === 'delta_desc' ? 'desc' : null
   const pctActive = sort === 'delta_pct_desc' || sort === 'delta_pct_asc'
   const pctDir = sort === 'delta_pct_asc' ? 'asc' : sort === 'delta_pct_desc' ? 'desc' : null
+  const moneySortEnabled = metric !== 'qty'
+  const qtySortEnabled = metric === 'qty'
+  const deltaShortLabel = baseYear && compareYear ? `${baseYear.slice(2)}→${compareYear.slice(2)}` : 'Зміна'
+  const moneyBlockTitle = metric === 'profit' ? 'Валовий прибуток, ₴' : 'У сумі, ₴'
+
+  const renderYearSubHeaders = (blockKey: 'money' | 'qty', sortable: boolean) => {
+    const isQty = blockKey === 'qty'
+    const colClass = isQty ? 'yoy-col-qty' : 'yoy-col-year'
+    const deltaColClass = isQty ? 'yoy-col-delta-qty' : 'yoy-col-delta'
+    const blockTintClass = isQty ? ' yoy-head-sub--qty' : ''
+    return (
+      <>
+        {years.map((yr, idx) => {
+          const isCompare = yr === compareYear
+          const isBase = yr === baseYear
+          const isPartial = yr === partialYear
+          const isUnstarted = yr === unstartedYear
+          const cmpActive = sortable && isCompare && (sort === 'compare_desc' || sort === 'compare_asc')
+          const cmpDir = sort === 'compare_asc' ? 'asc' : sort === 'compare_desc' ? 'desc' : null
+          const baseActive = sortable && isBase && sort === 'base_desc'
+          const headerLabel = (
+            <span className="yoy-yr-head">
+              {yr}
+              {isPartial ? (
+                <em className="yoy-partial-mark" title="Неповний період поточного року">
+                  *
+                </em>
+              ) : isUnstarted ? (
+                <em className="yoy-unstarted-mark" title={`Вибраний період у ${yr} році ще не настав`}>
+                  ○
+                </em>
+              ) : null}
+            </span>
+          )
+          const sepClass = isQty && idx === 0 ? ' yoy-block-divider' : idx > 0 ? ' yoy-cell-sep' : ''
+          return (
+            <th
+              key={`${blockKey}-${yr}`}
+              scope="col"
+              className={`is-num ${colClass}${sepClass}${blockTintClass}`}
+              data-compare={isCompare || undefined}
+              data-base={isBase || undefined}
+              aria-sort={
+                sortable && isCompare
+                  ? ariaSortFor(cmpActive, cmpDir)
+                  : sortable && isBase
+                    ? ariaSortFor(baseActive, baseActive ? 'desc' : null)
+                    : undefined
+              }
+            >
+              {sortable && isCompare ? (
+                <SortHeaderButton
+                  active={cmpActive}
+                  dir={cmpDir}
+                  label={headerLabel}
+                  title={`Сортувати за ${yr} роком`}
+                  onClick={() => toggleSortPair('compare_desc', 'compare_asc')}
+                />
+              ) : sortable && isBase ? (
+                <SortHeaderButton
+                  active={baseActive}
+                  dir={baseActive ? 'desc' : null}
+                  label={headerLabel}
+                  title={`Сортувати за ${yr} роком`}
+                  onClick={() => onSortChange(sort === 'base_desc' ? 'compare_desc' : 'base_desc')}
+                />
+              ) : (
+                headerLabel
+              )}
+            </th>
+          )
+        })}
+        <th
+          scope="col"
+          className={`is-num ${deltaColClass} yoy-sub-divider${blockTintClass}`}
+          aria-sort={sortable ? ariaSortFor(deltaActive, deltaDir) : undefined}
+        >
+          {sortable ? (
+            <SortHeaderButton
+              active={deltaActive}
+              dir={deltaDir}
+              label={deltaShortLabel}
+              title="Сортувати за абсолютною зміною"
+              onClick={() => toggleSortPair('delta_desc', 'delta_asc')}
+            />
+          ) : (
+            deltaShortLabel
+          )}
+        </th>
+        <th
+          scope="col"
+          className={`is-num yoy-col-pct${blockTintClass}`}
+          aria-sort={sortable ? ariaSortFor(pctActive, pctDir) : undefined}
+        >
+          {sortable ? (
+            <SortHeaderButton
+              active={pctActive}
+              dir={pctDir}
+              label="%"
+              title="Сортувати за відсотковою зміною"
+              onClick={() => toggleSortPair('delta_pct_desc', 'delta_pct_asc')}
+            />
+          ) : (
+            '%'
+          )}
+        </th>
+      </>
+    )
+  }
 
   return (
     <div className="yoy-table-scroll" role="region" aria-label="Таблиця динаміки рік до року">
@@ -1114,100 +1190,29 @@ export function YoyTreeTable({
                 onClick={() => toggleSortPair('name_asc', 'name_desc')}
               />
             </th>
-            {years.map((yr) => {
-              const isCompare = yr === compareYear
-              const isBase = yr === baseYear
-              const isPartial = yr === partialYear
-              const isUnstarted = yr === unstartedYear
-              const cmpActive = isCompare && (sort === 'compare_desc' || sort === 'compare_asc')
-              const cmpDir = sort === 'compare_asc' ? 'asc' : sort === 'compare_desc' ? 'desc' : null
-              const baseActive = isBase && sort === 'base_desc'
-              const headerLabel = (
-                <span className="yoy-yr-head">
-                  {yr}
-                  {isPartial ? (
-                    <em className="yoy-partial-mark" title="Неповний період поточного року">
-                      *
-                    </em>
-                  ) : isUnstarted ? (
-                    <em className="yoy-unstarted-mark" title={`Вибраний період у ${yr} році ще не настав`}>
-                      ○
-                    </em>
-                  ) : null}
-                </span>
-              )
-              return (
-                <th
-                  key={yr}
-                  scope="colgroup"
-                  colSpan={2}
-                  className="yoy-year-group-th yoy-year-group-start"
-                  data-compare={isCompare || undefined}
-                  data-base={isBase || undefined}
-                  aria-sort={
-                    isCompare
-                      ? ariaSortFor(cmpActive, cmpDir)
-                      : isBase
-                        ? ariaSortFor(baseActive, baseActive ? 'desc' : null)
-                        : undefined
-                  }
-                >
-                  {isCompare ? (
-                    <SortHeaderButton
-                      active={cmpActive}
-                      dir={cmpDir}
-                      label={headerLabel}
-                      title={`Сортувати за ${yr} роком`}
-                      onClick={() => toggleSortPair('compare_desc', 'compare_asc')}
-                    />
-                  ) : isBase ? (
-                    <SortHeaderButton
-                      active={baseActive}
-                      dir={baseActive ? 'desc' : null}
-                      label={headerLabel}
-                      title={`Сортувати за ${yr} роком`}
-                      onClick={() => onSortChange(sort === 'base_desc' ? 'compare_desc' : 'base_desc')}
-                    />
-                  ) : (
-                    headerLabel
-                  )}
-                </th>
-              )
-            })}
             <th
               scope="colgroup"
-              colSpan={2}
-              className="yoy-year-group-th yoy-year-group-start"
-              aria-sort={ariaSortFor(deltaActive, deltaDir)}
+              colSpan={years.length + 2}
+              className="yoy-block-th yoy-block-th--money"
+              data-active={moneySortEnabled || undefined}
             >
-              <SortHeaderButton
-                active={deltaActive}
-                dir={deltaDir}
-                label={baseYear && compareYear ? `Зміна ${baseYear.slice(2)}→${compareYear.slice(2)}` : 'Зміна'}
-                title="Сортувати за абсолютною зміною"
-                onClick={() => toggleSortPair('delta_desc', 'delta_asc')}
-              />
+              {moneyBlockTitle}
             </th>
             <th
-              scope="col"
-              rowSpan={2}
-              className="is-num yoy-col-pct yoy-year-group-start"
-              aria-sort={ariaSortFor(pctActive, pctDir)}
+              scope="colgroup"
+              colSpan={years.length + 2}
+              className="yoy-block-th yoy-block-th--qty yoy-block-divider"
+              data-active={qtySortEnabled || undefined}
+              title="Кількість проданих одиниць (якщо група містить різні одиниці виміру — показується «—»)"
             >
-              <SortHeaderButton
-                active={pctActive}
-                dir={pctDir}
-                label="%"
-                title="Сортувати за відсотковою зміною"
-                onClick={() => toggleSortPair('delta_pct_desc', 'delta_pct_asc')}
-              />
+              У штуках
             </th>
             {showMixColumns ? (
               <>
                 <th
                   scope="col"
                   rowSpan={2}
-                  className="is-num yoy-col-margin"
+                  className="is-num yoy-col-margin yoy-block-divider"
                   title="Валова маржа (валовий прибуток / чистий оборот) у порівнюваному році та зміна у відсоткових пунктах"
                 >
                   Валова маржа
@@ -1217,73 +1222,13 @@ export function YoyTreeTable({
                 </th>
               </>
             ) : null}
-            <th scope="col" rowSpan={2} className="is-num yoy-col-share">
+            <th scope="col" rowSpan={2} className={`is-num yoy-col-share${showMixColumns ? '' : ' yoy-block-divider'}`}>
               Частка
             </th>
           </tr>
           <tr className="yoy-head-sub">
-            {years.map((yr) => {
-              const isCompare = yr === compareYear
-              const isBase = yr === baseYear
-              return metric === 'qty' ? (
-                <Fragment key={yr}>
-                  <th
-                    scope="col"
-                    className="is-num yoy-col-qty yoy-year-group-start"
-                    data-compare={isCompare || undefined}
-                    data-base={isBase || undefined}
-                  >
-                    К-ть
-                  </th>
-                  <th
-                    scope="col"
-                    className="is-num yoy-col-year"
-                    data-compare={isCompare || undefined}
-                    data-base={isBase || undefined}
-                  >
-                    ₴
-                  </th>
-                </Fragment>
-              ) : (
-                <Fragment key={yr}>
-                  <th
-                    scope="col"
-                    className="is-num yoy-col-year yoy-year-group-start"
-                    data-compare={isCompare || undefined}
-                    data-base={isBase || undefined}
-                  >
-                    ₴
-                  </th>
-                  <th
-                    scope="col"
-                    className="is-num yoy-col-qty"
-                    data-compare={isCompare || undefined}
-                    data-base={isBase || undefined}
-                  >
-                    К-ть
-                  </th>
-                </Fragment>
-              )
-            })}
-            {metric === 'qty' ? (
-              <>
-                <th scope="col" className="is-num yoy-col-delta-qty yoy-year-group-start">
-                  К-ть
-                </th>
-                <th scope="col" className="is-num yoy-col-delta">
-                  ₴
-                </th>
-              </>
-            ) : (
-              <>
-                <th scope="col" className="is-num yoy-col-delta yoy-year-group-start">
-                  ₴
-                </th>
-                <th scope="col" className="is-num yoy-col-delta-qty">
-                  К-ть
-                </th>
-              </>
-            )}
+            {renderYearSubHeaders('money', moneySortEnabled)}
+            {renderYearSubHeaders('qty', qtySortEnabled)}
           </tr>
         </thead>
         <tbody>
@@ -1293,33 +1238,21 @@ export function YoyTreeTable({
                 Разом {searchActive ? '(за пошуком)' : groupBy === 'brand' ? 'за всіма брендами' : 'за всіма категоріями'}
               </div>
             </td>
-            {years.map((yr) =>
-              renderYearPairCells(yr, grandByYear[yr], metric, {
-                unit: grandUnitLabel,
-                mixedUnits: grandMixedUnits,
-                isCompare: yr === compareYear,
-                isBase: yr === baseYear,
-                title: cellTooltip('Разом', yr, grandByYear[yr], grandUnit, grandMixedUnits),
-              }),
-            )}
-            {renderDeltaPairCells(grandDelta, grandD, metric, {
+            {renderMetricBlocks({
+              years,
+              byYear: grandByYear,
+              delta: grandDelta,
+              metric,
+              baseYear,
+              compareYear,
               unit: grandUnitLabel,
+              rawUnit: grandUnit,
               mixedUnits: grandMixedUnits,
-              tone: grandPillVisible ? grandDelta.status : undefined,
+              label: 'Разом',
+              allowDelta: Boolean(baseYear),
             })}
-            <td className="is-num yoy-pct-col yoy-year-group-start">
-              {grandPillVisible ? (
-                <span className="yoy-delta-pill" data-tone={grandDelta.status}>
-                  {formatDeltaPct(grandD.pct, grandDelta.status)}
-                </span>
-              ) : (
-                <span className="yoy-num-val" data-empty="true">
-                  —
-                </span>
-              )}
-            </td>
             {showMixColumns ? renderMixCells(compareYear ? grandByYear[compareYear] : undefined, grandDelta, grandMixedUnits) : null}
-            <td className="is-num yoy-share-col">
+            <td className={`is-num yoy-share-col${showMixColumns ? '' : ' yoy-block-divider'}`}>
               <span className="yoy-share-val">
                 {metric === 'qty' || grandCompareVal === null || grandCompareVal <= 0 ? '—' : '100%'}
               </span>

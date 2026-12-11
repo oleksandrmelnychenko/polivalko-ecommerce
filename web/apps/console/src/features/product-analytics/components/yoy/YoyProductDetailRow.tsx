@@ -1,9 +1,10 @@
 import { Button, Loader } from '@mantine/core'
 import { IconArrowUpRight, IconRefresh, IconTruckDelivery } from '@tabler/icons-react'
-import { Fragment, memo, useMemo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import type {
   YoyCategoryMonthsResponse,
+  YoyDeltaStatus,
   YoyMetric,
   YoyProductMonthRow,
   YoyProductMonthsResponse,
@@ -366,10 +367,18 @@ function PriceVolumeMixStrip({
   )
 }
 
-function formatMonthDeltaPct(pct: number | null | undefined, status: 'growing' | 'falling' | 'new' | 'lost' | 'flat'): string {
+function formatMonthDeltaPct(pct: number | null | undefined, status: YoyDeltaStatus): string {
   if (status === 'new') return 'Уперше'
   if (status === 'lost') return '−100%'
   return formatDeltaPct(pct, status)
+}
+
+function monthBlockTone(abs: number | null, status: YoyDeltaStatus): YoyDeltaStatus | undefined {
+  if (status === 'new' || status === 'lost') return status
+  if (abs === null) return undefined
+  if (abs > 0) return 'growing'
+  if (abs < 0) return 'falling'
+  return 'flat'
 }
 
 function MonthlyMatrixTable({
@@ -389,299 +398,346 @@ function MonthlyMatrixTable({
   compareYear: string | null
   windowHighlight?: WindowHighlight
 }) {
-  const effectiveMetric: YoyMetric = metric === 'qty' && mixedUnits ? 'net' : metric
+  const moneyMetric: 'net' | 'profit' = metric === 'profit' ? 'profit' : 'net'
   const orderedYears = useMemo(() => [...data.years].reverse(), [data.years])
 
-  const globalPeak = useMemo(() => {
+  const moneyPeak = useMemo(() => {
     let peak = 1
     for (const yr of orderedYears) {
       for (const m of data.months) {
-        const v = Math.abs(metricValueFromCell(m.byYear[yr], effectiveMetric) ?? 0)
+        const v = Math.abs(metricValueFromCell(m.byYear[yr], moneyMetric) ?? 0)
         if (v > peak) peak = v
       }
     }
     return peak
-  }, [data.months, effectiveMetric, orderedYears])
+  }, [data.months, moneyMetric, orderedYears])
 
-  const totalDelta = useMemo(
-    () => computeClientDelta(data.totalsByYear, baseYear, compareYear, effectiveMetric),
-    [baseYear, compareYear, data.totalsByYear, effectiveMetric],
+  const qtyPeak = useMemo(() => {
+    if (mixedUnits) return 1
+    let peak = 1
+    for (const yr of orderedYears) {
+      for (const m of data.months) {
+        const v = Math.abs(m.byYear[yr]?.qty ?? 0)
+        if (v > peak) peak = v
+      }
+    }
+    return peak
+  }, [data.months, mixedUnits, orderedYears])
+
+  const totalMoneyDelta = useMemo(
+    () => computeClientDelta(data.totalsByYear, baseYear, compareYear, moneyMetric),
+    [baseYear, compareYear, data.totalsByYear, moneyMetric],
   )
-  const totalD = deltaForMetric(totalDelta, effectiveMetric)
+  const totalMoneyD = deltaForMetric(totalMoneyDelta, moneyMetric)
+  const totalMoneyStatus =
+    moneyMetric === 'profit' && totalMoneyD.abs === null ? 'flat' : totalMoneyDelta.status
+  const totalMoneyTone = monthBlockTone(totalMoneyD.abs, totalMoneyStatus)
+  const showTotalMoneyDelta =
+    totalMoneyD.abs !== null ||
+    (moneyMetric !== 'profit' && (totalMoneyDelta.status === 'new' || totalMoneyDelta.status === 'lost'))
+
+  const totalQtyDelta = useMemo(
+    () => (mixedUnits ? null : computeClientDelta(data.totalsByYear, baseYear, compareYear, 'qty')),
+    [baseYear, compareYear, data.totalsByYear, mixedUnits],
+  )
+  const totalQtyTone = totalQtyDelta ? monthBlockTone(totalQtyDelta.qtyAbs, totalQtyDelta.status) : undefined
+  const showTotalQtyDelta = Boolean(
+    totalQtyDelta &&
+      (totalQtyDelta.qtyAbs !== null || totalQtyDelta.status === 'new' || totalQtyDelta.status === 'lost'),
+  )
+
   const highlightActiveWindow = Boolean(windowHighlight && windowHighlight.windowMode !== 'full')
-  const showQtyCols = !mixedUnits
-  const qtyColLabel = unitLabel || 'шт'
-  const monthSpan = showQtyCols ? 2 : 1
+  const moneyHeading = moneyMetric === 'profit' ? 'Прибуток, ₴' : 'У сумі, ₴'
+  const qtyHeading = unitLabel && unitLabel !== 'шт' ? `К-ть (${unitLabel})` : 'У штуках'
+  const deltaRowLabel = baseYear && compareYear ? `${baseYear.slice(2)}→${compareYear.slice(2)}` : ''
+
+  const renderColGroup = () => (
+    <colgroup>
+      <col className="yoy-matrix-col-year" />
+      {data.months.map((m) => (
+        <col key={m.month} className="yoy-matrix-col-month" />
+      ))}
+      <col className="yoy-matrix-col-total" />
+      <col className="yoy-matrix-col-price" />
+      <col className="yoy-matrix-col-margin" />
+    </colgroup>
+  )
 
   return (
-    <div className="yoy-detail-matrix-scroll">
-      <table className="yoy-detail-matrix">
-        <thead>
-          <tr className="yoy-matrix-head-top">
-            <th scope="col" rowSpan={showQtyCols ? 2 : 1} className="yoy-matrix-sticky">
-              Рік
-            </th>
-            {data.months.map((m) => (
-              <th
-                key={m.month}
-                scope={showQtyCols ? 'colgroup' : 'col'}
-                colSpan={monthSpan}
-                className="yoy-year-group-start yoy-matrix-month-th"
-                data-in-window={(highlightActiveWindow && isMonthInWindow(m.month, windowHighlight)) || undefined}
-              >
-                {m.label}
+    <div className="yoy-detail-matrices">
+      {/* Table 1: Money by month */}
+      <div className="yoy-detail-matrix-scroll">
+        <table className="yoy-detail-matrix">
+          {renderColGroup()}
+          <thead>
+            <tr>
+              <th scope="col" className="yoy-matrix-sticky yoy-matrix-corner">
+                {moneyHeading}
               </th>
-            ))}
-            <th scope={showQtyCols ? 'colgroup' : 'col'} colSpan={monthSpan} className="yoy-year-group-start yoy-matrix-month-th">
-              Разом
-            </th>
-            <th scope="col" rowSpan={showQtyCols ? 2 : 1} className="is-num yoy-year-group-start" title="Середня ціна продажу за рік">
-              Сер. ціна
-            </th>
-            <th scope="col" rowSpan={showQtyCols ? 2 : 1} className="is-num" title="Валова маржа за рік">
-              Маржа
-            </th>
-          </tr>
-          {showQtyCols ? (
-            <tr className="yoy-matrix-head-sub">
-              {data.months.map((m) => {
-                const inWin = highlightActiveWindow && isMonthInWindow(m.month, windowHighlight)
-                return effectiveMetric === 'qty' ? (
-                  <Fragment key={m.month}>
-                    <th scope="col" className="is-num yoy-year-group-start" data-in-window={inWin || undefined}>
-                      {qtyColLabel}
-                    </th>
-                    <th scope="col" className="is-num yoy-matrix-sub-sep" data-in-window={inWin || undefined}>
-                      ₴
-                    </th>
-                  </Fragment>
-                ) : (
-                  <Fragment key={m.month}>
-                    <th scope="col" className="is-num yoy-year-group-start" data-in-window={inWin || undefined}>
-                      ₴
-                    </th>
-                    <th scope="col" className="is-num yoy-matrix-sub-sep" data-in-window={inWin || undefined}>
-                      {qtyColLabel}
-                    </th>
-                  </Fragment>
-                )
-              })}
-              {effectiveMetric === 'qty' ? (
-                <>
-                  <th scope="col" className="is-num yoy-year-group-start">
-                    {qtyColLabel}
-                  </th>
-                  <th scope="col" className="is-num yoy-matrix-sub-sep">
-                    ₴
-                  </th>
-                </>
-              ) : (
-                <>
-                  <th scope="col" className="is-num yoy-year-group-start">
-                    ₴
-                  </th>
-                  <th scope="col" className="is-num yoy-matrix-sub-sep">
-                    {qtyColLabel}
-                  </th>
-                </>
-              )}
-            </tr>
-          ) : null}
-        </thead>
-        <tbody>
-          {orderedYears.map((yr) => {
-            const yearTotal = data.totalsByYear[yr]
-            const totalMetricVal = yearTotal ? metricValueFromCell(yearTotal, effectiveMetric) : null
-            const totalSecondText =
-              yearTotal && effectiveMetric !== 'qty' && showQtyCols && yearTotal.qty !== null
-                ? formatQtyValue(yearTotal.qty)
-                : yearTotal && effectiveMetric === 'qty' && yearTotal.net !== null
-                  ? formatMoneyShort(yearTotal.net)
-                  : '—'
-            const marginPct = yearTotal?.margin != null ? yearTotal.margin * 100 : null
-            return (
-              <tr key={yr} data-active={yr === compareYear || undefined}>
-                <th scope="row" className="yoy-matrix-sticky">
-                  {yr}
+              {data.months.map((m) => (
+                <th
+                  key={m.month}
+                  scope="col"
+                  className="is-num"
+                  data-in-window={(highlightActiveWindow && isMonthInWindow(m.month, windowHighlight)) || undefined}
+                >
+                  {m.label}
                 </th>
-                {data.months.map((m) => {
-                  const cell = m.byYear[yr]
-                  const val = metricValueFromCell(cell, effectiveMetric)
-                  const intensity = val !== null && val !== 0 ? Math.min(1, Math.abs(val) / globalPeak) : 0
-                  const bg =
-                    val === null || val === 0
-                      ? undefined
-                      : val < 0
-                        ? `rgb(220 38 38 / ${(0.04 + intensity * 0.1).toFixed(2)})`
-                        : `rgb(0 160 70 / ${(0.04 + intensity * 0.1).toFixed(2)})`
-                  const mainText =
-                    val === null
-                      ? '—'
-                      : effectiveMetric === 'qty'
-                        ? formatQtyValue(val)
-                        : formatMoneyShort(val)
-                  const secondText =
-                    !cell || val === null
-                      ? '—'
-                      : effectiveMetric !== 'qty' && cell.qty !== null
-                        ? formatQtyValue(cell.qty)
-                        : effectiveMetric === 'qty' && cell.net !== null
-                          ? formatMoneyShort(cell.net)
-                          : '—'
-                  const titleText = cell
-                    ? `${m.fullLabel} ${yr} · Оборот: ${formatMoneyExact(cell.net)} ₴${!mixedUnits && cell.qty !== null ? ` · Кількість: ${formatQtyValue(cell.qty, unitLabel)}` : ''}${!mixedUnits && cell.avgPrice !== null ? ` · Середня ціна: ${formatMoneyExact(cell.avgPrice)} ₴` : ''}${cell.profit !== null ? ` · Прибуток: ${formatMoneyExact(cell.profit)} ₴` : ''}`
-                    : `${m.fullLabel} ${yr} · Продажів не було`
-                  const inWin = highlightActiveWindow && isMonthInWindow(m.month, windowHighlight)
-                  return (
-                    <Fragment key={m.month}>
+              ))}
+              <th scope="col" className="is-num yoy-year-group-start">
+                Разом
+              </th>
+              <th scope="col" className="is-num yoy-year-group-start" title="Середня ціна продажу за рік">
+                Сер. ціна
+              </th>
+              <th scope="col" className="is-num" title="Валова маржа за рік">
+                Маржа
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {orderedYears.map((yr) => {
+              const yearTotal = data.totalsByYear[yr]
+              const totalMoneyVal = yearTotal ? metricValueFromCell(yearTotal, moneyMetric) : null
+              const marginPct = yearTotal?.margin != null ? yearTotal.margin * 100 : null
+              return (
+                <tr key={yr} data-active={yr === compareYear || undefined}>
+                  <th scope="row" className="yoy-matrix-sticky">
+                    {yr}
+                  </th>
+                  {data.months.map((m) => {
+                    const cell = m.byYear[yr]
+                    const val = metricValueFromCell(cell, moneyMetric)
+                    const intensity = val !== null && val !== 0 ? Math.min(1, Math.abs(val) / moneyPeak) : 0
+                    const bg =
+                      val === null || val === 0
+                        ? undefined
+                        : val < 0
+                          ? `rgb(220 38 38 / ${(0.04 + intensity * 0.09).toFixed(2)})`
+                          : `rgb(0 160 70 / ${(0.03 + intensity * 0.09).toFixed(2)})`
+                    const titleText = cell
+                      ? `${m.fullLabel} ${yr} · Оборот: ${formatMoneyExact(cell.net)} ₴${!mixedUnits && cell.qty !== null ? ` · Кількість: ${formatQtyValue(cell.qty, unitLabel)}` : ''}${!mixedUnits && cell.avgPrice !== null ? ` · Середня ціна: ${formatMoneyExact(cell.avgPrice)} ₴` : ''}${cell.profit !== null ? ` · Прибуток: ${formatMoneyExact(cell.profit)} ₴` : ''}`
+                      : `${m.fullLabel} ${yr} · Продажів не було`
+                    const inWin = highlightActiveWindow && isMonthInWindow(m.month, windowHighlight)
+                    return (
                       <td
-                        className="is-num yoy-year-group-start yoy-matrix-val-td"
+                        key={m.month}
+                        className="is-num yoy-matrix-val-td"
                         data-in-window={inWin || undefined}
                         data-empty={val === null || undefined}
                         title={titleText}
                         style={bg ? { backgroundColor: bg } : undefined}
                       >
-                        {mainText}
+                        {val === null ? '—' : formatMoneyShort(val)}
                       </td>
-                      {showQtyCols ? (
-                        <td
-                          className="is-num yoy-matrix-sub-sep yoy-matrix-qty-td"
-                          data-in-window={inWin || undefined}
-                          data-empty={secondText === '—' || undefined}
-                          title={titleText}
-                        >
-                          {secondText}
-                        </td>
-                      ) : null}
-                    </Fragment>
-                  )
-                })}
-                <td className="is-num yoy-detail-total yoy-year-group-start">
-                  {totalMetricVal === null
-                    ? '—'
-                    : effectiveMetric === 'qty'
-                      ? formatQtyValue(totalMetricVal)
-                      : formatMoneyShort(totalMetricVal)}
-                </td>
-                {showQtyCols ? (
-                  <td className="is-num yoy-matrix-sub-sep yoy-detail-qty" data-empty={totalSecondText === '—' || undefined}>
-                    {totalSecondText}
+                    )
+                  })}
+                  <td className="is-num yoy-detail-total yoy-year-group-start">
+                    {totalMoneyVal === null ? '—' : formatMoneyShort(totalMoneyVal)}
                   </td>
-                ) : null}
-                <td className="is-num yoy-detail-muted yoy-year-group-start">
-                  {!mixedUnits && yearTotal?.avgPrice != null ? `${formatMoneyExact(yearTotal.avgPrice)} ₴` : '—'}
-                </td>
-                <td className="is-num yoy-detail-muted">
-                  {marginPct !== null ? `${marginPct.toFixed(1).replace('.', ',')}%` : '—'}
-                </td>
-              </tr>
-            )
-          })}
-          {baseYear && compareYear ? (
-            <tr className="yoy-matrix-delta-row">
-              <th scope="row" className="yoy-matrix-sticky">
-                {baseYear.slice(2)}→{compareYear.slice(2)}
-              </th>
-              {data.months.map((m) => {
-                const md = computeClientDelta(m.byYear, baseYear, compareYear, effectiveMetric)
-                const pairD = deltaForMetric(md, effectiveMetric)
-                const hasDelta = pairD.abs !== null || md.status === 'new' || md.status === 'lost'
-                const subDelta =
-                  effectiveMetric !== 'qty' && showQtyCols && md.qtyAbs !== null
-                    ? formatDeltaAbs(md.qtyAbs, 'qty')
-                    : effectiveMetric === 'qty' && md.netAbs !== null
-                      ? formatDeltaAbs(md.netAbs, 'net')
-                      : null
-                const subTone =
-                  effectiveMetric !== 'qty' && md.qtyAbs !== null
-                    ? md.qtyAbs > 0
-                      ? 'up'
-                      : md.qtyAbs < 0
-                        ? 'down'
-                        : undefined
-                    : effectiveMetric === 'qty' && md.netAbs !== null
-                      ? md.netAbs > 0
-                        ? 'up'
-                        : md.netAbs < 0
-                          ? 'down'
+                  <td className="is-num yoy-detail-muted yoy-year-group-start">
+                    {!mixedUnits && yearTotal?.avgPrice != null ? `${formatMoneyExact(yearTotal.avgPrice)} ₴` : '—'}
+                  </td>
+                  <td className="is-num yoy-detail-muted">
+                    {marginPct !== null ? `${marginPct.toFixed(1).replace('.', ',')}%` : '—'}
+                  </td>
+                </tr>
+              )
+            })}
+            {baseYear && compareYear ? (
+              <tr className="yoy-matrix-delta-row">
+                <th scope="row" className="yoy-matrix-sticky">
+                  {deltaRowLabel}
+                </th>
+                {data.months.map((m) => {
+                  const md = computeClientDelta(m.byYear, baseYear, compareYear, moneyMetric)
+                  const pairD = deltaForMetric(md, moneyMetric)
+                  const hasDelta =
+                    pairD.abs !== null ||
+                    (moneyMetric !== 'profit' && (md.status === 'new' || md.status === 'lost'))
+                  const tone = monthBlockTone(pairD.abs, moneyMetric === 'profit' && pairD.abs === null ? 'flat' : md.status)
+                  const inWin = highlightActiveWindow && isMonthInWindow(m.month, windowHighlight)
+                  const deltaTooltip =
+                    md.status === 'new'
+                      ? `У ${baseYear} році продажів не було${pairD.abs !== null ? ` (${formatDeltaAbs(pairD.abs, moneyMetric)})` : ''}`
+                      : md.status === 'lost'
+                        ? `У ${compareYear} році продажів не було${pairD.abs !== null ? ` (${formatDeltaAbs(pairD.abs, moneyMetric)})` : ''}`
+                        : pairD.abs !== null
+                          ? `${m.fullLabel}: ${formatDeltaAbs(pairD.abs, moneyMetric)}`
                           : undefined
-                      : undefined
-                const inWin = highlightActiveWindow && isMonthInWindow(m.month, windowHighlight)
-                return (
-                  <Fragment key={m.month}>
-                    <td className="is-num yoy-year-group-start" data-in-window={inWin || undefined}>
-                      {hasDelta ? (
-                        <span
-                          className="yoy-matrix-delta-val"
-                          data-tone={md.status}
-                          title={
-                            md.status === 'new'
-                              ? 'У базовому році продажів у цьому місяці не було'
-                              : md.status === 'lost'
-                                ? 'У порівнюваному році продажів у цьому місяці не було'
-                                : undefined
-                          }
-                        >
-                          {formatMonthDeltaPct(pairD.pct, md.status)}
+                  return (
+                    <td key={m.month} className="is-num" data-in-window={inWin || undefined}>
+                      {hasDelta && tone ? (
+                        <span className="yoy-matrix-delta-val" data-tone={tone} title={deltaTooltip}>
+                          {formatMonthDeltaPct(pairD.pct, tone)}
                         </span>
                       ) : (
                         <span className="yoy-matrix-delta-empty">—</span>
                       )}
                     </td>
-                    {showQtyCols ? (
-                      <td className="is-num yoy-matrix-sub-sep" data-in-window={inWin || undefined}>
-                        {subDelta ? (
-                          <span className="yoy-matrix-delta-sub" data-tone={subTone}>
-                            {subDelta}
-                          </span>
-                        ) : (
-                          <span className="yoy-matrix-delta-empty">—</span>
-                        )}
-                      </td>
-                    ) : null}
-                  </Fragment>
-                )
-              })}
-              <td className="is-num yoy-detail-total yoy-year-group-start">
-                {totalD.abs !== null || totalDelta.status === 'new' || totalDelta.status === 'lost' ? (
-                  <span className="yoy-matrix-delta-val" data-tone={totalDelta.status}>
-                    {formatDeltaPct(totalD.pct, totalDelta.status)}
-                  </span>
-                ) : (
-                  '—'
-                )}
-              </td>
-              {showQtyCols ? (
-                <td className="is-num yoy-matrix-sub-sep yoy-detail-qty">
-                  {effectiveMetric !== 'qty' && totalDelta.qtyAbs !== null ? (
-                    <span
-                      className="yoy-matrix-delta-sub"
-                      data-tone={totalDelta.qtyAbs > 0 ? 'up' : totalDelta.qtyAbs < 0 ? 'down' : undefined}
-                    >
-                      {formatDeltaAbs(totalDelta.qtyAbs, 'qty')}
-                    </span>
-                  ) : effectiveMetric === 'qty' && totalDelta.netAbs !== null ? (
-                    <span
-                      className="yoy-matrix-delta-sub"
-                      data-tone={totalDelta.netAbs > 0 ? 'up' : totalDelta.netAbs < 0 ? 'down' : undefined}
-                    >
-                      {formatDeltaAbs(totalDelta.netAbs, 'net')}
+                  )
+                })}
+                <td
+                  className="is-num yoy-detail-total yoy-year-group-start"
+                  title={totalMoneyD.abs !== null ? formatDeltaAbs(totalMoneyD.abs, moneyMetric) : undefined}
+                >
+                  {showTotalMoneyDelta && totalMoneyTone ? (
+                    <span className="yoy-matrix-delta-val" data-tone={totalMoneyTone}>
+                      {formatDeltaPct(totalMoneyD.pct, totalMoneyTone)}
                     </span>
                   ) : (
                     '—'
                   )}
                 </td>
+                <td className="is-num yoy-detail-muted yoy-year-group-start">
+                  {!mixedUnits && totalMoneyDelta.avgPricePct !== null ? (
+                    <span
+                      className="yoy-matrix-delta-sub"
+                      data-tone={
+                        totalMoneyDelta.avgPricePct > 0
+                          ? 'up'
+                          : totalMoneyDelta.avgPricePct < 0
+                            ? 'down'
+                            : undefined
+                      }
+                    >
+                      {formatSignedPct(totalMoneyDelta.avgPricePct)}
+                    </span>
+                  ) : (
+                    '—'
+                  )}
+                </td>
+                <td className="is-num yoy-detail-muted">
+                  {totalMoneyDelta.marginDiff !== null ? formatMarginPp(totalMoneyDelta.marginDiff) : '—'}
+                </td>
+              </tr>
+            ) : null}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Table 2: Units by month (hidden when group mixes incompatible units) */}
+      {!mixedUnits ? (
+        <div className="yoy-detail-matrix-scroll yoy-detail-matrix-scroll--qty">
+          <table className="yoy-detail-matrix yoy-detail-matrix--qty">
+            {renderColGroup()}
+            <thead>
+              <tr>
+                <th scope="col" className="yoy-matrix-sticky yoy-matrix-corner yoy-matrix-corner--qty">
+                  {qtyHeading}
+                </th>
+                {data.months.map((m) => (
+                  <th
+                    key={m.month}
+                    scope="col"
+                    className="is-num"
+                    data-in-window={(highlightActiveWindow && isMonthInWindow(m.month, windowHighlight)) || undefined}
+                  >
+                    {m.label}
+                  </th>
+                ))}
+                <th scope="col" className="is-num yoy-year-group-start">
+                  Разом
+                </th>
+                <th scope="col" colSpan={2} className="is-num yoy-year-group-start">
+                  Зміна, %
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {orderedYears.map((yr) => {
+                const yearTotal = data.totalsByYear[yr]
+                const totalQtyVal = yearTotal && yearTotal.qty !== null ? yearTotal.qty : null
+                return (
+                  <tr key={yr} data-active={yr === compareYear || undefined}>
+                    <th scope="row" className="yoy-matrix-sticky">
+                      {yr}
+                    </th>
+                    {data.months.map((m) => {
+                      const cell = m.byYear[yr]
+                      const qtyVal = cell && cell.qty !== null ? cell.qty : null
+                      const intensity = qtyVal !== null && qtyVal !== 0 ? Math.min(1, Math.abs(qtyVal) / qtyPeak) : 0
+                      const bg =
+                        qtyVal === null || qtyVal === 0
+                          ? undefined
+                          : qtyVal < 0
+                            ? `rgb(220 38 38 / ${(0.04 + intensity * 0.09).toFixed(2)})`
+                            : `rgb(37 99 235 / ${(0.03 + intensity * 0.08).toFixed(2)})`
+                      const titleText =
+                        cell && qtyVal !== null
+                          ? `${m.fullLabel} ${yr} · Кількість: ${formatQtyValue(qtyVal, unitLabel)} · Оборот: ${formatMoneyExact(cell.net)} ₴`
+                          : `${m.fullLabel} ${yr} · Продажів не було`
+                      const inWin = highlightActiveWindow && isMonthInWindow(m.month, windowHighlight)
+                      return (
+                        <td
+                          key={m.month}
+                          className="is-num yoy-matrix-val-td"
+                          data-in-window={inWin || undefined}
+                          data-empty={qtyVal === null || undefined}
+                          title={titleText}
+                          style={bg ? { backgroundColor: bg } : undefined}
+                        >
+                          {qtyVal === null ? '—' : formatQtyValue(qtyVal)}
+                        </td>
+                      )
+                    })}
+                    <td className="is-num yoy-detail-total yoy-year-group-start" data-empty={totalQtyVal === null || undefined}>
+                      {totalQtyVal === null ? '—' : formatQtyValue(totalQtyVal)}
+                    </td>
+                    <td colSpan={2} className="is-num yoy-detail-muted yoy-year-group-start" />
+                  </tr>
+                )
+              })}
+              {baseYear && compareYear ? (
+                <tr className="yoy-matrix-delta-row">
+                  <th scope="row" className="yoy-matrix-sticky">
+                    {deltaRowLabel}
+                  </th>
+                  {data.months.map((m) => {
+                    const md = computeClientDelta(m.byYear, baseYear, compareYear, 'qty')
+                    const tone = monthBlockTone(md.qtyAbs, md.status)
+                    const inWin = highlightActiveWindow && isMonthInWindow(m.month, windowHighlight)
+                    const pctNote = md.qtyPct !== null ? ` (${formatSignedPct(md.qtyPct)})` : ''
+                    const qtyTooltip =
+                      md.qtyAbs !== null
+                        ? `${m.fullLabel}: ${formatDeltaAbs(md.qtyAbs, 'qty', { unit: unitLabel })}${pctNote}`
+                        : undefined
+                    return (
+                      <td key={m.month} className="is-num" data-in-window={inWin || undefined}>
+                        {md.qtyAbs !== null && tone ? (
+                          <span className="yoy-matrix-delta-val" data-tone={tone} title={qtyTooltip}>
+                            {formatDeltaAbs(md.qtyAbs, 'qty')}
+                          </span>
+                        ) : (
+                          <span className="yoy-matrix-delta-empty">—</span>
+                        )}
+                      </td>
+                    )
+                  })}
+                  <td className="is-num yoy-detail-total yoy-year-group-start">
+                    {totalQtyDelta && totalQtyDelta.qtyAbs !== null && totalQtyTone ? (
+                      <span className="yoy-matrix-delta-val" data-tone={totalQtyTone}>
+                        {formatDeltaAbs(totalQtyDelta.qtyAbs, 'qty')}
+                      </span>
+                    ) : (
+                      '—'
+                    )}
+                  </td>
+                  <td colSpan={2} className="is-num yoy-detail-total yoy-year-group-start">
+                    {showTotalQtyDelta && totalQtyTone && totalQtyDelta ? (
+                      <span className="yoy-matrix-delta-val" data-tone={totalQtyTone}>
+                        {formatDeltaPct(totalQtyDelta.qtyPct, totalQtyTone)}
+                      </span>
+                    ) : (
+                      '—'
+                    )}
+                  </td>
+                </tr>
               ) : null}
-              <td className="is-num yoy-detail-muted yoy-year-group-start">
-                {!mixedUnits && totalDelta.avgPricePct !== null ? formatSignedPct(totalDelta.avgPricePct) : '—'}
-              </td>
-              <td className="is-num yoy-detail-muted">
-                {totalDelta.marginDiff !== null ? formatMarginPp(totalDelta.marginDiff) : '—'}
-              </td>
-            </tr>
-          ) : null}
-        </tbody>
-      </table>
+            </tbody>
+          </table>
+        </div>
+      ) : null}
     </div>
   )
 }
