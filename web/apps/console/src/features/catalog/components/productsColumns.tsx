@@ -101,8 +101,9 @@ const skuColumn: DataTableColumn<ProductRow> = {
 }
 
 export const productsColumns: DataTableColumn<ProductRow>[] = [
-  { id: 'name', header: 'Товар', width: 228, fill: true, enableSorting: true, cell: (row) => <ProductIdentity row={row} /> },
   skuColumn,
+  { id: 'name', header: 'Товар', width: 228, fill: true, enableSorting: true, cell: (row) => <ProductIdentity row={row} /> },
+  { id: 'edited', header: 'Редагування', width: 148, enableSorting: true, sortDescFirst: true, cell: (row) => <EditedStatus row={row} /> },
   { id: 'price', header: 'Ціна', width: 104, align: 'right', numeric: true, enableSorting: true, sortDescFirst: true, className: 'catalog-cell-strong', cell: (row) => <Money value={row.price} /> },
   {
     id: 'stock',
@@ -131,10 +132,10 @@ export const productsColumns: DataTableColumn<ProductRow>[] = [
   },
   { id: 'labels', header: 'Мітки', width: 128, cell: (row) => <LabelsCell row={row} /> },
   { id: 'visible', header: 'На сайті', width: 124, enableSorting: true, sortDescFirst: true, cell: (row) => <SiteLink row={row} /> },
-  { id: 'edited', header: 'Редагування', width: 148, enableSorting: true, sortDescFirst: true, cell: (row) => <EditedStatus row={row} /> },
 ]
 
 export const mobileProductsColumns: DataTableColumn<ProductRow>[] = [
+  { ...skuColumn, width: 80 },
   {
     id: 'product', header: 'Товар', width: 146, fill: true,
     cell: (row) => (
@@ -145,9 +146,8 @@ export const mobileProductsColumns: DataTableColumn<ProductRow>[] = [
           <div><dt>Ціна</dt><dd><Money value={row.price} /></dd></div>
           <div><dt>Залишок</dt><dd><StockText stock={row.stock} reserved={row.reservedQuantity} available={row.availableQuantity} warehouseStoreTitle={row.warehouseStoreTitle} warehouseLinked={row.warehouseStoreId != null} /></dd></div>
         </dl>
-        <div className="catalog-row-foot"><SiteLink row={row} /><EditedStatus row={row} /></div>
+        <div className="catalog-row-foot"><EditedStatus row={row} /><SiteLink row={row} /></div>
       </div>
     ),
   },
-  { ...skuColumn, width: 80 },
 ]
