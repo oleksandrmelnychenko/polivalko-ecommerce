@@ -12,7 +12,7 @@ import { previewDocument } from '../lib/previewDocument'
 import { ListError } from '@/shared/ui/ListError'
 
 const SHOP_SUFFIX = ' | Poli-Valko'
-const HAS_SHOP_NAME = /poli\s*valko[\s.!?»"')]*$/i
+const HAS_SHOP_NAME = /poli[\s-]*valko[\s.!?»"')]*$/i
 const countFormat = new Intl.NumberFormat('uk-UA')
 
 function withShopSuffix(title: string): string {

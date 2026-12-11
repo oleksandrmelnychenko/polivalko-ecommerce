@@ -9,7 +9,7 @@ import { fieldError, type FieldErrors } from '@/shared/lib/useSaveForm'
 const SEO_TITLE_LIMIT = 60
 const SEO_DESCRIPTION_LIMIT = 160
 const SHOP_SUFFIX = ' | Poli-Valko'
-const HAS_SHOP_NAME = /poli\s*valko[\s.!?»"')]*$/i
+const HAS_SHOP_NAME = /poli[\s-]*valko[\s.!?»"')]*$/i
 
 function withShopSuffix(title: string): string {
   const clean = title.trim() || 'Без заголовка'

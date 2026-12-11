@@ -84,4 +84,14 @@ public sealed class SeoDescriptionSnippetTests
 
         punctuated.ShouldBe("Ізотермічна сумка Time Eco TE-311S, 11 л, сіра. Сіра термосумка Time Eco TE-311S підходить для обідів на роботу, поїздок автомобілем і пікніків.");
     }
+
+    [Fact]
+    public void Templated_titles_with_hyphenated_or_spaced_shop_suffix_get_full_65_char_budget()
+    {
+        const string withHyphen = "Сапка шаблонна Fiskars — купити за 1 249,50 грн | Poli-Valko";
+        const string withSpace = "Сапка шаблонна Fiskars — купити за 1 249,50 грн | Poli Valko";
+
+        SeoTemplates.GuardTitleLength(withHyphen, "Сапка шаблонна").ShouldBe(withHyphen);
+        SeoTemplates.GuardTitleLength(withSpace, "Сапка шаблонна").ShouldBe(withSpace);
+    }
 }

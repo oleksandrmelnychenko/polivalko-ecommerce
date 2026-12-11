@@ -7,7 +7,7 @@ import './seo-snippet.css'
 const TITLE_LIMIT = 60
 const DESCRIPTION_LIMIT = 160
 const SHOP_SUFFIX = ' | Poli-Valko'
-const HAS_SHOP_NAME = /poli\s*valko[\s.!?»"')]*$/i
+const HAS_SHOP_NAME = /poli[\s-]*valko[\s.!?»"')]*$/i
 
 function withShopSuffix(title: string): string {
   const clean = title.trim() || 'Без заголовка'
