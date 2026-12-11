@@ -162,9 +162,22 @@ function collectVisibleExpandedProductCategories(
 function collectAllCategoryIdsWithDirectProducts(nodes: YoyCategoryNode[]): string[] {
   const ids: string[] = []
   const walk = (node: YoyCategoryNode) => {
-    if (node.directSkuCount > 0 && !node.matchedProducts) {
+    const truncatedInline = Boolean(
+      node.matchedProducts && node.matchedProductsTotal && node.matchedProductsTotal > node.matchedProducts.length,
+    )
+    if (node.directSkuCount > 0 && (!node.matchedProducts || truncatedInline)) {
       ids.push(node.id)
     }
+    for (const child of node.children) walk(child)
+  }
+  for (const root of nodes) walk(root)
+  return ids
+}
+
+function collectMegaCategoryIds(nodes: YoyCategoryNode[]): Set<string> {
+  const ids = new Set<string>()
+  const walk = (node: YoyCategoryNode) => {
+    if (node.directSkuCount > PRODUCT_PAGE_SIZE) ids.add(node.id)
     for (const child of node.children) walk(child)
   }
   for (const root of nodes) walk(root)
@@ -209,6 +222,8 @@ export function YoyDynamicsTab({
 }) {
   const [params, setParams] = useSearchParams()
   const [fullCsvLoading, setFullCsvLoading] = useState(false)
+  const [csvError, setCsvError] = useState<string | null>(null)
+  const [searchResetNonce, setSearchResetNonce] = useState(0)
 
   // Sanitized server-scope parameters (prevents malformed URLs from locking user on HTTP 400)
   const rawWindow = (params.get('window') ?? 'ytd').toLowerCase()
@@ -233,6 +248,7 @@ export function YoyDynamicsTab({
   const trend: YoyTrend = VALID_TRENDS.has(rawTrend) ? (rawTrend as YoyTrend) : 'all'
   const rawSort = (params.get('sort') ?? 'compare_desc').toLowerCase()
   const sort: YoySortKey = VALID_SORTS.has(rawSort) ? (rawSort as YoySortKey) : 'compare_desc'
+  const showMixColumns = params.get('mix') === '1'
   const requestedBaseYear = params.get('baseYear') ?? ''
   const requestedCompareYear = params.get('compareYear') ?? ''
 
@@ -273,12 +289,13 @@ export function YoyDynamicsTab({
     if (origin) p.set('origin', origin)
     if (stockoutOnly) {
       p.set('stockout', '1')
+      p.set('metric', metric)
       if (requestedBaseYear) p.set('baseYear', requestedBaseYear)
       if (requestedCompareYear) p.set('compareYear', requestedCompareYear)
     }
     if (searchParam) p.set('search', searchParam)
     return p.toString()
-  }, [brand, fromMonth, org, origin, quarter, requestedBaseYear, requestedCompareYear, searchParam, stockoutOnly, store, toMonth, windowMode])
+  }, [brand, fromMonth, metric, org, origin, quarter, requestedBaseYear, requestedCompareYear, searchParam, stockoutOnly, store, toMonth, windowMode])
 
   const todayKey = useMemo(() => kyivDay(new Date()), [])
   const productScopeKey = `${serverParams}|${refreshNonce}`
@@ -386,14 +403,34 @@ export function YoyDynamicsTab({
     expandedProductsState.scope === searchScopeKey ? expandedProductsState.keys : EMPTY_SET
   const highlightedNodeId = highlightState.scope === productScopeKey ? highlightState.id : null
 
+  const megaCategoryIds = useMemo(
+    () => (treeData ? collectMegaCategoryIds(treeData.nodes) : EMPTY_SET),
+    [treeData],
+  )
+  const viewFilterKey = `${baseYear ?? ''}|${compareYear ?? ''}|${metric}|${trend}|${sort}`
+  const categoryCacheKey = useCallback(
+    (categoryId: string) =>
+      megaCategoryIds.has(categoryId)
+        ? `${productScopeKey}|${viewFilterKey}\0${categoryId}`
+        : `${productScopeKey}\0${categoryId}`,
+    [megaCategoryIds, productScopeKey, viewFilterKey],
+  )
+
   const productsCache = useMemo(() => {
-    const prefix = `${productScopeKey}\0`
+    const stdPrefix = `${productScopeKey}\0`
+    const megaPrefix = `${productScopeKey}|${viewFilterKey}\0`
     const scoped = new Map<string, LoadedCategoryProducts>()
     for (const [k, v] of allProductsCache.entries()) {
-      if (k.startsWith(prefix)) scoped.set(k.slice(prefix.length), v)
+      if (k.startsWith(stdPrefix)) {
+        const cid = k.slice(stdPrefix.length)
+        if (!megaCategoryIds.has(cid)) scoped.set(cid, v)
+      } else if (k.startsWith(megaPrefix)) {
+        const cid = k.slice(megaPrefix.length)
+        if (megaCategoryIds.has(cid)) scoped.set(cid, v)
+      }
     }
     return scoped
-  }, [allProductsCache, productScopeKey])
+  }, [allProductsCache, megaCategoryIds, productScopeKey, viewFilterKey])
 
   const monthsCache = useMemo(() => {
     const prefix = `${monthsScopeKey}\0`
@@ -474,7 +511,8 @@ export function YoyDynamicsTab({
 
   const fetchCategoryProducts = useCallback(
     async (categoryId: string, pageNum: number, append: boolean, signal?: AbortSignal, setPendingSync = true) => {
-      const cacheKey = `${productScopeKey}\0${categoryId}`
+      const isMega = megaCategoryIds.has(categoryId)
+      const cacheKey = categoryCacheKey(categoryId)
       const inflightKey = `${cacheKey}:${pageNum}`
       if (inflightProductsRef.current.has(inflightKey)) return
       inflightProductsRef.current.add(inflightKey)
@@ -489,13 +527,13 @@ export function YoyDynamicsTab({
             totalPages: existing?.totalPages ?? 1,
             loading: true,
             error: null,
-            serverFiltered: existing?.serverFiltered,
+            serverFiltered: isMega,
           })
         })
       }
 
       try {
-        const qs = buildProductsQuery(categoryId, pageNum, 'direct', append)
+        const qs = buildProductsQuery(categoryId, pageNum, 'direct', isMega)
         const res = await readBusiness<YoyProductsResponse>('yoy-products', qs, signal)
         if (signal?.aborted) return
         if (!res.data) {
@@ -508,7 +546,7 @@ export function YoyDynamicsTab({
               totalPages: existing?.totalPages ?? 1,
               loading: false,
               error: 'Не вдалося завантажити товари категорії.',
-              serverFiltered: existing?.serverFiltered,
+              serverFiltered: isMega,
             })
           })
           return
@@ -524,7 +562,7 @@ export function YoyDynamicsTab({
             totalPages: payload.totalPages,
             loading: false,
             error: null,
-            serverFiltered: payload.total > PRODUCT_PAGE_SIZE,
+            serverFiltered: isMega || payload.total > PRODUCT_PAGE_SIZE,
           })
         })
       } catch {
@@ -538,14 +576,14 @@ export function YoyDynamicsTab({
             totalPages: existing?.totalPages ?? 1,
             loading: false,
             error: 'Помилка мережі при завантаженні товарів.',
-            serverFiltered: existing?.serverFiltered,
+            serverFiltered: isMega,
           })
         })
       } finally {
         inflightProductsRef.current.delete(inflightKey)
       }
     },
-    [buildProductsQuery, productScopeKey],
+    [buildProductsQuery, categoryCacheKey, megaCategoryIds],
   )
 
   const fetchProductMonths = useCallback(
@@ -831,6 +869,7 @@ export function YoyDynamicsTab({
   const handleExportFullCsv = useCallback(async () => {
     if (!treeData || fullCsvLoading) return
     setFullCsvLoading(true)
+    setCsvError(null)
     try {
       const loadedMap = new Map<string, YoyProductRow[]>()
       for (const [cid, entry] of productsCache.entries()) {
@@ -839,32 +878,54 @@ export function YoyDynamicsTab({
         }
       }
       const catIds = collectAllCategoryIdsWithDirectProducts(viewNodes).filter((cid) => !loadedMap.has(cid))
-      // Fetch in gentle parallel batches of 6 so we never flood the API
+      let failedCount = 0
       for (let i = 0; i < catIds.length; i += 6) {
         const batch = catIds.slice(i, i + 6)
         const results = await Promise.all(
           batch.map(async (cid) => {
-            const first = await readBusiness<YoyProductsResponse>(
-              'yoy-products',
-              buildProductsQuery(cid, 1, 'direct', true),
-            )
-            if (!first.data) return [cid, [] as YoyProductRow[]] as const
-            let rows = first.data.rows
-            const totalPages = Math.min(first.data.totalPages, 15)
-            for (let p = 2; p <= totalPages; p += 1) {
-              const next = await readBusiness<YoyProductsResponse>(
+            try {
+              const first = await readBusiness<YoyProductsResponse>(
                 'yoy-products',
-                buildProductsQuery(cid, p, 'direct', true),
+                buildProductsQuery(cid, 1, 'direct', true),
               )
-              if (next.data) rows = dedupeProductRows(rows, next.data.rows)
+              if (!first.data) {
+                failedCount += 1
+                return [cid, [] as YoyProductRow[]] as const
+              }
+              let rows = first.data.rows
+              const totalPages = Math.min(first.data.totalPages, 15)
+              for (let p = 2; p <= totalPages; p += 1) {
+                const next = await readBusiness<YoyProductsResponse>(
+                  'yoy-products',
+                  buildProductsQuery(cid, p, 'direct', true),
+                )
+                if (next.data) rows = dedupeProductRows(rows, next.data.rows)
+                else failedCount += 1
+              }
+              return [cid, rows] as const
+            } catch {
+              failedCount += 1
+              return [cid, [] as YoyProductRow[]] as const
             }
-            return [cid, rows] as const
           }),
         )
         for (const [cid, rows] of results) {
           loadedMap.set(cid, rows)
         }
       }
+      if (failedCount > 0) {
+        setCsvError(`Не вдалося вивантажити всі категорії (${failedCount} помилок мережі) — спробуйте ще раз.`)
+        return
+      }
+      // For full export under truncated search, prefer fetched full product lists over capped matchedProducts
+      const exportNodes = viewNodes.map(function stripTruncated(n): YoyCategoryNode {
+        const truncated = Boolean(n.matchedProducts && n.matchedProductsTotal && n.matchedProductsTotal > n.matchedProducts.length)
+        return {
+          ...n,
+          ...(truncated ? { matchedProducts: undefined } : {}),
+          children: n.children.map(stripTruncated),
+        }
+      })
       const csv = buildYoyCsv({
         years,
         baseYear,
@@ -872,7 +933,7 @@ export function YoyDynamicsTab({
         metric,
         trend,
         sort,
-        nodes: viewNodes,
+        nodes: exportNodes,
         loadedProducts: loadedMap,
         includeCollapsedProducts: true,
         grandByYear,
@@ -882,6 +943,8 @@ export function YoyDynamicsTab({
       })
       const stamp = treeData.asOf || kyivDay(new Date())
       downloadYoyCsv(`yoy-dynamics-full-${windowMode}-${stamp}.csv`, csv)
+    } catch {
+      setCsvError('Помилка формування повного CSV — перевірте з’єднання й спробуйте ще раз.')
     } finally {
       setFullCsvLoading(false)
     }
@@ -908,6 +971,8 @@ export function YoyDynamicsTab({
   )
 
   const resetAllFilters = useCallback(() => {
+    setCsvError(null)
+    setSearchResetNonce((n) => n + 1)
     updateParams({
       window: '',
       quarter: '',
@@ -920,6 +985,7 @@ export function YoyDynamicsTab({
       brand: '',
       origin: '',
       stockout: '',
+      mix: '',
       search: '',
       trend: '',
       sort: '',
@@ -1072,7 +1138,7 @@ export function YoyDynamicsTab({
         </div>
 
         <div className="yoy-toolbar-row yoy-toolbar-row--secondary">
-          <YoySearchInput value={searchParam} onCommit={handleSearchCommit} />
+          <YoySearchInput key={searchResetNonce} value={searchParam} onCommit={handleSearchCommit} />
 
           <Select
             className="yoy-select-dim"
@@ -1163,6 +1229,17 @@ export function YoyDynamicsTab({
           </div>
 
           <div className="yoy-toolbar-actions">
+            <Tooltip label="Показати в таблиці колонки Маржа (%) та Ціна / Кількість" openDelay={250}>
+              <button
+                type="button"
+                className="yoy-trend-pill"
+                aria-pressed={showMixColumns}
+                data-active={showMixColumns || undefined}
+                onClick={() => updateParams({ mix: showMixColumns ? '' : '1' })}
+              >
+                Маржа / Ціна
+              </button>
+            </Tooltip>
             <Tooltip label="Розгорнути всі групи до підгруп" openDelay={250}>
               <Button
                 size="compact-xs"
@@ -1222,6 +1299,18 @@ export function YoyDynamicsTab({
         <div className="yoy-toolbar-meta">
           <span>
             Період: <b>{treeData.windowLabel}</b> · Дані по <b>{treeData.asOf}</b>
+            {treeData.unstartedYear ? (
+              <span className="yoy-period-note">
+                {' '}
+                · {treeData.unstartedYear} ще не розпочався у цьому вікні
+                {compareYear && compareYear !== treeData.unstartedYear ? ` (порівнюємо ${compareYear})` : ''}
+              </span>
+            ) : treeData.partialYear && treeData.partialYear === compareYear ? (
+              <span className="yoy-period-note">
+                {' '}
+                · * {treeData.partialYear} — неповний період
+              </span>
+            ) : null}
           </span>
           {treeQuery.isFetching ? (
             <span className="yoy-inline-loader" role="status">
@@ -1229,9 +1318,15 @@ export function YoyDynamicsTab({
               Оновлюємо…
             </span>
           ) : null}
-          <span className="yoy-toolbar-hint">
-            Клік на групу розкриває підгрупи · іконка графіка — помісячна динаміка групи · клік на товар — місяці та Price/Volume
-          </span>
+          {csvError ? (
+            <span className="yoy-csv-error" role="alert">
+              {csvError}
+            </span>
+          ) : (
+            <span className="yoy-toolbar-hint">
+              Клік на групу — підгрупи · іконка графіка — місяці групи · клік на товар — місяці та Price/Volume
+            </span>
+          )}
         </div>
       </section>
 
@@ -1267,6 +1362,7 @@ export function YoyDynamicsTab({
           partialYear={treeData.partialYear}
           unstartedYear={treeData.unstartedYear}
           windowMode={windowMode}
+          windowLabel={treeData.windowLabel}
           fromMonth={treeData.fromMonth}
           toMonth={treeData.toMonth}
           asOfMonth={asOfMonth}
@@ -1275,6 +1371,7 @@ export function YoyDynamicsTab({
           metric={metric}
           trend={trend}
           sort={sort}
+          showMixColumns={showMixColumns}
           onSortChange={(nextSort) => updateParams({ sort: nextSort === 'compare_desc' ? '' : nextSort })}
           nodes={viewNodes}
           grandByYear={grandByYear}

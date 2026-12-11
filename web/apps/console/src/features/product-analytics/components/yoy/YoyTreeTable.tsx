@@ -28,12 +28,13 @@ import type {
   YoyWindowMode,
   YoyYearCell,
 } from '../../api/businessAnalytics'
-import { YoyCategoryDetailRow, YoyProductDetailRow } from './YoyProductDetailRow'
+import { YoyCategoryDetailRow, YoyProductDetailRow, type WindowHighlight } from './YoyProductDetailRow'
 import {
   computeClientDelta,
   deltaForMetric,
   formatDeltaAbs,
   formatDeltaPct,
+  formatMarginPp,
   formatMetricValue,
   formatMoneyExact,
   formatQtyValue,
@@ -72,6 +73,7 @@ type Props = {
   partialYear: string | null
   unstartedYear?: string | null
   windowMode: YoyWindowMode
+  windowLabel: string
   fromMonth: number
   toMonth: number
   asOfMonth: number
@@ -80,6 +82,7 @@ type Props = {
   metric: YoyMetric
   trend: YoyTrend
   sort: YoySortKey
+  showMixColumns?: boolean
   onSortChange: (next: YoySortKey) => void
   nodes: YoyCategoryNode[]
   grandByYear: Record<string, YoyYearCell>
@@ -164,6 +167,67 @@ function ariaSortFor(active: boolean, dir: 'asc' | 'desc' | null): 'ascending' |
   return dir === 'asc' ? 'ascending' : 'descending'
 }
 
+function renderMixCells(
+  compareCell: YoyYearCell | undefined,
+  delta: YoyDelta | undefined,
+  mixedUnits: boolean,
+) {
+  const marginPct = compareCell?.margin != null ? `${(compareCell.margin * 100).toFixed(1)}%` : null
+  const marginDiff = delta?.marginDiff ?? null
+  const pricePct = !mixedUnits ? (delta?.avgPricePct ?? null) : null
+  const qtyPct = !mixedUnits ? (delta?.qtyPct ?? null) : null
+  const mixTitle = [
+    pricePct !== null ? `Сер. ціна: ${formatSignedPct(pricePct)}` : null,
+    qtyPct !== null ? `Об’єм (к-ть): ${formatSignedPct(qtyPct)}` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+
+  return (
+    <>
+      <td className="is-num yoy-col-margin">
+        {marginPct ? (
+          <div className="yoy-mix-cell">
+            <span className="yoy-num-val">{marginPct}</span>
+            {marginDiff !== null ? (
+              <span
+                className="yoy-mix-sub"
+                data-tone={marginDiff > 0 ? 'up' : marginDiff < 0 ? 'down' : undefined}
+              >
+                {formatMarginPp(marginDiff)}
+              </span>
+            ) : null}
+          </div>
+        ) : (
+          <span className="yoy-num-val" data-empty="true">
+            —
+          </span>
+        )}
+      </td>
+      <td className="is-num yoy-col-mix" title={mixTitle || undefined}>
+        {pricePct !== null || qtyPct !== null ? (
+          <div className="yoy-mix-cell">
+            {pricePct !== null ? (
+              <span className="yoy-mix-sub" data-tone={pricePct > 0 ? 'up' : pricePct < 0 ? 'down' : undefined}>
+                ц {formatSignedPct(pricePct)}
+              </span>
+            ) : null}
+            {qtyPct !== null ? (
+              <span className="yoy-mix-sub" data-tone={qtyPct > 0 ? 'up' : qtyPct < 0 ? 'down' : undefined}>
+                к {formatSignedPct(qtyPct)}
+              </span>
+            ) : null}
+          </div>
+        ) : (
+          <span className="yoy-num-val" data-empty="true">
+            —
+          </span>
+        )}
+      </td>
+    </>
+  )
+}
+
 const ProductRowItem = memo(function ProductRowItem({
   product,
   depth,
@@ -171,6 +235,7 @@ const ProductRowItem = memo(function ProductRowItem({
   baseYear,
   compareYear,
   metric,
+  showMixColumns,
   grandCompareTotal,
   expanded,
   monthsState,
@@ -185,10 +250,11 @@ const ProductRowItem = memo(function ProductRowItem({
   baseYear: string | null
   compareYear: string | null
   metric: YoyMetric
+  showMixColumns: boolean
   grandCompareTotal: number | null
   expanded: boolean
   monthsState: LoadedProductMonths | undefined
-  windowHighlight: { windowMode: YoyWindowMode; fromMonth: number; toMonth: number; asOfMonth: number }
+  windowHighlight: WindowHighlight
   totalColSpan: number
   onToggleProduct: (product: YoyProductRow) => void
   onRetryProductMonths: (product: YoyProductRow) => void
@@ -282,6 +348,7 @@ const ProductRowItem = memo(function ProductRowItem({
             </span>
           )}
         </td>
+        {showMixColumns ? renderMixCells(compareYear ? product.byYear[compareYear] : undefined, product.delta, false) : null}
         <td className="is-num yoy-share-col">
           <span className="yoy-share-val">{metric === 'qty' ? '—' : formatSharePct(compareVal, grandCompareTotal)}</span>
         </td>
@@ -294,6 +361,7 @@ const ProductRowItem = memo(function ProductRowItem({
           metric={metric}
           baseYear={baseYear}
           compareYear={compareYear}
+          windowByYear={product.byYear}
           windowHighlight={windowHighlight}
           colSpan={totalColSpan}
           onRetry={() => onRetryProductMonths(product)}
@@ -315,6 +383,7 @@ const CategoryProductsBlock = memo(function CategoryProductsBlock({
   metric,
   trend,
   sort,
+  showMixColumns,
   grandCompareVal,
   expandedProducts,
   monthsCache,
@@ -336,10 +405,11 @@ const CategoryProductsBlock = memo(function CategoryProductsBlock({
   metric: YoyMetric
   trend: YoyTrend
   sort: YoySortKey
+  showMixColumns: boolean
   grandCompareVal: number | null
   expandedProducts: ReadonlySet<string>
   monthsCache: ReadonlyMap<string, LoadedProductMonths>
-  windowHighlight: { windowMode: YoyWindowMode; fromMonth: number; toMonth: number; asOfMonth: number }
+  windowHighlight: WindowHighlight
   totalColSpan: number
   onLoadMoreProducts: (categoryId: string) => void
   onRetryCategoryProducts: (categoryId: string) => void
@@ -371,6 +441,7 @@ const CategoryProductsBlock = memo(function CategoryProductsBlock({
               baseYear={baseYear}
               compareYear={compareYear}
               metric={metric}
+              showMixColumns={showMixColumns}
               grandCompareTotal={grandCompareVal}
               expanded={expandedProducts.has(pKey)}
               monthsState={monthsCache.get(pKey)}
@@ -449,6 +520,7 @@ const CategoryProductsBlock = memo(function CategoryProductsBlock({
               baseYear={baseYear}
               compareYear={compareYear}
               metric={metric}
+              showMixColumns={showMixColumns}
               grandCompareTotal={grandCompareVal}
               expanded={expandedProducts.has(pKey)}
               monthsState={monthsCache.get(pKey)}
@@ -500,6 +572,7 @@ export function YoyTreeTable({
   partialYear,
   unstartedYear,
   windowMode,
+  windowLabel,
   fromMonth,
   toMonth,
   asOfMonth,
@@ -508,6 +581,7 @@ export function YoyTreeTable({
   metric,
   trend,
   sort,
+  showMixColumns = false,
   onSortChange,
   nodes,
   grandByYear,
@@ -531,14 +605,14 @@ export function YoyTreeTable({
   onToggleProduct,
   onRetryProductMonths,
 }: Props) {
-  const totalColSpan = 1 + years.length + 3
+  const totalColSpan = 1 + years.length + 3 + (showMixColumns ? 2 : 0)
   const grandCompareVal = compareYear ? metricValueFromCell(grandByYear[compareYear], metric) : null
   const grandD = deltaForMetric(grandDelta, metric)
   const grandUnitLabel = formatYoyUnit(grandUnit)
   const pairKey = baseYear && compareYear ? `${baseYear}|${compareYear}` : null
-  const windowHighlight = useMemo(
-    () => ({ windowMode, fromMonth, toMonth, asOfMonth }),
-    [asOfMonth, fromMonth, toMonth, windowMode],
+  const windowHighlight = useMemo<WindowHighlight>(
+    () => ({ windowMode, windowLabel, fromMonth, toMonth, asOfMonth }),
+    [asOfMonth, fromMonth, toMonth, windowLabel, windowMode],
   )
 
   const toggleSortPair = (descKey: YoySortKey, ascKey: YoySortKey) => {
@@ -681,6 +755,7 @@ export function YoyTreeTable({
               </span>
             )}
           </td>
+          {showMixColumns ? renderMixCells(compareYear ? node.byYear[compareYear] : undefined, node.delta, node.mixedUnits) : null}
           <td className="is-num yoy-share-col">
             <span className="yoy-share-val">
               {metric === 'qty' ? '—' : formatSharePct(compareVal, grandCompareVal)}
@@ -696,6 +771,7 @@ export function YoyTreeTable({
             metric={metric}
             baseYear={baseYear}
             compareYear={compareYear}
+            windowByYear={node.byYear}
             windowHighlight={windowHighlight}
             colSpan={totalColSpan}
             onRetry={() => onRetryCategoryChart(node.id)}
@@ -720,6 +796,7 @@ export function YoyTreeTable({
                 metric={metric}
                 trend={trend}
                 sort={sort}
+                showMixColumns={showMixColumns}
                 grandCompareVal={grandCompareVal}
                 expandedProducts={expandedProducts}
                 monthsCache={monthsCache}
@@ -747,6 +824,7 @@ export function YoyTreeTable({
                   metric={metric}
                   trend={trend}
                   sort={sort}
+                  showMixColumns={showMixColumns}
                   grandCompareVal={grandCompareVal}
                   expandedProducts={expandedProducts}
                   monthsCache={monthsCache}
@@ -821,6 +899,13 @@ export function YoyTreeTable({
                         </span>
                       )}
                     </td>
+                    {showMixColumns
+                      ? renderMixCells(
+                          compareYear ? node.directByYear?.[compareYear] : undefined,
+                          directDelta,
+                          Boolean(node.directMixedUnits),
+                        )
+                      : null}
                     <td className="is-num yoy-share-col">
                       <span className="yoy-share-val">
                         {metric === 'qty' ? '—' : formatSharePct(directCompareVal, grandCompareVal)}
@@ -838,6 +923,7 @@ export function YoyTreeTable({
                       metric={metric}
                       trend={trend}
                       sort={sort}
+                      showMixColumns={showMixColumns}
                       grandCompareVal={grandCompareVal}
                       expandedProducts={expandedProducts}
                       monthsCache={monthsCache}
@@ -961,6 +1047,16 @@ export function YoyTreeTable({
                 onClick={() => toggleSortPair('delta_pct_desc', 'delta_pct_asc')}
               />
             </th>
+            {showMixColumns ? (
+              <>
+                <th scope="col" className="is-num yoy-col-margin" title="Валова маржа у порівнюваному році та зміна в п.п.">
+                  Маржа
+                </th>
+                <th scope="col" className="is-num yoy-col-mix" title="Розклад динаміки: зміна середньої ціни (ц) та кількості (к)">
+                  Ціна / К-ть
+                </th>
+              </>
+            ) : null}
             <th scope="col" className="is-num yoy-col-share">
               Частка
             </th>
@@ -1014,6 +1110,7 @@ export function YoyTreeTable({
                 </span>
               )}
             </td>
+            {showMixColumns ? renderMixCells(compareYear ? grandByYear[compareYear] : undefined, grandDelta, grandMixedUnits) : null}
             <td className="is-num yoy-share-col">
               <span className="yoy-share-val">
                 {metric === 'qty' || grandCompareVal === null || grandCompareVal <= 0 ? '—' : '100%'}

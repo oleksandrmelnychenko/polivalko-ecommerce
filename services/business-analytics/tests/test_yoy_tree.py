@@ -1,6 +1,8 @@
 """Comprehensive unit tests for hierarchical Year-over-Year (YoY) analytics."""
 
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal as D
+import time
 import unittest
 from unittest.mock import patch
 
@@ -363,6 +365,57 @@ class YoyTreeTests(unittest.TestCase):
                 start_resp,
             )
             self.assertTrue(captured["status"].startswith("404 "))
+
+    def test_single_flight_cube_build_empty_snapshot_filtered_sku_count_and_metric_stockout(self):
+        # 1. Single-flight lock: 4 concurrent threads build the cold cube strictly ONCE!
+        snap = _make_snapshot()
+        orig_build = yoy_tree._build_cube_uncached
+        calls = 0
+
+        def slow_build(s, sig):
+            nonlocal calls
+            calls += 1
+            time.sleep(0.05)
+            return orig_build(s, sig)
+
+        with patch.object(yoy_tree, "_build_cube_uncached", side_effect=slow_build):
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                cubes = list(pool.map(lambda _: yoy_tree._yoy_cube(snap), range(4)))
+        self.assertEqual(calls, 1)
+        self.assertTrue(all(c is cubes[0] for c in cubes))
+
+        # 2. Filtered yoy_category_months reflects actual active skuCount under origin filter
+        cm_web = yoy_tree.yoy_category_months(snap, {"category": "c_irr", "origin": "web"})
+        self.assertEqual(cm_web["category"]["skuCount"], 1)  # Only p_rot had web sales in c_irr!
+
+        # 3. Metric-aligned stockout=1: net grows (+100 via price hike) while qty falls (-2), stock=0
+        snap_mix = {
+            "asOf": "2026-04-15",
+            "updated": "2026-04-16T02:00:00",
+            "categories": {"c1": "Тест"},
+            "categoryParents": {"c1": None},
+            "locations": {"org1": "ФОП", "store1": "Склад"},
+            "stocks": [{"org": "org1", "store": "store1", "product": "p1", "quantity": D("0"), "reserved": D("0")}],
+            "facts": [
+                _fact("2025-03-01", "p1", "Позиція", "c1", "1000", "10", cost="500", doc="x1"),
+                _fact("2026-03-01", "p1", "Позиція", "c1", "1100", "8", cost="500", doc="x2"),
+            ],
+        }
+        tree_net = yoy_tree.yoy_tree(snap_mix, {"window": "ytd", "metric": "net", "stockout": "1"})
+        prods_net = yoy_tree.yoy_products(snap_mix, {"category": "c1", "window": "ytd", "metric": "net", "stockout": "1"})
+        self.assertEqual(len(tree_net["nodes"]), 0)
+        self.assertEqual(prods_net["total"], 0)
+
+        tree_qty = yoy_tree.yoy_tree(snap_mix, {"window": "ytd", "metric": "qty", "stockout": "1"})
+        prods_qty = yoy_tree.yoy_products(snap_mix, {"category": "c1", "window": "ytd", "metric": "qty", "stockout": "1"})
+        self.assertEqual(len(tree_qty["nodes"]), 1)
+        self.assertEqual(prods_qty["total"], 1)
+
+        # 4. Empty snapshot (facts=[], no asOf) degrades gracefully without crash
+        empty = yoy_tree.yoy_tree({"facts": [], "categories": {}, "locations": {}}, {"window": "ytd"})
+        self.assertEqual(empty["years"], [])
+        self.assertEqual(empty["nodes"], [])
+        self.assertIsNone(empty["compareYear"])
 
 
 if __name__ == "__main__":

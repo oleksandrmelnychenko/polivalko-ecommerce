@@ -12,6 +12,8 @@ import type {
 } from '../../api/businessAnalytics'
 import {
   computeClientDelta,
+  deltaForMetric,
+  formatDeltaPct,
   formatMarginPp,
   formatMoneyExact,
   formatMoneyShort,
@@ -28,8 +30,9 @@ type SharedDetailData = {
   months: YoyProductMonthRow[]
 }
 
-type WindowHighlight = {
+export type WindowHighlight = {
   windowMode: YoyWindowMode
+  windowLabel?: string
   fromMonth: number
   toMonth: number
   asOfMonth: number
@@ -37,11 +40,16 @@ type WindowHighlight = {
 
 const SERIES_COLORS = ['#9ca3af', '#64748b', '#3b82f6', '#00a046']
 
+function isMonthInWindow(month: number, windowHighlight?: WindowHighlight): boolean {
+  if (!windowHighlight || windowHighlight.windowMode === 'full') return true
+  if (windowHighlight.windowMode === 'ytd') return month <= windowHighlight.asOfMonth
+  return month >= windowHighlight.fromMonth && month <= windowHighlight.toMonth
+}
+
 function pickChartYears(all: string[], baseYear: string | null, compareYear: string | null): string[] {
   const picked = new Set<string>(all.slice(-4))
   if (baseYear && all.includes(baseYear)) picked.add(baseYear)
   if (compareYear && all.includes(compareYear)) picked.add(compareYear)
-  // Keep at most 4 years while guaranteeing both baseYear and compareYear remain present
   const ordered = all.filter((yr) => picked.has(yr))
   if (ordered.length <= 4) return ordered
   const keep = new Set<string>()
@@ -125,7 +133,6 @@ function MonthlyComparisonChart({
     return [series.maxVal, series.maxVal / 2, 0]
   }, [series.maxVal, series.minVal])
 
-  // Subtle shaded band for active analysis window (YTD / Quarter / Months)
   const highlightRange = useMemo(() => {
     if (!windowHighlight || windowHighlight.windowMode === 'full') return null
     const startIdx = windowHighlight.windowMode === 'ytd' ? 0 : Math.max(0, windowHighlight.fromMonth - 1)
@@ -253,7 +260,6 @@ function MonthlyComparisonChart({
             </g>
           )
         })}
-        {/* Invisible interactive month columns for crisp hover readout */}
         {data.months.map((m, i) => {
           const colW = innerW / 11
           return (
@@ -286,21 +292,26 @@ function MonthlyComparisonChart({
 }
 
 function PriceVolumeMixStrip({
-  totalsByYear,
+  windowByYear,
+  fallbackTotalsByYear,
   baseYear,
   compareYear,
   mixedUnits,
+  scopeTitle,
 }: {
-  totalsByYear: Record<string, YoyYearCell>
+  windowByYear?: Record<string, YoyYearCell>
+  fallbackTotalsByYear: Record<string, YoyYearCell>
   baseYear: string | null
   compareYear: string | null
   mixedUnits: boolean
+  scopeTitle: string
 }) {
+  const effectiveByYear = windowByYear ?? fallbackTotalsByYear
   const delta = useMemo(
-    () => computeClientDelta(totalsByYear, baseYear, compareYear, 'net'),
-    [baseYear, compareYear, totalsByYear],
+    () => computeClientDelta(effectiveByYear, baseYear, compareYear, 'net'),
+    [baseYear, compareYear, effectiveByYear],
   )
-  const curCell = compareYear ? totalsByYear[compareYear] : undefined
+  const curCell = compareYear ? effectiveByYear[compareYear] : undefined
   if (!baseYear || !compareYear) return null
 
   const hasAny =
@@ -313,7 +324,7 @@ function PriceVolumeMixStrip({
   return (
     <div className="yoy-mix-strip" aria-label="Розклад динаміки на обсяг, ціну та маржу">
       <span className="yoy-mix-label">
-        Фактори {baseYear}→{compareYear} (повний рік):
+        Фактори {baseYear}→{compareYear} ({scopeTitle}):
       </span>
       <span className="yoy-mix-pill" data-tone={delta.netPct !== null ? (delta.netPct >= 0 ? 'up' : 'down') : undefined}>
         Оборот: <b>{formatSignedPct(delta.netPct)}</b>
@@ -343,18 +354,21 @@ function MonthlyMatrixTable({
   metric,
   unitLabel,
   mixedUnits,
+  baseYear,
   compareYear,
+  windowHighlight,
 }: {
   data: SharedDetailData
   metric: YoyMetric
   unitLabel: string
   mixedUnits: boolean
+  baseYear: string | null
   compareYear: string | null
+  windowHighlight?: WindowHighlight
 }) {
   const effectiveMetric: YoyMetric = metric === 'qty' && mixedUnits ? 'net' : metric
   const orderedYears = useMemo(() => [...data.years].reverse(), [data.years])
 
-  // Global peak across ALL displayed years so YoY scale differences stay visually honest!
   const globalPeak = useMemo(() => {
     let peak = 1
     for (const yr of orderedYears) {
@@ -366,6 +380,13 @@ function MonthlyMatrixTable({
     return peak
   }, [data.months, effectiveMetric, orderedYears])
 
+  const totalDelta = useMemo(
+    () => computeClientDelta(data.totalsByYear, baseYear, compareYear, effectiveMetric),
+    [baseYear, compareYear, data.totalsByYear, effectiveMetric],
+  )
+  const totalD = deltaForMetric(totalDelta, effectiveMetric)
+  const highlightActiveWindow = Boolean(windowHighlight && windowHighlight.windowMode !== 'full')
+
   return (
     <div className="yoy-detail-matrix-scroll">
       <table className="yoy-detail-matrix">
@@ -373,7 +394,11 @@ function MonthlyMatrixTable({
           <tr>
             <th scope="col">Рік</th>
             {data.months.map((m) => (
-              <th key={m.month} scope="col">
+              <th
+                key={m.month}
+                scope="col"
+                data-in-window={(highlightActiveWindow && isMonthInWindow(m.month, windowHighlight)) || undefined}
+              >
                 {m.label}
               </th>
             ))}
@@ -415,8 +440,9 @@ function MonthlyMatrixTable({
                   const titleText = cell
                     ? `${m.fullLabel} ${yr} · Оборот: ${formatMoneyExact(cell.net)} ₴${!mixedUnits && cell.qty !== null ? ` · К-ть: ${formatQtyValue(cell.qty, unitLabel)}` : ''}${!mixedUnits && cell.avgPrice !== null ? ` · Сер. ціна: ${formatMoneyExact(cell.avgPrice)} ₴` : ''}${cell.profit !== null ? ` · Прибуток: ${formatMoneyExact(cell.profit)} ₴` : ''}`
                     : `${m.fullLabel} ${yr} · Продажів не було`
+                  const inWin = highlightActiveWindow && isMonthInWindow(m.month, windowHighlight)
                   return (
-                    <td key={m.month} className="is-num">
+                    <td key={m.month} className="is-num" data-in-window={inWin || undefined}>
                       <span
                         className="yoy-heat-cell"
                         title={titleText}
@@ -444,6 +470,45 @@ function MonthlyMatrixTable({
               </tr>
             )
           })}
+          {baseYear && compareYear ? (
+            <tr className="yoy-matrix-delta-row">
+              <th scope="row">
+                Δ {baseYear.slice(2)}→{compareYear.slice(2)}
+              </th>
+              {data.months.map((m) => {
+                const md = computeClientDelta(m.byYear, baseYear, compareYear, effectiveMetric)
+                const pairD = deltaForMetric(md, effectiveMetric)
+                const hasDelta = pairD.abs !== null || md.status === 'new' || md.status === 'lost'
+                const inWin = highlightActiveWindow && isMonthInWindow(m.month, windowHighlight)
+                return (
+                  <td key={m.month} className="is-num" data-in-window={inWin || undefined}>
+                    {hasDelta ? (
+                      <span className="yoy-matrix-delta-val" data-tone={md.status}>
+                        {formatDeltaPct(pairD.pct, md.status)}
+                      </span>
+                    ) : (
+                      <span className="yoy-matrix-delta-empty">—</span>
+                    )}
+                  </td>
+                )
+              })}
+              <td className="is-num yoy-detail-total">
+                {totalD.abs !== null || totalDelta.status === 'new' || totalDelta.status === 'lost' ? (
+                  <span className="yoy-matrix-delta-val" data-tone={totalDelta.status}>
+                    {formatDeltaPct(totalD.pct, totalDelta.status)}
+                  </span>
+                ) : (
+                  '—'
+                )}
+              </td>
+              <td className="is-num yoy-detail-muted">
+                {!mixedUnits && totalDelta.avgPricePct !== null ? formatSignedPct(totalDelta.avgPricePct) : '—'}
+              </td>
+              <td className="is-num yoy-detail-muted">
+                {totalDelta.marginDiff !== null ? formatMarginPp(totalDelta.marginDiff) : '—'}
+              </td>
+            </tr>
+          ) : null}
         </tbody>
       </table>
     </div>
@@ -457,6 +522,7 @@ export const YoyProductDetailRow = memo(function YoyProductDetailRow({
   metric,
   baseYear,
   compareYear,
+  windowByYear,
   windowHighlight,
   colSpan,
   onRetry,
@@ -467,11 +533,16 @@ export const YoyProductDetailRow = memo(function YoyProductDetailRow({
   metric: YoyMetric
   baseYear: string | null
   compareYear: string | null
+  windowByYear?: Record<string, YoyYearCell>
   windowHighlight?: WindowHighlight
   colSpan: number
   onRetry?: () => void
 }) {
   const unitLabel = formatYoyUnit(data?.product.unit)
+  const scopeTitle =
+    windowByYear && windowHighlight?.windowMode !== 'full'
+      ? (windowHighlight?.windowLabel ?? 'вибране вікно')
+      : 'повний рік'
 
   return (
     <tr className="yoy-detail-tr">
@@ -517,10 +588,12 @@ export const YoyProductDetailRow = memo(function YoyProductDetailRow({
               </div>
 
               <PriceVolumeMixStrip
-                totalsByYear={data.totalsByYear}
+                windowByYear={windowByYear}
+                fallbackTotalsByYear={data.totalsByYear}
                 baseYear={baseYear}
                 compareYear={compareYear}
                 mixedUnits={data.product.mixedUnits}
+                scopeTitle={scopeTitle}
               />
 
               <MonthlyComparisonChart
@@ -539,7 +612,9 @@ export const YoyProductDetailRow = memo(function YoyProductDetailRow({
                 metric={metric}
                 unitLabel={unitLabel}
                 mixedUnits={data.product.mixedUnits}
+                baseYear={baseYear}
                 compareYear={compareYear}
+                windowHighlight={windowHighlight}
               />
             </>
           ) : (
@@ -561,6 +636,7 @@ export const YoyCategoryDetailRow = memo(function YoyCategoryDetailRow({
   metric,
   baseYear,
   compareYear,
+  windowByYear,
   windowHighlight,
   colSpan,
   onRetry,
@@ -571,11 +647,16 @@ export const YoyCategoryDetailRow = memo(function YoyCategoryDetailRow({
   metric: YoyMetric
   baseYear: string | null
   compareYear: string | null
+  windowByYear?: Record<string, YoyYearCell>
   windowHighlight?: WindowHighlight
   colSpan: number
   onRetry?: () => void
 }) {
   const unitLabel = formatYoyUnit(data?.category.unit)
+  const scopeTitle =
+    windowByYear && windowHighlight?.windowMode !== 'full'
+      ? (windowHighlight?.windowLabel ?? 'вибране вікно')
+      : 'повний рік'
 
   return (
     <tr className="yoy-detail-tr yoy-detail-tr--category">
@@ -608,10 +689,12 @@ export const YoyCategoryDetailRow = memo(function YoyCategoryDetailRow({
               </div>
 
               <PriceVolumeMixStrip
-                totalsByYear={data.totalsByYear}
+                windowByYear={windowByYear}
+                fallbackTotalsByYear={data.totalsByYear}
                 baseYear={baseYear}
                 compareYear={compareYear}
                 mixedUnits={data.category.mixedUnits}
+                scopeTitle={scopeTitle}
               />
 
               <MonthlyComparisonChart
@@ -630,7 +713,9 @@ export const YoyCategoryDetailRow = memo(function YoyCategoryDetailRow({
                 metric={metric}
                 unitLabel={unitLabel}
                 mixedUnits={data.category.mixedUnits}
+                baseYear={baseYear}
                 compareYear={compareYear}
+                windowHighlight={windowHighlight}
               />
             </>
           ) : (

@@ -403,6 +403,47 @@
   min-width: 66px;
 }
 
+.yoy-col-margin {
+  min-width: 82px;
+}
+
+.yoy-col-mix {
+  min-width: 96px;
+}
+
+.yoy-mix-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  line-height: 1.2;
+}
+
+.yoy-mix-sub {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--mantine-color-gray-6);
+  white-space: nowrap;
+}
+
+.yoy-mix-sub[data-tone='up'] {
+  color: var(--app-chip-success-text);
+}
+
+.yoy-mix-sub[data-tone='down'] {
+  color: #b91c1c;
+}
+
+.yoy-period-note {
+  color: var(--mantine-color-orange-8);
+  font-weight: 500;
+}
+
+.yoy-csv-error {
+  color: #b91c1c;
+  font-weight: 600;
+}
+
 .yoy-table th.is-num,
 .yoy-table td.is-num {
   text-align: right;
@@ -1213,6 +1254,48 @@
   padding-right: 8px !important;
 }
 
+.yoy-detail-matrix thead th[data-in-window='true'] {
+  background: #edf7f0;
+  color: #0f5132;
+}
+
+.yoy-detail-matrix td[data-in-window='true'] {
+  background: rgb(0 160 70 / 3%);
+}
+
+.yoy-matrix-delta-row {
+  background: #f8f8fa;
+  border-top: 1px solid #d4d4d8;
+}
+
+.yoy-matrix-delta-row th {
+  font-size: 11px;
+  color: var(--mantine-color-gray-7) !important;
+  white-space: nowrap;
+}
+
+.yoy-matrix-delta-val {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--mantine-color-gray-7);
+}
+
+.yoy-matrix-delta-val[data-tone='growing'],
+.yoy-matrix-delta-val[data-tone='new'] {
+  color: var(--app-chip-success-text);
+}
+
+.yoy-matrix-delta-val[data-tone='falling'],
+.yoy-matrix-delta-val[data-tone='lost'] {
+  color: #b91c1c;
+}
+
+.yoy-matrix-delta-empty {
+  color: var(--mantine-color-gray-4);
+}
+
 .yoy-detail-muted {
   color: var(--mantine-color-gray-7);
   padding-right: 10px !important;
@@ -1242,5 +1325,43 @@
     position: static;
     max-width: 100%;
     padding: 10px 12px;
+  }
+}
+
+/* Executive print / PDF export layout */
+@media print {
+  .yoy-toolbar-row--secondary,
+  .yoy-toolbar-actions,
+  .yoy-toolbar-hint,
+  .yoy-cat-chart-btn,
+  .yoy-card-link,
+  .yoy-detail-link {
+    display: none !important;
+  }
+
+  .yoy-table-scroll {
+    max-height: none !important;
+    overflow: visible !important;
+  }
+
+  .yoy-table thead th,
+  .yoy-table td.yoy-sticky-col,
+  .yoy-tr--total td,
+  .yoy-detail-panel {
+    position: static !important;
+    max-width: none !important;
+  }
+
+  .yoy-table {
+    font-size: 11px;
+  }
+
+  .yoy-kpi-strip {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    break-inside: avoid;
+  }
+
+  .yoy-detail-tr {
+    break-inside: avoid;
   }
 }

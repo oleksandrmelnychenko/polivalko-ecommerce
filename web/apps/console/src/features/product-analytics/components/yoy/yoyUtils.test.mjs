@@ -189,3 +189,73 @@ test('formatSharePct, unit normalization, and semicolon CSV formula guard work c
   assert.ok(csv.includes(';Падіння'))
   assert.ok(csv.includes(';шт;'))
 })
+
+test('URL param sanitizers clamp malformed inputs and CSV honors trend + expandedNodes', () => {
+  assert.equal(lib.sanitizeQuarterParam('2', '1'), '2')
+  assert.equal(lib.sanitizeQuarterParam('9', '1'), '1')
+  assert.equal(lib.sanitizeQuarterParam('abc', '1'), '1')
+  assert.equal(lib.sanitizeMonthParam('12', '3'), '12')
+  assert.equal(lib.sanitizeMonthParam('0', '3'), '3')
+  assert.equal(lib.sanitizeMonthParam('15', '3'), '3')
+
+  const byGrowing = { '2025': cell(100, 40, 1), '2026': cell(200, 80, 2) }
+  const byFalling = { '2025': cell(200, 80, 2), '2026': cell(100, 40, 1) }
+  const prodsMap = new Map([
+    [
+      'g1',
+      [
+        { id: 'p1', catalogId: null, name: 'Зростає', sku: 'S1', brand: 'B1', unit: 'шт', category: 'g1', stock: 5, byYear: byGrowing, delta: lib.computeClientDelta(byGrowing, '2025', '2026', 'net') },
+        { id: 'p2', catalogId: null, name: 'Падає', sku: 'S2', brand: 'B1', unit: 'шт', category: 'g1', stock: 0, byYear: byFalling, delta: lib.computeClientDelta(byFalling, '2025', '2026', 'net') },
+      ],
+    ],
+  ])
+  const node = {
+    id: 'g1',
+    name: 'Група',
+    depth: 0,
+    skuCount: 2,
+    directSkuCount: 2,
+    childCount: 0,
+    unit: 'шт',
+    mixedUnits: false,
+    byYear: byFalling,
+    delta: lib.computeClientDelta(byFalling, '2025', '2026', 'net'),
+    children: [],
+  }
+
+  // Collapsed node -> products omitted when includeCollapsedProducts is false
+  const collapsedCsv = lib.buildYoyCsv({
+    years: ['2025', '2026'],
+    baseYear: '2025',
+    compareYear: '2026',
+    metric: 'net',
+    trend: 'falling',
+    nodes: [node],
+    loadedProducts: prodsMap,
+    expandedNodes: new Set(),
+    grandByYear: byFalling,
+    grandDelta: node.delta,
+    grandMixedUnits: false,
+    grandUnit: 'шт',
+  })
+  assert.equal(collapsedCsv.includes('Падає'), false)
+  assert.equal(collapsedCsv.includes('Зростає'), false)
+
+  // Full export with trend='falling' -> only falling product included!
+  const fullFallingCsv = lib.buildYoyCsv({
+    years: ['2025', '2026'],
+    baseYear: '2025',
+    compareYear: '2026',
+    metric: 'net',
+    trend: 'falling',
+    nodes: [node],
+    loadedProducts: prodsMap,
+    includeCollapsedProducts: true,
+    grandByYear: byFalling,
+    grandDelta: node.delta,
+    grandMixedUnits: false,
+    grandUnit: 'шт',
+  })
+  assert.equal(fullFallingCsv.includes('Падає'), true)
+  assert.equal(fullFallingCsv.includes('Зростає'), false)
+})

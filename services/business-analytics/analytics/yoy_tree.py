@@ -250,8 +250,10 @@ def _sanitize_tree(categories: dict[str, str], raw_parents: dict[str, str | None
 
 
 def _build_cube_uncached(snapshot, sig: tuple):
-    as_of_str = str(snapshot.get("asOf") or "")
-    as_of = date.fromisoformat(as_of_str)
+    as_of_str = str(snapshot.get("asOf") or "").strip()
+    as_of = date.fromisoformat(as_of_str) if as_of_str else date.today()
+    if not as_of_str:
+        as_of_str = str(as_of)
     cutoff_month = as_of.month
     cutoff_day = as_of.day
     is_feb_end = cutoff_month == 2 and (as_of + timedelta(days=1)).month == 3
@@ -975,10 +977,21 @@ def _slot_has_activity(slot: list | None) -> bool:
     return slot is not None and (slot[0] > _ZERO or slot[8] > 0)
 
 
+def _slot_metric_value(slot: list | None, metric: str):
+    if slot is None:
+        return None
+    if metric == "profit":
+        return (slot[4] - slot[3]) if slot[5] else None
+    if metric == "qty":
+        return slot[6] - slot[7]
+    return slot[0] - slot[1]
+
+
 def _sku_pair_status(
     yr_slots: dict[str, list],
     base_y: str,
     cmp_y: str,
+    metric: str = "net",
 ) -> tuple[bool, bool, str]:
     b_slot = yr_slots.get(base_y)
     c_slot = yr_slots.get(cmp_y)
@@ -990,11 +1003,13 @@ def _sku_pair_status(
         return False, True, "new"
     if has_b and not has_c:
         return True, False, "lost"
-    b_net = (b_slot[0] - b_slot[1]) if b_slot else _ZERO
-    c_net = (c_slot[0] - c_slot[1]) if c_slot else _ZERO
-    if c_net > b_net:
+    b_val = _slot_metric_value(b_slot, metric)
+    c_val = _slot_metric_value(c_slot, metric)
+    if b_val is None or c_val is None:
+        return True, True, "flat"
+    if c_val > b_val:
         return True, True, "growing"
-    if c_net < b_net:
+    if c_val < b_val:
         return True, True, "falling"
     return True, True, "flat"
 
@@ -1077,7 +1092,7 @@ def yoy_tree(snapshot, query):
             if stock_val is None or stock_val > _ZERO:
                 continue
             if base_year and compare_year:
-                _, _, st = _sku_pair_status(yr_slots, base_year, compare_year)
+                _, _, st = _sku_pair_status(yr_slots, base_year, compare_year, metric)
                 if st not in ("falling", "lost"):
                     continue
             else:
@@ -1587,6 +1602,7 @@ def _build_monthly_breakdown(
     prod_meta = cube["prodMeta"]
     monthly_slots: dict[int, dict[str, list]] = {m: {} for m in range(1, 13)}
     yearly_slots: dict[str, list] = {}
+    active_pids: set[str] = set()
     filter_org = bool(org_cf)
     filter_store = bool(store_cf)
     filter_brand = bool(brand_cf)
@@ -1595,6 +1611,7 @@ def _build_monthly_breakdown(
     for mk in matched_keys:
         if filter_brand and prod_meta[mk]["brandCf"] != brand_cf:
             continue
+        matched_any = False
         for sl in prod_slices[mk]:
             if filter_org and sl[0] != org_cf:
                 continue
@@ -1602,6 +1619,7 @@ def _build_monthly_breakdown(
                 continue
             if filter_origin and sl[2] != origin_cf:
                 continue
+            matched_any = True
             yr = sl[3]
             m = sl[4]
             mslot = monthly_slots[m].get(yr)
@@ -1615,6 +1633,8 @@ def _build_monthly_breakdown(
                 yslot = _empty_slot()
                 yearly_slots[yr] = yslot
             _add_slot(yslot, sl, 6)
+        if matched_any:
+            active_pids.add(mk[0])
 
     months_payload = []
     for m in range(1, 13):
@@ -1630,7 +1650,7 @@ def _build_monthly_breakdown(
         )
 
     totals_by_year = {yr: _finalize_cell(slot, include_qty=include_qty) for yr, slot in yearly_slots.items()}
-    return totals_by_year, _compute_delta(totals_by_year, base_year, compare_year, "net"), months_payload
+    return totals_by_year, _compute_delta(totals_by_year, base_year, compare_year, "net"), months_payload, len(active_pids)
 
 
 def yoy_product_months(snapshot, query):
@@ -1677,7 +1697,7 @@ def yoy_product_months(snapshot, query):
         mixed_units, single_unit = _units_summary(units_set)
         include_qty = not mixed_units
 
-    totals_by_year, delta, months_payload = _build_monthly_breakdown(
+    totals_by_year, delta, months_payload, _ = _build_monthly_breakdown(
         cube,
         matched_keys,
         years,
@@ -1747,7 +1767,7 @@ def yoy_category_months(snapshot, query):
     mixed_units, single_unit = _units_summary(units_set) if units_set else (False, "")
     include_qty = not mixed_units
 
-    totals_by_year, delta, months_payload = _build_monthly_breakdown(
+    totals_by_year, delta, months_payload, active_sku_count = _build_monthly_breakdown(
         cube,
         matched_keys,
         years,
@@ -1760,7 +1780,6 @@ def yoy_category_months(snapshot, query):
         include_qty,
     )
 
-    unique_pids = {k[0] for k in matched_keys}
     return {
         "asOf": cube["asOf"],
         "category": {
@@ -1768,7 +1787,7 @@ def yoy_category_months(snapshot, query):
             "name": cube["catNames"].get(category_id, category_id),
             "categoryPath": cube["catPaths"].get(category_id, ""),
             "scope": scope,
-            "skuCount": len(unique_pids),
+            "skuCount": active_sku_count,
             "unit": single_unit,
             "mixedUnits": mixed_units,
         },
