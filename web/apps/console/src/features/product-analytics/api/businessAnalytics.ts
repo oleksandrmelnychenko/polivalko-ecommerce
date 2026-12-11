@@ -107,6 +107,7 @@ export type YoyYearCell = {
   returns: number
   profit: number | null
   coverage: number | null
+  margin: number | null
   qty: number | null
   soldQty: number | null
   returnedQty: number | null
@@ -121,7 +122,28 @@ export type YoyDelta = {
   profitPct: number | null
   qtyAbs: number | null
   qtyPct: number | null
+  avgPriceAbs: number | null
+  avgPricePct: number | null
+  marginDiff: number | null
   status: YoyDeltaStatus
+}
+
+export type YoyOrigin = '' | 'accounting' | 'web'
+
+export type YoyNodePairCounts = {
+  new: number
+  lost: number
+  growing: number
+  falling: number
+  stockoutFalling: number
+}
+
+export type YoySummaryPairStats = {
+  activeBase: number
+  activeCompare: number
+  newCount: number
+  lostCount: number
+  stockoutFallingCount: number
 }
 
 export type YoyProductRow = {
@@ -148,6 +170,11 @@ export type YoyCategoryNode = {
   mixedUnits: boolean
   byYear: Record<string, YoyYearCell>
   delta: YoyDelta
+  skuPairCounts?: Record<string, YoyNodePairCounts>
+  directByYear?: Record<string, YoyYearCell>
+  directDelta?: YoyDelta
+  directUnit?: string
+  directMixedUnits?: boolean
   children: YoyCategoryNode[]
   matchedProducts?: YoyProductRow[]
   matchedProductsTotal?: number
@@ -170,12 +197,14 @@ export type YoyTreeResponse = {
   toMonth: number
   years: string[]
   partialYear: string | null
+  unstartedYear?: string | null
   baseYear: string | null
   compareYear: string | null
   metric: YoyMetric
   trend: YoyTrend
   sort: YoySortKey
   search: string
+  stockout?: boolean
   summary: {
     byYear: Record<string, YoyYearCell>
     delta: YoyDelta
@@ -187,10 +216,13 @@ export type YoyTreeResponse = {
     activeSkusBase: number
     newSkusCount: number
     lostSkusCount: number
+    stockoutFallingCount?: number
+    skuCountByYear?: Record<string, number>
+    skuPairStats?: Record<string, YoySummaryPairStats>
     totalGroups: number
   }
   nodes: YoyCategoryNode[]
-  options: { org: Option[]; store: Option[]; years: string[] }
+  options: { org: Option[]; store: Option[]; brand?: Option[]; origin?: Option[]; years: string[] }
 }
 
 export type YoyProductsResponse = Paged<YoyProductRow> & {
@@ -228,6 +260,25 @@ export type YoyProductMonthsResponse = {
     category: string
     categoryPath: string
     stock: number | null
+  }
+  years: string[]
+  baseYear: string | null
+  compareYear: string | null
+  totalsByYear: Record<string, YoyYearCell>
+  delta: YoyDelta
+  months: YoyProductMonthRow[]
+}
+
+export type YoyCategoryMonthsResponse = {
+  asOf: string
+  category: {
+    id: string
+    name: string
+    categoryPath: string
+    scope: 'direct' | 'subtree'
+    skuCount: number
+    unit: string
+    mixedUnits: boolean
   }
   years: string[]
   baseYear: string | null

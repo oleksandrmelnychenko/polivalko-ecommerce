@@ -14201,6 +14201,7 @@
         "tags": [
           "Console"
         ],
+        "summary": "Стан актуальності виробничого аналітичного знімка",
         "operationId": "BusinessAnalyticsStatus",
         "responses": {
           "401": {
@@ -14231,6 +14232,7 @@
         "tags": [
           "Console"
         ],
+        "summary": "Звіт обороту, прибутку та асортименту",
         "operationId": "BusinessAnalyticsReport",
         "responses": {
           "401": {
@@ -14261,6 +14263,7 @@
         "tags": [
           "Console"
         ],
+        "summary": "Прогноз попиту, обороту та закупівель",
         "operationId": "BusinessAnalyticsForecast",
         "responses": {
           "401": {
@@ -14291,6 +14294,7 @@
         "tags": [
           "Console"
         ],
+        "summary": "Аналітика за документами продажу та залишками",
         "operationId": "BusinessAnalyticsDocuments",
         "responses": {
           "401": {
@@ -14321,8 +14325,22 @@
         "tags": [
           "Console"
         ],
+        "summary": "Ієрархічна динаміка продажів рік до року (групи та підгрупи)",
         "operationId": "BusinessAnalyticsYoy",
         "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Unauthorized",
             "content": {
@@ -14335,6 +14353,16 @@
           },
           "403": {
             "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -14351,8 +14379,22 @@
         "tags": [
           "Console"
         ],
+        "summary": "Товари вибраної категорії в динаміці рік до року",
         "operationId": "BusinessAnalyticsYoyProducts",
         "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Unauthorized",
             "content": {
@@ -14365,6 +14407,16 @@
           },
           "403": {
             "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -14381,8 +14433,22 @@
         "tags": [
           "Console"
         ],
+        "summary": "Помісячна динаміка конкретного товару за всі роки",
         "operationId": "BusinessAnalyticsYoyProductMonths",
         "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Unauthorized",
             "content": {
@@ -14395,6 +14461,90 @@
           },
           "403": {
             "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/console/business-analytics/yoy-category-months": {
+      "get": {
+        "tags": [
+          "Console"
+        ],
+        "summary": "Помісячна динаміка групи або підгрупи за всі роки",
+        "operationId": "BusinessAnalyticsYoyCategoryMonths",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {

@@ -17,7 +17,16 @@ export function nextReportParams(current: URLSearchParams, tab: string, changes:
   if (changes.tab && changes.tab !== tab) {
     for (const key of ['season', 'week', 'partner', 'kind', 'sort', 'horizon']) p.delete(key)
     if (tab === 'markets') for (const name of ['region', 'source', 'metric', 'carrier', 'partnerSearch', 'partnerPage', 'partnerSort']) p.delete(name)
-    if (tab === 'yoy') for (const name of ['window', 'quarter', 'fromMonth', 'toMonth', 'baseYear', 'compareYear', 'metric', 'trend']) p.delete(name)
+    if (tab === 'yoy') {
+      for (const name of ['window', 'quarter', 'fromMonth', 'toMonth', 'baseYear', 'compareYear', 'metric', 'trend', 'brand', 'origin', 'stockout']) {
+        p.delete(name)
+      }
+    }
+    if (changes.tab === 'yoy') {
+      for (const name of ['from', 'to', 'category', 'categoryId', 'product', 'pageSize', 'limit', 'refresh']) {
+        p.delete(name)
+      }
+    }
     // The year passes only between the two yearly reports. Kept through another section, it would
     // come back later and open a report on an old year instead of the newest one.
     if (!YEARLY.includes(tab) || !YEARLY.includes(changes.tab)) p.delete('year')

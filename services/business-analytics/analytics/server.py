@@ -77,12 +77,10 @@ from .offer_statistics import clear_cache as clear_offer_stats_cache
 from .offers import generate
 from .shipments import check_shipment_sources
 from .yoy_tree import (
-    YOY_METRICS,
-    YOY_SCOPES,
-    YOY_SORTS,
-    YOY_TRENDS,
-    YOY_WINDOWS,
+    YoyNotFoundError,
     clear_cache as clear_yoy_cache,
+    validate_yoy_query,
+    yoy_category_months,
     yoy_product_months,
     yoy_products,
     yoy_tree,
@@ -98,10 +96,11 @@ _FORECAST_PARAMS = frozenset(
     {"kind", "org", "store", "category", "categoryId", "product", "page", "pageSize", "limit", "search", "sort", "refresh"}
 )
 _YOY_TREE_PARAMS = frozenset(
-    {"window", "quarter", "fromMonth", "toMonth", "baseYear", "compareYear", "metric", "trend", "sort", "org", "store", "search", "refresh"}
+    {"window", "quarter", "fromMonth", "toMonth", "baseYear", "compareYear", "metric", "trend", "sort", "org", "store", "brand", "origin", "stockout", "search"}
 )
 _YOY_PRODUCTS_PARAMS = _YOY_TREE_PARAMS | {"category", "categoryId", "scope", "page", "pageSize", "limit"}
-_YOY_MONTHS_PARAMS = frozenset({"product", "unit", "org", "store", "baseYear", "compareYear", "refresh"})
+_YOY_MONTHS_PARAMS = frozenset({"product", "unit", "org", "store", "brand", "origin", "baseYear", "compareYear"})
+_YOY_CATEGORY_MONTHS_PARAMS = frozenset({"category", "categoryId", "scope", "org", "store", "brand", "origin", "baseYear", "compareYear"})
 
 
 def _sqlstate(exc):
@@ -200,6 +199,7 @@ class Service:
     def __init__(self):
         self.lock = Lock()
         self.compute_lock = Lock()
+        self.models_lock = Lock()
         self.retry_after = 0
         self.wake = Event()
         self.snapshot = None
@@ -263,9 +263,7 @@ class Service:
         for t in threads:
             t.join()
         try:
-            snap = self.current()
-            if snap:
-                yoy_tree(snap, {})
+            self.current()
         except Exception as exc:  # noqa: BLE001 -- best-effort startup warmup.
             logger.warning("Business register startup warmup skipped (%s)", type(exc).__name__)
 
@@ -282,16 +280,27 @@ class Service:
                     snapshot.update(models=[], modelsReady=False, version=VERSION, updated=now().isoformat())
                     self.snapshot = snapshot
                     self.retry_after = 0
-                if snapshot and models and not snapshot["modelsReady"]:
-                    snapshot = dict(snapshot, models=build_models(snapshot), modelsReady=True)
-                    self.snapshot = snapshot
                 if snapshot and snapshot["asOf"] == str(day) and monotonic() >= self.retry_after:
                     self.status = dict(self.status, state="ready", updated=snapshot["updated"], error=None)
             except Exception as exc:
                 logger.error("Production report unavailable (%s)", type(exc).__name__)
                 self.retry_after = monotonic() + 30
                 self.status = dict(self.status, state="error", error="Не вдалося оновити виробничий звіт")
-            return self.snapshot
+            snapshot = self.snapshot
+        if snapshot and models and not snapshot["modelsReady"]:
+            with self.models_lock:
+                cur = self.snapshot
+                if cur and not cur["modelsReady"]:
+                    try:
+                        built = dict(cur, models=build_models(cur), modelsReady=True)
+                        self.snapshot = built
+                        snapshot = built
+                    except Exception as exc:
+                        logger.error("Production forecast models unavailable (%s)", type(exc).__name__)
+                        snapshot = cur
+                else:
+                    snapshot = cur
+        return snapshot
 
     def refresh(self):
         with self.lock:
@@ -443,10 +452,13 @@ def dispatch(env):
     if route == ("GET", "/status"):
         return 200, dict(service.status, policiesWritable=not hosted())
     if route == ("POST", "/refresh"):
-        clear_caches()
         if hosted():
             service.current(force=True)
-            return (503 if service.status["state"] == "error" else 200), service.status
+            if service.status["state"] == "error":
+                return 503, service.status
+            clear_caches()
+            return 200, service.status
+        clear_caches()
         return 202, service.refresh()
     if route == ("PUT", "/policy"):
         if hosted():
@@ -482,6 +494,7 @@ def dispatch(env):
         "/yoy": yoy_tree,
         "/yoy-products": yoy_products,
         "/yoy-product-months": yoy_product_months,
+        "/yoy-category-months": yoy_category_months,
     }
     if route[0] != "GET" or route[1] not in (*handlers, "/forecast"):
         return 404, {"title": "Операцію не знайдено"}
@@ -768,39 +781,29 @@ def dispatch(env):
             raise ValueError("Занадто довгий пошуковий запит")
         _parse_page_size(q)
         _strict_int(q.get("page"), 1, min_value=1, max_value=1000000)
-    elif route[1] in ("/yoy", "/yoy-products"):
-        allowed = _YOY_TREE_PARAMS if route[1] == "/yoy" else _YOY_PRODUCTS_PARAMS
-        if set(q) - allowed:
+    elif route[1] in ("/yoy", "/yoy-products", "/yoy-product-months", "/yoy-category-months"):
+        allowed_map = {
+            "/yoy": _YOY_TREE_PARAMS,
+            "/yoy-products": _YOY_PRODUCTS_PARAMS,
+            "/yoy-product-months": _YOY_MONTHS_PARAMS,
+            "/yoy-category-months": _YOY_CATEGORY_MONTHS_PARAMS,
+        }
+        if set(q) - allowed_map[route[1]]:
             raise ValueError("Перевірте параметри динаміки рік до року")
-        if "window" in q and q["window"].strip().lower() not in YOY_WINDOWS:
-            raise ValueError("Невідомий режим періоду")
-        if "metric" in q and q["metric"].strip().lower() not in YOY_METRICS:
-            raise ValueError("Невідомий показник динаміки")
-        if "trend" in q and q["trend"].strip().lower() not in YOY_TRENDS:
-            raise ValueError("Невідомий фільтр тренду")
-        if "sort" in q and q["sort"].strip().lower() not in YOY_SORTS:
-            raise ValueError("Невідоме сортування динаміки")
-        if "scope" in q and q["scope"].strip().lower() not in YOY_SCOPES:
-            raise ValueError("Невідомий режим вибірки товарів")
-        if len(q.get("search", "")) > 160:
-            raise ValueError("Занадто довгий пошуковий запит")
+        validate_yoy_query(route[1], q)
         if route[1] == "/yoy-products":
-            if not (q.get("category") or q.get("categoryId")):
-                raise ValueError("Вкажіть категорію")
             _parse_page_size(q)
             _strict_int(q.get("page"), 1, min_value=1, max_value=1000000)
-    elif route[1] == "/yoy-product-months":
-        if set(q) - _YOY_MONTHS_PARAMS:
-            raise ValueError("Перевірте параметри помісячної деталізації")
-        if not q.get("product"):
-            raise ValueError("Вкажіть товар")
+        refresh = False
 
+    prev_updated = (service.snapshot or {}).get("updated")
     if refresh:
         clear_reports_cache()
-        clear_yoy_cache()
         if not hosted():
             service.refresh()
     snapshot = service.current(models=route[1] == "/forecast", force=refresh)
+    if refresh and snapshot and snapshot.get("updated") != prev_updated:
+        clear_yoy_cache()
     if not snapshot or (route[1] == "/forecast" and hosted() and not snapshot.get("modelsReady")):
         return 503, {"title": service.status.get("error") or "Очікуємо першу звірку з виробничою БД"}
     if route[1] == "/forecast":
@@ -815,6 +818,8 @@ def app(env, start_response):
         status, body = dispatch(env)
     except PolicyConflict:
         status, body = 409, {"title": "Умови закупівлі вже змінено. Оновіть сторінку перед збереженням."}
+    except YoyNotFoundError as exc:
+        status, body = 404, {"title": str(exc) or "Запис не знайдено"}
     except (ValueError, TypeError, OverflowError, UnicodeError):
         status, body = 400, {"title": "Перевірте параметри запиту, дати та кількість"}
     except Exception as exc:

@@ -46,24 +46,24 @@
   overflow: auto;
   margin-block: 10px;
 }
-.ba-page table {
+.ba-page:not([data-yoy]) table {
   width: 100%;
   border-collapse: collapse;
   font-size: 0.86rem;
   font-variant-numeric: tabular-nums;
 }
-.ba-page td,
-.ba-page th {
+.ba-page:not([data-yoy]) td,
+.ba-page:not([data-yoy]) th {
   padding: 7px 10px;
   border-bottom: 1px solid var(--app-line);
   text-align: start;
 }
-.ba-page th {
+.ba-page:not([data-yoy]) th {
   position: sticky;
   top: 0;
   background: white;
 }
-.ba-page td button {
+.ba-page:not([data-yoy]) td button {
   border: 0;
   padding: 2px 0;
   background: none;

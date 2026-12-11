@@ -1,3 +1,5 @@
+using System.Buffers;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Authorization;
@@ -15,6 +17,8 @@ internal sealed record OrderWaybillsDto(string Status, IReadOnlyList<OrderWaybil
 
 internal sealed class BusinessAnalyticsClient(HttpClient http)
 {
+    internal const long MaxResponseBytes = 10 * 1024 * 1024;
+
     internal sealed record OfferItem(Guid Id, DateOnly Last, decimal Quantity, string Unit, decimal Price, Guid? OfferId);
     private sealed record Buyer(Guid Id, List<OfferItem> Items);
     private sealed record RecommendationReport(List<Buyer> Clients);
@@ -47,20 +51,26 @@ internal sealed class BusinessAnalyticsClient(HttpClient http)
             return client.Send("order-waybills/" + normalized, context, ct, forceRefresh ? "?refresh=true" : "");
         }).WithName("ConsoleOrderWaybills").WithSummary("ТТН з реєстру відправника за номером замовлення магазину")
             .Produces<OrderWaybillsDto>().Produces(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
         var group = console.MapGroup("/business-analytics").WithTags("Console").RequireStaff(PermissionKeys.ProductAnalyticsView);
-        foreach (var (operation, name) in new[]
+        foreach (var (operation, name, summary) in new[]
         {
-            ("status", "BusinessAnalyticsStatus"),
-            ("report", "BusinessAnalyticsReport"),
-            ("forecast", "BusinessAnalyticsForecast"),
-            ("documents", "BusinessAnalyticsDocuments"),
-            ("yoy", "BusinessAnalyticsYoy"),
-            ("yoy-products", "BusinessAnalyticsYoyProducts"),
-            ("yoy-product-months", "BusinessAnalyticsYoyProductMonths"),
+            ("status", "BusinessAnalyticsStatus", "Стан актуальності виробничого аналітичного знімка"),
+            ("report", "BusinessAnalyticsReport", "Звіт обороту, прибутку та асортименту"),
+            ("forecast", "BusinessAnalyticsForecast", "Прогноз попиту, обороту та закупівель"),
+            ("documents", "BusinessAnalyticsDocuments", "Аналітика за документами продажу та залишками"),
+            ("yoy", "BusinessAnalyticsYoy", "Ієрархічна динаміка продажів рік до року (групи та підгрупи)"),
+            ("yoy-products", "BusinessAnalyticsYoyProducts", "Товари вибраної категорії в динаміці рік до року"),
+            ("yoy-product-months", "BusinessAnalyticsYoyProductMonths", "Помісячна динаміка конкретного товару за всі роки"),
+            ("yoy-category-months", "BusinessAnalyticsYoyCategoryMonths", "Помісячна динаміка групи або підгрупи за всі роки"),
         })
         {
             var route = group.MapGet("/" + operation, (BusinessAnalyticsClient client, HttpContext context, CancellationToken ct) =>
-                client.Send(operation, context, ct)).WithName(name);
+                client.Send(operation, context, ct))
+                .WithName(name)
+                .WithSummary(summary)
+                .AddEndpointFilter(RequireAccountingEditForRefreshFilter);
+
             if (operation == "documents")
             {
                 route.RequirePermission(PermissionKeys.AccountingView)
@@ -81,9 +91,24 @@ internal sealed class BusinessAnalyticsClient(HttpClient http)
                         return await next(invocation);
                     });
             }
+            else if (operation is "yoy" or "yoy-products" or "yoy-product-months" or "yoy-category-months")
+            {
+                route.RequirePermission(PermissionKeys.AccountingView)
+                    .RequirePermission(PermissionKeys.ProductsView)
+                    .Produces(StatusCodes.Status200OK)
+                    .ProducesProblem(StatusCodes.Status400BadRequest)
+                    .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+                if (operation is "yoy-product-months" or "yoy-category-months")
+                {
+                    route.ProducesProblem(StatusCodes.Status404NotFound);
+                }
+            }
         }
         group.MapGet("/winter", (BusinessAnalyticsClient client, HttpContext context, CancellationToken ct) =>
-            client.Send("winter", context, ct)).RequirePermission(PermissionKeys.AccountingView).WithName("BusinessWinterSales");
+            client.Send("winter", context, ct))
+            .RequirePermission(PermissionKeys.AccountingView)
+            .AddEndpointFilter(RequireAccountingEditForRefreshFilter)
+            .WithName("BusinessWinterSales");
         group.MapPost("/offer-draft", (BusinessAnalyticsClient client, HttpContext context, CancellationToken ct) =>
             client.Send("offer-draft", context, ct)).RequirePermission(PermissionKeys.AccountingEdit)
             .RequirePermission(PermissionKeys.AccountingView).WithName("BusinessOfferDraft");
@@ -92,6 +117,41 @@ internal sealed class BusinessAnalyticsClient(HttpClient http)
         group.MapPut("/policy", (BusinessAnalyticsClient client, HttpContext context, CancellationToken ct) =>
             client.Send("policy", context, ct)).RequirePermission(PermissionKeys.AccountingEdit).WithName("BusinessAnalyticsPolicy");
     }
+
+    private static async ValueTask<object?> RequireAccountingEditForRefreshFilter(
+        EndpointFilterInvocationContext invocation,
+        EndpointFilterDelegate next)
+    {
+        var context = invocation.HttpContext;
+        if (HasTruthyRefresh(context.Request.Query))
+        {
+            var authorization = context.RequestServices.GetRequiredService<IAuthorizationService>();
+            var check = await authorization.AuthorizeAsync(
+                context.User,
+                context,
+                PermissionRequirement.PolicyName([PermissionKeys.AccountingEdit]));
+            if (!check.Succeeded) return Results.Forbid();
+        }
+        return await next(invocation);
+    }
+
+    private static bool HasTruthyRefresh(IQueryCollection query)
+    {
+        if (!query.TryGetValue("refresh", out var values)) return false;
+        foreach (var raw in values)
+        {
+            if (TryParseRefresh(raw, out var force) && force) return true;
+        }
+        return false;
+    }
+
+    private static bool IsAllowedUpstreamStatus(HttpStatusCode status) => status is
+        HttpStatusCode.OK or
+        HttpStatusCode.Accepted or
+        HttpStatusCode.BadRequest or
+        HttpStatusCode.NotFound or
+        HttpStatusCode.Conflict or
+        HttpStatusCode.ServiceUnavailable;
 
     internal async Task<IResult> Send(string path, HttpContext context, CancellationToken ct, string? query = null)
     {
@@ -111,18 +171,35 @@ internal sealed class BusinessAnalyticsClient(HttpClient http)
                 request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
             }
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-            if (response.Content.Headers.ContentType?.MediaType != "application/json") return Unavailable();
-            context.Response.StatusCode = (int)response.StatusCode;
-            context.Response.ContentType = "application/json; charset=utf-8";
+            if (!IsAllowedUpstreamStatus(response.StatusCode)) return Unavailable();
+            var mediaType = response.Content.Headers.ContentType?.MediaType;
+            if (mediaType is not ("application/json" or "application/problem+json")) return Unavailable();
+            if (response.Content.Headers.ContentLength is > MaxResponseBytes) return Unavailable();
+
+            var statusCode = (int)response.StatusCode;
+            context.Response.StatusCode = statusCode;
+            context.Response.ContentType = statusCode >= 400
+                ? "application/problem+json; charset=utf-8"
+                : "application/json; charset=utf-8";
             if (response.Content.Headers.ContentLength is { } contentLength)
             {
                 context.Response.ContentLength = contentLength;
             }
             await using var stream = await response.Content.ReadAsStreamAsync(ct);
-            await stream.CopyToAsync(context.Response.Body, ct);
+            var copied = await CopyBoundedAsync(stream, context.Response.Body, MaxResponseBytes, ct);
+            if (!copied)
+            {
+                if (context.Response.HasStarted)
+                {
+                    context.Abort();
+                    return Results.Empty;
+                }
+                context.Response.ContentLength = null;
+                return Unavailable();
+            }
             return Results.Empty;
         }
-        catch (HttpRequestException)
+        catch (Exception ex) when (ex is HttpRequestException or IOException || (ex is OperationCanceledException && !ct.IsCancellationRequested))
         {
             if (context.Response.HasStarted)
             {
@@ -132,15 +209,26 @@ internal sealed class BusinessAnalyticsClient(HttpClient http)
             context.Response.ContentLength = null;
             return Unavailable();
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+    }
+
+    private static async Task<bool> CopyBoundedAsync(Stream source, Stream destination, long maxBytes, CancellationToken ct)
+    {
+        var buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
+        long total = 0;
+        try
         {
-            if (context.Response.HasStarted)
+            while (true)
             {
-                context.Abort();
-                return Results.Empty;
+                var read = await source.ReadAsync(buffer.AsMemory(), ct);
+                if (read == 0) return true;
+                total += read;
+                if (total > maxBytes) return false;
+                await destination.WriteAsync(buffer.AsMemory(0, read), ct);
             }
-            context.Response.ContentLength = null;
-            return Unavailable();
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
         }
     }
 
@@ -177,6 +265,8 @@ internal sealed class BusinessAnalyticsClient(HttpClient http)
         ["product"] = "product",
         ["kind"] = "kind",
         ["origin"] = "origin",
+        ["brand"] = "brand",
+        ["stockout"] = "stockout",
         ["account"] = "account",
         ["code"] = "code",
         ["refresh"] = "refresh",

@@ -43,6 +43,9 @@ public sealed class BusinessAnalyticsClientTests
             ["metric"] = "profit",
             ["trend"] = "falling",
             ["scope"] = "direct",
+            ["brand"] = "Hunter",
+            ["origin"] = "web",
+            ["stockout"] = "1",
         });
 
         var normalized = BusinessAnalyticsClient.NormalizeQuery(query);
@@ -55,6 +58,79 @@ public sealed class BusinessAnalyticsClientTests
         normalized.ShouldContain("metric=profit");
         normalized.ShouldContain("trend=falling");
         normalized.ShouldContain("scope=direct");
+        normalized.ShouldContain("brand=Hunter");
+        normalized.ShouldContain("origin=web");
+        normalized.ShouldContain("stockout=1");
+    }
+
+    [Fact]
+    public async Task Send_maps_unexpected_upstream_401_to_503_instead_of_logging_out_console()
+    {
+        var handler = new StubHandler(_ =>
+        {
+            var content = new StringContent("{\"title\":\"Unauthorized\"}", Encoding.UTF8, "application/json");
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized) { Content = content });
+        });
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("http://analytics.local/") };
+        var client = new BusinessAnalyticsClient(http);
+
+        var context = new DefaultHttpContext();
+        context.Request.Method = HttpMethods.Get;
+        context.Response.Body = new MemoryStream();
+
+        var result = await client.Send("yoy", context, TestContext.Current.CancellationToken);
+
+        var problem = result.ShouldBeOfType<ProblemHttpResult>();
+        problem.StatusCode.ShouldBe(StatusCodes.Status503ServiceUnavailable);
+    }
+
+    [Fact]
+    public async Task Send_aborts_and_returns_empty_when_io_exception_occurs_mid_stream()
+    {
+        var handler = new StubHandler(_ =>
+        {
+            var content = new StreamContent(new FailingAfterFirstReadStream(Encoding.UTF8.GetBytes("{\"partial\":"), useIoException: true));
+            content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
+        });
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("http://analytics.local/") };
+        var client = new BusinessAnalyticsClient(http);
+
+        var responseFeature = new TrackingResponseFeature();
+        var lifetimeFeature = new TrackingLifetimeFeature();
+        var context = new DefaultHttpContext();
+        context.Request.Method = HttpMethods.Get;
+        context.Features.Set<IHttpResponseFeature>(responseFeature);
+        context.Features.Set<IHttpRequestLifetimeFeature>(lifetimeFeature);
+        context.Response.Body = new TrackingStream(responseFeature);
+
+        var result = await client.Send("yoy", context, TestContext.Current.CancellationToken);
+
+        result.ShouldBeSameAs(Results.Empty);
+        responseFeature.HasStarted.ShouldBeTrue();
+        lifetimeFeature.Aborted.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Send_rejects_oversized_upstream_payload_before_streaming()
+    {
+        var handler = new StubHandler(_ =>
+        {
+            var content = new StringContent("{}", Encoding.UTF8, "application/json");
+            content.Headers.ContentLength = BusinessAnalyticsClient.MaxResponseBytes + 1;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
+        });
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("http://analytics.local/") };
+        var client = new BusinessAnalyticsClient(http);
+
+        var context = new DefaultHttpContext();
+        context.Request.Method = HttpMethods.Get;
+        context.Response.Body = new MemoryStream();
+
+        var result = await client.Send("yoy", context, TestContext.Current.CancellationToken);
+
+        var problem = result.ShouldBeOfType<ProblemHttpResult>();
+        problem.StatusCode.ShouldBe(StatusCodes.Status503ServiceUnavailable);
     }
 
     [Fact]
@@ -114,7 +190,7 @@ public sealed class BusinessAnalyticsClientTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => send(request);
     }
 
-    private sealed class FailingAfterFirstReadStream(byte[] firstChunk) : Stream
+    private sealed class FailingAfterFirstReadStream(byte[] firstChunk, bool useIoException = false) : Stream
     {
         private bool _sent;
         public override bool CanRead => true;
@@ -132,6 +208,7 @@ public sealed class BusinessAnalyticsClientTests
                 firstChunk.CopyTo(buffer);
                 return ValueTask.FromResult(firstChunk.Length);
             }
+            if (useIoException) throw new IOException("Upstream socket reset mid-body");
             throw new HttpRequestException("Upstream reset mid-body");
         }
         public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>

@@ -20,6 +20,7 @@ def _fact(
     brand="",
     org="org1",
     store="store1",
+    origin="accounting",
     cost=None,
     refund=False,
     doc="d1",
@@ -28,7 +29,7 @@ def _fact(
         "day": day,
         "doc": doc,
         "number": doc,
-        "origin": "accounting",
+        "origin": origin,
         "product": product,
         "name": name,
         "catalog_name": name,
@@ -102,9 +103,9 @@ def _make_snapshot(as_of="2026-04-15"):
             _fact("2025-04-02", p_dir, "Конектор прямий", "c_irr", "200", "4", sku="CN-1", doc="d25-3"),
             _fact("2025-02-12", p_lost, "Добриво старе", "c_fert", "900", "9", sku="FR-OLD", brand="Agrecol", cost="500", doc="d25-4"),
             _fact("2025-07-01", p_lost, "Добриво старе", "c_fert", "1100", "11", sku="FR-OLD", brand="Agrecol", cost="600", doc="d25-5"),
-            _fact("2025-03-20", p_legacy, "Архівна позиція", "unknown", "100", "1", sku="OLD-99", org="org2", store="store2", doc="d25-6"),
+            _fact("2025-03-20", p_legacy, "Архівна позиція", "unknown", "100", "1", sku="OLD-99", org="org2", store="store2", origin="web", doc="d25-6"),
             # 2026 YTD (up to 04-15)
-            _fact("2026-03-05", p_rot, "Hunter PGP-ADJ", "c_rot", "2400", "24", sku="H-100", brand="Hunter", cost="1400", doc="d26-1"),
+            _fact("2026-03-05", p_rot, "Hunter PGP-ADJ", "c_rot", "2400", "24", sku="H-100", brand="Hunter", cost="1400", origin="web", doc="d26-1"),
             _fact("2026-04-15", p_pipe, "Труба крапельна 16мм", "c_drip", "600", "60", unit="м", sku="DR-16", brand="Irritec", cost="360", doc="d26-2"),
             _fact("2026-04-01", p_new, "Agrecol для газону 5 кг", "c_fert", "450", "3", sku="AG-5", brand="Agrecol", cost="250", doc="d26-3"),
         ],
@@ -125,137 +126,243 @@ class YoyTreeTests(unittest.TestCase):
         self.assertEqual(res["years"], ["2024", "2025", "2026"])
         self.assertEqual(res["baseYear"], "2025")
         self.assertEqual(res["compareYear"], "2026")
-        self.assertEqual(res["partialYear"], "2026")
+        # YTD is fair same-day comparison -> partialYear must be None!
+        self.assertIsNone(res["partialYear"])
+        self.assertIsNone(res["unstartedYear"])
 
         # Sum of root nodes must equal summary grandTotal for every year (zero double counting!)
         for yr in res["years"]:
             root_net = sum((n["byYear"].get(yr, {}).get("net", D(0)) for n in res["nodes"]), D(0))
             self.assertEqual(root_net, res["summary"]["byYear"][yr]["net"], f"mismatch in year {yr}")
 
-        # Verify 2026 YTD exact numbers: 2400 (rot) + 600 (drip) + 450 (fert) = 3450
         self.assertEqual(res["summary"]["byYear"]["2026"]["net"], D("3450"))
-        # Verify 2025 YTD exact numbers: (1500-300) + 800 + 200 + 900 + 100 = 3200 (July 1100 excluded!)
         self.assertEqual(res["summary"]["byYear"]["2025"]["net"], D("3200"))
-        # Verify 2024 YTD exact numbers: 1000 + 500 = 1500 (June 2000 excluded!)
         self.assertEqual(res["summary"]["byYear"]["2024"]["net"], D("1500"))
 
         # Unknown category pinned last
         self.assertEqual(res["nodes"][-1]["id"], "unknown")
 
-        # Check multi-level Автополив -> Дощувачі -> Роторні AND direct product in Автополив
+        # Multi-level Автополив -> Дощувачі -> Роторні AND direct product subtotal in Автополив
         irr = next(n for n in res["nodes"] if n["id"] == "c_irr")
-        self.assertEqual(irr["directSkuCount"], 1)  # p_dir directly in c_irr
-        self.assertEqual(irr["skuCount"], 3)  # p_rot + p_pipe + p_dir
-        # Mixed units guard (шт + м -> mixedUnits=True, qty=None)
+        self.assertEqual(irr["directSkuCount"], 1)
+        self.assertEqual(irr["skuCount"], 3)
+        self.assertIn("directByYear", irr)
+        self.assertEqual(irr["directByYear"]["2025"]["net"], D("200"))
         self.assertTrue(irr["mixedUnits"])
         self.assertIsNone(irr["byYear"]["2026"]["qty"])
 
-        # Homogeneous subgroup Дощувачі -> Роторні has exact qty in шт
+        # Homogeneous subgroup Дощувачі -> Роторні has exact qty, avgPrice (quantized), margin & price/volume delta
         spr = next(c for c in irr["children"] if c["id"] == "c_spr")
         self.assertFalse(spr["mixedUnits"])
         self.assertEqual(spr["unit"], "шт")
-        self.assertEqual(spr["byYear"]["2025"]["qty"], D("12"))  # 15 sold - 3 returned
+        self.assertEqual(spr["byYear"]["2025"]["qty"], D("12"))
         self.assertEqual(spr["byYear"]["2026"]["qty"], D("24"))
+        self.assertEqual(spr["byYear"]["2025"]["avgPrice"], D("100.00"))
+        self.assertEqual(spr["byYear"]["2026"]["avgPrice"], D("100.00"))
+        self.assertEqual(spr["delta"]["avgPricePct"], 0.0)
+        self.assertEqual(spr["delta"]["qtyPct"], 1.0)
+        self.assertIsNotNone(spr["byYear"]["2026"]["margin"])
 
-    def test_full_year_quarter_and_month_range_windows(self):
-        snap = _make_snapshot()
+        # Per-pair SKU stats populated for client-side year switching
+        self.assertIn("2025|2026", res["summary"]["skuPairStats"])
+        self.assertIn("2024|2025", res["summary"]["skuPairStats"])
+        self.assertEqual(res["summary"]["stockoutFallingCount"], 1)  # p_lost has stock=0 and lost in 2026
+
+    def test_full_year_quarter_and_month_range_windows_and_future_quarter_default(self):
+        snap = _make_snapshot(as_of="2026-04-15")
 
         full = yoy_tree.yoy_tree(snap, {"window": "full"})
-        # 2024 full includes June 2000 -> 1500 + 2000 = 3500
+        self.assertEqual(full["partialYear"], "2026")
         self.assertEqual(full["summary"]["byYear"]["2024"]["net"], D("3500"))
-        # 2025 full includes July 1100 -> 3200 + 1100 = 4300
         self.assertEqual(full["summary"]["byYear"]["2025"]["net"], D("4300"))
 
+        # Finished Q1 on Apr 15 -> NOT partial!
+        q1 = yoy_tree.yoy_tree(snap, {"window": "quarter", "quarter": "1"})
+        self.assertIsNone(q1["partialYear"])
+        self.assertEqual(q1["compareYear"], "2026")
+
+        # In-progress Q2 on Apr 15 -> partialYear = 2026
         q2 = yoy_tree.yoy_tree(snap, {"window": "quarter", "quarter": "2"})
-        # Q2 = Apr-Jun: 2024 has Apr 500 + Jun 2000 = 2500; 2025 has Apr 800 + Apr 200 = 1000; 2026 has Apr 600 + Apr 450 = 1050
+        self.assertEqual(q2["partialYear"], "2026")
         self.assertEqual(q2["summary"]["byYear"]["2024"]["net"], D("2500"))
         self.assertEqual(q2["summary"]["byYear"]["2025"]["net"], D("1000"))
         self.assertEqual(q2["summary"]["byYear"]["2026"]["net"], D("1050"))
 
+        # Future Q3 on Apr 15 -> defaults compareYear to 2025 (not unstarted 2026!)
+        q3 = yoy_tree.yoy_tree(snap, {"window": "quarter", "quarter": "3"})
+        self.assertEqual(q3["compareYear"], "2025")
+        self.assertEqual(q3["baseYear"], "2024")
+        self.assertIsNone(q3["partialYear"])
+        self.assertEqual(q3["unstartedYear"], "2026")
+
         mar_only = yoy_tree.yoy_tree(snap, {"window": "months", "fromMonth": "3", "toMonth": "3"})
-        # March: 2025 has 1500-300+100=1300; 2026 has 2400
+        self.assertIsNone(mar_only["partialYear"])
         self.assertEqual(mar_only["summary"]["byYear"]["2025"]["net"], D("1300"))
         self.assertEqual(mar_only["summary"]["byYear"]["2026"]["net"], D("2400"))
 
     def test_feb_29_leap_year_included_when_as_of_is_feb_28(self):
         snap = _make_snapshot(as_of="2026-02-28")
         res = yoy_tree.yoy_tree(snap, {"window": "ytd"})
-        # 2024-02-29 must be included in YTD when 2026 ends on Feb 28!
         self.assertEqual(res["summary"]["byYear"]["2024"]["net"], D("1000"))
 
-    def test_on_demand_products_stock_statuses_and_search(self):
+    def test_missing_cogs_blank_unit_normalization_and_profit_turnaround(self):
+        snap = {
+            "asOf": "2026-04-15",
+            "updated": "2026-04-16T02:00:00+03:00",
+            "categories": {"c1": "Група 1", "c2": "Група 2", "c3": "Група 3"},
+            "categoryParents": {"c1": None, "c2": None, "c3": None},
+            "locations": {"org1": "ФОП", "store1": "Склад"},
+            "stocks": [
+                {"org": "org1", "store": "store1", "product": "p_multi", "quantity": D("50"), "reserved": D("0")},
+            ],
+            "facts": [
+                # Missing COGS in 2025, known COGS in 2026 -> profitAbs MUST be None (not +300 / not 'new'!)
+                _fact("2025-02-01", "p_nocogs", "Без собівартості", "c1", "1000", "10", unit="2009", cost=None, doc="a1"),
+                _fact("2026-02-01", "p_nocogs", "Без собівартості", "c1", "1200", "12", unit="шт.", cost="800", doc="a2"),
+                # Blank unit mixed with "шт" in c2 -> mixedUnits MUST be True!
+                _fact("2025-02-01", "p_blank", "Без одиниці", "c2", "500", "500", unit="", cost="300", doc="b1"),
+                _fact("2026-02-01", "p_sht", "З одиницею", "c2", "100", "10", unit="шт", cost="50", doc="b2"),
+                # Profit turnaround from negative (-200) to positive (+300) -> status MUST be 'growing', NOT 'new'!
+                _fact("2025-02-01", "p_turn", "Розворот прибутку", "c3", "1000", "10", unit="шт", cost="1200", doc="c1"),
+                _fact("2026-02-01", "p_turn", "Розворот прибутку", "c3", "1000", "10", unit="шт", cost="700", doc="c2"),
+                # Multi-unit SKU -> stock must be None (no double counting!)
+                _fact("2026-02-01", "p_multi", "Мультиодиниця", "c3", "100", "1", unit="шт", cost="50", doc="m1"),
+                _fact("2026-02-02", "p_multi", "Мультиодиниця", "c3", "200", "2", unit="м", cost="100", doc="m2"),
+            ],
+            "audits": [],
+            "models": [],
+        }
+
+        res = yoy_tree.yoy_tree(snap, {"window": "ytd", "metric": "profit"})
+        by_id = {n["id"]: n for n in res["nodes"]}
+
+        # c1: unit code "2009" and "шт." both normalized to "шт", single unit!
+        self.assertFalse(by_id["c1"]["mixedUnits"])
+        self.assertEqual(by_id["c1"]["unit"], "шт")
+        # Unknown 2025 COGS -> profitAbs is None, status is 'flat' (NOT 'new'!)
+        self.assertIsNone(by_id["c1"]["delta"]["profitAbs"])
+        self.assertIsNone(by_id["c1"]["delta"]["profitPct"])
+        self.assertEqual(by_id["c1"]["delta"]["status"], "flat")
+
+        # c2: blank unit + "шт" -> mixedUnits=True, qty=None!
+        self.assertTrue(by_id["c2"]["mixedUnits"])
+        self.assertIsNone(by_id["c2"]["byYear"]["2026"]["qty"])
+
+        # c3 products: p_turn is 'growing' (not 'new'), p_multi has stock=None & skuCount deduplicated (2 unique SKUs!)
+        self.assertEqual(by_id["c3"]["skuCount"], 2)
+        prods_c3 = yoy_tree.yoy_products(snap, {"category": "c3", "window": "ytd", "metric": "profit"})
+        p_turn = next(r for r in prods_c3["rows"] if r["id"] == "p_turn")
+        self.assertEqual(p_turn["delta"]["status"], "growing")
+        self.assertEqual(p_turn["delta"]["profitAbs"], D("500"))
+        p_multis = [r for r in prods_c3["rows"] if r["id"] == "p_multi"]
+        self.assertEqual(len(p_multis), 2)
+        self.assertTrue(all(r["stock"] is None for r in p_multis))
+
+    def test_brand_origin_stockout_filters_and_search_consistency(self):
         snap = _make_snapshot()
 
-        # Direct products of c_fert: p_new (new!) and p_lost (lost, stock=0!)
+        # Brand filter
+        hunter = yoy_tree.yoy_tree(snap, {"window": "ytd", "brand": "Hunter"})
+        self.assertEqual(hunter["summary"]["byYear"]["2026"]["net"], D("2400"))
+        self.assertEqual(len(hunter["nodes"]), 1)
+
+        # Origin filter (web only: 2025 legacy=100, 2026 p_rot=2400)
+        web = yoy_tree.yoy_tree(snap, {"window": "ytd", "origin": "web"})
+        self.assertEqual(web["summary"]["byYear"]["2025"]["net"], D("100"))
+        self.assertEqual(web["summary"]["byYear"]["2026"]["net"], D("2400"))
+
+        # Stockout filter (only p_lost: stock=0 and lost in 2026!)
+        so = yoy_tree.yoy_tree(snap, {"window": "ytd", "stockout": "1"})
+        self.assertEqual(len(so["nodes"]), 1)
+        self.assertEqual(so["nodes"][0]["id"], "c_fert")
+        self.assertEqual(so["nodes"][0]["skuCount"], 1)
+
+        # yoy_products search matching category name returns all products in category (consistent with yoy_tree)
+        prods = yoy_tree.yoy_products(snap, {"category": "c_fert", "window": "ytd", "search": "Добрива"})
+        self.assertEqual(prods["total"], 2)
+
+        # Direct products of c_fert + stock checks
         fert_prods = yoy_tree.yoy_products(snap, {"category": "c_fert", "window": "ytd"})
-        self.assertEqual(fert_prods["total"], 2)
         by_sku = {r["sku"]: r for r in fert_prods["rows"]}
         self.assertEqual(by_sku["AG-5"]["delta"]["status"], "new")
-        self.assertIsNone(by_sku["AG-5"]["delta"]["netPct"])
         self.assertEqual(by_sku["FR-OLD"]["delta"]["status"], "lost")
-        self.assertEqual(by_sku["FR-OLD"]["delta"]["netPct"], -1.0)
         self.assertEqual(by_sku["FR-OLD"]["stock"], D("0"))
 
-        # Stock aggregation across stores vs store-scoped
         rot_all = yoy_tree.yoy_products(snap, {"category": "c_rot", "window": "ytd"})
-        self.assertEqual(rot_all["rows"][0]["stock"], D("17"))  # (15-3) + 5
-        self.assertEqual(rot_all["rows"][0]["catalogId"], "11111111-1111-1111-1111-111111111111")
-
+        self.assertEqual(rot_all["rows"][0]["stock"], D("17"))
         rot_s1 = yoy_tree.yoy_products(snap, {"category": "c_rot", "window": "ytd", "store": "store1"})
-        self.assertEqual(rot_s1["rows"][0]["stock"], D("12"))  # 15 - 3
+        self.assertEqual(rot_s1["rows"][0]["stock"], D("12"))
 
-        # Search by brand/SKU prunes tree and populates inline matchedProducts + exact subtotal!
-        searched = yoy_tree.yoy_tree(snap, {"window": "ytd", "search": "Hunter"})
-        self.assertEqual(len(searched["nodes"]), 1)
-        self.assertEqual(searched["nodes"][0]["id"], "c_irr")
-        self.assertEqual(searched["summary"]["byYear"]["2026"]["net"], D("2400"))
-        rot_node = searched["nodes"][0]["children"][0]["children"][0]
-        self.assertEqual(rot_node["id"], "c_rot")
-        self.assertEqual(len(rot_node["matchedProducts"]), 1)
-        self.assertEqual(rot_node["matchedProducts"][0]["sku"], "H-100")
+    def test_snapshot_models_copy_preserves_cube_cache_signature(self):
+        snap = _make_snapshot()
+        cube1 = yoy_tree._yoy_cube(snap)
+        snap_with_models = dict(snap, models=[{"kind": "sku"}], modelsReady=True)
+        cube2 = yoy_tree._yoy_cube(snap_with_models)
+        self.assertIs(cube1, cube2)
 
-    def test_product_months_breakdown_and_server_dispatch(self):
+    def test_product_months_category_months_and_server_dispatch_security(self):
         snap = _make_snapshot()
         p_rot = "11111111-1111-1111-1111-111111111111"
-        months_res = yoy_tree.yoy_product_months(snap, {"product": p_rot, "unit": "шт"})
+
+        months_res = yoy_tree.yoy_product_months(snap, {"product": p_rot, "unit": "2009"})  # normalized to шт!
         self.assertEqual(len(months_res["months"]), 12)
-        feb = months_res["months"][1]
-        mar = months_res["months"][2]
-        jun = months_res["months"][5]
-        self.assertEqual(feb["byYear"]["2024"]["net"], D("1000"))
-        self.assertEqual(mar["byYear"]["2025"]["net"], D("1200"))  # 1500 - 300 return
-        self.assertEqual(mar["byYear"]["2026"]["net"], D("2400"))
-        self.assertEqual(jun["byYear"]["2024"]["net"], D("2000"))
+        self.assertEqual(months_res["months"][1]["byYear"]["2024"]["net"], D("1000"))
+        self.assertEqual(months_res["months"][2]["byYear"]["2025"]["net"], D("1200"))
+        self.assertEqual(months_res["months"][2]["byYear"]["2026"]["net"], D("2400"))
         self.assertEqual(months_res["totalsByYear"]["2024"]["net"], D("3000"))
 
-        # Verify HTTP server dispatch + strict validation
-        with patch.object(server.service, "current", return_value=snap):
+        # Category monthly breakdown (subtree of c_irr includes c_rot + c_drip + direct c_irr)
+        cat_months = yoy_tree.yoy_category_months(snap, {"category": "c_irr", "scope": "subtree"})
+        self.assertEqual(len(cat_months["months"]), 12)
+        self.assertTrue(cat_months["category"]["mixedUnits"])
+        self.assertEqual(cat_months["totalsByYear"]["2026"]["net"], D("3000"))  # 2400 + 600
+        self.assertEqual(cat_months["totalsByYear"]["2025"]["net"], D("2200"))  # 1200 + 800 + 200
+
+        # Missing product / category raise YoyNotFoundError -> HTTP 404
+        with self.assertRaises(yoy_tree.YoyNotFoundError):
+            yoy_tree.yoy_product_months(snap, {"product": "nonexistent"})
+        with self.assertRaises(yoy_tree.YoyNotFoundError):
+            yoy_tree.yoy_category_months(snap, {"category": "nonexistent"})
+
+        with patch.object(server.service, "current", return_value=snap) as current_mock:
             st_ok, body_ok = server.dispatch({"REQUEST_METHOD": "GET", "PATH_INFO": "/yoy", "QUERY_STRING": "window=ytd"})
             self.assertEqual(st_ok, 200)
             self.assertEqual(body_ok["summary"]["byYear"]["2026"]["net"], D("3450"))
 
-            st_p, body_p = server.dispatch(
-                {"REQUEST_METHOD": "GET", "PATH_INFO": "/yoy-products", "QUERY_STRING": "category=c_rot&window=ytd"}
+            st_cm, body_cm = server.dispatch(
+                {"REQUEST_METHOD": "GET", "PATH_INFO": "/yoy-category-months", "QUERY_STRING": "category=c_irr"}
             )
-            self.assertEqual(st_p, 200)
-            self.assertEqual(body_p["total"], 1)
+            self.assertEqual(st_cm, 200)
+            self.assertEqual(body_cm["totalsByYear"]["2026"]["net"], D("3000"))
 
-            st_m, body_m = server.dispatch(
-                {
-                    "REQUEST_METHOD": "GET",
-                    "PATH_INFO": "/yoy-product-months",
-                    "QUERY_STRING": f"product={p_rot}&unit=%D1%88%D1%82",
-                }
+            # GET /yoy?refresh=1 MUST be rejected BEFORE calling service.current!
+            current_mock.reset_mock()
+            with self.assertRaises(ValueError):
+                server.dispatch({"REQUEST_METHOD": "GET", "PATH_INFO": "/yoy", "QUERY_STRING": "window=ytd&refresh=1"})
+            current_mock.assert_not_called()
+
+            # Invalid quarter / months MUST be rejected BEFORE calling service.current!
+            with self.assertRaises(ValueError):
+                server.dispatch({"REQUEST_METHOD": "GET", "PATH_INFO": "/yoy", "QUERY_STRING": "window=quarter&quarter=9"})
+            current_mock.assert_not_called()
+
+            # app() returns 404 for unknown product / category
+            captured = {}
+
+            def start_resp(status, headers):
+                captured["status"] = status
+
+            server.app(
+                {"REQUEST_METHOD": "GET", "PATH_INFO": "/yoy-product-months", "QUERY_STRING": "product=missing"},
+                start_resp,
             )
-            self.assertEqual(st_m, 200)
-            self.assertEqual(len(body_m["months"]), 12)
+            self.assertTrue(captured["status"].startswith("404 "))
 
-            with self.assertRaises(ValueError):
-                server.dispatch({"REQUEST_METHOD": "GET", "PATH_INFO": "/yoy", "QUERY_STRING": "window=bogus"})
-            with self.assertRaises(ValueError):
-                server.dispatch({"REQUEST_METHOD": "GET", "PATH_INFO": "/yoy-products", "QUERY_STRING": "window=ytd"})
-            with self.assertRaises(ValueError):
-                server.dispatch({"REQUEST_METHOD": "GET", "PATH_INFO": "/yoy-product-months", "QUERY_STRING": ""})
+            server.app(
+                {"REQUEST_METHOD": "GET", "PATH_INFO": "/yoy-category-months", "QUERY_STRING": "category=missing"},
+                start_resp,
+            )
+            self.assertTrue(captured["status"].startswith("404 "))
 
 
 if __name__ == "__main__":

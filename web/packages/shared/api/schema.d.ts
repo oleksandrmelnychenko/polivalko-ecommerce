@@ -3488,6 +3488,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** Стан актуальності виробничого аналітичного знімка */
         get: operations["BusinessAnalyticsStatus"];
         put?: never;
         post?: never;
@@ -3504,6 +3505,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** Звіт обороту, прибутку та асортименту */
         get: operations["BusinessAnalyticsReport"];
         put?: never;
         post?: never;
@@ -3520,6 +3522,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** Прогноз попиту, обороту та закупівель */
         get: operations["BusinessAnalyticsForecast"];
         put?: never;
         post?: never;
@@ -3536,6 +3539,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** Аналітика за документами продажу та залишками */
         get: operations["BusinessAnalyticsDocuments"];
         put?: never;
         post?: never;
@@ -3552,6 +3556,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** Ієрархічна динаміка продажів рік до року (групи та підгрупи) */
         get: operations["BusinessAnalyticsYoy"];
         put?: never;
         post?: never;
@@ -3568,6 +3573,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** Товари вибраної категорії в динаміці рік до року */
         get: operations["BusinessAnalyticsYoyProducts"];
         put?: never;
         post?: never;
@@ -3584,7 +3590,25 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** Помісячна динаміка конкретного товару за всі роки */
         get: operations["BusinessAnalyticsYoyProductMonths"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/business-analytics/yoy-category-months": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Помісячна динаміка групи або підгрупи за всі роки */
+        get: operations["BusinessAnalyticsYoyCategoryMonths"];
         put?: never;
         post?: never;
         delete?: never;
@@ -22148,6 +22172,22 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
             /** @description Unauthorized */
             401: {
                 headers: {
@@ -22159,6 +22199,15 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -22177,6 +22226,22 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
             /** @description Unauthorized */
             401: {
                 headers: {
@@ -22188,6 +22253,15 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -22206,6 +22280,22 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
             /** @description Unauthorized */
             401: {
                 headers: {
@@ -22217,6 +22307,87 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    BusinessAnalyticsYoyCategoryMonths: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

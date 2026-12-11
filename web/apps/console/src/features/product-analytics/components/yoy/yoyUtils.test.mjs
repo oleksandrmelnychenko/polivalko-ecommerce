@@ -9,26 +9,29 @@ const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind
 const lib = {}
 runInThisContext(`(exports) => { ${js}\n }`)(lib)
 
-const cell = (net, profit = null, qty = null) => ({
+const cell = (net, profit = null, qty = null, avgPrice = null) => ({
   net,
   gross: Math.max(0, net),
   returns: net < 0 ? Math.abs(net) : 0,
   profit,
   coverage: profit !== null ? 1 : null,
+  margin: profit !== null && net > 0 ? Math.round((profit / net) * 10000) / 10000 : null,
   qty,
   soldQty: qty,
   returnedQty: 0,
-  avgPrice: qty && qty > 0 ? net / qty : null,
+  avgPrice: avgPrice ?? (qty && qty > 0 ? Math.round((Math.max(0, net) / qty) * 100) / 100 : null),
   lines: 1,
 })
 
-test('computeClientDelta handles growing, falling, new, lost, and negative base safely', () => {
-  const growing = lib.computeClientDelta({ '2025': cell(1000, 400, 10), '2026': cell(1250, 500, 15) }, '2025', '2026', 'net')
+test('computeClientDelta handles growing, falling, new, lost, missing COGS, and profit turnaround safely', () => {
+  const growing = lib.computeClientDelta({ '2025': cell(1000, 400, 10), '2026': cell(1500, 600, 12) }, '2025', '2026', 'net')
   assert.equal(growing.status, 'growing')
-  assert.equal(growing.netAbs, 250)
-  assert.equal(growing.netPct, 0.25)
-  assert.equal(growing.qtyAbs, 5)
-  assert.equal(growing.qtyPct, 0.5)
+  assert.equal(growing.netAbs, 500)
+  assert.equal(growing.netPct, 0.5)
+  assert.equal(growing.qtyAbs, 2)
+  assert.equal(growing.qtyPct, 0.2)
+  assert.equal(growing.avgPriceAbs, 25)
+  assert.equal(growing.avgPricePct, 0.25)
 
   const newItem = lib.computeClientDelta({ '2026': cell(450, 200, 3) }, '2025', '2026', 'net')
   assert.equal(newItem.status, 'new')
@@ -42,12 +45,20 @@ test('computeClientDelta handles growing, falling, new, lost, and negative base 
   assert.equal(lostItem.netPct, -1)
   assert.equal(lib.formatDeltaPct(lostItem.netPct, lostItem.status), 'Зник')
 
-  const negBase = lib.computeClientDelta({ '2025': cell(-100), '2026': cell(200) }, '2025', '2026', 'net')
-  assert.equal(negBase.netAbs, 300)
-  assert.equal(negBase.netPct, null)
+  // Missing COGS (profit=null in 2025, known in 2026) MUST produce profitAbs=null and NOT 'new'!
+  const missingCogs = lib.computeClientDelta({ '2025': cell(1000, null, 10), '2026': cell(1200, 300, 12) }, '2025', '2026', 'profit')
+  assert.equal(missingCogs.profitAbs, null)
+  assert.equal(missingCogs.profitPct, null)
+  assert.equal(missingCogs.status, 'flat')
+
+  // Negative-to-positive profit turnaround MUST be 'growing', NOT 'new'!
+  const turnaround = lib.computeClientDelta({ '2025': cell(1000, -100, 10), '2026': cell(1000, 200, 10) }, '2025', '2026', 'profit')
+  assert.equal(turnaround.status, 'growing')
+  assert.equal(turnaround.profitAbs, 300)
+  assert.equal(turnaround.profitPct, null)
 })
 
-test('transformTreeForView filters by trend while keeping ancestor branches and pins unknown last', () => {
+test('transformTreeForView keeps categories with new/lost SKUs via skuPairCounts and pins unknown last', () => {
   const nodes = [
     {
       id: 'unknown',
@@ -60,6 +71,7 @@ test('transformTreeForView filters by trend while keeping ancestor branches and 
       mixedUnits: false,
       byYear: { '2025': cell(500), '2026': cell(100) },
       delta: lib.computeClientDelta({ '2025': cell(500), '2026': cell(100) }, '2025', '2026', 'net'),
+      skuPairCounts: { '2025|2026': { new: 0, lost: 1, growing: 0, falling: 0, stockoutFalling: 0 } },
       children: [],
     },
     {
@@ -73,6 +85,7 @@ test('transformTreeForView filters by trend while keeping ancestor branches and 
       mixedUnits: false,
       byYear: { '2025': cell(1000), '2026': cell(1500) },
       delta: lib.computeClientDelta({ '2025': cell(1000), '2026': cell(1500) }, '2025', '2026', 'net'),
+      skuPairCounts: { '2025|2026': { new: 1, lost: 0, growing: 1, falling: 1, stockoutFalling: 0 } },
       children: [
         {
           id: 'rot',
@@ -85,6 +98,7 @@ test('transformTreeForView filters by trend while keeping ancestor branches and 
           mixedUnits: false,
           byYear: { '2025': cell(500), '2026': cell(1200) },
           delta: lib.computeClientDelta({ '2025': cell(500), '2026': cell(1200) }, '2025', '2026', 'net'),
+          skuPairCounts: { '2025|2026': { new: 1, lost: 0, growing: 1, falling: 0, stockoutFalling: 0 } },
           children: [],
         },
         {
@@ -98,6 +112,7 @@ test('transformTreeForView filters by trend while keeping ancestor branches and 
           mixedUnits: false,
           byYear: { '2025': cell(500), '2026': cell(300) },
           delta: lib.computeClientDelta({ '2025': cell(500), '2026': cell(300) }, '2025', '2026', 'net'),
+          skuPairCounts: { '2025|2026': { new: 0, lost: 0, growing: 0, falling: 1, stockoutFalling: 0 } },
           children: [],
         },
       ],
@@ -111,18 +126,35 @@ test('transformTreeForView filters by trend while keeping ancestor branches and 
     trend: 'falling',
     sort: 'delta_asc',
   })
-  // 'irr' is kept because child 'drip' is falling; 'rot' is pruned; 'unknown' is pinned last
   assert.equal(falling.length, 2)
   assert.equal(falling[0].id, 'irr')
   assert.equal(falling[0].children.map((c) => c.id).join(','), 'drip')
   assert.equal(falling[1].id, 'unknown')
+
+  // Clicking "+N нових" keeps 'irr' -> 'rot' even though the category itself has sales in both years!
+  const withNew = lib.transformTreeForView(nodes, {
+    baseYear: '2025',
+    compareYear: '2026',
+    metric: 'net',
+    trend: 'new',
+    sort: 'compare_desc',
+  })
+  assert.equal(withNew.length, 1)
+  assert.equal(withNew[0].id, 'irr')
+  assert.equal(withNew[0].children.map((c) => c.id).join(','), 'rot')
 })
 
-test('formatMetricValue protects mixed units and buildYoyCsv emits BOM + formula-safe cells', () => {
+test('formatSharePct, unit normalization, and semicolon CSV formula guard work cleanly', () => {
   assert.equal(lib.formatMetricValue(cell(100, 50, 10), 'qty', { mixedUnits: true }), 'різні од.')
-  assert.equal(lib.formatMetricValue(cell(100, 50, 10), 'qty', { mixedUnits: false, unit: 'шт' }), '10 шт')
+  assert.equal(lib.formatMetricValue(cell(100, 50, 10), 'qty', { mixedUnits: false, unit: '2009' }), '10 шт')
+  assert.equal(lib.formatSharePct(-120, 1000), '−12,0%')
+  assert.equal(lib.formatSharePct(500, 0), '—')
 
-  const byY = { '2025': cell(1000), '2026': cell(1200) }
+  // Negative percents MUST NOT be escaped as formulas, while leading-whitespace formulas MUST be escaped!
+  assert.equal(lib.escapeCsvCell('-25.5%'), '-25.5%')
+  assert.equal(lib.escapeCsvCell('  =SUM(A1)'), "'  =SUM(A1)")
+
+  const byY = { '2025': cell(1000, 400, 10), '2026': cell(750, 300, 10) }
   const d = lib.computeClientDelta(byY, '2025', '2026', 'net')
   const csv = lib.buildYoyCsv({
     years: ['2025', '2026'],
@@ -137,7 +169,7 @@ test('formatMetricValue protects mixed units and buildYoyCsv emits BOM + formula
         skuCount: 1,
         directSkuCount: 1,
         childCount: 0,
-        unit: 'шт',
+        unit: '2009',
         mixedUnits: false,
         byYear: byY,
         delta: d,
@@ -147,7 +179,13 @@ test('formatMetricValue protects mixed units and buildYoyCsv emits BOM + formula
     loadedProducts: new Map(),
     grandByYear: byY,
     grandDelta: d,
+    grandMixedUnits: false,
+    grandUnit: '2009',
   })
   assert.ok(csv.startsWith('\uFEFF'))
+  assert.ok(csv.includes(';'))
   assert.ok(csv.includes("'=SUM(A1)"))
+  assert.ok(csv.includes(';-25%;'))
+  assert.ok(csv.includes(';Падіння'))
+  assert.ok(csv.includes(';шт;'))
 })

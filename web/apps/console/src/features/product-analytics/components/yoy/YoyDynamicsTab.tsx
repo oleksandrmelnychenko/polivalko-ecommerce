@@ -1,13 +1,16 @@
-import { Button, CloseButton, Loader, SegmentedControl, Select, TextInput, Tooltip } from '@mantine/core'
+import { Button, CloseButton, Loader, Menu, SegmentedControl, Select, TextInput, Tooltip } from '@mantine/core'
 import {
+  IconAlertTriangle,
+  IconChevronDown,
   IconChevronsDown,
   IconChevronsUp,
   IconDownload,
+  IconFileSpreadsheet,
   IconRefresh,
   IconSearch,
   IconTrendingUp,
 } from '@tabler/icons-react'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { kyivDay } from '@/shared/lib/kyivTime'
@@ -16,8 +19,10 @@ import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import {
   readBusiness,
+  type YoyCategoryMonthsResponse,
   type YoyCategoryNode,
   type YoyMetric,
+  type YoyOrigin,
   type YoyProductMonthsResponse,
   type YoyProductRow,
   type YoyProductsResponse,
@@ -27,11 +32,18 @@ import {
   type YoyWindowMode,
 } from '../../api/businessAnalytics'
 import { YoyKpiStrip } from './YoyKpiStrip'
-import { YoyTreeTable, type LoadedCategoryProducts, type LoadedProductMonths } from './YoyTreeTable'
+import {
+  YoyTreeTable,
+  type LoadedCategoryMonths,
+  type LoadedCategoryProducts,
+  type LoadedProductMonths,
+} from './YoyTreeTable'
 import {
   buildYoyCsv,
   computeClientDelta,
   downloadYoyCsv,
+  sanitizeMonthParam,
+  sanitizeQuarterParam,
   transformTreeForView,
   YOY_MONTH_OPTIONS,
   YOY_QUARTER_OPTIONS,
@@ -41,6 +53,7 @@ import './yoy-dynamics.css'
 const VALID_WINDOWS = new Set<string>(['ytd', 'full', 'quarter', 'months'])
 const VALID_METRICS = new Set<string>(['net', 'profit', 'qty'])
 const VALID_TRENDS = new Set<string>(['all', 'growing', 'falling', 'new', 'lost'])
+const VALID_ORIGINS = new Set<string>(['accounting', 'web'])
 const VALID_SORTS = new Set<string>([
   'compare_desc',
   'compare_asc',
@@ -61,6 +74,42 @@ const TREND_OPTIONS: { value: YoyTrend; label: string }[] = [
   { value: 'new', label: 'Нові' },
   { value: 'lost', label: 'Зникли' },
 ]
+
+const MAX_CLIENT_CACHE_ENTRIES = 48
+const PRODUCT_PAGE_SIZE = 200
+const EMPTY_SET: ReadonlySet<string> = new Set()
+
+function setLruEntry<V>(prev: Map<string, V>, key: string, value: V, maxEntries = MAX_CLIENT_CACHE_ENTRIES): Map<string, V> {
+  const next = new Map(prev)
+  next.delete(key)
+  next.set(key, value)
+  while (next.size > maxEntries) {
+    const oldest = next.keys().next().value
+    if (oldest === undefined) break
+    next.delete(oldest)
+  }
+  return next
+}
+
+function dedupeProductRows(existing: YoyProductRow[], incoming: YoyProductRow[]): YoyProductRow[] {
+  const seen = new Set<string>()
+  const merged: YoyProductRow[] = []
+  for (const row of existing) {
+    const k = `${row.id}\0${row.unit}`
+    if (!seen.has(k)) {
+      seen.add(k)
+      merged.push(row)
+    }
+  }
+  for (const row of incoming) {
+    const k = `${row.id}\0${row.unit}`
+    if (!seen.has(k)) {
+      seen.add(k)
+      merged.push(row)
+    }
+  }
+  return merged
+}
 
 function collectAutoExpandIds(nodes: YoyCategoryNode[]): Set<string> {
   const ids = new Set<string>()
@@ -88,27 +137,96 @@ function collectExpandableGroupIds(nodes: YoyCategoryNode[]): Set<string> {
   return ids
 }
 
-const EMPTY_SET: ReadonlySet<string> = new Set()
+function collectVisibleExpandedProductCategories(
+  nodes: YoyCategoryNode[],
+  expandedNodes: ReadonlySet<string>,
+  searchActive: boolean,
+): string[] {
+  const ids: string[] = []
+  const walk = (node: YoyCategoryNode) => {
+    if (!expandedNodes.has(node.id)) return
+    const hasChildren = node.children.length > 0
+    if (hasChildren) {
+      for (const child of node.children) walk(child)
+      if (node.directSkuCount > 0 && !(searchActive && node.matchedProducts) && expandedNodes.has(`direct:${node.id}`)) {
+        ids.push(node.id)
+      }
+    } else if (node.directSkuCount > 0 && !(searchActive && node.matchedProducts)) {
+      ids.push(node.id)
+    }
+  }
+  for (const root of nodes) walk(root)
+  return ids
+}
+
+function collectAllCategoryIdsWithDirectProducts(nodes: YoyCategoryNode[]): string[] {
+  const ids: string[] = []
+  const walk = (node: YoyCategoryNode) => {
+    if (node.directSkuCount > 0 && !node.matchedProducts) {
+      ids.push(node.id)
+    }
+    for (const child of node.children) walk(child)
+  }
+  for (const root of nodes) walk(root)
+  return ids
+}
+
+const YoySearchInput = memo(function YoySearchInput({
+  value,
+  onCommit,
+}: {
+  value: string
+  onCommit: (next: string) => void
+}) {
+  const searchBox = useDebouncedSearch(value, (val) => onCommit(val.trim()), 300)
+  return (
+    <TextInput
+      className="yoy-search-input"
+      size="xs"
+      radius="xl"
+      aria-label="Пошук групи, товару, артикулу чи бренду"
+      placeholder="Пошук групи, товару, SKU або бренду…"
+      maxLength={120}
+      leftSection={<IconSearch size={14} stroke={1.8} />}
+      rightSection={
+        searchBox.text ? (
+          <CloseButton size="xs" aria-label="Очистити пошук" onClick={searchBox.clear} />
+        ) : null
+      }
+      value={searchBox.text}
+      onChange={(e) => searchBox.changeText(e.currentTarget.value)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') searchBox.flush()
+      }}
+    />
+  )
+})
 
 export function YoyDynamicsTab({
   refreshNonce = 0,
-  snapshotVersion = '',
 }: {
   refreshNonce?: number
-  snapshotVersion?: string
 }) {
   const [params, setParams] = useSearchParams()
+  const [fullCsvLoading, setFullCsvLoading] = useState(false)
 
+  // Sanitized server-scope parameters (prevents malformed URLs from locking user on HTTP 400)
   const rawWindow = (params.get('window') ?? 'ytd').toLowerCase()
   const windowMode: YoyWindowMode = VALID_WINDOWS.has(rawWindow) ? (rawWindow as YoyWindowMode) : 'ytd'
-  const quarter = params.get('quarter') ?? '1'
-  const fromMonth = params.get('fromMonth') ?? '3'
-  const toMonth = params.get('toMonth') ?? '5'
+  const quarter = sanitizeQuarterParam(params.get('quarter'), '1')
+  const rawFromMonth = sanitizeMonthParam(params.get('fromMonth'), '3')
+  const rawToMonth = sanitizeMonthParam(params.get('toMonth'), String(Math.max(Number(rawFromMonth), 5)))
+  const fromMonth = Number(rawFromMonth) <= Number(rawToMonth) ? rawFromMonth : rawToMonth
+  const toMonth = Number(rawFromMonth) <= Number(rawToMonth) ? rawToMonth : rawFromMonth
   const org = params.get('org') ?? ''
   const store = params.get('store') ?? ''
+  const brand = params.get('brand') ?? ''
+  const rawOrigin = (params.get('origin') ?? '').toLowerCase()
+  const origin: YoyOrigin = VALID_ORIGINS.has(rawOrigin) ? (rawOrigin as YoyOrigin) : ''
+  const stockoutOnly = params.get('stockout') === '1'
   const searchParam = params.get('search') ?? ''
 
-  // Client-side instant view controls (0ms — zero refetch on change!)
+  // Client-side instant view controls (0ms — zero refetch on change when stockout is off)
   const rawMetric = (params.get('metric') ?? 'net').toLowerCase()
   const metric: YoyMetric = VALID_METRICS.has(rawMetric) ? (rawMetric as YoyMetric) : 'net'
   const rawTrend = (params.get('trend') ?? 'all').toLowerCase()
@@ -135,9 +253,12 @@ export function YoyDynamicsTab({
     [setParams],
   )
 
-  const searchBox = useDebouncedSearch(searchParam, (val) => updateParams({ search: val.trim() }), 300)
+  const handleSearchCommit = useCallback(
+    (val: string) => updateParams({ search: val }),
+    [updateParams],
+  )
 
-  // Server query ONLY includes params that change the underlying period/scope/search cube!
+  // Server query includes period + dimension filters + search (+ year pair when stockout=1 filters by falling YoY)
   const serverParams = useMemo(() => {
     const p = new URLSearchParams()
     p.set('window', windowMode)
@@ -148,14 +269,21 @@ export function YoyDynamicsTab({
     }
     if (org) p.set('org', org)
     if (store) p.set('store', store)
+    if (brand) p.set('brand', brand)
+    if (origin) p.set('origin', origin)
+    if (stockoutOnly) {
+      p.set('stockout', '1')
+      if (requestedBaseYear) p.set('baseYear', requestedBaseYear)
+      if (requestedCompareYear) p.set('compareYear', requestedCompareYear)
+    }
     if (searchParam) p.set('search', searchParam)
     return p.toString()
-  }, [fromMonth, org, quarter, searchParam, store, toMonth, windowMode])
+  }, [brand, fromMonth, org, origin, quarter, requestedBaseYear, requestedCompareYear, searchParam, stockoutOnly, store, toMonth, windowMode])
 
   const todayKey = useMemo(() => kyivDay(new Date()), [])
-  const productScopeKey = `${serverParams}|${refreshNonce}|${snapshotVersion}`
-  const monthsScopeKey = `${org}|${store}|${refreshNonce}|${snapshotVersion}`
-  const searchScopeKey = `${searchParam.trim()}|${refreshNonce}|${snapshotVersion}`
+  const productScopeKey = `${serverParams}|${refreshNonce}`
+  const monthsScopeKey = `${org}|${store}|${brand}|${origin}|${refreshNonce}`
+  const searchScopeKey = `${searchParam.trim()}|${refreshNonce}`
 
   const treeQuery = useApiQuery(
     `ba-yoy:${productScopeKey}|${todayKey}`,
@@ -168,7 +296,6 @@ export function YoyDynamicsTab({
 
   const treeData = treeQuery.status === 'error' || treeQuery.status === 'forbidden' ? undefined : treeQuery.data
 
-  // Resolve effective year comparison pair (instant client-side switching across any 2 years!)
   const years = useMemo(() => treeData?.years ?? [], [treeData?.years])
   const compareYear = useMemo(() => {
     if (years.length === 0) return null
@@ -185,7 +312,9 @@ export function YoyDynamicsTab({
     return idx > 0 ? years[idx - 1] : null
   }, [compareYear, requestedBaseYear, years])
 
-  // Client-side instant transform for metric, year pair, trend filter, and sorting
+  const rawAsOfMonth = treeData?.asOf ? Number(treeData.asOf.slice(5, 7)) : Number(todayKey.slice(5, 7))
+  const asOfMonth = Number.isFinite(rawAsOfMonth) && rawAsOfMonth >= 1 && rawAsOfMonth <= 12 ? rawAsOfMonth : 12
+
   const viewNodes = useMemo(
     () =>
       treeData
@@ -194,7 +323,6 @@ export function YoyDynamicsTab({
     [baseYear, compareYear, metric, sort, treeData, trend],
   )
 
-  // Roots with recomputed deltas BEFORE trend pruning (so KPI cards always reflect the full period)
   const kpiRoots = useMemo(
     () =>
       treeData
@@ -209,16 +337,20 @@ export function YoyDynamicsTab({
     [baseYear, compareYear, grandByYear, metric],
   )
 
-  // Zero-effect scoped caches and derived expand state (preserves cache across window toggles!)
   const autoExpandedNodes = useMemo(
     () => (searchParam.trim() && treeData ? collectAutoExpandIds(treeData.nodes) : EMPTY_SET),
     [searchParam, treeData],
   )
+
   const [nodeToggleState, setNodeToggleState] = useState<{
     scope: string
     toggled: Set<string>
     overrideAll: Set<string> | null
   }>(() => ({ scope: '', toggled: new Set(), overrideAll: null }))
+  const [expandedCatChartsState, setExpandedCatChartsState] = useState<{ scope: string; ids: Set<string> }>(() => ({
+    scope: '',
+    ids: new Set(),
+  }))
   const [expandedProductsState, setExpandedProductsState] = useState<{ scope: string; keys: Set<string> }>(() => ({
     scope: '',
     keys: new Set(),
@@ -227,11 +359,15 @@ export function YoyDynamicsTab({
     scope: '',
     id: null,
   }))
+
   const [allProductsCache, setAllProductsCache] = useState<Map<string, LoadedCategoryProducts>>(() => new Map())
   const [allMonthsCache, setAllMonthsCache] = useState<Map<string, LoadedProductMonths>>(() => new Map())
+  const [allCatMonthsCache, setAllCatMonthsCache] = useState<Map<string, LoadedCategoryMonths>>(() => new Map())
 
   const inflightProductsRef = useRef<Set<string>>(new Set())
   const inflightMonthsRef = useRef<Set<string>>(new Set())
+  const inflightCatMonthsRef = useRef<Set<string>>(new Set())
+  const expandedProductMetaRef = useRef<Map<string, YoyProductRow>>(new Map())
 
   const expandedNodes = useMemo(() => {
     if (nodeToggleState.scope !== searchScopeKey) return new Set(autoExpandedNodes)
@@ -244,6 +380,8 @@ export function YoyDynamicsTab({
     return next
   }, [autoExpandedNodes, nodeToggleState, searchScopeKey])
 
+  const expandedCategoryCharts: ReadonlySet<string> =
+    expandedCatChartsState.scope === searchScopeKey ? expandedCatChartsState.ids : EMPTY_SET
   const expandedProducts: ReadonlySet<string> =
     expandedProductsState.scope === searchScopeKey ? expandedProductsState.keys : EMPTY_SET
   const highlightedNodeId = highlightState.scope === productScopeKey ? highlightState.id : null
@@ -265,6 +403,15 @@ export function YoyDynamicsTab({
     }
     return scoped
   }, [allMonthsCache, monthsScopeKey])
+
+  const categoryMonthsCache = useMemo(() => {
+    const prefix = `${monthsScopeKey}\0`
+    const scoped = new Map<string, LoadedCategoryMonths>()
+    for (const [k, v] of allCatMonthsCache.entries()) {
+      if (k.startsWith(prefix)) scoped.set(k.slice(prefix.length), v)
+    }
+    return scoped
+  }, [allCatMonthsCache, monthsScopeKey])
 
   const setExpandedOverride = useCallback(
     (nextSet: Set<string>) => {
@@ -294,30 +441,11 @@ export function YoyDynamicsTab({
     [searchScopeKey],
   )
 
-  const fetchCategoryProducts = useCallback(
-    async (categoryId: string, pageNum: number, append: boolean) => {
-      const cacheKey = `${productScopeKey}\0${categoryId}`
-      const inflightKey = `${cacheKey}:${pageNum}`
-      if (inflightProductsRef.current.has(inflightKey)) return
-      inflightProductsRef.current.add(inflightKey)
-
-      setAllProductsCache((prev) => {
-        const next = new Map(prev)
-        const existing = next.get(cacheKey)
-        next.set(cacheKey, {
-          rows: existing?.rows ?? [],
-          total: existing?.total ?? 0,
-          page: existing?.page ?? 0,
-          totalPages: existing?.totalPages ?? 1,
-          loading: true,
-          error: null,
-        })
-        return next
-      })
-
+  const buildProductsQuery = useCallback(
+    (categoryId: string, pageNum: number, scope: 'direct' | 'subtree' = 'direct', useServerViewFilters = false) => {
       const q = new URLSearchParams()
       q.set('category', categoryId)
-      q.set('scope', 'direct')
+      q.set('scope', scope)
       q.set('window', windowMode)
       if (windowMode === 'quarter') q.set('quarter', quarter)
       if (windowMode === 'months') {
@@ -326,70 +454,248 @@ export function YoyDynamicsTab({
       }
       if (org) q.set('org', org)
       if (store) q.set('store', store)
+      if (brand) q.set('brand', brand)
+      if (origin) q.set('origin', origin)
+      if (stockoutOnly) q.set('stockout', '1')
+      if (searchParam.trim()) q.set('search', searchParam.trim())
       if (baseYear) q.set('baseYear', baseYear)
       if (compareYear) q.set('compareYear', compareYear)
+      if (useServerViewFilters) {
+        q.set('metric', metric)
+        q.set('trend', trend)
+        q.set('sort', sort)
+      }
       q.set('page', String(pageNum))
-      q.set('pageSize', '50')
+      q.set('pageSize', String(PRODUCT_PAGE_SIZE))
+      return q.toString()
+    },
+    [baseYear, brand, compareYear, fromMonth, metric, org, origin, quarter, searchParam, sort, stockoutOnly, store, toMonth, trend, windowMode],
+  )
+
+  const fetchCategoryProducts = useCallback(
+    async (categoryId: string, pageNum: number, append: boolean, signal?: AbortSignal, setPendingSync = true) => {
+      const cacheKey = `${productScopeKey}\0${categoryId}`
+      const inflightKey = `${cacheKey}:${pageNum}`
+      if (inflightProductsRef.current.has(inflightKey)) return
+      inflightProductsRef.current.add(inflightKey)
+
+      if (setPendingSync) {
+        setAllProductsCache((prev) => {
+          const existing = prev.get(cacheKey)
+          return setLruEntry(prev, cacheKey, {
+            rows: existing?.rows ?? [],
+            total: existing?.total ?? 0,
+            page: existing?.page ?? 0,
+            totalPages: existing?.totalPages ?? 1,
+            loading: true,
+            error: null,
+            serverFiltered: existing?.serverFiltered,
+          })
+        })
+      }
 
       try {
-        const res = await readBusiness<YoyProductsResponse>('yoy-products', q.toString())
+        const qs = buildProductsQuery(categoryId, pageNum, 'direct', append)
+        const res = await readBusiness<YoyProductsResponse>('yoy-products', qs, signal)
+        if (signal?.aborted) return
         if (!res.data) {
           setAllProductsCache((prev) => {
-            const next = new Map(prev)
-            const existing = next.get(cacheKey)
-            next.set(cacheKey, {
+            const existing = prev.get(cacheKey)
+            return setLruEntry(prev, cacheKey, {
               rows: existing?.rows ?? [],
               total: existing?.total ?? 0,
               page: existing?.page ?? 0,
               totalPages: existing?.totalPages ?? 1,
               loading: false,
               error: 'Не вдалося завантажити товари категорії.',
+              serverFiltered: existing?.serverFiltered,
             })
-            return next
           })
           return
         }
         const payload = res.data
         setAllProductsCache((prev) => {
-          const next = new Map(prev)
-          const existing = next.get(cacheKey)
-          const mergedRows = append && existing ? [...existing.rows, ...payload.rows] : payload.rows
-          next.set(cacheKey, {
+          const existing = prev.get(cacheKey)
+          const mergedRows = append && existing ? dedupeProductRows(existing.rows, payload.rows) : payload.rows
+          return setLruEntry(prev, cacheKey, {
             rows: mergedRows,
             total: payload.total,
             page: payload.page,
             totalPages: payload.totalPages,
             loading: false,
             error: null,
+            serverFiltered: payload.total > PRODUCT_PAGE_SIZE,
           })
-          return next
         })
       } catch {
+        if (signal?.aborted) return
         setAllProductsCache((prev) => {
-          const next = new Map(prev)
-          const existing = next.get(cacheKey)
-          next.set(cacheKey, {
+          const existing = prev.get(cacheKey)
+          return setLruEntry(prev, cacheKey, {
             rows: existing?.rows ?? [],
             total: existing?.total ?? 0,
             page: existing?.page ?? 0,
             totalPages: existing?.totalPages ?? 1,
             loading: false,
             error: 'Помилка мережі при завантаженні товарів.',
+            serverFiltered: existing?.serverFiltered,
           })
-          return next
         })
       } finally {
         inflightProductsRef.current.delete(inflightKey)
       }
     },
-    [baseYear, compareYear, fromMonth, org, productScopeKey, quarter, store, toMonth, windowMode],
+    [buildProductsQuery, productScopeKey],
   )
+
+  const fetchProductMonths = useCallback(
+    async (productId: string, productUnit: string, signal?: AbortSignal, setPendingSync = true) => {
+      const pKey = `${productId}\0${productUnit}`
+      const cacheKey = `${monthsScopeKey}\0${pKey}`
+      if (inflightMonthsRef.current.has(cacheKey)) return
+      inflightMonthsRef.current.add(cacheKey)
+
+      if (setPendingSync) {
+        setAllMonthsCache((prev) =>
+          setLruEntry(prev, cacheKey, { data: prev.get(cacheKey)?.data, loading: true, error: null }),
+        )
+      }
+
+      const q = new URLSearchParams()
+      q.set('product', productId)
+      if (productUnit) q.set('unit', productUnit)
+      if (org) q.set('org', org)
+      if (store) q.set('store', store)
+      if (brand) q.set('brand', brand)
+      if (origin) q.set('origin', origin)
+      if (baseYear) q.set('baseYear', baseYear)
+      if (compareYear) q.set('compareYear', compareYear)
+
+      try {
+        const res = await readBusiness<YoyProductMonthsResponse>('yoy-product-months', q.toString(), signal)
+        if (signal?.aborted) return
+        if (!res.data) {
+          setAllMonthsCache((prev) =>
+            setLruEntry(prev, cacheKey, {
+              data: prev.get(cacheKey)?.data,
+              loading: false,
+              error: 'Не вдалося завантажити помісячну історію товару.',
+            }),
+          )
+          return
+        }
+        setAllMonthsCache((prev) => setLruEntry(prev, cacheKey, { data: res.data, loading: false, error: null }))
+      } catch {
+        if (signal?.aborted) return
+        setAllMonthsCache((prev) =>
+          setLruEntry(prev, cacheKey, {
+            data: prev.get(cacheKey)?.data,
+            loading: false,
+            error: 'Помилка мережі при завантаженні помісячної історії.',
+          }),
+        )
+      } finally {
+        inflightMonthsRef.current.delete(cacheKey)
+      }
+    },
+    [baseYear, brand, compareYear, monthsScopeKey, org, origin, store],
+  )
+
+  const fetchCategoryMonths = useCallback(
+    async (categoryId: string, signal?: AbortSignal, setPendingSync = true) => {
+      const cacheKey = `${monthsScopeKey}\0${categoryId}`
+      if (inflightCatMonthsRef.current.has(cacheKey)) return
+      inflightCatMonthsRef.current.add(cacheKey)
+
+      if (setPendingSync) {
+        setAllCatMonthsCache((prev) =>
+          setLruEntry(prev, cacheKey, { data: prev.get(cacheKey)?.data, loading: true, error: null }),
+        )
+      }
+
+      const q = new URLSearchParams()
+      q.set('category', categoryId)
+      q.set('scope', 'subtree')
+      if (org) q.set('org', org)
+      if (store) q.set('store', store)
+      if (brand) q.set('brand', brand)
+      if (origin) q.set('origin', origin)
+      if (baseYear) q.set('baseYear', baseYear)
+      if (compareYear) q.set('compareYear', compareYear)
+
+      try {
+        const res = await readBusiness<YoyCategoryMonthsResponse>('yoy-category-months', q.toString(), signal)
+        if (signal?.aborted) return
+        if (!res.data) {
+          setAllCatMonthsCache((prev) =>
+            setLruEntry(prev, cacheKey, {
+              data: prev.get(cacheKey)?.data,
+              loading: false,
+              error: 'Не вдалося завантажити помісячну динаміку категорії.',
+            }),
+          )
+          return
+        }
+        setAllCatMonthsCache((prev) => setLruEntry(prev, cacheKey, { data: res.data, loading: false, error: null }))
+      } catch {
+        if (signal?.aborted) return
+        setAllCatMonthsCache((prev) =>
+          setLruEntry(prev, cacheKey, {
+            data: prev.get(cacheKey)?.data,
+            loading: false,
+            error: 'Помилка мережі при завантаженні помісячної динаміки.',
+          }),
+        )
+      } finally {
+        inflightCatMonthsRef.current.delete(cacheKey)
+      }
+    },
+    [baseYear, brand, compareYear, monthsScopeKey, org, origin, store],
+  )
+
+  // Auto-refetch visible expanded leaf categories / direct buckets when scope changes (fixes stuck spinners!)
+  useEffect(() => {
+    if (!treeData || expandedNodes.size === 0) return undefined
+    const missing = collectVisibleExpandedProductCategories(viewNodes, expandedNodes, Boolean(searchParam.trim())).filter(
+      (cid) => !productsCache.has(cid),
+    )
+    if (missing.length === 0) return undefined
+    const controller = new AbortController()
+    void Promise.resolve().then(() => {
+      if (controller.signal.aborted) return
+      for (const cid of missing) {
+        void fetchCategoryProducts(cid, 1, false, controller.signal, false)
+      }
+    })
+    return () => controller.abort()
+  }, [expandedNodes, fetchCategoryProducts, productsCache, searchParam, treeData, viewNodes])
+
+  // Auto-refetch visible expanded product monthly panels and category charts when scope changes (fixes blank panels!)
+  useEffect(() => {
+    if (!treeData) return undefined
+    const missingProducts = Array.from(expandedProducts).filter((pKey) => !monthsCache.has(pKey))
+    const missingCats = Array.from(expandedCategoryCharts).filter((cid) => !categoryMonthsCache.has(cid))
+    if (missingProducts.length === 0 && missingCats.length === 0) return undefined
+    const controller = new AbortController()
+    void Promise.resolve().then(() => {
+      if (controller.signal.aborted) return
+      for (const pKey of missingProducts) {
+        const sep = pKey.indexOf('\0')
+        const pid = sep >= 0 ? pKey.slice(0, sep) : pKey
+        const unit = sep >= 0 ? pKey.slice(sep + 1) : ''
+        void fetchProductMonths(pid, unit, controller.signal, false)
+      }
+      for (const cid of missingCats) {
+        void fetchCategoryMonths(cid, controller.signal, false)
+      }
+    })
+    return () => controller.abort()
+  }, [categoryMonthsCache, expandedCategoryCharts, expandedProducts, fetchCategoryMonths, fetchProductMonths, monthsCache, treeData])
 
   const handleToggleNode = useCallback(
     (node: YoyCategoryNode) => {
       const opening = !expandedNodes.has(node.id)
       toggleNodeId(node.id)
-      // Leaf category: automatically fetch products on first expand
       if (opening && node.children.length === 0 && node.directSkuCount > 0 && !node.matchedProducts) {
         const cached = productsCache.get(node.id)
         if (!cached || (!cached.loading && cached.rows.length === 0)) {
@@ -398,6 +704,30 @@ export function YoyDynamicsTab({
       }
     },
     [expandedNodes, fetchCategoryProducts, productsCache, toggleNodeId],
+  )
+
+  const handleToggleCategoryChart = useCallback(
+    (node: YoyCategoryNode) => {
+      const opening = !expandedCategoryCharts.has(node.id)
+      setExpandedCatChartsState((prev) => {
+        const base = prev.scope === searchScopeKey ? prev.ids : new Set<string>()
+        const next = new Set(base)
+        if (next.has(node.id)) next.delete(node.id)
+        else next.add(node.id)
+        return { scope: searchScopeKey, ids: next }
+      })
+      if (opening && !categoryMonthsCache.get(node.id)?.data) {
+        void fetchCategoryMonths(node.id)
+      }
+    },
+    [categoryMonthsCache, expandedCategoryCharts, fetchCategoryMonths, searchScopeKey],
+  )
+
+  const handleRetryCategoryChart = useCallback(
+    (categoryId: string) => {
+      void fetchCategoryMonths(categoryId)
+    },
+    [fetchCategoryMonths],
   )
 
   const handleToggleDirectBucket = useCallback(
@@ -424,58 +754,17 @@ export function YoyDynamicsTab({
     [fetchCategoryProducts, productsCache],
   )
 
-  const fetchProductMonths = useCallback(
-    async (product: YoyProductRow) => {
-      const pKey = `${product.id}\0${product.unit}`
-      const cacheKey = `${monthsScopeKey}\0${pKey}`
-      if (inflightMonthsRef.current.has(cacheKey)) return
-      inflightMonthsRef.current.add(cacheKey)
-
-      setAllMonthsCache((prev) => {
-        const next = new Map(prev)
-        next.set(cacheKey, { data: prev.get(cacheKey)?.data, loading: true, error: null })
-        return next
-      })
-
-      const q = new URLSearchParams()
-      q.set('product', product.id)
-      if (product.unit) q.set('unit', product.unit)
-      if (org) q.set('org', org)
-      if (store) q.set('store', store)
-      if (baseYear) q.set('baseYear', baseYear)
-      if (compareYear) q.set('compareYear', compareYear)
-
-      try {
-        const res = await readBusiness<YoyProductMonthsResponse>('yoy-product-months', q.toString())
-        if (!res.data) {
-          setAllMonthsCache((prev) => {
-            const next = new Map(prev)
-            next.set(cacheKey, { loading: false, error: 'Не вдалося завантажити помісячну історію товару.' })
-            return next
-          })
-          return
-        }
-        setAllMonthsCache((prev) => {
-          const next = new Map(prev)
-          next.set(cacheKey, { data: res.data, loading: false, error: null })
-          return next
-        })
-      } catch {
-        setAllMonthsCache((prev) => {
-          const next = new Map(prev)
-          next.set(cacheKey, { loading: false, error: 'Помилка мережі при завантаженні помісячної історії.' })
-          return next
-        })
-      } finally {
-        inflightMonthsRef.current.delete(cacheKey)
-      }
+  const handleRetryCategoryProducts = useCallback(
+    (categoryId: string) => {
+      void fetchCategoryProducts(categoryId, 1, false)
     },
-    [baseYear, compareYear, monthsScopeKey, org, store],
+    [fetchCategoryProducts],
   )
 
   const handleToggleProduct = useCallback(
     (product: YoyProductRow) => {
       const key = `${product.id}\0${product.unit}`
+      expandedProductMetaRef.current.set(key, product)
       const opening = !expandedProducts.has(key)
       setExpandedProductsState((prev) => {
         const base = prev.scope === searchScopeKey ? prev.keys : new Set<string>()
@@ -485,10 +774,17 @@ export function YoyDynamicsTab({
         return { scope: searchScopeKey, keys: next }
       })
       if (opening && !monthsCache.get(key)?.data) {
-        void fetchProductMonths(product)
+        void fetchProductMonths(product.id, product.unit)
       }
     },
     [expandedProducts, fetchProductMonths, monthsCache, searchScopeKey],
+  )
+
+  const handleRetryProductMonths = useCallback(
+    (product: YoyProductRow) => {
+      void fetchProductMonths(product.id, product.unit)
+    },
+    [fetchProductMonths],
   )
 
   const handleFocusGroup = useCallback(
@@ -507,30 +803,89 @@ export function YoyDynamicsTab({
     [expandedNodes, fetchCategoryProducts, productScopeKey, productsCache, toggleNodeId, treeData?.nodes, trend, updateParams],
   )
 
-  const handleExportCsv = useCallback(() => {
+  const handleExportCurrentCsv = useCallback(() => {
     if (!treeData) return
     const loadedMap = new Map<string, YoyProductRow[]>()
     for (const [cid, entry] of productsCache.entries()) {
-      if (entry.rows.length > 0) {
-        loadedMap.set(
-          cid,
-          entry.rows.map((p) => ({ ...p, delta: computeClientDelta(p.byYear, baseYear, compareYear, metric) })),
-        )
-      }
+      if (entry.rows.length > 0) loadedMap.set(cid, entry.rows)
     }
     const csv = buildYoyCsv({
       years,
       baseYear,
       compareYear,
       metric,
+      trend,
+      sort,
       nodes: viewNodes,
       loadedProducts: loadedMap,
+      expandedNodes,
       grandByYear,
       grandDelta,
+      grandMixedUnits: treeData.summary.mixedUnits,
+      grandUnit: treeData.summary.unit,
     })
     const stamp = treeData.asOf || kyivDay(new Date())
     downloadYoyCsv(`yoy-dynamics-${windowMode}-${stamp}.csv`, csv)
-  }, [baseYear, compareYear, grandByYear, grandDelta, metric, productsCache, treeData, viewNodes, windowMode, years])
+  }, [baseYear, compareYear, expandedNodes, grandByYear, grandDelta, metric, productsCache, sort, treeData, trend, viewNodes, windowMode, years])
+
+  const handleExportFullCsv = useCallback(async () => {
+    if (!treeData || fullCsvLoading) return
+    setFullCsvLoading(true)
+    try {
+      const loadedMap = new Map<string, YoyProductRow[]>()
+      for (const [cid, entry] of productsCache.entries()) {
+        if (entry.rows.length > 0 && entry.rows.length >= entry.total) {
+          loadedMap.set(cid, entry.rows)
+        }
+      }
+      const catIds = collectAllCategoryIdsWithDirectProducts(viewNodes).filter((cid) => !loadedMap.has(cid))
+      // Fetch in gentle parallel batches of 6 so we never flood the API
+      for (let i = 0; i < catIds.length; i += 6) {
+        const batch = catIds.slice(i, i + 6)
+        const results = await Promise.all(
+          batch.map(async (cid) => {
+            const first = await readBusiness<YoyProductsResponse>(
+              'yoy-products',
+              buildProductsQuery(cid, 1, 'direct', true),
+            )
+            if (!first.data) return [cid, [] as YoyProductRow[]] as const
+            let rows = first.data.rows
+            const totalPages = Math.min(first.data.totalPages, 15)
+            for (let p = 2; p <= totalPages; p += 1) {
+              const next = await readBusiness<YoyProductsResponse>(
+                'yoy-products',
+                buildProductsQuery(cid, p, 'direct', true),
+              )
+              if (next.data) rows = dedupeProductRows(rows, next.data.rows)
+            }
+            return [cid, rows] as const
+          }),
+        )
+        for (const [cid, rows] of results) {
+          loadedMap.set(cid, rows)
+        }
+      }
+      const csv = buildYoyCsv({
+        years,
+        baseYear,
+        compareYear,
+        metric,
+        trend,
+        sort,
+        nodes: viewNodes,
+        loadedProducts: loadedMap,
+        includeCollapsedProducts: true,
+        grandByYear,
+        grandDelta,
+        grandMixedUnits: treeData.summary.mixedUnits,
+        grandUnit: treeData.summary.unit,
+      })
+      const stamp = treeData.asOf || kyivDay(new Date())
+      downloadYoyCsv(`yoy-dynamics-full-${windowMode}-${stamp}.csv`, csv)
+    } finally {
+      setFullCsvLoading(false)
+    }
+  }, [baseYear, buildProductsQuery, compareYear, fullCsvLoading, grandByYear, grandDelta, metric, productsCache, sort, treeData, trend, viewNodes, windowMode, years])
 
   const yearOptions = useMemo(() => [...years].reverse().map((y) => ({ value: y, label: y })), [years])
   const baseYearOptions = useMemo(
@@ -538,7 +893,44 @@ export function YoyDynamicsTab({
     [compareYear, yearOptions],
   )
 
-  const hasFilters = Boolean(org || store || searchParam || trend !== 'all' || windowMode !== 'ytd')
+  const hasFilters = Boolean(
+    org ||
+      store ||
+      brand ||
+      origin ||
+      stockoutOnly ||
+      searchParam ||
+      trend !== 'all' ||
+      windowMode !== 'ytd' ||
+      requestedBaseYear ||
+      requestedCompareYear ||
+      sort !== 'compare_desc',
+  )
+
+  const resetAllFilters = useCallback(() => {
+    updateParams({
+      window: '',
+      quarter: '',
+      fromMonth: '',
+      toMonth: '',
+      baseYear: '',
+      compareYear: '',
+      org: '',
+      store: '',
+      brand: '',
+      origin: '',
+      stockout: '',
+      search: '',
+      trend: '',
+      sort: '',
+    })
+  }, [updateParams])
+
+  const pairKey = baseYear && compareYear ? `${baseYear}|${compareYear}` : null
+  const liveStockoutFalling =
+    (pairKey ? treeData?.summary.skuPairStats?.[pairKey]?.stockoutFallingCount : undefined) ??
+    treeData?.summary.stockoutFallingCount ??
+    0
 
   if (!treeData) {
     return (
@@ -556,13 +948,23 @@ export function YoyDynamicsTab({
           )}
         </div>
         {!treeQuery.isFetching ? (
-          <Button variant="default" size="xs" leftSection={<IconRefresh size={15} />} onClick={treeQuery.reload}>
-            Повторити завантаження
-          </Button>
+          <div className="yoy-error-actions">
+            {hasFilters ? (
+              <Button variant="subtle" color="gray" size="xs" onClick={resetAllFilters}>
+                Скинути фільтри
+              </Button>
+            ) : null}
+            <Button variant="default" size="xs" leftSection={<IconRefresh size={15} />} onClick={treeQuery.reload}>
+              Повторити завантаження
+            </Button>
+          </div>
         ) : null}
       </section>
     )
   }
+
+  const brandOptions = treeData.options.brand ?? []
+  const originOptions = treeData.options.origin ?? []
 
   return (
     <div className="yoy-workspace" aria-busy={treeQuery.isFetching || undefined}>
@@ -632,9 +1034,11 @@ export function YoyDynamicsTab({
                 size="xs"
                 className="yoy-select-year"
                 label="Базовий рік"
+                placeholder="Немає"
                 value={baseYear}
                 data={baseYearOptions}
-                onChange={(v) => v && updateParams({ baseYear: v })}
+                disabled={baseYearOptions.length === 0}
+                onChange={(v) => updateParams({ baseYear: v ?? '' })}
               />
               <span className="yoy-years-arrow" aria-hidden="true">→</span>
               <Select
@@ -668,25 +1072,7 @@ export function YoyDynamicsTab({
         </div>
 
         <div className="yoy-toolbar-row yoy-toolbar-row--secondary">
-          <TextInput
-            className="yoy-search-input"
-            size="xs"
-            radius="xl"
-            aria-label="Пошук групи, товару, артикулу чи бренду"
-            placeholder="Пошук групи, товару, SKU або бренду…"
-            maxLength={120}
-            leftSection={<IconSearch size={14} stroke={1.8} />}
-            rightSection={
-              searchBox.text ? (
-                <CloseButton size="xs" aria-label="Очистити пошук" onClick={searchBox.clear} />
-              ) : null
-            }
-            value={searchBox.text}
-            onChange={(e) => searchBox.changeText(e.currentTarget.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') searchBox.flush()
-            }}
-          />
+          <YoySearchInput value={searchParam} onCommit={handleSearchCommit} />
 
           <Select
             className="yoy-select-dim"
@@ -718,12 +1104,44 @@ export function YoyDynamicsTab({
             onChange={(v) => updateParams({ store: v ?? '' })}
           />
 
+          {brandOptions.length > 0 ? (
+            <Select
+              className="yoy-select-dim yoy-select-dim--sm"
+              size="xs"
+              radius="xl"
+              searchable
+              clearable
+              filter={smartOptionsFilter}
+              aria-label="Бренд"
+              placeholder="Усі бренди"
+              nothingFoundMessage="Нічого не знайдено"
+              value={brand || null}
+              data={brandOptions}
+              onChange={(v) => updateParams({ brand: v ?? '' })}
+            />
+          ) : null}
+
+          {originOptions.length > 1 ? (
+            <Select
+              className="yoy-select-dim yoy-select-dim--xs"
+              size="xs"
+              radius="xl"
+              clearable
+              aria-label="Канал продажів"
+              placeholder="Усі канали"
+              value={origin || null}
+              data={originOptions}
+              onChange={(v) => updateParams({ origin: v ?? '' })}
+            />
+          ) : null}
+
           <div className="yoy-trend-pills" role="group" aria-label="Фільтр за динамікою">
             {TREND_OPTIONS.map((opt) => (
               <button
                 key={opt.value}
                 type="button"
                 className="yoy-trend-pill"
+                aria-pressed={trend === opt.value}
                 data-active={trend === opt.value || undefined}
                 data-tone={opt.value}
                 onClick={() => updateParams({ trend: opt.value === 'all' ? '' : opt.value })}
@@ -731,6 +1149,17 @@ export function YoyDynamicsTab({
                 {opt.label}
               </button>
             ))}
+            <button
+              type="button"
+              className="yoy-trend-pill yoy-trend-pill--stockout"
+              aria-pressed={stockoutOnly}
+              data-active={stockoutOnly || undefined}
+              title="Показати лише позиції із падінням YoY, яких зараз немає на складі (залишок = 0)"
+              onClick={() => updateParams({ stockout: stockoutOnly ? '' : '1' })}
+            >
+              <IconAlertTriangle size={11} aria-hidden="true" />
+              <span>Дефіцит{liveStockoutFalling > 0 ? ` (${liveStockoutFalling})` : ''}</span>
+            </button>
           </div>
 
           <div className="yoy-toolbar-actions">
@@ -744,49 +1173,46 @@ export function YoyDynamicsTab({
                 Підгрупи
               </Button>
             </Tooltip>
-            <Tooltip label="Згорнути дерево до верхніх груп" openDelay={250}>
+            <Tooltip label="Згорнути дерево та всі помісячні панелі" openDelay={250}>
               <Button
                 size="compact-xs"
                 variant="default"
                 leftSection={<IconChevronsUp size={13} />}
-                disabled={expandedNodes.size === 0 && expandedProducts.size === 0}
+                disabled={expandedNodes.size === 0 && expandedProducts.size === 0 && expandedCategoryCharts.size === 0}
                 onClick={() => {
                   setExpandedOverride(new Set())
                   setExpandedProductsState({ scope: searchScopeKey, keys: new Set() })
+                  setExpandedCatChartsState({ scope: searchScopeKey, ids: new Set() })
                 }}
               >
                 Згорнути
               </Button>
             </Tooltip>
-            <Tooltip label="Експортувати поточне дерево та розкриті товари у CSV для Excel" openDelay={250}>
-              <Button
-                size="compact-xs"
-                variant="default"
-                leftSection={<IconDownload size={13} />}
-                onClick={handleExportCsv}
-              >
-                CSV
-              </Button>
-            </Tooltip>
+
+            <Menu shadow="md" width={260} position="bottom-end">
+              <Menu.Target>
+                <Button
+                  size="compact-xs"
+                  variant="default"
+                  loading={fullCsvLoading}
+                  leftSection={<IconDownload size={13} />}
+                  rightSection={<IconChevronDown size={12} />}
+                >
+                  CSV
+                </Button>
+              </Menu.Target>
+              <Menu.Dropdown>
+                <Menu.Item leftSection={<IconDownload size={14} />} onClick={handleExportCurrentCsv}>
+                  Поточний вигляд (групи + відкриті товари)
+                </Menu.Item>
+                <Menu.Item leftSection={<IconFileSpreadsheet size={14} />} onClick={() => void handleExportFullCsv()}>
+                  Повний звіт (усі групи та всі товари)
+                </Menu.Item>
+              </Menu.Dropdown>
+            </Menu>
+
             {hasFilters ? (
-              <Button
-                size="compact-xs"
-                variant="subtle"
-                color="gray"
-                onClick={() => {
-                  searchBox.clear()
-                  updateParams({
-                    window: '',
-                    quarter: '',
-                    fromMonth: '',
-                    toMonth: '',
-                    org: '',
-                    store: '',
-                    search: '',
-                    trend: '',
-                  })
-                }}
-              >
+              <Button size="compact-xs" variant="subtle" color="gray" onClick={resetAllFilters}>
                 Скинути
               </Button>
             ) : null}
@@ -804,7 +1230,7 @@ export function YoyDynamicsTab({
             </span>
           ) : null}
           <span className="yoy-toolbar-hint">
-            Клік на групу розкриває підгрупи · на підгрупу — товари · на товар — помісячну розбивку та графік
+            Клік на групу розкриває підгрупи · іконка графіка — помісячна динаміка групи · клік на товар — місяці та Price/Volume
           </span>
         </div>
       </section>
@@ -814,6 +1240,8 @@ export function YoyDynamicsTab({
         compareYear={compareYear}
         baseYear={baseYear}
         metric={metric}
+        trend={trend}
+        stockoutOnly={stockoutOnly}
         windowLabel={treeData.windowLabel}
         grandByYear={grandByYear}
         grandDelta={grandDelta}
@@ -824,8 +1252,12 @@ export function YoyDynamicsTab({
         activeSkusBase={treeData.summary.activeSkusBase}
         newSkusCount={treeData.summary.newSkusCount}
         lostSkusCount={treeData.summary.lostSkusCount}
+        stockoutFallingCount={treeData.summary.stockoutFallingCount ?? 0}
+        skuCountByYear={treeData.summary.skuCountByYear}
+        skuPairStats={treeData.summary.skuPairStats}
         onFocusGroup={handleFocusGroup}
         onSelectTrend={(nextTrend) => updateParams({ trend: nextTrend === trend ? '' : nextTrend })}
+        onToggleStockout={() => updateParams({ stockout: stockoutOnly ? '' : '1' })}
       />
 
       {/* Hierarchical YoY Tree Table */}
@@ -833,7 +1265,11 @@ export function YoyDynamicsTab({
         <YoyTreeTable
           years={years}
           partialYear={treeData.partialYear}
+          unstartedYear={treeData.unstartedYear}
           windowMode={windowMode}
+          fromMonth={treeData.fromMonth}
+          toMonth={treeData.toMonth}
+          asOfMonth={asOfMonth}
           baseYear={baseYear}
           compareYear={compareYear}
           metric={metric}
@@ -846,15 +1282,21 @@ export function YoyDynamicsTab({
           grandMixedUnits={treeData.summary.mixedUnits}
           grandUnit={treeData.summary.unit}
           expandedNodes={expandedNodes}
+          expandedCategoryCharts={expandedCategoryCharts}
           expandedProducts={expandedProducts}
           highlightedNodeId={highlightedNodeId}
           searchActive={Boolean(searchParam.trim())}
           productsCache={productsCache}
           monthsCache={monthsCache}
+          categoryMonthsCache={categoryMonthsCache}
           onToggleNode={handleToggleNode}
+          onToggleCategoryChart={handleToggleCategoryChart}
+          onRetryCategoryChart={handleRetryCategoryChart}
           onToggleDirectBucket={handleToggleDirectBucket}
           onLoadMoreProducts={handleLoadMoreProducts}
+          onRetryCategoryProducts={handleRetryCategoryProducts}
           onToggleProduct={handleToggleProduct}
+          onRetryProductMonths={handleRetryProductMonths}
         />
       </section>
     </div>

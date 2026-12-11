@@ -1,37 +1,39 @@
 """Hierarchical Year-over-Year (YoY) sales dynamics: Groups -> Subgroups -> Products -> Months.
 
-Performance design:
-1. `_yoy_cube(snapshot)` scans `snapshot["facts"]` ONCE per snapshot and builds a compact
-   multi-dimensional numeric tuple index keyed by `(product, unit)` with `(org, store, year,
-   month, part)` slices (where `part=0` covers days <= asOf.day in the cutoff month so YTD,
-   full-year, quarter, and arbitrary month ranges are all exact to the day without ever
-   re-scanning raw fact rows).
-2. `_aggregate_window(snapshot, ...)` computes per-(product, unit) yearly totals for the
-   requested `(window, org, store)` slice and caches it in a bounded LRU (`_agg_cache`),
-   shared by `yoy_tree()` and `yoy_products()`.
-3. `yoy_tree()` returns the full category hierarchy (typically 50-150 nodes, <25 KB) with
-   all three metrics (`net`, `profit`, `qty`) in every year cell so metric switching and
-   group->subgroup expansion are 0 ms client-side.
-4. `yoy_products()` loads products on demand for a single expanded category directly from
-   the cached `_agg_cache` (<1 ms).
-5. `yoy_product_months()` reads a single product's compact monthly slices in O(1) (<0.5 ms).
+Performance & safety design:
+1. `_yoy_cube(snapshot)` scans `snapshot["facts"]` ONCE per snapshot (no secondary full scans)
+   under a per-snapshot single-flight lock and builds a compact multi-dimensional numeric tuple
+   index keyed by `(product, unit)` with `(org, store, origin, year, month, part)` slices
+   (where `part=0` covers days <= asOf.day in the cutoff month so YTD, full-year, quarter, and
+   arbitrary month ranges are exact to the day without ever re-scanning raw facts).
+2. Snapshot cache signature is keyed on `(id(facts), id(stocks), asOf, updated, len(facts),
+   len(cats))` so lazy `/forecast` model building never invalidates or duplicates the YoY cube.
+3. `_aggregate_window(...)` computes per-(product, unit) yearly totals for the requested
+   `(window, org, store, brand, origin)` slice with single-flight locking, bounded LRU cache,
+   and O(1) short-circuiting for unknown dimension values (preventing cache-eviction DoS).
+4. `yoy_tree()` returns the full category hierarchy with all three metrics (`net`, `profit`,
+   `qty`), Price/Volume mix (`avgPrice`, `margin`), per-pair SKU statistics, and direct-bucket
+   subtotals so metric switching, year-pair switching, and group expansion are 0 ms client-side.
+5. `yoy_products()`, `yoy_product_months()`, and `yoy_category_months()` serve lazy on-demand
+   product pages and 12-month x multi-year detail breakdowns in O(1) / <5 ms.
 """
 
 from __future__ import annotations
 
 from collections import OrderedDict, defaultdict
 from datetime import date, timedelta
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 import re
 from threading import Lock
 
-from .register import UNKNOWN
-from .reports import _clean_search, _snapshot_meta, _snapshot_signature, _strict_int, page
+from .register import UNKNOWN, unit_label
+from .reports import _clean_search, _strict_int, page
 from .search_utils import prepare_query, score_record, uk_sort_key
 
 YOY_WINDOWS = frozenset({"ytd", "full", "quarter", "months"})
 YOY_METRICS = frozenset({"net", "profit", "qty"})
 YOY_TRENDS = frozenset({"all", "growing", "falling", "new", "lost"})
+YOY_ORIGINS = frozenset({"accounting", "web"})
 YOY_SORTS = frozenset(
     {
         "compare_desc",
@@ -49,7 +51,11 @@ YOY_SORTS = frozenset(
 YOY_SCOPES = frozenset({"direct", "subtree"})
 
 _UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
+_YEAR_RE = re.compile(r"^\d{4}$")
 _ZERO = Decimal(0)
+_CENT = Decimal("0.01")
+_MAX_PARAM_LEN = 160
+
 _MONTHS_SHORT_UK = ("січ", "лют", "бер", "кві", "тра", "чер", "лип", "сер", "вер", "жов", "лис", "гру")
 _MONTHS_FULL_UK = (
     "Січень",
@@ -65,16 +71,30 @@ _MONTHS_FULL_UK = (
     "Листопад",
     "Грудень",
 )
+_ORIGIN_LABELS = {
+    "accounting": "Офлайн / Каса",
+    "web": "Сайт",
+}
 
-_MAX_CUBE_ENTRIES = 2
-_MAX_AGG_ENTRIES = 32
-_MAX_TREE_ENTRIES = 96
-_MAX_SEARCH_PRODUCTS_PER_NODE = 100
+_MAX_CUBE_ENTRIES = 1
+_MAX_AGG_ENTRIES = 16
+_MAX_TREE_ENTRIES = 32
+_MAX_PRODUCTS_ENTRIES = 64
+_MAX_SEARCH_PRODUCTS_PER_NODE = 60
+_MAX_SEARCH_PRODUCTS_TOTAL = 200
+_MAX_PAIR_STATS_YEARS = 6
 
 _cache_lock = Lock()
 _cube_cache: OrderedDict = OrderedDict()
 _agg_cache: OrderedDict = OrderedDict()
 _tree_cache: OrderedDict = OrderedDict()
+_products_cache: OrderedDict = OrderedDict()
+_cube_inflight: dict[tuple, Lock] = {}
+_agg_inflight: dict[tuple, Lock] = {}
+
+
+class YoyNotFoundError(LookupError):
+    """Raised when a requested YoY product or category does not exist in history."""
 
 
 def clear_cache():
@@ -82,10 +102,96 @@ def clear_cache():
         _cube_cache.clear()
         _agg_cache.clear()
         _tree_cache.clear()
+        _products_cache.clear()
 
 
 def _is_uuid(value: str | None) -> bool:
     return bool(value and _UUID_RE.match(value))
+
+
+def _yoy_snapshot_signature(snapshot) -> tuple:
+    """Stable YoY signature unaffected by shallow snapshot copies (e.g. lazy `/forecast` models)."""
+    facts = snapshot.get("facts") or ()
+    stocks = snapshot.get("stocks") or ()
+    cats = snapshot.get("categories") or {}
+    return (
+        id(facts),
+        id(stocks),
+        snapshot.get("asOf"),
+        snapshot.get("updated"),
+        len(facts),
+        len(cats),
+    )
+
+
+def _clean_dim_param(raw, label: str = "параметр") -> str:
+    if raw is None:
+        return ""
+    val = str(raw).strip()
+    if len(val) > _MAX_PARAM_LEN:
+        raise ValueError(f"Занадто довгий {label}")
+    return val
+
+
+def _parse_origin(query) -> str:
+    raw = _clean_dim_param(query.get("origin"), "фільтр каналу").lower()
+    if raw and raw not in YOY_ORIGINS:
+        raise ValueError("Невідомий канал продажів")
+    return raw
+
+
+def _parse_stockout(query) -> bool:
+    raw = _clean_dim_param(query.get("stockout"), "фільтр дефіциту").lower()
+    if raw in ("", "0", "false"):
+        return False
+    if raw in ("1", "true"):
+        return True
+    raise ValueError("Некоректний параметр фільтра дефіциту")
+
+
+def validate_yoy_query(route: str, query) -> None:
+    """Validate all static YoY query parameters before touching snapshot loading or caches."""
+    for key in ("org", "store", "brand", "category", "categoryId", "product", "unit", "search"):
+        if key in query and len(str(query[key])) > _MAX_PARAM_LEN:
+            raise ValueError("Занадто довгий параметр запиту")
+
+    _parse_origin(query)
+
+    for ykey in ("baseYear", "compareYear"):
+        raw_y = str(query.get(ykey) or "").strip()
+        if raw_y and not _YEAR_RE.match(raw_y):
+            raise ValueError("Некоректний формат року")
+
+    if route in ("/yoy", "/yoy-products"):
+        _parse_stockout(query)
+        window_mode = str(query.get("window") or "ytd").strip().lower()
+        if window_mode not in YOY_WINDOWS:
+            raise ValueError("Невідомий режим періоду")
+        if window_mode == "quarter":
+            _strict_int(query.get("quarter"), 1, min_value=1, max_value=4)
+        elif window_mode == "months":
+            fm = _strict_int(query.get("fromMonth"), 1, min_value=1, max_value=12)
+            tm = _strict_int(query.get("toMonth"), fm, min_value=1, max_value=12)
+            if fm > tm:
+                raise ValueError("Початковий місяць не може бути більшим за кінцевий")
+        if "metric" in query and str(query["metric"]).strip().lower() not in YOY_METRICS:
+            raise ValueError("Невідомий показник динаміки")
+        if "trend" in query and str(query["trend"]).strip().lower() not in YOY_TRENDS:
+            raise ValueError("Невідомий фільтр тренду")
+        if "sort" in query and str(query["sort"]).strip().lower() not in YOY_SORTS:
+            raise ValueError("Невідоме сортування динаміки")
+        if "scope" in query and str(query["scope"]).strip().lower() not in YOY_SCOPES:
+            raise ValueError("Невідомий режим вибірки товарів")
+        if route == "/yoy-products" and not (str(query.get("category") or "").strip() or str(query.get("categoryId") or "").strip()):
+            raise ValueError("Вкажіть категорію")
+    elif route == "/yoy-product-months":
+        if not str(query.get("product") or "").strip():
+            raise ValueError("Вкажіть товар")
+    elif route == "/yoy-category-months":
+        if not (str(query.get("category") or "").strip() or str(query.get("categoryId") or "").strip()):
+            raise ValueError("Вкажіть категорію")
+        if "scope" in query and str(query["scope"]).strip().lower() not in YOY_SCOPES:
+            raise ValueError("Невідомий режим вибірки категорії")
 
 
 def _sanitize_tree(categories: dict[str, str], raw_parents: dict[str, str | None]):
@@ -102,7 +208,6 @@ def _sanitize_tree(categories: dict[str, str], raw_parents: dict[str, str | None
         else:
             parent_of[cid] = pid_s
 
-    # Break any cycles deterministically by detaching the back-edge node to root.
     for cid in list(names):
         seen = set()
         curr: str | None = cid
@@ -117,7 +222,6 @@ def _sanitize_tree(categories: dict[str, str], raw_parents: dict[str, str | None
     for cid, pid in parent_of.items():
         children_of[pid].append(cid)
 
-    # Full breadcrumb path for search matching
     paths: dict[str, str] = {}
     for cid in names:
         chain: list[str] = []
@@ -130,7 +234,6 @@ def _sanitize_tree(categories: dict[str, str], raw_parents: dict[str, str | None
         chain.reverse()
         paths[cid] = " / ".join(chain)
 
-    # Descendants map (inclusive of self)
     descendants: dict[str, set[str]] = {}
     for cid in names:
         visited: set[str] = set()
@@ -146,32 +249,28 @@ def _sanitize_tree(categories: dict[str, str], raw_parents: dict[str, str | None
     return names, parent_of, children_of, paths, descendants
 
 
-def _yoy_cube(snapshot):
-    """Build and cache the pre-aggregated monthly fact cube ONCE per snapshot."""
-    sig = _snapshot_signature(snapshot)
-    with _cache_lock:
-        cached = _cube_cache.get(sig)
-        if cached is not None:
-            _cube_cache.move_to_end(sig)
-            return cached
-
+def _build_cube_uncached(snapshot, sig: tuple):
     as_of_str = str(snapshot.get("asOf") or "")
     as_of = date.fromisoformat(as_of_str)
     cutoff_month = as_of.month
     cutoff_day = as_of.day
     is_feb_end = cutoff_month == 2 and (as_of + timedelta(days=1)).month == 3
 
-    _, _, _, report_options, _, _, _ = _snapshot_meta(snapshot)
+    locations = snapshot.get("locations") or {}
     raw_categories = dict(snapshot.get("categories") or {})
     raw_parents = dict(snapshot.get("categoryParents") or {})
     facts = snapshot.get("facts") or ()
 
-    # Ensure every category appearing in facts exists in the category map.
     prod_meta: dict[tuple[str, str], dict] = {}
-    # key: (product, unit) -> dict[(org_cf, store_cf, year, month, part)] -> mutable 9-slot list
+    # key: (product, unit) -> dict[(org_cf, store_cf, origin_cf, year, month, part)] -> 9-slot mutable list
     # slots: [gross, returns, covered, cost, net_covered, covered_lines, qty_sold, qty_returned, lines_count]
     prod_acc: dict[tuple[str, str], dict[tuple, list]] = defaultdict(dict)
     years_set: set[str] = set()
+    orgs_raw: dict[str, str] = {}
+    stores_raw: dict[str, str] = {}
+    brands_raw: dict[str, str] = {}
+    origins_seen: set[str] = set()
+    units_by_prod_id: dict[str, set[str]] = defaultdict(set)
     zero = _ZERO
 
     for r in facts:
@@ -188,12 +287,18 @@ def _yoy_cube(snapshot):
             part = 0 if in_ytd else 1
 
         prod_id = str(r.get("product") or "")
-        unit = str(r.get("unit") or "")
+        unit = unit_label(r.get("unit") or "")
         cat_id = str(r.get("category") or UNKNOWN) or UNKNOWN
         if cat_id not in raw_categories:
             raw_categories[cat_id] = str(r.get("category_name") or ("Без категорії" if cat_id == UNKNOWN else cat_id))
 
+        raw_brand = str(r.get("brand") or "").strip()
+        brand_cf = raw_brand.casefold()
+        if brand_cf and brand_cf not in brands_raw:
+            brands_raw[brand_cf] = raw_brand
+
         pkey = (prod_id, unit)
+        units_by_prod_id[prod_id].add(unit)
         meta = prod_meta.get(pkey)
         if meta is None:
             prod_meta[pkey] = {
@@ -203,22 +308,51 @@ def _yoy_cube(snapshot):
                 "name": str(r.get("name") or prod_id),
                 "catalogName": str(r.get("catalog_name") or ""),
                 "sku": str(r.get("sku") or ""),
-                "brand": str(r.get("brand") or ""),
+                "brand": raw_brand,
+                "brandCf": brand_cf,
                 "category": cat_id,
+                "lastDay": day,
             }
         else:
-            # Latest fact wins for canonical display metadata & category assignment
-            if r.get("name"):
-                meta["name"] = str(r["name"])
-            if r.get("sku"):
-                meta["sku"] = str(r["sku"])
-            if r.get("brand"):
-                meta["brand"] = str(r["brand"])
-            meta["category"] = cat_id
+            newer = day >= meta["lastDay"]
+            if newer:
+                meta["lastDay"] = day
+                if r.get("name"):
+                    meta["name"] = str(r["name"])
+                if r.get("catalog_name"):
+                    meta["catalogName"] = str(r["catalog_name"])
+                if r.get("sku"):
+                    meta["sku"] = str(r["sku"])
+                if raw_brand:
+                    meta["brand"] = raw_brand
+                    meta["brandCf"] = brand_cf
+                if cat_id != UNKNOWN or meta["category"] == UNKNOWN:
+                    meta["category"] = cat_id
+            else:
+                if not meta["catalogName"] and r.get("catalog_name"):
+                    meta["catalogName"] = str(r["catalog_name"])
+                if not meta["sku"] and r.get("sku"):
+                    meta["sku"] = str(r["sku"])
+                if not meta["brand"] and raw_brand:
+                    meta["brand"] = raw_brand
+                    meta["brandCf"] = brand_cf
+                if meta["category"] == UNKNOWN and cat_id != UNKNOWN:
+                    meta["category"] = cat_id
 
-        org_cf = str(r.get("org") or "").strip().casefold()
-        store_cf = str(r.get("store") or "").strip().casefold()
-        skey = (org_cf, store_cf, year, month, part)
+        org_val = str(r.get("org") or "").strip()
+        org_cf = org_val.casefold()
+        if org_val and org_cf not in orgs_raw:
+            orgs_raw[org_cf] = org_val
+
+        store_val = str(r.get("store") or "").strip()
+        store_cf = store_val.casefold()
+        if store_val and store_cf not in stores_raw:
+            stores_raw[store_cf] = store_val
+
+        origin_cf = str(r.get("origin") or "accounting").strip().lower() or "accounting"
+        origins_seen.add(origin_cf)
+
+        skey = (org_cf, store_cf, origin_cf, year, month, part)
         pdict = prod_acc[pkey]
         slot = pdict.get(skey)
         if slot is None:
@@ -247,23 +381,28 @@ def _yoy_cube(snapshot):
         slot[8] += 1
 
     cat_names, parent_of, children_of, cat_paths, descendants = _sanitize_tree(raw_categories, raw_parents)
+    cat_id_by_cf = {cid.casefold(): cid for cid in cat_names}
 
-    # Freeze compact immutable tuples for fast iteration
     prod_slices: dict[tuple[str, str], tuple[tuple, ...]] = {}
     products_by_cat: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    keys_by_prod_id: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    keys_by_prod_cf: dict[str, list[tuple[str, str]]] = defaultdict(list)
+
     for pkey, pdict in prod_acc.items():
-        cat_id = prod_meta[pkey]["category"]
+        meta = prod_meta[pkey]
+        cat_id = meta["category"]
         if cat_id not in cat_names:
             cat_id = UNKNOWN
-            prod_meta[pkey]["category"] = UNKNOWN
-        prod_meta[pkey]["categoryPath"] = cat_paths.get(cat_id, "")
+            meta["category"] = UNKNOWN
+        meta["categoryPath"] = cat_paths.get(cat_id, "")
         products_by_cat[cat_id].append(pkey)
+        keys_by_prod_id[pkey[0]].append(pkey)
+        keys_by_prod_cf[pkey[0].casefold()].append(pkey)
         prod_slices[pkey] = tuple(
-            (org_cf, store_cf, year, month, part, *slot)
-            for (org_cf, store_cf, year, month, part), slot in pdict.items()
+            (org_cf, store_cf, origin_cf, year, month, part, *slot)
+            for (org_cf, store_cf, origin_cf, year, month, part), slot in pdict.items()
         )
 
-    # Pre-index warehouse stock for O(1) lookup (all-stores total + scoped breakdown)
     stock_all: dict[str, Decimal] = {}
     stock_scoped: dict[str, list[tuple[str, str, Decimal]]] = defaultdict(list)
     for s in snapshot.get("stocks") or ():
@@ -287,13 +426,31 @@ def _yoy_cube(snapshot):
         )
 
     years = sorted(years_set)
-    options = {
-        "org": list(report_options.get("org") or ()),
-        "store": list(report_options.get("store") or ()),
-        "years": list(reversed(years)),
-    }
+    org_options = sorted(
+        (
+            {"value": oid, "label": locations.get(oid) or ("Без організації" if oid == UNKNOWN else oid)}
+            for oid in orgs_raw.values()
+        ),
+        key=lambda item: (uk_sort_key(item["label"]), item["value"]),
+    )
+    store_options = sorted(
+        (
+            {"value": sid, "label": locations.get(sid) or ("Без складу" if sid == UNKNOWN else sid)}
+            for sid in stores_raw.values()
+        ),
+        key=lambda item: (uk_sort_key(item["label"]), item["value"]),
+    )
+    brand_options = sorted(
+        ({"value": b, "label": b} for b in brands_raw.values()),
+        key=lambda item: uk_sort_key(item["label"]),
+    )
+    origin_options = [
+        {"value": code, "label": _ORIGIN_LABELS[code]}
+        for code in ("accounting", "web")
+        if code in origins_seen
+    ]
 
-    cube = {
+    return {
         "sig": sig,
         "asOf": as_of_str,
         "asOfDate": as_of,
@@ -301,6 +458,7 @@ def _yoy_cube(snapshot):
         "cutoffDay": cutoff_day,
         "years": years,
         "catNames": cat_names,
+        "catIdByCf": cat_id_by_cf,
         "parentOf": parent_of,
         "childrenOf": dict(children_of),
         "catPaths": cat_paths,
@@ -308,15 +466,55 @@ def _yoy_cube(snapshot):
         "prodMeta": prod_meta,
         "prodSlices": prod_slices,
         "productsByCat": dict(products_by_cat),
+        "keysByProductId": dict(keys_by_prod_id),
+        "keysByProductCf": dict(keys_by_prod_cf),
+        "unitsByProductId": dict(units_by_prod_id),
         "stockAll": stock_all,
         "stockScoped": dict(stock_scoped),
-        "options": options,
+        "validOrgs": frozenset(orgs_raw.keys()),
+        "validStores": frozenset(stores_raw.keys()),
+        "validBrands": frozenset(brands_raw.keys()),
+        "validOrigins": frozenset(origins_seen),
+        "options": {
+            "org": org_options,
+            "store": store_options,
+            "brand": brand_options,
+            "origin": origin_options,
+            "years": list(reversed(years)),
+        },
     }
+
+
+def _yoy_cube(snapshot):
+    """Build and cache the pre-aggregated monthly fact cube ONCE per snapshot (single-flight)."""
+    sig = _yoy_snapshot_signature(snapshot)
     with _cache_lock:
-        _cube_cache[sig] = cube
-        while len(_cube_cache) > _MAX_CUBE_ENTRIES:
-            _cube_cache.popitem(last=False)
-    return cube
+        cached = _cube_cache.get(sig)
+        if cached is not None:
+            _cube_cache.move_to_end(sig)
+            return cached
+        flight_lock = _cube_inflight.get(sig)
+        if flight_lock is None:
+            flight_lock = Lock()
+            _cube_inflight[sig] = flight_lock
+
+    with flight_lock:
+        with _cache_lock:
+            cached = _cube_cache.get(sig)
+            if cached is not None:
+                _cube_cache.move_to_end(sig)
+                return cached
+        try:
+            cube = _build_cube_uncached(snapshot, sig)
+            with _cache_lock:
+                _cube_cache[sig] = cube
+                while len(_cube_cache) > _MAX_CUBE_ENTRIES:
+                    _cube_cache.popitem(last=False)
+            return cube
+        finally:
+            with _cache_lock:
+                if _cube_inflight.get(sig) is flight_lock:
+                    del _cube_inflight[sig]
 
 
 def _parse_window(query, as_of: date):
@@ -347,7 +545,28 @@ def _parse_window(query, as_of: date):
     return window_mode, quarter, from_month, to_month, label
 
 
-def _resolve_year_pair(query, years: list[str]):
+def _compute_partial_and_unstarted(as_of: date, years: list[str], window_mode: str, from_month: int, to_month: int):
+    as_of_yr = str(as_of.year)
+    if as_of_yr not in years:
+        return None, None
+    if window_mode == "ytd":
+        return None, None
+    if window_mode == "full":
+        is_partial = as_of.month < 12 or as_of.day < 31
+        return (as_of_yr if is_partial else None), None
+    # quarter / months
+    if from_month > as_of.month:
+        return None, as_of_yr
+    if to_month < as_of.month:
+        return None, None
+    # Window overlaps as_of.month: finished only if as_of is the last day of to_month
+    is_month_end = (as_of + timedelta(days=1)).month != as_of.month
+    if as_of.month == to_month and is_month_end:
+        return None, None
+    return as_of_yr, None
+
+
+def _resolve_year_pair(query, years: list[str], as_of: date | None = None, window_mode: str = "ytd", from_month: int = 1):
     if not years:
         return None, None
     raw_compare = str(query.get("compareYear") or "").strip()
@@ -360,6 +579,15 @@ def _resolve_year_pair(query, years: list[str]):
         compare_year = raw_compare
     else:
         compare_year = years[-1]
+        # If the selected quarter/months haven't started in the current year yet, default to the last started year.
+        if (
+            as_of is not None
+            and window_mode in ("quarter", "months")
+            and from_month > as_of.month
+            and compare_year == str(as_of.year)
+            and len(years) >= 2
+        ):
+            compare_year = years[-2]
 
     if raw_base:
         if raw_base not in years_set:
@@ -374,28 +602,22 @@ def _resolve_year_pair(query, years: list[str]):
     return base_year, compare_year
 
 
-def _slice_matches_window(month: int, part: int, window_mode: str, cutoff_month: int, from_month: int, to_month: int) -> bool:
-    if window_mode == "full":
-        return True
-    if window_mode == "ytd":
-        return month < cutoff_month or (month == cutoff_month and part == 0)
-    return from_month <= month <= to_month
-
-
 def _finalize_cell(slot: list, *, include_qty: bool = True):
     gross, returns, covered, cost, net_covered, covered_lines, qty_sold, qty_returned, lines_count = slot
     net = gross - returns
     total_flow = gross + returns
     profit = (net_covered - cost) if covered_lines else None
     coverage = round(float(covered / total_flow), 4) if total_flow else None
+    margin = round(float(profit / net), 4) if (profit is not None and net > _ZERO) else None
     net_qty = qty_sold - qty_returned
-    avg_price = (net / net_qty) if (include_qty and net_qty > _ZERO) else None
+    avg_price = (gross / qty_sold).quantize(_CENT, rounding=ROUND_HALF_UP) if (include_qty and qty_sold > _ZERO) else None
     return {
         "net": net,
         "gross": gross,
         "returns": returns,
         "profit": profit,
         "coverage": coverage,
+        "margin": margin,
         "qty": net_qty if include_qty else None,
         "soldQty": qty_sold if include_qty else None,
         "returnedQty": qty_returned if include_qty else None,
@@ -431,48 +653,77 @@ def _empty_slot():
     return [z, z, z, z, z, 0, z, z, 0]
 
 
+def _cell_has_activity(cell: dict | None) -> bool:
+    return cell is not None and (cell.get("gross", _ZERO) > _ZERO or cell.get("lines", 0) > 0)
+
+
 def _compute_delta(by_year: dict[str, dict], base_year: str | None, compare_year: str | None, metric: str = "net"):
+    cur_cell = by_year.get(compare_year) if compare_year else None
+    base_cell = by_year.get(base_year) if base_year else None
+
     def _pair(field: str):
         if not compare_year:
             return None, None, None, None
-        cur_cell = by_year.get(compare_year)
-        base_cell = by_year.get(base_year) if base_year else None
-        cur_v = cur_cell.get(field) if cur_cell else None
-        base_v = base_cell.get(field) if base_cell else None
+        # Distinguish "no sales cell" (0) from "sales exist, metric unknown (e.g. missing COGS / mixed units)" (None)
+        if cur_cell is not None and cur_cell.get(field) is None:
+            return None, None, None, None
+        if base_cell is not None and base_cell.get(field) is None:
+            cur_v = cur_cell.get(field) if cur_cell is not None else None
+            return None, None, cur_v, None
+        cur_v = cur_cell.get(field) if cur_cell is not None else None
+        base_v = base_cell.get(field) if base_cell is not None else None
         if cur_v is None and base_v is None:
             return None, None, None, None
         c = cur_v if cur_v is not None else _ZERO
         b = base_v if base_v is not None else _ZERO
-        diff = c - b
         if base_year is None:
             return None, None, c, b
+        diff = c - b
         if b > _ZERO:
             pct = round(float(diff / b), 4)
         else:
             pct = None
         return diff, pct, c, b
 
-    net_abs, net_pct, net_c, net_b = _pair("net")
-    profit_abs, profit_pct, prof_c, prof_b = _pair("profit")
-    qty_abs, qty_pct, qty_c, qty_b = _pair("qty")
+    net_abs, net_pct, _, _ = _pair("net")
+    profit_abs, profit_pct, _, _ = _pair("profit")
+    qty_abs, qty_pct, _, _ = _pair("qty")
 
-    # Determine status based on primary metric (fall back to net when qty/profit unavailable)
-    if metric == "profit" and (prof_c is not None or prof_b is not None):
-        c_val, b_val, d_val = prof_c, prof_b, profit_abs
-    elif metric == "qty" and (qty_c is not None or qty_b is not None):
-        c_val, b_val, d_val = qty_c, qty_b, qty_abs
+    # Price vs Volume mix: avgPrice & margin changes require valid values in both years
+    cur_price = cur_cell.get("avgPrice") if cur_cell is not None else None
+    base_price = base_cell.get("avgPrice") if base_cell is not None else None
+    if base_year and cur_price is not None and base_price is not None and base_price > _ZERO:
+        avg_price_abs = (cur_price - base_price).quantize(_CENT, rounding=ROUND_HALF_UP)
+        avg_price_pct = round(float(avg_price_abs / base_price), 4)
     else:
-        c_val, b_val, d_val = net_c, net_b, net_abs
+        avg_price_abs = None
+        avg_price_pct = None
 
-    if base_year is None or c_val is None or b_val is None:
+    cur_margin = cur_cell.get("margin") if cur_cell is not None else None
+    base_margin = base_cell.get("margin") if base_cell is not None else None
+    margin_diff = round(cur_margin - base_margin, 4) if (base_year and cur_margin is not None and base_margin is not None) else None
+
+    if metric == "profit":
+        d_val = profit_abs
+    elif metric == "qty":
+        d_val = qty_abs
+    else:
+        d_val = net_abs
+
+    has_base = _cell_has_activity(base_cell)
+    has_cur = _cell_has_activity(cur_cell)
+
+    if base_year is None or (not has_base and not has_cur):
         status = "flat"
-    elif b_val <= _ZERO and c_val > _ZERO:
+    elif not has_base and has_cur:
         status = "new"
-    elif b_val > _ZERO and c_val <= _ZERO:
+    elif has_base and not has_cur:
         status = "lost"
-    elif d_val is not None and d_val > _ZERO:
+    elif d_val is None:
+        status = "flat"
+    elif d_val > _ZERO:
         status = "growing"
-    elif d_val is not None and d_val < _ZERO:
+    elif d_val < _ZERO:
         status = "falling"
     else:
         status = "flat"
@@ -484,64 +735,106 @@ def _compute_delta(by_year: dict[str, dict], base_year: str | None, compare_year
         "profitPct": profit_pct,
         "qtyAbs": qty_abs,
         "qtyPct": qty_pct,
+        "avgPriceAbs": avg_price_abs,
+        "avgPricePct": avg_price_pct,
+        "marginDiff": margin_diff,
         "status": status,
     }
 
 
-def _aggregate_window(cube, window_mode: str, from_month: int, to_month: int, org_cf: str, store_cf: str):
-    """Aggregate every active `(product, unit)` across years for the requested window + scope.
+def _aggregate_window(
+    cube,
+    window_mode: str,
+    from_month: int,
+    to_month: int,
+    org_cf: str,
+    store_cf: str,
+    brand_cf: str,
+    origin_cf: str,
+):
+    """Aggregate every active `(product, unit)` across years for the requested window + scope."""
+    # O(1) short-circuit for unknown dimensions without polluting _agg_cache
+    if org_cf and org_cf not in cube["validOrgs"]:
+        return {}
+    if store_cf and store_cf not in cube["validStores"]:
+        return {}
+    if brand_cf and brand_cf not in cube["validBrands"]:
+        return {}
+    if origin_cf and origin_cf not in cube["validOrigins"]:
+        return {}
 
-    Cached by `(sig, window_mode, from_month, to_month, org_cf, store_cf)` so both `yoy_tree()`
-    and every lazy `yoy_products()` expansion share the exact same pre-aggregated map (<1 ms).
-    """
-    cache_key = (cube["sig"], window_mode, from_month, to_month, org_cf, store_cf)
+    cache_key = (cube["sig"], window_mode, from_month, to_month, org_cf, store_cf, brand_cf, origin_cf)
     with _cache_lock:
         cached = _agg_cache.get(cache_key)
         if cached is not None:
             _agg_cache.move_to_end(cache_key)
             return cached
+        flight_lock = _agg_inflight.get(cache_key)
+        if flight_lock is None:
+            flight_lock = Lock()
+            _agg_inflight[cache_key] = flight_lock
 
-    cutoff_month = cube["cutoffMonth"]
-    prod_slices = cube["prodSlices"]
-    filter_org = bool(org_cf)
-    filter_store = bool(store_cf)
-    full_window = window_mode == "full"
-    ytd_window = window_mode == "ytd"
+    with flight_lock:
+        with _cache_lock:
+            cached = _agg_cache.get(cache_key)
+            if cached is not None:
+                _agg_cache.move_to_end(cache_key)
+                return cached
+        try:
+            cutoff_month = cube["cutoffMonth"]
+            prod_slices = cube["prodSlices"]
+            prod_meta = cube["prodMeta"]
+            filter_org = bool(org_cf)
+            filter_store = bool(store_cf)
+            filter_brand = bool(brand_cf)
+            filter_origin = bool(origin_cf)
+            full_window = window_mode == "full"
+            ytd_window = window_mode == "ytd"
 
-    # pkey -> { year: 9-slot list }
-    prod_years: dict[tuple[str, str], dict[str, list]] = {}
-    for pkey, slices in prod_slices.items():
-        by_yr: dict[str, list] = {}
-        for sl in slices:
-            if filter_org and sl[0] != org_cf:
-                continue
-            if filter_store and sl[1] != store_cf:
-                continue
-            m = sl[3]
-            if not full_window:
-                if ytd_window:
-                    if m > cutoff_month or (m == cutoff_month and sl[4] != 0):
+            prod_years: dict[tuple[str, str], dict[str, list]] = {}
+            for pkey, slices in prod_slices.items():
+                if filter_brand and prod_meta[pkey]["brandCf"] != brand_cf:
+                    continue
+                by_yr: dict[str, list] = {}
+                for sl in slices:
+                    if filter_org and sl[0] != org_cf:
                         continue
-                else:
-                    if m < from_month or m > to_month:
+                    if filter_store and sl[1] != store_cf:
                         continue
-            yr = sl[2]
-            acc = by_yr.get(yr)
-            if acc is None:
-                acc = _empty_slot()
-                by_yr[yr] = acc
-            _add_slot(acc, sl, 5)
-        if by_yr:
-            prod_years[pkey] = by_yr
+                    if filter_origin and sl[2] != origin_cf:
+                        continue
+                    m = sl[4]
+                    if not full_window:
+                        if ytd_window:
+                            if m > cutoff_month or (m == cutoff_month and sl[5] != 0):
+                                continue
+                        else:
+                            if m < from_month or m > to_month:
+                                continue
+                    yr = sl[3]
+                    acc = by_yr.get(yr)
+                    if acc is None:
+                        acc = _empty_slot()
+                        by_yr[yr] = acc
+                    _add_slot(acc, sl, 6)
+                if by_yr:
+                    prod_years[pkey] = by_yr
 
-    with _cache_lock:
-        _agg_cache[cache_key] = prod_years
-        while len(_agg_cache) > _MAX_AGG_ENTRIES:
-            _agg_cache.popitem(last=False)
-    return prod_years
+            with _cache_lock:
+                _agg_cache[cache_key] = prod_years
+                while len(_agg_cache) > _MAX_AGG_ENTRIES:
+                    _agg_cache.popitem(last=False)
+            return prod_years
+        finally:
+            with _cache_lock:
+                if _agg_inflight.get(cache_key) is flight_lock:
+                    del _agg_inflight[cache_key]
 
 
 def _stock_for_product(cube, product_id: str, org_cf: str, store_cf: str):
+    # Multi-unit SKUs cannot reliably map a single warehouse quantity across different units.
+    if len(cube["unitsByProductId"].get(product_id, ())) > 1:
+        return None
     if not org_cf and not store_cf:
         return cube["stockAll"].get(product_id)
     entries = cube["stockScoped"].get(product_id)
@@ -583,37 +876,37 @@ def _sort_key_for_item(item: dict, sort_key: str, metric: str, base_year: str | 
     abs_f, pct_f = _delta_field(metric)
     name_k = uk_sort_key(item.get("name") or "")
     ident = item.get("id") or ""
+    unit_k = item.get("unit") or ""
     if sort_key == "name_asc":
-        return (name_k, ident)
+        return (name_k, ident, unit_k)
     if sort_key == "name_desc":
-        return tuple()  # handled via reverse sort on name_asc
+        return tuple()
     if sort_key == "compare_asc":
-        return (_metric_value(by_year, compare_year, metric), name_k, ident)
+        return (_metric_value(by_year, compare_year, metric), name_k, ident, unit_k)
     if sort_key == "base_desc":
-        return (-_metric_value(by_year, base_year, metric), -_metric_value(by_year, compare_year, metric), name_k, ident)
+        return (-_metric_value(by_year, base_year, metric), -_metric_value(by_year, compare_year, metric), name_k, ident, unit_k)
     if sort_key == "total_desc":
         total = sum((_metric_value(by_year, y, metric) for y in by_year), _ZERO)
-        return (-total, name_k, ident)
+        return (-total, name_k, ident, unit_k)
     if sort_key == "delta_desc":
         d = delta.get(abs_f)
-        return (d is None, -(d if d is not None else _ZERO), -_metric_value(by_year, compare_year, metric), name_k, ident)
+        return (d is None, -(d if d is not None else _ZERO), -_metric_value(by_year, compare_year, metric), name_k, ident, unit_k)
     if sort_key == "delta_asc":
         d = delta.get(abs_f)
-        return (d is None, d if d is not None else _ZERO, -_metric_value(by_year, base_year, metric), name_k, ident)
+        return (d is None, d if d is not None else _ZERO, -_metric_value(by_year, base_year, metric), name_k, ident, unit_k)
     if sort_key == "delta_pct_desc":
         p = delta.get(pct_f)
-        return (p is None, -(p if p is not None else 0.0), -(delta.get(abs_f) or _ZERO), name_k, ident)
+        return (p is None, -(p if p is not None else 0.0), -(delta.get(abs_f) or _ZERO), name_k, ident, unit_k)
     if sort_key == "delta_pct_asc":
         p = delta.get(pct_f)
-        return (p is None, p if p is not None else 0.0, delta.get(abs_f) or _ZERO, name_k, ident)
-    # default: compare_desc (tie-break by total across all years so lost items still order sensibly)
+        return (p is None, p if p is not None else 0.0, delta.get(abs_f) or _ZERO, name_k, ident, unit_k)
     total = sum((_metric_value(by_year, y, metric) for y in by_year), _ZERO)
-    return (-_metric_value(by_year, compare_year, metric), -total, name_k, ident)
+    return (-_metric_value(by_year, compare_year, metric), -total, name_k, ident, unit_k)
 
 
 def _sort_items(items: list[dict], sort_key: str, metric: str, base_year: str | None, compare_year: str | None):
     if sort_key == "name_desc":
-        items.sort(key=lambda it: (uk_sort_key(it.get("name") or ""), it.get("id") or ""), reverse=True)
+        items.sort(key=lambda it: (uk_sort_key(it.get("name") or ""), it.get("id") or "", it.get("unit") or ""), reverse=True)
     else:
         items.sort(key=lambda it: _sort_key_for_item(it, sort_key, metric, base_year, compare_year))
 
@@ -656,29 +949,85 @@ def _build_product_row(
     }
 
 
+def _year_pairs_for_stats(years: list[str], base_year: str | None, compare_year: str | None) -> list[tuple[str, str]]:
+    if len(years) < 2:
+        return []
+    recent = years[-_MAX_PAIR_STATS_YEARS:]
+    pairs: set[tuple[str, str]] = set()
+    for i, b in enumerate(recent):
+        for c in recent:
+            if b != c:
+                pairs.add((b, c))
+    if base_year and compare_year and base_year != compare_year:
+        pairs.add((base_year, compare_year))
+    return sorted(pairs)
+
+
+def _units_summary(units_set: set[str]):
+    """Strict homogeneity check: blank/unknown unit cannot be merged with a named unit."""
+    has_blank = "" in units_set
+    mixed = len(units_set) > 1 or has_blank
+    single = next(iter(units_set)) if (len(units_set) == 1 and not has_blank) else ""
+    return mixed, single
+
+
+def _slot_has_activity(slot: list | None) -> bool:
+    return slot is not None and (slot[0] > _ZERO or slot[8] > 0)
+
+
+def _sku_pair_status(
+    yr_slots: dict[str, list],
+    base_y: str,
+    cmp_y: str,
+) -> tuple[bool, bool, str]:
+    b_slot = yr_slots.get(base_y)
+    c_slot = yr_slots.get(cmp_y)
+    has_b = _slot_has_activity(b_slot)
+    has_c = _slot_has_activity(c_slot)
+    if not has_b and not has_c:
+        return False, False, "flat"
+    if not has_b and has_c:
+        return False, True, "new"
+    if has_b and not has_c:
+        return True, False, "lost"
+    b_net = (b_slot[0] - b_slot[1]) if b_slot else _ZERO
+    c_net = (c_slot[0] - c_slot[1]) if c_slot else _ZERO
+    if c_net > b_net:
+        return True, True, "growing"
+    if c_net < b_net:
+        return True, True, "falling"
+    return True, True, "flat"
+
+
 def yoy_tree(snapshot, query):
-    """Return the hierarchical YoY category tree, KPI summary, and optional search matches."""
+    """Return the hierarchical YoY category tree, KPI summary, per-pair SKU stats, and search matches."""
+    validate_yoy_query("/yoy", query)
     cube = _yoy_cube(snapshot)
     years = cube["years"]
     as_of = cube["asOfDate"]
 
     window_mode, quarter, from_month, to_month, window_label = _parse_window(query, as_of)
-    base_year, compare_year = _resolve_year_pair(query, years)
+    base_year, compare_year = _resolve_year_pair(query, years, as_of, window_mode, from_month)
 
     metric = str(query.get("metric") or "net").strip().lower()
-    if metric not in YOY_METRICS:
-        raise ValueError("Невідомий показник динаміки")
     trend = str(query.get("trend") or "all").strip().lower()
-    if trend not in YOY_TRENDS:
-        raise ValueError("Невідомий фільтр тренду")
     sort_key = str(query.get("sort") or "compare_desc").strip().lower()
-    if sort_key not in YOY_SORTS:
-        raise ValueError("Невідоме сортування динаміки")
 
-    org_cf = str(query.get("org") or "").strip().casefold()
-    store_cf = str(query.get("store") or "").strip().casefold()
+    org_cf = _clean_dim_param(query.get("org"), "організацію").casefold()
+    store_cf = _clean_dim_param(query.get("store"), "склад").casefold()
+    brand_cf = _clean_dim_param(query.get("brand"), "бренд").casefold()
+    origin_cf = _parse_origin(query)
+    stockout_only = _parse_stockout(query)
     search_text = _clean_search(query)
 
+    # Never cache arbitrary search queries or invalid dimension values (prevents cache-eviction DoS)
+    dims_valid = (
+        (not org_cf or org_cf in cube["validOrgs"])
+        and (not store_cf or store_cf in cube["validStores"])
+        and (not brand_cf or brand_cf in cube["validBrands"])
+        and (not origin_cf or origin_cf in cube["validOrigins"])
+    )
+    cacheable = not search_text and dims_valid
     tree_cache_key = (
         cube["sig"],
         window_mode,
@@ -692,38 +1041,48 @@ def yoy_tree(snapshot, query):
         sort_key,
         org_cf,
         store_cf,
-        search_text,
+        brand_cf,
+        origin_cf,
+        stockout_only,
     )
-    with _cache_lock:
-        cached = _tree_cache.get(tree_cache_key)
-        if cached is not None:
-            _tree_cache.move_to_end(tree_cache_key)
-            return cached
+    if cacheable:
+        with _cache_lock:
+            cached = _tree_cache.get(tree_cache_key)
+            if cached is not None:
+                _tree_cache.move_to_end(tree_cache_key)
+                return cached
 
-    prod_years = _aggregate_window(cube, window_mode, from_month, to_month, org_cf, store_cf)
+    prod_years = _aggregate_window(cube, window_mode, from_month, to_month, org_cf, store_cf, brand_cf, origin_cf)
     cat_names = cube["catNames"]
     cat_paths = cube["catPaths"]
     children_of = cube["childrenOf"]
     descendants = cube["descendants"]
     prod_meta = cube["prodMeta"]
 
-    # Optional search: match categories (keep whole subtree) and/or products (keep matching items)
     pq = prepare_query(search_text) if search_text else None
-    matched_cats: set[str] = set()
     matched_cat_descendants: set[str] = set()
     if pq is not None:
         for cid, cname in cat_names.items():
             cpath = cat_paths.get(cid, cname)
             if score_record(pq, ((cname, 1.0), (cpath, 0.7))) > 0.0:
-                matched_cats.add(cid)
                 matched_cat_descendants.update(descendants.get(cid, {cid}))
 
-    # Group active (and search-matched) products by their direct category
     active_by_cat: dict[str, list[tuple[str, str]]] = defaultdict(list)
     matched_products_by_cat: dict[str, list[tuple[float, tuple[str, str]]]] = defaultdict(list)
 
-    for pkey in prod_years:
+    for pkey, yr_slots in prod_years.items():
         meta = prod_meta[pkey]
+        if stockout_only:
+            stock_val = _stock_for_product(cube, meta["id"], org_cf, store_cf)
+            if stock_val is None or stock_val > _ZERO:
+                continue
+            if base_year and compare_year:
+                _, _, st = _sku_pair_status(yr_slots, base_year, compare_year)
+                if st not in ("falling", "lost"):
+                    continue
+            else:
+                continue
+
         cid = meta["category"]
         if pq is None:
             active_by_cat[cid].append(pkey)
@@ -743,29 +1102,86 @@ def yoy_tree(snapshot, query):
                 active_by_cat[cid].append(pkey)
                 matched_products_by_cat[cid].append((score, pkey))
 
-    # Track global SKU activity stats across all included products
-    active_skus_compare = 0
-    active_skus_base = 0
-    new_skus_count = 0
-    lost_skus_count = 0
-    for pkeys in active_by_cat.values():
+    # Deduplicate multi-unit SKUs by prod_id for accurate per-year and per-pair SKU statistics
+    pairs = _year_pairs_for_stats(years, base_year, compare_year)
+    sku_slots_by_id: dict[str, dict[str, list]] = {}
+    sku_cat_by_id: dict[str, str] = {}
+    for cid, pkeys in active_by_cat.items():
         for pkey in pkeys:
-            yr_slots = prod_years[pkey]
-            c_slot = yr_slots.get(compare_year) if compare_year else None
-            b_slot = yr_slots.get(base_year) if base_year else None
-            c_net = (c_slot[0] - c_slot[1]) if c_slot else _ZERO
-            b_net = (b_slot[0] - b_slot[1]) if b_slot else _ZERO
-            if c_net > _ZERO:
-                active_skus_compare += 1
-            if b_net > _ZERO:
-                active_skus_base += 1
-            if base_year is not None:
-                if b_net <= _ZERO and c_net > _ZERO:
-                    new_skus_count += 1
-                elif b_net > _ZERO and c_net <= _ZERO:
-                    lost_skus_count += 1
+            pid = pkey[0]
+            sku_cat_by_id.setdefault(pid, cid)
+            acc_map = sku_slots_by_id.get(pid)
+            if acc_map is None:
+                acc_map = {}
+                sku_slots_by_id[pid] = acc_map
+            for yr, slot in prod_years[pkey].items():
+                target = acc_map.get(yr)
+                if target is None:
+                    target = _empty_slot()
+                    acc_map[yr] = target
+                _add_slot(target, slot, 0)
 
-    # Recursive post-order rollup from leaves -> parents (guaranteed zero double-counting)
+    sku_count_by_year: dict[str, int] = {yr: 0 for yr in years}
+    for yr_map in sku_slots_by_id.values():
+        for yr, slot in yr_map.items():
+            if _slot_has_activity(slot):
+                sku_count_by_year[yr] = sku_count_by_year.get(yr, 0) + 1
+
+    # Per-SKU stockout check cache
+    zero_stock_pids: set[str] = set()
+    for pid in sku_slots_by_id:
+        st_val = _stock_for_product(cube, pid, org_cf, store_cf)
+        if st_val is not None and st_val <= _ZERO:
+            zero_stock_pids.add(pid)
+
+    # Precompute direct per-category pair counts & global pair stats
+    direct_cat_pair_counts: dict[str, dict[str, list[int]]] = defaultdict(dict)
+    global_pair_stats: dict[str, dict[str, int]] = {}
+    for b_y, c_y in pairs:
+        pk_str = f"{b_y}|{c_y}"
+        act_b = act_c = n_cnt = l_cnt = sf_cnt = 0
+        for pid, yr_map in sku_slots_by_id.items():
+            has_b, has_c, st = _sku_pair_status(yr_map, b_y, c_y)
+            if has_b:
+                act_b += 1
+            if has_c:
+                act_c += 1
+            if st == "flat":
+                continue
+            is_sf = st in ("falling", "lost") and pid in zero_stock_pids
+            if st == "new":
+                n_cnt += 1
+            elif st == "lost":
+                l_cnt += 1
+            if is_sf:
+                sf_cnt += 1
+
+            cid = sku_cat_by_id[pid]
+            c_arr = direct_cat_pair_counts[cid].get(pk_str)
+            if c_arr is None:
+                c_arr = [0, 0, 0, 0, 0]  # [new, lost, growing, falling, stockoutFalling]
+                direct_cat_pair_counts[cid][pk_str] = c_arr
+            if st == "new":
+                c_arr[0] += 1
+            elif st == "lost":
+                c_arr[1] += 1
+            elif st == "growing":
+                c_arr[2] += 1
+            elif st == "falling":
+                c_arr[3] += 1
+            if is_sf:
+                c_arr[4] += 1
+        global_pair_stats[pk_str] = {
+            "activeBase": act_b,
+            "activeCompare": act_c,
+            "newCount": n_cnt,
+            "lostCount": l_cnt,
+            "stockoutFallingCount": sf_cnt,
+        }
+
+    search_budget = [_MAX_SEARCH_PRODUCTS_TOTAL]
+    active_pair_key = f"{base_year}|{compare_year}" if (base_year and compare_year) else None
+
     def build_node(cid: str, depth: int):
         direct_pkeys = active_by_cat.get(cid, ())
         child_results = []
@@ -777,24 +1193,37 @@ def yoy_tree(snapshot, query):
         if not direct_pkeys and not child_results:
             return None
 
-        # Aggregate yearly slots + unit homogeneity across direct products + child subtrees
         yr_slots: dict[str, list] = {}
+        direct_yr_slots: dict[str, list] = {}
+        direct_units: set[str] = set()
         units_set: set[str] = set()
-        sku_count = len(direct_pkeys)
+        direct_pids: set[str] = set()
+        node_pids: set[str] = set()
 
         for pkey in direct_pkeys:
-            u = pkey[1]
-            if u:
-                units_set.add(u)
+            direct_pids.add(pkey[0])
+            node_pids.add(pkey[0])
+            direct_units.add(pkey[1])
+            units_set.add(pkey[1])
             for yr, slot in prod_years[pkey].items():
                 acc = yr_slots.get(yr)
                 if acc is None:
                     acc = _empty_slot()
                     yr_slots[yr] = acc
                 _add_slot(acc, slot, 0)
+                if child_results:
+                    dacc = direct_yr_slots.get(yr)
+                    if dacc is None:
+                        dacc = _empty_slot()
+                        direct_yr_slots[yr] = dacc
+                    _add_slot(dacc, slot, 0)
 
-        for child_node, child_slots, child_units in child_results:
-            sku_count += child_node["skuCount"]
+        pair_counts_acc: dict[str, list[int]] = {
+            pk: list(arr) for pk, arr in direct_cat_pair_counts.get(cid, {}).items()
+        }
+
+        for child_node, child_slots, child_units, child_pids, child_pairs in child_results:
+            node_pids.update(child_pids)
             units_set.update(child_units)
             for yr, slot in child_slots.items():
                 acc = yr_slots.get(yr)
@@ -802,25 +1231,39 @@ def yoy_tree(snapshot, query):
                     acc = _empty_slot()
                     yr_slots[yr] = acc
                 _add_slot(acc, slot, 0)
+            for pk, arr in child_pairs.items():
+                target = pair_counts_acc.get(pk)
+                if target is None:
+                    pair_counts_acc[pk] = list(arr)
+                else:
+                    for i in range(5):
+                        target[i] += arr[i]
 
-        mixed_units = len(units_set) > 1
-        single_unit = next(iter(units_set)) if len(units_set) == 1 else ""
+        mixed_units, single_unit = _units_summary(units_set)
         by_year = {yr: _finalize_cell(slot, include_qty=not mixed_units) for yr, slot in yr_slots.items()}
         delta = _compute_delta(by_year, base_year, compare_year, metric)
 
-        child_nodes = [cn for cn, _, _ in child_results]
-        # Apply trend filter: keep a node if it matches OR has any matching descendant
+        child_nodes = [cn for cn, _, _, _, _ in child_results]
         if trend != "all":
             child_nodes = [cn for cn in child_nodes if cn.pop("_keep", True)]
             node_matches = _matches_trend(delta, trend)
-            keep = node_matches or bool(child_nodes)
+            sku_matches = False
+            if active_pair_key and active_pair_key in pair_counts_acc:
+                pc = pair_counts_acc[active_pair_key]
+                if trend == "new":
+                    sku_matches = pc[0] > 0
+                elif trend == "lost":
+                    sku_matches = pc[1] > 0
+                elif trend == "growing":
+                    sku_matches = (pc[0] + pc[2]) > 0
+                elif trend == "falling":
+                    sku_matches = (pc[1] + pc[3]) > 0
+            keep = node_matches or sku_matches or bool(child_nodes)
         else:
             keep = True
 
-        # Keep "Без категорії" pinned cleanly at the bottom unless sorting strictly by metric
         _sort_items(child_nodes, sort_key, metric, base_year, compare_year)
 
-        # Attach inline search-matched products so search immediately reveals the matching SKUs
         matched_rows = None
         matched_total = 0
         if pq is not None:
@@ -836,27 +1279,48 @@ def yoy_tree(snapshot, query):
                     if rows:
                         keep = True
                 matched_total = len(rows)
-                matched_rows = rows[:_MAX_SEARCH_PRODUCTS_PER_NODE]
+                take = min(_MAX_SEARCH_PRODUCTS_PER_NODE, search_budget[0])
+                matched_rows = rows[:take] if take > 0 else []
+                search_budget[0] = max(0, search_budget[0] - len(matched_rows))
+
+        sku_pair_counts_out = {
+            pk: {
+                "new": arr[0],
+                "lost": arr[1],
+                "growing": arr[2],
+                "falling": arr[3],
+                "stockoutFalling": arr[4],
+            }
+            for pk, arr in pair_counts_acc.items()
+        }
 
         node = {
             "id": cid,
             "name": cat_names.get(cid, cid),
             "depth": depth,
-            "skuCount": sku_count,
-            "directSkuCount": len(direct_pkeys),
+            "skuCount": len(node_pids),
+            "directSkuCount": len(direct_pids),
             "childCount": len(child_nodes),
             "unit": single_unit,
             "mixedUnits": mixed_units,
             "byYear": by_year,
             "delta": delta,
+            "skuPairCounts": sku_pair_counts_out,
             "children": child_nodes,
         }
+        if child_results and direct_pkeys:
+            d_mixed, d_unit = _units_summary(direct_units)
+            d_by_year = {yr: _finalize_cell(slot, include_qty=not d_mixed) for yr, slot in direct_yr_slots.items()}
+            node["directByYear"] = d_by_year
+            node["directDelta"] = _compute_delta(d_by_year, base_year, compare_year, metric)
+            node["directUnit"] = d_unit
+            node["directMixedUnits"] = d_mixed
         if matched_rows is not None:
             node["matchedProducts"] = matched_rows
             node["matchedProductsTotal"] = matched_total
         if trend != "all":
             node["_keep"] = keep
-        return node, yr_slots, units_set
+        return node, yr_slots, units_set, node_pids, pair_counts_acc
 
     root_results = []
     for root_id in children_of.get(None, ()):
@@ -864,10 +1328,9 @@ def yoy_tree(snapshot, query):
         if res is not None:
             root_results.append(res)
 
-    # Grand total sums ALL active root subtrees (exact reconciliation with facts!)
     grand_slots: dict[str, list] = {}
     grand_units: set[str] = set()
-    for _, r_slots, r_units in root_results:
+    for _, r_slots, r_units, _, _ in root_results:
         grand_units.update(r_units)
         for yr, slot in r_slots.items():
             acc = grand_slots.get(yr)
@@ -876,52 +1339,66 @@ def yoy_tree(snapshot, query):
                 grand_slots[yr] = acc
             _add_slot(acc, slot, 0)
 
-    grand_mixed = len(grand_units) > 1
+    grand_mixed, grand_unit = _units_summary(grand_units)
     grand_by_year = {yr: _finalize_cell(slot, include_qty=not grand_mixed) for yr, slot in grand_slots.items()}
     grand_delta = _compute_delta(grand_by_year, base_year, compare_year, metric)
 
-    # Top growing & top falling root groups (computed before trend pruning so KPI strip is always informative)
-    all_roots = [rn for rn, _, _ in root_results]
+    all_roots = [rn for rn, _, _, _, _ in root_results]
     real_roots = [rn for rn in all_roots if rn["id"] != UNKNOWN]
     kpi_pool = real_roots if real_roots else all_roots
     abs_field, pct_field = _delta_field(metric)
 
+    # For qty metric, only rank top growing/falling if units across pool are homogeneous
+    allow_qty_rank = metric != "qty" or not grand_mixed
+
     top_growing = None
-    growing_candidates = [rn for rn in kpi_pool if (rn["delta"].get(abs_field) or _ZERO) > _ZERO]
-    if growing_candidates:
-        best_g = max(growing_candidates, key=lambda rn: (rn["delta"][abs_field], uk_sort_key(rn["name"])))
-        top_growing = {
-            "id": best_g["id"],
-            "name": best_g["name"],
-            "deltaAbs": best_g["delta"][abs_field],
-            "deltaPct": best_g["delta"][pct_field],
-            "compareValue": _metric_value(best_g["byYear"], compare_year, metric),
-        }
+    if allow_qty_rank:
+        growing_candidates = [rn for rn in kpi_pool if (rn["delta"].get(abs_field) or _ZERO) > _ZERO]
+        if growing_candidates:
+            best_g = max(growing_candidates, key=lambda rn: (rn["delta"][abs_field], uk_sort_key(rn["name"])))
+            top_growing = {
+                "id": best_g["id"],
+                "name": best_g["name"],
+                "deltaAbs": best_g["delta"][abs_field],
+                "deltaPct": best_g["delta"][pct_field],
+                "compareValue": _metric_value(best_g["byYear"], compare_year, metric),
+            }
 
     top_falling = None
-    falling_candidates = [rn for rn in kpi_pool if (rn["delta"].get(abs_field) or _ZERO) < _ZERO]
-    if falling_candidates:
-        worst_f = min(falling_candidates, key=lambda rn: (rn["delta"][abs_field], uk_sort_key(rn["name"])))
-        top_falling = {
-            "id": worst_f["id"],
-            "name": worst_f["name"],
-            "deltaAbs": worst_f["delta"][abs_field],
-            "deltaPct": worst_f["delta"][pct_field],
-            "compareValue": _metric_value(worst_f["byYear"], compare_year, metric),
-        }
+    if allow_qty_rank:
+        falling_candidates = [rn for rn in kpi_pool if (rn["delta"].get(abs_field) or _ZERO) < _ZERO]
+        if falling_candidates:
+            worst_f = min(falling_candidates, key=lambda rn: (rn["delta"][abs_field], uk_sort_key(rn["name"])))
+            top_falling = {
+                "id": worst_f["id"],
+                "name": worst_f["name"],
+                "deltaAbs": worst_f["delta"][abs_field],
+                "deltaPct": worst_f["delta"][pct_field],
+                "compareValue": _metric_value(worst_f["byYear"], compare_year, metric),
+            }
 
     if trend != "all":
         visible_roots = [rn for rn in all_roots if rn.pop("_keep", True)]
     else:
         visible_roots = all_roots
 
-    # Sort roots while pinning "Без категорії" at the end
     unknown_roots = [rn for rn in visible_roots if rn["id"] == UNKNOWN]
     known_roots = [rn for rn in visible_roots if rn["id"] != UNKNOWN]
     _sort_items(known_roots, sort_key, metric, base_year, compare_year)
     ordered_roots = known_roots + unknown_roots
 
-    partial_year = str(as_of.year) if (as_of.month < 12 or as_of.day < 31) else None
+    partial_year, unstarted_year = _compute_partial_and_unstarted(as_of, years, window_mode, from_month, to_month)
+    cur_pair_stat = global_pair_stats.get(active_pair_key or "", None)
+    active_skus_compare = (
+        cur_pair_stat["activeCompare"]
+        if cur_pair_stat is not None
+        else (sku_count_by_year.get(compare_year, 0) if compare_year else 0)
+    )
+    active_skus_base = (
+        cur_pair_stat["activeBase"]
+        if cur_pair_stat is not None
+        else (sku_count_by_year.get(base_year, 0) if base_year else 0)
+    )
 
     payload = {
         "asOf": cube["asOf"],
@@ -932,101 +1409,152 @@ def yoy_tree(snapshot, query):
         "toMonth": to_month,
         "years": years,
         "partialYear": partial_year,
+        "unstartedYear": unstarted_year,
         "baseYear": base_year,
         "compareYear": compare_year,
         "metric": metric,
         "trend": trend,
         "sort": sort_key,
         "search": search_text,
+        "stockout": stockout_only,
         "summary": {
             "byYear": grand_by_year,
             "delta": grand_delta,
             "mixedUnits": grand_mixed,
-            "unit": next(iter(grand_units)) if len(grand_units) == 1 else "",
+            "unit": grand_unit,
             "topGrowing": top_growing,
             "topFalling": top_falling,
             "activeSkusCompare": active_skus_compare,
             "activeSkusBase": active_skus_base,
-            "newSkusCount": new_skus_count,
-            "lostSkusCount": lost_skus_count,
+            "newSkusCount": cur_pair_stat["newCount"] if cur_pair_stat else 0,
+            "lostSkusCount": cur_pair_stat["lostCount"] if cur_pair_stat else 0,
+            "stockoutFallingCount": cur_pair_stat["stockoutFallingCount"] if cur_pair_stat else 0,
+            "skuCountByYear": sku_count_by_year,
+            "skuPairStats": global_pair_stats,
             "totalGroups": len(ordered_roots),
         },
         "nodes": ordered_roots,
         "options": cube["options"],
     }
-    with _cache_lock:
-        _tree_cache[tree_cache_key] = payload
-        while len(_tree_cache) > _MAX_TREE_ENTRIES:
-            _tree_cache.popitem(last=False)
+    if cacheable:
+        with _cache_lock:
+            _tree_cache[tree_cache_key] = payload
+            while len(_tree_cache) > _MAX_TREE_ENTRIES:
+                _tree_cache.popitem(last=False)
     return payload
 
 
 def yoy_products(snapshot, query):
     """On-demand paginated products for a specific expanded category (direct or full subtree)."""
+    validate_yoy_query("/yoy-products", query)
     cube = _yoy_cube(snapshot)
     years = cube["years"]
     as_of = cube["asOfDate"]
 
-    category_id = str(query.get("category") or query.get("categoryId") or "").strip()
-    if not category_id:
+    raw_cat = _clean_dim_param(query.get("category") or query.get("categoryId"), "категорію")
+    if not raw_cat:
         raise ValueError("Вкажіть категорію для перегляду товарів")
+    category_id = cube["catIdByCf"].get(raw_cat.casefold(), raw_cat)
 
     scope = str(query.get("scope") or "direct").strip().lower()
-    if scope not in YOY_SCOPES:
-        raise ValueError("Невідомий режим вибірки товарів")
-
     window_mode, quarter, from_month, to_month, _ = _parse_window(query, as_of)
-    base_year, compare_year = _resolve_year_pair(query, years)
+    base_year, compare_year = _resolve_year_pair(query, years, as_of, window_mode, from_month)
 
     metric = str(query.get("metric") or "net").strip().lower()
-    if metric not in YOY_METRICS:
-        raise ValueError("Невідомий показник динаміки")
     trend = str(query.get("trend") or "all").strip().lower()
-    if trend not in YOY_TRENDS:
-        raise ValueError("Невідомий фільтр тренду")
     sort_key = str(query.get("sort") or "compare_desc").strip().lower()
-    if sort_key not in YOY_SORTS:
-        raise ValueError("Невідоме сортування товарів")
 
-    org_cf = str(query.get("org") or "").strip().casefold()
-    store_cf = str(query.get("store") or "").strip().casefold()
+    org_cf = _clean_dim_param(query.get("org"), "організацію").casefold()
+    store_cf = _clean_dim_param(query.get("store"), "склад").casefold()
+    brand_cf = _clean_dim_param(query.get("brand"), "бренд").casefold()
+    origin_cf = _parse_origin(query)
+    stockout_only = _parse_stockout(query)
     search_text = _clean_search(query)
 
-    prod_years = _aggregate_window(cube, window_mode, from_month, to_month, org_cf, store_cf)
-    target_cats = cube["descendants"].get(category_id, {category_id}) if scope == "subtree" else {category_id}
+    cacheable = not search_text
+    prod_cache_key = (
+        cube["sig"],
+        category_id,
+        scope,
+        window_mode,
+        from_month,
+        to_month,
+        base_year,
+        compare_year,
+        metric,
+        trend,
+        sort_key,
+        org_cf,
+        store_cf,
+        brand_cf,
+        origin_cf,
+        stockout_only,
+    )
+    rows = None
+    if cacheable:
+        with _cache_lock:
+            rows = _products_cache.get(prod_cache_key)
+            if rows is not None:
+                _products_cache.move_to_end(prod_cache_key)
 
-    candidate_pkeys: list[tuple[str, str]] = []
-    products_by_cat = cube["productsByCat"]
-    for cid in target_cats:
-        for pkey in products_by_cat.get(cid, ()):
-            if pkey in prod_years:
-                candidate_pkeys.append(pkey)
+    if rows is None:
+        prod_years = _aggregate_window(cube, window_mode, from_month, to_month, org_cf, store_cf, brand_cf, origin_cf)
+        target_cats = cube["descendants"].get(category_id, {category_id}) if scope == "subtree" else {category_id}
 
-    pq = prepare_query(search_text) if search_text else None
-    prod_meta = cube["prodMeta"]
-    rows = []
-    for pkey in candidate_pkeys:
+        candidate_pkeys: list[tuple[str, str]] = []
+        products_by_cat = cube["productsByCat"]
+        for cid in target_cats:
+            for pkey in products_by_cat.get(cid, ()):
+                if pkey in prod_years:
+                    candidate_pkeys.append(pkey)
+
+        pq = prepare_query(search_text) if search_text else None
+        # Consistent with yoy_tree(): if search matches the category or its path, all its products match.
+        category_matches_search = False
         if pq is not None:
-            meta = prod_meta[pkey]
-            if (
-                score_record(
-                    pq,
-                    (
-                        (meta["name"], 1.0),
-                        (meta["catalogName"], 0.85),
-                        (meta["sku"], 1.25, True),
-                        (meta["brand"], 0.75),
-                    ),
-                )
-                <= 0.0
-            ):
-                continue
-        row = _build_product_row(cube, pkey, prod_years[pkey], base_year, compare_year, metric, org_cf, store_cf)
-        if trend != "all" and not _matches_trend(row["delta"], trend):
-            continue
-        rows.append(row)
+            cname = cube["catNames"].get(category_id, "")
+            cpath = cube["catPaths"].get(category_id, cname)
+            if score_record(pq, ((cname, 1.0), (cpath, 0.7))) > 0.0:
+                category_matches_search = True
 
-    _sort_items(rows, sort_key, metric, base_year, compare_year)
+        prod_meta = cube["prodMeta"]
+        built: list[dict] = []
+        for pkey in candidate_pkeys:
+            if pq is not None and not category_matches_search:
+                meta = prod_meta[pkey]
+                cat_cpath = meta.get("categoryPath") or ""
+                if (
+                    score_record(
+                        pq,
+                        (
+                            (meta["name"], 1.0),
+                            (meta["catalogName"], 0.85),
+                            (meta["sku"], 1.25, True),
+                            (meta["brand"], 0.75),
+                            (cat_cpath, 0.65),
+                        ),
+                    )
+                    <= 0.0
+                ):
+                    continue
+            row = _build_product_row(cube, pkey, prod_years[pkey], base_year, compare_year, metric, org_cf, store_cf)
+            if stockout_only:
+                if row["stock"] is None or row["stock"] > _ZERO:
+                    continue
+                if row["delta"]["status"] not in ("falling", "lost"):
+                    continue
+            if trend != "all" and not _matches_trend(row["delta"], trend):
+                continue
+            built.append(row)
+
+        _sort_items(built, sort_key, metric, base_year, compare_year)
+        rows = built
+        if cacheable:
+            with _cache_lock:
+                _products_cache[prod_cache_key] = rows
+                while len(_products_cache) > _MAX_PRODUCTS_ENTRIES:
+                    _products_cache.popitem(last=False)
+
     paged = page(rows, query, default_size=50)
     return {
         "category": category_id,
@@ -1043,62 +1571,50 @@ def yoy_products(snapshot, query):
     }
 
 
-def yoy_product_months(snapshot, query):
-    """O(1) 12-month x multi-year breakdown for a single product (+ unit)."""
-    cube = _yoy_cube(snapshot)
-    years = cube["years"]
-
-    product_id = str(query.get("product") or "").strip()
-    if not product_id:
-        raise ValueError("Вкажіть товар для помісячної деталізації")
-    unit = str(query.get("unit") or "").strip()
-    org_cf = str(query.get("org") or "").strip().casefold()
-    store_cf = str(query.get("store") or "").strip().casefold()
-    base_year, compare_year = _resolve_year_pair(query, years)
-
+def _build_monthly_breakdown(
+    cube,
+    matched_keys: list[tuple[str, str]],
+    years: list[str],
+    base_year: str | None,
+    compare_year: str | None,
+    org_cf: str,
+    store_cf: str,
+    brand_cf: str,
+    origin_cf: str,
+    include_qty: bool,
+):
     prod_slices = cube["prodSlices"]
     prod_meta = cube["prodMeta"]
-
-    # Exact `(product, unit)` lookup; if unit omitted or unmatched, combine all units for product
-    pkey = (product_id, unit)
-    if pkey in prod_slices:
-        matched_keys = [pkey]
-    else:
-        matched_keys = [k for k in prod_slices if k[0] == product_id and (not unit or k[1] == unit)]
-
-    if not matched_keys:
-        raise ValueError("Товар не знайдено в історії продажів")
-
-    primary_meta = prod_meta[matched_keys[0]]
-    units_set = {k[1] for k in matched_keys if k[1]}
-    mixed_units = len(units_set) > 1
-    include_qty = not mixed_units
-
-    # month (1..12) -> year -> 9-slot list
     monthly_slots: dict[int, dict[str, list]] = {m: {} for m in range(1, 13)}
     yearly_slots: dict[str, list] = {}
     filter_org = bool(org_cf)
     filter_store = bool(store_cf)
+    filter_brand = bool(brand_cf)
+    filter_origin = bool(origin_cf)
 
     for mk in matched_keys:
+        if filter_brand and prod_meta[mk]["brandCf"] != brand_cf:
+            continue
         for sl in prod_slices[mk]:
             if filter_org and sl[0] != org_cf:
                 continue
             if filter_store and sl[1] != store_cf:
                 continue
-            yr = sl[2]
-            m = sl[3]
+            if filter_origin and sl[2] != origin_cf:
+                continue
+            yr = sl[3]
+            m = sl[4]
             mslot = monthly_slots[m].get(yr)
             if mslot is None:
                 mslot = _empty_slot()
                 monthly_slots[m][yr] = mslot
-            _add_slot(mslot, sl, 5)
+            _add_slot(mslot, sl, 6)
 
             yslot = yearly_slots.get(yr)
             if yslot is None:
                 yslot = _empty_slot()
                 yearly_slots[yr] = yslot
-            _add_slot(yslot, sl, 5)
+            _add_slot(yslot, sl, 6)
 
     months_payload = []
     for m in range(1, 13):
@@ -1114,6 +1630,66 @@ def yoy_product_months(snapshot, query):
         )
 
     totals_by_year = {yr: _finalize_cell(slot, include_qty=include_qty) for yr, slot in yearly_slots.items()}
+    return totals_by_year, _compute_delta(totals_by_year, base_year, compare_year, "net"), months_payload
+
+
+def yoy_product_months(snapshot, query):
+    """O(1) 12-month x multi-year breakdown for a single product (+ unit)."""
+    validate_yoy_query("/yoy-product-months", query)
+    cube = _yoy_cube(snapshot)
+    years = cube["years"]
+
+    product_id = _clean_dim_param(query.get("product"), "товар")
+    if not product_id:
+        raise ValueError("Вкажіть товар для помісячної деталізації")
+    raw_unit = _clean_dim_param(query.get("unit"), "одиницю виміру")
+    unit = unit_label(raw_unit) if raw_unit else ""
+    org_cf = _clean_dim_param(query.get("org"), "організацію").casefold()
+    store_cf = _clean_dim_param(query.get("store"), "склад").casefold()
+    brand_cf = _clean_dim_param(query.get("brand"), "бренд").casefold()
+    origin_cf = _parse_origin(query)
+    base_year, compare_year = _resolve_year_pair(query, years)
+
+    prod_slices = cube["prodSlices"]
+    prod_meta = cube["prodMeta"]
+
+    # True O(1) lookup by exact `(product, unit)` or product ID index (case-insensitive fallback)
+    pkey = (product_id, unit)
+    if pkey in prod_slices:
+        matched_keys = [pkey]
+    else:
+        candidates = cube["keysByProductId"].get(product_id) or cube["keysByProductCf"].get(product_id.casefold()) or []
+        if unit:
+            matched_keys = [k for k in candidates if k[1] == unit]
+        else:
+            matched_keys = list(candidates)
+
+    if not matched_keys:
+        raise YoyNotFoundError("Товар не знайдено в історії продажів")
+
+    primary_meta = prod_meta[matched_keys[0]]
+    units_set = {k[1] for k in matched_keys}
+    if len(matched_keys) == 1:
+        mixed_units = False
+        single_unit = matched_keys[0][1]
+        include_qty = True
+    else:
+        mixed_units, single_unit = _units_summary(units_set)
+        include_qty = not mixed_units
+
+    totals_by_year, delta, months_payload = _build_monthly_breakdown(
+        cube,
+        matched_keys,
+        years,
+        base_year,
+        compare_year,
+        org_cf,
+        store_cf,
+        brand_cf,
+        origin_cf,
+        include_qty,
+    )
+
     return {
         "asOf": cube["asOf"],
         "product": {
@@ -1122,7 +1698,7 @@ def yoy_product_months(snapshot, query):
             "name": primary_meta["name"],
             "sku": primary_meta["sku"],
             "brand": primary_meta["brand"],
-            "unit": next(iter(units_set)) if len(units_set) == 1 else "",
+            "unit": single_unit,
             "mixedUnits": mixed_units,
             "category": primary_meta["category"],
             "categoryPath": primary_meta.get("categoryPath") or "",
@@ -1132,6 +1708,74 @@ def yoy_product_months(snapshot, query):
         "baseYear": base_year,
         "compareYear": compare_year,
         "totalsByYear": totals_by_year,
-        "delta": _compute_delta(totals_by_year, base_year, compare_year, "net"),
+        "delta": delta,
+        "months": months_payload,
+    }
+
+
+def yoy_category_months(snapshot, query):
+    """12-month x multi-year breakdown for any group or subgroup (subtree or direct)."""
+    validate_yoy_query("/yoy-category-months", query)
+    cube = _yoy_cube(snapshot)
+    years = cube["years"]
+
+    raw_cat = _clean_dim_param(query.get("category") or query.get("categoryId"), "категорію")
+    if not raw_cat:
+        raise ValueError("Вкажіть категорію для помісячної деталізації")
+    category_id = cube["catIdByCf"].get(raw_cat.casefold())
+    if category_id is None:
+        raise YoyNotFoundError("Категорію не знайдено в історії продажів")
+
+    scope = str(query.get("scope") or "subtree").strip().lower()
+    org_cf = _clean_dim_param(query.get("org"), "організацію").casefold()
+    store_cf = _clean_dim_param(query.get("store"), "склад").casefold()
+    brand_cf = _clean_dim_param(query.get("brand"), "бренд").casefold()
+    origin_cf = _parse_origin(query)
+    base_year, compare_year = _resolve_year_pair(query, years)
+
+    target_cats = cube["descendants"].get(category_id, {category_id}) if scope == "subtree" else {category_id}
+    matched_keys: list[tuple[str, str]] = []
+    products_by_cat = cube["productsByCat"]
+    prod_meta = cube["prodMeta"]
+    for cid in target_cats:
+        for pkey in products_by_cat.get(cid, ()):
+            if brand_cf and prod_meta[pkey]["brandCf"] != brand_cf:
+                continue
+            matched_keys.append(pkey)
+
+    units_set = {k[1] for k in matched_keys}
+    mixed_units, single_unit = _units_summary(units_set) if units_set else (False, "")
+    include_qty = not mixed_units
+
+    totals_by_year, delta, months_payload = _build_monthly_breakdown(
+        cube,
+        matched_keys,
+        years,
+        base_year,
+        compare_year,
+        org_cf,
+        store_cf,
+        brand_cf,
+        origin_cf,
+        include_qty,
+    )
+
+    unique_pids = {k[0] for k in matched_keys}
+    return {
+        "asOf": cube["asOf"],
+        "category": {
+            "id": category_id,
+            "name": cube["catNames"].get(category_id, category_id),
+            "categoryPath": cube["catPaths"].get(category_id, ""),
+            "scope": scope,
+            "skuCount": len(unique_pids),
+            "unit": single_unit,
+            "mixedUnits": mixed_units,
+        },
+        "years": years,
+        "baseYear": base_year,
+        "compareYear": compare_year,
+        "totalsByYear": totals_by_year,
+        "delta": delta,
         "months": months_payload,
     }

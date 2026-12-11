@@ -9,7 +9,7 @@
   "scripts": {
     "lint": "npm run lint --workspaces",
     "typecheck": "npm run typecheck --workspaces",
-    "test": "npm test -w shop",
+    "test": "npm test -w shop && npm test -w console",
     "build": "npm run build --workspaces --if-present",
     "api:types": "npm run api:types -w @polivalko/shared"
   },

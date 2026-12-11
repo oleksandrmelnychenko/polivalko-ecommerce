@@ -1,86 +1,226 @@
-import { Loader, Tooltip } from '@mantine/core'
-import { IconArrowUpRight, IconPackage } from '@tabler/icons-react'
-import { memo, useMemo } from 'react'
+import { Button, Loader } from '@mantine/core'
+import { IconArrowUpRight, IconPackage, IconRefresh } from '@tabler/icons-react'
+import { memo, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { formatUnitLabel } from '@/shared/lib/salesFormat'
-import type { YoyMetric, YoyProductMonthsResponse } from '../../api/businessAnalytics'
+import type {
+  YoyCategoryMonthsResponse,
+  YoyMetric,
+  YoyProductMonthRow,
+  YoyProductMonthsResponse,
+  YoyWindowMode,
+  YoyYearCell,
+} from '../../api/businessAnalytics'
 import {
+  computeClientDelta,
+  formatMarginPp,
   formatMoneyExact,
   formatMoneyShort,
   formatQtyValue,
+  formatSignedPct,
+  formatYoyUnit,
   metricValueFromCell,
 } from './yoyUtils'
 
-type Props = {
-  data: YoyProductMonthsResponse | undefined
-  loading: boolean
-  error: string | null
-  metric: YoyMetric
-  baseYear: string | null
-  compareYear: string | null
-  colSpan: number
+type SharedDetailData = {
+  asOf: string
+  years: string[]
+  totalsByYear: Record<string, YoyYearCell>
+  months: YoyProductMonthRow[]
+}
+
+type WindowHighlight = {
+  windowMode: YoyWindowMode
+  fromMonth: number
+  toMonth: number
+  asOfMonth: number
 }
 
 const SERIES_COLORS = ['#9ca3af', '#64748b', '#3b82f6', '#00a046']
 
+function pickChartYears(all: string[], baseYear: string | null, compareYear: string | null): string[] {
+  const picked = new Set<string>(all.slice(-4))
+  if (baseYear && all.includes(baseYear)) picked.add(baseYear)
+  if (compareYear && all.includes(compareYear)) picked.add(compareYear)
+  // Keep at most 4 years while guaranteeing both baseYear and compareYear remain present
+  const ordered = all.filter((yr) => picked.has(yr))
+  if (ordered.length <= 4) return ordered
+  const keep = new Set<string>()
+  if (baseYear && all.includes(baseYear)) keep.add(baseYear)
+  if (compareYear && all.includes(compareYear)) keep.add(compareYear)
+  for (let i = ordered.length - 1; i >= 0 && keep.size < 4; i -= 1) {
+    keep.add(ordered[i])
+  }
+  return all.filter((yr) => keep.has(yr))
+}
+
+function formatAxisTick(val: number, metric: YoyMetric): string {
+  const abs = Math.abs(val)
+  const sign = val < 0 ? '−' : ''
+  if (abs >= 1_000_000) return `${sign}${(abs / 1_000_000).toFixed(1).replace('.', ',')}M`
+  if (abs >= 10_000) return `${sign}${Math.round(abs / 1000)}k`
+  if (abs >= 1000) return `${sign}${(abs / 1000).toFixed(1).replace('.', ',')}k`
+  return metric === 'qty' ? formatQtyValue(val) : formatMoneyShort(val)
+}
+
 function MonthlyComparisonChart({
   data,
   metric,
+  unitLabel,
+  mixedUnits,
   baseYear,
   compareYear,
+  windowHighlight,
+  ariaLabel,
 }: {
-  data: YoyProductMonthsResponse
+  data: SharedDetailData
   metric: YoyMetric
+  unitLabel: string
+  mixedUnits: boolean
   baseYear: string | null
   compareYear: string | null
+  windowHighlight?: WindowHighlight
+  ariaLabel: string
 }) {
-  // Show up to the latest 4 years on the sparkline chart so lines stay legible
-  const chartYears = useMemo(() => {
-    const all = data.years
-    const picked = all.slice(-4)
-    if (baseYear && !picked.includes(baseYear)) return [baseYear, ...picked.slice(-3)]
-    if (compareYear && !picked.includes(compareYear)) return [...picked.slice(-3), compareYear]
-    return picked
-  }, [baseYear, compareYear, data.years])
+  const [hoverMonthIdx, setHoverMonthIdx] = useState<number | null>(null)
+  const effectiveMetric: YoyMetric = metric === 'qty' && mixedUnits ? 'net' : metric
+
+  const chartYears = useMemo(
+    () => pickChartYears(data.years, baseYear, compareYear),
+    [baseYear, compareYear, data.years],
+  )
 
   const series = useMemo(() => {
     const list = chartYears.map((yr, idx) => {
-      const vals = data.months.map((m) => metricValueFromCell(m.byYear[yr], metric) ?? 0)
+      const vals = data.months.map((m) => metricValueFromCell(m.byYear[yr], effectiveMetric) ?? 0)
       const isCompare = yr === compareYear
       const isBase = yr === baseYear
       const color = isCompare ? '#00a046' : isBase ? '#19191b' : SERIES_COLORS[idx % (SERIES_COLORS.length - 1)]
       return { year: yr, vals, color, isCompare, isBase }
     })
-    const peak = list.reduce((acc, s) => Math.max(acc, ...s.vals), 0)
-    return { list, maxVal: peak > 0 ? peak : 1 }
-  }, [baseYear, chartYears, compareYear, data.months, metric])
+    const allVals = list.flatMap((s) => s.vals)
+    let minVal = Math.min(0, ...allVals)
+    let maxVal = Math.max(0, ...allVals)
+    if (maxVal === minVal) {
+      maxVal = 1
+      minVal = 0
+    }
+    return { list, minVal, maxVal }
+  }, [baseYear, chartYears, compareYear, data.months, effectiveMetric])
 
-  const W = 540
-  const H = 104
-  const padL = 8
-  const padR = 8
-  const padT = 10
+  const W = 580
+  const H = 122
+  const padL = 44
+  const padR = 12
+  const padT = 12
   const padB = 22
   const innerW = W - padL - padR
   const innerH = H - padT - padB
+  const span = series.maxVal - series.minVal || 1
   const xFor = (idx: number) => padL + (idx / 11) * innerW
-  const yFor = (val: number) => padT + innerH - Math.max(0, val / series.maxVal) * innerH
+  const yFor = (val: number) => padT + innerH - ((val - series.minVal) / span) * innerH
+  const zeroY = yFor(0)
+
+  const ticks = useMemo(() => {
+    if (series.minVal < 0) return [series.maxVal, 0, series.minVal]
+    return [series.maxVal, series.maxVal / 2, 0]
+  }, [series.maxVal, series.minVal])
+
+  // Subtle shaded band for active analysis window (YTD / Quarter / Months)
+  const highlightRange = useMemo(() => {
+    if (!windowHighlight || windowHighlight.windowMode === 'full') return null
+    const startIdx = windowHighlight.windowMode === 'ytd' ? 0 : Math.max(0, windowHighlight.fromMonth - 1)
+    const endIdx =
+      windowHighlight.windowMode === 'ytd'
+        ? Math.max(0, Math.min(11, windowHighlight.asOfMonth - 1))
+        : Math.max(startIdx, Math.min(11, windowHighlight.toMonth - 1))
+    const step = innerW / 11
+    const startX = padL + (startIdx / 11) * innerW
+    const endX = padL + (endIdx / 11) * innerW
+    const x1 = Math.max(padL, startX - step * 0.35)
+    const x2 = Math.min(W - padR, endX + step * 0.35)
+    return { x: x1, width: Math.max(8, x2 - x1) }
+  }, [innerW, padL, padR, windowHighlight])
+
+  const hoveredMonth = hoverMonthIdx !== null ? data.months[hoverMonthIdx] : null
 
   return (
     <div className="yoy-detail-chart-wrap">
-      <div className="yoy-detail-legend">
-        {series.list.map((s) => (
-          <span key={s.year} className="yoy-detail-legend-item" data-primary={s.isCompare || undefined}>
-            <i style={{ background: s.color }} aria-hidden="true" />
-            {s.year}
-          </span>
-        ))}
+      <div className="yoy-detail-chart-top">
+        <div className="yoy-detail-legend">
+          {series.list.map((s) => (
+            <span key={s.year} className="yoy-detail-legend-item" data-primary={s.isCompare || undefined}>
+              <i style={{ background: s.color }} aria-hidden="true" />
+              {s.year}
+            </span>
+          ))}
+          {metric === 'qty' && mixedUnits ? (
+            <span className="yoy-detail-legend-note">Графік по обороту (різні од. виміру)</span>
+          ) : null}
+        </div>
+        {hoveredMonth ? (
+          <div className="yoy-detail-hover-readout">
+            <b>{hoveredMonth.fullLabel}:</b>{' '}
+            {series.list
+              .slice()
+              .reverse()
+              .map((s) => {
+                const v = metricValueFromCell(hoveredMonth.byYear[s.year], effectiveMetric)
+                const txt =
+                  v === null
+                    ? '—'
+                    : effectiveMetric === 'qty'
+                      ? formatQtyValue(v, unitLabel)
+                      : `${formatMoneyShort(v)} ₴`
+                return `${s.year}: ${txt}`
+              })
+              .join(' · ')}
+          </div>
+        ) : null}
       </div>
-      <svg className="yoy-detail-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Помісячна динаміка товару по роках">
-        {[0, 0.5, 1].map((t) => {
-          const y = padT + innerH * (1 - t)
-          return <line key={t} x1={padL} x2={W - padR} y1={y} y2={y} className="yoy-detail-grid" />
+      <svg
+        className="yoy-detail-svg"
+        viewBox={`0 0 ${W} ${H}`}
+        role="img"
+        aria-label={ariaLabel}
+        onMouseLeave={() => setHoverMonthIdx(null)}
+      >
+        {highlightRange ? (
+          <rect
+            x={highlightRange.x}
+            y={padT}
+            width={highlightRange.width}
+            height={innerH}
+            rx={4}
+            className="yoy-detail-window-band"
+          />
+        ) : null}
+        {ticks.map((tVal, idx) => {
+          const y = yFor(tVal)
+          const isZero = tVal === 0 && series.minVal < 0
+          return (
+            <g key={idx}>
+              <line
+                x1={padL}
+                x2={W - padR}
+                y1={y}
+                y2={y}
+                className={isZero ? 'yoy-detail-grid is-zero' : 'yoy-detail-grid'}
+              />
+              <text x={padL - 5} y={y + 3} textAnchor="end" className="yoy-detail-y-axis">
+                {formatAxisTick(tVal, effectiveMetric)}
+              </text>
+            </g>
+          )
         })}
+        {hoverMonthIdx !== null ? (
+          <line
+            x1={xFor(hoverMonthIdx)}
+            x2={xFor(hoverMonthIdx)}
+            y1={padT}
+            y2={padT + innerH}
+            className="yoy-detail-hover-line"
+          />
+        ) : null}
         {series.list.map((s) => {
           const d = s.vals.map((v, i) => `${i === 0 ? 'M' : 'L'}${xFor(i).toFixed(1)},${yFor(v).toFixed(1)}`).join(' ')
           return (
@@ -97,20 +237,215 @@ function MonthlyComparisonChart({
               />
               {s.isCompare
                 ? s.vals.map((v, i) =>
-                    v > 0 ? (
-                      <circle key={i} cx={xFor(i)} cy={yFor(v)} r={2.8} fill={s.color} stroke="white" strokeWidth={1} />
+                    v !== 0 ? (
+                      <circle
+                        key={i}
+                        cx={xFor(i)}
+                        cy={yFor(v)}
+                        r={hoverMonthIdx === i ? 4 : 2.8}
+                        fill={s.color}
+                        stroke="white"
+                        strokeWidth={1}
+                      />
                     ) : null,
                   )
                 : null}
             </g>
           )
         })}
-        {data.months.map((m, i) => (
-          <text key={m.month} x={xFor(i)} y={H - 5} textAnchor="middle" className="yoy-detail-axis">
-            {m.label}
-          </text>
-        ))}
+        {/* Invisible interactive month columns for crisp hover readout */}
+        {data.months.map((m, i) => {
+          const colW = innerW / 11
+          return (
+            <g key={m.month}>
+              <rect
+                x={xFor(i) - colW / 2}
+                y={padT}
+                width={colW}
+                height={innerH + padB}
+                fill="transparent"
+                onMouseEnter={() => setHoverMonthIdx(i)}
+              />
+              <text
+                x={xFor(i)}
+                y={H - 5}
+                textAnchor="middle"
+                className={hoverMonthIdx === i ? 'yoy-detail-axis is-hover' : 'yoy-detail-axis'}
+              >
+                {m.label}
+              </text>
+            </g>
+          )
+        })}
+        {series.minVal < 0 ? (
+          <line x1={padL} x2={W - padR} y1={zeroY} y2={zeroY} className="yoy-detail-grid is-zero" />
+        ) : null}
       </svg>
+    </div>
+  )
+}
+
+function PriceVolumeMixStrip({
+  totalsByYear,
+  baseYear,
+  compareYear,
+  mixedUnits,
+}: {
+  totalsByYear: Record<string, YoyYearCell>
+  baseYear: string | null
+  compareYear: string | null
+  mixedUnits: boolean
+}) {
+  const delta = useMemo(
+    () => computeClientDelta(totalsByYear, baseYear, compareYear, 'net'),
+    [baseYear, compareYear, totalsByYear],
+  )
+  const curCell = compareYear ? totalsByYear[compareYear] : undefined
+  if (!baseYear || !compareYear) return null
+
+  const hasAny =
+    delta.netPct !== null ||
+    (!mixedUnits && (delta.qtyPct !== null || delta.avgPricePct !== null)) ||
+    curCell?.margin != null
+
+  if (!hasAny) return null
+
+  return (
+    <div className="yoy-mix-strip" aria-label="Розклад динаміки на обсяг, ціну та маржу">
+      <span className="yoy-mix-label">
+        Фактори {baseYear}→{compareYear} (повний рік):
+      </span>
+      <span className="yoy-mix-pill" data-tone={delta.netPct !== null ? (delta.netPct >= 0 ? 'up' : 'down') : undefined}>
+        Оборот: <b>{formatSignedPct(delta.netPct)}</b>
+      </span>
+      {!mixedUnits && delta.qtyPct !== null ? (
+        <span className="yoy-mix-pill" data-tone={delta.qtyPct >= 0 ? 'up' : 'down'}>
+          Об’єм (к-ть): <b>{formatSignedPct(delta.qtyPct)}</b>
+        </span>
+      ) : null}
+      {!mixedUnits && delta.avgPricePct !== null ? (
+        <span className="yoy-mix-pill" data-tone={delta.avgPricePct >= 0 ? 'up' : 'down'}>
+          Сер. ціна: <b>{formatSignedPct(delta.avgPricePct)}</b>
+        </span>
+      ) : null}
+      {curCell?.margin != null ? (
+        <span className="yoy-mix-pill">
+          Маржа {compareYear}: <b>{(curCell.margin * 100).toFixed(1)}%</b>
+          {delta.marginDiff !== null ? ` (${formatMarginPp(delta.marginDiff)})` : ''}
+        </span>
+      ) : null}
+    </div>
+  )
+}
+
+function MonthlyMatrixTable({
+  data,
+  metric,
+  unitLabel,
+  mixedUnits,
+  compareYear,
+}: {
+  data: SharedDetailData
+  metric: YoyMetric
+  unitLabel: string
+  mixedUnits: boolean
+  compareYear: string | null
+}) {
+  const effectiveMetric: YoyMetric = metric === 'qty' && mixedUnits ? 'net' : metric
+  const orderedYears = useMemo(() => [...data.years].reverse(), [data.years])
+
+  // Global peak across ALL displayed years so YoY scale differences stay visually honest!
+  const globalPeak = useMemo(() => {
+    let peak = 1
+    for (const yr of orderedYears) {
+      for (const m of data.months) {
+        const v = Math.abs(metricValueFromCell(m.byYear[yr], effectiveMetric) ?? 0)
+        if (v > peak) peak = v
+      }
+    }
+    return peak
+  }, [data.months, effectiveMetric, orderedYears])
+
+  return (
+    <div className="yoy-detail-matrix-scroll">
+      <table className="yoy-detail-matrix">
+        <thead>
+          <tr>
+            <th scope="col">Рік</th>
+            {data.months.map((m) => (
+              <th key={m.month} scope="col">
+                {m.label}
+              </th>
+            ))}
+            <th scope="col" className="is-num">
+              Разом
+            </th>
+            <th scope="col" className="is-num">
+              Сер. ціна
+            </th>
+            <th scope="col" className="is-num">
+              Маржа
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {orderedYears.map((yr) => {
+            const yearTotal = data.totalsByYear[yr]
+            const totalMetricVal = yearTotal ? metricValueFromCell(yearTotal, effectiveMetric) : null
+            const marginPct = yearTotal?.margin != null ? yearTotal.margin * 100 : null
+            return (
+              <tr key={yr} data-active={yr === compareYear || undefined}>
+                <th scope="row">{yr}</th>
+                {data.months.map((m) => {
+                  const cell = m.byYear[yr]
+                  const val = metricValueFromCell(cell, effectiveMetric)
+                  const intensity = val !== null && val !== 0 ? Math.min(1, Math.abs(val) / globalPeak) : 0
+                  const bg =
+                    val === null || val === 0
+                      ? undefined
+                      : val < 0
+                        ? `rgb(220 38 38 / ${(0.06 + intensity * 0.24).toFixed(2)})`
+                        : `rgb(0 160 70 / ${(0.06 + intensity * 0.26).toFixed(2)})`
+                  const text =
+                    val === null
+                      ? '—'
+                      : effectiveMetric === 'qty'
+                        ? formatQtyValue(val)
+                        : formatMoneyShort(val)
+                  const titleText = cell
+                    ? `${m.fullLabel} ${yr} · Оборот: ${formatMoneyExact(cell.net)} ₴${!mixedUnits && cell.qty !== null ? ` · К-ть: ${formatQtyValue(cell.qty, unitLabel)}` : ''}${!mixedUnits && cell.avgPrice !== null ? ` · Сер. ціна: ${formatMoneyExact(cell.avgPrice)} ₴` : ''}${cell.profit !== null ? ` · Прибуток: ${formatMoneyExact(cell.profit)} ₴` : ''}`
+                    : `${m.fullLabel} ${yr} · Продажів не було`
+                  return (
+                    <td key={m.month} className="is-num">
+                      <span
+                        className="yoy-heat-cell"
+                        title={titleText}
+                        data-empty={val === null || undefined}
+                        style={bg ? { backgroundColor: bg } : undefined}
+                      >
+                        {text}
+                      </span>
+                    </td>
+                  )
+                })}
+                <td className="is-num yoy-detail-total">
+                  {totalMetricVal === null
+                    ? '—'
+                    : effectiveMetric === 'qty'
+                      ? formatQtyValue(totalMetricVal, unitLabel)
+                      : `${formatMoneyShort(totalMetricVal)} ₴`}
+                </td>
+                <td className="is-num yoy-detail-muted">
+                  {!mixedUnits && yearTotal?.avgPrice != null ? `${formatMoneyExact(yearTotal.avgPrice)} ₴` : '—'}
+                </td>
+                <td className="is-num yoy-detail-muted">
+                  {marginPct !== null ? `${marginPct.toFixed(1)}%` : '—'}
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
     </div>
   )
 }
@@ -122,10 +457,21 @@ export const YoyProductDetailRow = memo(function YoyProductDetailRow({
   metric,
   baseYear,
   compareYear,
+  windowHighlight,
   colSpan,
-}: Props) {
-  const unitLabel = data?.product.unit ? formatUnitLabel(data.product.unit) : ''
-  const orderedYears = useMemo(() => (data ? [...data.years].reverse() : []), [data])
+  onRetry,
+}: {
+  data: YoyProductMonthsResponse | undefined
+  loading: boolean
+  error: string | null
+  metric: YoyMetric
+  baseYear: string | null
+  compareYear: string | null
+  windowHighlight?: WindowHighlight
+  colSpan: number
+  onRetry?: () => void
+}) {
+  const unitLabel = formatYoyUnit(data?.product.unit)
 
   return (
     <tr className="yoy-detail-tr">
@@ -136,17 +482,20 @@ export const YoyProductDetailRow = memo(function YoyProductDetailRow({
               <Loader size={14} />
               Завантажуємо помісячну історію товару…
             </div>
-          ) : error ? (
+          ) : error && !data ? (
             <div className="yoy-detail-status is-error" role="alert">
-              {error}
+              <span>{error}</span>
+              {onRetry ? (
+                <Button size="compact-xs" variant="default" leftSection={<IconRefresh size={12} />} onClick={onRetry}>
+                  Повторити
+                </Button>
+              ) : null}
             </div>
           ) : data ? (
             <>
               <div className="yoy-detail-head">
                 <div className="yoy-detail-meta">
-                  {data.product.categoryPath ? (
-                    <span className="yoy-detail-path">{data.product.categoryPath}</span>
-                  ) : null}
+                  {data.product.categoryPath ? <span className="yoy-detail-path">{data.product.categoryPath}</span> : null}
                   {data.product.brand ? <span className="yoy-detail-tag">{data.product.brand}</span> : null}
                   {data.product.stock !== null ? (
                     <span className="yoy-stock-pill" data-empty={data.product.stock <= 0 || undefined}>
@@ -154,6 +503,7 @@ export const YoyProductDetailRow = memo(function YoyProductDetailRow({
                       Залишок: {formatQtyValue(data.product.stock, unitLabel)}
                     </span>
                   ) : null}
+                  {loading ? <Loader size={12} /> : null}
                 </div>
                 {data.product.catalogId ? (
                   <Link
@@ -166,98 +516,129 @@ export const YoyProductDetailRow = memo(function YoyProductDetailRow({
                 ) : null}
               </div>
 
+              <PriceVolumeMixStrip
+                totalsByYear={data.totalsByYear}
+                baseYear={baseYear}
+                compareYear={compareYear}
+                mixedUnits={data.product.mixedUnits}
+              />
+
               <MonthlyComparisonChart
                 data={data}
                 metric={metric}
+                unitLabel={unitLabel}
+                mixedUnits={data.product.mixedUnits}
                 baseYear={baseYear}
                 compareYear={compareYear}
+                windowHighlight={windowHighlight}
+                ariaLabel={`Помісячна динаміка товару ${data.product.name}`}
               />
 
-              <div className="yoy-detail-matrix-scroll">
-                <table className="yoy-detail-matrix">
-                  <thead>
-                    <tr>
-                      <th scope="col">Рік</th>
-                      {data.months.map((m) => (
-                        <th key={m.month} scope="col">
-                          {m.label}
-                        </th>
-                      ))}
-                      <th scope="col" className="is-num">
-                        Разом
-                      </th>
-                      <th scope="col" className="is-num">
-                        Сер. ціна
-                      </th>
-                      <th scope="col" className="is-num">
-                        Маржа
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {orderedYears.map((yr) => {
-                      const yearTotal = data.totalsByYear[yr]
-                      const rowPeak = Math.max(
-                        1,
-                        ...data.months.map((m) => Math.abs(metricValueFromCell(m.byYear[yr], metric) ?? 0)),
-                      )
-                      const marginPct =
-                        yearTotal && yearTotal.profit !== null && yearTotal.net > 0
-                          ? (yearTotal.profit / yearTotal.net) * 100
-                          : null
-                      return (
-                        <tr key={yr} data-active={yr === compareYear || undefined}>
-                          <th scope="row">{yr}</th>
-                          {data.months.map((m) => {
-                            const cell = m.byYear[yr]
-                            const val = metricValueFromCell(cell, metric)
-                            const intensity = val !== null && val !== 0 ? Math.min(1, Math.abs(val) / rowPeak) : 0
-                            const bg =
-                              val === null || val === 0
-                                ? undefined
-                                : val < 0
-                                  ? `rgb(220 38 38 / ${(0.06 + intensity * 0.22).toFixed(2)})`
-                                  : `rgb(0 160 70 / ${(0.06 + intensity * 0.24).toFixed(2)})`
-                            const text =
-                              val === null
-                                ? '—'
-                                : metric === 'qty'
-                                  ? formatQtyValue(val)
-                                  : formatMoneyShort(val)
-                            const tooltip = cell
-                              ? `${m.fullLabel} ${yr} · Оборот: ${formatMoneyExact(cell.net)} ₴${cell.qty !== null ? ` · К-ть: ${formatQtyValue(cell.qty, unitLabel)}` : ''}${cell.avgPrice !== null ? ` · Сер. ціна: ${formatMoneyExact(cell.avgPrice)} ₴` : ''}${cell.profit !== null ? ` · Прибуток: ${formatMoneyExact(cell.profit)} ₴` : ''}`
-                              : `${m.fullLabel} ${yr} · Продажів не було`
-                            return (
-                              <td key={m.month} className="is-num">
-                                <Tooltip label={tooltip} openDelay={180}>
-                                  <span className="yoy-heat-cell" data-empty={val === null || undefined} style={bg ? { backgroundColor: bg } : undefined}>
-                                    {text}
-                                  </span>
-                                </Tooltip>
-                              </td>
-                            )
-                          })}
-                          <td className="is-num yoy-detail-total">
-                            {yearTotal
-                              ? metric === 'qty'
-                                ? formatQtyValue(yearTotal.qty, unitLabel)
-                                : `${formatMoneyShort(metric === 'profit' ? yearTotal.profit : yearTotal.net)} ₴`
-                              : '—'}
-                          </td>
-                          <td className="is-num yoy-detail-muted">
-                            {yearTotal?.avgPrice != null ? `${formatMoneyExact(yearTotal.avgPrice)} ₴` : '—'}
-                          </td>
-                          <td className="is-num yoy-detail-muted">
-                            {marginPct !== null ? `${marginPct.toFixed(1)}%` : '—'}
-                          </td>
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
-              </div>
+              <MonthlyMatrixTable
+                data={data}
+                metric={metric}
+                unitLabel={unitLabel}
+                mixedUnits={data.product.mixedUnits}
+                compareYear={compareYear}
+              />
             </>
-          ) : null}
+          ) : (
+            <div className="yoy-detail-status" role="status">
+              <Loader size={14} />
+              Оновлюємо помісячну історію…
+            </div>
+          )}
+        </div>
+      </td>
+    </tr>
+  )
+})
+
+export const YoyCategoryDetailRow = memo(function YoyCategoryDetailRow({
+  data,
+  loading,
+  error,
+  metric,
+  baseYear,
+  compareYear,
+  windowHighlight,
+  colSpan,
+  onRetry,
+}: {
+  data: YoyCategoryMonthsResponse | undefined
+  loading: boolean
+  error: string | null
+  metric: YoyMetric
+  baseYear: string | null
+  compareYear: string | null
+  windowHighlight?: WindowHighlight
+  colSpan: number
+  onRetry?: () => void
+}) {
+  const unitLabel = formatYoyUnit(data?.category.unit)
+
+  return (
+    <tr className="yoy-detail-tr yoy-detail-tr--category">
+      <td colSpan={colSpan} className="yoy-detail-td">
+        <div className="yoy-detail-panel">
+          {loading && !data ? (
+            <div className="yoy-detail-status" role="status">
+              <Loader size={14} />
+              Будуємо помісячну динаміку категорії…
+            </div>
+          ) : error && !data ? (
+            <div className="yoy-detail-status is-error" role="alert">
+              <span>{error}</span>
+              {onRetry ? (
+                <Button size="compact-xs" variant="default" leftSection={<IconRefresh size={12} />} onClick={onRetry}>
+                  Повторити
+                </Button>
+              ) : null}
+            </div>
+          ) : data ? (
+            <>
+              <div className="yoy-detail-head">
+                <div className="yoy-detail-meta">
+                  <span className="yoy-detail-path">
+                    Помісячна динаміка групи: <b>{data.category.categoryPath || data.category.name}</b>
+                  </span>
+                  <span className="yoy-detail-tag">{data.category.skuCount} поз.</span>
+                  {loading ? <Loader size={12} /> : null}
+                </div>
+              </div>
+
+              <PriceVolumeMixStrip
+                totalsByYear={data.totalsByYear}
+                baseYear={baseYear}
+                compareYear={compareYear}
+                mixedUnits={data.category.mixedUnits}
+              />
+
+              <MonthlyComparisonChart
+                data={data}
+                metric={metric}
+                unitLabel={unitLabel}
+                mixedUnits={data.category.mixedUnits}
+                baseYear={baseYear}
+                compareYear={compareYear}
+                windowHighlight={windowHighlight}
+                ariaLabel={`Помісячна динаміка категорії ${data.category.name}`}
+              />
+
+              <MonthlyMatrixTable
+                data={data}
+                metric={metric}
+                unitLabel={unitLabel}
+                mixedUnits={data.category.mixedUnits}
+                compareYear={compareYear}
+              />
+            </>
+          ) : (
+            <div className="yoy-detail-status" role="status">
+              <Loader size={14} />
+              Оновлюємо помісячну динаміку…
+            </div>
+          )}
         </div>
       </td>
     </tr>

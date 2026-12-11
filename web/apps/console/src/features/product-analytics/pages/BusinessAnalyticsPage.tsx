@@ -171,13 +171,16 @@ export function BusinessAnalyticsPage() {
   const [showDocs, setShowDocs] = useState(false)
   const [docPage, setDocPage] = useState(1)
   const [yoyRefreshNonce, setYoyRefreshNonce] = useState(0)
+  const [snapshotEpoch, setSnapshotEpoch] = useState(0)
+  const [seenSnapshotUpdated, setSeenSnapshotUpdated] = useState<string | null>(null)
   const { can } = usePermissions()
   const rawTab = params.get('tab') ?? 'overview'
   const tab = rawTab === 'turnover-forecast' ? 'forecast' : rawTab
   const canViewAccounting = can(PermissionKeys.Accounting.View)
+  const canViewYoy = canViewAccounting && can(PermissionKeys.Catalog.ViewProducts)
   const tabItems = [
     { value: 'overview', label: 'Оборот і прибуток' },
-    { value: 'yoy', label: 'Динаміка рік до року' },
+    ...(canViewYoy ? [{ value: 'yoy', label: 'Динаміка рік до року' }] : []),
     ...(canViewAccounting ? [{ value: 'invoices', label: 'Звірка документів' }] : []),
     ...(canViewAccounting ? [{ value: 'markets', label: 'Покупці й географія' }] : []),
     ...(canViewAccounting
@@ -195,8 +198,8 @@ export function BusinessAnalyticsPage() {
   const period = new URLSearchParams()
   const sharedReportKeys =
     tab === 'overview'
-      ? ['from', 'to', 'org', 'store', 'category', 'categoryId', 'product', 'pageSize', 'limit', 'refresh']
-      : ['from', 'to', 'org', 'store', 'category', 'categoryId', 'product', 'pageSize', 'limit', 'search', 'sort', 'refresh']
+      ? ['from', 'to', 'org', 'store', 'category', 'categoryId', 'product', 'pageSize', 'limit']
+      : ['from', 'to', 'org', 'store', 'category', 'categoryId', 'product', 'pageSize', 'limit', 'search', 'sort']
   for (const name of sharedReportKeys) {
     const value = params.get(name)
     if (value) period.set(name, value)
@@ -207,7 +210,7 @@ export function BusinessAnalyticsPage() {
   const rawForecastSort = (params.get('sort') ?? '').trim().toLowerCase()
   const forecastSort = rawForecastSort && FORECAST_SORTS.has(rawForecastSort) ? rawForecastSort : ''
   const forecastParams = new URLSearchParams()
-  for (const name of ['kind', 'org', 'store', 'category', 'categoryId', 'product', 'page', 'pageSize', 'limit', 'search', 'refresh']) {
+  for (const name of ['kind', 'org', 'store', 'category', 'categoryId', 'product', 'page', 'pageSize', 'limit', 'search']) {
     const value = params.get(name)
     if (value) forecastParams.set(name, value)
   }
@@ -256,12 +259,18 @@ export function BusinessAnalyticsPage() {
   const reloadReport = report.reload
   const reloadForecast = forecast.reload
   const reloadDocs = docs.reload
-  const writableUpdated = status.data?.policiesWritable ? (status.data.updated ?? null) : null
+  const currentUpdated = status.data?.updated ?? null
+  if (currentUpdated && currentUpdated !== seenSnapshotUpdated) {
+    setSeenSnapshotUpdated(currentUpdated)
+    if (seenSnapshotUpdated !== null) {
+      setSnapshotEpoch((n) => n + 1)
+    }
+  }
   useEffect(() => {
-    if (!writableUpdated) return
+    if (!currentUpdated) return
     const prev = lastWritableUpdated
-    lastWritableUpdated = writableUpdated
-    if (prev !== null && prev !== writableUpdated) {
+    lastWritableUpdated = currentUpdated
+    if (prev !== null && prev !== currentUpdated) {
       invalidateApiCache('ba-report:')
       invalidateApiCache('ba-forecast:')
       invalidateApiCache('ba-docs:')
@@ -272,7 +281,7 @@ export function BusinessAnalyticsPage() {
         if (showDocs) reloadDocs()
       }
     }
-  }, [reloadDocs, reloadForecast, reloadReport, showDocs, tab, usesReport, writableUpdated])
+  }, [currentUpdated, reloadDocs, reloadForecast, reloadReport, showDocs, tab, usesReport])
   useEffect(() => {
     if (!usesSnapshot) return undefined
     const interval = setInterval(
@@ -415,7 +424,12 @@ export function BusinessAnalyticsPage() {
   return (
     <>
       <PageHeader title={title} actions={headerActions} />
-      <div className="pa-page ba-page" data-report-content={usesReport || undefined} data-assortment={assortment || undefined}>
+      <div
+        className="pa-page ba-page"
+        data-yoy={tab === 'yoy' ? 'true' : undefined}
+        data-report-content={usesReport || undefined}
+        data-assortment={assortment || undefined}
+      >
         <div className="pa-report">
           <div className="ba-report-tabs" role="tablist" aria-label="Розділ аналітики">
             {tabItems.map((item) => (
@@ -432,9 +446,12 @@ export function BusinessAnalyticsPage() {
             ))}
           </div>
           <Suspense fallback={tabFallback}>
-            {tab === 'yoy' && (
-              <YoyDynamicsTab refreshNonce={yoyRefreshNonce} snapshotVersion={writableUpdated ?? ''} />
-            )}
+            {tab === 'yoy' &&
+              (canViewYoy ? (
+                <YoyDynamicsTab refreshNonce={yoyRefreshNonce + snapshotEpoch} />
+              ) : (
+                <p>Для перегляду динаміки рік до року потрібен доступ до облікових документів і каталогу товарів.</p>
+              ))}
             {tab === 'invoices' && (can(PermissionKeys.Accounting.View)
               ? <AnnualInvoices /> : <p>Для звірки потрібен доступ до облікових документів.</p>)}
             {tab === 'winter' && (can(PermissionKeys.Accounting.View) ? <WinterSales /> : <p>Потрібен доступ до обліку.</p>)}

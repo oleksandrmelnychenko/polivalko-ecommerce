@@ -28,6 +28,38 @@ public sealed class ProductAnalyticsApiTests(ApiFactory api)
         response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
 
+    [Theory]
+    [InlineData("/api/v1/console/business-analytics/yoy")]
+    [InlineData("/api/v1/console/business-analytics/yoy-products?category=c1")]
+    [InlineData("/api/v1/console/business-analytics/yoy-product-months?product=p1")]
+    [InlineData("/api/v1/console/business-analytics/yoy-category-months?category=c1")]
+    public async Task Yoy_analytics_require_both_accounting_and_catalog_read_permissions(string route)
+    {
+        using var admin = await Staff.AdminAsync(api);
+        using var analyticsOnly = await TestRoles.LoginWithPermissionsAsync(api, admin, PermissionKeys.ProductAnalyticsView);
+        using var noProducts = await TestRoles.LoginWithPermissionsAsync(api, admin, PermissionKeys.ProductAnalyticsView, PermissionKeys.AccountingView);
+        using var noAccounting = await TestRoles.LoginWithPermissionsAsync(api, admin, PermissionKeys.ProductAnalyticsView, PermissionKeys.ProductsView);
+
+        (await analyticsOnly.GetAsync(route, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await noProducts.GetAsync(route, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await noAccounting.GetAsync(route, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task Get_refresh_query_parameter_requires_accounting_edit_permission()
+    {
+        using var admin = await Staff.AdminAsync(api);
+        using var reader = await TestRoles.LoginWithPermissionsAsync(
+            api,
+            admin,
+            PermissionKeys.ProductAnalyticsView,
+            PermissionKeys.AccountingView,
+            PermissionKeys.ProductsView);
+
+        (await reader.GetAsync("/api/v1/console/business-analytics/report?refresh=1", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await reader.GetAsync("/api/v1/console/business-analytics/yoy?refresh=true", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+    }
+
     [Fact]
     public async Task Analytics_without_a_service_reports_unavailable_while_the_console_stays_available()
     {

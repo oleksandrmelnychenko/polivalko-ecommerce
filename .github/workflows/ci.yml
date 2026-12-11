@@ -37,6 +37,9 @@ jobs:
         run: |
           docker build -t business-analytics:ci services/business-analytics
           docker run --rm --network none -v "$PWD/services/business-analytics/tests:/app/tests:ro" business-analytics:ci python -m unittest discover -s tests -v
+          docker run -d --rm --name business-analytics-smoke -e ANALYTICS_PRODUCTION_PROJECT=ci -p 127.0.0.1:18083:8080 business-analytics:ci
+          trap 'docker rm -f business-analytics-smoke >/dev/null 2>&1 || true' EXIT
+          curl -fsS --retry 20 --retry-all-errors --retry-delay 1 --max-time 2 http://127.0.0.1:18083/health/live
 
       - run: dotnet test --solution PoliValko.slnx --no-build -c Release
         env:
@@ -63,6 +66,7 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: node --test apps/shop/tests/*.test.mjs
+      - run: npm test -w console
       - run: npm run build
 
   deploy:
@@ -103,7 +107,12 @@ jobs:
           REVALIDATE_SECRET: ci-only
           PAYMENTS_PROVIDER: Mono
           FISCAL_PROVIDER: Stub
-        run: docker compose -f compose.yaml -f deploy/compose.production.yaml --profile app --profile offsite config -q
+          PRODUCTION_ANALYTICS_HOST: analytics-db.example.internal
+          PRODUCTION_ANALYTICS_DATABASE: prod_analytics
+          PRODUCTION_ANALYTICS_DSN_FILE: /dev/null
+        run: |
+          docker compose -f compose.yaml -f deploy/compose.production.yaml --profile app --profile offsite config -q
+          docker compose -f compose.yaml -f deploy/compose.production.yaml -f deploy/compose.business-analytics.yaml --profile app --profile offsite config -q
 
       - name: Caddyfile
         run: |
