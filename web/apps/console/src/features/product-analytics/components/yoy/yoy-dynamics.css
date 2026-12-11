@@ -32,6 +32,158 @@
   border-top: 1px dashed var(--app-line);
 }
 
+/* Quick 1-click / drag Month Strip */
+.yoy-month-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 8px;
+  padding-top: 5px;
+  border-top: 1px dashed var(--app-line);
+  user-select: none;
+}
+
+.yoy-month-strip-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--mantine-color-gray-6);
+  white-space: nowrap;
+}
+
+.yoy-month-groups {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.yoy-month-q-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.yoy-month-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 23px;
+  min-width: 38px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 1px solid var(--app-line);
+  background: white;
+  color: var(--mantine-color-gray-7);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  touch-action: none;
+  transition: background-color 100ms ease, border-color 100ms ease, color 100ms ease;
+}
+
+.yoy-month-pill:hover {
+  border-color: #a1a1aa;
+  background: #f8f8fa;
+  color: var(--brand-ink);
+}
+
+.yoy-month-pill[data-future='true'] {
+  opacity: 0.62;
+}
+
+.yoy-month-pill[data-in-window='true'] {
+  background: #f2faf5;
+  border-color: #cdecd9;
+  color: #166534;
+}
+
+.yoy-month-pill[data-in-window='true']:hover {
+  background: #e5f6ec;
+  border-color: #9ddbb6;
+}
+
+.yoy-month-pill[data-active='true'] {
+  background: var(--brand-ink);
+  border-color: var(--brand-ink);
+  color: white;
+  opacity: 1;
+}
+
+.yoy-month-pill[data-preview='true'] {
+  background: var(--brand-accent);
+  border-color: var(--brand-accent);
+  color: white;
+  opacity: 1;
+}
+
+.yoy-month-pill[data-range-start='true'] {
+  border-top-right-radius: 3px;
+  border-bottom-right-radius: 3px;
+}
+
+.yoy-month-pill[data-range-mid='true'] {
+  border-radius: 3px;
+}
+
+.yoy-month-pill[data-range-end='true'] {
+  border-top-left-radius: 3px;
+  border-bottom-left-radius: 3px;
+}
+
+.yoy-month-pill:focus-visible {
+  outline: 2px solid var(--brand-accent);
+  outline-offset: 1px;
+}
+
+.yoy-month-strip-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 5px 0 8px;
+  border-radius: 999px;
+  background: #f4f4f6;
+  border: 1px solid #d4d4d8;
+  color: var(--brand-ink);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.yoy-month-strip-badge.is-preview {
+  padding: 0 8px;
+  background: var(--app-chip-success-bg);
+  border-color: var(--app-chip-success-border);
+  color: var(--app-chip-success-text);
+}
+
+.yoy-month-strip-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--mantine-color-gray-6);
+  cursor: pointer;
+}
+
+.yoy-month-strip-clear:hover {
+  background: #e4e4e7;
+  color: var(--brand-ink);
+}
+
+.yoy-month-strip-hint {
+  font-size: 11px;
+  color: var(--mantine-color-gray-5);
+  white-space: nowrap;
+}
+
 .yoy-field-group {
   display: flex;
   flex-direction: column;
@@ -1790,6 +1942,7 @@
 
 /* Executive print / PDF export layout */
 @media print {
+  .yoy-month-strip,
   .yoy-toolbar-row--secondary,
   .yoy-presets-row,
   .yoy-toolbar-actions,

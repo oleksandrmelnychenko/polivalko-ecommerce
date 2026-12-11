@@ -35,6 +35,7 @@ import {
 import { dateLabel } from '../../lib/format'
 import { YoyContributionBridge } from './YoyContributionBridge'
 import { YoyKpiStrip } from './YoyKpiStrip'
+import { YoyMonthStrip } from './YoyMonthStrip'
 import {
   YoyTreeTable,
   type LoadedCategoryMonths,
@@ -48,8 +49,8 @@ import {
   sanitizeMonthParam,
   sanitizeQuarterParam,
   transformTreeForView,
-  YOY_MONTH_OPTIONS,
   YOY_QUARTER_OPTIONS,
+  type MonthStripAction,
 } from './yoyUtils'
 import './yoy-dynamics.css'
 
@@ -276,6 +277,24 @@ export function YoyDynamicsTab({
 
   const handleSearchCommit = useCallback(
     (val: string) => updateParams({ search: val }),
+    [updateParams],
+  )
+
+  const handleMonthStripAction = useCallback(
+    (action: MonthStripAction) => {
+      if (action.kind === 'ytd') {
+        updateParams({ window: '', quarter: '', fromMonth: '', toMonth: '' })
+      } else if (action.kind === 'full') {
+        updateParams({ window: 'full', quarter: '', fromMonth: '', toMonth: '' })
+      } else {
+        updateParams({
+          window: 'months',
+          fromMonth: String(action.fromMonth),
+          toMonth: String(action.toMonth),
+          quarter: '',
+        })
+      }
+    },
     [updateParams],
   )
 
@@ -1101,7 +1120,12 @@ export function YoyDynamicsTab({
                 { value: 'quarter', label: 'Квартал' },
                 { value: 'months', label: 'Місяці' },
               ]}
-              onChange={(v) => updateParams({ window: v })}
+              onChange={(v) => {
+                if (v === 'ytd') updateParams({ window: '', quarter: '', fromMonth: '', toMonth: '' })
+                else if (v === 'full') updateParams({ window: 'full', quarter: '', fromMonth: '', toMonth: '' })
+                else if (v === 'quarter') updateParams({ window: 'quarter', quarter, fromMonth: '', toMonth: '' })
+                else if (v === 'months') updateParams({ window: 'months', fromMonth, toMonth, quarter: '' })
+              }}
             />
           </div>
 
@@ -1114,37 +1138,6 @@ export function YoyDynamicsTab({
               data={[...YOY_QUARTER_OPTIONS]}
               onChange={(v) => v && updateParams({ quarter: v })}
             />
-          ) : null}
-
-          {windowMode === 'months' ? (
-            <div className="yoy-months-pair">
-              <Select
-                size="xs"
-                className="yoy-select-month"
-                label="Від місяця"
-                value={fromMonth}
-                data={[...YOY_MONTH_OPTIONS]}
-                onChange={(v) => {
-                  if (!v) return
-                  const nextFrom = Number(v)
-                  const curTo = Number(toMonth)
-                  updateParams({ fromMonth: v, toMonth: nextFrom > curTo ? v : toMonth })
-                }}
-              />
-              <Select
-                size="xs"
-                className="yoy-select-month"
-                label="До місяця"
-                value={toMonth}
-                data={[...YOY_MONTH_OPTIONS]}
-                onChange={(v) => {
-                  if (!v) return
-                  const nextTo = Number(v)
-                  const curFrom = Number(fromMonth)
-                  updateParams({ fromMonth: nextTo < curFrom ? v : fromMonth, toMonth: v })
-                }}
-              />
-            </div>
           ) : null}
 
           {years.length >= 2 ? (
@@ -1202,6 +1195,16 @@ export function YoyDynamicsTab({
             />
           </div>
         </div>
+
+        <YoyMonthStrip
+          windowMode={windowMode}
+          fromMonth={Number(fromMonth)}
+          toMonth={Number(toMonth)}
+          quarter={Number(quarter)}
+          asOfMonth={asOfMonth}
+          latestYear={years.length > 0 ? years[years.length - 1] : null}
+          onAction={handleMonthStripAction}
+        />
 
         <div className="yoy-toolbar-row yoy-toolbar-row--secondary">
           <YoySearchInput key={searchResetNonce} value={searchParam} onCommit={handleSearchCommit} />

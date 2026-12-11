@@ -11,19 +11,48 @@ import type {
 } from '../../api/businessAnalytics'
 
 export const YOY_MONTH_OPTIONS = [
-  { value: '1', label: 'Січень' },
-  { value: '2', label: 'Лютий' },
-  { value: '3', label: 'Березень' },
-  { value: '4', label: 'Квітень' },
-  { value: '5', label: 'Травень' },
-  { value: '6', label: 'Червень' },
-  { value: '7', label: 'Липень' },
-  { value: '8', label: 'Серпень' },
-  { value: '9', label: 'Вересень' },
-  { value: '10', label: 'Жовтень' },
-  { value: '11', label: 'Листопад' },
-  { value: '12', label: 'Грудень' },
+  { value: '1', label: 'Січень', short: 'Січ' },
+  { value: '2', label: 'Лютий', short: 'Лют' },
+  { value: '3', label: 'Березень', short: 'Бер' },
+  { value: '4', label: 'Квітень', short: 'Кві' },
+  { value: '5', label: 'Травень', short: 'Тра' },
+  { value: '6', label: 'Червень', short: 'Чер' },
+  { value: '7', label: 'Липень', short: 'Лип' },
+  { value: '8', label: 'Серпень', short: 'Сер' },
+  { value: '9', label: 'Вересень', short: 'Вер' },
+  { value: '10', label: 'Жовтень', short: 'Жов' },
+  { value: '11', label: 'Листопад', short: 'Лис' },
+  { value: '12', label: 'Грудень', short: 'Гру' },
 ] as const
+
+export type MonthStripAction =
+  | { kind: 'months'; fromMonth: number; toMonth: number }
+  | { kind: 'full' }
+  | { kind: 'ytd' }
+
+export function resolveMonthStripSelection(params: {
+  anchorMonth: number
+  endMonth: number
+  shiftKey: boolean
+  windowMode: 'ytd' | 'full' | 'quarter' | 'months'
+  activeFromMonth: number
+  activeToMonth: number
+}): MonthStripAction {
+  const { anchorMonth, endMonth, shiftKey, windowMode, activeFromMonth, activeToMonth } = params
+  if (shiftKey && windowMode === 'months') {
+    const lo = Math.min(activeFromMonth, endMonth)
+    const hi = Math.max(activeFromMonth, endMonth)
+    if (lo === 1 && hi === 12) return { kind: 'full' }
+    return { kind: 'months', fromMonth: lo, toMonth: hi }
+  }
+  const lo = Math.min(anchorMonth, endMonth)
+  const hi = Math.max(anchorMonth, endMonth)
+  if (lo === 1 && hi === 12) return { kind: 'full' }
+  if (lo === hi && windowMode === 'months' && activeFromMonth === lo && activeToMonth === hi) {
+    return { kind: 'ytd' }
+  }
+  return { kind: 'months', fromMonth: lo, toMonth: hi }
+}
 
 export const YOY_QUARTER_OPTIONS = [
   { value: '1', label: 'I кв. · Січ–Бер' },

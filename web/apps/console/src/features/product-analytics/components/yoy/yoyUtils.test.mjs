@@ -259,3 +259,83 @@ test('URL param sanitizers clamp malformed inputs and CSV honors trend + expande
   assert.equal(fullFallingCsv.includes('Падає'), true)
   assert.equal(fullFallingCsv.includes('Зростає'), false)
 })
+
+test('resolveMonthStripSelection supports 1-click month, toggle-off, drag ranges, Shift+click, and full year', () => {
+  // 1-click from ytd -> single month
+  assert.deepEqual(
+    lib.resolveMonthStripSelection({
+      anchorMonth: 5,
+      endMonth: 5,
+      shiftKey: false,
+      windowMode: 'ytd',
+      activeFromMonth: 3,
+      activeToMonth: 5,
+    }),
+    { kind: 'months', fromMonth: 5, toMonth: 5 },
+  )
+
+  // Clicking the same active single month toggles back to ytd
+  assert.deepEqual(
+    lib.resolveMonthStripSelection({
+      anchorMonth: 5,
+      endMonth: 5,
+      shiftKey: false,
+      windowMode: 'months',
+      activeFromMonth: 5,
+      activeToMonth: 5,
+    }),
+    { kind: 'ytd' },
+  )
+
+  // Clicking another month switches cleanly to that single month
+  assert.deepEqual(
+    lib.resolveMonthStripSelection({
+      anchorMonth: 6,
+      endMonth: 6,
+      shiftKey: false,
+      windowMode: 'months',
+      activeFromMonth: 5,
+      activeToMonth: 5,
+    }),
+    { kind: 'months', fromMonth: 6, toMonth: 6 },
+  )
+
+  // Dragging backwards (May -> March) normalizes to 3..5
+  assert.deepEqual(
+    lib.resolveMonthStripSelection({
+      anchorMonth: 5,
+      endMonth: 3,
+      shiftKey: false,
+      windowMode: 'ytd',
+      activeFromMonth: 1,
+      activeToMonth: 1,
+    }),
+    { kind: 'months', fromMonth: 3, toMonth: 5 },
+  )
+
+  // Shift+click extends from active start month
+  assert.deepEqual(
+    lib.resolveMonthStripSelection({
+      anchorMonth: 7,
+      endMonth: 7,
+      shiftKey: true,
+      windowMode: 'months',
+      activeFromMonth: 4,
+      activeToMonth: 4,
+    }),
+    { kind: 'months', fromMonth: 4, toMonth: 7 },
+  )
+
+  // Dragging all 12 months switches cleanly to full year
+  assert.deepEqual(
+    lib.resolveMonthStripSelection({
+      anchorMonth: 1,
+      endMonth: 12,
+      shiftKey: false,
+      windowMode: 'months',
+      activeFromMonth: 3,
+      activeToMonth: 5,
+    }),
+    { kind: 'full' },
+  )
+})
