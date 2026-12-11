@@ -11,10 +11,10 @@
 :root {
   --font-sans: var(--font-digits), Onest, system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-mono: var(--font-money);
-  --brand-accent: #00a046;
-  --brand-accent-hover: #008a3c;
-  --brand-accent-rgb: 0, 160, 70;
-  --brand-accent-soft: #e6f6ec;
+  --brand-accent: #56b881;
+  --brand-accent-hover: #46a36f;
+  --brand-accent-rgb: 86, 184, 129;
+  --brand-accent-soft: #eef7f2;
   --brand-ink: #19191b;
   --brand-graphite: linear-gradient(145deg, #3a3a3f 0%, #26262b 52%, #1a1a1e 100%);
   --brand-graphite-hover: linear-gradient(145deg, #444449 0%, #303035 52%, #222227 100%);
@@ -27,8 +27,8 @@
   --app-card-shadow: 0 4px 16px -10px rgb(25 25 32 / 15%);
   --app-focus-border: rgba(var(--brand-accent-rgb), 0.6);
   --app-focus-ring: 0 0 0 2px rgba(var(--brand-accent-rgb), 0.12);
-  --app-hot: #b45309;
-  --app-hot-bg: #fff4e5;
+  --app-hot: #526075;
+  --app-hot-bg: #f2f4f8;
   color: var(--brand-ink);
   font-family: var(--font-sans);
   font-synthesis: none;

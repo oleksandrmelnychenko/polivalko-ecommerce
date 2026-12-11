@@ -7,6 +7,7 @@ import { IconBuildingStore, IconHistory, IconLink, IconLinkOff, IconPackage, Ico
 import { usePermissions } from '@/features/auth'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { smartOptionsFilter } from '@/shared/lib/smartSelect'
+import { AppDateInput } from '@/shared/ui/AppDateInput'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { MetricLabel } from '@/shared/ui/MetricCard'
@@ -559,13 +560,13 @@ export function InitializeFromCatalogModal({
             onChange={setStoreId}
           />
           <Group grow>
-            <TextInput
+            <AppDateInput
               required
-              type="date"
+              clearable={false}
               label="Дата початкових залишків"
               value={day}
               disabled={busy || Boolean(summary)}
-              onChange={(e) => setDay(e.currentTarget.value)}
+              onChange={setDay}
             />
             <TextInput
               required

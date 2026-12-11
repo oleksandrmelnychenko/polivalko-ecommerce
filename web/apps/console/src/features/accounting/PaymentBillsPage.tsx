@@ -19,6 +19,7 @@ import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { problemMessage } from '@/shared/api/problem'
 import { serverPassthroughFilter, smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
+import { AppDateInput } from '@/shared/ui/AppDateInput'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { FilterBar } from '@/shared/ui/FilterBar'
 import { MetricLabel } from '@/shared/ui/MetricCard'
@@ -311,19 +312,17 @@ export function PaymentBillsPage() {
             </>
           }
         >
-          <TextInput
-            type="date"
+          <AppDateInput
             label="З дати"
             value={dateRange.from}
             max={dateRange.to || undefined}
-            onChange={(e) => changeDate('from', e.currentTarget.value)}
+            onChange={(value) => changeDate('from', value)}
           />
-          <TextInput
-            type="date"
+          <AppDateInput
             label="До дати"
             value={dateRange.to}
             min={dateRange.from || undefined}
-            onChange={(e) => changeDate('to', e.currentTarget.value)}
+            onChange={(value) => changeDate('to', value)}
           />
         </FilterBar>
 
@@ -756,7 +755,7 @@ function ConvertToWaybillModal({
             видаткову окремо.
           </Alert>
         )}
-        <TextInput type="date" label="Дата відвантаження" value={day} onChange={(e) => setDay(e.currentTarget.value)} />
+        <AppDateInput label="Дата відвантаження" value={day} onChange={setDay} />
         <Select
           searchable
           required
@@ -1031,18 +1030,17 @@ function PaymentBillEditorModal({
               value={number}
               onChange={(e) => setNumber(e.currentTarget.value)}
             />
-            <TextInput
+            <AppDateInput
               required
-              type="date"
+              clearable={false}
               label="Дата рахунку"
               value={day}
-              onChange={(e) => {
-                const next = e.currentTarget.value
+              onChange={(next) => {
                 setDay(next)
                 if (!bill) setValidUntil(addDays(next, 3))
               }}
             />
-            <TextInput type="date" label="Дійсний до" value={validUntil} min={day || undefined} onChange={(e) => setValidUntil(e.currentTarget.value)} />
+            <AppDateInput label="Дійсний до" value={validUntil} min={day || undefined} onChange={setValidUntil} />
             <Select
               required
               searchable

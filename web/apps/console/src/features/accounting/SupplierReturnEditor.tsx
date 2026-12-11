@@ -4,6 +4,7 @@ import { useCallback, useRef, useState, type FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { problemMessage } from '@/shared/api/problem'
 import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
+import { AppDateInput } from '@/shared/ui/AppDateInput'
 import { DocumentLink } from '@/shared/ui/DocumentLink'
 import { PageState } from '@/shared/ui/PageState'
 import { notifySuccess } from '@/shared/ui/notify'
@@ -128,7 +129,7 @@ export function SupplierReturnEditor({ receiptId, draft, onClose, onSaved }: {
       <form onSubmit={submit}><Stack gap="sm">
         <Text fw={600}>Прибуткова накладна № {source.number} · {source.partner}</Text>
         <Text size="sm">{source.organization} · {source.store}</Text>
-        <TextInput type="date" required label="Дата повернення" value={day} min={source.day} onChange={e => setDay(e.currentTarget.value)} />
+        <AppDateInput required clearable={false} label="Дата повернення" value={day} min={source.day} onChange={setDay} />
         <Textarea required label="Причина повернення" value={reason} maxLength={500} onChange={e => setReason(e.currentTarget.value)} />
         <Grid columns={['Позиція поставки', 'Ціна', 'Прийнято', 'Повернуто', 'Можна повернути', 'Вільно на складі', 'Кількість', 'Сума']}>
           {source.lines.map(l => {

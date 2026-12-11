@@ -25,6 +25,7 @@ import {
 import { useCallback, useEffect, useState } from 'react'
 import { withCsrf } from '@/shared/api/csrf'
 import { problemMessage } from '@/shared/api/problem'
+import { AppDateInput } from '@/shared/ui/AppDateInput'
 import { TableChip } from '@/shared/ui/TableChip'
 import { notifyError, notifySuccess } from '@/shared/ui/notify'
 import {
@@ -393,12 +394,11 @@ export function PosGiftCertificatesModal({
                     value={code}
                     onChange={(e) => setCode(e.currentTarget.value)}
                   />
-                  <TextInput
+                  <AppDateInput
                     size="xs"
-                    type="date"
                     label="Дійсний до"
                     value={expiresOn}
-                    onChange={(e) => setExpiresOn(e.currentTarget.value)}
+                    onChange={setExpiresOn}
                   />
                 </Group>
 

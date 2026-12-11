@@ -1,5 +1,6 @@
 import { DocTable, DocumentStatus, PartnerLink, documentIcon } from './DocumentTable'
 import { TableChip } from '@/shared/ui/TableChip'
+import { AppDateInput } from '@/shared/ui/AppDateInput'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { Button, CloseButton, Group, Menu, Select, Stack, Table, Text, TextInput } from '@mantine/core'
 import { IconArrowsSort, IconBarcode, IconBox, IconChevronDown, IconFileInvoice, IconFilePencil, IconFilterOff, IconLink, IconPlus, IconPrinter, IconQrcode, IconSearch } from '@tabler/icons-react'
@@ -522,19 +523,17 @@ function Register({ section }: { section: string }) {
             </>
           }
         >
-          <TextInput
-            type="date"
+          <AppDateInput
             label="З дати"
             value={dateRange.from}
             max={dateRange.to || undefined}
-            onChange={(e) => changeDate('from', e.currentTarget.value)}
+            onChange={(value) => changeDate('from', value)}
           />
-          <TextInput
-            type="date"
+          <AppDateInput
             label="До дати"
             value={dateRange.to}
             min={dateRange.from || undefined}
-            onChange={(e) => changeDate('to', e.currentTarget.value)}
+            onChange={(value) => changeDate('to', value)}
           />
           {section === 'documents' && (
             <Select

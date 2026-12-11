@@ -8,6 +8,7 @@ import { problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { smartOptionsFilter } from '@/shared/lib/smartSelect'
+import { AppDateInput } from '@/shared/ui/AppDateInput'
 import { notifySuccess } from '@/shared/ui/notify'
 import { TableChip } from '@/shared/ui/TableChip'
 import {
@@ -340,12 +341,12 @@ function RecordManualPaymentModal({
               value={amount}
               onChange={(e) => setAmount(e.currentTarget.value)}
             />
-            <TextInput
+            <AppDateInput
               label="Дата оплати"
-              type="date"
               required
+              clearable={false}
               value={day}
-              onChange={(e) => setDay(e.currentTarget.value)}
+              onChange={setDay}
             />
           </Group>
           <Select required searchable filter={smartOptionsFilter} label="Одержувач коштів" placeholder="Оберіть ФОП або організацію"

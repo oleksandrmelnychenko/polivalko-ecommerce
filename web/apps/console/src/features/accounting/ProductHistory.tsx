@@ -6,6 +6,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import type { components } from '@polivalko/shared/api/schema'
 import { serverPassthroughFilter } from '@/shared/lib/smartSelect'
 import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
+import { AppDateInput } from '@/shared/ui/AppDateInput'
 import { FilterBar } from '@/shared/ui/FilterBar'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
@@ -319,19 +320,17 @@ export function ProductHistory() {
             </>
           }
         >
-          <TextInput
-            type="date"
+          <AppDateInput
             label="З дати"
             value={dateRange.from}
             max={dateRange.to || undefined}
-            onChange={(e) => changeDate('from', e.currentTarget.value)}
+            onChange={(value) => changeDate('from', value)}
           />
-          <TextInput
-            type="date"
+          <AppDateInput
             label="До дати"
             value={dateRange.to}
             min={dateRange.from || undefined}
-            onChange={(e) => changeDate('to', e.currentTarget.value)}
+            onChange={(value) => changeDate('to', value)}
           />
           <Select
             label="Статус"

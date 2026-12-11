@@ -21,6 +21,7 @@ import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { problemMessage } from '@/shared/api/problem'
 import { smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
+import { AppDateInput } from '@/shared/ui/AppDateInput'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { FilterBar } from '@/shared/ui/FilterBar'
 import { MetricLabel } from '@/shared/ui/MetricCard'
@@ -311,15 +312,14 @@ export function MoneyAccountsPage() {
         actions={
           <Group gap={6} wrap="nowrap">
             <Group gap={4} wrap="nowrap" className="accounts-asof-header">
-              <TextInput
-                type="date"
+              <AppDateInput
                 size="xs"
                 radius="xl"
                 aria-label="Залишки на кінець дня"
                 title={balanceDay ? `Залишки станом на ${balanceDay}` : 'Залишки станом на дату (зараз: сьогодні)'}
                 w={138}
                 value={balanceDay}
-                onChange={(e) => updateAsOf(e.currentTarget.value)}
+                onChange={updateAsOf}
               />
               {balanceDay && (
                 <Tooltip label="Поточні залишки">
@@ -389,15 +389,14 @@ export function MoneyAccountsPage() {
           </h2>
           <Group gap="xs" wrap="wrap" align="center">
             <Group gap={4} wrap="nowrap" className="accounts-asof-mobile">
-              <TextInput
-                type="date"
+              <AppDateInput
                 size="xs"
                 radius="xl"
                 aria-label="Залишки на кінець дня"
                 title={balanceDay ? `Залишки станом на ${balanceDay}` : 'Залишки станом на дату (зараз: сьогодні)'}
                 w={136}
                 value={balanceDay}
-                onChange={(e) => updateAsOf(e.currentTarget.value)}
+                onChange={updateAsOf}
               />
               {balanceDay && (
                 <Tooltip label="Поточні залишки">
@@ -583,19 +582,17 @@ export function MoneyAccountsPage() {
             onChange={(v) => updateFilter('kind', v ?? '')}
             data={txKindOptions}
           />
-          <TextInput
-            type="date"
+          <AppDateInput
             label="З дати"
             value={dateRange.from}
             max={dateRange.to || undefined}
-            onChange={(e) => changeDate('from', e.currentTarget.value)}
+            onChange={(value) => changeDate('from', value)}
           />
-          <TextInput
-            type="date"
+          <AppDateInput
             label="До дати"
             value={dateRange.to}
             min={dateRange.from || undefined}
-            onChange={(e) => changeDate('to', e.currentTarget.value)}
+            onChange={(value) => changeDate('to', value)}
           />
         </FilterBar>
         {txQuery.status !== 'ready' ? (
@@ -819,12 +816,12 @@ function AccountEditorModal({ initial, close, saved }: { initial?: MoneyAccountR
               value={openingBalance}
               onChange={(e) => setOpeningBalance(e.currentTarget.value)}
             />
-            <TextInput
+            <AppDateInput
               label="Дата початкового залишку"
-              type="date"
               required
+              clearable={false}
               value={openingDay}
-              onChange={(e) => setOpeningDay(e.currentTarget.value)}
+              onChange={setOpeningDay}
             />
           </Group>
           {initial && initial.transactionCount > 0 && (
@@ -962,13 +959,13 @@ function ManualTxModal({ accounts, close, saved }: { accounts: MoneyAccountRow[]
               value={amount}
               onChange={(e) => setAmount(e.currentTarget.value)}
             />
-            <TextInput
+            <AppDateInput
               label="Дата"
-              type="date"
               required
+              clearable={false}
               min={selected?.openingDay}
               value={day}
-              onChange={(e) => setDay(e.currentTarget.value)}
+              onChange={setDay}
             />
           </Group>
           <TextInput
@@ -1085,13 +1082,13 @@ function TransferModal({ accounts, close, saved }: { accounts: MoneyAccountRow[]
               value={amount}
               onChange={(e) => setAmount(e.currentTarget.value)}
             />
-            <TextInput
+            <AppDateInput
               label="Дата"
-              type="date"
               required
+              clearable={false}
               min={minDay}
               value={day}
-              onChange={(e) => setDay(e.currentTarget.value)}
+              onChange={setDay}
             />
           </Group>
           <TextInput

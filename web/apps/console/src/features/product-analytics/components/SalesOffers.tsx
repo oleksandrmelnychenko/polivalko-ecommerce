@@ -12,6 +12,7 @@ import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { kyivDay, shiftDay } from '@/shared/lib/kyivTime'
 import { serverPassthroughFilter, smartOptionsFilter, useAsyncSelectSearch } from '@/shared/lib/smartSelect'
 import { AnalyticsCard } from './AnalyticsCard'
+import { AppDateInput } from '@/shared/ui/AppDateInput'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { TableChip } from '@/shared/ui/TableChip'
@@ -179,7 +180,7 @@ function Compose({ initialPartner, opened, onClose, onIssued }: { initialPartner
       <div className="offer-fields">
         {draft.mode === 'manual' && <TextInput type="number" min="0" step="0.01" label="Сума пропозиції, грн" value={manualAmount}
           onChange={e => setManualAmount(e.currentTarget.value)} error={invalidTotal ? 'Перевірте суму' : undefined} />}
-        <TextInput type="date" label="Дата видачі пропозиції" value={day} max={kyivDay(new Date())} onChange={e => setDay(e.currentTarget.value)} />
+        <AppDateInput label="Дата видачі пропозиції" value={day} max={kyivDay(new Date())} onChange={setDay} />
       </div>
     </div>}
     {message && <p className="offer-feedback" role="status">{message}</p>}
@@ -434,8 +435,8 @@ export function SalesOffers() {
     <AnalyticsCard title={<MetricLabel icon={IconSend}>Комерційні пропозиції</MetricLabel>} actions={can(PermissionKeys.Accounting.Edit) &&
       <Button radius="xl" leftSection={<IconPlus size={16} />} onClick={() => { setNotice(''); setSession(s => s + 1); setOpened(true) }}>Нова пропозиція</Button>}>
       <div className="offer-toolbar">
-        <TextInput radius="xl" type="date" label="Від" value={from} max={to || today} onChange={e => updateRange(e.currentTarget.value, to, 'from')} />
-        <TextInput radius="xl" type="date" label="До" value={to} min={from || undefined} max={today} onChange={e => updateRange(from, e.currentTarget.value, 'to')} />
+        <AppDateInput radius="xl" label="Від" value={from} max={to || today} onChange={(value) => updateRange(value, to, 'from')} />
+        <AppDateInput radius="xl" label="До" value={to} min={from || undefined} max={today} onChange={(value) => updateRange(from, value, 'to')} />
         {history.data && <span>Пропозицій <b>{history.data.length}</b></span>}
       </div>
       {notice && <p role="status" className="offer-feedback">{notice}</p>}

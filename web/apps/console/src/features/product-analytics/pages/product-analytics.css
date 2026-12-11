@@ -1,5 +1,5 @@
 .pa-page {
-  --pa-gap: 14px;
+  --pa-gap: 12px;
   --pa-border: var(--app-line);
   --pa-ink: var(--brand-ink);
   --pa-muted: #5d5d65;
@@ -7,7 +7,7 @@
   color: var(--pa-ink);
   background: var(--app-ground);
   min-height: 100%;
-  padding: clamp(12px, 2vw, 26px);
+  padding: 12px;
 }
 
 .pa-header,
@@ -499,7 +499,7 @@
   box-shadow: var(--app-card-shadow);
   border-color: var(--app-line);
 }
-.pa-product-workspace .pa-filters { margin: 0; padding: clamp(12px, 1.4vw, 20px); gap: 10px 20px; }
+.pa-product-workspace .pa-filters { margin: 0; padding: 12px 16px; gap: 10px 14px; }
 .pa-product-workspace .pa-source-field { gap: 4px; }
 .pa-product-workspace .pa-filters .mantine-InputWrapper-label { font-size: 13px; font-weight: 550; }
 .pa-product-workspace :is(.mantine-SegmentedControl-root, .mantine-SegmentedControl-indicator, .mantine-SegmentedControl-label, .mantine-Input-input, .mantine-Button-root) {

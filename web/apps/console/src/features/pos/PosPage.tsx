@@ -61,6 +61,7 @@ import { withCsrf } from '@/shared/api/csrf'
 import { fieldErrors, problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
+import { AppDateInput } from '@/shared/ui/AppDateInput'
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog'
 import { DocumentLink } from '@/shared/ui/DocumentLink'
 import { LeaveGuard } from '@/shared/ui/LeaveGuard'
@@ -2258,7 +2259,8 @@ export function PosPage() {
                   <ActionIcon
                     size="md"
                     variant="subtle"
-                    color={soundEnabled ? 'green' : 'gray'}
+                    color={soundEnabled ? 'teal' : 'gray'}
+                    style={soundEnabled ? { color: 'var(--pos-sage-dark)' } : undefined}
                     aria-label={soundEnabled ? 'Вимкнути звук сканера' : 'Увімкнути звук сканера'}
                     onClick={toggleSound}
                   >
@@ -2456,25 +2458,25 @@ export function PosPage() {
                       setRecentPage(1)
                     }}
                   />
-                  <TextInput
+                  <AppDateInput
                     size="xs"
-                    type="date"
-                    w={130}
+                    w={136}
                     aria-label="Дата від"
                     value={recentFrom}
-                    onChange={(e) => {
-                      setRecentFrom(e.currentTarget.value)
+                    max={recentTo || undefined}
+                    onChange={(next) => {
+                      setRecentFrom(next)
                       setRecentPage(1)
                     }}
                   />
-                  <TextInput
+                  <AppDateInput
                     size="xs"
-                    type="date"
-                    w={130}
+                    w={136}
                     aria-label="Дата до"
                     value={recentTo}
-                    onChange={(e) => {
-                      setRecentTo(e.currentTarget.value)
+                    min={recentFrom || undefined}
+                    onChange={(next) => {
+                      setRecentTo(next)
                       setRecentPage(1)
                     }}
                   />

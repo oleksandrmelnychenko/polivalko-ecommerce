@@ -9,6 +9,7 @@ import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { kyivDay } from '@/shared/lib/kyivTime'
 import { smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
+import { AppDateInput } from '@/shared/ui/AppDateInput'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { AnalyticsChart } from '../components/AnalyticsChart'
@@ -500,39 +501,37 @@ export function BusinessAnalyticsPage() {
                         ))}
                       </select>
                     </label>
-                    <label>
-                      Від
-                      <input
-                        type="date"
-                        value={currentFrom}
-                        max={currentTo || r.asOf}
-                        onChange={(e) => {
-                          const nextFrom = e.target.value
-                          if (nextFrom && currentTo && nextFrom > currentTo) {
-                            update({ from: currentTo, to: nextFrom })
-                          } else {
-                            update({ from: nextFrom })
-                          }
-                        }}
-                      />
-                    </label>
-                    <label>
-                      До
-                      <input
-                        type="date"
-                        value={currentTo}
-                        min={currentFrom || undefined}
-                        max={r.asOf}
-                        onChange={(e) => {
-                          const nextTo = e.target.value
-                          if (currentFrom && nextTo && nextTo < currentFrom) {
-                            update({ from: nextTo, to: currentFrom })
-                          } else {
-                            update({ to: nextTo })
-                          }
-                        }}
-                      />
-                    </label>
+                    <AppDateInput
+                      className="ba-select-field"
+                      size="sm"
+                      radius="xl"
+                      label="Від"
+                      value={currentFrom}
+                      max={currentTo || r.asOf}
+                      onChange={(nextFrom) => {
+                        if (nextFrom && currentTo && nextFrom > currentTo) {
+                          update({ from: currentTo, to: nextFrom })
+                        } else {
+                          update({ from: nextFrom })
+                        }
+                      }}
+                    />
+                    <AppDateInput
+                      className="ba-select-field"
+                      size="sm"
+                      radius="xl"
+                      label="До"
+                      value={currentTo}
+                      min={currentFrom || undefined}
+                      max={r.asOf}
+                      onChange={(nextTo) => {
+                        if (currentFrom && nextTo && nextTo < currentFrom) {
+                          update({ from: nextTo, to: currentFrom })
+                        } else {
+                          update({ to: nextTo })
+                        }
+                      }}
+                    />
                   </>
                 )}
                 {(['org', 'store', 'category'] as const).map((k, i) => (

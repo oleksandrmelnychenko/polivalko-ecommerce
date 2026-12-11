@@ -1,4 +1,25 @@
 .pos-workspace {
+  --pos-sage: #56b881;
+  --pos-sage-dark: #2f7250;
+  --pos-sage-bg: #eef7f2;
+  --pos-sage-bg-hover: #e2f2e9;
+  --pos-sage-border: #c5e4d3;
+
+  --pos-amber: #8490a6;
+  --pos-amber-dark: #4f5d73;
+  --pos-amber-bg: #f2f4f8;
+  --pos-amber-bg-hover: #e7ebf2;
+  --pos-amber-border: #d5dce6;
+
+  --pos-rose: #c96b6b;
+  --pos-rose-dark: #944040;
+  --pos-rose-bg: #fbf4f4;
+  --pos-rose-border: #ead3d3;
+
+  --app-chip-success-bg: var(--pos-sage-bg);
+  --app-chip-success-border: var(--pos-sage-border);
+  --app-chip-success-text: var(--pos-sage-dark);
+
   display: grid;
   grid-template-columns: 304px minmax(0, 1fr) 400px;
   gap: 12px;
@@ -302,15 +323,15 @@
 }
 
 .pos-scan-feedback[data-tone='ok'] {
-  background: #edf7ea;
-  border: 1px solid #c6e5bd;
-  color: #1c5310;
+  background: var(--pos-sage-bg);
+  border: 1px solid var(--pos-sage-border);
+  color: var(--pos-sage-dark);
 }
 
 .pos-scan-feedback[data-tone='err'] {
-  background: #fef2f2;
-  border: 1px solid #fecaca;
-  color: #b91c1c;
+  background: var(--pos-rose-bg);
+  border: 1px solid var(--pos-rose-border);
+  color: var(--pos-rose-dark);
 }
 
 .pos-scan-feedback-dot {
@@ -457,14 +478,14 @@
 }
 
 .pos-stock-toggle:hover {
-  border-color: #1f5e0e;
-  color: #1f5e0e;
+  border-color: var(--pos-sage);
+  color: var(--pos-sage-dark);
 }
 
 .pos-stock-toggle[data-active='true'] {
-  background: #e9f5e6;
-  border-color: #1f5e0e;
-  color: #1f5e0e;
+  background: var(--pos-sage-bg);
+  border-color: var(--pos-sage-border);
+  color: var(--pos-sage-dark);
 }
 
 .pos-product-grid {
@@ -503,8 +524,8 @@
 }
 
 .pos-product-tile:hover {
-  border-color: #1f5e0e;
-  box-shadow: 0 6px 18px rgba(31, 94, 14, 0.09);
+  border-color: var(--pos-sage);
+  box-shadow: 0 6px 18px rgb(78 168 123 / 11%);
   transform: translateY(-1px);
 }
 
@@ -513,8 +534,8 @@
 }
 
 .pos-product-tile[data-in-cart='true'] {
-  border-color: #1f5e0e;
-  box-shadow: inset 0 0 0 1px #1f5e0e, 0 4px 12px rgba(31, 94, 14, 0.1);
+  border-color: var(--pos-sage);
+  box-shadow: inset 0 0 0 1px var(--pos-sage), 0 4px 12px rgb(78 168 123 / 12%);
 }
 
 .pos-product-tile[data-empty='true'] {
@@ -558,7 +579,7 @@
   height: 22px;
   padding: 0 7px;
   border-radius: 999px;
-  background: #1f5e0e;
+  background: var(--pos-sage);
   color: white;
   font-size: 11.5px;
   font-weight: 800;
@@ -566,7 +587,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 2px 8px rgba(31, 94, 14, 0.35);
+  box-shadow: 0 2px 8px rgb(78 168 123 / 32%);
 }
 
 .pos-product-stock-pill {
@@ -583,22 +604,22 @@
   font-size: 10.5px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  color: #2c4a26;
+  color: var(--pos-sage-dark);
 }
 
 .pos-stock-dot {
   width: 6px;
   height: 6px;
   border-radius: 999px;
-  background: #2b8a3e;
+  background: var(--pos-sage);
 }
 
 .pos-product-stock-pill[data-empty='true'] {
-  color: #c92a2a;
+  color: var(--pos-rose-dark);
 }
 
 .pos-product-stock-pill[data-empty='true'] .pos-stock-dot {
-  background: #e03131;
+  background: var(--pos-rose);
 }
 
 .pos-product-body {
@@ -649,8 +670,8 @@
   width: 24px;
   height: 24px;
   border-radius: 999px;
-  background: #eef5ec;
-  color: #1f5e0e;
+  background: var(--pos-sage-bg);
+  color: var(--pos-sage-dark);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -659,7 +680,7 @@
 
 .pos-product-tile:hover .pos-product-add,
 .pos-product-tile[data-in-cart='true'] .pos-product-add {
-  background: #1f5e0e;
+  background: var(--pos-sage);
   color: white;
 }
 
@@ -1328,15 +1349,15 @@
 }
 
 .pos-prro-dot[data-tone='success'] {
-  background: var(--brand-accent);
+  background: var(--pos-sage);
 }
 
 .pos-prro-dot[data-tone='warning'] {
-  background: var(--mantine-color-orange-6);
+  background: var(--pos-amber);
 }
 
 .pos-prro-dot[data-tone='danger'] {
-  background: var(--mantine-color-red-6);
+  background: var(--pos-rose);
 }
 
 .pos-prro-reg-name {
@@ -1381,15 +1402,15 @@
 }
 
 .pos-prro-shift-pill[data-tone='warning'] {
-  background: var(--mantine-color-orange-0);
-  border-color: var(--mantine-color-orange-2);
-  color: var(--mantine-color-orange-8);
+  background: var(--pos-amber-bg);
+  border-color: var(--pos-amber-border);
+  color: var(--pos-amber-dark);
 }
 
 .pos-prro-shift-pill[data-tone='danger'] {
-  background: var(--mantine-color-red-0);
-  border-color: var(--mantine-color-red-2);
-  color: var(--mantine-color-red-8);
+  background: var(--pos-rose-bg);
+  border-color: var(--pos-rose-border);
+  color: var(--pos-rose-dark);
 }
 
 .pos-prro-body {
@@ -1955,32 +1976,32 @@
 }
 
 .pos-toolbar-pill:hover {
-  border-color: #1f5e0e;
-  background: #f5faf4;
-  color: #1f5e0e;
+  border-color: var(--pos-sage);
+  background: var(--pos-sage-bg);
+  color: var(--pos-sage-dark);
 }
 
 .pos-toolbar-pill.is-shift-open {
-  border-color: #b7dfc0;
-  background: #edf8ef;
-  color: #1c5310;
+  border-color: var(--pos-sage-border);
+  background: var(--pos-sage-bg);
+  color: var(--pos-sage-dark);
 }
 
 .pos-toolbar-pill.is-shift-open:hover {
-  border-color: #1f5e0e;
-  background: #e1f3e4;
+  border-color: var(--pos-sage);
+  background: var(--pos-sage-bg-hover);
 }
 
 .pos-toolbar-pill.is-shift-closed {
-  border-color: var(--mantine-color-orange-3);
-  background: var(--mantine-color-orange-0);
-  color: var(--mantine-color-orange-9);
+  border-color: var(--pos-amber-border);
+  background: var(--pos-amber-bg);
+  color: var(--pos-amber-dark);
 }
 
 .pos-toolbar-pill.is-warn {
-  border-color: var(--mantine-color-orange-3);
-  background: #fff9f0;
-  color: var(--mantine-color-orange-9);
+  border-color: var(--pos-amber-border);
+  background: var(--pos-amber-bg);
+  color: var(--pos-amber-dark);
 }
 
 .pos-toolbar-fiscal {
@@ -2005,8 +2026,8 @@
 }
 
 .pos-toolbar-fiscal[data-fiscal='true'] {
-  border-color: #b7dfc0;
-  background: #edf8ef;
+  border-color: var(--pos-sage-border);
+  background: var(--pos-sage-bg);
 }
 
 .pos-toolbar-fiscal-opt {
@@ -2029,7 +2050,7 @@
 }
 
 .pos-toolbar-fiscal-opt:focus-visible {
-  outline: 2px solid #1f5e0e;
+  outline: 2px solid var(--pos-sage);
   outline-offset: 1px;
 }
 
@@ -2044,7 +2065,7 @@
 }
 
 .pos-toolbar-fiscal[data-fiscal='true'] .pos-toolbar-fiscal-opt[data-active='true'] {
-  background: #1f5e0e;
+  background: var(--pos-sage);
   color: white;
 }
 
@@ -2061,7 +2082,7 @@
   height: 18px;
   padding: 0 5px;
   border-radius: 999px;
-  background: var(--mantine-color-orange-6);
+  background: var(--pos-amber);
   color: white;
   font-size: 10.5px;
   font-weight: 700;
@@ -2076,7 +2097,7 @@
   height: 17px;
   padding: 0 5px;
   border-radius: 999px;
-  background: var(--mantine-color-red-6);
+  background: var(--pos-rose);
   color: white;
   font-size: 10px;
   font-weight: 700;
@@ -2087,9 +2108,9 @@
   margin-top: 7px;
   padding: 5px 10px;
   border-radius: 9px;
-  border: 1px solid var(--mantine-color-orange-3);
-  background: var(--mantine-color-orange-0);
-  color: var(--mantine-color-orange-9);
+  border: 1px solid var(--pos-amber-border);
+  background: var(--pos-amber-bg);
+  color: var(--pos-amber-dark);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2292,19 +2313,19 @@
 }
 
 .pos-client-alert-pill.is-debt {
-  background: var(--mantine-color-orange-0);
-  border-color: var(--mantine-color-orange-3);
-  color: var(--mantine-color-orange-9);
+  background: var(--pos-amber-bg);
+  border-color: var(--pos-amber-border);
+  color: var(--pos-amber-dark);
 }
 
 .pos-client-alert-pill.is-debt:hover {
-  background: var(--mantine-color-orange-1);
+  background: var(--pos-amber-bg-hover);
 }
 
 .pos-client-alert-pill.is-reminder {
-  background: var(--mantine-color-red-0);
-  border-color: var(--mantine-color-red-3);
-  color: var(--mantine-color-red-9);
+  background: var(--pos-rose-bg);
+  border-color: var(--pos-rose-border);
+  color: var(--pos-rose-dark);
 }
 
 .pos-client-alert-pill.is-reminder:hover {
@@ -2381,8 +2402,8 @@
   gap: 6px;
   padding: 8px;
   border-radius: 9px;
-  border: 1px solid var(--mantine-color-orange-3);
-  background: #fffaf3;
+  border: 1px solid var(--pos-amber-border);
+  background: var(--pos-amber-bg);
 }
 
 .pos-debt-summary-strip {
@@ -2391,7 +2412,7 @@
   justify-content: space-between;
   gap: 8px;
   font-size: 12.5px;
-  color: var(--mantine-color-orange-9);
+  color: var(--pos-amber-dark);
 }
 
 .pos-debt-summary-strip strong {
@@ -2459,14 +2480,14 @@
 }
 
 .pos-debt-row:hover {
-  border-color: #1f5e0e;
-  background: #f8fbf7;
+  border-color: var(--pos-sage);
+  background: var(--pos-sage-bg);
 }
 
 .pos-debt-row[data-active='true'] {
-  border-color: #1f5e0e;
-  background: #eef6ec;
-  box-shadow: inset 0 0 0 1px #1f5e0e;
+  border-color: var(--pos-sage);
+  background: var(--pos-sage-bg);
+  box-shadow: inset 0 0 0 1px var(--pos-sage);
 }
 
 .pos-debt-name {
@@ -2488,7 +2509,7 @@
   font-size: 14px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
-  color: var(--mantine-color-orange-8);
+  color: var(--pos-amber-dark);
   white-space: nowrap;
 }
 
@@ -2554,7 +2575,7 @@
   font-size: 13.5px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
-  color: var(--mantine-color-orange-8);
+  color: var(--pos-amber-dark);
   white-space: nowrap;
 }
 
@@ -2600,13 +2621,13 @@
 }
 
 .pos-reminder-row[data-urgency='overdue'] {
-  border-color: var(--mantine-color-red-3);
-  background: #fffafa;
+  border-color: var(--pos-rose-border);
+  background: var(--pos-rose-bg);
 }
 
 .pos-reminder-row[data-urgency='today'] {
-  border-color: var(--mantine-color-orange-3);
-  background: #fffcf5;
+  border-color: var(--pos-amber-border);
+  background: var(--pos-amber-bg);
 }
 
 .pos-reminder-head {
@@ -2624,7 +2645,7 @@
   font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 600;
-  color: #1f5e0e;
+  color: var(--pos-sage-dark);
   text-decoration: none;
 }
 
@@ -2661,7 +2682,7 @@
 }
 
 .pos-reminder-suggestion-btn:hover {
-  background: #edf6eb;
+  background: var(--pos-sage-bg);
 }
 
 /* ============================================================================
@@ -2721,12 +2742,12 @@
 }
 
 .pos-x-kpi.is-highlight {
-  border-color: #b7dfc0;
-  background: #edf8ef;
+  border-color: var(--pos-sage-border);
+  background: var(--pos-sage-bg);
 }
 
 .pos-x-kpi.is-highlight strong {
-  color: #1c5310;
+  color: var(--pos-sage-dark);
 }
 
 .pos-x-report-sheet {
@@ -2788,9 +2809,9 @@
   margin-top: 4px;
   padding-top: 7px;
   border-top: 1px solid var(--app-line);
-  background: #f5faf4;
+  background: var(--pos-sage-bg);
   font-weight: 700;
-  color: #1c5310;
+  color: var(--pos-sage-dark);
 }
 
 .pos-cb-xreport {

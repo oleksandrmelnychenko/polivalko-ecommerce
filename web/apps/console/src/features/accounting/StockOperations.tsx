@@ -9,6 +9,7 @@ import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { problemMessage } from '@/shared/api/problem'
 import { serverPassthroughFilter, smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
+import { AppDateInput } from '@/shared/ui/AppDateInput'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { DOCUMENTS_PATH, DocumentLink } from '@/shared/ui/DocumentLink'
 import { FilterBar } from '@/shared/ui/FilterBar'
@@ -292,19 +293,17 @@ export function StockOperationRegister({ kind, headerPrefix }: { kind: StockKind
             </>
           }
         >
-          <TextInput
-            type="date"
+          <AppDateInput
             label="З дати"
             value={dateRange.from}
             max={dateRange.to || undefined}
-            onChange={(e) => changeDate('from', e.currentTarget.value)}
+            onChange={(value) => changeDate('from', value)}
           />
-          <TextInput
-            type="date"
+          <AppDateInput
             label="До дати"
             value={dateRange.to}
             min={dateRange.from || undefined}
-            onChange={(e) => changeDate('to', e.currentTarget.value)}
+            onChange={(value) => changeDate('to', value)}
           />
           {showStoreFilter && (
             <Select
@@ -504,7 +503,7 @@ function StockOperationForm({ kind, initial, onClose, onSaved }: { kind: StockKi
       <form id={'stock-operation-' + id} onSubmit={submit}>
         <Stack gap="sm">
           <section className="ledger-form-block draft-details">
-            <TextInput required type="date" label="Дата" value={day} onChange={(e) => setDay(e.currentTarget.value)} />
+            <AppDateInput required clearable={false} label="Дата" value={day} onChange={setDay} />
             <Select required searchable filter={smartOptionsFilter} label="Організація" placeholder="Оберіть організацію"
               data={organizations.map(option)} value={effectiveOrg} onChange={setOrg} />
             <Select required searchable filter={smartOptionsFilter} label={kind === 'transfer' ? 'Склад-відправник' : 'Склад'} placeholder="Оберіть склад"

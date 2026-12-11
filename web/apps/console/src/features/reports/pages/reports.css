@@ -1,8 +1,15 @@
+.console-frame:has(> .rep-page) {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
 .rep-page {
-  --rep-gap: clamp(12px, 1.25vw, 20px);
-  --rep-pad: clamp(14px, 1.4vw, 22px);
+  --rep-gap: 12px;
+  --rep-pad: 16px;
   --rep-line: #e9e9ed;
-  background: var(--app-ground, #f6f7f9);
+  background: transparent;
   display: flex;
   flex: 1 0 auto;
   flex-direction: column;
@@ -27,7 +34,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--rep-gap);
-  padding: var(--rep-gap);
+  padding: 0 0 8px;
 }
 
 .rep-content {

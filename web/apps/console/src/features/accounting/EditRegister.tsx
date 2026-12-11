@@ -7,6 +7,7 @@ import { problemMessage } from '@/shared/api/problem'
 import { serverPassthroughFilter, smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { notifySuccess } from '@/shared/ui/notify'
 import { IconArrowBackUp, IconCheck, IconFileInvoice, IconPackage, IconPackageExport, IconSearch, IconTrash, IconUser } from '@tabler/icons-react'
+import { AppDateInput } from '@/shared/ui/AppDateInput'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { useAccountingAsyncSelect } from './lib/accountingSearch'
@@ -475,12 +476,12 @@ export function EditRegister({ kind, initial, template, provisional = false, onC
               </>
             ) : (
               <>
-                  <TextInput
+                  <AppDateInput
                     required
-                    type="date"
+                    clearable={false}
                     label="Дата"
                     value={day}
-                    onChange={(e) => setDay(e.currentTarget.value)}
+                    onChange={setDay}
                   />
                   <Select
                     searchable

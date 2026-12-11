@@ -10,6 +10,7 @@ import { api } from '@/shared/api/client'
 import { withCsrf } from '@/shared/api/csrf'
 import { problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
+import { AppDateInput } from '@/shared/ui/AppDateInput'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { DrawerCloseContext } from '@/shared/ui/drawerClose'
 import { MetricLabel } from '@/shared/ui/MetricCard'
@@ -236,8 +237,8 @@ function ModeEditor({ initial, onClose, onSaved }: { initial: Setting; onClose: 
       <SegmentedControl className="storefront-mode-options" aria-labelledby="storefront-order-label"
         size="xs" radius="xl" color="dark" value={mode} onChange={setMode} disabled={busy}
         data={modes.map(option => ({ value: option.value, label: option.title }))} />
-      {mode !== 'seasonal' && <TextInput type="date" label="Діє до кінця дня за Києвом" description="Без дати режим діятиме до ручної зміни."
-        value={through} min={kyivDate()} disabled={busy} onChange={event => setThrough(event.currentTarget.value)}
+      {mode !== 'seasonal' && <AppDateInput label="Діє до кінця дня за Києвом" description="Без дати режим діятиме до ручної зміни."
+        value={through} min={kyivDate()} disabled={busy} onChange={setThrough}
         error={invalid ? 'Оберіть сьогоднішню або майбутню дату.' : undefined} mt="sm" maw={360} />}</section>
       <section className="storefront-mode-card" aria-label="Вибір товарів">
         <Group justify="space-between" gap="xs"><h3>Закріплені товари</h3><TableChip tone="product" value={pins.length + ' із ' + maxPins} /></Group>

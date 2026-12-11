@@ -1,5 +1,5 @@
 .import-page {
-  --import-gap: clamp(10px, 1.2vw, 18px);
+  --import-gap: 12px;
   display: grid;
   gap: var(--import-gap);
   padding-bottom: 12px;

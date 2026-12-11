@@ -7,6 +7,7 @@ import { usePermissions } from '@/features/auth'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { problemMessage } from '@/shared/api/problem'
 import { smartOptionsFilter } from '@/shared/lib/smartSelect'
+import { AppDateInput } from '@/shared/ui/AppDateInput'
 import { notifySuccess } from '@/shared/ui/notify'
 import { PageState } from '@/shared/ui/PageState'
 import { DocumentLink, OverlayRouteContext } from '@/shared/ui/DocumentLink'
@@ -877,13 +878,13 @@ export function PaymentForm({
               value={value}
               onChange={(e) => setValue(e.currentTarget.value)}
             />
-            <TextInput
+            <AppDateInput
               label="Дата оплати"
-              type="date"
               required
+              clearable={false}
               min={earliestPaymentDay}
               value={effectiveDay}
-              onChange={(e) => setDay(e.currentTarget.value)}
+              onChange={setDay}
             />
           </Group>
           <Select

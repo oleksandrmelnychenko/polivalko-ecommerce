@@ -1,4 +1,4 @@
-import { ActionIcon, Button, Menu, SegmentedControl, Select, TextInput, Tooltip } from '@mantine/core'
+import { ActionIcon, Button, Menu, SegmentedControl, Select, Tooltip } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
 import { IconAlertCircle, IconCalendar, IconCheck, IconDatabase, IconGitCompare, IconRefresh, IconShoppingCart, IconUsers } from '@tabler/icons-react'
 import { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react'
@@ -8,6 +8,7 @@ import { problemMessage } from '@/shared/api/problem'
 import { useApiQuery, type ApiQueryStatus } from '@/shared/api/useApiQuery'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { notifySummaryStale } from '@/shared/lib/events'
+import { AppDateInput } from '@/shared/ui/AppDateInput'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
 import {
@@ -604,23 +605,21 @@ export function DashboardPage() {
                   <IconCalendar size={14} aria-hidden="true" />
                   Період
                 </span>
-                <TextInput
+                <AppDateInput
                   size="xs"
-                  type="date"
                   aria-label="Початок періоду"
                   value={activeDraft.from}
                   max={todayIso}
-                  onChange={(e) => updateDraft({ from: e.currentTarget.value })}
+                  onChange={(value) => updateDraft({ from: value })}
                 />
                 <span className="dash-period-sep">—</span>
-                <TextInput
+                <AppDateInput
                   size="xs"
-                  type="date"
                   aria-label="Кінець періоду"
                   value={activeDraft.to}
                   min={activeDraft.from}
                   max={todayIso}
-                  onChange={(e) => updateDraft({ to: e.currentTarget.value })}
+                  onChange={(value) => updateDraft({ to: value })}
                 />
               </div>
             )}
@@ -630,23 +629,21 @@ export function DashboardPage() {
                   <IconGitCompare size={14} aria-hidden="true" />
                   Порівняти з
                 </span>
-                <TextInput
+                <AppDateInput
                   size="xs"
-                  type="date"
                   aria-label="Початок періоду порівняння"
                   value={activeDraft.compareFrom}
                   max={todayIso}
-                  onChange={(e) => updateDraft({ compareFrom: e.currentTarget.value })}
+                  onChange={(value) => updateDraft({ compareFrom: value })}
                 />
                 <span className="dash-period-sep">—</span>
-                <TextInput
+                <AppDateInput
                   size="xs"
-                  type="date"
                   aria-label="Кінець періоду порівняння"
                   value={activeDraft.compareTo}
                   min={activeDraft.compareFrom}
                   max={todayIso}
-                  onChange={(e) => updateDraft({ compareTo: e.currentTarget.value })}
+                  onChange={(value) => updateDraft({ compareTo: value })}
                 />
               </div>
             ) : (

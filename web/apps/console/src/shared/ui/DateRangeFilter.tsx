@@ -1,8 +1,9 @@
-import { Button, CloseButton, Group, InputBase, Popover, TextInput } from '@mantine/core'
+import { Button, CloseButton, Group, InputBase, Popover } from '@mantine/core'
 import { DatePicker, type DatePickerPreset } from '@mantine/dates'
 import { IconCalendar } from '@tabler/icons-react'
 import { useState } from 'react'
 import { kyivDay, shiftDay } from '../lib/kyivTime'
+import { AppDateInput } from './AppDateInput'
 import './date-range-filter.css'
 
 export type DateRange = { from: string; to: string }
@@ -93,22 +94,20 @@ export function DateRangeFilter({ from, to, min, max, label = 'Період', cl
             onChange={([nextFrom, nextTo]) => setDraft({ from: nextFrom ?? '', to: nextTo ?? '' })}
           />
           <div className="app-date-range-fields">
-            <TextInput
+            <AppDateInput
               label="Від"
-              type="date"
               min={min || undefined}
               max={draft.to || max || undefined}
               value={draft.from}
-              onChange={(event) => setDraft({ ...draft, from: event.currentTarget.value })}
+              onChange={(value) => setDraft({ ...draft, from: value })}
               data-autofocus
             />
-            <TextInput
+            <AppDateInput
               label="До"
-              type="date"
               min={draft.from || min || undefined}
               max={max || undefined}
               value={draft.to}
-              onChange={(event) => setDraft({ ...draft, to: event.currentTarget.value })}
+              onChange={(value) => setDraft({ ...draft, to: value })}
             />
           </div>
           {invalid ? (

@@ -27,6 +27,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { withCsrf } from '@/shared/api/csrf'
 import { problemMessage } from '@/shared/api/problem'
 import { smartOptionsFilter } from '@/shared/lib/smartSelect'
+import { AppDateInput } from '@/shared/ui/AppDateInput'
 import { TableChip } from '@/shared/ui/TableChip'
 import { notifyError, notifySuccess } from '@/shared/ui/notify'
 import {
@@ -967,13 +968,11 @@ export function PosShiftAndCashModal({
           <Stack gap="xs">
             <Group justify="space-between" align="flex-end" wrap="wrap" gap="xs">
               <Group gap="xs" align="flex-end">
-                <TextInput
+                <AppDateInput
                   size="xs"
-                  type="date"
                   label="Звіт за інший день (не обрано — поточна зміна)"
                   value={xDay}
-                  onChange={(e) => {
-                    const next = e.currentTarget.value
+                  onChange={(next) => {
                     xModeRef.current = { xAllOrgs, xDay: next }
                     setXDay(next)
                     if (!xAllOrgs) {

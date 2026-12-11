@@ -42,6 +42,7 @@ import {
   IconUserDollar,
 } from '@tabler/icons-react'
 import { searchRecords, ukCompare } from '@polivalko/shared/lib/searchEngine'
+import { AppDateInput } from '@/shared/ui/AppDateInput'
 import { Fragment, memo, useCallback, useDeferredValue, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
@@ -676,26 +677,24 @@ export function ExpensesPage() {
                 })}
               </div>
               <div className="exp-period-range">
-                <TextInput
+                <AppDateInput
                   size="xs"
-                  type="date"
                   aria-label="З дати"
                   title="З дати"
                   w={136}
                   value={from}
                   max={to}
-                  onChange={(e) => changeDate('from', e.currentTarget.value)}
+                  onChange={(value) => changeDate('from', value)}
                 />
                 <span className="exp-date-sep" aria-hidden="true">—</span>
-                <TextInput
+                <AppDateInput
                   size="xs"
-                  type="date"
                   aria-label="До дати"
                   title="До дати"
                   w={136}
                   value={to}
                   min={from}
-                  onChange={(e) => changeDate('to', e.currentTarget.value)}
+                  onChange={(value) => changeDate('to', value)}
                 />
                 <Select
                   size="xs"
@@ -1478,13 +1477,13 @@ const QuickExpenseStrip = memo(function QuickExpenseStrip({
             onChange={setAccountId}
             data={accountOptions}
           />
-          <TextInput
+          <AppDateInput
             label="Дата"
-            type="date"
             required
+            clearable={false}
             min={selectedAccount?.openingDay}
             value={day}
-            onChange={(e) => setDay(e.currentTarget.value)}
+            onChange={setDay}
           />
           <TextInput
             label="Коментар"
@@ -2014,13 +2013,13 @@ function ExpenseEntryModal({
                 value={amount}
                 onChange={(e) => setAmount(e.currentTarget.value)}
               />
-              <TextInput
+              <AppDateInput
                 label="Дата"
-                type="date"
                 required
+                clearable={false}
                 min={selectedAccount?.openingDay}
                 value={day}
-                onChange={(e) => setDay(e.currentTarget.value)}
+                onChange={setDay}
               />
             </Group>
             <TextInput

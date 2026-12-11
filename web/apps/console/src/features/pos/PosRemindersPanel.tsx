@@ -30,6 +30,7 @@ import {
 import { useCallback, useEffect, useState } from 'react'
 import { withCsrf } from '@/shared/api/csrf'
 import { problemMessage } from '@/shared/api/problem'
+import { AppDateInput } from '@/shared/ui/AppDateInput'
 import { TableChip } from '@/shared/ui/TableChip'
 import { notifyError, notifySuccess } from '@/shared/ui/notify'
 import {
@@ -311,13 +312,13 @@ export function PosReminderEditorModal({
         </Group>
 
         <Group grow align="flex-start" gap="xs">
-          <TextInput
+          <AppDateInput
             size="xs"
-            type="date"
             required
+            clearable={false}
             label="Дата нагадування"
             value={remindOn}
-            onChange={(e) => setRemindOn(e.currentTarget.value)}
+            onChange={setRemindOn}
           />
           <NumberInput
             size="xs"

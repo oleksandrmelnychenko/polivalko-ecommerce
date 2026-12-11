@@ -1,6 +1,7 @@
 import { Alert, Button, Modal, Stack, Text, TextInput } from '@mantine/core'
 import { useState, type FormEvent } from 'react'
 import { problemMessage } from '@/shared/api/problem'
+import { AppDateInput } from '@/shared/ui/AppDateInput'
 import { save, type Card } from './api'
 
 export function SupplierPaperForm({ id, revision, lines, close, saved }: {
@@ -26,7 +27,7 @@ export function SupplierPaperForm({ id, revision, lines, close, saved }: {
   return <Modal opened title="Накладна постачальника до приймання" onClose={() => { if (!busy) close() }}>
     <form onSubmit={submit}><Stack>
       <TextInput label="Номер накладної постачальника" value={number} onChange={e=>setNumber(e.currentTarget.value)} required maxLength={80} />
-      <TextInput label="Дата накладної" type="date" value={day} onChange={e=>setDay(e.currentTarget.value)} required />
+      <AppDateInput label="Дата накладної" value={day} onChange={setDay} required clearable={false} />
       {lines.map((line,i) => <TextInput key={line.position} type="number" min={0} max={100000000} step="0.01" required
         label={`Ціна за одиницю · ${line.product ?? line.sku} (${line.quantity} од.)`} value={prices[i]}
         onChange={e=>{const value=e.currentTarget.value;setPrices(current=>current.map((p,k)=>k===i?value:p))}} />)}

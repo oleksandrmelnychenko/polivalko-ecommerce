@@ -1,5 +1,5 @@
 .accounting-register {
-  padding: clamp(12px, 2vw, 28px);
+  padding: 12px 16px;
   min-width: 0;
 }
 .register-scroll {

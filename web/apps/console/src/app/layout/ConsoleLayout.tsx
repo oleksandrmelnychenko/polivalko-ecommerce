@@ -1,6 +1,6 @@
 import { AppShell } from '@mantine/core'
-import { useCallback, useState, type ReactNode } from 'react'
-import { Outlet, useMatch } from 'react-router-dom'
+import { useCallback, useMemo, useState, type ReactNode } from 'react'
+import { Outlet, useMatch, useNavigate } from 'react-router-dom'
 import { isCashierOnlyUser, useAuth } from '@/features/auth'
 import { NavigationProvider, useNavigation } from '@/features/navigation'
 import { SearchPalette } from '@/features/search'
@@ -34,21 +34,36 @@ function ConsoleShell({
   onToggleSidebar: () => void
   overlay?: ReactNode
 }) {
-  const { activeSection } = useNavigation()
+  const { sections, activeSection } = useNavigation()
+  const navigate = useNavigate()
   const activeSectionId = activeSection?.id
   const activeInAdmin = Boolean(activeSectionId && ADMIN_SECTION_IDS.has(activeSectionId))
   const [adminOverride, setAdminOverride] = useState<{ sectionId: string | undefined; open: boolean } | null>(null)
+
+  const firstAdminPath = useMemo(() => {
+    for (const section of sections) {
+      if (ADMIN_SECTION_IDS.has(section.id) && section.items.length > 0) {
+        return section.items[0].path
+      }
+    }
+    return null
+  }, [sections])
 
   const adminMenuOpen =
     !cashierOnly &&
     (adminOverride && adminOverride.sectionId === activeSectionId ? adminOverride.open : activeInAdmin)
 
   const handleToggleAdminMenu = useCallback(() => {
+    if (!activeInAdmin && firstAdminPath) {
+      setAdminOverride(null)
+      navigate(firstAdminPath)
+      return
+    }
     setAdminOverride((prev) => {
       const currentOpen = prev && prev.sectionId === activeSectionId ? prev.open : activeInAdmin
       return { sectionId: activeSectionId, open: !currentOpen }
     })
-  }, [activeInAdmin, activeSectionId])
+  }, [activeInAdmin, activeSectionId, firstAdminPath, navigate])
 
   const handleCloseAdminMenu = useCallback(() => {
     setAdminOverride({ sectionId: activeSectionId, open: false })

@@ -4,6 +4,7 @@ import { IconBox, IconClipboardList, IconBuildingWarehouse } from '@tabler/icons
 import type { components } from '@polivalko/shared/api/schema'
 import { api } from '@/shared/api/client'
 import { serverPassthroughFilter, smartOptionsFilter } from '@/shared/lib/smartSelect'
+import { AppDateInput } from '@/shared/ui/AppDateInput'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { problemMessage } from '@/shared/api/problem'
@@ -144,7 +145,7 @@ export function StockOpeningForm({ close, saved }: { close: () => void; saved: (
                 value={quantity}
                 onChange={(e) => setQuantity(e.currentTarget.value)}
               />
-              <TextInput label="На дату" type="date" required value={day} onChange={(e) => setDay(e.currentTarget.value)} />
+              <AppDateInput label="На дату" required clearable={false} value={day} onChange={setDay} />
             </Group>
             <TextInput
               label="Документ-підстава"

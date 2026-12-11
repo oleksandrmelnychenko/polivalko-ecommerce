@@ -1,9 +1,10 @@
-import { Alert, Button, Checkbox, Select, Text, Textarea, TextInput } from '@mantine/core'
+import { Alert, Button, Checkbox, Select, Text, Textarea } from '@mantine/core'
 import { IconAlertTriangle, IconInfoCircle, IconMinus, IconPlus, IconReceiptRefund } from '@tabler/icons-react'
 import { formatMoney } from '@polivalko/shared/lib/format'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { groupMoneyAccountOptions } from '@/shared/lib/moneyAccounts'
 import { smartOptionsFilter } from '@/shared/lib/smartSelect'
+import { AppDateInput } from '@/shared/ui/AppDateInput'
 import { getOrderPaymentAccounts, type ConsoleOrder } from '../api/orderDetailApi'
 import type { OrderRefundState } from '../lib/useRefund'
 
@@ -115,8 +116,8 @@ export function OrderRefundForm({ order, refund, onCancel }: { order: ConsoleOrd
       )}
 
       {method === 'manual' && (
-        <TextInput label="Дата виплати" type="date" required disabled={locked} value={refund.paymentDay}
-          onChange={(e) => refund.setPaymentDay(e.currentTarget.value)} />
+        <AppDateInput label="Дата виплати" required clearable={false} disabled={locked} value={refund.paymentDay}
+          onChange={refund.setPaymentDay} />
       )}
       {method === 'manual' && (
         <Select

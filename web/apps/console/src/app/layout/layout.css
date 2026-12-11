@@ -555,7 +555,7 @@
 
 .console-nav-badge {
   background: var(--app-hot-bg);
-  border: 1px solid #f5c27a;
+  border: 1px solid #d5dce6;
   border-radius: 999px;
   color: var(--app-hot);
   display: inline-block;

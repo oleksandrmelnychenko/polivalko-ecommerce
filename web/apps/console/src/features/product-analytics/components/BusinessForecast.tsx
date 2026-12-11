@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Button } from '@mantine/core'
 import { kyivDay } from '@/shared/lib/kyivTime'
 import { formatUnitLabel } from '@/shared/lib/salesFormat'
+import { AppDateInput } from '@/shared/ui/AppDateInput'
 import { writeBusiness, type Series } from '../api/businessAnalytics'
 import { dateLabel } from '../lib/format'
 import { AnalyticsChart } from './AnalyticsChart'
@@ -95,16 +96,18 @@ function PolicyForm({ row, saved, onDirty, onBusy }: { row: Series } & PolicyEdi
       <strong>Підтверджені надходження</strong>
       {deliveries.map((d, i) => (
         <div className="ba-controls" key={i}>
-          <label>
-            Дата
-            <input
-              required
-              type="date"
-              min={kyivDay(new Date())}
-              value={d.day}
-              onChange={(e) => setDeliveries(deliveries.map((x, j) => (j === i ? { ...x, day: e.target.value } : x)))}
-            />
-          </label>
+          <AppDateInput
+            label="Дата"
+            size="sm"
+            required
+            clearable={false}
+            min={kyivDay(new Date())}
+            value={d.day}
+            onChange={(value) => {
+              onDirty(true)
+              setDeliveries(deliveries.map((x, j) => (j === i ? { ...x, day: value } : x)))
+            }}
+          />
           <label>
             Кількість
             <input

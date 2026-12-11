@@ -5,6 +5,7 @@ import { useSearchParams } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { problemMessage } from '@/shared/api/problem'
+import { AppDateInput } from '@/shared/ui/AppDateInput'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { notifySuccess } from '@/shared/ui/notify'
 import { PageState } from '@/shared/ui/PageState'
@@ -366,13 +367,13 @@ function CreateOffsetModal({
               value={amount}
               onChange={(e) => setAmount(e.currentTarget.value)}
             />
-            <TextInput
+            <AppDateInput
               label="Дата взаємозаліку"
-              type="date"
               required
+              clearable={false}
               min={minDay}
               value={day}
-              onChange={(e) => setDay(e.currentTarget.value)}
+              onChange={setDay}
             />
           </Group>
           <TextInput

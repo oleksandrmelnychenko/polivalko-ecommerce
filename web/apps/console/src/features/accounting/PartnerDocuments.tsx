@@ -6,6 +6,7 @@ import { problemMessage } from '@/shared/api/problem'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import type { DataTableSortingState } from '@/shared/ui/data-table/types'
+import { AppDateInput } from '@/shared/ui/AppDateInput'
 import { FilterBar } from '@/shared/ui/FilterBar'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { notifyError, notifyInfo } from '@/shared/ui/notify'
@@ -346,19 +347,17 @@ export function PartnerDocuments({ id }: { id: string }) {
           </>
         }
       >
-        <TextInput
-          type="date"
+        <AppDateInput
           label="З дати"
           value={dateRange.from}
           max={dateRange.to || undefined}
-          onChange={(event) => changeDate('from', event.currentTarget.value)}
+          onChange={(value) => changeDate('from', value)}
         />
-        <TextInput
-          type="date"
+        <AppDateInput
           label="До дати"
           value={dateRange.to}
           min={dateRange.from || undefined}
-          onChange={(event) => changeDate('to', event.currentTarget.value)}
+          onChange={(value) => changeDate('to', value)}
         />
         <Select
           label="Статус"
