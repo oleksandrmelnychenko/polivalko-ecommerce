@@ -68,7 +68,7 @@ function SiteLink({ row }: { row: ProductRow }) {
   )
 }
 
-function EditedStatus({ row }: { row: ProductRow }) {
+function EditedStatus({ row, showDate = false }: { row: ProductRow; showDate?: boolean }) {
   if (row.editedAt) {
     const label = row.editedBy
       ? `Відредагував(ла): ${row.editedBy} · ${formatDateTime(row.editedAt)}`
@@ -77,7 +77,9 @@ function EditedStatus({ row }: { row: ProductRow }) {
       <Tooltip label={label} openDelay={200}>
         <div className="catalog-row-edited">
           <TableChip tone="success" dot value="Відредаговано" />
-          <time className="catalog-row-date" dateTime={row.editedAt}>{formatDateTime(row.editedAt)}</time>
+          {showDate ? (
+            <time className="catalog-row-date" dateTime={row.editedAt}>{formatDateTime(row.editedAt)}</time>
+          ) : null}
         </div>
       </Tooltip>
     )
@@ -87,6 +89,19 @@ function EditedStatus({ row }: { row: ProductRow }) {
       <div className="catalog-row-edited">
         <TableChip tone="neutral" value="Не редагувався" />
       </div>
+    </Tooltip>
+  )
+}
+
+function EditedDateCell({ row }: { row: ProductRow }) {
+  if (!row.editedAt) {
+    return <span className="catalog-cell-empty">—</span>
+  }
+  const timeEl = <time className="catalog-row-date" dateTime={row.editedAt}>{formatDateTime(row.editedAt)}</time>
+  if (!row.editedBy) return timeEl
+  return (
+    <Tooltip label={`Відредагував(ла): ${row.editedBy}`} openDelay={200}>
+      {timeEl}
     </Tooltip>
   )
 }
@@ -103,7 +118,8 @@ const skuColumn: DataTableColumn<ProductRow> = {
 export const productsColumns: DataTableColumn<ProductRow>[] = [
   skuColumn,
   { id: 'name', header: 'Товар', width: 228, fill: true, enableSorting: true, cell: (row) => <ProductIdentity row={row} /> },
-  { id: 'edited', header: 'Редагування', width: 148, enableSorting: true, sortDescFirst: true, cell: (row) => <EditedStatus row={row} /> },
+  { id: 'edited', header: 'Редагування', width: 138, enableSorting: true, sortDescFirst: true, cell: (row) => <EditedStatus row={row} /> },
+  { id: 'editedAt', header: 'Дата', width: 152, cell: (row) => <EditedDateCell row={row} /> },
   { id: 'price', header: 'Ціна', width: 104, align: 'right', numeric: true, enableSorting: true, sortDescFirst: true, className: 'catalog-cell-strong', cell: (row) => <Money value={row.price} /> },
   {
     id: 'stock',
@@ -146,7 +162,7 @@ export const mobileProductsColumns: DataTableColumn<ProductRow>[] = [
           <div><dt>Ціна</dt><dd><Money value={row.price} /></dd></div>
           <div><dt>Залишок</dt><dd><StockText stock={row.stock} reserved={row.reservedQuantity} available={row.availableQuantity} warehouseStoreTitle={row.warehouseStoreTitle} warehouseLinked={row.warehouseStoreId != null} /></dd></div>
         </dl>
-        <div className="catalog-row-foot"><EditedStatus row={row} /><SiteLink row={row} /></div>
+        <div className="catalog-row-foot"><EditedStatus row={row} showDate /><SiteLink row={row} /></div>
       </div>
     ),
   },

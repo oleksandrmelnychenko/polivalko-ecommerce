@@ -144,6 +144,10 @@
   font-size: 12px;
 }
 
+.catalog-row-date {
+  white-space: nowrap;
+}
+
 .catalog-row-edited {
   display: inline-flex;
   flex-direction: column;
