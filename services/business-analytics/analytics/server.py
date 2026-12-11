@@ -76,6 +76,17 @@ from .winter import clear_cache as clear_winter_cache, winter
 from .offer_statistics import clear_cache as clear_offer_stats_cache
 from .offers import generate
 from .shipments import check_shipment_sources
+from .yoy_tree import (
+    YOY_METRICS,
+    YOY_SCOPES,
+    YOY_SORTS,
+    YOY_TRENDS,
+    YOY_WINDOWS,
+    clear_cache as clear_yoy_cache,
+    yoy_product_months,
+    yoy_products,
+    yoy_tree,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -86,6 +97,11 @@ _DOCUMENT_SNAPSHOT_PARAMS = _REPORT_PARAMS | {"origin"}
 _FORECAST_PARAMS = frozenset(
     {"kind", "org", "store", "category", "categoryId", "product", "page", "pageSize", "limit", "search", "sort", "refresh"}
 )
+_YOY_TREE_PARAMS = frozenset(
+    {"window", "quarter", "fromMonth", "toMonth", "baseYear", "compareYear", "metric", "trend", "sort", "org", "store", "search", "refresh"}
+)
+_YOY_PRODUCTS_PARAMS = _YOY_TREE_PARAMS | {"category", "categoryId", "scope", "page", "pageSize", "limit"}
+_YOY_MONTHS_PARAMS = frozenset({"product", "unit", "org", "store", "baseYear", "compareYear", "refresh"})
 
 
 def _sqlstate(exc):
@@ -106,6 +122,7 @@ def clear_caches():
     clear_winter_cache()
     clear_offer_stats_cache()
     clear_reports_cache()
+    clear_yoy_cache()
 
 
 def _parse_query(env, *, max_fields=25):
@@ -246,7 +263,9 @@ class Service:
         for t in threads:
             t.join()
         try:
-            self.current()
+            snap = self.current()
+            if snap:
+                yoy_tree(snap, {})
         except Exception as exc:  # noqa: BLE001 -- best-effort startup warmup.
             logger.warning("Business register startup warmup skipped (%s)", type(exc).__name__)
 
@@ -457,7 +476,13 @@ def dispatch(env):
             logger.error("Sales report unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
             return 503, {"title": "Не вдалося прочитати дані продажів"}
 
-    handlers = {"/report": report, "/documents": documents}
+    handlers = {
+        "/report": report,
+        "/documents": documents,
+        "/yoy": yoy_tree,
+        "/yoy-products": yoy_products,
+        "/yoy-product-months": yoy_product_months,
+    }
     if route[0] != "GET" or route[1] not in (*handlers, "/forecast"):
         return 404, {"title": "Операцію не знайдено"}
     q = _parse_query(env, max_fields=25)
@@ -743,9 +768,36 @@ def dispatch(env):
             raise ValueError("Занадто довгий пошуковий запит")
         _parse_page_size(q)
         _strict_int(q.get("page"), 1, min_value=1, max_value=1000000)
+    elif route[1] in ("/yoy", "/yoy-products"):
+        allowed = _YOY_TREE_PARAMS if route[1] == "/yoy" else _YOY_PRODUCTS_PARAMS
+        if set(q) - allowed:
+            raise ValueError("Перевірте параметри динаміки рік до року")
+        if "window" in q and q["window"].strip().lower() not in YOY_WINDOWS:
+            raise ValueError("Невідомий режим періоду")
+        if "metric" in q and q["metric"].strip().lower() not in YOY_METRICS:
+            raise ValueError("Невідомий показник динаміки")
+        if "trend" in q and q["trend"].strip().lower() not in YOY_TRENDS:
+            raise ValueError("Невідомий фільтр тренду")
+        if "sort" in q and q["sort"].strip().lower() not in YOY_SORTS:
+            raise ValueError("Невідоме сортування динаміки")
+        if "scope" in q and q["scope"].strip().lower() not in YOY_SCOPES:
+            raise ValueError("Невідомий режим вибірки товарів")
+        if len(q.get("search", "")) > 160:
+            raise ValueError("Занадто довгий пошуковий запит")
+        if route[1] == "/yoy-products":
+            if not (q.get("category") or q.get("categoryId")):
+                raise ValueError("Вкажіть категорію")
+            _parse_page_size(q)
+            _strict_int(q.get("page"), 1, min_value=1, max_value=1000000)
+    elif route[1] == "/yoy-product-months":
+        if set(q) - _YOY_MONTHS_PARAMS:
+            raise ValueError("Перевірте параметри помісячної деталізації")
+        if not q.get("product"):
+            raise ValueError("Вкажіть товар")
 
     if refresh:
         clear_reports_cache()
+        clear_yoy_cache()
         if not hosted():
             service.refresh()
     snapshot = service.current(models=route[1] == "/forecast", force=refresh)

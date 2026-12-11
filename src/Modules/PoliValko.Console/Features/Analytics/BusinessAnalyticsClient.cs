@@ -48,10 +48,19 @@ internal sealed class BusinessAnalyticsClient(HttpClient http)
         }).WithName("ConsoleOrderWaybills").WithSummary("ТТН з реєстру відправника за номером замовлення магазину")
             .Produces<OrderWaybillsDto>().Produces(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status503ServiceUnavailable);
         var group = console.MapGroup("/business-analytics").WithTags("Console").RequireStaff(PermissionKeys.ProductAnalyticsView);
-        foreach (var operation in new[] { "status", "report", "forecast", "documents" })
+        foreach (var (operation, name) in new[]
+        {
+            ("status", "BusinessAnalyticsStatus"),
+            ("report", "BusinessAnalyticsReport"),
+            ("forecast", "BusinessAnalyticsForecast"),
+            ("documents", "BusinessAnalyticsDocuments"),
+            ("yoy", "BusinessAnalyticsYoy"),
+            ("yoy-products", "BusinessAnalyticsYoyProducts"),
+            ("yoy-product-months", "BusinessAnalyticsYoyProductMonths"),
+        })
         {
             var route = group.MapGet("/" + operation, (BusinessAnalyticsClient client, HttpContext context, CancellationToken ct) =>
-                client.Send(operation, context, ct)).WithName("BusinessAnalytics" + char.ToUpperInvariant(operation[0]) + operation[1..]);
+                client.Send(operation, context, ct)).WithName(name);
             if (operation == "documents")
             {
                 route.RequirePermission(PermissionKeys.AccountingView)
@@ -171,6 +180,16 @@ internal sealed class BusinessAnalyticsClient(HttpClient http)
         ["account"] = "account",
         ["code"] = "code",
         ["refresh"] = "refresh",
+        ["window"] = "window",
+        ["quarter"] = "quarter",
+        ["frommonth"] = "fromMonth",
+        ["tomonth"] = "toMonth",
+        ["baseyear"] = "baseYear",
+        ["compareyear"] = "compareYear",
+        ["metric"] = "metric",
+        ["trend"] = "trend",
+        ["scope"] = "scope",
+        ["unit"] = "unit",
     };
 
     private static bool TryParseRefresh(string? raw, out bool forceRefresh)

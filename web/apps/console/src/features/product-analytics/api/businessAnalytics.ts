@@ -85,6 +85,158 @@ export type DocumentRow = {
 }
 export type Run = { state: string; updated: string | null; error: string | null; version: string; policiesWritable: boolean }
 
+export type YoyWindowMode = 'ytd' | 'full' | 'quarter' | 'months'
+export type YoyMetric = 'net' | 'profit' | 'qty'
+export type YoyTrend = 'all' | 'growing' | 'falling' | 'new' | 'lost'
+export type YoyDeltaStatus = 'growing' | 'falling' | 'new' | 'lost' | 'flat'
+export type YoySortKey =
+  | 'compare_desc'
+  | 'compare_asc'
+  | 'base_desc'
+  | 'delta_desc'
+  | 'delta_asc'
+  | 'delta_pct_desc'
+  | 'delta_pct_asc'
+  | 'name_asc'
+  | 'name_desc'
+  | 'total_desc'
+
+export type YoyYearCell = {
+  net: number
+  gross: number
+  returns: number
+  profit: number | null
+  coverage: number | null
+  qty: number | null
+  soldQty: number | null
+  returnedQty: number | null
+  avgPrice: number | null
+  lines: number
+}
+
+export type YoyDelta = {
+  netAbs: number | null
+  netPct: number | null
+  profitAbs: number | null
+  profitPct: number | null
+  qtyAbs: number | null
+  qtyPct: number | null
+  status: YoyDeltaStatus
+}
+
+export type YoyProductRow = {
+  id: string
+  catalogId: string | null
+  name: string
+  sku: string
+  brand: string
+  unit: string
+  category: string
+  stock: number | null
+  byYear: Record<string, YoyYearCell>
+  delta: YoyDelta
+}
+
+export type YoyCategoryNode = {
+  id: string
+  name: string
+  depth: number
+  skuCount: number
+  directSkuCount: number
+  childCount: number
+  unit: string
+  mixedUnits: boolean
+  byYear: Record<string, YoyYearCell>
+  delta: YoyDelta
+  children: YoyCategoryNode[]
+  matchedProducts?: YoyProductRow[]
+  matchedProductsTotal?: number
+}
+
+export type YoyHighlightGroup = {
+  id: string
+  name: string
+  deltaAbs: number
+  deltaPct: number | null
+  compareValue: number
+}
+
+export type YoyTreeResponse = {
+  asOf: string
+  window: YoyWindowMode
+  windowLabel: string
+  quarter: number | null
+  fromMonth: number
+  toMonth: number
+  years: string[]
+  partialYear: string | null
+  baseYear: string | null
+  compareYear: string | null
+  metric: YoyMetric
+  trend: YoyTrend
+  sort: YoySortKey
+  search: string
+  summary: {
+    byYear: Record<string, YoyYearCell>
+    delta: YoyDelta
+    mixedUnits: boolean
+    unit: string
+    topGrowing: YoyHighlightGroup | null
+    topFalling: YoyHighlightGroup | null
+    activeSkusCompare: number
+    activeSkusBase: number
+    newSkusCount: number
+    lostSkusCount: number
+    totalGroups: number
+  }
+  nodes: YoyCategoryNode[]
+  options: { org: Option[]; store: Option[]; years: string[] }
+}
+
+export type YoyProductsResponse = Paged<YoyProductRow> & {
+  category: string
+  categoryName: string
+  scope: 'direct' | 'subtree'
+  years: string[]
+  baseYear: string | null
+  compareYear: string | null
+  window: YoyWindowMode
+  quarter: number | null
+  fromMonth: number
+  toMonth: number
+  totalPages: number
+}
+
+export type YoyProductMonthRow = {
+  month: number
+  label: string
+  fullLabel: string
+  byYear: Record<string, YoyYearCell>
+  delta: YoyDelta
+}
+
+export type YoyProductMonthsResponse = {
+  asOf: string
+  product: {
+    id: string
+    catalogId: string | null
+    name: string
+    sku: string
+    brand: string
+    unit: string
+    mixedUnits: boolean
+    category: string
+    categoryPath: string
+    stock: number | null
+  }
+  years: string[]
+  baseYear: string | null
+  compareYear: string | null
+  totalsByYear: Record<string, YoyYearCell>
+  delta: YoyDelta
+  months: YoyProductMonthRow[]
+}
+
 export { readBusiness } from '@/shared/api/readBusiness'
 
 export async function writeBusiness(op: 'refresh' | 'policy', body?: object) {

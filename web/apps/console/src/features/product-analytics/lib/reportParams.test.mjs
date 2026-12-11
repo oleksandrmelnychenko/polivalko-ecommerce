@@ -31,6 +31,10 @@ test('a section left behind takes its own filters with it', () => {
   assert.equal(next('tab=markets&region=UA32&source=online&metric=count&carrier=np&partnerSearch=abc&partnerPage=2', 'markets', { tab: 'overview' }), 'tab=overview')
   assert.equal(next('tab=winter&season=2025&week=3&partner=p1', 'winter', { tab: 'offers' }), 'tab=offers')
   assert.equal(next('tab=demand&kind=category', 'demand', { tab: 'forecast' }), 'tab=forecast')
+  assert.equal(
+    next('tab=yoy&window=months&fromMonth=3&toMonth=5&baseYear=2024&compareYear=2026&metric=profit&trend=falling&search=hunter', 'yoy', { tab: 'overview' }),
+    'tab=overview',
+  )
 })
 
 test('a filter change stays in the section and returns to the first page', () => {

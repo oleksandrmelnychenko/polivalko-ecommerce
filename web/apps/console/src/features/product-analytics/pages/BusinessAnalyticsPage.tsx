@@ -36,6 +36,9 @@ const BuyerMarkets = lazy(() =>
 const DemandForecastReport = lazy(() =>
   import('../components/DemandForecastReport').then((m) => ({ default: m.DemandForecastReport })),
 )
+const YoyDynamicsTab = lazy(() =>
+  import('../components/yoy/YoyDynamicsTab').then((m) => ({ default: m.YoyDynamicsTab })),
+)
 
 const tabFallback = (
   <section className="pa-card ba-report-feedback">
@@ -167,12 +170,14 @@ export function BusinessAnalyticsPage() {
   const [metric, setMetric] = useState<'net' | 'profit'>('net')
   const [showDocs, setShowDocs] = useState(false)
   const [docPage, setDocPage] = useState(1)
+  const [yoyRefreshNonce, setYoyRefreshNonce] = useState(0)
   const { can } = usePermissions()
   const rawTab = params.get('tab') ?? 'overview'
   const tab = rawTab === 'turnover-forecast' ? 'forecast' : rawTab
   const canViewAccounting = can(PermissionKeys.Accounting.View)
   const tabItems = [
     { value: 'overview', label: 'Оборот і прибуток' },
+    { value: 'yoy', label: 'Динаміка рік до року' },
     ...(canViewAccounting ? [{ value: 'invoices', label: 'Звірка документів' }] : []),
     ...(canViewAccounting ? [{ value: 'markets', label: 'Покупці й географія' }] : []),
     ...(canViewAccounting
@@ -185,7 +190,8 @@ export function BusinessAnalyticsPage() {
     { value: 'forecast', label: 'Прогноз обороту' },
     { value: 'demand', label: 'Попит і закупівлі' },
   ]
-  const usesReport = !['invoices', 'forecast', 'markets', 'winter', 'offers'].includes(tab)
+  const usesSnapshot = !['invoices', 'forecast', 'markets', 'winter', 'offers'].includes(tab)
+  const usesReport = usesSnapshot && tab !== 'yoy'
   const period = new URLSearchParams()
   const sharedReportKeys =
     tab === 'overview'
@@ -211,7 +217,7 @@ export function BusinessAnalyticsPage() {
   if (originParam) docParams.set('origin', originParam)
   docParams.set('page', String(docPage))
   const status = useApiQuery('business-run', (signal) => readBusiness<Run>('status', '', signal), {
-    enabled: usesReport,
+    enabled: usesSnapshot,
     staleTime: 15_000,
   })
   // Fire status and report/forecast in parallel on cold load (avoiding a sequential status->report waterfall).
@@ -259,6 +265,7 @@ export function BusinessAnalyticsPage() {
       invalidateApiCache('ba-report:')
       invalidateApiCache('ba-forecast:')
       invalidateApiCache('ba-docs:')
+      invalidateApiCache('ba-yoy:')
       if (tab === 'demand') reloadForecast()
       else if (usesReport) {
         reloadReport()
@@ -267,7 +274,7 @@ export function BusinessAnalyticsPage() {
     }
   }, [reloadDocs, reloadForecast, reloadReport, showDocs, tab, usesReport, writableUpdated])
   useEffect(() => {
-    if (!usesReport) return undefined
+    if (!usesSnapshot) return undefined
     const interval = setInterval(
       () => {
         if (document.visibilityState !== 'hidden') reloadStatus()
@@ -275,7 +282,7 @@ export function BusinessAnalyticsPage() {
       status.data?.state === 'running' || status.data?.state === 'queued' ? 3000 : 30000,
     )
     return () => clearInterval(interval)
-  }, [reloadStatus, status.data?.state, usesReport])
+  }, [reloadStatus, status.data?.state, usesSnapshot])
 
   function update(changes: Record<string, string>) {
     setParams(nextReportParams(params, tab, changes), { replace: true })
@@ -331,8 +338,10 @@ export function BusinessAnalyticsPage() {
       invalidateApiCache('ba-report:')
       invalidateApiCache('ba-forecast:')
       invalidateApiCache('ba-docs:')
+      invalidateApiCache('ba-yoy:')
       reloadStatus()
       if (tab === 'demand') forecast.reload()
+      else if (tab === 'yoy') setYoyRefreshNonce((n) => n + 1)
       else report.reload()
     } catch (e) {
       setMessageError(true)
@@ -366,7 +375,7 @@ export function BusinessAnalyticsPage() {
     .join(' · ')
   const isRunError = status.data?.state === 'error' || Boolean(status.data?.error) || (messageError && Boolean(message.trim()))
   const headerRunStatus =
-    usesReport && runStatusText && !isRunError ? (
+    usesSnapshot && runStatusText && !isRunError ? (
       <Tooltip label={runStatusText} openDelay={250}>
         <span role="status" className="ba-run-state ba-run-state--header" data-state={status.data?.state}>
           <span className="ba-run-state-text">{message.trim() || runStatusCompact || runStatusText}</span>
@@ -374,12 +383,12 @@ export function BusinessAnalyticsPage() {
       </Tooltip>
     ) : null
   const inlineRunError =
-    usesReport && runStatusText && isRunError ? (
+    usesSnapshot && runStatusText && isRunError ? (
       <p role="alert" className="ba-run-state ba-run-state--error" data-state="error">
         {runStatusText}
       </p>
     ) : null
-  const canRefresh = usesReport && can(PermissionKeys.Accounting.Edit)
+  const canRefresh = usesSnapshot && can(PermissionKeys.Accounting.Edit)
   const headerActions =
     headerRunStatus || canRefresh ? (
       <>
@@ -423,6 +432,9 @@ export function BusinessAnalyticsPage() {
             ))}
           </div>
           <Suspense fallback={tabFallback}>
+            {tab === 'yoy' && (
+              <YoyDynamicsTab refreshNonce={yoyRefreshNonce} snapshotVersion={writableUpdated ?? ''} />
+            )}
             {tab === 'invoices' && (can(PermissionKeys.Accounting.View)
               ? <AnnualInvoices /> : <p>Для звірки потрібен доступ до облікових документів.</p>)}
             {tab === 'winter' && (can(PermissionKeys.Accounting.View) ? <WinterSales /> : <p>Потрібен доступ до обліку.</p>)}

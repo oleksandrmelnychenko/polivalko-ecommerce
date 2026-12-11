@@ -17,6 +17,7 @@ export function nextReportParams(current: URLSearchParams, tab: string, changes:
   if (changes.tab && changes.tab !== tab) {
     for (const key of ['season', 'week', 'partner', 'kind', 'sort', 'horizon']) p.delete(key)
     if (tab === 'markets') for (const name of ['region', 'source', 'metric', 'carrier', 'partnerSearch', 'partnerPage', 'partnerSort']) p.delete(name)
+    if (tab === 'yoy') for (const name of ['window', 'quarter', 'fromMonth', 'toMonth', 'baseYear', 'compareYear', 'metric', 'trend']) p.delete(name)
     // The year passes only between the two yearly reports. Kept through another section, it would
     // come back later and open a report on an old year instead of the newest one.
     if (!YEARLY.includes(tab) || !YEARLY.includes(changes.tab)) p.delete('year')
@@ -25,7 +26,7 @@ export function nextReportParams(current: URLSearchParams, tab: string, changes:
       p.delete('from')
       p.delete('to')
     }
-    // Overview has no search input; carrying search from assortment/demand silently filters the documents table.
+    // Overview has no search input; carrying search from assortment/demand/yoy silently filters the documents table.
     if (changes.tab === 'overview') {
       p.delete('search')
     }

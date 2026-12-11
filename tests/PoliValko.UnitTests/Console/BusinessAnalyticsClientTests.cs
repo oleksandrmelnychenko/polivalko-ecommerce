@@ -31,6 +31,33 @@ public sealed class BusinessAnalyticsClientTests
     }
 
     [Fact]
+    public void NormalizeQuery_canonicalizes_yoy_parameters()
+    {
+        var query = new QueryCollection(new Dictionary<string, StringValues>
+        {
+            ["window"] = "months",
+            ["frommonth"] = "3",
+            ["tomonth"] = "5",
+            ["baseyear"] = "2024",
+            ["compareyear"] = "2026",
+            ["metric"] = "profit",
+            ["trend"] = "falling",
+            ["scope"] = "direct",
+        });
+
+        var normalized = BusinessAnalyticsClient.NormalizeQuery(query);
+
+        normalized.ShouldContain("window=months");
+        normalized.ShouldContain("fromMonth=3");
+        normalized.ShouldContain("toMonth=5");
+        normalized.ShouldContain("baseYear=2024");
+        normalized.ShouldContain("compareYear=2026");
+        normalized.ShouldContain("metric=profit");
+        normalized.ShouldContain("trend=falling");
+        normalized.ShouldContain("scope=direct");
+    }
+
+    [Fact]
     public async Task Send_aborts_and_returns_empty_when_upstream_fails_after_response_started()
     {
         var handler = new StubHandler(_ =>
