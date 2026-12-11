@@ -417,6 +417,62 @@ class YoyTreeTests(unittest.TestCase):
         self.assertEqual(empty["nodes"], [])
         self.assertIsNone(empty["compareYear"])
 
+    def test_brand_grouping_and_price_up_qty_down_filter(self):
+        snap = _make_snapshot()
+        # Brand grouping: Hunter, Irritec, Agrecol, Без бренду (pinned last!)
+        by_brand = yoy_tree.yoy_tree(snap, {"window": "ytd", "groupBy": "brand"})
+        self.assertEqual(by_brand["groupBy"], "brand")
+        self.assertEqual(by_brand["nodes"][-1]["id"], "brand:__none__")
+        self.assertEqual(by_brand["nodes"][-1]["name"], "Без бренду")
+
+        # Sum of brand roots equals grand total for every year!
+        for yr in by_brand["years"]:
+            root_net = sum((n["byYear"].get(yr, {}).get("net", D(0)) for n in by_brand["nodes"]), D(0))
+            self.assertEqual(root_net, by_brand["summary"]["byYear"][yr]["net"])
+
+        hunter_node = next(n for n in by_brand["nodes"] if n["id"] == "brand:hunter")
+        self.assertEqual(hunter_node["name"], "Hunter")
+        self.assertEqual(len(hunter_node["children"]), 1)
+        self.assertEqual(hunter_node["children"][0]["id"], "brand:hunter::cat:c_rot")
+
+        # yoy_products & yoy_category_months work seamlessly on brand nodes!
+        b_prods = yoy_tree.yoy_products(snap, {"category": "brand:hunter::cat:c_rot", "window": "ytd"})
+        self.assertEqual(b_prods["total"], 1)
+        self.assertEqual(b_prods["rows"][0]["sku"], "H-100")
+
+        b_months = yoy_tree.yoy_category_months(snap, {"category": "brand:hunter"})
+        self.assertEqual(b_months["category"]["name"], "Hunter")
+        self.assertEqual(b_months["totalsByYear"]["2026"]["net"], D("2400"))
+
+        with self.assertRaises(yoy_tree.YoyNotFoundError):
+            yoy_tree.yoy_category_months(snap, {"category": "brand:nonexistent"})
+
+        # priceUpQtyDown=1: price rose >1% while net qty dropped
+        snap_puqd = {
+            "asOf": "2026-04-15",
+            "updated": "2026-04-16T02:00:00",
+            "categories": {"c1": "Тест"},
+            "categoryParents": {"c1": None},
+            "locations": {"org1": "ФОП", "store1": "Склад"},
+            "stocks": [],
+            "facts": [
+                # p_infl: price 100 -> 130 (+30%), qty 10 -> 8 (-20%) -> MATCHES!
+                _fact("2025-03-01", "p_infl", "Інфляційна", "c1", "1000", "10", cost="600", doc="i1"),
+                _fact("2026-03-01", "p_infl", "Інфляційна", "c1", "1040", "8", cost="500", doc="i2"),
+                # p_real: price 100 -> 105 (+5%), qty 10 -> 15 (+50%) -> does NOT match
+                _fact("2025-03-01", "p_real", "Реальний ріст", "c1", "1000", "10", cost="600", doc="r1"),
+                _fact("2026-03-01", "p_real", "Реальний ріст", "c1", "1575", "15", cost="900", doc="r2"),
+            ],
+        }
+        full_t = yoy_tree.yoy_tree(snap_puqd, {"window": "ytd"})
+        self.assertEqual(full_t["summary"]["priceUpQtyDownCount"], 1)
+
+        filtered_t = yoy_tree.yoy_tree(snap_puqd, {"window": "ytd", "priceUpQtyDown": "1"})
+        self.assertEqual(filtered_t["summary"]["byYear"]["2026"]["net"], D("1040"))
+        filtered_p = yoy_tree.yoy_products(snap_puqd, {"category": "c1", "window": "ytd", "priceUpQtyDown": "1"})
+        self.assertEqual(filtered_p["total"], 1)
+        self.assertEqual(filtered_p["rows"][0]["id"], "p_infl")
+
 
 if __name__ == "__main__":
     unittest.main()

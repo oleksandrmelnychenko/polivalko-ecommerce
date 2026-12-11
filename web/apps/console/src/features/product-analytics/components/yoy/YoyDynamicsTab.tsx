@@ -21,6 +21,7 @@ import {
   readBusiness,
   type YoyCategoryMonthsResponse,
   type YoyCategoryNode,
+  type YoyGroupBy,
   type YoyMetric,
   type YoyOrigin,
   type YoyProductMonthsResponse,
@@ -31,6 +32,7 @@ import {
   type YoyTrend,
   type YoyWindowMode,
 } from '../../api/businessAnalytics'
+import { YoyContributionBridge } from './YoyContributionBridge'
 import { YoyKpiStrip } from './YoyKpiStrip'
 import {
   YoyTreeTable,
@@ -69,10 +71,10 @@ const VALID_SORTS = new Set<string>([
 
 const TREND_OPTIONS: { value: YoyTrend; label: string }[] = [
   { value: 'all', label: 'Усі' },
-  { value: 'growing', label: 'Ріст' },
+  { value: 'growing', label: 'Зростання' },
   { value: 'falling', label: 'Падіння' },
   { value: 'new', label: 'Нові' },
-  { value: 'lost', label: 'Зникли' },
+  { value: 'lost', label: 'Без продажів' },
 ]
 
 const MAX_CLIENT_CACHE_ENTRIES = 48
@@ -198,7 +200,7 @@ const YoySearchInput = memo(function YoySearchInput({
       size="xs"
       radius="xl"
       aria-label="Пошук групи, товару, артикулу чи бренду"
-      placeholder="Пошук групи, товару, SKU або бренду…"
+      placeholder="Пошук групи, товару, артикулу або бренду…"
       maxLength={120}
       leftSection={<IconSearch size={14} stroke={1.8} />}
       rightSection={
@@ -238,7 +240,9 @@ export function YoyDynamicsTab({
   const brand = params.get('brand') ?? ''
   const rawOrigin = (params.get('origin') ?? '').toLowerCase()
   const origin: YoyOrigin = VALID_ORIGINS.has(rawOrigin) ? (rawOrigin as YoyOrigin) : ''
+  const groupBy: YoyGroupBy = params.get('groupBy') === 'brand' ? 'brand' : 'category'
   const stockoutOnly = params.get('stockout') === '1'
+  const priceUpQtyDownOnly = params.get('priceUpQtyDown') === '1'
   const searchParam = params.get('search') ?? ''
 
   // Client-side instant view controls (0ms — zero refetch on change when stockout is off)
@@ -287,20 +291,26 @@ export function YoyDynamicsTab({
     if (store) p.set('store', store)
     if (brand) p.set('brand', brand)
     if (origin) p.set('origin', origin)
+    if (groupBy === 'brand') p.set('groupBy', 'brand')
     if (stockoutOnly) {
       p.set('stockout', '1')
       p.set('metric', metric)
       if (requestedBaseYear) p.set('baseYear', requestedBaseYear)
       if (requestedCompareYear) p.set('compareYear', requestedCompareYear)
     }
+    if (priceUpQtyDownOnly) {
+      p.set('priceUpQtyDown', '1')
+      if (requestedBaseYear) p.set('baseYear', requestedBaseYear)
+      if (requestedCompareYear) p.set('compareYear', requestedCompareYear)
+    }
     if (searchParam) p.set('search', searchParam)
     return p.toString()
-  }, [brand, fromMonth, metric, org, origin, quarter, requestedBaseYear, requestedCompareYear, searchParam, stockoutOnly, store, toMonth, windowMode])
+  }, [brand, fromMonth, groupBy, metric, org, origin, priceUpQtyDownOnly, quarter, requestedBaseYear, requestedCompareYear, searchParam, stockoutOnly, store, toMonth, windowMode])
 
   const todayKey = useMemo(() => kyivDay(new Date()), [])
   const productScopeKey = `${serverParams}|${refreshNonce}`
   const monthsScopeKey = `${org}|${store}|${brand}|${origin}|${refreshNonce}`
-  const searchScopeKey = `${searchParam.trim()}|${refreshNonce}`
+  const searchScopeKey = `${groupBy}|${searchParam.trim()}|${refreshNonce}`
 
   const treeQuery = useApiQuery(
     `ba-yoy:${productScopeKey}|${todayKey}`,
@@ -494,6 +504,7 @@ export function YoyDynamicsTab({
       if (brand) q.set('brand', brand)
       if (origin) q.set('origin', origin)
       if (stockoutOnly) q.set('stockout', '1')
+      if (priceUpQtyDownOnly) q.set('priceUpQtyDown', '1')
       if (searchParam.trim()) q.set('search', searchParam.trim())
       if (baseYear) q.set('baseYear', baseYear)
       if (compareYear) q.set('compareYear', compareYear)
@@ -506,7 +517,7 @@ export function YoyDynamicsTab({
       q.set('pageSize', String(PRODUCT_PAGE_SIZE))
       return q.toString()
     },
-    [baseYear, brand, compareYear, fromMonth, metric, org, origin, quarter, searchParam, sort, stockoutOnly, store, toMonth, trend, windowMode],
+    [baseYear, brand, compareYear, fromMonth, metric, org, origin, priceUpQtyDownOnly, quarter, searchParam, sort, stockoutOnly, store, toMonth, trend, windowMode],
   )
 
   const fetchCategoryProducts = useCallback(
@@ -961,7 +972,9 @@ export function YoyDynamicsTab({
       store ||
       brand ||
       origin ||
+      groupBy !== 'category' ||
       stockoutOnly ||
+      priceUpQtyDownOnly ||
       searchParam ||
       trend !== 'all' ||
       windowMode !== 'ytd' ||
@@ -984,7 +997,9 @@ export function YoyDynamicsTab({
       store: '',
       brand: '',
       origin: '',
+      groupBy: '',
       stockout: '',
+      priceUpQtyDown: '',
       mix: '',
       search: '',
       trend: '',
@@ -993,10 +1008,45 @@ export function YoyDynamicsTab({
   }, [updateParams])
 
   const pairKey = baseYear && compareYear ? `${baseYear}|${compareYear}` : null
-  const liveStockoutFalling =
-    (pairKey ? treeData?.summary.skuPairStats?.[pairKey]?.stockoutFallingCount : undefined) ??
-    treeData?.summary.stockoutFallingCount ??
-    0
+  const pairStat = pairKey ? treeData?.summary.skuPairStats?.[pairKey] : undefined
+  const liveStockoutFalling = pairStat?.stockoutFallingCount ?? treeData?.summary.stockoutFallingCount ?? 0
+  const livePriceUpQtyDown = pairStat?.priceUpQtyDownCount ?? treeData?.summary.priceUpQtyDownCount ?? 0
+  const liveLostCount = pairStat?.lostCount ?? treeData?.summary.lostSkusCount ?? 0
+  const demandScopeParams = useMemo(() => ({ org: org || undefined, store: store || undefined }), [org, store])
+
+  const activePreset =
+    stockoutOnly && !priceUpQtyDownOnly
+      ? 'stockout'
+      : priceUpQtyDownOnly && !stockoutOnly
+        ? 'price_up_qty_down'
+        : trend === 'lost' && sort === 'base_desc' && !stockoutOnly && !priceUpQtyDownOnly
+          ? 'lost_top'
+          : trend === 'growing' && sort === 'delta_desc' && !stockoutOnly && !priceUpQtyDownOnly
+            ? 'top_growth'
+            : trend === 'falling' && sort === 'delta_asc' && !stockoutOnly && !priceUpQtyDownOnly
+              ? 'top_decline'
+              : null
+
+  const applyPreset = useCallback(
+    (preset: 'top_growth' | 'top_decline' | 'stockout' | 'price_up_qty_down' | 'lost_top') => {
+      if (activePreset === preset) {
+        updateParams({ trend: '', sort: '', stockout: '', priceUpQtyDown: '' })
+        return
+      }
+      if (preset === 'top_growth') {
+        updateParams({ trend: 'growing', sort: 'delta_desc', stockout: '', priceUpQtyDown: '' })
+      } else if (preset === 'top_decline') {
+        updateParams({ trend: 'falling', sort: 'delta_asc', stockout: '', priceUpQtyDown: '' })
+      } else if (preset === 'stockout') {
+        updateParams({ stockout: '1', sort: 'delta_asc', trend: '', priceUpQtyDown: '' })
+      } else if (preset === 'price_up_qty_down') {
+        updateParams({ priceUpQtyDown: '1', mix: '1', sort: 'compare_desc', trend: '', stockout: '' })
+      } else if (preset === 'lost_top') {
+        updateParams({ trend: 'lost', sort: 'base_desc', stockout: '', priceUpQtyDown: '' })
+      }
+    },
+    [activePreset, updateParams],
+  )
 
   if (!treeData) {
     return (
@@ -1038,12 +1088,12 @@ export function YoyDynamicsTab({
       <section className="pa-card yoy-toolbar">
         <div className="yoy-toolbar-row">
           <div className="yoy-field-group">
-            <span className="yoy-field-label">Вікно в межах року</span>
+            <span className="yoy-field-label">Період у межах року</span>
             <SegmentedControl
               size="xs"
               value={windowMode}
               data={[
-                { value: 'ytd', label: 'Співставні дати (YTD)' },
+                { value: 'ytd', label: 'Співставні дати' },
                 { value: 'full', label: 'Повний рік' },
                 { value: 'quarter', label: 'Квартал' },
                 { value: 'months', label: 'Місяці' },
@@ -1135,6 +1185,19 @@ export function YoyDynamicsTab({
               onChange={(v) => updateParams({ metric: v })}
             />
           </div>
+
+          <div className="yoy-field-group">
+            <span className="yoy-field-label">Групування</span>
+            <SegmentedControl
+              size="xs"
+              value={groupBy}
+              data={[
+                { value: 'category', label: 'За категоріями' },
+                { value: 'brand', label: 'За брендами' },
+              ]}
+              onChange={(v) => updateParams({ groupBy: v === 'brand' ? 'brand' : '' })}
+            />
+          </div>
         </div>
 
         <div className="yoy-toolbar-row yoy-toolbar-row--secondary">
@@ -1215,21 +1278,10 @@ export function YoyDynamicsTab({
                 {opt.label}
               </button>
             ))}
-            <button
-              type="button"
-              className="yoy-trend-pill yoy-trend-pill--stockout"
-              aria-pressed={stockoutOnly}
-              data-active={stockoutOnly || undefined}
-              title="Показати лише позиції із падінням YoY, яких зараз немає на складі (залишок = 0)"
-              onClick={() => updateParams({ stockout: stockoutOnly ? '' : '1' })}
-            >
-              <IconAlertTriangle size={11} aria-hidden="true" />
-              <span>Дефіцит{liveStockoutFalling > 0 ? ` (${liveStockoutFalling})` : ''}</span>
-            </button>
           </div>
 
           <div className="yoy-toolbar-actions">
-            <Tooltip label="Показати в таблиці колонки Маржа (%) та Ціна / Кількість" openDelay={250}>
+            <Tooltip label="Показати в таблиці колонки «Маржа» та «Ціна і кількість»" openDelay={250}>
               <button
                 type="button"
                 className="yoy-trend-pill"
@@ -1237,17 +1289,17 @@ export function YoyDynamicsTab({
                 data-active={showMixColumns || undefined}
                 onClick={() => updateParams({ mix: showMixColumns ? '' : '1' })}
               >
-                Маржа / Ціна
+                Маржа і ціна
               </button>
             </Tooltip>
-            <Tooltip label="Розгорнути всі групи до підгруп" openDelay={250}>
+            <Tooltip label={groupBy === 'brand' ? 'Розгорнути всі бренди до категорій' : 'Розгорнути всі групи до підгруп'} openDelay={250}>
               <Button
                 size="compact-xs"
                 variant="default"
                 leftSection={<IconChevronsDown size={13} />}
                 onClick={() => setExpandedOverride(collectExpandableGroupIds(viewNodes))}
               >
-                Підгрупи
+                {groupBy === 'brand' ? 'Категорії' : 'Підгрупи'}
               </Button>
             </Tooltip>
             <Tooltip label="Згорнути дерево та всі помісячні панелі" openDelay={250}>
@@ -1296,6 +1348,61 @@ export function YoyDynamicsTab({
           </div>
         </div>
 
+        {baseYear && compareYear ? (
+          <div className="yoy-presets-row" role="group" aria-label="Швидкі відбори">
+            <span className="yoy-preset-label">Швидкі відбори:</span>
+            <button
+              type="button"
+              className="yoy-preset-chip"
+              aria-pressed={activePreset === 'top_growth'}
+              data-active={activePreset === 'top_growth' || undefined}
+              onClick={() => applyPreset('top_growth')}
+            >
+              Найбільший приріст
+            </button>
+            <button
+              type="button"
+              className="yoy-preset-chip"
+              aria-pressed={activePreset === 'top_decline'}
+              data-active={activePreset === 'top_decline' || undefined}
+              onClick={() => applyPreset('top_decline')}
+            >
+              Найбільше падіння
+            </button>
+            <button
+              type="button"
+              className="yoy-preset-chip yoy-preset-chip--warn"
+              aria-pressed={activePreset === 'stockout'}
+              data-active={activePreset === 'stockout' || undefined}
+              title="Позиції зі зниженням продажів, яких зараз немає на складі (залишок = 0)"
+              onClick={() => applyPreset('stockout')}
+            >
+              <IconAlertTriangle size={12} aria-hidden="true" />
+              <span>Падіння без залишку{liveStockoutFalling > 0 ? ` (${liveStockoutFalling})` : ''}</span>
+            </button>
+            <button
+              type="button"
+              className="yoy-preset-chip"
+              aria-pressed={activePreset === 'price_up_qty_down'}
+              data-active={activePreset === 'price_up_qty_down' || undefined}
+              title="Позиції, де середня ціна зросла понад 1%, а продана кількість зменшилась"
+              onClick={() => applyPreset('price_up_qty_down')}
+            >
+              <span>Ціна зросла, кількість впала{livePriceUpQtyDown > 0 ? ` (${livePriceUpQtyDown})` : ''}</span>
+            </button>
+            <button
+              type="button"
+              className="yoy-preset-chip"
+              aria-pressed={activePreset === 'lost_top'}
+              data-active={activePreset === 'lost_top' || undefined}
+              title="Позиції, які продавались у базовому році, але не продавались у порівнюваному"
+              onClick={() => applyPreset('lost_top')}
+            >
+              <span>Не продавались цього року{liveLostCount > 0 ? ` (${liveLostCount})` : ''}</span>
+            </button>
+          </div>
+        ) : null}
+
         <div className="yoy-toolbar-meta">
           <span>
             Період: <b>{treeData.windowLabel}</b> · Дані по <b>{treeData.asOf}</b>
@@ -1324,7 +1431,7 @@ export function YoyDynamicsTab({
             </span>
           ) : (
             <span className="yoy-toolbar-hint">
-              Клік на групу — підгрупи · іконка графіка — місяці групи · клік на товар — місяці та Price/Volume
+              Клік на групу розкриває підгрупи · іконка графіка — помісячна динаміка групи · клік на товар — місяці, ціна і кількість
             </span>
           )}
         </div>
@@ -1335,6 +1442,7 @@ export function YoyDynamicsTab({
         compareYear={compareYear}
         baseYear={baseYear}
         metric={metric}
+        groupBy={groupBy}
         trend={trend}
         stockoutOnly={stockoutOnly}
         windowLabel={treeData.windowLabel}
@@ -1352,7 +1460,20 @@ export function YoyDynamicsTab({
         skuPairStats={treeData.summary.skuPairStats}
         onFocusGroup={handleFocusGroup}
         onSelectTrend={(nextTrend) => updateParams({ trend: nextTrend === trend ? '' : nextTrend })}
-        onToggleStockout={() => updateParams({ stockout: stockoutOnly ? '' : '1' })}
+        onToggleStockout={() => updateParams({ stockout: stockoutOnly ? '' : '1', priceUpQtyDown: '' })}
+      />
+
+      {/* Contribution Bridge: top growing & top falling groups/brands */}
+      <YoyContributionBridge
+        baseYear={baseYear}
+        compareYear={compareYear}
+        metric={metric}
+        groupBy={groupBy}
+        grandByYear={grandByYear}
+        grandMixedUnits={treeData.summary.mixedUnits}
+        grandUnit={treeData.summary.unit}
+        roots={kpiRoots}
+        onFocusGroup={handleFocusGroup}
       />
 
       {/* Hierarchical YoY Tree Table */}
@@ -1369,9 +1490,11 @@ export function YoyDynamicsTab({
           baseYear={baseYear}
           compareYear={compareYear}
           metric={metric}
+          groupBy={groupBy}
           trend={trend}
           sort={sort}
           showMixColumns={showMixColumns}
+          demandScopeParams={demandScopeParams}
           onSortChange={(nextSort) => updateParams({ sort: nextSort === 'compare_desc' ? '' : nextSort })}
           nodes={viewNodes}
           grandByYear={grandByYear}

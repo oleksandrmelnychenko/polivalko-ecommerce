@@ -46,6 +46,8 @@ public sealed class BusinessAnalyticsClientTests
             ["brand"] = "Hunter",
             ["origin"] = "web",
             ["stockout"] = "1",
+            ["groupby"] = "brand",
+            ["priceupqtydown"] = "1",
         });
 
         var normalized = BusinessAnalyticsClient.NormalizeQuery(query);
@@ -61,6 +63,8 @@ public sealed class BusinessAnalyticsClientTests
         normalized.ShouldContain("brand=Hunter");
         normalized.ShouldContain("origin=web");
         normalized.ShouldContain("stockout=1");
+        normalized.ShouldContain("groupBy=brand");
+        normalized.ShouldContain("priceUpQtyDown=1");
     }
 
     [Fact]

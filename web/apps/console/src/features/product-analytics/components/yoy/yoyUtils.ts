@@ -33,6 +33,11 @@ export const YOY_QUARTER_OPTIONS = [
 ] as const
 
 export const UNKNOWN_CATEGORY_ID = 'unknown'
+export const NO_BRAND_ID = 'brand:__none__'
+
+export function isOtherBucketId(id: string): boolean {
+  return id === UNKNOWN_CATEGORY_ID || id === NO_BRAND_ID
+}
 
 const UNIT_CODE_MAP: Record<string, string> = {
   '2009': 'шт',
@@ -82,10 +87,10 @@ const UNIT_CODE_MAP: Record<string, string> = {
 }
 
 const STATUS_LABELS_UK: Record<YoyDeltaStatus, string> = {
-  growing: 'Ріст',
+  growing: 'Зростання',
   falling: 'Падіння',
   new: 'Новий',
-  lost: 'Зник',
+  lost: 'Не продавався',
   flat: 'Без змін',
 }
 
@@ -344,8 +349,8 @@ export function transformTreeForView(
     const mapped = visit(root)
     if (mapped) visited.push(mapped)
   }
-  const known = visited.filter((n) => n.id !== UNKNOWN_CATEGORY_ID)
-  const unknown = visited.filter((n) => n.id === UNKNOWN_CATEGORY_ID)
+  const known = visited.filter((n) => !isOtherBucketId(n.id))
+  const unknown = visited.filter((n) => isOtherBucketId(n.id))
   return [...sortYoyItems(known, sort, metric, baseYear, compareYear), ...unknown]
 }
 
@@ -405,7 +410,7 @@ export function formatDeltaAbs(
 
 export function formatDeltaPct(pct: number | null | undefined, status: YoyDeltaStatus): string {
   if (status === 'new') return 'Новий'
-  if (status === 'lost') return 'Зник'
+  if (status === 'lost') return 'Не продавався'
   if (pct === null || pct === undefined || !Number.isFinite(pct)) return '—'
   const val = pct * 100
   if (Math.abs(val) < 0.05) return '0,0%'
@@ -495,7 +500,7 @@ export function buildYoyCsv(params: {
 
   const header = [
     'Тип',
-    'Шлях / Група',
+    'Група / Шлях',
     'Артикул',
     'Бренд',
     'Назва',
@@ -504,8 +509,8 @@ export function buildYoyCsv(params: {
     ...years.map((y) => `${y} · ${metricHeader}`),
     deltaHeader,
     pctHeader,
-    'Сер. ціна (порівн.)',
-    'Δ Сер. ціни %',
+    'Середня ціна',
+    'Зміна ціни %',
     'Маржа %',
     'Статус',
   ]

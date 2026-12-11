@@ -12,6 +12,8 @@ import {
   IconFolderOpen,
   IconPackage,
   IconRefresh,
+  IconTag,
+  IconTruckDelivery,
 } from '@tabler/icons-react'
 import { Fragment, memo, useMemo, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
@@ -20,6 +22,7 @@ import type {
   YoyCategoryMonthsResponse,
   YoyCategoryNode,
   YoyDelta,
+  YoyGroupBy,
   YoyMetric,
   YoyProductMonthsResponse,
   YoyProductRow,
@@ -80,9 +83,11 @@ type Props = {
   baseYear: string | null
   compareYear: string | null
   metric: YoyMetric
+  groupBy: YoyGroupBy
   trend: YoyTrend
   sort: YoySortKey
   showMixColumns?: boolean
+  demandScopeParams?: { org?: string; store?: string }
   onSortChange: (next: YoySortKey) => void
   nodes: YoyCategoryNode[]
   grandByYear: Record<string, YoyYearCell>
@@ -167,6 +172,15 @@ function ariaSortFor(active: boolean, dir: 'asc' | 'desc' | null): 'ascending' |
   return dir === 'asc' ? 'ascending' : 'descending'
 }
 
+function buildDemandLink(productId: string, scope?: { org?: string; store?: string }): string {
+  const q = new URLSearchParams()
+  q.set('tab', 'demand')
+  q.set('product', productId)
+  if (scope?.org) q.set('org', scope.org)
+  if (scope?.store) q.set('store', scope.store)
+  return `/analytics/business?${q.toString()}`
+}
+
 function renderMixCells(
   compareCell: YoyYearCell | undefined,
   delta: YoyDelta | undefined,
@@ -177,8 +191,8 @@ function renderMixCells(
   const pricePct = !mixedUnits ? (delta?.avgPricePct ?? null) : null
   const qtyPct = !mixedUnits ? (delta?.qtyPct ?? null) : null
   const mixTitle = [
-    pricePct !== null ? `Сер. ціна: ${formatSignedPct(pricePct)}` : null,
-    qtyPct !== null ? `Об’єм (к-ть): ${formatSignedPct(qtyPct)}` : null,
+    pricePct !== null ? `Середня ціна: ${formatSignedPct(pricePct)}` : null,
+    qtyPct !== null ? `Кількість: ${formatSignedPct(qtyPct)}` : null,
   ]
     .filter(Boolean)
     .join(' · ')
@@ -209,12 +223,12 @@ function renderMixCells(
           <div className="yoy-mix-cell">
             {pricePct !== null ? (
               <span className="yoy-mix-sub" data-tone={pricePct > 0 ? 'up' : pricePct < 0 ? 'down' : undefined}>
-                ц {formatSignedPct(pricePct)}
+                ціна {formatSignedPct(pricePct)}
               </span>
             ) : null}
             {qtyPct !== null ? (
               <span className="yoy-mix-sub" data-tone={qtyPct > 0 ? 'up' : qtyPct < 0 ? 'down' : undefined}>
-                к {formatSignedPct(qtyPct)}
+                к-ть {formatSignedPct(qtyPct)}
               </span>
             ) : null}
           </div>
@@ -236,6 +250,7 @@ const ProductRowItem = memo(function ProductRowItem({
   compareYear,
   metric,
   showMixColumns,
+  demandScopeParams,
   grandCompareTotal,
   expanded,
   monthsState,
@@ -251,6 +266,7 @@ const ProductRowItem = memo(function ProductRowItem({
   compareYear: string | null
   metric: YoyMetric
   showMixColumns: boolean
+  demandScopeParams?: { org?: string; store?: string }
   grandCompareTotal: number | null
   expanded: boolean
   monthsState: LoadedProductMonths | undefined
@@ -265,6 +281,7 @@ const ProductRowItem = memo(function ProductRowItem({
   const compareVal = compareYear ? metricValueFromCell(product.byYear[compareYear], metric) : null
   const indentPx = 14 + depth * 20
   const showPill = d.abs !== null || product.delta.status === 'new' || product.delta.status === 'lost'
+  const demandLink = buildDemandLink(product.id, demandScopeParams)
 
   return (
     <>
@@ -275,7 +292,7 @@ const ProductRowItem = memo(function ProductRowItem({
               type="button"
               className="yoy-row-trigger yoy-row-trigger--product"
               aria-expanded={expanded}
-              title="Показати помісячну динаміку, графік і Price/Volume фактори"
+              title="Показати помісячну динаміку, графік, ціну і кількість"
               onClick={() => onToggleProduct(product)}
             >
               <span className="yoy-chevron-icon" aria-hidden="true">
@@ -290,7 +307,7 @@ const ProductRowItem = memo(function ProductRowItem({
               {product.stock !== null ? (
                 <span className="yoy-stock-pill" data-empty={product.stock <= 0 || undefined}>
                   <IconPackage size={11} aria-hidden="true" />
-                  {product.stock <= 0 ? 'Немає (0)' : `Зал: ${formatQtyValue(product.stock)}`}
+                  {product.stock <= 0 ? 'Немає (0)' : `Залишок: ${formatQtyValue(product.stock)}`}
                 </span>
               ) : null}
               {product.delta.avgPricePct !== null && Math.abs(product.delta.avgPricePct) >= 0.03 ? (
@@ -301,6 +318,14 @@ const ProductRowItem = memo(function ProductRowItem({
                   ціна {formatSignedPct(product.delta.avgPricePct)}
                 </span>
               ) : null}
+              <Link
+                to={demandLink}
+                className="yoy-card-link"
+                title="Відкрити товар у розділі «Попит і закупівлі»"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <IconTruckDelivery size={12} aria-hidden="true" />
+              </Link>
               {product.catalogId ? (
                 <Link
                   to={`/catalog/products/${encodeURIComponent(product.catalogId)}`}
@@ -363,6 +388,7 @@ const ProductRowItem = memo(function ProductRowItem({
           compareYear={compareYear}
           windowByYear={product.byYear}
           windowHighlight={windowHighlight}
+          demandLinkTo={demandLink}
           colSpan={totalColSpan}
           onRetry={() => onRetryProductMonths(product)}
         />
@@ -384,6 +410,7 @@ const CategoryProductsBlock = memo(function CategoryProductsBlock({
   trend,
   sort,
   showMixColumns,
+  demandScopeParams,
   grandCompareVal,
   expandedProducts,
   monthsCache,
@@ -406,6 +433,7 @@ const CategoryProductsBlock = memo(function CategoryProductsBlock({
   trend: YoyTrend
   sort: YoySortKey
   showMixColumns: boolean
+  demandScopeParams?: { org?: string; store?: string }
   grandCompareVal: number | null
   expandedProducts: ReadonlySet<string>
   monthsCache: ReadonlyMap<string, LoadedProductMonths>
@@ -442,6 +470,7 @@ const CategoryProductsBlock = memo(function CategoryProductsBlock({
               compareYear={compareYear}
               metric={metric}
               showMixColumns={showMixColumns}
+              demandScopeParams={demandScopeParams}
               grandCompareTotal={grandCompareVal}
               expanded={expandedProducts.has(pKey)}
               monthsState={monthsCache.get(pKey)}
@@ -521,6 +550,7 @@ const CategoryProductsBlock = memo(function CategoryProductsBlock({
               compareYear={compareYear}
               metric={metric}
               showMixColumns={showMixColumns}
+              demandScopeParams={demandScopeParams}
               grandCompareTotal={grandCompareVal}
               expanded={expandedProducts.has(pKey)}
               monthsState={monthsCache.get(pKey)}
@@ -579,9 +609,11 @@ export function YoyTreeTable({
   baseYear,
   compareYear,
   metric,
+  groupBy,
   trend,
   sort,
   showMixColumns = false,
+  demandScopeParams,
   onSortChange,
   nodes,
   grandByYear,
@@ -663,34 +695,40 @@ export function YoyTreeTable({
                   <span className="yoy-chevron-icon" aria-hidden="true">
                     {isExpanded ? <IconChevronDown size={15} /> : <IconChevronRight size={15} />}
                   </span>
-                  {isExpanded ? (
+                  {groupBy === 'brand' && node.depth === 0 ? (
+                    <IconTag size={15} className="yoy-folder-icon" aria-hidden="true" />
+                  ) : isExpanded ? (
                     <IconFolderOpen size={15} className="yoy-folder-icon" aria-hidden="true" />
                   ) : (
                     <IconFolder size={15} className="yoy-folder-icon" aria-hidden="true" />
                   )}
                   <span className="yoy-group-name">{node.name}</span>
                   <span className="yoy-group-counts">
-                    {hasChildren ? `${node.children.length} підгр. · ` : ''}
+                    {hasChildren ? `${node.children.length} ${groupBy === 'brand' ? 'кат.' : 'підгр.'} · ` : ''}
                     {node.skuCount} поз.
                   </span>
                 </button>
               ) : (
                 <div className="yoy-row-static" title={node.name}>
                   <span className="yoy-chevron-spacer" aria-hidden="true" />
-                  <IconFolder size={15} className="yoy-folder-icon" aria-hidden="true" />
+                  {groupBy === 'brand' && node.depth === 0 ? (
+                    <IconTag size={15} className="yoy-folder-icon" aria-hidden="true" />
+                  ) : (
+                    <IconFolder size={15} className="yoy-folder-icon" aria-hidden="true" />
+                  )}
                   <span className="yoy-group-name">{node.name}</span>
                   <span className="yoy-group-counts">{node.skuCount} поз.</span>
                 </div>
               )}
 
-              {/* Contextual SKU badges when filtering by new/lost or when out-of-stock declines exist */}
+              {/* Contextual position badges when filtering by new/lost or when out-of-stock declines exist */}
               {trend === 'new' && pairCounts && pairCounts.new > 0 ? (
-                <span className="yoy-cat-badge is-new" title="Нових SKU у цій групі">
+                <span className="yoy-cat-badge is-new" title="Нових позицій у цій групі">
                   +{pairCounts.new}
                 </span>
               ) : null}
               {trend === 'lost' && pairCounts && pairCounts.lost > 0 ? (
-                <span className="yoy-cat-badge is-lost" title="Зниклих SKU у цій групі">
+                <span className="yoy-cat-badge is-lost" title="Позицій без продажів у цьому році">
                   −{pairCounts.lost}
                 </span>
               ) : null}
@@ -708,8 +746,8 @@ export function YoyTreeTable({
                 type="button"
                 className="yoy-cat-chart-btn"
                 aria-expanded={chartOpen}
-                aria-label={`Помісячна динаміка та графік категорії ${node.name}`}
-                title="Помісячна розбивка, графік і фактори Ціна/Об’єм для групи"
+                aria-label={`Помісячна динаміка та графік: ${node.name}`}
+                title="Помісячна розбивка, графік, ціна і кількість"
                 data-active={chartOpen || undefined}
                 onClick={() => onToggleCategoryChart(node)}
               >
@@ -797,6 +835,7 @@ export function YoyTreeTable({
                 trend={trend}
                 sort={sort}
                 showMixColumns={showMixColumns}
+                demandScopeParams={demandScopeParams}
                 grandCompareVal={grandCompareVal}
                 expandedProducts={expandedProducts}
                 monthsCache={monthsCache}
@@ -924,6 +963,7 @@ export function YoyTreeTable({
                       trend={trend}
                       sort={sort}
                       showMixColumns={showMixColumns}
+                      demandScopeParams={demandScopeParams}
                       grandCompareVal={grandCompareVal}
                       expandedProducts={expandedProducts}
                       monthsCache={monthsCache}
@@ -966,7 +1006,7 @@ export function YoyTreeTable({
                 align="left"
                 active={nameActive}
                 dir={nameDir}
-                label="Група / Підгрупа / Товар"
+                label={groupBy === 'brand' ? 'Бренд / Категорія / Товар' : 'Група / Підгрупа / Товар'}
                 onClick={() => toggleSortPair('name_asc', 'name_desc')}
               />
             </th>
@@ -1049,11 +1089,11 @@ export function YoyTreeTable({
             </th>
             {showMixColumns ? (
               <>
-                <th scope="col" className="is-num yoy-col-margin" title="Валова маржа у порівнюваному році та зміна в п.п.">
+                <th scope="col" className="is-num yoy-col-margin" title="Валова маржа у порівнюваному році та зміна у відсоткових пунктах">
                   Маржа
                 </th>
-                <th scope="col" className="is-num yoy-col-mix" title="Розклад динаміки: зміна середньої ціни (ц) та кількості (к)">
-                  Ціна / К-ть
+                <th scope="col" className="is-num yoy-col-mix" title="Зміна середньої ціни та проданої кількості">
+                  Ціна і кількість
                 </th>
               </>
             ) : null}
@@ -1066,7 +1106,7 @@ export function YoyTreeTable({
           <tr className="yoy-tr yoy-tr--total">
             <td className="yoy-sticky-col">
               <div className="yoy-total-label">
-                Разом {searchActive ? '(за пошуком)' : 'по всіх групах'}
+                Разом {searchActive ? '(за пошуком)' : groupBy === 'brand' ? 'по всіх брендах' : 'по всіх групах'}
               </div>
             </td>
             {years.map((yr) => {

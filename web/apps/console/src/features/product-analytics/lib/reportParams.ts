@@ -18,7 +18,7 @@ export function nextReportParams(current: URLSearchParams, tab: string, changes:
     for (const key of ['season', 'week', 'partner', 'kind', 'sort', 'horizon']) p.delete(key)
     if (tab === 'markets') for (const name of ['region', 'source', 'metric', 'carrier', 'partnerSearch', 'partnerPage', 'partnerSort']) p.delete(name)
     if (tab === 'yoy') {
-      for (const name of ['window', 'quarter', 'fromMonth', 'toMonth', 'baseYear', 'compareYear', 'metric', 'trend', 'brand', 'origin', 'stockout', 'mix']) {
+      for (const name of ['window', 'quarter', 'fromMonth', 'toMonth', 'baseYear', 'compareYear', 'metric', 'trend', 'brand', 'origin', 'stockout', 'priceUpQtyDown', 'groupBy', 'mix']) {
         p.delete(name)
       }
     }

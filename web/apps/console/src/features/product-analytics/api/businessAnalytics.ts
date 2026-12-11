@@ -129,6 +129,7 @@ export type YoyDelta = {
 }
 
 export type YoyOrigin = '' | 'accounting' | 'web'
+export type YoyGroupBy = 'category' | 'brand'
 
 export type YoyNodePairCounts = {
   new: number
@@ -144,6 +145,7 @@ export type YoySummaryPairStats = {
   newCount: number
   lostCount: number
   stockoutFallingCount: number
+  priceUpQtyDownCount?: number
 }
 
 export type YoyProductRow = {
@@ -203,8 +205,10 @@ export type YoyTreeResponse = {
   metric: YoyMetric
   trend: YoyTrend
   sort: YoySortKey
+  groupBy?: YoyGroupBy
   search: string
   stockout?: boolean
+  priceUpQtyDown?: boolean
   summary: {
     byYear: Record<string, YoyYearCell>
     delta: YoyDelta
@@ -217,6 +221,7 @@ export type YoyTreeResponse = {
     newSkusCount: number
     lostSkusCount: number
     stockoutFallingCount?: number
+    priceUpQtyDownCount?: number
     skuCountByYear?: Record<string, number>
     skuPairStats?: Record<string, YoySummaryPairStats>
     totalGroups: number

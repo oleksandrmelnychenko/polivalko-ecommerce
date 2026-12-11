@@ -43,7 +43,7 @@ test('computeClientDelta handles growing, falling, new, lost, missing COGS, and 
   assert.equal(lostItem.status, 'lost')
   assert.equal(lostItem.netAbs, -900)
   assert.equal(lostItem.netPct, -1)
-  assert.equal(lib.formatDeltaPct(lostItem.netPct, lostItem.status), 'Зник')
+  assert.equal(lib.formatDeltaPct(lostItem.netPct, lostItem.status), 'Не продавався')
 
   // Missing COGS (profit=null in 2025, known in 2026) MUST produce profitAbs=null and NOT 'new'!
   const missingCogs = lib.computeClientDelta({ '2025': cell(1000, null, 10), '2026': cell(1200, 300, 12) }, '2025', '2026', 'profit')

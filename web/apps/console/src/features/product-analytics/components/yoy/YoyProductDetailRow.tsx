@@ -1,5 +1,5 @@
 import { Button, Loader } from '@mantine/core'
-import { IconArrowUpRight, IconPackage, IconRefresh } from '@tabler/icons-react'
+import { IconArrowUpRight, IconPackage, IconRefresh, IconTruckDelivery } from '@tabler/icons-react'
 import { memo, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import type {
@@ -322,21 +322,21 @@ function PriceVolumeMixStrip({
   if (!hasAny) return null
 
   return (
-    <div className="yoy-mix-strip" aria-label="Розклад динаміки на обсяг, ціну та маржу">
+    <div className="yoy-mix-strip" aria-label="Вплив ціни, кількості та маржі">
       <span className="yoy-mix-label">
-        Фактори {baseYear}→{compareYear} ({scopeTitle}):
+        Вплив ціни, кількості й маржі ({baseYear}→{compareYear} · {scopeTitle}):
       </span>
       <span className="yoy-mix-pill" data-tone={delta.netPct !== null ? (delta.netPct >= 0 ? 'up' : 'down') : undefined}>
         Оборот: <b>{formatSignedPct(delta.netPct)}</b>
       </span>
       {!mixedUnits && delta.qtyPct !== null ? (
         <span className="yoy-mix-pill" data-tone={delta.qtyPct >= 0 ? 'up' : 'down'}>
-          Об’єм (к-ть): <b>{formatSignedPct(delta.qtyPct)}</b>
+          Кількість: <b>{formatSignedPct(delta.qtyPct)}</b>
         </span>
       ) : null}
       {!mixedUnits && delta.avgPricePct !== null ? (
         <span className="yoy-mix-pill" data-tone={delta.avgPricePct >= 0 ? 'up' : 'down'}>
-          Сер. ціна: <b>{formatSignedPct(delta.avgPricePct)}</b>
+          Середня ціна: <b>{formatSignedPct(delta.avgPricePct)}</b>
         </span>
       ) : null}
       {curCell?.margin != null ? (
@@ -524,6 +524,7 @@ export const YoyProductDetailRow = memo(function YoyProductDetailRow({
   compareYear,
   windowByYear,
   windowHighlight,
+  demandLinkTo,
   colSpan,
   onRetry,
 }: {
@@ -535,6 +536,7 @@ export const YoyProductDetailRow = memo(function YoyProductDetailRow({
   compareYear: string | null
   windowByYear?: Record<string, YoyYearCell>
   windowHighlight?: WindowHighlight
+  demandLinkTo?: string
   colSpan: number
   onRetry?: () => void
 }) {
@@ -576,15 +578,23 @@ export const YoyProductDetailRow = memo(function YoyProductDetailRow({
                   ) : null}
                   {loading ? <Loader size={12} /> : null}
                 </div>
-                {data.product.catalogId ? (
-                  <Link
-                    to={`/catalog/products/${encodeURIComponent(data.product.catalogId)}`}
-                    className="yoy-detail-link"
-                  >
-                    Картка товару
-                    <IconArrowUpRight size={13} aria-hidden="true" />
-                  </Link>
-                ) : null}
+                <div className="yoy-detail-actions">
+                  {demandLinkTo ? (
+                    <Link to={demandLinkTo} className="yoy-detail-link">
+                      <IconTruckDelivery size={13} aria-hidden="true" />
+                      Попит і закупівлі
+                    </Link>
+                  ) : null}
+                  {data.product.catalogId ? (
+                    <Link
+                      to={`/catalog/products/${encodeURIComponent(data.product.catalogId)}`}
+                      className="yoy-detail-link"
+                    >
+                      Картка товару
+                      <IconArrowUpRight size={13} aria-hidden="true" />
+                    </Link>
+                  ) : null}
+                </div>
               </div>
 
               <PriceVolumeMixStrip

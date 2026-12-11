@@ -267,6 +267,8 @@ internal sealed class BusinessAnalyticsClient(HttpClient http)
         ["origin"] = "origin",
         ["brand"] = "brand",
         ["stockout"] = "stockout",
+        ["groupby"] = "groupBy",
+        ["priceupqtydown"] = "priceUpQtyDown",
         ["account"] = "account",
         ["code"] = "code",
         ["refresh"] = "refresh",

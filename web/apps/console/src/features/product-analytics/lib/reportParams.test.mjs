@@ -32,7 +32,7 @@ test('a section left behind takes its own filters with it', () => {
   assert.equal(next('tab=winter&season=2025&week=3&partner=p1', 'winter', { tab: 'offers' }), 'tab=offers')
   assert.equal(next('tab=demand&kind=category', 'demand', { tab: 'forecast' }), 'tab=forecast')
   assert.equal(
-    next('tab=yoy&window=months&fromMonth=3&toMonth=5&baseYear=2024&compareYear=2026&metric=profit&trend=falling&brand=Hunter&origin=web&stockout=1&mix=1&search=hunter', 'yoy', { tab: 'overview' }),
+    next('tab=yoy&window=months&fromMonth=3&toMonth=5&baseYear=2024&compareYear=2026&metric=profit&trend=falling&brand=Hunter&origin=web&stockout=1&priceUpQtyDown=1&groupBy=brand&mix=1&search=hunter', 'yoy', { tab: 'overview' }),
     'tab=overview',
   )
   assert.equal(

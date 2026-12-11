@@ -20,13 +20,14 @@ import {
   formatDeltaPct,
   formatMetricValue,
   formatYoyUnit,
-  UNKNOWN_CATEGORY_ID,
+  isOtherBucketId,
 } from './yoyUtils'
 
 type Props = {
   compareYear: string | null
   baseYear: string | null
   metric: YoyMetric
+  groupBy: 'category' | 'brand'
   trend: YoyTrend
   stockoutOnly: boolean
   windowLabel: string
@@ -57,6 +58,7 @@ export function YoyKpiStrip({
   compareYear,
   baseYear,
   metric,
+  groupBy,
   trend,
   stockoutOnly,
   windowLabel,
@@ -78,8 +80,10 @@ export function YoyKpiStrip({
 }: Props) {
   const grandD = deltaForMetric(grandDelta, metric)
   const grandUnitLabel = formatYoyUnit(grandUnit)
-  const pool = roots.filter((r) => r.id !== UNKNOWN_CATEGORY_ID)
+  const pool = roots.filter((r) => !isOtherBucketId(r.id))
   const candidates = pool.length > 0 ? pool : roots
+  const entityGenitive = groupBy === 'brand' ? 'брендів' : 'груп'
+  const entityAccusative = groupBy === 'brand' ? 'бренду' : 'групи'
 
   // Avoid cross-unit ranking in qty mode when categories use different units (e.g. м vs шт)
   const canRankUnits = metric !== 'qty' || !grandMixedUnits
@@ -156,11 +160,11 @@ export function YoyKpiStrip({
       </div>
 
       <div className="pa-card yoy-kpi-card" data-interactive={Boolean(topGrowing) || undefined}>
-        <MetricLabel icon={IconArrowUpRight} hint="Натисніть на показник, щоб перейти до групи з найбільшим приростом">
-          Найбільший ріст
+        <MetricLabel icon={IconArrowUpRight} hint={`Натисніть на показник, щоб перейти до ${entityAccusative} з найбільшим приростом`}>
+          Найбільший приріст
         </MetricLabel>
         {!canRankUnits ? (
-          <div className="yoy-kpi-empty">Різні од. виміру — оберіть Оборот або Прибуток</div>
+          <div className="yoy-kpi-empty">Різні одиниці виміру — оберіть «Оборот» або «Прибуток»</div>
         ) : topGrowing && topGD ? (
           <button
             type="button"
@@ -194,16 +198,16 @@ export function YoyKpiStrip({
             </div>
           </button>
         ) : (
-          <div className="yoy-kpi-empty">Немає груп зі зростанням</div>
+          <div className="yoy-kpi-empty">Немає {entityGenitive} зі зростанням</div>
         )}
       </div>
 
       <div className="pa-card yoy-kpi-card" data-interactive={Boolean(topFalling) || undefined}>
-        <MetricLabel icon={IconArrowDownRight} hint="Натисніть на показник, щоб перейти до групи з найбільшим просіданням">
+        <MetricLabel icon={IconArrowDownRight} hint={`Натисніть на показник, щоб перейти до ${entityAccusative} з найбільшим падінням`}>
           Найбільше падіння
         </MetricLabel>
         {!canRankUnits ? (
-          <div className="yoy-kpi-empty">Різні од. виміру — оберіть Оборот або Прибуток</div>
+          <div className="yoy-kpi-empty">Різні одиниці виміру — оберіть «Оборот» або «Прибуток»</div>
         ) : topFalling && topFD ? (
           <button
             type="button"
@@ -237,19 +241,19 @@ export function YoyKpiStrip({
             </div>
           </button>
         ) : (
-          <div className="yoy-kpi-empty">Немає груп із падінням</div>
+          <div className="yoy-kpi-empty">Немає {entityGenitive} із падінням</div>
         )}
       </div>
 
       <div className="pa-card yoy-kpi-card">
-        <MetricLabel icon={IconBox} hint="Унікальні позиції з продажами у вибраному вікні та статуси асортименту">
+        <MetricLabel icon={IconBox} hint="Кількість унікальних товарів із продажами у вибраному вікні">
           Позицій у продажах
         </MetricLabel>
         <div className="yoy-kpi-main">
           <strong>{curSkus.toLocaleString('uk-UA')}</strong>
           {baseYear ? (
             <span className="yoy-kpi-muted">
-              vs {prevSkus.toLocaleString('uk-UA')} ({skuDiff > 0 ? `+${skuDiff}` : skuDiff < 0 ? `−${Math.abs(skuDiff)}` : '0'})
+              було {prevSkus.toLocaleString('uk-UA')} ({skuDiff > 0 ? `+${skuDiff}` : skuDiff < 0 ? `−${Math.abs(skuDiff)}` : '0'})
             </span>
           ) : null}
         </div>
@@ -273,7 +277,7 @@ export function YoyKpiStrip({
               data-active={trend === 'lost' || undefined}
               onClick={() => onSelectTrend('lost')}
             >
-              −{liveLost} зникли
+              {liveLost} без продажів
             </button>
           ) : null}
           {baseYear && liveStockoutFalling > 0 ? (
@@ -282,16 +286,16 @@ export function YoyKpiStrip({
               className="yoy-mini-chip is-stockout"
               aria-pressed={stockoutOnly}
               data-active={stockoutOnly || undefined}
-              title="Показати позиції із падінням YoY, яких зараз немає на складі (залишок = 0)"
+              title="Показати позиції із падінням продажів, яких зараз немає на складі (залишок = 0)"
               onClick={onToggleStockout}
             >
               <IconAlertTriangle size={11} aria-hidden="true" />
-              {liveStockoutFalling} без зал.
+              {liveStockoutFalling} без залишку
             </button>
           ) : null}
           {!baseYear || (liveNew === 0 && liveLost === 0 && liveStockoutFalling === 0) ? (
             <span className="yoy-kpi-muted">
-              {baseYear ? 'Без нових або вибулих SKU' : 'Виберіть 2 роки для порівняння'}
+              {baseYear ? 'Без нових і зупинених позицій' : 'Виберіть 2 роки для порівняння'}
             </span>
           ) : null}
         </div>

@@ -34,6 +34,7 @@ YOY_WINDOWS = frozenset({"ytd", "full", "quarter", "months"})
 YOY_METRICS = frozenset({"net", "profit", "qty"})
 YOY_TRENDS = frozenset({"all", "growing", "falling", "new", "lost"})
 YOY_ORIGINS = frozenset({"accounting", "web"})
+YOY_GROUP_BY = frozenset({"category", "brand"})
 YOY_SORTS = frozenset(
     {
         "compare_desc",
@@ -54,7 +55,11 @@ _UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 _YEAR_RE = re.compile(r"^\d{4}$")
 _ZERO = Decimal(0)
 _CENT = Decimal("0.01")
+_PRICE_UP_THRESHOLD = Decimal("1.01")
 _MAX_PARAM_LEN = 160
+_BRAND_PREFIX = "brand:"
+_BRAND_CAT_SEP = "::cat:"
+_NO_BRAND_KEY = "__none__"
 
 _MONTHS_SHORT_UK = ("січ", "лют", "бер", "кві", "тра", "чер", "лип", "сер", "вер", "жов", "лис", "гру")
 _MONTHS_FULL_UK = (
@@ -149,6 +154,35 @@ def _parse_stockout(query) -> bool:
     raise ValueError("Некоректний параметр фільтра дефіциту")
 
 
+def _parse_price_up_qty_down(query) -> bool:
+    raw = _clean_dim_param(query.get("priceUpQtyDown"), "фільтр ціни й кількості").lower()
+    if raw in ("", "0", "false"):
+        return False
+    if raw in ("1", "true"):
+        return True
+    raise ValueError("Некоректний параметр фільтра ціни й кількості")
+
+
+def _parse_group_by(query) -> str:
+    raw = _clean_dim_param(query.get("groupBy"), "режим групування").lower() or "category"
+    if raw not in YOY_GROUP_BY:
+        raise ValueError("Невідомий режим групування")
+    return raw
+
+
+def _parse_brand_node_id(raw_cat: str) -> tuple[str | None, str | None]:
+    """Parse synthetic brand tree IDs (`brand:<cf>` or `brand:<cf>::cat:<cid>`)."""
+    if not raw_cat.startswith(_BRAND_PREFIX):
+        return None, None
+    rest = raw_cat[len(_BRAND_PREFIX) :]
+    if _BRAND_CAT_SEP in rest:
+        b_part, c_part = rest.split(_BRAND_CAT_SEP, 1)
+        b_cf = "" if b_part == _NO_BRAND_KEY else b_part.casefold()
+        return b_cf, c_part
+    b_cf = "" if rest == _NO_BRAND_KEY else rest.casefold()
+    return b_cf, None
+
+
 def validate_yoy_query(route: str, query) -> None:
     """Validate all static YoY query parameters before touching snapshot loading or caches."""
     for key in ("org", "store", "brand", "category", "categoryId", "product", "unit", "search"):
@@ -164,6 +198,8 @@ def validate_yoy_query(route: str, query) -> None:
 
     if route in ("/yoy", "/yoy-products"):
         _parse_stockout(query)
+        _parse_price_up_qty_down(query)
+        _parse_group_by(query)
         window_mode = str(query.get("window") or "ytd").strip().lower()
         if window_mode not in YOY_WINDOWS:
             raise ValueError("Невідомий режим періоду")
@@ -476,6 +512,7 @@ def _build_cube_uncached(snapshot, sig: tuple):
         "validOrgs": frozenset(orgs_raw.keys()),
         "validStores": frozenset(stores_raw.keys()),
         "validBrands": frozenset(brands_raw.keys()),
+        "brandLabels": brands_raw,
         "validOrigins": frozenset(origins_seen),
         "options": {
             "org": org_options,
@@ -1014,8 +1051,27 @@ def _sku_pair_status(
     return True, True, "flat"
 
 
+def _is_price_up_qty_down(yr_slots: dict[str, list], base_y: str, cmp_y: str) -> bool:
+    """True when average selling price rose >1% YoY while net sold quantity declined."""
+    b_slot = yr_slots.get(base_y)
+    c_slot = yr_slots.get(cmp_y)
+    if not (_slot_has_activity(b_slot) and _slot_has_activity(c_slot)):
+        return False
+    assert b_slot is not None and c_slot is not None
+    b_sold, c_sold = b_slot[6], c_slot[6]
+    if b_sold <= _ZERO or c_sold <= _ZERO:
+        return False
+    b_price = b_slot[0] / b_sold
+    c_price = c_slot[0] / c_sold
+    if b_price <= _ZERO or c_price <= b_price * _PRICE_UP_THRESHOLD:
+        return False
+    b_net_qty = b_slot[6] - b_slot[7]
+    c_net_qty = c_slot[6] - c_slot[7]
+    return c_net_qty < b_net_qty
+
+
 def yoy_tree(snapshot, query):
-    """Return the hierarchical YoY category tree, KPI summary, per-pair SKU stats, and search matches."""
+    """Return the hierarchical YoY tree (by category or brand), KPI summary, per-pair SKU stats, and search matches."""
     validate_yoy_query("/yoy", query)
     cube = _yoy_cube(snapshot)
     years = cube["years"]
@@ -1027,12 +1083,14 @@ def yoy_tree(snapshot, query):
     metric = str(query.get("metric") or "net").strip().lower()
     trend = str(query.get("trend") or "all").strip().lower()
     sort_key = str(query.get("sort") or "compare_desc").strip().lower()
+    group_by = _parse_group_by(query)
 
     org_cf = _clean_dim_param(query.get("org"), "організацію").casefold()
     store_cf = _clean_dim_param(query.get("store"), "склад").casefold()
     brand_cf = _clean_dim_param(query.get("brand"), "бренд").casefold()
     origin_cf = _parse_origin(query)
     stockout_only = _parse_stockout(query)
+    price_up_qty_down_only = _parse_price_up_qty_down(query)
     search_text = _clean_search(query)
 
     # Never cache arbitrary search queries or invalid dimension values (prevents cache-eviction DoS)
@@ -1045,6 +1103,7 @@ def yoy_tree(snapshot, query):
     cacheable = not search_text and dims_valid
     tree_cache_key = (
         cube["sig"],
+        group_by,
         window_mode,
         quarter,
         from_month,
@@ -1059,6 +1118,7 @@ def yoy_tree(snapshot, query):
         brand_cf,
         origin_cf,
         stockout_only,
+        price_up_qty_down_only,
     )
     if cacheable:
         with _cache_lock:
@@ -1073,14 +1133,20 @@ def yoy_tree(snapshot, query):
     children_of = cube["childrenOf"]
     descendants = cube["descendants"]
     prod_meta = cube["prodMeta"]
+    brand_labels = cube["brandLabels"]
 
     pq = prepare_query(search_text) if search_text else None
     matched_cat_descendants: set[str] = set()
+    matched_brands: set[str] = set()
     if pq is not None:
         for cid, cname in cat_names.items():
             cpath = cat_paths.get(cid, cname)
             if score_record(pq, ((cname, 1.0), (cpath, 0.7))) > 0.0:
                 matched_cat_descendants.update(descendants.get(cid, {cid}))
+        if group_by == "brand":
+            for bcf, blabel in brand_labels.items():
+                if score_record(pq, ((blabel, 1.0),)) > 0.0:
+                    matched_brands.add(bcf)
 
     active_by_cat: dict[str, list[tuple[str, str]]] = defaultdict(list)
     matched_products_by_cat: dict[str, list[tuple[float, tuple[str, str]]]] = defaultdict(list)
@@ -1097,12 +1163,16 @@ def yoy_tree(snapshot, query):
                     continue
             else:
                 continue
+        if price_up_qty_down_only:
+            if not (base_year and compare_year and _is_price_up_qty_down(yr_slots, base_year, compare_year)):
+                continue
 
         cid = meta["category"]
+        bucket_key = f"{_BRAND_PREFIX}{meta['brandCf'] or _NO_BRAND_KEY}{_BRAND_CAT_SEP}{cid}" if group_by == "brand" else cid
         if pq is None:
-            active_by_cat[cid].append(pkey)
-        elif cid in matched_cat_descendants:
-            active_by_cat[cid].append(pkey)
+            active_by_cat[bucket_key].append(pkey)
+        elif cid in matched_cat_descendants or (group_by == "brand" and meta["brandCf"] in matched_brands):
+            active_by_cat[bucket_key].append(pkey)
         else:
             score = score_record(
                 pq,
@@ -1114,17 +1184,17 @@ def yoy_tree(snapshot, query):
                 ),
             )
             if score > 0.0:
-                active_by_cat[cid].append(pkey)
-                matched_products_by_cat[cid].append((score, pkey))
+                active_by_cat[bucket_key].append(pkey)
+                matched_products_by_cat[bucket_key].append((score, pkey))
 
     # Deduplicate multi-unit SKUs by prod_id for accurate per-year and per-pair SKU statistics
     pairs = _year_pairs_for_stats(years, base_year, compare_year)
     sku_slots_by_id: dict[str, dict[str, list]] = {}
     sku_cat_by_id: dict[str, str] = {}
-    for cid, pkeys in active_by_cat.items():
+    for bucket_key, pkeys in active_by_cat.items():
         for pkey in pkeys:
             pid = pkey[0]
-            sku_cat_by_id.setdefault(pid, cid)
+            sku_cat_by_id.setdefault(pid, bucket_key)
             acc_map = sku_slots_by_id.get(pid)
             if acc_map is None:
                 acc_map = {}
@@ -1142,25 +1212,25 @@ def yoy_tree(snapshot, query):
             if _slot_has_activity(slot):
                 sku_count_by_year[yr] = sku_count_by_year.get(yr, 0) + 1
 
-    # Per-SKU stockout check cache
     zero_stock_pids: set[str] = set()
     for pid in sku_slots_by_id:
         st_val = _stock_for_product(cube, pid, org_cf, store_cf)
         if st_val is not None and st_val <= _ZERO:
             zero_stock_pids.add(pid)
 
-    # Precompute direct per-category pair counts & global pair stats
     direct_cat_pair_counts: dict[str, dict[str, list[int]]] = defaultdict(dict)
     global_pair_stats: dict[str, dict[str, int]] = {}
     for b_y, c_y in pairs:
         pk_str = f"{b_y}|{c_y}"
-        act_b = act_c = n_cnt = l_cnt = sf_cnt = 0
+        act_b = act_c = n_cnt = l_cnt = sf_cnt = puqd_cnt = 0
         for pid, yr_map in sku_slots_by_id.items():
             has_b, has_c, st = _sku_pair_status(yr_map, b_y, c_y)
             if has_b:
                 act_b += 1
             if has_c:
                 act_c += 1
+            if _is_price_up_qty_down(yr_map, b_y, c_y):
+                puqd_cnt += 1
             if st == "flat":
                 continue
             is_sf = st in ("falling", "lost") and pid in zero_stock_pids
@@ -1171,11 +1241,11 @@ def yoy_tree(snapshot, query):
             if is_sf:
                 sf_cnt += 1
 
-            cid = sku_cat_by_id[pid]
-            c_arr = direct_cat_pair_counts[cid].get(pk_str)
+            bkey = sku_cat_by_id[pid]
+            c_arr = direct_cat_pair_counts[bkey].get(pk_str)
             if c_arr is None:
                 c_arr = [0, 0, 0, 0, 0]  # [new, lost, growing, falling, stockoutFalling]
-                direct_cat_pair_counts[cid][pk_str] = c_arr
+                direct_cat_pair_counts[bkey][pk_str] = c_arr
             if st == "new":
                 c_arr[0] += 1
             elif st == "lost":
@@ -1192,15 +1262,35 @@ def yoy_tree(snapshot, query):
             "newCount": n_cnt,
             "lostCount": l_cnt,
             "stockoutFallingCount": sf_cnt,
+            "priceUpQtyDownCount": puqd_cnt,
         }
 
     search_budget = [_MAX_SEARCH_PRODUCTS_TOTAL]
     active_pair_key = f"{base_year}|{compare_year}" if (base_year and compare_year) else None
 
+    if group_by == "brand":
+        brand_children: dict[str, list[str]] = defaultdict(list)
+        brand_names_map: dict[str, str] = {}
+        for bkey in active_by_cat:
+            b_cf, cid = _parse_brand_node_id(bkey)
+            b_id = f"{_BRAND_PREFIX}{b_cf or _NO_BRAND_KEY}"
+            brand_children[b_id].append(bkey)
+            if b_id not in brand_names_map:
+                brand_names_map[b_id] = brand_labels.get(b_cf or "", "Без бренду") if b_cf else "Без бренду"
+            if cid is not None:
+                brand_names_map[bkey] = cat_names.get(cid, cid)
+        tree_names = brand_names_map
+        tree_children_of: dict[str | None, list[str]] = {None: list(brand_children.keys()), **brand_children}
+        bottom_pin_id = f"{_BRAND_PREFIX}{_NO_BRAND_KEY}"
+    else:
+        tree_names = cat_names
+        tree_children_of = children_of
+        bottom_pin_id = UNKNOWN
+
     def build_node(cid: str, depth: int):
         direct_pkeys = active_by_cat.get(cid, ())
         child_results = []
-        for child_id in children_of.get(cid, ()):
+        for child_id in tree_children_of.get(cid, ()):
             res = build_node(child_id, depth + 1)
             if res is not None:
                 child_results.append(res)
@@ -1311,7 +1401,7 @@ def yoy_tree(snapshot, query):
 
         node = {
             "id": cid,
-            "name": cat_names.get(cid, cid),
+            "name": tree_names.get(cid, cid),
             "depth": depth,
             "skuCount": len(node_pids),
             "directSkuCount": len(direct_pids),
@@ -1338,7 +1428,7 @@ def yoy_tree(snapshot, query):
         return node, yr_slots, units_set, node_pids, pair_counts_acc
 
     root_results = []
-    for root_id in children_of.get(None, ()):
+    for root_id in tree_children_of.get(None, ()):
         res = build_node(root_id, 0)
         if res is not None:
             root_results.append(res)
@@ -1359,7 +1449,7 @@ def yoy_tree(snapshot, query):
     grand_delta = _compute_delta(grand_by_year, base_year, compare_year, metric)
 
     all_roots = [rn for rn, _, _, _, _ in root_results]
-    real_roots = [rn for rn in all_roots if rn["id"] != UNKNOWN]
+    real_roots = [rn for rn in all_roots if rn["id"] != bottom_pin_id]
     kpi_pool = real_roots if real_roots else all_roots
     abs_field, pct_field = _delta_field(metric)
 
@@ -1397,8 +1487,8 @@ def yoy_tree(snapshot, query):
     else:
         visible_roots = all_roots
 
-    unknown_roots = [rn for rn in visible_roots if rn["id"] == UNKNOWN]
-    known_roots = [rn for rn in visible_roots if rn["id"] != UNKNOWN]
+    unknown_roots = [rn for rn in visible_roots if rn["id"] == bottom_pin_id]
+    known_roots = [rn for rn in visible_roots if rn["id"] != bottom_pin_id]
     _sort_items(known_roots, sort_key, metric, base_year, compare_year)
     ordered_roots = known_roots + unknown_roots
 
@@ -1430,8 +1520,10 @@ def yoy_tree(snapshot, query):
         "metric": metric,
         "trend": trend,
         "sort": sort_key,
+        "groupBy": group_by,
         "search": search_text,
         "stockout": stockout_only,
+        "priceUpQtyDown": price_up_qty_down_only,
         "summary": {
             "byYear": grand_by_year,
             "delta": grand_delta,
@@ -1444,6 +1536,7 @@ def yoy_tree(snapshot, query):
             "newSkusCount": cur_pair_stat["newCount"] if cur_pair_stat else 0,
             "lostSkusCount": cur_pair_stat["lostCount"] if cur_pair_stat else 0,
             "stockoutFallingCount": cur_pair_stat["stockoutFallingCount"] if cur_pair_stat else 0,
+            "priceUpQtyDownCount": cur_pair_stat["priceUpQtyDownCount"] if cur_pair_stat else 0,
             "skuCountByYear": sku_count_by_year,
             "skuPairStats": global_pair_stats,
             "totalGroups": len(ordered_roots),
@@ -1469,7 +1562,14 @@ def yoy_products(snapshot, query):
     raw_cat = _clean_dim_param(query.get("category") or query.get("categoryId"), "категорію")
     if not raw_cat:
         raise ValueError("Вкажіть категорію для перегляду товарів")
-    category_id = cube["catIdByCf"].get(raw_cat.casefold(), raw_cat)
+    parsed_brand_cf, parsed_cat_part = _parse_brand_node_id(raw_cat)
+    is_brand_node = parsed_brand_cf is not None
+    if is_brand_node:
+        category_id = raw_cat
+        resolved_sub_cat = cube["catIdByCf"].get(parsed_cat_part.casefold(), parsed_cat_part) if parsed_cat_part else None
+    else:
+        category_id = cube["catIdByCf"].get(raw_cat.casefold(), raw_cat)
+        resolved_sub_cat = None
 
     scope = str(query.get("scope") or "direct").strip().lower()
     window_mode, quarter, from_month, to_month, _ = _parse_window(query, as_of)
@@ -1484,6 +1584,7 @@ def yoy_products(snapshot, query):
     brand_cf = _clean_dim_param(query.get("brand"), "бренд").casefold()
     origin_cf = _parse_origin(query)
     stockout_only = _parse_stockout(query)
+    price_up_qty_down_only = _parse_price_up_qty_down(query)
     search_text = _clean_search(query)
 
     cacheable = not search_text
@@ -1504,6 +1605,7 @@ def yoy_products(snapshot, query):
         brand_cf,
         origin_cf,
         stockout_only,
+        price_up_qty_down_only,
     )
     rows = None
     if cacheable:
@@ -1514,25 +1616,40 @@ def yoy_products(snapshot, query):
 
     if rows is None:
         prod_years = _aggregate_window(cube, window_mode, from_month, to_month, org_cf, store_cf, brand_cf, origin_cf)
-        target_cats = cube["descendants"].get(category_id, {category_id}) if scope == "subtree" else {category_id}
-
+        prod_meta = cube["prodMeta"]
         candidate_pkeys: list[tuple[str, str]] = []
         products_by_cat = cube["productsByCat"]
-        for cid in target_cats:
-            for pkey in products_by_cat.get(cid, ()):
-                if pkey in prod_years:
-                    candidate_pkeys.append(pkey)
+
+        if is_brand_node:
+            if resolved_sub_cat is not None:
+                for pkey in products_by_cat.get(resolved_sub_cat, ()):
+                    if pkey in prod_years and prod_meta[pkey]["brandCf"] == parsed_brand_cf:
+                        candidate_pkeys.append(pkey)
+            else:
+                for pkey in prod_years:
+                    if prod_meta[pkey]["brandCf"] == parsed_brand_cf:
+                        candidate_pkeys.append(pkey)
+        else:
+            target_cats = cube["descendants"].get(category_id, {category_id}) if scope == "subtree" else {category_id}
+            for cid in target_cats:
+                for pkey in products_by_cat.get(cid, ()):
+                    if pkey in prod_years:
+                        candidate_pkeys.append(pkey)
 
         pq = prepare_query(search_text) if search_text else None
-        # Consistent with yoy_tree(): if search matches the category or its path, all its products match.
         category_matches_search = False
         if pq is not None:
-            cname = cube["catNames"].get(category_id, "")
-            cpath = cube["catPaths"].get(category_id, cname)
-            if score_record(pq, ((cname, 1.0), (cpath, 0.7))) > 0.0:
-                category_matches_search = True
+            if is_brand_node:
+                b_label = cube["brandLabels"].get(parsed_brand_cf or "", "Без бренду") if parsed_brand_cf else "Без бренду"
+                c_label = cube["catNames"].get(resolved_sub_cat, "") if resolved_sub_cat else ""
+                if score_record(pq, ((b_label, 1.0), (c_label, 0.9))) > 0.0:
+                    category_matches_search = True
+            else:
+                cname = cube["catNames"].get(category_id, "")
+                cpath = cube["catPaths"].get(category_id, cname)
+                if score_record(pq, ((cname, 1.0), (cpath, 0.7))) > 0.0:
+                    category_matches_search = True
 
-        prod_meta = cube["prodMeta"]
         built: list[dict] = []
         for pkey in candidate_pkeys:
             if pq is not None and not category_matches_search:
@@ -1552,6 +1669,9 @@ def yoy_products(snapshot, query):
                     <= 0.0
                 ):
                     continue
+            if price_up_qty_down_only:
+                if not (base_year and compare_year and _is_price_up_qty_down(prod_years[pkey], base_year, compare_year)):
+                    continue
             row = _build_product_row(cube, pkey, prod_years[pkey], base_year, compare_year, metric, org_cf, store_cf)
             if stockout_only:
                 if row["stock"] is None or row["stock"] > _ZERO:
@@ -1570,10 +1690,20 @@ def yoy_products(snapshot, query):
                 while len(_products_cache) > _MAX_PRODUCTS_ENTRIES:
                     _products_cache.popitem(last=False)
 
+    if is_brand_node:
+        b_label = cube["brandLabels"].get(parsed_brand_cf or "", "Без бренду") if parsed_brand_cf else "Без бренду"
+        display_cat_name = (
+            f"{b_label} · {cube['catNames'].get(resolved_sub_cat, resolved_sub_cat)}"
+            if resolved_sub_cat
+            else b_label
+        )
+    else:
+        display_cat_name = cube["catNames"].get(category_id, category_id)
+
     paged = page(rows, query, default_size=50)
     return {
         "category": category_id,
-        "categoryName": cube["catNames"].get(category_id, category_id),
+        "categoryName": display_cat_name,
         "scope": scope,
         "years": years,
         "baseYear": base_year,
@@ -1734,7 +1864,7 @@ def yoy_product_months(snapshot, query):
 
 
 def yoy_category_months(snapshot, query):
-    """12-month x multi-year breakdown for any group or subgroup (subtree or direct)."""
+    """12-month x multi-year breakdown for any group, subgroup, or brand node."""
     validate_yoy_query("/yoy-category-months", query)
     cube = _yoy_cube(snapshot)
     years = cube["years"]
@@ -1742,9 +1872,6 @@ def yoy_category_months(snapshot, query):
     raw_cat = _clean_dim_param(query.get("category") or query.get("categoryId"), "категорію")
     if not raw_cat:
         raise ValueError("Вкажіть категорію для помісячної деталізації")
-    category_id = cube["catIdByCf"].get(raw_cat.casefold())
-    if category_id is None:
-        raise YoyNotFoundError("Категорію не знайдено в історії продажів")
 
     scope = str(query.get("scope") or "subtree").strip().lower()
     org_cf = _clean_dim_param(query.get("org"), "організацію").casefold()
@@ -1753,15 +1880,49 @@ def yoy_category_months(snapshot, query):
     origin_cf = _parse_origin(query)
     base_year, compare_year = _resolve_year_pair(query, years)
 
-    target_cats = cube["descendants"].get(category_id, {category_id}) if scope == "subtree" else {category_id}
-    matched_keys: list[tuple[str, str]] = []
+    parsed_brand_cf, parsed_cat_part = _parse_brand_node_id(raw_cat)
     products_by_cat = cube["productsByCat"]
     prod_meta = cube["prodMeta"]
-    for cid in target_cats:
-        for pkey in products_by_cat.get(cid, ()):
-            if brand_cf and prod_meta[pkey]["brandCf"] != brand_cf:
-                continue
-            matched_keys.append(pkey)
+    matched_keys: list[tuple[str, str]] = []
+
+    if parsed_brand_cf is not None:
+        b_label = cube["brandLabels"].get(parsed_brand_cf, "Без бренду") if parsed_brand_cf else "Без бренду"
+        if parsed_cat_part is not None:
+            sub_cid = cube["catIdByCf"].get(parsed_cat_part.casefold())
+            if sub_cid is None:
+                raise YoyNotFoundError("Категорію не знайдено в історії продажів")
+            for pkey in products_by_cat.get(sub_cid, ()):
+                if prod_meta[pkey]["brandCf"] == parsed_brand_cf:
+                    if brand_cf and prod_meta[pkey]["brandCf"] != brand_cf:
+                        continue
+                    matched_keys.append(pkey)
+            cat_id_out = raw_cat
+            cat_name_out = cube["catNames"].get(sub_cid, sub_cid)
+            cat_path_out = f"{b_label} / {cat_name_out}"
+        else:
+            for pkey, meta in prod_meta.items():
+                if meta["brandCf"] == parsed_brand_cf:
+                    if brand_cf and meta["brandCf"] != brand_cf:
+                        continue
+                    matched_keys.append(pkey)
+            if not matched_keys:
+                raise YoyNotFoundError("Бренд не знайдено в історії продажів")
+            cat_id_out = raw_cat
+            cat_name_out = b_label
+            cat_path_out = b_label
+    else:
+        category_id = cube["catIdByCf"].get(raw_cat.casefold())
+        if category_id is None:
+            raise YoyNotFoundError("Категорію не знайдено в історії продажів")
+        target_cats = cube["descendants"].get(category_id, {category_id}) if scope == "subtree" else {category_id}
+        for cid in target_cats:
+            for pkey in products_by_cat.get(cid, ()):
+                if brand_cf and prod_meta[pkey]["brandCf"] != brand_cf:
+                    continue
+                matched_keys.append(pkey)
+        cat_id_out = category_id
+        cat_name_out = cube["catNames"].get(category_id, category_id)
+        cat_path_out = cube["catPaths"].get(category_id, "")
 
     units_set = {k[1] for k in matched_keys}
     mixed_units, single_unit = _units_summary(units_set) if units_set else (False, "")
@@ -1783,9 +1944,9 @@ def yoy_category_months(snapshot, query):
     return {
         "asOf": cube["asOf"],
         "category": {
-            "id": category_id,
-            "name": cube["catNames"].get(category_id, category_id),
-            "categoryPath": cube["catPaths"].get(category_id, ""),
+            "id": cat_id_out,
+            "name": cat_name_out,
+            "categoryPath": cat_path_out,
             "scope": scope,
             "skuCount": active_sku_count,
             "unit": single_unit,

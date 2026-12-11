@@ -96,7 +96,25 @@ _FORECAST_PARAMS = frozenset(
     {"kind", "org", "store", "category", "categoryId", "product", "page", "pageSize", "limit", "search", "sort", "refresh"}
 )
 _YOY_TREE_PARAMS = frozenset(
-    {"window", "quarter", "fromMonth", "toMonth", "baseYear", "compareYear", "metric", "trend", "sort", "org", "store", "brand", "origin", "stockout", "search"}
+    {
+        "window",
+        "quarter",
+        "fromMonth",
+        "toMonth",
+        "baseYear",
+        "compareYear",
+        "metric",
+        "trend",
+        "sort",
+        "groupBy",
+        "org",
+        "store",
+        "brand",
+        "origin",
+        "stockout",
+        "priceUpQtyDown",
+        "search",
+    }
 )
 _YOY_PRODUCTS_PARAMS = _YOY_TREE_PARAMS | {"category", "categoryId", "scope", "page", "pageSize", "limit"}
 _YOY_MONTHS_PARAMS = frozenset({"product", "unit", "org", "store", "brand", "origin", "baseYear", "compareYear"})
