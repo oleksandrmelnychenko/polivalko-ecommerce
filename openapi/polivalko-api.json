@@ -46133,7 +46133,7 @@
           },
           "defaultDeliveryNote": {
             "type": "string",
-            "default": "відправка 1–3 дні"
+            "default": "відправлення 1–3 дні"
           },
           "checkoutPolicyWhenShort": {
             "type": "string",

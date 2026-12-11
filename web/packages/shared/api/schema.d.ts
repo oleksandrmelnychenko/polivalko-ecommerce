@@ -11228,7 +11228,7 @@ export interface components {
             enabled: boolean;
             /** @default true */
             showDeliveryNoteOnShop: boolean;
-            /** @default відправка 1–3 дні */
+            /** @default відправлення 1–3 дні */
             defaultDeliveryNote: string;
             /** @default awaiting_confirmation */
             checkoutPolicyWhenShort: string;
