@@ -291,9 +291,6 @@ const PriceTableRow = memo(function PriceTableRow({
             <Link to={productHref(row.id)} className="prices-product-link">
               {productName(snapshot)}
             </Link>
-            <span className="prices-product-meta">
-              Арт. {snapshot.sku} · {snapshot.categoryName}
-            </span>
             {conflictMsg ? <span className="prices-row-conflict">Конфлікт: {conflictMsg}</span> : null}
             {!conflictMsg && risks.length > 0 ? (
               <span className="prices-row-risk">{risks.map((r) => r.message).join(' · ')}</span>
@@ -301,6 +298,8 @@ const PriceTableRow = memo(function PriceTableRow({
           </div>
         </div>
       </td>
+      <td className="prices-sku-cell">{snapshot.sku || '—'}</td>
+      <td className="prices-cat-cell">{snapshot.categoryName || '—'}</td>
       <td className="num">{qtyFormat.format(snapshot.availableQuantity ?? snapshot.stock)}</td>
       <td className="num">
         {snapshot.lastPurchasePrice && lastCost !== null ? (
@@ -313,16 +312,26 @@ const PriceTableRow = memo(function PriceTableRow({
                   : 'Остання закупівельна ціна'
             }
           >
-            <div className="prices-cost-cell">
-              <span>{formatMoney(snapshot.lastPurchasePrice)}</span>
-              {margin && effectivePrice > 0 ? (
-                <span className={`prices-margin-tag ${marginTone}`}>
-                  {signedPctFormat.format(margin.markupPct)}%
-                  {margin.marginPct !== null ? ` · м.${Math.round(margin.marginPct)}%` : ''}
-                </span>
-              ) : null}
-            </div>
+            <span>{formatMoney(snapshot.lastPurchasePrice)}</span>
           </Tooltip>
+        ) : (
+          <span className="prices-delta neutral">—</span>
+        )}
+      </td>
+      <td className="num">
+        {margin && effectivePrice > 0 ? (
+          <span className={`prices-margin-tag ${marginTone}`}>
+            {signedPctFormat.format(margin.markupPct)}%
+          </span>
+        ) : (
+          <span className="prices-delta neutral">—</span>
+        )}
+      </td>
+      <td className="num">
+        {margin && effectivePrice > 0 && margin.marginPct !== null ? (
+          <span className={`prices-margin-tag ${marginTone}`}>
+            {Math.round(margin.marginPct)}%
+          </span>
         ) : (
           <span className="prices-delta neutral">—</span>
         )}
@@ -1346,6 +1355,8 @@ export function PricesPage() {
                     {sortIcon('name_asc', 'name_desc')}
                   </button>
                 </th>
+                <th>Артикул</th>
+                <th>Категорія</th>
                 <th className="num" aria-sort={sort === 'stock_asc' ? 'ascending' : sort === 'stock_desc' ? 'descending' : 'none'}>
                   <button
                     type="button"
@@ -1356,7 +1367,9 @@ export function PricesPage() {
                     {sortIcon('stock_asc', 'stock_desc')}
                   </button>
                 </th>
-                <th className="num">Закупівля / Маржа</th>
+                <th className="num">Закупівля</th>
+                <th className="num">Націнка</th>
+                <th className="num">Маржа</th>
                 <th className="num" aria-sort={sort === 'price_asc' ? 'ascending' : sort === 'price_desc' ? 'descending' : 'none'}>
                   <button
                     type="button"
@@ -1368,7 +1381,7 @@ export function PricesPage() {
                   </button>
                 </th>
                 <th className="num">Нова ціна, грн</th>
-                <th className="num">Стара (перекреслена), грн</th>
+                <th className="num">Стара, грн</th>
                 <th className="num">Зміна</th>
               </tr>
             </thead>
@@ -1376,14 +1389,14 @@ export function PricesPage() {
               {productsQuery.isLoading && !showChangedOnly ? (
                 Array.from({ length: 8 }).map((_, idx) => (
                   <tr key={idx}>
-                    <td colSpan={8}>
+                    <td colSpan={12}>
                       <Skeleton height={28} />
                     </td>
                   </tr>
                 ))
               ) : displayedRows.length === 0 ? (
                 <tr>
-                  <td colSpan={8}>
+                  <td colSpan={12}>
                     <Text size="sm" c="dimmed" ta="center" py="lg">
                       {productsQuery.status === 'error'
                         ? 'Не вдалося завантажити товари.'

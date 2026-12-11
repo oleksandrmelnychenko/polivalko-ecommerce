@@ -328,24 +328,23 @@ export function PaymentBillsPage() {
 
         {data ? (
           data.items.length > 0 ? (
-            <Grid columns={['Номер', 'Дата', 'Платник', 'Організація (ФОП)', 'Позицій', 'Сума', 'Статус', '']}>
+            <Grid columns={['Номер', 'Дата', 'Платник', 'ЄДРПОУ / Телефон', 'Організація (ФОП)', 'Позицій', 'Сума', 'Статус', '']}>
               {data.items.map((row) => {
                 const st = STATUS_META[row.status] ?? { label: row.status, tone: 'neutral' as const }
+                const buyerMeta = [row.buyerTaxId ? `ЄДРПОУ ${row.buyerTaxId}` : null, row.buyerPhone].filter(Boolean).join(' · ')
                 return (
                   <Table.Tr key={row.id} style={{ cursor: 'pointer' }} onClick={() => setOpenedId(row.id)}>
                     <Table.Td data-label="Номер" fw={600}>
                       {row.number}
                     </Table.Td>
-                    <Table.Td data-label="Дата">{row.day}</Table.Td>
+                    <Table.Td data-label="Дата" className="ledger-number">{row.day}</Table.Td>
                     <Table.Td data-label="Платник">
-                      <div>
-                        <strong>{row.buyerName}</strong>
-                        {(row.buyerTaxId || row.buyerPhone) && (
-                          <Text size="xs" c="dimmed">
-                            {[row.buyerTaxId ? `ЄДРПОУ/РНОКПП ${row.buyerTaxId}` : null, row.buyerPhone].filter(Boolean).join(' · ')}
-                          </Text>
-                        )}
-                      </div>
+                      <strong>{row.buyerName}</strong>
+                    </Table.Td>
+                    <Table.Td data-label="ЄДРПОУ / Телефон">
+                      <Text size="xs" c={buyerMeta ? undefined : 'dimmed'} style={{ whiteSpace: 'nowrap' }}>
+                        {buyerMeta || '—'}
+                      </Text>
                     </Table.Td>
                     <Table.Td data-label="Організація (ФОП)">{row.organization}</Table.Td>
                     <Table.Td data-label="Позицій" className="ledger-number">

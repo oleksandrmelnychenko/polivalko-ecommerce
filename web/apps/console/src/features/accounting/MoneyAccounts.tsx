@@ -455,24 +455,24 @@ export function MoneyAccountsPage() {
             }
           />
         ) : (
-          <Grid columns={['Назва', 'Тип', 'Організація', 'IBAN', 'Початковий залишок', 'Залишок', ...(showInTransitCol ? ['У дорозі'] : []), ...(canEdit ? ['Дії'] : [])]}>
+          <Grid columns={['Назва', 'Тип', 'Організація', 'IBAN', 'Операцій', 'Початк. дата', 'Початковий залишок', 'Залишок', ...(showInTransitCol ? ['У дорозі'] : []), ...(canEdit ? ['Дії'] : [])]}>
             {displayedAccounts.map((acc) => (
               <Table.Tr key={acc.id} style={acc.isArchived ? { opacity: 0.6 } : undefined}>
                 <Table.Td>
-                  <Group gap="xs">
+                  <Group gap="xs" wrap="nowrap">
                     <Text fw={600} size="sm">{acc.title}</Text>
                     {acc.isArchived && <Badge size="xs" color="gray" variant="light">Архів</Badge>}
                   </Group>
-                  <Text size="xs" c="dimmed">Операцій · {acc.transactionCount}</Text>
                 </Table.Td>
                 <Table.Td data-label="Тип">
                   <TableChip tone={acc.kind === 'bank' ? 'document' : 'neutral'} value={acc.kind === 'bank' ? 'Банк' : 'Каса'} />
                 </Table.Td>
                 <Table.Td data-label="Організація">{acc.organization}</Table.Td>
                 <Table.Td data-label="IBAN" className="doc-code">{acc.iban || '—'}</Table.Td>
+                <Table.Td data-label="Операцій" className="register-money">{acc.transactionCount}</Table.Td>
+                <Table.Td data-label="Початк. дата" className="ledger-number">{acc.openingDay || '—'}</Table.Td>
                 <Table.Td data-label="Початковий залишок" className="register-money">
                   {money(acc.openingBalance, acc.currency)}
-                  <Text size="xs" c="dimmed">на {acc.openingDay}</Text>
                 </Table.Td>
                 <Table.Td data-label="Залишок" className="register-money">
                   <Text fw={700} c={Number(acc.balance) < 0 ? 'red' : undefined}>
@@ -600,26 +600,31 @@ export function MoneyAccountsPage() {
         ) : !txQuery.data?.items.length ? (
           <PageState kind="empty" title="Операцій за обраними фільтрами немає" />
         ) : (
-          <Grid columns={['Дата', 'Каса / рахунок', 'Тип', 'Категорія й підстава', 'Сума', 'Автор', ...(canPost ? ['Дії'] : [])]}>
+          <Grid columns={['Дата', 'Каса / рахунок', 'Організація', 'Тип', 'Підстава', 'Категорія', 'Сума', 'Автор', ...(canPost ? ['Дії'] : [])]}>
             {displayedTx.map((tx) => {
               const inflow = Number(tx.amount) >= 0
               return (
                 <Table.Tr key={tx.id}>
-                  <Table.Td data-label="Дата">{tx.day}
+                  <Table.Td data-label="Дата" className="ledger-number">
+                    {tx.day}
                     {tx.valueDay && tx.valueDay !== tx.day && <Text size="xs" c="dimmed">За випискою {tx.valueDay}</Text>}
                   </Table.Td>
                   <Table.Td data-label="Каса / рахунок">
                     <Text size="sm" fw={500}>{tx.accountTitle}</Text>
-                    <Text size="xs" c="dimmed">{tx.organization}</Text>
+                  </Table.Td>
+                  <Table.Td data-label="Організація">
+                    <Text size="sm" c="dimmed">{tx.organization || '—'}</Text>
                   </Table.Td>
                   <Table.Td data-label="Тип">
                     <TableChip tone={inflow ? 'success' : 'neutral'} value={txKindLabels[tx.kind] ?? tx.kind} />
                   </Table.Td>
-                  <Table.Td data-label="Категорія й підстава">
+                  <Table.Td data-label="Підстава">
                     <Text size="sm">{tx.reference}</Text>
-                    {(tx.category || tx.note) && (
-                      <Text size="xs" c="dimmed">{[tx.category, tx.note].filter(Boolean).join(' · ')}</Text>
-                    )}
+                  </Table.Td>
+                  <Table.Td data-label="Категорія">
+                    <Text size="xs" c={tx.category || tx.note ? undefined : 'dimmed'}>
+                      {[tx.category, tx.note].filter(Boolean).join(' · ') || '—'}
+                    </Text>
                   </Table.Td>
                   <Table.Td data-label="Сума" className="register-money">
                     <Text fw={600} c={inflow ? 'teal' : 'red'}>

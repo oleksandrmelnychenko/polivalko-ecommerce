@@ -46,7 +46,7 @@ export function DocTable({ rows, direction, balanceLabel, separateNumber = direc
   const showIcons = separateNumber || Boolean(balanceLabel)
   return (
     <div className="doc-list" data-separate-number={separateNumber || undefined}>
-      <Grid columns={[...(separateNumber ? ['Номер'] : []), 'Документ', partnerLabel, 'Дата', 'Стан документа', 'Сума', 'Оплата', ...(direction || balanceLabel ? [dueLabel] : [])]}>
+      <Grid columns={[...(separateNumber ? ['Номер'] : []), 'Документ', 'Організація', partnerLabel, 'Дата', 'Стан документа', 'Сума', 'Оплата', ...(direction || balanceLabel ? [dueLabel] : [])]}>
         {rows.map((d) => {
           const RowIcon = documentIcon(d)
           return <Table.Tr key={d.id}>
@@ -59,8 +59,8 @@ export function DocTable({ rows, direction, balanceLabel, separateNumber = direc
               <DocumentLink id={d.id}>
                 {kindName(d) || 'Документ'}{!separateNumber && <> № <span>{d.number || d.sourceId}</span></>}
               </DocumentLink>
-              {d.organization && <small>{d.organization}</small>}
             </Table.Td>
+            <Table.Td data-label="Організація">{d.organization || '—'}</Table.Td>
             <Table.Td data-label={partnerLabel}><PartnerLink doc={d} /></Table.Td>
             <Table.Td data-label="Дата" className="ledger-number">{d.day ?? '—'}</Table.Td>
             <Table.Td data-label="Стан документа"><DocumentStatus doc={d} /></Table.Td>

@@ -430,7 +430,8 @@ export function WarehouseBalances() {
     )
   }
   const canViewCatalog = can(PermissionKeys.Catalog.ViewProducts)
-  function renderWarehouseRow(r: WarehouseRow, showSupplierSub: boolean) {
+  function renderWarehouseRow(r: WarehouseRow, showSupplierCol: boolean) {
+    const shopAvailable = r.shopQuantity == null || r.reserved == null ? null : r.shopQuantity - r.reserved
     return (
       <Table.Tr key={[r.orgId, r.storeId, r.productId].join(':')}>
         <Table.Td className="wh-code ledger-number" data-label="Артикул">
@@ -447,17 +448,21 @@ export function WarehouseBalances() {
           ) : (
             <span>{r.product}</span>
           )}
-          {showSupplierSub && r.supplier && <small className="wh-supplier-sub">{r.supplier}</small>}
         </Table.Td>
-        <Table.Td data-label="Склад">{r.store}<small>{r.organization}</small></Table.Td>
+        {showSupplierCol && (
+          <Table.Td data-label="Постачальник">{r.supplier || '—'}</Table.Td>
+        )}
+        <Table.Td data-label="Склад">{r.store}</Table.Td>
+        <Table.Td data-label="Організація">{r.organization || '—'}</Table.Td>
         <Table.Td data-label="На початок" className="wh-quantity">{count(r.opening)}</Table.Td>
         <Table.Td data-label="Залишок" className="wh-quantity"><strong className="wh-stock-value" data-direction={Math.sign(r.quantity)}>{count(r.quantity)}</strong></Table.Td>
         <Table.Td className="wh-online" data-label="Інтернет-магазин">
           <span className="wh-source" data-connected={activeSource(r) || undefined}>
             {activeSource(r) ? 'Підключено цей склад' : r.sourceStore ? 'Інший склад · ' + r.sourceStore : 'Залишок із каталогу'}
           </span>
-          <small>Доступно <b>{count(r.shopQuantity == null || r.reserved == null ? null : r.shopQuantity - r.reserved)}</b> · резерв <b>{count(r.reserved)}</b></small>
         </Table.Td>
+        <Table.Td data-label="Доступно" className="wh-quantity">{count(shopAvailable)}</Table.Td>
+        <Table.Td data-label="Резерв" className="wh-quantity">{count(r.reserved)}</Table.Td>
         <Table.Td className="wh-actions"><Group gap={6} wrap="nowrap">
           <Button size="compact-xs" variant="default" leftSection={<IconHistory size={14} />} onClick={() => setHistory(r)}>Рух товару</Button>
           {!activeSource(r) && r.shopQuantity != null && can(PermissionKeys.Catalog.RunImport) &&
@@ -550,7 +555,7 @@ export function WarehouseBalances() {
           </Group>
         </Alert>
       )}
-      <section className="ledger-card warehouse-list" aria-label="Залишки за складами">
+      <section className="ledger-card warehouse-list" data-grouped={groupedItems ? '' : undefined} aria-label="Залишки за складами">
         <FilterBar
           label="Фільтри проведених залишків"
           activeCount={activeExtraFilters}
@@ -677,12 +682,24 @@ export function WarehouseBalances() {
         </FilterBar>
         {refs.status === 'error' && <Button variant="subtle" onClick={refs.reload}>Повторити завантаження складів</Button>}
         {result.data ? result.data.total ? (
-          <Grid columns={['Артикул', 'Товар', 'Склад', 'На початок', 'Залишок', 'Інтернет-магазин', 'Операції']}>
+          <Grid columns={[
+            'Артикул',
+            'Товар',
+            ...(groupedItems ? [] : ['Постачальник']),
+            'Склад',
+            'Організація',
+            'На початок',
+            'Залишок',
+            'Інтернет-магазин',
+            'Доступно',
+            'Резерв',
+            'Операції',
+          ]}>
             {groupedItems
               ? groupedItems.map((group) => (
                   <Fragment key={group.key}>
                     <Table.Tr className="wh-supplier-group-row">
-                      <Table.Td colSpan={7}>
+                      <Table.Td colSpan={10}>
                         <Group justify="space-between" align="center" gap="xs" wrap="wrap">
                           <Group gap={8} align="center">
                             <IconTruckDelivery size={15} aria-hidden="true" />

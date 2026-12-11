@@ -40,7 +40,9 @@
 .warehouse-page .wh-quantity { font-variant-numeric: tabular-nums; font-weight: 550; }
 .wh-quantity, .wh-online small b, .wh-amounts dd,
 .wh-movements td:is(:first-child,:nth-last-child(2),:last-child) { font-family: var(--font-mono); }
-.warehouse-list .wh-quantity, .warehouse-list th:is(:nth-child(4),:nth-child(5)),
+.warehouse-list .wh-quantity,
+.warehouse-list:not([data-grouped]) th:is(:nth-child(6),:nth-child(7),:nth-child(9),:nth-child(10)),
+.warehouse-list[data-grouped] th:is(:nth-child(5),:nth-child(6),:nth-child(8),:nth-child(9)),
 .wh-movements :is(th,td):nth-last-child(-n+2) { text-align: end; white-space: nowrap; }
 .wh-online small b { font-weight: 500; }
 .wh-source { display: inline-flex; align-items: baseline; gap: 5px; }

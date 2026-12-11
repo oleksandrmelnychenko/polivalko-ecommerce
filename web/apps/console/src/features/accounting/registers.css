@@ -52,8 +52,9 @@
 .work-queues { display: grid; gap: 10px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .work-queues[data-cols='3'] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .money-accounts-card th:nth-child(5),
-.money-accounts-card th:nth-child(6),
-.money-tx-card th:nth-child(5),
+.money-accounts-card th:nth-child(7),
+.money-accounts-card th:nth-child(8),
+.money-tx-card th:nth-child(7),
 .unallocated-money-card th:nth-child(6) { text-align: end; }
 .unallocated-money-card .doc-code { white-space: nowrap; }
 .unallocated-money-meta {
@@ -183,7 +184,7 @@
 .doc-register .app-filter-bar input { border-radius: 999px; }
 .doc-register input[type=date], .doc-name span, .doc-code, .doc-meta time { font-family: var(--font-mono); }
 .doc-name small { display: block; margin-top: 2px; color: var(--mantine-color-gray-7); }
-.doc-list:not([data-separate-number]) th:nth-child(5), .doc-list[data-separate-number] th:nth-child(6), .doc-lines th:nth-last-child(-n+3), .doc-lines td:nth-last-child(-n+3) { text-align: end; }
+.doc-list:not([data-separate-number]) th:nth-child(6), .doc-list[data-separate-number] th:nth-child(7), .doc-lines th:nth-last-child(-n+3), .doc-lines td:nth-last-child(-n+3) { text-align: end; }
 .doc-status { display: inline-block; padding: 3px 9px; border-radius: 999px; font: 600 12px/1.4 var(--font-sans); background: var(--app-ground); color: var(--brand-ink); }
 .doc-status:is([data-status=posted],[data-status=active]) { background: #e7f5ed; color: #22643c; }
 .doc-status[data-status=deleted] {

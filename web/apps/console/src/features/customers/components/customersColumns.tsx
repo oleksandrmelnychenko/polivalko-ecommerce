@@ -12,17 +12,23 @@ export function customersColumns(select: (row: Customer) => void, compact: boole
       accessor: (row) => row.name,
       enableSorting: true,
       fill: true,
-      width: compact ? 145 : 260,
-      minWidth: compact ? 125 : 200,
+      width: compact ? 145 : 220,
+      minWidth: compact ? 125 : 180,
       cell: (row) => (
         <button type="button" className="customer-trigger" aria-haspopup="dialog" onClick={() => select(row)}>
           <SplitAvatar name={row.name} size="sm" />
           <span className="app-split-row-text">
             <span className="app-split-item-name">{row.name}</span>
-            <span className="app-split-row-sub customer-phone">{row.phone}</span>
+            {compact && <span className="app-split-row-sub customer-phone">{row.phone}</span>}
           </span>
         </button>
       ),
+    },
+    {
+      id: 'phone',
+      header: 'Телефон',
+      width: 155,
+      cell: (row) => <span className="customer-phone">{row.phone || '—'}</span>,
     },
     {
       id: 'orders',

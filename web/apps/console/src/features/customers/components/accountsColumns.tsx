@@ -18,17 +18,25 @@ export function accountsColumns(select: (row: AccountRow) => void, compact: bool
       accessor: (row) => row.name || row.email,
       enableSorting: true,
       fill: true,
-      width: compact ? 145 : 260,
-      minWidth: compact ? 125 : 200,
+      width: compact ? 145 : 210,
+      minWidth: compact ? 125 : 160,
       cell: (row) => (
         <button type="button" className="customer-trigger" aria-haspopup="dialog" onClick={() => select(row)}>
           <SplitAvatar name={row.name || row.email} size="sm" muted={row.lockedOut} />
           <span className="app-split-row-text">
             <span className="app-split-item-name">{row.name || 'Без імені'}</span>
-            <span className="app-split-row-sub">{row.email}</span>
+            {compact && <span className="app-split-row-sub">{row.email}</span>}
           </span>
         </button>
       ),
+    },
+    {
+      id: 'email',
+      header: 'Email',
+      width: 230,
+      accessor: (row) => row.email,
+      enableSorting: true,
+      cell: (row) => <span className="app-split-item-meta">{row.email || '—'}</span>,
     },
     {
       id: 'state',

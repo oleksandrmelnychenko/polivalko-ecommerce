@@ -952,6 +952,8 @@ export function ExpensesPage() {
                     <thead>
                       <tr>
                         <th>Стаття витрат</th>
+                        <th>Група</th>
+                        <th>Рахунок</th>
                         <th className="exp-num">Операцій</th>
                         <th className="exp-num">План</th>
                         <th className="exp-num">Факт</th>
@@ -977,27 +979,23 @@ export function ExpensesPage() {
                                   ) : (
                                     <span style={{ width: 15, display: 'inline-block' }} />
                                   )}
-                                  <div>
-                                    <div className="exp-cat-title">
-                                      {row.title}
-                                      {row.isArchived && (
-                                        <Badge size="xs" color="gray" variant="light" ml={6}>
-                                          Архів
-                                        </Badge>
-                                      )}
-                                      {row.categoryId === null && (
-                                        <Badge size="xs" color="orange" variant="light" ml={6}>
-                                          Призначте статтю
-                                        </Badge>
-                                      )}
-                                    </div>
-                                    <div className="exp-cat-group">
-                                      {row.groupName}
-                                      {row.defaultAccountTitle ? ` · ${row.defaultAccountTitle}` : ''}
-                                    </div>
+                                  <div className="exp-cat-title">
+                                    {row.title}
+                                    {row.isArchived && (
+                                      <Badge size="xs" color="gray" variant="light" ml={6}>
+                                        Архів
+                                      </Badge>
+                                    )}
+                                    {row.categoryId === null && (
+                                      <Badge size="xs" color="orange" variant="light" ml={6}>
+                                        Призначте статтю
+                                      </Badge>
+                                    )}
                                   </div>
                                 </div>
                               </td>
+                              <td><Text size="xs" c="dimmed">{row.groupName || '—'}</Text></td>
+                              <td><Text size="xs" c="dimmed">{row.defaultAccountTitle || '—'}</Text></td>
                               <td className="exp-num">{row.transactionCount || '—'}</td>
                               <td className="exp-num">{Number(row.monthlyPlan) > 0 ? money(row.monthlyPlan, 'UAH') : '—'}</td>
                               <td className="exp-num">
@@ -1007,7 +1005,7 @@ export function ExpensesPage() {
                             </tr>
                             {isOpen && hasTxs && (
                               <tr className="exp-tx-row exp-no-print">
-                                <td colSpan={5}>
+                                <td colSpan={7}>
                                   <div className="exp-tx-list">
                                     {row.transactions.map((tx) => (
                                       <div key={tx.id} className="exp-tx-item">
@@ -1080,7 +1078,7 @@ export function ExpensesPage() {
                         )
                       })}
                       <tr className="exp-subtotal-row">
-                        <td>{isSearchFiltered ? 'Разом за пошуком (операційні)' : 'Усього операційних витрат'}</td>
+                        <td colSpan={3}>{isSearchFiltered ? 'Разом за пошуком (операційні)' : 'Усього операційних витрат'}</td>
                         <td className="exp-num">{operatingFooter.transactionCount}</td>
                         <td className="exp-num">{Number(operatingFooter.planTotal) > 0 ? money(operatingFooter.planTotal, 'UAH') : '—'}</td>
                         <td className="exp-num">{money(operatingFooter.actualTotal, 'UAH')}</td>

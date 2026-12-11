@@ -89,7 +89,20 @@
   background: var(--app-ground);
   border: 0;
   border-radius: 10px;
-  object-fit: contain;
+  object-fit: cover;
+}
+
+.prices-sku-cell {
+  color: var(--mantine-color-gray-7);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.prices-cat-cell {
+  color: var(--mantine-color-gray-7);
+  font-size: 12.5px;
+  max-width: 220px;
 }
 
 .prices-product-cell {

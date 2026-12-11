@@ -10,7 +10,7 @@ export function requestsColumns(open: (request: ServiceRequest) => void, compact
       id: 'client',
       header: 'Клієнт',
       fill: true,
-      width: compact ? 160 : 280,
+      width: compact ? 160 : 220,
       minWidth: 145,
       accessor: (row) => row.name,
       enableSorting: true,
@@ -19,11 +19,17 @@ export function requestsColumns(open: (request: ServiceRequest) => void, compact
           <SplitAvatar name={row.name} size="sm" muted={row.status === 'done'} />
           <span>
             <b>{row.name}</b>
-            <small className="request-number">{row.phone}</small>
+            {compact && <small className="request-number">{row.phone}</small>}
             {compact && <small>{row.directionNames?.join(', ') || row.directionName}</small>}
           </span>
         </button>
       ),
+    },
+    {
+      id: 'phone',
+      header: 'Телефон',
+      width: 155,
+      cell: (row) => <span className="request-number">{row.phone || '—'}</span>,
     },
     { id: 'direction', header: 'Послуги', width: 220, cell: (row) => row.directionNames?.join(', ') || row.directionName },
     { id: 'status', header: 'Статус', width: compact ? 110 : 145, cell: (row) => (
