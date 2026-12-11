@@ -1274,8 +1274,7 @@ details.catalog-run[open] > .catalog-run-summary .catalog-run-chevron {
 }
 
 [data-section='catalog'] .console-list-page > .app-filter-bar {
-  padding-block-start: var(--app-card-heading-top);
-  padding-inline: var(--app-card-inset-inline);
+  padding: 10px var(--app-card-inset-inline);
 }
 
 [data-section='catalog'] .app-split-detail {
@@ -1317,7 +1316,7 @@ details.catalog-run[open] > .catalog-run-summary .catalog-run-chevron {
   flex: 0 0 auto;
   flex-direction: column;
   gap: 6px;
-  padding: 8px 12px;
+  padding: 10px var(--app-card-inset-inline);
 }
 
 .products-toolbar-row {

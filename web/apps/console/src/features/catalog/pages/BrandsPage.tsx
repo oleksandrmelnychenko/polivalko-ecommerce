@@ -217,7 +217,7 @@ export function BrandsPage() {
                 )
               }}
             />
-            <ListSearch value={values.q} placeholder="Назва або адреса…" onChange={(q) => set({ q })} />
+            <ListSearch value={values.q} placeholder="Пошук за назвою або адресою…" hideLabel onChange={(q) => set({ q })} />
           </>
         }
         actions={

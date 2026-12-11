@@ -191,7 +191,7 @@ export function CollectionsPage() {
                 )
               }}
             />
-            <ListSearch value={picked.q} placeholder="Назва, код або товар у добірці…" hideLabel onChange={(q) => pick({ q })} />
+            <ListSearch value={picked.q} placeholder="Пошук за назвою, кодом або товаром у добірці…" hideLabel onChange={(q) => pick({ q })} />
           </>
         }
         actions={

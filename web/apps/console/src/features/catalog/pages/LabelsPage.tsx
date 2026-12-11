@@ -207,7 +207,7 @@ export function LabelsPage() {
                 )
               }}
             />
-            <ListSearch value={values.q} placeholder="Назва або тип мітки…" onChange={(q) => set({ q })} />
+            <ListSearch value={values.q} placeholder="Пошук за назвою або типом мітки…" hideLabel onChange={(q) => set({ q })} />
           </>
         }
         actions={

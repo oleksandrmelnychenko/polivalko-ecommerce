@@ -72,7 +72,7 @@
 .sales-register-head { justify-content: space-between; padding: 12px var(--app-card-inset-inline) 8px; }
 .sales-register-head:not(:has(> h2)) { padding: 10px var(--app-card-inset-inline); border-bottom: 1px solid var(--app-line); }
 .sales-register-head h2 { margin: 0; }
-.sales-register .app-filter-bar { padding: 12px var(--app-card-inset-inline); border: 0; border-bottom: 1px solid var(--app-line); border-radius: 0; box-shadow: none; }
+.sales-register .app-filter-bar { padding: 10px var(--app-card-inset-inline); border: 0; border-bottom: 1px solid var(--app-line); border-radius: 0; box-shadow: none; }
 .sales-register-head:has(> h2) + .app-filter-bar { padding-top: 6px; }
 .sales-register .console-list-body { min-height: 180px; border: 0; border-radius: 0; box-shadow: none; }
 .sales-register .data-table-row:nth-child(odd) { --data-table-cell-bg: var(--mantine-color-gray-0); }
