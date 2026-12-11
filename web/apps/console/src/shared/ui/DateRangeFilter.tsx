@@ -14,13 +14,15 @@ type DateRangeFilterProps = {
   min?: string
   max?: string
   label?: string
+  hideLabel?: boolean
+  presets?: DatePickerPreset<'range'>[]
   className?: string
   onChange: (range: DateRange) => void
 }
 
 const EMPTY: DateRange = { from: '', to: '' }
 
-export function DateRangeFilter({ from, to, min, max, label = 'Період', className, onChange }: DateRangeFilterProps) {
+export function DateRangeFilter({ from, to, min, max, label = 'Період', hideLabel = false, presets, className, onChange }: DateRangeFilterProps) {
   const [opened, setOpened] = useState(false)
   const [draft, setDraft] = useState<DateRange>({ from, to })
   const invalid = Boolean(
@@ -43,7 +45,7 @@ export function DateRangeFilter({ from, to, min, max, label = 'Період', cl
           component="button"
           type="button"
           className={['app-date-range', className].filter(Boolean).join(' ')}
-          label={label}
+          label={hideLabel ? undefined : label}
           pointer
           aria-haspopup="dialog"
           aria-expanded={opened}
@@ -87,7 +89,7 @@ export function DateRangeFilter({ from, to, min, max, label = 'Період', cl
             defaultDate={draft.to || draft.from || undefined}
             minDate={min || undefined}
             maxDate={max || undefined}
-            presets={buildPresets()}
+            presets={presets ?? buildPresets()}
             size="sm"
             type="range"
             value={[draft.from || null, draft.to || null]}
