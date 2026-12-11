@@ -1,5 +1,5 @@
 import { Button, Loader } from '@mantine/core'
-import { IconArrowUpRight, IconPackage, IconRefresh, IconTruckDelivery } from '@tabler/icons-react'
+import { IconArrowUpRight, IconRefresh, IconTruckDelivery } from '@tabler/icons-react'
 import { memo, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import type {
@@ -665,14 +665,6 @@ export const YoyProductDetailRow = memo(function YoyProductDetailRow({
             <>
               <div className="yoy-detail-head">
                 <div className="yoy-detail-meta">
-                  {data.product.categoryPath ? <span className="yoy-detail-path">{data.product.categoryPath}</span> : null}
-                  {data.product.brand ? <span className="yoy-detail-tag">{data.product.brand}</span> : null}
-                  {data.product.stock !== null ? (
-                    <span className="yoy-stock-pill" data-empty={data.product.stock <= 0 || undefined}>
-                      <IconPackage size={11} aria-hidden="true" />
-                      Залишок: {formatQtyValue(data.product.stock, unitLabel)}
-                    </span>
-                  ) : null}
                   <PriceVolumeMixStrip
                     windowByYear={windowByYear}
                     fallbackTotalsByYear={data.totalsByYear}
@@ -789,10 +781,6 @@ export const YoyCategoryDetailRow = memo(function YoyCategoryDetailRow({
             <>
               <div className="yoy-detail-head">
                 <div className="yoy-detail-meta">
-                  <span className="yoy-detail-path">
-                    Помісячна динаміка {entityLabel}: <b>{data.category.categoryPath || data.category.name}</b>
-                  </span>
-                  <span className="yoy-detail-tag">{data.category.skuCount} поз.</span>
                   <PriceVolumeMixStrip
                     windowByYear={windowByYear}
                     fallbackTotalsByYear={data.totalsByYear}
