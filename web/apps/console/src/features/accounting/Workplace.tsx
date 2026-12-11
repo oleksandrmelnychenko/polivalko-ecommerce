@@ -2,7 +2,7 @@ import { DocTable } from './DocumentTable'
 import { FilterBar } from '@/shared/ui/FilterBar'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { ActionIcon, Alert, Button, CloseButton, Group, Menu, SegmentedControl, Select, Stack, Switch, Table, Text, TextInput, Tooltip } from '@mantine/core'
-import { IconArrowDownLeft, IconArrowsSort, IconBuilding, IconBuildingWarehouse, IconChecklist, IconChevronDown, IconDots, IconFilterOff, IconWallet, IconHistory, IconLink, IconLinkOff, IconPackage, IconPlus, IconSearch, IconListCheck, IconSettings, IconTruckDelivery } from '@tabler/icons-react'
+import { IconArrowsSort, IconBuilding, IconBuildingWarehouse, IconChevronDown, IconDots, IconFilterOff, IconHistory, IconLink, IconLinkOff, IconPackage, IconPlus, IconSearch, IconListCheck, IconSettings, IconTruckDelivery } from '@tabler/icons-react'
 import type { components } from '@polivalko/shared/api/schema'
 import { ukCompare } from '@polivalko/shared/lib/searchEngine'
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
@@ -14,7 +14,6 @@ import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { PartnerDetailLink } from '@/shared/ui/DocumentLink'
 import { PageState } from '@/shared/ui/PageState'
-import { ScreenTabs } from '@/shared/ui/ScreenTabs'
 import { Grid } from './RegisterTable'
 import './warehouse.css'
 import {
@@ -41,9 +40,9 @@ const ReferencesModal = lazy(() => import('./ReferencesModal').then((m) => ({ de
 
 type S = components['schemas']
 const queues = [
-  { id: 'receivable', icon: IconArrowDownLeft, title: 'До отримання', empty: 'Немає відкритих сум до отримання за продажами чи поверненнями постачальникам' },
-  { id: 'payable', icon: IconWallet, title: 'До сплати', empty: 'Немає відкритих оплат постачальникам або повернень покупцям' },
-  { id: 'settled', icon: IconChecklist, title: 'Закриті', empty: 'Повністю оплачених накладних ще немає' },
+  { id: 'receivable', title: 'До отримання', empty: 'Немає відкритих сум до отримання за продажами чи поверненнями постачальникам' },
+  { id: 'payable', title: 'До сплати', empty: 'Немає відкритих оплат постачальникам або повернень покупцям' },
+  { id: 'settled', title: 'Закриті', empty: 'Повністю оплачених накладних ще немає' },
 ] as const
 
 const workplaceSortOptions = [
@@ -98,36 +97,44 @@ export function Workplace() {
   )
   const searchInput = useDebouncedSearch(search, commitSearch, 300)
   const hasFilters = Boolean(searchInput.text.trim() || search || sortValue !== 'day_desc')
+  const queueOptions = useMemo(
+    () =>
+      queues.map((q) => {
+        const count = counts.data ? counts.data[q.id] : null
+        return { value: q.id, label: count !== null ? `${q.title} (${count})` : q.title }
+      }),
+    [counts.data],
+  )
   return (
     <Stack gap="sm" className="ledger-workspace doc-register work-page">
       <PageHeader title="Черга оплат" />
-      <ScreenTabs<(typeof queues)[number]['id']>
-        label="Черги документів"
-        variant="pills"
-        value={queue.id}
-        onChange={(nextId) => {
-          searchInput.flush()
-          updateList(nextId, searchInput.text, 1, sortValue)
-        }}
-        tabs={queues.map((q) => {
-          const Icon = q.icon
-          return {
-            value: q.id,
-            label: (
-              <>
-                <Icon size={15} stroke={1.7} aria-hidden="true" />
-                <span>{q.title}</span>
-              </>
-            ),
-            count: counts.data ? counts.data[q.id] : null,
-          }
-        })}
-      />
       <section className="ledger-card work-documents" aria-label={queue.title}>
         <FilterBar
           label="Пошук у черзі"
           search={
             <>
+              <Select
+                className="app-status-select"
+                aria-label="Черга документів"
+                allowDeselect={false}
+                data={queueOptions}
+                value={queue.id}
+                onChange={(value) => {
+                  const nextId = (value ?? queues[0].id) as (typeof queues)[number]['id']
+                  searchInput.flush()
+                  updateList(nextId, searchInput.text, 1, sortValue)
+                }}
+                renderOption={({ option }) => {
+                  const base = queues.find((q) => q.id === option.value)
+                  const count = counts.data && base ? counts.data[base.id] : null
+                  return (
+                    <div className="app-status-option">
+                      <span>{base?.title ?? option.label}</span>
+                      {count !== null ? <span className="app-status-option-count">{count}</span> : null}
+                    </div>
+                  )
+                }}
+              />
               <TextInput
                 className="app-filter-wide"
                 aria-label="Пошук документів"

@@ -6,15 +6,17 @@ type ListSearchProps = {
   value: string
   placeholder: string
   onChange: (value: string) => void
+  hideLabel?: boolean
 }
 
-export function ListSearch({ value, placeholder, onChange }: ListSearchProps) {
+export function ListSearch({ value, placeholder, onChange, hideLabel = false }: ListSearchProps) {
   const { text, changeText, clear, flush } = useDebouncedSearch(value, onChange, 250)
 
   return (
     <TextInput
       className="app-filter-wide"
-      label="Пошук"
+      label={hideLabel ? undefined : 'Пошук'}
+      aria-label={hideLabel ? 'Пошук' : undefined}
       placeholder={placeholder}
       value={text}
       leftSection={<IconSearch size={16} stroke={1.7} />}

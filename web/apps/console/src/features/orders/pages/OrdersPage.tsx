@@ -26,7 +26,6 @@ import { useSalesRefresh } from '../lib/useSalesRefresh'
 import { OrdersBulkConfirm } from '../components/OrdersBulkConfirm'
 import { ordersColumns } from '../components/ordersColumns'
 import { OrdersFilters } from '../components/OrdersFilters'
-import { OrdersStatusTabs } from '../components/OrdersStatusTabs'
 import { hasActiveFilters, orderHref, sortingToSort, sortToSorting, toApiFilters, toListQuery } from '../lib/orderFilters'
 import { statusProblemText } from '../lib/statusProblem'
 import { useOrdersState } from '../lib/useOrdersState'
@@ -216,11 +215,11 @@ export function OrdersPage() {
           }}
         />
       )}
-      <OrdersStatusTabs status={state.status} counts={counts.status === 'ready' ? counts.data : undefined} onChange={(status) => update({ status })} />
       <SalesRegister ariaLabel="Замовлення">
 
       <OrdersFilters
         state={state}
+        counts={counts.status === 'ready' ? counts.data : undefined}
         filtered={filtered}
         update={update}
         reset={reset}

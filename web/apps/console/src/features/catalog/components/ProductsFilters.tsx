@@ -3,15 +3,28 @@ import { IconAdjustmentsHorizontal, IconFilterOff, IconSearch } from '@tabler/ic
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { createSmartOptionsFilter, smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
-import { PRODUCT_AVAILABILITY_MODE_OPTIONS } from '../api/catalogApi'
+import '@/shared/ui/filter-bar.css'
+import { PRODUCT_AVAILABILITY_MODE_OPTIONS, type ProductCounts } from '../api/catalogApi'
 import type { CategoryOption } from '../lib/categoryTree'
-import { EDITED_OPTIONS, FILL_OPTIONS, PRICE_OPTIONS, PRODUCT_SORT_OPTIONS, STOCK_OPTIONS, VISIBLE_OPTIONS, type ProductsState } from '../lib/productFilters'
+import { EDITED_OPTIONS, FILL_OPTIONS, NEW_PRODUCT_DAYS, PRICE_OPTIONS, PRODUCT_SORT_OPTIONS, STOCK_OPTIONS, VISIBLE_OPTIONS, type ProductsState, type ProductsTab } from '../lib/productFilters'
 import type { ProductsPatch } from '../lib/useProductsState'
 
 type Option = { value: string; label: string }
 
+const PRODUCT_TAB_OPTIONS = [
+  { value: 'all', label: 'Усі', key: 'all' },
+  { value: 'not_edited', label: 'Не редагувались', key: 'notEdited' },
+  { value: 'fill', label: 'Потребують наповнення', key: 'needsFilling' },
+  { value: 'new', label: `Нові за ${NEW_PRODUCT_DAYS} днів`, key: 'recent30' },
+  { value: 'hidden', label: 'Приховані із залишком', key: 'hiddenWithStock' },
+  { value: 'out', label: 'Немає в наявності', key: 'outOfStock' },
+] as const
+
 type ProductsFiltersProps = {
   state: ProductsState
+  tab: ProductsTab
+  counts?: ProductCounts
+  onTabChange: (tab: ProductsTab) => void
   categories: CategoryOption[]
   categoryMeta?: ReadonlyMap<string, readonly string[]>
   brands: Option[] | null
@@ -30,11 +43,19 @@ function findLabel(options: readonly Option[] | null | undefined, value: string,
   return options?.find((option) => option.value === value)?.label ?? fallback
 }
 
-export function ProductsFilters({ state, categories, categoryMeta, brands, labels, filtered, update, reset, actions }: ProductsFiltersProps) {
+export function ProductsFilters({ state, tab, counts, onTabChange, categories, categoryMeta, brands, labels, filtered, update, reset, actions }: ProductsFiltersProps) {
   const [moreOpen, setMoreOpen] = useState(false)
   const commitQ = useCallback((value: string) => update({ q: value }), [update])
   const search = useDebouncedSearch(state.q, commitQ, 250)
   const categoryFilter = useMemo(() => createSmartOptionsFilter(categoryMeta), [categoryMeta])
+  const tabOptions = useMemo(
+    () =>
+      PRODUCT_TAB_OPTIONS.map(({ value, label, key }) => {
+        const count = counts ? counts[key] : null
+        return { value, label: count !== null ? `${label} (${count})` : label }
+      }),
+    [counts],
+  )
 
   const updateAfterFlush = useCallback(
     (patch: ProductsPatch) => {
@@ -74,13 +95,13 @@ export function ProductsFilters({ state, categories, categoryMeta, brands, label
     if (state.labelId) {
       chips.push({ key: 'label', label: `Мітка: ${findLabel(labels, state.labelId, 'Обрана')}`, clear: () => update({ labelId: null }) })
     }
-    if (state.fill) {
+    if (state.fill && !(!state.archived && tab === 'fill')) {
       chips.push({ key: 'fill', label: `Наповнення: ${findLabel(FILL_OPTIONS, state.fill, state.fill)}`, clear: () => update({ fill: null }) })
     }
-    if (state.edited) {
+    if (state.edited && !(!state.archived && tab === 'not_edited')) {
       chips.push({ key: 'edited', label: `Редагування: ${findLabel(EDITED_OPTIONS, state.edited, state.edited)}`, clear: () => update({ edited: null }) })
     }
-    if (state.stock) {
+    if (state.stock && !(!state.archived && tab === 'out')) {
       chips.push({ key: 'stock', label: `Залишок: ${findLabel(STOCK_OPTIONS, state.stock, state.stock)}`, clear: () => update({ stock: null }) })
     }
     if (state.visible) {
@@ -100,10 +121,10 @@ export function ProductsFilters({ state, categories, categoryMeta, brands, label
         clear: () => update({ price: null }),
       })
     }
-    if (state.newDays) {
+    if (state.newDays && !(!state.archived && tab === 'new')) {
       chips.push({ key: 'newDays', label: `Нові за ${state.newDays} дн.`, clear: () => update({ newDays: null }) })
     }
-    if (state.hiddenWithStock) {
+    if (state.hiddenWithStock && !(!state.archived && tab === 'hidden')) {
       chips.push({ key: 'hiddenWithStock', label: 'Приховані в наявності', clear: () => update({ hiddenWithStock: null }) })
     }
     if (state.sort) {
@@ -114,12 +135,37 @@ export function ProductsFilters({ state, categories, categoryMeta, brands, label
       })
     }
     return chips
-  }, [categories, labels, state.archived, state.availabilityMode, state.brand, state.categoryId, state.edited, state.fill, state.hiddenWithStock, state.labelId, state.newDays, state.price, state.sort, state.stock, state.visible, update])
+  }, [categories, labels, state.archived, state.availabilityMode, state.brand, state.categoryId, state.edited, state.fill, state.hiddenWithStock, state.labelId, state.newDays, state.price, state.sort, state.stock, state.visible, tab, update])
 
   return (
     <div className="products-toolbar" role="search" aria-label="Пошук і фільтри товарів">
       <div className="products-toolbar-row">
         <div className="products-toolbar-fields">
+          {!state.archived ? (
+            <Select
+              className="app-status-select"
+              aria-label="Вибірка товарів"
+              allowDeselect={false}
+              data={tabOptions}
+              value={tab}
+              onChange={(value) => {
+                if (!value) return
+                search.flush()
+                onTabChange(value as ProductsTab)
+              }}
+              renderOption={({ option }) => {
+                const base = PRODUCT_TAB_OPTIONS.find((item) => item.value === option.value)
+                const count = counts && base ? counts[base.key] : null
+                return (
+                  <div className="app-status-option">
+                    <span>{base?.label ?? option.label}</span>
+                    {count !== null ? <span className="app-status-option-count">{count}</span> : null}
+                  </div>
+                )
+              }}
+            />
+          ) : null}
+
           <TextInput
             className="products-toolbar-search"
             aria-label="Пошук товарів"

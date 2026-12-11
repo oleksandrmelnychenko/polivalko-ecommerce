@@ -37,7 +37,7 @@ export function DateRangeFilter({ from, to, min, max, label = 'Період', cl
   }
 
   return (
-    <Popover opened={opened} onChange={changeOpened} position="bottom-start" withinPortal trapFocus returnFocus shadow="md">
+    <Popover opened={opened} onChange={changeOpened} position="bottom-start" withinPortal returnFocus shadow="md">
       <Popover.Target>
         <InputBase
           component="button"
@@ -100,7 +100,6 @@ export function DateRangeFilter({ from, to, min, max, label = 'Період', cl
               max={draft.to || max || undefined}
               value={draft.from}
               onChange={(value) => setDraft({ ...draft, from: value })}
-              data-autofocus
             />
             <AppDateInput
               label="До"

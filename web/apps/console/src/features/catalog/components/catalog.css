@@ -1337,6 +1337,11 @@ details.catalog-run[open] > .catalog-run-summary .catalog-run-chevron {
   min-width: 0;
 }
 
+.products-toolbar-fields > .app-status-select {
+  flex: 0 1 275px;
+  min-width: 235px;
+}
+
 .products-toolbar-search {
   flex: 1 1 210px;
   min-width: 160px;
@@ -1371,6 +1376,24 @@ details.catalog-run[open] > .catalog-run-summary .catalog-run-chevron {
 .products-toolbar .mantine-Input-input:focus-within {
   border-color: var(--app-focus-border);
   box-shadow: var(--app-focus-ring);
+}
+
+.products-toolbar .app-status-select .mantine-Input-input {
+  background: white;
+  border-color: var(--mantine-color-gray-3);
+  border-radius: 999px;
+  color: var(--brand-ink);
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.products-toolbar .app-status-select .mantine-Input-input:hover {
+  background: var(--app-ground);
+  border-color: var(--mantine-color-gray-4);
+}
+
+.products-toolbar .app-status-select .mantine-Input-section {
+  color: var(--mantine-color-gray-6);
 }
 
 .products-toolbar-actions {

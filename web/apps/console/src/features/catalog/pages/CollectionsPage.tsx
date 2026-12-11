@@ -1,5 +1,5 @@
-import { ActionIcon, Button, Group, Tooltip } from '@mantine/core'
-import { IconEye, IconEyeOff, IconFilterOff, IconLayoutGrid, IconPackageOff, IconPlus, IconRefresh, IconTrash } from '@tabler/icons-react'
+import { ActionIcon, Button, Group, Select, Tooltip } from '@mantine/core'
+import { IconFilterOff, IconLayoutGrid, IconPlus, IconRefresh, IconTrash } from '@tabler/icons-react'
 import { searchRecords } from '@polivalko/shared/lib/searchEngine'
 import { useCallback, useMemo, useState } from 'react'
 import { withCsrf } from '@/shared/api/csrf'
@@ -10,7 +10,6 @@ import { ConfirmDialog } from '@/shared/ui/ConfirmDialog'
 import { DataTable } from '@/shared/ui/data-table/DataTable'
 import type { DataTableColumn } from '@/shared/ui/data-table/types'
 import { FilterBar } from '@/shared/ui/FilterBar'
-import { ScreenTabs } from '@/shared/ui/ScreenTabs'
 import { listEmptyText } from '../components/ListEmpty'
 import { ListSearch } from '../components/ListSearch'
 import { ListPage, ListPageBody } from '@/shared/ui/ListPage'
@@ -33,10 +32,10 @@ const countFormat = new Intl.NumberFormat('uk-UA')
 
 const PARAM_KEYS = ['id', 'show', 'q'] as const
 const selections = [
-  { value: '', label: 'Усі добірки', icon: IconLayoutGrid, matches: () => true },
-  { value: 'enabled', label: 'Увімкнені', icon: IconEye, matches: (row: ConsoleCollection) => row.isVisible },
-  { value: 'hidden', label: 'Приховані', icon: IconEyeOff, matches: (row: ConsoleCollection) => !row.isVisible },
-  { value: 'empty', label: 'Без товарів', icon: IconPackageOff, matches: (row: ConsoleCollection) => row.products.length === 0 },
+  { value: '', label: 'Усі добірки', matches: () => true },
+  { value: 'enabled', label: 'Увімкнені', matches: (row: ConsoleCollection) => row.isVisible },
+  { value: 'hidden', label: 'Приховані', matches: (row: ConsoleCollection) => !row.isVisible },
+  { value: 'empty', label: 'Без товарів', matches: (row: ConsoleCollection) => row.products.length === 0 },
 ] as const
 
 const columns: DataTableColumn<ConsoleCollection>[] = [
@@ -146,6 +145,22 @@ export function CollectionsPage() {
   const rowClassName = useCallback((row: ConsoleCollection) => (row.id === selectedId ? 'app-split-row-active' : undefined), [selectedId])
   const emptyText = listEmptyText(collections, 'Не вдалося завантажити добірки.', filtered ? 'Нічого не знайдено.' : 'Добірок ще немає.')
 
+  const selectionCounts = useMemo(() => {
+    const map = new Map<string, number>()
+    if (!collections.data || collections.status !== 'ready') return map
+    for (const item of selections) map.set(item.value, all.filter(item.matches).length)
+    return map
+  }, [all, collections.data, collections.status])
+
+  const selectionOptions = useMemo(
+    () =>
+      selections.map(({ value, label }) => {
+        const count = collections.data && collections.status === 'ready' ? (selectionCounts.get(value) ?? 0) : null
+        return { value, label: count !== null ? `${label} (${count})` : label }
+      }),
+    [collections.data, collections.status, selectionCounts],
+  )
+
   return (
     <ListPage className="catalog-dictionary-page catalog-collections-page">
       <PageHeader
@@ -155,28 +170,30 @@ export function CollectionsPage() {
         }
       />
 
-      <ScreenTabs
-        label="Вибірка добірок"
-        variant="pills"
-        value={selection.value}
-        onChange={(show) => pick({ show, id: null })}
-        tabs={selections.map(({ value, label, icon: Icon, matches }) => {
-          const count = collections.data && collections.status === 'ready' ? all.filter(matches).length : null
-          return {
-            value,
-            label: (
-              <>
-                <Icon size={15} stroke={1.7} aria-hidden="true" />
-                <span>{label}</span>
-              </>
-            ),
-            count,
-          }
-        })}
-      />
-
       <FilterBar
-        search={<ListSearch value={picked.q} placeholder="Назва, код або товар у добірці…" onChange={(q) => pick({ q })} />}
+        search={
+          <>
+            <Select
+              className="app-status-select"
+              aria-label="Вибірка добірок"
+              allowDeselect={false}
+              data={selectionOptions}
+              value={selection.value}
+              onChange={(show) => pick({ show: show ?? '', id: null })}
+              renderOption={({ option }) => {
+                const base = selections.find((item) => item.value === option.value)
+                const count = collections.data && collections.status === 'ready' ? (selectionCounts.get(option.value) ?? 0) : null
+                return (
+                  <div className="app-status-option">
+                    <span>{base?.label ?? option.label}</span>
+                    {count !== null ? <span className="app-status-option-count">{count}</span> : null}
+                  </div>
+                )
+              }}
+            />
+            <ListSearch value={picked.q} placeholder="Назва, код або товар у добірці…" hideLabel onChange={(q) => pick({ q })} />
+          </>
+        }
         actions={
           <>
             {filtered ? (

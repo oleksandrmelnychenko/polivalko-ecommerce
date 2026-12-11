@@ -22,7 +22,6 @@ import { ProductsBulkBar, type BulkQuickAction } from '../components/ProductsBul
 import type { BulkAction } from '../components/ProductsBulkDialog'
 import { mobileProductsColumns, productsColumns } from '../components/productsColumns'
 import { ProductsFilters } from '../components/ProductsFilters'
-import { ProductsTabs } from '../components/ProductsTabs'
 import { ProductsTiles } from '../components/ProductsTiles'
 import { ProductsViewToggle } from '../components/ProductsViewToggle'
 import { categorySearchMeta, consoleCategoryOptions } from '../lib/categoryTree'
@@ -261,7 +260,6 @@ export function ProductsPage() {
         }
       />
 
-      {!state.archived && <ProductsTabs value={tab} counts={counts.status === 'ready' ? counts.data : undefined} onChange={changeTab} />}
       {creating ? (
         <Suspense fallback={null}>
           <CreateProductModal
@@ -285,6 +283,9 @@ export function ProductsPage() {
 
       <ProductsFilters
         state={state}
+        tab={tab}
+        counts={counts.status === 'ready' ? counts.data : undefined}
+        onTabChange={changeTab}
         categories={categories}
         categoryMeta={categoryMeta}
         brands={brandOptions}

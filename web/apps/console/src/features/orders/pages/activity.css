@@ -46,6 +46,23 @@
   50% { opacity: 0.4; transform: scale(0.82); }
 }
 
+.sales-activity-page .app-filter-fields > .activity-view-tabs {
+  flex: 0 0 auto;
+  height: var(--app-filter-control-height);
+  align-items: center;
+}
+
+.sales-activity-page .activity-view-tabs button {
+  height: 28px;
+  padding: 0 11px;
+  font-size: 12.5px;
+}
+
+.sales-activity-page .activity-view-tabs button[aria-selected='true'] {
+  background: var(--brand-ink);
+  color: white;
+}
+
 .activity-toolbar {
   display: flex;
   flex-wrap: wrap;

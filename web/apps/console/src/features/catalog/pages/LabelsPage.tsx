@@ -1,5 +1,5 @@
-import { ActionIcon, Button, Tooltip } from '@mantine/core'
-import { IconBolt, IconEyeOff, IconFilterOff, IconHandClick, IconPlus, IconRefresh, IconTag, IconTags } from '@tabler/icons-react'
+import { ActionIcon, Button, Select, Tooltip } from '@mantine/core'
+import { IconFilterOff, IconPlus, IconRefresh, IconTag } from '@tabler/icons-react'
 import { searchRecords } from '@polivalko/shared/lib/searchEngine'
 import { useCallback, useMemo, useState } from 'react'
 import { usePermissions } from '@/features/auth'
@@ -12,7 +12,6 @@ import { ConfirmDialog } from '@/shared/ui/ConfirmDialog'
 import { DataTable } from '@/shared/ui/data-table/DataTable'
 import type { DataTableColumn } from '@/shared/ui/data-table/types'
 import { FilterBar } from '@/shared/ui/FilterBar'
-import { ScreenTabs } from '@/shared/ui/ScreenTabs'
 import { ListPage, ListPageBody } from '@/shared/ui/ListPage'
 import { notifyError, notifySuccess } from '@/shared/ui/notify'
 import { DictionaryLayout, DictionaryLink } from '../components/DictionaryLayout'
@@ -39,10 +38,10 @@ const FORM_ID = 'catalog-label-form'
 const getRowId = (row: ProductLabel) => row.id
 const PARAM_KEYS = ['id', 'show', 'q'] as const
 const selections = [
-  { value: '', title: 'Усі мітки', icon: IconTags, matches: () => true },
-  { value: 'manual', title: 'Ручні', icon: IconHandClick, matches: (label: ProductLabel) => !isAutoLabel(label) },
-  { value: 'automatic', title: 'Автоматичні', icon: IconBolt, matches: isAutoLabel },
-  { value: 'inactive', title: 'Вимкнені', icon: IconEyeOff, matches: (label: ProductLabel) => !label.isActive },
+  { value: '', title: 'Усі мітки', matches: () => true },
+  { value: 'manual', title: 'Ручні', matches: (label: ProductLabel) => !isAutoLabel(label) },
+  { value: 'automatic', title: 'Автоматичні', matches: isAutoLabel },
+  { value: 'inactive', title: 'Вимкнені', matches: (label: ProductLabel) => !label.isActive },
 ] as const
 const countFormat = new Intl.NumberFormat('uk-UA')
 
@@ -160,6 +159,22 @@ export function LabelsPage() {
 
   const deletable = current !== null && canDeleteLabel(current)
 
+  const selectionCounts = useMemo(() => {
+    const map = new Map<string, number>()
+    if (!labels.data) return map
+    for (const item of selections) map.set(item.value, all.filter(item.matches).length)
+    return map
+  }, [all, labels.data])
+
+  const selectionOptions = useMemo(
+    () =>
+      selections.map(({ value, title }) => {
+        const count = labels.data ? (selectionCounts.get(value) ?? 0) : null
+        return { value, label: count !== null ? `${title} (${count})` : title }
+      }),
+    [labels.data, selectionCounts],
+  )
+
   return (
     <ListPage className="catalog-dictionary-page catalog-labels-page">
       <PageHeader
@@ -171,28 +186,30 @@ export function LabelsPage() {
         }
       />
 
-      <ScreenTabs
-        label="Вибірка міток"
-        variant="pills"
-        value={selection.value}
-        onChange={(show) => set({ show, id: null })}
-        tabs={selections.map(({ value, title, icon: Icon, matches }) => {
-          const count = labels.data ? all.filter(matches).length : null
-          return {
-            value,
-            label: (
-              <>
-                <Icon size={15} stroke={1.7} aria-hidden="true" />
-                <span>{title}</span>
-              </>
-            ),
-            count,
-          }
-        })}
-      />
-
       <FilterBar
-        search={<ListSearch value={values.q} placeholder="Назва або тип мітки…" onChange={(q) => set({ q })} />}
+        search={
+          <>
+            <Select
+              className="app-status-select"
+              aria-label="Вибірка міток"
+              allowDeselect={false}
+              data={selectionOptions}
+              value={selection.value}
+              onChange={(show) => set({ show: show ?? '', id: null })}
+              renderOption={({ option }) => {
+                const base = selections.find((item) => item.value === option.value)
+                const count = labels.data ? (selectionCounts.get(option.value) ?? 0) : null
+                return (
+                  <div className="app-status-option">
+                    <span>{base?.title ?? option.label}</span>
+                    {count !== null ? <span className="app-status-option-count">{count}</span> : null}
+                  </div>
+                )
+              }}
+            />
+            <ListSearch value={values.q} placeholder="Назва або тип мітки…" onChange={(q) => set({ q })} />
+          </>
+        }
         actions={
           <>
             {filtered ? (

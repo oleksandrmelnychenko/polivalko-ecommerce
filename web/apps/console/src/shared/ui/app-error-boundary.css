@@ -53,7 +53,7 @@
 }
 
 .app-error-boundary__button.is-primary {
-  background: #00a046;
-  border-color: #00a046;
+  background: var(--brand-accent);
+  border-color: var(--brand-accent);
   color: #ffffff;
 }

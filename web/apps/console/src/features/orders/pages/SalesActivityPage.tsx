@@ -1,4 +1,4 @@
-import { Button, CloseButton, Text, TextInput } from '@mantine/core'
+import { Button, CloseButton, Select, Text, TextInput } from '@mantine/core'
 import {
   IconArrowDown,
   IconArrowsSort,
@@ -12,10 +12,8 @@ import {
   IconPlayerPlay,
   IconScale,
   IconSearch,
-  IconShoppingCart,
   IconShoppingCartOff,
   IconShoppingCartPlus,
-  IconUsers,
 } from '@tabler/icons-react'
 import { formatDateTime, formatMoney } from '@polivalko/shared/lib/format'
 import { searchRecords, ukCompare } from '@polivalko/shared/lib/searchEngine'
@@ -25,10 +23,10 @@ import { usePermissions } from '@/features/auth'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
+import { FilterBar } from '@/shared/ui/FilterBar'
 import { ListPage, ListPageBody } from '@/shared/ui/ListPage'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
-import { ScreenTabs } from '@/shared/ui/ScreenTabs'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { normalizePageSize } from '@/shared/ui/paginator/pageSize'
 import { SalesRegister } from '@/shared/sales/SalesRegister'
@@ -45,6 +43,12 @@ type TopSortKey = 'name' | 'cartAdds' | 'compareAdds' | 'favoriteAdds'
 
 const VALID_TABS = new Set<ActivityTab>(['feed', 'carts', 'top'])
 const VALID_KINDS = new Set<KindFilter>(['', 'cart', 'compare', 'favorite'])
+const ACTIVITY_KINDS: Array<{ value: KindFilter; label: string }> = [
+  { value: '', label: 'Усі дії' },
+  { value: 'cart', label: 'У кошик · 24 год' },
+  { value: 'compare', label: 'Порівняння · 24 год' },
+  { value: 'favorite', label: 'Лайки · 24 год' },
+]
 const countFormat = new Intl.NumberFormat('uk-UA')
 
 function formatRelative(iso: string, nowMs: number): string {
@@ -242,6 +246,25 @@ export function SalesActivityPage() {
   }, [topProducts, topQuery, topSort])
   const eventsPage = activity.data?.events
 
+  const kindCounts = useMemo(() => {
+    const map = new Map<KindFilter, number>()
+    if (!summary) return map
+    map.set('', summary.cartAdds24h + summary.compareAdds24h + summary.favoriteAdds24h)
+    map.set('cart', summary.cartAdds24h)
+    map.set('compare', summary.compareAdds24h)
+    map.set('favorite', summary.favoriteAdds24h)
+    return map
+  }, [summary])
+
+  const kindOptions = useMemo(
+    () =>
+      ACTIVITY_KINDS.map(({ value, label }) => {
+        const count = summary ? (kindCounts.get(value) ?? 0) : null
+        return { value, label: count !== null ? `${label} (${count})` : label }
+      }),
+    [kindCounts, summary],
+  )
+
   function selectKind(next: KindFilter) {
     flushSearch()
     updateParams({ kind: next, tab: 'feed', page: 1 })
@@ -281,121 +304,80 @@ export function SalesActivityPage() {
         }
       />
 
-      <ScreenTabs<KindFilter>
-        label="Зведення активності за 24 години"
-        variant="pills"
-        wrap
-        value={tab === 'feed' ? kind : ('__inactive__' as KindFilter)}
-        onChange={(next) => selectKind(next !== '' && tab === 'feed' && kind === next ? '' : next)}
-        tabs={[
-          {
-            value: 'cart',
-            label: (
-              <>
-                <IconShoppingCart size={15} stroke={1.7} aria-hidden="true" />
-                <span>У кошик · 24 год</span>
-              </>
-            ),
-            count: summary ? summary.cartAdds24h : null,
-            meta: summary && summary.openCartsCount > 0
-              ? `відкр. ${summary.openCartsCount} · ${formatMoney(summary.openCartsSubtotal)}`
-              : undefined,
-            title: summary ? `Відкритих кошиків зараз: ${summary.openCartsCount} (${formatMoney(summary.openCartsSubtotal)})` : undefined,
-          },
-          {
-            value: 'compare',
-            label: (
-              <>
-                <IconScale size={15} stroke={1.7} aria-hidden="true" />
-                <span>Порівняння · 24 год</span>
-              </>
-            ),
-            count: summary ? summary.compareAdds24h : null,
-            title: 'Додано товарів до порівняння за 24 год',
-          },
-          {
-            value: 'favorite',
-            label: (
-              <>
-                <IconHeart size={15} stroke={1.7} aria-hidden="true" />
-                <span>Обране · 24 год</span>
-              </>
-            ),
-            count: summary ? summary.favoriteAdds24h : null,
-            title: 'Додано до обраного за 24 год',
-          },
-          {
-            value: '',
-            label: (
-              <>
-                <IconUsers size={15} stroke={1.7} aria-hidden="true" />
-                <span>Активні · 15 хв</span>
-              </>
-            ),
-            count: summary ? summary.activeVisitors15m : null,
-            title: 'Унікальних покупців і гостей за 15 хв · Показати всі дії',
-          },
-        ]}
-      />
-
-      <SalesRegister
-        ariaLabel="Активність на вітрині"
-        actions={
-          <div className="orders-status-options" role="tablist" aria-label="Подання активності">
-            <button type="button" role="tab" aria-selected={tab === 'feed'} onClick={() => updateParams({ tab: 'feed' })}>
-              Стрічка
-            </button>
-            <button type="button" role="tab" aria-selected={tab === 'carts'} onClick={() => updateParams({ tab: 'carts' })}>
-              Відкриті кошики {summary ? <span>{summary.openCartsCount}</span> : null}
-            </button>
-            <button type="button" role="tab" aria-selected={tab === 'top'} onClick={() => updateParams({ tab: 'top' })}>
-              <IconFlame size={14} /> Популярні (7 дн.)
-            </button>
-          </div>
-        }
-      >
-        {tab === 'feed' && (
-          <>
-            <div className="app-filter-bar activity-toolbar">
-              <div className="orders-status-options" role="group" aria-label="Фільтр за дією">
-                {(
-                  [
-                    ['', 'Усі'],
-                    ['cart', 'Кошик'],
-                    ['compare', 'Порівняння'],
-                    ['favorite', 'Обране'],
-                  ] as const
-                ).map(([value, label]) => (
-                  <button
-                    key={value || 'all'}
-                    type="button"
-                    aria-pressed={kind === value}
-                    onClick={() => selectKind(value)}
-                  >
-                    {label}
-                  </button>
-                ))}
+      <SalesRegister ariaLabel="Активність на вітрині">
+        <FilterBar
+          label="Фільтри активності"
+          search={
+            <>
+              <div className="orders-status-options activity-view-tabs" role="tablist" aria-label="Подання активності">
+                <button type="button" role="tab" aria-selected={tab === 'feed'} onClick={() => updateParams({ tab: 'feed' })}>
+                  Стрічка
+                </button>
+                <button type="button" role="tab" aria-selected={tab === 'carts'} onClick={() => updateParams({ tab: 'carts' })}>
+                  Відкриті кошики {summary ? <span>{summary.openCartsCount}</span> : null}
+                </button>
+                <button type="button" role="tab" aria-selected={tab === 'top'} onClick={() => updateParams({ tab: 'top' })}>
+                  <IconFlame size={14} /> Популярні (7 дн.)
+                </button>
               </div>
-
-              <TextInput
-                size="xs"
-                radius="xl"
-                className="activity-search"
-                leftSection={<IconSearch size={14} />}
-                rightSection={
-                  searchInput ? <CloseButton size="xs" aria-label="Очистити пошук" onClick={clearSearch} /> : null
-                }
-                placeholder="Товар, артикул, покупець або #код гостя"
-                value={searchInput}
-                autoComplete="off"
-                spellCheck={false}
-                onChange={(e) => setSearchInput(e.currentTarget.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') flushSearch()
-                }}
-              />
-
-              <div className="activity-toolbar-end">
+              {tab === 'feed' ? (
+                <>
+                  <Select
+                    className="app-status-select"
+                    aria-label="Фільтр за дією"
+                    allowDeselect={false}
+                    data={kindOptions}
+                    value={kind}
+                    onChange={(value) => selectKind((value ?? '') as KindFilter)}
+                    renderOption={({ option }) => {
+                      const base = ACTIVITY_KINDS.find((item) => item.value === option.value)
+                      const count = summary ? (kindCounts.get(option.value as KindFilter) ?? 0) : null
+                      return (
+                        <div className="app-status-option">
+                          <span>{base?.label ?? option.label}</span>
+                          {count !== null ? <span className="app-status-option-count">{count}</span> : null}
+                        </div>
+                      )
+                    }}
+                  />
+                  <TextInput
+                    className="app-filter-wide"
+                    aria-label="Пошук активності"
+                    leftSection={<IconSearch size={16} stroke={1.7} />}
+                    rightSection={
+                      searchInput ? <CloseButton size="sm" aria-label="Очистити пошук" onClick={clearSearch} /> : null
+                    }
+                    placeholder="Товар, артикул, покупець або #код гостя"
+                    value={searchInput}
+                    autoComplete="off"
+                    spellCheck={false}
+                    onChange={(e) => setSearchInput(e.currentTarget.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') flushSearch()
+                    }}
+                  />
+                </>
+              ) : null}
+              {tab === 'top' && topProducts.length > 0 ? (
+                <TextInput
+                  className="app-filter-wide"
+                  aria-label="Пошук у топі"
+                  leftSection={<IconSearch size={16} stroke={1.7} />}
+                  rightSection={
+                    topQuery ? <CloseButton size="sm" aria-label="Очистити пошук" onClick={() => setTopQuery('')} /> : null
+                  }
+                  placeholder="Пошук у топі за назвою або артикулом…"
+                  value={topQuery}
+                  autoComplete="off"
+                  spellCheck={false}
+                  onChange={(e) => setTopQuery(e.currentTarget.value)}
+                />
+              ) : null}
+            </>
+          }
+          actions={
+            tab === 'feed' ? (
+              <>
                 {eventsPage ? <span className="app-filter-summary">Подій: {countFormat.format(eventsPage.totalItems)}</span> : null}
                 <Paginator
                   page={page}
@@ -409,10 +391,17 @@ export function SalesActivityPage() {
                     activity.reload()
                   }}
                 />
-              </div>
-            </div>
+              </>
+            ) : tab === 'top' && topProducts.length > 0 ? (
+              <span className="app-filter-summary">
+                Показано: {countFormat.format(visibleTopProducts.length)} з {countFormat.format(topProducts.length)}
+              </span>
+            ) : null
+          }
+        />
 
-            <ListPageBody>
+        {tab === 'feed' && (
+          <ListPageBody>
               {activity.status !== 'ready' && !activity.data ? (
                 <PageState kind={activity.status} onRetry={activity.reload} />
               ) : !eventsPage?.items.length ? (
@@ -503,7 +492,6 @@ export function SalesActivityPage() {
                 </div>
               )}
             </ListPageBody>
-          </>
         )}
 
         {tab === 'carts' && (
@@ -520,28 +508,6 @@ export function SalesActivityPage() {
                 <Text size="sm" c="dimmed">Тут з’являться товари, які покупці найчастіше додають у кошик, порівнюють і додають до обраного.</Text>
               </div>
             ) : (
-              <>
-                <div className="app-filter-bar activity-toolbar">
-                  <TextInput
-                    size="xs"
-                    radius="xl"
-                    className="activity-search"
-                    leftSection={<IconSearch size={14} />}
-                    rightSection={
-                      topQuery ? <CloseButton size="xs" aria-label="Очистити пошук" onClick={() => setTopQuery('')} /> : null
-                    }
-                    placeholder="Пошук серед популярних за назвою або артикулом…"
-                    value={topQuery}
-                    autoComplete="off"
-                    spellCheck={false}
-                    onChange={(e) => setTopQuery(e.currentTarget.value)}
-                  />
-                  <div className="activity-toolbar-end">
-                    <span className="app-filter-summary">
-                      Показано: {countFormat.format(visibleTopProducts.length)} з {countFormat.format(topProducts.length)}
-                    </span>
-                  </div>
-                </div>
                 <div className="activity-table-wrap">
                   <table className="activity-table">
                     <thead>
@@ -635,7 +601,6 @@ export function SalesActivityPage() {
                     </tbody>
                   </table>
                 </div>
-              </>
             )}
           </ListPageBody>
         )}

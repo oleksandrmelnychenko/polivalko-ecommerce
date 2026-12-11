@@ -1,7 +1,6 @@
-import { ActionIcon, Button, Tooltip } from '@mantine/core'
+import { ActionIcon, Button, Select, Tooltip } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
-import { ScreenTabs } from '@/shared/ui/ScreenTabs'
-import { IconPackage, IconPackageOff, IconPhotoOff, IconCertificate, IconArrowMerge, IconFilterOff, IconPlus, IconRefresh } from '@tabler/icons-react'
+import { IconCertificate, IconArrowMerge, IconFilterOff, IconPlus, IconRefresh } from '@tabler/icons-react'
 import { lazy, Suspense, useCallback, useMemo, useState } from 'react'
 import { searchRecords, ukCompare } from '@polivalko/shared/lib/searchEngine'
 import { usePermissions } from '@/features/auth'
@@ -42,10 +41,10 @@ const FORM_ID = 'catalog-brand-form'
 const PARAM_KEYS = ['q', 'usage'] as const
 const SELECT_KEYS = ['id'] as const
 const USAGE_OPTIONS = [
-  { value: '', label: 'Усі бренди', icon: IconCertificate },
-  { value: 'used', icon: IconPackage, label: 'З товарами' },
-  { value: 'unused', icon: IconPackageOff, label: 'Без товарів' },
-  { value: 'no-logo', icon: IconPhotoOff, label: 'Без логотипа' },
+  { value: '', label: 'Усі бренди' },
+  { value: 'used', label: 'З товарами' },
+  { value: 'unused', label: 'Без товарів' },
+  { value: 'no-logo', label: 'Без логотипа' },
 ] as const
 const VALID_USAGES = new Set<string>(USAGE_OPTIONS.map((option) => option.value))
 const getRowId = (row: Brand) => row.id
@@ -76,6 +75,14 @@ export function BrandsPage() {
     const used = all.filter((brand) => brand.productCount > 0).length
     return { '': all.length, used, unused: all.length - used, 'no-logo': all.filter((brand) => !brand.logoUrl).length }
   }, [all])
+  const usageOptions = useMemo(
+    () =>
+      USAGE_OPTIONS.map(({ value, label }) => {
+        const count = brands.data ? usageCounts[value] : null
+        return { value, label: count !== null ? `${label} (${count})` : label }
+      }),
+    [brands.data, usageCounts],
+  )
   const rows = useMemo(() => {
     const byUsage = all.filter(
       (row) =>
@@ -189,25 +196,30 @@ export function BrandsPage() {
         }
       />
 
-      <ScreenTabs
-        label="Вибірка брендів"
-        variant="pills"
-        value={activeUsage}
-        onChange={(usage) => set({ usage })}
-        tabs={USAGE_OPTIONS.map(({ value, label, icon: Icon }) => ({
-          value,
-          label: (
-            <>
-              <Icon size={15} stroke={1.7} aria-hidden="true" />
-              <span>{label}</span>
-            </>
-          ),
-          count: brands.data ? usageCounts[value] : null,
-        }))}
-      />
-
       <FilterBar
-        search={<ListSearch value={values.q} placeholder="Назва або адреса…" onChange={(q) => set({ q })} />}
+        search={
+          <>
+            <Select
+              className="app-status-select"
+              aria-label="Вибірка брендів"
+              allowDeselect={false}
+              data={usageOptions}
+              value={activeUsage}
+              onChange={(usage) => set({ usage: usage ?? '' })}
+              renderOption={({ option }) => {
+                const base = USAGE_OPTIONS.find((item) => item.value === option.value)
+                const count = brands.data && base ? usageCounts[base.value] : null
+                return (
+                  <div className="app-status-option">
+                    <span>{base?.label ?? option.label}</span>
+                    {count !== null ? <span className="app-status-option-count">{count}</span> : null}
+                  </div>
+                )
+              }}
+            />
+            <ListSearch value={values.q} placeholder="Назва або адреса…" onChange={(q) => set({ q })} />
+          </>
+        }
         actions={
           <>
             {filtered ? (

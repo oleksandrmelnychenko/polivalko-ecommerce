@@ -39,6 +39,47 @@
 .orders-status-options span { font: 500 12px var(--font-mono); }
 .orders-status-picker button:focus-visible { outline: 2px solid var(--brand-accent); outline-offset: -2px; }
 
+.orders-list-page .app-filter-fields > .orders-status-select {
+  flex: 0 1 230px;
+  min-width: 190px;
+}
+
+.orders-list-page .orders-status-select .mantine-Input-input {
+  background: white;
+  border-color: var(--mantine-color-gray-3);
+  color: var(--brand-ink);
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.orders-list-page .orders-status-select .mantine-Input-input:hover {
+  background: var(--app-ground);
+  border-color: var(--mantine-color-gray-4);
+}
+
+.orders-list-page .orders-status-select .mantine-Input-section {
+  color: var(--mantine-color-gray-6);
+}
+
+.orders-status-option {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.orders-status-option-count {
+  background: var(--app-ground);
+  border-radius: 999px;
+  color: var(--mantine-color-gray-7);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  padding: 1px 7px;
+}
+
 .orders-list-page .app-filter-fields > .app-filter-toggle {
   display: inline-flex;
   flex: none;

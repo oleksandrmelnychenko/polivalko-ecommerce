@@ -1,19 +1,13 @@
 import { ActionIcon, CloseButton, Select, TextInput, Tooltip } from '@mantine/core'
-import { IconAlertTriangle, IconArrowBackUp, IconCheck, IconClock, IconFilterOff, IconSearch } from '@tabler/icons-react'
+import { IconFilterOff, IconSearch } from '@tabler/icons-react'
 import { useCallback, type ReactNode } from 'react'
 import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { DateRangeFilter } from '@/shared/ui/DateRangeFilter'
 import { FilterBar } from '@/shared/ui/FilterBar'
-import { ScreenTabs } from '@/shared/ui/ScreenTabs'
 import { STATUS_OPTIONS } from '../lib/returnsLabels'
 import type { ReturnsPatch, ReturnsState } from '../lib/returnsState'
 
-const STATUS_ICONS = {
-  '': IconArrowBackUp,
-  pending: IconClock,
-  succeeded: IconCheck,
-  failed: IconAlertTriangle,
-} as const
+const STATUS_FILTER_OPTIONS = [{ value: '', label: 'Усі повернення' }, ...STATUS_OPTIONS]
 
 const CHANNEL_OPTIONS = [
   { value: 'card', label: 'На картку' },
@@ -45,28 +39,23 @@ export function ReturnsFilters({ state, filtered, update, reset, actions }: Retu
   const activeCount = [state.channel, state.from, state.to].filter(Boolean).length
 
   return (
-    <>
-      <ScreenTabs<string>
-        label="Стан повернення"
-        variant="pills"
-        value={state.status}
-        onChange={(status) => updateWithSearch({ status })}
-        tabs={[{ value: '', label: 'Усі повернення' }, ...STATUS_OPTIONS].map(({ value, label }) => {
-          const Icon = STATUS_ICONS[value as keyof typeof STATUS_ICONS] ?? IconArrowBackUp
-          return {
-            value,
-            label: (
-              <>
-                <Icon size={15} stroke={1.7} aria-hidden="true" />
-                <span>{label}</span>
-              </>
-            ),
-          }
-        })}
-      />
-      <FilterBar
-        activeCount={activeCount}
-        search={
+    <FilterBar
+      activeCount={activeCount}
+      search={
+        <>
+          <Select
+            className="app-status-select"
+            aria-label="Стан повернення"
+            allowDeselect={false}
+            data={STATUS_FILTER_OPTIONS}
+            value={state.status}
+            onChange={(value) => updateWithSearch({ status: value ?? '' })}
+            renderOption={({ option }) => (
+              <div className="app-status-option">
+                <span>{option.label}</span>
+              </div>
+            )}
+          />
           <TextInput
             className="app-filter-wide"
             aria-label="Пошук повернень"
@@ -81,30 +70,30 @@ export function ReturnsFilters({ state, filtered, update, reset, actions }: Retu
               if (event.key === 'Enter') flush()
             }}
           />
-        }
-        actions={
-          <>
-            {filtered ? (
-              <Tooltip label="Скинути фільтри">
-                <ActionIcon variant="default" aria-label="Скинути фільтри" onClick={resetAll}>
-                  <IconFilterOff size={17} stroke={1.7} />
-                </ActionIcon>
-              </Tooltip>
-            ) : null}
-            {actions}
-          </>
-        }
-      >
-        <Select
-          label="Спосіб"
-          placeholder="Будь-який"
-          data={CHANNEL_OPTIONS}
-          value={state.channel || null}
-          clearable
-          onChange={(value) => updateWithSearch({ channel: value })}
-        />
-        <DateRangeFilter className="app-filter-range" from={state.from} to={state.to} onChange={(range) => updateWithSearch(range)} />
-      </FilterBar>
-    </>
+        </>
+      }
+      actions={
+        <>
+          {filtered ? (
+            <Tooltip label="Скинути фільтри">
+              <ActionIcon variant="default" aria-label="Скинути фільтри" onClick={resetAll}>
+                <IconFilterOff size={17} stroke={1.7} />
+              </ActionIcon>
+            </Tooltip>
+          ) : null}
+          {actions}
+        </>
+      }
+    >
+      <Select
+        label="Спосіб"
+        placeholder="Будь-який"
+        data={CHANNEL_OPTIONS}
+        value={state.channel || null}
+        clearable
+        onChange={(value) => updateWithSearch({ channel: value })}
+      />
+      <DateRangeFilter className="app-filter-range" from={state.from} to={state.to} onChange={(range) => updateWithSearch(range)} />
+    </FilterBar>
   )
 }

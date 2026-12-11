@@ -1,6 +1,6 @@
 import { IconFilterOff, IconSearch } from '@tabler/icons-react'
 import { SalesRegister } from '@/shared/sales/SalesRegister'
-import { ActionIcon, Button, CloseButton, Stack, Text, TextInput, Tooltip } from '@mantine/core'
+import { ActionIcon, Button, CloseButton, Select, Stack, Text, TextInput, Tooltip } from '@mantine/core'
 import { useCallback, useMemo, useState } from 'react'
 import { useMediaQuery } from '@mantine/hooks'
 import { useSearchParams } from 'react-router-dom'
@@ -24,7 +24,6 @@ import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { changeServiceRequestStatus, getServiceRequest, getServiceRequestCounts, getServiceRequests, type RequestStatus, type ServiceRequest } from '../api/requestsApi'
 import { RequestDetailPane } from '../components/RequestDetailPane'
 import { requestsColumns } from '../components/requestsColumns'
-import { RequestsStatusTabs } from '../components/RequestsStatusTabs'
 import { hasActiveRequestFilters, sortingToSort, sortToSorting, useRequestsState } from '../lib/useRequestsState'
 import '@/shared/ui/split/split.css'
 import '@/shared/sales/sales-list.css'
@@ -32,6 +31,12 @@ import './requests.css'
 
 const getRowId = (row: ServiceRequest) => row.id
 const countFormat = new Intl.NumberFormat('uk-UA')
+const REQUEST_STATUSES: Array<{ value: RequestStatus | ''; label: string }> = [
+  { value: '', label: 'Усі заявки' },
+  { value: 'new', label: 'Нові' },
+  { value: 'inProgress', label: 'В роботі' },
+  { value: 'done', label: 'Виконані' },
+]
 
 export function RequestsPage() {
   const { can } = usePermissions()
@@ -144,38 +149,71 @@ export function RequestsPage() {
     'Заявок немає. Вони приходять з форми на сторінці послуг.'
   )
 
+  const statusCounts = useMemo(() => {
+    const map = new Map<string, number>()
+    if (counts.status !== 'ready' || !counts.data) return map
+    map.set('', counts.data.all)
+    map.set('new', counts.data.byStatus.new)
+    map.set('inProgress', counts.data.byStatus.inProgress)
+    map.set('done', counts.data.byStatus.done)
+    return map
+  }, [counts.data, counts.status])
+
+  const statusOptions = useMemo(
+    () =>
+      REQUEST_STATUSES.map(({ value, label }) => {
+        const count = counts.status === 'ready' && counts.data ? (statusCounts.get(value) ?? 0) : null
+        return { value, label: count !== null ? `${label} (${count})` : label }
+      }),
+    [counts.data, counts.status, statusCounts],
+  )
+
   return (
     <ListPage className="sales-list-page requests-list-page">
       <PageHeader title="Заявки на послуги" />
-
-      <RequestsStatusTabs
-        status={state.status}
-        counts={counts.status === 'ready' ? counts.data : undefined}
-        onChange={(status) => {
-          flushSearch()
-          update({ status })
-        }}
-      />
 
       <SalesRegister ariaLabel="Заявки на послуги">
         <FilterBar
           label="Фільтри заявок"
           activeCount={[state.from, state.to].filter(Boolean).length}
           search={
-            <TextInput
-              className="app-filter-wide"
-              aria-label="Пошук заявок"
-              placeholder="Ім’я, телефон, послуга або коментар…"
-              value={searchText}
-              leftSection={<IconSearch size={16} stroke={1.7} />}
-              rightSection={searchText ? <CloseButton size="sm" aria-label="Очистити пошук" onClick={clearSearch} /> : null}
-              autoComplete="off"
-              spellCheck={false}
-              onChange={(event) => changeText(event.currentTarget.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') flushSearch()
-              }}
-            />
+            <>
+              <Select
+                className="app-status-select"
+                aria-label="Статус заявки"
+                allowDeselect={false}
+                data={statusOptions}
+                value={state.status}
+                onChange={(value) => {
+                  flushSearch()
+                  update({ status: (value ?? '') as RequestStatus | '' })
+                }}
+                renderOption={({ option }) => {
+                  const base = REQUEST_STATUSES.find((item) => item.value === option.value)
+                  const count = counts.status === 'ready' && counts.data ? (statusCounts.get(option.value) ?? 0) : null
+                  return (
+                    <div className="app-status-option">
+                      <span>{base?.label ?? option.label}</span>
+                      {count !== null ? <span className="app-status-option-count">{count}</span> : null}
+                    </div>
+                  )
+                }}
+              />
+              <TextInput
+                className="app-filter-wide"
+                aria-label="Пошук заявок"
+                placeholder="Ім’я, телефон, послуга або коментар…"
+                value={searchText}
+                leftSection={<IconSearch size={16} stroke={1.7} />}
+                rightSection={searchText ? <CloseButton size="sm" aria-label="Очистити пошук" onClick={clearSearch} /> : null}
+                autoComplete="off"
+                spellCheck={false}
+                onChange={(event) => changeText(event.currentTarget.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') flushSearch()
+                }}
+              />
+            </>
           }
           actions={
             <>
