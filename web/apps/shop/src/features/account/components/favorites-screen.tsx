@@ -20,7 +20,7 @@ export function FavoritesScreen() {
       ) : failed ? (
         <StateBox
           title="Не вдалося завантажити обране"
-          text="Перевірте зв'язок і спробуйте ще раз."
+          text="Перевірте зв’язок і спробуйте ще раз."
           action={
             <button type="button" className="btn" onClick={reload}>
               Спробувати ще раз
@@ -33,7 +33,7 @@ export function FavoritesScreen() {
         <StateBox
           title="В обраному поки порожньо"
           icon={<HeartIcon />}
-          text="Натисніть на сердечко біля товару, і він збережеться тут."
+          text="Натисніть значок серця біля товару, щоб зберегти його тут."
           action={{ href: "/catalog", label: "Перейти до каталогу" }}
         />
       )}

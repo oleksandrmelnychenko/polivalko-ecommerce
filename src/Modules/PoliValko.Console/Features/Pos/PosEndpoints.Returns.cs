@@ -213,7 +213,7 @@ public static partial class PosEndpoints
                 if (reqLine.Quantity > remaining)
                 {
                     return Conflict(
-                        $"Кількість повернення для «{sold.Name}» ({reqLine.Quantity.ToString("0.###", CultureInfo.InvariantCulture)}) перевищує залишок до повернення ({Math.Max(0m, remaining).ToString("0.###", CultureInfo.InvariantCulture)}).");
+                        $"Кількість повернення для «{sold.Name}» ({reqLine.Quantity.ToString("0.###", PosUkCulture)}) перевищує залишок до повернення ({Math.Max(0m, remaining).ToString("0.###", PosUkCulture)}).");
                 }
 
                 var lineTotal = decimal.Round(reqLine.Quantity * sold.Price, 2, MidpointRounding.AwayFromZero);
@@ -302,7 +302,7 @@ public static partial class PosEndpoints
                       ?? await ResolveMoneyAccountAsync(db, sale.OrgId, "cash", null, today, ct)
                     : await ResolveMoneyAccountAsync(db, sale.OrgId, "cash", null, today, ct);
                 if (cashAccount is null)
-                    return Conflict($"У організації «{sale.Organization}» не знайдено активної готівкової каси на дату {today:yyyy-MM-dd}.");
+                    return Conflict($"В організації «{sale.Organization}» не знайдено активної готівкової каси на дату {today:dd.MM.yyyy}.");
             }
 
             AccountLockInfo? bankAccount = null;
@@ -313,7 +313,7 @@ public static partial class PosEndpoints
                       ?? await ResolveMoneyAccountAsync(db, sale.OrgId, "bank", null, today, ct)
                     : await ResolveMoneyAccountAsync(db, sale.OrgId, "bank", null, today, ct);
                 if (bankAccount is null)
-                    return Conflict($"У організації «{sale.Organization}» не знайдено активного банківського рахунку на дату {today:yyyy-MM-dd}.");
+                    return Conflict($"В організації «{sale.Organization}» не знайдено активного банківського рахунку на дату {today:dd.MM.yyyy}.");
             }
 
             // Determine exact stock restoration targets from original sale's details->'pos'.
@@ -504,7 +504,7 @@ public static partial class PosEndpoints
             if (linkedOrder is not null && syncedOrderRefundId is { } refundId)
             {
                 var orderRefundAmount = syncedOrderRefundLines.Sum(l => l.Amount);
-                var orderRefundReason = trimmedReason ?? $"Повернення через касу (POS · {returnNumber})";
+                var orderRefundReason = trimmedReason ?? $"Повернення через касу ({returnNumber})";
                 if (orderRefundReason.Length > 500) orderRefundReason = orderRefundReason[..500];
 
                 await db.Database.ExecuteSqlAsync($"""

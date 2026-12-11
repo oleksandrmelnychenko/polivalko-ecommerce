@@ -278,7 +278,7 @@ export function PosDebtRepaymentModal({
       if (res.data.fiscalReceipt?.fiscalCode) {
         notifySuccess(`Оплату боргу прийнято (${formatPosMoney(res.data.totalAmount)} ₴) · Чек ${res.data.fiscalReceipt.fiscalCode}`)
       } else if (res.data.fiscalError) {
-        notifyError('Оплату боргу збережено, але електронний чек не створився. Спробуйте повторити.')
+        notifyError('Оплату боргу збережено, але фіскальний чек не створився. Спробуйте повторити.')
       } else {
         notifySuccess(`Оплату боргу прийнято: ${formatPosMoney(res.data.totalAmount)} ₴.`)
       }
@@ -302,12 +302,12 @@ export function PosDebtRepaymentModal({
         if (lastRepayment?.id === repaymentId) setLastRepayment(res.data)
         if (selectedPartnerId) await loadDetail(selectedPartnerId)
         if (res.data.fiscalReceipt?.fiscalCode) {
-          notifySuccess(`Електронний чек видано: ${res.data.fiscalReceipt.fiscalCode}`)
+          notifySuccess(`Фіскальний чек видано: ${res.data.fiscalReceipt.fiscalCode}`)
         } else if (res.data.fiscalError) {
           notifyError(`Не вдалося видати чек: ${res.data.fiscalError}`)
         }
       } else {
-        notifyError(problemMessage(res.error, 'Не вдалося видати електронний чек. Спробуйте ще раз.'))
+        notifyError(problemMessage(res.error, 'Не вдалося видати фіскальний чек. Спробуйте ще раз.'))
       }
     } finally {
       setRetryingId(null)
@@ -422,7 +422,7 @@ export function PosDebtRepaymentModal({
                   <Stack gap={6}>
                     <Text size="xs">
                       Сплачено: <strong>{formatPosMoney(lastRepayment.totalAmount)} ₴</strong>
-                      {lastRepayment.fiscalReceipt?.fiscalCode ? ` · Електронний чек № ${lastRepayment.fiscalReceipt.fiscalCode}` : ''}
+                      {lastRepayment.fiscalReceipt?.fiscalCode ? ` · Фіскальний чек № ${lastRepayment.fiscalReceipt.fiscalCode}` : ''}
                     </Text>
                     {lastRepayment.fiscalError ? (
                       <Text size="xs" c="orange.8">{lastRepayment.fiscalError}</Text>
@@ -676,8 +676,8 @@ export function PosDebtRepaymentModal({
                       onChange={(e) => setIssueFiscal(e.currentTarget.checked)}
                       label={
                         matchingRegister
-                          ? `Видати електронний чек (${matchingRegister.label})`
-                          : 'Для цього ФОПа онлайн-каса не підключена'
+                          ? `Видати фіскальний чек (${matchingRegister.label})`
+                          : 'Для цього ФОПа ПРРО не підключено'
                       }
                     />
 

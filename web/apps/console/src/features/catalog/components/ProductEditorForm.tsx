@@ -544,7 +544,7 @@ function ProductSupplierStockCard({
               leftSection={<IconPlus size={12} />}
               onClick={() => setEditingOffer('new')}
             >
-              Офер
+              Пропозиція
             </Button>
           )}
         </Group>
@@ -553,7 +553,7 @@ function ProductSupplierStockCard({
         <Text size="xs" c="dimmed">
           У прайсах постачальників поки немає залишків.{' '}
           {canEdit ? (
-            <>Натисніть «Офер» або імпортуйте прайс у «Контрагенти → Постачальники».</>
+            <>Натисніть «Пропозиція» або імпортуйте прайс у «Контрагенти → Постачальники».</>
           ) : (
             <>Перегляньте «Контрагенти → Постачальники».</>
           )}
@@ -595,7 +595,7 @@ function ProductSupplierStockCard({
                   )}
                 </Group>
                 <Text size="xs" c="dimmed">
-                  Закупка: {supplierPriceFmt.format(offer.purchasePrice)} ₴
+                  Закупівля: {supplierPriceFmt.format(offer.purchasePrice)} ₴
                   {offer.leadTimeDays != null ? ` · ${offer.leadTimeDays} дн.` : ''}
                 </Text>
               </div>
@@ -608,7 +608,7 @@ function ProductSupplierStockCard({
                     type="button"
                     size="sm"
                     variant="subtle"
-                    aria-label={`Редагувати офер ${offer.partnerTitle}`}
+                    aria-label={`Редагувати пропозицію ${offer.partnerTitle}`}
                     onClick={() => setEditingOffer(offer)}
                   >
                     <IconPencil size={13} />
@@ -717,10 +717,10 @@ function QuickProductSupplierOfferModal({
         'PUT',
       )
       if (!res.response.ok) {
-        setError(problemMessage(res.error, 'Не вдалося зберегти офер постачальника.'))
+        setError(problemMessage(res.error, 'Не вдалося зберегти пропозицію постачальника.'))
         return
       }
-      notifySuccess(initial ? 'Офер постачальника оновлено.' : 'Офер постачальника додано.')
+      notifySuccess(initial ? 'Пропозицію постачальника оновлено.' : 'Пропозицію постачальника додано.')
       onSaved()
     } catch {
       setError(NETWORK_ERROR)
@@ -733,7 +733,7 @@ function QuickProductSupplierOfferModal({
     <Modal
       opened
       onClose={busy ? () => {} : onClose}
-      title={initial ? `Офер · ${initial.partnerTitle}` : 'Додати офер постачальника'}
+      title={initial ? `Пропозиція · ${initial.partnerTitle}` : 'Додати пропозицію постачальника'}
       size="sm"
     >
       <form onSubmit={submit}>
@@ -798,7 +798,7 @@ function QuickProductSupplierOfferModal({
             />
           </Group>
           <Switch
-            label="Враховувати позицію на сайті та при дозаборі"
+            label="Враховувати позицію на сайті та під час дозакупівлі"
             checked={!isDisabled}
             onChange={(e) => setIsDisabled(!e.currentTarget.checked)}
           />

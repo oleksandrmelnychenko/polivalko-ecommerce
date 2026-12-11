@@ -36,7 +36,7 @@ internal static class PartnerMerges
     private static async Task<IResult> MarkDistinct(DistinctPartners input, PoliValkoDbContext db, IAuditLog audit, CancellationToken ct)
     {
         var ids = (input.Ids ?? []).Distinct().ToArray();
-        if (ids.Length is < 2 or > 20) return Problem("Оберіть від двох до 20 карток.", 400);
+        if (ids.Length is < 2 or > 20) return Problem("Оберіть від 2 до 20 карток.", 400);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var found = await db.Database.SqlQuery<int>($"""
             SELECT count(*)::int AS "Value" FROM accounting.partners WHERE id=ANY({ids}) AND merged_into IS NULL
@@ -84,7 +84,7 @@ internal static class PartnerMerges
     {
         var duplicates = (input.Duplicates ?? []).Distinct().ToArray();
         if (duplicates.Length is 0 or > 20 || duplicates.Contains(id))
-            return Problem("Оберіть від однієї до 20 інших карток.", 400);
+            return Problem("Оберіть від 1 до 20 інших карток.", 400);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var cards = await Lock(db, [id, .. duplicates], ct);
         if (cards.Count != duplicates.Length + 1) return Problem("Картку не знайдено.", 404);

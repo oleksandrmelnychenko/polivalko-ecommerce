@@ -64,7 +64,7 @@ export function ServiceRequestForm({ directions }: { directions: ServiceDirectio
       setState({
         status: "error",
         message: "Потрібна згода на обробку персональних даних.",
-        errors: { acceptPrivacy: ["Підтвердьте згоду з політикою приватності."] },
+        errors: { acceptPrivacy: ["Підтвердьте згоду з політикою конфіденційності."] },
       });
       return;
     }
@@ -147,7 +147,7 @@ export function ServiceRequestForm({ directions }: { directions: ServiceDirectio
         </header>
 
         <div className="field">
-          <label htmlFor="name">Ім&apos;я</label>
+          <label htmlFor="name">Ім’я</label>
           <input id="name" name="name" readOnly={pending} required autoComplete="name" maxLength={100} aria-invalid={Boolean(err("name"))} aria-describedby={err("name") ? "name-error" : undefined} />
           {err("name") && <p id="name-error" className="field__error">{err("name")}</p>}
         </div>
@@ -177,7 +177,7 @@ export function ServiceRequestForm({ directions }: { directions: ServiceDirectio
             <span>
               Погоджуюся з{" "}
               <Link href="/privacy" className="link" target="_blank" rel="noopener noreferrer">
-                політикою приватності
+                політикою конфіденційності
               </Link>
             </span>
           </label>

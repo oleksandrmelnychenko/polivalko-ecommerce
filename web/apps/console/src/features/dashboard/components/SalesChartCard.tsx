@@ -7,7 +7,7 @@ import { DashboardCard } from './DashboardCard'
 import { RevenueChart } from './RevenueChart'
 
 const METRICS = [
-  { value: 'revenue', label: 'Виручка, грн' },
+  { value: 'revenue', label: 'Оборот, грн' },
   { value: 'orders', label: 'Замовлення' },
 ]
 
@@ -32,7 +32,7 @@ export const SalesChartCard = memo(function SalesChartCard({ data, metric, onMet
       className="dash-chart-card"
       title={
         <span className="dash-chart-heading">
-          <span>{metric === 'revenue' ? 'Виручка сайту по днях' : 'Замовлення сайту по днях'}</span>
+          <span>{metric === 'revenue' ? 'Оборот сайту за днями' : 'Замовлення сайту за днями'}</span>
           {rangeText ? <small className="dash-chart-meta">{rangeText} · підтверджені та виконані замовлення</small> : null}
         </span>
       }

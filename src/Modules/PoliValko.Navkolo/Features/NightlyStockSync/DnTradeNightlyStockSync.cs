@@ -578,7 +578,7 @@ internal sealed class DnTradeNightlyStockSync(
         for (var offset = 0; offset < 1_000_000; offset += limit)
         {
             var path = $"products/list?store_id={Uri.EscapeDataString(storeId)}&limit={limit}&offset={offset}";
-            using var json = await SendAsync(http, HttpMethod.Post, path, apiKey, withEmptyJsonBody: true, "отриманні залишків", ct);
+            using var json = await SendAsync(http, HttpMethod.Post, path, apiKey, withEmptyJsonBody: true, "отримання залишків", ct);
             if (!json.RootElement.TryGetProperty("products", out var productsEl) || productsEl.ValueKind != JsonValueKind.Array)
             {
                 break;
@@ -633,7 +633,7 @@ internal sealed class DnTradeNightlyStockSync(
         for (var offset = 0; offset < 1_000_000; offset += limit)
         {
             var path = $"partners/list?limit={limit}&offset={offset}";
-            using var json = await SendAsync(http, HttpMethod.Get, path, apiKey, withEmptyJsonBody: false, "отриманні контрагентів", ct);
+            using var json = await SendAsync(http, HttpMethod.Get, path, apiKey, withEmptyJsonBody: false, "отримання контрагентів", ct);
             if (!json.RootElement.TryGetProperty("partners", out var partnersEl) || partnersEl.ValueKind != JsonValueKind.Array)
             {
                 break;
@@ -709,7 +709,7 @@ internal sealed class DnTradeNightlyStockSync(
                 qs += $"&status={Uri.EscapeDataString(status)}";
             }
 
-            using var json = await SendAsync(http, HttpMethod.Get, $"{endpoint}?{qs}", apiKey, withEmptyJsonBody: false, $"отриманні документів ({endpoint})", ct);
+            using var json = await SendAsync(http, HttpMethod.Get, $"{endpoint}?{qs}", apiKey, withEmptyJsonBody: false, $"отримання документів ({endpoint})", ct);
             if (!json.RootElement.TryGetProperty("documents", out var docsEl) || docsEl.ValueKind != JsonValueKind.Array)
             {
                 break;
@@ -952,14 +952,14 @@ internal sealed class DnTradeNightlyStockSync(
 
             if (!response.IsSuccessStatusCode)
             {
-                throw new NavkoloUnavailableException($"DNTrade HTTP {(int)response.StatusCode} при {actionDescription}.");
+                throw new NavkoloUnavailableException($"Помилка DNTrade (HTTP {(int)response.StatusCode}) під час {actionDescription}.");
             }
 
             var json = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
             if (ReadDecimal(json.RootElement, "status") != 1m)
             {
                 json.Dispose();
-                throw new NavkoloUnavailableException($"DNTrade відхилив запит при {actionDescription} (status != 1). Перевірте API-ключ.");
+                throw new NavkoloUnavailableException($"DNTrade відхилив запит під час {actionDescription}. Перевірте ключ доступу.");
             }
             return json;
         }

@@ -206,7 +206,7 @@ def _open_connection(settings):
         connection.rollback()
         if not check or check["db"] != settings["dbname"] or check["dro"] != "on":
             entry.close()
-            raise RuntimeError("Не вдалося підтвердити виробниче підключення")
+            raise RuntimeError("Не вдалося підтвердити основне підключення")
         entry.session._session_verified_db = check["db"]
         entry.session._has_purchase_lines = bool(check.get("has_pl"))
         return entry

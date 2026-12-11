@@ -4,7 +4,7 @@ import type { ProductQuery } from "../api/server";
 export type SearchParams = Record<string, string | string[] | undefined>;
 
 export const SORTS = [
-  { value: "recommended", label: "Рекомендований порядок" },
+  { value: "recommended", label: "Рекомендовані" },
   { value: "seasonal", label: "Спочатку сезонні" },
   { value: "name_asc", label: "За назвою, від А до Я" },
   { value: "name_desc", label: "За назвою, від Я до А" },
@@ -13,7 +13,7 @@ export const SORTS = [
 ];
 
 export const SEARCH_SORTS = [
-  { value: "recommended", label: "За релевантністю" },
+  { value: "recommended", label: "За відповідністю" },
   { value: "seasonal", label: "Спочатку сезонні" },
   { value: "name_asc", label: "За назвою, від А до Я" },
   { value: "name_desc", label: "За назвою, від Я до А" },

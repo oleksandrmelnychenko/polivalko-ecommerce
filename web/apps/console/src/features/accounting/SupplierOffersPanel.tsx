@@ -151,8 +151,8 @@ const offerSortOptions = [
   { value: 'name_asc', label: 'Товар (А → Я)' },
   { value: 'name_desc', label: 'Товар (Я → А)' },
   { value: 'sku_asc', label: 'Артикул (А → Я)' },
-  { value: 'price_asc', label: 'Закупка: дешевші спочатку' },
-  { value: 'price_desc', label: 'Закупка: дорожчі спочатку' },
+  { value: 'price_asc', label: 'Закупівля: дешевші спочатку' },
+  { value: 'price_desc', label: 'Закупівля: дорожчі спочатку' },
   { value: 'stock_desc', label: 'У постачальника: більше → менше' },
   { value: 'stock_asc', label: 'У постачальника: менше → більше' },
   { value: 'our_stock_desc', label: 'Наш склад: більше → менше' },
@@ -216,7 +216,7 @@ export function SupplierOffersPanel({
       notifySuccess(`Актуальність прайсу підтверджено (${res.data.touchedCount} поз.).`)
       reloadAll()
     } catch {
-      setError('Немає зв’язку з сервером.')
+      setError('Немає зв’язку із сервером.')
     } finally {
       setTouching(false)
     }
@@ -250,7 +250,7 @@ export function SupplierOffersPanel({
       notifySuccess(nextDisabled ? `Позицію «${offer.productName}» вимкнено для вітрини.` : `Позицію «${offer.productName}» увімкнено.`)
       reloadAll()
     } catch {
-      setError('Немає зв’язку з сервером.')
+      setError('Немає зв’язку із сервером.')
     } finally {
       setTogglingId(null)
     }
@@ -270,7 +270,7 @@ export function SupplierOffersPanel({
       notifySuccess(`Позицію «${offer.productName}» видалено з прайсу постачальника.`)
       reloadAll()
     } catch {
-      setError('Немає зв’язку з сервером.')
+      setError('Немає зв’язку із сервером.')
     } finally {
       setDeletingId(null)
     }
@@ -378,7 +378,7 @@ export function SupplierOffersPanel({
               <CloseButton size="xs" aria-label="Очистити пошук" onClick={searchInput.clear} />
             ) : undefined
           }
-          placeholder="Пошук за назвою, SKU або кодом постачальника…"
+          placeholder="Пошук за назвою, артикулом або кодом постачальника…"
           value={searchInput.text}
           onChange={(e) => searchInput.changeText(e.currentTarget.value)}
           onKeyDown={(e) => {
@@ -449,7 +449,7 @@ export function SupplierOffersPanel({
         ) : (
           <Alert color="gray" variant="light">
             {canEdit
-              ? <>У цього постачальника ще немає завантажених залишків. Натисніть <strong>«Імпорт прайсу»</strong> (Excel, CSV або XML/YML) або додайте позицію вручну — після цього залишки постачальника автоматично з’являться в картці товару та у формі дропшипінгу.</>
+              ? <>У цього постачальника ще немає завантажених залишків. Натисніть <strong>«Імпорт прайсу»</strong> (Excel, CSV або XML/YML) або додайте позицію вручну — після цього залишки постачальника автоматично з’являться в картці товару та у формі прямої поставки.</>
               : 'У цього постачальника ще немає завантажених залишків.'}
           </Alert>
         )
@@ -461,7 +461,7 @@ export function SupplierOffersPanel({
                 <Table.Th>Товар</Table.Th>
                 <Table.Th style={{ textAlign: 'right' }}>Наш склад</Table.Th>
                 <Table.Th style={{ textAlign: 'right' }}>У постачальника</Table.Th>
-                <Table.Th style={{ textAlign: 'right' }}>Закупка</Table.Th>
+                <Table.Th style={{ textAlign: 'right' }}>Закупівля</Table.Th>
                 <Table.Th style={{ textAlign: 'right' }}>Роздріб / Маржа</Table.Th>
                 <Table.Th>Термін</Table.Th>
                 <Table.Th>На сайті</Table.Th>
@@ -486,7 +486,7 @@ export function SupplierOffersPanel({
                         <span style={{ fontWeight: 500 }}>{row.productName}</span>
                       )}
                       <Text size="xs" c="dimmed">
-                        SKU: {row.sku}
+                        Арт.: {row.sku}
                         {row.supplierSku ? ` · Код пост.: ${row.supplierSku}` : ''}
                         {row.note ? ` · ${row.note}` : ''}
                       </Text>
@@ -658,7 +658,7 @@ function PartnerShopSettingsCard({
     e.preventDefault()
     if (!canEdit || busy) return
     if (!Number.isFinite(parsedMinStock) || parsedMinStock < 0) {
-      setError('Вкажіть коректний мінімальний буфер залишку (від 0).')
+      setError('Вкажіть коректний мінімальний запас залишку (від 0).')
       return
     }
     const nextFreshness = parsedFreshness != null && Number.isFinite(parsedFreshness) && parsedFreshness > 0 ? Math.round(parsedFreshness) : null
@@ -684,7 +684,7 @@ function PartnerShopSettingsCard({
       notifySuccess('Налаштування наявності постачальника на сайті збережено.')
       onSaved()
     } catch {
-      setError('Немає зв’язку з сервером.')
+      setError('Немає зв’язку із сервером.')
     } finally {
       setBusy(false)
     }
@@ -708,7 +708,7 @@ function PartnerShopSettingsCard({
                 <MetricLabel icon={IconBuildingStore}>Налаштування наявності на сайті</MetricLabel>
               </Text>
               <Badge size="sm" variant="light" color={shopEnabled ? 'teal' : 'gray'}>
-                {shopEnabled ? 'Враховується на сайті' : 'Лише довідково в Консолі'}
+                {shopEnabled ? 'Враховується на сайті' : 'Лише довідково в консолі'}
               </Badge>
               {settings.staleOffersCount > 0 && (
                 <Badge size="sm" variant="light" color="orange" leftSection={<IconClockExclamation size={12} />}>
@@ -734,7 +734,7 @@ function PartnerShopSettingsCard({
           <Switch
             size="sm"
             label="Враховувати на сайті"
-            description="Коли на власному складі товару 0, активні позиції цього постачальника даватимуть статус «В наявності» (під дозабір)."
+            description="Коли на власному складі товару 0, активні позиції цього постачальника даватимуть статус «У наявності» (під дозакупівлю)."
             checked={shopEnabled}
             disabled={!canEdit || busy}
             onChange={(e) => setShopEnabled(e.currentTarget.checked)}
@@ -743,8 +743,8 @@ function PartnerShopSettingsCard({
           <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="sm">
             <NumberInput
               size="xs"
-              label="Мін. буфер залишку"
-              description="В наявності, якщо у прайсі ≥ N"
+              label="Мін. запас залишку"
+              description="У наявності, якщо у прайсі ≥ N"
               min={0}
               decimalScale={3}
               value={minStockQuantity}
@@ -753,7 +753,7 @@ function PartnerShopSettingsCard({
             />
             <NumberInput
               size="xs"
-              label="Термін свіжості прайсу (днів)"
+              label="Термін актуальності прайсу (днів)"
               description="Автоматично вимикати застарілий прайс"
               placeholder="Без обмеження"
               min={1}
@@ -885,7 +885,7 @@ function OfferEditModal({
       notifySuccess(initial ? 'Позицію прайсу оновлено.' : 'Позицію додано до прайсу постачальника.')
       onSaved()
     } catch {
-      setError('Немає зв’язку з сервером.')
+      setError('Немає зв’язку із сервером.')
     } finally {
       setBusy(false)
     }
@@ -978,7 +978,7 @@ function OfferEditModal({
             onChange={(e) => setNote(e.currentTarget.value)}
           />
           <Switch
-            label="Враховувати позицію на сайті та при дозаборі"
+            label="Враховувати позицію на сайті та під час дозакупівлі"
             checked={!isDisabled}
             onChange={(e) => setIsDisabled(!e.currentTarget.checked)}
           />
@@ -1042,7 +1042,7 @@ function OfferImportModal({
         onImported()
       }
     } catch {
-      setError('Немає зв’язку з сервером.')
+      setError('Немає зв’язку із сервером.')
     } finally {
       setBusy(false)
     }
@@ -1114,7 +1114,7 @@ function OfferImportModal({
                     <Table.Tr>
                       <Table.Th>Товар у каталозі</Table.Th>
                       <Table.Th>Збіг</Table.Th>
-                      <Table.Th style={{ textAlign: 'right' }}>Закупка</Table.Th>
+                      <Table.Th style={{ textAlign: 'right' }}>Закупівля</Table.Th>
                       <Table.Th style={{ textAlign: 'right' }}>Залишок</Table.Th>
                     </Table.Tr>
                   </Table.Thead>
@@ -1147,7 +1147,7 @@ function OfferImportModal({
                   <Table.Thead>
                     <Table.Tr>
                       <Table.Th>Рядок</Table.Th>
-                      <Table.Th>Код / ШК</Table.Th>
+                      <Table.Th>Код / штрихкод</Table.Th>
                       <Table.Th>Назва у файлі</Table.Th>
                       <Table.Th>Причина</Table.Th>
                     </Table.Tr>

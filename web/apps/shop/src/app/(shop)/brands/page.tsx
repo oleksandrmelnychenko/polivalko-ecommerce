@@ -6,7 +6,7 @@ import { seoMetadata } from "@/features/seo";
 
 export const metadata: Metadata = seoMetadata({
   title: "Бренди товарів для поливу, саду й городу",
-  description: "Офіційні бренди в Poli Valko: Hunter, Irritec, Cellfast, Fiskars, Gardena, SeedEra та понад 60 виробників для саду. Доставка по Україні.",
+  description: "Офіційні бренди в Poli-Valko: Hunter, Irritec, Cellfast, Fiskars, Gardena, SeedEra та понад 60 виробників для саду. Доставка по Україні.",
   path: "/brands",
 });
 

@@ -109,5 +109,5 @@ internal static class Login
     }
 
     private static ProblemHttpResult InvalidCredentials() =>
-        Problems.Create(StatusCodes.Status401Unauthorized, "auth.invalid_credentials", "Неправильний логін, email або пароль");
+        Problems.Create(StatusCodes.Status401Unauthorized, "auth.invalid_credentials", "Неправильний логін, електронна пошта або пароль");
 }

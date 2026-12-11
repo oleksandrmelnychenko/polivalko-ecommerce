@@ -583,12 +583,12 @@ export function WarehouseBalances() {
           }
           actions={
             <>
-              <Tooltip label="Групувати залишки по постачальниках" openDelay={350}>
+              <Tooltip label="Групувати залишки за постачальниками" openDelay={350}>
                 <Switch
                   className="stock-group-switch"
                   size="xs"
-                  aria-label="Групувати залишки по постачальниках"
-                  label="По постачальниках"
+                  aria-label="Групувати залишки за постачальниками"
+                  label="За постачальниками"
                   checked={groupBySupplier}
                   onChange={(e) => filter('groupBy', e.currentTarget.checked ? 'supplier' : null)}
                 />

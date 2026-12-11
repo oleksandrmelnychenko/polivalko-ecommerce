@@ -56,7 +56,7 @@ function renderPartyCard(role: string, name: string, lines: string[]): string {
 
 function orgLines(org: OrganizationRequisitesRow | null, extra: string[] = []): string[] {
   const lines: string[] = []
-  if (org?.taxId) lines.push(`ІПН / ЄДРПОУ: <strong>${esc(org.taxId)}</strong>`)
+  if (org?.taxId) lines.push(`Код ЄДРПОУ / РНОКПП: <strong>${esc(org.taxId)}</strong>`)
   if (org?.iban) lines.push(`IBAN: <span class="mono">${esc(org.iban)}</span>`)
   if (org?.bankName) lines.push(`Банк: ${esc(org.bankName)}`)
   if (org?.address) lines.push(`Адреса: ${esc(org.address)}`)
@@ -254,20 +254,20 @@ export async function printAccountingDocument(
   const meta: Record<DocumentPrintKind, { badge: string; title: string; totalLabel: string }> = {
     waybill: { badge: 'Реалізація товару', title: `Видаткова накладна № ${docNum}`, totalLabel: 'Разом до сплати' },
     bill: { badge: 'Рахунок до сплати', title: `Рахунок на оплату № ${docNum}`, totalLabel: 'Разом до сплати' },
-    incoming: { badge: 'Надходження на склад', title: `Прибуткова накладна № ${docNum}`, totalLabel: 'Всього за приходом' },
+    incoming: { badge: 'Надходження на склад', title: `Прибуткова накладна № ${docNum}`, totalLabel: 'Усього за надходженням' },
     customerReturn: { badge: 'Повернення від покупця', title: `Накладна на повернення № ${docNum}`, totalLabel: 'Сума повернення' },
     supplierReturn: { badge: 'Повернення постачальнику', title: `Повернення постачальнику № ${docNum}`, totalLabel: 'Сума повернення' },
-    income: { badge: 'Складський облік', title: `Акт оприбуткування № ${docNum}`, totalLabel: 'Всього на суму' },
+    income: { badge: 'Складський облік', title: `Акт оприбуткування № ${docNum}`, totalLabel: 'Усього на суму' },
     writeOff: { badge: 'Складський облік', title: `Акт списання товарів № ${docNum}`, totalLabel: 'Списано за собівартістю' },
-    transfer: { badge: 'Внутрішнє переміщення', title: `Накладна переміщення № ${docNum}`, totalLabel: 'Всього на суму' },
-    inventory: { badge: 'Переоблік складу', title: `Інвентаризаційна відомість № ${docNum}`, totalLabel: 'Загальна сума' },
+    transfer: { badge: 'Внутрішнє переміщення', title: `Накладна переміщення № ${docNum}`, totalLabel: 'Усього на суму' },
+    inventory: { badge: 'Інвентаризація складу', title: `Інвентаризаційна відомість № ${docNum}`, totalLabel: 'Загальна сума' },
   }
 
   const isCancelledDoc = doc.status === 'cancelled'
   const isDraftWaybill = doc.status === 'draft' && kind !== 'bill'
 
   let qrSvg: string | null = null
-  const paymentPurpose = `Оплата згідно рахунку № ${docNum} від ${dateStr} р. (${vatNote})`
+  const paymentPurpose = `Оплата згідно з рахунком № ${docNum} від ${dateStr} р. (${vatNote})`
   if (kind === 'bill' && shouldRenderPaymentQr(doc.status, org?.iban)) {
     qrSvg = await renderNbuPaymentQrSvg({
       recipientName: orgTitle,
@@ -418,7 +418,7 @@ export async function printAccountingDocument(
 
   <div class="totals-bar">
     <div class="totals-left">
-      <div>Всього найменувань: <strong>${lines.length}</strong> · Статус ПДВ: <strong>${esc(vatNote)}</strong></div>
+      <div>Усього найменувань: <strong>${lines.length}</strong> · Статус ПДВ: <strong>${esc(vatNote)}</strong></div>
       ${amountNum > 0 ? `<div class="totals-words">${esc(uahInWords(amountNum))}</div>` : ''}
     </div>
     <div class="totals-right">
@@ -505,7 +505,7 @@ export function buildPartnerReconciliationActHtml(params: PartnerReconciliationA
         <th style="width:82px">Дата</th>
         <th>Документ / операція</th>
         <th class="num" style="width:120px">Дебет (відвантаж. / опл. постач.), ${esc(curLabel)}</th>
-        <th class="num" style="width:120px">Кредит (прихід / опл. від пок.), ${esc(curLabel)}</th>
+        <th class="num" style="width:120px">Кредит (надходження / опл. від пок.), ${esc(curLabel)}</th>
       </tr>
     </thead>
     <tbody>
@@ -591,7 +591,7 @@ export async function printPaymentBill(
   const amountNum = Number(bill.total) || 0
   const vatNote = org?.vatNote?.trim() || 'Без ПДВ'
   const orgTitle = org?.fullName || org?.title || bill.organization || 'Poli-Valko'
-  const paymentPurpose = `Оплата згідно рахунку № ${bill.number} від ${dateStr} р. (${vatNote})`
+  const paymentPurpose = `Оплата згідно з рахунком № ${bill.number} від ${dateStr} р. (${vatNote})`
 
   const isCancelled = bill.status === 'cancelled'
   let qrSvg: string | null = null
@@ -606,7 +606,7 @@ export async function printPaymentBill(
   }
 
   const buyerLines = [
-    bill.buyerTaxId ? `ЄДРПОУ / ІПН: <strong>${esc(bill.buyerTaxId)}</strong>` : '',
+    bill.buyerTaxId ? `Код ЄДРПОУ / РНОКПП: <strong>${esc(bill.buyerTaxId)}</strong>` : '',
     bill.buyerPhone ? `Тел.: ${esc(bill.buyerPhone)}` : '',
     validUntilStr ? `Рахунок дійсний до <strong>${esc(validUntilStr)} р.</strong>` : 'Рахунок дійсний протягом 3 банківських днів',
     `Статус ПДВ: ${esc(vatNote)}`,
@@ -659,7 +659,7 @@ export async function printPaymentBill(
   </table>
   <div class="totals-bar">
     <div class="totals-left">
-      <div>Всього найменувань: <strong>${bill.lines.length}</strong> · Статус ПДВ: <strong>${esc(vatNote)}</strong></div>
+      <div>Усього найменувань: <strong>${bill.lines.length}</strong> · Статус ПДВ: <strong>${esc(vatNote)}</strong></div>
       ${amountNum > 0 ? `<div class="totals-words">${esc(uahInWords(amountNum))}</div>` : ''}
     </div>
     <div class="totals-right">

@@ -16,7 +16,7 @@ internal static partial class SeoTemplateSettings
     public static SeoTemplatesDto Defaults { get; } = new(
         new SeoTemplateDto(
             "{name}: ціна {price}, купити з доставкою",
-            "{name} у магазині Poli Valko: ціна {price}, доставка Новою поштою по Україні або самовивіз з магазину."),
+            "{name} у магазині Poli-Valko: ціна {price}, доставка Новою поштою по Україні або самовивіз з магазину."),
         new SeoTemplateDto(
             "{name}: купити з доставкою",
             "{name}: ціни, наявність і доставка по Україні."));

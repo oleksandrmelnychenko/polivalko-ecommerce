@@ -7,10 +7,10 @@ export async function SellerDetails() {
   if (!seller) return null;
   const rows = [
     { label: "Продавець", value: seller.name },
-    { label: "Код ЄДРПОУ або РНОКПП", value: seller.taxId },
+    { label: "Код ЄДРПОУ / РНОКПП", value: seller.taxId },
     { label: "Адреса", value: seller.address },
     { label: "IBAN", value: seller.iban },
-    { label: "Email", value: seller.email },
+    { label: "Електронна пошта", value: seller.email },
     { label: "Телефон", value: seller.phone },
   ].filter((row): row is { label: string; value: string } => Boolean(row.value?.trim()));
   if (rows.length === 0) return null;

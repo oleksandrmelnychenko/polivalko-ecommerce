@@ -50,7 +50,7 @@ function computeSummary(registers: FiscalRegister[]) {
     tooltipParts.push('Каса магазину: не обрано')
   }
   if (ecom) {
-    tooltipParts.push(`E-commerce: ${ecom.label}`)
+    tooltipParts.push(`Сайт: ${ecom.label}`)
   }
 
   return {
@@ -169,7 +169,7 @@ export function FiscalRegistersControl() {
       notifySuccess(
         nextSummary.activePos.length > 0
           ? `Активні ПРРО на касі: ${nextSummary.activePos.map((r) => r.label).join(', ')}`
-          : 'Касові ПРРО вимкнено (e-commerce працює без змін).',
+          : 'Касові ПРРО вимкнено (ПРРО для сайту працює без змін).',
       )
     } catch {
       setError('Немає зв’язку із сервером. Спробуйте ще раз.')
@@ -225,7 +225,7 @@ export function FiscalRegistersControl() {
         <div className="fiscal-popover-head">
           <h4 className="fiscal-popover-title">Активні ПРРО (Checkbox)</h4>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            {isStub ? <TableChip tone="warning" value="Тест (Stub)" /> : null}
+            {isStub ? <TableChip tone="warning" value="Тестовий режим" /> : null}
             <TableChip
               dot
               tone={summary.activeUnique.length > 0 ? 'success' : 'neutral'}
@@ -254,7 +254,7 @@ export function FiscalRegistersControl() {
         {summary.ecom ? (
           <div className="fiscal-ecom-banner">
             <div className="fiscal-ecom-meta">
-              <strong>E-commerce · {summary.ecom.label}</strong>
+              <strong>Сайт · {summary.ecom.label}</strong>
               <small>
                 {summary.ecom.organization ?? 'Онлайн-замовлення сайту'}
                 {summary.ecom.fiscalNumber ? ` · ФН ${summary.ecom.fiscalNumber}` : ''}
@@ -311,7 +311,7 @@ export function FiscalRegistersControl() {
                       {reg.fiscalNumber
                         ? ` · ФН ${reg.fiscalNumber}`
                         : isStubOnly
-                          ? ' · Тест (Stub)'
+                          ? ' · Тест'
                           : canToggle
                             ? ''
                             : !reg.enabled && hasKeys
@@ -322,7 +322,7 @@ export function FiscalRegistersControl() {
                   <div className="fiscal-pos-controls">
                     {canToggle ? (
                       <>
-                        {isStubOnly && isOnlyActive ? <TableChip tone="warning" value="Тест (Stub)" /> : null}
+                        {isStubOnly && isOnlyActive ? <TableChip tone="warning" value="Тестовий режим" /> : null}
                         {!isOnlyActive ? (
                           <Button
                             size="compact-xs"
@@ -345,7 +345,7 @@ export function FiscalRegistersControl() {
                     ) : (
                       <TableChip
                         tone={isStubOnly ? 'warning' : 'neutral'}
-                        value={isStubOnly ? 'Тест (Stub)' : hasKeys ? 'Вимкнено' : 'Без ключів'}
+                        value={isStubOnly ? 'Тестовий режим' : hasKeys ? 'Вимкнено' : 'Без ключів'}
                       />
                     )}
                   </div>
@@ -358,7 +358,7 @@ export function FiscalRegistersControl() {
         <div className="fiscal-popover-foot">
           <Text size="xs" c="dimmed" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
             <IconLock size={12} aria-hidden="true" />
-            E-commerce не вимикається
+            ПРРО сайту не вимикається
           </Text>
           {canManagePayments ? (
             <Button

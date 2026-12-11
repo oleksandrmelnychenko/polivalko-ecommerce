@@ -20,7 +20,7 @@ internal static class OrderValidator
 
         if (!decimal.TryParse(request.ExpectedTotal, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var expectedTotal))
         {
-            errors["expectedTotal"] = ["Передайте суму, яку бачив покупець, у форматі «1234.00»."];
+            errors["expectedTotal"] = ["Некоректна сума замовлення. Оновіть кошик і спробуйте ще раз."];
         }
 
         var name = request.Customer?.Name?.Trim();
@@ -37,11 +37,11 @@ internal static class OrderValidator
         var email = request.Customer?.Email?.Trim() ?? string.Empty;
         if (email.Length == 0)
         {
-            errors["customer.email"] = ["Вкажіть email."];
+            errors["customer.email"] = ["Вкажіть електронну пошту."];
         }
         else if (!EmailAddress.IsValid(email))
         {
-            errors["customer.email"] = ["Перевірте email, наприклад name@example.com."];
+            errors["customer.email"] = ["Перевірте електронну пошту, наприклад name@example.com."];
         }
 
         string? recipientName = null;
@@ -110,7 +110,7 @@ internal static class OrderValidator
         }
         else if (HasControl(comment, multiline: true))
         {
-            errors["comment"] = ["Коментар містить недопустимі символи."];
+            errors["comment"] = ["Коментар містить неприпустимі символи."];
         }
 
         if (!request.AcceptOffer)

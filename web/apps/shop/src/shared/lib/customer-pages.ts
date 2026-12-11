@@ -4,5 +4,5 @@ export const purchasePages = [
   { href: "/offer", label: "Публічна оферта", tone: "mist" },
 ];
 
-export const privacyPage = { href: "/privacy", label: "Політика приватності", tone: "sage" };
+export const privacyPage = { href: "/privacy", label: "Політика конфіденційності", tone: "sage" };
 export const customerPages = [...purchasePages, privacyPage];

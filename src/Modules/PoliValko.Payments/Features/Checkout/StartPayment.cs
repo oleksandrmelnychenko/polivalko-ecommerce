@@ -134,7 +134,7 @@ internal static class StartPayment
         {
             loggers.CreateLogger(typeof(StartPayment)).LogError(ex, "Оплата: провайдер {Provider} не створив рахунок для {Order}", provider.Name, order.Number);
             payment.Status = PaymentAttemptStatus.Failed;
-            payment.FailureReason = "Провайдер недоступний";
+            payment.FailureReason = "Платіжний сервіс недоступний";
             await db.SaveChangesAsync(CancellationToken.None);
             await transaction.CommitAsync(CancellationToken.None);
             return Problems.Create(StatusCodes.Status503ServiceUnavailable, "payments.provider_unavailable", "Платіжна система недоступна", "Спробуйте ще раз за кілька хвилин.");

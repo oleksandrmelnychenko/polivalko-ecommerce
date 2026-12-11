@@ -46,7 +46,7 @@ internal static class SalesOffers
         if (id == Guid.Empty || input.PartnerId == Guid.Empty || input.Day == default || input.Focus is not ("irrigation" or "general")
             || input.SelectionBasis is not (null or "statistics" or "catalog" or "manual")
             || string.IsNullOrWhiteSpace(input.Body) || input.Body.Length > 8000)
-            return Results.BadRequest(new { title = "Перевірте дату, контрагента й текст пропозиції" });
+            return Results.BadRequest(new { title = "Перевірте дату, контрагента й текст пропозиції." });
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var added = await db.Database.ExecuteSqlAsync($"""
             INSERT INTO accounting.sales_offers(id,partner_id,day,focus,body,selection_basis)
@@ -61,7 +61,7 @@ internal static class SalesOffers
                     AND day={input.Day} AND focus={input.Focus} AND body={input.Body}
                     AND selection_basis IS NOT DISTINCT FROM {input.SelectionBasis}) AS "Value"
                 """).SingleAsync(ct);
-            return same ? Results.Ok(id) : Results.Conflict(new { title = "Перевірте дату та контрагента або оновіть пропозицію" });
+            return same ? Results.Ok(id) : Results.Conflict(new { title = "Перевірте дату та контрагента або оновіть пропозицію." });
         }
         audit.Record("sales_offer.issued","SalesOffer",id.ToString(),new { input.PartnerId,input.Focus,input.SelectionBasis });
         await db.SaveChangesAsync(ct);
@@ -91,7 +91,7 @@ internal static class SalesOffers
             var same = await db.Database.SqlQuery<bool>($"""
                 SELECT EXISTS(SELECT 1 FROM accounting.sales_offer_shipments WHERE offer_id={id} AND document_id={documentId}) AS "Value"
                 """).SingleAsync(ct);
-            return same ? Results.Ok(documentId) : Results.Conflict(new { title = "Накладна недоступна для цього розрахунку" });
+            return same ? Results.Ok(documentId) : Results.Conflict(new { title = "Накладна недоступна для цього розрахунку." });
         }
         audit.Record("sales_offer.invoice_linked","SalesOffer",id.ToString(),new { documentId });
         await db.SaveChangesAsync(ct);

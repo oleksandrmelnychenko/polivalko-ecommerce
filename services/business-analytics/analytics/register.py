@@ -432,7 +432,6 @@ def reconcile(documents, website, catalog, refs, as_of, categories_rows=None):
     external = {ext: next(iter(ids)) for ext, ids in external_sets.items() if len(ids) == 1}
     ref_index = {(r["account"], r["kind"], identifier(r["ref"])): r["id"] for r in refs}
     titles = {r["id"]: r["title"] for r in refs}
-    titles[UNKNOWN] = "Не визначено"
     category_source = list(categories_rows or ())
     category_source.extend(
         {

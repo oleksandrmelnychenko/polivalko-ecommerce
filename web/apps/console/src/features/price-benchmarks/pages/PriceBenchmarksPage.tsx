@@ -793,7 +793,7 @@ export function PriceBenchmarksPage() {
       })
       workspacesQuery.reload()
       matrixQuery.reload()
-      notifySuccess(patch?.silentMessage ?? 'Конфігурацію таблиці та правила збережено')
+      notifySuccess(patch?.silentMessage ?? 'Налаштування таблиці та правила збережено')
     } catch {
       notifyError(NETWORK_ERROR)
     } finally {
@@ -932,7 +932,7 @@ export function PriceBenchmarksPage() {
       }
       patchMatrixCell(params.productId, params.siteId, res.data)
       if (res.data.lastError && res.data.manualPriceOverride === null) {
-        notifyInfo(`Посилання збережено, але автопарсинг повідомив: ${res.data.lastError}`)
+        notifyInfo(`Посилання збережено, але автооновлення повернуло помилку: ${res.data.lastError}`)
       } else {
         notifySuccess('Ціну конкурента оновлено')
       }
@@ -1104,9 +1104,9 @@ export function PriceBenchmarksPage() {
           <div className="pb-onboarding-badge">
             <IconScale size={24} stroke={1.8} />
           </div>
-          <h2>Аналітичний конструктор звірки цін та маржинальності</h2>
+          <h2>Звірка цін і маржі</h2>
           <p>
-            Порівнюйте ціни Polivalko з конкурентами у живій матриці, контролюйте собівартість із прибуткових накладних, налаштовуйте формули округлення й оновлюйте ціни пакетно в один клік.
+            Порівнюйте ціни Poli-Valko з конкурентами в одній таблиці, контролюйте собівартість за прибутковими накладними, налаштовуйте формули округлення й оновлюйте ціни масово.
           </p>
 
           {canMutate ? (
@@ -1145,7 +1145,7 @@ export function PriceBenchmarksPage() {
             </div>
           ) : (
             <Text size="sm" c="dimmed">
-              Збережених таблиць звірки ще немає. Зверніться до менеджера каталогу для створення першої таблиці.
+              Збережених таблиць звірки ще немає. Зверніться до відповідального за каталог, щоб створити першу таблицю.
             </Text>
           )}
 
@@ -1360,7 +1360,7 @@ export function PriceBenchmarksPage() {
             clearable
             searchable
             filter={smartOptionsFilter}
-            aria-label="Сортування рядків матриці"
+            aria-label="Сортування рядків таблиці"
             placeholder="Сортування…"
             value={sortState && !sortState.key.startsWith('site:') ? `${sortState.key}:${sortState.dir}` : null}
             data={MATRIX_SORT_OPTIONS}
@@ -1395,7 +1395,7 @@ export function PriceBenchmarksPage() {
               disabled={allSites.length === 0}
               onClick={() => setBulkModalOpen(true)}
             >
-              Масовий парс / фід
+              Завантажити прайс / категорію
             </Button>
           ) : null}
 
@@ -1450,7 +1450,7 @@ export function PriceBenchmarksPage() {
 
       {invalidDirtyCount > 0 ? (
         <Alert color="red" icon={<IconAlertTriangle size={16} />}>
-          У чернетці є <b>{invalidDirtyCount}</b> рядків із некоректною ціною (або стара ціна менша чи рівна новій). Виправте підсвічені поля перед збереженням.
+          У чернетці є <b>{invalidDirtyCount}</b> рядків із некоректною ціною (або стара ціна нижча за нову чи дорівнює їй). Виправте підсвічені поля перед збереженням.
         </Alert>
       ) : null}
 
@@ -1461,7 +1461,7 @@ export function PriceBenchmarksPage() {
           data-fetching={matrixQuery.isFetching || undefined}
         >
           <div className="pb-matrix-scroll">
-            <table className="pb-matrix-table" aria-label="Матриця звірки цін">
+            <table className="pb-matrix-table" aria-label="Таблиця звірки цін">
               <thead>
                 <tr>
                   <th
@@ -1953,7 +1953,7 @@ export function PriceBenchmarksPage() {
                                           >
                                             {row.purchaseCost !== null && row.purchaseCost > 0 ? (
                                               <Tooltip
-                                                label={`Останній прихід: ${row.supplierName || 'Постачальник не вказаний'}${row.purchaseDate ? ` · ${row.purchaseDate}` : ''}`}
+                                                label={`Останнє надходження: ${row.supplierName || 'Постачальник не вказаний'}${row.purchaseDate ? ` · ${row.purchaseDate}` : ''}`}
                                               >
                                                 <div className="pb-cost-cell">
                                                   <span className="app-money">
@@ -2331,7 +2331,7 @@ function StackGapError({ onRetry }: { onRetry: () => void }) {
   return (
     <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
       <Text size="sm" c="red.7" fw={600}>
-        Не вдалося завантажити матрицю порівняння цін.
+        Не вдалося завантажити таблицю звірки цін.
       </Text>
       <Button size="xs" variant="default" onClick={onRetry}>
         Спробувати ще раз

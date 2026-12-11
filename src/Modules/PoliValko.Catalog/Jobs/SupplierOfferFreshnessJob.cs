@@ -64,6 +64,6 @@ internal sealed class SupplierOfferFreshnessJob(
             await db.SaveChangesAsync(ct);
         }
 
-        return new SyncResult($"Прострочених оферів постачальників за вікно: {expiredCount}.", []);
+        return new SyncResult($"Прострочених пропозицій постачальників за період: {expiredCount}.", []);
     }
 }

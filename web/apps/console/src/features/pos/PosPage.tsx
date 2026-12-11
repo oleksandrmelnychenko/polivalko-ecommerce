@@ -243,7 +243,7 @@ function returnPaymentSummaryText(cashAmount: number, cardAmount: number, debtOf
   const parts: string[] = []
   if (cashAmount > 0) parts.push(`Готівка ${formatMoney(cashAmount)} ₴`)
   if (cardAmount > 0) parts.push(`Картка ${formatMoney(cardAmount)} ₴`)
-  if (debtOffsetAmount > 0) parts.push(`В рахунок боргу ${formatMoney(debtOffsetAmount)} ₴`)
+  if (debtOffsetAmount > 0) parts.push(`У рахунок боргу ${formatMoney(debtOffsetAmount)} ₴`)
   return parts.length > 0 ? parts.join(' + ') : '0,00 ₴'
 }
 
@@ -254,7 +254,7 @@ function pickupOrderBlockReason(order: PosPickupOrder): string | null {
   if (st === 'completed') return 'Це замовлення вже завершено.'
   if (st === 'shipped') return 'Це замовлення вже видали зі складу — завершіть його на сторінці замовлення.'
   if (pay === 'succeeded' || pay === 'partiallyrefunded' || pay === 'refunded') {
-    return 'Замовлення вже оплачене онлайн — відмітьте видачу на сторінці замовлення, щоб не взяти гроші двічі.'
+    return 'Замовлення вже оплачене онлайн — позначте видачу на сторінці замовлення, щоб не взяти гроші двічі.'
   }
   return null
 }
@@ -1752,7 +1752,7 @@ export function PosPage() {
         setSalesRefreshNonce((n) => n + 1)
         if (effectiveRegister && res.data.fiscalReceipt) refreshShift()
         if (res.data.fiscalReceipt?.fiscalCode) {
-          notifySuccess(`Електронний чек повернення видано: ${res.data.fiscalReceipt.fiscalCode}`)
+          notifySuccess(`Фіскальний чек повернення видано: ${res.data.fiscalReceipt.fiscalCode}`)
         } else if (res.data.fiscalError) {
           notifyError(res.data.fiscalError)
         }
@@ -2661,7 +2661,7 @@ export function PosPage() {
                                       color="teal"
                                       rightSection={<IconExternalLink size={12} />}
                                     >
-                                      {dpsUrl ? 'Перевірити в ДПС' : 'Електронний чек'}
+                                      {dpsUrl ? 'Перевірити в ДПС' : 'Фіскальний чек'}
                                     </Button>
                                   )
                                 }
@@ -2691,7 +2691,7 @@ export function PosPage() {
                                 return null
                               })()}
                               {!isExternalSale && canSell ? (
-                                <Tooltip label="Створити нагадування клієнту по цьому чеку">
+                                <Tooltip label="Створити нагадування клієнту за цим чеком">
                                   <Button
                                     size="compact-xs"
                                     variant="subtle"
@@ -2798,7 +2798,7 @@ export function PosPage() {
                                         color="teal"
                                         rightSection={<IconExternalLink size={12} />}
                                       >
-                                        {retLinks.dpsUrl ? 'Перевірити в ДПС' : 'Електронний чек'}
+                                        {retLinks.dpsUrl ? 'Перевірити в ДПС' : 'Фіскальний чек'}
                                       </Button>
                                     ) : canFiscalizeRet ? (
                                       <Button
@@ -3166,7 +3166,7 @@ export function PosPage() {
                             disabled={!certCodeInput.trim()}
                             onClick={() => void handleLookupCertificate()}
                           >
-                            ОК
+                            Застосувати
                           </Button>
                           <ActionIcon
                             size="xs"
@@ -3406,7 +3406,7 @@ export function PosPage() {
                           ) : null}
 
                           <Text size="xs" c="dimmed">
-                            Для продажу в борг електронний чек не видається — його видадуть, коли клієнт оплатить борг
+                            Для продажу в борг фіскальний чек не видається — його видадуть, коли клієнт оплатить борг
                             (за потреби це можна змінити нижче).
                           </Text>
                         </div>

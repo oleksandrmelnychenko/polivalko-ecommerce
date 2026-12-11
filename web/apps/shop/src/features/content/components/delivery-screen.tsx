@@ -27,7 +27,7 @@ const PAYMENTS: Record<string, { title: string; text: string }> = {
   },
   cash_on_delivery: {
     title: "Післяплата",
-    text: "Оплата у відділенні Нової пошти або кур'єру під час отримання посилки. Перевізник додатково стягує комісію за переказ коштів (20 грн + 2% від суми замовлення).",
+    text: "Оплата у відділенні Нової пошти або кур’єру під час отримання посилки. Перевізник додатково стягує комісію за переказ коштів (20 грн + 2% від суми замовлення).",
   },
   pay_on_pickup: {
     title: "У магазині",
@@ -136,7 +136,7 @@ async function DeliveryContent() {
 
 function shortName(method: Method): string {
   if (method.code === "nova_poshta") return "Нова пошта";
-  if (method.code === "nova_poshta_courier") return "Кур'єр";
+  if (method.code === "nova_poshta_courier") return "Кур’єр";
   if (method.code === "pickup") return "Самовивіз";
   return method.name;
 }
@@ -148,7 +148,7 @@ function DeliveryOption({ method, location }: { method: Method; location: Pickup
   const text = pickup
     ? location.instructions || "Дочекайтеся повідомлення, що замовлення готове, і заберіть його в магазині."
     : courier
-      ? "Кур'єр Нової пошти привезе посилку за вказаною адресою."
+      ? "Кур’єр Нової пошти привезе посилку за вказаною адресою."
       : method.code === "nova_poshta"
         ? "Оберіть населений пункт і відділення або поштомат під час оформлення."
         : method.description;
@@ -158,8 +158,8 @@ function DeliveryOption({ method, location }: { method: Method; location: Pickup
     if (location.address) facts.push({ label: "Адреса", value: location.address });
     if (location.schedule) facts.push({ label: "Графік", value: location.schedule });
   } else if (courier || method.code === "nova_poshta") {
-    facts.push({ label: "Обробка замовлення", value: "0–1 робочий день" });
-    facts.push({ label: "Термін доставки", value: "1–3 робочі дні по Україні (разом 1–4 роб. дн.)" });
+    facts.push({ label: "Опрацювання замовлення", value: "0–1 робочий день" });
+    facts.push({ label: "Термін доставки", value: "1–3 робочі дні по Україні (разом 1–4 робочі дні)" });
     if (courier && method.description) facts.push({ label: "Зона", value: method.description });
   }
 

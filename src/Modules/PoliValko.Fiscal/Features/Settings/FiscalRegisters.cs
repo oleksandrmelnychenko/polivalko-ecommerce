@@ -567,7 +567,7 @@ internal static class FiscalRegistersEndpoints
         var target = lockedRegisters.SingleOrDefault(r => r.Id == id);
         if (target is null) return Results.NotFound();
         if (target.IsEcommerce && target.Enabled)
-            return Problem("id", "Не можна видалити активний e-commerce ПРРО. Спочатку перенесіть e-commerce на інший ПРРО або вимкніть його.");
+            return Problem("id", "Не можна видалити активний ПРРО інтернет-магазину. Спочатку призначте інший ПРРО для сайту або вимкніть його.");
 
         var registers = lockedRegisters.Where(r => r.Id != id).ToList();
         var now = time.GetUtcNow();

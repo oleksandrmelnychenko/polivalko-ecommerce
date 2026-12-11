@@ -136,7 +136,7 @@ export function productShippingDetails(currency = "UAH") {
   return [
     {
       "@type": "OfferShippingDetails",
-      name: "Самовивіз із магазину Poli Valko у Бучі",
+      name: "Самовивіз із магазину Poli-Valko у Бучі",
       shippingRate: {
         "@type": "MonetaryAmount",
         value: "0",
@@ -224,7 +224,7 @@ export function itemListJsonLd(name: string, entries: ListEntry[], offset = 0) {
   };
 }
 
-const WEBSITE_ALTERNATE_NAMES = ["Полі-Валко", "Poli-Valko", "poli-valko.com"] as const;
+const WEBSITE_ALTERNATE_NAMES = ["Полі-Валко", "Poli Valko", "poli-valko.com"] as const;
 
 export function webSiteJsonLd() {
   return {

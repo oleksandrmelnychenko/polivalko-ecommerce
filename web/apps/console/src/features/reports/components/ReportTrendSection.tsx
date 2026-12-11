@@ -184,7 +184,7 @@ function SingleDayView({ report }: { report: SalesReport }) {
                 icon={IconClock}
                 hint={report.includesAccounting ? 'Документи без точного часу проведення відображаються о 00:00.' : undefined}
               >
-                {metric === 'revenue' ? 'Чистий оборот по годинах' : 'Продажі по годинах'}
+                {metric === 'revenue' ? 'Чистий оборот за годинами' : 'Продажі за годинами'}
               </MetricLabel>
             </h2>
             {comparing ? (
@@ -205,7 +205,7 @@ function SingleDayView({ report }: { report: SalesReport }) {
         <div className="rep-card-body">
           {hasHourlyActivity ? (
             <AnalyticsChart
-              label={metric === 'revenue' ? 'Чистий оборот по годинах у гривнях' : 'Кількість продажів по годинах'}
+              label={metric === 'revenue' ? 'Чистий оборот за годинами у гривнях' : 'Кількість продажів за годинами'}
               points={points}
               format={formatMetric}
               variant="bars"
@@ -266,12 +266,12 @@ const MultiDayTable = memo(function MultiDayTable({
         <h2 className="rep-card-title">
           <MetricLabel
             icon={IconTable}
-            hint="Суми по каналах уже вказано за мінусом повернень. Натисніть на день, щоб відкрити погодинний звіт."
+            hint="Суми за каналами вже вказано за вирахуванням повернень. Натисніть на день, щоб відкрити погодинний звіт."
           >
-            Деталізація по днях
+            Деталізація за днями
           </MetricLabel>
         </h2>
-        <span className="rep-muted">Суми по каналах уже за мінусом повернень · натисніть на день для годин</span>
+        <span className="rep-muted">Суми за каналами вже за вирахуванням повернень · натисніть на день для годин</span>
       </header>
       <div className="rep-card-body is-flush">
         <div className="rep-table-scroll">
@@ -422,10 +422,10 @@ function MultiDayView({ report, onSelectDay }: { report: SalesReport; onSelectDa
             <h2 className="rep-card-title">
               <MetricLabel icon={IconChartBar}>
                 {metric === 'revenue'
-                  ? 'Чистий оборот по днях'
+                  ? 'Чистий оборот за днями'
                   : metric === 'orders'
-                    ? 'Продажі по днях'
-                    : 'Середній чек по днях'}
+                    ? 'Продажі за днями'
+                    : 'Середній чек за днями'}
               </MetricLabel>
             </h2>
             {comparing ? (
@@ -446,7 +446,7 @@ function MultiDayView({ report, onSelectDay }: { report: SalesReport; onSelectDa
         <div className="rep-card-body">
           {hasChartData ? (
             <AnalyticsChart
-              label="Динаміка продажів по днях"
+              label="Динаміка продажів за днями"
               points={points}
               format={formatMetric}
               variant="bars"

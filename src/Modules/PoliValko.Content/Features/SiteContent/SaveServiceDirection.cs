@@ -26,7 +26,7 @@ internal static partial class SaveServiceDirection
     {
         if (ServiceDirections.Find(code) is not { } direction)
         {
-            return Problems.NotFound("content.direction_not_found", "Напрямок не знайдено");
+            return Problems.NotFound("content.direction_not_found", "Напрям не знайдено");
         }
 
         var all = await db.Set<ServiceDirectionContent>().ToDictionaryAsync(d => d.Code, ct);

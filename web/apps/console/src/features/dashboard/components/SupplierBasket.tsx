@@ -3,6 +3,7 @@ import { IconChevronDown, IconDownload, IconTrash } from '@tabler/icons-react'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { dateLabel, formatPrice } from '@/shared/lib/salesFormat'
+import { plural } from '@polivalko/shared/lib/format'
 import { PurchaseInvoice } from './PurchaseInvoices'
 import { TableChip } from '@/shared/ui/TableChip'
 import type { BudgetItem, PurchaseSeason, SupplierGroup } from '../api/dashboardApi'
@@ -22,7 +23,7 @@ export function SeasonIndicator({ season }: { season?: PurchaseSeason | null }) 
   const product = season.source === 'product'
   return <span className="dash-season-indicator">
     <TableChip tone="success" value={`Сезонний коеф. (${product ? 'товар' : 'категорія'}): ×${numberFormat.format(season.factor)}`} />
-    <small>Історія: {numberFormat.format(season.years)} сезони</small>
+    <small>Історія: {numberFormat.format(season.years)} {plural(season.years, 'сезон', 'сезони', 'сезонів')}</small>
   </span>
 }
 

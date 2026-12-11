@@ -27,7 +27,7 @@ internal static class CreateStaffUser
         var email = request.Email?.Trim();
         if (string.IsNullOrEmpty(email) || email.Length > 200 || !email.Contains('@', StringComparison.Ordinal))
         {
-            errors["email"] = ["Вкажіть робочий email."];
+            errors["email"] = ["Вкажіть робочу електронну пошту."];
         }
 
         var explicitUserName = request.UserName?.Trim();
@@ -49,7 +49,7 @@ internal static class CreateStaffUser
             userName = email;
             if (!string.IsNullOrEmpty(userName) && !errors.ContainsKey("email") && await userManager.FindByNameAsync(userName) is not null)
             {
-                errors["userName"] = ["Цей email уже використовується як логін іншого працівника. Вкажіть окремий логін для входу (наприклад, olena або manager2)."];
+                errors["userName"] = ["Ця електронна пошта вже використовується як логін іншого працівника. Вкажіть окремий логін для входу (наприклад, olena або manager2)."];
             }
         }
 

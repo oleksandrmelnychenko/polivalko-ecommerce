@@ -14,7 +14,7 @@ public static class CheckoutShortagePolicies
 public sealed record SupplierAvailabilitySettings(
     bool Enabled = true,
     bool ShowDeliveryNoteOnShop = true,
-    string DefaultDeliveryNote = "відправка 1–3 дні",
+    string DefaultDeliveryNote = "відправлення 1–3 дні",
     string CheckoutPolicyWhenShort = CheckoutShortagePolicies.AwaitingConfirmation,
     bool DisallowUnprofitableOffers = true)
 {

@@ -31,7 +31,7 @@ test("comparison shows «Ціну уточнюйте» instead of 0 and does not
   const base = { id: "a", slug: "a", name: "a", sku: "a", category: { slug: "c", name: "c" }, attributes: [] };
   const rows = comparisonRows([{ ...base, price: money("0.00"), inStock: true }, { ...base, id: "b", price: money("250.00"), inStock: true }]);
   assert.deepEqual(rows.find((row) => row.key === "price").values, ["Ціну уточнюйте", "250"]);
-  assert.deepEqual(rows.find((row) => row.key === "availability").values, ["Немає в наявності", "В наявності"]);
+  assert.deepEqual(rows.find((row) => row.key === "availability").values, ["Немає в наявності", "У наявності"]);
 });
 
 test("product structured data has no Offer when the price is 0", () => {

@@ -26,7 +26,7 @@ const RevenueChartTable = memo(function RevenueChartTable({
   const reversedRows = useMemo(() => [...tableRows].reverse(), [tableRows])
   return (
     <details className="dash-chart-table">
-      <summary>Таблиця по днях ({tableRows.length})</summary>
+      <summary>Таблиця за днями ({tableRows.length})</summary>
       <div className="dash-chart-table-scroll">
         <table>
           <thead>
@@ -112,7 +112,7 @@ export const RevenueChart = memo(function RevenueChart({
   const width = useElementClientWidth(box)
   const [active, setActive] = useState<number | null>(null)
 
-  const amountLabel = documents ? 'Чистий оборот' : 'Виручка сайту'
+  const amountLabel = documents ? 'Чистий оборот' : 'Оборот сайту'
   const countLabel = documents ? 'Кількість продажів' : 'Замовлення'
 
   const series = useMemo(() => {
@@ -269,7 +269,7 @@ export const RevenueChart = memo(function RevenueChart({
           height={HEIGHT}
           role="group"
           tabIndex={0}
-          aria-label={`${metric === 'revenue' ? amountLabel : countLabel} по днях, разом ${format(series.total)}. Стрілки ліворуч і праворуч перемикають дні.`}
+          aria-label={`${metric === 'revenue' ? amountLabel : countLabel} за днями, разом ${format(series.total)}. Стрілки ліворуч і праворуч перемикають дні.`}
           onKeyDown={onKey}
           onFocus={() => setActive((a) => a ?? days.length - 1)}
           onBlur={() => setActive(null)}
@@ -342,7 +342,7 @@ export const RevenueChart = memo(function RevenueChart({
               ? 'За цей період оборот нульовий.'
               : 'За цей період продажів немає.'
             : metric === 'revenue'
-              ? 'За цей період виручки немає.'
+              ? 'За цей період обороту немає.'
               : 'За цей період замовлень немає.'}
         </p>
       ) : null}

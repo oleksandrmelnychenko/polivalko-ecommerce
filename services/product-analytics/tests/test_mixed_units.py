@@ -32,7 +32,7 @@ def kinds(result):
 class MixedUnitTests(unittest.TestCase):
     def test_all_products_compare_revenue_and_one_product_compares_its_units(self):
         trend = kinds(report(tape_fell_mowers_rose()))["trend"]
-        self.assertEqual(trend["title"], "Виручка зросла")
+        self.assertEqual(trend["title"], "Оборот зріс")
         self.assertIn("133,3%", trend["detail"])
         tape = kinds(report(tape_fell_mowers_rose(), product=TAPE))["trend"]
         self.assertEqual(tape["title"], "Попит знизився")

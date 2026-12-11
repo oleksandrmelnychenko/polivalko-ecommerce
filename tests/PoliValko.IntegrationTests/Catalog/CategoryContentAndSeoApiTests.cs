@@ -69,7 +69,7 @@ public sealed class CategoryContentAndSeoApiTests(ApiFactory api)
         {
             var client = api.CreateClient();
             var details = await client.GetFromJsonAsync<ProductDetailsDto>($"/api/v1/products/{product.Slug}", TestJson.Options, Ct);
-            details!.SeoTitle.ShouldBe("Сапка шаблонна Fiskars — купити за 1 249,50 грн | Poli Valko");
+            details!.SeoTitle.ShouldBe("Сапка шаблонна Fiskars — купити за 1 249,50 грн | Poli-Valko");
             details.SeoDescription.ShouldBe("Сапка шаблонна у розділі Ручний інструмент.");
 
             var ownDetails = await client.GetFromJsonAsync<ProductDetailsDto>($"/api/v1/products/{own.Slug}", TestJson.Options, Ct);
@@ -77,7 +77,7 @@ public sealed class CategoryContentAndSeoApiTests(ApiFactory api)
             ownDetails.SeoDescription.ShouldBe("Сапка зі своїм SEO у розділі Ручний інструмент.");
 
             var category = await client.GetFromJsonAsync<CategoryDto>("/api/v1/categories/ruchnyi-instrument", TestJson.Options, Ct);
-            category!.SeoTitle.ShouldBe("Ручний інструмент — Ручний інструмент | Poli Valko");
+            category!.SeoTitle.ShouldBe("Ручний інструмент — Ручний інструмент | Poli-Valko");
             category.SeoDescription.ShouldBeNull();
         }
         finally

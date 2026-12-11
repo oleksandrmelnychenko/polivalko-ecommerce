@@ -35,7 +35,7 @@ export function AddressCard({
       }
       setError(problemTitle(problem, "Не вдалося зберегти зміни. Спробуйте ще раз."));
     } catch {
-      setError("Немає зв'язку з сервером. Спробуйте ще раз.");
+      setError("Немає зв’язку із сервером. Спробуйте ще раз.");
     } finally {
       setBusy(false);
     }

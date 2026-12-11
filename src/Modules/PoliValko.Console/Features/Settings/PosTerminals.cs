@@ -151,26 +151,26 @@ internal static class PosTerminalsEndpoints
 
         var driver = (request.Driver ?? "").Trim().ToLowerInvariant();
         if (!AllowedDrivers.Contains(driver))
-            return Problem("driver", "Підтримувані протоколи: paylink, privatbank_json, custom_http.");
+            return Problem("driver", "Оберіть підтримуваний протокол термінала.");
 
         var transport = (request.Transport ?? "").Trim().ToLowerInvariant();
         if (!AllowedTransports.Contains(transport))
-            return Problem("transport", "Підтримувані режими підключення: local_bridge, direct_http.");
+            return Problem("transport", "Оберіть підтримуваний режим підключення термінала.");
 
         var host = (request.Host ?? "").Trim();
         if (host.Length is 0 or > 120 || !IsValidHost(host))
-            return Problem("host", "Вкажіть коректну IP-адресу або хост термінала (наприклад, 192.168.31.137).");
+            return Problem("host", "Вкажіть коректну IP-адресу або мережеву адресу термінала (наприклад, 192.168.31.137).");
 
         if (request.Port is < 1 or > 65535)
             return Problem("port", "Порт має бути в межах 1–65535.");
 
         var deviceId = NormalizeOptional(request.DeviceId, 120);
         if (request.DeviceId is not null && request.DeviceId.Trim().Length > 120)
-            return Problem("deviceId", "UID термінала задовгий (до 120 символів).");
+            return Problem("deviceId", "Ідентифікатор термінала (UID) задовгий (до 120 символів).");
 
         var merchantId = NormalizeOptional(request.MerchantId, 64);
         if (request.MerchantId is not null && request.MerchantId.Trim().Length > 64)
-            return Problem("merchantId", "Merchant ID задовгий (до 64 символів).");
+            return Problem("merchantId", "Код торговця (Merchant ID) задовгий (до 64 символів).");
 
         var bridgeUrl = NormalizeOptional(request.BridgeUrl, 200);
         if (bridgeUrl is not null)
@@ -185,7 +185,7 @@ internal static class PosTerminalsEndpoints
 
         var timeoutSeconds = request.TimeoutSeconds ?? 90;
         if (timeoutSeconds is < 15 or > 300)
-            return Problem("timeoutSeconds", "Таймаут очікування оплати має бути від 15 до 300 секунд.");
+            return Problem("timeoutSeconds", "Час очікування оплати має бути від 15 до 300 секунд.");
 
         if (request.OrgId is { } orgId)
         {

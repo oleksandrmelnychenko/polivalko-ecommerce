@@ -342,7 +342,7 @@ export function PaymentBillsPage() {
                         <strong>{row.buyerName}</strong>
                         {(row.buyerTaxId || row.buyerPhone) && (
                           <Text size="xs" c="dimmed">
-                            {[row.buyerTaxId ? `ЄДРПОУ/ІПН ${row.buyerTaxId}` : null, row.buyerPhone].filter(Boolean).join(' · ')}
+                            {[row.buyerTaxId ? `ЄДРПОУ/РНОКПП ${row.buyerTaxId}` : null, row.buyerPhone].filter(Boolean).join(' · ')}
                           </Text>
                         )}
                       </div>
@@ -378,7 +378,7 @@ export function PaymentBillsPage() {
             <PageState
               kind="empty"
               title="Рахунків на оплату ще немає"
-              description="Виписуйте рахунки з реквізитами ФОП та QR НБУ без списання товару зі складу, а після оплати в 1 клік створюйте видаткову накладну."
+              description="Виписуйте рахунки з реквізитами ФОП та QR НБУ без списання товару зі складу, а після оплати одразу створюйте видаткову накладну."
             />
           )
         ) : (
@@ -461,7 +461,7 @@ function PaymentBillDetailModal({
       query.reload()
       onChanged()
     } catch {
-      notifyError('Немає зв’язку з сервером.')
+      notifyError('Немає зв’язку із сервером.')
     } finally {
       setBusy(false)
     }
@@ -480,7 +480,7 @@ function PaymentBillDetailModal({
       setDeleteOpen(false)
       onDeleted()
     } catch {
-      notifyError('Немає зв’язку з сервером.')
+      notifyError('Немає зв’язку із сервером.')
     } finally {
       setBusy(false)
     }
@@ -580,7 +580,7 @@ function PaymentBillDetailModal({
               </div>
               {bill.buyerTaxId && (
                 <div>
-                  <dt>ЄДРПОУ / ІПН</dt>
+                  <dt>Код ЄДРПОУ / РНОКПП</dt>
                   <dd>{bill.buyerTaxId}</dd>
                 </div>
               )}
@@ -736,7 +736,7 @@ function ConvertToWaybillModal({
       notifySuccess(`Створено чернетку видаткової накладної № ${res.data.documentNumber}.`)
       onConverted(res.data.documentId)
     } catch {
-      setError('Немає зв’язку з сервером.')
+      setError('Немає зв’язку із сервером.')
     } finally {
       setBusy(false)
     }
@@ -989,7 +989,7 @@ function PaymentBillEditorModal({
       notifySuccess(bill ? `Рахунок № ${res.data.bill.number} оновлено.` : `Виписано рахунок № ${res.data.bill.number}.`)
       onSaved(res.data)
     } catch {
-      setError('Немає зв’язку з сервером.')
+      setError('Немає зв’язку із сервером.')
     } finally {
       setBusy(false)
     }
@@ -1100,7 +1100,7 @@ function PaymentBillEditorModal({
               value={buyerName}
               onChange={(e) => setBuyerName(e.currentTarget.value)}
             />
-            <TextInput label="ЄДРПОУ / ІПН платника" placeholder="Необов’язково" maxLength={32} value={buyerTaxId} onChange={(e) => setBuyerTaxId(e.currentTarget.value)} />
+            <TextInput label="Код ЄДРПОУ / РНОКПП платника" placeholder="Необов’язково" maxLength={32} value={buyerTaxId} onChange={(e) => setBuyerTaxId(e.currentTarget.value)} />
             <TextInput
               label="Телефон платника"
               placeholder="+380…"

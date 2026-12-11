@@ -38,7 +38,7 @@ export function OrderBankTransfer({ details, total }: { details: BankTransferDet
         </div>
         {details.taxId && (
           <div>
-            <dt className="muted" style={{ fontSize: 13 }}>ЄДРПОУ / ІПН</dt>
+            <dt className="muted" style={{ fontSize: 13 }}>Код ЄДРПОУ / РНОКПП</dt>
             <dd style={{ margin: 0, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
               <code>{details.taxId}</code>
               <button type="button" className="btn btn--ghost btn--sm" onClick={() => void copy("taxId", details.taxId!)}>

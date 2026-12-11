@@ -627,7 +627,7 @@ def markets(year, today, page=1, search="", include_carrier=False, sort=None, pa
 
     effective_sort = (sort or "").strip().lower() or ("relevance" if pq is not None else "net_desc")
     if effective_sort not in MARKET_SORTS:
-        raise ValueError("Невідоме сортування контрагентів")
+        raise ValueError("Невідоме сортування покупців")
 
     if effective_sort == "relevance":
         buyers.sort(key=lambda r: (-scores.get(r["id"], 0.0), -r["amount"], -r["count"], uk_sort_key(r["name"]), r["id"]))

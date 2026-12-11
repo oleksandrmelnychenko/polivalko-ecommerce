@@ -287,7 +287,7 @@ export function MoneyAccountsPage() {
         setDeleteError(problemMessage(result.error, 'Не вдалося скасувати операцію.'))
         return
       }
-      notifySuccess(deletingTx.transferPairId ? 'Переказ (обидві проводки) скасовано.' : 'Операцію скасовано.')
+      notifySuccess(deletingTx.transferPairId ? 'Переказ (обидві операції) скасовано.' : 'Операцію скасовано.')
       setDeletingTx(null)
       reloadAll()
     } catch {
@@ -703,7 +703,7 @@ export function MoneyAccountsPage() {
           {deletingTx && (
             <Text size="sm">
               Скасувати операцію «{deletingTx.reference}» на суму <b>{money(deletingTx.amount, 'UAH')}</b> від {deletingTx.day}?
-              {deletingTx.transferPairId && ' Буде видалено обидві проводки переказу.'}
+              {deletingTx.transferPairId && ' Буде видалено обидві операції переказу.'}
             </Text>
           )}
           {deleteError && <Alert color="red">{deleteError}</Alert>}
@@ -826,7 +826,7 @@ function AccountEditorModal({ initial, close, saved }: { initial?: MoneyAccountR
           </Group>
           {initial && initial.transactionCount > 0 && (
             <Text size="xs" c="dimmed">
-              По рахунку вже є операції ({initial.transactionCount}) — дату початкового залишку не можна перенести пізніше за першу операцію.
+              За рахунком уже є операції ({initial.transactionCount}) — дату початкового залишку не можна перенести пізніше за першу операцію.
             </Text>
           )}
           {initial && (

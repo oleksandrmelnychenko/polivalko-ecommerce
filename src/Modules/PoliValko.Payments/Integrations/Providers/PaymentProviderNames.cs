@@ -15,7 +15,7 @@ public static class PaymentProviderNames
     {
         Mono => "Plata by mono",
         LiqPay => "LiqPay (ПриватБанк)",
-        Sandbox => "Sandbox",
+        Sandbox => "Тестова оплата",
         _ => name,
     };
 

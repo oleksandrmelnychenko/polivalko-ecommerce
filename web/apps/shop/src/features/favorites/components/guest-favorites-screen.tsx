@@ -35,7 +35,7 @@ export function GuestFavoritesScreen() {
     load().catch(() => null).then(rows => { if (!controller.signal.aborted) setResult({ key: keys, rows }); });
     return () => controller.abort();
   }, [keys, status, router, attempt]);
-  if (status === "guest" && !keys) return <div className="empty"><h2>В обраному поки порожньо</h2><p>Натисніть сердечко біля товару, щоб зберегти його тут.</p><Link href="/catalog" className="btn btn--graphite">До каталогу</Link></div>;
+  if (status === "guest" && !keys) return <div className="empty"><h2>В обраному поки порожньо</h2><p>Натисніть значок серця біля товару, щоб зберегти його тут.</p><Link href="/catalog" className="btn btn--graphite">До каталогу</Link></div>;
   if (status !== "guest" || result?.key !== keys) return <p role="status">Завантажуємо обране…</p>;
   if (!result.rows) return <p role="status">Не вдалося завантажити обране. <button type="button" className="link" onClick={() => setAttempt(n => n + 1)}>Спробувати ще раз</button></p>;
   return (

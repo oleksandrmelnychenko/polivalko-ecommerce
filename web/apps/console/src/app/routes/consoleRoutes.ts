@@ -54,7 +54,7 @@ export const consoleRoutes: readonly ConsoleRoute[] = [
     requiredPermissions: [PermissionKeys.Accounting.View, PermissionKeys.Catalog.ViewProducts],
     page: Pages.SuppliersPurchasingPage,
   },
-  { path: '/sales/pos', title: 'Каса (POS)', permissionKey: PermissionKeys.Accounting.View, page: Pages.PosPage },
+  { path: '/sales/pos', title: 'Каса', permissionKey: PermissionKeys.Accounting.View, page: Pages.PosPage },
   { path: '/sales/orders', title: 'Замовлення', permissionKey: PermissionKeys.Orders.View, page: Pages.OrdersPage },
   { path: '/sales/orders/:number', title: 'Замовлення', permissionKey: PermissionKeys.Orders.View, page: Pages.OrderPage },
   { path: '/sales/activity', title: 'На сайті', permissionKey: PermissionKeys.Orders.View, page: Pages.SalesActivityPage },
@@ -107,7 +107,7 @@ export const consoleRoutes: readonly ConsoleRoute[] = [
   { path: '/system/integrations', title: 'Інтеграції', permissionKey: PermissionKeys.Integration.ViewStatus, page: Pages.IntegrationPage },
   { path: '/system/navkolo', title: 'Навколо', permissionKey: PermissionKeys.Settings.ManageNavkolo, page: Pages.NavkoloSettingsPage },
   { path: '/system/staff', title: 'Працівники', permissionKey: PermissionKeys.Staff.ManageUsers, page: Pages.StaffPage },
-  { path: '/system/roles', title: 'Ролі і права', permissionKey: PermissionKeys.Staff.ManageRoles, page: Pages.RolesPage },
+  { path: '/system/roles', title: 'Ролі та права', permissionKey: PermissionKeys.Staff.ManageRoles, page: Pages.RolesPage },
   { path: '/system/audit', title: 'Журнал', permissionKey: PermissionKeys.Audit.View, page: Pages.AuditPage },
 ]
 

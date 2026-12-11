@@ -5,7 +5,7 @@ import { ConfirmEmail } from "./confirm-email";
 
 export function ConfirmEmailScreen({ mailDelivers }: { mailDelivers: () => Promise<boolean> }) {
   return (
-    <AuthFrame title="Підтвердження email" crumb="Підтвердження email" perks={false}>
+    <AuthFrame title="Підтвердження електронної пошти" crumb="Підтвердження електронної пошти" perks={false}>
       <Suspense fallback={<AuthSkeleton />}>
         <ConfirmEmailContent mailDelivers={mailDelivers} />
       </Suspense>

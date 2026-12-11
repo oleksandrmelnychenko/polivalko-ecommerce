@@ -279,7 +279,7 @@ export function IntegrationPage() {
             <TextInput
               className="app-filter-wide"
               label="Пошук"
-              placeholder="Тип операції, ID або текст помилки"
+              placeholder="Тип операції, код або текст помилки"
               value={outboxSearch}
               leftSection={<IconSearch size={16} stroke={1.7} />}
               rightSection={

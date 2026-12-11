@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   metadataBase: new URL(siteUrl()),
   applicationName: SITE_NAME,
   title: {
-    default: "Poli Valko: товари для саду, городу й дому",
+    default: "Poli-Valko: товари для саду, городу й дому",
     template: `%s | ${SITE_NAME}`,
   },
   description: "Товари для саду, городу й дому: полив, інструмент, садова техніка. Доставка Новою поштою по Україні або самовивіз з магазину.",

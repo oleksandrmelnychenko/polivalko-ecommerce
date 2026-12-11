@@ -11,6 +11,13 @@ import { sandboxReturnUrl } from "../lib/payment-url";
 type Invoice = components["schemas"]["SandboxInvoiceDto"];
 type Outcome = "success" | "failure" | "expired";
 
+const CLOSED_STATUS_LABEL: Record<string, string> = {
+  success: "оплачено",
+  failure: "оплата не пройшла",
+  expired: "термін дії минув",
+  reversed: "кошти повернено",
+};
+
 export function SandboxPaymentScreen() {
   const { id } = useParams<{ id: string }>();
   return <SandboxInvoiceScreen key={id} id={id} />;
@@ -123,13 +130,13 @@ function SandboxInvoiceScreen({ id }: { id: string }) {
           <details className="paypage__more">
             <summary>Для перевірки збоїв</summary>
             <button type="button" className="btn btn--quiet btn--small" onClick={() => complete("success", false)} disabled={busy !== null}>
-              Успіх без вебхука
+              Успіх без автоматичного сповіщення
             </button>
-            <p className="field__help">Статус підхопить фонова звірка Worker протягом кількох хвилин.</p>
+            <p className="field__help">Статус оновиться автоматично під час фонової перевірки протягом кількох хвилин.</p>
           </details>
         </div>
       ) : (
-        <p className="notice">Рахунок уже закрито: {invoice.status}.</p>
+        <p className="notice">Рахунок уже закрито{CLOSED_STATUS_LABEL[invoice.status] ? `: ${CLOSED_STATUS_LABEL[invoice.status]}` : ""}.</p>
       )}
       {error && (
         <p className="notice notice--error" role="alert">

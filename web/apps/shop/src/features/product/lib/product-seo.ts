@@ -5,7 +5,7 @@ import { hasShopName } from "@/shared/lib/page-title";
 import { descriptionText } from "./description";
 import { isIndexableProduct } from "./indexable";
 
-// Rendered <title> appends " | Poli Valko" (+13 chars) unless the shop name is already present.
+// Rendered <title> appends " | Poli-Valko" (+13 chars) unless the shop name is already present.
 const MAX_TITLE_WITH_BRAND = 65;
 const MAX_TITLE_WITHOUT_BRAND = 52;
 const MIN_TITLE_WITHOUT_BRAND = 32;
@@ -18,7 +18,7 @@ const STORE_USP_SHORT = "Самовивіз у Бучі (ТК «Варшавсь
 const STORE_USP_COMPACT = "Самовивіз у Бучі (ТК «Варшавський»).";
 const STORE_USP_EXPERT = "Консультація фахівців і гарантія якості.";
 
-const SHOP_SUFFIX_RE = /\s*[|—–-]\s*poli\s*valko[\s.!?»"')]*$/i;
+const SHOP_SUFFIX_RE = /\s*[|—–-]\s*poli[\s-]*valko[\s.!?»"')]*$/i;
 const BUY_TAIL_RE = /\s*[,:;—–-]\s*купити(?:\s+з\s+доставкою|\s+в\s+україні|\s+в\s+бучі)?\s*$/i;
 const PRICE_TAIL_RE = /\s*[,:;—–-]\s*ціна\s+[\d\s,.]+грн\s*$/i;
 const DANGLING_TAIL_RE = /\s+(в|у|з|із|зі|та|і|й|на|до|від|для|по|за|під|над|при|про|без)$/i;
@@ -44,7 +44,7 @@ function clipTitleCleanly(text: string, maxLen: number): string {
 }
 
 /**
- * Keeps product titles within ~55–65 rendered characters (accounting for the " | Poli Valko" suffix)
+ * Keeps product titles within ~55–65 rendered characters (accounting for the " | Poli-Valko" suffix)
  * while preserving well-formed explicit CMS titles unchanged.
  */
 export function formatProductTitle(

@@ -94,7 +94,7 @@ export const NAV_SECTIONS: readonly NavSection[] = [
     items: [
       {
         id: 'pos',
-        label: 'Каса (POS)',
+        label: 'Каса',
         path: '/sales/pos',
         permissionKey: PermissionKeys.Accounting.View,
         icon: IconCashRegister,
@@ -335,7 +335,7 @@ export const NAV_SECTIONS: readonly NavSection[] = [
       },
       { id: 'navkolo', label: 'Навколо', path: '/system/navkolo', permissionKey: PermissionKeys.Settings.ManageNavkolo, icon: IconCloudDownload },
       { id: 'staff', label: 'Працівники', path: '/system/staff', permissionKey: PermissionKeys.Staff.ManageUsers, icon: IconUserCog },
-      { id: 'roles', label: 'Ролі і права', path: '/system/roles', permissionKey: PermissionKeys.Staff.ManageRoles, icon: IconShieldLock },
+      { id: 'roles', label: 'Ролі та права', path: '/system/roles', permissionKey: PermissionKeys.Staff.ManageRoles, icon: IconShieldLock },
       { id: 'audit', label: 'Журнал', path: '/system/audit', permissionKey: PermissionKeys.Audit.View, icon: IconHistory },
     ],
   },

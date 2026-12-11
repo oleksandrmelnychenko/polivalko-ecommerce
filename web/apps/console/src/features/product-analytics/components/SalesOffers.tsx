@@ -38,7 +38,7 @@ function Compose({ initialPartner, opened, onClose, onIssued }: { initialPartner
   const searchPartners = useCallback(async (q: string, signal: AbortSignal) => {
     const res = await read<Page<Partner>>('partners?q=' + encodeURIComponent(q), { signal })
     if (!res.response.ok) {
-      throw new Error(problemTitle(res.error, 'Не вдалося завантажити довідник контрагентів'))
+      throw new Error(problemTitle(res.error, 'Не вдалося завантажити довідник клієнтів'))
     }
     return res.data?.items ?? []
   }, [])
@@ -82,7 +82,7 @@ function Compose({ initialPartner, opened, onClose, onIssued }: { initialPartner
         const payload = await response.json().catch(() => undefined)
         return response.ok ? { data: payload as Draft } : { error: payload }
       })
-      if (!result.data) throw new Error(result.error?.title ?? 'Помилка генерації')
+      if (!result.data) throw new Error(result.error?.title ?? 'Не вдалося підготувати чернетку')
       const next = result.data
       setDraft(next)
       setIssueId(crypto.randomUUID())
@@ -170,7 +170,7 @@ function Compose({ initialPartner, opened, onClose, onIssued }: { initialPartner
         {draft.mode === 'provider-unavailable' && ' ШІ-помічник тимчасово недоступний — використано стандартний вступ.'}</p>
       {lines.length > 0 && <div className="offer-lines">{lines.map(i => <div className="offer-line" key={i.id}>
         <div><strong>{i.name}</strong><p>{uah(i.price)} за одиницю · доступно {i.available}</p>
-          <small>{i.reason || (i.purchases ? 'Клієнт купував разів: ' + i.purchases : i.related ? 'Раніше купував цю категорію' : 'З доступного асортименту')}</small></div>
+          <small>{i.reason || (i.purchases ? `Кількість покупок клієнта: ${i.purchases}` : i.related ? 'Раніше купував цю категорію' : 'З доступного асортименту')}</small></div>
         <TextInput type="number" min="0.001" step="0.001" max={i.available} label="Кількість" aria-label={'Кількість · ' + i.name}
           value={quantities[i.id] ?? ''} onChange={e => setQuantities({ ...quantities,[i.id]:e.currentTarget.value })} />
         <b className="offer-amount">{uah(i.sum)}</b>
@@ -197,9 +197,9 @@ function LinkInvoice({ offer, changed }: { offer: string; changed: () => void })
     setBusy(true)
     try {
       const r = await save('offers/' + offer + '/invoices/' + invoice, {}, 'PUT')
-      if (!r.response.ok) throw new Error(problemTitle(r.error, 'Не вдалося прив’язати накладну'))
+      if (!r.response.ok) throw new Error(problemTitle(r.error, 'Не вдалося пов’язати накладну'))
       setInvoice(null)
-      setMessage('Відвантаження прив’язано.')
+      setMessage('Відвантаження пов’язано.')
       changed()
       result.reload()
     } catch (e) { setMessage(e instanceof Error ? e.message : 'Помилка збереження') }
@@ -210,7 +210,7 @@ function LinkInvoice({ offer, changed }: { offer: string; changed: () => void })
       : <Select searchable filter={smartOptionsFilter} label="Видаткова накладна клієнта" value={invoice} onChange={setInvoice}
         placeholder={result.isFetching ? 'Завантаження…' : 'Оберіть накладну'} nothingFoundMessage="Немає відповідних накладних"
         data={(result.data ?? []).map(d => ({ value: d.id, label: (d.number ?? 'Без номера') + ' · ' + dateLabel(d.day) + ' · ' + uah(d.amount) }))} />}
-    <Button variant="default" disabled={!invoice || busy} onClick={link}>Прив’язати відвантаження</Button>
+    <Button variant="default" disabled={!invoice || busy} onClick={link}>Пов’язати відвантаження</Button>
     {message && <p role="status">{message}</p>}
   </div>
 }
@@ -362,7 +362,7 @@ export function OfferLedger({ rows, changed, showFocusFilter = true }: { rows: O
         </section>
         <section className="offer-section"><h3><MetricLabel icon={IconFileText}>Текст пропозиції</MetricLabel></h3>
           <p className="offer-letter">{selected.body}</p></section>
-        <section className="offer-section"><h3><MetricLabel icon={IconFileInvoice}>Прив’язані накладні · {selected.shipments}</MetricLabel></h3>
+        <section className="offer-section"><h3><MetricLabel icon={IconFileInvoice}>Пов’язані накладні · {selected.shipments}</MetricLabel></h3>
           <p>{selected.invoiceNumbers ?? 'Накладних ще немає.'}</p>
           {opened && can(PermissionKeys.Accounting.Edit) && <LinkInvoice key={selected.id} offer={selected.id} changed={changed} />}
         </section>

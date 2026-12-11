@@ -50,7 +50,7 @@ internal static class SuperuserConfirmation
                     StatusCodes.Status403Forbidden,
                     "staff.two_factor_invalid",
                     "Код не підходить",
-                    "Перевірте, що час на телефоні виставлено автоматично, і введіть новий код.");
+                    "Переконайтеся, що на телефоні ввімкнено автоматичне визначення часу, і введіть новий код.");
         }
 
         await users.ResetAccessFailedCountAsync(actor);

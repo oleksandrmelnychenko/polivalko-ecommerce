@@ -210,6 +210,6 @@ internal static class OwnTwoFactor
     private static ValidationProblem InvalidCode() =>
         TypedResults.ValidationProblem(new Dictionary<string, string[]>
         {
-            ["code"] = ["Код не підходить. Перевірте, що час на телефоні виставлено автоматично, і введіть новий код."],
+            ["code"] = ["Код не підходить. Переконайтеся, що на телефоні ввімкнено автоматичне визначення часу, і введіть новий код."],
         });
 }

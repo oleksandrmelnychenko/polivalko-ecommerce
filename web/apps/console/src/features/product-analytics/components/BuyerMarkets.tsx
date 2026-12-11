@@ -30,15 +30,15 @@ type Markets = Record<Source, Geography> & {
       | { status: 'not_configured' | 'rate_limited' | 'unavailable'; months: number } }
 }
 const sourceNames: Record<Source, string> = {
-  combined: 'Доставка або адреса клієнта',
+  combined: 'Доставка або адреса покупця',
   documents: 'Доставка за документами',
-  registered: 'Адреса з картки клієнта',
+  registered: 'Адреса з картки покупця',
   online: 'Доставка замовлень із сайту',
 }
 const descriptions: Record<Source, string> = {
-  combined: 'Для кожного продажу спочатку враховано місце доставки. Якщо область доставки невідома, використано адресу з картки клієнта. Кожен продаж входить до підсумку один раз.',
+  combined: 'Для кожного продажу спочатку враховано місце доставки. Якщо область доставки невідома, використано адресу з картки покупця. Кожен продаж входить до підсумку один раз.',
   documents: 'Місце доставки з відправлення, накладної або пов’язаного замовлення. Повернення покупців зменшують оборот.',
-  registered: 'Продажі за областю з картки клієнта. Ця адреса може відрізнятися від місця доставки.',
+  registered: 'Продажі за областю з картки покупця. Ця адреса може відрізнятися від місця доставки.',
   online: 'Оплачені, відвантажені, готові до видачі та завершені замовлення із сайту. Місце доставки визначає довідник Нової пошти. Сума показана до вирахування повернень.',
 }
 const money = new Intl.NumberFormat('uk-UA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -104,7 +104,7 @@ function SettlementMap({ region, metric }: { region: Region; metric: Metric }) {
         {peak > 0 ? <span>Площа круга відповідає {metric === 'count' ? 'кількості продажів' : 'сумі обороту у гривнях'}. Найбільший круг · {metricLabel(peak, metric)}.</span>
           : <span>{points.length ? 'У визначених населених пунктах немає додатного значення для цього показника.'
             : region.count || region.returns ? 'Область відома, але в цих продажах не вдалося визначити населений пункт.'
-              : 'У цьому джерелі за вибраний рік немає продажів із підтвердженою прив’язкою до регіону.'}</span>}
+              : 'У цьому джерелі за вибраний рік немає продажів із підтвердженим регіоном.'}</span>}
       </div>
     </div>
     {points.length > 0 && <div className="ba-table"><table><thead><tr><th>Населений пункт</th><th>Продажів</th><th>Повернень</th><th>Оборот, грн</th></tr></thead>
@@ -160,7 +160,7 @@ function RegionalMap({ data, metric, regionCode, onRegion }: {
       <tbody>{sortedRecorded.map(r => <tr key={r.code}>
         <th><button onClick={() => onRegion(r.code)}>{r.name}</button></th><td>{formatValue(r.count)}</td><td>{money.format(r.amount)}</td></tr>)}</tbody></table></div>}
     </div>
-    {!known && <p role="status">{total ? 'У вибраних продажах немає підтвердженої області — лідера визначити неможливо.' : 'За цей рік у вибраному джерелі немає продажів.'}</p>}
+    {!known && <p role="status">{total ? 'У вибраних продажах немає підтвердженої області — розподіл за областями побудувати неможливо.' : 'За цей рік у вибраному джерелі немає продажів.'}</p>}
     <p>Область не визначено: {formatValue(data.unknown.count)} продажів · {money.format(data.unknown.amount)} грн.</p>
     </>}
     {selected && data.unknown.count > 0 && <p>Ще {formatValue(data.unknown.count)} продажів у цьому джерелі за рік мають невідому область.</p>}
@@ -361,14 +361,14 @@ function MarketReport({ year, years }: { year: number; years: number[] }) {
               <MetricTile icon={IconFileInvoice} label="Покупців із документами"><strong>{formatValue(data.partnerCount)}</strong></MetricTile>
               <MetricTile
                 icon={IconReceipt2}
-                label="Продажів без клієнта"
+                label="Продажів без покупця"
                 hint="Роздрібні касові чеки та документи, у яких не вказано конкретного покупця."
               ><strong>{formatValue(data.unlinked.count)}</strong></MetricTile>
               <MetricTile
                 icon={IconWallet}
-                label="Виручка без клієнта"
-                hint="Чистий оборот за чеками й документами без прив’язки до конкретного покупця."
-              ><strong>{money.format(data.unlinked.amount)} ₴</strong></MetricTile>
+                label="Чистий оборот без покупця"
+                hint="Чистий оборот за чеками й документами без зазначення конкретного покупця."
+              ><strong>{money.format(data.unlinked.amount)} грн</strong></MetricTile>
             </ul>
             {data.excluded > 0 && <p>Виключено документів із непідтвердженою сумою, валютою або статусом: {formatValue(data.excluded)}.</p>}
             {sortedPartners.length > 0 ? <div className="ba-table" aria-busy={query.isFetching || undefined}><table aria-label="Рейтинг покупців за чистим оборотом"><thead><tr>
@@ -385,7 +385,7 @@ function MarketReport({ year, years }: { year: number; years: number[] }) {
             </tr></thead>
               <tbody>{sortedPartners.map(p => <tr key={p.id}><th scope="row"><Link to={'/finance/partners/' + p.id} state={{ documentBackground: location, marketSearch: params.toString() }}>{p.name}</Link></th>
                 <td>{formatValue(p.count)}</td><td>{formatValue(p.returns)}</td><td>{money.format(p.amount)}</td><td>{p.lastPurchase ?? '—'}</td></tr>)}</tbody>
-            </table></div> : <p role="status">{search ? 'За цим пошуком покупців не знайдено.' : 'За цей рік немає продажів із прив’язкою до покупця.'}</p>}
+            </table></div> : <p role="status">{search ? 'За цим пошуком покупців не знайдено.' : 'За цей рік немає продажів із зазначеним покупцем.'}</p>}
             {data.matches > 25 && <nav className="market-pages" aria-label="Сторінки покупців">
               <Button size="xs" variant="default" disabled={page <= 1} onClick={() => changeParam('partnerPage', String(page - 1))}>Назад</Button>
               <span>{page} / {Math.ceil(data.matches / 25)}</span>

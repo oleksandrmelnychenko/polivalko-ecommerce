@@ -96,7 +96,7 @@ internal sealed class FiscalPosService(
         if (useStub)
         {
             var now = time.GetUtcNow();
-            var stubText = $"X-ЗВІТ (ТЕСТ ПРРО)\nКаса: {register.Label}\nДата: {now:dd.MM.yyyy HH:mm}\n--- Сформовано в тестовому режимі ---";
+            var stubText = $"X-ЗВІТ (ТЕСТОВИЙ РЕЖИМ ПРРО)\nКаса: {register.Label}\nДата: {now:dd.MM.yyyy HH:mm}\n--- Сформовано в тестовому режимі ---";
             return new PosXReportResult(Guid.CreateVersion7(), 1, now, stubText, IsStub: true);
         }
 

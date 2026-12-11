@@ -159,7 +159,7 @@ export function evaluatePriceRisks(
     if (lastPurchasePrice !== null && lastPurchasePrice > 0 && nextPrice > 0 && nextPrice < lastPurchasePrice) {
       risks.push({
         kind: 'below_cost',
-        message: `Нижче закупки (${formatPriceInput(lastPurchasePrice)} ₴)`,
+        message: `Нижче закупівельної ціни (${formatPriceInput(lastPurchasePrice)} ₴)`,
       })
     }
     if (currentPrice > 0) {

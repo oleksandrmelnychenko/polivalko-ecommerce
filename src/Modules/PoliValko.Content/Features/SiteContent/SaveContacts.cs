@@ -35,7 +35,7 @@ internal static partial class SaveContacts
         CheckViber(errors, request.Viber);
         if (request.Email is { Length: > 0 } email && !EmailPattern().IsMatch(email.Trim()))
         {
-            errors["email"] = ["Перевірте email."];
+            errors["email"] = ["Перевірте електронну пошту."];
         }
 
         if (errors.Count > 0)

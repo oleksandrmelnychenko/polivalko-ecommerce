@@ -114,7 +114,7 @@ class UnavailableWeeksTests(TestCase):
     def test_a_long_absence_gives_no_forecast(self):
         model = fit([10.0] * 100 + [None] * 16, 4)
         self.assertEqual(model["weeks"], [])
-        self.assertIn("свіжих продажів", model["reason"])
+        self.assertIn("нещодавніх продажів", model["reason"])
 
     def test_unknown_weeks_are_not_read_as_zero_demand(self):
         self.assertEqual(predict([6.0] * 30 + [None] * 5, 4, "mean8"), [6.0] * 4)

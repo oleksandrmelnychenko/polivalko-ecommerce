@@ -27,7 +27,7 @@ export function OrderDetail({ pickupPoints }: { pickupPoints: PickupPoint[] }) {
     return (
       <StateBox
         title={notFound ? "Замовлення не знайдено" : "Не вдалося завантажити замовлення"}
-        text={notFound ? "Можливо, його оформили з іншого кабінету." : "Перевірте зв'язок і спробуйте ще раз."}
+        text={notFound ? "Можливо, його оформили з іншого кабінету." : "Перевірте зв’язок і спробуйте ще раз."}
         action={{ href: "/account/orders", label: "До всіх замовлень" }}
       />
     );

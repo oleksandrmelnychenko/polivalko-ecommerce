@@ -67,7 +67,7 @@ export function ProductTile({ product, priority }: { product: ProductListItem; p
             {product.oldPrice && discount && (
               <span className="tile__price-history">
                 <s className="price-old">
-                  <span className="visually-hidden">Стара ціна </span>
+                  <span className="visually-hidden">Попередня ціна </span>
                   <span className="money">{formatMoney(product.oldPrice)}</span>
                 </s>
                 {showDiscount && <span className="tile__discount">−{discount}%</span>}

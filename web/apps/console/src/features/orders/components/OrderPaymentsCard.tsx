@@ -56,7 +56,7 @@ function OnlinePaymentsCard({ number, version }: { number: string; version: stri
             <Table.Thead>
               <Table.Tr>
                 <Table.Th scope="col">Створено</Table.Th>
-                <Table.Th scope="col">Провайдер</Table.Th>
+                <Table.Th scope="col">Платіжний сервіс</Table.Th>
                 <Table.Th scope="col">Стан</Table.Th>
                 <Table.Th scope="col" className="is-num">
                   Сума
@@ -186,7 +186,7 @@ function ManualPaymentsCard({
                     <Table.Td>{row.method === 'bank' ? 'Банк' : 'Готівка'}</Table.Td>
                     <Table.Td>
                       <span>{row.organization ? row.organization + ' · ' : ''}{row.accountTitle}</span>
-                      {!row.accountId && <Text size="xs" c="orange">Нерознесена оплата</Text>}
+                      {!row.accountId && <Text size="xs" c="orange">Нерозподілена оплата</Text>}
                       <Text size="xs" c="dimmed">{row.recordedBy}</Text>
                     </Table.Td>
                     <Table.Td>{row.reference}</Table.Td>
@@ -237,7 +237,7 @@ function ManualPaymentsCard({
         <Stack>
           {reversing && (
             <Text size="sm">
-              Скасувати оплату <b>{uah(Number(reversing.amount))}</b> від {reversing.day} ({reversing.reference})? Проводка в «Касах і рахунках» також видалиться.
+              Скасувати оплату <b>{uah(Number(reversing.amount))}</b> від {reversing.day} ({reversing.reference})? Запис у «Касах і рахунках» також видалиться.
             </Text>
           )}
           {reverseError && <Alert color="red">{reverseError}</Alert>}
@@ -273,7 +273,7 @@ function RecordManualPaymentModal({
       ? `Оплата IBAN за №${order.number}`
       : order.paymentMethod === 'cash_on_delivery'
         ? `Післяплата Нова пошта №${order.number}`
-        : `Оплата при самовивозі №${order.number}`,
+        : `Оплата під час самовивозу № ${order.number}`,
   )
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -349,7 +349,7 @@ function RecordManualPaymentModal({
               onChange={setDay}
             />
           </Group>
-          <Select required searchable filter={smartOptionsFilter} label="Одержувач коштів" placeholder="Оберіть ФОП або організацію"
+          <Select required searchable filter={smartOptionsFilter} label="Отримувач коштів" placeholder="Оберіть ФОП або організацію"
             data={organizations} value={orgId} onChange={(value) => { setOrgId(value); setAccountId(null) }} />
           <Select
             label="Спосіб зарахування"

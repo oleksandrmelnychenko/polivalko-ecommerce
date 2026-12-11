@@ -102,7 +102,7 @@ export function DropshipModal({
     <Modal
       opened
       onClose={busy ? () => {} : onClose}
-      title={<MetricLabel icon={IconTruckDelivery}>Дропшипінг / Дозабір у постачальника</MetricLabel>}
+      title={<MetricLabel icon={IconTruckDelivery}>Пряма поставка / дозакупівля у постачальника</MetricLabel>}
       size="xl"
     >
       {!data ? (
@@ -144,7 +144,7 @@ function DropshipSupplierSelect({
         value: s.partnerId,
         label: s.hasPricelist
           ? `${s.partnerTitle} · ${qtyFmt.format(s.stockQuantity)} ${line.unit} · ${money(s.purchasePrice.toFixed(2), 'UAH')}`
-          : `${s.partnerTitle} (остання закупка ${money(s.purchasePrice.toFixed(2), 'UAH')})`,
+          : `${s.partnerTitle} (остання закупівля ${money(s.purchasePrice.toFixed(2), 'UAH')})`,
         partnerTitle: s.partnerTitle,
       })),
     [line.suppliers, line.unit],
@@ -345,7 +345,7 @@ function DropshipModalForm({
       .filter((x) => x.dropshipQty > 0)
 
     if (lines.length === 0) {
-      setError('Вкажіть кількість дропшипінгу хоча б для одного товару.')
+      setError('Вкажіть кількість від постачальника хоча б для одного товару.')
       return
     }
     const missingSupplier = lines.find((x) => !x.supplierPartnerId)
@@ -369,15 +369,15 @@ function DropshipModalForm({
         })),
       })
       if (!res.response.ok || !res.data) {
-        setError(problemMessage(res.error, 'Не вдалося оформити дропшипінг.'))
+        setError(problemMessage(res.error, 'Не вдалося оформити пряму поставку.'))
         if (res.response.status === 409) onReloadPreview()
         return
       }
       const nums = res.data.incomingDocuments.map((d) => `№ ${d.number}`).join(', ')
-      notifySuccess(`Дропшипінг оформлено! Створено прибуткову ${nums} і проведено видаткову № ${res.data.outgoingNumber}.`)
+      notifySuccess(`Пряму поставку оформлено! Створено прибуткову ${nums} і проведено видаткову № ${res.data.outgoingNumber}.`)
       onPosted()
     } catch {
-      setError('Немає зв’язку з сервером.')
+      setError('Немає зв’язку із сервером.')
     } finally {
       setBusy(false)
     }
@@ -399,14 +399,14 @@ function DropshipModalForm({
               value={mode}
               onChange={(v) => applyMode(v as 'shortage' | 'full')}
               data={[
-                { value: 'shortage', label: hasAnyShortage ? 'Дозабрати нестачу' : 'Вручну (від 0)' },
-                { value: 'full', label: 'Повний дроп (не чіпати склад)' },
+                { value: 'shortage', label: hasAnyShortage ? 'Дозакупити нестачу' : 'Вручну (від 0)' },
+                { value: 'full', label: 'Повна пряма поставка (без списання зі складу)' },
               ]}
             />
           </Group>
 
           <Alert color="blue" variant="light">
-            В одній операції система створить і проведе <strong>Прибуткову накладну (дропшипінг)</strong> від обраного постачальника (зафіксує борг постачальнику та спише залишок із його прайсу) і одразу проведе цю <strong>Видаткову накладну</strong> клієнту.
+            В одній операції система створить і проведе <strong>Прибуткову накладну (пряма поставка)</strong> від обраного постачальника (зафіксує борг постачальнику та спише залишок із його прайсу) і одразу проведе цю <strong>Видаткову накладну</strong> клієнту.
           </Alert>
 
           <Table.ScrollContainer minWidth={720}>
@@ -416,8 +416,8 @@ function DropshipModalForm({
                 <Table.Th>Товар</Table.Th>
                 <Table.Th style={{ textAlign: 'right' }}>Склад / Треба</Table.Th>
                 <Table.Th style={{ minWidth: 230 }}>Постачальник</Table.Th>
-                <Table.Th style={{ width: 115 }}>Дроп к-сть</Table.Th>
-                <Table.Th style={{ width: 120 }}>Закупка, ₴</Table.Th>
+                <Table.Th style={{ width: 115 }}>К-сть від пост.</Table.Th>
+                <Table.Th style={{ width: 120 }}>Закупівля, ₴</Table.Th>
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
@@ -435,7 +435,7 @@ function DropshipModalForm({
                     <Table.Td>
                       <Text size="sm" fw={500}>{line.title}</Text>
                       <Text size="xs" c="dimmed">
-                        SKU: {line.sku} · Продаж: {money(line.salePrice.toFixed(2), 'UAH')}
+                        Арт.: {line.sku} · Продаж: {money(line.salePrice.toFixed(2), 'UAH')}
                       </Text>
                       {draft.dropshipQty > 0 && (
                         <Text size="xs" c="teal">
@@ -452,7 +452,7 @@ function DropshipModalForm({
                       </Text>
                       {line.shortageQty > 0 && (
                         <Badge size="xs" color={afterStock < 0 ? 'red' : 'teal'} variant="light" mt={2}>
-                          {afterStock < 0 ? `Брак: ${qtyFmt.format(-afterStock)}` : `Нестача ${qtyFmt.format(line.shortageQty)} закрита`}
+                          {afterStock < 0 ? `Нестача: ${qtyFmt.format(-afterStock)}` : `Нестача ${qtyFmt.format(line.shortageQty)} закрита`}
                         </Badge>
                       )}
                     </Table.Td>
@@ -543,10 +543,10 @@ function DropshipModalForm({
           {summary.activeCount > 0 && (
             <Group justify="space-between" p="xs" style={{ background: 'var(--app-ground)', borderRadius: 10 }}>
               <Text size="sm">
-                Закупка дропу: <strong>{money(summary.dropshipCost.toFixed(2), 'UAH')}</strong>
+                Закупівля у постачальника: <strong>{money(summary.dropshipCost.toFixed(2), 'UAH')}</strong>
               </Text>
               <Text size="sm" c={summary.saleTotal - summary.dropshipCost >= 0 ? 'teal' : 'red'}>
-                Маржа по дроп-позиціях:{' '}
+                Маржа за позиціями постачальника:{' '}
                 <strong>{money((summary.saleTotal - summary.dropshipCost).toFixed(2), 'UAH')}</strong>
                 {summary.saleTotal > 0 && (
                   <> ({Math.round(((summary.saleTotal - summary.dropshipCost) / summary.saleTotal) * 100)}%)</>
@@ -557,7 +557,7 @@ function DropshipModalForm({
 
           {summary.shortageUnfilled && (
             <Alert color="orange">
-              По частині позицій залишку на складі ({data.store}) + дропшипінгу все ще не вистачає для проведення видаткової. Збільште кількість дропу.
+              Для частини позицій залишку на складі ({data.store}) разом із прямою поставкою все ще не вистачає для проведення видаткової. Збільште кількість від постачальника.
             </Alert>
           )}
 
@@ -573,7 +573,7 @@ function DropshipModalForm({
               loading={busy}
               onClick={() => void handleSubmit()}
             >
-              Оформити дропшипінг і провести
+              Оформити пряму поставку й провести
             </Button>
       </Group>
     </Stack>

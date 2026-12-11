@@ -113,7 +113,7 @@ export function DateRangeFilter({ from, to, min, max, label = 'Період', cl
           {invalid ? (
             <span className="app-date-range-error" role="alert">
               {draft.from && draft.to && draft.from > draft.to
-                ? 'Дата «Від» має бути не пізніше дати «До»'
+                ? 'Дата «Від» має бути не пізніше за дату «До»'
                 : 'Дата виходить за допустимі межі періоду'}
             </span>
           ) : null}

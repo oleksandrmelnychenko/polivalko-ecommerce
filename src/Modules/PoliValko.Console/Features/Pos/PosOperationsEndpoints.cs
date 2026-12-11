@@ -695,7 +695,7 @@ internal static class PosOperationsEndpoints
 
             var cashAccount = await PosEndpoints.ResolveMoneyAccountAsync(db, req.OrgId, "cash", req.CashAccountId, today, ct);
             if (cashAccount is null)
-                return PosEndpoints.Conflict($"У організації не знайдено активної готівкової каси на дату {today:yyyy-MM-dd}.");
+                return PosEndpoints.Conflict($"В організації не знайдено активної готівкової каси на дату {today:dd.MM.yyyy}.");
 
             AccountLockInfo? counterparty = null;
             if (req.CounterpartyAccountId is { } cpId && cpId != Guid.Empty)
@@ -727,15 +727,15 @@ internal static class PosOperationsEndpoints
                 await db.Database.ExecuteSqlAsync($"""
                     INSERT INTO accounting.money_transactions(id, account_id, day, kind, amount, category, reference, note, transfer_pair_id, created_by, transfer_memo)
                     VALUES
-                        ({(isCashIn ? otherTxId : txId)}, {fromAcc.Id}, {today}, 'transfer_out', {-req.Amount}, 'Переказ / інкасація (POS)', {reference}, {outNote}, {transferPairId}, {staffName}, {reason}),
-                        ({(isCashIn ? txId : otherTxId)}, {toAcc.Id}, {today}, 'transfer_in', {req.Amount}, 'Переказ / інкасація (POS)', {reference}, {inNote}, {transferPairId}, {staffName}, {reason})
+                        ({(isCashIn ? otherTxId : txId)}, {fromAcc.Id}, {today}, 'transfer_out', {-req.Amount}, 'Переказ / інкасація (каса)', {reference}, {outNote}, {transferPairId}, {staffName}, {reason}),
+                        ({(isCashIn ? txId : otherTxId)}, {toAcc.Id}, {today}, 'transfer_in', {req.Amount}, 'Переказ / інкасація (каса)', {reference}, {inNote}, {transferPairId}, {staffName}, {reason})
                     """, ct);
             }
             else
             {
                 var txKind = isCashIn ? "income" : "expense";
                 var signedAmt = isCashIn ? req.Amount : -req.Amount;
-                var category = isCashIn ? "Службове внесення (POS)" : "Вилучення готівки (POS)";
+                var category = isCashIn ? "Службове внесення (каса)" : "Вилучення готівки (каса)";
                 await db.Database.ExecuteSqlAsync($"""
                     INSERT INTO accounting.money_transactions(id, account_id, day, kind, amount, category, reference, note, created_by)
                     VALUES ({txId}, {cashAccount.Id}, {today}, {txKind}, {signedAmt}, {category}, {reference}, {reason}, {staffName})

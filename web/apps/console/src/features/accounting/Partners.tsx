@@ -59,7 +59,7 @@ const directory = '/finance/partners'
 const balancesLink = (partner: Partner) =>
   '/finance/balances?' + new URLSearchParams({ view: 'reports', q: partner.title.trim() })
 const checks = [
-  { value: 'cleanup', label: 'Назва потребує чистки' },
+  { value: 'cleanup', label: 'Назва потребує впорядкування' },
   { value: 'duplicates', label: 'Можливі дублікати' },
 ]
 const kindLabel = (kind: Partner['kind']) =>
@@ -312,8 +312,8 @@ function DirectoryList() {
           can(PermissionKeys.Accounting.Edit) ? (
             <Group gap={6} wrap="nowrap">
               {unclean.size > 0 && (
-                <Button radius="xl" variant="default" aria-label={`Чистка назв · ${unclean.size}`} leftSection={<IconSparkles size={15} />} onClick={() => setCleaning(true)}>
-                  Чистка назв · {unclean.size}
+                <Button radius="xl" variant="default" aria-label={`Упорядкування назв · ${unclean.size}`} leftSection={<IconSparkles size={15} />} onClick={() => setCleaning(true)}>
+                  Упорядкування назв · {unclean.size}
                 </Button>
               )}
               <Button radius="xl" aria-label="Додати контрагента" leftSection={<IconPlus size={15} />} onClick={() => setAdding(true)}>
@@ -455,7 +455,7 @@ function DirectoryList() {
                         {row.note && <small>{row.note}</small>}
                       </span>
                     </PartnerDetailLink>
-                    {duplicate(row) && <TableChip tone="warning" value="Можливий дубль" />}
+                    {duplicate(row) && <TableChip tone="warning" value="Можливий дублікат" />}
                     {check === 'duplicates' && can(PermissionKeys.Accounting.Edit) && duplicate(row) && (() => {
                       const members = group(row)
                       if (members[0]?.id !== row.id) return null
@@ -556,7 +556,7 @@ function PartnerProfile({ id, overlayState }: { id: string; overlayState?: unkno
         detail.reload()
       }
     } catch {
-      setMergeError('Немає зв’язку з сервером.')
+      setMergeError('Немає зв’язку із сервером.')
     } finally {
       setUnmerging(null)
     }
@@ -571,7 +571,7 @@ function PartnerProfile({ id, overlayState }: { id: string; overlayState?: unkno
       if (message) setMergeError(message)
       else detail.reload()
     } catch {
-      setMergeError('Немає зв’язку з сервером. Повторіть скасування.')
+      setMergeError('Немає зв’язку із сервером. Повторіть скасування.')
     } finally {
       setUnmerging(null)
     }
@@ -621,7 +621,7 @@ function PartnerProfile({ id, overlayState }: { id: string; overlayState?: unkno
                   Змінити назву
                 </Button>
                 <Button size="xs" variant="default" leftSection={<IconArrowMerge size={14} />} onClick={() => setMerging(true)}>
-                  Приєднати дубль
+                  Приєднати дублікат
                 </Button>
               </>
             )}
@@ -661,7 +661,7 @@ function PartnerProfile({ id, overlayState }: { id: string; overlayState?: unkno
           )}
           {detail.data.distinctFrom.length > 0 && (
             <section className="ledger-card partner-block partner-merged-list">
-              <h2><MetricLabel icon={IconUsers}>Інші контрагенти з такою ж назвою · {detail.data.distinctFrom.length}</MetricLabel></h2>
+              <h2><MetricLabel icon={IconUsers}>Інші контрагенти із такою самою назвою · {detail.data.distinctFrom.length}</MetricLabel></h2>
               {detail.data.distinctFrom.map((m) => (
                 <Group key={m.id} gap="sm" justify="space-between" wrap="nowrap">
                   <PartnerDetailLink id={m.id} className="partner-name">
@@ -670,7 +670,7 @@ function PartnerProfile({ id, overlayState }: { id: string; overlayState?: unkno
                   </PartnerDetailLink>
                   {can(PermissionKeys.Accounting.Edit) && (
                     <Button size="compact-xs" variant="default" loading={unmerging === m.id}
-                      title="Знову вважати можливим дублем" onClick={() => undoDistinct(m.id)}>
+                      title="Знову вважати можливим дублікатом" onClick={() => undoDistinct(m.id)}>
                       Зняти позначку
                     </Button>
                   )}

@@ -139,6 +139,10 @@ export function categorySubsections(children: CategoryNode[], cheapest: (Product
   return { line: `${countProducts(total)} у ${items.length} ${subsectionsWord(items.length)}`, items: shown };
 }
 
+function periodText(days: number): string {
+  return days === 1 ? "за останній день" : `за останні ${days} ${plural(days, "день", "дні", "днів")}`;
+}
+
 export function bestsellerFeature(response: Bestsellers | null): HeroFeatured | undefined {
   const top = response?.items[0];
   if (!top) return undefined;
@@ -152,7 +156,7 @@ export function bestsellerFeature(response: Bestsellers | null): HeroFeatured | 
     price: formatMoney(product.price),
     oldPrice: percent !== null && product.oldPrice ? formatMoney(product.oldPrice) : null,
     percent,
-    note: top.orders >= ORDERS_NOTE_FROM ? `Замовляли ${top.orders} ${plural(top.orders, "раз", "рази", "разів")} за останні ${response.periodDays} днів` : null,
+    note: top.orders >= ORDERS_NOTE_FROM ? `Замовляли ${top.orders} ${plural(top.orders, "раз", "рази", "разів")} ${periodText(response.periodDays)}` : null,
   };
 }
 
@@ -173,7 +177,7 @@ export function heroSlides({ deals, sections, featured, storeFeatured }: HeroDat
           key: "bestseller",
           image: { ...sized(pagePhotos.heroSale.url, HERO_SIZES, 960), alt: pagePhotos.heroSale.alt },
           side: "right",
-          kicker: "Хіт продажів",
+          kicker: "Лідер продажів",
           title: "Найчастіше купують",
           sub: "Популярний товар за кількістю замовлень у магазині.",
           featured,

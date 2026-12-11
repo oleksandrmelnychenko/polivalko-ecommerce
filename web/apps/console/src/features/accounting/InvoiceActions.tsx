@@ -375,7 +375,7 @@ export function InvoiceActions({
               leftSection={<IconTruckDelivery size={15} />}
               onClick={() => setAction('dropship')}
             >
-              Дропшипінг / Дозабір
+              Пряма поставка / дозакупівля
             </Button>
           )}
           {draft && can(PermissionKeys.Accounting.Post) && (
@@ -472,7 +472,7 @@ export function InvoiceActions({
         </Grid>
       )}
       <details>
-        <summary>{draft ? 'Очікуваний рух запасів' : 'Рух запасів при проведенні'}</summary>
+        <summary>{draft ? 'Очікуваний рух запасів' : 'Рух запасів під час проведення'}</summary>
         <Impact state={state} />
       </details>
       <Modal
@@ -538,7 +538,7 @@ export function InvoiceActions({
                       leftSection={<IconTruckDelivery size={14} />}
                       onClick={() => setAction('dropship')}
                     >
-                      Дозабрати у постачальника (дроп)
+                      Замовити у постачальника
                     </Button>
                   </Group>
                 )}
@@ -573,7 +573,7 @@ export function InvoiceActions({
                       leftSection={<IconTruckDelivery size={14} />}
                       onClick={() => setAction('dropship')}
                     >
-                      Дозабрати у постачальника (дроп)
+                      Замовити у постачальника
                     </Button>
                   </Group>
                 )}
@@ -614,16 +614,16 @@ export function InvoiceActions({
       <Modal opened={action === 'unpost'} onClose={close} title="Скасувати проведення?" size="md">
         <Stack>
           <Text size="sm">
-            Проведення документа № {doc.number || doc.sourceId} буде скасовано, а складські залишки — відкочені на протилежну кількість.
+            Проведення документа № {doc.number || doc.sourceId} буде скасовано, а складські залишки повернуться до попереднього стану.
           </Text>
           {Boolean(state.pairedDropshipCount && state.pairedDropshipCount > 0) && (
             <Alert color="blue" variant="light">
-              Разом із видатковою автоматично скасуються пов’язані дропшипінгові прибуткові ({state.pairedDropshipCount} шт.) та відновляться залишки у прайсах постачальників.
+              Разом із видатковою автоматично скасуються пов’язані прибуткові прямої поставки ({state.pairedDropshipCount} шт.) та відновляться залишки у прайсах постачальників.
             </Alert>
           )}
           {state.pairedDropshipOutgoingNumber && (
             <Alert color="orange">
-              Цю прибуткову створено в парі з дропшипінговою видатковою № {state.pairedDropshipOutgoingNumber}. Скасуйте проведення видаткової накладної — парна прибуткова скасується автоматично.
+              Цю прибуткову створено в парі з видатковою прямої поставки № {state.pairedDropshipOutgoingNumber}. Скасуйте проведення видаткової накладної — парна прибуткова скасується автоматично.
             </Alert>
           )}
           {state.hasPostedCustomerReturns && (
@@ -643,7 +643,7 @@ export function InvoiceActions({
           )}
           {hasSettlements && (
             <Alert color="orange">
-              У документа є зареєстровані оплати або взаємозаліки. Спочатку скасуйте їх, інакше документ не можна буде розпровести.
+              У документа є зареєстровані оплати або взаємозаліки. Спочатку скасуйте їх, інакше проведення документа не можна буде скасувати.
             </Alert>
           )}
           {hasPostedReturns && <Alert color="orange">Спочатку скасуйте проведені повернення постачальнику за цією поставкою.</Alert>}
@@ -902,8 +902,8 @@ export function PaymentForm({
           />
           {accountsQuery.status === 'ready' && activeAccounts.length === 0 && (
             canViewAccounts
-              ? <Text size="sm">Додайте рахунок або касу цієї організації в «Касах і рахунках».</Text>
-              : <Text size="sm">Немає активного рахунку чи каси для цієї організації. Зверніться до менеджера або адміністратора.</Text>
+              ? <Text size="sm">Додайте рахунок або касу цієї організації у розділі «Каси й рахунки».</Text>
+              : <Text size="sm">Немає активного рахунку чи каси для цієї організації. Зверніться до адміністратора.</Text>
           )}
           {accountsQuery.status === 'error' &&
             <Button variant="subtle" onClick={accountsQuery.reload}>Повторити завантаження рахунків</Button>}

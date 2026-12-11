@@ -17,6 +17,9 @@ public static partial class PosEndpoints
 {
     private static readonly ConcurrentDictionary<Guid, byte> InFlightFiscalizations = new();
 
+    /// <summary>Culture for numbers shown to cashiers: decimal comma and grouped thousands.</summary>
+    internal static readonly CultureInfo PosUkCulture = CultureInfo.GetCultureInfo("uk-UA");
+
     internal static PosRegisterInfo? ResolvePosFallbackRegister(IReadOnlyList<PosRegisterInfo> registers, Guid orgId) =>
         registers.FirstOrDefault(r => r.OrgId == orgId && r.ActiveInPos && r.Enabled && !r.IsEcommerce)
         ?? registers.FirstOrDefault(r => r.OrgId == orgId && r.ActiveInPos && r.Enabled)
@@ -41,7 +44,7 @@ public static partial class PosEndpoints
         if (cashAmount > 0) payments.Add(new PosReceiptPayment("CASH", cashAmount, "Готівка"));
         if (cardAmount > 0) payments.Add(new PosReceiptPayment("CASHLESS", cardAmount, "Картка"));
         if (giftCertificateAmount > 0) payments.Add(new PosReceiptPayment("CASHLESS", giftCertificateAmount, "Подарунковий сертифікат"));
-        if (debtAmount > 0) payments.Add(new PosReceiptPayment("CASHLESS", debtAmount, "Післяоплата (борг)"));
+        if (debtAmount > 0) payments.Add(new PosReceiptPayment("CASHLESS", debtAmount, "Післяплата (борг)"));
 
         var request = new PosReceiptRequest(
             documentId,

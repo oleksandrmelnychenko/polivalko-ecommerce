@@ -23,7 +23,7 @@ test("a brand page describes itself with its own first paragraph", () => {
 
 test("a brand page without a description says what the shop has of the brand", () => {
   const text = brandSeoDescription({ name: "Hunter", description: null, productCount: 68 });
-  assert.match(text, /^Hunter у Poli Valko: 68 товарів/);
+  assert.match(text, /^Hunter у Poli-Valko: 68 товарів/);
   assert.ok(text.length <= 160);
 });
 

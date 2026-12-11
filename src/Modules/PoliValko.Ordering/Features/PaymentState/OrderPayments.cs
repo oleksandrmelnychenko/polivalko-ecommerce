@@ -179,7 +179,7 @@ internal sealed class OrderPayments(PoliValkoDbContext db, ICatalogReservations 
             Method = RefundMethod.Provider,
             Status = RefundStatus.Pending,
             Amount = value,
-            Reason = $"Кошти повернуто поза сайтом: провайдер {provider}, кабінет мерчанта або банк",
+            Reason = $"Кошти повернуто поза сайтом: платіжний сервіс {ProviderDisplay(provider)}, кабінет продавця або банк",
             RequestedBy = provider,
             ReturnToStock = false,
             CreatedAt = at,
@@ -206,6 +206,14 @@ internal sealed class OrderPayments(PoliValkoDbContext db, ICatalogReservations 
 
         return refundId;
     }
+
+    private static string ProviderDisplay(string provider) => provider switch
+    {
+        "mono" => "Plata by mono",
+        "liqpay" => "LiqPay (ПриватБанк)",
+        "sandbox" => "Тестова оплата",
+        _ => provider,
+    };
 
     private Task<Order> WithRefundsAsync(Guid orderId, CancellationToken ct) =>
         db.Set<Order>().Include(o => o.Refunds).SingleAsync(o => o.Id == orderId, ct);

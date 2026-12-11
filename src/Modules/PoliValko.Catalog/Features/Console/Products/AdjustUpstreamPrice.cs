@@ -55,7 +55,7 @@ internal static class AdjustUpstreamPrice
             (change.OldPrice is { } newOldPrice && (!change.ReplaceOldPrice || !IsRetailPrice(newOldPrice))) ||
             (change.ExpectedOldPrice is { } oldPrice && (oldPrice < -MaxPrice || oldPrice > MaxPrice || decimal.Round(oldPrice, 2) != oldPrice))))
         {
-            return Invalid("Вкажіть товар, артикул, час оновлення, поточну, перекреслену й нову роздрібні ціни з точністю до копійок. Для відсутньої перекресленої ціни вкажіть null.");
+            return Invalid("Вкажіть товар, артикул, час оновлення, поточну, попередню й нову роздрібні ціни з точністю до копійок. Якщо попередньої ціни немає, залиште поле порожнім.");
         }
 
         var ids = changes.Select(change => change.ProductId).Distinct().ToArray();

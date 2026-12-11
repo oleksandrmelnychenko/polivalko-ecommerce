@@ -135,7 +135,7 @@ export function OrdersPage() {
     }
     const ok = await exportOrders(search).catch(() => false)
     setExporting(false)
-    if (!ok) notifyError('Не вдалося вивантажити CSV. Спробуйте ще раз.')
+    if (!ok) notifyError('Не вдалося експортувати CSV. Спробуйте ще раз.')
   }
 
   const emptyText = failed ? (
@@ -159,19 +159,19 @@ export function OrdersPage() {
         title="Замовлення"
         actions={
           <>
-            <Tooltip label="Показати замовлення, що потребують дозабору">
+            <Tooltip label="Показати замовлення, що потребують дозакупівлі">
               <Button
                 variant={state.shortage === 'true' ? 'filled' : 'default'}
                 color={state.shortage === 'true' ? 'orange' : undefined}
                 radius="xl"
                 aria-pressed={state.shortage === 'true'}
-                aria-label="Потребують дозабору"
+                aria-label="Потребують дозакупівлі"
                 leftSection={<IconTruckDelivery size={15} />}
                 onClick={() => update({ shortage: state.shortage === 'true' ? null : 'true' })}
               >
                 {state.shortage === 'true' && page && page.totalItems > 0
-                  ? `Дозабір · ${countFormat.format(page.totalItems)}`
-                  : 'Дозабір'}
+                  ? `Дозакупівля · ${countFormat.format(page.totalItems)}`
+                  : 'Дозакупівля'}
               </Button>
             </Tooltip>
             <Menu position="bottom-end" shadow="md">
@@ -192,7 +192,7 @@ export function OrdersPage() {
                 </Menu.Item>
                 {can(PermissionKeys.Orders.Export) ? (
                   <Menu.Item leftSection={<IconDownload size={15} stroke={1.8} />} disabled={exporting} onClick={() => void exportCsv()}>
-                    Експорт CSV
+                    Експорт у CSV
                   </Menu.Item>
                 ) : null}
               </Menu.Dropdown>

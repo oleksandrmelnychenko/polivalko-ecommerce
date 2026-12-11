@@ -105,8 +105,8 @@ export function OpenCartsList({ onNavigate }: { onNavigate?: () => void }) {
                       const stockLabel = ext.inStock === false
                         ? 'Немає в наявності'
                         : ext.deliveryNote
-                          ? `В наявності (${ext.deliveryNote})`
-                          : 'В наявності'
+                          ? `У наявності (${ext.deliveryNote})`
+                          : 'У наявності'
                       return (
                         <Group key={line.productId} justify="space-between" className="orders-cart-product">
                           <Stack gap={0}>

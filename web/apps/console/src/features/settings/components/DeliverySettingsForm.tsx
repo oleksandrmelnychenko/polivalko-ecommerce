@@ -239,7 +239,7 @@ export function DeliverySettingsForm({ initial, points, onSaved, onEditPoint }: 
                 ) : null}
                 <SettingsCard
                   title="Точки самовивозу"
-                  description="Клік по точці відкриває її налаштування. Останню доступну точку можна вимкнути, лише коли самовивіз уже вимкнено й збережено."
+                  description="Натисніть на точку, щоб відкрити її налаштування. Останню доступну точку можна вимкнути, лише коли самовивіз уже вимкнено й збережено."
                 >
                   <div className="settings-embedded-table">
                     <DataTable

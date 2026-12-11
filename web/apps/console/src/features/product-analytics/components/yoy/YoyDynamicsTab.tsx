@@ -32,6 +32,7 @@ import {
   type YoyTrend,
   type YoyWindowMode,
 } from '../../api/businessAnalytics'
+import { dateLabel } from '../../lib/format'
 import { YoyContributionBridge } from './YoyContributionBridge'
 import { YoyKpiStrip } from './YoyKpiStrip'
 import {
@@ -199,8 +200,8 @@ const YoySearchInput = memo(function YoySearchInput({
       className="yoy-search-input"
       size="xs"
       radius="xl"
-      aria-label="Пошук групи, товару, артикулу чи бренду"
-      placeholder="Пошук групи, товару, артикулу або бренду…"
+      aria-label="Пошук категорії, товару, артикула чи бренду"
+      placeholder="Пошук категорії, товару, артикула або бренду…"
       maxLength={120}
       leftSection={<IconSearch size={14} stroke={1.8} />}
       rightSection={
@@ -556,7 +557,7 @@ export function YoyDynamicsTab({
               page: existing?.page ?? 0,
               totalPages: existing?.totalPages ?? 1,
               loading: false,
-              error: 'Не вдалося завантажити товари категорії.',
+              error: 'Не вдалося завантажити товари вибраного розділу.',
               serverFiltered: isMega,
             })
           })
@@ -586,7 +587,7 @@ export function YoyDynamicsTab({
             page: existing?.page ?? 0,
             totalPages: existing?.totalPages ?? 1,
             loading: false,
-            error: 'Помилка мережі при завантаженні товарів.',
+            error: 'Помилка мережі під час завантаження товарів.',
             serverFiltered: isMega,
           })
         })
@@ -640,7 +641,7 @@ export function YoyDynamicsTab({
           setLruEntry(prev, cacheKey, {
             data: prev.get(cacheKey)?.data,
             loading: false,
-            error: 'Помилка мережі при завантаженні помісячної історії.',
+            error: 'Помилка мережі під час завантаження помісячної історії.',
           }),
         )
       } finally {
@@ -680,7 +681,7 @@ export function YoyDynamicsTab({
             setLruEntry(prev, cacheKey, {
               data: prev.get(cacheKey)?.data,
               loading: false,
-              error: 'Не вдалося завантажити помісячну динаміку категорії.',
+              error: 'Не вдалося завантажити помісячну динаміку вибраного розділу.',
             }),
           )
           return
@@ -692,7 +693,7 @@ export function YoyDynamicsTab({
           setLruEntry(prev, cacheKey, {
             data: prev.get(cacheKey)?.data,
             loading: false,
-            error: 'Помилка мережі при завантаженні помісячної динаміки.',
+            error: 'Помилка мережі під час завантаження помісячної динаміки.',
           }),
         )
       } finally {
@@ -872,10 +873,11 @@ export function YoyDynamicsTab({
       grandDelta,
       grandMixedUnits: treeData.summary.mixedUnits,
       grandUnit: treeData.summary.unit,
+      groupBy,
     })
     const stamp = treeData.asOf || kyivDay(new Date())
-    downloadYoyCsv(`yoy-dynamics-${windowMode}-${stamp}.csv`, csv)
-  }, [baseYear, compareYear, expandedNodes, grandByYear, grandDelta, metric, productsCache, sort, treeData, trend, viewNodes, windowMode, years])
+    downloadYoyCsv(`dynamika-rik-do-roku-${windowMode}-${stamp}.csv`, csv)
+  }, [baseYear, compareYear, expandedNodes, grandByYear, grandDelta, groupBy, metric, productsCache, sort, treeData, trend, viewNodes, windowMode, years])
 
   const handleExportFullCsv = useCallback(async () => {
     if (!treeData || fullCsvLoading) return
@@ -925,7 +927,7 @@ export function YoyDynamicsTab({
         }
       }
       if (failedCount > 0) {
-        setCsvError(`Не вдалося вивантажити всі категорії (${failedCount} помилок мережі) — спробуйте ще раз.`)
+        setCsvError(`Не вдалося експортувати всі дані (помилок мережі: ${failedCount}) — спробуйте ще раз.`)
         return
       }
       // For full export under truncated search, prefer fetched full product lists over capped matchedProducts
@@ -951,15 +953,16 @@ export function YoyDynamicsTab({
         grandDelta,
         grandMixedUnits: treeData.summary.mixedUnits,
         grandUnit: treeData.summary.unit,
+        groupBy,
       })
       const stamp = treeData.asOf || kyivDay(new Date())
-      downloadYoyCsv(`yoy-dynamics-full-${windowMode}-${stamp}.csv`, csv)
+      downloadYoyCsv(`dynamika-rik-do-roku-povnyi-${windowMode}-${stamp}.csv`, csv)
     } catch {
-      setCsvError('Помилка формування повного CSV — перевірте з’єднання й спробуйте ще раз.')
+      setCsvError('Не вдалося сформувати повний файл експорту — перевірте з’єднання й спробуйте ще раз.')
     } finally {
       setFullCsvLoading(false)
     }
-  }, [baseYear, buildProductsQuery, compareYear, fullCsvLoading, grandByYear, grandDelta, metric, productsCache, sort, treeData, trend, viewNodes, windowMode, years])
+  }, [baseYear, buildProductsQuery, compareYear, fullCsvLoading, grandByYear, grandDelta, groupBy, metric, productsCache, sort, treeData, trend, viewNodes, windowMode, years])
 
   const yearOptions = useMemo(() => [...years].reverse().map((y) => ({ value: y, label: y })), [years])
   const baseYearOptions = useMemo(
@@ -1055,7 +1058,7 @@ export function YoyDynamicsTab({
           {treeQuery.isFetching ? (
             <>
               <Loader size={16} />
-              Будуємо дерево динаміки рік до року…
+              Формуємо звіт динаміки рік до року…
             </>
           ) : (
             <MetricLabel icon={IconTrendingUp}>
@@ -1093,7 +1096,7 @@ export function YoyDynamicsTab({
               size="xs"
               value={windowMode}
               data={[
-                { value: 'ytd', label: 'Співставні дати' },
+                { value: 'ytd', label: 'Зіставні дати' },
                 { value: 'full', label: 'Повний рік' },
                 { value: 'quarter', label: 'Квартал' },
                 { value: 'months', label: 'Місяці' },
@@ -1160,7 +1163,7 @@ export function YoyDynamicsTab({
               <Select
                 size="xs"
                 className="yoy-select-year"
-                label="Порівнюємо"
+                label="Порівнюваний рік"
                 value={compareYear}
                 data={yearOptions}
                 onChange={(v) => {
@@ -1281,7 +1284,7 @@ export function YoyDynamicsTab({
           </div>
 
           <div className="yoy-toolbar-actions">
-            <Tooltip label="Показати в таблиці колонки «Маржа» та «Ціна і кількість»" openDelay={250}>
+            <Tooltip label="Показати в таблиці колонки «Валова маржа» та «Ціна і кількість»" openDelay={250}>
               <button
                 type="button"
                 className="yoy-trend-pill"
@@ -1292,14 +1295,14 @@ export function YoyDynamicsTab({
                 Маржа і ціна
               </button>
             </Tooltip>
-            <Tooltip label={groupBy === 'brand' ? 'Розгорнути всі бренди до категорій' : 'Розгорнути всі групи до підгруп'} openDelay={250}>
+            <Tooltip label={groupBy === 'brand' ? 'Розгорнути всі бренди до категорій' : 'Розгорнути всі категорії до підкатегорій'} openDelay={250}>
               <Button
                 size="compact-xs"
                 variant="default"
                 leftSection={<IconChevronsDown size={13} />}
                 onClick={() => setExpandedOverride(collectExpandableGroupIds(viewNodes))}
               >
-                {groupBy === 'brand' ? 'Категорії' : 'Підгрупи'}
+                {groupBy === 'brand' ? 'Категорії' : 'Підкатегорії'}
               </Button>
             </Tooltip>
             <Tooltip label="Згорнути дерево та всі помісячні панелі" openDelay={250}>
@@ -1327,15 +1330,15 @@ export function YoyDynamicsTab({
                   leftSection={<IconDownload size={13} />}
                   rightSection={<IconChevronDown size={12} />}
                 >
-                  CSV
+                  Експорт (CSV)
                 </Button>
               </Menu.Target>
               <Menu.Dropdown>
                 <Menu.Item leftSection={<IconDownload size={14} />} onClick={handleExportCurrentCsv}>
-                  Поточний вигляд (групи + відкриті товари)
+                  Те, що на екрані ({groupBy === 'brand' ? 'бренди' : 'категорії'} та відкриті товари)
                 </Menu.Item>
                 <Menu.Item leftSection={<IconFileSpreadsheet size={14} />} onClick={() => void handleExportFullCsv()}>
-                  Повний звіт (усі групи та всі товари)
+                  Повний звіт (усі {groupBy === 'brand' ? 'бренди' : 'категорії'} та всі товари)
                 </Menu.Item>
               </Menu.Dropdown>
             </Menu>
@@ -1349,8 +1352,8 @@ export function YoyDynamicsTab({
         </div>
 
         {baseYear && compareYear ? (
-          <div className="yoy-presets-row" role="group" aria-label="Швидкі відбори">
-            <span className="yoy-preset-label">Швидкі відбори:</span>
+          <div className="yoy-presets-row" role="group" aria-label="Швидкі фільтри">
+            <span className="yoy-preset-label">Швидкі фільтри:</span>
             <button
               type="button"
               className="yoy-preset-chip"
@@ -1388,7 +1391,7 @@ export function YoyDynamicsTab({
               title="Позиції, де середня ціна зросла понад 1%, а продана кількість зменшилась"
               onClick={() => applyPreset('price_up_qty_down')}
             >
-              <span>Ціна зросла, кількість впала{livePriceUpQtyDown > 0 ? ` (${livePriceUpQtyDown})` : ''}</span>
+              <span>Ціна зросла, кількість зменшилась{livePriceUpQtyDown > 0 ? ` (${livePriceUpQtyDown})` : ''}</span>
             </button>
             <button
               type="button"
@@ -1398,18 +1401,18 @@ export function YoyDynamicsTab({
               title="Позиції, які продавались у базовому році, але не продавались у порівнюваному"
               onClick={() => applyPreset('lost_top')}
             >
-              <span>Не продавались цього року{liveLostCount > 0 ? ` (${liveLostCount})` : ''}</span>
+              <span>Без продажів у {compareYear} році{liveLostCount > 0 ? ` (${liveLostCount})` : ''}</span>
             </button>
           </div>
         ) : null}
 
         <div className="yoy-toolbar-meta">
           <span>
-            Період: <b>{treeData.windowLabel}</b> · Дані по <b>{treeData.asOf}</b>
+            Період: <b>{treeData.windowLabel}</b> · Дані станом на <b>{treeData.asOf ? dateLabel(treeData.asOf) : '—'}</b>
             {treeData.unstartedYear ? (
               <span className="yoy-period-note">
                 {' '}
-                · {treeData.unstartedYear} ще не розпочався у цьому вікні
+                · {treeData.unstartedYear} ще не розпочався у вибраному періоді
                 {compareYear && compareYear !== treeData.unstartedYear ? ` (порівнюємо ${compareYear})` : ''}
               </span>
             ) : treeData.partialYear && treeData.partialYear === compareYear ? (
@@ -1431,7 +1434,9 @@ export function YoyDynamicsTab({
             </span>
           ) : (
             <span className="yoy-toolbar-hint">
-              Клік на групу розкриває підгрупи · іконка графіка — помісячна динаміка групи · клік на товар — місяці, ціна і кількість
+              {groupBy === 'brand'
+                ? 'Натисніть на бренд, щоб відкрити категорії · значок графіка — помісячна динаміка · натисніть на товар — помісячні продажі, ціна й кількість'
+                : 'Натисніть на категорію, щоб відкрити підкатегорії · значок графіка — помісячна динаміка · натисніть на товар — помісячні продажі, ціна й кількість'}
             </span>
           )}
         </div>

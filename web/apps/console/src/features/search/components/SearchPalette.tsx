@@ -140,7 +140,7 @@ export function SearchPalette() {
       radius={14}
       yOffset="10vh"
       classNames={{ content: 'palette', body: 'palette-body-root' }}
-      aria-label="Пошук по консолі"
+      aria-label="Пошук у консолі"
     >
       <div className="palette-bar">
         <IconSearch size={18} stroke={1.8} aria-hidden="true" />
@@ -245,7 +245,7 @@ export function SearchPalette() {
           ))}
         </div>
       ) : null}
-      {needsMoreChars ? <p className="palette-empty">Введіть ще 1 символ для пошуку по замовленнях, товарах і контрагентах.</p> : null}
+      {needsMoreChars ? <p className="palette-empty">Введіть ще 1 символ для пошуку серед замовлень, товарів і контрагентів.</p> : null}
       {searching ? <p className="palette-empty">Шукаємо…</p> : null}
       {failed ? (
         <div className="palette-empty" role="alert">

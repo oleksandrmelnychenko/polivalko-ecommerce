@@ -280,7 +280,7 @@ export function CreateProductModal({
     if (!trimmed) return null
     if (isGlobalGtin(trimmed)) return { tone: 'ok' as const, text: 'Коректний заводський GTIN/EAN — передається в Google Merchant і працює на касі.' }
     if (isValidEan13(trimmed) && trimmed.startsWith('2')) return { tone: 'muted' as const, text: 'Внутрішній штрихкод магазину (префікс 200) — працює на касі й цінниках.' }
-    return { tone: 'warn' as const, text: 'Не стандартний EAN-13 (перевірте цифри або натисніть «EAN-13» для внутрішнього коду).' }
+    return { tone: 'warn' as const, text: 'Нестандартний EAN-13 (перевірте цифри або натисніть «EAN-13» для внутрішнього коду).' }
   }, [barcode])
 
   const readiness = useMemo(
@@ -772,7 +772,7 @@ export function CreateProductModal({
                 </SimpleGrid>
 
                 <TextInput
-                  label="URL-адреса (slug)"
+                  label="Адреса сторінки"
                   placeholder="Згенерується автоматично з назви"
                   maxLength={300}
                   value={slug}

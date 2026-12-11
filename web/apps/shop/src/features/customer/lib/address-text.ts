@@ -9,5 +9,5 @@ export function addressPlace(a: CustomerAddress): string {
 }
 
 export function addressTitle(a: CustomerAddress): string {
-  return a.label || (a.method === "nova_poshta_courier" ? "Кур'єр Нової пошти" : "Нова пошта");
+  return a.label || (a.method === "nova_poshta_courier" ? "Кур’єр Нової пошти" : "Нова пошта");
 }

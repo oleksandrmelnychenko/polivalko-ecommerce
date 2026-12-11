@@ -231,7 +231,7 @@ internal static class PosGiftCertificatesEndpoints
     {
         var normalized = (code ?? "").Trim();
         if (normalized.Length is 0 or > 64)
-            return PosEndpoints.ValidationError("code", "Введіть або відскануйте код сертифікату.");
+            return PosEndpoints.ValidationError("code", "Введіть або відскануйте код сертифіката.");
 
         var today = PosEndpoints.KyivToday(time);
         var row = await db.Database.SqlQuery<CertRawRow>($"""
@@ -260,7 +260,7 @@ internal static class PosGiftCertificatesEndpoints
 
         string? blockReason = null;
         if (dto.Status == "cancelled") blockReason = "Сертифікат анульовано.";
-        else if (dto.Status == "expired") blockReason = $"Термін дії сертифікату закінчився ({dto.ExpiresOn:dd.MM.yyyy}).";
+        else if (dto.Status == "expired") blockReason = $"Термін дії сертифіката закінчився ({dto.ExpiresOn:dd.MM.yyyy}).";
         else if (dto.Status == "redeemed" || dto.RemainingAmount <= 0m) blockReason = "Сертифікат уже повністю використано.";
 
         return Results.Ok(new PosGiftCertificateLookupDto(dto, blockReason is null, blockReason));
@@ -276,25 +276,25 @@ internal static class PosGiftCertificatesEndpoints
         CancellationToken ct)
     {
         if (req.Id == Guid.Empty)
-            return PosEndpoints.ValidationError("id", "Некоректний ідентифікатор сертифікату.");
+            return PosEndpoints.ValidationError("id", "Некоректний ідентифікатор сертифіката.");
         if (req.OrgId == Guid.Empty)
             return PosEndpoints.ValidationError("orgId", "Оберіть організацію (ФОП).");
         if (req.StoreId == Guid.Empty)
             return PosEndpoints.ValidationError("storeId", "Оберіть склад.");
         if (req.NominalAmount <= 0m || req.NominalAmount > 1_000_000m || decimal.Round(req.NominalAmount, 2) != req.NominalAmount)
-            return PosEndpoints.ValidationError("nominalAmount", "Номінал сертифікату має бути більшим за 0, до копійки.");
+            return PosEndpoints.ValidationError("nominalAmount", "Номінал сертифіката має бути більшим за 0, до копійки.");
         if (req.CashAmount < 0m || decimal.Round(req.CashAmount, 2) != req.CashAmount)
             return PosEndpoints.ValidationError("cashAmount", "Сума готівки має бути невід’ємною, до копійки.");
         if (req.CardAmount < 0m || decimal.Round(req.CardAmount, 2) != req.CardAmount)
             return PosEndpoints.ValidationError("cardAmount", "Сума карткою має бути невід’ємною, до копійки.");
         if (req.CashAmount + req.CardAmount != req.NominalAmount)
-            return PosEndpoints.ValidationError("payment", "Сума оплати готівкою та карткою має дорівнювати номіналу сертифікату.");
+            return PosEndpoints.ValidationError("payment", "Сума оплати готівкою та карткою має дорівнювати номіналу сертифіката.");
 
         var today = PosEndpoints.KyivToday(time);
         var now = time.GetUtcNow();
         var rawCode = (req.Code ?? "").Trim().ToUpperInvariant();
         if (rawCode.Length > 64 || rawCode.Any(char.IsControl) || rawCode.Contains(' '))
-            return PosEndpoints.ValidationError("code", "Код сертифікату має містити до 64 символів без пробілів.");
+            return PosEndpoints.ValidationError("code", "Код сертифіката має містити до 64 символів без пробілів.");
         var code = string.IsNullOrEmpty(rawCode) ? GenerateCode(today) : rawCode;
 
         var buyerName = string.IsNullOrWhiteSpace(req.BuyerName) ? null : req.BuyerName.Trim();
@@ -351,7 +351,7 @@ internal static class PosGiftCertificatesEndpoints
             {
                 cashAcc = await PosEndpoints.ResolveMoneyAccountAsync(db, req.OrgId, "cash", req.CashAccountId, today, ct);
                 if (cashAcc is null)
-                    return PosEndpoints.Conflict($"Не знайдено активної готівкової каси для обраного ФОПа на дату {today:yyyy-MM-dd}.");
+                    return PosEndpoints.Conflict($"Не знайдено активної готівкової каси для обраного ФОПа на дату {today:dd.MM.yyyy}.");
             }
 
             AccountLockInfo? bankAcc = null;
@@ -359,7 +359,7 @@ internal static class PosGiftCertificatesEndpoints
             {
                 bankAcc = await PosEndpoints.ResolveMoneyAccountAsync(db, req.OrgId, "bank", req.BankAccountId, today, ct);
                 if (bankAcc is null)
-                    return PosEndpoints.Conflict($"Не знайдено активного банківського рахунку для обраного ФОПа на дату {today:yyyy-MM-dd}.");
+                    return PosEndpoints.Conflict($"Не знайдено активного банківського рахунку для обраного ФОПа на дату {today:dd.MM.yyyy}.");
             }
 
             var shiftId = await PosOperationsEndpoints.FindOpenShiftIdAsync(db, req.OrgId, req.StoreId, register?.Id, ct);
@@ -372,7 +372,7 @@ internal static class PosGiftCertificatesEndpoints
                 var cashRef = $"Сертифікат {code} (Готівка)";
                 await db.Database.ExecuteSqlAsync($"""
                     INSERT INTO accounting.money_transactions(id, account_id, day, kind, amount, category, reference, note, created_by)
-                    VALUES ({cashTxId.Value}, {cashAcc.Id}, {today}, 'income', {req.CashAmount}, 'Продаж подарункового сертифікату', {cashRef}, {note}, {staffName})
+                    VALUES ({cashTxId.Value}, {cashAcc.Id}, {today}, 'income', {req.CashAmount}, 'Продаж подарункового сертифіката', {cashRef}, {note}, {staffName})
                     """, ct);
             }
 
@@ -382,7 +382,7 @@ internal static class PosGiftCertificatesEndpoints
                 var cardRef = $"Сертифікат {code} (Картка)";
                 await db.Database.ExecuteSqlAsync($"""
                     INSERT INTO accounting.money_transactions(id, account_id, day, kind, amount, category, reference, note, created_by)
-                    VALUES ({bankTxId.Value}, {bankAcc.Id}, {today}, 'income', {req.CardAmount}, 'Продаж подарункового сертифікату', {cardRef}, {note}, {staffName})
+                    VALUES ({bankTxId.Value}, {bankAcc.Id}, {today}, 'income', {req.CardAmount}, 'Продаж подарункового сертифіката', {cardRef}, {note}, {staffName})
                     """, ct);
             }
 
@@ -450,7 +450,7 @@ internal static class PosGiftCertificatesEndpoints
             ? registers.SingleOrDefault(r => r.Id == rid)
             : PosEndpoints.ResolvePosFallbackRegister(registers, row.OrgId);
         if (register is null)
-            return PosEndpoints.Conflict("ПРРО для фіскалізації сертифікату не знайдено.");
+            return PosEndpoints.Conflict("ПРРО для фіскалізації сертифіката не знайдено.");
         if (register.OrgId is { } regOrg && regOrg != row.OrgId)
             return PosEndpoints.Conflict("Прив’язаний ПРРО належить іншому ФОПу.");
         if (!register.Enabled)

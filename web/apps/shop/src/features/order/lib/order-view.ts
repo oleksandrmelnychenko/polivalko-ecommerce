@@ -5,7 +5,7 @@ export type OrderStep = { key: string; label: string; at: string | null; state: 
 
 const STEP_HINT: Partial<Record<OrderStatus, string>> = {
   new: "Опрацьовуємо замовлення",
-  awaitingConfirmation: "Менеджер перевіряє комплектацію та термін відправки",
+  awaitingConfirmation: "Менеджер перевіряє комплектацію та термін відправлення",
   awaitingPayment: orderStatusLabel.awaitingPayment,
   paid: orderStatusLabel.paid,
 };
@@ -15,10 +15,13 @@ export function isAwaitingConfirmation(status: OrderStatus): boolean {
 }
 
 export function awaitingConfirmationNote(order: Pick<Order, "paymentMethod">): string {
-  if (order.paymentMethod === "card" || order.paymentMethod === "bank_transfer") {
-    return "Замовлення прийнято! Менеджер перевірить повну комплектацію та термін відправки й підтвердить замовлення — онлайн-оплата стане доступною на цій сторінці одразу після підтвердження.";
+  if (order.paymentMethod === "card") {
+    return "Замовлення прийнято! Менеджер перевірить повну комплектацію та термін відправлення й підтвердить замовлення — оплата карткою стане доступною на цій сторінці одразу після підтвердження.";
   }
-  return "Замовлення прийнято! Менеджер перевірить повну комплектацію та термін відправки й підтвердить замовлення найближчим часом.";
+  if (order.paymentMethod === "bank_transfer") {
+    return "Замовлення прийнято! Менеджер перевірить повну комплектацію та термін відправлення й підтвердить замовлення — реквізити для оплати (IBAN) з’являться на цій сторінці одразу після підтвердження.";
+  }
+  return "Замовлення прийнято! Менеджер перевірить повну комплектацію та термін відправлення й підтвердить замовлення найближчим часом.";
 }
 
 export function orderWhere(order: Order): string {

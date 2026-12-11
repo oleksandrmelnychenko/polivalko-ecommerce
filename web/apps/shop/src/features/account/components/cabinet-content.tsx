@@ -13,7 +13,7 @@ export function CabinetContent({ children }: { children: ReactNode }) {
     return (
       <StateBox
         title="Не вдалося перевірити вхід"
-        text="Немає зв'язку з сервером. Ми спробуємо ще раз автоматично."
+        text="Немає зв’язку із сервером. Ми спробуємо ще раз автоматично."
         action={
           <button type="button" className="btn" onClick={() => void refreshSession()}>
             Спробувати ще раз

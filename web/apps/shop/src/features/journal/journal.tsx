@@ -55,7 +55,7 @@ export function JournalPreview() {
     <section className="container home-section journal-preview" aria-labelledby="journal-title">
       <div className="home-section__head">
         <div className="home-section__titles">
-          <h2 id="journal-title">Блог Poli Valko</h2>
+          <h2 id="journal-title">Блог Poli-Valko</h2>
         </div>
         <Link href="/blog" className="home-section__more">
           Усі статті <ArrowRightIcon />

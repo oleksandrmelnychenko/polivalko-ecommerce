@@ -96,7 +96,7 @@ function OrderPayButton({ number, token = "", failed, amount, start }: PayButton
       if (problem?.code !== "idempotency.in_progress") key.current = null;
       setError(problem?.detail && problem.code === "payments.in_progress" ? `${problem.title}. ${problem.detail}` : (problem?.title ?? "Не вдалося відкрити оплату. Спробуйте ще раз."));
     } catch {
-      if (operation.current === request) setError("Немає зв'язку з сервером. Перевірте інтернет і спробуйте ще раз.");
+      if (operation.current === request) setError("Немає зв’язку із сервером. Перевірте інтернет і спробуйте ще раз.");
     } finally {
       if (!leaving && operation.current === request) {
         operation.current = null;
@@ -131,7 +131,7 @@ function OrderPayButton({ number, token = "", failed, amount, start }: PayButton
       )}
       <div className="pay__actions">
         <button type="button" className="btn" onClick={pay} disabled={busy} aria-busy={busy}>
-          {failed ? "Спробувати ще раз:" : chosen && options.length > 1 ? `Оплатити через ${chosen.name}` : "Оплатити"} <span className="money">{amount}</span>
+          {failed ? "Повторити оплату" : chosen && options.length > 1 ? `Оплатити через ${chosen.name}` : "Оплатити"} <span className="money">{amount}</span>
         </button>
       </div>
       {error && (

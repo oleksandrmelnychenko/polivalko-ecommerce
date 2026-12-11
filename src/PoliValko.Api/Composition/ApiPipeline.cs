@@ -23,7 +23,7 @@ public static class ApiPipeline
 
             if (context.Request.QueryString.Value is { } query && query.Contains("%00", StringComparison.Ordinal))
             {
-                await Problems.Create(StatusCodes.Status400BadRequest, "http.bad_query", "Некоректний запит", "Параметри містять недопустимий символ.")
+                await Problems.Create(StatusCodes.Status400BadRequest, "http.bad_query", "Некоректний запит", "Параметри містять неприпустимий символ.")
                     .ExecuteAsync(context);
                 return;
             }

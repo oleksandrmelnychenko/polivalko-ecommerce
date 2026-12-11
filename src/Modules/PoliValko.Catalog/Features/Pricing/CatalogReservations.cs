@@ -539,7 +539,7 @@ internal sealed class CatalogReservations(PoliValkoDbContext db, TimeProvider ti
 
         if (!reconciled && rows.Any(r => !r.Consumed && !r.Released && r.ShortageQuantity > 0))
         {
-            throw new StockShortageException("Замовлення має непокритий дефіцит під дозабір. Спершу оприбуткуйте товар на склад.");
+            throw new StockShortageException("Замовлення має непокритий дефіцит на дозакупівлю. Спершу оприбуткуйте товар на склад.");
         }
 
         var availabilityChanged = false;

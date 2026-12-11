@@ -19,16 +19,16 @@ internal sealed class SmtpCustomerMailer(IOptions<SmtpOptions> options) : ICusto
             $"Щоб встановити новий пароль, перейдіть за посиланням:\n{link}\n\nЯкщо ви не запитували зміну пароля, проігноруйте цей лист.", cancellationToken);
 
     public Task SendOrderPlacedAsync(string to, string name, string orderNumber, string link, CancellationToken cancellationToken) =>
-        SendAsync(to, name, $"Замовлення №{orderNumber}",
+        SendAsync(to, name, $"Замовлення № {orderNumber}",
             $"Ми отримали ваше замовлення. Деталі й поточний статус:\n{link}", cancellationToken);
 
     private async Task SendAsync(string to, string name, string subject, string body, CancellationToken cancellationToken)
     {
         var settings = options.Value;
-        using var message = new MailMessage(new MailAddress(settings.From, "Poli Valko"), new MailAddress(to))
+        using var message = new MailMessage(new MailAddress(settings.From, "Poli-Valko"), new MailAddress(to))
         {
             Subject = subject,
-            Body = $"Вітаємо, {name}!\n\n{body}\n\nPoli Valko",
+            Body = $"Вітаємо, {name}!\n\n{body}\n\nPoli-Valko",
         };
         using var client = new SmtpClient(settings.Host, settings.Port)
         {

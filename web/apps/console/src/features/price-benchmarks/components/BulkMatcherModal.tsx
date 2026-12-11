@@ -93,7 +93,7 @@ function ProductAssignPopover({
         <Stack gap={8}>
           <TextInput
             size="xs"
-            placeholder="Пошук у нашому каталозі за назвою або SKU..."
+            placeholder="Пошук у нашому каталозі за назвою або артикулом…"
             leftSection={<IconSearch size={13} />}
             rightSection={
               catalogSearch.loading ? (
@@ -283,7 +283,7 @@ export function BulkMatcherModal({
       return
     }
     if (inputMode === 'url' && !sourceUrl.trim()) {
-      setError('Вкажіть URL категорії або XML/YML-фіду конкурента.')
+      setError('Вкажіть посилання на категорію або прайс-лист (XML/YML) конкурента.')
       return
     }
     if (inputMode === 'raw' && !rawContent.trim()) {
@@ -431,7 +431,7 @@ export function BulkMatcherModal({
       opened={opened}
       onClose={onClose}
       size="wide"
-      title="Масовий парс категорії / XML-YML фіду та автопідбір товарів"
+      title="Масове завантаження категорії або прайс-листа та автопідбір товарів"
       footer={
         <Group justify="space-between" w="100%">
           <Text size="xs" c="dimmed">
@@ -492,7 +492,7 @@ export function BulkMatcherModal({
                 value={inputMode}
                 onChange={(v) => setInputMode(v as 'url' | 'raw')}
                 data={[
-                  { value: 'url', label: 'URL категорії / YML' },
+                  { value: 'url', label: 'Посилання на категорію / прайс' },
                   { value: 'raw', label: 'Вставити HTML / XML / CSV' },
                 ]}
               />
@@ -523,7 +523,7 @@ export function BulkMatcherModal({
           ) : (
             <Stack gap={8} mt={10}>
               <Textarea
-                label="Вміст сторінки категорії (HTML), прайсу Prom/Rozetka (XML/YML) або таблиці (CSV: url;назва;ціна)"
+                label="Вміст сторінки категорії (HTML), прайс-листа Prom/Rozetka (XML/YML) або таблиці (CSV: посилання;назва;ціна)"
                 placeholder="Вставте код сюди..."
                 minRows={4}
                 maxRows={7}
@@ -601,7 +601,7 @@ export function BulkMatcherModal({
                     <th style={{ width: 38 }} />
                     <th>Пропозиція конкурента</th>
                     <th style={{ width: 110, textAlign: 'right' }}>Ціна</th>
-                    <th>Автопідібраний товар Polivalko</th>
+                    <th>Підібраний товар Poli-Valko</th>
                     <th style={{ width: 130, textAlign: 'right' }}>Дія</th>
                   </tr>
                 </thead>
@@ -653,7 +653,7 @@ export function BulkMatcherModal({
                               </ActionIcon>
                             </Group>
                             {item.externalSku ? (
-                              <span className="pb-discover-sub">SKU конкурента: {item.externalSku}</span>
+                              <span className="pb-discover-sub">Артикул конкурента: {item.externalSku}</span>
                             ) : null}
                           </div>
                         </td>

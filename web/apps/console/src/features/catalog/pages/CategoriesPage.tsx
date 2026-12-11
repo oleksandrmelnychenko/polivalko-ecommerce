@@ -301,7 +301,7 @@ export function CategoriesPage() {
                 <TextInput
                   className="app-filter-wide"
                   aria-label="Пошук категорій за назвою, шляхом, адресою, описом або кодом Navkolo"
-                  placeholder="Назва, батьківська група, опис, slug або код…"
+                  placeholder="Назва, батьківська група, опис, адреса або код…"
                   value={search}
                   leftSection={<IconSearch size={16} stroke={1.7} />}
                   rightSection={search ? <CloseButton size="sm" aria-label="Очистити пошук" onClick={() => pick({ q: null })} /> : null}

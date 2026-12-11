@@ -292,7 +292,7 @@ export function CrossdockPurchaseModal({
     <Modal
       opened
       onClose={busy ? () => {} : onClose}
-      title={<MetricLabel icon={IconTruckDelivery}>Створити закупівлю (РН) під дозабір · {order.number}</MetricLabel>}
+      title={<MetricLabel icon={IconTruckDelivery}>Створити прибуткову накладну на дозакупівлю · {order.number}</MetricLabel>}
       size="xl"
     >
       {createdDrafts ? (
@@ -366,8 +366,8 @@ export function CrossdockPurchaseModal({
                     <Table.Th style={{ width: 34 }} />
                     <Table.Th>Товар</Table.Th>
                     <Table.Th>Постачальник</Table.Th>
-                    <Table.Th style={{ width: 110 }}>Дозабір</Table.Th>
-                    <Table.Th style={{ width: 130 }}>Ціна закупки, ₴</Table.Th>
+                    <Table.Th style={{ width: 110 }}>Дозакупівля</Table.Th>
+                    <Table.Th style={{ width: 130 }}>Ціна закупівлі, ₴</Table.Th>
                   </Table.Tr>
                 </Table.Thead>
                 <Table.Tbody>
@@ -448,7 +448,7 @@ export function CrossdockPurchaseModal({
                 loading={busy}
                 disabled={selectedLines.length === 0}
               >
-                Створити чернетку РН
+                Створити чернетку прибуткової накладної
               </Button>
             </Group>
           </Stack>

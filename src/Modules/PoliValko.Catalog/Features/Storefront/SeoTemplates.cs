@@ -10,7 +10,7 @@ internal static partial class SeoTemplates
 {
     public const string SettingsKey = "seo.templates";
 
-    public const string ShopName = "Poli Valko";
+    public const string ShopName = "Poli-Valko";
 
     private static readonly NumberFormatInfo Ukrainian = new() { NumberGroupSeparator = " ", NumberDecimalSeparator = ",", NumberGroupSizes = [3] };
 

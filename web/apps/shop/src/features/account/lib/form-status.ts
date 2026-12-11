@@ -10,7 +10,7 @@ export function failureStatus(response: Response, error: unknown): Status {
   return { kind: "error", title: problem?.title ?? "Не вдалося зберегти", text: problem?.title ? problem.detail : "Спробуйте ще раз." };
 }
 
-export const offline: Status = { kind: "error", title: "Немає зв'язку з сервером", text: "Перевірте інтернет і спробуйте ще раз." };
+export const offline: Status = { kind: "error", title: "Немає зв’язку із сервером", text: "Перевірте інтернет і спробуйте ще раз." };
 
 export function text(form: FormData, name: string): string {
   return String(form.get(name) ?? "").trim();

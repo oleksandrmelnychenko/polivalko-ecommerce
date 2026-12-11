@@ -76,7 +76,7 @@ function OrderDetail({ number }: { number: string }) {
                 to={`/sales/pos?orderId=${encodeURIComponent(data.number)}`}
                 leftSection={<IconReceipt size={16} stroke={1.8} />}
               >
-                Видати через Касу (POS)
+                Видати через касу
               </Button>
             ) : null}
             <Button component="a" href={`tel:${data.phone}`} variant="default" leftSection={<IconPhone size={16} stroke={1.8} />}>

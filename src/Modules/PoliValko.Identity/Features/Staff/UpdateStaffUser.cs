@@ -44,7 +44,7 @@ internal static class UpdateStaffUser
             nextEmail = request.Email.Trim();
             if (string.IsNullOrEmpty(nextEmail) || nextEmail.Length > 200 || !nextEmail.Contains('@', StringComparison.Ordinal))
             {
-                errors["email"] = ["Вкажіть робочий email."];
+                errors["email"] = ["Вкажіть робочу електронну пошту."];
             }
         }
         var role = await StaffValidation.ValidateRoleAsync(request.RoleId, db, errors, ct);

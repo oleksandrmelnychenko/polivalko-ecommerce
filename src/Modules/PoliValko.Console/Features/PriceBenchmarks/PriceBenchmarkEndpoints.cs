@@ -258,7 +258,7 @@ internal static class PriceBenchmarkEndpoints
 
         if (hasUrl && (!PriceBenchmarkJson.TryExtractDomain(request.Url, out _, out var urlDomain) || request.Url!.Trim().Length > 2000))
         {
-            return Invalid("url", "Вкажіть коректне http/https посилання.");
+            return Invalid("url", "Вкажіть коректне посилання (http:// або https://).");
         }
         else
         {
@@ -743,7 +743,7 @@ internal static class PriceBenchmarkEndpoints
             || parsedUri is null
             || request.ProductUrl.Trim().Length > 2000)
         {
-            return Invalid("productUrl", "Вкажіть коректне http/https посилання на товар конкурента.");
+            return Invalid("productUrl", "Вкажіть коректне посилання (http:// або https://) на товар конкурента.");
         }
 
         if (request.ManualPriceOverride is { } manual && (manual <= 0m || manual > MaxPrice || decimal.Round(manual, 2) != manual))
@@ -1000,7 +1000,7 @@ internal static class PriceBenchmarkEndpoints
 
         if (string.IsNullOrWhiteSpace(request.SourceUrl) && string.IsNullOrWhiteSpace(request.RawContent))
         {
-            return Invalid("sourceUrl", "Вкажіть посилання на категорію/фід або вставте вміст для сканування.");
+            return Invalid("sourceUrl", "Вкажіть посилання на категорію або прайс-лист (XML/YML), або вставте вміст для перевірки.");
         }
 
         var site = await db.Set<PriceBenchmarkSite>().AsNoTracking()
@@ -1091,12 +1091,12 @@ internal static class PriceBenchmarkEndpoints
         {
             if (item is null || item.ProductId == Guid.Empty || item.SiteId == Guid.Empty)
             {
-                return Invalid("items", "Кожен рядок має містити productId та siteId.");
+                return Invalid("items", "У кожному рядку мають бути вказані товар і сайт конкурента.");
             }
 
             if (!PriceBenchmarkJson.TryExtractDomain(item.ProductUrl, out _, out _) || item.ProductUrl.Trim().Length > 2000)
             {
-                return Invalid("items", "Кожен рядок має містити коректне http/https посилання.");
+                return Invalid("items", "У кожному рядку має бути коректне посилання (http:// або https://).");
             }
 
             if (item.InitialPrice is { } ip && (ip <= 0m || ip > MaxPrice))
@@ -1314,7 +1314,7 @@ internal static class PriceBenchmarkEndpoints
             || uri is null
             || request.BaseUrl.Trim().Length > 1000)
         {
-            errors["baseUrl"] = ["Вкажіть коректну базову http/https адресу сайту."];
+            errors["baseUrl"] = ["Вкажіть коректну базову адресу сайту (http:// або https://)."];
         }
         else
         {

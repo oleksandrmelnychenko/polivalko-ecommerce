@@ -72,7 +72,7 @@ export const BASE_SOURCE_OPTIONS: { value: FormulaBaseSource; label: string }[] 
   { value: 'median_competitor', label: 'Медіана конкурентів' },
   { value: 'max_competitor', label: 'Макс. конкурентів' },
   { value: 'specific_site', label: 'Конкретний сайт' },
-  { value: 'purchase_cost', label: 'Собівартість закупки' },
+  { value: 'purchase_cost', label: 'Закупівельна ціна' },
   { value: 'current_price', label: 'Поточна наша ціна' },
 ]
 
@@ -82,13 +82,13 @@ export const ROUNDING_MODE_OPTIONS: { value: FormulaRoundingMode; label: string 
   { value: '5', label: 'До 5 грн' },
   { value: '10', label: 'До 10 грн' },
   { value: '9', label: 'До ...9 грн' },
-  { value: '99', label: 'До ...9.90 грн' },
+  { value: '99', label: 'До ...9,90 грн' },
 ]
 
 export const OLD_PRICE_RULE_OPTIONS: { value: FormulaOldPriceRule; label: string }[] = [
   { value: 'unchanged', label: 'Не змінювати' },
   { value: 'clear', label: 'Очистити стару ціну' },
-  { value: 'previous_when_lowered', label: 'Попередню ціну при зниженні' },
+  { value: 'previous_when_lowered', label: 'Попередню ціну під час зниження' },
   { value: 'max_market', label: 'Макс. ціна ринку' },
 ]
 

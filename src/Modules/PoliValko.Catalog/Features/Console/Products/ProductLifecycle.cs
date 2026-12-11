@@ -264,7 +264,7 @@ internal static class ProductLifecycle
                         StatusCodes.Status409Conflict,
                         "catalog.product_archive_blocked",
                         "Не можна архівувати товар",
-                        "Товар має активні резерви або дозабір у замовленнях. Завершіть або скасуйте їх перед архівацією.");
+                        "Товар має активні резерви або дозакупівлю в замовленнях. Завершіть або скасуйте їх перед архівуванням.");
                 }
 
                 var warehouseQuantity = await db.Database.SqlQuery<decimal>($"""
@@ -278,7 +278,7 @@ internal static class ProductLifecycle
                         StatusCodes.Status409Conflict,
                         "catalog.product_archive_blocked",
                         "Не можна архівувати товар",
-                        "На складах обліковується додатний залишок цього товару. Спишіть залишки перед архівацією.");
+                        "На складах обліковується додатний залишок цього товару. Спишіть залишки перед архівуванням.");
                 }
             }
 

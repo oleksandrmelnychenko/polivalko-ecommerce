@@ -17,7 +17,7 @@ def generate(partner, focus, method, today):
     with production() as conn:
         account = conn.execute("SELECT title FROM accounting.partners WHERE id=%s::uuid", (partner,)).fetchone()
         if not account:
-            return 404, {"title": "Контрагента не знайдено"}
+            return 404, {"title": "Клієнта не знайдено"}
         basis, items = recommendations(conn, partner, focus, today)
     if not items:
         return 422, {"title": "Для вибраного напряму немає позицій із ціною і вільним залишком"}

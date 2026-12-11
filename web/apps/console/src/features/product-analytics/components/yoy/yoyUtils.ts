@@ -26,10 +26,10 @@ export const YOY_MONTH_OPTIONS = [
 ] as const
 
 export const YOY_QUARTER_OPTIONS = [
-  { value: '1', label: 'Q1 · Січ–Бер' },
-  { value: '2', label: 'Q2 · Кві–Чер' },
-  { value: '3', label: 'Q3 · Лип–Вер' },
-  { value: '4', label: 'Q4 · Жов–Гру' },
+  { value: '1', label: 'I кв. · Січ–Бер' },
+  { value: '2', label: 'II кв. · Кві–Чер' },
+  { value: '3', label: 'III кв. · Лип–Вер' },
+  { value: '4', label: 'IV кв. · Жов–Гру' },
 ] as const
 
 export const UNKNOWN_CATEGORY_ID = 'unknown'
@@ -89,8 +89,8 @@ const UNIT_CODE_MAP: Record<string, string> = {
 const STATUS_LABELS_UK: Record<YoyDeltaStatus, string> = {
   growing: 'Зростання',
   falling: 'Падіння',
-  new: 'Новий',
-  lost: 'Не продавався',
+  new: 'Нова позиція',
+  lost: 'Без продажів',
   flat: 'Без змін',
 }
 
@@ -409,8 +409,8 @@ export function formatDeltaAbs(
 }
 
 export function formatDeltaPct(pct: number | null | undefined, status: YoyDeltaStatus): string {
-  if (status === 'new') return 'Новий'
-  if (status === 'lost') return 'Не продавався'
+  if (status === 'new') return 'Нова позиція'
+  if (status === 'lost') return 'Без продажів'
   if (pct === null || pct === undefined || !Number.isFinite(pct)) return '—'
   const val = pct * 100
   if (Math.abs(val) < 0.05) return '0,0%'
@@ -477,6 +477,7 @@ export function buildYoyCsv(params: {
   grandDelta: YoyDelta
   grandMixedUnits?: boolean
   grandUnit?: string
+  groupBy?: 'category' | 'brand'
 }): string {
   const {
     years,
@@ -493,14 +494,16 @@ export function buildYoyCsv(params: {
     grandDelta,
     grandMixedUnits = true,
     grandUnit = '',
+    groupBy = 'category',
   } = params
-  const metricHeader = metric === 'profit' ? 'Валовий прибуток (₴)' : metric === 'qty' ? 'Кількість' : 'Чистий оборот (₴)'
-  const deltaHeader = baseYear && compareYear ? `Зміна ${baseYear}->${compareYear}` : 'Зміна'
-  const pctHeader = baseYear && compareYear ? `Зміна % (${baseYear}->${compareYear})` : 'Зміна %'
+  const metricHeader = metric === 'profit' ? 'Валовий прибуток, грн' : metric === 'qty' ? 'Кількість' : 'Чистий оборот, грн'
+  const deltaHeader = baseYear && compareYear ? `Зміна ${baseYear}→${compareYear}` : 'Зміна'
+  const pctHeader = baseYear && compareYear ? `Зміна, % (${baseYear}→${compareYear})` : 'Зміна, %'
+  const byBrand = groupBy === 'brand'
 
   const header = [
     'Тип',
-    'Група / Шлях',
+    byBrand ? 'Бренд / Шлях' : 'Категорія / Шлях',
     'Артикул',
     'Бренд',
     'Назва',
@@ -509,9 +512,9 @@ export function buildYoyCsv(params: {
     ...years.map((y) => `${y} · ${metricHeader}`),
     deltaHeader,
     pctHeader,
-    'Середня ціна',
-    'Зміна ціни %',
-    'Маржа %',
+    'Середня ціна, грн',
+    'Зміна ціни, %',
+    'Валова маржа, %',
     'Статус',
   ]
   const sep = ';'
@@ -561,12 +564,12 @@ export function buildYoyCsv(params: {
     )
   }
 
-  pushRow('Разом', 'Усі групи', '', '', 'Разом', grandUnit, null, grandByYear, grandDelta, grandMixedUnits)
+  pushRow('Разом', byBrand ? 'Усі бренди' : 'Усі категорії', '', '', 'Разом', grandUnit, null, grandByYear, grandDelta, grandMixedUnits)
 
   const walk = (node: YoyCategoryNode, ancestors: string[]) => {
     const path = [...ancestors, node.name].join(' / ')
     pushRow(
-      node.depth === 0 ? 'Група' : 'Підгрупа',
+      node.depth === 0 ? (byBrand ? 'Бренд' : 'Категорія') : byBrand ? 'Категорія' : 'Підкатегорія',
       path,
       '',
       '',

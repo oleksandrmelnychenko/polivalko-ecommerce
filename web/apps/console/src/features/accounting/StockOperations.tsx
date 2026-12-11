@@ -898,7 +898,7 @@ export function StockOperationActions({
       <Modal opened={action === 'unpost'} onClose={() => { if (!busy) setAction(null) }} title="Скасувати проведення?" size="md">
         <Stack>
           <Text size="sm">
-            Проведення операції № {state.number} ({storeHeading}) буде скасовано, а залишки на складі — відкочені на протилежну кількість.
+            Проведення операції № {state.number} ({storeHeading}) буде скасовано, а залишки на складі повернуться до попереднього стану.
           </Text>
           {error && <Alert color="red">{error}</Alert>}
           <Group justify="end">

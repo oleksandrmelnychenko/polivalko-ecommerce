@@ -6,7 +6,7 @@ namespace PoliValko.Customers.Features.Auth;
 
 internal static class AccountProblems
 {
-    public const string InvalidLink = "Посилання недійсне або застаріле. Запросіть новий лист.";
+    public const string InvalidLink = "Посилання недійсне або термін його дії минув. Надішліть запит на новий лист.";
 
     public static ProblemHttpResult SignedOut() =>
         Problems.Create(StatusCodes.Status401Unauthorized, "auth.unauthorized", "Потрібен вхід", "Увійдіть до особистого кабінету.");

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-const SHOP_SUFFIX = /poli\s*valko[\s.!?»"')]*$/i;
+const SHOP_SUFFIX = /poli[\s-]*valko[\s.!?»"')]*$/i;
 
 export function hasShopName(title: string): boolean {
   return SHOP_SUFFIX.test(title.trim());

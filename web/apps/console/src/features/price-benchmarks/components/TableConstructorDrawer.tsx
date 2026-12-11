@@ -184,7 +184,7 @@ export function TableConstructorDrawer({
             <div>
               <Group justify="space-between" mb={4}>
                 <Text size="xs" fw={600}>
-                  Поріг тривоги перевищення ціни
+                  Поріг попередження про перевищення ціни
                 </Text>
                 <Badge size="sm" variant="light" color="red">
                   +{tableConfig.highlightThresholdPct}%
@@ -209,7 +209,7 @@ export function TableConstructorDrawer({
               mt={8}
               size="xs"
               color="brand"
-              label="Показувати міні-графіки історії цін (sparklines)"
+              label="Показувати мініграфіки історії цін"
               checked={tableConfig.showSparklines}
               onChange={(e) => onChange({ ...tableConfig, showSparklines: e.currentTarget.checked })}
             />

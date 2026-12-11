@@ -126,7 +126,7 @@ export async function checkBridgeHealth(bridgeUrl?: string | null): Promise<Brid
   const timer = globalThis.setTimeout(() => controller.abort(), 3000)
   try {
     const res = await fetch(`${base}/health`, { method: 'GET', cache: 'no-store', signal: controller.signal })
-    if (!res.ok) return { online: false, message: `HTTP ${res.status}` }
+    if (!res.ok) return { online: false, message: `Помилка зв’язку з терміналом (код ${res.status})` }
     const data = (await res.json()) as { ok?: boolean; version?: string; drivers?: string[]; busyTerminals?: string[] }
     return {
       online: Boolean(data.ok),
@@ -145,7 +145,7 @@ export async function discoverTerminalDevices(config: TerminalEndpointConfig): P
   if (config.transport === 'direct_http') {
     if (config.driver !== 'paylink') return []
     const res = await fetch(`http://${config.host}:${config.port}/api/devices/`, { method: 'GET', cache: 'no-store' })
-    if (!res.ok) throw new Error(`Термінал повернув HTTP ${res.status}`)
+    if (!res.ok) throw new Error(`Помилка зв’язку з терміналом (код ${res.status})`)
     const data = parseMaybeDoubleJson(await res.text())
     if (!Array.isArray(data)) return []
     return data
@@ -176,7 +176,7 @@ export async function discoverTerminalDevices(config: TerminalEndpointConfig): P
     throw bridgeHintError()
   }
   const payload = (await res.json().catch(() => ({}))) as { devices?: DiscoveredTerminalDevice[]; error?: string }
-  if (!res.ok) throw new Error(payload.error || `Помилка пошуку пристроїв (HTTP ${res.status}).`)
+  if (!res.ok) throw new Error(payload.error || `Помилка пошуку пристроїв (код ${res.status}).`)
   return payload.devices ?? []
 }
 
@@ -198,14 +198,14 @@ export async function pingTerminal(config: TerminalEndpointConfig): Promise<Term
       return {
         ok: Boolean(data.success ?? res.ok),
         deviceId: devId,
-        message: data.success ? `Термінал PayLink онлайн (${config.host}:${config.port}).` : `HTTP ${res.status}`,
+        message: data.success ? `Термінал PayLink на зв’язку (${config.host}:${config.port}).` : `Помилка зв’язку з терміналом (код ${res.status})`,
       }
     }
     const res = await fetch(`http://${config.host}:${config.port}/ping`, { method: 'GET', cache: 'no-store' })
     return {
       ok: res.ok,
       deviceId: config.deviceId ?? null,
-      message: res.ok ? `Шлюз ${config.host}:${config.port} доступний.` : `HTTP ${res.status}`,
+      message: res.ok ? `Шлюз ${config.host}:${config.port} доступний.` : `Помилка зв’язку з терміналом (код ${res.status})`,
     }
   }
 
@@ -228,11 +228,11 @@ export async function pingTerminal(config: TerminalEndpointConfig): Promise<Term
     throw bridgeHintError()
   }
   const payload = (await res.json().catch(() => ({}))) as { ok?: boolean; deviceId?: string | null; message?: string; error?: string }
-  if (!res.ok) throw new Error(payload.error || `Помилка зв’язку (HTTP ${res.status}).`)
+  if (!res.ok) throw new Error(payload.error || `Помилка зв’язку з терміналом (код ${res.status}).`)
   return {
     ok: Boolean(payload.ok),
     deviceId: payload.deviceId ?? config.deviceId ?? null,
-    message: payload.message || (payload.ok ? 'Термінал онлайн.' : 'Термінал не відповідає.'),
+    message: payload.message || (payload.ok ? 'Термінал на зв’язку.' : 'Термінал не відповідає.'),
   }
 }
 

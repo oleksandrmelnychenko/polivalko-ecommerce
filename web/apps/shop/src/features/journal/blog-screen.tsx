@@ -9,7 +9,7 @@ import { BlogIndex } from "./blog-index";
 export const metadata = seoMetadata({
   title: "Блог про полив, догляд за садом і городом",
   description:
-    "Практичні поради Poli Valko: як обрати крапельний полив, садові шланги, добрива, насіння, інструмент і доглядати за садом в Україні.",
+    "Практичні поради Poli-Valko: як обрати крапельний полив, садові шланги, добрива, насіння, інструмент і доглядати за садом в Україні.",
   path: "/blog",
 });
 
@@ -20,7 +20,7 @@ export default function BlogPage() {
       <JsonLd data={breadcrumbJsonLd([{ name: "Блог", path: "/blog" }])} />
       <JsonLd
         data={itemListJsonLd(
-          "Статті блогу Poli Valko",
+          "Статті блогу Poli-Valko",
           articles.map((article) => ({
             name: article.title,
             path: `/blog/${article.slug}`,

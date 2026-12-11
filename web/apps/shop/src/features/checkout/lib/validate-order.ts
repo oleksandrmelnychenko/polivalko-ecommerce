@@ -9,7 +9,7 @@ export function validateOrder(request: CreateOrderRequest) {
   };
   if (!nameValid(request.customer?.name)) errors["customer.name"] = "Вкажіть ім’я та прізвище (від 2 до 100 символів).";
   if (!phoneValid(request.customer?.phone)) errors["customer.phone"] = "Вкажіть український номер телефону.";
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(request.customer?.email ?? "")) errors["customer.email"] = "Вкажіть коректний email.";
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(request.customer?.email ?? "")) errors["customer.email"] = "Вкажіть коректну адресу електронної пошти.";
   if (request.recipient) {
     if (!nameValid(request.recipient.name)) errors["recipient.name"] = "Вкажіть ім’я та прізвище отримувача.";
     if (!phoneValid(request.recipient.phone)) errors["recipient.phone"] = "Вкажіть український номер телефону отримувача.";

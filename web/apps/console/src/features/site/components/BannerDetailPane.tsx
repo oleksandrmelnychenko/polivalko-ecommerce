@@ -36,7 +36,7 @@ export function BannerDetailPane({ banner, index, count, busy, onEdit, onDelete,
           <IconExternalLink size={13} stroke={1.8} aria-hidden="true" />
         </a>
       ) : (
-        <span className="app-split-value-empty">немає, слайд не клікається</span>
+        <span className="app-split-value-empty">немає, перехід не налаштовано</span>
       ),
     ],
   ]

@@ -51,7 +51,7 @@ type TextField<K extends string> = {
 const CONNECTION: TextField<keyof ContactValues>[] = [
   { name: 'storePhone', label: 'Телефон магазину', type: 'tel', placeholder: '+380 67 123 45 67', maxLength: SHOP_LIMITS.phone },
   { name: 'servicesPhone', label: 'Телефон послуг', type: 'tel', placeholder: '+380 67 123 45 67', maxLength: SHOP_LIMITS.phone },
-  { name: 'email', label: 'Email', type: 'email', placeholder: 'shop@example.com', maxLength: SHOP_LIMITS.email },
+  { name: 'email', label: 'Ел. пошта', type: 'email', placeholder: 'shop@example.com', maxLength: SHOP_LIMITS.email },
 ]
 
 const SOCIAL: TextField<keyof ContactValues>[] = [
@@ -67,7 +67,7 @@ const SELLER: TextField<keyof SellerValues>[] = [
   { name: 'taxId', label: 'ЄДРПОУ або РНОКПП', placeholder: '1234567890', description: '8 цифр для юрособи, 10 цифр для ФОП.' },
   { name: 'address', label: 'Юридична адреса', placeholder: 'м. Буча, вул. …' },
   { name: 'iban', label: 'IBAN', placeholder: 'UA21 3223 1300 0002 6007 2335 6600 1' },
-  { name: 'email', label: 'Email для покупців', type: 'email' },
+  { name: 'email', label: 'Ел. пошта для покупців', type: 'email' },
   { name: 'phone', label: 'Телефон', type: 'tel', placeholder: '+380 67 123 45 67' },
 ]
 
@@ -150,7 +150,7 @@ export function ShopSettingsForm({ contacts, shop, onSaved }: ShopSettingsFormPr
   const sellerReady = filled([values.seller.name, values.seller.taxId, values.seller.address, values.seller.iban]) === 4
 
   const sections: SettingsSection<ShopSectionKey>[] = [
-    { key: 'connection', name: "Зв'язок", hint: 'Телефони й email на сторінці контактів, головній і внизу сайту.', icon: IconPhone, state: <FillState filled={filled([c.storePhone, c.servicesPhone, c.email])} total={3} /> },
+    { key: 'connection', name: "Зв'язок", hint: 'Телефони й ел. пошта на сторінці контактів, головній і внизу сайту.', icon: IconPhone, state: <FillState filled={filled([c.storePhone, c.servicesPhone, c.email])} total={3} /> },
     { key: 'address', name: 'Адреса й графік', hint: 'Адреса магазину, посилання на карту та звичайні години роботи.', icon: IconMapPin, state: <FillState filled={filled([c.address, c.mapUrl, c.schedule])} total={3} /> },
     {
       key: 'specialDays',
@@ -170,7 +170,7 @@ export function ShopSettingsForm({ contacts, shop, onSaved }: ShopSettingsFormPr
     {
       key: 'supplierAvailability',
       name: 'Наявність постачальників',
-      hint: 'Гібридна вітринна наявність, примітка терміну відправки, політика дозабору та захист маржі.',
+      hint: 'Змішана наявність на сайті, примітка про строк відправлення, правила дозакупівлі та захист маржі.',
       icon: IconTruckDelivery,
       state: <TableChip dot tone="document" value="Вітрина" />,
     },

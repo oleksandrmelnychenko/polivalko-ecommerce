@@ -168,13 +168,13 @@ function StockReport({ days, account, purchasesOpen, openPurchases, closePurchas
           onChange={value => setFilters(current => ({ ...current, seasonal: value === 'season', stock: current.stock === 'season-review' ? defaultStock : current.stock, page: 1 }))} />
       </div>
       {report && counts ? <>
-        {(report.incompleteSales ?? 0) > 0 && <p className="dash-report-note" role="status">План закупівель тимчасово не розраховано: у {numberFormat.format(report.incompleteSales ?? 0)} документах продажу неповний або неузгоджений склад товарів. Перевірте ці документи, щоб точно оцінити попит по кожному товару.</p>}
+        {(report.incompleteSales ?? 0) > 0 && <p className="dash-report-note" role="status">План закупівель тимчасово не розраховано: у {numberFormat.format(report.incompleteSales ?? 0)} документах продажу неповний або неузгоджений склад товарів. Перевірте ці документи, щоб точно оцінити попит для кожного товару.</p>}
         <div className="dash-product-count dash-stock-count">
           <span className="dash-with-info">До закупівлі · <b>{numberFormat.format(counts.buy)}</b>
           {counts.supplyReview > 0 && filters.stock !== 'supply-review' && <Button size="compact-xs" variant="subtle" onClick={() => showStock('supply-review')}>
             ще {numberFormat.format(counts.supplyReview)} · уточнити поставку</Button>}
           <CalculationInfo title="Як розраховано потребу в закупівлі">
-            <p>Середні продажі на день — кількість проданого за останні {days} завершених днів (за мінусом повернень), поділена на {days}. Від потреби на {report.coverDays} днів віднімаємо вільний залишок після резервів і округлюємо штучні товари вгору.</p>
+            <p>Середні продажі на день — кількість проданого за останні {days} завершених днів (за вирахуванням повернень), поділена на {days}. Від потреби на {report.coverDays} днів віднімаємо вільний залишок після резервів і округлюємо штучні товари вгору.</p>
             {report.seasonal && <p>Сезонна поправка порівнює продажі у ці самі тижні за останні 2–3 роки (спочатку за самим товаром, інакше за категорією). Якщо історії замало, використовуємо поточний темп.</p>}
             <p>Підтверджені поставки від постачальників зменшують потребу. Якщо поставка прострочена, без дати або потребує звірки, показуємо мінімальну потребу (якщо поставка дійде) і повну потребу без неї. Список відсортовано за очікуваним валовим прибутком.</p>
           </CalculationInfo>

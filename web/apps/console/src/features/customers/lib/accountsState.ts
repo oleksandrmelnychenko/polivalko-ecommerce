@@ -31,8 +31,8 @@ export const accountSortLabel: Record<AccountSort, string> = {
   oldest: 'Спочатку давні',
   name_asc: 'Ім’я (А → Я)',
   name_desc: 'Ім’я (Я → А)',
-  email_asc: 'Email (A → Z)',
-  email_desc: 'Email (Z → A)',
+  email_asc: 'Ел. пошта (A → Z)',
+  email_desc: 'Ел. пошта (Z → A)',
 }
 
 export const ACCOUNT_STATUS_OPTIONS = (Object.keys(accountStatusLabel) as AccountStatusFilter[]).map((value) => ({ value, label: accountStatusLabel[value] }))

@@ -39,7 +39,7 @@ export const PRICES_PRICE_FILTER_OPTIONS: { value: PricesPriceFilter; label: str
   { value: 'all', label: 'Усі ціни' },
   { value: 'zero', label: 'Ціна 0 ₴' },
   { value: 'sale', label: 'Зі знижкою' },
-  { value: 'below_cost', label: 'Нижче закупки' },
+  { value: 'below_cost', label: 'Нижче собівартості' },
 ]
 
 export const PRICES_SORT_OPTIONS: { value: PricesSortKey; label: string }[] = [

@@ -55,7 +55,7 @@ export function CustomerDetailPane({ customer, canViewOrders, onOpenAccount }: C
                     <a href={`mailto:${customer.email}`}>{customer.email}</a>
                   </span>
                 ) : (
-                  <span className="app-split-dot">без email</span>
+                  <span className="app-split-dot">без ел. пошти</span>
                 )}
               </p>
             </div>

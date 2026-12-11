@@ -115,11 +115,11 @@ def target():
     if hosted():
         if (os.environ.get("VERCEL_ENV") != "production"
                 or os.environ.get("VERCEL_PROJECT_ID") != os.environ["ANALYTICS_PRODUCTION_PROJECT"]):
-            raise ValueError("Підключення дозволено лише у виробничому проєкті")
+            raise ValueError("Підключення дозволено лише в робочому проєкті")
         host = os.environ["PGHOST_UNPOOLED"].strip().lower()
         database = os.environ["PGDATABASE"].strip()
         if not host.endswith(".neon.tech"):
-            raise ValueError("Невідомий сервер виробничої інтеграції")
+            raise ValueError("Невідомий сервер основної інтеграції")
         config = dict(host=host, dbname=database, user=os.environ["PGUSER"],
                       password=os.environ["PGPASSWORD"], port="5432", sslmode="verify-full",
                       sslrootcert="/etc/ssl/certs/ca-certificates.crt")
@@ -146,16 +146,16 @@ def target():
         or host in {"host.docker.internal", "gateway.docker.internal"}
         or any(key.startswith("PG") and key not in platform_vars for key in os.environ)
     ):
-        raise ValueError("Некоректне виробниче підключення")
+        raise ValueError("Некоректне основне підключення")
     config.setdefault("sslmode", "verify-full")
     cluster = os.environ.get("PRODUCTION_ANALYTICS_CLUSTER_ID", "").strip()
     internal = host == "production-analytics-postgres"
     if internal and not (cluster.isascii() and cluster.isdigit() and len(cluster) <= 20):
-        raise ValueError("Вкажіть ідентифікатор виробничого кластера PostgreSQL")
+        raise ValueError("Вкажіть ідентифікатор основного кластера PostgreSQL")
     if config["sslmode"] not in {"verify-full", "verify-ca", "require"} and not (
         internal and config["sslmode"] == "disable"
     ):
-        raise ValueError("Виробниче підключення потребує TLS")
+        raise ValueError("Основне підключення потребує TLS")
     if config["sslmode"] == "verify-full":
         config.setdefault("sslrootcert", "system")
     addresses = list(
@@ -213,13 +213,13 @@ def production():
                     "(to_regclass('accounting.purchase_lines') IS NOT NULL) AS has_pl"
                 ).fetchone()
             if check["db"] != database or check["ro"] != "on":
-                raise RuntimeError("Не вдалося підтвердити виробниче підключення")
+                raise RuntimeError("Не вдалося підтвердити основне підключення")
             if cluster:
                 identity = conn.execute(
                     "SELECT system_identifier::text AS id FROM pg_catalog.pg_control_system()"
                 ).fetchone()
                 if identity["id"] != cluster:
-                    raise RuntimeError("Ідентифікатор виробничого кластера не збігається")
+                    raise RuntimeError("Ідентифікатор основного кластера не збігається")
             has_pl = bool(check.get("has_pl"))
         conn_id = id(conn)
         if has_pl:

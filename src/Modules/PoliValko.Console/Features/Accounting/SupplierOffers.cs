@@ -774,7 +774,7 @@ internal static class SupplierOffers
         var productOk = await db.Database.SqlQuery<int>($"""
             SELECT 1 AS "Value" FROM catalog.products WHERE id = {input.ProductId} AND NOT is_archived
             """).AnyAsync(ct);
-        if (!productOk) return Invalid("Товар не знайдено або він у архіві.");
+        if (!productOk) return Invalid("Товар не знайдено або він в архіві.");
 
         var now = time.GetUtcNow();
         var newId = Guid.CreateVersion7();
@@ -930,7 +930,7 @@ internal static class SupplierOffers
         var form = await request.ReadFormAsync(ct);
         var file = form.Files.GetFile("file") ?? form.Files.FirstOrDefault();
         if (file is null || file.Length == 0)
-            return Invalid("Файл порожній або не вибраний.");
+            return Invalid("Файл порожній або не обраний.");
         if (file.Length > MaxImportFileBytes)
             return Invalid("Файл занадто великий (максимум 10 МБ).");
 
@@ -952,9 +952,19 @@ internal static class SupplierOffers
                 _ => ParseDelimited(ms),
             };
         }
-        catch (Exception ex) when (ex is InvalidDataException or InvalidOperationException or System.Xml.XmlException)
+        catch (System.Xml.XmlException)
         {
-            return Invalid($"Не вдалося прочитати файл прайсу: {ex.Message}");
+            return Invalid("Не вдалося прочитати XML/YML-файл прайсу: файл пошкоджений або має некоректну структуру.");
+        }
+        catch (InvalidDataException ex)
+        {
+            return Invalid(ex.Message.StartsWith("У файлі ", StringComparison.Ordinal)
+                ? ex.Message
+                : "Не вдалося прочитати файл прайсу: файл пошкоджений або має непідтримуваний формат.");
+        }
+        catch (InvalidOperationException)
+        {
+            return Invalid("Не вдалося прочитати файл прайсу: перевірте формат і структуру файлу.");
         }
 
         if (parsedRows.Count == 0)

@@ -383,7 +383,7 @@ internal static class PaymentBills
         var nextStatus = (input.Status ?? string.Empty).Trim().ToLowerInvariant();
         if (!ManualStatuses.Contains(nextStatus))
         {
-            return Invalid("Дозволені статуси: issued (Виставлено), paid (Оплачено), cancelled (Скасовано).");
+            return Invalid("Оберіть коректний статус рахунку: «Виставлено», «Оплачено» або «Скасовано».");
         }
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
@@ -603,7 +603,7 @@ internal static class PaymentBills
 
         var buyerTaxId = string.IsNullOrWhiteSpace(input.BuyerTaxId) ? null : input.BuyerTaxId.Trim();
         if (buyerTaxId is { Length: > 32 })
-            return new(Invalid("ЄДРПОУ / ІПН має містити до 32 символів."), null, null, string.Empty, null, null, null, 0m, []);
+            return new(Invalid("ЄДРПОУ / РНОКПП має містити до 32 символів."), null, null, string.Empty, null, null, null, 0m, []);
 
         var buyerPhone = string.IsNullOrWhiteSpace(input.BuyerPhone) ? partner?.Phone : input.BuyerPhone.Trim();
         if (buyerPhone is { Length: > 40 })
@@ -640,7 +640,7 @@ internal static class PaymentBills
             var lineTitle = string.IsNullOrWhiteSpace(l.Title) ? (prod?.Name ?? string.Empty) : l.Title.Trim();
             if (lineTitle.Length is 0 or > 300)
             {
-                return new(Invalid("Вкажіть найменування для кожної позиції рахунку."), null, null, string.Empty, null, null, null, 0m, []);
+                return new(Invalid("Вкажіть назву для кожної позиції рахунку."), null, null, string.Empty, null, null, null, 0m, []);
             }
 
             var unit = string.IsNullOrWhiteSpace(l.Unit) ? "шт" : l.Unit.Trim();

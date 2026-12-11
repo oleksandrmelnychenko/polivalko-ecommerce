@@ -20,7 +20,7 @@ export const PRODUCT_SAMPLE: Record<TemplateToken, string> = {
   price: '1 249 грн',
   category: 'Шланги й котушки',
   brand: 'Gardena',
-  shop: 'Poli Valko',
+  shop: 'Poli-Valko',
 }
 
 export const CATEGORY_SAMPLE: Record<TemplateToken, string> = {
@@ -28,7 +28,7 @@ export const CATEGORY_SAMPLE: Record<TemplateToken, string> = {
   price: '',
   category: 'Полив',
   brand: '',
-  shop: 'Poli Valko',
+  shop: 'Poli-Valko',
 }
 
 const TOKEN = /\{([^{}]*)\}/g

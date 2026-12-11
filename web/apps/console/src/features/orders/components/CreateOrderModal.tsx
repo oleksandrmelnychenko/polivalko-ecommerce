@@ -245,7 +245,7 @@ export function CreateOrderModal({
               onChange={(e) => setCustomerPhone(e.currentTarget.value)}
             />
             <TextInput
-              label="Email (необов’язково)"
+              label="Ел. пошта (необов’язково)"
               type="email"
               maxLength={200}
               value={customerEmail}

@@ -231,7 +231,7 @@ export function WorkspaceEditorModal({
             <Group gap={6} mb={8}>
               <IconSparkles size={15} color="var(--brand-accent)" />
               <Text size="xs" fw={700}>
-                Швидкі шаблони підбірок товарів:
+                Швидкі шаблони добірок товарів:
               </Text>
             </Group>
             <div className="pb-preset-chips-wrap">
@@ -277,7 +277,7 @@ export function WorkspaceEditorModal({
             onChange={(e) => setName(e.currentTarget.value)}
           />
           <TextInput
-            label="Фільтр за назвою або SKU (необов’язково)"
+            label="Фільтр за назвою або артикулом (необов’язково)"
             placeholder="Напр., Hunter або PGJ"
             value={searchFilter}
             onChange={(e) => setSearchFilter(e.currentTarget.value)}
@@ -286,7 +286,7 @@ export function WorkspaceEditorModal({
 
         <Textarea
           label="Коментар / призначення"
-          placeholder="Яку групу товарів або стратегію моніторимо в цій таблиці"
+          placeholder="Яку групу товарів або стратегію відстежуємо в цій таблиці"
           autosize
           minRows={2}
           maxRows={3}
@@ -320,7 +320,7 @@ export function WorkspaceEditorModal({
         <Group gap={20} wrap="wrap">
           <Switch
             color="brand"
-            label="Включати підкатегорії"
+            label="Ураховувати підкатегорії"
             checked={includeSubcategories}
             disabled={!categoryId}
             onChange={(e) => setIncludeSubcategories(e.currentTarget.checked)}

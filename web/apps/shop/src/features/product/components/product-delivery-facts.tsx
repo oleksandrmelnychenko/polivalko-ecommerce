@@ -4,7 +4,7 @@ import { ChevronRightIcon, StoreIcon, TruckIcon } from "@polivalko/shared/ui/ico
 
 const PAYMENT_WORDS: Record<string, string> = {
   card: "карткою онлайн",
-  cash_on_delivery: "післяплатою у відділенні чи кур'єру",
+  cash_on_delivery: "післяплатою у відділенні чи кур’єру",
   pay_on_pickup: "під час самовивозу",
 };
 
@@ -26,7 +26,7 @@ export function ProductDeliveryFacts({ facts }: { facts: DeliveryFacts }) {
               <li className="pinfo__row">
                 <h3><TruckIcon />Нова пошта</h3>
                 <p>{places[0].toUpperCase()}{places.slice(1)} по всій Україні.</p>
-                <strong>За тарифом перевізника</strong>
+                <strong>За тарифами перевізника</strong>
               </li>
             )}
           </ul>

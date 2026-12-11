@@ -311,7 +311,7 @@ internal static class DropshipWorkflow
         if (string.IsNullOrWhiteSpace(input.Revision))
             return Invalid("Невідома версія чернетки.");
         if (input.Lines is not { Count: > 0 and <= 250 })
-            return Invalid("Оберіть хоча б одну позицію для дропшипінгу / дозабору від постачальника.");
+            return Invalid("Оберіть хоча б одну позицію для прямої поставки / дозакупівлі від постачальника.");
         if (input.TrackingNumber is { Length: > 80 })
             return Invalid("Номер ТТН має бути до 80 символів.");
         if (input.Comment is { Length: > 500 })
@@ -320,9 +320,9 @@ internal static class DropshipWorkflow
         foreach (var line in input.Lines)
         {
             if (line.ProductId == Guid.Empty || line.SupplierPartnerId == Guid.Empty)
-                return Invalid("Вкажіть товар і постачальника для кожного рядка дропшипінгу.");
+                return Invalid("Вкажіть товар і постачальника для кожного рядка прямої поставки.");
             if (line.DropshipQty is <= 0 or > 1_000_000 || decimal.Round(line.DropshipQty, 3) != line.DropshipQty)
-                return Invalid("Кількість дропшипінгу має бути більшою за 0, до тисячних.");
+                return Invalid("Кількість прямої поставки має бути більшою за 0, до тисячних.");
             if (line.PurchasePrice is < 0 or > 100_000_000 || decimal.Round(line.PurchasePrice, 2) != line.PurchasePrice)
                 return Invalid("Закупівельна ціна має бути від 0 до копійки.");
         }
@@ -331,7 +331,7 @@ internal static class DropshipWorkflow
             .GroupBy(l => (l.ProductId, l.SupplierPartnerId))
             .Any(g => g.Count() > 1);
         if (duplicatePair)
-            return Invalid("Дублювання пари «товар + постачальник» у запиті дропшипінгу.");
+            return Invalid("Дублювання пари «товар + постачальник» у запиті прямої поставки.");
 
         var tracking = string.IsNullOrWhiteSpace(input.TrackingNumber) ? null : input.TrackingNumber.Trim();
         var comment = string.IsNullOrWhiteSpace(input.Comment) ? null : input.Comment.Trim();
@@ -367,9 +367,9 @@ internal static class DropshipWorkflow
 
         if (doc is null) return Results.NotFound();
         if (doc.Revision != input.Revision)
-            return Conflict("Чернетку змінили. Оновіть картку перед оформленням дропшипінгу.");
+            return Conflict("Чернетку змінили. Оновіть картку перед оформленням прямої поставки.");
         if (doc.Status != "draft")
-            return Conflict("Дропшипінг можна оформити лише для чернетки видаткової накладної.");
+            return Conflict("Пряму поставку можна оформити лише для чернетки видаткової накладної.");
 
         var recOffer = await RecommendationOfferWorkflow.ForInvoice(id, db, ct);
         if (recOffer != null)
@@ -397,10 +397,10 @@ internal static class DropshipWorkflow
         foreach (var g in input.Lines.GroupBy(l => l.ProductId))
         {
             if (!outByProduct.TryGetValue(g.Key, out var outLine))
-                return Invalid("Товар із запиту дропшипінгу відсутній у видатковій накладній.");
+                return Invalid("Товар із запиту прямої поставки відсутній у видатковій накладній.");
             var totalDrop = g.Sum(x => x.DropshipQty);
             if (totalDrop > outLine.Quantity)
-                return Invalid($"Кількість дропшипінгу для «{outLine.Title}» ({totalDrop:0.###}) перевищує кількість у накладній ({outLine.Quantity:0.###}).");
+                return Invalid($"Кількість прямої поставки для «{outLine.Title}» ({totalDrop:0.###}) перевищує кількість у накладній ({outLine.Quantity:0.###}).");
         }
 
         var allProductIds = outLines.Select(l => l.ProductId).Distinct().OrderBy(x => x).ToArray();
@@ -419,7 +419,7 @@ internal static class DropshipWorkflow
             WHERE id = ANY({supplierIds}) AND merged_into IS NULL
             """).ToDictionaryAsync(p => p.Id, ct);
         if (suppliers.Count != supplierIds.Length)
-            return Invalid("Одного з вибраних постачальників не знайдено або картку об’єднано.");
+            return Invalid("Одного з обраних постачальників не знайдено або картку об’єднано.");
 
         var lockConflict = await StockPosting.LockAsync(
             db, reservations, doc.OrgId, doc.StoreId, allProductIds, doc.Day,
@@ -438,7 +438,7 @@ internal static class DropshipWorkflow
             var added = dropshipTotalsByProduct.GetValueOrDefault(outLine.ProductId);
             var after = before + added - outLine.Quantity;
             if (after < reserved)
-                return Conflict($"Навіть із урахуванням дропшипінгу ({added:0.###}) не вистачає вільного залишку товару «{outLine.Title}» на складі. Доступно {availableBefore:0.###}, потрібно {outLine.Quantity:0.###}.");
+                return Conflict($"Навіть з урахуванням прямої поставки ({added:0.###}) не вистачає вільного залишку товару «{outLine.Title}» на складі. Доступно {availableBefore:0.###}, потрібно {outLine.Quantity:0.###}.");
         }
 
         // 1. Create and post one paired Dropship Incoming Invoice per supplier.

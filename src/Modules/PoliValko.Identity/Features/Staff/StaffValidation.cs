@@ -144,10 +144,15 @@ internal static class StaffValidation
             "PasswordRequiresNonAlphanumeric" => "Додайте в пароль символ, що не є літерою чи цифрою.",
             "PasswordMismatch" => "Поточний пароль неправильний.",
             "DuplicateUserName" => "Працівник з таким логіном уже є.",
-            "DuplicateEmail" => "Працівник з таким email уже є.",
+            "DuplicateEmail" => "Працівник із такою електронною поштою вже є.",
             "InvalidUserName" => "Логін може містити лише латинські літери, цифри та символи . _ - @ +",
-            "InvalidEmail" => "Перевірте email.",
-            _ => e.Description,
+            "InvalidEmail" => "Перевірте електронну пошту.",
+            "PasswordRequiresUniqueChars" => "Пароль має містити більше різних символів.",
+            "ConcurrencyFailure" => "Дані працівника щойно змінилися. Оновіть сторінку й повторіть дію.",
+            "UserLockoutNotEnabled" => "Для цього працівника блокування недоступне.",
+            "UserAlreadyHasPassword" => "Пароль для працівника вже встановлено.",
+            "InvalidToken" => "Посилання або код недійсні. Спробуйте ще раз.",
+            _ => "Не вдалося виконати дію. Перевірте введені дані.",
         }).Distinct().ToArray();
         var key = result.Errors.Any(e => e.Code.Contains("UserName", StringComparison.Ordinal))
             ? "userName"

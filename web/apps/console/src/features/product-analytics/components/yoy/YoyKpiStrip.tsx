@@ -51,7 +51,7 @@ type Props = {
 const METRIC_TITLES: Record<YoyMetric, string> = {
   net: 'Чистий оборот',
   profit: 'Валовий прибуток',
-  qty: 'Продана кількість',
+  qty: 'Продано (кількість)',
 }
 
 export function YoyKpiStrip({
@@ -82,8 +82,8 @@ export function YoyKpiStrip({
   const grandUnitLabel = formatYoyUnit(grandUnit)
   const pool = roots.filter((r) => !isOtherBucketId(r.id))
   const candidates = pool.length > 0 ? pool : roots
-  const entityGenitive = groupBy === 'brand' ? 'брендів' : 'груп'
-  const entityAccusative = groupBy === 'brand' ? 'бренду' : 'групи'
+  const entityGenitive = groupBy === 'brand' ? 'брендів' : 'категорій'
+  const entityAccusative = groupBy === 'brand' ? 'бренду' : 'категорії'
 
   // Avoid cross-unit ranking in qty mode when categories use different units (e.g. м vs шт)
   const canRankUnits = metric !== 'qty' || !grandMixedUnits
@@ -246,7 +246,7 @@ export function YoyKpiStrip({
       </div>
 
       <div className="pa-card yoy-kpi-card">
-        <MetricLabel icon={IconBox} hint="Кількість унікальних товарів із продажами у вибраному вікні">
+        <MetricLabel icon={IconBox} hint="Кількість унікальних товарів із продажами у вибраному періоді">
           Позицій у продажах
         </MetricLabel>
         <div className="yoy-kpi-main">
@@ -295,7 +295,7 @@ export function YoyKpiStrip({
           ) : null}
           {!baseYear || (liveNew === 0 && liveLost === 0 && liveStockoutFalling === 0) ? (
             <span className="yoy-kpi-muted">
-              {baseYear ? 'Без нових і зупинених позицій' : 'Виберіть 2 роки для порівняння'}
+              {baseYear ? 'Без нових позицій і позицій без продажів' : 'Виберіть 2 роки для порівняння'}
             </span>
           ) : null}
         </div>

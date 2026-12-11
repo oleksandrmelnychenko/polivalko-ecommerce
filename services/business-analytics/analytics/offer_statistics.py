@@ -188,9 +188,9 @@ def rank(catalog, history, today):
         item.update(purchases=purchases, seasonal=seasonal)
         reasons = []
         if last:
-            reasons.append(f"Документів продажу клієнту за два роки — {purchases}. Остання покупка {last:%d.%m.%Y}.")
+            reasons.append(f"Покупок клієнта за два роки: {purchases}. Остання — {last:%d.%m.%Y}.")
         if seasonal:
-            reasons.append(f"Документів магазину з цим товаром за {today:%m}.{today.year-2} і {today:%m}.{today.year-1} — {seasonal}.")
+            reasons.append(f"Продажів цього товару в магазині за {today:%m}.{today.year-2} і {today:%m}.{today.year-1}: {seasonal}.")
         item["reason"] = " ".join(reasons)
         items.append((item, weight))
     # Smooth the time-decayed personal counts with three equivalent observations

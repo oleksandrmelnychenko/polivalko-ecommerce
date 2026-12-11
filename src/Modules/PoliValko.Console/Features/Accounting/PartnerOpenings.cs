@@ -297,7 +297,7 @@ internal static class PartnerOpenings
                 AND NOT EXISTS (SELECT 1 FROM unnest(s.source_amounts) v WHERE strpos(trim(v),chr(10))>0)
                 AND coalesce(rl.partner_id,l.partner_id)={input.PartnerId}
             """).ToListAsync(ct)).SingleOrDefault();
-        if (source == null) return Conflict("Перевірте прив’язку, організацію, валюту й арифметику вибраного рядка.");
+        if (source == null) return Conflict("Перевірте прив’язку, організацію, валюту й арифметику обраного рядка.");
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO accounting.opening_reports VALUES({source.SourceAccount},{id}) ON CONFLICT DO NOTHING
             """, ct);

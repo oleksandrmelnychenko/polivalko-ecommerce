@@ -9,7 +9,7 @@ internal static class PriceAndStockExtractor
 {
     public const string AntiBotErrorCode = "anti_bot_challenge";
     public const string AntiBotErrorMessage =
-        "Сайт захищений антибот-перевіркою (CAPTCHA/Cloudflare) — вкажіть ціну вручну або використайте XML/YML-фід";
+        "Сайт захищений антибот-перевіркою (CAPTCHA/Cloudflare) — вкажіть ціну вручну або використайте прайс-лист (XML/YML)";
 
     private static readonly TimeSpan RegexTimeout = TimeSpan.FromSeconds(1);
 

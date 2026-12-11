@@ -45,10 +45,10 @@ public static partial class PosEndpoints
         if (req.DebtAmount < 0 || decimal.Round(req.DebtAmount, 2) != req.DebtAmount)
             return ValidationError("debtAmount", "Сума в борг має бути невід’ємною, до копійки.");
         if (req.GiftCertificateAmount < 0 || decimal.Round(req.GiftCertificateAmount, 2) != req.GiftCertificateAmount)
-            return ValidationError("giftCertificateAmount", "Сума сертифікату має бути невід’ємною, до копійки.");
+            return ValidationError("giftCertificateAmount", "Сума сертифіката має бути невід’ємною, до копійки.");
         var certCode = string.IsNullOrWhiteSpace(req.GiftCertificateCode) ? null : req.GiftCertificateCode.Trim().ToUpperInvariant();
         if (req.GiftCertificateAmount > 0m && certCode is null)
-            return ValidationError("giftCertificateCode", "Вкажіть код подарункового сертифікату.");
+            return ValidationError("giftCertificateCode", "Вкажіть код подарункового сертифіката.");
         if (req.GiftCertificateAmount == 0m) certCode = null;
         if (req.DebtAmount > 0m && (req.PartnerId is null || req.PartnerId == Guid.Empty))
             return ValidationError("partnerId", "Продаж у борг можливий лише для контрагента, внесеного в базу. Оберіть клієнта за телефоном або назвою.");
@@ -199,7 +199,7 @@ public static partial class PosEndpoints
                 if (pickupOrder.Status == "Paid")
                     return Conflict($"Замовлення {pickupOrder.Number} уже оплачене — завершіть видачу у картці замовлення, щоб уникнути подвійної оплати.");
                 if (pickupOrder.Status is not ("New" or "AwaitingConfirmation" or "Confirmed" or "AwaitingPayment" or "ReadyForPickup"))
-                    return Conflict($"Замовлення {pickupOrder.Number} перебуває у статусі «{pickupOrder.Status}» і не може бути видане через касу.");
+                    return Conflict($"Замовлення {pickupOrder.Number} перебуває в статусі, у якому його не можна видати через касу.");
                 if (pickupOrder.PaymentStatus is "Succeeded" or "PartiallyRefunded" or "Refunded"
                     || pickupOrder.PaymentStatus is not ("NotRequired" or "Pending" or "Failed")
                     || pickupOrder.RefundedAmount > 0m)
@@ -253,7 +253,7 @@ public static partial class PosEndpoints
             {
                 cashAccount = await ResolveMoneyAccountAsync(db, orgId, "cash", req.CashAccountId, today, ct);
                 if (cashAccount is null)
-                    return Conflict($"У організації «{orgTitle}» не знайдено активної готівкової каси на дату {today:yyyy-MM-dd}. Додайте касу в розділі «Каси й рахунки».");
+                    return Conflict($"В організації «{orgTitle}» не знайдено активної готівкової каси на дату {today:dd.MM.yyyy}. Додайте касу в розділі «Каси й рахунки».");
             }
 
             AccountLockInfo? bankAccount = null;
@@ -261,7 +261,7 @@ public static partial class PosEndpoints
             {
                 bankAccount = await ResolveMoneyAccountAsync(db, orgId, "bank", req.BankAccountId, today, ct);
                 if (bankAccount is null)
-                    return Conflict($"У організації «{orgTitle}» не знайдено активного банківського рахунку на дату {today:yyyy-MM-dd}. Додайте рахунок в розділі «Каси й рахунки».");
+                    return Conflict($"В організації «{orgTitle}» не знайдено активного банківського рахунку на дату {today:dd.MM.yyyy}. Додайте рахунок в розділі «Каси й рахунки».");
             }
 
             var partner = await ResolveOrCreatePartnerAsync(db, req.PartnerId, audit, ct);
@@ -286,9 +286,9 @@ public static partial class PosEndpoints
                 if (redeemedCert.Status == "redeemed" || redeemedCert.RemainingAmount <= 0m)
                     return Conflict($"Сертифікат «{redeemedCert.Code}» уже повністю використано.");
                 if (redeemedCert.ExpiresOn is { } certExp && certExp < today)
-                    return Conflict($"Термін дії сертифікату «{redeemedCert.Code}» закінчився ({certExp:dd.MM.yyyy}).");
+                    return Conflict($"Термін дії сертифіката «{redeemedCert.Code}» закінчився ({certExp:dd.MM.yyyy}).");
                 if (req.GiftCertificateAmount > redeemedCert.RemainingAmount)
-                    return Conflict($"Сума списання ({req.GiftCertificateAmount:F2} грн) перевищує залишок сертифікату «{redeemedCert.Code}» ({redeemedCert.RemainingAmount:F2} грн).");
+                    return Conflict($"Сума списання ({req.GiftCertificateAmount.ToString("N2", PosUkCulture)} грн) перевищує залишок сертифіката «{redeemedCert.Code}» ({redeemedCert.RemainingAmount.ToString("N2", PosUkCulture)} грн).");
                 certCode = redeemedCert.Code;
             }
 
@@ -421,7 +421,7 @@ public static partial class PosEndpoints
                         : catStock is not null && catStock.WarehouseStoreId is null
                             ? Math.Max(0m, catStock.Quantity - catStock.ReservedQuantity)
                             : 0m;
-                    return Conflict($"Недостатньо товару «{productTitle}» на складі «{storeTitle}». Доступно {bestAvail.ToString("0.###", CultureInfo.InvariantCulture)}.");
+                    return Conflict($"Недостатньо товару «{productTitle}» на складі «{storeTitle}». Доступно {bestAvail.ToString("0.###", PosUkCulture)}.");
                 }
             }
 
@@ -514,7 +514,7 @@ public static partial class PosEndpoints
                 {
                     var avail = currentQty.GetValueOrDefault(productId) - currentReserved.GetValueOrDefault(productId);
                     if (avail < qty)
-                        return Conflict($"Недостатньо товару «{products[productId].Name}» на складі «{storeTitle}». Доступно {Math.Max(0m, avail).ToString("0.###", CultureInfo.InvariantCulture)}.");
+                        return Conflict($"Недостатньо товару «{products[productId].Name}» на складі «{storeTitle}». Доступно {Math.Max(0m, avail).ToString("0.###", PosUkCulture)}.");
                 }
 
                 var deltas = items.Select(x => -x.Qty).ToArray();
@@ -589,7 +589,7 @@ public static partial class PosEndpoints
             // Mark linked online pickup order as Completed + Paid without re-triggering stock consumption or duplicate fiscal receipt.
             if (pickupOrder is not null)
             {
-                var pickupReason = $"Видано через касу (POS · {number})";
+                var pickupReason = $"Видано через касу ({number})";
                 await db.Database.ExecuteSqlAsync($"""
                     UPDATE ordering.orders
                     SET status = 'Completed', payment_status = 'Succeeded'

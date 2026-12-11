@@ -196,7 +196,7 @@ internal static class DnTradeArchiveEndpoints
     private static IResult RecordNotFound() => Problems.NotFound("dntrade.archive_not_found", "Запис архіву не знайдено");
 
     private static IResult TooLarge() => Problems.Create(StatusCodes.Status413PayloadTooLarge, "dntrade.archive_too_large",
-        "Завеликий файл архіву", "Один пакет може містити до 1000 записів і займати до 10 МіБ.");
+        "Завеликий файл архіву", "Один пакет може містити до 1000 записів і мати розмір до 10 МБ.");
 
     private static IResult Conflict() => Problems.Create(StatusCodes.Status409Conflict, "dntrade.archive_conflict",
         "Запис із таким ідентифікатором вже має інші дані", "Пакет не імпортовано.");

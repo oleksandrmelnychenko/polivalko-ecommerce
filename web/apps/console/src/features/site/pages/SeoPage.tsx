@@ -16,7 +16,7 @@ export function SeoPage() {
   const [params, setParams] = useSearchParams()
   const tabs: { value: SeoTab; label: string }[] = [
     ...(can(PermissionKeys.Catalog.ManageRedirects) ? [{ value: 'redirects' as const, label: 'Перенаправлення' }] : []),
-    ...(can(PermissionKeys.Site.ManageSeo) ? [{ value: 'templates' as const, label: 'Мета-шаблони' }] : []),
+    ...(can(PermissionKeys.Site.ManageSeo) ? [{ value: 'templates' as const, label: 'Меташаблони' }] : []),
   ]
   const requested = params.get('tab')
   const tab = tabs.find((item) => item.value === requested)?.value ?? tabs[0]?.value
@@ -33,7 +33,7 @@ export function SeoPage() {
     return (
       <>
         <PageHeader title="SEO" />
-        <PageState kind="forbidden" description="Потрібне право «Перенаправлення адрес (SEO)» або «SEO: мета-шаблони»." />
+        <PageState kind="forbidden" description="Потрібне право «Перенаправлення адрес (SEO)» або «SEO: меташаблони»." />
       </>
     )
   }

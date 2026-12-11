@@ -33,7 +33,11 @@ export function OrderRow({ order }: { order: AccountOrder }) {
       <td><span className={`status-chip status-chip--${orderTone(order.status)}`}>{orderStatusLabel[order.status]}</span></td>
       <td>
         <span className={order.canPay ? "order-row__pay order-row__pay--due" : "order-row__pay"}>
-          {order.canPay ? "Можна оплатити онлайн" : `${paymentMethodLabel[order.paymentMethod] ?? order.paymentMethod}, ${paymentStatusLabel[order.paymentStatus].toLowerCase()}`}
+          {order.canPay
+            ? "Можна оплатити онлайн"
+            : order.paymentStatus === "notRequired"
+              ? (paymentMethodLabel[order.paymentMethod] ?? order.paymentMethod)
+              : `${paymentMethodLabel[order.paymentMethod] ?? order.paymentMethod}, ${paymentStatusLabel[order.paymentStatus].toLowerCase()}`}
         </span>
       </td>
       <td className="order-row__total"><strong className="money">{formatMoney(order.total)}</strong></td>

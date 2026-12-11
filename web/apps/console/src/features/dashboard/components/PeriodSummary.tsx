@@ -19,7 +19,7 @@ export function PeriodSummary({ data }: { data: Dashboard }) {
         ) : (
           <>За цей період <strong>замовлень немає</strong>.</>
         )}
-        {' '}Виручка — <strong>{formatMoney(current.revenue)}</strong>.
+        {' '}Оборот — <strong>{formatMoney(current.revenue)}</strong>.
         {strongest && <> Найбільше за день — <strong>{formatMoney(strongest.revenue)}</strong> ({strongest.date}).</>}
         {(current.cancelled > 0 || previous.cancelled > 0) && <> З них скасовано <strong>{numberFormat.format(current.cancelled)}</strong>, раніше — {numberFormat.format(previous.cancelled)}.</>}
       </p>

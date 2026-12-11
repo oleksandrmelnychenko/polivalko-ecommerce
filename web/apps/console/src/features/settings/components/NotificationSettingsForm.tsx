@@ -30,7 +30,7 @@ const MAX_RECIPIENTS = 10
 
 const EVENTS: { key: keyof NotificationEvents; label: string; description: string }[] = [
   { key: 'newOrder', label: 'Нове замовлення', description: 'Номер, сума, спосіб отримання й оплати.' },
-  { key: 'newServiceRequest', label: 'Нова заявка на послугу', description: "Напрямок, ім'я й телефон покупця." },
+  { key: 'newServiceRequest', label: 'Нова заявка на послугу', description: 'Напрям, ім’я й телефон покупця.' },
   { key: 'integrationAlert', label: 'Збій інтеграції', description: 'Оплата, чеки чи Нова пошта не відповідають кілька разів поспіль.' },
   { key: 'paymentAfterCancel', label: 'Оплата скасованого замовлення', description: 'Гроші надійшли після скасування: потрібне повернення.' },
 ]
@@ -61,7 +61,7 @@ function toBody(values: Values): Values {
 function validate(values: Values): Record<string, string> {
   const errors: Record<string, string> = {}
   const badChats = values.telegramChatIds.filter((id) => !CHAT_ID.test(id))
-  if (badChats.length > 0) errors.telegramChatIds = `Не схоже на ID чату: ${badChats.join(', ')}. Приклад: -1001234567890.`
+  if (badChats.length > 0) errors.telegramChatIds = `Не схоже на ідентифікатор чату: ${badChats.join(', ')}. Приклад: -1001234567890.`
   const badEmails = values.emails.filter((email) => !EMAIL.test(email))
   if (badEmails.length > 0) errors.emails = `Перевірте адреси: ${badEmails.join(', ')}.`
   return errors
@@ -108,7 +108,7 @@ export function NotificationSettingsForm({ initial, onSaved }: NotificationSetti
       const result = await withCsrf((headers) => sendTestNotification(headers))
       if (!result.data) notifyError(problemMessage(result.error, 'Тестове повідомлення не надіслано.'))
       else if (result.data.delivered >= result.data.chats) notifySuccess(`Тестове повідомлення доставлено в чати: ${result.data.delivered}. Перевірте Telegram.`)
-      else notifyError(`Доставлено лише в ${result.data.delivered} з ${result.data.chats} чатів. Перевірте ID чатів і чи є бот у цих групах.`)
+      else notifyError(`Доставлено лише в ${result.data.delivered} з ${result.data.chats} чатів. Перевірте ідентифікатори чатів і чи є бот у цих групах.`)
     } catch {
       notifyError(NETWORK_ERROR)
     }
@@ -129,7 +129,7 @@ export function NotificationSettingsForm({ initial, onSaved }: NotificationSetti
     { key: 'telegram', name: 'Telegram', hint: 'Бот надсилає повідомлення в чати й групи', icon: IconBrandTelegram, state: telegramState, invalid: invalid.has('telegram') },
     {
       key: 'email',
-      name: 'Email',
+      name: 'Ел. пошта',
       hint: 'Листи про ті самі події',
       icon: IconMail,
       state: values.emails.length ? <TableChip dot tone="success" value={`Адрес: ${values.emails.length}`} /> : <TableChip dot tone="neutral" value="Адрес немає" />,
@@ -168,7 +168,7 @@ export function NotificationSettingsForm({ initial, onSaved }: NotificationSetti
                 <SettingsHero
                   section={section}
                   kicker="Сповіщення"
-                  description="Хто й про що дізнається одразу: нові замовлення, заявки на послуги та збої. Бот надсилає повідомлення в усі вказані чати й групи; додайте бота в групу, перш ніж вказувати її ID."
+                  description="Хто й про що дізнається одразу: нові замовлення, заявки на послуги та збої. Бот надсилає повідомлення в усі вказані чати й групи; додайте бота в групу, перш ніж вказувати її ідентифікатор."
                   actions={
                     <Button
                       variant="default"
@@ -191,20 +191,20 @@ export function NotificationSettingsForm({ initial, onSaved }: NotificationSetti
                     ) : null}
                     <span className="settings-muted">
                       {configured === false
-                        ? 'Токен бота задає розробник у конфігурації сервера. Поки токена немає, сервер лише записує повідомлення у свій журнал.'
-                        : 'Токен бота зберігається в конфігурації сервера, у консолі його немає.'}
+                        ? 'Ключ бота задає розробник у налаштуваннях сервера. Поки ключа немає, сервер лише записує повідомлення у свій журнал.'
+                        : 'Ключ бота зберігається в налаштуваннях сервера, у консолі його немає.'}
                     </span>
                   </div>
                 </SettingsCard>
                 <SettingsCard title="Чати й групи">
                   <TagsInput
-                    label="ID чатів"
+                    label="Ідентифікатори чатів"
                     description={
                       savedChats === 0
-                        ? 'Список порожній: повідомлення йдуть у чат із конфігурації сервера, якщо він заданий. Введіть ID і натисніть Enter.'
-                        : 'ID чату або групи, наприклад -1001234567890. Введіть ID і натисніть Enter.'
+                        ? 'Список порожній: повідомлення йдуть у чат із конфігурації сервера, якщо він заданий. Введіть ідентифікатор і натисніть Enter.'
+                        : 'Ідентифікатор чату або групи, наприклад -1001234567890. Введіть ідентифікатор і натисніть Enter.'
                     }
-                    placeholder={values.telegramChatIds.length < MAX_RECIPIENTS ? 'ID чату' : undefined}
+                    placeholder={values.telegramChatIds.length < MAX_RECIPIENTS ? 'Ідентифікатор чату' : undefined}
                     value={values.telegramChatIds}
                     maxTags={MAX_RECIPIENTS}
                     splitChars={[',', ' ', ';']}
@@ -225,9 +225,9 @@ export function NotificationSettingsForm({ initial, onSaved }: NotificationSetti
                 <SettingsHero section={section} kicker="Сповіщення" description="Адреси для листів про ті самі події. Сайт надсилає листи, лише коли на сервері налаштовано пошту." />
                 <SettingsCard title="Адреси">
                   <TagsInput
-                    label="Email"
+                    label="Ел. пошта"
                     description="Введіть адресу й натисніть Enter."
-                    placeholder={values.emails.length < MAX_RECIPIENTS ? 'manager@example.com' : undefined}
+                    placeholder={values.emails.length < MAX_RECIPIENTS ? 'poshta@example.com' : undefined}
                     value={values.emails}
                     maxTags={MAX_RECIPIENTS}
                     splitChars={[',', ' ', ';']}

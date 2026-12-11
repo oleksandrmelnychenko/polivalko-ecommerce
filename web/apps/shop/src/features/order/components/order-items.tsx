@@ -40,7 +40,7 @@ export function OrderItems({ order }: { order: Order }) {
           <span className="money">{formatMoney(order.subtotal)}</span>
         </dd>
         <dt>Доставка</dt>
-        <dd>{order.deliveryMethod === "pickup" ? "безкоштовно" : "за тарифами перевізника"}</dd>
+        <dd>{order.deliveryMethod === "pickup" ? "Безкоштовно" : "За тарифами перевізника"}</dd>
         {Number(order.refundedAmount.value) > 0 && (
           <>
             <dt>Повернено</dt>

@@ -29,7 +29,7 @@ export function ProfileForm({ me, onClose }: { me: CustomerMe; onClose: () => vo
       editVersion.current += 1;
       if (form.status?.kind === "ok") form.setStatus(null);
     }} noValidate aria-labelledby="profile-title">
-      <TextField name="name" label="Ім'я та прізвище" autoFocus autoComplete="name" maxLength={100} required defaultValue={me.name} errors={form.errors} />
+      <TextField name="name" label="Ім’я та прізвище" autoFocus autoComplete="name" maxLength={100} required defaultValue={me.name} errors={form.errors} />
       <TextField
         name="phone"
         label="Телефон"

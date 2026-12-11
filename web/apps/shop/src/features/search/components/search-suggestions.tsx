@@ -88,7 +88,7 @@ export function SearchSuggestions({ term, onSelect }: { term: string; onSelect: 
         ) : !hasAnyHit ? (
           "Товарів і категорій не знайдено."
         ) : result.correctedQuery ? (
-          <>Показано результати для «{result.correctedQuery}»</>
+          <>Показано результати за запитом «{result.correctedQuery}»</>
         ) : result.approximate ? (
           "Схожі товари"
         ) : pending ? (
@@ -162,7 +162,7 @@ export function SearchSuggestions({ term, onSelect }: { term: string; onSelect: 
                       </span>
                     )}
                     <span className={product.inStock ? "header-search__stock--in" : "header-search__stock--out"}>
-                      {product.inStock ? "В наявності" : "Немає"}
+                      {product.inStock ? "У наявності" : "Немає"}
                     </span>
                   </span>
                 </span>

@@ -12,7 +12,7 @@ const PRODUCTS = '/api/v1/console/catalog/products'
 const MAX_CHANGES = 200
 const MAX_FILE_BYTES = 1024 * 1024
 const PREFLIGHT_BATCH_SIZE = 3
-const INVALID_FILE = 'Оберіть JSON-файл із коректним списком changes (до 200 товарів).'
+const INVALID_FILE = 'Оберіть файл JSON із коректним списком змін (changes, до 200 товарів).'
 
 type StockChange = {
   productId: string

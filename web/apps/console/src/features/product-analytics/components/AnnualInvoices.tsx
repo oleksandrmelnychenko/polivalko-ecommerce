@@ -46,7 +46,7 @@ const chartSeries = [
   { value: 'cash', label: 'Касові чеки' },
   { value: 'returns', label: 'Повернення покупців' },
 ] as const
-const columns = ['Період', 'Документів', 'Накладні, грн', 'Касові чеки, грн', 'Повернення, грн', 'Чистий оборот, грн', 'Сума за товарами, грн', 'Розбіжність, грн', 'Із розбіжністю']
+const columns = ['Період', 'Документів', 'Накладні, грн', 'Касові чеки, грн', 'Повернення, грн', 'Чистий оборот, грн', 'Сума за товарами, грн', 'Розбіжність, грн', 'Із розбіжностями']
 
 function PeriodRow({ name, period }: { name: string; period: Period }) {
   const difference = period.documentNet == null || period.documentLineNet == null ? null : period.documentLineNet - period.documentNet

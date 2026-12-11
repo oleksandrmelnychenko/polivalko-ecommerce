@@ -83,25 +83,25 @@ public sealed class SafePriceHttpFetcher : IDisposable
 
         if (string.IsNullOrWhiteSpace(url))
         {
-            error = "URL не вказано.";
+            error = "Не вказано посилання.";
             return false;
         }
 
         if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri))
         {
-            error = "Некоректний абсолютний URL.";
+            error = "Некоректна адреса сторінки.";
             return false;
         }
 
         if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
         {
-            error = "Дозволені лише протоколи HTTP та HTTPS.";
+            error = "Дозволені лише посилання http:// або https://.";
             return false;
         }
 
         if (!string.IsNullOrEmpty(uri.UserInfo))
         {
-            error = "URL з обліковими даними в адресі заборонений.";
+            error = "Посилання з обліковими даними в адресі заборонено.";
             return false;
         }
 
@@ -119,14 +119,14 @@ public sealed class SafePriceHttpFetcher : IDisposable
         error = null;
         if (string.IsNullOrWhiteSpace(host))
         {
-            error = "Хост у URL відсутній.";
+            error = "В адресі відсутній домен сайту.";
             return false;
         }
 
         var normalized = host.Trim().Trim('[', ']').TrimEnd('.').ToLowerInvariant();
         if (normalized.Length == 0)
         {
-            error = "Хост у URL відсутній.";
+            error = "В адресі відсутній домен сайту.";
             return false;
         }
 
@@ -137,7 +137,7 @@ public sealed class SafePriceHttpFetcher : IDisposable
             || normalized.EndsWith(".localdomain", StringComparison.Ordinal)
             || normalized.EndsWith(".home.arpa", StringComparison.Ordinal))
         {
-            error = "Доступ до внутрішніх і локальних хостів заборонено (SSRF-захист).";
+            error = "Доступ до локальних і внутрішніх адрес заборонено з міркувань безпеки.";
             return false;
         }
 
@@ -145,7 +145,7 @@ public sealed class SafePriceHttpFetcher : IDisposable
         {
             if (!IsAllowedIpAddress(literalIp))
             {
-                error = "Доступ до приватних або локальних IP-адрес заборонено (SSRF-захист).";
+                error = "Доступ до приватних і локальних адрес заборонено з міркувань безпеки.";
                 return false;
             }
 
@@ -155,7 +155,7 @@ public sealed class SafePriceHttpFetcher : IDisposable
         // Reject single-label intranet hostnames without a dot (e.g., http://postgres/ or http://redis:6379/).
         if (!normalized.Contains('.', StringComparison.Ordinal))
         {
-            error = "Доступ до внутрішніх однорівневих хостів заборонено (SSRF-захист).";
+            error = "Доступ до локальних і внутрішніх адрес заборонено з міркувань безпеки.";
             return false;
         }
 
@@ -360,7 +360,7 @@ public sealed class SafePriceHttpFetcher : IDisposable
                 ContentType: null,
                 IsAntiBotBlocked: false,
                 ErrorCode: "invalid_or_blocked_url",
-                Error: validationError ?? "Неприпустимий URL.");
+                Error: validationError ?? "Некоректна адреса сторінки.");
         }
 
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -407,7 +407,7 @@ public sealed class SafePriceHttpFetcher : IDisposable
                             ContentType: null,
                             IsAntiBotBlocked: false,
                             ErrorCode: "invalid_redirect",
-                            Error: "Сервер повернув перенаправлення без заголовка Location.");
+                            Error: "Сайт повернув некоректне перенаправлення.");
                     }
 
                     if (hop == MaxRedirects)
@@ -437,7 +437,7 @@ public sealed class SafePriceHttpFetcher : IDisposable
                             ContentType: null,
                             IsAntiBotBlocked: false,
                             ErrorCode: "ssrf_redirect_blocked",
-                            Error: redirectUrlError ?? "Перенаправлення на заборонену адресу заблоковано (SSRF-захист).");
+                            Error: redirectUrlError ?? "Перенаправлення на заборонену адресу заблоковано з міркувань безпеки.");
                     }
 
                     currentUri = validatedNextUri;
@@ -605,7 +605,7 @@ public sealed class SafePriceHttpFetcher : IDisposable
                 ContentType: null,
                 IsAntiBotBlocked: false,
                 ErrorCode: "network_error",
-                Error: $"Помилка з'єднання із сайтом: {ex.Message}");
+                Error: DescribeConnectionError(ex));
         }
     }
 
@@ -736,7 +736,7 @@ public sealed class SafePriceHttpFetcher : IDisposable
         {
             return IsAllowedIpAddress(literalIp)
                 ? null
-                : "Доступ до приватних або локальних IP-адрес заборонено (SSRF-захист).";
+                : "Доступ до приватних і локальних адрес заборонено з міркувань безпеки.";
         }
 
         IPAddress[] addresses;
@@ -746,19 +746,19 @@ public sealed class SafePriceHttpFetcher : IDisposable
         }
         catch (SocketException)
         {
-            return $"Не вдалося визначити IP-адресу домену '{host}'.";
+            return $"Не вдалося визначити адресу сайту «{host}».";
         }
 
         if (addresses is null || addresses.Length == 0)
         {
-            return $"Не вдалося визначити IP-адресу домену '{host}'.";
+            return $"Не вдалося визначити адресу сайту «{host}».";
         }
 
         foreach (var address in addresses)
         {
             if (!IsAllowedIpAddress(address))
             {
-                return "Домен вказує на приватну або локальну IP-адресу (SSRF-захист).";
+                return "Домен вказує на приватну або локальну адресу; доступ заборонено з міркувань безпеки.";
             }
         }
 
@@ -781,7 +781,7 @@ public sealed class SafePriceHttpFetcher : IDisposable
                 var host = context.DnsEndPoint.Host;
                 if (!IsAllowedHost(host, out var hostError))
                 {
-                    throw new SsrfBlockedException(hostError ?? "Заборонений хост (SSRF-захист).");
+                    throw new SsrfBlockedException(hostError ?? "Доступ до цієї адреси заборонено з міркувань безпеки.");
                 }
 
                 IPAddress[] addresses;
@@ -796,14 +796,14 @@ public sealed class SafePriceHttpFetcher : IDisposable
 
                 if (addresses.Length == 0)
                 {
-                    throw new SsrfBlockedException($"Не вдалося визначити IP-адресу хоста '{host}'.");
+                    throw new SsrfBlockedException($"Не вдалося визначити адресу сайту «{host}».");
                 }
 
                 foreach (var ip in addresses)
                 {
                     if (!IsAllowedIpAddress(ip))
                     {
-                        throw new SsrfBlockedException("З'єднання з приватною або локальною IP-адресою заблоковано (SSRF-захист).");
+                        throw new SsrfBlockedException("З'єднання з приватною або локальною адресою заблоковано з міркувань безпеки.");
                     }
                 }
 
@@ -935,6 +935,19 @@ public sealed class SafePriceHttpFetcher : IDisposable
         var parsed = new HtmlOfferParser().ParseStructuredOnly(html, url);
         return parsed is { Success: true, Price: > 0m };
     }
+
+    private static string DescribeConnectionError(HttpRequestException ex) => ex.HttpRequestError switch
+    {
+        HttpRequestError.NameResolutionError => "Не вдалося знайти сайт за вказаною адресою.",
+        HttpRequestError.ConnectionError => "Не вдалося підключитися до сайту конкурента.",
+        HttpRequestError.SecureConnectionError => "Не вдалося встановити захищене з'єднання (SSL/TLS) із сайтом.",
+        HttpRequestError.ResponseEnded => "Сайт несподівано розірвав з'єднання під час передавання сторінки.",
+        _ when ex.InnerException is System.Security.Authentication.AuthenticationException =>
+            "Не вдалося встановити захищене з'єднання (SSL/TLS) із сайтом.",
+        _ when ex.InnerException is SocketException =>
+            "Не вдалося підключитися до сайту конкурента.",
+        _ => "Помилка з'єднання із сайтом конкурента. Спробуйте пізніше.",
+    };
 
     private static async ValueTask<IPAddress[]> DefaultDnsResolverAsync(string host, CancellationToken ct) =>
         await Dns.GetHostAddressesAsync(host, ct).ConfigureAwait(false);

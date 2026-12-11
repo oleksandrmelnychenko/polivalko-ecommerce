@@ -133,7 +133,7 @@ internal static class StockOperations
                 SELECT 1 AS "Value" FROM catalog.products WHERE id=ANY({ids}) AND is_archived
                 """).AnyAsync(ct);
             return Invalid(archived
-                ? "Архівні товари не можна додавати до складських операцій. Відновіть товар із архіву."
+                ? "Архівні товари не можна додавати до складських операцій. Відновіть товар з архіву."
                 : "Один із товарів відсутній у каталозі.");
         }
         // A recount remembers the recorded quantity it was compared with, so later sales do not change its difference.
@@ -382,13 +382,13 @@ internal static class StockOperations
         var hasArchived = await db.Database.SqlQuery<int>($"""
             SELECT 1 AS "Value" FROM catalog.products WHERE id=ANY({ids}) AND is_archived
             """).AnyAsync(ct);
-        if (hasArchived) return Conflict("В операції є архівні товари. Відновіть їх із архіву або приберіть із чернетки.");
+        if (hasArchived) return Conflict("В операції є архівні товари. Відновіть їх з архіву або приберіть із чернетки.");
         var isTransfer = row.Kind == "transfer";
         if (isTransfer && (row.TargetStoreId is not { } targetStore || targetStore == row.StoreId))
             return Conflict("Вкажіть коректний склад-отримувач для переміщення.");
         var lockConflict = isTransfer
             ? await StockPosting.LockStoresAsync(db, reservations, row.OrgId, [row.StoreId, row.TargetStoreId!.Value], ids, row.Day,
-                "Дата операції передує початковому залишку на вибраному складі.", ct)
+                "Дата операції передує початковому залишку на обраному складі.", ct)
             : await StockPosting.LockAsync(db, reservations, row.OrgId, row.StoreId, ids, row.Day,
                 "Дата операції передує початковому залишку на цьому складі.", ct);
         if (lockConflict != null) return Conflict(lockConflict);
@@ -410,7 +410,7 @@ internal static class StockOperations
         }).ToList();
         var shortage = moves.FirstOrDefault(m => m.Line.After < 0);
         if (shortage.Line != null)
-            return Conflict($"Недостатньо товару «{shortage.Product.Title}» на вибраному складі. Доступно {shortage.Line.Before}.");
+            return Conflict($"Недостатньо товару «{shortage.Product.Title}» на обраному складі. Доступно {shortage.Line.Before}.");
         var changed = moves.Where(m => m.Line.Change != 0).ToList();
         var changedIds = changed.Select(m => m.Line.ProductId).ToArray();
         var changedDeltas = changed.Select(m => m.Line.Change).ToArray();

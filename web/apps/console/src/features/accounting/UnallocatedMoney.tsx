@@ -48,7 +48,7 @@ export function UnallocatedMoney({ accounts, onAllocated }: { accounts: MoneyAcc
     try {
       const result = await save('unallocated-money/' + selected.kind + '/' + selected.id + '/allocate', { accountId })
       if (!result.response.ok) {
-        setError(problemMessage(result.error, 'Не вдалося рознести операцію.'))
+        setError(problemMessage(result.error, 'Не вдалося розподілити операцію.'))
         return
       }
       setSelected(null)
@@ -71,7 +71,7 @@ export function UnallocatedMoney({ accounts, onAllocated }: { accounts: MoneyAcc
     <section className="ledger-card unallocated-money-card">
       <header className="ledger-card-head">
         <h2>
-          <MetricLabel icon={IconInbox}>Нерознесені оплати й повернення</MetricLabel>
+          <MetricLabel icon={IconInbox}>Нерозподілені оплати й повернення</MetricLabel>
         </h2>
         {totals && (
           <Group gap="xs" wrap="wrap" align="center">
@@ -96,7 +96,7 @@ export function UnallocatedMoney({ accounts, onAllocated }: { accounts: MoneyAcc
             <Text size="sm" c="dimmed">
               Оберіть рахунок за випискою або первинним документом, щоб включити операцію в його залишок.
             </Text>
-            <div className="unallocated-money-totals" role="group" aria-label="Підсумки нерознесених операцій">
+            <div className="unallocated-money-totals" role="group" aria-label="Підсумки нерозподілених операцій">
               <span className="unallocated-money-pill">
                 <span className="unallocated-money-pill-label">Надходження</span>
                 <strong className="unallocated-money-pill-value is-in">{hryvnia(query.data.totals.incoming)}</strong>
@@ -142,7 +142,7 @@ export function UnallocatedMoney({ accounts, onAllocated }: { accounts: MoneyAcc
                     <Table.Td data-label="Дія">
                       {row.kind === 'card_refund' && !row.orgId ? (
                         <Text size="xs" c="dimmed">
-                          Спочатку рознесіть оплату
+                          Спочатку розподіліть оплату
                         </Text>
                       ) : (
                         <Button
@@ -154,7 +154,7 @@ export function UnallocatedMoney({ accounts, onAllocated }: { accounts: MoneyAcc
                             setError('')
                           }}
                         >
-                          Рознести
+                          Розподілити
                         </Button>
                       )}
                     </Table.Td>
@@ -166,7 +166,7 @@ export function UnallocatedMoney({ accounts, onAllocated }: { accounts: MoneyAcc
         </>
       )}
 
-      <Modal opened={Boolean(selected)} onClose={() => { if (!busy) setSelected(null) }} title="Рознести операцію на рахунок">
+      <Modal opened={Boolean(selected)} onClose={() => { if (!busy) setSelected(null) }} title="Розподілити операцію на рахунок">
         {selected && (
           <Stack>
             <Text size="sm">
@@ -185,7 +185,7 @@ export function UnallocatedMoney({ accounts, onAllocated }: { accounts: MoneyAcc
             {!options.length && <Text size="sm" c="dimmed">Потрібен активний рахунок, відкритий на дату цієї операції.</Text>}
             {error && <Alert color="red">{error}</Alert>}
             <Button disabled={!accountId} loading={busy} onClick={allocate}>
-              Провести рознесення
+              Прив’язати до рахунку
             </Button>
           </Stack>
         )}

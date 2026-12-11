@@ -83,7 +83,7 @@ export const ordersColumns: DataTableColumn<OrderRow>[] = [
         {row.hasShortage && (
           <TableChip
             tone="warning"
-            value={row.shortageQuantity && row.shortageQuantity > 0 ? `Дозабір · ${row.shortageQuantity}` : 'Дозабір'}
+            value={row.shortageQuantity && row.shortageQuantity > 0 ? `Дозакупівля · ${row.shortageQuantity}` : 'Дозакупівля'}
           />
         )}
       </Group>

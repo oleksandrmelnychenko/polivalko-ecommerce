@@ -91,7 +91,7 @@ export function DemandForecastReport({ forecast, kind, sort, hasSearch, loading,
         {coverage && !loading && (
           <div className="ba-overview-metrics ba-demand-metrics">
             <div className="pa-card"><MetricLabel icon={IconChartDots}>Позицій із прогнозом</MetricLabel><strong>{formatValue(coverage.ready)} <small>з {formatValue(total)}</small></strong></div>
-            <div className="pa-card"><MetricLabel icon={IconChartLine}>Сезонний і трендовий прогноз</MetricLabel><strong>{formatValue(coverage.regression)}</strong></div>
+            <div className="pa-card"><MetricLabel icon={IconChartLine}>Прогноз із урахуванням сезонності й динаміки</MetricLabel><strong>{formatValue(coverage.regression)}</strong></div>
             <div className="pa-card"><MetricLabel icon={IconWaveSine}>Періодичний попит</MetricLabel><strong>{formatValue(coverage.intermittent)}</strong></div>
           </div>
         )}
@@ -99,7 +99,7 @@ export function DemandForecastReport({ forecast, kind, sort, hasSearch, loading,
           <header className="pa-card-header">
             <div><h2><MetricLabel icon={IconCalendarStats}>Попит і потреба в закупівлі</MetricLabel></h2><p>Продажі враховано до <time dateTime={forecast.asOf}>{dateLabel(forecast.asOf)}</time></p></div>
             <SegmentedControl
-              aria-label="Горизонт прогнозу"
+              aria-label="Період прогнозу"
               value={kind}
               onChange={(value) =>
                 update({
@@ -126,7 +126,7 @@ export function DemandForecastReport({ forecast, kind, sort, hasSearch, loading,
                   <tr key={keyOf(row)}>
                     <th scope="row"><button type="button" aria-haspopup="dialog" onClick={() => show(row)}>{cleanProductName(row.name)}<IconChevronRight size={14} aria-hidden="true" /></button></th>
                     <td>{orgs.get(row.org) ?? row.org}<small>{stores.get(row.store) ?? row.store}</small></td>
-                    <td>{formatUnitLabel(row.unit, 'од. товару')}</td>
+                    <td>{formatUnitLabel(row.unit, 'од.')}</td>
                     <td>{formatValue(row.weeks.length ? row.weeks.reduce((sum, week) => sum + week.value, 0) : null)}</td>
                     <td>{formatValue(row.purchase?.order)}</td>
                     <td>{row.reason ?? row.purchase?.reason ?? 'Розраховано'}</td>
@@ -149,7 +149,7 @@ export function DemandForecastReport({ forecast, kind, sort, hasSearch, loading,
         title={<MetricLabel icon={IconPackages}>{selected ? cleanProductName(selected.name) : 'Прогноз попиту'}</MetricLabel>}
       >
         {selected && <div className="ba-demand-detail">
-          <p className="ba-demand-context">{[orgs.get(selected.org) ?? selected.org, stores.get(selected.store) ?? selected.store, formatUnitLabel(selected.unit, 'од. товару')].join(' · ')}</p>
+          <p className="ba-demand-context">{[orgs.get(selected.org) ?? selected.org, stores.get(selected.store) ?? selected.store, formatUnitLabel(selected.unit, 'од.')].join(' · ')}</p>
           {moved && <p role="status">Список оновився, і ця позиція перейшла на іншу сторінку. Закрийте вікно та відкрийте її знову, щоб побачити актуальний розрахунок.</p>}
           <ForecastDetail key={keyOf(selected)} row={selected} start={forecast.start} edit={edit && !moved} saved={reload} onDirty={setDirty} onBusy={setBusy} />
           {selected.kind === 'sku' && selected.reason && <Button variant="default" disabled={busy || dirty} onClick={() => {

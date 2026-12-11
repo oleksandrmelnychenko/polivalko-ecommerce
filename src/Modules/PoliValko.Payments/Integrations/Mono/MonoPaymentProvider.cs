@@ -106,6 +106,24 @@ internal sealed class MonoPaymentProvider(HttpClient http, IOptions<PaymentsOpti
         return ToStatus(status);
     }
 
+    private static string? ErrorText(string body)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            return doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("errText", out var err)
+                && err.ValueKind == JsonValueKind.String
+                && err.GetString() is { Length: > 0 } text
+                    ? (text.Length > 300 ? text[..300] : text)
+                    : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     public async Task<ProviderRefundResult> RefundAsync(string providerPaymentId, string reference, decimal amount, IReadOnlyList<PaymentBasketItem> items, CancellationToken ct)
     {
         var body = new CancelBody(providerPaymentId, reference, Kopecks(amount), Basket(items));
@@ -119,7 +137,9 @@ internal sealed class MonoPaymentProvider(HttpClient http, IOptions<PaymentsOpti
                 throw new HttpRequestException($"monobank /api/merchant/invoice/cancel: {(int)response.StatusCode} {text}");
             }
 
-            return ProviderRefundResult.Failed($"monobank відхилив повернення: {(int)response.StatusCode} {text}");
+            return ProviderRefundResult.Failed(ErrorText(text) is { } reason
+                ? $"monobank відхилив повернення коштів: {reason}"
+                : $"monobank відхилив повернення коштів (код {(int)response.StatusCode}).");
         }
 
         var result = await response.Content.ReadFromJsonAsync<CancelResponse>(Json, ct);
@@ -221,7 +241,7 @@ internal sealed class MonoPaymentProvider(HttpClient http, IOptions<PaymentsOpti
         var token = await TokenAsync(ct);
         if (string.IsNullOrWhiteSpace(token))
         {
-            throw new InvalidOperationException("Не задано токен monobank: вставте його в консолі, розділ «Оплата й чеки».");
+            throw new InvalidOperationException("Не задано ключ доступу (токен) monobank: вставте його в консолі, розділ «Оплата й чеки».");
         }
 
         using var request = new HttpRequestMessage(method, $"{options.Value.Mono.BaseUrl.TrimEnd('/')}{path}");

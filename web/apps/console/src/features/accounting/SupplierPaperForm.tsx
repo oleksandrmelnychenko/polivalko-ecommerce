@@ -31,7 +31,7 @@ export function SupplierPaperForm({ id, revision, lines, close, saved }: {
       {lines.map((line,i) => <TextInput key={line.position} type="number" min={0} max={100000000} step="0.01" required
         label={`Ціна за одиницю · ${line.product ?? line.sku} (${line.quantity} од.)`} value={prices[i]}
         onChange={e=>{const value=e.currentTarget.value;setPrices(current=>current.map((p,k)=>k===i?value:p))}} />)}
-      <Text size="sm">ERP оновить вартість прийнятої партії та борг. Кількість уже зафіксовано під час приймання.</Text>
+      <Text size="sm">Система обліку оновить вартість прийнятої партії та борг. Кількість уже зафіксовано під час приймання.</Text>
       {error && <Alert color="red">{error}</Alert>}
       <Button type="submit" loading={busy}>Підтвердити накладну</Button>
     </Stack></form>

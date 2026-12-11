@@ -152,7 +152,7 @@ export function BarcodeScannerBar({
         }
       } catch {
         if (mountedRef.current) {
-          showFeedback({ tone: 'error', text: `Помилка зв’язку при скануванні «${trimmed}».` })
+          showFeedback({ tone: 'error', text: `Помилка зв’язку під час сканування «${trimmed}».` })
         }
       } finally {
         if (mountedRef.current) {

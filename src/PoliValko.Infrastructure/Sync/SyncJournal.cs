@@ -55,7 +55,7 @@ internal sealed class SyncJournal(
             state.ConsecutiveFailures = 0;
             if (state.AlertedAt is not null)
             {
-                outbox.Enqueue(new IntegrationAlert($"Відновлено: {job}", $"Завдання знову виконується успішно. {run.Summary}"));
+                outbox.Enqueue(new IntegrationAlert($"Відновлено: {OperationTitles.Job(job)}", $"Завдання знову виконується успішно. {run.Summary}"));
                 state.AlertedAt = null;
             }
         }
@@ -76,8 +76,8 @@ internal sealed class SyncJournal(
             if (state.ConsecutiveFailures >= options.Value.AlertAfterFailures && state.AlertedAt is null)
             {
                 outbox.Enqueue(new IntegrationAlert(
-                    $"Збій інтеграції: {job}",
-                    $"{state.ConsecutiveFailures} невдалих запусків поспіль. Остання помилка: {state.LastError}"));
+                    $"Збій інтеграції: {OperationTitles.Job(job)}",
+                    $"{state.ConsecutiveFailures} невдалих запусків поспіль. Остання помилка: {OperationTitles.ShortError(state.LastError)}. Подробиці — у консолі, розділ «Інтеграції»."));
                 state.AlertedAt = run.FinishedAt;
             }
         }

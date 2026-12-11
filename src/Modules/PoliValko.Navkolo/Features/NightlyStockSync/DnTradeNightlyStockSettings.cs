@@ -176,11 +176,11 @@ internal static class DnTradeNightlyStockEndpoints
 
         var storeId = (request.StoreId ?? "").Trim();
         if (!Guid.TryParse(storeId, out var parsedStoreId))
-            return Invalid("storeId", "Вкажіть коректний UUID складу DNTrade.");
+            return Invalid("storeId", "Вкажіть коректний ідентифікатор складу DNTrade.");
 
         var rawKey = request.ApiKey?.Trim();
         if (rawKey is not null && (rawKey.Length > 2048 || rawKey.Any(char.IsControl)))
-            return Invalid("apiKey", "Некоректний формат ключа API DNTrade.");
+            return Invalid("apiKey", "Некоректний формат ключа доступу DNTrade.");
 
         var guard = request.MinProductsGuard ?? DnTradeNightlyStockSettings.DefaultMinProductsGuard;
         if (guard is < 100 or > 100_000)
@@ -209,7 +209,7 @@ internal static class DnTradeNightlyStockEndpoints
 
         if (request.Enabled && string.IsNullOrWhiteSpace(protectedKey) && !settings.HasEnvApiKey())
         {
-            return Invalid("apiKey", "Щоб увімкнути нічну синхронізацію, вставте API-ключ DNTrade.");
+            return Invalid("apiKey", "Щоб увімкнути нічну синхронізацію, вставте ключ доступу DNTrade.");
         }
 
         var syncOperations = request.SyncOperations ?? current?.SyncOperations ?? true;

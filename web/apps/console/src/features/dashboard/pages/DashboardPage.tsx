@@ -691,7 +691,7 @@ export function DashboardPage() {
               </span>
             </span>
             <Button size="compact-xs" variant="default" onClick={alignToLatestDoc}>
-              Порівняти по {shortDayMonthYear(report.latest)}
+              Порівняти до {shortDayMonthYear(report.latest)}
             </Button>
           </div>
         )}

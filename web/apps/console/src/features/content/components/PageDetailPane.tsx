@@ -11,7 +11,7 @@ import { CONTENT_PAGES_PATH, pageEditorHref } from '../lib/contentLinks'
 import { previewDocument } from '../lib/previewDocument'
 import { ListError } from '@/shared/ui/ListError'
 
-const SHOP_SUFFIX = ' | Poli Valko'
+const SHOP_SUFFIX = ' | Poli-Valko'
 const HAS_SHOP_NAME = /poli\s*valko[\s.!?»"')]*$/i
 const countFormat = new Intl.NumberFormat('uk-UA')
 
@@ -87,10 +87,10 @@ function PageDetail({ item }: { item: PageListItem }) {
       <section className="app-split-card" aria-labelledby="content-page-seo">
         <header className="app-split-card-head">
           <h3 id="content-page-seo"><MetricLabel icon={IconSearch}>Вигляд у пошуку</MetricLabel></h3>
-          <span>{item.seoDescription?.trim() ? 'власні SEO-поля' : item.seoTitle?.trim() ? 'власний SEO-заголовок' : 'з заголовка й підзаголовка'}</span>
+          <span>{item.seoDescription?.trim() ? 'власні SEO-поля' : item.seoTitle?.trim() ? 'власний SEO-заголовок' : 'із заголовка й підзаголовка'}</span>
         </header>
         <figure className="content-snippet" aria-label="Приблизний вигляд у пошуку Google">
-          <span className="content-snippet-site">Poli Valko</span>
+          <span className="content-snippet-site">Poli-Valko</span>
           <span className="content-snippet-url">{siteUrl(`/${item.slug}`)}</span>
           <span className="content-snippet-title">{seoTitle}</span>
           <span className="content-snippet-description">{seoDescription || 'Опису немає: Google візьме уривок тексту зі сторінки.'}</span>

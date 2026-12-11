@@ -44,8 +44,8 @@ def build_insights(
         if abs(change) >= 15:
             rose = change > 0
             insights.append(insight(
-                "trend", ("Попит зріс" if rose else "Попит знизився") if in_units else ("Виручка зросла" if rose else "Виручка знизилася"),
-                f"{'Кількість проданих одиниць змінилася' if in_units else 'Виручка змінилася'} на {format_quantity(abs(change))}% "
+                "trend", ("Попит зріс" if rose else "Попит знизився") if in_units else ("Оборот зріс" if rose else "Оборот знизився"),
+                f"{'Кількість проданих одиниць змінилася' if in_units else 'Оборот змінився'} на {format_quantity(abs(change))}% "
                 "проти попереднього періоду тієї самої тривалості.",
             ))
 
@@ -77,7 +77,7 @@ def build_insights(
             if slow is not None:
                 last_sale = date.fromisoformat(slow["lastSaleDay"])
                 insights.append(insight(
-                    "slow-stock", "Залежаний товар",
+                    "slow-stock", "Залежалий товар",
                     f"{slow['name']}. На залишку {format_quantity(slow['stock'])} од. "
                     f"Останній продаж був {last_sale:%d.%m.%Y}.",
                     slow["productKey"],
@@ -92,20 +92,20 @@ def build_insights(
             insights.append(insight(
                 "returns", "Перевірте повернення",
                 f"За період зафіксовано {format_quantity(returned)} повернених і {format_quantity(sold)} проданих од. "
-                "Повернення могли стосуватися раніших продажів.",
+                "Повернення могли стосуватися попередніх продажів.",
             ))
         elif not in_units and gross > 0 and refunds / gross >= Decimal("0.15"):
             insights.append(insight(
                 "returns", "Перевірте повернення",
                 f"За період повернено товарів на {format_quantity(refunds)} грн за продажів на {format_quantity(gross)} грн. "
-                "Повернення могли стосуватися раніших продажів.",
+                "Повернення могли стосуватися попередніх продажів.",
             ))
 
     if forecast is not None and forecast["validationWape"] >= 50:
         insights.append(insight(
             "forecast", "Висока похибка прогнозу",
             f"Середня похибка на минулих тижнях становила {format_quantity(forecast['validationWape'])}%. "
-            "Врахуйте цей розкид, плануючи закупівлі.",
+            "Врахуйте цю похибку, плануючи закупівлі.",
         ))
     return insights
 
@@ -125,13 +125,13 @@ def detect_anomaly(demand: Mapping[date, Decimal], through: date, in_units: bool
 
     if in_units:
         return insight(
-            "anomaly", "Стрибок попиту за тиждень" if delta > 0 else "Спад попиту за тиждень",
+            "anomaly", "Різке зростання попиту за тиждень" if delta > 0 else "Спад попиту за тиждень",
             f"За останні 7 днів продано {format_quantity(latest)} од. "
             f"Типовий тиждень за попередні 8 тижнів — {format_quantity(baseline)} од.",
         )
     return insight(
-        "anomaly", "Стрибок виручки за тиждень" if delta > 0 else "Спад виручки за тиждень",
-        f"За останні 7 днів виручка склала {format_quantity(latest)} грн. "
+        "anomaly", "Різке зростання обороту за тиждень" if delta > 0 else "Спад обороту за тиждень",
+        f"За останні 7 днів оборот становив {format_quantity(latest)} грн. "
         f"Типовий тиждень за попередні 8 тижнів — {format_quantity(baseline)} грн.",
     )
 

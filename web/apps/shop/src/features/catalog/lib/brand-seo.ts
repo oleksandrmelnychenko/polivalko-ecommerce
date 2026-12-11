@@ -6,7 +6,7 @@ import { introParagraphs } from "./category-intro";
 const SNIPPET = 155;
 const MIN_META_DESC = 120;
 
-/** Clean 45–60 char brand page title (accounting for the " | Poli Valko" template suffix). */
+/** Clean 45–60 char brand page title (accounting for the " | Poli-Valko" template suffix). */
 export function brandSeoTitle(brandName: string, page = 1): string {
   const clean = brandName.trim();
   if (page > 1) {
@@ -27,7 +27,7 @@ export function brandSeoDescription(brand: Pick<BrandPage, "name" | "description
   const own = introParagraphs(brand.description)[0];
   if (own) return clip(own, SNIPPET);
   return clip(
-    `${brand.name} у Poli Valko: ${countProducts(brand.productCount)} для поливу, саду й городу. Доставка Новою поштою по всій Україні та самовивіз у Бучі (ТК «Варшавський»).`,
+    `${brand.name} у Poli-Valko: ${countProducts(brand.productCount)} для поливу, саду й городу. Доставка Новою поштою по всій Україні та самовивіз у Бучі (ТК «Варшавський»).`,
     SNIPPET
   );
 }
@@ -41,8 +41,8 @@ export function brandSeoMetaDescription(brand: Pick<BrandPage, "name" | "descrip
   const sentence = /[.!?]$/.test(base) ? base : `${base}.`;
   const count = countProducts(brand.productCount);
   const tails = [
-    ` У каталозі Poli Valko — ${count}. Доставка Новою поштою по Україні та самовивіз у Бучі.`,
-    ` ${count} у Poli Valko. Доставка Новою поштою по Україні та самовивіз у Бучі.`,
+    ` У каталозі Poli-Valko — ${count}. Доставка Новою поштою по Україні та самовивіз у Бучі.`,
+    ` ${count} у Poli-Valko. Доставка Новою поштою по Україні та самовивіз у Бучі.`,
     " Доставка Новою поштою по Україні та самовивіз у Бучі (ТК «Варшавський»).",
     " Доставка Новою поштою по Україні та самовивіз у Бучі.",
     " Доставка по Україні та самовивіз у Бучі.",

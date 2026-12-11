@@ -269,7 +269,7 @@ export function FormulaConstructorPanel({
               disabled={!canEdit}
               onClick={() => applyQuickPreset('undercut_1pct')}
             >
-              Демпінг −1% від мін. (...9 ₴)
+              На 1% дешевше за мін. (...9 ₴)
             </button>
             <button
               type="button"
@@ -277,7 +277,7 @@ export function FormulaConstructorPanel({
               disabled={!canEdit}
               onClick={() => applyQuickPreset('parity')}
             >
-              Паритет з мін. конкурентом
+              На рівні мін. ціни конкурента
             </button>
             <button
               type="button"
@@ -301,7 +301,7 @@ export function FormulaConstructorPanel({
               color="brand"
               ml="auto"
               disabled={!canEdit}
-              label='Ігнорувати товари "Немає в наявності" у конкурентів'
+              label="Не враховувати товари «Немає в наявності» у конкурентів"
               checked={formula.ignoreOutOfStockCompetitors}
               onChange={(e) => patch({ ignoreOutOfStockCompetitors: e.currentTarget.checked })}
             />

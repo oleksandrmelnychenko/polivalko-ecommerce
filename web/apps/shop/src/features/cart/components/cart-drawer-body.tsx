@@ -132,7 +132,7 @@ export function CartDrawerBody() {
               <dd className="num"><span className="money">{formatPrice(subtotal)}</span></dd>
             </dl>
             <div className="drawer__actions">
-              <Link href="/cart" className="btn btn--quiet" onClick={close}>Перейти в кошик</Link>
+              <Link href="/cart" className="btn btn--quiet" onClick={close}>Перейти до кошика</Link>
               {!blocked && <Link href="/checkout" className="btn drawer__checkout" onClick={close}>
                 Оформити замовлення
               </Link>}

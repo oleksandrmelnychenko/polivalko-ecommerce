@@ -5,7 +5,7 @@ import type { RequestCounts, RequestStatus } from '../api/requestsApi'
 const filters = [
   { value: '' as const, label: 'Усі заявки', icon: IconClipboardList },
   { value: 'new' as const, label: 'Нові', icon: IconInbox },
-  { value: 'inProgress' as const, label: 'В роботі', icon: IconClock },
+  { value: 'inProgress' as const, label: 'У роботі', icon: IconClock },
   { value: 'done' as const, label: 'Виконані', icon: IconChecklist },
 ]
 

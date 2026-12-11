@@ -368,7 +368,7 @@ export function EditRegister({ kind, initial, template, provisional = false, onC
         {outgoing && canPostAccounting && !initial?.agreed && (
           <Tooltip
             disabled={!hasOutgoingShortage}
-            label="Є нестача на складі — збережіть чернетку, щоб оформити дропшипінг або оприбуткувати залишок"
+            label="Є нестача на складі — збережіть чернетку, щоб оформити пряму поставку або оприбуткувати залишок"
             multiline
             maw={260}
             withArrow

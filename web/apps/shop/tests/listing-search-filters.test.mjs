@@ -98,7 +98,7 @@ test("search route supports category filter and relevance sort label", () => {
   assert.equal(parsed.sort, "recommended");
   assert.equal(toQuery({ q: "шланг" }, parsed).category, "shlanhy");
   assert.equal(hrefFor("/search", { q: "шланг" }, parsed, {}), `/search?q=${encodeURIComponent("шланг")}&category=shlanhy`);
-  assert.equal(listingSorts("/search")[0].label, "За релевантністю");
+  assert.equal(listingSorts("/search")[0].label, "За відповідністю");
 
   // Outside /search, ?category=... is ignored and flagged as extra query param for noindex.
   const onCatalog = parseListingParams({ category: "shlanhy" }, "/catalog");

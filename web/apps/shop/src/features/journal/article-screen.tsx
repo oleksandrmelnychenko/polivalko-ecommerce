@@ -121,7 +121,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
         </div>
       </article>
 
-      <section className="field-guide__related" aria-label="Інші практикуми">
+      <section className="field-guide__related" aria-label="Інші статті">
         <header><h2>Ще почитати</h2><Link href="/blog">Усі статті <ArrowRightIcon /></Link></header>
         <ul>
           {articles.filter((item) => item.slug !== slug).slice(0, 3).map((item) => (

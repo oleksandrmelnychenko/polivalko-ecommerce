@@ -20,7 +20,7 @@ public sealed class TwoFactorApiTests(ApiFactory api)
         var client = await Staff.LoginAsync(api, email);
 
         var setup = await (await client.PostAsync("/api/v1/console/auth/two-factor/setup", null, Ct)).ReadAsync<TwoFactorSetupDto>();
-        setup.AuthenticatorUri.ShouldStartWith("otpauth://totp/Poli%20Valko:");
+        setup.AuthenticatorUri.ShouldStartWith("otpauth://totp/Poli-Valko:");
         var wrong = await client.PostAsJsonAsync("/api/v1/console/auth/two-factor/enable", new TwoFactorCodeRequest("000000"), Ct);
         wrong.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         var codes = await (await client.PostAsJsonAsync("/api/v1/console/auth/two-factor/enable", new TwoFactorCodeRequest(Totp.Code(setup.SharedKey)), Ct))

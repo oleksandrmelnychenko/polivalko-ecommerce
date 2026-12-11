@@ -28,7 +28,7 @@ internal static partial class SaveNotificationSettings
         var badChats = chats.Where(c => !ChatId().IsMatch(c)).ToList();
         if (badChats.Count > 0)
         {
-            errors["telegramChatIds"] = [$"Не схоже на ID чату: {string.Join(", ", badChats)}. Приклад: -1001234567890."];
+            errors["telegramChatIds"] = [$"Некоректний ідентифікатор чату: {string.Join(", ", badChats)}. Приклад: -1001234567890."];
         }
         else if (chats.Count > MaxRecipients)
         {

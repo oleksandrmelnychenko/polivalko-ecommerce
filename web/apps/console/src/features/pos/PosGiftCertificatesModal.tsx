@@ -267,7 +267,7 @@ export function PosGiftCertificatesModal({
                   <Text size="xs">
                     Сума: <strong>{formatPosMoney(soldCert.nominalAmount)} ₴</strong>
                     {soldCert.expiresOn ? ` · Дійсний до ${formatPosDateTime(soldCert.expiresOn, null)}` : ' · Безстроковий'}
-                    {soldCert.fiscalReceipt?.fiscalCode ? ` · Електронний чек № ${soldCert.fiscalReceipt.fiscalCode}` : ''}
+                    {soldCert.fiscalReceipt?.fiscalCode ? ` · Фіскальний чек № ${soldCert.fiscalReceipt.fiscalCode}` : ''}
                   </Text>
                   {soldCert.fiscalError ? <Text size="xs" c="orange.8">{soldCert.fiscalError}</Text> : null}
                   <Group gap={6} wrap="wrap">
@@ -487,7 +487,7 @@ export function PosGiftCertificatesModal({
                   checked={issueFiscal && Boolean(register?.enabled)}
                   disabled={!register?.enabled}
                   onChange={(e) => setIssueFiscal(e.currentTarget.checked)}
-                  label={register?.enabled ? `Видати електронний чек (${register.label})` : 'Онлайн-каса вимкнена'}
+                  label={register?.enabled ? `Видати фіскальний чек (${register.label})` : 'ПРРО вимкнено'}
                 />
 
                 {submitError ? (

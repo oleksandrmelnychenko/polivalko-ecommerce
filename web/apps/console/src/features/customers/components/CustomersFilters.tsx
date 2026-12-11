@@ -32,7 +32,7 @@ export function CustomersFilters({ state, update, actions }: CustomersFiltersPro
         <TextInput
           className="app-filter-wide"
           label="Пошук"
-          placeholder="Ім'я, телефон, email або номер замовлення…"
+          placeholder="Ім’я, телефон, ел. пошта або номер замовлення…"
           value={text}
           leftSection={<IconSearch size={16} stroke={1.7} />}
           rightSection={text ? <CloseButton size="sm" aria-label="Очистити пошук" onClick={clear} /> : null}

@@ -68,7 +68,7 @@ function stockBadge(item: SupplierStockProduct) {
     const label = item.stockDays < 0.1 ? '< 0,1 дн.' : `на ${daysUnit.format(item.stockDays)}`
     return <TableChip tone={item.purchaseStatus === 'buy' ? 'warning' : 'product'} value={label} />
   }
-  return <TableChip tone="neutral" value="В наявності" />
+  return <TableChip tone="neutral" value="У наявності" />
 }
 
 export function SuppliersPurchasingPage() {
@@ -246,7 +246,7 @@ function SuppliersWorkspace({ account }: { account: string }) {
               </span>
             </div>
             <div className="metric-tile">
-              <MetricLabel icon={IconBuildingWarehouse}>В наявності (&gt;{report.threshold} од.)</MetricLabel>
+              <MetricLabel icon={IconBuildingWarehouse}>У наявності (&gt;{report.threshold} од.)</MetricLabel>
               <strong>{numberFormat.format(report.summary.inStockCount)}</strong>
               <span className="sup-kpi-sub">Станом на {dateLabel(report.asOf ?? report.through)}</span>
             </div>
@@ -310,7 +310,7 @@ function SuppliersWorkspace({ account }: { account: string }) {
                           </div>
                           <div className="sup-item-meta">
                             <span>Товарів · {numberFormat.format(item.productCount)}</span>
-                            <span>В наявності · {numberFormat.format(item.inStockCount)}</span>
+                            <span>У наявності · {numberFormat.format(item.inStockCount)}</span>
                             {item.lowCount > 0 && <span>Мало · {numberFormat.format(item.lowCount)}</span>}
                             {item.outCount > 0 && <span>Немає · {numberFormat.format(item.outCount)}</span>}
                           </div>
@@ -377,7 +377,7 @@ function SuppliersWorkspace({ account }: { account: string }) {
                           : []),
                         { value: 'out', label: `Немає (0) · ${numberFormat.format(report.counts.out)}` },
                         { value: 'low', label: `Мало (1–${report.threshold}) · ${numberFormat.format(report.counts.low)}` },
-                        { value: 'in-stock', label: `В наявності · ${numberFormat.format(report.counts.inStock)}` },
+                        { value: 'in-stock', label: `У наявності · ${numberFormat.format(report.counts.inStock)}` },
                       ]}
                       style={{ minWidth: 190 }}
                     />

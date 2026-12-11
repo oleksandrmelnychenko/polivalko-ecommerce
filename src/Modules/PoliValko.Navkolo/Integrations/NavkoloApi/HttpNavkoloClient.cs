@@ -98,10 +98,10 @@ internal sealed class HttpNavkoloClient(HttpClient http, IOptions<NavkoloOptions
         if (!string.IsNullOrWhiteSpace(_options.StoreId))
         {
             if (!stores.Any(s => string.Equals(Text(s, "id"), _options.StoreId, StringComparison.OrdinalIgnoreCase)))
-                throw new NavkoloUnavailableException("Налаштований Navkolo StoreId не знайдено серед доступних складів.");
+                throw new NavkoloUnavailableException("Налаштований ідентифікатор складу не знайдено серед доступних складів.");
             return _storeId = _options.StoreId;
         }
-        if (stores.Count != 1) throw new NavkoloUnavailableException("У Navkolo кілька складів або немає доступних. Задайте Navkolo:StoreId.");
+        if (stores.Count != 1) throw new NavkoloUnavailableException("У Навколо кілька складів або немає доступних. Вкажіть склад у налаштуваннях.");
         return _storeId = Required(stores[0], "id");
     }
 
@@ -146,7 +146,7 @@ internal sealed class HttpNavkoloClient(HttpClient http, IOptions<NavkoloOptions
     public async Task<string> SendOrderAsync(NavkoloOrder order, CancellationToken ct)
     {
         if (order.Id is not { } id || order.Lines.Any(l => !Guid.TryParse(l.NavkoloId, out _)))
-            throw new NavkoloUnavailableException("Замовлення містить товари без UUID Navkolo. Спочатку синхронізуйте каталог.");
+            throw new NavkoloUnavailableException("Замовлення містить товари без ідентифікатора в системі обліку. Спочатку синхронізуйте каталог.");
         var store = await StoreAsync(ct);
         var date = KyivTime.ToLocal(order.CreatedAt).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
         var body = new Dictionary<string, object?>

@@ -14,7 +14,7 @@ type ServiceDetailPaneProps = {
 }
 
 export function ServiceDetailPane({ direction, position, visibleCount, onEdit }: ServiceDetailPaneProps) {
-  if (!direction) return <section className="app-split-detail app-split-detail-empty">Оберіть напрямок зліва.</section>
+  if (!direction) return <section className="app-split-detail app-split-detail-empty">Оберіть напрям зліва.</section>
 
   return (
     <section key={direction.code} className="app-split-detail" aria-labelledby="content-service-title">

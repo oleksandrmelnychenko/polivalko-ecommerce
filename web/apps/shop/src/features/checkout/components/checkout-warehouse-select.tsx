@@ -54,7 +54,7 @@ export function CheckoutWarehouseSelect({
         value={warehouseRef}
         options={options}
         onChange={setWarehouseRef}
-        placeholder={!settlement ? "Спершу оберіть місто" : warehouseStatus === "loading" ? "Завантажуємо відділення…" : "Оберіть зі списку"}
+        placeholder={!settlement ? "Спершу оберіть населений пункт" : warehouseStatus === "loading" ? "Завантажуємо відділення…" : "Оберіть зі списку"}
         searchable={options.length > 8}
         searchPlaceholder="Номер або вулиця"
         disabled={!settlement || !options.length}

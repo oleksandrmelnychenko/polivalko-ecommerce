@@ -24,14 +24,14 @@ const weekLabel = (week: Week) => dates.formatRange(new Date(week.start), new Da
 
 function CohortRow({ name, group }: { name: string; group: Cohort }) {
   return <tr><th scope="row">{name}</th><td>{group.count}</td><td>{uah(group.ticket)}</td>
-    <td>{uah(group.actual)} <small className="winter-coverage" title="Оцінено чеків із усіх продажів">{group.known}/{group.count}</small></td>
-    <td>{uah(group.estimate)} <small className="winter-coverage" title="Оцінено чеків із усіх продажів">{group.estimated}/{group.count}</small></td></tr>
+    <td>{uah(group.actual)} <small className="winter-coverage" title="Чеків із визначеною собівартістю із загальної кількості продажів">{group.known}/{group.count}</small></td>
+    <td>{uah(group.estimate)} <small className="winter-coverage" title="Чеків із визначеною собівартістю із загальної кількості продажів">{group.estimated}/{group.count}</small></td></tr>
 }
 
 function StatisticalOfferResults({ group }: { group: StatisticalOffers }) {
   const partial = group.costed < group.shipments
   return <AnalyticsCard title={<MetricLabel icon={IconSend}>Пропозиції за статистикою продажів</MetricLabel>}
-    description="За тижнем видачі пропозиції. Сума відвантажень і валовий прибуток включають повну суму прив’язаних видаткових накладних (зокрема пізніших тижнів) до вирахування повернень.">
+    description="За тижнем видачі пропозиції. Сума відвантажень і валовий прибуток включають повну суму пов’язаних видаткових накладних (зокрема пізніших тижнів) до вирахування повернень.">
     <ul className="winter-metrics">
       <MetricTile icon={IconSend} label="Видано пропозицій"><strong>{group.issued}</strong></MetricTile>
       <MetricTile icon={IconTruck} label="Пропозицій із відвантаженням"><strong>{group.converted}</strong></MetricTile>
@@ -96,7 +96,7 @@ export function WinterSales() {
         </tbody></table></div>
         <details className="winter-method"><summary>Як розраховано показники</summary><p>Дріб біля суми показує кількість повністю оцінених чеків із усіх продажів групи. Суми на момент продажу, до наступних повернень.
           {result.data?.marginThrough && ' Для оцінки відсутньої собівартості використано історичну маржу кожного товару зі звіту до ' + result.data.marginThrough + '.'}
-          {' '}Різниця описує кошики покупців. Вплив самої акції потребує порівняння з контрольною групою.</p></details>
+          {' '}Різниця показує склад кошиків покупців, але не доводить прямий ефект акції.</p></details>
       </AnalyticsCard>
       <details className="pa-card winter-history"><summary><MetricLabel icon={IconChartBar}>Динаміка комплектів за тижнями</MetricLabel><IconChevronDown size={16} aria-hidden="true" /></summary>
         <div className="ba-table"><table><thead><tr><th>Період</th><th>Комплекти / продажі ґрунту</th>
@@ -110,12 +110,12 @@ export function WinterSales() {
         </table></div>
       </details>
       {week.statOffers && <StatisticalOfferResults group={week.statOffers} />}
-      <AnalyticsCard title={<MetricLabel icon={IconTruck}>Розрахунки поливу й відвантаження</MetricLabel>} description="За тижнем видачі розрахунку. Враховано також прив’язані накладні наступних тижнів.">
+      <AnalyticsCard title={<MetricLabel icon={IconTruck}>Розрахунки поливу й відвантаження</MetricLabel>} description="За тижнем видачі розрахунку. Враховано також пов’язані накладні наступних тижнів.">
         {offers.data ? <>
           <ul className="winter-metrics">
             <MetricTile icon={IconSend} label="Видано розрахунків"><strong>{rows.length}</strong></MetricTile>
             <MetricTile icon={IconFileInvoice} label="З відвантаженням"><strong>{shipped.length}</strong></MetricTile>
-            <MetricTile icon={IconPercentage} label="Конверсія"><strong>{rows.length ? Math.round(100*shipped.length/rows.length) + '%' : '—'}</strong></MetricTile>
+            <MetricTile icon={IconPercentage} label="Частка з відвантаженням"><strong>{rows.length ? Math.round(100*shipped.length/rows.length) + '%' : '—'}</strong></MetricTile>
             <MetricTile icon={IconWallet} label="Сума відвантажень"><strong>{uah(shipped.reduce((sum,o) => sum+o.shipped,0))}</strong></MetricTile>
           </ul>
           <div className="winter-ledger"><OfferLedger showFocusFilter={false} rows={rows} changed={() => { offers.reload(); result.reload() }} /></div>

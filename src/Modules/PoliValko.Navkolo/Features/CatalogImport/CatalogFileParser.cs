@@ -47,12 +47,12 @@ internal static class CatalogFileParser
 
             return decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out var number)
                 ? number
-                : throw new FormatException($"рядок {line}: «{name}» не є числом");
+                : throw new FormatException($"рядок {line}: значення в колонці «{name}» не є числом");
         }
 
         if (!header.Contains("navkoloid") && !header.Contains("navkolo_id"))
         {
-            throw new FormatException("немає колонки navkolo_id");
+            throw new FormatException("відсутня обов'язкова колонка «navkolo_id»");
         }
 
         var idColumn = header.Contains("navkolo_id") ? "navkolo_id" : "navkoloid";

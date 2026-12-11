@@ -42,7 +42,7 @@ function PolicyForm({ row, saved, onDirty, onBusy }: { row: Series } & PolicyEdi
           qty: Number(d.qty.trim().replace(',', '.')),
         }))
         if (parsedDeliveries.some((d) => !Number.isFinite(d.qty) || d.qty <= 0)) {
-          setMessage('Вкажіть додатну кількість для кожного надходження')
+          setMessage('Вкажіть кількість більше нуля для кожного надходження')
           return
         }
         const fields = new FormData(e.currentTarget)
@@ -75,8 +75,8 @@ function PolicyForm({ row, saved, onDirty, onBusy }: { row: Series } & PolicyEdi
       <div className="ba-controls">
         {(
           [
-            ['lead', 'Поставка, днів'],
-            ['review', 'Між закупівлями, днів'],
+            ['lead', 'Строк поставки, днів'],
+            ['review', 'Періодичність закупівель, днів'],
             ['safety', 'Страховий запас, днів'],
           ] as const
         ).map(([field, label]) => (
@@ -180,14 +180,14 @@ export function ForecastDetail({
     <section className="ba-detail">
       {row.reason ? <p>{row.reason}</p> : (
         <dl className="ba-model-facts">
-          <div><dt>Спосіб розрахунку</dt><dd>{weeklyModelNames[row.model ?? ''] ?? row.model ?? '—'}</dd></div>
+          <div><dt>Спосіб розрахунку</dt><dd>{weeklyModelNames[row.model ?? ''] ?? (row.model ? 'Статистичний розрахунок' : '—')}</dd></div>
           <div><dt>Перевірено періодів</dt><dd>{formatValue(row.folds)}{row.seasonFolds ? ` і ще ${row.seasonFolds} у ті самі тижні минулих років` : ''}</dd></div>
           {row.wape != null && <div><dt>Середня похибка</dt><dd>{formatValue(row.wape * 100)}%</dd></div>}
-          {row.bias != null && <div><dt>Відхилення прогнозу</dt><dd>{formatValue(row.bias * 100)}%</dd></div>}
+          {row.bias != null && <div><dt title="Середнє зміщення прогнозу відносно факту: «+» означає завищення, «−» — заниження">Відхилення прогнозу</dt><dd>{formatValue(row.bias * 100)}%</dd></div>}
         </dl>
       )}
       {!row.reason && !!row.staleWeeks && <p>Останні {row.staleWeeks} тиж. товару не було на складі або бракує даних. Прогноз спирається на продажі до цієї перерви.</p>}
-      {row.baselineWape != null && <p>Похибка простого орієнтира на тій самій перевірці: {formatValue(row.baselineWape * 100)}%</p>}
+      {row.baselineWape != null && <p>Похибка базового розрахунку (за середніми продажами) на тій самій перевірці: {formatValue(row.baselineWape * 100)}%</p>}
       {row.wape != null && row.wape >= 1 && <p>На останній перевірці похибка перевищила обсяг фактичних продажів — прогноз для цієї позиції має низьку точність.</p>}
       <AnalyticsChart
         label={`Тижневий попит (${unit}) · прогноз із ${dateLabel(start)}`}
@@ -195,7 +195,7 @@ export function ForecastDetail({
         format={formatQty}
         variant="forecast"
       />
-      {row.weeks.length > 0 && <p className="ba-interval-note">Затінена зона показує можливий коридор відхилень на основі минулих продажів.</p>}
+      {row.weeks.length > 0 && <p className="ba-interval-note">Світла область показує можливий діапазон відхилень на основі минулих продажів.</p>}
       {row.purchase && (
         <p>
           {[

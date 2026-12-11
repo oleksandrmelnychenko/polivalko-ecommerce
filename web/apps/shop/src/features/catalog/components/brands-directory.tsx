@@ -82,7 +82,7 @@ export function BrandsDirectory({ items }: { items: BrandDirectoryItem[] }) {
             <input
               type="search"
               aria-label="Пошук бренду"
-              placeholder="Пошук бренду (укр. або лат.)…"
+              placeholder="Пошук бренду…"
               value={query}
               autoComplete="off"
               onChange={(event) => setQuery(event.target.value)}
@@ -120,8 +120,8 @@ export function BrandsDirectory({ items }: { items: BrandDirectoryItem[] }) {
 
       {items.length === 0 ? (
         <div className="empty">
-          <h2>Сторінки брендів скоро з&apos;являться</h2>
-          <p>Поки що усі товари доступні в загальному каталозі з фільтром за виробником.</p>
+          <h2>Сторінки брендів скоро з’являться</h2>
+          <p>Поки що всі товари доступні в загальному каталозі з фільтром за виробником.</p>
           <Link href="/catalog" className="btn btn--quiet">
             Перейти до каталогу
           </Link>

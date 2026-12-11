@@ -158,7 +158,7 @@ const kpiDefinitions = [
   },
   {
     key: 'coverage',
-    title: 'Покриття собівартістю',
+    title: 'Частка продажів із відомою собівартістю',
     hint: 'Частка суми продажів, для якої відома закупівельна ціна товарів.',
     icon: IconChartPie,
   },
@@ -585,7 +585,7 @@ export function BusinessAnalyticsPage() {
                   </div>
                   <AnalyticsCard
                     title={<MetricLabel icon={IconChartLine}>Оборот і прибуток за місяцями</MetricLabel>}
-                    description="Зелений стовпчик показує вибраний період, сірий — ті самі дати минулого року. Прибуток пораховано лише за товарами з відомою собівартістю; її покриття за кожен місяць вказано в таблиці."
+                    description="Зелений стовпчик показує вибраний період, сірий — ті самі дати минулого року. Прибуток пораховано лише за товарами з відомою собівартістю; частку продажів із відомою собівартістю за кожен місяць вказано в таблиці."
                   >
                     <SegmentedControl
                       aria-label="Показник графіка"
@@ -602,7 +602,7 @@ export function BusinessAnalyticsPage() {
                       format={formatHryvnia}
                       points={overviewChartPoints}
                     />
-                    <Grid headings={['Місяць', 'Чистий оборот, грн', 'Минулий рік, грн', 'Зміна, грн', 'Валовий прибуток, грн', 'Покриття собівартістю, %']}>
+                    <Grid headings={['Місяць', 'Чистий оборот, грн', 'Минулий рік, грн', 'Зміна, грн', 'Валовий прибуток, грн', 'Із собівартістю, %']}>
                       {r.months.map((m) => (
                         <tr key={m.month}>
                           <td>{m.month}</td>
@@ -649,7 +649,7 @@ export function BusinessAnalyticsPage() {
                       ))}
                     </Grid>
                     <p>
-                      Усього в обліку: пов’язаних чеків — {r.diagnostics.linkedReceipts ?? 0} · збігів із сайтом —{' '}
+                      Усього в обліку: чеків до накладних — {r.diagnostics.linkedReceipts ?? 0} · замовлень із сайту, врахованих у накладних —{' '}
                       {r.diagnostics.linkedWebLines ?? 0} · непідтверджених документів —{' '}
                       {r.diagnostics.unverifiedDocuments ?? 0} · рядків із помилками — {r.diagnostics.invalidLines ?? 0}
                     </p>
@@ -693,7 +693,7 @@ export function BusinessAnalyticsPage() {
                           headings={[
                             'Документ',
                             'Дата',
-                            'Сума за фільтром, грн',
+                            'Сума вибраних позицій, грн',
                             'Сума документа, грн',
                             'Розбіжність із рядками, грн',
                           ]}

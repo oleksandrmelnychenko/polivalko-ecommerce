@@ -44,7 +44,7 @@ function useSave(saved: () => void) {
         saved()
       }
     } catch {
-      setError('Немає зв’язку з сервером. Повторіть збереження.')
+      setError('Немає зв’язку із сервером. Повторіть збереження.')
     } finally {
       setBusy(false)
     }
@@ -75,7 +75,7 @@ export function PartnerNameCleanup({ rows, close, saved }: { rows: Partner[]; cl
   return (
     <AppEditorModal opened={opened} size="wide" className="ledger-editor partner-cleanup"
       onClose={() => { if (!busy) setOpened(false) }} onExitTransitionEnd={done ? saved : close}
-      title={<MetricLabel icon={IconSparkles}>Чистка назв контрагентів</MetricLabel>}
+      title={<MetricLabel icon={IconSparkles}>Упорядкування назв контрагентів</MetricLabel>}
       footer={<Group gap="xs">
         <Button variant="default" disabled={busy} onClick={() => setOpened(false)}>Скасувати</Button>
         <Button loading={busy} disabled={!chosen.length} onClick={() => run(chosen.map(({ row }) => ({
@@ -86,7 +86,7 @@ export function PartnerNameCleanup({ rows, close, saved }: { rows: Partner[]; cl
       <Stack gap="sm" className="partner-cleanup-body">
         <Text size="sm" c="dimmed">
           Пробіли, лапки «…», форма ФОП/ТОВ, а дужки й частини після скісної риски — в опис.
-          Перевірте кожен рядок; зняті галочки не змінюються. Назва з DNTrade зберігається для звірки звітів.
+          Перевірте кожен рядок; зняті позначки не змінюються. Назва з DNTrade зберігається для звірки звітів.
         </Text>
         {!items.length ? <Text>Усі назви вже охайні.</Text> : (
           <table className="partner-table partner-cleanup-table">

@@ -20,7 +20,7 @@ function ProductName({ id, name, canOpen }: { id: string; name: string; canOpen:
 
 export function TopProducts({ data, canOpen }: { data: Dashboard; canOpen: boolean }) {
   return (
-    <DashboardCard title="Топ товарів" aside={<span className="dash-muted">за виручкою після повернень</span>} flush>
+    <DashboardCard title="Лідери продажів" aside={<span className="dash-muted">за оборотом після повернень</span>} flush>
       {data.topProducts.length === 0 ? (
         <p className="dash-rank-empty">Продажів за період немає.</p>
       ) : (

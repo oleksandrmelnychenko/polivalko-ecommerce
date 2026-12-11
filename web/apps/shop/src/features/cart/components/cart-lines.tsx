@@ -30,7 +30,7 @@ export function CartLines({
       {failed && (
         <p className="notice notice--error" role="alert">
           <strong>Не вдалося перевірити ціни й наявність</strong>
-          Перевірте зв&apos;язок і спробуйте ще раз.{" "}
+          Перевірте зв’язок і спробуйте ще раз.{" "}
           <button type="button" className="btn btn--quiet btn--small" onClick={retryQuote}>
             Спробувати ще раз
           </button>

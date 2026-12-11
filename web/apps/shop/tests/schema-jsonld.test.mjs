@@ -58,7 +58,7 @@ const sampleProduct = {
   attributes: [{ name: "Штрихкод", value: "5901828852411" }],
   variants: [],
   seoTitle: "Поливальний шланг Cellfast Green ATS 1/2\", 50 м",
-  seoDescription: "Купити шланг для поливу Cellfast у магазині Poli Valko.",
+  seoDescription: "Купити шланг для поливу Cellfast у магазині Poli-Valko.",
   labels: [],
 };
 
@@ -81,8 +81,8 @@ test("organizationJsonLd unifies brand identity, Bucha geo, areaServed, priceRan
 
     assert.deepEqual(org["@type"], ["Organization", "Store"]);
     assert.equal(org["@id"], `${SITE}/#organization`);
-    assert.equal(org.name, "Poli Valko");
-    assert.deepEqual(org.alternateName, ["Poli-Valko", "Полі-Валко"]);
+    assert.equal(org.name, "Poli-Valko");
+    assert.deepEqual(org.alternateName, ["Poli Valko", "Полі-Валко"]);
     assert.equal(org.legalName, "ФОП Валко Віталій");
     assert.equal(org.taxID, "2386511720");
     assert.equal(org.telephone, "+380738185222");
@@ -308,8 +308,8 @@ test("aboutPageJsonLd builds valid AboutPage linked to website and organization 
 
   withSiteUrl(SITE, () => {
     const about = aboutPageJsonLd({
-      name: "Про магазин Poli Valko",
-      description: "Садовий центр Poli Valko у Бучі (ТК «Варшавський»).",
+      name: "Про магазин Poli-Valko",
+      description: "Садовий центр Poli-Valko у Бучі (ТК «Варшавський»).",
       path: "/about",
     });
 
@@ -317,7 +317,7 @@ test("aboutPageJsonLd builds valid AboutPage linked to website and organization 
     assert.equal(about["@type"], "AboutPage");
     assert.equal(about["@id"], `${SITE}/about#webpage`);
     assert.equal(about.url, `${SITE}/about`);
-    assert.equal(about.name, "Про магазин Poli Valko");
+    assert.equal(about.name, "Про магазин Poli-Valko");
     assert.equal(about.inLanguage, "uk-UA");
     assert.deepEqual(about.isPartOf, { "@id": websiteId() });
     assert.deepEqual(about.mainEntity, { "@id": organizationId() });
@@ -359,14 +359,14 @@ test("googleProductCategory maps store categories to official Google Product Tax
   assert.equal(googleProductCategory({ slug: "unknown-slug", name: "Нова категорія" }), "Home & Garden > Lawn & Garden");
 });
 
-test("webSiteJsonLd emits Google Site Name fields including Poli Valko and alternate names", () => {
+test("webSiteJsonLd emits Google Site Name fields including Poli-Valko and alternate names", () => {
   const { webSiteJsonLd } = src("features/seo/lib/json-ld.ts");
 
   withSiteUrl(SITE, () => {
     const site = webSiteJsonLd();
     assert.equal(site["@type"], "WebSite");
-    assert.equal(site.name, "Poli Valko");
-    assert.deepEqual(site.alternateName, ["Полі-Валко", "Poli-Valko", "poli-valko.com"]);
+    assert.equal(site.name, "Poli-Valko");
+    assert.deepEqual(site.alternateName, ["Полі-Валко", "Poli Valko", "poli-valko.com"]);
     assert.equal(site.url, `${SITE}/`);
   });
 });

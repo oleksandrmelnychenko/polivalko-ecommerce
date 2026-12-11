@@ -23,7 +23,7 @@ import { partnerRole, roleOptions } from './lib/partnerNames'
 import { problemMessage } from '@/shared/api/problem'
 import { money, read, save, useRegister, type Balance, type Report, type Page, type Partner, type Ref } from './api'
 
-const columns = ['Контрагент', 'Аналітичний рахунок', 'На початок', 'Прихід', 'Розхід', 'Залишок', 'Розбіжність']
+const columns = ['Контрагент', 'Аналітичний рахунок', 'На початок', 'Надходження', 'Видаток', 'Залишок', 'Розбіжність']
 const amounts = ['opening', 'incoming', 'outgoing', 'closing', 'difference'] as const
 const reportTime = new Intl.DateTimeFormat('uk-UA', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Kyiv' })
 const reportDay = new Intl.DateTimeFormat('uk-UA', { dateStyle: 'medium', timeZone: 'Europe/Kyiv' })
@@ -594,7 +594,7 @@ function BalanceReports() {
               <PageState kind="empty" title="Рядків за цими умовами немає" />
             )}
             <details className="balance-explanation"><summary>Як визначається розбіжність</summary>
-              Для рядків у гривнях порівнюємо залишок зі звіту з розрахунком «на початок + розхід − прихід». Суми відображено у валютах джерела.
+              Для рядків у гривнях порівнюємо залишок зі звіту з розрахунком «на початок + видаток − надходження». Суми відображено у валютах джерела.
             </details>
           </section>
         </>
@@ -655,7 +655,7 @@ function LinkCandidates({ report, count, close, saved }: {
       if (result.response.ok) setDialog('saved')
       else setError(problemMessage(result.error, 'Не вдалося прив’язати контрагентів.'))
     } catch {
-      setError('Немає зв’язку з сервером.')
+      setError('Немає зв’язку із сервером.')
     } finally {
       setBusy(false)
     }
@@ -722,7 +722,7 @@ function LinkPartner({
             : 'Не вдалося зберегти прив’язку.',
         )
     } catch {
-      setError('Немає зв’язку з сервером.')
+      setError('Немає зв’язку із сервером.')
     } finally {
       setBusy(false)
     }
@@ -739,7 +739,7 @@ function LinkPartner({
         <MetricLabel icon={IconBuildingStore}>{row.partnerName || row.partnerTitle || 'Без назви'}</MetricLabel>
         {single && (
           <Text size="sm" c="dimmed">
-            Лише цей рядок: {row.account || '—'} · прихід {row.sourceAmounts[1] ?? '—'} · розхід {row.sourceAmounts[2] ?? '—'}
+            Лише цей рядок: {row.account || '—'} · надходження {row.sourceAmounts[1] ?? '—'} · видаток {row.sourceAmounts[2] ?? '—'}
             {' '}· залишок {row.sourceAmounts[3] ?? '—'}. Решта рядків цього контрагента у звіті не зміниться.
           </Text>
         )}

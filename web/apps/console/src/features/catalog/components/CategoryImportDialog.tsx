@@ -8,7 +8,7 @@ import { AppModal, AppModalFooter } from '@/shared/ui/AppModal'
 
 const MAX_ROWS = 200
 const MAX_FILE_BYTES = 1024 * 1024
-const INVALID_FILE = 'Оберіть JSON-файл зі списком categories (до 200 категорій).'
+const INVALID_FILE = 'Оберіть файл JSON зі списком категорій (до 200 категорій).'
 
 type CategoryInput = { name: string; slug: string; parentSlug: string | null; navkoloRef: string }
 type ImportResult = { created: number; unchanged: number }
@@ -114,7 +114,7 @@ export function CategoryImportDialog({ onClose, onImported }: CategoryImportDial
           ) : (
             <FileInput
               label="Файл категорій"
-              description="JSON зі списком categories і полями name, slug, parentSlug, navkoloRef. До 200 категорій, 1 МБ."
+              description="Файл JSON зі списком категорій (поля: name, slug, parentSlug, navkoloRef). До 200 категорій, 1 МБ."
               placeholder="Оберіть файл JSON"
               accept=".json,application/json"
               leftSection={<IconFileUpload size={16} stroke={1.7} />}

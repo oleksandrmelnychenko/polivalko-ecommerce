@@ -190,7 +190,7 @@ internal static class MoneyAccounts
             """).SingleOrDefaultAsync(ct);
         if (item is null) return Results.NotFound();
         if (kind == "card_refund" && !item.OrgId.HasValue)
-            return Conflict("Спочатку рознесіть карткову оплату й перевірте її одержувача.");
+            return Conflict("Спочатку розподіліть карткову оплату й перевірте її отримувача.");
         var account = await LoadAccountAsync(db, request.AccountId, forUpdate: true, ct);
         if (account is null || account.IsArchived || account.OpeningDay > item.Day ||
             (item.OrgId.HasValue && item.OrgId != account.OrgId) || (item.AccountKind is not null && item.AccountKind != account.Kind))
@@ -198,7 +198,7 @@ internal static class MoneyAccounts
 
         var entry = Guid.CreateVersion7();
         var ledgerKind = orderPayment ? "order_payment" : orderRefund ? "order_refund" : "invoice_payment";
-        var category = kind is "card_payment" or "card_refund" ? "Рознесення карткової операції" : "Рознесення історичної операції";
+        var category = kind is "card_payment" or "card_refund" ? "Розподіл карткової операції" : "Розподіл історичної операції";
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO accounting.money_transactions(id,account_id,day,kind,amount,category,reference,note,
                 invoice_payment_id,order_id,order_payment_id,order_refund_id,created_by)
@@ -349,7 +349,7 @@ internal static class MoneyAccounts
                 SELECT min(day) AS "Value" FROM accounting.money_transactions WHERE account_id={id}
                 """).SingleAsync(ct);
             if (earliestTxDay is { } firstDay && newOpeningDay > firstDay)
-                return Conflict($"Дата початкового залишку не може бути пізнішою за першу операцію по рахунку ({firstDay:yyyy-MM-dd}).");
+                return Conflict($"Дата початкового залишку не може бути пізнішою за першу операцію за рахунком ({firstDay:dd.MM.yyyy}).");
         }
 
         await db.Database.ExecuteSqlAsync($"""
@@ -691,7 +691,7 @@ internal static class MoneyAccounts
         if (account is null) return Results.NotFound();
         if (account.IsArchived) return Conflict("Цю касу або рахунок перенесено до архіву.");
         if (request.Day < account.OpeningDay)
-            return Conflict($"Дата операції не може передувати даті початкового залишку рахунку ({account.OpeningDay:yyyy-MM-dd}).");
+            return Conflict($"Дата операції не може передувати даті початкового залишку рахунку ({account.OpeningDay:dd.MM.yyyy}).");
 
         var existing = await db.Database.SqlQuery<ExistingTx>($"""
             SELECT id, account_id, day, kind, amount, category, reference, note
@@ -757,12 +757,12 @@ internal static class MoneyAccounts
         if (existing != 0)
             return existing == 1 ? Results.Ok(request.Id) : Conflict("Переказ із цим кодом уже зареєстровано з іншими реквізитами.");
         if (fromAccount.IsArchived || toAccount.IsArchived)
-            return Conflict("Не можна виконати переказ із архівною касою або рахунком.");
+            return Conflict("Не можна виконати переказ з архівною касою або рахунком.");
         if (fromAccount.Currency != toAccount.Currency)
             return Conflict("Переказ можливий лише між рахунками в одній валюті.");
         var minDay = fromAccount.OpeningDay > toAccount.OpeningDay ? fromAccount.OpeningDay : toAccount.OpeningDay;
         if (request.Day < minDay)
-            return Conflict($"Дата переказу не може передувати даті відкриття рахунку ({minDay:yyyy-MM-dd}).");
+            return Conflict($"Дата переказу не може передувати даті відкриття рахунку ({minDay:dd.MM.yyyy}).");
 
         if (!await SettlementOperationKeys.ReserveAsync(db, "transfer", request.Id, ct))
             return Conflict("Цей переказ уже сторновано. Для нового переказу відкрийте нову форму.");

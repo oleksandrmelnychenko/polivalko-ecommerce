@@ -205,5 +205,5 @@ test("missing brand is recovered from attributes, descriptions, aliases, and una
   assert.ok(items["18"].includes("<g:brand>Yara</g:brand>"));
   assert.ok(!items["19"].includes("<g:brand>"));
   assert.ok(!items["22"].includes("<g:brand>"));
-  assert.ok(items["23"].includes("<g:brand>Poli Valko</g:brand>"));
+  assert.ok(items["23"].includes("<g:brand>Poli-Valko</g:brand>"));
 });

@@ -39,7 +39,7 @@ export function LoginForm() {
           Увійдіть або зареєструйтеся, і збережені товари будуть доступні з будь-якого пристрою.
         </p>
       )}
-      <TextField name="email" label="Email" type="email" placeholder="name@example.com" autoComplete="email" spellCheck={false} required errors={form.errors} />
+      <TextField name="email" label="Електронна пошта" type="email" placeholder="name@example.com" autoComplete="email" spellCheck={false} required errors={form.errors} />
       <div className="password-field"><TextField
         name="password"
         label="Пароль"

@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using PoliValko.Fiscal.Configuration;
 using PoliValko.Fiscal.Contracts;
@@ -11,7 +12,7 @@ using PoliValko.Fiscal.Integrations.Providers;
 
 namespace PoliValko.Fiscal.Integrations.Checkbox;
 
-internal sealed class CheckboxFiscalProvider(HttpClient http, IOptions<FiscalOptions> options, ICheckboxCredentials credentials, TimeProvider? time = null) : IFiscalProvider
+internal sealed class CheckboxFiscalProvider(HttpClient http, IOptions<FiscalOptions> options, ICheckboxCredentials credentials, TimeProvider? time = null, ILogger<CheckboxFiscalProvider>? logger = null) : IFiscalProvider
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -288,7 +289,7 @@ internal sealed class CheckboxFiscalProvider(HttpClient http, IOptions<FiscalOpt
         var keys = await KeysAsync(ct);
         using var response = await SendAsync(HttpMethod.Post, "/api/v1/cashier/signin", null, new SignIn(keys.CashierLogin, keys.CashierPassword), ct);
         var token = await response.Content.ReadFromJsonAsync<Token>(Json, ct);
-        return token?.AccessToken ?? throw new InvalidOperationException("Checkbox не повернув токен касира.");
+        return token?.AccessToken ?? throw new InvalidOperationException("Checkbox не підтвердив авторизацію касира.");
     }
 
     private bool IsFresh(Shift shift) =>
@@ -367,7 +368,9 @@ internal sealed class CheckboxFiscalProvider(HttpClient http, IOptions<FiscalOpt
             await Pause(TimeSpan.FromSeconds(2), ct);
         }
 
-        throw new TimeoutException($"Checkbox ще не перевів зміну в стан {wanted}; спробуємо пізніше.");
+        throw new TimeoutException(wanted == "CLOSED"
+            ? "Checkbox ще не закрив зміну; спробуйте пізніше."
+            : "Checkbox ще не відкрив зміну; спробуйте пізніше.");
     }
 
     private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, string? token, object? body, CancellationToken ct, HttpStatusCode[]? allowed = null)
@@ -393,11 +396,48 @@ internal sealed class CheckboxFiscalProvider(HttpClient http, IOptions<FiscalOpt
         {
             var text = await response.Content.ReadAsStringAsync(ct);
             response.Dispose();
-            throw new HttpRequestException($"Checkbox {path}: {(int)response.StatusCode} {text}");
+            logger?.LogWarning("Checkbox {Method} {Path} returned {Status}: {Body}", method.Method, path, (int)response.StatusCode, Truncate(text, 2000));
+            throw new HttpRequestException(DescribeError(response.StatusCode, text));
         }
 
         return response;
     }
+
+    private static string DescribeError(HttpStatusCode status, string body)
+    {
+        var reason = ExtractMessage(body);
+        return reason is null
+            ? $"Checkbox відхилив запит (код {(int)status}). Спробуйте ще раз або перевірте налаштування каси."
+            : $"Checkbox відхилив запит (код {(int)status}): {reason}";
+    }
+
+    private static string? ExtractMessage(string body)
+    {
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("message", out var message)
+                && message.ValueKind == JsonValueKind.String)
+            {
+                var text = message.GetString()?.Trim();
+                return string.IsNullOrEmpty(text) ? null : Truncate(text, 300);
+            }
+        }
+        catch (JsonException)
+        {
+            // Not JSON: the raw body stays in the log only.
+        }
+
+        return null;
+    }
+
+    private static string Truncate(string text, int max) => text.Length > max ? text[..max] : text;
 
     private static long Kopecks(decimal amount) => (long)decimal.Round(amount * 100, 0, MidpointRounding.AwayFromZero);
 }

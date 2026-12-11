@@ -126,7 +126,7 @@ const BULK_MODE_OPTIONS: { value: BulkPriceMode; label: string }[] = [
   { value: 'percent', label: 'Змінити на %' },
   { value: 'delta', label: 'Додати / відняти, грн' },
   { value: 'fixed', label: 'Фіксована ціна, грн' },
-  { value: 'markup_cost', label: 'Націнка % до закупки' },
+  { value: 'markup_cost', label: 'Націнка % до закупівельної ціни' },
   { value: 'margin_cost', label: 'Цільова маржа %' },
 ]
 
@@ -139,7 +139,7 @@ const ROUNDING_OPTIONS: { value: PriceRoundingMode; label: string }[] = [
 ]
 
 const COMPARE_OPTIONS: { value: ComparePriceAction; label: string }[] = [
-  { value: 'keep', label: 'Стару ціну не чіпати' },
+  { value: 'keep', label: 'Не змінювати стару ціну' },
   { value: 'set_current_as_old', label: 'Поточну зробити перекресленою' },
   { value: 'clear_old', label: 'Прибрати перекреслену ціну' },
 ]
@@ -307,7 +307,7 @@ const PriceTableRow = memo(function PriceTableRow({
           <Tooltip
             label={
               margin
-                ? `${snapshot.lastPurchaseDay ? `Закупка від ${snapshot.lastPurchaseDay} · ` : ''}Прибуток: ${signedMoneyFormat.format(margin.profit)} ₴/од. · Націнка: ${signedPctFormat.format(margin.markupPct)}%${margin.marginPct !== null ? ` · Маржа: ${Math.round(margin.marginPct * 10) / 10}%` : ''}`
+                ? `${snapshot.lastPurchaseDay ? `Закупівля від ${snapshot.lastPurchaseDay} · ` : ''}Прибуток: ${signedMoneyFormat.format(margin.profit)} ₴/од. · Націнка: ${signedPctFormat.format(margin.markupPct)}%${margin.marginPct !== null ? ` · Маржа: ${Math.round(margin.marginPct * 10) / 10}%` : ''}`
                 : snapshot.lastPurchaseDay
                   ? `Остання закупівля: ${snapshot.lastPurchaseDay}`
                   : 'Остання закупівельна ціна'
@@ -362,7 +362,7 @@ const PriceTableRow = memo(function PriceTableRow({
               inputMode="decimal"
               placeholder={
                 resolvedOld.autoCleared
-                  ? 'Зніметься авто'
+                  ? 'Зніметься автоматично'
                   : currentOld !== null
                     ? formatPriceInput(currentOld)
                     : 'Не змінювати'
@@ -1231,7 +1231,7 @@ export function PricesPage() {
               : bulkMode === 'delta'
                 ? 'Сума, грн (напр. 25 або -10)'
                 : bulkMode === 'markup_cost'
-                  ? 'Націнка до закупки, %'
+                  ? 'Націнка до закупівельної ціни, %'
                   : bulkMode === 'margin_cost'
                     ? 'Цільова маржа, % (0–98)'
                     : 'Нова ціна, грн'
@@ -1296,7 +1296,7 @@ export function PricesPage() {
             disabled={saving}
             onClick={undoLastFormula}
           >
-            Відкотити формулу
+            Скасувати формулу
           </Button>
         ) : null}
       </div>
@@ -1304,7 +1304,7 @@ export function PricesPage() {
       {saveProgress && saveProgress.total > 1 ? (
         <Stack gap={4}>
           <Text size="xs" c="dimmed">
-            Збереження пакету {saveProgress.done + 1} з {saveProgress.total}…
+            Збереження пакета {saveProgress.done + 1} з {saveProgress.total}…
           </Text>
           <Progress value={((saveProgress.done + 1) / saveProgress.total) * 100} size="sm" />
         </Stack>
@@ -1356,7 +1356,7 @@ export function PricesPage() {
                     {sortIcon('stock_asc', 'stock_desc')}
                   </button>
                 </th>
-                <th className="num">Закупка / Маржа</th>
+                <th className="num">Закупівля / Маржа</th>
                 <th className="num" aria-sort={sort === 'price_asc' ? 'ascending' : sort === 'price_desc' ? 'descending' : 'none'}>
                   <button
                     type="button"
@@ -1447,7 +1447,7 @@ export function PricesPage() {
               Повернутись до перевірки
             </Button>
             <Button color="orange" loading={saving} onClick={() => void executeSave()}>
-              Все вірно, зберегти ({totalDirtyCount})
+              Усе правильно, зберегти ({totalDirtyCount})
             </Button>
           </AppModalFooter>
         </AppModal>

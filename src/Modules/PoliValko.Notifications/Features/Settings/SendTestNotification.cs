@@ -30,7 +30,7 @@ internal static class SendTestNotification
                 StatusCodes.Status409Conflict,
                 "notifications.telegram_not_configured",
                 "Бот Telegram не налаштований",
-                "Токен бота задають у конфігурації сервера (Notifications:Telegram:BotToken).");
+                "Ключ доступу бота налаштовується на сервері — зверніться до адміністратора.");
         }
 
         var chats = NotificationSettingsStore.ChatIds(await NotificationSettingsStore.LoadAsync(settings, ct), telegram.Value);
@@ -40,12 +40,12 @@ internal static class SendTestNotification
                 StatusCodes.Status409Conflict,
                 "notifications.no_recipients",
                 "Немає жодного чату Telegram",
-                "Додайте ID чату або групи й збережіть налаштування.");
+                "Додайте ідентифікатор чату або групи й збережіть налаштування.");
         }
 
         var staff = http.User.StaffName();
         var delivered = await channel.SendAsync(
-            new ManagerNotification("Тестове повідомлення", $"Сповіщення Poli Valko працюють. Перевірку запустив(ла): {staff}.", ManagerEvent.Test),
+            new ManagerNotification("Тестове повідомлення", $"Сповіщення Poli-Valko працюють. Перевірку запустив(ла): {staff}.", ManagerEvent.Test),
             chats,
             ct);
         audit.Record("settings.notifications_test_sent", "NotificationSettings", null, new { chats = chats.Count, delivered });
@@ -56,7 +56,7 @@ internal static class SendTestNotification
                 StatusCodes.Status502BadGateway,
                 "notifications.send_failed",
                 "Telegram не прийняв повідомлення",
-                "Перевірте ID чатів і чи доданий бот у групу.");
+                "Перевірте ідентифікатори чатів і переконайтеся, що бота додано до групи.");
         }
 
         return TypedResults.Ok(new NotificationTestResultDto(chats.Count, delivered));

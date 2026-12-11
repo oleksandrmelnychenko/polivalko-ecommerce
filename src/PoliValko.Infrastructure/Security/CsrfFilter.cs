@@ -22,7 +22,7 @@ internal sealed class CsrfFilter : IEndpointFilter
                 StatusCodes.Status400BadRequest,
                 "auth.csrf_invalid",
                 "Сесію не підтверджено",
-                "Оновіть сторінку: потрібен свіжий токен X-CSRF-TOKEN.");
+                "Оновіть сторінку та повторіть дію.");
         }
 
         return await next(context);

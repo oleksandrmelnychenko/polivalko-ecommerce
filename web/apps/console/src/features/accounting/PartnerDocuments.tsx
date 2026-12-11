@@ -249,7 +249,7 @@ export function PartnerDocuments({ id }: { id: string }) {
         return
       }
       if (res.data.sections.length === 0) {
-        notifyInfo('За обраний період немає проведених розрахункових операцій для акту звірки.')
+        notifyInfo('За обраний період немає проведених розрахункових операцій для акта звірки.')
         return
       }
       if (res.data.sections.length === 1) {
@@ -382,7 +382,7 @@ export function PartnerDocuments({ id }: { id: string }) {
       <Modal
         opened={actPicker !== null}
         onClose={() => setActPicker(null)}
-        title="Оберіть організацію та валюту для акту звірки"
+        title="Оберіть організацію та валюту для акта звірки"
         size="md"
       >
         {actPicker && (

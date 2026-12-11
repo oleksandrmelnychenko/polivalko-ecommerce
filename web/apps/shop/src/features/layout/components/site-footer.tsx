@@ -13,7 +13,7 @@ const shop = [
   { href: "/sale", label: "Акції" },
   { href: "/brands", label: "Бренди" },
   { href: "/services", label: "Послуги" },
-  { href: "/about", label: "Про Полі-Валко" },
+  { href: "/about", label: "Про Poli-Valko" },
   ...(JOURNAL_ENABLED ? [{ href: "/blog", label: "Блог" }] : []),
   { href: "/contacts", label: "Контакти" },
 ];
@@ -33,7 +33,7 @@ export function SiteFooter() {
       <div className="container footer__inner">
         <div className="footer__grid">
           <div className="footer__about" data-nosnippet="">
-            <Link href="/" prefetch={false} className="brand-logo footer__brand" aria-label="Poli Valko — на головну"><HeaderMascot /><span className="brand-logo__name">Poli-Valko</span></Link>
+            <Link href="/" prefetch={false} className="brand-logo footer__brand" aria-label="Poli-Valko — на головну"><HeaderMascot /><span className="brand-logo__name">Poli-Valko</span></Link>
             <Suspense fallback={null}>
               <FooterContacts />
             </Suspense>
@@ -51,10 +51,10 @@ export function SiteFooter() {
         <p className="footer__statement">Магазин для саду, городу й дому.</p>
         <div className="footer__legal" data-nosnippet="">
           <p>© <Suspense fallback={null}><FooterYear /></Suspense> Poli-Valko<Suspense fallback={null}><FooterSeller /></Suspense>. Усі права захищені.</p>
-          <a className="footer__credit" href="https://www.horizon-dynamics.tech/" target="_blank" rel="noopener noreferrer" lang="en">
-            <span>Powered by</span>
+          <a className="footer__credit" href="https://www.horizon-dynamics.tech/" target="_blank" rel="noopener noreferrer">
+            <span>Розробка:</span>
             <img src="/brand/horizon-emblem.svg" width={16} height={19} alt="" aria-hidden="true" />
-            <img src="/brand/horizon-wordmark.svg" width={150} height={11} alt="Horizon Dynamics" />
+            <img src="/brand/horizon-wordmark.svg" width={150} height={11} alt="Horizon Dynamics" lang="en" />
           </a>
           <div className="footer__legal-links">
             <Link href={privacyPage.href}>{privacyPage.label}</Link>

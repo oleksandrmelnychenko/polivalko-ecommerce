@@ -101,7 +101,7 @@ internal sealed class DefaultPriceBenchmarkParserService(
         {
             if (string.IsNullOrWhiteSpace(sourceUrl))
             {
-                return new FeedDiscoveryOutcome(false, [], "Вкажіть посилання на категорію/фід або вставте вміст.");
+                return new FeedDiscoveryOutcome(false, [], "Вкажіть посилання на категорію або прайс-лист (XML/YML), або вставте вміст.");
             }
 
             var fetch = await fetcher.FetchContentAsync(sourceUrl.Trim(), ct);
@@ -110,7 +110,7 @@ internal sealed class DefaultPriceBenchmarkParserService(
                 return new FeedDiscoveryOutcome(
                     false,
                     [],
-                    fetch.Error ?? "Не вдалося завантажити фід або сторінку категорії.");
+                    fetch.Error ?? "Не вдалося завантажити прайс-лист (XML/YML) або сторінку категорії.");
             }
 
             content = fetch.Content;

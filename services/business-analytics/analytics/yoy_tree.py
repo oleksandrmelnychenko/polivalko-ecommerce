@@ -61,7 +61,22 @@ _BRAND_PREFIX = "brand:"
 _BRAND_CAT_SEP = "::cat:"
 _NO_BRAND_KEY = "__none__"
 
-_MONTHS_SHORT_UK = ("січ", "лют", "бер", "кві", "тра", "чер", "лип", "сер", "вер", "жов", "лис", "гру")
+_MONTHS_SHORT_UK = ("Січ", "Лют", "Бер", "Кві", "Тра", "Чер", "Лип", "Сер", "Вер", "Жов", "Лис", "Гру")
+_MONTHS_GENITIVE_UK = (
+    "січня",
+    "лютого",
+    "березня",
+    "квітня",
+    "травня",
+    "червня",
+    "липня",
+    "серпня",
+    "вересня",
+    "жовтня",
+    "листопада",
+    "грудня",
+)
+_QUARTERS_UK = ("I", "II", "III", "IV")
 _MONTHS_FULL_UK = (
     "Січень",
     "Лютий",
@@ -77,7 +92,7 @@ _MONTHS_FULL_UK = (
     "Грудень",
 )
 _ORIGIN_LABELS = {
-    "accounting": "Офлайн / Каса",
+    "accounting": "Магазин / Каса",
     "web": "Сайт",
 }
 
@@ -134,7 +149,7 @@ def _clean_dim_param(raw, label: str = "параметр") -> str:
         return ""
     val = str(raw).strip()
     if len(val) > _MAX_PARAM_LEN:
-        raise ValueError(f"Занадто довгий {label}")
+        raise ValueError(f"Занадто довге значення: {label}")
     return val
 
 
@@ -213,7 +228,7 @@ def validate_yoy_query(route: str, query) -> None:
         if "metric" in query and str(query["metric"]).strip().lower() not in YOY_METRICS:
             raise ValueError("Невідомий показник динаміки")
         if "trend" in query and str(query["trend"]).strip().lower() not in YOY_TRENDS:
-            raise ValueError("Невідомий фільтр тренду")
+            raise ValueError("Невідомий фільтр динаміки")
         if "sort" in query and str(query["sort"]).strip().lower() not in YOY_SORTS:
             raise ValueError("Невідоме сортування динаміки")
         if "scope" in query and str(query["scope"]).strip().lower() not in YOY_SCOPES:
@@ -466,14 +481,14 @@ def _build_cube_uncached(snapshot, sig: tuple):
     years = sorted(years_set)
     org_options = sorted(
         (
-            {"value": oid, "label": locations.get(oid) or ("Без організації" if oid == UNKNOWN else oid)}
+            {"value": oid, "label": "Без організації" if oid == UNKNOWN else locations.get(oid) or oid}
             for oid in orgs_raw.values()
         ),
         key=lambda item: (uk_sort_key(item["label"]), item["value"]),
     )
     store_options = sorted(
         (
-            {"value": sid, "label": locations.get(sid) or ("Без складу" if sid == UNKNOWN else sid)}
+            {"value": sid, "label": "Без складу" if sid == UNKNOWN else locations.get(sid) or sid}
             for sid in stores_raw.values()
         ),
         key=lambda item: (uk_sort_key(item["label"]), item["value"]),
@@ -567,7 +582,7 @@ def _parse_window(query, as_of: date):
         quarter = _strict_int(query.get("quarter"), 1, min_value=1, max_value=4)
         from_month = (quarter - 1) * 3 + 1
         to_month = quarter * 3
-        label = f"Q{quarter} ({_MONTHS_SHORT_UK[from_month - 1]} – {_MONTHS_SHORT_UK[to_month - 1]}) кожного року"
+        label = f"{_QUARTERS_UK[quarter - 1]} кв. ({_MONTHS_SHORT_UK[from_month - 1]}–{_MONTHS_SHORT_UK[to_month - 1]}) кожного року"
     elif window_mode == "months":
         from_month = _strict_int(query.get("fromMonth"), 1, min_value=1, max_value=12)
         to_month = _strict_int(query.get("toMonth"), from_month, min_value=1, max_value=12)
@@ -578,9 +593,9 @@ def _parse_window(query, as_of: date):
         else:
             label = f"{_MONTHS_FULL_UK[from_month - 1]} – {_MONTHS_FULL_UK[to_month - 1]} кожного року"
     elif window_mode == "full":
-        label = "Повний календарний рік (1 січ – 31 гру)"
+        label = "Повний календарний рік (1 січня – 31 грудня)"
     else:
-        label = f"Співставні дати (1 січ – {as_of.day} {_MONTHS_SHORT_UK[as_of.month - 1]} кожного року)"
+        label = f"Зіставні дати (1 січня – {as_of.day} {_MONTHS_GENITIVE_UK[as_of.month - 1]} кожного року)"
     return window_mode, quarter, from_month, to_month, label
 
 
@@ -1085,7 +1100,7 @@ def yoy_tree(snapshot, query):
     sort_key = str(query.get("sort") or "compare_desc").strip().lower()
     group_by = _parse_group_by(query)
 
-    org_cf = _clean_dim_param(query.get("org"), "організацію").casefold()
+    org_cf = _clean_dim_param(query.get("org"), "організація").casefold()
     store_cf = _clean_dim_param(query.get("store"), "склад").casefold()
     brand_cf = _clean_dim_param(query.get("brand"), "бренд").casefold()
     origin_cf = _parse_origin(query)
@@ -1559,7 +1574,7 @@ def yoy_products(snapshot, query):
     years = cube["years"]
     as_of = cube["asOfDate"]
 
-    raw_cat = _clean_dim_param(query.get("category") or query.get("categoryId"), "категорію")
+    raw_cat = _clean_dim_param(query.get("category") or query.get("categoryId"), "категорія")
     if not raw_cat:
         raise ValueError("Вкажіть категорію для перегляду товарів")
     parsed_brand_cf, parsed_cat_part = _parse_brand_node_id(raw_cat)
@@ -1579,7 +1594,7 @@ def yoy_products(snapshot, query):
     trend = str(query.get("trend") or "all").strip().lower()
     sort_key = str(query.get("sort") or "compare_desc").strip().lower()
 
-    org_cf = _clean_dim_param(query.get("org"), "організацію").casefold()
+    org_cf = _clean_dim_param(query.get("org"), "організація").casefold()
     store_cf = _clean_dim_param(query.get("store"), "склад").casefold()
     brand_cf = _clean_dim_param(query.get("brand"), "бренд").casefold()
     origin_cf = _parse_origin(query)
@@ -1792,9 +1807,9 @@ def yoy_product_months(snapshot, query):
     product_id = _clean_dim_param(query.get("product"), "товар")
     if not product_id:
         raise ValueError("Вкажіть товар для помісячної деталізації")
-    raw_unit = _clean_dim_param(query.get("unit"), "одиницю виміру")
+    raw_unit = _clean_dim_param(query.get("unit"), "одиниця виміру")
     unit = unit_label(raw_unit) if raw_unit else ""
-    org_cf = _clean_dim_param(query.get("org"), "організацію").casefold()
+    org_cf = _clean_dim_param(query.get("org"), "організація").casefold()
     store_cf = _clean_dim_param(query.get("store"), "склад").casefold()
     brand_cf = _clean_dim_param(query.get("brand"), "бренд").casefold()
     origin_cf = _parse_origin(query)
@@ -1869,12 +1884,12 @@ def yoy_category_months(snapshot, query):
     cube = _yoy_cube(snapshot)
     years = cube["years"]
 
-    raw_cat = _clean_dim_param(query.get("category") or query.get("categoryId"), "категорію")
+    raw_cat = _clean_dim_param(query.get("category") or query.get("categoryId"), "категорія")
     if not raw_cat:
         raise ValueError("Вкажіть категорію для помісячної деталізації")
 
     scope = str(query.get("scope") or "subtree").strip().lower()
-    org_cf = _clean_dim_param(query.get("org"), "організацію").casefold()
+    org_cf = _clean_dim_param(query.get("org"), "організація").casefold()
     store_cf = _clean_dim_param(query.get("store"), "склад").casefold()
     brand_cf = _clean_dim_param(query.get("brand"), "бренд").casefold()
     origin_cf = _parse_origin(query)

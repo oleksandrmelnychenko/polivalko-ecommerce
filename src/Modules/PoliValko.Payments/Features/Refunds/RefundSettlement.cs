@@ -34,7 +34,7 @@ internal sealed class RefundSettlement(
         var (payment, provider) = await FindPaymentAsync(refund.OrderId, ct);
         if (payment is null || provider is null)
         {
-            await FailAsync(refund, "Не знайдено успішної оплати або її провайдер вимкнений.", ct);
+            await FailAsync(refund, "Не знайдено успішної оплати або її платіжний сервіс вимкнено.", ct);
             return;
         }
 
@@ -45,14 +45,14 @@ internal sealed class RefundSettlement(
             {
                 outbox.Enqueue(new IntegrationAlert(
                     $"Повернення за {refund.OrderNumber}: результат невідомий",
-                    $"Повернення {refund.Amount:0.00} ₴ уже надсилали провайдеру {provider.Name}, але він не дає перевірити результат. Звірте повернення в кабінеті провайдера; повторно його не надіслано."));
+                    $"Повернення {refund.Amount:0.00} ₴ уже надсилали в {PaymentProviderNames.Display(provider.Name)}, але сервіс не дає перевірити результат. Звірте повернення в кабінеті платіжного сервісу; повторно його не надіслано."));
                 await db.SaveChangesAsync(ct);
                 return;
             }
 
             result = await provider.FindRefundAsync(payment, submitted, ct)
                 ?? throw new InvalidOperationException(
-                    $"Повернення за {refund.OrderNumber} з референсом {submitted} ще не видно у провайдера. Звірте його в кабінеті провайдера.");
+                    $"Повернення за {refund.OrderNumber} із кодом операції {submitted} ще не відображається в платіжному сервісі. Звірте його в кабінеті платіжного сервісу.");
         }
         else if (!await orders.MarkRefundSubmittedAsync(refund.OrderId, refund.RefundId, Reference(refund.RefundId), ct))
         {
@@ -134,7 +134,7 @@ internal sealed class RefundSettlement(
                 return false;
 
             default:
-                return await FailAsync(refund, result.Error ?? "Провайдер відхилив повернення.", ct);
+                return await FailAsync(refund, result.Error ?? "Платіжний сервіс відхилив повернення.", ct);
         }
     }
 

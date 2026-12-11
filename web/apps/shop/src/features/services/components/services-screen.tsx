@@ -37,7 +37,7 @@ async function ServicesContent() {
 
   return (
     <>
-      {serviceEntries.length > 0 && <JsonLd data={itemListJsonLd("Послуги для саду Poli Valko", serviceEntries)} />}
+      {serviceEntries.length > 0 && <JsonLd data={itemListJsonLd("Послуги для саду Poli-Valko", serviceEntries)} />}
       <ServiceGallery groups={catalogue} />
     </>
   );

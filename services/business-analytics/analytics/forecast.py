@@ -183,7 +183,7 @@ def fit(values, horizon):
     full_predictions = {m: p for m, p in full_batch.items() if p is not None}
     candidates = list(full_predictions)
     if not candidates:
-        return dict(result, reason="Бракує свіжих продажів: останні тижні без залишку або без даних")
+        return dict(result, reason="Немає нещодавніх продажів: останні тижні без залишку або без даних")
 
     def fold(i, active_methods):
         prefix = values[:i]
@@ -281,6 +281,12 @@ def weekly_series(snapshot):
     locations = snapshot.get("locations") or {}
     categories = snapshot.get("categories") or {}
     category_paths = snapshot.get("categoryPaths") or {}
+
+    def org_label(org_id):
+        return "Без організації" if org_id == "unknown" else locations.get(org_id, org_id)
+
+    def store_label(store_id):
+        return "Без складу" if store_id == "unknown" else locations.get(store_id, store_id)
     for row in snapshot["facts"]:
         day_str = row["day"]
         age = day_ages.get(day_str)
@@ -307,8 +313,8 @@ def weekly_series(snapshot):
                 "kind": "sku",
                 "org": org,
                 "store": store,
-                "org_name": locations.get(org, org),
-                "store_name": locations.get(store, store),
+                "org_name": org_label(org),
+                "store_name": store_label(store),
                 "product": prod,
                 "category": cat,
                 "category_name": cat_name,
@@ -334,8 +340,8 @@ def weekly_series(snapshot):
                 "kind": "category",
                 "org": org,
                 "store": store,
-                "org_name": locations.get(org, org),
-                "store_name": locations.get(store, store),
+                "org_name": org_label(org),
+                "store_name": store_label(store),
                 "product": None,
                 "category": cat,
                 "category_name": cat_name,
@@ -362,8 +368,8 @@ def weekly_series(snapshot):
                     "kind": "category",
                     "org": org,
                     "store": store,
-                    "org_name": locations.get(org, org),
-                    "store_name": locations.get(store, store),
+                    "org_name": org_label(org),
+                    "store_name": store_label(store),
                     "product": None,
                     "category": cat,
                     "category_name": cat_name,
@@ -404,6 +410,12 @@ def build_models(snapshot, previous=None):
     locations = snapshot.get("locations") or {}
     categories = snapshot.get("categories") or {}
     category_paths = snapshot.get("categoryPaths") or {}
+
+    def org_label(org_id):
+        return "Без організації" if org_id == "unknown" else locations.get(org_id, org_id)
+
+    def store_label(store_id):
+        return "Без складу" if store_id == "unknown" else locations.get(store_id, store_id)
     existing = {key[1:4] for key, _, _, _ in series if key[0] == "sku"}
     for stock in snapshot.get("stocks", []):
         org, store, prod = (stock[k] for k in ("org", "store", "product"))
@@ -420,8 +432,8 @@ def build_models(snapshot, previous=None):
                     kind="sku",
                     org=org,
                     store=store,
-                    org_name=locations.get(org, org),
-                    store_name=locations.get(store, store),
+                    org_name=org_label(org),
+                    store_name=store_label(store),
                     product=prod,
                     category=cat,
                     category_name=cat_name,
@@ -471,14 +483,14 @@ def replenishment(model, stock, policy, start, today):
     if start != today:
         return dict(result, reason="Оновіть залишки й прогноз на сьогодні")
     if model["reason"] or not model["weeks"]:
-        return dict(result, reason=model["reason"] or "Бракує прогнозу")
+        return dict(result, reason=model["reason"] or "Прогноз не розраховано")
     if not policy:
         return dict(result, reason="Вкажіть строк поставки, страховий запас і підтверджені надходження")
     if policy["confirmed"] != str(today):
         return dict(result, reason="Підтвердьте надходження станом на сьогодні")
     days = policy["lead"] + policy["review"] + policy["safety"]
     if days > 7 * len(model["weeks"]):
-        return dict(result, reason="Період закупівлі перевищує доступний горизонт прогнозу")
+        return dict(result, reason="Сумарний строк поставки й запасу перевищує період прогнозу")
     deliveries = defaultdict(float)
     for item in policy["deliveries"]:
         deliveries[item["day"]] += float(item["qty"])

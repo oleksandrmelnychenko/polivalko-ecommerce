@@ -654,7 +654,7 @@ internal static class PosClientsAndDebtEndpoints
             {
                 cashAccount = await PosEndpoints.ResolveMoneyAccountAsync(db, req.OrgId, "cash", req.CashAccountId, today, ct);
                 if (cashAccount is null)
-                    return PosEndpoints.Conflict($"У організації «{orgTitle}» не знайдено активної готівкової каси на дату {today:yyyy-MM-dd}.");
+                    return PosEndpoints.Conflict($"В організації «{orgTitle}» не знайдено активної готівкової каси на дату {today:dd.MM.yyyy}.");
             }
 
             AccountLockInfo? bankAccount = null;
@@ -662,7 +662,7 @@ internal static class PosClientsAndDebtEndpoints
             {
                 bankAccount = await PosEndpoints.ResolveMoneyAccountAsync(db, req.OrgId, "bank", req.BankAccountId, today, ct);
                 if (bankAccount is null)
-                    return PosEndpoints.Conflict($"У організації «{orgTitle}» не знайдено активного банківського рахунку на дату {today:yyyy-MM-dd}.");
+                    return PosEndpoints.Conflict($"В організації «{orgTitle}» не знайдено активного банківського рахунку на дату {today:dd.MM.yyyy}.");
             }
 
             // Lock partner documents & openings for this org so concurrent repayments cannot over-settle
@@ -707,7 +707,7 @@ internal static class PosClientsAndDebtEndpoints
 
             var totalDue = openItems.Sum(i => i.Due);
             if (totalDue <= 0m)
-                return PosEndpoints.Conflict("У цього контрагента немає відкритого боргу по обраному ФОПу.");
+                return PosEndpoints.Conflict("У цього контрагента немає відкритого боргу за обраним ФОПом.");
             if (totalAmount > totalDue)
                 return PosEndpoints.Conflict($"Сума погашення ({totalAmount.ToString("F2", CultureInfo.GetCultureInfo("uk-UA"))} грн) перевищує залишок боргу ({totalDue.ToString("F2", CultureInfo.GetCultureInfo("uk-UA"))} грн).");
 
@@ -771,7 +771,7 @@ internal static class PosClientsAndDebtEndpoints
             }
 
             if (remainingCash != 0m || remainingCard != 0m)
-                return PosEndpoints.Conflict("Не вдалося повністю розподілити суму погашення по боргу.");
+                return PosEndpoints.Conflict("Не вдалося повністю розподілити суму погашення за боргом.");
 
             var allocationsJson = JsonSerializer.Serialize(allocations, Json);
             await db.Database.ExecuteSqlAsync($"""

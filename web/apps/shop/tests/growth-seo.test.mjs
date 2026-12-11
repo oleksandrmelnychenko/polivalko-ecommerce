@@ -162,7 +162,7 @@ test("priority Category × Brand matrix has zero duplicate subcategory conflicts
       brandName: entry.brandName,
       productCount: 15,
     });
-    const renderedTitleLen = `${meta.title} | Poli Valko`.length;
+    const renderedTitleLen = `${meta.title} | Poli-Valko`.length;
     assert.ok(renderedTitleLen <= 65, `Title too long (${renderedTitleLen}): ${meta.title}`);
     assert.ok(meta.description.length >= 115 && meta.description.length <= 160, `Bad desc len (${meta.description.length}): ${meta.description}`);
   }
@@ -187,8 +187,8 @@ test("blog/journal articles are enabled, use zero Unsplash URLs, have valid SEO 
     assert.equal(descs.has(article.seoDescription), false, `Duplicate blog seoDescription: ${article.seoDescription}`);
     descs.add(article.seoDescription);
 
-    const fullTitleLen = `${article.seoTitle} | Poli Valko`.length;
-    assert.ok(fullTitleLen >= 45 && fullTitleLen <= 60, `Blog title out of 45-60 range (${fullTitleLen}): ${article.seoTitle} | Poli Valko`);
+    const fullTitleLen = `${article.seoTitle} | Poli-Valko`.length;
+    assert.ok(fullTitleLen >= 45 && fullTitleLen <= 60, `Blog title out of 45-60 range (${fullTitleLen}): ${article.seoTitle} | Poli-Valko`);
     assert.ok(
       article.seoDescription.length >= 130 && article.seoDescription.length <= 155,
       `Blog description out of 130-155 range (${article.seoDescription.length}): ${article.seoDescription}`,

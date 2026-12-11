@@ -24,7 +24,7 @@ const INSIGHT_TYPES: Record<string, string> = {
   trend: 'Попит',
   anomaly: 'Зміна продажів',
   replenish: 'Поповнення',
-  'slow-stock': 'Залежаний товар',
+  'slow-stock': 'Залежалий товар',
   coverage: 'Якість даних',
   forecast: 'Прогноз',
   returns: 'Повернення',
@@ -33,12 +33,12 @@ const INSIGHT_TYPES: Record<string, string> = {
 export function AnalyticsReport({ report, canOpenProduct, onSelectProduct }: Props) {
   const [metric, setMetric] = useState('units')
   const { coverage, metrics, selectedProduct } = report
-  const revenueLabel = coverage.returnsAvailable ? 'Чиста виручка' : 'Виручка продажів'
+  const revenueLabel = coverage.returnsAvailable ? 'Чистий оборот' : 'Оборот'
   // Products are sold in pieces, metres and kilograms, and the source does not say which. Quantities are
   // shown for one product; all products together are measured in money, as the service computes them.
   const allProducts = !selectedProduct
   const trendMetrics: TrendMetric[] = [
-    { value: 'revenue', label: 'Виручка', description: revenueLabel, read: (item) => item.netRevenue, format: formatPrice },
+    { value: 'revenue', label: 'Оборот', description: revenueLabel, read: (item) => item.netRevenue, format: formatPrice },
   ]
   if (!allProducts) {
     trendMetrics.unshift({ value: 'units', label: 'Продано', description: 'Продано', read: (item) => item.soldUnits, format: formatUnits })
@@ -96,7 +96,7 @@ export function AnalyticsReport({ report, canOpenProduct, onSelectProduct }: Pro
       ) : null}
 
       {allProducts && report.trend.length ? (
-        <p className="pa-muted">Усі товари разом показано у гривнях: вони продаються в різних одиницях, тому їхні кількості не складаємо.
+        <p className="pa-muted">Усі товари разом показано у гривнях: вони продаються в різних одиницях, тому їхні кількості не додаємо.
           Продані одиниці й прогноз попиту є у звіті окремого товару.</p>
       ) : null}
 
@@ -126,7 +126,7 @@ export function AnalyticsReport({ report, canOpenProduct, onSelectProduct }: Pro
 
       {(Boolean(report.seasonality?.length) || report.forecast) && <div className="pa-model-grid">
         {report.seasonality?.length ? <AnalyticsCard title="Сезонність" description={allProducts
-          ? 'Середня виручка за день у кожному місяці. Індекс 100 — середня виручка за день у межах року.'
+          ? 'Середній оборот за день у кожному місяці. Індекс 100 — середній оборот за день у межах року.'
           : 'Середні продажі за день у кожному місяці. Індекс 100 — середній попит за день у межах року.'}>
           <AnalyticsChart
             label="Індекс сезонності"
@@ -148,7 +148,7 @@ export function AnalyticsReport({ report, canOpenProduct, onSelectProduct }: Pro
             points={report.forecast.points.map((item) => ({ label: dateRange(item.from, item.to), axisLabel: axisDate(item.from), value: item.soldUnits, low: item.low, high: item.high }))}
             format={formatUnits}
           />
-          <p className="pa-forecast-note"><span aria-hidden="true" /> Можливий коридор відхилень на основі минулих продажів</p>
+          <p className="pa-forecast-note"><span aria-hidden="true" /> Можливий діапазон відхилень на основі минулих продажів</p>
         </AnalyticsCard>}
       </div>}
 

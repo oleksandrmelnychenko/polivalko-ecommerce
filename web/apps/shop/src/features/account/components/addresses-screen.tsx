@@ -52,7 +52,7 @@ export function AddressesScreen() {
       ) : failed ? (
         <StateBox
           title="Не вдалося завантажити адреси"
-          text="Перевірте зв'язок і спробуйте ще раз."
+          text="Перевірте зв’язок і спробуйте ще раз."
           action={
             <button type="button" className="btn" onClick={reload}>
               Спробувати ще раз
@@ -64,7 +64,7 @@ export function AddressesScreen() {
           <StateBox
             title="Збережених адрес ще немає"
             icon={<PinIcon />}
-            text="Додайте відділення Нової пошти або адресу для кур'єра, і під час оформлення її можна буде обрати одним натиском."
+            text="Додайте відділення Нової пошти або адресу для кур’єра, і під час оформлення її можна буде обрати одним натисканням."
             action={addButton}
           />
         )

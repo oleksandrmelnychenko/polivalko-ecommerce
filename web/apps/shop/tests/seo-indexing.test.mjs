@@ -25,7 +25,7 @@ const thinProduct = {
   attributes: [],
   variants: [],
   seoTitle: "Зерно від мишей Bross 300 г, ціна 130 грн",
-  seoDescription: "Зерно від мишей Bross 300 г у магазині Poli Valko.",
+  seoDescription: "Зерно від мишей Bross 300 г у магазині Poli-Valko.",
   labels: [],
 };
 
@@ -51,7 +51,7 @@ test("homepage metadata preserves trailing slash on canonical and og:url by bypa
   try {
     const { seoMetadata } = src("features/seo/lib/metadata.ts");
     const home = seoMetadata({
-      title: "Poli Valko — все для поливу, саду й городу в Україні",
+      title: "Poli-Valko — все для поливу, саду й городу в Україні",
       description: "Опис головної сторінки",
       path: "/",
       exactTitle: true,
@@ -158,7 +158,7 @@ test("a product page with photos stays indexable and previews its first four pho
   assert.equal(page.noIndex, false);
   assert.equal(page.path, "/product/zerno-vid-myshei-bross-300-h-7232");
   assert.equal(page.title, "Зерно від мишей Bross 300 г, ціна 130 грн");
-  assert.equal(page.description, "Зерно від мишей Bross 300 г у магазині Poli Valko.");
+  assert.equal(page.description, "Зерно від мишей Bross 300 г у магазині Poli-Valko.");
   assert.deepEqual(page.images, ["https://cdn.test/a.webp", "https://cdn.test/b.webp", "https://cdn.test/c.webp", "https://cdn.test/d.webp"]);
 });
 
@@ -291,7 +291,7 @@ test("related products are the same kind first, then the rest of the category, w
 test("a product that cannot be bought tells the visitor what to ask the shop by phone", () => {
   const { askLine } = src("features/product/lib/ask.ts");
 
-  assert.equal(askLine({ inStock: false, price: money("130.00") }), "Наявність і строк поставки уточніть телефоном");
+  assert.equal(askLine({ inStock: false, price: money("130.00") }), "Наявність і термін постачання уточніть телефоном");
   assert.equal(askLine({ inStock: false, price: money("0.00") }), "Ціну й наявність уточніть телефоном");
   assert.equal(askLine({ inStock: true, price: money("130.00") }), null);
 });

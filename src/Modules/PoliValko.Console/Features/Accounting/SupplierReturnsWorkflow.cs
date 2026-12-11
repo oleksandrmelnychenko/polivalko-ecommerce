@@ -109,7 +109,7 @@ internal static partial class SupplierReturns
 
         if (customerReturnedRows.Count == 0)
         {
-            return Conflict($"Цю прибуткову створено в парі з дропшипінговою видатковою № {outNumber}. Повернення постачальнику можливе лише після проведення повернення товару від покупця за видатковою накладною.");
+            return Conflict($"Цю прибуткову створено в парі з видатковою прямої поставки № {outNumber}. Повернення постачальнику можливе лише після проведення повернення товару від покупця за видатковою накладною.");
         }
 
         var customerReturnedByProduct = customerReturnedRows.ToDictionary(r => r.ProductId, r => r.Quantity);
@@ -145,7 +145,7 @@ internal static partial class SupplierReturns
             if (priorSupplierQty + requested > customerQty)
             {
                 var title = group.First().Source.Title;
-                return Conflict($"«{title}»: за дропшипінговою видатковою № {outNumber} покупець повернув {customerQty:0.###}, тому постачальнику не можна повернути більше цієї кількості.");
+                return Conflict($"«{title}»: за видатковою прямої поставки № {outNumber} покупець повернув {customerQty:0.###}, тому постачальнику не можна повернути більше цієї кількості.");
             }
         }
 

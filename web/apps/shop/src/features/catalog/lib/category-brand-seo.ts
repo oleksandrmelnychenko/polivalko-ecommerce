@@ -450,7 +450,7 @@ export function resolveCatalogRobotsAndCanonical(input: CatalogIndexabilityInput
 
 /**
  * Generates clean, non-truncated Ukrainian SEO title & meta description for `/catalog/[slug]/[brand]`.
- * Accounts for ` | Poli Valko` (13 chars) appended by `seoMetadata` so rendered `<title>` stays within ~45-60 chars.
+ * Accounts for ` | Poli-Valko` (13 chars) appended by `seoMetadata` so rendered `<title>` stays within ~45-60 chars.
  */
 export function categoryBrandSeoMeta(params: {
   categoryName: string;
@@ -463,7 +463,7 @@ export function categoryBrandSeoMeta(params: {
 
   const rawTitle =
     page > 1
-      ? `${h1}, сторінка ${page}`
+      ? `${h1} — стор. ${page}`
       : `${h1} — купити в Україні`.length <= 47
         ? `${h1} — купити в Україні`
         : `${h1} — купити`.length <= 47
@@ -472,7 +472,7 @@ export function categoryBrandSeoMeta(params: {
 
   const countText = productCount > 0 ? `${countProducts(productCount)} у каталозі. ` : "";
   const description = clip(
-    `${h1} у Poli Valko: ${countText}Офіційна продукція ${brandName}, доставка Новою поштою по Україні та самовивіз у Бучі (ТК «Варшавський»).`,
+    `${h1} у Poli-Valko: ${countText}Офіційна продукція ${brandName}, доставка Новою поштою по Україні та самовивіз у Бучі (ТК «Варшавський»).`,
     155,
   );
 

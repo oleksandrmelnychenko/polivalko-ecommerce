@@ -66,7 +66,7 @@ export function BlogIndex({ items }: { items: Story[] }) {
   return (
     <>
       <header className="guide-head">
-        <h1>Практикуми <span>для саду й городу</span></h1>
+        <h1>Поради <span>для саду й городу</span></h1>
         <dl>
           <div><dt>Матеріалів</dt><dd>{items.length}</dd></div>
           <div><dt>Рубрик</dt><dd>{topics.length}</dd></div>

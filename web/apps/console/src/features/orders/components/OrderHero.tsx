@@ -26,7 +26,7 @@ export function OrderHero({ order, printedAt }: { order: ConsoleOrder; printedAt
               <TableChip
                 size="lg"
                 tone="warning"
-                value={order.shortageQuantity && order.shortageQuantity > 0 ? `Потрібен дозабір · ${order.shortageQuantity} шт.` : 'Потрібен дозабір'}
+                value={order.shortageQuantity && order.shortageQuantity > 0 ? `Потрібна дозакупівля · ${order.shortageQuantity} шт.` : 'Потрібна дозакупівля'}
               />
             )}
           </div>

@@ -62,7 +62,7 @@ internal static class CreateRole
         var created = await roles.CreateAsync(role);
         if (!created.Succeeded)
         {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["name"] = created.Errors.Select(e => e.Description).ToArray() });
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["name"] = created.Errors.Select(e => e.Code == "DuplicateRoleName" ? "Роль із такою назвою вже існує." : "Не вдалося створити роль. Перевірте назву.").Distinct().ToArray() });
         }
 
         db.RolePermissions.AddRange(PermissionCatalog.Order(keys).Select(key => new StaffRolePermission { RoleId = role.Id, Key = key }));

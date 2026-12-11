@@ -98,7 +98,7 @@ export function OrderItemsCard({ order, onChange }: { order: ConsoleOrder; onCha
       if (nextShortage === 0) {
         notifySuccess('Увесь дефіцит покрито зі складу! Замовлення повністю зарезервоване.')
       } else if (nextShortage < totalShortage) {
-        notifySuccess(`Частково покрито зі складу. Залишилось дозабрати: ${nextShortage} шт.`)
+        notifySuccess(`Частково покрито зі складу. Залишилось дозакупити: ${nextShortage} шт.`)
       } else {
         notifyInfo('Вільного залишку на складі поки немає — спочатку проведіть прибуткову накладну.')
       }
@@ -137,8 +137,8 @@ export function OrderItemsCard({ order, onChange }: { order: ConsoleOrder; onCha
                 <Group justify="space-between" align="center" wrap="wrap" gap="xs">
                   <Text size="xs" fw={500}>
                     {hasShortage
-                      ? `Для цього замовлення потрібен дозабір у постачальника (${totalShortage} шт.). Відвантаження заблоковано до повного оприбуткування на склад.`
-                      : 'Пов’язані закупівлі (дозабір) за цим замовленням:'}
+                      ? `Для цього замовлення потрібна дозакупівля в постачальника (${totalShortage} шт.). Відвантаження заблоковано до повного оприбуткування на склад.`
+                      : 'Пов’язані закупівлі (дозакупівля) за цим замовленням:'}
                   </Text>
                   {hasShortage && (
                     <Group gap={6} wrap="wrap">
@@ -150,7 +150,7 @@ export function OrderItemsCard({ order, onChange }: { order: ConsoleOrder; onCha
                           leftSection={<IconTruckDelivery size={13} />}
                           onClick={() => setCreatingCrossdock(true)}
                         >
-                          Створити закупівлю (РН) під дозабір
+                          Створити прибуткову накладну на дозакупівлю
                         </Button>
                       )}
                       {canChangeOrder && (
@@ -249,7 +249,7 @@ export function OrderItemsCard({ order, onChange }: { order: ConsoleOrder; onCha
                             </Badge>
                             {shortageQty > 0 && (
                               <Badge size="xs" variant="light" color="orange">
-                                Дозабір: {shortageQty} шт.
+                                Дозакупівля: {shortageQty} шт.
                               </Badge>
                             )}
                           </Group>

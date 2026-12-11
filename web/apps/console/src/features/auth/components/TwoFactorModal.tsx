@@ -286,7 +286,7 @@ function RecoveryCodes({ codes, fresh, onDone }: { codes: string[]; fresh: boole
   }
 
   function download() {
-    const url = URL.createObjectURL(new Blob([`Poli Valko, консоль: резервні коди\n\n${text}\n`], { type: 'text/plain;charset=utf-8' }))
+    const url = URL.createObjectURL(new Blob([`Poli-Valko, консоль: резервні коди\n\n${text}\n`], { type: 'text/plain;charset=utf-8' }))
     const link = document.createElement('a')
     link.href = url
     link.download = 'polivalko-recovery-codes.txt'

@@ -273,8 +273,8 @@ internal static class SupplierAvailability
         if (minLeadTimeDays is > 0)
         {
             return minLeadTimeDays == 1
-                ? "відправка 1 дн."
-                : $"відправка 1–{minLeadTimeDays} дн.";
+                ? "відправлення за 1 день"
+                : $"відправлення 1–{minLeadTimeDays} дн.";
         }
 
         return string.IsNullOrWhiteSpace(settings.DefaultDeliveryNote)

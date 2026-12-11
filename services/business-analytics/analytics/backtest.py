@@ -82,24 +82,24 @@ def main(arguments=None):
     parser = argparse.ArgumentParser(prog="python -m analytics.backtest", description="Перевірка тижневого прогнозу на історії продажів")
     parser.add_argument("snapshot", nargs="?", help="шлях до snapshot.gz; без нього береться останній опублікований")
     parser.add_argument("--weeks", type=int, default=52, help="скільки останніх тижнів перевіряти")
-    parser.add_argument("--series", type=int, default=300, help="скільки найпродаваніших товарів брати; 0 — усі")
+    parser.add_argument("--series", type=int, default=300, help="скільки товарів із найбільшими продажами брати; 0 — усі")
     options = parser.parse_args(arguments)
     with gzip.open(options.snapshot or latest_snapshot(), "rt", encoding="utf-8") as stream:
         snapshot = json.load(stream, use_decimal=True)
     rows = backtest(snapshot, options.weeks, options.series)
-    products = "усі товари" if not options.series else f"{options.series} найпродаваніших товарів"
+    products = "усі товари" if not options.series else f"{options.series} товарів із найбільшими продажами"
     print(f"Знімок продажів станом на {snapshot['asOf']}. Прогноз на {HORIZON} тижні з кожної четвертої точки "
           f"за останні {options.weeks} тижнів, {products}.")
-    print("Зміщення з мінусом означає, що прогноз нижчий за факт. WAPE — сума помилок до суми продажів.")
+    print("Зміщення з мінусом означає, що прогноз нижчий за факт. Похибка — сума відхилень до суми продажів.")
     print()
-    print(f"{'Місяць':8} {'Вікон':>6} {'Без прогнозу':>13}   {'Прогноз':>8} {'WAPE':>6}   {'Середнє за 8 тижнів':>20} {'WAPE':>6}")
+    print(f"{'Місяць':8} {'Періодів':>8} {'Без прогнозу':>13}   {'Прогноз':>8} {'Похибка':>7}   {'Середнє за 8 тижнів':>20} {'Похибка':>7}")
 
     def cells(error):
         return ("—", "—") if error is None else (f"{error['bias']:+.0%}", f"{error['wape']:.0%}")
 
     for row in rows:
         model, flat = cells(row["forecast"]), cells(row["flat"])
-        print(f"{row['month']:8} {row['windows']:>6} {row['missing']:>13}   {model[0]:>8} {model[1]:>6}   {flat[0]:>20} {flat[1]:>6}")
+        print(f"{row['month']:8} {row['windows']:>8} {row['missing']:>13}   {model[0]:>8} {model[1]:>7}   {flat[0]:>20} {flat[1]:>7}")
 
 
 if __name__ == "__main__":

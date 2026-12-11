@@ -2,9 +2,9 @@ import type { OrderStatus, PaymentStatus } from "../api/types";
 
 export const orderStatusLabel: Record<OrderStatus, string> = {
   new: "Нове",
-  awaitingConfirmation: "Чекає підтвердження",
+  awaitingConfirmation: "Очікує підтвердження",
   confirmed: "Підтверджене",
-  awaitingPayment: "Чекає оплати",
+  awaitingPayment: "Очікує оплати",
   paid: "Оплачене",
   shipped: "Відправлене",
   readyForPickup: "Готове до видачі",
@@ -14,7 +14,7 @@ export const orderStatusLabel: Record<OrderStatus, string> = {
 
 export const paymentStatusLabel: Record<PaymentStatus, string> = {
   notRequired: "Оплата під час отримання",
-  pending: "Чекає оплати",
+  pending: "Очікує оплати",
   succeeded: "Оплачено",
   failed: "Оплата не пройшла",
   partiallyRefunded: "Частково повернено",
@@ -30,18 +30,18 @@ export const paymentMethodLabel: Record<string, string> = {
 
 export const deliveryMethodLabel: Record<string, string> = {
   nova_poshta: "Нова пошта",
-  nova_poshta_courier: "Кур'єр Нової пошти",
+  nova_poshta_courier: "Кур’єр Нової пошти",
   pickup: "Самовивіз",
 };
 
 export const serviceRequestStatusLabel: Record<string, string> = {
   new: "Нова",
-  inProgress: "В роботі",
+  inProgress: "У роботі",
   done: "Виконана",
 };
 
 export const refundStatusLabel: Record<string, string> = {
-  pending: "Обробляється",
+  pending: "Опрацьовується",
   succeeded: "Виконано",
   failed: "Не виконано",
 };

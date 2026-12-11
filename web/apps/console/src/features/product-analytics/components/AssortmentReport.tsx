@@ -16,12 +16,12 @@ const columns: { key: AssortmentSortKey; label: string; defaultDir: 'asc' | 'des
   { key: 'name', label: 'Товар', defaultDir: 'asc' },
   { key: 'sku', label: 'Артикул', defaultDir: 'asc' },
   { key: 'unit', label: 'Одиниця', defaultDir: 'asc' },
-  { key: 'sold', label: 'Продано, к-ть', defaultDir: 'desc' },
-  { key: 'returned', label: 'Повернено, к-ть', defaultDir: 'desc' },
+  { key: 'sold', label: 'Продано', defaultDir: 'desc' },
+  { key: 'returned', label: 'Повернено', defaultDir: 'desc' },
   { key: 'price', label: 'Середня ціна, грн', defaultDir: 'desc' },
   { key: 'net', label: 'Чистий оборот, грн', defaultDir: 'desc' },
   { key: 'profit', label: 'Валовий прибуток, грн', defaultDir: 'desc' },
-  { key: 'coverage', label: 'Покриття собівартістю, %', defaultDir: 'desc' },
+  { key: 'coverage', label: 'Із собівартістю, %', defaultDir: 'desc' },
 ]
 const VALID_SORT_KEYS = new Set<string>(columns.map(c => c.key))
 const metrics = [
@@ -105,7 +105,7 @@ export function AssortmentReport({ report, loading, selectedProduct, selectProdu
         <span><i className="assortment-scale" aria-hidden="true"><i /><i /><i /></i>Від меншого до більшого</span>
         <span><i className="assortment-negative" aria-hidden="true" />Від’ємний</span>
         <span>— Немає даних</span>
-      </div> : <p className="assortment-caption">Індекс 100 — середній місяць року. Для розрахунку потрібно щонайменше два повні роки з даними за всі 12 місяців.</p>}
+      </div> : <p className="assortment-caption">Індекс 100 відповідає середньомісячному обороту за рік. Для розрахунку потрібно щонайменше два повні роки з даними за всі 12 місяців.</p>}
       {hasValues ? <div className="assortment-scroll assortment-heat" role="region" tabIndex={0} aria-labelledby="seasonality-title">
         <table><thead><tr><th scope="col">Категорія</th>{months.map(month => <th key={month} scope="col">{month}</th>)}</tr></thead>
           <tbody>{rows.map(row => {

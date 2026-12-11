@@ -50,13 +50,13 @@ const countFormat = new Intl.NumberFormat('uk-UA')
 function formatRelative(iso: string, nowMs: number): string {
   const sec = Math.max(0, Math.floor((nowMs - Date.parse(iso)) / 1000))
   if (sec < 15) return 'щойно'
-  if (sec < 60) return `${sec} сек тому`
+  if (sec < 60) return `${sec} с тому`
   const min = Math.floor(sec / 60)
   if (min < 60) return `${min} хв тому`
   const hours = Math.floor(min / 60)
   if (hours < 24) return `${hours} год тому`
   const days = Math.floor(hours / 24)
-  return `${days} дн тому`
+  return `${days} дн. тому`
 }
 
 function ActionBadge({ item }: { item: ShopActivityItem }) {
@@ -93,14 +93,14 @@ function ActionBadge({ item }: { item: ShopActivityItem }) {
       return (
         <span className="activity-badge activity-badge--favorite">
           <IconHeart size={14} stroke={2} />
-          Поставив лайк
+          Додав до обраного
         </span>
       )
     case 'favorite_remove':
       return (
         <span className="activity-badge activity-badge--muted">
           <IconHeartOff size={14} stroke={1.8} />
-          Зняв лайк
+          Прибрав з обраного
         </span>
       )
     default:
@@ -318,7 +318,7 @@ export function SalesActivityPage() {
             label: (
               <>
                 <IconHeart size={15} stroke={1.7} aria-hidden="true" />
-                <span>Лайки · 24 год</span>
+                <span>Обране · 24 год</span>
               </>
             ),
             count: summary ? summary.favoriteAdds24h : null,
@@ -349,7 +349,7 @@ export function SalesActivityPage() {
               Відкриті кошики {summary ? <span>{summary.openCartsCount}</span> : null}
             </button>
             <button type="button" role="tab" aria-selected={tab === 'top'} onClick={() => updateParams({ tab: 'top' })}>
-              <IconFlame size={14} /> Топ (7 дн.)
+              <IconFlame size={14} /> Популярні (7 дн.)
             </button>
           </div>
         }
@@ -363,7 +363,7 @@ export function SalesActivityPage() {
                     ['', 'Усі'],
                     ['cart', 'Кошик'],
                     ['compare', 'Порівняння'],
-                    ['favorite', 'Лайки'],
+                    ['favorite', 'Обране'],
                   ] as const
                 ).map(([value, label]) => (
                   <button
@@ -419,7 +419,7 @@ export function SalesActivityPage() {
                 <div className="activity-empty">
                   <Text fw={500}>Подій поки немає</Text>
                   <Text size="sm" c="dimmed">
-                    Щойно хтось додасть товар у кошик, натисне лайк або відкриє порівняння на сайті — подія з’явиться тут автоматично.
+                    Щойно хтось додасть товар у кошик, додасть його до обраного або відкриє порівняння на сайті — подія з’явиться тут автоматично.
                   </Text>
                 </div>
               ) : (
@@ -517,7 +517,7 @@ export function SalesActivityPage() {
             {topProducts.length === 0 ? (
               <div className="activity-empty">
                 <Text fw={500}>За останні 7 днів даних ще немає</Text>
-                <Text size="sm" c="dimmed">Тут з’являться товари, які покупці найчастіше додають у кошик, порівнюють і лайкають.</Text>
+                <Text size="sm" c="dimmed">Тут з’являться товари, які покупці найчастіше додають у кошик, порівнюють і додають до обраного.</Text>
               </div>
             ) : (
               <>
@@ -530,7 +530,7 @@ export function SalesActivityPage() {
                     rightSection={
                       topQuery ? <CloseButton size="xs" aria-label="Очистити пошук" onClick={() => setTopQuery('')} /> : null
                     }
-                    placeholder="Пошук у топі за назвою або артикулом…"
+                    placeholder="Пошук серед популярних за назвою або артикулом…"
                     value={topQuery}
                     autoComplete="off"
                     spellCheck={false}
@@ -582,7 +582,7 @@ export function SalesActivityPage() {
                             style={{ background: 'none', border: 0, padding: 0, font: 'inherit', color: 'inherit', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 }}
                             onClick={() => toggleTopSort('favoriteAdds')}
                           >
-                            <span>Лайки</span>
+                            <span>Обране</span>
                             {topSortIcon('favoriteAdds')}
                           </button>
                         </th>
@@ -593,7 +593,7 @@ export function SalesActivityPage() {
                         <tr>
                           <td colSpan={4}>
                             <Text size="sm" c="dimmed" ta="center" py="md">
-                              У топі товарів за цим запитом нічого не знайдено.
+                              Серед популярних товарів за цим запитом нічого не знайдено.
                             </Text>
                           </td>
                         </tr>

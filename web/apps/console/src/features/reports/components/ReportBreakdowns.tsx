@@ -125,13 +125,13 @@ const TopProductsCard = memo(function TopProductsCard({
     <section className="rep-card">
       <header className="rep-card-head">
         <h2 className="rep-card-title">
-          <MetricLabel icon={IconPackage}>Топ товарів за період</MetricLabel>
+          <MetricLabel icon={IconPackage}>Лідери продажів за період</MetricLabel>
         </h2>
         {topProducts.length > 0 ? (
           <span className="rep-muted">
             {deferredSearch.trim() && topProducts.length > 5
               ? `${displayedTopProducts.length} із ${topProducts.length}`
-              : `Топ ${topProducts.length}`}
+              : `Перші ${topProducts.length}`}
           </span>
         ) : null}
       </header>
@@ -147,7 +147,7 @@ const TopProductsCard = memo(function TopProductsCard({
                 <TextInput
                   size="xs"
                   radius="xl"
-                  aria-label="Швидкий пошук серед топ товарів"
+                  aria-label="Швидкий пошук серед лідерів продажів"
                   placeholder="Пошук за назвою або артикулом…"
                   leftSection={<IconSearch size={14} />}
                   rightSection={
@@ -162,7 +162,7 @@ const TopProductsCard = memo(function TopProductsCard({
             ) : null}
             {displayedTopProducts.length === 0 ? (
               <div className="rep-card-body">
-                <p className="rep-empty-note">За цим пошуком товарів у топі немає.</p>
+                <p className="rep-empty-note">За цим пошуком товарів у списку лідерів немає.</p>
               </div>
             ) : (
               <div className="rep-table-scroll">
@@ -176,7 +176,7 @@ const TopProductsCard = memo(function TopProductsCard({
                         {renderProductSortBtn('quantity', 'К-сть', 'desc')}
                       </th>
                       <th scope="col" className="is-num" aria-sort={productSort.key === 'revenue' ? (productSort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
-                        {renderProductSortBtn('revenue', 'Виручка', 'desc')}
+                        {renderProductSortBtn('revenue', 'Оборот', 'desc')}
                       </th>
                       {comparing ? (
                         <th scope="col" className="is-num" aria-sort={productSort.key === 'delta' ? (productSort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
@@ -259,7 +259,7 @@ export const ReportBreakdowns = memo(function ReportBreakdowns({ report, canOrde
           <h2 className="rep-card-title">
             <MetricLabel
               icon={IconBuildingStore}
-              hint="Чистий оборот (за мінусом повернень) у розрізі каналів. Натисніть на канал, щоб відфільтрувати звіт."
+              hint="Чистий оборот (за вирахуванням повернень) у розрізі каналів. Натисніть на канал, щоб відфільтрувати звіт."
             >
               Канали продажу
             </MetricLabel>

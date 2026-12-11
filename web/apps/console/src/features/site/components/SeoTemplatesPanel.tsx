@@ -27,7 +27,7 @@ import { SnippetPreview } from './SnippetPreview'
 import { TemplateField } from './TemplateField'
 
 const FORM_ID = 'site-seo-templates'
-const TITLE = 'Мета-шаблони'
+const TITLE = 'Меташаблони'
 
 export function SeoTemplatesPanel({ headerPrefix }: { headerPrefix?: ReactNode } = {}) {
   const templates = useApiQuery('site-seo-templates', () => getSeoTemplates())
@@ -102,7 +102,7 @@ function SeoTemplatesForm({
       form.invalid(errors)
       return
     }
-    const result = await form.submit((headers) => saveSeoTemplates(headers, body), { done: 'Мета-шаблони збережено.', failed: 'Мета-шаблони не збережено.' })
+    const result = await form.submit((headers) => saveSeoTemplates(headers, body), { done: 'Меташаблони збережено.', failed: 'Меташаблони не збережено.' })
     if (!result) return
     const next = normalizeTemplates(result.data ?? body)
     setValues(next)
@@ -124,7 +124,7 @@ function SeoTemplatesForm({
         }
       />
       <div className="seo-template-workspace">
-        <form id={FORM_ID} ref={formRef} className="site-form" onSubmit={onSubmit} noValidate aria-label="Мета-шаблони">
+        <form id={FORM_ID} ref={formRef} className="site-form" onSubmit={onSubmit} noValidate aria-label="Меташаблони">
           <div className="seo-entity-cards">
             <FormAlert error={form.error} />
             {ENTITIES.map((entity) => (
@@ -157,7 +157,7 @@ function EntityCard({ entity, value, errors, onChange }: EntityCardProps) {
       <div className="site-template-grid">
         <Stack gap="md">
           <TemplateField
-            label="Заголовок (title)"
+            label="SEO-заголовок"
             value={value.title}
             example={title}
             limit={SEO_LIMITS.title}
@@ -167,7 +167,7 @@ function EntityCard({ entity, value, errors, onChange }: EntityCardProps) {
             onChange={(next) => onChange('title', next)}
           />
           <TemplateField
-            label="Опис (description)"
+            label="SEO-опис"
             value={value.description}
             example={description}
             limit={SEO_LIMITS.description}

@@ -154,7 +154,7 @@ export function ReportsPage() {
         ) : query.status === 'error' && !report ? (
           <PageState
             kind="error"
-            description={problemMessage(query.problem, 'Не вдалося завантажити звіт з продажів.')}
+            description={problemMessage(query.problem, 'Не вдалося завантажити звіт про продажі.')}
             onRetry={query.reload}
           />
         ) : query.isLoading && !report ? (

@@ -11,6 +11,7 @@ using PoliValko.Infrastructure.Web;
 using PoliValko.Ordering.Contracts;
 using PoliValko.Ordering.Domain;
 using PoliValko.Ordering.Features.Checkout;
+using PoliValko.Ordering.Features.Notifications;
 using PoliValko.Ordering.Persistence;
 
 namespace PoliValko.Ordering.Features.Console.Orders;
@@ -129,8 +130,8 @@ internal static class UpdateOrderItems
         }
 
         var historyNote = string.IsNullOrEmpty(reason)
-            ? $"Оновлено склад замовлення ({oldTotal:0.00} → {nextSubtotal:0.00} ₴)"
-            : $"Оновлено склад: {reason} ({oldTotal:0.00} → {nextSubtotal:0.00} ₴)";
+            ? $"Оновлено склад замовлення ({OrderMoney.Money(oldTotal)} → {OrderMoney.Money(nextSubtotal)})"
+            : $"Оновлено склад: {reason} ({OrderMoney.Money(oldTotal)} → {OrderMoney.Money(nextSubtotal)})";
         if (historyNote.Length > 500) historyNote = historyNote[..500];
 
         order.ReplaceItems(nextItems, nextSubtotal, now, user.StaffName(), historyNote);

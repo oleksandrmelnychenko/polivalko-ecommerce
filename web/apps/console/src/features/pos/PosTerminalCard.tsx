@@ -249,7 +249,7 @@ export const PosTerminalCard = forwardRef<
             </Button>
             {activeTerminal?.autoSendOnCard ? (
               <Text size="xs" c="dimmed">
-                або надішлеться автоматично при оплаті
+                або надішлеться автоматично під час оплати
               </Text>
             ) : null}
           </Group>
@@ -275,7 +275,7 @@ export const PosTerminalCard = forwardRef<
                     color="teal"
                     leftSection={<IconDownload size={12} />}
                   >
-                    Завантажити міст (.zip)
+                    Завантажити програму термінала (.zip)
                   </Button>
                 ) : null}
               </Group>

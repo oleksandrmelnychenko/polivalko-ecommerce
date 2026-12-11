@@ -98,7 +98,7 @@ export function StaffUserModal({ user, roles, rolesLoading, canGrantSuperuser, o
     if (!login || !password) return
     const lines = [
       `Логін: ${login}`,
-      ...(email.trim() && email.trim().toLowerCase() !== login.toLowerCase() ? [`Email: ${email.trim()}`] : []),
+      ...(email.trim() && email.trim().toLowerCase() !== login.toLowerCase() ? [`Ел. пошта: ${email.trim()}`] : []),
       `Пароль: ${password}`,
     ]
     try {
@@ -173,11 +173,11 @@ export function StaffUserModal({ user, roles, rolesLoading, canGrantSuperuser, o
           ) : (
             <>
               <Text size="sm" c="dimmed">
-                Менеджери можуть мати спільну робочу пошту (наприклад, shop.polivalko@gmail.com) — задайте кожному окремий логін для входу.
+                Працівники можуть мати спільну робочу пошту (наприклад, shop.polivalko@gmail.com) — задайте кожному окремий логін для входу.
               </Text>
               <TextInput
                 label="Логін для входу"
-                description="Унікальний логін (латиниця, цифри, наприклад olena або manager2). Якщо порожньо — логіном стане email."
+                description="Унікальний логін (латиниця, цифри, наприклад olena або manager2). Якщо порожньо — логіном стане адреса ел. пошти."
                 placeholder="Наприклад: olena або manager2"
                 autoComplete="off"
                 autoCapitalize="none"
@@ -194,7 +194,7 @@ export function StaffUserModal({ user, roles, rolesLoading, canGrantSuperuser, o
             </>
           )}
           <TextInput
-            label="Робочий email"
+            label="Робоча ел. пошта"
             description="Може повторюватися для кількох працівників."
             placeholder="shop.polivalko@gmail.com"
             type="email"
@@ -274,7 +274,7 @@ export function StaffUserModal({ user, roles, rolesLoading, canGrantSuperuser, o
           {requiresTwoFactorCode ? (
             <TwoFactorCodeInput
               label="Ваш код підтвердження"
-              description="У вас увімкнено 2FA — підтвердьте призначення ролі адміністратора кодом із застосунку."
+              description="У вас увімкнено двофакторну перевірку — підтвердьте призначення ролі адміністратора кодом із застосунку."
               value={twoFactorCode}
               error={errors.twoFactorCode || undefined}
               disabled={busy || twoFactor.isLoading}

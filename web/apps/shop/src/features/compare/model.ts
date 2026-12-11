@@ -26,7 +26,7 @@ export function comparisonRows(products: CompareProduct[]) {
   const rows = [
     // Без залежностей від інших модулів: модель перевіряють тести node:test напряму (див. shared/lib/price.ts).
     { key: "price", name: "Ціна", values: products.map(p => Number(p.price.value) > 0 ? String(Number(p.price.value)) : "Ціну уточнюйте") },
-    { key: "availability", name: "Наявність", values: products.map(p => p.inStock && Number(p.price.value) > 0 ? "В наявності" : "Немає в наявності") },
+    { key: "availability", name: "Наявність", values: products.map(p => p.inStock && Number(p.price.value) > 0 ? "У наявності" : "Немає в наявності") },
     { key: "brand", name: "Бренд", values: products.map(p => p.brand || "—") },
     ...[...attributes].map(([key, name]) => ({ key: `attr:${key}`, name, values: products.map(p => p.attributes?.find(a => normalize(a.name) === key)?.value || "—") })),
   ];

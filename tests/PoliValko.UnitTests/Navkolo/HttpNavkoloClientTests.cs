@@ -68,7 +68,7 @@ public sealed class HttpNavkoloClientTests
     public async Task Multiple_stores_require_selection_and_provider_errors_do_not_expose_secrets()
     {
         var many = Client(new FakeHandler(_ => Json(new { status = 1, stores = new[] { new { id = StoreId }, new { id = ProductId } } })));
-        (await Should.ThrowAsync<NavkoloUnavailableException>(() => many.GetCatalogAsync(Ct))).Message.ShouldContain("StoreId");
+        (await Should.ThrowAsync<NavkoloUnavailableException>(() => many.GetCatalogAsync(Ct))).Message.ShouldContain("склад");
         var denied = Client(new FakeHandler(_ => new HttpResponseMessage(HttpStatusCode.Unauthorized) { Content = new StringContent("secret-token customer data") }));
         var error = await Should.ThrowAsync<NavkoloUnavailableException>(() => denied.GetCatalogAsync(Ct));
         error.Message.ShouldBe("DNTrade HTTP 401.");

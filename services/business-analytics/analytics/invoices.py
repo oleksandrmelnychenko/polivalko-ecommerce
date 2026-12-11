@@ -233,7 +233,7 @@ def compare(year, headers, documents, through=None):
         if len(issues) < 50:
             reasons = []
             if not header or not line:
-                reasons.append("Відсутній запис у реєстрі" if not header else "Відсутні товарні рядки джерела")
+                reasons.append("Відсутній запис у реєстрі" if not header else "Відсутні товарні рядки в документі")
             else:
                 if header[0] != line[0]:
                     reasons.append(f"Дата в реєстрі {header[0]}, дата в архіві {line[0]}")
@@ -244,7 +244,7 @@ def compare(year, headers, documents, through=None):
                 elif header[2] != line[2]:
                     reasons.append("Суми відрізняються")
                 if line[4]:
-                    reasons.append("Є некоректні товарні рядки")
+                    reasons.append("Є товарні рядки з помилками")
             issues.append(dict(id=doc_id, number=entry[3], day=str(entry[0]),
                                header=header[2] if header else None, lines=line[2] if line else None,
                                inRegister=bool(header), reason=". ".join(reasons)))
@@ -279,10 +279,10 @@ def cash_issue(row):
     """Name a receipt that the monthly count treats as a discrepancy, in the shape of an invoice issue."""
     reasons = []
     if not row["archived"]:
-        reasons.append("Відсутній запис джерела в архіві")
+        reasons.append("Документ відсутній в архіві обліку")
     else:
         if row["lines"] is None:
-            reasons.append("Відсутні товарні рядки джерела")
+            reasons.append("Відсутні товарні рядки в документі")
         if row["status_differs"]:
             reasons.append("Статус у реєстрі відрізняється від статусу в архіві")
         if row["source_day"] != row["day"]:
@@ -292,7 +292,7 @@ def cash_issue(row):
     elif row["lines"] is not None and row["header"] != row["lines"]:
         reasons.append("Суми відрізняються")
     if row["invalid"]:
-        reasons.append("Є некоректні товарні рядки")
+        reasons.append("Є товарні рядки з помилками")
     return dict(id=row["id"], number=row["number"], day=str(row["day"]), header=row["header"], lines=row["lines"],
                 inRegister=True, receipt=True, reason=". ".join(reasons))
 

@@ -26,7 +26,7 @@ export function ForgotPasswordScreen({ mailDelivers }: MailProps) {
 
 async function ForgotPasswordLead({ mailDelivers }: MailProps) {
   if (!(await mailDelivers())) return null;
-  return <p className="lead">Вкажіть email кабінету, і ми надішлемо посилання для нового пароля.</p>;
+  return <p className="lead">Вкажіть електронну пошту кабінету, і ми надішлемо посилання для створення нового пароля.</p>;
 }
 
 async function ForgotPasswordContent({ mailDelivers }: MailProps) {

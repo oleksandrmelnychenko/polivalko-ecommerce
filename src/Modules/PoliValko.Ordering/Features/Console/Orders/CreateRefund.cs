@@ -142,7 +142,7 @@ internal static class CreateRefund
                     """).SingleAsync(ct);
                 if (amount > capacity)
                     return Problems.Create(StatusCodes.Status409Conflict, "ordering.refund_owner_balance",
-                        "Недостатньо оплат цього одержувача", "Звірте ФОП, дату виплати й оплати за цим замовленням.");
+                        "Недостатньо оплат цього отримувача", "Звірте ФОП, дату виплати й оплати за цим замовленням.");
             }
             order.ApplySucceededRefund(refund, now);
             outbox.Enqueue(new FiscalReceiptRequested(order.Id, FiscalTrigger.Refund, refund.Id));

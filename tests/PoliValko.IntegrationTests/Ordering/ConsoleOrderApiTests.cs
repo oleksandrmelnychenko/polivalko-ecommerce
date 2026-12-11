@@ -185,7 +185,7 @@ public sealed class ConsoleOrderApiTests(ApiFactory api)
         var bytes = await response.Content.ReadAsByteArrayAsync(Ct);
         bytes[..3].ShouldBe(new byte[] { 0xEF, 0xBB, 0xBF });
         var lines = Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3).Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
-        lines[0].ShouldBe("Номер;Дата;Покупець;Телефон;Email;Статус;Оплата;Спосіб оплати;Отримання;Позицій;Сума;Повернено");
+        lines[0].ShouldBe("Номер;Дата;Покупець;Телефон;Ел. пошта;Статус;Оплата;Спосіб оплати;Отримання;Позицій;Сума;Повернено");
         var row = lines.Where(l => l.StartsWith(created.Number + ";", StringComparison.Ordinal)).ShouldHaveSingleItem();
         row.ShouldContain(";Олена Тестова;");
         row.ShouldEndWith(";Нове;Оплата під час отримання;Післяплата;Нова пошта;1;899,00;0,00");

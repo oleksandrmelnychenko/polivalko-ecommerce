@@ -275,9 +275,9 @@ function exportReportCsv(report: ExpenseReport) {
         .join(';'),
     )
   }
-  lines.push(['', '', 'Всього операційні витрати', '', report.effectivePlan, report.operatingTotal, '100.0'].map(escape).join(';'))
+  lines.push(['', '', 'Усього операційних витрат', '', report.effectivePlan, report.operatingTotal, '100.0'].map(escape).join(';'))
   if (Number(report.ownerDrawTotal) > 0) {
-    lines.push(['', '', 'Всього власні потреби', '', '', report.ownerDrawTotal, ''].map(escape).join(';'))
+    lines.push(['', '', 'Усього власних потреб', '', '', report.ownerDrawTotal, ''].map(escape).join(';'))
     lines.push(['', '', 'Усього витрат (разом)', '', '', report.grandTotal, ''].map(escape).join(';'))
   }
   if (report.grossProfitManual) {
@@ -653,8 +653,8 @@ export function ExpensesPage() {
         <>
           {report && (
             <div className="exp-print-header">
-              <h1>Звіт по витратах · {formatDayUk(report.from)} — {formatDayUk(report.to)}</h1>
-              <p>Poli Valko · Сформовано {formatDayUk(todayKyiv())}</p>
+              <h1>Звіт про витрати · {formatDayUk(report.from)} — {formatDayUk(report.to)}</h1>
+              <p>Poli-Valko · Сформовано {formatDayUk(todayKyiv())}</p>
             </div>
           )}
 
@@ -820,7 +820,7 @@ export function ExpensesPage() {
                     </span>
                   </>
                 ) : (
-                  <span className="exp-kpi-sub">Задайте план місяця або по статтях</span>
+                  <span className="exp-kpi-sub">Задайте план місяця або за статтями</span>
                 )}
               </div>
 
@@ -883,7 +883,7 @@ export function ExpensesPage() {
                   />
                 </Group>
                 <Button size="compact-xs" variant="subtle" onClick={() => setChecklistOpen((v) => !v)}>
-                  {checklistOpen ? 'Згорнути' : 'Відкрити чеклист'}
+                  {checklistOpen ? 'Згорнути' : 'Відкрити перелік'}
                 </Button>
               </div>
               {checklistOpen && (
@@ -1080,7 +1080,7 @@ export function ExpensesPage() {
                         )
                       })}
                       <tr className="exp-subtotal-row">
-                        <td>{isSearchFiltered ? 'Разом за пошуком (операційні)' : 'Всього операційних витрат'}</td>
+                        <td>{isSearchFiltered ? 'Разом за пошуком (операційні)' : 'Усього операційних витрат'}</td>
                         <td className="exp-num">{operatingFooter.transactionCount}</td>
                         <td className="exp-num">{Number(operatingFooter.planTotal) > 0 ? money(operatingFooter.planTotal, 'UAH') : '—'}</td>
                         <td className="exp-num">{money(operatingFooter.actualTotal, 'UAH')}</td>
@@ -1197,7 +1197,7 @@ export function ExpensesPage() {
                           )
                         })}
                         <tr className="exp-subtotal-row">
-                          <td>{isSearchFiltered ? 'Разом за пошуком (власні потреби)' : 'Всього власні потреби'}</td>
+                          <td>{isSearchFiltered ? 'Разом за пошуком (власні потреби)' : 'Усього власних потреб'}</td>
                           <td className="exp-num">{ownerDrawFooter.transactionCount}</td>
                           <td className="exp-num">{money(ownerDrawFooter.actualTotal, 'UAH')}</td>
                           <td className="exp-num">{ownerDrawFooter.shareText}</td>
@@ -1818,7 +1818,7 @@ function CategoryEditorModal({
           {!isOwnerDraw && (
             <Switch
               label="Регулярна щомісячна витрата"
-              description="Додається до чеклисту місяця (оренда, зарплати, податки, сервіси)."
+              description="Додається до переліку витрат місяця (оренда, зарплати, податки, сервіси)."
               checked={isRecurring}
               onChange={(e) => setIsRecurring(e.currentTarget.checked)}
             />
@@ -2138,7 +2138,7 @@ function MonthPlanModal({
             type="number"
             min="0"
             step="0.01"
-            placeholder="Наприклад, 316942.18"
+            placeholder="Наприклад, 316942,18"
             value={grossProfitManual}
             onChange={(e) => setGrossProfitManual(e.currentTarget.value)}
           />

@@ -108,7 +108,7 @@ function SupplierAvailabilityFormBody({
     <Stack gap="sm">
       <Group justify="space-between" align="center" wrap="wrap">
         <Text size="sm" c="dimmed">
-          Керує гібридною моделлю «Власний склад + Дозабір у постачальника» для вітрини інтернет-магазину.
+          Керує гібридною моделлю «Власний склад + Дозакупівля у постачальника» для вітрини інтернет-магазину.
         </Text>
         <Badge variant="light" color={enabled ? 'teal' : 'gray'}>
           {enabled ? 'Увімкнено' : 'Вимкнено'}
@@ -119,28 +119,28 @@ function SupplierAvailabilityFormBody({
         <Stack gap="sm">
           <Switch
             label="Підтягувати наявність активних постачальників на сайт"
-            description="Показує товар «В наявності», коли нашого складу бракує, але є валідний офер постачальника з увімкненим прапором «Враховувати на сайті»."
+            description="Показує товар «У наявності», коли нашого складу бракує, але є актуальна пропозиція постачальника з увімкненою позначкою «Враховувати на сайті»."
             checked={enabled}
             disabled={!canSave || busy}
             onChange={(e) => setEnabled(e.currentTarget.checked)}
           />
           <Switch
-            label="Показувати примітку про термін відправки на сайті"
-            description="Виводиться поруч зі статусом «В наявності» лише тоді, коли вільний власний склад = 0."
+            label="Показувати примітку про термін відправлення на сайті"
+            description="Виводиться поруч зі статусом «У наявності» лише тоді, коли вільний власний склад = 0."
             checked={showDeliveryNoteOnShop}
             disabled={!canSave || busy}
             onChange={(e) => setShowDeliveryNoteOnShop(e.currentTarget.checked)}
           />
           <TextInput
-            label="Примітка про термін відправки за замовчуванням"
-            placeholder="відправка 1–3 дні"
+            label="Примітка про термін відправлення за замовчуванням"
+            placeholder="відправлення 1–3 дні"
             maxLength={120}
             value={defaultDeliveryNote}
             disabled={!canSave || busy}
             onChange={(e) => setDefaultDeliveryNote(e.currentTarget.value)}
           />
           <Select
-            label="Політика чекауту при нестачі власного складу (дозабір)"
+            label="Правило оформлення замовлення за нестачі на власному складі (дозакупівля)"
             allowDeselect={false}
             data={SHORTAGE_POLICY_OPTIONS}
             value={checkoutPolicyWhenShort}
@@ -152,8 +152,8 @@ function SupplierAvailabilityFormBody({
             }}
           />
           <Switch
-            label="Автозахист маржі (блокувати збиткові офери)"
-            description="Не враховувати офер постачальника, якщо закупівельна ціна ≤ 0 або ≥ роздрібної ціни на сайті."
+            label="Автозахист маржі (блокувати збиткові пропозиції)"
+            description="Не враховувати пропозицію постачальника, якщо закупівельна ціна ≤ 0 або ≥ роздрібної ціни на сайті."
             checked={disallowUnprofitableOffers}
             disabled={!canSave || busy}
             onChange={(e) => setDisallowUnprofitableOffers(e.currentTarget.checked)}

@@ -24,7 +24,7 @@ export function QuantityStepper({
   function change(amount: number) {
     if (disabled) return;
     setEmpty(false);
-    setHint(amount > max ? `Максимальна кількість — ${max} шт.` : amount < 1 ? "Мінімальна кількість — 1." : "");
+    setHint(amount > max ? `Максимальна кількість — ${max} шт.` : amount < 1 ? "Мінімальна кількість — 1 шт." : "");
     if (max > 0) onChange(Math.min(max, Math.max(1, amount)));
   }
   return (
@@ -54,7 +54,7 @@ export function QuantityStepper({
             } else if (/^[0-9]+$/.test(text)) {
               change(Number(text));
             } else {
-              setHint("Введіть цілу кількість.");
+              setHint("Введіть ціле число.");
             }
           }}
           onKeyDown={(event) => {

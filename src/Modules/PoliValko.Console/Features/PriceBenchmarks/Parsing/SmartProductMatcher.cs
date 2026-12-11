@@ -302,7 +302,7 @@ public sealed class SmartProductMatcher
         // 1. Exact Barcode or Normalized SKU / vendorCode Match -> 0.98
         if (HasExactBarcodeMatch(ext, cand) || HasExactSkuMatch(ext, cand))
         {
-            return (0.98, "Точний збіг артикулу/штрихкоду");
+            return (0.98, "Точний збіг артикула / штрихкоду");
         }
 
         // Evaluate technical dimension compatibility first.

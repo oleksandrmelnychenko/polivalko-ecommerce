@@ -12,7 +12,7 @@ internal static class CustomerValidation
         var email = value?.Trim();
         if (!EmailAddress.IsValid(email))
         {
-            errors["email"] = ["Вкажіть email у форматі name@example.com."];
+            errors["email"] = ["Вкажіть електронну пошту у форматі name@example.com."];
             return null;
         }
 
@@ -59,7 +59,7 @@ internal static class CustomerValidation
         }
         else if (email is not null && string.Equals(password.Trim(), email.Trim(), StringComparison.OrdinalIgnoreCase))
         {
-            errors[key] = ["Пароль не може збігатися з email."];
+            errors[key] = ["Пароль не може збігатися з електронною поштою."];
         }
     }
 }

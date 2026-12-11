@@ -140,7 +140,7 @@ const PeriodProducts = memo(function PeriodProducts({ data, scope, open }: { dat
     ? `${shortDayMonthYear(data.compareStart)}–${shortDayMonthYear(data.compareThrough)}`
     : null
   const missingDays = trailingEmptyDays(data.start, data.through, data.latest)
-  const latestHint = missingDays >= 2 && data.latest ? ` · док. по ${shortDayMonthYear(data.latest)}` : ''
+  const latestHint = missingDays >= 2 && data.latest ? ` · док. до ${shortDayMonthYear(data.latest)}` : ''
   const periodLabel = scope === 'month_yoy'
     ? `Цей місяць (${shortDayMonthYear(data.start)}–${shortDayMonthYear(data.through)}${latestHint})${compareText ? ` проти торішнього (${compareText})` : ''}`
     : `${dateRange(data.start, data.through)}${latestHint}${compareText ? ` · порівняння: ${compareText}` : ''}`
@@ -150,12 +150,12 @@ const PeriodProducts = memo(function PeriodProducts({ data, scope, open }: { dat
         current: data.current.net,
         previous: data.previous.net,
         previousText: formatPrice(data.previous.net),
-        label: data.compareMode === 'yoy' ? 'Минулого року за цей же період' : 'Період порівняння',
+        label: data.compareMode === 'yoy' ? 'Минулого року за цей самий період' : 'Період порівняння',
       }
 
   return <>
     <ProductReportOverview value={formatPrice(totalNet)}
-      label={data.incompleteProducts ? 'Виручка за товарами (без неповних документів)' : 'Чистий оборот за товарами'}
+      label={data.incompleteProducts ? 'Чистий оборот за товарами (без неповних документів)' : 'Чистий оборот за товарами'}
       period={periodLabel}
       comparison={overviewCompare}
       groups={[{ label: 'Прибуток пораховано', count: withProfit },
@@ -165,11 +165,11 @@ const PeriodProducts = memo(function PeriodProducts({ data, scope, open }: { dat
       <CalculationInfo title="Як розраховано показники продажів">
         <section><strong>Собівартість, прибуток і маржа</strong>
           <p>Собівартість беремо з документа продажу. Якщо вона не вказана — беремо закупівельну ціну з останньої прибуткової накладної на цей склад. У день продажу враховуються лише поставки, оформлені раніше за продаж.</p>
-          <p>Повернення покупців зменшують і виручку, і собівартість. Валовий прибуток = виручка мінус собівартість; маржа = частка прибутку у виручці. Товари без відомої собівартості показано в кінці рейтингу прибутку.</p>
+          <p>Повернення покупців зменшують і оборот, і собівартість. Валовий прибуток = оборот мінус собівартість; маржа = частка прибутку в обороті. Товари без відомої собівартості показано в кінці рейтингу прибутку.</p>
         </section>
         <section><strong>Частка обороту та групи ABC</strong>
-          <p>Частка — це виручка товару після повернень, поділена на весь чистий оборот за період.</p>
-          <p>Групи ABC показують внесок товару у виручку: A — основні товари (дають перші 80% виручки), B — середні (наступні 15%), C — решта 5%.</p>
+          <p>Частка — це оборот товару після повернень, поділена на весь чистий оборот за період.</p>
+          <p>Групи ABC показують внесок товару в оборот: A — основні товари (дають перші 80% обороту), B — середні (наступні 15%), C — решта 5%.</p>
         </section>
       </CalculationInfo>
     </div>
@@ -186,7 +186,7 @@ const PeriodProducts = memo(function PeriodProducts({ data, scope, open }: { dat
       />
       <Select size="sm" radius="xl" aria-label="Сортування товарів за період" allowDeselect={false} value={effectiveOrder}
         data={[{value:'highest', label:'Найбільший оборот'}, {value:'lowest', label:'Найменший оборот'},
-          ...(hasPreviousProducts ? [{value:'yoy_growth', label: data.compareMode === 'yoy' ? 'Найбільший ріст до минулого року' : 'Найбільший ріст до порівняння'}] : []),
+          ...(hasPreviousProducts ? [{value:'yoy_growth', label: data.compareMode === 'yoy' ? 'Найбільше зростання до минулого року' : 'Найбільше зростання до періоду порівняння'}] : []),
           ...(withProfit ? [{value:'profit',label:'Найбільший прибуток'}, {value:'loss',label:'Найменший прибуток'},
             {value:'margin',label:'Найвища маржа'}] : [])]}
         onChange={v => { setOrder(v ?? 'highest'); setLimit(batch) }} />
@@ -197,7 +197,7 @@ const PeriodProducts = memo(function PeriodProducts({ data, scope, open }: { dat
       {visible.map((p, i) => <li className="report-tile" key={JSON.stringify([p.account, p.code, p.sku, p.name])}>
         <header className="report-tile-head">
           <h3>{p.code ? <button className="dash-product-link" aria-haspopup="dialog" title="Відкрити звіт про прибуток цього товару" onClick={() => open(p)}>{p.name}</button> : p.name}</h3>
-          <div className="report-tile-meta"><span>№ {i + 1}</span>{p.sku && <span>Арт. {p.sku}</span>}{p.abc && <span title={`Група ABC (${p.abc}): внесок товару у виручку`}>ABC: {p.abc}</span>}</div>
+          <div className="report-tile-meta"><span>№ {i + 1}</span>{p.sku && <span>Арт. {p.sku}</span>}{p.abc && <span title={`Група ABC (${p.abc}): внесок товару в оборот`}>ABC: {p.abc}</span>}</div>
         </header>
         <div className="report-tile-metric">
           <span className="report-metric-label">Чистий оборот</span>
@@ -235,7 +235,7 @@ const PeriodProducts = memo(function PeriodProducts({ data, scope, open }: { dat
       {visible.length < matches.length && <Button variant="default" size="xs" onClick={() => setLimit(limit + batch)}>Показати ще {Math.min(batch, matches.length-limit)}</Button>}
       {limit > batch && <Button variant="subtle" size="xs" onClick={() => setLimit(batch)}>Згорнути</Button>}
     </div>}
-    {data.incompleteProducts > 0 && <p className="dash-report-note">Ще {formatAmount(data.incompleteProducts)} документів не вдалося розбити по товарах (неповний склад позицій).</p>}
+    {data.incompleteProducts > 0 && <p className="dash-report-note">Ще {formatAmount(data.incompleteProducts)} документів не вдалося розбити за товарами (неповний склад позицій).</p>}
     </ProductReportDetails>
   </>
 })

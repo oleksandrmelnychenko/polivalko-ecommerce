@@ -163,7 +163,7 @@ internal static class CrossdockWorkflow
             var foundNumbers = resolvedOrders.Select(o => o.Number).ToHashSet(StringComparer.OrdinalIgnoreCase);
             if (requestedIds.Any(id => !foundIds.Contains(id)) || requestedNumbers.Any(n => !foundNumbers.Contains(n)))
             {
-                return Invalid("Одне або кілька вибраних замовлень не знайдено.");
+                return Invalid("Одне або кілька обраних замовлень не знайдено.");
             }
         }
 
@@ -197,7 +197,7 @@ internal static class CrossdockWorkflow
         else
         {
             if (orderIds.Count == 0)
-                return Invalid("Вкажіть товарні позиції або виберіть замовлення з дефіцитом.");
+                return Invalid("Вкажіть товарні позиції або оберіть замовлення з дефіцитом.");
 
             var orderIdsArray = orderIds.ToArray();
             var shortages = await db.Database.SqlQuery<OrderShortageRow>($"""
@@ -212,7 +212,7 @@ internal static class CrossdockWorkflow
                 """).ToListAsync(ct);
 
             if (shortages.Count == 0)
-                return Conflict("У вибраних замовленнях немає непокритого дефіциту під дозабір.");
+                return Conflict("В обраних замовленнях немає непокритого дефіциту на дозакупівлю.");
 
             var shortageProductIds = shortages.Select(s => s.ProductId).ToArray();
             var offeredBySupplier = (await db.Database.SqlQuery<Guid>($"""

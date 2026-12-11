@@ -46,7 +46,7 @@ internal static class BannerEditor
 
         if (request.StartsAt is { } startsAt && request.EndsAt is { } endsAt && endsAt < startsAt)
         {
-            errors["endsAt"] = ["Дата завершення не може бути раніше за дату початку."];
+            errors["endsAt"] = ["Дата завершення не може бути ранішою за дату початку."];
         }
 
         if (errors.Count > 0)

@@ -150,7 +150,7 @@ internal static class AccountingEntry
     internal static async Task<IResult> RenamePartners(PartnerNameChanges input, PoliValkoDbContext db, IAuditLog audit, CancellationToken ct)
     {
         if (input.Changes is not { Count: > 0 and <= 500 } || input.Changes.Select(c => c.Id).Distinct().Count() != input.Changes.Count)
-            return Invalid("Оберіть від одного до 500 контрагентів.");
+            return Invalid("Оберіть від 1 до 500 контрагентів.");
         var changes = input.Changes.Select(c => c with { Title = (c.Title ?? "").Trim(), Note = string.IsNullOrWhiteSpace(c.Note) ? null : c.Note.Trim() }).ToList();
         if (changes.Any(c => c.Title.Length is 0 or > 300 || c.Note is { Length: > 500 }))
             return Invalid("Назва має бути від 1 до 300 символів, опис — до 500.");
@@ -458,7 +458,7 @@ internal static class AccountingEntry
                 SELECT 1 AS "Value" FROM catalog.products WHERE id=ANY({ids}) AND is_archived
                 """).AnyAsync(ct);
             return Invalid(archived
-                ? "Архівні товари не можна додавати до документів. Відновіть товар із архіву."
+                ? "Архівні товари не можна додавати до документів. Відновіть товар з архіву."
                 : "Один із товарів відсутній у каталозі.");
         }
         var positions = lines.Select(l => new

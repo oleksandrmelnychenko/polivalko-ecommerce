@@ -75,7 +75,7 @@ internal static partial class SaveShopSettings
         var email = Clean(request?.Email);
         if (email is not null && (email.Length > EmailLength || !EmailAddress.IsValid(email)))
         {
-            errors["seller.email"] = ["Перевірте email."];
+            errors["seller.email"] = ["Перевірте електронну пошту."];
         }
 
         var phone = Clean(request?.Phone);

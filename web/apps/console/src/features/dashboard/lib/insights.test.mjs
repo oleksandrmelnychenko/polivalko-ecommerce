@@ -124,7 +124,7 @@ test('RevenueChart legend shows full compareTotal even when compareDays is longe
   assert.match(html, /200 UAH/)
   assert.match(html, /250 UAH/)
   assert.match(html, /\(5 дн\. проти 2 дн\.\)/)
-  assert.match(html, /Таблиця по днях \(5\)/)
+  assert.match(html, /Таблиця за днями \(5\)/)
 })
 
 test('RevenueChart only labels the final web bar as "сьогодні" when its date is Kyiv today', () => {

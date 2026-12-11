@@ -250,7 +250,7 @@ export function SitesManagerModal({
       loadSiteIntoForm(res.data)
       onSitesChanged(isCreating && attachToWorkspace && hasActiveWorkspace ? res.data.id : undefined)
     } catch {
-      setFormError('Помилка з’єднання з сервером.')
+      setFormError('Помилка з’єднання із сервером.')
     } finally {
       setSaving(false)
     }
@@ -300,7 +300,7 @@ export function SitesManagerModal({
           currency: 'UAH',
           inStock: null,
           sourceMethod: null,
-          error: problemMessage(res.error, 'Не вдалося виконати тестовий парсинг.'),
+          error: problemMessage(res.error, 'Не вдалося виконати перевірку зчитування.'),
         })
         return
       }
@@ -317,7 +317,7 @@ export function SitesManagerModal({
         currency: 'UAH',
         inStock: null,
         sourceMethod: null,
-        error: 'Помилка з’єднання під час тестування парсингу.',
+        error: 'Помилка з’єднання під час перевірки зчитування.',
       })
     } finally {
       setTesting(false)
@@ -329,7 +329,7 @@ export function SitesManagerModal({
       opened={opened}
       onClose={onClose}
       size="wide"
-      title="Сайти конкурентів та селектори парсингу"
+      title="Сайти конкурентів і правила зчитування цін"
       footer={
         <Group justify="space-between" w="100%">
           <div>
@@ -416,7 +416,7 @@ export function SitesManagerModal({
               <div className="pb-sites-empty-hint">
                 <IconWorld size={20} color="var(--mantine-color-gray-5)" />
                 <Text size="xs" c="dimmed" ta="center">
-                  Додайте першого конкурента праворуч або скористайтесь готовим шаблоном CMS
+                  Додайте першого конкурента праворуч або скористайтесь готовим шаблоном платформи
                 </Text>
               </div>
             ) : null}
@@ -528,7 +528,7 @@ export function SitesManagerModal({
 
               <Tabs.Panel value="product" pt={10}>
                 <Text size="xs" c="dimmed" mb={8}>
-                  Парсер автоматично читає JSON-LD, Microdata, OpenGraph та типові блоки українських CMS. Вказуйте власні CSS-селектори (напр. <code>.price-current</code>, <code>[itemprop=&quot;price&quot;]@content</code> або <code>regex:...</code>) лише якщо сайт має нестандартну верстку.
+                  Система автоматично зчитує дані зі сторінок популярних платформ (JSON-LD, Microdata, OpenGraph). Вказуйте власні CSS-селектори (напр. <code>.price-current</code>, <code>[itemprop=&quot;price&quot;]@content</code> або <code>regex:...</code>) лише якщо сайт має нестандартну верстку.
                 </Text>
                 <div className="pb-modal-three-col">
                   <TextInput
@@ -564,7 +564,7 @@ export function SitesManagerModal({
                     onChange={(e) => patchProfile({ titleSelector: e.currentTarget.value })}
                   />
                   <TextInput
-                    label="Селектор артикулу (SKU)"
+                    label="Селектор артикулу"
                     size="xs"
                     placeholder=".product-sku"
                     disabled={!canEdit}
@@ -628,7 +628,7 @@ export function SitesManagerModal({
                 <Group gap={6}>
                   <IconFlask size={16} color="var(--brand-accent)" />
                   <Text size="sm" fw={700}>
-                    Жива перевірка парсингу картки товару
+                    Перевірка зчитування картки товару
                   </Text>
                 </Group>
                 <Button
@@ -660,7 +660,7 @@ export function SitesManagerModal({
                   disabled={!testUrl.trim() && !rawHtml.trim()}
                   onClick={() => void handleRunLiveTest()}
                 >
-                  Перевірити парсинг
+                  Перевірити
                 </Button>
               </Group>
 
@@ -682,7 +682,7 @@ export function SitesManagerModal({
                   <Group justify="space-between" wrap="wrap" gap={8}>
                     <Group gap={8}>
                       <Badge color={testResult.success ? 'brand' : 'red'} variant="filled" size="sm">
-                        {testResult.success ? 'Успішно розпізнано' : 'Помилка парсингу'}
+                        {testResult.success ? 'Успішно розпізнано' : 'Не вдалося зчитати'}
                       </Badge>
                       {testResult.sourceMethod ? (
                         <Badge color="gray" variant="light" size="sm">
@@ -691,7 +691,7 @@ export function SitesManagerModal({
                       ) : null}
                       {testResult.inStock !== null ? (
                         <Badge color={testResult.inStock ? 'teal' : 'orange'} variant="light" size="sm">
-                          {testResult.inStock ? 'В наявності' : 'Немає в наявності'}
+                          {testResult.inStock ? 'У наявності' : 'Немає в наявності'}
                         </Badge>
                       ) : null}
                     </Group>
@@ -704,7 +704,7 @@ export function SitesManagerModal({
                         size="sm"
                         variant="subtle"
                         color="gray"
-                        aria-label="Відкрити тестовий URL"
+                        aria-label="Відкрити тестове посилання"
                       >
                         <IconExternalLink size={14} />
                       </ActionIcon>
@@ -726,7 +726,7 @@ export function SitesManagerModal({
                         <strong className="app-money">{formatMoneyCompact(testResult.oldPrice)}</strong>
                       </div>
                       <div>
-                        <span>Зовнішній SKU</span>
+                        <span>Артикул конкурента</span>
                         <strong className="app-number">{testResult.externalSku || '—'}</strong>
                       </div>
                     </div>

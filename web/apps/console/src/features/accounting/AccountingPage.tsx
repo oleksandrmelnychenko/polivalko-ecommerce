@@ -195,7 +195,7 @@ function DocumentDetails({
                   </Menu.Item>
                   {supportsLabels ? (
                     <Menu.Item leftSection={<IconBarcode size={14} />} onClick={openLabels}>
-                      Етикетки зі штрих-кодами
+                      Етикетки зі штрихкодами
                     </Menu.Item>
                   ) : null}
                 </Menu.Dropdown>
@@ -213,7 +213,7 @@ function DocumentDetails({
                   </Menu.Item>
                   {supportsLabels ? (
                     <Menu.Item leftSection={<IconBarcode size={14} />} onClick={openLabels}>
-                      {isIncoming ? 'Етикетки зі штрих-кодами по приходу' : 'Етикетки зі штрих-кодами'}
+                      {isIncoming ? 'Етикетки зі штрихкодами за надходженням' : 'Етикетки зі штрихкодами'}
                     </Menu.Item>
                   ) : null}
                 </Menu.Dropdown>
@@ -235,7 +235,7 @@ function DocumentDetails({
           <Suspense fallback={null}>
             <LabelPrintModal
               opened
-              title={isIncoming ? `Етикетки по приходу № ${d.number || d.sourceId}` : `Етикетки по документу № ${d.number || d.sourceId}`}
+              title={isIncoming ? `Етикетки за надходженням № ${d.number || d.sourceId}` : `Етикетки за документом № ${d.number || d.sourceId}`}
               items={labelItems}
               onClose={closeLabels}
             />

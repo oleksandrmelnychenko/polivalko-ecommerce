@@ -18,7 +18,7 @@ type TileProps = {
 
 const navkoloMode: Record<string, { value: string; sub: string; tone: Tone }> = {
   DNTrade: { value: 'API Навколо.Торгівля', sub: 'обмін з обліком увімкнено', tone: 'good' },
-  Stub: { value: 'Тестова заглушка', sub: 'обмін з Navkolo імітується', tone: 'muted' },
+  Stub: { value: 'Тестовий режим', sub: 'обмін з Navkolo імітується', tone: 'muted' },
 }
 
 function Tile({ icon, label, value, sub, tone, onClick }: TileProps) {

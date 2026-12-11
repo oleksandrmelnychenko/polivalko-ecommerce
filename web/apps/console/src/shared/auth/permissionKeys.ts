@@ -118,7 +118,7 @@ export const PERMISSION_LABELS: Record<PermissionKey, string> = {
   'catalog.labels.manage': 'Мітки товарів',
   'content.site.manage': 'Сторінки й послуги',
   'site.home.manage': 'Головна й банери',
-  'site.seo.manage': 'SEO: мета-шаблони',
+  'site.seo.manage': 'SEO: меташаблони',
   'settings.shop.manage': 'Магазин: контакти, графік, реквізити',
   'settings.navkolo.manage': 'Навколо: підключення',
   'settings.notifications.manage': 'Сповіщення',

@@ -303,7 +303,7 @@ class Service:
             except Exception as exc:
                 logger.error("Production report unavailable (%s)", type(exc).__name__)
                 self.retry_after = monotonic() + 30
-                self.status = dict(self.status, state="error", error="Не вдалося оновити виробничий звіт")
+                self.status = dict(self.status, state="error", error="Не вдалося оновити аналітичний звіт")
             snapshot = self.snapshot
         if snapshot and models and not snapshot["modelsReady"]:
             with self.models_lock:
@@ -353,7 +353,7 @@ class Service:
                 logger.error("Production analytics refresh failed (%s)", type(exc).__name__)
                 with self.lock:
                     self.status = dict(
-                        self.status, state="error", error="Не вдалося прочитати й обробити виробничий регістр"
+                        self.status, state="error", error="Не вдалося завантажити й обробити обліковий реєстр"
                     )
                 delay = 300
             try:
@@ -412,7 +412,7 @@ def dispatch(env):
     if route[0] == "GET" and route[1].startswith("/order-waybills/"):
         q = _parse_query(env, max_fields=3)
         if set(q) - {"refresh"}:
-            raise ValueError("Invalid waybill request")
+            raise ValueError("Некоректний запит перевірки ТТН")
         refresh = _parse_refresh(q)
         try:
             return order_waybills(route[1].removeprefix("/order-waybills/"), now().date(), refresh)
@@ -480,7 +480,7 @@ def dispatch(env):
         return 202, service.refresh()
     if route == ("PUT", "/policy"):
         if hosted():
-            return 503, {"title": "Збереження умов закупівлі потребує постійного приватного сховища"}
+            return 503, {"title": "Збереження умов закупівлі недоступне в поточній конфігурації"}
         raw_len = env.get("CONTENT_LENGTH") or "0"
         size = _strict_int(raw_len, 0, min_value=0, max_value=16384)
         if not 0 < size <= 16384:
@@ -504,7 +504,7 @@ def dispatch(env):
             raise
         except Exception as exc:
             logger.error("Sales report unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
-            return 503, {"title": "Не вдалося прочитати дані продажів"}
+            return 503, {"title": "Не вдалося завантажити дані продажів"}
 
     handlers = {
         "/report": report,
@@ -553,7 +553,7 @@ def dispatch(env):
                 return 200, rec_report
             except Exception as exc:
                 logger.error("Customer recommendations unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
-                return 503, {"title": "Не вдалося прочитати історію покупок клієнтів"}
+                return 503, {"title": "Не вдалося завантажити історію покупок клієнтів"}
         if analysis == "product-profit":
             allowed = {"analysis", "page", "pageSize", "limit", "sort", "search", "account", "code", "refresh"}
             if set(q) - allowed:
@@ -575,7 +575,7 @@ def dispatch(env):
                 return 200, profit_page(now().date(), page_num, sort, search, account, code, **kwargs)
             except Exception as exc:
                 logger.error("Product gross profit report unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
-                return 503, {"title": "Не вдалося прочитати й звірити звіт про валовий прибуток"}
+                return 503, {"title": "Не вдалося завантажити й звірити звіт про валовий прибуток"}
         if analysis == "supplier-stock":
             allowed = {
                 "analysis", "days", "page", "pageSize", "limit", "supplier", "stock",
@@ -610,7 +610,7 @@ def dispatch(env):
                 )
             except Exception as exc:
                 logger.error("Supplier stock unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
-                return 503, {"title": "Не вдалося сформувати товари й закупівлі за постачальниками"}
+                return 503, {"title": "Не вдалося сформувати звіт товарів і закупівель за постачальниками"}
         if analysis == "stock-turnover":
             allowed = {
                 "analysis", "days", "page", "pageSize", "limit", "stock",
@@ -649,7 +649,7 @@ def dispatch(env):
         if analysis == "dashboard":
             allowed = {"analysis", "days", "from", "to", "compare", "compareFrom", "compareTo", "compareProducts", "includeProducts", "refresh"}
             if set(q) - allowed:
-                raise ValueError("Перевірте параметри дашборду")
+                raise ValueError("Перевірте параметри звіту")
             today = now().date()
             compare_mode = q.get("compare", "previous").strip().lower()
             if compare_mode not in ("previous", "yoy", "custom"):
@@ -701,7 +701,7 @@ def dispatch(env):
                 raise
             except Exception as exc:
                 logger.error("Sales dashboard unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
-                return 503, {"title": "Не вдалося прочитати показники за документами продажу"}
+                return 503, {"title": "Не вдалося завантажити показники за документами продажу"}
         if analysis == "years":
             if set(q) - {"analysis", "refresh"}:
                 raise ValueError("Перевірте параметри списку років")
@@ -739,26 +739,26 @@ def dispatch(env):
                 return 200, markets(year, today, page_num, search, **kwargs)
             except Exception as exc:
                 logger.error("Buyer geography unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
-                return 503, {"title": "Не вдалося прочитати продажі за контрагентами та регіонами"}
+                return 503, {"title": "Не вдалося завантажити продажі за покупцями та регіонами"}
         raise ValueError("Невідомий тип аналізу")
     if route[1] == "/forecast" and q.get("kind") == "turnover":
         if set(q) - {"kind", "horizon", "refresh"}:
-            raise ValueError("Виберіть горизонт у 3, 6 або 12 місяців")
+            raise ValueError("Виберіть період прогнозу: 3, 6 або 12 місяців")
         refresh = _parse_refresh(q)
         horizon = _strict_int(q.get("horizon"), 6)
         if horizon not in (3, 6, 12):
-            raise ValueError("Виберіть горизонт у 3, 6 або 12 місяців")
+            raise ValueError("Виберіть період прогнозу: 3, 6 або 12 місяців")
         today = now().date()
         try:
             history, latest = history_for(today, refresh=True) if refresh else history_for(today)
             return 200, forecast_months(history, latest, today, horizon)
         except Exception as exc:
             logger.error("Turnover forecast unavailable (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
-            return 503, {"title": "Не вдалося розрахувати прогноз за виробничими документами"}
+            return 503, {"title": "Не вдалося розрахувати прогноз за обліковими документами"}
 
     if route[1] == "/documents" and "year" in q:
         if set(q) - {"year", "refresh"}:
-            raise ValueError("Виберіть поточний або минулий рік")
+            raise ValueError("Перевірте вибраний рік")
         refresh_year = _parse_refresh(q)
         today = now().date()
         year = _strict_int(q["year"], min_value=1900, max_value=today.year)
@@ -766,7 +766,7 @@ def dispatch(env):
             return 200, report_year(year, today, refresh=refresh_year)
         except Exception as exc:
             logger.error("Production invoice reconciliation failed (%s, SQLSTATE %s)", type(exc).__name__, _sqlstate(exc))
-            return 503, {"title": "Не вдалося прочитати виробничі накладні за вибраний рік"}
+            return 503, {"title": "Не вдалося завантажити накладні за вибраний рік"}
 
     # Validate query parameters before falling through to snapshot reports/documents/forecasts.
     refresh = _parse_refresh(q)
@@ -823,7 +823,7 @@ def dispatch(env):
     if refresh and snapshot and snapshot.get("updated") != prev_updated:
         clear_yoy_cache()
     if not snapshot or (route[1] == "/forecast" and hosted() and not snapshot.get("modelsReady")):
-        return 503, {"title": service.status.get("error") or "Очікуємо першу звірку з виробничою БД"}
+        return 503, {"title": service.status.get("error") or "Триває перше завантаження облікових даних"}
     if route[1] == "/forecast":
         return 200, forecasts(snapshot, q, service.policies, now().date())
     return 200, handlers[route[1]](snapshot, q)

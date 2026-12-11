@@ -36,7 +36,7 @@ internal static class CompleteSandboxPayment
         };
         if (outcome is null)
         {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["outcome"] = ["Допустимі значення: success, failure, expired."] });
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["outcome"] = ["Оберіть результат тестової оплати: успішна, відхилена або прострочена."] });
         }
 
         var invoice = await db.Set<SandboxInvoice>().FirstOrDefaultAsync(i => i.Id == invoiceId, ct);
@@ -47,7 +47,7 @@ internal static class CompleteSandboxPayment
 
         if (invoice.Status is not ("created" or "processing"))
         {
-            return Problems.Create(StatusCodes.Status409Conflict, "payments.invoice_closed", "Рахунок уже закрито", $"Стан рахунку: {invoice.Status}.");
+            return Problems.Create(StatusCodes.Status409Conflict, "payments.invoice_closed", "Рахунок уже закрито", $"Стан рахунку: {invoice.Status switch { "success" => "оплачено", "failure" => "відхилено", "expired" => "прострочено", _ => "закрито" }}.");
         }
 
         invoice.Status = outcome;

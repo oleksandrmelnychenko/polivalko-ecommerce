@@ -18,10 +18,10 @@ export function ConfirmBanner({ owner, email, mailDelivers }: { owner: string; e
           ? `Лист надіслано на ${email}. Перевірте пошту, зокрема «Спам».`
           : response.status === 429
             ? "Забагато запитів. Спробуйте за кілька хвилин."
-            : "Пошта зараз не працює. Спробуйте трохи пізніше.",
+            : "Надсилання листів тимчасово недоступне. Спробуйте трохи пізніше.",
       );
     } catch {
-      setMessage("Немає зв'язку з сервером. Спробуйте ще раз.");
+      setMessage("Немає зв’язку із сервером. Спробуйте ще раз.");
     }
     setBusy(false);
   }
@@ -30,8 +30,8 @@ export function ConfirmBanner({ owner, email, mailDelivers }: { owner: string; e
     return (
       <div className="notice cabinet-banner">
         <p>
-          <strong>Email ще не підтверджено</strong>
-          Листи з сайту поки не надсилаються, тому підтвердити email зараз не вийде.
+          <strong>Електронну пошту ще не підтверджено</strong>
+          Листи з сайту поки не надсилаються, тому підтвердити електронну пошту зараз неможливо.
         </p>
       </div>
     );
@@ -39,7 +39,7 @@ export function ConfirmBanner({ owner, email, mailDelivers }: { owner: string; e
   return (
     <div className="notice cabinet-banner">
       <p>
-        <strong>Підтвердьте email</strong>
+        <strong>Підтвердьте електронну пошту</strong>
         Ми надіслали лист на <b>{email}</b>. Перейдіть за посиланням у ньому, щоб отримувати листи про замовлення.
       </p>
       <button type="button" className="btn btn--quiet btn--small" onClick={resend} disabled={busy} aria-busy={busy}>

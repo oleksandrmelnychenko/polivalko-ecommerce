@@ -67,7 +67,7 @@ internal static class ConsoleCreateOrder
 
         var email = string.IsNullOrWhiteSpace(request.CustomerEmail) ? null : request.CustomerEmail.Trim();
         if (email is not null && !EmailAddress.IsValid(email))
-            errors["customerEmail"] = ["Перевірте email, наприклад name@example.com."];
+            errors["customerEmail"] = ["Перевірте електронну пошту, наприклад name@example.com."];
 
         string? recipientName = null;
         string? recipientPhone = null;

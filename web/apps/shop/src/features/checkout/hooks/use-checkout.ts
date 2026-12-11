@@ -79,7 +79,7 @@ export function useCheckout(formRef: RefObject<HTMLFormElement | null>, phone: s
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!quote && quoteError) {
-      setNotice({ kind: "error", title: "Не вдалося перевірити ціни", text: "Перевірте зв'язок і підтвердіть замовлення ще раз." });
+      setNotice({ kind: "error", title: "Не вдалося перевірити ціни", text: "Перевірте зв’язок і підтвердіть замовлення ще раз." });
       void refreshQuote();
       return;
     }
@@ -162,7 +162,7 @@ export function useCheckout(formRef: RefObject<HTMLFormElement | null>, phone: s
         await refreshQuote();
         setNotice({ kind: "error", title: "Наявність товарів змінилася", text: "Частина позицій наразі недоступна. Приберіть позначені товари й спробуйте ще раз." });
       } else if (response.status === 429) {
-        setNotice({ kind: "error", title: "Забагато замовлень за короткий час", text: phone ? `Спробуйте за кілька хвилин або зателефонуйте нам: ${phone}.` : "Спробуйте за кілька хвилин. Якщо не вийде, зверніться в магазин: контакти на сторінці «Контакти»." });
+        setNotice({ kind: "error", title: "Забагато замовлень за короткий час", text: phone ? `Спробуйте за кілька хвилин або зателефонуйте нам: ${phone}.` : "Спробуйте за кілька хвилин. Якщо не вийде, зверніться до магазину: контакти на сторінці «Контакти»." });
       } else if (problem.code === "cart.changed") {
         await cartState.refresh();
         setNotice({ kind: "error", title: "Кошик змінився", text: "Перевірте склад і суму замовлення ще раз." });

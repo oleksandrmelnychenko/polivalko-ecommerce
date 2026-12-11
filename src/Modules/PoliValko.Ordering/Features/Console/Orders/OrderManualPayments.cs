@@ -104,7 +104,7 @@ internal static class OrderManualPayments
         if (order is null) return ConsoleOrderMapping.NotFound(number);
 
         if (order.PaymentMethod == PaymentMethod.Card)
-            return Conflict("Для замовлень із онлайн-оплатою карткою оплата фіксується автоматично від банку.");
+            return Conflict("Для замовлень з онлайн-оплатою карткою оплата фіксується автоматично від банку.");
         if (order.Status == OrderStatus.Cancelled)
             return Conflict("Не можна зафіксувати оплату для скасованого замовлення.");
 
@@ -121,7 +121,7 @@ internal static class OrderManualPayments
             if (account.IsArchived) return Conflict("Обрану касу або банківський рахунок перенесено до архіву.");
             if (account.Kind != request.Method) return Conflict("Тип обраної каси/рахунку не відповідає способу оплати.");
             if (request.Day < account.OpeningDay)
-                return Conflict($"Дата оплати передує даті відкриття рахунку ({account.OpeningDay:yyyy-MM-dd}).");
+                return Conflict($"Дата оплати передує даті відкриття рахунку ({account.OpeningDay:dd.MM.yyyy}).");
             accountTitle = account.Title;
         }
 
@@ -148,7 +148,7 @@ internal static class OrderManualPayments
             """).SingleAsync(ct);
         var remaining = order.Total - alreadyPaid;
         if (request.Amount > remaining)
-            return Conflict($"Сума перевищує залишок до сплати за замовленням ({remaining.ToString("F2", CultureInfo.InvariantCulture)} грн).");
+            return Conflict($"Сума перевищує залишок до сплати за замовленням ({remaining.ToString("N2", CultureInfo.GetCultureInfo("uk-UA"))} грн).");
 
         var staff = http.User.StaffName();
         var now = time.GetUtcNow();

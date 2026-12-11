@@ -3,9 +3,9 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { test } from "node:test";
 import { loadShop as src, shopSrc } from "./helpers/load-ts.mjs";
-const BRAND_SUFFIX = " | Poli Valko";
+const BRAND_SUFFIX = " | Poli-Valko";
 const renderTitle = (rawTitle, exactTitle = false) =>
-  exactTitle || /poli\s*valko[\s.!?»"')]*$/i.test(rawTitle.trim())
+  exactTitle || /poli[\s-]*valko[\s.!?»"')]*$/i.test(rawTitle.trim())
     ? rawTitle.trim()
     : `${rawTitle.trim()}${BRAND_SUFFIX}`;
 
@@ -89,7 +89,7 @@ test("homepage route no longer renders redundant Breadcrumbs above hero", () => 
 
 test("about-screen.tsx includes expanded E-E-A-T copy for Bucha store and Kyiv Oblast services", () => {
   const code = readFileSync(resolve(shopSrc, "features/content/components/about-screen.tsx"), "utf8");
-  for (const needle of ["Poli Valko", "Депутатська, 1-В", "Варшавський", "Ірпені", "Гостомелі", "Ворзелі"]) {
+  for (const needle of ["Poli-Valko", "Депутатська, 1-В", "Варшавський", "Ірпені", "Гостомелі", "Ворзелі"]) {
     assert.ok(code.includes(needle), `about-screen.tsx missing E-E-A-T signal: ${needle}`);
   }
   assert.ok(code.includes("getContacts("), "about-screen.tsx must read live store hours via getContacts()");
@@ -111,7 +111,7 @@ test("formatProductTitle guards long product titles within 65 rendered chars and
     "Зерно від мишей Bross 300 г, ціна 130 грн"
   );
 
-  // Bloated 85+ char templated title is trimmed cleanly so rendered title (with " | Poli Valko") <= 65 chars.
+  // Bloated 85+ char templated title is trimmed cleanly so rendered title (with " | Poli-Valko") <= 65 chars.
   const bloated = formatProductTitle({
     name: "Лопата для снігу з держаком (жовта, синя)(135*46*46)",
     brand: null,
@@ -178,13 +178,13 @@ test("formatProductDescription clamps >158-char overflow and enriches short temp
 
   // Descriptions longer than 158 chars are clipped cleanly.
   const overflow =
-    "Квіти петунія великоквіткова низькоросла Пікоті Бургунд F1 SeedEra, 10 шт у магазині Poli Valko: доставка Новою поштою по Україні або самовивіз з магазину Буча.";
+    "Квіти петунія великоквіткова низькоросла Пікоті Бургунд F1 SeedEra, 10 шт у магазині Poli-Valko: доставка Новою поштою по Україні або самовивіз з магазину Буча.";
   const clamped = formatProductDescription({ seoDescription: overflow, descriptionHtml: null });
   assert.ok(clamped.length <= 158, `Overflow desc length ${clamped.length} > 158: "${clamped}"`);
 
   // Short templated product descriptions expand into 120–158 chars without duplicating delivery text.
   const shortTemplated =
-    "Триходермін 1 кг у магазині Poli Valko: доставка Новою поштою по Україні або самовивіз з магазину.";
+    "Триходермін 1 кг у магазині Poli-Valko: доставка Новою поштою по Україні або самовивіз з магазину.";
   const expanded = formatProductDescription({ seoDescription: shortTemplated, descriptionHtml: null });
   assert.ok(expanded.length >= 120 && expanded.length <= 158, `Expanded desc length ${expanded.length}: "${expanded}"`);
   assert.match(expanded, /ТК «Варшавський»/);
@@ -217,4 +217,13 @@ test("duplicate H1 pairs across /brands/*, /catalog/*, and /services/* are diffe
   assert.ok(categoryHeadCode.includes('"landshaftnyi-dyzain": "Товари для ландшафтного дизайну"'));
   assert.ok(categoryHeadCode.includes('hunter: "Автополив Hunter"'));
   assert.ok(categoryHeadCode.includes('irritec: "Комплектуючі для поливу Irritec"'));
+});
+
+test("shop name suffix is detected with or without hyphen so titles never get a doubled brand", () => {
+  const { hasShopName, pageTitle } = src("shared/lib/page-title.ts");
+  for (const title of ["Шланги Cellfast | Poli-Valko", "Шланги Cellfast | Poli Valko", "Шланги Cellfast — poli-valko"]) {
+    assert.equal(hasShopName(title), true, title);
+    assert.deepEqual(pageTitle(title), { absolute: title });
+  }
+  assert.equal(hasShopName("Шланги Cellfast"), false);
 });

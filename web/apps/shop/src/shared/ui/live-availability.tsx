@@ -2,7 +2,7 @@
 
 import { useLiveStock } from "@/shared/lib/live-stock";
 
-/** «В наявності» (з необов'язковою приміткою терміну відправки) / «Немає в наявності»: значення зі сторінки, доки не надійде актуальна відповідь. */
+/** «У наявності» (з необов’язковою приміткою терміну відправлення) / «Немає в наявності»: значення зі сторінки, доки не надійде актуальна відповідь. */
 export function LiveAvailability({
   as: Tag = "span",
   productId,
@@ -32,10 +32,10 @@ export function LiveAvailability({
       {now ? (
         note ? (
           <span>
-            В наявності<span className="availability-note"> · {note}</span>
+            У наявності<span className="availability-note"> · {note}</span>
           </span>
         ) : (
-          "В наявності"
+          "У наявності"
         )
       ) : (
         "Немає в наявності"

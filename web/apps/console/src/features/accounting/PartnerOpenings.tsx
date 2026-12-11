@@ -54,7 +54,7 @@ export function OpeningConfirmation({
       if (result.response.ok) setDialog('saved')
       else setError(problemMessage(result.error, 'Не вдалося підтвердити борг.'))
     } catch {
-      setError('Немає зв’язку з сервером. Повторіть підтвердження.')
+      setError('Немає зв’язку із сервером. Повторіть підтвердження.')
     } finally {
       setBusy(false)
     }
@@ -147,7 +147,7 @@ function OpeningPayments({ opening, close, onChanged }: { opening: Opening; clos
       query.reload()
       onChanged()
     } catch {
-      setError('Немає зв’язку з сервером. Повторіть операцію.')
+      setError('Немає зв’язку із сервером. Повторіть операцію.')
     } finally {
       setBusy(false)
     }
@@ -243,7 +243,7 @@ export function PartnerOpeningList({ partnerId, refresh, onDialogChange }: {
       }
       query.reload()
     } catch {
-      setError('Немає зв’язку з сервером. Повторіть операцію.')
+      setError('Немає зв’язку із сервером. Повторіть операцію.')
     } finally {
       setBusy(false)
     }

@@ -103,7 +103,7 @@ export function ListingResults({ queryKey, initial, query, path, compact, childr
   const summary = result.approximate
     ? `Точних збігів немає, ось схожі: ${countProducts(result.totalItems)}`
     : result.items.length
-      ? `Показано ${first}-${shownEnd} з ${result.totalItems.toLocaleString("uk-UA")}`
+      ? `Показано ${first}–${shownEnd} з ${result.totalItems.toLocaleString("uk-UA")}`
       : compact ? "" : "Товарів не знайдено";
 
   return (

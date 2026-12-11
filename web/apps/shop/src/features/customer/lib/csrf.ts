@@ -9,7 +9,7 @@ export type CsrfHeaders = { "X-CSRF-TOKEN": string };
 function getCsrfToken(): Promise<string> {
   if (csrfToken) return csrfToken;
   const request = browserApi.GET("/api/v1/account/csrf", { cache: "no-store" }).then(({ data, response }) => {
-    if (!response.ok || !data?.token) throw new Error("Не вдалося отримати захисний токен.");
+    if (!response.ok || !data?.token) throw new Error("Не вдалося підтвердити безпеку запиту. Оновіть сторінку й спробуйте ще раз.");
     return data.token;
   });
   csrfToken = request;

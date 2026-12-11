@@ -6,10 +6,10 @@ import { CheckoutStep } from "./checkout-step";
 export function CheckoutContacts({ field, fieldError, mailDelivers }: FieldProps & { mailDelivers: boolean }) {
   const [otherRecipient, setOtherRecipient] = useState(false);
   return (
-    <CheckoutStep id="contacts-title" icon={<UserIcon />} title="Ваші контакти" hint="Зв'яжемося з вами щодо замовлення">
+    <CheckoutStep id="contacts-title" icon={<UserIcon />} title="Ваші контакти" hint="Зв’яжемося з вами щодо замовлення">
       <div className="fields-2">
         <div className="field">
-          <label htmlFor="name">Ім&apos;я та прізвище</label>
+          <label htmlFor="name">Ім’я та прізвище</label>
           <input id="name" name="name" autoComplete="name" required maxLength={100} {...field("customer.name")} />
           {fieldError("customer.name")}
         </div>
@@ -20,10 +20,10 @@ export function CheckoutContacts({ field, fieldError, mailDelivers }: FieldProps
         </div>
       </div>
       <div className="field">
-        <label htmlFor="email">Email</label>
+        <label htmlFor="email">Електронна пошта</label>
         <input id="email" name="email" type="email" autoComplete="email" spellCheck={false} required maxLength={200} {...field("customer.email")} />
         {fieldError("customer.email")}
-        <p className="field__help">{mailDelivers ? "Надішлемо посилання на сторінку замовлення: там статус, оплата й чеки." : "Для зв'язку щодо замовлення."}</p>
+        <p className="field__help">{mailDelivers ? "Надішлемо посилання на сторінку замовлення: там статус, оплата й чеки." : "Для зв’язку щодо замовлення."}</p>
       </div>
       <div className="co-recipient">
         <label className="consent co-recipient__toggle">

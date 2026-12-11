@@ -220,7 +220,7 @@ internal sealed class CatalogWarehouseSource(PoliValkoDbContext db, ICatalogRese
 
         if (orgId is not { } org || org == Guid.Empty || storeId is not { } store || store == Guid.Empty)
         {
-            return new(null, "Виберіть організацію та склад.");
+            return new(null, "Оберіть організацію та склад.");
         }
 
         var exists = await db.Database.SqlQuery<int>($"""
@@ -231,7 +231,7 @@ internal sealed class CatalogWarehouseSource(PoliValkoDbContext db, ICatalogRese
             """).AnyAsync(ct);
         if (!exists)
         {
-            return new(null, "Вибрану організацію або склад не знайдено.");
+            return new(null, "Обрану організацію або склад не знайдено.");
         }
 
         await UpsertDefaultWarehouseAsync(org, store, updatedBy, ct);
@@ -261,7 +261,7 @@ internal sealed class CatalogWarehouseSource(PoliValkoDbContext db, ICatalogRese
             """).AnyAsync(ct);
         if (!refsValid)
         {
-            return new CatalogWarehouseInitResult(0, 0, 0, ["Вибрану організацію або склад не знайдено."]);
+            return new CatalogWarehouseInitResult(0, 0, 0, ["Обрану організацію або склад не знайдено."]);
         }
 
         var candidateIds = await db.Set<Product>().AsNoTracking()

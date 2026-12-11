@@ -64,7 +64,7 @@ export function PartnerMergeDialog({ initial, mainId, close, saved }: {
         setOpened(false)
       }
     } catch {
-      setError('Немає зв’язку з сервером. Повторіть об’єднання.')
+      setError('Немає зв’язку із сервером. Повторіть об’єднання.')
     } finally {
       setBusy(false)
     }

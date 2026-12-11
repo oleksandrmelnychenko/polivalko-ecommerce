@@ -271,7 +271,7 @@ function GatewaysForm({
   const [ibanCode, setIbanCode] = useState(bankTransfer.iban ?? '')
   const [ibanError, setIbanError] = useState<string>()
   const [ibanBank, setIbanBank] = useState(bankTransfer.bankName ?? '')
-  const [ibanPurpose, setIbanPurpose] = useState(bankTransfer.purposeTemplate ?? 'Оплата замовлення №{number}')
+  const [ibanPurpose, setIbanPurpose] = useState(bankTransfer.purposeTemplate ?? 'Оплата замовлення № {number}')
   const [moments, setMoments] = useState<ReceiptMoments>(fiscal.issueOn)
   const [busy, setBusy] = useState<'check-mono' | 'check-liqpay' | 'save' | null>(null)
   const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null)
@@ -290,7 +290,7 @@ function GatewaysForm({
     || ibanTaxId !== (bankTransfer.taxId ?? '')
     || ibanCode !== (bankTransfer.iban ?? '')
     || ibanBank !== (bankTransfer.bankName ?? '')
-    || ibanPurpose !== (bankTransfer.purposeTemplate ?? 'Оплата замовлення №{number}')
+    || ibanPurpose !== (bankTransfer.purposeTemplate ?? 'Оплата замовлення № {number}')
   const cashDirty = momentsChanged(moments, fiscal.issueOn)
 
   async function saveIban(): Promise<string | null> {
@@ -315,7 +315,7 @@ function GatewaysForm({
     setIbanTaxId(result.data.taxId ?? '')
     setIbanCode(result.data.iban ?? '')
     setIbanBank(result.data.bankName ?? '')
-    setIbanPurpose(result.data.purposeTemplate ?? 'Оплата замовлення №{number}')
+    setIbanPurpose(result.data.purposeTemplate ?? 'Оплата замовлення № {number}')
     return null
   }
 
@@ -460,7 +460,7 @@ function GatewaysForm({
     {
       key: 'settlement',
       name: 'Зарахування в облік',
-      hint: 'Автопроводка онлайн-оплат у «Каси й рахунки»',
+      hint: 'Автозарахування онлайн-оплат у «Каси й рахунки»',
       icon: IconWallet,
       state: settlementAccountId ? (
         <TableChip dot tone="success" value="Підключено" />
@@ -485,14 +485,14 @@ function GatewaysForm({
           return <TableChip dot tone="success" value={`Увімкнено: ${enabledRegs.length}${total > enabledRegs.length ? ` з ${total}` : ''}`} />
         }
         if (fiscal.provider === 'Stub') {
-          return <TableChip dot tone="warning" value="Тестова заглушка" />
+          return <TableChip dot tone="warning" value="Тестовий режим" />
         }
         return <TableChip dot tone="neutral" value={total > 0 ? `Налаштовано: 0 з ${total}` : 'Не підключено'} />
       })(),
     },
     {
       key: 'terminals',
-      name: 'POS-термінали (Конфігуратор)',
+      name: 'Банківські термінали',
       hint: (() => {
         const enabledTerms = posTerminals.terminals.filter((t) => t.enabled)
         return enabledTerms.length > 0
@@ -573,24 +573,24 @@ function GatewaysForm({
                   <Stack gap="md">
                     <Switch label="Приймати оплату через monobank" checked={monoEnabled} disabled={!!busy || clearMono} onChange={(e) => setMonoEnabled(e.currentTarget.checked)} />
                     <TextInput
-                      label="Токен (X-Token)"
+                      label="Ключ доступу (X-Token)"
                       type="password"
                       autoComplete="new-password"
                       value={monoToken}
                       disabled={!!busy || clearMono}
-                      placeholder={monoHasKey ? 'Новий токен для заміни збереженого' : 'Вставте токен monobank'}
-                      description={monoHasKey ? 'Токен збережено. Залиште поле порожнім, щоб використати його.' : 'Зберігається зашифрованим і не показується після збереження.'}
+                      placeholder={monoHasKey ? 'Новий ключ для заміни збереженого' : 'Вставте ключ доступу monobank'}
+                      description={monoHasKey ? 'Ключ збережено. Залиште поле порожнім, щоб використати його.' : 'Зберігається зашифрованим і не показується після збереження.'}
                       onChange={(e) => setMonoToken(e.currentTarget.value.trim())}
                     />
                     <div>
                       <Button variant="default" loading={busy === 'check-mono'} disabled={!!busy || clearMono || (!monoToken && !monoHasKey)} onClick={() => void run('check-mono')}>
-                        Перевірити токен
+                        Перевірити ключ
                       </Button>
                     </div>
                     <Verified at={initial.mono.verifiedAt} />
                     {initial.mono.hasToken ? (
                       <Checkbox
-                        label="Видалити збережений токен"
+                        label="Видалити збережений ключ"
                         checked={clearMono}
                         disabled={!!busy}
                         onChange={(e) => {
@@ -631,7 +631,7 @@ function GatewaysForm({
                       onChange={(e) => setLiqPayEnabled(e.currentTarget.checked)}
                     />
                     <TextInput
-                      label="Публічний ключ (public_key)"
+                      label="Публічний ключ"
                       autoComplete="off"
                       value={publicKey}
                       disabled={!!busy || clearLiqPay}
@@ -640,7 +640,7 @@ function GatewaysForm({
                       onChange={(e) => setPublicKey(e.currentTarget.value.trim())}
                     />
                     <TextInput
-                      label="Приватний ключ (private_key)"
+                      label="Приватний ключ"
                       type="password"
                       autoComplete="new-password"
                       value={privateKey}
@@ -717,7 +717,7 @@ function GatewaysForm({
                 <SettingsCard title="Реквізити для покупця">
                   <Stack gap="md">
                     <Switch
-                      label="Показувати «За реквізитами (IBAN)» при оформленні замовлення"
+                      label="Показувати «За реквізитами (IBAN)» під час оформлення замовлення"
                       checked={ibanEnabled}
                       disabled={!!busy}
                       onChange={(e) => setIbanEnabled(e.currentTarget.checked)}
@@ -732,7 +732,7 @@ function GatewaysForm({
                       onChange={(e) => setIbanRecipient(e.currentTarget.value)}
                     />
                     <TextInput
-                      label="ЄДРПОУ / ІПН"
+                      label="Код ЄДРПОУ / РНОКПП"
                       maxLength={30}
                       disabled={!!busy}
                       value={ibanTaxId}
@@ -758,7 +758,7 @@ function GatewaysForm({
                     />
                     <TextInput
                       label="Шаблон призначення платежу"
-                      description="Плейсхолдер {number} автоматично замінюється на номер замовлення."
+                      description="Змінна {number} автоматично замінюється на номер замовлення."
                       maxLength={200}
                       disabled={!!busy}
                       value={ibanPurpose}
@@ -776,7 +776,7 @@ function GatewaysForm({
                   <Stack gap="md">
                     <Select
                       label="Банківський рахунок для автозарахування"
-                      description="Підтверджені онлайн-оплати (monobank / LiqPay) і повернення автоматично створюватимуть проводку в розділі «Каси й рахунки»."
+                      description="Підтверджені онлайн-оплати (monobank / LiqPay) і повернення автоматично створюватимуть запис у розділі «Каси й рахунки»."
                       placeholder="Не зараховувати автоматично"
                       clearable
                       searchable
@@ -842,7 +842,7 @@ function GatewaysForm({
                         onChange={(next) => next && setMoments((current) => ({ ...current, [method.key]: next }))}
                       />
                     ))}
-                    {fiscal.provider === 'Disabled' && !fiscal.enabled ? <Alert color="yellow">E-commerce каса вимкнена, тож сайт зараз не видає чеки автоматично.</Alert> : null}
+                    {fiscal.provider === 'Disabled' && !fiscal.enabled ? <Alert color="yellow">ПРРО для сайту вимкнено, тож сайт зараз не видає чеки автоматично.</Alert> : null}
                   </Stack>
                 </SettingsCard>
               </>
@@ -909,7 +909,7 @@ function CommonDetail({ active, section, value }: { active: PaymentSectionKey; s
             </div>
           </dl>
           <p className="settings-note">
-            {value.fiscalProvider.toLowerCase() === 'disabled' ? 'Каса вимкнена, тому сайт не видає чеки автоматично.' : 'Чеки й повернення по замовленню видно в картці замовлення.'}
+            {value.fiscalProvider.toLowerCase() === 'disabled' ? 'Каса вимкнена, тому сайт не видає чеки автоматично.' : 'Чеки й повернення за замовленням видно в картці замовлення.'}
           </p>
         </SettingsCard>
       </>

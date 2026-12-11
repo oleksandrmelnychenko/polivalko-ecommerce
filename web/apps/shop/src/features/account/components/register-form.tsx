@@ -43,8 +43,8 @@ export function RegisterForm({ mailDelivers }: { mailDelivers: boolean }) {
       )}
       {!email && !signedInBefore && (
         <form ref={formRef} className="auth__form" onSubmit={onSubmit} noValidate>
-          <TextField name="name" label="Ім'я та прізвище" autoComplete="name" maxLength={100} required errors={form.errors} />
-          <TextField name="email" label="Email" type="email" autoComplete="email" spellCheck={false} required errors={form.errors} />
+          <TextField name="name" label="Ім’я та прізвище" autoComplete="name" maxLength={100} required errors={form.errors} />
+          <TextField name="email" label="Електронна пошта" type="email" autoComplete="email" spellCheck={false} required errors={form.errors} />
           <TextField
             name="phone"
             label="Телефон (необов’язково)"
@@ -63,7 +63,7 @@ export function RegisterForm({ mailDelivers }: { mailDelivers: boolean }) {
           <p className="field__help">
             Натискаючи кнопку, ви погоджуєтеся з{" "}
             <Link href="/privacy" className="link" target="_blank">
-              політикою приватності
+              політикою конфіденційності
             </Link>
             .
           </p>

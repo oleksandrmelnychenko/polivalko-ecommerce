@@ -134,7 +134,7 @@ export function CategoryBrandScreen({
         <Suspense fallback={null}>
           <FirstPageIntroOnly searchParams={searchParams}>
             <section className="category-intro" aria-labelledby="category-brand-about">
-              <h2 id="category-brand-about">{h1} у Poli Valko</h2>
+              <h2 id="category-brand-about">{h1} у Poli-Valko</h2>
               <div className="category-intro__text">
                 <p>
                   У цьому розділі зібрано продукцію бренду {brand.name} з категорії «{category.name}».

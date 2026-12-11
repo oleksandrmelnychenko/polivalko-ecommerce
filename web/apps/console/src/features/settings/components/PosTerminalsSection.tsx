@@ -132,7 +132,7 @@ export function PosTerminalsSection({
   return (
     <>
       <SettingsCard
-        title="Конфігуратор POS-терміналів"
+        title="Банківські термінали"
         actions={
           <Button
             size="xs"
@@ -156,14 +156,14 @@ export function PosTerminalsSection({
                     checkingBridge
                       ? 'Перевірка…'
                       : bridge?.online
-                        ? `Онлайн (${DEFAULT_BRIDGE_URL.replace('http://', '')})`
+                        ? `Підключено (${DEFAULT_BRIDGE_URL.replace('http://', '')})`
                         : 'Не запущений на цьому ПК'
                   }
                 />
               </div>
               <div className="fiscal-register-meta">
                 <div>
-                  Потрібен, щоб HTTPS-консоль передавала суму напряму на банківські термінали у Wi-Fi/LAN мережі магазину (`192.168.31.x`).
+                  Потрібен, щоб HTTPS-консоль передавала суму напряму на банківські термінали у локальній мережі магазину (<Code>192.168.31.x</Code>).
                 </div>
               </div>
             </div>
@@ -209,10 +209,10 @@ export function PosTerminalsSection({
                   Встановлення локального моста на ПК касира (Windows / macOS):
                 </Text>
                 <Text size="xs">
-                  1. Натисніть <b>«Завантажити міст (.zip)»</b> і розпакуйте архів у папку (наприклад, <Code>C:\polivalko-bridge</Code>).
+                  1. Натисніть <b>«Завантажити міст (.zip)»</b> і розпакуйте архів у теку (наприклад, <Code>C:\polivalko-bridge</Code>).
                 </Text>
                 <Text size="xs">
-                  2. Для запуску двічі клікніть <Code>start-bridge.bat</Code>, або <Code>install-autostart-windows.bat</Code> — щоб міст запускався автоматично при старті Windows.
+                  2. Для запуску двічі натисніть <Code>start-bridge.bat</Code>, або <Code>install-autostart-windows.bat</Code> — щоб міст запускався автоматично під час запуску Windows.
                 </Text>
                 <Text size="xs" c="dimmed">
                   Міст працює на Node.js (LTS), слухає лише 127.0.0.1:17440, підтримує PayLink (Castles, порт 9020), ПриватБанк JSON (порт 2000) та HTTP-шлюзи.
@@ -223,7 +223,7 @@ export function PosTerminalsSection({
 
           {terminals.length === 0 ? (
             <Alert color="gray" variant="light">
-              Жодного POS-термінала ще не налаштовано. Натисніть «Додати термінал», вкажіть IP (наприклад, 192.168.31.137:9020) і прив’яжіть до ФОПа.
+              Жодного банківського термінала ще не налаштовано. Натисніть «Додати термінал», вкажіть IP (наприклад, 192.168.31.137:9020) і прив’яжіть до ФОПа.
             </Alert>
           ) : (
             <div className="fiscal-register-list">
@@ -243,7 +243,7 @@ export function PosTerminalsSection({
                           <TableChip dot tone="success" value="Авто на касі" />
                         ) : null}
                         {ping ? (
-                          <TableChip dot tone={ping.ok ? 'success' : 'danger'} value={ping.ok ? 'Зв’язок ОК' : 'Офлайн'} />
+                          <TableChip dot tone={ping.ok ? 'success' : 'danger'} value={ping.ok ? 'На зв’язку' : 'Немає зв’язку'} />
                         ) : null}
                       </div>
                       <div className="fiscal-register-meta">
@@ -266,7 +266,7 @@ export function PosTerminalsSection({
                           loading={pingingId === term.id}
                           onClick={() => void handleQuickPing(term)}
                         >
-                          Пінг
+                          Перевірити
                         </Button>
                         <Button
                           size="xs"
@@ -488,7 +488,7 @@ function PosTerminalModal({
     <>
       <AppEditorModal
         opened
-        title={initial ? `Налаштування термінала · ${initial.label}` : 'Новий POS-термінал'}
+        title={initial ? `Налаштування термінала · ${initial.label}` : 'Новий банківський термінал'}
         onClose={() => { if (!busy) onClose() }}
         footer={
           <Group justify="space-between" w="100%">
@@ -608,7 +608,7 @@ function PosTerminalModal({
                 <TextInput
                   label="UID пристрою в PayLink"
                   placeholder="Автоматично або UUID з PayLink"
-                  description="Якщо залишити порожнім — міст сам визначить активний пристрій через /api/devices/."
+                  description="Якщо залишити порожнім — міст сам визначить активний пристрій."
                   maxLength={120}
                   disabled={!!busy}
                   value={deviceId}
@@ -631,8 +631,8 @@ function PosTerminalModal({
 
             {driver === 'privatbank_json' ? (
               <TextInput
-                label="Merchant ID (необов’язково)"
-                placeholder="Індекс мерчанта, якщо на терміналі кілька ФОПів"
+                label="Код торговця (Merchant ID, необов’язково)"
+                placeholder="Індекс торговця, якщо на терміналі кілька ФОПів"
                 maxLength={64}
                 disabled={!!busy}
                 value={merchantId}
@@ -652,7 +652,7 @@ function PosTerminalModal({
                 />
               ) : null}
               <NumberInput
-                label="Таймаут оплати, сек"
+                label="Час очікування оплати, с"
                 min={15}
                 max={300}
                 allowDecimal={false}
@@ -670,7 +670,7 @@ function PosTerminalModal({
             />
 
             <Switch
-              label="Автоматично надсилати суму при натисканні «Провести продаж» карткою"
+              label="Автоматично надсилати суму на термінал під час натискання «Оформити» (оплата карткою)"
               description="Якщо вимкнено — на касі з’явиться окрема кнопка «Надіслати суму на термінал»."
               checked={autoSendOnCard}
               disabled={!!busy || !enabled}
@@ -698,7 +698,7 @@ function PosTerminalModal({
                 disabled={!!busy || !host.trim()}
                 onClick={() => void handlePing()}
               >
-                Перевірити зв’язок (Пінг)
+                Перевірити зв’язок
               </Button>
             </Group>
           </Stack>
@@ -708,12 +708,12 @@ function PosTerminalModal({
       <Modal
         opened={confirmDeleteOpen}
         onClose={() => { if (busy !== 'delete') setConfirmDeleteOpen(false) }}
-        title="Видалити POS-термінал?"
+        title="Видалити банківський термінал?"
         size="sm"
       >
         <Stack gap="sm">
           <Text size="sm">
-            Термінал <b>{initial?.label}</b> ({initial?.host}:{initial?.port}) буде видалено з конфігуратора.
+            Термінал <b>{initial?.label}</b> ({initial?.host}:{initial?.port}) буде видалено зі списку.
           </Text>
           <Group justify="flex-end">
             <Button variant="default" disabled={busy === 'delete'} onClick={() => setConfirmDeleteOpen(false)}>

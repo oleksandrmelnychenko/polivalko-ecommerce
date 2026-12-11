@@ -14,8 +14,8 @@ export function KpiList({ data }: { data: Dashboard }) {
   )
   const kpis = [
     {
-      label: 'Виручка сайту',
-      hint: 'Сума підтверджених і виконаних замовлень із сайту (включно з післяплатою) за мінусом повернень. Це оборот, не прибуток.',
+      label: 'Оборот сайту',
+      hint: 'Сума підтверджених і виконаних замовлень із сайту (включно з післяплатою) за вирахуванням повернень. Це оборот, не прибуток.',
       icon: IconWallet,
       now: Number(current.revenue.value),
       before: Number(previous.revenue.value),
@@ -24,7 +24,7 @@ export function KpiList({ data }: { data: Dashboard }) {
     },
     {
       label: 'Підтверджені замовлення',
-      hint: 'Замовлення сайту в роботі та виконані (без нових, очікуючих підтвердження/оплати та скасованих).',
+      hint: 'Замовлення сайту в роботі та виконані (без нових, тих, що очікують підтвердження чи оплати, та скасованих).',
       icon: IconShoppingBag,
       now: current.orders,
       before: previous.orders,
@@ -33,7 +33,7 @@ export function KpiList({ data }: { data: Dashboard }) {
     },
     {
       label: 'Середній чек сайту',
-      hint: 'Виручка сайту, поділена на кількість підтверджених замовлень за період.',
+      hint: 'Оборот сайту, поділений на кількість підтверджених замовлень за період.',
       icon: IconReceipt2,
       now: Number(current.averageOrder.value),
       before: Number(previous.averageOrder.value),

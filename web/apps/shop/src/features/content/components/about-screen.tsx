@@ -16,7 +16,7 @@ async function StoreHours() {
 }
 
 const ABOUT_DESCRIPTION =
-  "Садовий центр Poli Valko у Бучі (ТК «Варшавський»): 4 900+ товарів для поливу, саду й городу, монтаж автополиву та озеленення по Київщині.";
+  "Садовий центр Poli-Valko у Бучі (ТК «Варшавський»): 4 900+ товарів для поливу, саду й городу, монтаж автополиву та озеленення по Київщині.";
 
 export const metadata = seoMetadata({
   title: "Про інтернет-магазин і садовий центр у Бучі",
@@ -26,7 +26,7 @@ export const metadata = seoMetadata({
 
 const ranges = [
   { slug: "vse-dlia-polyvu", title: "Все для поливу", examples: "Шланги Cellfast, крапельний полив, Hunter та Irritec" },
-  { slug: "vse-dlia-roslyn", title: "Все для рослин", examples: "Насіння SeedEra, ґрунти, добрива Agrecol і ЗЗР" },
+  { slug: "vse-dlia-roslyn", title: "Все для рослин", examples: "Насіння SeedEra, ґрунти, добрива Agrecol і засоби захисту рослин" },
   { slug: "ruchnyi-instrument", title: "Ручний інструмент", examples: "Секатори Fiskars, лопати, граблі, пили й сокири" },
   { slug: "landshaftnyi-dyzain", title: "Ландшафтний дизайн", examples: "Газонні трави, бордюри, агроволокно, опори" },
   { slug: "tekhnika-dlia-sadu-ta-horodu", title: "Садова техніка", examples: "Техніка для догляду за ділянкою та витратні матеріали" },
@@ -38,18 +38,18 @@ export default function AboutPage() {
     <div className="container story-page">
       <Breadcrumbs current="Про нас" />
       <JsonLd data={breadcrumbJsonLd([{ name: "Про нас", path: "/about" }])} />
-      <JsonLd data={aboutPageJsonLd({ name: "Про магазин Poli Valko", description: ABOUT_DESCRIPTION, path: "/about" })} />
+      <JsonLd data={aboutPageJsonLd({ name: "Про магазин Poli-Valko", description: ABOUT_DESCRIPTION, path: "/about" })} />
       <div className="story-intro">
         <header className="story-cover garden-print">
           <div className="story-cover__text">
-            <h1>Про магазин Poli Valko</h1>
+            <h1>Про магазин Poli-Valko</h1>
             <p>
-              Poli Valko («Полі Валко») — спеціалізований садовий центр та інтернет-магазин у Бучі для тих, хто
+              Poli-Valko — спеціалізований садовий центр та інтернет-магазин у Бучі для тих, хто
               облаштовує систему поливу, доглядає за садом, вирощує врожай і впорядковує ділянку.
             </p>
             <p>
-              Наш офлайн-магазин розташований за адресою: м. Буча, вул. Депутатська, 1-В, ТК «Варшавський», фасадний
-              ряд, приміщення №8–12. Графік роботи:{" "}
+              Наш магазин розташований за адресою: м. Буча, вул. Депутатська, 1-В, ТК «Варшавський», фасадний
+              ряд, приміщення № 8–12. Графік роботи:{" "}
               <Suspense fallback={FALLBACK_STORE_HOURS}>
                 <StoreHours />
               </Suspense>
@@ -90,7 +90,7 @@ export default function AboutPage() {
         <div className="story-copy">
           <h2 id="story-garden-title">Автополив і садові роботи на Київщині</h2>
           <p>
-            Окрім роздрібного магазину, бригада Poli Valko виконує садові роботи під ключ на приватних і комерційних
+            Окрім роздрібного магазину, бригада Poli-Valko виконує садові роботи під ключ на приватних і комерційних
             ділянках у Бучі, Ірпені, Гостомелі, Ворзелі, Вишгороді та по Київській області. Робимо{" "}
             <Link href="/services/montazh-avtopolyvu">проєктування і монтаж систем автополиву</Link> на базі
             обладнання Hunter та Irritec, виконуємо{" "}

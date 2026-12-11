@@ -11,7 +11,7 @@ internal static class OrderCsv
     public const string ContentType = "text/csv; charset=utf-8";
 
     private static readonly string[] Header =
-        ["Номер", "Дата", "Покупець", "Телефон", "Email", "Статус", "Оплата", "Спосіб оплати", "Отримання", "Позицій", "Сума", "Повернено"];
+        ["Номер", "Дата", "Покупець", "Телефон", "Ел. пошта", "Статус", "Оплата", "Спосіб оплати", "Отримання", "Позицій", "Сума", "Повернено"];
 
     internal sealed record Row(
         string Number,
@@ -58,9 +58,9 @@ internal static class OrderCsv
     public static string StatusLabel(OrderStatus status) => status switch
     {
         OrderStatus.New => "Нове",
-        OrderStatus.AwaitingConfirmation => "Чекає підтвердження",
+        OrderStatus.AwaitingConfirmation => "Очікує підтвердження",
         OrderStatus.Confirmed => "Підтверджене",
-        OrderStatus.AwaitingPayment => "Чекає оплати",
+        OrderStatus.AwaitingPayment => "Очікує оплати",
         OrderStatus.Paid => "Оплачене",
         OrderStatus.Shipped => "Відправлене",
         OrderStatus.ReadyForPickup => "Готове до видачі",
@@ -72,7 +72,7 @@ internal static class OrderCsv
     public static string PaymentStatusLabel(PaymentStatus status) => status switch
     {
         PaymentStatus.NotRequired => "Оплата під час отримання",
-        PaymentStatus.Pending => "Чекає оплати",
+        PaymentStatus.Pending => "Очікує оплати",
         PaymentStatus.Succeeded => "Оплачено",
         PaymentStatus.Failed => "Оплата не пройшла",
         PaymentStatus.PartiallyRefunded => "Частково повернено",

@@ -173,7 +173,7 @@ export function ApplyPricesModal({
             })
             setConflictItems(mapped)
             setSaveError(
-              'Конфлікт версій (409): ціна частини товарів вже змінилася паралельно в обліку або іншим менеджером. Оновіть таблицю й повторіть.',
+              'Дані застаріли: ціну частини товарів уже змінив інший працівник або облік. Оновіть таблицю й повторіть.',
             )
           } else {
             setSaveError(
@@ -247,7 +247,7 @@ export function ApplyPricesModal({
       <Stack gap={12}>
         {belowCostCount > 0 ? (
           <Alert color="red" icon={<IconAlertTriangle size={16} />}>
-            Увага: для <b>{belowCostCount}</b> товарів нова ціна є <b>нижчою за собівартість закупки</b>! Перевірте виділені рядки перед підтвердженням.
+            Увага: для <b>{belowCostCount}</b> товарів нова ціна є <b>нижчою за закупівельну ціну</b>! Перевірте виділені рядки перед підтвердженням.
           </Alert>
         ) : null}
 
@@ -275,7 +275,7 @@ export function ApplyPricesModal({
                     onClose()
                   }}
                 >
-                  Оновити матрицю з сервера
+                  Оновити таблицю
                 </Button>
               </Group>
             </Stack>

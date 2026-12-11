@@ -8,7 +8,7 @@ namespace PoliValko.Identity.Features.TwoFactor;
 
 internal static class TwoFactorCodes
 {
-    public const string Issuer = "Poli Valko";
+    public const string Issuer = "Poli-Valko";
     public const int RecoveryCodeCount = 10;
 
     public static bool LooksLikeAuthenticatorCode(string? code)

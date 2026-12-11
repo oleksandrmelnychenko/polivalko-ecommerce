@@ -155,7 +155,7 @@ internal static class DnTradeWorkFormValidation
     {
         if (value is null) return;
         if (value.Length > maxLength || value.Any(c => char.IsControl(c) && !(multiline && (c is '\r' or '\n' or '\t'))))
-            Add(errors, field, $"До {maxLength} символів. Вилучіть недопустимі символи.");
+            Add(errors, field, $"До {maxLength} символів. Приберіть неприпустимі символи.");
     }
 
     private static void Decimal(Dictionary<string, string[]> errors, string field, string? value, int precision)

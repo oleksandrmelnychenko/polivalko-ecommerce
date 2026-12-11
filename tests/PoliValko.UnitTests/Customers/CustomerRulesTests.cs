@@ -74,7 +74,7 @@ public sealed class CustomerRulesTests
     [Theory]
     [InlineData(null, "Пароль має містити від 8 до 128 символів.")]
     [InlineData("1234567", "Пароль має містити від 8 до 128 символів.")]
-    [InlineData("OLENA@example.com", "Пароль не може збігатися з email.")]
+    [InlineData("OLENA@example.com", "Пароль не може збігатися з електронною поштою.")]
     [InlineData("12345678", null)]
     public void Password_rules(string? password, string? error)
     {

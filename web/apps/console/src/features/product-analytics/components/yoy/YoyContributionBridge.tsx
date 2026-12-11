@@ -97,7 +97,7 @@ export const YoyContributionBridge = memo(function YoyContributionBridge({
   if (!computed || !baseYear || !compareYear) return null
 
   const grandUnitLabel = formatYoyUnit(grandUnit)
-  const nounGenitive = groupBy === 'brand' ? 'брендів' : 'груп'
+  const nounGenitive = groupBy === 'brand' ? 'брендів' : 'категорій'
   const baseFormatted = formatMetricValue(grandByYear[baseYear], metric, {
     unit: grandUnitLabel,
     mixedUnits: grandMixedUnits,
@@ -114,7 +114,7 @@ export const YoyContributionBridge = memo(function YoyContributionBridge({
       <div className="yoy-bridge-head">
         <MetricLabel
           icon={IconArrowsSplit2}
-          hint={`Які ${groupBy === 'brand' ? 'бренди' : 'групи'} дали найбільший приріст і найбільше падіння між ${baseYear} та ${compareYear} роками`}
+          hint={`Які ${groupBy === 'brand' ? 'бренди' : 'категорії'} дали найбільший приріст і найбільше падіння між ${baseYear} та ${compareYear} роками`}
         >
           Внесок {nounGenitive} у зміну ({baseYear} → {compareYear})
         </MetricLabel>

@@ -303,7 +303,7 @@ export async function printThermalReceipt(payload: ThermalReceiptPayload, width:
   }
   if (payload.debtAmount && payload.debtAmount > 0) {
     paymentRows.push(
-      `<div class="row bold"><span>${payload.isReturn ? 'В рахунок боргу' : 'У БОРГ'}</span><span>${escapeHtml(formatPosMoney(payload.debtAmount))} ₴</span></div>`,
+      `<div class="row bold"><span>${payload.isReturn ? 'У рахунок боргу' : 'У БОРГ'}</span><span>${escapeHtml(formatPosMoney(payload.debtAmount))} ₴</span></div>`,
     )
   }
   if (payload.changeDue && payload.changeDue > 0) {
@@ -318,7 +318,7 @@ export async function printThermalReceipt(payload: ThermalReceiptPayload, width:
 
   const body = `
     <div class="center bold">${escapeHtml(payload.organization)}</div>
-    ${payload.organizationTaxId ? `<div class="center">ІПН / ЄДРПОУ: ${escapeHtml(payload.organizationTaxId)}</div>` : ''}
+    ${payload.organizationTaxId ? `<div class="center">Код ЄДРПОУ / РНОКПП: ${escapeHtml(payload.organizationTaxId)}</div>` : ''}
     ${payload.store ? `<div class="center muted">${escapeHtml(payload.store)}</div>` : ''}
     <div class="sep"></div>
     <div class="center title">${escapeHtml(title)}</div>
@@ -360,7 +360,7 @@ export async function printDebtRepaymentReceipt(repayment: PosDebtRepayment, wid
 
   const body = `
     <div class="center bold">${escapeHtml(repayment.organization)}</div>
-    ${repayment.organizationTaxId ? `<div class="center">ІПН / ЄДРПОУ: ${escapeHtml(repayment.organizationTaxId)}</div>` : ''}
+    ${repayment.organizationTaxId ? `<div class="center">Код ЄДРПОУ / РНОКПП: ${escapeHtml(repayment.organizationTaxId)}</div>` : ''}
     <div class="sep"></div>
     <div class="center title">${repayment.fiscalReceipt ? 'ФІСКАЛЬНИЙ ЧЕК ОПЛАТИ БОРГУ' : 'КВИТАНЦІЯ ПРО ОПЛАТУ БОРГУ'}</div>
     <div class="row"><span>№</span><strong>${escapeHtml(repayment.number)}</strong></div>
@@ -388,7 +388,7 @@ export function printXReportReceipt(
   closedShift?: PosStoreShift | null,
 ): void {
   const isZ = Boolean(closedShift && closedShift.status === 'closed')
-  const title = isZ ? 'ПІДСУМОК ЗАКРИТТЯ ЗМІНИ' : 'ПРОМІЖНИЙ ЗВІТ ПО КАСІ'
+  const title = isZ ? 'ПІДСУМОК ЗАКРИТТЯ ЗМІНИ' : 'ПРОМІЖНИЙ ЗВІТ КАСИ'
 
   const cashOpsHtml = report.cashOperations.length > 0
     ? `<div class="sep"></div><div class="bold">Операції з готівкою:</div>` +
@@ -414,7 +414,7 @@ export function printXReportReceipt(
 
   const body = `
     <div class="center bold">${escapeHtml(report.organization)}</div>
-    ${report.organizationTaxId ? `<div class="center">ІПН / ЄДРПОУ: ${escapeHtml(report.organizationTaxId)}</div>` : ''}
+    ${report.organizationTaxId ? `<div class="center">Код ЄДРПОУ / РНОКПП: ${escapeHtml(report.organizationTaxId)}</div>` : ''}
     ${report.store ? `<div class="center muted">${escapeHtml(report.store)}</div>` : ''}
     <div class="sep"></div>
     <div class="center title">${title}</div>
@@ -452,7 +452,7 @@ export function printXReportReceipt(
     ${cashOpsHtml}
     <div class="sep"></div>
     <div class="row bold"><span>Разом карткою</span><span>${escapeHtml(formatPosMoney(report.netCardReceipts))} ₴</span></div>
-    <div class="row bold"><span>Виручка готівкою</span><span>${escapeHtml(formatPosMoney(report.netCashReceipts))} ₴</span></div>
+    <div class="row bold"><span>Оборот готівкою</span><span>${escapeHtml(formatPosMoney(report.netCashReceipts))} ₴</span></div>
     <div class="total"><span>МАЄ БУТИ В КАСІ</span><span>${escapeHtml(formatPosMoney(report.expectedCashInDrawer))} ₴</span></div>
     ${closeSection}
     ${checkboxBlock}
@@ -492,7 +492,7 @@ export async function printGiftCertificateReceipt(cert: PosGiftCertificate, widt
 
   const body = `
     <div class="center bold">${escapeHtml(cert.organization)}</div>
-    ${cert.organizationTaxId ? `<div class="center">ІПН / ЄДРПОУ: ${escapeHtml(cert.organizationTaxId)}</div>` : ''}
+    ${cert.organizationTaxId ? `<div class="center">Код ЄДРПОУ / РНОКПП: ${escapeHtml(cert.organizationTaxId)}</div>` : ''}
     <div class="center muted">${escapeHtml(cert.store)}</div>
     <div class="sep"></div>
     <div class="center title">ПОДАРУНКОВИЙ СЕРТИФІКАТ</div>
@@ -508,7 +508,7 @@ export async function printGiftCertificateReceipt(cert: PosGiftCertificate, widt
     ${cert.cardAmount > 0 ? `<div class="row"><span>Сплачено карткою</span><span>${escapeHtml(formatPosMoney(cert.cardAmount))} ₴</span></div>` : ''}
     ${fiscalHtml}
     <div class="sep"></div>
-    <div class="footer">Пред’явіть цей код на касі при оплаті!</div>
+    <div class="footer">Пред’явіть цей код на касі під час оплати!</div>
   `
   printHtmlDocument(wrapThermalDocument(`Сертифікат ${cert.code}`, width, body))
 }

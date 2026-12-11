@@ -53,7 +53,7 @@ export function FiscalRegistersSection({
   return (
     <>
       <SettingsCard
-        title="Підключені каси (ПРРО по ФОПах)"
+        title="Підключені каси (ПРРО за ФОПами)"
         actions={
           <Button
             size="xs"
@@ -68,7 +68,7 @@ export function FiscalRegistersSection({
         <Stack gap="md">
           {isStub && !hasEnabled ? (
             <p className="settings-muted" style={{ margin: 0 }}>
-              На цьому сервері працює тестовий режим (Stub): ПРРО можна ввімкнути без ключів Checkbox, чеки видаватимуться з номером TEST-…
+              На цьому сервері працює тестовий режим: ПРРО можна ввімкнути без ключів Checkbox, чеки видаватимуться з номером TEST-…
             </p>
           ) : null}
 
@@ -90,19 +90,19 @@ export function FiscalRegistersSection({
                       <div className="fiscal-register-title-row">
                         <span className="fiscal-register-title">{reg.label}</span>
                         {reg.isEcommerce ? (
-                          <TableChip dot tone={reg.enabled ? 'success' : 'warning'} value="E-commerce · сайт" />
+                          <TableChip dot tone={reg.enabled ? 'success' : 'warning'} value="Сайт" />
                         ) : null}
                         {reg.activeInPos && reg.enabled ? (
                           <TableChip dot tone="success" value="Активний на касі" />
                         ) : null}
                         {reg.enabled && !hasKeys && isStub ? (
-                          <TableChip dot tone="warning" value="Тест (Stub)" />
+                          <TableChip dot tone="warning" value="Тест" />
                         ) : null}
                         {!reg.enabled ? (
                           <TableChip
                             dot
                             tone={!hasKeys && isStub ? 'warning' : 'neutral'}
-                            value={hasKeys ? 'Вимкнено' : isStub ? 'Тест (Stub)' : 'Потрібні ключі'}
+                            value={hasKeys ? 'Вимкнено' : isStub ? 'Тест' : 'Потрібні ключі'}
                           />
                         ) : null}
                       </div>
@@ -358,7 +358,7 @@ function FiscalRegisterModal({
           />
 
           <TextInput
-            label="Коротка назва (показується в хедері)"
+            label="Коротка назва (показується у верхній панелі)"
             placeholder="Наприклад: Валко Віталій"
             required
             maxLength={80}
@@ -371,7 +371,7 @@ function FiscalRegisterModal({
             label="Увімкнути цей ПРРО Checkbox"
             description={
               stubAvailable && !hasSavedKeys && !licenseKey && !cashierLogin && !cashierPassword
-                ? 'У тестовому режимі (Stub) ключі Checkbox не обов’язкові — чеки формуються як TEST-…'
+                ? 'У тестовому режимі ключі Checkbox не обов’язкові — чеки формуються як TEST-…'
                 : undefined
             }
             checked={enabled}
@@ -384,16 +384,16 @@ function FiscalRegisterModal({
           />
 
           <Switch
-            label="Використовувати для E-commerce (онлайн-замовлення сайту)"
-            description="E-commerce ПРРО завжди лишається активним для замовлень із сайту незалежно від перемикача каси в хедері."
+            label="Використовувати для замовлень із сайту"
+            description="ПРРО сайту завжди лишається активним незалежно від перемикача каси у верхній панелі."
             checked={isEcommerce}
             disabled={!!busy}
             onChange={(e) => setIsEcommerce(e.currentTarget.checked)}
           />
 
           <Switch
-            label="Активний на касі магазину (POS) зараз"
-            description="Також перемикається в один клік у верхній панелі."
+            label="Активний на касі магазину зараз"
+            description="Також перемикається одним натисканням у верхній панелі."
             checked={activeInPos}
             disabled={!!busy || !enabled || clearKeys}
             onChange={(e) => setActiveInPos(e.currentTarget.checked)}

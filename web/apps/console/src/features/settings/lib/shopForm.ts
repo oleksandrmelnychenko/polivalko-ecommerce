@@ -109,7 +109,7 @@ export function validateShop(form: ShopForm): Record<string, string> {
     const value = contacts[key].trim()
     if (value && !WEB_LINK.test(value)) errors[key] = 'Вкажіть повне посилання, що починається з https://.'
   }
-  if (contacts.email.trim() && !EMAIL.test(contacts.email.trim())) errors.email = 'Перевірте email.'
+  if (contacts.email.trim() && !EMAIL.test(contacts.email.trim())) errors.email = 'Перевірте адресу ел. пошти.'
   webLink('mapUrl')
   webLink('instagram')
   webLink('facebook')
@@ -133,7 +133,7 @@ export function validateShop(form: ShopForm): Record<string, string> {
   if (taxId && !/^(\d{8}|\d{10})$/.test(taxId)) errors['seller.taxId'] = 'ЄДРПОУ має 8 цифр, РНОКПП має 10 цифр.'
   const iban = seller.iban.replace(/\s+/g, '').toUpperCase()
   if (iban && !/^UA\d{27}$/.test(iban)) errors['seller.iban'] = 'IBAN має вигляд UA і 27 цифр.'
-  if (seller.email.trim() && !EMAIL.test(seller.email.trim())) errors['seller.email'] = 'Перевірте email.'
+  if (seller.email.trim() && !EMAIL.test(seller.email.trim())) errors['seller.email'] = 'Перевірте адресу ел. пошти.'
   return errors
 }
 

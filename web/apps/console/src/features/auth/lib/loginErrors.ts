@@ -13,6 +13,6 @@ export function loginErrorMessage(status: number, problem: Problem | undefined):
   if (problem?.code === 'auth.two_factor_required') return 'Введіть код із застосунку-автентифікатора.'
   if (problem?.code === 'auth.invalid_two_factor_code') return invalidCodeMessage
   if (status === 429) return 'Забагато спроб. Зачекайте хвилину.'
-  if (status === 401 || status === 400) return 'Неправильний логін, email або пароль.'
+  if (status === 401 || status === 400) return 'Неправильний логін, ел. пошта або пароль.'
   return 'Не вдалося увійти. Спробуйте ще раз.'
 }

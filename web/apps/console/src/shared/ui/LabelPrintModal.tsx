@@ -76,7 +76,7 @@ const FORMAT_OPTIONS: readonly LabelFormatDef[] = [
   },
   {
     value: 'showcase-a6-lg',
-    label: 'Вітринний великий A6 · 99×139 мм (A4 · 2×2 = 4 шт · крупна ціна)',
+    label: 'Вітринний великий A6 · 99×139 мм (A4 · 2×2 = 4 шт · велика ціна)',
     group: 'Цінники Poli-Valko (A4)',
     kind: 'classic-a6',
     widthMm: 99,
@@ -106,7 +106,7 @@ const FORMAT_OPTIONS: readonly LabelFormatDef[] = [
   },
   {
     value: 'a4-4x10',
-    label: 'Етикетки зі штрих-кодом A4 (4×10 · 40 шт/арк.)',
+    label: 'Етикетки зі штрихкодом A4 (4×10 · 40 шт/арк.)',
     group: 'Поличні A4',
     kind: 'a4',
     widthMm: 48,
@@ -140,7 +140,7 @@ const FORMAT_OPTIONS: readonly LabelFormatDef[] = [
   },
   {
     value: '30x20',
-    label: 'Міні-етикетка 30×20 мм',
+    label: 'Мініетикетка 30×20 мм',
     group: 'Термоетикетки (Xprinter)',
     kind: 'thermal',
     widthMm: 30,
@@ -376,13 +376,13 @@ function buildShelfClassicHtml(
             ? '14pt'
             : '16.5pt'
         const oldHtml = hasValidOldPrice(item)
-          ? `<div class="sh-old">${escapeHtml(formatClassicPriceNumber(item.oldPrice!).text)} грн.</div>`
+          ? `<div class="sh-old">${escapeHtml(formatClassicPriceNumber(item.oldPrice!).text)} грн</div>`
           : ''
         const prefixHtml = is50 ? '<span class="sh-prefix">Ціна: </span>' : ''
-        priceHtml = `${oldHtml}<div class="sh-price-line">${prefixHtml}<span class="sh-num" style="font-size:${numSize}">${escapeHtml(formatted.text)} грн.</span></div>`
+        priceHtml = `${oldHtml}<div class="sh-price-line">${prefixHtml}<span class="sh-num" style="font-size:${numSize}">${escapeHtml(formatted.text)} грн</span></div>`
       }
 
-      const skuHtml = options.showSku && item.sku.trim() ? `<div class="sh-sku-text">Код:${escapeHtml(item.sku.trim())}</div>` : ''
+      const skuHtml = options.showSku && item.sku.trim() ? `<div class="sh-sku-text">Код: ${escapeHtml(item.sku.trim())}</div>` : ''
 
       return `<table class="shelf-card" cellspacing="0" cellpadding="0">
         <colgroup><col style="width:${leftMm}mm" /><col style="width:${rightMm}mm" /></colgroup>
@@ -720,7 +720,7 @@ function buildLabelHtml(
             ${svg ? `<div class="t-bars">${svg}</div>` : ''}
             ${options.showSku && code ? `<div class="t-code">${escapeHtml(code)}</div>` : ''}
           </div>
-          ${formattedPrice ? `<div class="t-price" style="font-size:${priceSize}">${escapeHtml(formattedPrice.text)} грн.</div>` : ''}
+          ${formattedPrice ? `<div class="t-price" style="font-size:${priceSize}">${escapeHtml(formattedPrice.text)} грн</div>` : ''}
         </article>`
       })
       .join('')
@@ -1055,13 +1055,13 @@ function LabelPreview({
             <>
               {showOld ? (
                 <span style={{ fontSize: is50 ? 10 : 11, fontWeight: 600, textDecoration: 'line-through', color: '#444', marginBottom: 2 }}>
-                  {formatClassicPriceNumber(item.oldPrice!).text} грн.
+                  {formatClassicPriceNumber(item.oldPrice!).text} грн
                 </span>
               ) : null}
               <span style={{ whiteSpace: 'nowrap' }}>
                 {is50 ? <span style={{ fontSize: 11.5, fontWeight: 700 }}>Ціна: </span> : null}
                 <strong style={{ fontSize: numFontSize, fontWeight: 900, letterSpacing: '-0.02em' }}>
-                  {formatted.text} грн.
+                  {formatted.text} грн
                 </strong>
               </span>
             </>
@@ -1097,7 +1097,7 @@ function LabelPreview({
               wordBreak: 'break-word',
             }}
           >
-            {showSku && item.sku ? `Код:${item.sku}` : ''}
+            {showSku && item.sku ? `Код: ${item.sku}` : ''}
           </div>
         </div>
       </div>
@@ -1295,7 +1295,7 @@ function LabelPreview({
               whiteSpace: 'nowrap',
             }}
           >
-            {formatted.text} грн.
+            {formatted.text} грн
           </div>
         ) : null}
       </div>
@@ -1527,7 +1527,7 @@ export function LabelPrintModal({
                   </Table.Td>
                   <Table.Td>
                     <Text size="xs" ff="monospace">
-                      {item.barcode || (item.sku ? `${item.sku} (Code128)` : '—')}
+                      {item.barcode || (item.sku ? `${item.sku} (Code 128)` : '—')}
                     </Text>
                   </Table.Td>
                   <Table.Td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>

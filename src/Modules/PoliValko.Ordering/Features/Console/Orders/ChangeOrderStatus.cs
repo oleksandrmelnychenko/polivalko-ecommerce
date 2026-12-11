@@ -54,7 +54,7 @@ internal static class ChangeOrderStatus
                 ? "Замовлення оплачене онлайн: спочатку оформіть повне повернення коштів."
                 : allowed.Count == 0
                     ? "Замовлення в кінцевому статусі. Подальші переходи недоступні."
-                    : $"Із поточного статусу дозволено: {string.Join(", ", allowed)}.";
+                    : $"Із поточного статусу дозволено: {string.Join(", ", allowed.Select(OrderCsv.StatusLabel))}.";
             return Problems.Create(StatusCodes.Status409Conflict, "ordering.invalid_transition", "Такий перехід статусу недоступний", detail);
         }
 
@@ -64,8 +64,8 @@ internal static class ChangeOrderStatus
             return Problems.Create(
                 StatusCodes.Status409Conflict,
                 "ordering.shortage_unfulfilled",
-                "Непокритий дефіцит під дозабір",
-                "Замовлення має непокритий дефіцит товарів під дозабір. Спершу оприбуткуйте поставку на склад і закрийте дефіцит.");
+                "Непокритий дефіцит на дозакупівлю",
+                "Замовлення має непокритий дефіцит товарів на дозакупівлю. Спершу оприбуткуйте поставку на склад і закрийте дефіцит.");
         }
 
         var from = order.Status;

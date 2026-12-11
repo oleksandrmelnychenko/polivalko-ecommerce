@@ -23,12 +23,12 @@ class CashIssueTests(TestCase):
                                      inRegister=True, receipt=True, reason="Суми відрізняються"))
 
     def test_each_reason_the_count_uses_has_its_own_wording(self):
-        self.assertEqual(reason(archived=False, lines=None, source_day=None), "Відсутній запис джерела в архіві")
-        self.assertEqual(reason(lines=None), "Відсутні товарні рядки джерела")
+        self.assertEqual(reason(archived=False, lines=None, source_day=None), "Документ відсутній в архіві обліку")
+        self.assertEqual(reason(lines=None), "Відсутні товарні рядки в документі")
         self.assertEqual(reason(header=None), "Недостатньо даних для звірки суми")
         self.assertEqual(reason(status_differs=True), "Статус у реєстрі відрізняється від статусу в архіві")
         self.assertEqual(reason(source_day=date(2026, 3, 4)), "Дата в реєстрі 2026-03-05, дата в архіві 2026-03-04")
-        self.assertEqual(reason(invalid=2, lines=Decimal(90)), "Суми відрізняються. Є некоректні товарні рядки")
+        self.assertEqual(reason(invalid=2, lines=Decimal(90)), "Суми відрізняються. Є товарні рядки з помилками")
 
     def test_a_receipt_issued_late_in_the_evening_is_not_a_date_discrepancy(self):
         # DNTrade marks the shop's clock time as UTC. Moving the stamp to Kyiv time would put a receipt

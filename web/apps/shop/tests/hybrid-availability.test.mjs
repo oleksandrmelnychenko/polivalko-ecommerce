@@ -71,7 +71,10 @@ test("awaitingConfirmation order helpers handle camelCase and PascalCase status 
 
   const cardOrder = { status: "awaitingConfirmation", paymentStatus: "pending", paymentMethod: "card" };
   assert.equal(orderHeading(cardOrder), "Замовлення очікує підтвердження");
-  assert.match(awaitingConfirmationNote(cardOrder), /онлайн-оплата стане доступною/i);
+  assert.match(awaitingConfirmationNote(cardOrder), /оплата карткою стане доступною/i);
+
+  const bankOrder = { status: "awaitingConfirmation", paymentStatus: "pending", paymentMethod: "bank_transfer" };
+  assert.match(awaitingConfirmationNote(bankOrder), /реквізити для оплати \(IBAN\)/i);
 
   const codOrder = { status: "awaitingConfirmation", paymentStatus: "notRequired", paymentMethod: "cash_on_delivery" };
   assert.match(awaitingConfirmationNote(codOrder), /підтвердить замовлення/i);

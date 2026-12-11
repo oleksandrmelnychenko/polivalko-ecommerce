@@ -80,7 +80,7 @@ internal static class RoleRules
                 StatusCodes.Status403Forbidden,
                 "roles.escalation",
                 "Не можна надати права, яких немає у вас",
-                string.Join(", ", missing),
+                "Відсутні права: " + string.Join(", ", missing.Select(key => PermissionCatalog.Permissions.FirstOrDefault(p => p.Key == key)?.Name ?? key)) + ".",
                 [new("missingKeys", missing)]);
     }
 

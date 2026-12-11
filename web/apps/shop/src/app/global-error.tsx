@@ -7,7 +7,7 @@ export default function GlobalError({ retry }: { error: unknown; retry: () => vo
   return (
     <html lang="uk">
       <body>
-        <title>Не вдалося завантажити сторінку | Poli Valko</title>
+        <title>Не вдалося завантажити сторінку | Poli-Valko</title>
         <main id="main">
           <ErrorContent retry={retry} />
         </main>

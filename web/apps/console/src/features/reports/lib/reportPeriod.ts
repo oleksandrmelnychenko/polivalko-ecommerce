@@ -363,7 +363,7 @@ export function paymentMethodBucketLabel(method: string): string {
     case 'cod':
       return 'Післяплата'
     case 'pay_on_pickup':
-      return 'Оплата при самовивозі'
+      return 'Оплата під час самовивозу'
     case 'other':
       return 'Не вказано / неоплачено'
     default:

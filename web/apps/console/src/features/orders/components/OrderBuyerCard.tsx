@@ -39,7 +39,7 @@ export function OrderBuyerCard({ order }: { order: ConsoleOrder }) {
               {formatPhone(order.phone)}
             </BuyerContact>
             {order.email ? (
-              <BuyerContact icon={<IconMail size={15} stroke={1.8} />} href={`mailto:${order.email}`} copy={order.email} label="email">
+              <BuyerContact icon={<IconMail size={15} stroke={1.8} />} href={`mailto:${order.email}`} copy={order.email} label="ел. пошту">
                 {order.email}
               </BuyerContact>
             ) : null}

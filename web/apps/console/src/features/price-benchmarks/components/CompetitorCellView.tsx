@@ -34,16 +34,16 @@ import {
 import { PriceSparkline } from './PriceSparkline'
 
 const SOURCE_METHOD_LABELS: Record<string, string> = {
-  domain_profile: 'Профіль CSS',
+  domain_profile: 'Правила сторінки',
   json_ld: 'JSON-LD',
   microdata: 'Microdata',
   opengraph: 'OpenGraph',
   heuristic: 'Евристика',
   manual: 'Вручну',
-  feed: 'XML/YML фід',
-  bulk_feed: 'XML/YML фід',
-  anti_bot_challenge: 'Антибот-захист',
-  anti_bot_blocked: 'Антибот-захист',
+  feed: 'Прайс-лист (XML/YML)',
+  bulk_feed: 'Прайс-лист (XML/YML)',
+  anti_bot_challenge: 'Захист сайту від автозчитування',
+  anti_bot_blocked: 'Захист сайту від автозчитування',
 }
 
 function formatDateTimeShort(iso: string | null | undefined): string {
@@ -127,7 +127,7 @@ export function CompetitorCellView({
         <input
           type="url"
           className="pb-quick-url-input"
-          placeholder="Вставити URL..."
+          placeholder="Вставити посилання…"
           aria-label={`Посилання ${site.name} для ${row.sku}`}
           value={quickUrl}
           disabled={busy}
@@ -150,7 +150,7 @@ export function CompetitorCellView({
         {busy ? (
           <Loader size={13} color="brand" className="pb-quick-url-spinner" />
         ) : quickUrl.trim() ? (
-          <Tooltip label="Прив’язати та спарсити ціну (Enter)">
+          <Tooltip label="Прив’язати й оновити ціну (Enter)">
             <ActionIcon
               size="xs"
               variant="filled"
@@ -186,7 +186,7 @@ export function CompetitorCellView({
   const stockState =
     cell.inStock === true ? 'in' : cell.inStock === false ? 'out' : 'unknown'
   const stockLabel =
-    cell.inStock === true ? 'В наявності' : cell.inStock === false ? 'Немає в наявності' : 'Наявність невідома'
+    cell.inStock === true ? 'У наявності' : cell.inStock === false ? 'Немає в наявності' : 'Наявність невідома'
 
   const methodLabel = cell.sourceMethod ? (SOURCE_METHOD_LABELS[cell.sourceMethod] ?? cell.sourceMethod) : 'Авто'
 
@@ -233,7 +233,7 @@ export function CompetitorCellView({
                   type="button"
                   className="pb-comp-price-btn"
                   onClick={openDetails}
-                  title="Деталі парсингу, історія та ручна ціна"
+                  title="Деталі оновлення, історія та ручна ціна"
                 >
                   <span className="pb-comp-price">{formatMoneyCompact(effPrice)}</span>
                 </button>
@@ -244,7 +244,7 @@ export function CompetitorCellView({
                 </button>
               )}
               {isManual ? (
-                <Tooltip label="Встановлено ручну ціну (має пріоритет над парсером)">
+                <Tooltip label="Встановлено ручну ціну (має пріоритет над автооновленням)">
                   <span className="pb-manual-tag">РУЧНА</span>
                 </Tooltip>
               ) : null}
@@ -254,7 +254,7 @@ export function CompetitorCellView({
               <Tooltip
                 label={
                   diffPct <= 0
-                    ? `Ми дешевші або в паритеті з ${site.name} (${formatSignedPercent(diffPct)})`
+                    ? `Наша ціна нижча або на рівні з ${site.name} (${formatSignedPercent(diffPct)})`
                     : `Ми дорожчі за ${site.name} на ${formatSignedPercent(diffPct)}`
                 }
               >
@@ -271,7 +271,7 @@ export function CompetitorCellView({
               ) : cell.lastError && effPrice !== null ? (
                 <Tooltip label={cell.lastError}>
                   <span className="pb-comp-stale-warn">
-                    <IconAlertTriangle size={12} /> з кешу
+                    <IconAlertTriangle size={12} /> застаріла
                   </span>
                 </Tooltip>
               ) : null}
@@ -358,10 +358,10 @@ export function CompetitorCellView({
           <div className="pb-popover-kv">
             <div>
               <span>Джерело даних</span>
-              <strong>{isManual ? 'Вручну (override)' : methodLabel}</strong>
+              <strong>{isManual ? 'Задано вручну' : methodLabel}</strong>
             </div>
             <div>
-              <span>Зовнішній SKU</span>
+              <span>Артикул конкурента</span>
               <strong className="app-number">{cell.externalSku || '—'}</strong>
             </div>
             <div>
@@ -369,7 +369,7 @@ export function CompetitorCellView({
               <strong>{formatDateTimeShort(cell.lastParsedAt)}</strong>
             </div>
             <div>
-              <span>Спарсена ціна</span>
+              <span>Зчитана ціна</span>
               <strong className="app-money">{formatMoneyCompact(cell.price)}</strong>
             </div>
           </div>
@@ -391,11 +391,11 @@ export function CompetitorCellView({
               />
               <Group align="flex-end" gap={6} wrap="nowrap">
                 <TextInput
-                  label="Ручна ціна (обхід CAPTCHA), грн"
+                  label="Ручна ціна (якщо сайт блокує автооновлення), грн"
                   size="xs"
                   style={{ flex: 1 }}
                   inputMode="decimal"
-                  placeholder="Автоматично з парсера"
+                  placeholder="Автоматично із сайту"
                   value={manualInput}
                   onChange={(e) => setManualInput(e.currentTarget.value)}
                 />
@@ -466,7 +466,7 @@ export function CompetitorCellView({
                   disabled={!looksLikeHttpUrl(editUrl)}
                   onClick={() => void handleSavePopover(true)}
                 >
-                  Спарсити
+                  Зберегти й оновити
                 </Button>
               </Group>
             </Group>

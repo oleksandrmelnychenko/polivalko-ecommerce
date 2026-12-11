@@ -38,10 +38,10 @@ export function ConfirmEmail({ mailDelivers }: { mailDelivers: boolean }) {
           finish({ kind: "ok" });
           void refreshSession();
         } else {
-          finish({ kind: "error", text: fieldErrors(error).token ?? "Не вдалося підтвердити email. Спробуйте ще раз." });
+          finish({ kind: "error", text: fieldErrors(error).token ?? "Не вдалося підтвердити електронну пошту. Спробуйте ще раз." });
         }
       },
-      () => finish({ kind: "error", text: "Немає зв'язку з сервером. Оновіть сторінку." }),
+      () => finish({ kind: "error", text: "Немає зв’язку із сервером. Оновіть сторінку." }),
     );
     return () => { cancelled = true; };
   }, [token, owner]);
@@ -54,8 +54,8 @@ export function ConfirmEmail({ mailDelivers }: { mailDelivers: boolean }) {
 
   if (token && customer.status === "guest") return (
     <div className="auth__done">
-      <p className="notice">Увійдіть до акаунта, для якого надіслано цей лист. Якщо ви не реєструвалися, спочатку відновіть пароль.</p>
-      <Link href={loginHref(`/account/confirm-email?token=${encodeURIComponent(token)}`)} className="btn">Увійти й підтвердити email</Link>
+      <p className="notice">Увійдіть до кабінету, для якого надіслано цей лист. Якщо ви не реєструвалися, спочатку відновіть пароль.</p>
+      <Link href={loginHref(`/account/confirm-email?token=${encodeURIComponent(token)}`)} className="btn">Увійти й підтвердити пошту</Link>
       <Link href="/account/forgot-password">Відновити пароль</Link>
     </div>
   );
@@ -66,24 +66,24 @@ export function ConfirmEmail({ mailDelivers }: { mailDelivers: boolean }) {
 
   return (
     <div className="auth__done" aria-live="polite">
-      {current.kind === "pending" && <p className="notice">Підтверджуємо email…</p>}
+      {current.kind === "pending" && <p className="notice">Підтверджуємо електронну пошту…</p>}
       {current.kind === "ok" && (
         <p className="notice notice--ok">
-          <strong>Email підтверджено</strong>
+          <strong>Пошту підтверджено</strong>
           {mailDelivers
-            ? "Дякуємо. Листи про замовлення надходитимуть на цю адресу, а замовлення, оформлені з нею раніше, з'являться в кабінеті."
-            : "Дякуємо. Замовлення, оформлені з цією адресою раніше, з'являться в кабінеті."}
+            ? "Дякуємо. Листи про замовлення надходитимуть на цю адресу, а замовлення, оформлені з нею раніше, з’являться в кабінеті."
+            : "Дякуємо. Замовлення, оформлені з цією адресою раніше, з’являться в кабінеті."}
         </p>
       )}
       {current.kind === "error" && (
         <p className="notice notice--error">
           <strong>Посилання не спрацювало</strong>
           {current.text}{" "}
-          {mailDelivers ? "Перевірте, чи ви увійшли до потрібного акаунта, або надішліть лист ще раз." : "Перевірте, чи ви увійшли до потрібного акаунта."}
+          {mailDelivers ? "Перевірте, чи ви увійшли до потрібного кабінету, або надішліть лист ще раз." : "Перевірте, чи ви увійшли до потрібного кабінету."}
         </p>
       )}
       {current.kind === "error" && customer.status === "signedIn" && (
-        <button type="button" className="btn" onClick={switchAccount}>Увійти в інший акаунт</button>
+        <button type="button" className="btn" onClick={switchAccount}>Увійти в інший кабінет</button>
       )}
       {logoutFailed && (
         <p className="notice notice--error" role="alert">

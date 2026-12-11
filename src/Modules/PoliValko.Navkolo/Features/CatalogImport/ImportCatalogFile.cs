@@ -35,7 +35,11 @@ internal static class ImportCatalogFile
             await using var stream = file.OpenReadStream();
             records = await CatalogFileParser.ParseAsync(stream, file.FileName, ct);
         }
-        catch (Exception ex) when (ex is JsonException or FormatException)
+        catch (JsonException)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["file"] = ["Файл JSON пошкоджений або має некоректний формат."] });
+        }
+        catch (FormatException ex)
         {
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["file"] = [$"Файл не відповідає формату: {ex.Message}"] });
         }

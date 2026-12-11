@@ -15,7 +15,7 @@ export async function generateMetadata({ params, searchParams }: PageProps<"/cat
   if (!category) return { title: "Сторінку не знайдено", robots: null }; // Next.js adds noindex to the 404 itself
   const { page, filtered } = listingState(sp, slug);
   return seoMetadata({
-    title: page > 1 ? `${category.name}, сторінка ${page}` : category.seoTitle || category.name,
+    title: page > 1 ? `${category.name} — стор. ${page}` : category.seoTitle || category.name,
     description: category.seoDescription,
     path: page > 1 ? `/catalog/${slug}?page=${page}` : `/catalog/${slug}`,
     images: [categoryPhotoUrl(category)],

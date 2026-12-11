@@ -54,7 +54,7 @@ export function staffColumns({ isSelf, rolesById }: ColumnOptions): DataTableCol
     },
     {
       id: 'twoFactor',
-      header: <span title="Двофакторна перевірка">2FA</span>,
+      header: <span title="Двофакторна перевірка">Захист</span>,
       accessor: (row) => (row.twoFactorEnabled ? 1 : 0),
       enableSorting: true,
       width: 92,

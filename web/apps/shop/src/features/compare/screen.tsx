@@ -107,7 +107,7 @@ function ComparisonGroups({ selectedGroup }: { selectedGroup: string }) {
 
   if (!hydrated) return <p role="status" className="compare-loading">Завантажуємо порівняння…</p>;
   return saved.length === 0 ?
-      <div className="compare-empty"><h2>Товарів для порівняння ще немає</h2><p>Оберіть у каталозі товари одного типу й натисніть іконку порівняння на кожному з них.</p><Link href="/catalog" className="btn">Обрати товари</Link></div> : <>
+      <div className="compare-empty"><h2>Товарів для порівняння ще немає</h2><p>Оберіть у каталозі товари одного типу й натисніть значок порівняння на кожному з них.</p><Link href="/catalog" className="btn">Обрати товари</Link></div> : <>
       {failed.length > 0 && <div role="alert" className="notice">Не вдалося оновити частину товарів. Показуємо останні збережені дані. <button type="button" className="link" onClick={() => setRetry(value => value + 1)}>Спробувати ще раз</button></div>}
       <div className="compare-toolbar">
         <nav className="compare-groups" aria-label="Групи порівняння">

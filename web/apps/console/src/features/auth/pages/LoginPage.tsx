@@ -139,10 +139,10 @@ export function LoginPage() {
               ) : (
                 <>
                   <TextInput
-                    label="Логін або email"
+                    label="Логін або ел. пошта"
                     name="username"
                     type="text"
-                    placeholder="Логін або name@example.com"
+                    placeholder="Логін або poshta@example.com"
                     autoComplete="username"
                     autoCapitalize="none"
                     spellCheck={false}

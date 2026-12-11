@@ -108,7 +108,7 @@ function CheckoutFields({ mailDelivers, phone, pickupPoint }: CheckoutFormProps)
                 </Link>{" "}
                 і{" "}
                 <Link href="/privacy" className="link" target="_blank" rel="noopener noreferrer">
-                  політикою приватності
+                  політикою конфіденційності
                 </Link>
               </span>
             </label>

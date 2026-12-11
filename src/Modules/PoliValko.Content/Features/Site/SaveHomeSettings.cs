@@ -69,7 +69,7 @@ internal static class SaveHomeSettings
 
         if (announcement.StartsAt is { } startsAt && announcement.EndsAt is { } endsAt && endsAt < startsAt)
         {
-            errors["announcement.endsAt"] = ["Дата завершення не може бути раніше за дату початку."];
+            errors["announcement.endsAt"] = ["Дата завершення не може бути ранішою за дату початку."];
         }
 
         var perks = Items(errors, "perks", request.Perks);

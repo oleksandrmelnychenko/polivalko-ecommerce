@@ -70,7 +70,7 @@ internal sealed class PaymentProcessor(PoliValkoDbContext db, IOrderPayments ord
             case ProviderPaymentState.Succeeded when payment.Status != PaymentAttemptStatus.Succeeded:
                 if (status.Amount is { } amount && amount != payment.Amount)
                 {
-                    var mismatch = $"Сума від провайдера {amount:0.00} не збігається з {payment.Amount:0.00}";
+                    var mismatch = $"Сума від платіжного сервісу {amount:0.00} не збігається з {payment.Amount:0.00}";
                     if (payment.FailureReason != mismatch)
                         outbox.Enqueue(new IntegrationAlert($"Розбіжність суми оплати {order.Number}", mismatch));
                     payment.FailureReason = mismatch;
@@ -87,7 +87,7 @@ internal sealed class PaymentProcessor(PoliValkoDbContext db, IOrderPayments ord
                     outbox.Enqueue(new IntegrationAlert(
                         $"Розбіжність суми оплати {order.Number}",
                         $"Рахунок {payment.ProviderPaymentId} оплачено на {paidAmount:0.00} ₴, але поточна сума замовлення становить {order.Total:0.00} ₴. "
-                        + $"Замовлення не позначено оплаченим — звірте розрахунки або поверніть кошти в кабінеті провайдера {PaymentProviderNames.Display(provider)}."));
+                        + $"Замовлення не позначено оплаченим — звірте розрахунки або поверніть кошти в кабінеті {PaymentProviderNames.Display(provider)}."));
                     break;
                 }
 
@@ -113,7 +113,7 @@ internal sealed class PaymentProcessor(PoliValkoDbContext db, IOrderPayments ord
                     outbox.Enqueue(new IntegrationAlert(
                         $"Зайва оплата {order.Number}",
                         $"Замовлення вже оплачене, а рахунок {payment.ProviderPaymentId} оплачено ще раз на {payment.Amount:0.00} ₴. "
-                        + $"Поверніть ці кошти покупцю в кабінеті провайдера {PaymentProviderNames.Display(provider)}: на сайті повернення оформлюється лише в межах суми замовлення."));
+                        + $"Поверніть ці кошти покупцю в кабінеті {PaymentProviderNames.Display(provider)}: на сайті повернення оформлюється лише в межах суми замовлення."));
                 }
 
                 // Any other invoice of this order still open would take the money again.
@@ -191,27 +191,27 @@ internal sealed class PaymentProcessor(PoliValkoDbContext db, IOrderPayments ord
             cover.FailureReason = null;
             outbox.Enqueue(new IntegrationAlert(
                 $"Оплату {order.Number} повернено поза сайтом",
-                $"Провайдер {provider} повернув {unaccounted:0.00} ₴ за рахунком {payment.ProviderPaymentId}. Замовлення лишається оплаченим "
+                $"Платіжний сервіс {PaymentProviderNames.Display(provider)} повернув {unaccounted:0.00} ₴ за рахунком {payment.ProviderPaymentId}. Замовлення лишається оплаченим "
                 + $"рахунком {cover.ProviderPaymentId}, який досі вважався зайвою оплатою: його повертати не потрібно."));
             return;
         }
 
-        if (await orders.RecordOutsideRefundAsync(order.Id, unaccounted, provider, now, ct) is { } refundId)
+        if (await orders.RecordOutsideRefundAsync(order.Id, unaccounted, PaymentProviderNames.Display(provider), now, ct) is { } refundId)
         {
             await CardMoneyLedger.RecordAsync(db, order.Id, order.Number, null, refundId, -unaccounted,
-                "Повернення онлайн-оплати", $"Поза сайтом · {provider}", now, null, ct);
+                "Повернення онлайн-оплати", $"Поза сайтом · {PaymentProviderNames.Display(provider)}", now, null, ct);
             outbox.Enqueue(new FiscalReceiptRequested(order.Id, FiscalTrigger.Refund, refundId));
             outbox.Enqueue(new IntegrationAlert(
                 $"Кошти за {order.Number} повернуто поза сайтом",
-                $"Провайдер {provider} повернув {unaccounted:0.00} ₴ за рахунком {payment.ProviderPaymentId} (повернення в кабінеті мерчанта або банківське сторно). "
+                $"Платіжний сервіс {PaymentProviderNames.Display(provider)} повернув {unaccounted:0.00} ₴ за рахунком {payment.ProviderPaymentId} (повернення в кабінеті продавця або банківське сторно). "
                 + "Замовлення позначено «Кошти повернено», чек повернення видано автоматично. Перевірте, чи товар не відправлено, і за потреби скасуйте замовлення."));
             return;
         }
 
         outbox.Enqueue(new IntegrationAlert(
             $"Часткове повернення за {order.Number} поза сайтом",
-            $"Провайдер {provider} повернув {unaccounted:0.00} ₴ за рахунком {payment.ProviderPaymentId} поза сайтом. Сайт не знає, за які позиції, "
-            + "тому замовлення не змінено. Звірте повернення в кабінеті провайдера й оформіть чек повернення вручну."));
+            $"Платіжний сервіс {PaymentProviderNames.Display(provider)} повернув {unaccounted:0.00} ₴ за рахунком {payment.ProviderPaymentId} поза сайтом. Сайт не знає, за які позиції, "
+            + "тому замовлення не змінено. Звірте повернення в кабінеті платіжного сервісу й оформіть чек повернення вручну."));
     }
 
 }

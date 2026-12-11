@@ -15,7 +15,7 @@ export const defaultOpenGraph = {
   siteName: SITE_NAME,
   locale: SITE_LOCALE,
   type: "website" as const,
-  images: [{ url: "/brand/poli-valko-social.png", width: 1200, height: 630, alt: "Poli Valko: товари для саду, городу й дому" }],
+  images: [{ url: "/brand/poli-valko-social.png", width: 1200, height: 630, alt: "Poli-Valko: товари для саду, городу й дому" }],
 };
 
 export function seoMetadata({ title, description, path, images = [], noIndex = false, exactTitle = false }: SeoInput): Metadata {

@@ -8,7 +8,7 @@ import { fieldError, type FieldErrors } from '@/shared/lib/useSaveForm'
 
 const SEO_TITLE_LIMIT = 60
 const SEO_DESCRIPTION_LIMIT = 160
-const SHOP_SUFFIX = ' | Poli Valko'
+const SHOP_SUFFIX = ' | Poli-Valko'
 const HAS_SHOP_NAME = /poli\s*valko[\s.!?»"')]*$/i
 
 function withShopSuffix(title: string): string {
@@ -61,7 +61,7 @@ export function PageSeoFields({ slug, title, lead, seoTitle, seoDescription, err
           onChange={(event) => onChange('seoDescription', event.currentTarget.value)}
         />
         <figure className="content-snippet" aria-label="Приблизний вигляд у пошуку Google">
-          <span className="content-snippet-site">Poli Valko</span>
+          <span className="content-snippet-site">Poli-Valko</span>
           <span className="content-snippet-url">{siteUrl(`/${slug}`)}</span>
           <span className="content-snippet-title">{previewTitle}</span>
           <span className="content-snippet-description">{previewDescription || 'Опису немає: Google візьме уривок тексту зі сторінки.'}</span>

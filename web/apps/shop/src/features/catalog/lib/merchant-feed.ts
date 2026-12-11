@@ -102,7 +102,7 @@ function resolveBrands(items: readonly MerchantFeedItem[]): Map<string, string> 
     }
 
     if (HOUSE_BRAND_TITLE_PATTERN.test(title)) {
-      resolved.set(item.id, "Poli Valko");
+      resolved.set(item.id, "Poli-Valko");
       continue;
     }
 

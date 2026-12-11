@@ -47,7 +47,7 @@ export function ProductBuybox({ product, discount }: { product: ProductDetails; 
           {discount && product.oldPrice && (
             <p className="buybox__was">
               <s className="price-old">
-                <span className="visually-hidden">Стара ціна </span>
+                <span className="visually-hidden">Попередня ціна </span>
                 <span className="money">{formatMoney(product.oldPrice)}</span>
               </s>
               <span className="product-discount-chip">−{discount}%</span>

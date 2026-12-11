@@ -8,7 +8,7 @@ namespace PoliValko.UnitTests;
 public sealed class PriceBenchmarkParsingTests
 {
     private const string ExpectedAntiBotMessage =
-        "Сайт захищений антибот-перевіркою (CAPTCHA/Cloudflare) — вкажіть ціну вручну або використайте XML/YML-фід";
+        "Сайт захищений антибот-перевіркою (CAPTCHA/Cloudflare) — вкажіть ціну вручну або використайте прайс-лист (XML/YML)";
 
     private readonly HtmlOfferParser _offerParser = new();
     private readonly CatalogFeedParser _feedParser = new();
@@ -581,7 +581,7 @@ public sealed class PriceBenchmarkParsingTests
         skuMatches.ShouldNotBeEmpty();
         skuMatches[0].ProductId.ShouldBe(idTee25);
         skuMatches[0].Confidence.ShouldBe(0.98);
-        skuMatches[0].MatchReason.ShouldBe("Точний збіг артикулу/штрихкоду");
+        skuMatches[0].MatchReason.ShouldBe("Точний збіг артикула / штрихкоду");
 
         // 2. Brand + Model code match (even with Cyrillic transliteration "Хантер МР2000" and Gardena "18201" vs "18201-20") -> 0.85..0.95
         var mpExternal = new ParsedCatalogItemData(

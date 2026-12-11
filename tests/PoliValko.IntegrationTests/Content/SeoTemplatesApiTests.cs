@@ -36,7 +36,7 @@ public sealed class SeoTemplatesApiTests(ApiFactory api)
             var details = await client.GetFromJsonAsync<ProductDetailsDto>($"/api/v1/products/{product.Slug}", TestJson.Options, Ct);
             details!.SeoTitle.ShouldBe("Дощувач шаблонний від Gardena — 349 грн");
             var category = await client.GetFromJsonAsync<CategoryDto>("/api/v1/categories/vse-dlia-polyvu", TestJson.Options, Ct);
-            details.SeoDescription.ShouldBe($"Дощувач шаблонний у розділі {category!.Name}, магазин Poli Valko.");
+            details.SeoDescription.ShouldBe($"Дощувач шаблонний у розділі {category!.Name}, магазин Poli-Valko.");
             category.SeoTitle.ShouldBe($"{category.Name} — купити в Бучі");
 
             var invalid = await admin.PutAsJsonAsync(Templates, new SeoTemplatesDto(
@@ -60,7 +60,7 @@ public sealed class SeoTemplatesApiTests(ApiFactory api)
     {
         SeoTemplateSettings.Defaults.Product.Title.ShouldBe("{name}: ціна {price}, купити з доставкою");
         SeoTemplateSettings.Defaults.Category.Title.ShouldBe("{name}: купити з доставкою");
-        SeoTemplateSettings.Defaults.Product.Title.ShouldNotContain("Poli Valko");
+        SeoTemplateSettings.Defaults.Product.Title.ShouldNotContain("Poli-Valko");
         SeoTemplateSettings.Defaults.Product.Title.ShouldNotContain("{shop}");
 
         var admin = await Staff.AdminAsync(api);
@@ -99,7 +99,7 @@ public sealed class SeoTemplatesApiTests(ApiFactory api)
             var details = await api.CreateClient().GetFromJsonAsync<ProductDetailsDto>($"/api/v1/products/{product.Slug}", TestJson.Options, Ct);
 
             details!.SeoTitle.ShouldBe("Ялинка без ціни: купити з доставкою");
-            details.SeoDescription.ShouldBe("Ялинка без ціни у магазині Poli Valko: доставка Новою поштою по Україні або самовивіз з магазину.");
+            details.SeoDescription.ShouldBe("Ялинка без ціни у магазині Poli-Valko: доставка Новою поштою по Україні або самовивіз з магазину.");
 
             await (await admin.PutAsJsonAsync(Templates, new SeoTemplatesDto(
                     new SeoTemplateDto("{name} — купити за {price} | {shop}", "Ціна {price}: {name}"),
@@ -107,7 +107,7 @@ public sealed class SeoTemplatesApiTests(ApiFactory api)
                 .ReadAsync<SeoTemplatesDto>();
             var other = await api.AddProductAsync("novyi-rik", "Сосна без ціни", 0m, stock: 1);
             details = await api.CreateClient().GetFromJsonAsync<ProductDetailsDto>($"/api/v1/products/{other.Slug}", TestJson.Options, Ct);
-            details!.SeoTitle.ShouldBe("Сосна без ціни | Poli Valko");
+            details!.SeoTitle.ShouldBe("Сосна без ціни | Poli-Valko");
             details.SeoDescription.ShouldBe("Сосна без ціни");
         }
         finally

@@ -11,6 +11,6 @@ export function repeatStatus(added: number, total: number, missing: string[], re
     reduced.length > 0 && `Додано частково через ліміт кількості в кошику: ${reduced.join(", ")}.`,
     inCart.length > 0 && `Уся доступна кількість уже в кошику: ${inCart.join(", ")}.`,
   ].filter(Boolean);
-  if (parts.length === 0) return { kind: "ok", title: "Товари в кошику", text: "Перевірте кількість і оформлюйте замовлення." };
-  return { kind: "info", title: added ? `Додали в кошик ${added} з ${total}` : "Кількість у кошику збережено", text: parts.join(" ") };
+  if (parts.length === 0) return { kind: "ok", title: "Товари в кошику", text: "Перевірте кількість та оформлюйте замовлення." };
+  return { kind: "info", title: added ? `Додали до кошика ${added} з ${total}` : "Кількість у кошику збережено", text: parts.join(" ") };
 }

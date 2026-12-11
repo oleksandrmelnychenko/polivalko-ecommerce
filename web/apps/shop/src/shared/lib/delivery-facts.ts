@@ -18,7 +18,7 @@ export function joinOr(items: string[]): string {
 }
 
 export function carrierPlaces(facts: DeliveryFacts): string {
-  return joinOr([...(facts.branch ? ["відділення", "поштомат"] : []), ...(facts.courier ? ["кур'єр"] : [])]);
+  return joinOr([...(facts.branch ? ["відділення", "поштомат"] : []), ...(facts.courier ? ["кур’єр"] : [])]);
 }
 
 export function paymentWords(facts: DeliveryFacts, words: Record<string, string>): string {

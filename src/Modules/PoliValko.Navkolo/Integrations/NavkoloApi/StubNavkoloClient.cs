@@ -35,7 +35,7 @@ internal sealed class StubNavkoloClient(Microsoft.Extensions.Options.IOptionsMon
     {
         if (options.CurrentValue.Stub.SimulateOutage)
         {
-            throw new NavkoloUnavailableException("Navkolo недоступна (імітація збою в заглушці).");
+            throw new NavkoloUnavailableException("Навколо недоступне (тестова імітація збою).");
         }
     }
 }

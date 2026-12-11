@@ -29,8 +29,8 @@ internal sealed class IdempotencyFilter<TRequest> : IEndpointFilter
             return Problems.Create(
                 StatusCodes.Status400BadRequest,
                 "idempotency.key_required",
-                "Потрібен заголовок Idempotency-Key",
-                "Передайте унікальний ключ (UUID) для кожної нової операції та повторюйте його під час повторних спроб.");
+                "Не вдалося підтвердити операцію",
+                "Оновіть сторінку та спробуйте ще раз.");
         }
 
         var services = http.RequestServices;
@@ -117,7 +117,7 @@ internal sealed class IdempotencyFilter<TRequest> : IEndpointFilter
         {
             return Problems.Create(StatusCodes.Status409Conflict, "idempotency.owner_mismatch",
                 "Неможливо повторити запит у поточній сесії",
-                "Перевірте, чи операцію вже виконано. Поверніться до початкового акаунта або зверніться до підтримки; не створюйте повторне замовлення.");
+                "Перевірте, чи операцію вже виконано. Поверніться до попереднього облікового запису або зверніться до підтримки; не створюйте повторне замовлення.");
         }
 
         if (record is not null && record.RequestHash != hash)
@@ -125,8 +125,8 @@ internal sealed class IdempotencyFilter<TRequest> : IEndpointFilter
             return Problems.Create(
                 StatusCodes.Status422UnprocessableEntity,
                 "idempotency.key_mismatch",
-                "Ключ ідемпотентності вже використано для іншого запиту",
-                "Для нової операції згенеруйте новий Idempotency-Key.");
+                "Цей запит уже використано для іншої операції",
+                "Оновіть сторінку та повторіть дію.");
         }
 
         if (record?.CompletedAt is null)
@@ -134,8 +134,8 @@ internal sealed class IdempotencyFilter<TRequest> : IEndpointFilter
             return Problems.Create(
                 StatusCodes.Status409Conflict,
                 "idempotency.in_progress",
-                "Запит із цим ключем ще обробляється",
-                "Повторіть запит трохи пізніше з тим самим Idempotency-Key.");
+                "Запит ще обробляється",
+                "Зачекайте кілька секунд і повторіть спробу.");
         }
 
         http.Response.Headers[IdempotencyHeaders.Replayed] = "true";

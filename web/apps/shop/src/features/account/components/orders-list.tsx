@@ -116,7 +116,7 @@ export function OrdersList() {
       ) : failed || !data ? (
         <StateBox
           title="Не вдалося завантажити замовлення"
-          text="Перевірте зв'язок і спробуйте ще раз."
+          text="Перевірте зв’язок і спробуйте ще раз."
           action={
             <button type="button" className="btn" onClick={reload}>
               Спробувати ще раз

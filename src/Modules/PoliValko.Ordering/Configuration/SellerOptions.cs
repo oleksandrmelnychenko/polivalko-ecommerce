@@ -2,7 +2,7 @@ namespace PoliValko.Ordering.Configuration;
 
 public sealed class SellerOptions
 {
-    public string Name { get; set; } = "реквізити продавця уточнюються";
+    public string Name { get; set; } = "Реквізити продавця уточнюються";
 
     public string? TaxId { get; set; }
 

@@ -12,7 +12,7 @@ const FAILED = "Не вдалося оновити обране. Спробуй�
 
 export function FavoriteButton({ productId, name, variant = "round" }: { productId: string; name: string; variant?: "round" | "box" }) {
   const { status, owner, on } = useIsFavorite(productId);
-  const label = on ? "Прибрати з обраного" : "Додати в обране";
+  const label = on ? "Прибрати з обраного" : "Додати до обраного";
 
   async function click() {
     const session = status === "unknown" ? await loadSession() : null;

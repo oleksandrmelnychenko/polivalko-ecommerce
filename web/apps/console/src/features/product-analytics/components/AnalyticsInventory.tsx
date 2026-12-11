@@ -6,7 +6,7 @@ export function AnalyticsInventory({ inventory }: { inventory: ProductAnalytics[
   const { healthyProducts, lowStockProducts, outOfStockProducts, lowStockThreshold } = inventory
   const levels = [
     { key: 'healthy', title: 'Достатній запас', count: healthyProducts },
-    { key: 'low', title: `Мало запасу (до ${formatAmount(lowStockThreshold)} од.)`, count: lowStockProducts },
+    { key: 'low', title: `Низький залишок (до ${formatAmount(lowStockThreshold)} од.)`, count: lowStockProducts },
     { key: 'out', title: 'Немає в наявності', count: outOfStockProducts },
   ]
 

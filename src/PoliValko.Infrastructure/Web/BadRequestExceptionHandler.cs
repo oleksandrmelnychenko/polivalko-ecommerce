@@ -38,7 +38,7 @@ internal sealed class BadRequestExceptionHandler(IProblemDetailsService problemD
                 Status = badRequest.StatusCode,
                 Type = Problems.TypeFor("request.invalid"),
                 Title = "Некоректний запит",
-                Detail = "Тіло або параметри запиту не відповідають формату API.",
+                Detail = "Дані запиту мають некоректний формат. Оновіть сторінку та спробуйте ще раз.",
                 Extensions = { ["code"] = "request.invalid" },
             },
         });

@@ -67,6 +67,6 @@ internal static class Register
     private static ValidationProblem Duplicate() =>
         TypedResults.ValidationProblem(new Dictionary<string, string[]>
         {
-            ["email"] = ["Обліковий запис з таким email уже існує. Увійдіть або відновіть пароль."],
+            ["email"] = ["Обліковий запис із такою електронною поштою вже існує. Увійдіть або відновіть пароль."],
         });
 }

@@ -61,7 +61,7 @@ internal sealed class LiqPayPaymentProvider(HttpClient http, IOptions<PaymentsOp
 
         if (response["payment_id"] is null && (Text(response, "result") == "error" || Text(response, "err_code") is not null || Text(response, "status") == "error"))
         {
-            throw new InvalidOperationException($"LiqPay status: {Text(response, "err_code")} {Text(response, "err_description")}".Trim());
+            throw new InvalidOperationException($"Помилка LiqPay: {Text(response, "err_code")} {Text(response, "err_description")}".Trim());
         }
 
         return ToStatus(response, providerPaymentId);
@@ -119,7 +119,7 @@ internal sealed class LiqPayPaymentProvider(HttpClient http, IOptions<PaymentsOp
     }
 
     public Task<ProviderRefundResult?> FindRefundAsync(string providerPaymentId, string reference, CancellationToken ct) =>
-        throw new NotSupportedException("LiqPay не дає знайти повернення за референсом.");
+        throw new NotSupportedException("LiqPay не дає знайти повернення за кодом операції.");
 
     public async Task<bool> CancelInvoiceAsync(string providerPaymentId, CancellationToken ct)
     {
@@ -259,7 +259,7 @@ internal sealed class LiqPayPaymentProvider(HttpClient http, IOptions<PaymentsOp
         }
         catch (JsonException)
         {
-            throw new LiqPayRejectedException($"Відповідь LiqPay не JSON: {text[..Math.Min(text.Length, 200)]}");
+            throw new LiqPayRejectedException($"Некоректна відповідь від LiqPay: {text[..Math.Min(text.Length, 200)]}");
         }
     }
 

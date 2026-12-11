@@ -66,7 +66,7 @@ export const writeOffReasons: Record<string, string> = {
   own: 'На потреби магазину',
   defect: 'Брак',
   loss: 'Втрата',
-  regrade: 'Пересорт',
+  regrade: 'Пересортиця',
   other: 'Інше',
 }
 

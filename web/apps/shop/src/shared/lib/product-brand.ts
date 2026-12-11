@@ -80,7 +80,7 @@ export function resolveProductBrand(product: BrandSource): string | undefined {
     matchBrandAliases(DIRECT_BRAND_ALIASES, description);
   if (direct) return direct;
 
-  if (HOUSE_BRAND_TITLE_PATTERN.test(title)) return "Poli Valko";
+  if (HOUSE_BRAND_TITLE_PATTERN.test(title)) return "Poli-Valko";
 
   return (
     matchBrandAliases(PRODUCT_LINE_ALIASES, title) ??

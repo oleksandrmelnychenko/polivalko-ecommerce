@@ -86,7 +86,7 @@ export function ConsoleHeader({
         <ConsoleAccountMenu />
 
         <h1 className="visually-hidden">
-          {isPos ? 'Каса (POS)' : (activeItem?.label ?? activeSection?.label ?? 'Консоль')}
+          {isPos ? 'Каса' : (activeItem?.label ?? activeSection?.label ?? 'Консоль')}
         </h1>
         <div className="console-header-context">
           <PageHeaderTitleSlot className="console-header-page-title" />

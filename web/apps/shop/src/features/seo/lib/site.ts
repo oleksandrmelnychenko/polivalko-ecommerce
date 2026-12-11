@@ -1,5 +1,5 @@
-export const SITE_NAME = "Poli Valko";
-export const SITE_ALTERNATE_NAMES = ["Poli-Valko", "Полі-Валко"] as const;
+export const SITE_NAME = "Poli-Valko";
+export const SITE_ALTERNATE_NAMES = ["Poli Valko", "Полі-Валко"] as const;
 export const SITE_LOCALE = "uk_UA";
 export const SITE_LANGUAGE = "uk-UA";
 

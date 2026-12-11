@@ -469,7 +469,7 @@ def dimension_options(snapshot, rows):
         labels = snapshot["categories" if field == "category" else "locations"]
         fallback = unknown_labels[field]
         options[field] = sorted(
-            (dict(value=k, label=labels.get(k) or (fallback if k == "unknown" else k)) for k in values),
+            (dict(value=k, label=fallback if k == "unknown" else labels.get(k) or k) for k in values),
             key=lambda item: (uk_sort_key(item["label"]), item["value"]),
         )
     return options
@@ -732,9 +732,14 @@ def report(snapshot, q):
     contributions = {}
     for dim in ("store", "category"):
         labels = snapshot["categories" if dim == "category" else "locations"]
+        unknown_label = "Без категорії" if dim == "category" else "Без складу"
         contributions[dim] = sorted(
             [dict(id=k, **aggregate(v)) for k, v in group(rows, itemgetter(dim)).items()],
-            key=lambda r: (-(r["net"] or Decimal(0)), uk_sort_key(labels.get(r["id"], r["id"])), r["id"]),
+            key=lambda r: (
+                -(r["net"] or Decimal(0)),
+                uk_sort_key(unknown_label if r["id"] == "unknown" else labels.get(r["id"], r["id"])),
+                r["id"],
+            ),
         )
     seasonal = defaultdict(list)
     for (category, _), values in annual.items():
@@ -992,8 +997,10 @@ def forecasts(snapshot, q, policies, today):
         cat_id = row.get("category") or ""
         cat_name = row.get("category_name") or cat_names.get(cat_id, "")
         cat_path = row.get("category_path") or cat_paths.get(cat_id) or cat_name
-        org_name = row.get("org_name") or locations.get(row.get("org"), "")
-        store_name = row.get("store_name") or locations.get(row.get("store"), "")
+        org_id = row.get("org")
+        store_id = row.get("store")
+        org_name = row.get("org_name") or ("Без організації" if org_id == "unknown" else locations.get(org_id, ""))
+        store_name = row.get("store_name") or ("Без складу" if store_id == "unknown" else locations.get(store_id, ""))
 
         if pq is not None:
             fields = [

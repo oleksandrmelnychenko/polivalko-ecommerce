@@ -639,7 +639,7 @@ internal static class ExpenseConstructor
             if (request.Day < targetAccount.OpeningDay)
             {
                 return Results.Problem(
-                    title: $"Дата витрати не може передувати даті початкового залишку рахунку ({targetAccount.OpeningDay:yyyy-MM-dd}).",
+                    title: $"Дата витрати не може передувати даті початкового залишку рахунку ({targetAccount.OpeningDay:dd.MM.yyyy}).",
                     statusCode: StatusCodes.Status409Conflict);
             }
         }
@@ -721,7 +721,7 @@ internal static class ExpenseConstructor
             !int.TryParse(month[5..], NumberStyles.None, CultureInfo.InvariantCulture, out var m) ||
             year is < 2000 or > 2100 || m is < 1 or > 12)
         {
-            return Results.BadRequest(new { title = "Некоректний формат місяця (очікується YYYY-MM)." });
+            return Results.BadRequest(new { title = "Некоректний формат місяця (очікується РРРР-ММ, наприклад 2026-04)." });
         }
 
         if ((request.TargetAmount is { } target && (target < 0 || target > 100_000_000m || decimal.Round(target, 2) != target)) ||

@@ -138,7 +138,7 @@ public sealed class HybridAvailabilityAndCrossDockTests(ApiFactory api)
 
         var enabled = await LiveAsync();
         enabled.InStock.ShouldBeTrue();
-        enabled.DeliveryNote.ShouldBe("відправка 1–3 дн.");
+        enabled.DeliveryNote.ShouldBe("відправлення 1–3 дн.");
 
         // Buffer check: min_stock_quantity = 10 > offer stock 5 -> out of stock.
         await api.WithDbAsync(db => db.Database.ExecuteSqlAsync($"""

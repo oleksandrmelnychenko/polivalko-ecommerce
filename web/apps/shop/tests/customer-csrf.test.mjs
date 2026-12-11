@@ -31,7 +31,7 @@ test("a failed token request blocks the mutation and the next user action can re
     return {};
   };
 
-  await assert.rejects(withCsrf(send), /Не вдалося отримати захисний токен/);
+  await assert.rejects(withCsrf(send), /Не вдалося підтвердити безпеку запиту/);
   assert.equal(writes, 0);
   await withCsrf(send);
   assert.equal(writes, 1);

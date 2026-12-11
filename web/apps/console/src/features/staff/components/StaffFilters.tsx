@@ -41,7 +41,7 @@ export function StaffFilters({ filters, filtered, roles, update, reset, actions 
         <TextInput
           className="app-filter-wide"
           label="Пошук"
-          placeholder="Ім'я, email або роль…"
+          placeholder="Ім’я, ел. пошта або роль…"
           value={search.text}
           leftSection={<IconSearch size={16} stroke={1.7} />}
           rightSection={search.text ? <CloseButton size="sm" aria-label="Очистити пошук" onClick={search.clear} /> : null}

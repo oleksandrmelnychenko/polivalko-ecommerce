@@ -114,9 +114,9 @@ internal static class PaymentGatewayEndpoints
         {
             if (PaymentProviderNames.Is(request.Provider, PaymentProviderNames.Mono))
             {
-                if (!ValidKey(request.MonoToken)) return Invalid("monoToken", "Некоректний формат токена.");
+                if (!ValidKey(request.MonoToken)) return Invalid("monoToken", "Некоректний формат ключа доступу (токена).");
                 var token = Blank(request.MonoToken) ? current.MonoToken : request.MonoToken!.Trim();
-                if (string.IsNullOrWhiteSpace(token)) return Invalid("monoToken", "Вставте токен monobank.");
+                if (string.IsNullOrWhiteSpace(token)) return Invalid("monoToken", "Вставте ключ доступу (токен) monobank.");
                 var merchant = await Mono(http, options, keys, token).CheckAsync(ct);
                 return Results.Ok(new CheckPaymentGatewayDto(PaymentProviderNames.Mono, $"Підключено: {merchant}"));
             }
@@ -154,11 +154,11 @@ internal static class PaymentGatewayEndpoints
         TimeProvider time,
         CancellationToken ct)
     {
-        if (!ValidKey(request.MonoToken)) return Invalid("monoToken", "Некоректний формат токена.");
+        if (!ValidKey(request.MonoToken)) return Invalid("monoToken", "Некоректний формат ключа доступу (токена).");
         if (!ValidKey(request.LiqPayPublicKey)) return Invalid("liqPayPublicKey", "Некоректний формат ключа.");
         if (!ValidKey(request.LiqPayPrivateKey)) return Invalid("liqPayPrivateKey", "Некоректний формат ключа.");
         if (request.ClearMonoToken && (request.MonoEnabled || !Blank(request.MonoToken)))
-            return Invalid("monoToken", "Щоб видалити токен, вимкніть monobank і залиште поле порожнім.");
+            return Invalid("monoToken", "Щоб видалити ключ доступу, вимкніть monobank і залиште поле порожнім.");
         if (request.ClearLiqPayKeys && (request.LiqPayEnabled || !Blank(request.LiqPayPublicKey) || !Blank(request.LiqPayPrivateKey)))
             return Invalid("liqPayPrivateKey", "Щоб видалити ключі, вимкніть ПриватБанк і залиште поля порожніми.");
 
@@ -184,7 +184,7 @@ internal static class PaymentGatewayEndpoints
         {
             if (request.MonoEnabled)
             {
-                if (string.IsNullOrWhiteSpace(monoToken)) return Invalid("monoToken", "Вставте токен monobank.");
+                if (string.IsNullOrWhiteSpace(monoToken)) return Invalid("monoToken", "Вставте ключ доступу (токен) monobank.");
                 await Mono(http, options, keys, monoToken).CheckAsync(ct);
                 monoVerified = time.GetUtcNow();
             }

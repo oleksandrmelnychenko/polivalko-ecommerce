@@ -123,16 +123,16 @@ function cellTooltip(
   const parts = [`${label} · ${year}`, `Оборот: ${formatMoneyExact(cell.net)} ₴`]
   if (cell.returns > 0) parts.push(`Повернення: ${formatMoneyExact(cell.returns)} ₴`)
   if (!mixedUnits && cell.qty !== null) {
-    parts.push(`К-ть: ${formatQtyValue(cell.qty, formatYoyUnit(unit))}`)
+    parts.push(`Кількість: ${formatQtyValue(cell.qty, formatYoyUnit(unit))}`)
   } else if (mixedUnits) {
-    parts.push('К-ть: різні одиниці виміру')
+    parts.push('Кількість: різні одиниці виміру')
   }
-  if (!mixedUnits && cell.avgPrice !== null) parts.push(`Сер. ціна: ${formatMoneyExact(cell.avgPrice)} ₴`)
+  if (!mixedUnits && cell.avgPrice !== null) parts.push(`Середня ціна: ${formatMoneyExact(cell.avgPrice)} ₴`)
   if (cell.profit !== null) {
-    const cov = cell.coverage !== null ? ` (покриття ${Math.round(cell.coverage * 100)}%)` : ''
+    const cov = cell.coverage !== null ? ` (із собівартістю ${Math.round(cell.coverage * 100)}%)` : ''
     parts.push(`Прибуток: ${formatMoneyExact(cell.profit)} ₴${cov}`)
   }
-  if (cell.margin != null) parts.push(`Маржа: ${(cell.margin * 100).toFixed(1)}%`)
+  if (cell.margin != null) parts.push(`Валова маржа: ${(cell.margin * 100).toFixed(1).replace('.', ',')}%`)
   return parts.join(' · ')
 }
 
@@ -186,7 +186,7 @@ function renderMixCells(
   delta: YoyDelta | undefined,
   mixedUnits: boolean,
 ) {
-  const marginPct = compareCell?.margin != null ? `${(compareCell.margin * 100).toFixed(1)}%` : null
+  const marginPct = compareCell?.margin != null ? `${(compareCell.margin * 100).toFixed(1).replace('.', ',')}%` : null
   const marginDiff = delta?.marginDiff ?? null
   const pricePct = !mixedUnits ? (delta?.avgPricePct ?? null) : null
   const qtyPct = !mixedUnits ? (delta?.qtyPct ?? null) : null
@@ -484,7 +484,7 @@ const CategoryProductsBlock = memo(function CategoryProductsBlock({
         {inlineTotal && inlineTotal > inlineMatched.length ? (
           <tr className="yoy-tr yoy-tr--meta">
             <td colSpan={totalColSpan} className="yoy-meta-td" style={{ paddingLeft: 20 + depth * 20 }}>
-              Показано перші {inlineMatched.length} із {inlineTotal} знайдених позицій у цій групі — уточніть пошук для вужчого списку.
+              Показано перші {inlineMatched.length} із {inlineTotal} знайдених позицій — уточніть пошук для вужчого списку.
             </td>
           </tr>
         ) : null}
@@ -498,7 +498,7 @@ const CategoryProductsBlock = memo(function CategoryProductsBlock({
         <td colSpan={totalColSpan} className="yoy-meta-td" style={{ paddingLeft: 20 + depth * 20 }}>
           <span className="yoy-inline-loader" role="status">
             <Loader size={13} />
-            Завантажуємо товари категорії…
+            Завантажуємо товари…
           </span>
         </td>
       </tr>
@@ -534,7 +534,7 @@ const CategoryProductsBlock = memo(function CategoryProductsBlock({
           <td colSpan={totalColSpan} className="yoy-meta-td" style={{ paddingLeft: 20 + depth * 20 }}>
             {hasMore
               ? `Серед завантажених ${state.rows.length} позицій немає збігів із фільтром динаміки — натисніть «Показати ще».`
-              : 'У цій групі немає товарів, що відповідають вибраним фільтрам.'}
+              : 'Тут немає товарів, що відповідають вибраним фільтрам.'}
           </td>
         </tr>
       ) : (
@@ -704,7 +704,7 @@ export function YoyTreeTable({
                   )}
                   <span className="yoy-group-name">{node.name}</span>
                   <span className="yoy-group-counts">
-                    {hasChildren ? `${node.children.length} ${groupBy === 'brand' ? 'кат.' : 'підгр.'} · ` : ''}
+                    {hasChildren ? `${node.children.length} ${groupBy === 'brand' ? 'кат.' : 'підкат.'} · ` : ''}
                     {node.skuCount} поз.
                   </span>
                 </button>
@@ -723,12 +723,12 @@ export function YoyTreeTable({
 
               {/* Contextual position badges when filtering by new/lost or when out-of-stock declines exist */}
               {trend === 'new' && pairCounts && pairCounts.new > 0 ? (
-                <span className="yoy-cat-badge is-new" title="Нових позицій у цій групі">
+                <span className="yoy-cat-badge is-new" title={groupBy === 'brand' ? 'Нових позицій у цьому бренді' : 'Нових позицій у цій категорії'}>
                   +{pairCounts.new}
                 </span>
               ) : null}
               {trend === 'lost' && pairCounts && pairCounts.lost > 0 ? (
-                <span className="yoy-cat-badge is-lost" title="Позицій без продажів у цьому році">
+                <span className="yoy-cat-badge is-lost" title={compareYear ? `Позицій без продажів у ${compareYear} році` : 'Позицій без продажів у порівнюваному році'}>
                   −{pairCounts.lost}
                 </span>
               ) : null}
@@ -747,7 +747,7 @@ export function YoyTreeTable({
                 className="yoy-cat-chart-btn"
                 aria-expanded={chartOpen}
                 aria-label={`Помісячна динаміка та графік: ${node.name}`}
-                title="Помісячна розбивка, графік, ціна і кількість"
+                title="Помісячна деталізація, графік, ціна і кількість"
                 data-active={chartOpen || undefined}
                 onClick={() => onToggleCategoryChart(node)}
               >
@@ -812,6 +812,7 @@ export function YoyTreeTable({
             windowByYear={node.byYear}
             windowHighlight={windowHighlight}
             colSpan={totalColSpan}
+            entityLabel={groupBy === 'brand' && node.depth === 0 ? 'бренду' : 'категорії'}
             onRetry={() => onRetryCategoryChart(node.id)}
           />
         ) : null}
@@ -888,7 +889,7 @@ export function YoyTreeTable({
                           <span className="yoy-chevron-icon" aria-hidden="true">
                             {directBucketExpanded ? <IconChevronDown size={14} /> : <IconChevronRight size={14} />}
                           </span>
-                          <span>Товари без підгрупи ({node.directSkuCount} поз.)</span>
+                          <span>{groupBy === 'brand' ? 'Товари без категорії' : 'Товари без підкатегорії'} ({node.directSkuCount} поз.)</span>
                         </button>
                       </div>
                     </td>
@@ -900,7 +901,7 @@ export function YoyTreeTable({
                           className="is-num"
                           data-compare={yr === compareYear || undefined}
                           data-base={yr === baseYear || undefined}
-                          title={cellTooltip('Товари без підгрупи', yr, cell, node.directUnit ?? '', Boolean(node.directMixedUnits))}
+                          title={cellTooltip(groupBy === 'brand' ? 'Товари без категорії' : 'Товари без підкатегорії', yr, cell, node.directUnit ?? '', Boolean(node.directMixedUnits))}
                         >
                           <span
                             className="yoy-num-val"
@@ -1006,7 +1007,7 @@ export function YoyTreeTable({
                 align="left"
                 active={nameActive}
                 dir={nameDir}
-                label={groupBy === 'brand' ? 'Бренд / Категорія / Товар' : 'Група / Підгрупа / Товар'}
+                label={groupBy === 'brand' ? 'Бренд / Категорія / Товар' : 'Категорія / Підкатегорія / Товар'}
                 onClick={() => toggleSortPair('name_asc', 'name_desc')}
               />
             </th>
@@ -1026,7 +1027,7 @@ export function YoyTreeTable({
                       *
                     </em>
                   ) : isUnstarted ? (
-                    <em className="yoy-unstarted-mark" title="Вибраний період у цьому році ще не настав">
+                    <em className="yoy-unstarted-mark" title={`Вибраний період у ${yr} році ще не настав`}>
                       ○
                     </em>
                   ) : null}
@@ -1089,8 +1090,8 @@ export function YoyTreeTable({
             </th>
             {showMixColumns ? (
               <>
-                <th scope="col" className="is-num yoy-col-margin" title="Валова маржа у порівнюваному році та зміна у відсоткових пунктах">
-                  Маржа
+                <th scope="col" className="is-num yoy-col-margin" title="Валова маржа (валовий прибуток / чистий оборот) у порівнюваному році та зміна у відсоткових пунктах">
+                  Валова маржа
                 </th>
                 <th scope="col" className="is-num yoy-col-mix" title="Зміна середньої ціни та проданої кількості">
                   Ціна і кількість
@@ -1106,7 +1107,7 @@ export function YoyTreeTable({
           <tr className="yoy-tr yoy-tr--total">
             <td className="yoy-sticky-col">
               <div className="yoy-total-label">
-                Разом {searchActive ? '(за пошуком)' : groupBy === 'brand' ? 'по всіх брендах' : 'по всіх групах'}
+                Разом {searchActive ? '(за пошуком)' : groupBy === 'brand' ? 'за всіма брендами' : 'за всіма категоріями'}
               </div>
             </td>
             {years.map((yr) => {

@@ -117,13 +117,13 @@ internal static class SettlementOffsets
                     WHEN s.receivable_document_id IS NOT NULL THEN
                         (CASE WHEN rd.kind='supplierReturn' THEN 'Повернення постачальнику № ' ELSE 'Видаткова № ' END)
                         || coalesce(nullif(rd.number, ''), rd.source_id)
-                    ELSE 'Початковий борг від ' || ro.day::text || ' (рядок ' || ro.position::text || ')'
+                    ELSE 'Початковий борг від ' || to_char(ro.day, 'DD.MM.YYYY') || ' (рядок ' || ro.position::text || ')'
                 END AS receivable_label,
                 CASE
                     WHEN s.payable_document_id IS NOT NULL THEN
                         (CASE WHEN pd.kind = 'customerReturn' THEN 'Повернення № ' ELSE 'Прибуткова № ' END)
                         || coalesce(nullif(pd.number, ''), pd.source_id)
-                    ELSE 'Початковий борг від ' || po.day::text || ' (рядок ' || po.position::text || ')'
+                    ELSE 'Початковий борг від ' || to_char(po.day, 'DD.MM.YYYY') || ' (рядок ' || po.position::text || ')'
                 END AS payable_label,
                 s.note, s.created_by, s.created_at,s.is_automatic
             FROM accounting.settlement_offsets s
@@ -221,13 +221,13 @@ internal static class SettlementOffsets
 
         var minDay = rec.Day > pay.Day ? rec.Day : pay.Day;
         if (request.Day < minDay)
-            return Conflict($"Дата взаємозаліку не може передувати датам документів ({minDay:yyyy-MM-dd}).");
+            return Conflict($"Дата взаємозаліку не може передувати датам документів ({minDay:dd.MM.yyyy}).");
 
         var maxAllowed = Math.Min(receivableDue, payableDue);
         if (maxAllowed <= 0)
             return Conflict("Один із обраних документів уже повністю закрито.");
         if (request.Amount > maxAllowed)
-            return Conflict($"Сума перевищує доступний залишок для взаємозаліку ({maxAllowed.ToString("F2", CultureInfo.InvariantCulture)} грн).");
+            return Conflict($"Сума перевищує доступний залишок для взаємозаліку ({maxAllowed.ToString("N2", CultureInfo.GetCultureInfo("uk-UA"))} грн).");
 
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO accounting.settlement_offsets(

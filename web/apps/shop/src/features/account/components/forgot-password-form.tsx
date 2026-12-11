@@ -42,7 +42,7 @@ export function ForgotPasswordForm() {
       </div>
       {!sentTo && (
         <form ref={formRef} className="auth__form" onSubmit={onSubmit} noValidate>
-          <TextField name="email" label="Email кабінету" type="email" autoComplete="email" spellCheck={false} required errors={form.errors} />
+          <TextField name="email" label="Електронна пошта кабінету" type="email" autoComplete="email" spellCheck={false} required errors={form.errors} />
           <FormStatus status={form.status} />
           <button type="submit" className="btn btn--wide" disabled={form.busy} aria-busy={form.busy}>
             {form.busy ? "Надсилаємо…" : "Надіслати посилання"}
@@ -65,7 +65,7 @@ export function NoPasswordMail() {
     <div className="auth__done">
       <p className="notice">
         <strong>Відновлення пароля поштою поки не працює</strong>
-        Зверніться в магазин: контакти на сторінці{" "}
+        Зверніться до магазину: контакти на сторінці{" "}
         <Link href="/contacts" className="link">
           «Контакти»
         </Link>

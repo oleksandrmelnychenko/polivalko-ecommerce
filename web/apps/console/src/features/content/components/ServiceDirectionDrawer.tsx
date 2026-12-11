@@ -43,13 +43,13 @@ export function ServiceDirectionDrawer({ direction, opened, onClose, onSaved }: 
       closeOnEscape={!locked}
       closeOnClickOutside={!locked}
       className="site-record-modal service-editor-modal"
-      title={<MetricLabel icon={IconTools}>{direction?.name ?? 'Напрямок послуг'}</MetricLabel>}
+      title={<MetricLabel icon={IconTools}>{direction?.name ?? 'Напрям послуг'}</MetricLabel>}
       size="wide"
       footer={
         <Group justify="flex-end" gap="sm">
           <DrawerCancelButton disabled={locked} onCancel={onClose} />
           <Button type="submit" form={FORM_ID} loading={busy} disabled={uploading} leftSection={<IconDeviceFloppy size={16} stroke={1.8} />}>
-            Зберегти напрямок
+            Зберегти напрям
           </Button>
         </Group>
       }
@@ -104,7 +104,7 @@ function DirectionForm({ initial, uploading, onUploading, onBusy, onSaved, onDir
         seoTitle: seoTitle.trim(),
         seoDescription: seoDescription.trim(),
       }),
-      { done: 'Напрямок збережено.', failed: 'Напрямок не збережено.' },
+      { done: 'Напрям збережено.', failed: 'Напрям не збережено.' },
     )
     onBusy(false)
     if (result?.data) onSaved(result.data)

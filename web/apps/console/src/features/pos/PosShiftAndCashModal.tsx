@@ -71,7 +71,7 @@ type PosShiftAndCashModalProps = {
 
 const ALL_ORGS_VALUE = '__all__'
 const CASH_IN_PRESETS = ['Готівка на решту', 'Поповнення з сейфа', 'Додали готівку в касу']
-const CASH_OUT_PRESETS = ['Забрали виручку в сейф', 'Передали власнику', 'Здача готівки в банк', 'Дрібні витрати магазину']
+const CASH_OUT_PRESETS = ['Забрали готівку в сейф', 'Передали власнику', 'Внесення готівки до банку', 'Дрібні витрати магазину']
 
 function roundMoney(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100
@@ -311,7 +311,7 @@ export function PosShiftAndCashModal({
           }
         } else {
           setXReport(null)
-          notifyError('Не вдалося завантажити зведений звіт по ФОПах.')
+          notifyError('Не вдалося завантажити зведений звіт за ФОПами.')
         }
       } finally {
         if (xAbortRef.current === controller) xAbortRef.current = null
@@ -648,7 +648,7 @@ export function PosShiftAndCashModal({
       if (res.data) {
         if (lastCashOp?.id === id) setLastCashOp(res.data)
         await loadState()
-        if (res.data.fiscalCode) notifySuccess(`Електронний чек оформлено: № ${res.data.fiscalCode}`)
+        if (res.data.fiscalCode) notifySuccess(`Фіскальний чек оформлено: № ${res.data.fiscalCode}`)
         else if (res.data.fiscalError) notifyError(`Не вдалося оформити чек: ${res.data.fiscalError}`)
       } else {
         notifyError(problemMessage(res.error, 'Не вдалося передати чек у ДПС.'))
@@ -804,7 +804,7 @@ export function PosShiftAndCashModal({
                           size="xs"
                           checked={serviceDepositCb}
                           onChange={(e) => setServiceDepositCb(e.currentTarget.checked)}
-                          label={`Передати цю суму (${formatPosMoney(openingCashNum)} ₴) у фіскальну касу`}
+                          label={`Передати цю суму (${formatPosMoney(openingCashNum)} ₴) у ПРРО`}
                         />
                       ) : null}
                     </>
@@ -1124,7 +1124,7 @@ export function PosShiftAndCashModal({
                     <strong>−{formatPosMoney(report.cashOutTotal)} ₴</strong>
                   </div>
                   <div className="pos-x-row is-total">
-                    <span>ПІДСУМОК ПО КАСІ</span>
+                    <span>ПІДСУМОК КАСИ</span>
                     <strong>{formatPosMoney(report.expectedCashInDrawer)} ₴</strong>
                     <strong>{formatPosMoney(report.netCardReceipts)} ₴</strong>
                     <strong>{formatPosMoney(report.expectedCashInDrawer + report.netCardReceipts)} ₴</strong>
@@ -1152,7 +1152,7 @@ export function PosShiftAndCashModal({
                 <Group justify="space-between" wrap="wrap" gap="xs">
                   <Text size="xs">
                     <strong>{lastCashOp.kind === 'cash_in' ? '+' : '−'}{formatPosMoney(lastCashOp.amount)} ₴</strong> · {lastCashOp.reason}
-                    {lastCashOp.fiscalCode ? ` · Електронний чек № ${lastCashOp.fiscalCode}` : ''}
+                    {lastCashOp.fiscalCode ? ` · Фіскальний чек № ${lastCashOp.fiscalCode}` : ''}
                   </Text>
                   <Group gap={6}>
                     {(() => {
@@ -1234,7 +1234,7 @@ export function PosShiftAndCashModal({
                     size="xs"
                     required
                     label="Причина / коментар"
-                    placeholder={cashOpKind === 'cash_in' ? 'Напр.: готівка на решту' : 'Напр.: здача виручки в сейф'}
+                    placeholder={cashOpKind === 'cash_in' ? 'Напр.: готівка на решту' : 'Напр.: передача готівки в сейф'}
                     maxLength={300}
                     value={cashOpReason}
                     onChange={(e) => setCashOpReason(e.currentTarget.value)}
@@ -1268,7 +1268,7 @@ export function PosShiftAndCashModal({
                   onChange={(e) => setCashOpFiscal(e.currentTarget.checked)}
                   label={
                     activeRegister?.enabled
-                      ? `Записати у фіскальну касу (${activeRegister.label})`
+                      ? `Записати в ПРРО (${activeRegister.label})`
                       : 'Онлайн-каса вимкнена'
                   }
                 />

@@ -64,7 +64,7 @@ internal static class AcquiringStatements
 
     private static List<Batch> Parse(string? csv)
     {
-        if (string.IsNullOrWhiteSpace(csv) || csv.Length > 512_000) throw new FormatException("Оберіть UTF-8 CSV до 500 КіБ.");
+        if (string.IsNullOrWhiteSpace(csv) || csv.Length > 512_000) throw new FormatException("Оберіть файл CSV у кодуванні UTF-8 розміром до 500 КБ.");
         using var parser = new TextFieldParser(new StringReader(csv.TrimStart('\uFEFF'))) { HasFieldsEnclosedInQuotes = true };
         parser.SetDelimiters(";");
         if (!(parser.ReadFields() ?? []).SequenceEqual(Header))

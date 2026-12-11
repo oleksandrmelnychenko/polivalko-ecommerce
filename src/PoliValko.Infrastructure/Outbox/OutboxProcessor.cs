@@ -83,7 +83,7 @@ public sealed class OutboxProcessor(
                 {
                     outbox.Enqueue(new IntegrationAlert(
                         "Операцію не виконано",
-                        $"{message.Type}: {message.Attempts} невдалих спроб. Повторіть операцію в консолі, розділ «Інтеграції». Помилка: {ex.Message}"));
+                        $"{OperationTitles.Message(message.Type)}: {message.Attempts} невдалих спроб. Повторіть операцію в консолі, розділ «Інтеграції». Помилка: {OperationTitles.ShortError(ex.Message)}"));
                     await db.SaveChangesAsync(CancellationToken.None);
                 }
             }

@@ -959,7 +959,7 @@ internal static class InvoiceWorkflow
             if (lockConflict != null) return Conflict(lockConflict);
             lines = await Impact(id, db, ct);
             var shortage = lines.FirstOrDefault(l => l.After < 0);
-            if (shortage != null) return Conflict($"Недостатньо товару «{shortage.Title}» на вибраному складі. Доступно {shortage.Before}.");
+            if (shortage != null) return Conflict($"Недостатньо товару «{shortage.Title}» на обраному складі. Доступно {shortage.Before}.");
         }
         else
         {
@@ -1073,7 +1073,7 @@ internal static class InvoiceWorkflow
                   AND o.status='posted'
                 """).SingleOrDefaultAsync(ct);
             if (pairedOutgoing is not null)
-                return Conflict($"Цю прибуткову створено в парі з дропшипінговою видатковою № {pairedOutgoing}. Сторнуйте видаткову накладну — парна прибуткова сторнується автоматично.");
+                return Conflict($"Цю прибуткову створено в парі з видатковою прямої поставки № {pairedOutgoing}. Сторнуйте видаткову накладну — парна прибуткова сторнується автоматично.");
         }
         if (invoice.Kind == "out")
         {
@@ -1126,15 +1126,15 @@ internal static class InvoiceWorkflow
                 SELECT 1 AS "Value" FROM accounting.supplier_returns r JOIN accounting.documents d ON d.id=r.document_id
                 WHERE r.receipt_id={receipt.Id} AND d.status='posted'
                 """).AnyAsync(ct))
-                return Conflict($"Спочатку сторнуйте проведені повернення постачальнику за парною дропшипінговою прибутковою № {receipt.Number}.");
+                return Conflict($"Спочатку сторнуйте проведені повернення постачальнику за парною прибутковою прямої поставки № {receipt.Number}.");
             if (await db.Database.SqlQuery<int>($"""
                 SELECT 1 AS "Value" FROM accounting.invoice_payments WHERE document_id={receipt.Id}
                 """).AnyAsync(ct))
-                return Conflict($"Спочатку видаліть оплати за парною дропшипінговою прибутковою № {receipt.Number}.");
+                return Conflict($"Спочатку видаліть оплати за парною прибутковою прямої поставки № {receipt.Number}.");
             if (await db.Database.SqlQuery<int>($"""
                 SELECT 1 AS "Value" FROM accounting.settlement_offsets WHERE receivable_document_id={receipt.Id} OR payable_document_id={receipt.Id}
                 """).AnyAsync(ct))
-                return Conflict($"Спочатку сторнуйте взаємозаліки за парною дропшипінговою прибутковою № {receipt.Number}.");
+                return Conflict($"Спочатку сторнуйте взаємозаліки за парною прибутковою прямої поставки № {receipt.Number}.");
             pairedMovementsByReceipt[receipt.Id] = await StockPosting.PostedMovementsAsync(db, receipt.Id, ct);
         }
 
@@ -1314,7 +1314,7 @@ internal static class InvoiceWorkflow
             if (account.Kind != payment.Method) return Conflict("Тип обраної каси/рахунку не відповідає способу оплати.");
             if (account.OrgId != targetOrgId) return Conflict("Обрана каса або рахунок належить іншій організації.");
             if (payment.Day < account.OpeningDay)
-                return Conflict($"Дата оплати передує даті відкриття рахунку ({account.OpeningDay:yyyy-MM-dd}).");
+                return Conflict($"Дата оплати передує даті відкриття рахунку ({account.OpeningDay:dd.MM.yyyy}).");
             accountTitle = account.Title;
         }
         payment = payment with { AccountTitle = accountTitle, Reference = reference };

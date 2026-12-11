@@ -38,7 +38,7 @@ public sealed record SaveBankTransferSettingsRequest(
 internal static class BankTransferSettingsStore
 {
     public const string Key = "payments.bank_transfer.v1";
-    public const string DefaultPurposeTemplate = "Оплата замовлення №{number}";
+    public const string DefaultPurposeTemplate = "Оплата замовлення № {number}";
 
     public static async Task<BankTransferSettingsDto> LoadAsync(PoliValkoDbContext db, CancellationToken ct)
     {

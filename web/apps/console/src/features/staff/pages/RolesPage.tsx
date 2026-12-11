@@ -229,7 +229,7 @@ export function RolesPage() {
 
   const header = (
     <PageHeader
-      title="Ролі і права"
+      title="Ролі та права"
       actions={
         <Button leftSection={<IconPlus size={16} stroke={1.8} />} disabled={!roles.data} onClick={() => setDialog({ kind: 'create' })}>
           Нова роль

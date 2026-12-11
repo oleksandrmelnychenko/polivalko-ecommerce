@@ -10,8 +10,8 @@ import { dateLabel, formatAmount, formatChange, formatDays, formatPrice, formatU
 import { AnalyticsCard } from './AnalyticsCard'
 
 const SORT_OPTIONS: { value: ProductAnalyticsSort; label: string }[] = [
-  { value: 'net_desc', label: 'Виручка: більше спочатку' },
-  { value: 'net_asc', label: 'Виручка: менше спочатку' },
+  { value: 'net_desc', label: 'Чистий оборот: більше спочатку' },
+  { value: 'net_asc', label: 'Чистий оборот: менше спочатку' },
   { value: 'units_desc', label: 'Продано: більше спочатку' },
   { value: 'units_asc', label: 'Продано: менше спочатку' },
   { value: 'trend_desc', label: 'Зміна попиту: зростання спочатку' },
@@ -68,7 +68,7 @@ export function AnalyticsProducts({ products, search, sort, productKey, returnsA
   return (
     <AnalyticsCard
       id="analytics-products"
-      title="Товари за виручкою"
+      title="Товари за чистим оборотом"
       description={`Товарів у списку: ${formatAmount(products.total)}. Виберіть товар, щоб відкрити його звіт.`}
       actions={
         <Group gap="xs" wrap="wrap">
@@ -96,7 +96,7 @@ export function AnalyticsProducts({ products, search, sort, productKey, returnsA
       }
     >
       {products.items.length > 0 ? (
-        <div className="pa-table-scroll" tabIndex={0} role="region" aria-label="Товари за виручкою">
+        <div className="pa-table-scroll" tabIndex={0} role="region" aria-label="Товари за чистим оборотом">
           <table className="pa-table pa-products-table">
             <thead>
               <tr>
@@ -107,7 +107,7 @@ export function AnalyticsProducts({ products, search, sort, productKey, returnsA
                   {renderSortButton('Продано, од.', 'units_asc', 'units_desc', 'desc')}
                 </th>
                 <th scope="col" aria-sort={sort === 'net_asc' ? 'ascending' : sort === 'net_desc' ? 'descending' : 'none'}>
-                  {renderSortButton(returnsAvailable ? 'Чиста виручка' : 'Виручка', 'net_asc', 'net_desc', 'desc')}
+                  {renderSortButton(returnsAvailable ? 'Чистий оборот' : 'Оборот', 'net_asc', 'net_desc', 'desc')}
                 </th>
                 <th scope="col" title="Зміна кількості продажів проти попереднього періоду" aria-sort={sort === 'trend_desc' ? 'descending' : 'none'}>
                   <button
@@ -120,12 +120,12 @@ export function AnalyticsProducts({ products, search, sort, productKey, returnsA
                     {sort === 'trend_desc' ? <IconArrowDown size={14} stroke={1.8} aria-hidden="true" /> : <IconArrowsSort size={14} stroke={1.8} aria-hidden="true" style={{ opacity: 0.45 }} />}
                   </button>
                 </th>
-                <th scope="col" title="Частка товару у виручці: A — основні продажі (до 80%), B — середній внесок, C — найменша частка">Група ABC</th>
+                <th scope="col" title="Частка товару в обороті: A — основні продажі (до 80%), B — середній внесок, C — найменша частка">Внесок (A/B/C)</th>
                 <th scope="col" aria-sort={sort === 'stock_asc' ? 'ascending' : sort === 'stock_desc' ? 'descending' : 'none'}>
                   {renderSortButton('Залишок на сайті', 'stock_asc', 'stock_desc', 'desc')}
                 </th>
                 <th scope="col" aria-sort={sort === 'cover_asc' ? 'ascending' : sort === 'cover_desc' ? 'descending' : 'none'}>
-                  {renderSortButton('Запас на', 'cover_asc', 'cover_desc', 'asc')}
+                  {renderSortButton('Запас, дн.', 'cover_asc', 'cover_desc', 'asc')}
                 </th>
                 <th scope="col">Останній продаж</th>
               </tr>
@@ -142,7 +142,7 @@ export function AnalyticsProducts({ products, search, sort, productKey, returnsA
                   <td>{formatUnits(row.soldUnits)}</td>
                   <td>{formatPrice(row.netRevenue)}</td>
                   <td><DemandChange current={row.soldUnits} previous={row.previousSoldUnits} /></td>
-                  <td>{row.abcClass ? <TableChip value={row.abcClass} tone={row.abcClass === 'A' ? 'success' : 'neutral'} /> : '—'}</td>
+                  <td>{row.abcClass ? <TableChip value={row.abcClass} tone={row.abcClass === 'A' ? 'success' : 'neutral'} title={row.abcClass === 'A' ? 'Група A — основні продажі (до 80% обороту)' : row.abcClass === 'B' ? 'Група B — середній внесок (наступні 15% обороту)' : 'Група C — найменша частка (останні 5% обороту)'} /> : '—'}</td>
                   <td>{row.stock == null ? '—' : formatUnits(row.stock)}</td>
                   <td>{row.stockDays == null ? '—' : formatDays(row.stockDays)}</td>
                   <td>{row.lastSaleDay ? dateLabel(row.lastSaleDay) : '—'}</td>

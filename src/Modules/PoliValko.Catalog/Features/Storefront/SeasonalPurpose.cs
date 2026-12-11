@@ -24,14 +24,14 @@ internal static class SeasonalPurpose
     private const string Covers = "Укривні матеріали";
     private const string Pruning = "Гілкорізи/Сучкорізи/Секатори/Ножиці";
     private const string WinterCare = "Прибирання снігу й льоду";
-    // The catalog renamed these sections on 23.11.2026. A rule finds its section under either name.
-    private static readonly Dictionary<string, string> Renamed = new()
+    // The catalog renamed these sections on 23.11.2026. A rule finds its section under any known name.
+    private static readonly Dictionary<string, string[]> Renamed = new()
     {
-        [Pruning] = "Секатори, сучкорізи й ножиці",
-        ["Сокири/Пили/Ножі"] = "Сокири, пили й ножі",
-        ["Септик/Компост"] = "Септики й компост",
-        ["Оприскувачі/Лійки/Відра"] = "Оприскувачі, лійки й відра",
-        ["Бордюрні стрічки"] = "Бордюри й огорожі",
+        [Pruning] = ["Секатори, сучкорізи й ножиці"],
+        ["Сокири/Пили/Ножі"] = ["Сокири, пили й ножі"],
+        ["Септик/Компост"] = ["Септики й компост"],
+        ["Оприскувачі/Лійки/Відра"] = ["Оприскувачі, лійки й відра", "Обприскувачі, лійки й відра"],
+        ["Бордюрні стрічки"] = ["Бордюри й огорожі"],
     };
     private static readonly SemaphoreSlim Matching = new(1, 1);
     private static readonly string[] Attributes = ["тип", "тип товару", "призначення", "тематика", "культура", "сезон", "сезонність", "період застосування", "сезон застосування"];
@@ -164,12 +164,12 @@ internal static class SeasonalPurpose
     public static IReadOnlyList<string> MissingSections(IReadOnlyList<Category> categories) =>
         Rules.SelectMany(rule => rule.Sections).Distinct()
             .Where(section => !categories.Any(category => Named(category, section)))
-            .Select(section => Renamed.TryGetValue(section, out var now) ? $"{section} / {now}" : section).ToArray();
+            .Select(section => Renamed.TryGetValue(section, out var now) ? $"{section} / {now[^1]}" : section).ToArray();
 
-    /// <summary>A rule names a section by its title or its address; a renamed section answers to both titles.</summary>
+    /// <summary>A rule names a section by its title or its address; a renamed section answers to all known titles.</summary>
     private static bool Named(Category category, string section) =>
         category.Name == section || category.Slug == section
-        || (Renamed.TryGetValue(section, out var now) && category.Name == now);
+        || (Renamed.TryGetValue(section, out var now) && now.Contains(category.Name, StringComparer.Ordinal));
 
     private static string Signature(IReadOnlyList<Category> categories) => Convert.ToHexString(SHA256.HashData(
         Encoding.UTF8.GetBytes(string.Join("\n", categories.Select(c => $"{c.Id}|{c.ParentId}|{c.Slug}|{c.Name}")))));

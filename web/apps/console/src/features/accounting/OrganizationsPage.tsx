@@ -162,7 +162,7 @@ function OrganizationRequisitesForm({
     const cleanIban = iban.replace(/\s+/g, '').toUpperCase()
     const cleanEmail = email.trim()
     if (cleanTaxId && !/^\d{8}$|^\d{10}$/.test(cleanTaxId)) {
-      setError('ІПН має містити 10 цифр, ЄДРПОУ — 8 цифр.')
+      setError('РНОКПП має містити 10 цифр, код ЄДРПОУ — 8 цифр.')
       return
     }
     if (cleanIban && !/^UA\d{27}$/.test(cleanIban)) {
@@ -255,8 +255,8 @@ function OrganizationRequisitesForm({
 
           <Group grow align="start" gap="sm">
             <TextInput
-              label="ІПН / ЄДРПОУ"
-              placeholder="10 цифр ІПН або 8 цифр ЄДРПОУ"
+              label="Код ЄДРПОУ / РНОКПП"
+              placeholder="8 цифр ЄДРПОУ або 10 цифр РНОКПП"
               maxLength={30}
               disabled={!editable || busy}
               value={taxId}
@@ -310,7 +310,7 @@ function OrganizationRequisitesForm({
               onChange={(e) => setPhone(e.currentTarget.value)}
             />
             <TextInput
-              label="Email"
+              label="Електронна пошта"
               type="email"
               placeholder="shop.polivalko@gmail.com"
               maxLength={160}

@@ -120,7 +120,7 @@ internal sealed class NovaPoshtaClient(
     {
         if (string.IsNullOrWhiteSpace(settings.ApiKey))
         {
-            throw new NovaPoshtaException("Не задано ключ API Нової пошти (Delivery:NovaPoshta:ApiKey).");
+            throw new NovaPoshtaException("Не задано ключ доступу Нової пошти в налаштуваннях сервера.");
         }
 
         var name = $"{model}.{method}";
