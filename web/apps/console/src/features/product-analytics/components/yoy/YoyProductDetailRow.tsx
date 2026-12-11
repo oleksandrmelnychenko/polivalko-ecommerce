@@ -13,6 +13,7 @@ import type {
 import {
   computeClientDelta,
   deltaForMetric,
+  formatDeltaAbs,
   formatDeltaPct,
   formatMarginPp,
   formatMoneyExact,
@@ -118,12 +119,12 @@ function MonthlyComparisonChart({
     return { list, minVal, maxVal }
   }, [baseYear, chartYears, compareYear, data.months, effectiveMetric])
 
-  const W = 580
-  const H = 122
+  const W = 920
+  const H = 88
   const padL = 44
-  const padR = 12
-  const padT = 12
-  const padB = 22
+  const padR = 14
+  const padT = 8
+  const padB = 18
   const innerW = W - padL - padR
   const innerH = H - padT - padB
   const span = series.maxVal - series.minVal || 1
@@ -174,14 +175,15 @@ function MonthlyComparisonChart({
               .slice()
               .reverse()
               .map((s) => {
-                const v = metricValueFromCell(hoveredMonth.byYear[s.year], effectiveMetric)
-                const txt =
-                  v === null
-                    ? '—'
-                    : effectiveMetric === 'qty'
-                      ? formatQtyValue(v, unitLabel)
-                      : `${formatMoneyShort(v)} ₴`
-                return `${s.year}: ${txt}`
+                const cell = hoveredMonth.byYear[s.year]
+                const v = metricValueFromCell(cell, effectiveMetric)
+                if (v === null) return `${s.year}: —`
+                if (effectiveMetric === 'qty') {
+                  const netPart = cell && cell.net !== null ? ` (${formatMoneyShort(cell.net)} ₴)` : ''
+                  return `${s.year}: ${formatQtyValue(v, unitLabel)}${netPart}`
+                }
+                const qtyPart = !mixedUnits && cell && cell.qty !== null ? ` (${formatQtyValue(cell.qty, unitLabel)})` : ''
+                return `${s.year}: ${formatMoneyShort(v)} ₴${qtyPart}`
               })
               .join(' · ')}
           </div>
@@ -299,6 +301,7 @@ function PriceVolumeMixStrip({
   fallbackTotalsByYear,
   baseYear,
   compareYear,
+  unitLabel,
   mixedUnits,
   scopeTitle,
 }: {
@@ -306,6 +309,7 @@ function PriceVolumeMixStrip({
   fallbackTotalsByYear: Record<string, YoyYearCell>
   baseYear: string | null
   compareYear: string | null
+  unitLabel: string
   mixedUnits: boolean
   scopeTitle: string
 }) {
@@ -319,37 +323,53 @@ function PriceVolumeMixStrip({
 
   const hasAny =
     delta.netPct !== null ||
-    (!mixedUnits && (delta.qtyPct !== null || delta.avgPricePct !== null)) ||
+    (!mixedUnits && (delta.qtyPct !== null || delta.avgPricePct !== null || curCell?.qty != null)) ||
     curCell?.margin != null
 
   if (!hasAny) return null
 
   return (
-    <div className="yoy-mix-strip" aria-label="Зміна обороту, ціни, кількості та маржі">
+    <div
+      className="yoy-mix-strip"
+      aria-label="Зміна обороту, ціни, кількості та маржі"
+      title={`Зміна обороту, ціни, кількості й маржі (${baseYear}→${compareYear} · ${scopeTitle})`}
+    >
       <span className="yoy-mix-label">
-        Зміна обороту, ціни, кількості й маржі ({baseYear}→{compareYear} · {scopeTitle}):
+        {baseYear}→{compareYear}:
       </span>
       <span className="yoy-mix-pill" data-tone={delta.netPct !== null ? (delta.netPct >= 0 ? 'up' : 'down') : undefined}>
         Оборот: <b>{formatSignedPct(delta.netPct)}</b>
       </span>
-      {!mixedUnits && delta.qtyPct !== null ? (
-        <span className="yoy-mix-pill" data-tone={delta.qtyPct >= 0 ? 'up' : 'down'}>
-          Кількість: <b>{formatSignedPct(delta.qtyPct)}</b>
+      {!mixedUnits && (delta.qtyPct !== null || curCell?.qty != null) ? (
+        <span className="yoy-mix-pill" data-tone={delta.qtyPct !== null ? (delta.qtyPct >= 0 ? 'up' : 'down') : undefined}>
+          К-ть:{' '}
+          <b>
+            {curCell?.qty != null ? formatQtyValue(curCell.qty, unitLabel) : formatSignedPct(delta.qtyPct)}
+          </b>
+          {curCell?.qty != null && delta.qtyPct !== null
+            ? ` (${delta.qtyAbs !== null ? `${formatDeltaAbs(delta.qtyAbs, 'qty', { unit: unitLabel })} · ` : ''}${formatSignedPct(delta.qtyPct)})`
+            : ''}
         </span>
       ) : null}
       {!mixedUnits && delta.avgPricePct !== null ? (
         <span className="yoy-mix-pill" data-tone={delta.avgPricePct >= 0 ? 'up' : 'down'}>
-          Середня ціна: <b>{formatSignedPct(delta.avgPricePct)}</b>
+          Ціна: <b>{formatSignedPct(delta.avgPricePct)}</b>
         </span>
       ) : null}
       {curCell?.margin != null ? (
         <span className="yoy-mix-pill">
-          Валова маржа {compareYear}: <b>{(curCell.margin * 100).toFixed(1).replace('.', ',')}%</b>
+          Маржа {compareYear}: <b>{(curCell.margin * 100).toFixed(1).replace('.', ',')}%</b>
           {delta.marginDiff !== null ? ` (${formatMarginPp(delta.marginDiff)})` : ''}
         </span>
       ) : null}
     </div>
   )
+}
+
+function formatMonthDeltaPct(pct: number | null | undefined, status: 'growing' | 'falling' | 'new' | 'lost' | 'flat'): string {
+  if (status === 'new') return 'Уперше'
+  if (status === 'lost') return '−100%'
+  return formatDeltaPct(pct, status)
 }
 
 function MonthlyMatrixTable({
@@ -408,11 +428,11 @@ function MonthlyMatrixTable({
             <th scope="col" className="is-num">
               Разом
             </th>
-            <th scope="col" className="is-num">
-              Середня ціна
+            <th scope="col" className="is-num" title="Середня ціна продажу за рік">
+              Сер. ціна
             </th>
-            <th scope="col" className="is-num">
-              Валова маржа
+            <th scope="col" className="is-num" title="Валова маржа за рік">
+              Маржа
             </th>
           </tr>
         </thead>
@@ -420,6 +440,12 @@ function MonthlyMatrixTable({
           {orderedYears.map((yr) => {
             const yearTotal = data.totalsByYear[yr]
             const totalMetricVal = yearTotal ? metricValueFromCell(yearTotal, effectiveMetric) : null
+            const totalSubText =
+              yearTotal && effectiveMetric !== 'qty' && !mixedUnits && yearTotal.qty !== null
+                ? formatQtyValue(yearTotal.qty, unitLabel)
+                : yearTotal && effectiveMetric === 'qty' && yearTotal.net !== null
+                  ? `${formatMoneyShort(yearTotal.net)} ₴`
+                  : null
             const marginPct = yearTotal?.margin != null ? yearTotal.margin * 100 : null
             return (
               <tr key={yr} data-active={yr === compareYear || undefined}>
@@ -438,8 +464,16 @@ function MonthlyMatrixTable({
                     val === null
                       ? '—'
                       : effectiveMetric === 'qty'
-                        ? formatQtyValue(val)
+                        ? formatQtyValue(val, unitLabel)
                         : formatMoneyShort(val)
+                  const subText =
+                    val === null || !cell
+                      ? null
+                      : effectiveMetric !== 'qty' && !mixedUnits && cell.qty !== null
+                        ? formatQtyValue(cell.qty, unitLabel)
+                        : effectiveMetric === 'qty' && cell.net !== null
+                          ? `${formatMoneyShort(cell.net)} ₴`
+                          : null
                   const titleText = cell
                     ? `${m.fullLabel} ${yr} · Оборот: ${formatMoneyExact(cell.net)} ₴${!mixedUnits && cell.qty !== null ? ` · Кількість: ${formatQtyValue(cell.qty, unitLabel)}` : ''}${!mixedUnits && cell.avgPrice !== null ? ` · Середня ціна: ${formatMoneyExact(cell.avgPrice)} ₴` : ''}${cell.profit !== null ? ` · Прибуток: ${formatMoneyExact(cell.profit)} ₴` : ''}`
                     : `${m.fullLabel} ${yr} · Продажів не було`
@@ -452,17 +486,23 @@ function MonthlyMatrixTable({
                         data-empty={val === null || undefined}
                         style={bg ? { backgroundColor: bg } : undefined}
                       >
-                        {text}
+                        <span className="yoy-heat-main">{text}</span>
+                        {subText ? <span className="yoy-heat-sub">{subText}</span> : null}
                       </span>
                     </td>
                   )
                 })}
                 <td className="is-num yoy-detail-total">
-                  {totalMetricVal === null
-                    ? '—'
-                    : effectiveMetric === 'qty'
-                      ? formatQtyValue(totalMetricVal, unitLabel)
-                      : `${formatMoneyShort(totalMetricVal)} ₴`}
+                  <div className="yoy-num-stack">
+                    <span>
+                      {totalMetricVal === null
+                        ? '—'
+                        : effectiveMetric === 'qty'
+                          ? formatQtyValue(totalMetricVal, unitLabel)
+                          : `${formatMoneyShort(totalMetricVal)} ₴`}
+                    </span>
+                    {totalSubText ? <span className="yoy-num-sub">{totalSubText}</span> : null}
+                  </div>
                 </td>
                 <td className="is-num yoy-detail-muted">
                   {!mixedUnits && yearTotal?.avgPrice != null ? `${formatMoneyExact(yearTotal.avgPrice)} ₴` : '—'}
@@ -476,19 +516,56 @@ function MonthlyMatrixTable({
           {baseYear && compareYear ? (
             <tr className="yoy-matrix-delta-row">
               <th scope="row">
-                Зміна {baseYear.slice(2)}→{compareYear.slice(2)}
+                {baseYear.slice(2)}→{compareYear.slice(2)}
               </th>
               {data.months.map((m) => {
                 const md = computeClientDelta(m.byYear, baseYear, compareYear, effectiveMetric)
                 const pairD = deltaForMetric(md, effectiveMetric)
                 const hasDelta = pairD.abs !== null || md.status === 'new' || md.status === 'lost'
+                const subDelta =
+                  effectiveMetric !== 'qty' && !mixedUnits && md.qtyAbs !== null
+                    ? formatDeltaAbs(md.qtyAbs, 'qty', { unit: unitLabel })
+                    : effectiveMetric === 'qty' && md.netAbs !== null
+                      ? formatDeltaAbs(md.netAbs, 'net')
+                      : null
+                const subTone =
+                  effectiveMetric !== 'qty' && md.qtyAbs !== null
+                    ? md.qtyAbs > 0
+                      ? 'up'
+                      : md.qtyAbs < 0
+                        ? 'down'
+                        : undefined
+                    : effectiveMetric === 'qty' && md.netAbs !== null
+                      ? md.netAbs > 0
+                        ? 'up'
+                        : md.netAbs < 0
+                          ? 'down'
+                          : undefined
+                      : undefined
                 const inWin = highlightActiveWindow && isMonthInWindow(m.month, windowHighlight)
                 return (
                   <td key={m.month} className="is-num" data-in-window={inWin || undefined}>
                     {hasDelta ? (
-                      <span className="yoy-matrix-delta-val" data-tone={md.status}>
-                        {formatDeltaPct(pairD.pct, md.status)}
-                      </span>
+                      <div className="yoy-num-stack">
+                        <span
+                          className="yoy-matrix-delta-val"
+                          data-tone={md.status}
+                          title={
+                            md.status === 'new'
+                              ? 'У базовому році продажів у цьому місяці не було'
+                              : md.status === 'lost'
+                                ? 'У порівнюваному році продажів у цьому місяці не було'
+                                : undefined
+                          }
+                        >
+                          {formatMonthDeltaPct(pairD.pct, md.status)}
+                        </span>
+                        {subDelta ? (
+                          <span className="yoy-matrix-delta-sub" data-tone={subTone}>
+                            {subDelta}
+                          </span>
+                        ) : null}
+                      </div>
                     ) : (
                       <span className="yoy-matrix-delta-empty">—</span>
                     )}
@@ -497,9 +574,26 @@ function MonthlyMatrixTable({
               })}
               <td className="is-num yoy-detail-total">
                 {totalD.abs !== null || totalDelta.status === 'new' || totalDelta.status === 'lost' ? (
-                  <span className="yoy-matrix-delta-val" data-tone={totalDelta.status}>
-                    {formatDeltaPct(totalD.pct, totalDelta.status)}
-                  </span>
+                  <div className="yoy-num-stack">
+                    <span className="yoy-matrix-delta-val" data-tone={totalDelta.status}>
+                      {formatDeltaPct(totalD.pct, totalDelta.status)}
+                    </span>
+                    {effectiveMetric !== 'qty' && !mixedUnits && totalDelta.qtyAbs !== null ? (
+                      <span
+                        className="yoy-matrix-delta-sub"
+                        data-tone={totalDelta.qtyAbs > 0 ? 'up' : totalDelta.qtyAbs < 0 ? 'down' : undefined}
+                      >
+                        {formatDeltaAbs(totalDelta.qtyAbs, 'qty', { unit: unitLabel })}
+                      </span>
+                    ) : effectiveMetric === 'qty' && totalDelta.netAbs !== null ? (
+                      <span
+                        className="yoy-matrix-delta-sub"
+                        data-tone={totalDelta.netAbs > 0 ? 'up' : totalDelta.netAbs < 0 ? 'down' : undefined}
+                      >
+                        {formatDeltaAbs(totalDelta.netAbs, 'net')}
+                      </span>
+                    ) : null}
+                  </div>
                 ) : (
                   '—'
                 )}
@@ -575,16 +669,25 @@ export const YoyProductDetailRow = memo(function YoyProductDetailRow({
                   {data.product.brand ? <span className="yoy-detail-tag">{data.product.brand}</span> : null}
                   {data.product.stock !== null ? (
                     <span className="yoy-stock-pill" data-empty={data.product.stock <= 0 || undefined}>
-                      <IconPackage size={12} aria-hidden="true" />
+                      <IconPackage size={11} aria-hidden="true" />
                       Залишок: {formatQtyValue(data.product.stock, unitLabel)}
                     </span>
                   ) : null}
+                  <PriceVolumeMixStrip
+                    windowByYear={windowByYear}
+                    fallbackTotalsByYear={data.totalsByYear}
+                    baseYear={baseYear}
+                    compareYear={compareYear}
+                    unitLabel={unitLabel}
+                    mixedUnits={data.product.mixedUnits}
+                    scopeTitle={scopeTitle}
+                  />
                   {loading ? <Loader size={12} /> : null}
                 </div>
                 <div className="yoy-detail-actions">
                   {demandLinkTo ? (
                     <Link to={demandLinkTo} className="yoy-detail-link">
-                      <IconTruckDelivery size={13} aria-hidden="true" />
+                      <IconTruckDelivery size={12} aria-hidden="true" />
                       Попит і закупівлі
                     </Link>
                   ) : null}
@@ -594,20 +697,11 @@ export const YoyProductDetailRow = memo(function YoyProductDetailRow({
                       className="yoy-detail-link"
                     >
                       Картка товару
-                      <IconArrowUpRight size={13} aria-hidden="true" />
+                      <IconArrowUpRight size={12} aria-hidden="true" />
                     </Link>
                   ) : null}
                 </div>
               </div>
-
-              <PriceVolumeMixStrip
-                windowByYear={windowByYear}
-                fallbackTotalsByYear={data.totalsByYear}
-                baseYear={baseYear}
-                compareYear={compareYear}
-                mixedUnits={data.product.mixedUnits}
-                scopeTitle={scopeTitle}
-              />
 
               <MonthlyComparisonChart
                 data={data}
@@ -699,18 +793,18 @@ export const YoyCategoryDetailRow = memo(function YoyCategoryDetailRow({
                     Помісячна динаміка {entityLabel}: <b>{data.category.categoryPath || data.category.name}</b>
                   </span>
                   <span className="yoy-detail-tag">{data.category.skuCount} поз.</span>
+                  <PriceVolumeMixStrip
+                    windowByYear={windowByYear}
+                    fallbackTotalsByYear={data.totalsByYear}
+                    baseYear={baseYear}
+                    compareYear={compareYear}
+                    unitLabel={unitLabel}
+                    mixedUnits={data.category.mixedUnits}
+                    scopeTitle={scopeTitle}
+                  />
                   {loading ? <Loader size={12} /> : null}
                 </div>
               </div>
-
-              <PriceVolumeMixStrip
-                windowByYear={windowByYear}
-                fallbackTotalsByYear={data.totalsByYear}
-                baseYear={baseYear}
-                compareYear={compareYear}
-                mixedUnits={data.category.mixedUnits}
-                scopeTitle={scopeTitle}
-              />
 
               <MonthlyComparisonChart
                 data={data}

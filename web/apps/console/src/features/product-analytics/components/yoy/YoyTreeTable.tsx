@@ -40,6 +40,7 @@ import {
   formatMarginPp,
   formatMetricValue,
   formatMoneyExact,
+  formatMoneyShort,
   formatQtyValue,
   formatSharePct,
   formatSignedPct,
@@ -181,6 +182,66 @@ function buildDemandLink(productId: string, scope?: { org?: string; store?: stri
   return `/analytics/business?${q.toString()}`
 }
 
+function renderCellStack(
+  cell: YoyYearCell | undefined,
+  metric: YoyMetric,
+  opts: { unit: string; mixedUnits: boolean },
+): ReactNode {
+  const mainText = formatMetricValue(cell, metric, { unit: opts.unit, mixedUnits: opts.mixedUnits })
+  let subText: string | null = null
+  if (cell) {
+    if (metric !== 'qty' && !opts.mixedUnits && cell.qty !== null) {
+      subText = formatQtyValue(cell.qty, opts.unit)
+    } else if (metric === 'qty' && cell.net !== null) {
+      subText = `${formatMoneyShort(cell.net)} ₴`
+    }
+  }
+  return (
+    <div className="yoy-num-stack">
+      <span
+        className="yoy-num-val"
+        data-empty={!cell || undefined}
+        data-mixed={(metric === 'qty' && opts.mixedUnits) || undefined}
+      >
+        {mainText}
+      </span>
+      {subText ? <span className="yoy-num-sub">{subText}</span> : null}
+    </div>
+  )
+}
+
+function renderDeltaStack(
+  delta: YoyDelta | undefined,
+  d: { abs: number | null; pct: number | null } | null,
+  metric: YoyMetric,
+  opts: { unit: string; mixedUnits: boolean; tone?: string },
+): ReactNode {
+  const mainText = d ? formatDeltaAbs(d.abs, metric, { unit: opts.unit, mixedUnits: opts.mixedUnits }) : '—'
+  let subText: string | null = null
+  let subTone: 'up' | 'down' | undefined
+  if (delta) {
+    if (metric !== 'qty' && !opts.mixedUnits && delta.qtyAbs !== null) {
+      subText = formatDeltaAbs(delta.qtyAbs, 'qty', { unit: opts.unit })
+      subTone = delta.qtyAbs > 0 ? 'up' : delta.qtyAbs < 0 ? 'down' : undefined
+    } else if (metric === 'qty' && delta.netAbs !== null) {
+      subText = formatDeltaAbs(delta.netAbs, 'net')
+      subTone = delta.netAbs > 0 ? 'up' : delta.netAbs < 0 ? 'down' : undefined
+    }
+  }
+  return (
+    <div className="yoy-num-stack">
+      <span className="yoy-delta-abs" data-tone={opts.tone}>
+        {mainText}
+      </span>
+      {subText ? (
+        <span className="yoy-delta-sub" data-tone={subTone}>
+          {subText}
+        </span>
+      ) : null}
+    </div>
+  )
+}
+
 function renderMixCells(
   compareCell: YoyYearCell | undefined,
   delta: YoyDelta | undefined,
@@ -279,7 +340,7 @@ const ProductRowItem = memo(function ProductRowItem({
   const unitText = formatYoyUnit(product.unit)
   const d = deltaForMetric(product.delta, metric)
   const compareVal = compareYear ? metricValueFromCell(product.byYear[compareYear], metric) : null
-  const indentPx = 14 + depth * 20
+  const indentPx = 8 + depth * 14
   const showPill = d.abs !== null || product.delta.status === 'new' || product.delta.status === 'lost'
   const demandLink = buildDemandLink(product.id, demandScopeParams)
 
@@ -296,7 +357,7 @@ const ProductRowItem = memo(function ProductRowItem({
               onClick={() => onToggleProduct(product)}
             >
               <span className="yoy-chevron-icon" aria-hidden="true">
-                {expanded ? <IconChevronDown size={14} /> : <IconChevronRight size={14} />}
+                {expanded ? <IconChevronDown size={13} /> : <IconChevronRight size={13} />}
               </span>
               <span className="yoy-product-title">{cleanName}</span>
             </button>
@@ -351,16 +412,16 @@ const ProductRowItem = memo(function ProductRowItem({
               data-base={isBase || undefined}
               title={cellTooltip(cleanName, yr, cell, product.unit, false)}
             >
-              <span className="yoy-num-val" data-empty={!cell || undefined}>
-                {formatMetricValue(cell, metric, { unit: unitText })}
-              </span>
+              {renderCellStack(cell, metric, { unit: unitText, mixedUnits: false })}
             </td>
           )
         })}
         <td className="is-num yoy-delta-col">
-          <span className="yoy-delta-abs" data-tone={showPill ? product.delta.status : undefined}>
-            {formatDeltaAbs(d.abs, metric, { unit: unitText })}
-          </span>
+          {renderDeltaStack(product.delta, d, metric, {
+            unit: unitText,
+            mixedUnits: false,
+            tone: showPill ? product.delta.status : undefined,
+          })}
         </td>
         <td className="is-num yoy-pct-col">
           {showPill ? (
@@ -662,7 +723,7 @@ export function YoyTreeTable({
     const d = deltaForMetric(node.delta, metric)
     const compareVal = compareYear ? metricValueFromCell(node.byYear[compareYear], metric) : null
     const unitLabel = !node.mixedUnits ? formatYoyUnit(node.unit) : ''
-    const indentPx = 10 + node.depth * 20
+    const indentPx = 6 + node.depth * 14
     const showNodePill =
       !(metric === 'qty' && node.mixedUnits) &&
       (d.abs !== null || node.delta.status === 'new' || node.delta.status === 'lost')
@@ -693,14 +754,14 @@ export function YoyTreeTable({
                   onClick={() => onToggleNode(node)}
                 >
                   <span className="yoy-chevron-icon" aria-hidden="true">
-                    {isExpanded ? <IconChevronDown size={15} /> : <IconChevronRight size={15} />}
+                    {isExpanded ? <IconChevronDown size={13} /> : <IconChevronRight size={13} />}
                   </span>
                   {groupBy === 'brand' && node.depth === 0 ? (
-                    <IconTag size={15} className="yoy-folder-icon" aria-hidden="true" />
+                    <IconTag size={14} className="yoy-folder-icon" aria-hidden="true" />
                   ) : isExpanded ? (
-                    <IconFolderOpen size={15} className="yoy-folder-icon" aria-hidden="true" />
+                    <IconFolderOpen size={14} className="yoy-folder-icon" aria-hidden="true" />
                   ) : (
-                    <IconFolder size={15} className="yoy-folder-icon" aria-hidden="true" />
+                    <IconFolder size={14} className="yoy-folder-icon" aria-hidden="true" />
                   )}
                   <span className="yoy-group-name">{node.name}</span>
                   <span className="yoy-group-counts">
@@ -767,20 +828,16 @@ export function YoyTreeTable({
                 data-base={isBase || undefined}
                 title={cellTooltip(node.name, yr, cell, node.unit, node.mixedUnits)}
               >
-                <span
-                  className="yoy-num-val"
-                  data-empty={!cell || undefined}
-                  data-mixed={(metric === 'qty' && node.mixedUnits) || undefined}
-                >
-                  {formatMetricValue(cell, metric, { unit: unitLabel, mixedUnits: node.mixedUnits })}
-                </span>
+                {renderCellStack(cell, metric, { unit: unitLabel, mixedUnits: node.mixedUnits })}
               </td>
             )
           })}
           <td className="is-num yoy-delta-col">
-            <span className="yoy-delta-abs" data-tone={showNodePill ? node.delta.status : undefined}>
-              {formatDeltaAbs(d.abs, metric, { unit: unitLabel, mixedUnits: node.mixedUnits })}
-            </span>
+            {renderDeltaStack(node.delta, d, metric, {
+              unit: unitLabel,
+              mixedUnits: node.mixedUnits,
+              tone: showNodePill ? node.delta.status : undefined,
+            })}
           </td>
           <td className="is-num yoy-pct-col">
             {showNodePill ? (
@@ -879,7 +936,7 @@ export function YoyTreeTable({
                 <>
                   <tr className="yoy-tr yoy-tr--direct-bucket" data-expanded={directBucketExpanded || undefined}>
                     <td className="yoy-sticky-col">
-                      <div className="yoy-name-cell" style={{ paddingLeft: 10 + (node.depth + 1) * 20 }}>
+                      <div className="yoy-name-cell" style={{ paddingLeft: 6 + (node.depth + 1) * 14 }}>
                         <button
                           type="button"
                           className="yoy-row-trigger yoy-row-trigger--direct"
@@ -903,30 +960,25 @@ export function YoyTreeTable({
                           data-base={yr === baseYear || undefined}
                           title={cellTooltip(groupBy === 'brand' ? 'Товари без категорії' : 'Товари без підкатегорії', yr, cell, node.directUnit ?? '', Boolean(node.directMixedUnits))}
                         >
-                          <span
-                            className="yoy-num-val"
-                            data-empty={!cell || undefined}
-                            data-mixed={(metric === 'qty' && node.directMixedUnits) || undefined}
-                          >
-                            {node.directByYear
-                              ? formatMetricValue(cell, metric, {
-                                  unit: directUnitLabel,
-                                  mixedUnits: Boolean(node.directMixedUnits),
-                                })
-                              : '—'}
-                          </span>
+                          {node.directByYear ? (
+                            renderCellStack(cell, metric, {
+                              unit: directUnitLabel,
+                              mixedUnits: Boolean(node.directMixedUnits),
+                            })
+                          ) : (
+                            <span className="yoy-num-val" data-empty="true">
+                              —
+                            </span>
+                          )}
                         </td>
                       )
                     })}
                     <td className="is-num yoy-delta-col">
-                      <span className="yoy-delta-abs" data-tone={directDelta?.status}>
-                        {directD
-                          ? formatDeltaAbs(directD.abs, metric, {
-                              unit: directUnitLabel,
-                              mixedUnits: Boolean(node.directMixedUnits),
-                            })
-                          : '—'}
-                      </span>
+                      {renderDeltaStack(directDelta, directD, metric, {
+                        unit: directUnitLabel,
+                        mixedUnits: Boolean(node.directMixedUnits),
+                        tone: directDelta?.status,
+                      })}
                     </td>
                     <td className="is-num yoy-pct-col">
                       {directDelta && directD && (directD.abs !== null || directDelta.status === 'new' || directDelta.status === 'lost') ? (
@@ -1120,25 +1172,19 @@ export function YoyTreeTable({
                   data-base={yr === baseYear || undefined}
                   title={cellTooltip('Разом', yr, cell, grandUnit, grandMixedUnits)}
                 >
-                  <span
-                    className="yoy-num-val"
-                    data-mixed={(metric === 'qty' && grandMixedUnits) || undefined}
-                  >
-                    {formatMetricValue(cell, metric, {
-                      unit: grandUnitLabel,
-                      mixedUnits: grandMixedUnits,
-                    })}
-                  </span>
+                  {renderCellStack(cell, metric, {
+                    unit: grandUnitLabel,
+                    mixedUnits: grandMixedUnits,
+                  })}
                 </td>
               )
             })}
             <td className="is-num yoy-delta-col">
-              <span className="yoy-delta-abs" data-tone={grandPillVisible ? grandDelta.status : undefined}>
-                {formatDeltaAbs(grandD.abs, metric, {
-                  unit: grandUnitLabel,
-                  mixedUnits: grandMixedUnits,
-                })}
-              </span>
+              {renderDeltaStack(grandDelta, grandD, metric, {
+                unit: grandUnitLabel,
+                mixedUnits: grandMixedUnits,
+                tone: grandPillVisible ? grandDelta.status : undefined,
+              })}
             </td>
             <td className="is-num yoy-pct-col">
               {grandPillVisible ? (
