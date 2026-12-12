@@ -1,10 +1,16 @@
-"""Annual buyer and delivery geography reports. No address or contact leaves the database."""
+"""Annual buyer and delivery geography reports.
+
+No address, phone, or EDRPOU leaves the service; phone and EDRPOU lookup supports
+exact normalized full-value matching only (no prefix/substring indexing).
+"""
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from decimal import Decimal
 from functools import lru_cache
 import logging
-from threading import Lock, Thread
+import re
+from threading import Lock
 from time import monotonic
 
 from .invoices import INDEPENDENT_RECEIPTS, PARENT_REF, currency_valid, header_not_inactive_filter
@@ -459,8 +465,8 @@ def summarize(headers, web, shipments=None, carrier=None):
     prepped_meta = {}
     for pid, meta in partner_meta.items():
         meta["_search_source_ids"] = " ".join(sorted(meta["source_ids"])) if meta["source_ids"] else ""
-        meta["_search_phones"] = " ".join(sorted(meta["phones"])) if meta["phones"] else ""
-        meta["_search_edrpous"] = " ".join(sorted(meta["edrpous"])) if meta["edrpous"] else ""
+        meta["_exact_phones"] = _normalize_phone_set(meta["phones"])
+        meta["_exact_edrpous"] = _normalize_edrpou_set(meta["edrpous"])
         meta["_search_waybills"] = " ".join(sorted(meta["waybills"])) if meta["waybills"] else ""
         meta["_search_orders"] = " ".join(sorted(meta["orders"])) if meta["orders"] else ""
         meta["_search_places"] = " ".join(sorted(meta["places"])) if meta["places"] else ""
@@ -503,13 +509,61 @@ def log_coverage(year, data):
         data["shipmentLinks"]["mappedByRegion"].get("UA32",0))
 
 
+_CONTACT_FORMAT_RE = re.compile(r"[\s+\-().]+")
+
+
+def _normalize_phone_set(raw_values) -> frozenset[str]:
+    forms: set[str] = set()
+    for raw in raw_values or ():
+        digits = re.sub(r"\D+", "", str(raw))
+        if 9 <= len(digits) <= 15:
+            forms.add(digits)
+            if len(digits) == 12 and digits.startswith("380"):
+                forms.add(digits[2:])  # 10-digit local format: 0XXXXXXXXX
+            elif len(digits) == 10 and digits.startswith("0"):
+                forms.add("38" + digits)  # 12-digit international format: 380XXXXXXXXX
+    return frozenset(forms)
+
+
+def _normalize_edrpou_set(raw_values) -> frozenset[str]:
+    forms: set[str] = set()
+    for raw in raw_values or ():
+        digits = re.sub(r"\D+", "", str(raw))
+        if len(digits) in (8, 10):
+            forms.add(digits)
+    return frozenset(forms)
+
+
+def _extract_exact_contact_query(search: str) -> str | None:
+    """Return digits if the entire search query is a formatted full phone (9-15 digits) or EDRPOU (8/10 digits)."""
+    cleaned = _CONTACT_FORMAT_RE.sub("", (search or "").strip())
+    if cleaned.isascii() and cleaned.isdigit() and 8 <= len(cleaned) <= 15:
+        return cleaned
+    return None
+
+
+def _matches_exact_contact(contact_digits: str | None, meta: dict) -> bool:
+    if not contact_digits:
+        return False
+    edrpous = meta.get("_exact_edrpous")
+    if edrpous is None:
+        edrpous = _normalize_edrpou_set(meta.get("edrpous"))
+    if len(contact_digits) in (8, 10) and contact_digits in edrpous:
+        return True
+    if len(contact_digits) >= 9:
+        phones = meta.get("_exact_phones")
+        if phones is None:
+            phones = _normalize_phone_set(meta.get("phones"))
+        if contact_digits in phones:
+            return True
+    return False
+
+
 def _partner_search_fields(partner, meta):
     return [
         (partner.get("name"), 2.4),
         (partner.get("id"), 2.2, True),
         (meta.get("_search_source_ids") if "_search_source_ids" in meta else " ".join(sorted(meta.get("source_ids") or ())), 2.2, True),
-        (meta.get("_search_phones") if "_search_phones" in meta else " ".join(sorted(meta.get("phones") or ())), 2.0, True),
-        (meta.get("_search_edrpous") if "_search_edrpous" in meta else " ".join(sorted(meta.get("edrpous") or ())), 2.0, True),
         (meta.get("_search_waybills") if "_search_waybills" in meta else " ".join(sorted(meta.get("waybills") or ())), 2.4, True),
         (meta.get("_search_orders") if "_search_orders" in meta else " ".join(sorted(meta.get("orders") or ())), 2.2, True),
         (meta.get("_search_places") if "_search_places" in meta else " ".join(sorted(meta.get("places") or ())), 1.8),
@@ -520,6 +574,7 @@ _year_locks: dict[int, Lock] = {}
 _year_refreshing: set[int] = set()
 _carrier_year_locks: dict[int, Lock] = {}
 _carrier_year_refreshing: set[int] = set()
+_markets_swr_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="markets-swr")
 _STALE_TTL = 3600
 
 
@@ -589,9 +644,13 @@ def markets(year, today, page=1, search="", include_carrier=False, sort=None, pa
             elif len(item) > 3 and item[3] > now_mono:
                 if year not in year_refreshing:
                     year_refreshing.add(year)
-                    Thread(target=_refresh_markets_bg, args=(year, today, include_carrier), daemon=True, name="markets-swr").start()
+                    _markets_swr_executor.submit(_refresh_markets_bg, year, today, include_carrier)
                 data = item[2]
         if data is None:
+            if year not in year_locks and len(year_locks) >= 16:
+                for stale_year in list(year_locks):
+                    if stale_year not in cache and stale_year not in year_refreshing:
+                        year_locks.pop(stale_year, None)
             key_lock = year_locks.setdefault(year, Lock())
     if data is None:
         with key_lock:
@@ -605,6 +664,7 @@ def markets(year, today, page=1, search="", include_carrier=False, sort=None, pa
 
     partner_meta = data.get("_partnerMeta") or {}
     region_filter = region_code(region) if region and str(region).strip() else None
+    contact_digits = _extract_exact_contact_query(search)
     pq = prepare_query(search, max_len=160)
 
     buyers = []
@@ -619,7 +679,10 @@ def markets(year, today, page=1, search="", include_carrier=False, sort=None, pa
             else:
                 continue
         if pq is not None:
-            s = score_record(pq, _partner_search_fields(r, meta))
+            if _matches_exact_contact(contact_digits, meta):
+                s = 10.0
+            else:
+                s = score_record(pq, _partner_search_fields(r, meta))
             if s <= 0.0:
                 continue
             scores[r["id"]] = s

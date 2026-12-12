@@ -2,6 +2,8 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using PoliValko.Identity.Features.TwoFactor;
 using PoliValko.Infrastructure.Audit;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Security;
@@ -15,6 +17,7 @@ internal static class LockStaffUser
     public static async Task<Results<Ok<StaffUserDto>, ProblemHttpResult>> HandleAsync(
         string id,
         LockStaffUserRequest request,
+        HttpContext http,
         ClaimsPrincipal me,
         UserManager<StaffUser> userManager,
         PoliValkoDbContext db,
@@ -38,6 +41,17 @@ internal static class LockStaffUser
         if (await StaffValidation.CanManageAsync(await access.GetStaffAccessAsync(me, null, ct), user, db, ct) is { } denied)
         {
             return denied;
+        }
+
+        var targetRole = await StaffMapping.StaffRolesOf(db, user.Id).AsNoTracking().FirstOrDefaultAsync(ct);
+        if (targetRole?.IsSuperuser == true)
+        {
+            var twoFactorCode = http.Request.Headers["X-Two-Factor-Code"].ToString();
+            if (await SuperuserConfirmation.CheckAsync(me, twoFactorCode, userManager) is { } unconfirmed)
+            {
+                await transaction.CommitAsync(ct);
+                return unconfirmed;
+            }
         }
 
         if (request.Locked && await StaffValidation.IsLastActiveSuperuserAsync(db, user, time, ct))

@@ -116,8 +116,8 @@ function ManualPaymentsCard({
   const paidTotal = rows.reduce((sum, r) => sum + (Number(r.amount) || 0), 0)
   const orderTotal = Number(order.total.value) || 0
   const remaining = Math.max(0, Number((orderTotal - paidTotal).toFixed(2)))
-  const canRecord = (can(PermissionKeys.Accounting.Pay) || can(PermissionKeys.Orders.ChangeStatus)) && order.status !== 'cancelled' && remaining > 0
-  const canReverse = (can(PermissionKeys.Accounting.Post) || can(PermissionKeys.Orders.ChangeStatus)) && order.refunds.every((r) => r.status === 'failed')
+  const canRecord = can(PermissionKeys.Accounting.Pay) && order.status !== 'cancelled' && remaining > 0
+  const canReverse = can(PermissionKeys.Accounting.Post) && order.refunds.every((r) => r.status === 'failed')
 
   async function confirmReverse() {
     if (!reversing || busyReverse) return

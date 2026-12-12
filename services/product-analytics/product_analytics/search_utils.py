@@ -87,8 +87,12 @@ def _char_rank(ch: str) -> int:
     return 1000 + ord(ch)
 
 
-@lru_cache(maxsize=65536)
-def _uk_sort_key_str(raw: str) -> tuple:
+_MAX_CACHE_TEXT_LEN = 256
+_MAX_CATEGORY_DEPTH = 32
+_MAX_CATEGORY_DESCENDANTS = 2000
+
+
+def _compute_uk_sort_key(raw: str) -> tuple:
     folded = unicodedata.normalize("NFKC", raw).strip().casefold()
     chunks: list[tuple] = []
     for part in _NATURAL_CHUNK_RE.split(folded):
@@ -101,6 +105,11 @@ def _uk_sort_key_str(raw: str) -> tuple:
     return (tuple(chunks), folded, raw)
 
 
+@lru_cache(maxsize=65536)
+def _uk_sort_key_str(raw: str) -> tuple:
+    return _compute_uk_sort_key(raw)
+
+
 def uk_sort_key(text: Any) -> tuple:
     """Return a None-safe, case-insensitive, numeric-friendly Ukrainian collation key."""
     if text is None:
@@ -109,6 +118,8 @@ def uk_sort_key(text: Any) -> tuple:
         raw = text
     else:
         raw = str(text)
+    if len(raw) > _MAX_CACHE_TEXT_LEN:
+        return _compute_uk_sort_key(raw)
     return _uk_sort_key_str(raw)
 
 
@@ -202,9 +213,10 @@ _UNIT_NORM_MAP: dict[str, str] = {
     "w": "w",
 }
 
-# Single combined unit normalization regex (longer units before 1-letter units; м/m preserves м²/м³/м.п.)
+# Single combined unit normalization regex (possessive quantifiers prevent O(N^2) backtracking on digit runs;
+# longer units before 1-letter units; м/m preserves м²/м³/м.п.)
 _UNIT_COMBINED_RE = re.compile(
-    r"(\d+(?:\.\d+)?)\s*(?:"
+    r"(?<!\d)(\d++(?:\.\d++)?)\s*+(?:"
     r"(мм|mm|см|cm|км|km|кг|kg|мл|ml|мг|mg|гр|г|g|л|l|шт|pcs|бар|bar|атм|atm|вт|w)(?![a-zа-яіїєґ0-9])"
     r"|(м|m)(?![a-zа-яіїєґ0-9²³.])"
     r")"
@@ -1188,8 +1200,7 @@ def _analyze_token(
     return no_apos, ft, st, homo, ph, frozenset(syns), eq_fs, bare_num, ft_meta, ph_meta
 
 
-@lru_cache(maxsize=65536)
-def _index_field_core(raw: str, is_code: bool) -> _IndexedFieldCore | None:
+def _compute_index_field_core(raw: str, is_code: bool) -> _IndexedFieldCore | None:
     norm = normalize_text(raw)
     if not norm:
         return None
@@ -1274,13 +1285,22 @@ def _index_field_core(raw: str, is_code: bool) -> _IndexedFieldCore | None:
     )
 
 
+@lru_cache(maxsize=65536)
+def _index_field_core(raw: str, is_code: bool) -> _IndexedFieldCore | None:
+    return _compute_index_field_core(raw, is_code)
+
+
 def _index_field(text: Any, weight: float, is_code: bool = False) -> _IndexedField | None:
     if text is None:
         return None
     raw = text if isinstance(text, str) else str(text)
     if not raw or not raw.strip():
         return None
-    core = _index_field_core(raw, bool(is_code))
+    core = (
+        _compute_index_field_core(raw, bool(is_code))
+        if len(raw) > _MAX_CACHE_TEXT_LEN
+        else _index_field_core(raw, bool(is_code))
+    )
     if core is None:
         return None
     return _IndexedField(
@@ -1648,26 +1668,30 @@ def build_category_tree(
         if pid and pid != cid:
             children[pid].append(cid)
 
-    # Cycle-safe descendant computation
+    # Cycle-safe and depth-bounded descendant computation (prevents O(C^2) explosion on pathological chains)
     descendants: dict[str, set[str]] = {}
     for cid in all_ids:
         visited: set[str] = set()
-        stack = [cid]
+        stack: list[tuple[str, int]] = [(cid, 0)]
         while stack:
-            curr = stack.pop()
+            curr, depth = stack.pop()
             if curr in visited:
                 continue
             visited.add(curr)
-            stack.extend(children.get(curr, ()))
+            if len(visited) >= _MAX_CATEGORY_DESCENDANTS or depth >= _MAX_CATEGORY_DEPTH:
+                continue
+            for child in children.get(curr, ()):
+                if child not in visited:
+                    stack.append((child, depth + 1))
         descendants[cid] = visited
 
-    # Cycle-safe full path computation ("Root / Parent / Child")
+    # Cycle-safe and depth-bounded full path computation ("Root / Parent / Child")
     paths: dict[str, str] = {}
     for cid in all_ids:
         chain_names: list[str] = []
         seen: set[str] = set()
         curr: str | None = cid
-        while curr and curr not in seen:
+        while curr and curr not in seen and len(chain_names) < _MAX_CATEGORY_DEPTH:
             seen.add(curr)
             chain_names.append(names.get(curr, curr))
             curr = parent_of.get(curr)

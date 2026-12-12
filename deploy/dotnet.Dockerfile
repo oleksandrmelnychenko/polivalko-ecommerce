@@ -40,7 +40,7 @@ FROM mcr.microsoft.com/dotnet/runtime-deps:11.0 AS migrate
 WORKDIR /app
 COPY --from=build /out/migrate/efbundle .
 USER $APP_UID
-ENTRYPOINT ["sh", "-c", "./efbundle --connection \"$ConnectionStrings__PoliValko\""]
+ENTRYPOINT ["./efbundle"]
 
 FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS api
 WORKDIR /app

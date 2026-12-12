@@ -36,18 +36,25 @@ function ensureClarity(projectId: string) {
   return true;
 }
 
+function isClarityExcludedPath(pathname: string | null | undefined): boolean {
+  if (isPrivateAnalyticsPath(pathname)) return true;
+  const normalized = pathname?.trim().toLowerCase() ?? "";
+  return normalized === "/checkout" || normalized.startsWith("/checkout/");
+}
+
 /**
  * Loads Microsoft Clarity heatmaps/session recordings strictly on public production routes.
- * Dormant until NEXT_PUBLIC_CLARITY_PROJECT_ID is configured; never loads on /order/*, /account/*, /pay/*,
+ * Dormant until NEXT_PUBLIC_CLARITY_PROJECT_ID is configured; never loads on /checkout, /order/*, /account/*, /pay/*,
  * token-bearing URLs, or local/preview hosts.
  */
 export function MicrosoftClarity({ projectId = CONFIGURED_ID }: { projectId?: string } = {}) {
   const pathname = usePathname();
   const id = projectId.trim();
-  const allowed = Boolean(id) && !isPrivateAnalyticsPath(pathname);
+  const allowed = Boolean(id) && !isClarityExcludedPath(pathname);
 
   useEffect(() => {
     if (!allowed) return;
+    if (isClarityExcludedPath(window.location.pathname)) return;
     ensureClarity(id);
   }, [allowed, id, pathname]);
 

@@ -27,11 +27,14 @@ class WinterSalesTests(unittest.TestCase):
         self.assertEqual(season_bounds(2023,date(2026,11,21))[1],date(2024,2,29))
 
     def test_model_writes_only_an_intro(self):
+        from analytics import offers as offers_mod
+
         facts = [dict(name="Субстрат",category="Ґрунти",purchases=2,related=True)]
         for intro in ["Пропонуємо поповнити запас.", " ", 12]:
+            offers_mod._openai_cache.clear()
             generated = json.dumps(dict(intro=intro))
             response = dict(status="completed",output=[dict(type="message",content=[dict(type="output_text",text=generated)])])
-            with patch("analytics.offers.urlopen",return_value=io.BytesIO(json.dumps(response).encode())):
+            with patch("analytics.offers._post_openai_responses", return_value=response):
                 if isinstance(intro, str) and intro.strip():
                     self.assertEqual(compose(facts,"general","model","key"), intro)
                 else:

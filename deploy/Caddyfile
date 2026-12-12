@@ -1,4 +1,5 @@
 {
+	admin off
 	log {
 		format filter {
 			wrap json
@@ -8,9 +9,18 @@
 					delete next
 				}
 				request>headers>Referer delete
+				request>headers>Authorization delete
+				request>headers>Cookie delete
+				request>headers>X-Revalidate-Secret delete
+				request>headers>X-Csrf-Token delete
+				request>headers>X-Internal-Auth delete
 			}
 		}
 	}
+}
+
+http://127.0.0.1:2020 {
+	respond /live 200
 }
 
 (indexing-index) {
@@ -20,14 +30,26 @@
 	header X-Robots-Tag "noindex, nofollow"
 }
 
-(security) {
+(security-shop) {
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options "nosniff"
 		?Referrer-Policy "strict-origin-when-cross-origin"
 		X-Frame-Options "SAMEORIGIN"
-		Content-Security-Policy "frame-ancestors 'self'; base-uri 'self'; object-src 'none'"
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' https://www.googletagmanager.com https://www.clarity.ms https://scripts.clarity.ms; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.public.blob.vercel-storage.com https://www.googletagmanager.com https://www.google-analytics.com https://c.clarity.ms https://c.bing.com; font-src 'self' data:; connect-src 'self' https://www.google-analytics.com https://region1.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com https://*.clarity.ms https://c.bing.com; frame-src 'self' https://www.google.com; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'"
 		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(self)"
+		-Server
+	}
+}
+
+(security-console) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		X-Frame-Options "DENY"
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.public.blob.vercel-storage.com; font-src 'self' data:; connect-src 'self' http://127.0.0.1:* http://localhost:*; frame-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
 		-Server
 	}
 }
@@ -39,7 +61,7 @@
 
 	@health_external {
 		path /health/*
-		not remote_ip private_ranges
+		not client_ip private_ranges
 	}
 	respond @health_external 404
 
@@ -48,15 +70,19 @@
 		reverse_proxy api:8080
 	}
 
-	handle /internal/* {
+	@internal path /internal /internal/*
+	handle @internal {
 		respond 404
 	}
 }
 
 {$SITE_ADDRESS::8080} {
-	encode zstd gzip
+	@compressible {
+		not path /api/v1/account/* /api/v1/cart/* /api/v1/orders/* /api/v1/payments/* /api/v1/console/* /account /account/* /cart /checkout /order/* /pay/*
+	}
+	encode @compressible zstd gzip
 
-	import security
+	import security-shop
 
 	import indexing-{$SEARCH_INDEXING:index}
 
@@ -76,14 +102,15 @@
 }
 
 {$CONSOLE_ADDRESS:http://console.localhost:8080} {
-	encode zstd gzip
+	@console_static path /_next/static/*
+	encode @console_static zstd gzip
 
-	import security
+	import security-console
 
 	import indexing-noindex
 
 	route {
-		@outside not remote_ip {$CONSOLE_ALLOWED_IPS:0.0.0.0/0 ::/0}
+		@outside not client_ip {$CONSOLE_ALLOWED_IPS:0.0.0.0/0 ::/0}
 		respond @outside 404
 
 		import api

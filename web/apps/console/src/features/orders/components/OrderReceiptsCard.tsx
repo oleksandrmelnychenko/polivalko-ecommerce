@@ -2,6 +2,7 @@ import { IconReceipt } from '@tabler/icons-react'
 import { Table } from '@mantine/core'
 import { formatDateTime, formatMoney } from '@polivalko/shared/lib/format'
 import { receiptKindLabel } from '@polivalko/shared/lib/labels'
+import { safeHttpUrl } from '@polivalko/shared/lib/safe-url'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { TableChip } from '@/shared/ui/TableChip'
 import { getOrderReceipts } from '../api/orderDetailApi'
@@ -43,8 +44,8 @@ export function OrderReceiptsCard({ number, version }: { number: string; version
                   </Table.Td>
                   <Table.Td>
                     {row.fiscalCode ? (
-                      row.url ? (
-                        <a className="order-code order-link" href={row.url} target="_blank" rel="noopener noreferrer">
+                      safeHttpUrl(row.url) ? (
+                        <a className="order-code order-link" href={safeHttpUrl(row.url)!} target="_blank" rel="noopener noreferrer">
                           {row.fiscalCode}
                         </a>
                       ) : (

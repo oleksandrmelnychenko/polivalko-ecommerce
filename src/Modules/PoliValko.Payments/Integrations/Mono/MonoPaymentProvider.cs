@@ -35,7 +35,8 @@ internal sealed class MonoPaymentProvider(HttpClient http, IOptions<PaymentsOpti
         long? Amount,
         long? FinalAmount,
         DateTimeOffset? ModifiedDate,
-        IReadOnlyList<CancelListItem>? CancelList = null);
+        IReadOnlyList<CancelListItem>? CancelList = null,
+        int? Ccy = null);
 
     internal sealed record CancelListItem(string Status, string? ExtRef);
 
@@ -205,23 +206,30 @@ internal sealed class MonoPaymentProvider(HttpClient http, IOptions<PaymentsOpti
         }
     }
 
-    internal static ProviderPaymentStatus ToStatus(InvoiceStatus status) => new(
-        status.InvoiceId,
-        status.Status switch
-        {
-            "success" => ProviderPaymentState.Succeeded,
-            "failure" => ProviderPaymentState.Failed,
-            "expired" => ProviderPaymentState.Expired,
-            "reversed" => ProviderPaymentState.Reversed,
-            "processing" or "hold" => ProviderPaymentState.Processing,
-            _ => ProviderPaymentState.Created,
-        },
-        (status.FinalAmount ?? status.Amount) is { } kop ? kop / 100m : null,
-        status.ModifiedDate,
-        status.FailureReason)
+    internal static ProviderPaymentStatus ToStatus(InvoiceStatus status)
     {
-        RemainingAmount = status.Status == "reversed" && status.FinalAmount is { } final ? final / 100m : null,
-    };
+        var unexpectedCurrency = status.Ccy is { } ccy && ccy != Hryvnia;
+        var state = unexpectedCurrency && status.Status is "success" or "hold"
+            ? ProviderPaymentState.Failed
+            : status.Status switch
+            {
+                "success" => ProviderPaymentState.Succeeded,
+                "failure" => ProviderPaymentState.Failed,
+                "expired" => ProviderPaymentState.Expired,
+                "reversed" => ProviderPaymentState.Reversed,
+                "processing" or "hold" => ProviderPaymentState.Processing,
+                _ => ProviderPaymentState.Created,
+            };
+        return new(
+            status.InvoiceId,
+            state,
+            (status.FinalAmount ?? status.Amount) is { } kop ? kop / 100m : null,
+            status.ModifiedDate,
+            unexpectedCurrency ? "Неочікувана валюта платежу." : status.FailureReason)
+        {
+            RemainingAmount = status.Status == "reversed" && status.FinalAmount is { } final ? final / 100m : null,
+        };
+    }
 
     private async Task<string> FetchKeyAsync(CancellationToken ct)
     {

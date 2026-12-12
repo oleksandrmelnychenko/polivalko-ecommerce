@@ -44,11 +44,14 @@ public static class PaymentsModule
         // The banks are always registered: the console turns them on and off, and payments already opened with a
         // bank that was later switched off still need webhooks, reconciliation and refunds.
         services.AddSingleton<MonoWebhookKeys>();
-        services.AddHttpClient<MonoPaymentProvider>(client => client.Timeout = TimeSpan.FromSeconds(20));
+        services.AddHttpClient<MonoPaymentProvider>(client => client.Timeout = TimeSpan.FromSeconds(20))
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
         services.AddScoped<IPaymentProvider>(sp => sp.GetRequiredService<MonoPaymentProvider>());
-        services.AddHttpClient<LiqPayPaymentProvider>(client => client.Timeout = TimeSpan.FromSeconds(20));
+        services.AddHttpClient<LiqPayPaymentProvider>(client => client.Timeout = TimeSpan.FromSeconds(20))
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
         services.AddScoped<IPaymentProvider>(sp => sp.GetRequiredService<LiqPayPaymentProvider>());
-        services.AddHttpClient(PaymentGatewayEndpoints.CheckClient, client => client.Timeout = TimeSpan.FromSeconds(15));
+        services.AddHttpClient(PaymentGatewayEndpoints.CheckClient, client => client.Timeout = TimeSpan.FromSeconds(15))
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
 
         return services
             .AddModelConfigurator<PaymentsModelConfigurator>()

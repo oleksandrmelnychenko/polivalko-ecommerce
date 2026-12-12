@@ -67,6 +67,12 @@ internal static class UpdateRolePermissions
 
         var current = role.Permissions.Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
         var desired = requested.ToHashSet(StringComparer.Ordinal);
+        var actor = await access.GetStaffAccessAsync(me, null, ct);
+        if (RoleRules.Escalation(actor, current.Union(desired)) is { } denied)
+        {
+            return denied;
+        }
+
         var removed = role.Permissions.Where(p => !desired.Contains(p.Key)).ToList();
         foreach (var permission in removed)
         {
@@ -74,10 +80,6 @@ internal static class UpdateRolePermissions
         }
 
         var added = PermissionCatalog.Order(desired.Where(key => !current.Contains(key)));
-        if (RoleRules.Escalation(await access.GetStaffAccessAsync(me, null, ct), added) is { } denied)
-        {
-            return denied;
-        }
 
         foreach (var key in added)
         {

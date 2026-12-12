@@ -36,7 +36,13 @@ export async function redirectPastLastPage(request: NextRequest) {
   if (totalPages === undefined) return undefined;
   const lastPage = Math.max(totalPages, 1);
   if (parsed.page <= lastPage) return undefined;
-  return NextResponse.redirect(new URL(hrefFor(pathname, search ? { q } : {}, parsed, { page: lastPage }), request.url));
+  const configuredOrigin = (process.env.SITE_URL ?? "").trim();
+  const baseOrigin = configuredOrigin && URL.canParse(configuredOrigin) ? configuredOrigin : request.url;
+  const response = NextResponse.redirect(new URL(hrefFor(pathname, search ? { q } : {}, parsed, { page: lastPage }), baseOrigin));
+  response.headers.set("Cache-Control", "private, no-store");
+  response.headers.set("CDN-Cache-Control", "no-store");
+  response.headers.set("Vercel-CDN-Cache-Control", "no-store");
+  return response;
 }
 
 /** Undefined when the API fails or does not answer in time: the page then renders and decides on its own. */

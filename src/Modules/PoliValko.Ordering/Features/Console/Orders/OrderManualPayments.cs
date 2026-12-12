@@ -46,7 +46,7 @@ internal static class OrderManualPayments
     public static async Task<IResult> AccountsAsync(HttpContext http, IStaffAccessResolver accessResolver, PoliValkoDbContext db, CancellationToken ct)
     {
         var access = await accessResolver.GetStaffAccessAsync(http.User, http.Items, ct);
-        if (access is null || !access.HasAny([PermissionKeys.AccountingPay, PermissionKeys.OrdersStatusChange, PermissionKeys.OrdersRefundCreate]))
+        if (access is null || !access.HasAny([PermissionKeys.AccountingPay, PermissionKeys.OrdersRefundCreate]))
             return Results.Forbid();
         return Results.Ok(await db.Database.SqlQuery<OrderPaymentAccount>($"""
             SELECT a.id,a.org_id,a.title,o.title AS organization,a.kind FROM accounting.money_accounts a
@@ -86,7 +86,7 @@ internal static class OrderManualPayments
         CancellationToken ct)
     {
         var access = await accessResolver.GetStaffAccessAsync(http.User, http.Items, ct);
-        if (access is null || !access.HasAny([PermissionKeys.AccountingPay, PermissionKeys.OrdersStatusChange]))
+        if (access is null || !access.Has(PermissionKeys.AccountingPay))
             return Results.Forbid();
 
         var reference = request.Reference?.Trim() ?? "";
@@ -204,7 +204,7 @@ internal static class OrderManualPayments
         CancellationToken ct)
     {
         var access = await accessResolver.GetStaffAccessAsync(http.User, http.Items, ct);
-        if (access is null || !access.HasAny([PermissionKeys.AccountingPost, PermissionKeys.OrdersStatusChange]))
+        if (access is null || !access.Has(PermissionKeys.AccountingPost))
             return Results.Forbid();
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);

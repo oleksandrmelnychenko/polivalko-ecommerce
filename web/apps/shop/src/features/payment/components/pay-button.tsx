@@ -85,6 +85,7 @@ function OrderPayButton({ number, token = "", failed, amount, start }: PayButton
       if (data) {
         const destination = paymentPageUrl(data.pageUrl, window.location.origin);
         if (!destination) {
+          key.current = null;
           setError("Платіжна система повернула некоректне посилання.");
           return;
         }

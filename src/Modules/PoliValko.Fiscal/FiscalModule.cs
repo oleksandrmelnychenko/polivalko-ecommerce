@@ -23,9 +23,11 @@ public static class FiscalModule
         var section = configuration.GetSection("Fiscal");
         services.Configure<FiscalOptions>(section);
         // Checkbox is always registered: the console turns it on and off. The stub only where the server asks for it.
-        services.AddHttpClient<CheckboxFiscalProvider>(client => client.Timeout = TimeSpan.FromSeconds(30));
+        services.AddHttpClient<CheckboxFiscalProvider>(client => client.Timeout = TimeSpan.FromSeconds(30))
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
         services.AddScoped<IFiscalProvider>(sp => sp.GetRequiredService<CheckboxFiscalProvider>());
-        services.AddHttpClient(FiscalSettingsEndpoints.CheckClient, client => client.Timeout = TimeSpan.FromSeconds(20));
+        services.AddHttpClient(FiscalSettingsEndpoints.CheckClient, client => client.Timeout = TimeSpan.FromSeconds(20))
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
         if (string.Equals(section.GetValue<string>("Provider"), "Stub", StringComparison.OrdinalIgnoreCase))
         {
             services.AddSingleton<IFiscalProvider, StubFiscalProvider>();

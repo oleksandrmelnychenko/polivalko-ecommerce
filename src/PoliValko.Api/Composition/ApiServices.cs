@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.ResponseCompression;
 using PoliValko.Console;
 using PoliValko.Catalog;
@@ -43,9 +44,36 @@ public static class ApiServices
         services.AddApiProblemDetails();
         services.AddApiRateLimiting();
         services.AddApiCors(configuration);
+        services.PostConfigure<ForwardedHeadersOptions>(options =>
+        {
+            var configured = configuration["ForwardedHeaders:KnownNetworks"];
+            if (!string.IsNullOrWhiteSpace(configured))
+            {
+                options.KnownIPNetworks.Clear();
+                options.KnownProxies.Clear();
+                foreach (var cidr in configured.Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                {
+                    if (System.Net.IPNetwork.TryParse(cidr, out var network))
+                    {
+                        options.KnownIPNetworks.Add(network);
+                    }
+                }
+            }
+            else if (options.KnownIPNetworks.Count == 0 && options.KnownProxies.Count == 0)
+            {
+                // ASPNETCORE_FORWARDEDHEADERS_ENABLED=true clears KnownIPNetworks/KnownProxies so any client
+                // could spoof X-Forwarded-*. Restrict trusted proxies to loopback and private RFC1918 networks.
+                options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse("127.0.0.0/8"));
+                options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse("::1/128"));
+                options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse("10.0.0.0/8"));
+                options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse("172.16.0.0/12"));
+                options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse("192.168.0.0/16"));
+            }
+        });
         services.AddResponseCompression(options =>
         {
-            options.EnableForHttps = true;
+            // Keep HTTPS compression disabled at the API layer to mitigate BREACH on authenticated JSON/CSRF responses.
+            options.EnableForHttps = false;
             options.MimeTypes = ResponseCompressionDefaults.MimeTypes.Concat(["application/problem+json", "application/xml"]);
             options.Providers.Add<BrotliCompressionProvider>();
             options.Providers.Add<GzipCompressionProvider>();

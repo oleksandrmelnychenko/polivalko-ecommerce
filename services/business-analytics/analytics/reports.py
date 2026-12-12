@@ -784,10 +784,11 @@ def report(snapshot, q):
         "diagnostics": snapshot["diagnostics"],
         "options": report_options,
     }
-    with _cache_lock:
-        _report_cache[cache_key] = (base_payload, products)
-        while len(_report_cache) > 32:
-            _report_cache.popitem(last=False)
+    if not search_text:
+        with _cache_lock:
+            _report_cache[cache_key] = (base_payload, products)
+            while len(_report_cache) > 32:
+                _report_cache.popitem(last=False)
     return {**base_payload, "products": page(products, q)}
 
 
@@ -904,10 +905,11 @@ def documents(snapshot, q):
         data.sort(key=lambda r: (r["day"], r["id"]), reverse=True)
         data.sort(key=lambda r: uk_sort_key(r["number"]), reverse=True)
 
-    with _cache_lock:
-        _docs_cache[cache_key] = data
-        while len(_docs_cache) > 32:
-            _docs_cache.popitem(last=False)
+    if not search_text:
+        with _cache_lock:
+            _docs_cache[cache_key] = data
+            while len(_docs_cache) > 32:
+                _docs_cache.popitem(last=False)
     return page(data, q)
 
 
@@ -1088,8 +1090,9 @@ def forecasts(snapshot, q, policies, today):
         coverage=coverage,
         options=forecast_options,
     )
-    with _cache_lock:
-        _forecasts_cache[fcache_key] = (base_payload, rows)
-        while len(_forecasts_cache) > 32:
-            _forecasts_cache.popitem(last=False)
+    if not search_text:
+        with _cache_lock:
+            _forecasts_cache[fcache_key] = (base_payload, rows)
+            while len(_forecasts_cache) > 32:
+                _forecasts_cache.popitem(last=False)
     return {**base_payload, **page(rows, q)}

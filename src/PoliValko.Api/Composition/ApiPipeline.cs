@@ -10,10 +10,23 @@ public static class ApiPipeline
     {
         app.UseExceptionHandler();
         app.UseStatusCodePages();
+        var consoleAllowedHosts = (app.Configuration["Console:AllowedHosts"] ?? "")
+            .Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
         app.Use(async (context, next) =>
         {
             var path = context.Request.Path;
-            if (path.StartsWithSegments("/api/v1/account") ||
+            if (consoleAllowedHosts.Count > 0
+                && path.StartsWithSegments("/api/v1/console")
+                && !consoleAllowedHosts.Contains(context.Request.Host.Host))
+            {
+                context.Response.StatusCode = StatusCodes.Status404NotFound;
+                return;
+            }
+
+            if (path.StartsWithSegments("/api/v1/console") ||
+                path.StartsWithSegments("/api/v1/account") ||
                 path.StartsWithSegments("/api/v1/cart") ||
                 path.StartsWithSegments("/api/v1/orders") ||
                 path.StartsWithSegments("/api/v1/payments/sandbox"))

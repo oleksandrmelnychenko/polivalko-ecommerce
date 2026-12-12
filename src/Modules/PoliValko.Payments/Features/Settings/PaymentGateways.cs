@@ -23,7 +23,7 @@ internal sealed class PaymentGateways(PoliValkoDbContext db, IDataProtectionProv
     internal const string Purpose = "PoliValko.Payments.Secrets.v1";
     public const string WalletCode = "wallet";
 
-    internal sealed record MonoStored(bool Enabled, string? ProtectedToken, DateTimeOffset? VerifiedAt);
+    internal sealed record MonoStored(bool Enabled, string? ProtectedToken, DateTimeOffset? VerifiedAt, bool TokenCleared = false);
 
     internal sealed record LiqPayStored(bool Enabled, string? PublicKey, string? ProtectedPrivateKey, string? Signature, DateTimeOffset? VerifiedAt);
 
@@ -82,7 +82,11 @@ internal sealed class PaymentGateways(PoliValkoDbContext db, IDataProtectionProv
             : new Effective(
                 SandboxEnabled,
                 stored.Mono.Enabled,
-                stored.Mono.ProtectedToken is { } token ? Unprotect(token) : server.Mono.Token,
+                stored.Mono.ProtectedToken is { } token
+                    ? Unprotect(token)
+                    : stored.Mono.TokenCleared
+                        ? null
+                        : server.Mono.Token,
                 stored.LiqPay.Enabled,
                 stored.LiqPay.PublicKey,
                 stored.LiqPay.ProtectedPrivateKey is { } key ? Unprotect(key) : null,
@@ -138,9 +142,17 @@ internal sealed class PaymentGateways(PoliValkoDbContext db, IDataProtectionProv
     public async Task<LiqPayKeys?> LiqPayAsync(CancellationToken ct)
     {
         var value = await LoadAsync(ct);
-        return string.IsNullOrWhiteSpace(value.LiqPayPublicKey) || string.IsNullOrWhiteSpace(value.LiqPayPrivateKey)
-            ? null
-            : new LiqPayKeys(value.LiqPayPublicKey, value.LiqPayPrivateKey, value.LiqPaySignature);
+        if (string.IsNullOrWhiteSpace(value.LiqPayPublicKey) || string.IsNullOrWhiteSpace(value.LiqPayPrivateKey))
+        {
+            return null;
+        }
+
+        if (!value.AllowTestKeys && Effective.IsTestKey(value.LiqPayPublicKey))
+        {
+            return null;
+        }
+
+        return new LiqPayKeys(value.LiqPayPublicKey, value.LiqPayPrivateKey, value.LiqPaySignature);
     }
 
     public string Protect(string secret) => protection.CreateProtector(Purpose).Protect(secret);

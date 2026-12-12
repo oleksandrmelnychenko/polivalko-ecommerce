@@ -1,3 +1,4 @@
+import { safeHttpUrl } from '@polivalko/shared/lib/safe-url'
 import {
   ActionIcon,
   Alert,
@@ -639,18 +640,20 @@ export function BulkMatcherModal({
                               <Text size="xs" fw={600} lineClamp={2}>
                                 {item.externalTitle}
                               </Text>
-                              <ActionIcon
-                                component="a"
-                                href={item.externalUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                size="xs"
-                                variant="subtle"
-                                color="gray"
-                                aria-label="Відкрити товар конкурента"
-                              >
-                                <IconExternalLink size={12} />
-                              </ActionIcon>
+                              {safeHttpUrl(item.externalUrl) ? (
+                                <ActionIcon
+                                  component="a"
+                                  href={safeHttpUrl(item.externalUrl)!}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  size="xs"
+                                  variant="subtle"
+                                  color="gray"
+                                  aria-label="Відкрити товар конкурента"
+                                >
+                                  <IconExternalLink size={12} />
+                                </ActionIcon>
+                              ) : null}
                             </Group>
                             {item.externalSku ? (
                               <span className="pb-discover-sub">Артикул конкурента: {item.externalSku}</span>

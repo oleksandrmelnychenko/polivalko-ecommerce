@@ -38,6 +38,9 @@ public static class ConsoleModule
             if (Uri.TryCreate(configuration["BusinessAnalytics:BaseUrl"], UriKind.Absolute, out var uri) &&
                 (uri.Scheme == "https" || uri.Scheme == "http"))
                 http.BaseAddress = uri;
+            var authSecret = (configuration["BusinessAnalytics:AuthSecret"] ?? configuration["BUSINESS_ANALYTICS_AUTH_SECRET"])?.Trim();
+            if (!string.IsNullOrEmpty(authSecret))
+                http.DefaultRequestHeaders.TryAddWithoutValidation("X-Internal-Auth", authSecret);
             http.Timeout = TimeSpan.FromSeconds(180);
             http.MaxResponseContentBufferSize = 8 * 1024 * 1024;
         }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
@@ -46,6 +49,9 @@ public static class ConsoleModule
         });
         services.AddHttpClient<ProductAnalyticsClient>(http =>
         {
+            var authSecret = (configuration["ProductAnalytics:AuthSecret"] ?? configuration["PRODUCT_ANALYTICS_AUTH_SECRET"])?.Trim();
+            if (!string.IsNullOrEmpty(authSecret))
+                http.DefaultRequestHeaders.TryAddWithoutValidation("X-Internal-Auth", authSecret);
             http.Timeout = TimeSpan.FromSeconds(20);
             http.MaxResponseContentBufferSize = 1024 * 1024;
         }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler

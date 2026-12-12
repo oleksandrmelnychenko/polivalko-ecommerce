@@ -100,8 +100,21 @@ internal static class OrderCsv
     private static string Amount(decimal value) =>
         decimal.Round(value, 2, MidpointRounding.AwayFromZero).ToString("0.00", CultureInfo.InvariantCulture).Replace('.', ',');
 
-    private static string Text(string? value) =>
-        value is { Length: > 0 } && value[0] is '=' or '+' or '-' or '@' or '\t' or '\r' ? $"'{value}" : value ?? string.Empty;
+    private static string Text(string? value)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            return string.Empty;
+        }
+
+        if (value[0] is '=' or '+' or '-' or '@' or '\t' or '\r' or '\n')
+        {
+            return $"'{value}";
+        }
+
+        var trimmed = value.TrimStart();
+        return trimmed.Length > 0 && trimmed[0] is '=' or '+' or '-' or '@' ? $"'{value}" : value;
+    }
 
     private static void AppendLine(StringBuilder csv, IReadOnlyList<string> fields)
     {

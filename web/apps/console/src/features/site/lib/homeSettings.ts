@@ -1,3 +1,4 @@
+import { safeSiteOrHttpUrl } from '@polivalko/shared/lib/safe-url'
 import type { HomeBlock, HomeBlockKey, HomeItem, HomeSettings } from '../api/siteApi'
 import { invalidPeriod, periodDay, periodEnd, periodStart } from './period'
 
@@ -116,7 +117,7 @@ export function validateHome(form: HomeForm): Record<string, string> {
 }
 
 export function isLink(value: string): boolean {
-  return value.startsWith('/') || /^https?:\/\/\S+$/i.test(value)
+  return Boolean(safeSiteOrHttpUrl(value))
 }
 
 function checkItems(items: ItemRow[], prefix: string, errors: Record<string, string>) {

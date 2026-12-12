@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
 
 export TZ="${TZ:-Europe/Kyiv}"
 BACKUP_DIR="${BACKUP_DIR:-/backups}"
@@ -7,6 +8,7 @@ BACKUP_TIME="${BACKUP_TIME:-02:30}"
 BACKUP_RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"
 BACKUP_MAX_AGE_HOURS="${BACKUP_MAX_AGE_HOURS:-26}"
 BACKUP_RETRY_MINUTES="${BACKUP_RETRY_MINUTES:-30}"
+BACKUP_AGE_RECIPIENT="${BACKUP_AGE_RECIPIENT:-}"
 DB="${PGDATABASE:?Не задано PGDATABASE}"
 SELF="${BASH_SOURCE[0]}"
 
@@ -14,18 +16,23 @@ log() { printf '%s [backup] %s\n' "$(date '+%F %T %Z')" "$*"; }
 fail() { log "ПОМИЛКА: $*" >&2; exit 1; }
 
 validate() {
+  [[ "$DB" =~ ^[A-Za-z0-9_]+$ ]] \
+    || fail "PGDATABASE містить неприпустимі символи: «${DB}»"
   [[ "$BACKUP_TIME" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] \
     || fail "BACKUP_TIME має бути у форматі ГГ:ХХ, отримано «${BACKUP_TIME}»"
   [[ "$BACKUP_RETENTION_DAYS" =~ ^[1-9][0-9]*$ ]] \
     || fail "BACKUP_RETENTION_DAYS має бути цілим числом від 1, отримано «${BACKUP_RETENTION_DAYS}»"
   [[ "$BACKUP_MAX_AGE_HOURS" =~ ^[1-9][0-9]*$ ]] || fail "BACKUP_MAX_AGE_HOURS має бути цілим числом"
   [[ "$BACKUP_RETRY_MINUTES" =~ ^[1-9][0-9]*$ ]] || fail "BACKUP_RETRY_MINUTES має бути цілим числом"
+  if [[ -n "$BACKUP_AGE_RECIPIENT" ]] && ! command -v age >/dev/null 2>&1; then
+    fail "задано BACKUP_AGE_RECIPIENT, але утиліту age не встановлено в контейнері"
+  fi
 }
 
 has_dump_newer_than() {
   local hours=$1
   [[ -d "$BACKUP_DIR" ]] || return 1
-  [[ -n "$(find "$BACKUP_DIR" -maxdepth 1 -type f -name "${DB}_*.dump" -mmin "-$((hours * 60))" -print -quit)" ]]
+  [[ -n "$(find "$BACKUP_DIR" -maxdepth 1 -type f \( -name "${DB}_*.dump" -o -name "${DB}_*.dump.age" \) -mmin "-$((hours * 60))" -print -quit)" ]]
 }
 
 run_backup() {
@@ -35,23 +42,47 @@ run_backup() {
   fi
 
   mkdir -p "$BACKUP_DIR"
-  local name tmp started size
+  chmod 700 "$BACKUP_DIR" 2>/dev/null || true
+  local name tmp final_name final_path started size
   name="${DB}_$(date +%Y-%m-%d_%H%M%S)${label:+_${label}}.dump"
   tmp="${BACKUP_DIR}/.${name}.partial"
   started=$SECONDS
 
   log "Дамп бази ${DB} (${PGHOST:-localhost}:${PGPORT:-5432}) → ${name}"
   if ! pg_dump --format=custom --file="$tmp"; then
-    rm -f "$tmp"
+    rm -f -- "$tmp"
     fail "pg_dump завершився з помилкою"
   fi
   if ! pg_restore --list "$tmp" >/dev/null; then
-    rm -f "$tmp"
+    rm -f -- "$tmp"
     fail "дамп не читається pg_restore, файл видалено"
   fi
-  mv "$tmp" "${BACKUP_DIR}/${name}"
-  size=$(du -h "${BACKUP_DIR}/${name}" | cut -f1)
-  log "Готово: ${name}, ${size}, $((SECONDS - started)) с"
+
+  if [[ -n "$BACKUP_AGE_RECIPIENT" ]]; then
+    final_name="${name}.age"
+    final_path="${BACKUP_DIR}/${final_name}"
+    local enc_tmp="${BACKUP_DIR}/.${final_name}.partial"
+    if ! age -r "$BACKUP_AGE_RECIPIENT" -o "$enc_tmp" "$tmp"; then
+      rm -f -- "$tmp" "$enc_tmp"
+      fail "шифрування age завершилося з помилкою"
+    fi
+    rm -f -- "$tmp"
+    chmod 600 -- "$enc_tmp"
+    mv -- "$enc_tmp" "$final_path"
+  else
+    final_name="$name"
+    final_path="${BACKUP_DIR}/${final_name}"
+    chmod 600 -- "$tmp"
+    mv -- "$tmp" "$final_path"
+  fi
+
+  if command -v sha256sum >/dev/null 2>&1; then
+    (cd "$BACKUP_DIR" && sha256sum -- "$final_name" > "${final_name}.sha256")
+    chmod 600 -- "${final_path}.sha256"
+  fi
+
+  size=$(du -h -- "$final_path" | cut -f1)
+  log "Готово: ${final_name}, ${size}, $((SECONDS - started)) с"
 
   apply_retention
 }
@@ -59,9 +90,9 @@ run_backup() {
 apply_retention() {
   local minutes=$((BACKUP_RETENTION_DAYS * 24 * 60)) file
   while IFS= read -r file; do
-    rm -f -- "$file"
-    log "Видалено за ротацією (старше ${BACKUP_RETENTION_DAYS} дн.): $(basename "$file")"
-  done < <(find "$BACKUP_DIR" -maxdepth 1 -type f -name "${DB}_*.dump" -mmin "+${minutes}")
+    rm -f -- "$file" "${file}.sha256"
+    log "Видалено за ротацією (старше ${BACKUP_RETENTION_DAYS} дн.): $(basename -- "$file")"
+  done < <(find "$BACKUP_DIR" -maxdepth 1 -type f \( -name "${DB}_*.dump" -o -name "${DB}_*.dump.age" \) -mmin "+${minutes}")
   find "$BACKUP_DIR" -maxdepth 1 -type f -name ".*.partial" -mmin +720 -delete
 }
 
@@ -141,8 +172,8 @@ case "${1:-now}" in
   backup.sh check          — перевірка для healthcheck: є дамп, не старший за BACKUP_MAX_AGE_HOURS
 
 Підключення — стандартні змінні libpq: PGHOST, PGPORT, PGDATABASE, PGUSER, PGPASSWORD.
-Дамп спершу пишеться в прихований *.partial і перевіряється pg_restore --list; лише потім
-отримує остаточну назву, тож копіювання поза сервер (offsite.sh) не бачить незавершених файлів.
+Якщо задано BACKUP_AGE_RECIPIENT, дамп шифрується асиметрично через age до запису фінального файлу.
+Поруч із кожним дампом записується контрольна сума .sha256 для перевірки цілісності перед відновленням.
 USAGE
     ;;
   *)

@@ -64,7 +64,7 @@ internal sealed class LiqPayPaymentProvider(HttpClient http, IOptions<PaymentsOp
             throw new InvalidOperationException($"Помилка LiqPay: {Text(response, "err_code")} {Text(response, "err_description")}".Trim());
         }
 
-        return ToStatus(response, providerPaymentId);
+        return ToStatus(response, providerPaymentId, options.Value.AllowSandbox);
     }
 
     public async Task<ProviderPaymentStatus> ParseWebhookAsync(byte[] body, IHeaderDictionary headers, CancellationToken ct)
@@ -99,8 +99,18 @@ internal sealed class LiqPayPaymentProvider(HttpClient http, IOptions<PaymentsOp
             throw new PaymentWebhookRejectedException("Повідомлення для іншого магазину LiqPay.");
         }
 
+        if (Text(payload, "status") == "sandbox" && !options.Value.AllowSandbox)
+        {
+            throw new PaymentWebhookRejectedException("Тестові платежі sandbox LiqPay заборонено.");
+        }
+
+        if (Text(payload, "currency") is { } currency && !string.Equals(currency, "UAH", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new PaymentWebhookRejectedException("Неочікувана валюта платежу LiqPay.");
+        }
+
         var orderId = Text(payload, "order_id") ?? throw new PaymentWebhookRejectedException("Немає order_id.");
-        return ToStatus(payload, orderId) with { Payload = payload.ToJsonString() };
+        return ToStatus(payload, orderId, options.Value.AllowSandbox) with { Payload = payload.ToJsonString() };
     }
 
     public async Task<ProviderRefundResult> RefundAsync(string providerPaymentId, string reference, decimal amount, IReadOnlyList<PaymentBasketItem> items, CancellationToken ct)
@@ -166,24 +176,40 @@ internal sealed class LiqPayPaymentProvider(HttpClient http, IOptions<PaymentsOp
         throw new LiqPayRejectedException(last ?? "LiqPay не прийняв ключі.");
     }
 
-    internal static ProviderPaymentStatus ToStatus(JsonObject payload, string orderId)
+    internal static ProviderPaymentStatus ToStatus(JsonObject payload, string orderId, bool allowSandbox = true)
     {
         var status = Text(payload, "status") ?? "";
+        var currency = Text(payload, "currency");
+        var action = Text(payload, "action");
         var amount = Number(payload, "amount");
         var refunded = Number(payload, "refund_amount");
-        var state = status switch
-        {
-            "success" or "sandbox" => ProviderPaymentState.Succeeded,
-            "failure" or "error" => ProviderPaymentState.Failed,
-            "reversed" => ProviderPaymentState.Reversed,
-            _ => ProviderPaymentState.Processing,
-        };
+        var rejectedSandbox = status == "sandbox" && !allowSandbox;
+        var invalidCurrency = currency is not null && !string.Equals(currency, "UAH", StringComparison.OrdinalIgnoreCase);
+        var invalidAction = action is not null && action is not ("pay" or "hold" or "refund");
+        var state = rejectedSandbox || invalidCurrency || (invalidAction && status is "success" or "sandbox")
+            ? ProviderPaymentState.Failed
+            : status switch
+            {
+                "success" or "sandbox" => ProviderPaymentState.Succeeded,
+                "failure" or "error" => ProviderPaymentState.Failed,
+                "reversed" => ProviderPaymentState.Reversed,
+                _ => ProviderPaymentState.Processing,
+            };
+        var failureReason = rejectedSandbox
+            ? "Тестовий платіж sandbox заборонено."
+            : invalidCurrency
+                ? "Неочікувана валюта платежу."
+                : invalidAction && status is "success" or "sandbox"
+                    ? "Неочікуваний тип операції LiqPay."
+                    : state == ProviderPaymentState.Failed
+                        ? Text(payload, "err_description") ?? Text(payload, "err_code")
+                        : null;
         return new ProviderPaymentStatus(
             orderId,
             state,
             amount,
             Date(payload, "end_date") ?? Date(payload, "create_date"),
-            state == ProviderPaymentState.Failed ? Text(payload, "err_description") ?? Text(payload, "err_code") : null)
+            failureReason)
         {
             RemainingAmount = state == ProviderPaymentState.Reversed && amount is { } a && refunded is { } r ? Math.Max(a - r, 0m) : null,
         };

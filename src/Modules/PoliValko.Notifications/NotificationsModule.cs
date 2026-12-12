@@ -24,7 +24,9 @@ public static class NotificationsModule
 
         if (section.Get<TelegramOptions>()?.IsConfigured == true)
         {
-            services.AddHttpClient<IManagerChannel, TelegramManagerNotifier>(nameof(IManagerNotifier)).RemoveAllLoggers();
+            services.AddHttpClient<IManagerChannel, TelegramManagerNotifier>(nameof(IManagerNotifier))
+                .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+                .RemoveAllLoggers();
         }
         else
         {

@@ -22,9 +22,16 @@ assets/
 *.log
 .env*
 
-# Local wrapping keys must never enter source control or build contexts
+# Local wrapping keys, secrets, and DB dumps must never enter source control or build contexts
 .local/
+.vercel/
+*.env
 **/*.key
+**/*.crt
 **/*.pfx
 **/*.pem
 **/*.p12
+**/*.dump
+**/*.dump.age
+**/*.bak
+**/bridge-token

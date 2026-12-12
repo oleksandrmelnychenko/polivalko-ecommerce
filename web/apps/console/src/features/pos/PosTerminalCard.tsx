@@ -265,7 +265,7 @@ export const PosTerminalCard = forwardRef<
                     Оформити без термінала (оплатили вручну)
                   </Button>
                 ) : null}
-                {errorText.includes('Локальний міст') ? (
+                {errorText.includes('локальним мостом') || errorText.includes('Локальний міст') ? (
                   <Button
                     component="a"
                     href="/downloads/polivalko-terminal-bridge.zip"

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
 
 export TZ="${TZ:-Europe/Kyiv}"
 BACKUP_DIR="${BACKUP_DIR:-/backups}"
@@ -13,14 +14,23 @@ fail() {
   record "FAIL" "$*"
   exit 1
 }
-record() { printf '%s\t%s\t%s\t%s\n' "$(date '+%F %T %Z')" "$1" "$(basename "${dump:-?}")" "$2" >>"$REPORT" 2>/dev/null || true; }
+record() { printf '%s\t%s\t%s\t%s\n' "$(date '+%F %T %Z')" "$1" "$(basename -- "${dump:-?}")" "$2" >>"$REPORT" 2>/dev/null || true; }
+
+[[ "$DB" =~ ^[A-Za-z0-9_]+$ ]] || fail "PGDATABASE містить неприпустимі символи: «${DB}»"
 
 if [[ $# -gt 0 ]]; then
+  case "$1" in
+    -*) fail "некоректний аргумент дампу: «$1»" ;;
+  esac
   if [[ -f "$1" ]]; then dump="$1"; else dump="${BACKUP_DIR}/$1"; fi
 else
   dump=$(find "$BACKUP_DIR" -maxdepth 1 -type f -name "${DB}_*.dump" -printf '%T@ %p\n' | sort -n | tail -n 1 | cut -d' ' -f2-)
 fi
 [[ -n "${dump:-}" && -f "$dump" ]] || fail "дамп не знайдено (каталог ${BACKUP_DIR})"
+if [[ -f "${dump}.sha256" ]] && command -v sha256sum >/dev/null 2>&1; then
+  (cd "$(dirname -- "$dump")" && sha256sum -c -- "$(basename -- "${dump}.sha256")") \
+    || fail "контрольна сума SHA-256 для ${dump} не збігається"
+fi
 
 scratch="${DB}_restore_test_$(date +%Y%m%d_%H%M%S)"
 started=$SECONDS
@@ -33,7 +43,7 @@ SQL
 }
 trap drop_scratch EXIT
 
-log "Дамп: ${dump} ($(du -h "$dump" | cut -f1), $(date -d "@$(stat -c %Y "$dump")" '+%F %T %Z'))"
+log "Дамп: ${dump} ($(du -h -- "$dump" | cut -f1), $(date -d "@$(stat -c %Y -- "$dump")" '+%F %T %Z'))"
 pg_restore --list "$dump" >/dev/null || fail "файл не читається pg_restore"
 
 log "Відновлення в тимчасову базу ${scratch}"

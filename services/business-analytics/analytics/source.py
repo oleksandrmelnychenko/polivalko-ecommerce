@@ -59,6 +59,9 @@ except ImportError:  # pragma: no cover -- fallback for minimal environments wit
         return result
 
 
+_NEON_HOST_RE = re.compile(r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+neon\.tech$")
+
+
 def hosted():
     return bool(os.environ.get("ANALYTICS_PRODUCTION_PROJECT"))
 
@@ -118,7 +121,7 @@ def target():
             raise ValueError("Підключення дозволено лише в робочому проєкті")
         host = os.environ["PGHOST_UNPOOLED"].strip().lower()
         database = os.environ["PGDATABASE"].strip()
-        if not host.endswith(".neon.tech"):
+        if not _NEON_HOST_RE.match(host):
             raise ValueError("Невідомий сервер основної інтеграції")
         config = dict(host=host, dbname=database, user=os.environ["PGUSER"],
                       password=os.environ["PGPASSWORD"], port="5432", sslmode="verify-full",
@@ -152,10 +155,10 @@ def target():
     internal = host == "production-analytics-postgres"
     if internal and not (cluster.isascii() and cluster.isdigit() and len(cluster) <= 20):
         raise ValueError("Вкажіть ідентифікатор основного кластера PostgreSQL")
-    if config["sslmode"] not in {"verify-full", "verify-ca", "require"} and not (
+    if config["sslmode"] not in {"verify-full", "verify-ca"} and not (
         internal and config["sslmode"] == "disable"
     ):
-        raise ValueError("Основне підключення потребує TLS")
+        raise ValueError("Основне підключення потребує TLS із перевіркою сертифіката")
     if config["sslmode"] == "verify-full":
         config.setdefault("sslrootcert", "system")
     addresses = list(

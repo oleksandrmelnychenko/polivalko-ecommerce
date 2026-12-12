@@ -1,8 +1,34 @@
+import dns from 'node:dns/promises'
 import http from 'node:http'
 import net from 'node:net'
 
+export const MAX_AMOUNT_UAH = 1_000_000
+export const MAX_RESPONSE_BYTES = 1024 * 1024 // 1 MiB
+const MDNS_LOCAL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.local$/
+const DEVICE_ID_RE = /^[A-Za-z0-9._:-]{1,120}$/
+
 /**
- * Allows only private LAN / loopback targets (RFC1918 + loopback + .local)
+ * Checks whether a canonical dotted-decimal IPv4 address belongs to
+ * RFC1918 private LAN or loopback (127.0.0.0/8).
+ * Explicitly rejects leading-zero/octal encodings (via net.isIPv4)
+ * and link-local / cloud metadata (169.254.0.0/16).
+ */
+export function isPrivateLanIpv4(ip) {
+  if (typeof ip !== 'string' || !net.isIPv4(ip)) return false
+  const parts = ip.split('.')
+  if (parts.length !== 4) return false
+  // Guard against leading zeroes even if a runtime's net.isIPv4 changes.
+  if (parts.some((p) => p.length > 1 && p.startsWith('0'))) return false
+  const [a, b] = parts.map(Number)
+  if (a === 127) return true
+  if (a === 10) return true
+  if (a === 192 && b === 168) return true
+  if (a === 172 && b >= 16 && b <= 31) return true
+  return false
+}
+
+/**
+ * Allows only private LAN / loopback targets (RFC1918 + loopback + valid *.local)
  * so the local bridge can never be abused as an open SSRF proxy.
  */
 export function isAllowedLanHost(rawHost) {
@@ -10,19 +36,54 @@ export function isAllowedLanHost(rawHost) {
   const host = rawHost.trim().toLowerCase()
   if (!host || host.length > 120) return false
   if (host === 'localhost' || host === '::1') return true
-  if (host.endsWith('.local') && /^[a-z0-9.-]+$/.test(host)) return true
+  if (host.endsWith('.local')) return MDNS_LOCAL_RE.test(host)
+  return isPrivateLanIpv4(host)
+}
 
-  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host)
-  if (!ipv4) return false
-  const [a, b, c, d] = ipv4.slice(1).map(Number)
-  if ([a, b, c, d].some((n) => n < 0 || n > 255)) return false
+/**
+ * Resolves a validated LAN target to a concrete private/loopback IP address
+ * so callers connect directly to the validated IP (preventing DNS rebinding
+ * and OS-specific octal IPv4 parsing quirks).
+ */
+export async function resolveAllowedLanTarget(rawHost) {
+  if (!isAllowedLanHost(rawHost)) {
+    throw Object.assign(
+      new Error('Хост заборонено: міст працює лише з локальними адресами (192.168.x.x, 10.x.x.x, 172.16–31.x.x, 127.0.0.1).'),
+      { code: 'HOST_NOT_ALLOWED', statusCode: 400 },
+    )
+  }
+  const host = rawHost.trim().toLowerCase()
+  if (net.isIPv4(host)) {
+    return { host, address: host, family: 4 }
+  }
+  if (host === '::1') {
+    return { host, address: '::1', family: 6 }
+  }
+  if (host === 'localhost') {
+    return { host, address: '127.0.0.1', family: 4 }
+  }
 
-  if (a === 127) return true
-  if (a === 10) return true
-  if (a === 192 && b === 168) return true
-  if (a === 172 && b >= 16 && b <= 31) return true
-  if (a === 169 && b === 254) return true
-  return false
+  let records
+  try {
+    records = await dns.lookup(host, { all: true, verbatim: true })
+  } catch {
+    throw Object.assign(
+      new Error(`Не вдалося визначити локальну адресу для «${host}».`),
+      { code: 'DNS_LOOKUP_FAILED', statusCode: 502 },
+    )
+  }
+
+  const valid = records.filter((rec) =>
+    (rec.family === 4 && isPrivateLanIpv4(rec.address)) || (rec.family === 6 && rec.address === '::1'),
+  )
+  if (!valid.length || valid.length !== records.length) {
+    throw Object.assign(
+      new Error(`Адреса «${host}» вказує поза межі локальної мережі та заблокована.`),
+      { code: 'HOST_NOT_ALLOWED', statusCode: 400 },
+    )
+  }
+  const preferred = valid.find((r) => r.family === 4) ?? valid[0]
+  return { host, address: preferred.address, family: preferred.family }
 }
 
 export function validatePort(port) {
@@ -30,9 +91,22 @@ export function validatePort(port) {
   return Number.isInteger(num) && num >= 1 && num <= 65535 ? num : null
 }
 
+export function validateDeviceId(deviceId) {
+  if (deviceId == null || deviceId === '') return null
+  const trimmed = String(deviceId).trim()
+  if (!trimmed) return null
+  if (!DEVICE_ID_RE.test(trimmed) || trimmed === '.' || trimmed === '..' || trimmed.includes('..')) {
+    throw Object.assign(new Error('Некоректний ідентифікатор пристрою (deviceId).'), {
+      code: 'VALIDATION_ERROR',
+      statusCode: 400,
+    })
+  }
+  return trimmed
+}
+
 export function toKopecks(amountUah) {
   const num = Number(amountUah)
-  if (!Number.isFinite(num) || num <= 0) return null
+  if (!Number.isFinite(num) || num <= 0 || num > MAX_AMOUNT_UAH) return null
   const kopecks = Math.round(num * 100)
   return kopecks > 0 ? kopecks : null
 }
@@ -83,16 +157,30 @@ export class TerminalMutex {
   }
 }
 
-function httpJsonRequest({ host, port, method, path, body, timeoutMs = 15000, signal }) {
+async function httpJsonRequest({ host, port, method, path, body, timeoutMs = 15000, signal, maxBytes = MAX_RESPONSE_BYTES }) {
+  const resolved = await resolveAllowedLanTarget(host)
   return new Promise((resolve, reject) => {
     const payload = body !== undefined ? JSON.stringify(body) : null
+    const hostHeader = resolved.family === 6 ? `[${resolved.host}]:${port}` : `${resolved.host}:${port}`
+    let settled = false
+
+    const finish = (err, result) => {
+      if (settled) return
+      settled = true
+      if (signal) signal.removeEventListener('abort', onAbort)
+      if (err) reject(err)
+      else resolve(result)
+    }
+
     const req = http.request(
       {
-        hostname: host,
+        host: resolved.address,
+        family: resolved.family,
         port,
         method,
         path,
         headers: {
+          Host: hostHeader,
           Accept: 'application/json',
           ...(payload !== null
             ? {
@@ -105,22 +193,39 @@ function httpJsonRequest({ host, port, method, path, body, timeoutMs = 15000, si
       },
       (res) => {
         const chunks = []
-        res.on('data', (chunk) => chunks.push(chunk))
+        let total = 0
+        res.on('data', (chunk) => {
+          total += chunk.length
+          if (total > maxBytes) {
+            const err = Object.assign(new Error('Відповідь термінала перевищила допустимий розмір.'), {
+              code: 'RESPONSE_TOO_LARGE',
+              statusCode: 502,
+            })
+            req.destroy(err)
+            finish(err)
+            return
+          }
+          chunks.push(chunk)
+        })
         res.on('end', () => {
+          if (settled) return
           const text = Buffer.concat(chunks).toString('utf8')
           let data = null
           try {
             data = parsePayLinkJson(text)
           } catch {
-            data = { rawText: text }
+            data = null
           }
-          resolve({ status: res.statusCode ?? 0, data, rawText: text })
+          finish(null, { status: res.statusCode ?? 0, data })
         })
+        res.on('error', (err) => finish(err))
       },
     )
 
     const onAbort = () => {
-      req.destroy(Object.assign(new Error('Операцію на терміналі скасовано касиром.'), { code: 'ABORTED', statusCode: 499 }))
+      const err = Object.assign(new Error('Операцію на терміналі скасовано касиром.'), { code: 'ABORTED', statusCode: 499 })
+      req.destroy(err)
+      finish(err)
     }
     if (signal) {
       if (signal.aborted) {
@@ -131,15 +236,14 @@ function httpJsonRequest({ host, port, method, path, body, timeoutMs = 15000, si
     }
 
     req.on('timeout', () => {
-      req.destroy(Object.assign(new Error(`Термінал ${host}:${port} не відповів вчасно (${Math.round(timeoutMs / 1000)} с).`), { code: 'TIMEOUT', statusCode: 504 }))
+      const err = Object.assign(
+        new Error(`Термінал ${host}:${port} не відповів вчасно (${Math.round(timeoutMs / 1000)} с).`),
+        { code: 'TIMEOUT', statusCode: 504 },
+      )
+      req.destroy(err)
+      finish(err)
     })
-    req.on('error', (err) => {
-      if (signal) signal.removeEventListener('abort', onAbort)
-      reject(err)
-    })
-    req.on('close', () => {
-      if (signal) signal.removeEventListener('abort', onAbort)
-    })
+    req.on('error', (err) => finish(err))
 
     if (payload !== null) req.write(payload)
     req.end()
@@ -160,12 +264,11 @@ function normalizePayLinkReceipt(result, amountUah) {
     receiptNo: String(r.receipt_no ?? r.invoice_number ?? ''),
     acquirer: String(r.acquirer_and_seller ?? ''),
     commission: Number(r.commission ?? 0) || 0,
-    raw: r,
   }
 }
 
 async function resolvePayLinkDeviceId({ host, port, deviceId, timeoutMs = 8000, signal }) {
-  const explicit = typeof deviceId === 'string' ? deviceId.trim() : ''
+  const explicit = validateDeviceId(deviceId)
   if (explicit) return explicit
   const devices = await payLinkDriver.discover({ host, port, timeoutMs, signal })
   if (!devices.length) {
@@ -175,7 +278,7 @@ async function resolvePayLinkDeviceId({ host, port, deviceId, timeoutMs = 8000, 
     throw err
   }
   const preferred = devices.find((d) => d.connected) ?? devices[0]
-  return preferred.id
+  return validateDeviceId(preferred.id)
 }
 
 export const payLinkDriver = {
@@ -192,9 +295,9 @@ export const payLinkDriver = {
       throw new Error(`PayLink (${host}:${port}) повернув HTTP ${res.status} при запиті /api/devices/.`)
     }
     return res.data
-      .filter((d) => d && typeof d === 'object' && d.id)
+      .filter((d) => d && typeof d === 'object' && d.id && DEVICE_ID_RE.test(String(d.id).trim()))
       .map((d) => ({
-        id: String(d.id),
+        id: String(d.id).trim(),
         name: String(d.name ?? d.model ?? 'PayLink термінал'),
         model: d.model ? String(d.model) : null,
         protocol: d.protocol ? String(d.protocol) : null,
@@ -230,7 +333,9 @@ export const payLinkDriver = {
 
   async purchase({ host, port, deviceId, amountUah, timeoutMs = 90000, signal }) {
     const amount = toKopecks(amountUah)
-    if (!amount) throw new Error('Некоректна сума оплати.')
+    if (!amount) {
+      throw Object.assign(new Error('Некоректна сума оплати.'), { code: 'VALIDATION_ERROR', statusCode: 400 })
+    }
     const resolvedId = await resolvePayLinkDeviceId({ host, port, deviceId, timeoutMs: Math.min(8000, timeoutMs), signal })
     const res = await httpJsonRequest({
       host,
@@ -242,7 +347,7 @@ export const payLinkDriver = {
       signal,
     })
     const data = res.data && typeof res.data === 'object' ? res.data : {}
-    if (data.success && !data.error) {
+    if (data.success === true && !data.error) {
       return normalizePayLinkReceipt(data.result, amountUah)
     }
     const errMsg = data.error || data.message || `Термінал відхилив оплату (HTTP ${res.status}).`
@@ -254,7 +359,9 @@ export const payLinkDriver = {
 
   async refund({ host, port, deviceId, amountUah, rrn, timeoutMs = 90000, signal }) {
     const amount = toKopecks(amountUah)
-    if (!amount) throw new Error('Некоректна сума повернення.')
+    if (!amount) {
+      throw Object.assign(new Error('Некоректна сума повернення.'), { code: 'VALIDATION_ERROR', statusCode: 400 })
+    }
     const resolvedId = await resolvePayLinkDeviceId({ host, port, deviceId, timeoutMs: Math.min(8000, timeoutMs), signal })
     const res = await httpJsonRequest({
       host,
@@ -266,7 +373,7 @@ export const payLinkDriver = {
       signal,
     })
     const data = res.data && typeof res.data === 'object' ? res.data : {}
-    if (data.success && !data.error) {
+    if (data.success === true && !data.error) {
       return normalizePayLinkReceipt(data.result, amountUah)
     }
     const errMsg = data.error || data.message || `Термінал відхилив повернення (HTTP ${res.status}).`
@@ -280,10 +387,12 @@ export const payLinkDriver = {
 /**
  * PrivatBank JSON POS TCP protocol (port 2000, null-byte or newline delimited JSON frames).
  */
-function privatBankTcpCommand({ host, port, payload, timeoutMs = 90000, signal }) {
+async function privatBankTcpCommand({ host, port, payload, timeoutMs = 90000, signal, maxBytes = MAX_RESPONSE_BYTES }) {
+  const resolved = await resolveAllowedLanTarget(host)
   return new Promise((resolve, reject) => {
-    const socket = net.createConnection({ host, port })
+    const socket = net.createConnection({ host: resolved.address, family: resolved.family, port })
     let buffer = ''
+    let totalBytes = 0
     let settled = false
 
     const finish = (err, result) => {
@@ -322,6 +431,11 @@ function privatBankTcpCommand({ host, port, payload, timeoutMs = 90000, signal }
     })
 
     socket.on('data', (chunk) => {
+      totalBytes += chunk.length
+      if (totalBytes > maxBytes) {
+        finish(Object.assign(new Error('Відповідь термінала перевищила допустимий розмір.'), { code: 'RESPONSE_TOO_LARGE', statusCode: 502 }))
+        return
+      }
       buffer += chunk.toString('utf8')
       const parts = buffer.split(/\0|\r?\n/)
       buffer = parts.pop() ?? ''
@@ -370,7 +484,7 @@ export const privatBankJsonDriver = {
       timeoutMs,
       signal,
     })
-    const ok = frame && frame.error === false
+    const ok = Boolean(frame && frame.error === false)
     return {
       ok,
       deviceId: frame?.params?.terminalId ? String(frame.params.terminalId) : null,
@@ -381,7 +495,9 @@ export const privatBankJsonDriver = {
   },
 
   async purchase({ host, port, merchantId, amountUah, timeoutMs = 90000, signal }) {
-    if (!toKopecks(amountUah)) throw new Error('Некоректна сума оплати.')
+    if (!toKopecks(amountUah)) {
+      throw Object.assign(new Error('Некоректна сума оплати.'), { code: 'VALIDATION_ERROR', statusCode: 400 })
+    }
     const frame = await privatBankTcpCommand({
       host,
       port,
@@ -411,7 +527,6 @@ export const privatBankJsonDriver = {
         receiptNo: String(p.invoiceNumber ?? p.receiptNumber ?? ''),
         acquirer: 'ПриватБанк',
         commission: 0,
-        raw: p,
       }
     }
     const err = new Error(String(frame?.errorDescription || 'Оплату на терміналі ПриватБанк відхилено.'))
@@ -421,7 +536,9 @@ export const privatBankJsonDriver = {
   },
 
   async refund({ host, port, merchantId, amountUah, rrn, timeoutMs = 90000, signal }) {
-    if (!toKopecks(amountUah)) throw new Error('Некоректна сума повернення.')
+    if (!toKopecks(amountUah)) {
+      throw Object.assign(new Error('Некоректна сума повернення.'), { code: 'VALIDATION_ERROR', statusCode: 400 })
+    }
     const frame = await privatBankTcpCommand({
       host,
       port,
@@ -452,7 +569,6 @@ export const privatBankJsonDriver = {
         receiptNo: String(p.invoiceNumber ?? p.receiptNumber ?? ''),
         acquirer: 'ПриватБанк',
         commission: 0,
-        raw: p,
       }
     }
     const err = new Error(String(frame?.errorDescription || 'Повернення на терміналі відхилено.'))
@@ -475,7 +591,10 @@ export const customHttpDriver = {
 
   async purchase({ host, port, deviceId, merchantId, amountUah, timeoutMs = 90000, signal }) {
     const amount = toKopecks(amountUah)
-    if (!amount) throw new Error('Некоректна сума оплати.')
+    if (!amount) {
+      throw Object.assign(new Error('Некоректна сума оплати.'), { code: 'VALIDATION_ERROR', statusCode: 400 })
+    }
+    const validDeviceId = validateDeviceId(deviceId)
     const res = await httpJsonRequest({
       host,
       port,
@@ -484,16 +603,17 @@ export const customHttpDriver = {
       body: {
         amount,
         amountUah: Math.round(Number(amountUah) * 100) / 100,
-        deviceId: deviceId || undefined,
+        deviceId: validDeviceId || undefined,
         merchantId: merchantId || undefined,
       },
       timeoutMs,
       signal,
     })
-    if (res.status >= 200 && res.status < 300 && res.data?.approved !== false && !res.data?.error) {
-      return normalizePayLinkReceipt(res.data?.result ?? res.data, amountUah)
+    const data = res.data && typeof res.data === 'object' ? res.data : null
+    if (res.status >= 200 && res.status < 300 && data && (data.approved === true || data.success === true) && !data.error) {
+      return normalizePayLinkReceipt(data.result ?? data, amountUah)
     }
-    const err = new Error(String(res.data?.error || res.data?.message || `Помилка HTTP ${res.status}`))
+    const err = new Error(String(data?.error || data?.message || `Помилка HTTP ${res.status}`))
     err.code = 'TERMINAL_DECLINED'
     err.statusCode = 422
     throw err
@@ -501,7 +621,10 @@ export const customHttpDriver = {
 
   async refund({ host, port, deviceId, merchantId, amountUah, rrn, timeoutMs = 90000, signal }) {
     const amount = toKopecks(amountUah)
-    if (!amount) throw new Error('Некоректна сума повернення.')
+    if (!amount) {
+      throw Object.assign(new Error('Некоректна сума повернення.'), { code: 'VALIDATION_ERROR', statusCode: 400 })
+    }
+    const validDeviceId = validateDeviceId(deviceId)
     const res = await httpJsonRequest({
       host,
       port,
@@ -511,16 +634,17 @@ export const customHttpDriver = {
         amount,
         amountUah: Math.round(Number(amountUah) * 100) / 100,
         rrn: rrn || undefined,
-        deviceId: deviceId || undefined,
+        deviceId: validDeviceId || undefined,
         merchantId: merchantId || undefined,
       },
       timeoutMs,
       signal,
     })
-    if (res.status >= 200 && res.status < 300 && res.data?.approved !== false && !res.data?.error) {
-      return normalizePayLinkReceipt(res.data?.result ?? res.data, amountUah)
+    const data = res.data && typeof res.data === 'object' ? res.data : null
+    if (res.status >= 200 && res.status < 300 && data && (data.approved === true || data.success === true) && !data.error) {
+      return normalizePayLinkReceipt(data.result ?? data, amountUah)
     }
-    const err = new Error(String(res.data?.error || res.data?.message || `Помилка HTTP ${res.status}`))
+    const err = new Error(String(data?.error || data?.message || `Помилка HTTP ${res.status}`))
     err.code = 'TERMINAL_DECLINED'
     err.statusCode = 422
     throw err

@@ -267,9 +267,10 @@ export function printHtmlDocument(html: string): void {
 
   const fontCss = collectFontFaceCss()
   const baseHref = window.location.origin + '/'
-  const injectedHead = `<base href="${baseHref}" />${fontCss ? `<style>${fontCss}</style>` : ''}`
+  const printCsp = `<meta http-equiv="Content-Security-Policy" content="default-src 'self' data:; img-src 'self' data: blob:; style-src 'unsafe-inline'; font-src 'self' data:; script-src 'none'; object-src 'none'; base-uri 'self'" />`
+  const injectedHead = `${printCsp}<base href="${baseHref}" />${fontCss ? `<style>${fontCss}</style>` : ''}`
   const preparedHtml = html.includes('<head>')
-    ? html.replace('<head>', `<head>${injectedHead}`)
+    ? html.replace('<head>', () => `<head>${injectedHead}`)
     : html
 
   doc.open()

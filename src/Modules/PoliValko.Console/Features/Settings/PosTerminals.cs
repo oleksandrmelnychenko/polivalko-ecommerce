@@ -167,6 +167,8 @@ internal static class PosTerminalsEndpoints
         var deviceId = NormalizeOptional(request.DeviceId, 120);
         if (request.DeviceId is not null && request.DeviceId.Trim().Length > 120)
             return Problem("deviceId", "Ідентифікатор термінала (UID) задовгий (до 120 символів).");
+        if (deviceId is not null && !IsValidDeviceId(deviceId))
+            return Problem("deviceId", "Ідентифікатор термінала (UID) містить недозволені символи.");
 
         var merchantId = NormalizeOptional(request.MerchantId, 64);
         if (request.MerchantId is not null && request.MerchantId.Trim().Length > 64)
@@ -176,10 +178,9 @@ internal static class PosTerminalsEndpoints
         if (bridgeUrl is not null)
         {
             bridgeUrl = bridgeUrl.TrimEnd('/');
-            if (!Uri.TryCreate(bridgeUrl, UriKind.Absolute, out var bridgeUri)
-                || (bridgeUri.Scheme != Uri.UriSchemeHttp && bridgeUri.Scheme != Uri.UriSchemeHttps))
+            if (!IsAllowedBridgeUrl(bridgeUrl))
             {
-                return Problem("bridgeUrl", "Адреса локального моста має починатися з http:// або https://.");
+                return Problem("bridgeUrl", "Адреса локального моста дозволена лише на http://127.0.0.1:<порт> або http://localhost:<порт>.");
             }
         }
 
@@ -360,16 +361,81 @@ internal static class PosTerminalsEndpoints
         return trimmed.Length <= maxLength ? trimmed : trimmed[..maxLength];
     }
 
-    private static bool IsValidHost(string host)
+    private static bool IsAllowedBridgeUrl(string bridgeUrl)
     {
-        if (host.Contains("://", StringComparison.Ordinal) || host.Contains('/') || host.Contains(' '))
+        if (!Uri.TryCreate(bridgeUrl, UriKind.Absolute, out var uri))
             return false;
-        foreach (var ch in host)
+        if (!string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (!string.IsNullOrEmpty(uri.UserInfo) || !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment))
+            return false;
+        if (uri.AbsolutePath is not ("/" or ""))
+            return false;
+        if (uri.Port is < 1 or > 65535)
+            return false;
+        return string.Equals(uri.Host, "127.0.0.1", StringComparison.Ordinal)
+            || string.Equals(uri.Host, "localhost", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsValidDeviceId(string deviceId)
+    {
+        if (deviceId is "." or ".." || deviceId.Contains("..", StringComparison.Ordinal))
+            return false;
+        foreach (var ch in deviceId)
         {
-            if (!(char.IsAsciiLetterOrDigit(ch) || ch is '.' or '-' or ':'))
+            if (!(char.IsAsciiLetterOrDigit(ch) || ch is '.' or '_' or ':' or '-'))
                 return false;
         }
         return true;
+    }
+
+    private static bool IsValidHost(string host)
+    {
+        var normalized = host.Trim().ToLowerInvariant();
+        if (normalized.Length is 0 or > 120)
+            return false;
+        if (normalized is "localhost" or "::1")
+            return true;
+
+        if (normalized.EndsWith(".local", StringComparison.Ordinal))
+        {
+            var labels = normalized.Split('.');
+            if (labels.Length < 2) return false;
+            foreach (var label in labels)
+            {
+                if (label.Length is 0 or > 63 || label[0] == '-' || label[^1] == '-')
+                    return false;
+                foreach (var ch in label)
+                {
+                    if (!(char.IsAsciiLetterOrDigit(ch) || ch == '-'))
+                        return false;
+                }
+            }
+            return true;
+        }
+
+        var parts = normalized.Split('.');
+        if (parts.Length != 4)
+            return false;
+        Span<int> octets = stackalloc int[4];
+        for (var i = 0; i < 4; i++)
+        {
+            var part = parts[i];
+            if (part.Length is 0 or > 3 || (part.Length > 1 && part[0] == '0'))
+                return false;
+            if (!int.TryParse(part, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var value)
+                || value is < 0 or > 255)
+            {
+                return false;
+            }
+            octets[i] = value;
+        }
+
+        // Allow only RFC1918 private LAN and loopback; explicitly reject 169.254.0.0/16 and public IPs.
+        return octets[0] == 127
+            || octets[0] == 10
+            || (octets[0] == 192 && octets[1] == 168)
+            || (octets[0] == 172 && octets[1] is >= 16 and <= 31);
     }
 
     private static IResult Problem(string field, string message) =>

@@ -1,3 +1,4 @@
+import { safeHttpUrl } from '@polivalko/shared/lib/safe-url'
 import { printHtmlDocument } from '@/shared/lib/barcodes'
 import type {
   PosCashOperation,
@@ -86,16 +87,7 @@ function escapeHtml(text: string): string {
     .replace(/'/g, '&#39;')
 }
 
-export function safeHttpUrl(raw: string | null | undefined): string | null {
-  if (!raw) return null
-  try {
-    const parsed = new URL(raw)
-    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return parsed.toString()
-  } catch {
-    // Ignore malformed URLs.
-  }
-  return null
-}
+export { safeHttpUrl }
 
 async function makeQrSvg(
   value: string | null | undefined,

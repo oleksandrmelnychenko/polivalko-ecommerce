@@ -36,10 +36,10 @@ internal sealed class StaffAccessResolver(
 
     private async Task<StaffAccess?> LoadAsync(string userId, CancellationToken ct)
     {
-        var disabledFrom = time.GetUtcNow().AddYears(50);
+        var now = time.GetUtcNow();
         var role = await (
                 from user in db.Users
-                where user.Id == userId && (user.LockoutEnd == null || user.LockoutEnd < disabledFrom)
+                where user.Id == userId && (user.LockoutEnd == null || user.LockoutEnd <= now)
                 join link in db.UserRoles on user.Id equals link.UserId
                 join r in db.Roles on link.RoleId equals r.Id
                 orderby r.IsSuperuser descending

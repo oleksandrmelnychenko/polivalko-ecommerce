@@ -29,8 +29,12 @@ RUN --mount=type=cache,id=next-cache-${APP},target=/app/apps/${APP}/.next/cache 
     npm run build -w "$APP"
 
 FROM caddy:2-alpine AS console
+RUN adduser -D -u 10001 appuser
+ENV XDG_CONFIG_HOME=/tmp \
+    XDG_DATA_HOME=/tmp
 COPY apps/console/serve.Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /app/apps/console/out /srv
+USER 10001:10001
 EXPOSE 3000
 
 FROM node:24-alpine AS shop

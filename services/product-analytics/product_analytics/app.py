@@ -1,7 +1,9 @@
 """Private WSGI boundary for the normalized product analytics contract."""
 
+import hmac
 import json
 import logging
+import os
 from datetime import date
 from decimal import Decimal, DecimalException
 
@@ -13,6 +15,9 @@ except ImportError:  # pragma: no cover -- fallback for minimal test environment
 from .report import ALLOWED_SORTS, MAX_PAGE_SIZE, build_report
 
 MAX_REQUEST_BYTES = 64 * 1024 * 1024
+MAX_CATALOG_ITEMS = 100_000
+MAX_SALES_ROWS = 250_000
+MAX_ITEM_STR_LEN = 512
 REPORT_PATH = "/v1/product-analytics"
 HEALTH_PATH = "/health/live"
 REPORT_WINDOWS = (30, 90, 180, 365)
@@ -21,8 +26,8 @@ LOGGER = logging.getLogger(__name__)
 
 def _encode_json_fallback(value):
     if isinstance(value, Decimal):
-        if not value.is_finite():
-            raise ValueError("Non-finite JSON number")
+        if not value.is_finite() or abs(value.adjusted()) > 20:
+            raise ValueError("Non-finite or out-of-range JSON number")
         return format(value, "f")
     if value is None or isinstance(value, (bool, int, float, str)):
         return json.dumps(value, ensure_ascii=False, allow_nan=False)
@@ -57,6 +62,36 @@ def _iso_day(value):
     if day.isoformat() != value:
         raise ValueError("Invalid ISO date")
     return day
+
+
+def _optional_iso_day(value):
+    if value is None:
+        return None
+    return _iso_day(value)
+
+
+def _check_internal_auth(environ):
+    secret = (os.environ.get("PRODUCT_ANALYTICS_AUTH_SECRET") or "").strip()
+    if not secret:
+        if (os.environ.get("REQUIRE_INTERNAL_AUTH") or "").strip() == "1":
+            raise RequestError("503 Service Unavailable", "InternalAuthUnconfigured")
+        return
+    provided = (environ.get("HTTP_X_INTERNAL_AUTH") or "").strip()
+    if not provided:
+        auth_header = (environ.get("HTTP_AUTHORIZATION") or "").strip()
+        if auth_header.lower().startswith("bearer "):
+            provided = auth_header[7:].strip()
+    if not provided or not hmac.compare_digest(provided.encode("utf-8"), secret.encode("utf-8")):
+        raise RequestError("401 Unauthorized", "Unauthorized")
+
+
+def _validate_item_strings(obj, keys):
+    if not isinstance(obj, dict):
+        raise ValueError("Expected object item")
+    for key in keys:
+        val = obj.get(key)
+        if val is not None and (not isinstance(val, str) or len(val) > MAX_ITEM_STR_LEN):
+            raise ValueError(f"Invalid string field {key}")
 
 
 def _read_payload(environ):
@@ -105,11 +140,32 @@ def _read_payload(environ):
         normalized_sort = sort.strip().lower()
         if normalized_sort and normalized_sort not in ALLOWED_SORTS:
             raise ValueError("Invalid report sort")
-    if not isinstance(payload.get("catalog"), list) or not isinstance(payload.get("inventory"), dict):
+    catalog = payload.get("catalog")
+    inventory = payload.get("inventory")
+    if not isinstance(catalog, list) or len(catalog) > MAX_CATALOG_ITEMS or not isinstance(inventory, dict):
         raise ValueError("Invalid catalog snapshot")
+    if "available" in inventory and type(inventory["available"]) is not bool:
+        raise ValueError("Invalid inventory metadata")
+    if "stockByProduct" in inventory and not isinstance(inventory["stockByProduct"], dict):
+        raise ValueError("Invalid inventory metadata")
+    for item in catalog:
+        _validate_item_strings(
+            item,
+            ("productId", "productKey", "sku", "name", "brand", "category", "categoryId", "categoryName", "parentCategoryId"),
+        )
+
     sales = payload.get("sales")
-    if not isinstance(sales, dict) or not isinstance(sales.get("rows"), list):
+    if not isinstance(sales, dict) or not isinstance(sales.get("rows"), list) or len(sales["rows"]) > MAX_SALES_ROWS:
         raise ValueError("Invalid sales history")
+    ignored = sales.get("ignoredDocuments")
+    if type(ignored) is not int or ignored < 0:
+        raise ValueError("Invalid sales ignoredDocuments")
+    if type(sales.get("returnsAvailable")) is not bool:
+        raise ValueError("Invalid sales returnsAvailable")
+    _optional_iso_day(sales.get("firstSourceDay"))
+    _optional_iso_day(sales.get("lastSourceDay"))
+    for row in sales["rows"]:
+        _validate_item_strings(row, ("day", "productKey", "catalogProductId", "name", "sku"))
     return payload
 
 
@@ -119,6 +175,7 @@ def _response(start_response, status, payload, *, allow=None):
         ("Content-Type", "application/json; charset=utf-8"),
         ("Content-Length", str(len(body))),
         ("Cache-Control", "no-store"),
+        ("X-Content-Type-Options", "nosniff"),
     ]
     if allow is not None:
         headers.append(("Allow", allow))
@@ -139,6 +196,7 @@ def app(environ, start_response):
         return _response(start_response, "405 Method Not Allowed", {"code": "MethodNotAllowed"}, allow="POST")
 
     try:
+        _check_internal_auth(environ)
         payload = _read_payload(environ)
         report = build_report(payload)
     except RequestError as error:

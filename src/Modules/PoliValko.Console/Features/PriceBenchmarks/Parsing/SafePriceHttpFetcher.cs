@@ -99,6 +99,12 @@ public sealed class SafePriceHttpFetcher : IDisposable
             return false;
         }
 
+        if (uri.Port is not (80 or 443))
+        {
+            error = "Дозволені лише стандартні порти HTTP (80) або HTTPS (443).";
+            return false;
+        }
+
         if (!string.IsNullOrEmpty(uri.UserInfo))
         {
             error = "Посилання з обліковими даними в адресі заборонено.";

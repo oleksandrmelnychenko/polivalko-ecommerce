@@ -18,7 +18,7 @@ public static class CustomersModule
 {
     public static IServiceCollection AddCustomersModule(this IServiceCollection services, IConfiguration configuration)
     {
-        services.AddCustomerAuthentication();
+        services.AddCustomerAuthentication(configuration);
         return services
             .AddModelConfigurator<CustomersModelConfigurator>()
             .AddSingleton<IPasswordHasher<Customer>, PasswordHasher<Customer>>()

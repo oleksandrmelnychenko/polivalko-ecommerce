@@ -6,5 +6,16 @@ __pycache__/
 venv/
 tests/
 README.md
+.git
+.local/
+.vercel/
 .env*
+*.env
+*.key
+*.crt
+*.pem
+*.pfx
+*.p12
+*.dump
+*.bak
 *.log

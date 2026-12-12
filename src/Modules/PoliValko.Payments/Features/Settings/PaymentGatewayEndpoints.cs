@@ -225,9 +225,10 @@ internal static class PaymentGatewayEndpoints
         if ((await gateways.ReadAsync(ct))?.Revision != request.Revision) return Conflict();
         var row = await db.Set<PlatformSetting>().SingleOrDefaultAsync(s => s.Key == PaymentGateways.Key, ct);
 
+        var monoTokenCleared = request.ClearMonoToken || (current?.Mono.TokenCleared == true && string.IsNullOrWhiteSpace(monoToken));
         var value = new PaymentGateways.Stored(
             Guid.NewGuid(),
-            new PaymentGateways.MonoStored(request.MonoEnabled, string.IsNullOrWhiteSpace(monoToken) ? null : gateways.Protect(monoToken), monoVerified),
+            new PaymentGateways.MonoStored(request.MonoEnabled, string.IsNullOrWhiteSpace(monoToken) ? null : gateways.Protect(monoToken), monoVerified, monoTokenCleared),
             new PaymentGateways.LiqPayStored(
                 request.LiqPayEnabled,
                 string.IsNullOrWhiteSpace(publicKey) ? null : publicKey,

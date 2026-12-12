@@ -2,10 +2,13 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using PoliValko.Identity.Features.TwoFactor;
 using PoliValko.Infrastructure.Audit;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Security;
 using PoliValko.Infrastructure.Security.Permissions;
+using PoliValko.Infrastructure.Web;
 
 namespace PoliValko.Identity.Features.Staff;
 
@@ -14,6 +17,7 @@ internal static class ResetStaffPassword
     public static async Task<Results<NoContent, ValidationProblem, ProblemHttpResult>> HandleAsync(
         string id,
         ResetPasswordRequest request,
+        HttpContext http,
         ClaimsPrincipal me,
         UserManager<StaffUser> userManager,
         PoliValkoDbContext db,
@@ -28,9 +32,29 @@ internal static class ResetStaffPassword
             return StaffMapping.UserNotFound();
         }
 
+        if (StaffValidation.IsSelf(me, user))
+        {
+            return Problems.Create(
+                StatusCodes.Status409Conflict,
+                "auth.self_password_reset",
+                "Власний пароль змінюють у меню профілю",
+                "Для зміни власного пароля потрібен поточний пароль.");
+        }
+
         if (await StaffValidation.CanManageAsync(await access.GetStaffAccessAsync(me, null, ct), user, db, ct) is { } denied)
         {
             return denied;
+        }
+
+        var targetRole = await StaffMapping.StaffRolesOf(db, user.Id).AsNoTracking().FirstOrDefaultAsync(ct);
+        if (targetRole?.IsSuperuser == true)
+        {
+            var twoFactorCode = http.Request.Headers["X-Two-Factor-Code"].ToString();
+            if (await SuperuserConfirmation.CheckAsync(me, twoFactorCode, userManager) is { } unconfirmed)
+            {
+                await transaction.CommitAsync(ct);
+                return unconfirmed;
+            }
         }
 
         if (await ValidatePasswordAsync(userManager, user, request.Password) is { } invalid)

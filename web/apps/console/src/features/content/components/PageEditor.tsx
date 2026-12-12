@@ -170,7 +170,7 @@ export function PageEditor({ initial, onSaved }: PageEditorProps) {
                 <iframe className="content-preview-frame" title="Чернетка тексту сторінки" sandbox="" srcDoc={previewDocument(draft)} />
               </>
             ) : saved.bodyHtml ? (
-              <div className="content-prose" dangerouslySetInnerHTML={{ __html: saved.bodyHtml }} />
+              <iframe className="content-preview-frame" title="Збережений текст сторінки" sandbox="" srcDoc={previewDocument(saved.bodyHtml)} />
             ) : (
               <p className="content-muted">Текст порожній: вітрина покаже заглушку «Текст готує магазин».</p>
             )}

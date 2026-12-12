@@ -2,6 +2,7 @@ using System.Data;
 using System.Globalization;
 using System.IO.Compression;
 using System.Text;
+using System.Xml;
 using System.Xml.Linq;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -131,7 +132,10 @@ public sealed record ProductSupplierStockDto(
 internal static class SupplierOffers
 {
     private const long MaxImportFileBytes = 10 * 1024 * 1024;
+    private const long MaxImportUncompressedBytes = 25 * 1024 * 1024;
     private const int MaxImportRows = 20_000;
+    private const int MaxXlsxColumns = 256;
+    private const int MaxXlsxSharedStrings = 200_000;
     private static readonly string[] StorefrontInvalidationTags =
     [
         StorefrontTags.Catalog,
@@ -1315,6 +1319,33 @@ internal static class SupplierOffers
         return rows;
     }
 
+    private static XDocument LoadSafeXml(Stream stream, long maxBytes)
+    {
+        using var bounded = new MemoryStream();
+        var buffer = new byte[16 * 1024];
+        long total = 0;
+        int read;
+        while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            total += read;
+            if (total > maxBytes)
+            {
+                throw new InvalidDataException($"Розпакований вміст файлу перевищує обмеження ({maxBytes / (1024 * 1024)} МБ).");
+            }
+            bounded.Write(buffer, 0, read);
+        }
+        bounded.Position = 0;
+        var settings = new XmlReaderSettings
+        {
+            DtdProcessing = DtdProcessing.Prohibit,
+            XmlResolver = null,
+            MaxCharactersFromEntities = 1024,
+            MaxCharactersInDocument = maxBytes,
+        };
+        using var reader = XmlReader.Create(bounded, settings);
+        return XDocument.Load(reader, LoadOptions.None);
+    }
+
     private static List<ParsedImportRow> ParseXlsx(Stream stream)
     {
         using var zip = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
@@ -1323,9 +1354,13 @@ internal static class SupplierOffers
         if (sstEntry is not null)
         {
             using var s = sstEntry.Open();
-            var doc = XDocument.Load(s);
+            var doc = LoadSafeXml(s, MaxImportUncompressedBytes);
             foreach (var si in doc.Descendants().Where(e => e.Name.LocalName == "si"))
             {
+                if (sharedStrings.Count >= MaxXlsxSharedStrings)
+                {
+                    throw new InvalidDataException("Файл Excel містить забагато текстових записів.");
+                }
                 var sb = new StringBuilder();
                 foreach (var t in si.Descendants().Where(e => e.Name.LocalName == "t"))
                     sb.Append(t.Value);
@@ -1341,17 +1376,25 @@ internal static class SupplierOffers
         var grid = new List<(int RowNum, List<string> Cells)>();
         using (var s = sheetEntry.Open())
         {
-            var doc = XDocument.Load(s);
+            var doc = LoadSafeXml(s, MaxImportUncompressedBytes);
             var rowIdx = 0;
             foreach (var r in doc.Descendants().Where(e => e.Name.LocalName == "row"))
             {
                 rowIdx++;
+                if (grid.Count > MaxImportRows + 1)
+                {
+                    throw new InvalidDataException($"Забагато рядків у прайсі (максимум {MaxImportRows}).");
+                }
                 var rowNumAttr = int.TryParse(r.Attribute("r")?.Value, out var rn) ? rn : rowIdx;
                 var cells = new List<string>();
                 foreach (var c in r.Elements().Where(e => e.Name.LocalName == "c"))
                 {
                     var colRef = c.Attribute("r")?.Value;
                     var colIndex = colRef is not null ? ParseExcelColumnIndex(colRef) : cells.Count;
+                    if (colIndex < 0 || colIndex >= MaxXlsxColumns)
+                    {
+                        continue;
+                    }
                     while (cells.Count <= colIndex) cells.Add("");
 
                     var type = c.Attribute("t")?.Value;
@@ -1390,8 +1433,8 @@ internal static class SupplierOffers
 
     private static List<ParsedImportRow> ParseXmlYml(Stream stream)
     {
-        var doc = XDocument.Load(stream);
-        var offers = doc.Descendants().Where(e => e.Name.LocalName is "offer" or "item" or "product").ToList();
+        var doc = LoadSafeXml(stream, MaxImportUncompressedBytes);
+        var offers = doc.Descendants().Where(e => e.Name.LocalName is "offer" or "item" or "product").Take(MaxImportRows + 1).ToList();
         var rows = new List<ParsedImportRow>();
         var idx = 0;
         foreach (var el in offers)
@@ -1512,8 +1555,12 @@ internal static class SupplierOffers
             if (ch is >= 'A' and <= 'Z') col = col * 26 + (ch - 'A' + 1);
             else if (ch is >= 'a' and <= 'z') col = col * 26 + (ch - 'a' + 1);
             else break;
+            if (col > MaxXlsxColumns)
+            {
+                return -1;
+            }
         }
-        return Math.Max(0, col - 1);
+        return col <= 0 ? 0 : col - 1;
     }
 
     internal static decimal? ParseDecimal(string? raw)

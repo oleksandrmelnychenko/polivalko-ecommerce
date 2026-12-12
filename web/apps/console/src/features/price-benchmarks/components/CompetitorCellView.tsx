@@ -1,3 +1,4 @@
+import { safeHttpUrl } from '@polivalko/shared/lib/safe-url'
 import {
   ActionIcon,
   Alert,
@@ -278,20 +279,22 @@ export function CompetitorCellView({
             </div>
 
             <div className="pb-comp-actions">
-              <Tooltip label={`Відкрити на ${site.name}`}>
-                <ActionIcon
-                  component="a"
-                  href={cell.productUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  size={20}
-                  variant="subtle"
-                  color="gray"
-                  aria-label={`Відкрити сторінку на ${site.name}`}
-                >
-                  <IconExternalLink size={12} />
-                </ActionIcon>
-              </Tooltip>
+              {safeHttpUrl(cell.productUrl) ? (
+                <Tooltip label={`Відкрити на ${site.name}`}>
+                  <ActionIcon
+                    component="a"
+                    href={safeHttpUrl(cell.productUrl)!}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    size={20}
+                    variant="subtle"
+                    color="gray"
+                    aria-label={`Відкрити сторінку на ${site.name}`}
+                  >
+                    <IconExternalLink size={12} />
+                  </ActionIcon>
+                </Tooltip>
+              ) : null}
               {canEdit ? (
                 <Tooltip label="Оновити ціну зараз">
                   <ActionIcon
@@ -341,18 +344,20 @@ export function CompetitorCellView({
                 </Text>
               ) : null}
             </div>
-            <ActionIcon
-              component="a"
-              href={cell.productUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              size="sm"
-              variant="light"
-              color="gray"
-              aria-label="Відкрити оригінал"
-            >
-              <IconExternalLink size={14} />
-            </ActionIcon>
+            {safeHttpUrl(cell.productUrl) ? (
+              <ActionIcon
+                component="a"
+                href={safeHttpUrl(cell.productUrl)!}
+                target="_blank"
+                rel="noopener noreferrer"
+                size="sm"
+                variant="light"
+                color="gray"
+                aria-label="Відкрити оригінал"
+              >
+                <IconExternalLink size={14} />
+              </ActionIcon>
+            ) : null}
           </Group>
 
           <div className="pb-popover-kv">

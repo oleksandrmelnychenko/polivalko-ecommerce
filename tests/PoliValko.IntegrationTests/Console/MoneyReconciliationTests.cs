@@ -33,8 +33,11 @@ public sealed class MoneyReconciliationTests(ApiFactory api)
         before.Items.ShouldContain(i => i.Id == receipt && i.Amount == 20 && i.AccountTitle == "Стара каса");
         before.Items.ShouldContain(i => i.Id == refund && i.Amount == -10);
         using var operatorClient = await TestRoles.LoginWithPermissionsAsync(api,admin,PermissionKeys.OrdersView,PermissionKeys.OrdersStatusChange);
-        (await operatorClient.ReadAsync<List<OrderPaymentAccount>>("/api/v1/console/orders/payment-accounts")).ShouldContain(a => a.Id == account);
+        (await operatorClient.GetAsync("/api/v1/console/orders/payment-accounts",Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await operatorClient.GetAsync(Root+"/accounts",Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        using var payerClient = await TestRoles.LoginWithPermissionsAsync(api,admin,PermissionKeys.OrdersView,PermissionKeys.AccountingPay);
+        (await payerClient.ReadAsync<List<OrderPaymentAccount>>("/api/v1/console/orders/payment-accounts")).ShouldContain(a => a.Id == account);
+        (await payerClient.GetAsync(Root+"/accounts",Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         var url = Root+"/unallocated-money/order_payment/"+receipt+"/allocate";
         (await operatorClient.PostAsJsonAsync(url,new AllocateMoneyRequest(account),Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await admin.PostAsJsonAsync(url,new AllocateMoneyRequest(bank),Ct)).StatusCode.ShouldBe(HttpStatusCode.Conflict);

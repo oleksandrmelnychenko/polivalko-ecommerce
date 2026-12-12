@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
 
 export TZ="${TZ:-Europe/Kyiv}"
 BACKUP_DIR="${BACKUP_DIR:-/backups}"
 RESTORE_JOBS="${RESTORE_JOBS:-2}"
+REQUIRE_CHECKSUM="${REQUIRE_CHECKSUM:-0}"
 DB="${PGDATABASE:?Не задано PGDATABASE}"
 
 log() { printf '%s [restore] %s\n' "$(date '+%F %T %Z')" "$*"; }
 fail() { log "ПОМИЛКА: $*" >&2; exit 1; }
+[[ "$DB" =~ ^[A-Za-z0-9_]+$ ]] || fail "PGDATABASE містить неприпустимі символи: «${DB}»"
 usage() {
   cat <<'USAGE'
 Відновлення робочої бази з дампу pg_dump -Fc. Запускається в контейнері сервісу backup:
@@ -54,6 +57,14 @@ resolve_dump() {
 
 dump=$(resolve_dump "$dump_arg")
 [[ -n "$dump" ]] || fail "дамп «${dump_arg}» не знайдено (каталог ${BACKUP_DIR})"
+if [[ -f "${dump}.sha256" ]]; then
+  if command -v sha256sum >/dev/null 2>&1; then
+    (cd "$(dirname -- "$dump")" && sha256sum -c -- "$(basename -- "${dump}.sha256")") \
+      || fail "контрольна сума SHA-256 для ${dump} не збігається — відновлення скасовано"
+  fi
+elif [[ "$REQUIRE_CHECKSUM" == "1" ]]; then
+  fail "файл контрольної суми ${dump}.sha256 відсутній (REQUIRE_CHECKSUM=1)"
+fi
 pg_restore --list "$dump" >/dev/null || fail "файл ${dump} не є читабельним дампом pg_dump -Fc"
 
 psql_cluster() { psql -X -q -v ON_ERROR_STOP=1 -d postgres "$@"; }
@@ -70,7 +81,7 @@ SQL
 cat <<INFO
 
   Дамп:          ${dump}
-  Розмір, дата:  $(du -h "$dump" | cut -f1), $(date -d "@$(stat -c %Y "$dump")" '+%F %T %Z')
+  Розмір, дата:  $(du -h -- "$dump" | cut -f1), $(date -d "@$(stat -c %Y -- "$dump")" '+%F %T %Z')
   Сервер:        ${PGHOST:-localhost}:${PGPORT:-5432}
   База:          ${DB} (активних підключень: ${connections})
   Після заміни:  поточна база лишиться як ${old_db}

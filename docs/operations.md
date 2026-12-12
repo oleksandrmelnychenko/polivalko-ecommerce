@@ -261,9 +261,11 @@ docker compose up -d
 Система → Ролі і права). Локально для тестів можна задати
 `ADMIN_EMAIL=admin@polivalko.local` і будь-який пароль, що відповідає вимогам.
 
-Одразу після першого входу адміністратор вмикає двофакторну перевірку (меню профілю → «Двофакторна перевірка»): без
-неї консоль не дасть створити інших адміністраторів чи призначити цю роль. Резервні коди зберігають окремо від
-телефону. Працівнику, що втратив телефон і коди, перевірку скидає адміністратор на сторінці «Працівники».
+Після першого входу адміністратор за бажанням може ввімкнути двофакторну перевірку (меню профілю → «Двофакторна
+перевірка»); для ролі Admin вона є рекомендованою, але необов’язковою. Коли 2FA ввімкнено на обліковому записі
+адміністратора, консоль додатково вимагатиме шестизначний код підтвердження для створення/призначення інших
+адміністраторів, скидання їхньої 2FA або пароля чи блокування іншого адміністратора. Резервні коди зберігають окремо
+від телефону. Працівнику, що втратив телефон і коди, перевірку скидає інший адміністратор на сторінці «Працівники».
 
 Якщо доступ втратив єдиний адміністратор, перевірку вимикають у базі, після чого він входить лише з паролем і
 налаштовує її заново (сесії завершаться за хвилину через новий security stamp):
@@ -294,8 +296,19 @@ SQL
   (лише IP офісу чи VPN; решта бачить 404). Якщо сервер за Cloudflare чи іншим проксі, Caddy бачить IP проксі —
   тоді обмеження треба налаштовувати з `trusted_proxies`.
 - Сертифікати зберігаються в томі `caddy_data`. Не видаляйте його: часті повторні випуски впираються в ліміти CA.
-- Заголовки безпеки (HSTS, `nosniff`, `Referrer-Policy`, `X-Frame-Options: SAMEORIGIN` і
-  `Content-Security-Policy: frame-ancestors 'self'`) задає `deploy/Caddyfile` для вітрини й консолі. Шлях `/internal/*` закритий ззовні.
+- Заголовки безпеки (HSTS, `nosniff`, `Referrer-Policy`, `X-Frame-Options`, повний `Content-Security-Policy` із явним
+  `script-src` і `Permissions-Policy`) задають `deploy/Caddyfile`, `web/apps/shop/next.config.ts` та
+  `web/apps/console/serve.Caddyfile` (консоль отримує `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` і
+  `frame-ancestors 'none'`). Шлях `/internal/*` закритий ззовні.
+- Для додаткового захисту на рівні API можна задати `Console__AllowedHosts=console.example.ua` (дозволяє
+  `/api/v1/console/*` лише на домені консолі) та `ForwardedHeaders__KnownNetworks` (обмежує довірені проксі
+  конкретними CIDR-підмережами; за замовчуванням довіряються лише loopback та RFC1918).
+- Для автентифікації внутрішніх сервісів аналітики задайте однакові випадкові секрети на API і відповідних
+  Python-сервісах: `BUSINESS_ANALYTICS_AUTH_SECRET` / `BusinessAnalytics__AuthSecret` та
+  `PRODUCT_ANALYTICS_AUTH_SECRET` / `ProductAnalytics__AuthSecret` (і `REQUIRE_INTERNAL_AUTH=1` для fail-closed режиму).
+- Для клієнтського шифрування резервних копій задайте `BACKUP_AGE_RECIPIENT` (публічний ключ `age` у `backup.sh`) або
+  `OFFSITE_CRYPT_PASSWORD` / `OFFSITE_CRYPT_PASSWORD2` (`rclone crypt` в `offsite.sh`). Для принципу найменших привілеїв
+  у PostgreSQL використайте шаблон `deploy/postgres/least-privilege-roles.sql` і змінні `POSTGRES_APP_USER`/`POSTGRES_BACKUP_USER`.
 - Перевірка: `curl -I https://example.ua` (статус 200, заголовок `strict-transport-security`),
   `curl -I http://example.ua` (перенаправлення 308 на HTTPS), `curl -I https://console.example.ua/login`
   (200 і `x-robots-tag: noindex, nofollow`).

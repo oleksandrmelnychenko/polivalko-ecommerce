@@ -1,9 +1,10 @@
 """Daily sales KPIs from posted accounting documents in the production register."""
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from decimal import Decimal
 import logging
-from threading import Lock, Thread
+from threading import Lock
 from time import monotonic
 
 from .invoices import (
@@ -539,6 +540,9 @@ def _compute_range(
     return result
 
 
+_swr_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="dashboard-swr")
+
+
 def _background_refresh(through, days):
     key = (days, through)
     with _lock:
@@ -566,7 +570,7 @@ def dashboard(through, days, refresh=False, conn=None, catalog=None):
             if _stale_until.get(key, 0) > now_mono:
                 if key not in _refreshing:
                     _refreshing.add(key)
-                    Thread(target=_background_refresh, args=(through, days), daemon=True, name="dashboard-swr").start()
+                    _swr_executor.submit(_background_refresh, through, days)
                 return saved[1]
         key_lock = _key_locks.setdefault(key, Lock())
     with key_lock:
@@ -625,12 +629,16 @@ def dashboard_range(
             if _stale_until.get(key, 0) > now_mono:
                 if key not in _refreshing:
                     _refreshing.add(key)
-                    Thread(
-                        target=_background_refresh_range,
-                        args=(start, through, c_start, c_through, mode, inc_cmp_prod, inc_prod),
-                        daemon=True,
-                        name="dashboard-range-swr",
-                    ).start()
+                    _swr_executor.submit(
+                        _background_refresh_range,
+                        start,
+                        through,
+                        c_start,
+                        c_through,
+                        mode,
+                        inc_cmp_prod,
+                        inc_prod,
+                    )
                 return saved[1]
         if not refresh and not inc_prod:
             # Reuse a warm full-product cache entry if already computed for the same bounds.

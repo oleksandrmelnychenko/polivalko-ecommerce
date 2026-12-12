@@ -2,13 +2,14 @@
 services:
   postgres:
     networks:
-      default: {}
+      backend: {}
       business-postgres:
         aliases: [production-analytics-postgres]
 
   api:
     environment:
       BusinessAnalytics__BaseUrl: http://business-analytics:8080/
+      BusinessAnalytics__AuthSecret: ${BUSINESS_ANALYTICS_AUTH_SECRET:?Вкажіть BUSINESS_ANALYTICS_AUTH_SECRET — спільний секрет бізнес-аналітики}
     networks:
       business-console:
 
@@ -23,6 +24,8 @@ services:
       PRODUCTION_ANALYTICS_DATABASE: ${PRODUCTION_ANALYTICS_DATABASE:?Вкажіть назву виробничої БД}
       PRODUCTION_ANALYTICS_CLUSTER_ID: ${PRODUCTION_ANALYTICS_CLUSTER_ID:-}
       PRODUCTION_ANALYTICS_DSN_FILE: /run/secrets/business_analytics_dsn
+      BUSINESS_ANALYTICS_AUTH_SECRET: ${BUSINESS_ANALYTICS_AUTH_SECRET:?Вкажіть BUSINESS_ANALYTICS_AUTH_SECRET — спільний секрет бізнес-аналітики}
+      REQUIRE_INTERNAL_AUTH: "1"
       NOVAPOSHTA_SENDER_API_KEY: ${NOVAPOSHTA_SENDER_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       SALES_OFFER_MODEL: ${SALES_OFFER_MODEL:-}
@@ -32,6 +35,7 @@ services:
     networks: [business-console, business-database, business-postgres]
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]
+    pids_limit: 256
 
 networks:
   business-console:

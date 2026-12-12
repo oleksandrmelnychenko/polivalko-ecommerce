@@ -42,12 +42,16 @@ public static class IdentityModule
         services.AddSessionCookieProtection(IdentityConstants.ExternalScheme);
         services.AddSessionCookieProtection(IdentityConstants.TwoFactorRememberMeScheme);
         services.AddSessionCookieProtection(IdentityConstants.TwoFactorUserIdScheme);
+        var secureCookies = configuration["Site:PublicUrl"]?.StartsWith("https://", StringComparison.OrdinalIgnoreCase) == true
+            ? CookieSecurePolicy.Always
+            : CookieSecurePolicy.SameAsRequest;
+
         services.ConfigureApplicationCookie(options =>
         {
             options.Cookie.Name = CookieName;
             options.Cookie.HttpOnly = true;
             options.Cookie.SameSite = SameSiteMode.Strict;
-            options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+            options.Cookie.SecurePolicy = secureCookies;
             options.ExpireTimeSpan = TimeSpan.FromHours(8);
             options.SlidingExpiration = true;
             options.Events.OnRedirectToLogin = context => AuthProblems.WriteUnauthorizedAsync(context.HttpContext);
@@ -68,7 +72,7 @@ public static class IdentityModule
             options.HeaderName = CsrfHeaders.Token;
             options.Cookie.Name = "pv_csrf";
             options.Cookie.SameSite = SameSiteMode.Strict;
-            options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+            options.Cookie.SecurePolicy = secureCookies;
         });
 
         // Every request checks the stamp, so a logout, a lock or a role change ends other sessions at once (one indexed read).

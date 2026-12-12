@@ -72,13 +72,23 @@ internal static class OwnTwoFactor
             return AlreadyEnabled();
         }
 
+        if (await users.IsLockedOutAsync(user))
+        {
+            return TwoFactorCodes.LockedOut();
+        }
+
         if (string.IsNullOrEmpty(await users.GetAuthenticatorKeyAsync(user)))
         {
             return Problems.Create(StatusCodes.Status409Conflict, "two_factor.setup_missing", "Спершу додайте ключ у застосунок", "Почніть налаштування заново.");
         }
 
-        if (!await TwoFactorCodes.VerifyAuthenticatorAsync(users, user, request.Code))
+        if (!await CheckCodeAsync(users, user, request.Code))
         {
+            if (await users.IsLockedOutAsync(user))
+            {
+                return TwoFactorCodes.LockedOut();
+            }
+
             return InvalidCode();
         }
 

@@ -28,10 +28,20 @@ internal static class ForgotPassword
         var customer = await db.Set<Customer>().AsNoTracking().FirstOrDefaultAsync(c => c.NormalizedEmail == normalized, ct);
         if (customer is not null)
         {
-            var (token, value) = CustomerToken.Issue(customer.Id, CustomerTokenPurpose.PasswordReset, time.GetUtcNow());
-            db.Add(token);
-            await db.SaveChangesAsync(ct);
-            await mail.SendPasswordResetAsync(customer, value, ct);
+            var now = time.GetUtcNow();
+            var cooldownSince = now.AddSeconds(-60);
+            var recentlyIssued = await db.Set<CustomerToken>().AsNoTracking().AnyAsync(
+                t => t.CustomerId == customer.Id
+                     && t.Purpose == CustomerTokenPurpose.PasswordReset
+                     && t.CreatedAt > cooldownSince,
+                ct);
+            if (!recentlyIssued)
+            {
+                var (token, value) = CustomerToken.Issue(customer.Id, CustomerTokenPurpose.PasswordReset, now);
+                db.Add(token);
+                await db.SaveChangesAsync(ct);
+                await mail.SendPasswordResetAsync(customer, value, ct);
+            }
         }
 
         return TypedResults.NoContent();

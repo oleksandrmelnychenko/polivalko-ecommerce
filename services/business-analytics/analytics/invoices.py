@@ -320,6 +320,10 @@ def report_year(year, through=None, refresh=False):
         saved = None if refresh else _year_reports.get(cache_key)
         if saved and saved[0] > now_mono:
             return saved[1]
+        if cache_key not in _year_locks and len(_year_locks) >= 16:
+            for stale_key in list(_year_locks):
+                if stale_key not in _year_reports:
+                    _year_locks.pop(stale_key, None)
         key_lock = _year_locks.setdefault(cache_key, Lock())
     with key_lock:
         if not refresh:

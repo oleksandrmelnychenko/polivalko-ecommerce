@@ -1,12 +1,20 @@
 **/node_modules
 **/.next
 **/.env*
+**/*.env
 **/*.tsbuildinfo
 **/next-env.d.ts
 Dockerfile
 npm-debug.log*
 
-# Local wrapping keys must never enter source control or build contexts
+# Local wrapping keys, secrets, and metadata must never enter build contexts
+.git
 .local/
+.vercel/
 **/*.key
+**/*.crt
 **/*.pfx
+**/*.pem
+**/*.p12
+**/*.dump
+**/*.bak

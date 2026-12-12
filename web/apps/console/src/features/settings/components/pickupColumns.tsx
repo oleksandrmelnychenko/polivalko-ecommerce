@@ -1,3 +1,4 @@
+import { safeHttpUrl } from '@polivalko/shared/lib/safe-url'
 import type { DataTableColumn } from '@/shared/ui/data-table/types'
 import { CellStack } from '@/shared/ui/Money'
 import { TableChip } from '@/shared/ui/TableChip'
@@ -30,14 +31,16 @@ export const pickupColumns: DataTableColumn<PickupPoint>[] = [
     id: 'mapUrl',
     header: 'Карта',
     width: 120,
-    cell: (row) =>
-      row.mapUrl ? (
-        <a href={row.mapUrl} target="_blank" rel="noopener noreferrer" className="settings-ellipsis" data-row-click-ignore>
-          {row.mapUrl.replace(/^https?:\/\//, '')}
+    cell: (row) => {
+      const safeMapUrl = safeHttpUrl(row.mapUrl)
+      return safeMapUrl ? (
+        <a href={safeMapUrl} target="_blank" rel="noopener noreferrer" className="settings-ellipsis" data-row-click-ignore>
+          {safeMapUrl.replace(/^https?:\/\//, '')}
         </a>
       ) : (
         <span className="settings-muted">немає</span>
-      ),
+      )
+    },
   },
   {
     id: 'isActive',

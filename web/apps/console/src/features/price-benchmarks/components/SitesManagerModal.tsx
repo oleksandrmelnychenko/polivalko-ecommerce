@@ -1,3 +1,4 @@
+import { safeHttpUrl } from '@polivalko/shared/lib/safe-url'
 import {
   ActionIcon,
   Alert,
@@ -695,10 +696,10 @@ export function SitesManagerModal({
                         </Badge>
                       ) : null}
                     </Group>
-                    {testResult.url ? (
+                    {safeHttpUrl(testResult.url) ? (
                       <ActionIcon
                         component="a"
-                        href={testResult.url}
+                        href={safeHttpUrl(testResult.url)!}
                         target="_blank"
                         rel="noopener noreferrer"
                         size="sm"

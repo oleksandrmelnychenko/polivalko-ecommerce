@@ -1,3 +1,4 @@
 #!/usr/bin/env bash
-cd "$(dirname "$0")"
-exec node server.mjs
+set -euo pipefail
+cd "$(dirname "$0")" || exit 1
+exec node ./server.mjs "$@"

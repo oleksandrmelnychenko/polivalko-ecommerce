@@ -53,6 +53,7 @@ internal static class PriceBenchmarkEndpoints
 
         group.MapPost("/parse-preview", ParsePreviewAsync)
             .RequirePermission(PermissionKeys.CatalogImportRun)
+            .RequireRateLimiting(RateLimitPolicies.Login)
             .WithName("ConsoleParseBenchmarkPreview")
             .WithSummary("Перевірити парсинг ціни та наявності за посиланням або HTML-фрагментом");
 
@@ -101,12 +102,14 @@ internal static class PriceBenchmarkEndpoints
 
         group.MapPost("/refresh", RefreshLinksAsync)
             .RequirePermission(PermissionKeys.CatalogImportRun)
+            .RequireRateLimiting(RateLimitPolicies.Login)
             .WithName("ConsoleRefreshCompetitorLinks")
             .WithSummary("Оновити ціни та наявність із сайтів конкурентів")
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         group.MapPost("/discover-matches", DiscoverMatchesAsync)
             .RequirePermission(PermissionKeys.CatalogImportRun)
+            .RequireRateLimiting(RateLimitPolicies.Login)
             .WithName("ConsoleDiscoverBenchmarkMatches")
             .WithSummary("Масовий сканер категорії або YML/XML-фіду з автоматичним підбором товарів каталогу")
             .ProducesProblem(StatusCodes.Status404NotFound);

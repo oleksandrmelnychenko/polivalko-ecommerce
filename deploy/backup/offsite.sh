@@ -1,11 +1,13 @@
 #!/bin/sh
 set -eu
+umask 077
 
 BACKUP_DIR="${BACKUP_DIR:-/backups}"
 MEDIA_DIR="${MEDIA_DIR:-/media}"
 OFFSITE_INTERVAL="${OFFSITE_INTERVAL:-3600}"
 OFFSITE_RETENTION_DAYS="${OFFSITE_RETENTION_DAYS:-}"
-STATE="/tmp/offsite-last-success"
+OFFSITE_STATE_DIR="${OFFSITE_STATE_DIR:-/var/tmp/polivalko-offsite}"
+STATE="${OFFSITE_STATE_DIR}/last-success"
 
 log() { printf '%s [offsite] %s\n' "$(date '+%F %T %Z')" "$*"; }
 fail() {
@@ -21,21 +23,37 @@ case "$OFFSITE_RETENTION_DAYS" in
   *[!0-9]*) fail "OFFSITE_RETENTION_DAYS має бути цілим числом днів або порожнім" ;;
 esac
 
-DEST="offsite:${OFFSITE_TARGET}"
+# Optional client-side encryption for S3 via rclone crypt when OFFSITE_CRYPT_PASSWORD is set.
+if [ -n "${OFFSITE_CRYPT_PASSWORD:-}" ]; then
+  export RCLONE_CONFIG_OFFSITECRYPT_TYPE="crypt"
+  export RCLONE_CONFIG_OFFSITECRYPT_REMOTE="offsite:${OFFSITE_TARGET}"
+  RCLONE_CONFIG_OFFSITECRYPT_PASSWORD="$(rclone obscure "$OFFSITE_CRYPT_PASSWORD")"
+  export RCLONE_CONFIG_OFFSITECRYPT_PASSWORD
+  if [ -n "${OFFSITE_CRYPT_PASSWORD2:-}" ]; then
+    RCLONE_CONFIG_OFFSITECRYPT_PASSWORD2="$(rclone obscure "$OFFSITE_CRYPT_PASSWORD2")"
+    export RCLONE_CONFIG_OFFSITECRYPT_PASSWORD2
+  fi
+  export RCLONE_CONFIG_OFFSITECRYPT_FILENAME_ENCRYPTION="standard"
+  export RCLONE_CONFIG_OFFSITECRYPT_DIRECTORY_NAME_ENCRYPTION="true"
+  DEST="offsitecrypt:"
+else
+  DEST="offsite:${OFFSITE_TARGET}"
+fi
 
 sync_once() {
   log "Копіювання нових дампів у ${DEST}"
-  set -- --include '*.dump' --max-depth 1 --immutable -v --stats 0
+  set -- --include '*.dump' --include '*.dump.age' --include '*.sha256' --max-depth 1 --immutable -v --stats 0
   if [ -n "$OFFSITE_RETENTION_DAYS" ]; then
     set -- "$@" --max-age "${OFFSITE_RETENTION_DAYS}d"
   fi
   rclone copy "$BACKUP_DIR" "$DEST" "$@" || return 1
   if [ -n "$OFFSITE_RETENTION_DAYS" ]; then
-    rclone delete "$DEST" --include '*.dump' --max-depth 1 --min-age "${OFFSITE_RETENTION_DAYS}d" -v --stats 0 || return 1
+    rclone delete "$DEST" --include '*.dump' --include '*.dump.age' --include '*.sha256' --max-depth 1 --min-age "${OFFSITE_RETENTION_DAYS}d" -v --stats 0 || return 1
   fi
   if [ -d "$MEDIA_DIR" ]; then
     rclone copy "$MEDIA_DIR" "${DEST}/media" --immutable -v --stats 0 || return 1
   fi
+  mkdir -p "$OFFSITE_STATE_DIR"
   touch "$STATE"
   log "Копіювання завершено"
 }

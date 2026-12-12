@@ -5,6 +5,7 @@ import {
   Group,
   Modal,
   NumberInput,
+  PasswordInput,
   Select,
   Stack,
   Switch,
@@ -47,7 +48,9 @@ import {
   defaultPortForDriver,
   discoverTerminalDevices,
   driverLabel,
+  getBridgeToken,
   pingTerminal,
+  setBridgeToken,
   type BridgeHealth,
   type DiscoveredTerminalDevice,
 } from '@/shared/lib/terminalClient'
@@ -85,6 +88,7 @@ export function PosTerminalsSection({
   const organizations = [...(refs.data?.organizations ?? [])].sort((a, b) => a.title.localeCompare(b.title, 'uk'))
   const [editing, setEditing] = useState<{ mode: 'edit'; terminal: PosTerminal } | { mode: 'new'; presetOrg?: OrgRef } | null>(null)
   const [bridge, setBridge] = useState<BridgeHealth | null>(null)
+  const [bridgeTokenInput, setBridgeTokenInput] = useState(() => getBridgeToken())
   const [checkingBridge, setCheckingBridge] = useState(false)
   const [guideOpen, setGuideOpen] = useState(false)
   const [pingingId, setPingingId] = useState<string | null>(null)
@@ -129,6 +133,19 @@ export function PosTerminalsSection({
     }
   }
 
+  async function handleSaveBridgeToken() {
+    setBridgeToken(bridgeTokenInput)
+    const status = await checkBridgeHealth()
+    setBridge(status)
+    if (status.online && status.authenticated !== false) {
+      notifySuccess('Токен локального моста збережено та перевірено.')
+    } else if (status.online) {
+      notifyError('Міст онлайн, але токен спарювання не підійшов. Скопіюйте точний токен із файлу bridge-token.')
+    } else {
+      notifySuccess('Токен збережено для цього браузера. Запустіть локальний міст і натисніть «Перевірити».')
+    }
+  }
+
   return (
     <>
       <SettingsCard
@@ -145,18 +162,20 @@ export function PosTerminalsSection({
         }
       >
         <Stack gap="md">
-          <div className="fiscal-register-card" data-active={bridge?.online ?? false}>
+          <div className="fiscal-register-card" data-active={Boolean(bridge?.online && bridge?.authenticated !== false)}>
             <div className="fiscal-register-main">
               <div className="fiscal-register-title-row">
                 <span className="fiscal-register-title">Локальний міст на ПК касира</span>
                 <TableChip
                   dot
-                  tone={bridge?.online ? 'success' : 'warning'}
+                  tone={bridge?.online ? (bridge.authenticated === false ? 'warning' : 'success') : 'warning'}
                   value={
                     checkingBridge
                       ? 'Перевірка…'
                       : bridge?.online
-                        ? `Підключено (${DEFAULT_BRIDGE_URL.replace('http://', '')})`
+                        ? bridge.authenticated === false
+                          ? 'Потрібен токен спарювання'
+                          : `Підключено (${DEFAULT_BRIDGE_URL.replace('http://', '')})`
                         : 'Не запущений на цьому ПК'
                   }
                 />
@@ -165,6 +184,19 @@ export function PosTerminalsSection({
                 <div>
                   Потрібен, щоб HTTPS-консоль передавала суму напряму на банківські термінали у локальній мережі магазину (<Code>192.168.31.x</Code>).
                 </div>
+                <Group gap="xs" mt={6} align="flex-end" wrap="wrap">
+                  <PasswordInput
+                    size="xs"
+                    w={320}
+                    label="Токен локального моста (для цього ПК)"
+                    placeholder="Вставте 64-символьний токен із файлу bridge-token"
+                    value={bridgeTokenInput}
+                    onChange={(e) => setBridgeTokenInput(e.currentTarget.value)}
+                  />
+                  <Button size="xs" variant="light" onClick={() => void handleSaveBridgeToken()}>
+                    Зберегти токен
+                  </Button>
+                </Group>
               </div>
             </div>
             <div className="fiscal-register-actions">
@@ -214,8 +246,11 @@ export function PosTerminalsSection({
                 <Text size="xs">
                   2. Для запуску двічі натисніть <Code>start-bridge.bat</Code>, або <Code>install-autostart-windows.bat</Code> — щоб міст запускався автоматично під час запуску Windows.
                 </Text>
+                <Text size="xs">
+                  3. Скопіюйте 64-символьний токен спарювання з вікна запуску або файлу <Code>bridge-token</Code> у поле «Токен локального моста» вище та натисніть «Зберегти токен».
+                </Text>
                 <Text size="xs" c="dimmed">
-                  Міст працює на Node.js (LTS), слухає лише 127.0.0.1:17440, підтримує PayLink (Castles, порт 9020), ПриватБанк JSON (порт 2000) та HTTP-шлюзи.
+                  Міст працює на Node.js (LTS), слухає лише 127.0.0.1:17440, перевіряє X-Bridge-Token, підтримує PayLink (Castles, порт 9020), ПриватБанк JSON (порт 2000) та HTTP-шлюзи.
                 </Text>
               </Stack>
             </Alert>

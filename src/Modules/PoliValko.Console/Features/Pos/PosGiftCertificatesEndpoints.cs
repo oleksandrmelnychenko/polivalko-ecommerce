@@ -173,7 +173,7 @@ internal static class PosGiftCertificatesEndpoints
 
         var term = q?.Trim() ?? "";
         var hasQuery = term.Length > 0;
-        var pattern = hasQuery ? $"%{term}%" : "";
+        var pattern = hasQuery ? SqlLike.Contains(term) : "";
 
         var summary = await db.Database.SqlQuery<CertSummaryRow>($"""
             SELECT
@@ -205,12 +205,12 @@ internal static class PosGiftCertificatesEndpoints
               )
               AND (
                   NOT {hasQuery}
-                  OR c.code ILIKE {pattern}
-                  OR coalesce(c.buyer_name, '') ILIKE {pattern}
-                  OR coalesce(c.buyer_phone, '') ILIKE {pattern}
-                  OR coalesce(c.recipient_name, '') ILIKE {pattern}
-                  OR coalesce(c.recipient_phone, '') ILIKE {pattern}
-                  OR coalesce(c.note, '') ILIKE {pattern}
+                  OR c.code ILIKE {pattern} ESCAPE '\'
+                  OR coalesce(c.buyer_name, '') ILIKE {pattern} ESCAPE '\'
+                  OR coalesce(c.buyer_phone, '') ILIKE {pattern} ESCAPE '\'
+                  OR coalesce(c.recipient_name, '') ILIKE {pattern} ESCAPE '\'
+                  OR coalesce(c.recipient_phone, '') ILIKE {pattern} ESCAPE '\'
+                  OR coalesce(c.note, '') ILIKE {pattern} ESCAPE '\'
               )
             ORDER BY c.created_at DESC, c.id DESC
             LIMIT 100
@@ -302,6 +302,16 @@ internal static class PosGiftCertificatesEndpoints
         var recipientName = string.IsNullOrWhiteSpace(req.RecipientName) ? null : req.RecipientName.Trim();
         var recipientPhone = string.IsNullOrWhiteSpace(req.RecipientPhone) ? null : req.RecipientPhone.Trim();
         var note = string.IsNullOrWhiteSpace(req.Note) ? null : req.Note.Trim();
+        if (buyerName is { Length: > 120 })
+            return PosEndpoints.ValidationError("buyerName", "Ім’я покупця задовге (до 120 символів).");
+        if (buyerPhone is { Length: > 32 })
+            return PosEndpoints.ValidationError("buyerPhone", "Телефон покупця задовгий (до 32 символів).");
+        if (recipientName is { Length: > 120 })
+            return PosEndpoints.ValidationError("recipientName", "Ім’я отримувача задовге (до 120 символів).");
+        if (recipientPhone is { Length: > 32 })
+            return PosEndpoints.ValidationError("recipientPhone", "Телефон отримувача задовгий (до 32 символів).");
+        if (note is { Length: > 500 })
+            return PosEndpoints.ValidationError("note", "Примітка задовга (до 500 символів).");
 
         if (req.ExpiresOn is { } exp && exp < today)
             return PosEndpoints.ValidationError("expiresOn", "Дата закінчення дії не може бути в минулому.");

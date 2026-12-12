@@ -7,7 +7,7 @@ import ssl
 from collections import defaultdict
 from contextlib import contextmanager
 from decimal import Decimal
-from threading import Lock
+from threading import BoundedSemaphore, Lock
 from time import monotonic
 
 try:
@@ -103,10 +103,12 @@ class Rows:
 
 
 _POOL_MAX_SIZE = 4
+_ACTIVE_MAX_CONNS = 6
 _POOL_MAX_IDLE_SEC = 75.0
 _POOL_MAX_AGE_SEC = 540.0
 _POOL_PING_AFTER_SEC = 15.0
 _pool_lock = Lock()
+_active_sem = BoundedSemaphore(_ACTIVE_MAX_CONNS)
 _pool: dict[tuple, list] = defaultdict(list)
 
 
@@ -289,13 +291,18 @@ def close_pool():
 
 @contextmanager
 def connect(settings):
-    entry = _acquire(settings)
+    if not _active_sem.acquire(timeout=30):
+        raise TimeoutError("Перевищено ліміт одночасних підключень до бази даних")
+    entry = None
     healthy = False
     try:
+        entry = _acquire(settings)
         yield entry.session
         healthy = True
     finally:
-        _release(settings, entry, healthy)
+        if entry is not None:
+            _release(settings, entry, healthy)
+        _active_sem.release()
 
 
 @contextmanager

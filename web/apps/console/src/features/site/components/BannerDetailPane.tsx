@@ -2,6 +2,7 @@ import { ActionIcon, Button, Tooltip } from '@mantine/core'
 import { IconDeviceDesktop, IconDeviceMobile, IconExternalLink, IconPhoto, IconPencil, IconTrash } from '@tabler/icons-react'
 import type { ReactNode } from 'react'
 import { formatDateTime } from '@polivalko/shared/lib/format'
+import { safeHttpUrl, safeInternalPath } from '@polivalko/shared/lib/safe-url'
 import { resolveSiteImageUrl, siteUrl } from '@/shared/lib/siteUrl'
 import type { Banner } from '../api/siteApi'
 import { periodLabel } from '../lib/period'
@@ -18,11 +19,14 @@ type BannerDetailPaneProps = {
   onMove: (index: number, delta: number) => void
 }
 
-function linkHref(link: string): string {
-  return link.startsWith('/') ? siteUrl(link) : link
+function linkHref(link: string): string | null {
+  const internal = safeInternalPath(link)
+  if (internal) return siteUrl(internal)
+  return safeHttpUrl(link)
 }
 
 export function BannerDetailPane({ banner, index, count, busy, onEdit, onDelete, onMove }: BannerDetailPaneProps) {
+  const safeBannerHref = banner.link ? linkHref(banner.link) : null
 
   const rows: [string, ReactNode][] = [
     ['Напис над заголовком', banner.kicker ?? <span className="app-split-value-empty">немає</span>],
@@ -30,11 +34,13 @@ export function BannerDetailPane({ banner, index, count, busy, onEdit, onDelete,
     ['Кнопка', banner.buttonLabel ?? <span className="app-split-value-empty">{banner.link ? 'без напису' : 'немає'}</span>],
     [
       'Посилання',
-      banner.link ? (
-        <a className="app-split-link" href={linkHref(banner.link)} target="_blank" rel="noopener">
+      safeBannerHref ? (
+        <a className="app-split-link" href={safeBannerHref} target="_blank" rel="noopener noreferrer">
           {banner.link}
           <IconExternalLink size={13} stroke={1.8} aria-hidden="true" />
         </a>
+      ) : banner.link ? (
+        <span className="app-split-value-empty">{banner.link} (недопустиме посилання)</span>
       ) : (
         <span className="app-split-value-empty">немає, перехід не налаштовано</span>
       ),

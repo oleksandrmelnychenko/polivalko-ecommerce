@@ -1,6 +1,8 @@
 import gzip
+import hmac
 import logging
 import os
+import tempfile
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -192,14 +194,79 @@ def now():
     return datetime.now(KYIV)
 
 
+_MIN_ANALYTICS_DAY = date(2010, 1, 1)
+_MAX_FILTER_LEN = 160
+
+
+def _reject_json_constant(_value):
+    raise ValueError("Некоректне числове значення JSON")
+
+
+def _check_internal_auth(env):
+    secret = (os.environ.get("BUSINESS_ANALYTICS_AUTH_SECRET") or "").strip()
+    if not secret:
+        if (os.environ.get("REQUIRE_INTERNAL_AUTH") or "").strip() == "1":
+            return 503, {"title": "Внутрішня автентифікація сервісу аналітики не налаштована"}
+        return None
+    provided = (env.get("HTTP_X_INTERNAL_AUTH") or "").strip()
+    if not provided:
+        auth_header = (env.get("HTTP_AUTHORIZATION") or "").strip()
+        if auth_header.lower().startswith("bearer "):
+            provided = auth_header[7:].strip()
+    if not provided or not hmac.compare_digest(provided.encode("utf-8"), secret.encode("utf-8")):
+        return 401, {"title": "Неавторизований внутрішній запит"}
+    return None
+
+
+def _check_filter_lengths(q, keys):
+    for key in keys:
+        val = q.get(key)
+        if val is not None and len(val) > _MAX_FILTER_LEN:
+            raise ValueError("Занадто довге значення фільтра")
+
+
 def save(path, value):
-    temporary = path.with_suffix(".tmp")
-    with temporary.open("wb") as stream:
-        with gzip.open(stream, "wt", encoding="utf-8", compresslevel=1) as zipped:
-            json.dump(value, zipped, ensure_ascii=False, separators=(",", ":"))
-        stream.flush()
-        os.fsync(stream.fileno())
-    os.replace(temporary, path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb",
+            dir=str(path.parent),
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as stream:
+            tmp_path = Path(stream.name)
+            try:
+                os.chmod(tmp_path, 0o600)
+            except OSError:
+                pass
+            with gzip.open(stream, "wt", encoding="utf-8", compresslevel=1) as zipped:
+                json.dump(value, zipped, ensure_ascii=False, separators=(",", ":"))
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(tmp_path, path)
+        tmp_path = None
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+        if hasattr(os, "O_DIRECTORY"):
+            dir_fd = None
+            try:
+                dir_fd = os.open(str(path.parent), os.O_RDONLY | os.O_DIRECTORY)
+                os.fsync(dir_fd)
+            except OSError:
+                pass
+            finally:
+                if dir_fd is not None:
+                    os.close(dir_fd)
+    finally:
+        if tmp_path is not None:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 def load(path, default):
@@ -409,6 +476,11 @@ service = Service()
 
 def dispatch(env):
     route = (env["REQUEST_METHOD"], env["PATH_INFO"])
+    if route == ("GET", "/health/live"):
+        return 200, {"status": "ok"}
+    auth_error = _check_internal_auth(env)
+    if auth_error is not None:
+        return auth_error
     if route[0] == "GET" and route[1].startswith("/order-waybills/"):
         q = _parse_query(env, max_fields=3)
         if set(q) - {"refresh"}:
@@ -419,9 +491,9 @@ def dispatch(env):
         except Exception as exc:
             logger.error("Order shipment lookup unavailable (%s)", type(exc).__name__)
             return 503, {"title": "Не вдалося перевірити ТТН замовлення"}
-    if route == ("GET", "/health/live"):
-        return 200, {"status": "ok"}
     if route == ("GET", "/checks/last-closed-year"):
+        if (os.environ.get("ENABLE_DIAGNOSTIC_CHECKS") or "").strip() != "1":
+            return 404, {"title": "Операцію не знайдено"}
         year = now().year - 1
         try:
             check_shipment_sources(year)
@@ -485,7 +557,11 @@ def dispatch(env):
         size = _strict_int(raw_len, 0, min_value=0, max_value=16384)
         if not 0 < size <= 16384:
             return 400, {"title": "Перевірте розмір налаштувань"}
-        return 200, service.set_policy(json.loads(env["wsgi.input"].read(size), use_decimal=True))
+        raw_body = env["wsgi.input"].read(size)
+        if len(raw_body) != size:
+            raise ValueError("Неповне тіло запиту налаштувань")
+        parsed_policy = json.loads(raw_body.decode("utf-8"), use_decimal=True, parse_constant=_reject_json_constant)
+        return 200, service.set_policy(parsed_policy)
     if route in (("GET", "/winter"), ("POST", "/offer-draft")):
         args = _parse_query(env, max_fields=6)
         today = now().date()
@@ -536,6 +612,8 @@ def dispatch(env):
                 raise ValueError("Виберіть 7, 30 або 90 днів")
             partner_filter = (q.get("partner") or "").strip().lower()
             product_filter = (q.get("product") or "").strip().lower()
+            if len(partner_filter) > _MAX_FILTER_LEN or len(product_filter) > _MAX_FILTER_LEN:
+                raise ValueError("Занадто довге значення фільтра")
             try:
                 rec_report = customer_recommendations(now().date(), days, refresh=refresh)
                 if partner_filter or product_filter:
@@ -681,8 +759,14 @@ def dispatch(env):
                         start_day = end_day - timedelta(days=days - 1)
                     if end_day > today + timedelta(days=1):
                         raise ValueError("Кінцева дата не може бути у майбутньому")
+                    if start_day < _MIN_ANALYTICS_DAY:
+                        raise ValueError("Початкова дата поза допустимим діапазоном")
                     c_start = date.fromisoformat(q["compareFrom"]) if "compareFrom" in q else None
                     c_end = date.fromisoformat(q["compareTo"]) if "compareTo" in q else None
+                    if c_start is not None and c_start < _MIN_ANALYTICS_DAY:
+                        raise ValueError("Початкова дата порівняння поза допустимим діапазоном")
+                    if c_end is not None and c_end > today + timedelta(days=1):
+                        raise ValueError("Кінцева дата порівняння не може бути у майбутньому")
                     return 200, dashboard_range(
                         start_day,
                         end_day,
@@ -779,6 +863,7 @@ def dispatch(env):
             raise ValueError("Невідоме сортування прогнозу")
         if len(q.get("search", "")) > 160:
             raise ValueError("Занадто довгий пошуковий запит")
+        _check_filter_lengths(q, ("org", "store", "category", "categoryId", "product"))
         _parse_page_size(q)
         _strict_int(q.get("page"), 1, min_value=1, max_value=1000000)
     elif route[1] == "/report":
@@ -788,6 +873,7 @@ def dispatch(env):
             raise ValueError("Невідоме сортування звіту")
         if len(q.get("search", "")) > 160:
             raise ValueError("Занадто довгий пошуковий запит")
+        _check_filter_lengths(q, ("org", "store", "category", "categoryId", "product"))
         _parse_page_size(q)
         _strict_int(q.get("page"), 1, min_value=1, max_value=1000000)
     elif route[1] == "/documents":
@@ -797,6 +883,7 @@ def dispatch(env):
             raise ValueError("Невідоме сортування документів")
         if len(q.get("search", "")) > 160:
             raise ValueError("Занадто довгий пошуковий запит")
+        _check_filter_lengths(q, ("org", "store", "category", "categoryId", "product", "origin"))
         _parse_page_size(q)
         _strict_int(q.get("page"), 1, min_value=1, max_value=1000000)
     elif route[1] in ("/yoy", "/yoy-products", "/yoy-product-months", "/yoy-category-months"):
@@ -838,7 +925,7 @@ def app(env, start_response):
         status, body = 409, {"title": "Умови закупівлі вже змінено. Оновіть сторінку перед збереженням."}
     except YoyNotFoundError as exc:
         status, body = 404, {"title": str(exc) or "Запис не знайдено"}
-    except (ValueError, TypeError, OverflowError, UnicodeError):
+    except (ValueError, TypeError, OverflowError, UnicodeError, RecursionError):
         status, body = 400, {"title": "Перевірте параметри запиту, дати та кількість"}
     except Exception as exc:
         logger.error("Unhandled business analytics error (%s)", type(exc).__name__)
@@ -849,6 +936,7 @@ def app(env, start_response):
         [
             ("Content-Type", "application/json"),
             ("Cache-Control", "private, no-store"),
+            ("X-Content-Type-Options", "nosniff"),
             ("Content-Length", str(len(payload))),
         ],
     )

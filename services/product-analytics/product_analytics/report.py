@@ -34,17 +34,32 @@ ALLOWED_SORTS = frozenset(
 _UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
 
+_MAX_DECIMAL_MAGNITUDE = Decimal("1e15")
+
+
 @lru_cache(maxsize=2048)
-def _parse_iso_day(raw: str) -> date:
+def _parse_iso_day_cached(raw: str) -> date:
     return date.fromisoformat(raw)
 
 
+def _parse_iso_day(raw: str) -> date:
+    if not isinstance(raw, str) or len(raw) != 10:
+        raise ValueError("Invalid ISO date")
+    return _parse_iso_day_cached(raw)
+
+
 def _to_decimal(value) -> Decimal:
+    if isinstance(value, bool):
+        raise ValueError("Boolean is not a valid decimal value")
     if type(value) is Decimal:
-        return value
-    if value == 0 or value == "0":
+        result = value
+    elif value == 0 or value == "0":
         return ZERO
-    return Decimal(value)
+    else:
+        result = Decimal(value)
+    if not result.is_finite() or abs(result) > _MAX_DECIMAL_MAGNITUDE:
+        raise ValueError("Decimal value out of allowed range")
+    return result
 
 
 @dataclass(frozen=True, slots=True)
@@ -667,6 +682,6 @@ def _canonical_id_str(value: str) -> str | None:
 
 
 def canonical_id(value: str | None) -> str | None:
-    if value is None or not isinstance(value, str):
+    if value is None or not isinstance(value, str) or len(value) > 64:
         return None
     return _canonical_id_str(value)

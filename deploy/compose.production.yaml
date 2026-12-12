@@ -1,6 +1,7 @@
 x-required-env: &required-env
   Site__PublicUrl: ${SITE_URL:?Задайте SITE_URL — публічна адреса з https://}
   Web__RevalidateSecret: ${REVALIDATE_SECRET:?Задайте REVALIDATE_SECRET — випадковий рядок}
+  Navkolo__Mode: ${NAVKOLO_MODE:?Задайте NAVKOLO_MODE — Live або Disabled}
   Payments__Provider: ${PAYMENTS_PROVIDER:?Задайте PAYMENTS_PROVIDER — Mono або Disabled}
   # Не змінювати: з тестовою оплатою будь-хто може позначити замовлення оплаченим. API й worker тоді не стартують.
   Payments__AllowSandbox: "false"
@@ -22,8 +23,16 @@ services:
           create_host_path: false
     environment:
       <<: *required-env
+      ASPNETCORE_ENVIRONMENT: Production
       Database__SeedDemoData: "false"
       Api__ExposeDocs: "false"
+      Console__AllowedHosts: ${CONSOLE_ADDRESS:?Задайте CONSOLE_ADDRESS — домен консолі, напр. console.example.ua}
+      ProductAnalytics__AuthSecret: ${PRODUCT_ANALYTICS_AUTH_SECRET:?Задайте PRODUCT_ANALYTICS_AUTH_SECRET — спільний секрет товарної аналітики}
+
+  product-analytics:
+    environment:
+      PRODUCT_ANALYTICS_AUTH_SECRET: ${PRODUCT_ANALYTICS_AUTH_SECRET:?Задайте PRODUCT_ANALYTICS_AUTH_SECRET — спільний секрет товарної аналітики}
+      REQUIRE_INTERNAL_AUTH: "1"
 
   worker:
     volumes:
@@ -35,6 +44,7 @@ services:
           create_host_path: false
     environment:
       <<: *required-env
+      DOTNET_ENVIRONMENT: Production
 
   web:
     environment:

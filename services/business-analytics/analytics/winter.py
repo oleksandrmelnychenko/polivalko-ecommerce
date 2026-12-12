@@ -209,6 +209,10 @@ def winter(year, today, refresh=False):
         saved = None if refresh else _winter_cache.get(cache_key)
         if saved and saved[0] > now_mono:
             return saved[1]
+        if cache_key not in _winter_key_locks and len(_winter_key_locks) >= 16:
+            for stale_key in list(_winter_key_locks):
+                if stale_key not in _winter_cache:
+                    _winter_key_locks.pop(stale_key, None)
         key_lock = _winter_key_locks.setdefault(cache_key, Lock())
     with key_lock:
         if not refresh:

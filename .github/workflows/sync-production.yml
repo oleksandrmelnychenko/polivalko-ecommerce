@@ -46,10 +46,10 @@ jobs:
           set -euo pipefail
           eval "$(ssh-agent -s)" > /dev/null
           trap 'ssh-agent -k > /dev/null' EXIT
-          ssh-add - <<< "$DEPLOY_KEY"
+          printf '%s\n' "$DEPLOY_KEY" | ssh-add -
           unset DEPLOY_KEY
           echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$RUNNER_TEMP/github_known_hosts"
-          export GIT_SSH_COMMAND="ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$RUNNER_TEMP/github_known_hosts"
+          export GIT_SSH_COMMAND="ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=\"$RUNNER_TEMP/github_known_hosts\""
           git remote add production git@github.com:oleksandrmelnychenko/polivalko.git
           git fetch --quiet --no-tags production main
           production_tip=$(git rev-parse FETCH_HEAD)
@@ -58,6 +58,10 @@ jobs:
           # The seven earlier commits were transferred manually through this revision.
           previous=$(git log "$production_tip" --first-parent -1 --grep='^Polivalko-Ecommerce-Source: [0-9a-f]\{40\}$' --format='%(trailers:key=Polivalko-Ecommerce-Source,valueonly)')
           previous=${previous:-e0c76f75cacd64467deb1e1c695de8f296d0235a}
+          if [[ ! "$previous" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Invalid previous source revision format."
+            exit 1
+          fi
           if [[ "$previous" == "$source_tip" ]]; then
             echo "Production already includes $source_tip"
             exit 0

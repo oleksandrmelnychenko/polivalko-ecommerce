@@ -257,7 +257,8 @@ function formatDayUk(iso: string) {
 }
 
 function exportReportCsv(report: ExpenseReport) {
-  const escape = (value: string) => `"${value.replace(/"/g, '""')}"`
+  const neutralizeFormula = (value: string) => (/^[\t\r\n ]*[=+\-@]/.test(value) ? `'${value}` : value)
+  const escape = (value: string) => `"${neutralizeFormula(value).replace(/"/g, '""')}"`
   const header = ['Розділ', 'Група', 'Стаття витрат', 'Операцій', 'План, грн', 'Факт, грн', 'Частка %']
   const lines = [header.map(escape).join(';')]
   for (const row of report.rows) {
@@ -289,8 +290,10 @@ function exportReportCsv(report: ExpenseReport) {
   const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
+  const safeFrom = String(report.from ?? '').replace(/[^0-9-]/g, '') || 'from'
+  const safeTo = String(report.to ?? '').replace(/[^0-9-]/g, '') || 'to'
   link.href = url
-  link.download = `vytraty-${report.from}_${report.to}.csv`
+  link.download = `vytraty-${safeFrom}_${safeTo}.csv`
   link.click()
   URL.revokeObjectURL(url)
 }

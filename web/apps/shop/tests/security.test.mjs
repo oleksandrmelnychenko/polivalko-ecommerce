@@ -139,6 +139,11 @@ test("payment navigation stays on the supported provider or the relevant shop ro
 
   assert.equal(paymentPageUrl(sandbox, origin), sandbox);
   assert.equal(paymentPageUrl(vendor, origin), vendor);
+  assert.equal(paymentPageUrl("https://pay.monobank.ua/p2_example", origin), "https://pay.monobank.ua/p2_example");
+  assert.equal(paymentPageUrl("https://pay.plata.ua/p2_example", origin), "https://pay.plata.ua/p2_example");
+  assert.equal(paymentPageUrl("http://pay.mbnk.biz/p2_example", origin), null);
+  assert.equal(paymentPageUrl("https://pay.mbnk.biz.evil.test/p2_example", origin), null);
+  assert.equal(paymentPageUrl("https://pay.monobank.ua.evil.test/p2_example", origin), null);
   const liqpay = "https://www.liqpay.ua/api/3/checkout?data=eyJ2IjozfQ%3D%3D&signature=abc%3D";
   assert.equal(paymentPageUrl(liqpay, origin), liqpay);
   assert.equal(paymentPageUrl("https://www.liqpay.ua/api/request?data=x&signature=y", origin), null);
@@ -149,4 +154,23 @@ test("payment navigation stays on the supported provider or the relevant shop ro
   assert.equal(sandboxReturnUrl(account, origin, "PV-42"), account);
   assert.equal(sandboxReturnUrl(account, origin, "PV-43"), null);
   assert.equal(sandboxReturnUrl(vendor, origin, "PV-42"), null);
+});
+
+test("shared safe-url helpers reject javascript:, credentialed URLs, and protocol-relative open redirects", () => {
+  const { safeExternalUrl, safeHttpUrl, safeInternalPath, safeSiteOrHttpUrl } = load("../../../packages/shared/lib/safe-url.ts");
+  assert.equal(safeHttpUrl("https://www.poli-valko.com/catalog"), "https://www.poli-valko.com/catalog");
+  assert.equal(safeHttpUrl("http://example.com/a"), "http://example.com/a");
+  for (const bad of ["javascript:alert(1)", "data:text/html,<svg>", "vbscript:msgbox", "https://user:pass@example.com/", "//evil.example", "viber://chat?number=1"]) {
+    assert.equal(safeHttpUrl(bad), null, `safeHttpUrl must reject ${bad}`);
+  }
+  assert.equal(safeExternalUrl("viber://chat?number=%2B380501234567", ["viber:"]), "viber://chat?number=%2B380501234567");
+  assert.equal(safeExternalUrl("javascript:alert(1)", ["viber:"]), null);
+
+  assert.equal(safeInternalPath("/catalog/shlanhy?page=2"), "/catalog/shlanhy?page=2");
+  for (const bad of ["//evil.example", "/\\evil.example", "https://evil.example", "catalog", "/\n/evil"]) {
+    assert.equal(safeInternalPath(bad), null, `safeInternalPath must reject ${bad}`);
+  }
+  assert.equal(safeSiteOrHttpUrl("//evil.example"), null);
+  assert.equal(safeSiteOrHttpUrl("/catalog"), "/catalog");
+  assert.equal(safeSiteOrHttpUrl("https://poli-valko.com/x"), "https://poli-valko.com/x");
 });
