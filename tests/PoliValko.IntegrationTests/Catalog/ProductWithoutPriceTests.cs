@@ -19,7 +19,7 @@ public sealed class ProductWithoutPriceTests(ApiFactory api)
     [Fact]
     public async Task Product_with_zero_price_and_stock_is_not_in_stock_on_card_listing_filter_and_facets()
     {
-        var token = Guid.NewGuid().ToString("N")[..8];
+        var token = $"k{Guid.NewGuid().ToString("N")[..7]}";
         var priced = await api.AddProductAsync("novyi-rik", $"Ялинка {token} з ціною", 2500m, stock: 4);
         var unpriced = await api.AddProductAsync("novyi-rik", $"Ялинка {token} без ціни", 0m, stock: 6);
 
@@ -42,7 +42,7 @@ public sealed class ProductWithoutPriceTests(ApiFactory api)
     [Fact]
     public async Task Products_without_price_neither_lead_the_cheapest_first_order_nor_pass_a_price_filter()
     {
-        var token = Guid.NewGuid().ToString("N")[..8];
+        var token = $"k{Guid.NewGuid().ToString("N")[..7]}";
         var dear = await api.AddProductAsync("novyi-rik", $"Гірлянда {token} дорога", 2500m, stock: 4);
         var cheap = await api.AddProductAsync("novyi-rik", $"Гірлянда {token} дешева", 300m, stock: 4);
         var unpriced = await api.AddProductAsync("novyi-rik", $"Гірлянда {token} без ціни", 0m, stock: 6);

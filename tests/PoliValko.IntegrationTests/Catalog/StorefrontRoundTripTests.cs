@@ -17,7 +17,7 @@ public sealed class StorefrontRoundTripTests(ApiFactory api)
     [Fact]
     public async Task Storefront_reads_send_few_sql_commands()
     {
-        var token = Guid.NewGuid().ToString("N")[..8];
+        var token = $"k{Guid.NewGuid().ToString("N")[..7]}";
         var group = $"round-trip-{token}";
         var small = await api.AddProductAsync("vse-dlia-roslyn", $"Насіння {token}", 30m, brand: "Florovit");
         var large = await api.AddProductAsync("vse-dlia-roslyn", $"Насіння {token} велике", 60m, brand: "Florovit");

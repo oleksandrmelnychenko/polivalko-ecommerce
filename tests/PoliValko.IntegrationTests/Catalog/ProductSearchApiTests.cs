@@ -150,7 +150,7 @@ public sealed class ProductSearchApiTests(ApiFactory api)
         page.Approximate.ShouldBeTrue();
     }
 
-    private static string Token() => Guid.NewGuid().ToString("N")[..8];
+    private static string Token() => $"k{Guid.NewGuid().ToString("N")[..7]}";
 
     /// <summary>A token that stays itself on either keyboard layout.</summary>
     private static string Digits() => Random.Shared.NextInt64(10_000_000, 99_999_999).ToString(System.Globalization.CultureInfo.InvariantCulture);

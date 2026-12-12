@@ -61,7 +61,7 @@ public sealed class CatalogApiTests(ApiFactory api)
     [Fact]
     public async Task Products_are_filtered_sorted_by_price_and_paginated_on_server()
     {
-        var token = Guid.NewGuid().ToString("N")[..8];
+        var token = $"k{Guid.NewGuid().ToString("N")[..7]}";
         await api.AddProductAsync("vse-dlia-polyvu", $"Шланг {token} А", 300m);
         await api.AddProductAsync("vse-dlia-polyvu", $"Шланг {token} Б", 100m);
         await api.AddProductAsync("vse-dlia-polyvu", $"Шланг {token} В", 200m, stock: 0);

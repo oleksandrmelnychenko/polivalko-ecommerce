@@ -14,7 +14,7 @@ public sealed class CatalogFacetsTests(ApiFactory api)
     [Fact]
     public async Task Brand_filter_narrows_items_while_facets_describe_the_whole_selection()
     {
-        var token = Guid.NewGuid().ToString("N")[..8];
+        var token = $"k{Guid.NewGuid().ToString("N")[..7]}";
         await api.AddProductAsync("vse-dlia-roslyn", $"Добриво {token} перше", 100m, oldPrice: 150m, brand: "Florovit");
         await api.AddProductAsync("vse-dlia-roslyn", $"Добриво {token} друге", 200m, brand: "Florovit");
         await api.AddProductAsync("vse-dlia-roslyn", $"Добриво {token} третє", 300m, stock: 0, brand: "Agrecol");
