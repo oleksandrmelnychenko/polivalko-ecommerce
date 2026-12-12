@@ -44,7 +44,8 @@ public sealed record ConsoleRefundDto(
     string RequestedBy,
     DateTimeOffset? CompletedAt,
     string? Error,
-    IReadOnlyList<ConsoleRefundLineDto> Lines);
+    IReadOnlyList<ConsoleRefundLineDto> Lines,
+    bool CancelOrderOnSuccess = false);
 
 public sealed record RefundableItemDto(Guid ProductId, int Quantity);
 
@@ -97,7 +98,7 @@ public sealed record UpdateOrderNoteRequest(string? Note, string? ExpectedNote =
 public sealed record RefundLineRequest(Guid ProductId, int Quantity);
 
 public sealed record CreateRefundRequest(IReadOnlyList<RefundLineRequest>? Lines, string? Reason, bool ReturnToStock = true,
-    Guid? AccountId = null, DateOnly? PaymentDay = null);
+    Guid? AccountId = null, DateOnly? PaymentDay = null, bool CancelOrderOnSuccess = false);
 
 public sealed record ConsoleOrderQuery(
     [FromQuery(Name = "q")] string? Q,

@@ -37,6 +37,9 @@ internal static class GetOrder
             bankTransfer = BankTransferSettingsStore.BuildDetails(await BankTransferSettingsStore.LoadAsync(db, ct), order.Number);
         }
 
-        return TypedResults.Ok(OrderMapping.ToDto(order, bankTransfer));
+        var hasManualPayments = OrderMapping.CanCustomerCancel(order)
+            && await CancelCustomerOrder.HasManualPaymentsAsync(db, order.Id, ct);
+
+        return TypedResults.Ok(OrderMapping.ToDto(order, bankTransfer, hasManualPayments));
     }
 }

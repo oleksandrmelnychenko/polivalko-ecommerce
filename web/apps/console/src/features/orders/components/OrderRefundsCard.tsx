@@ -119,6 +119,12 @@ function RefundRow({ row }: { row: OrderRefund }) {
         <span>Причина</span>
         {row.reason}
       </p>
+      {row.cancelOrderOnSuccess && row.status === 'pending' ? (
+        <p className="order-refund-reason">
+          <span>Статус</span>
+          Після підтвердження банком замовлення скасується автоматично.
+        </p>
+      ) : null}
       {row.error ? (
         <p className="order-refund-error" role="alert">
           {row.error}

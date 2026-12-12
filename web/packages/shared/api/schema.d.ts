@@ -560,6 +560,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orders/{number}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Скасування неоплаченого й невідвантаженого замовлення покупцем (за токеном доступу) */
+        post: operations["CancelGuestOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/seller": {
         parameters: {
             query?: never;
@@ -5801,6 +5818,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/account/orders/{number}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Скасування неоплаченого й невідвантаженого замовлення з кабінету покупця */
+        post: operations["AccountCancelOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/account/orders/{number}/receipts": {
         parameters: {
             query?: never;
@@ -5922,6 +5956,8 @@ export interface components {
             mainItemName: string;
             mainItemImageUrl: null | string;
             canPay: boolean;
+            /** @default false */
+            canCancel: boolean;
         };
         AdjustUpstreamPriceChange: {
             /** Format: uuid */
@@ -6249,6 +6285,13 @@ export interface components {
             /** Format: int32 */
             skipped: number;
             conflicts: string[];
+        };
+        CancelAccountOrderRequest: {
+            reason?: null | string;
+        };
+        CancelGuestOrderRequest: {
+            token: null | string;
+            reason?: null | string;
         };
         CardPaymentOptionDto: {
             code: string;
@@ -6916,6 +6959,8 @@ export interface components {
             completedAt: null | string;
             error: null | string;
             lines: components["schemas"]["ConsoleRefundLineDto"][];
+            /** @default false */
+            cancelOrderOnSuccess: boolean;
         };
         ConsoleRefundLineDto: {
             /** Format: uuid */
@@ -7347,6 +7392,8 @@ export interface components {
             accountId?: null | string;
             /** Format: date */
             paymentDay?: null | string;
+            /** @default false */
+            cancelOrderOnSuccess: boolean;
         };
         CreateServiceRequest: {
             name: null | string;
@@ -8442,6 +8489,8 @@ export interface components {
             refundedAmount: components["schemas"]["MoneyDto"];
             sellerName: string;
             bankTransfer?: null | components["schemas"]["BankTransferDetailsDto"];
+            /** @default false */
+            canCancel: boolean;
         };
         OrderHistoryEntryDto: {
             status: components["schemas"]["OrderStatus"];
@@ -12781,6 +12830,59 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    CancelGuestOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                number: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CancelGuestOrderRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -30628,6 +30730,68 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    AccountCancelOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                number: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["CancelAccountOrderRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

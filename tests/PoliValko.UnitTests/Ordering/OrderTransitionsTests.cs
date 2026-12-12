@@ -1,11 +1,36 @@
 using PoliValko.Ordering.Contracts;
 using PoliValko.Ordering.Domain;
+using PoliValko.Ordering.Features.Checkout;
 
 namespace PoliValko.UnitTests.Ordering;
 
 public sealed class OrderTransitionsTests
 {
     private static readonly DateTimeOffset At = new(2026, 11, 24, 10, 0, 0, TimeSpan.Zero);
+
+    [Theory]
+    [InlineData(OrderStatus.New, PaymentStatus.NotRequired, false, false, true)]
+    [InlineData(OrderStatus.AwaitingConfirmation, PaymentStatus.Pending, false, false, true)]
+    [InlineData(OrderStatus.Confirmed, PaymentStatus.NotRequired, false, false, true)]
+    [InlineData(OrderStatus.AwaitingPayment, PaymentStatus.Pending, false, false, true)]
+    [InlineData(OrderStatus.AwaitingPayment, PaymentStatus.Failed, false, false, true)]
+    [InlineData(OrderStatus.AwaitingPayment, PaymentStatus.Pending, false, true, false)]
+    [InlineData(OrderStatus.Confirmed, PaymentStatus.NotRequired, true, false, false)]
+    [InlineData(OrderStatus.Paid, PaymentStatus.Succeeded, false, false, false)]
+    [InlineData(OrderStatus.ReadyForPickup, PaymentStatus.NotRequired, false, false, false)]
+    [InlineData(OrderStatus.Shipped, PaymentStatus.NotRequired, false, false, false)]
+    [InlineData(OrderStatus.Completed, PaymentStatus.NotRequired, false, false, false)]
+    [InlineData(OrderStatus.Cancelled, PaymentStatus.NotRequired, false, false, false)]
+    [InlineData(OrderStatus.Confirmed, PaymentStatus.PartiallyRefunded, false, false, false)]
+    public void Customer_cancel_is_allowed_only_before_payment_and_fulfilment(
+        OrderStatus status,
+        PaymentStatus paymentStatus,
+        bool shippedExternally,
+        bool hasManualPayments,
+        bool expected)
+    {
+        OrderMapping.CanCustomerCancel(status, paymentStatus, shippedExternally, hasManualPayments).ShouldBe(expected);
+    }
 
     [Theory]
     [InlineData(OrderStatus.Paid)]

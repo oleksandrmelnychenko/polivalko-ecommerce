@@ -7,26 +7,39 @@ using PoliValko.Infrastructure.Audit;
 using PoliValko.Infrastructure.Outbox;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Security;
+using PoliValko.Infrastructure.Security.Permissions;
 using PoliValko.Infrastructure.Web;
 using PoliValko.Ordering.Contracts;
 using PoliValko.Ordering.Domain;
+using PoliValko.Ordering.Features.Cancellation;
 using PoliValko.Ordering.Persistence;
 
 namespace PoliValko.Ordering.Features.Console.Orders;
 
 internal static class CreateRefund
 {
-    public static async Task<Results<Ok<ConsoleOrderDto>, ValidationProblem, ProblemHttpResult>> HandleAsync(
+    public static async Task<Results<Ok<ConsoleOrderDto>, ValidationProblem, ProblemHttpResult, ForbidHttpResult>> HandleAsync(
         string number,
         CreateRefundRequest request,
+        HttpContext http,
         ClaimsPrincipal user,
+        IStaffAccessResolver accessResolver,
         PoliValkoDbContext db,
         IOutbox outbox,
         ICatalogReservations reservations,
+        IExternalOrderSyncStatus orderSync,
         IAuditLog audit,
         TimeProvider time,
         CancellationToken ct)
     {
+        if (request.CancelOrderOnSuccess)
+        {
+            var access = await accessResolver.GetStaffAccessAsync(http.User, http.Items, ct);
+            if (access is null || !access.Has(PermissionKeys.OrdersStatusChange))
+            {
+                return TypedResults.Forbid();
+            }
+        }
         // A card refund adds rows but leaves the order row unchanged, so its version check never fires.
         // The row lock makes parallel requests see each other's refunds when they count what is still refundable.
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
@@ -85,6 +98,28 @@ internal static class CreateRefund
             return Problems.Create(StatusCodes.Status409Conflict, "ordering.refund_limit", "Сума перевищує доступний залишок",
                 "Перевірте суму підтверджених оплат і попередніх повернень.");
 
+        if (request.CancelOrderOnSuccess)
+        {
+            if (order.Status is not (OrderStatus.Paid or OrderStatus.ReadyForPickup) || order.NavkoloShippedAt is not null)
+            {
+                return Problems.Create(
+                    StatusCodes.Status409Conflict,
+                    "ordering.cannot_cancel_with_refund",
+                    "Скасування разом із поверненням недоступне",
+                    "Автоматично скасувати замовлення після повернення можна лише для оплачених і ще не відвантажених замовлень.");
+            }
+
+            var completed = Math.Max(order.RefundedAmount, order.Refunds.Where(r => r.Status == RefundStatus.Succeeded).Sum(r => r.Amount));
+            if (completed + amount < order.Total)
+            {
+                return Problems.Create(
+                    StatusCodes.Status409Conflict,
+                    "ordering.partial_refund_cannot_cancel",
+                    "Скасування доступне лише для повного повернення",
+                    "Щоб скасувати замовлення разом із поверненням, оберіть усі неповернені позиції на повну суму замовлення.");
+            }
+        }
+
         var refund = new OrderRefund
         {
             Id = refundId,
@@ -95,6 +130,7 @@ internal static class CreateRefund
             Reason = reason!,
             RequestedBy = user.StaffName(),
             ReturnToStock = request.ReturnToStock,
+            CancelOrderOnSuccess = request.CancelOrderOnSuccess,
             CreatedAt = now,
             Lines = refundLines,
         };
@@ -158,9 +194,21 @@ internal static class CreateRefund
                 VALUES ({txId}, {accountId}, {refundDay}, 'order_refund', {-refund.Amount}, 'Повернення покупцю', {refText}, {reason}, {order.Id}, {refund.Id}, {user.StaffName()})
                 ON CONFLICT (order_refund_id) WHERE order_refund_id IS NOT NULL DO NOTHING
                 """, ct);
+
+            if (refund.CancelOrderOnSuccess
+                && order.PaymentStatus == PaymentStatus.Refunded
+                && order.Status is OrderStatus.Paid or OrderStatus.ReadyForPickup
+                && order.NavkoloShippedAt is null)
+            {
+                var fromStatus = order.Status;
+                order.ChangeStatus(OrderStatus.Cancelled, now, user.StaffName(), reason!);
+                await OrderCancellationEffects.ApplyAsync(order, outbox, reservations, await orderSync.IsEnabledAsync(ct), ct);
+                audit.Record("order.status_changed", "Order", order.Number,
+                    new { from = fromStatus, to = OrderStatus.Cancelled, reason, viaRefundId = refund.Id });
+            }
         }
 
-        audit.Record("order.refund_created", "Order", order.Number, new { refund.Id, method, amount = refund.Amount, reason, lines = lines.Count, returnToStock = request.ReturnToStock });
+        audit.Record("order.refund_created", "Order", order.Number, new { refund.Id, method, amount = refund.Amount, reason, lines = lines.Count, returnToStock = request.ReturnToStock, cancelOrderOnSuccess = request.CancelOrderOnSuccess });
         try
         {
             await db.SaveChangesAsync(ct);

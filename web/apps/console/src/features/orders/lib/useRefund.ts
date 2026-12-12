@@ -22,6 +22,7 @@ export function useRefund(order: ConsoleOrder, scope: string, restored: RefundAt
     Object.fromEntries(pending?.body.lines.map(line => [line.productId, line.quantity]) ?? []))
   const [reason, setReason] = useState(pending?.body.reason ?? '')
   const [returnToStock, setReturnToStock] = useState(pending?.body.returnToStock ?? true)
+  const [cancelOrderOnSuccess, setCancelOrderOnSuccess] = useState(pending?.body.cancelOrderOnSuccess ?? false)
   const [accountId, setAccountId] = useState<string | null>(pending?.body.accountId ?? null)
   const [paymentDay, setPaymentDay] = useState(() => pending?.body.paymentDay ?? kyivDate.format(new Date()))
   const [busy, setBusy] = useState(false)
@@ -40,6 +41,14 @@ export function useRefund(order: ConsoleOrder, scope: string, restored: RefundAt
 
   const refundable = useMemo(() => new Map(order.refundable.map((line) => [line.productId, line.quantity])), [order.refundable])
   const amount = order.items.reduce((sum, item) => sum + (quantities[item.productId] ?? 0) * Number(item.unitPrice.value), 0)
+  const completedRefunded = Math.max(
+    Number(order.refundedAmount.value),
+    order.refunds.filter((r) => r.status === 'succeeded').reduce((sum, r) => sum + Number(r.amount.value), 0),
+  )
+  const isFullOrderRefund = (order.status === 'paid' || order.status === 'readyForPickup')
+    && !order.navkoloShippedAt
+    && amount > 0
+    && Math.round((completedRefunded + amount) * 100) >= Math.round(Number(order.total.value) * 100)
   const valid = amount > 0 && Math.round(amount * 100) <= Math.round(Number(order.refundLimit?.value ?? 0) * 100)
     && reason.trim().length > 0 && (order.refundMethod !== 'manual' || Boolean(accountId))
   const canSubmit = !busy && (pending !== null || valid)
@@ -53,6 +62,7 @@ export function useRefund(order: ConsoleOrder, scope: string, restored: RefundAt
     setQuantities({})
     setReason('')
     setReturnToStock(true)
+    setCancelOrderOnSuccess(false)
     setAccountId(null)
     setPaymentDay(kyivDate.format(new Date()))
     setError(null)
@@ -81,7 +91,8 @@ export function useRefund(order: ConsoleOrder, scope: string, restored: RefundAt
       .map(([productId, quantity]) => ({ productId, quantity }))
       .sort((a, b) => a.productId.localeCompare(b.productId))
     const body = { lines, reason: reason.trim(), returnToStock, accountId: order.refundMethod === 'manual' ? accountId : null,
-      ...(order.refundMethod === 'manual' ? { paymentDay } : {}) }
+      ...(order.refundMethod === 'manual' ? { paymentDay } : {}),
+      ...(isFullOrderRefund && cancelOrderOnSuccess ? { cancelOrderOnSuccess: true } : {}) }
     const operation: RefundAttempt = pending ?? { key: newIdempotencyKey(), createdAt: Date.now(), body }
     const send = () => withCsrf((headers) => {
       if (refundAttemptExpired(operation)) throw new Error(EXPIRED_ATTEMPT)
@@ -150,7 +161,7 @@ export function useRefund(order: ConsoleOrder, scope: string, restored: RefundAt
   }
 
   const message = pending && memoryOnly && error ? `${error} Залиште цю вкладку відкритою до підтвердження.` : error
-  return { quantities, setQuantity, reason, setReason, returnToStock, setReturnToStock, accountId, setAccountId, paymentDay, setPaymentDay, busy, awaitingConfirmation: pending !== null, reviewExpired: pending !== null && error === EXPIRED_ATTEMPT, error: message, refundable, amount, canSubmit, submit, reset }
+  return { quantities, setQuantity, reason, setReason, returnToStock, setReturnToStock, cancelOrderOnSuccess, setCancelOrderOnSuccess, isFullOrderRefund, accountId, setAccountId, paymentDay, setPaymentDay, busy, awaitingConfirmation: pending !== null, reviewExpired: pending !== null && error === EXPIRED_ATTEMPT, error: message, refundable, amount, canSubmit, submit, reset }
 }
 
 export type OrderRefundState = ReturnType<typeof useRefund>

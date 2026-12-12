@@ -3,9 +3,10 @@
 import Link from "next/link";
 import type { PickupPoint } from "@polivalko/shared/api/types";
 import { useParams, useSearchParams } from "next/navigation";
-import { OrderBankTransfer, OrderFacts, OrderItems, OrderProgress, OrderReceipts, awaitingConfirmationNote, isAwaitingConfirmation, orderHeading, orderWhere, type BankTransferDetails } from "@/features/order";
+import { CancelOrder, OrderBankTransfer, OrderFacts, OrderItems, OrderProgress, OrderReceipts, awaitingConfirmationNote, isAwaitingConfirmation, orderHeading, orderWhere, type BankTransferDetails } from "@/features/order";
+import { withAccountCsrf } from "@/features/customer";
 import { formatDateTime } from "@polivalko/shared/lib/format";
-import { getOrder } from "../api/client";
+import { getOrder, postAccountCancelOrder } from "../api/client";
 import { useAccountData } from "../hooks/use-account-data";
 import { OrderPayment } from "./order-payment";
 import { RepeatOrder } from "./repeat-order";
@@ -70,6 +71,13 @@ export function OrderDetail({ pickupPoints }: { pickupPoints: PickupPoint[] }) {
         </div>
         <aside className="order-body__side">
           <OrderFacts order={order} where={orderWhere(order)} pickupPoints={pickupPoints} />
+          {order.canCancel && (
+            <CancelOrder
+              number={order.number}
+              cancel={(reason) => withAccountCsrf((headers) => postAccountCancelOrder(headers, order.number, reason), owner)}
+              onCancelled={reload}
+            />
+          )}
         </aside>
       </div>
     </section>

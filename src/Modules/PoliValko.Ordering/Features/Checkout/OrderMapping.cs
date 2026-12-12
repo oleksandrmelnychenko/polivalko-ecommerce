@@ -14,6 +14,19 @@ internal static class OrderMapping
         && status == OrderStatus.AwaitingPayment
         && paymentStatus is PaymentStatus.Pending or PaymentStatus.Failed;
 
+    public static bool CanCustomerCancel(Order order, bool hasManualPayments = false) =>
+        CanCustomerCancel(order.Status, order.PaymentStatus, order.NavkoloShippedAt is not null, hasManualPayments);
+
+    public static bool CanCustomerCancel(
+        OrderStatus status,
+        PaymentStatus paymentStatus,
+        bool shippedExternally = false,
+        bool hasManualPayments = false) =>
+        !shippedExternally
+        && !hasManualPayments
+        && status is OrderStatus.New or OrderStatus.AwaitingConfirmation or OrderStatus.Confirmed or OrderStatus.AwaitingPayment
+        && paymentStatus is PaymentStatus.NotRequired or PaymentStatus.Pending or PaymentStatus.Failed;
+
     public static OrderItemDto ToDto(OrderItem i) => new(
         i.ProductId,
         i.Slug,
@@ -24,7 +37,7 @@ internal static class OrderMapping
         i.Quantity,
         MoneyDto.Hryvnia(i.LineTotal));
 
-    public static OrderDto ToDto(Order order, BankTransferDetailsDto? bankTransfer = null) => new(
+    public static OrderDto ToDto(Order order, BankTransferDetailsDto? bankTransfer = null, bool hasManualPayments = false) => new(
         order.Number,
         order.CreatedAt,
         order.Status,
@@ -40,7 +53,8 @@ internal static class OrderMapping
         CanPay(order),
         MoneyDto.Hryvnia(order.RefundedAmount),
         order.SellerName,
-        bankTransfer);
+        bankTransfer,
+        CanCustomerCancel(order, hasManualPayments));
 
     public static string? MaskEmail(string? email)
     {

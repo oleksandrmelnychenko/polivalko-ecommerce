@@ -36,6 +36,13 @@ internal static class CheckoutEndpoints
             .WithSummary("Статус замовлення для покупця (за токеном зі сторінки результату)")
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        group.MapPost("/orders/{number}/cancel", CancelCustomerOrder.HandleGuestAsync)
+            .RequireRateLimiting(RateLimitPolicies.Orders)
+            .WithName("CancelGuestOrder")
+            .WithSummary("Скасування неоплаченого й невідвантаженого замовлення покупцем (за токеном доступу)")
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
         group.MapGet("/seller", GetSeller.HandleAsync)
             .WithName("GetSeller")
             .WithSummary("Продавець, з яким покупець укладає договір (для оферти й сторінки замовлення)");

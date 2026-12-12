@@ -58,6 +58,7 @@ internal static class ListAccountOrders
             .Take(request.PageSize)
             .Select(o => new
             {
+                o.Id,
                 o.Number,
                 o.CreatedAt,
                 o.Status,
@@ -65,6 +66,7 @@ internal static class ListAccountOrders
                 o.PaymentStatus,
                 o.DeliveryMethod,
                 o.Total,
+                o.NavkoloShippedAt,
                 ItemCount = o.Items.Count,
                 Main = o.Items
                     .OrderByDescending(i => i.LineTotal)
@@ -74,6 +76,16 @@ internal static class ListAccountOrders
                     .FirstOrDefault(),
             })
             .ToListAsync(ct);
+
+        var cancellableIds = rows
+            .Where(r => OrderMapping.CanCustomerCancel(r.Status, r.PaymentStatus, r.NavkoloShippedAt is not null))
+            .Select(r => r.Id)
+            .ToArray();
+        var manualPaidIds = cancellableIds.Length == 0
+            ? new HashSet<Guid>()
+            : (await db.Database.SqlQuery<Guid>($"""
+                SELECT DISTINCT order_id AS "Value" FROM ordering.order_manual_payments WHERE order_id = ANY({cancellableIds})
+                """).ToListAsync(ct)).ToHashSet();
 
         var items = rows
             .Select(r => new AccountOrderListItemDto(
@@ -87,7 +99,8 @@ internal static class ListAccountOrders
                 r.ItemCount,
                 r.Main?.Name ?? string.Empty,
                 r.Main?.ImageUrl,
-                OrderMapping.CanPay(r.PaymentMethod, r.Status, r.PaymentStatus)))
+                OrderMapping.CanPay(r.PaymentMethod, r.Status, r.PaymentStatus),
+                OrderMapping.CanCustomerCancel(r.Status, r.PaymentStatus, r.NavkoloShippedAt is not null, manualPaidIds.Contains(r.Id))))
             .ToList();
         return TypedResults.Ok(PagedResponse<AccountOrderListItemDto>.Create(items, request, total));
     }

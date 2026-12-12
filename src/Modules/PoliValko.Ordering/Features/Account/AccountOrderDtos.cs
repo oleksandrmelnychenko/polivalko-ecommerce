@@ -14,4 +14,5 @@ public sealed record AccountOrderListItemDto(
     int ItemCount,
     string MainItemName,
     string? MainItemImageUrl,
-    bool CanPay);
+    bool CanPay,
+    bool CanCancel = false);

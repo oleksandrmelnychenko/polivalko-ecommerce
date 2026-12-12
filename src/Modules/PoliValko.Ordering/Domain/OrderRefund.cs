@@ -20,6 +20,8 @@ public sealed class OrderRefund
 
     public bool ReturnToStock { get; init; } = true;
 
+    public bool CancelOrderOnSuccess { get; init; }
+
     public DateTimeOffset CreatedAt { get; init; }
 
     public DateTimeOffset? CompletedAt { get; set; }

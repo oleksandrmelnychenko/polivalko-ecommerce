@@ -2920,6 +2920,10 @@ namespace PoliValko.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric(12,2)")
                         .HasColumnName("amount");
 
+                    b.Property<bool>("CancelOrderOnSuccess")
+                        .HasColumnType("boolean")
+                        .HasColumnName("cancel_order_on_success");
+
                     b.Property<DateTimeOffset?>("CompletedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("completed_at");

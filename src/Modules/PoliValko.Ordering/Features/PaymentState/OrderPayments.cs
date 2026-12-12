@@ -1,14 +1,20 @@
 using Microsoft.EntityFrameworkCore;
 using PoliValko.Catalog.Contracts;
+using PoliValko.Infrastructure.Outbox;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Ordering.Contracts;
 using PoliValko.Ordering.Domain;
+using PoliValko.Ordering.Features.Cancellation;
 using PoliValko.Ordering.Features.Checkout;
 using PoliValko.Ordering.Features.Console.Orders;
 
 namespace PoliValko.Ordering.Features.PaymentState;
 
-internal sealed class OrderPayments(PoliValkoDbContext db, ICatalogReservations reservations) : IOrderPayments
+internal sealed class OrderPayments(
+    PoliValkoDbContext db,
+    ICatalogReservations reservations,
+    IOutbox outbox,
+    IExternalOrderSyncStatus orderSync) : IOrderPayments
 {
     public async Task<PayableOrder?> FindPayableAsync(string number, string? token, CancellationToken ct)
     {
@@ -129,6 +135,15 @@ internal sealed class OrderPayments(PoliValkoDbContext db, ICatalogReservations 
         if (quantities.Count > 0)
         {
             await reservations.ApplyRefundAsync(order.Id, quantities, refund.ReturnToStock, ct);
+        }
+
+        if (refund.CancelOrderOnSuccess
+            && order.PaymentStatus == PaymentStatus.Refunded
+            && order.Status is OrderStatus.Paid or OrderStatus.ReadyForPickup
+            && order.NavkoloShippedAt is null)
+        {
+            order.ChangeStatus(OrderStatus.Cancelled, at, refund.RequestedBy, refund.Reason);
+            await OrderCancellationEffects.ApplyAsync(order, outbox, reservations, await orderSync.IsEnabledAsync(ct), ct);
         }
 
         return true;

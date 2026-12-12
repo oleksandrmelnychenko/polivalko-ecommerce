@@ -8,6 +8,7 @@ export type RefundAttempt = {
     returnToStock: boolean
     accountId: string | null
     paymentDay?: string
+    cancelOrderOnSuccess?: boolean
   }
 }
 
@@ -35,6 +36,7 @@ export function loadRefundAttempt(scope: string, storage?: Store): RefundAttempt
       || !body || typeof body.reason !== 'string' || !body.reason.trim() || body.reason.length > 500
       || typeof body.returnToStock !== 'boolean' || !(body.accountId === null || (typeof body.accountId === 'string' && uuid.test(body.accountId)))
       || (body.paymentDay !== undefined && (typeof body.paymentDay !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(body.paymentDay)))
+      || (body.cancelOrderOnSuccess !== undefined && typeof body.cancelOrderOnSuccess !== 'boolean')
       || !Array.isArray(body.lines) || !body.lines.length
       || !body.lines.every(line => line && typeof line.productId === 'string' && uuid.test(line.productId) && Number.isSafeInteger(line.quantity) && line.quantity > 0)) return null
     return entry as RefundAttempt

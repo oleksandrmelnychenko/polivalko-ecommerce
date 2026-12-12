@@ -68,6 +68,14 @@ export function postOrderPayment(headers: CsrfHeaders, number: string, method?: 
   return browserApi.POST("/api/v1/account/orders/{number}/payments", { headers, params: { path: { number } }, body: { method: method ?? null } });
 }
 
+export function postAccountCancelOrder(headers: CsrfHeaders, number: string, reason?: string | null) {
+  return browserApi.POST("/api/v1/account/orders/{number}/cancel", {
+    headers,
+    params: { path: { number } },
+    body: { reason: reason?.trim() || null },
+  });
+}
+
 export function postQuote(items: { productId: string; quantity: number }[]) {
   return browserApi.POST("/api/v1/checkout/quote", { body: { items } });
 }

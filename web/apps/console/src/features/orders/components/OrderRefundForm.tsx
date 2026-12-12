@@ -1,7 +1,9 @@
 import { Alert, Button, Checkbox, Select, Text, Textarea } from '@mantine/core'
 import { IconAlertTriangle, IconInfoCircle, IconMinus, IconPlus, IconReceiptRefund } from '@tabler/icons-react'
 import { formatMoney } from '@polivalko/shared/lib/format'
+import { usePermissions } from '@/features/auth'
 import { useApiQuery } from '@/shared/api/useApiQuery'
+import { PermissionKeys } from '@/shared/auth/permissionKeys'
 import { groupMoneyAccountOptions } from '@/shared/lib/moneyAccounts'
 import { smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { AppDateInput } from '@/shared/ui/AppDateInput'
@@ -11,7 +13,9 @@ import type { OrderRefundState } from '../lib/useRefund'
 const uah = (value: number) => formatMoney({ value: value.toFixed(2), currency: 'UAH' })
 
 export function OrderRefundForm({ order, refund, onCancel }: { order: ConsoleOrder; refund: OrderRefundState; onCancel: () => void }) {
-  const { quantities, setQuantity, reason, setReason, returnToStock, setReturnToStock, accountId, setAccountId, busy, error, refundable, amount, canSubmit, submit } = refund
+  const { can } = usePermissions()
+  const { quantities, setQuantity, reason, setReason, returnToStock, setReturnToStock, cancelOrderOnSuccess, setCancelOrderOnSuccess, isFullOrderRefund, accountId, setAccountId, busy, error, refundable, amount, canSubmit, submit } = refund
+  const canAutoCancel = isFullOrderRefund && can(PermissionKeys.Orders.ChangeStatus)
   const locked = busy || refund.awaitingConfirmation
   const method = refund.awaitingConfirmation ? (accountId ? 'manual' : 'provider') : order.refundMethod
   const accountsQuery = useApiQuery('order-payment-accounts', getOrderPaymentAccounts, { enabled: method === 'manual', staleTime: 180_000 })
@@ -114,6 +118,20 @@ export function OrderRefundForm({ order, refund, onCancel }: { order: ConsoleOrd
             : 'Товар ще не відвантажено: резерв за поверненими позиціями зніметься автоматично.'}
         </Text>
       )}
+
+      {canAutoCancel ? (
+        <Checkbox
+          label="Скасувати замовлення після повного повернення"
+          description={
+            method === 'provider'
+              ? 'Замовлення перейде в статус «Скасоване» автоматично після підтвердження повернення платіжною системою.'
+              : 'Замовлення одразу перейде в статус «Скасоване».'
+          }
+          checked={cancelOrderOnSuccess}
+          disabled={locked}
+          onChange={(event) => setCancelOrderOnSuccess(event.currentTarget.checked)}
+        />
+      ) : null}
 
       {method === 'manual' && (
         <AppDateInput label="Дата виплати" required clearable={false} disabled={locked} value={refund.paymentDay}

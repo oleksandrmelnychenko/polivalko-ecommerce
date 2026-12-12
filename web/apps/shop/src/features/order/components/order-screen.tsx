@@ -7,6 +7,7 @@ import { PaymentPending, PayButton } from "@/features/payment";
 import { formatMoney } from "@polivalko/shared/lib/format";
 import { getOrderAndReceipts } from "../api/server";
 import { isOrderPaid, orderHeading, orderWhere } from "../lib/order-view";
+import { GuestCancelOrder } from "./cancel-order";
 import { OrderBankTransfer, type BankTransferDetails } from "./order-bank-transfer";
 import { OrderFacts } from "./order-facts";
 import { OrderHead } from "./order-head";
@@ -72,6 +73,7 @@ export async function OrderScreen({ params, searchParams, mailDelivers, getPicku
 
         <aside className="order-body__side">
           <OrderFacts order={order} where={where} pickupPoints={points} />
+          {order.canCancel && <GuestCancelOrder number={order.number} token={token} />}
         </aside>
       </div>
     </div>

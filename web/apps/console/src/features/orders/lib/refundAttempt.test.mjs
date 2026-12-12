@@ -21,6 +21,15 @@ test('retry preserves the original manual payout date', () => {
   assert.deepEqual(loadRefundAttempt(scope, storage), dated)
 })
 
+test('retry preserves cancelOrderOnSuccess flag and rejects corrupt boolean values', () => {
+  const storage = tab()
+  const withCancel = { ...attempt, body: { ...attempt.body, cancelOrderOnSuccess: true } }
+  saveRefundAttempt(scope, withCancel, storage)
+  assert.deepEqual(loadRefundAttempt(scope, storage), withCancel)
+  storage.setItem(scope, JSON.stringify({ ...attempt, body: { ...attempt.body, cancelOrderOnSuccess: 'yes' } }))
+  assert.equal(loadRefundAttempt(scope, storage), null)
+})
+
 test('restores the exact request only within the same tab, staff login and order', () => {
   const storage = tab()
   assert.equal(saveRefundAttempt(scope, attempt, storage), true)

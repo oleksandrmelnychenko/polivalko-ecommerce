@@ -108,7 +108,12 @@ public sealed record OrderDto(
     bool CanPay,
     MoneyDto RefundedAmount,
     string SellerName,
-    BankTransferDetailsDto? BankTransfer = null);
+    BankTransferDetailsDto? BankTransfer = null,
+    bool CanCancel = false);
+
+public sealed record CancelGuestOrderRequest(string? Token, string? Reason = null);
+
+public sealed record CancelAccountOrderRequest(string? Reason = null);
 
 public sealed record SellerDto(string Name, string? TaxId, string? Address, string? Iban = null, string? Email = null, string? Phone = null);
 

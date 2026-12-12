@@ -124,7 +124,7 @@ function OrderDetail({ number }: { number: string }) {
           <OrderReceiptsCard number={data.number} version={version} />
         </div>
         <div className="order-col order-col-side">
-          {can(PermissionKeys.Orders.ChangeStatus) ? <OrderStatusPanel order={data} status={status} /> : null}
+          {can(PermissionKeys.Orders.ChangeStatus) ? <OrderStatusPanel order={data} status={status} onOrderChange={order.setData} /> : null}
           <OrderNoteCard order={data} onSaved={order.setData} />
           <OrderBuyerCard order={data} />
           <OrderOthersCard phone={data.phone} current={data.number} />

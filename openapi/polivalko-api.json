@@ -1347,6 +1347,77 @@
         }
       }
     },
+    "/api/v1/orders/{number}/cancel": {
+      "post": {
+        "tags": [
+          "Checkout"
+        ],
+        "summary": "Скасування неоплаченого й невідвантаженого замовлення покупцем (за токеном доступу)",
+        "operationId": "CancelGuestOrder",
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelGuestOrderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/seller": {
       "get": {
         "tags": [
@@ -25245,6 +25316,93 @@
         }
       }
     },
+    "/api/v1/account/orders/{number}/cancel": {
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Скасування неоплаченого й невідвантаженого замовлення з кабінету покупця",
+        "operationId": "AccountCancelOrder",
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CancelAccountOrderRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/account/orders/{number}/receipts": {
       "get": {
         "tags": [
@@ -25664,6 +25822,10 @@
           },
           "canPay": {
             "type": "boolean"
+          },
+          "canCancel": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -26969,6 +27131,37 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "CancelAccountOrderRequest": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "CancelGuestOrderRequest": {
+        "required": [
+          "token"
+        ],
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -29527,6 +29720,10 @@
             "items": {
               "$ref": "#/components/schemas/ConsoleRefundLineDto"
             }
+          },
+          "cancelOrderOnSuccess": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -31232,6 +31429,10 @@
               "string"
             ],
             "format": "date"
+          },
+          "cancelOrderOnSuccess": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -35475,6 +35676,10 @@
                 "$ref": "#/components/schemas/BankTransferDetailsDto"
               }
             ]
+          },
+          "canCancel": {
+            "type": "boolean",
+            "default": false
           }
         }
       },

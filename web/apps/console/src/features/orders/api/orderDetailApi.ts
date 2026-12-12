@@ -8,7 +8,7 @@ export type ConsoleOrder = components['schemas']['ConsoleOrderDto']
 export type OrderRefund = components['schemas']['ConsoleRefundDto']
 export type OrderPayment = components['schemas']['ConsolePaymentDto']
 export type OrderReceipt = components['schemas']['ReceiptDto']
-export type CreateRefundRequest = components['schemas']['CreateRefundRequest'] & { returnToStock?: boolean; accountId?: string | null }
+export type CreateRefundRequest = Omit<components['schemas']['CreateRefundRequest'], 'cancelOrderOnSuccess'> & { returnToStock?: boolean; accountId?: string | null; cancelOrderOnSuccess?: boolean }
 export type OrderManualPayment = {
   id: string
   day: string
@@ -50,7 +50,7 @@ export function createRefund(headers: CsrfHeaders, number: string, idempotencyKe
   return api.POST('/api/v1/console/orders/{number}/refunds', {
     params: { path: { number }, header: { 'Idempotency-Key': idempotencyKey } },
     headers,
-    body: body as components['schemas']['CreateRefundRequest'],
+    body: { ...body, cancelOrderOnSuccess: body.cancelOrderOnSuccess ?? false } as components['schemas']['CreateRefundRequest'],
   })
 }
 
