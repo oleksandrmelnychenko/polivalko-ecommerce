@@ -25,7 +25,7 @@ public sealed class ConsoleProductSearchApiTests(ApiFactory api)
         var categories = await admin.ReadAsync<List<ConsoleCategoryDto>>("/api/v1/console/catalog/categories");
         var category = categories.First();
 
-        var suffix = Guid.NewGuid().ToString("N")[..8];
+        var suffix = $"k{Guid.NewGuid().ToString("N")[..7]}";
         var sku = $"MP-{suffix.ToUpperInvariant()}";
         var ean13 = "0611698152850";
         var upc12 = "611698152850";
