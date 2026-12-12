@@ -7,6 +7,10 @@ import type { ConsoleOrder } from '../api/orderDetailApi'
 export function OrderHero({ order, printedAt }: { order: ConsoleOrder; printedAt: string }) {
   const pieces = order.items.reduce((sum, item) => sum + item.quantity, 0)
   const refunded = Number(order.refundedAmount.value) > 0
+  const showPaymentChip = !(
+    (order.status === 'paid' && order.paymentStatus === 'succeeded')
+    || (order.status === 'awaitingPayment' && order.paymentStatus === 'pending')
+  )
 
   return (
     <>
@@ -21,7 +25,7 @@ export function OrderHero({ order, printedAt }: { order: ConsoleOrder; printedAt
           </h1>
           <div className="order-hero-chips">
             <OrderStatusChip size="lg" status={order.status} />
-            <PaymentStatusChip size="lg" status={order.paymentStatus} />
+            {showPaymentChip ? <PaymentStatusChip size="lg" status={order.paymentStatus} /> : null}
             {order.hasShortage && (
               <TableChip
                 size="lg"
