@@ -131,7 +131,7 @@ export function OrderItemsCard({ order, onChange }: { order: ConsoleOrder; onCha
         }
       >
         {(hasShortage || linkedDocs.length > 0) && (
-          <div style={{ padding: '10px 14px 4px' }}>
+          <div className="order-no-print" style={{ padding: '10px 14px 4px' }}>
             <Alert color={hasShortage ? 'orange' : 'teal'} variant="light">
               <Stack gap={6}>
                 <Group justify="space-between" align="center" wrap="wrap" gap="xs">
@@ -243,7 +243,7 @@ export function OrderItemsCard({ order, onChange }: { order: ConsoleOrder; onCha
                         </a>
                         <span className="order-product-sku">{item.sku}</span>
                         {showReservationSplit && (
-                          <Group gap={4} mt={3} wrap="wrap">
+                          <Group className="order-no-print" gap={4} mt={3} wrap="wrap">
                             <Badge size="xs" variant="light" color={reservedQty > 0 ? 'teal' : 'gray'}>
                               В резерві: {reservedQty} шт.
                             </Badge>
@@ -255,7 +255,7 @@ export function OrderItemsCard({ order, onChange }: { order: ConsoleOrder; onCha
                           </Group>
                         )}
                         {shortageQty > 0 && supplierOffers.length > 0 && (
-                          <Text size="xs" c="dimmed" mt={2}>
+                          <Text className="order-no-print" size="xs" c="dimmed" mt={2}>
                             Постачальники:{' '}
                             {supplierOffers.slice(0, 3).map((o, idx) => {
                               const margin = Number.isFinite(retailNum) && retailNum > 0 && o.purchasePrice > 0

@@ -1,11 +1,19 @@
 @media print {
+  @page {
+    size: A4 portrait;
+    margin: 8mm 10mm;
+  }
+
   html:has(.order-page),
   html:has(.order-page) body,
   html:has(.order-page) #root {
     background: #fff !important;
+    color: #000 !important;
     height: auto !important;
     min-height: 0 !important;
     overflow: visible !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 
   html:has(.order-page) .mantine-AppShell-header,
@@ -15,7 +23,10 @@
   html:has(.order-page) .order-no-print,
   .order-page .order-card-aside .mantine-Button-root,
   .order-page .order-buyer-copy,
-  .order-page .order-buyer-account {
+  .order-page .order-buyer-account,
+  .order-page .order-buyer-tag:not(.order-buyer-tag--warn),
+  .order-page .order-buyer-facts .mantine-Button-root,
+  .order-page .order-eyebrow {
     display: none !important;
   }
 
@@ -43,40 +54,147 @@
   }
 
   .order-page {
-    display: block;
-    max-width: none;
-    padding: 0;
+    display: block !important;
+    gap: 0 !important;
+    max-width: none !important;
+    padding: 0 !important;
   }
 
   .order-print-only {
+    color: #555;
     display: block;
-    font-size: 12px;
-    margin: 0 0 8px;
+    font-size: 9.5px;
+    line-height: 1.2;
+    margin: 0 0 4px;
   }
 
-  .order-hero {
+  .order-page .order-hero {
+    align-items: center;
     border: 0;
-    border-bottom: 2px solid #000;
+    border-bottom: 1.5px solid #000;
     border-radius: 0;
-    padding: 0 0 10px;
+    gap: 4px 16px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 0 0 6px;
   }
 
-  .order-layout,
-  .order-col {
-    display: block;
+  .order-page .order-number {
+    font-size: 18px;
+    line-height: 1.1;
+    margin: 0;
   }
 
-  .order-card {
-    border-color: #999;
+  .order-page .order-number .copy-text {
+    font: inherit;
+    padding: 0;
+  }
+
+  .order-page .order-hero-chips {
+    gap: 4px;
+    margin-top: 3px;
+  }
+
+  .order-page .order-hero-created {
+    color: #444;
+    font-size: 10px;
+    line-height: 1.2;
+    margin-top: 2px;
+  }
+
+  .order-page .order-metrics {
+    align-content: center;
+    gap: 4px 16px;
+    justify-content: flex-end;
+  }
+
+  .order-page .order-metric {
+    background: transparent;
     border-radius: 0;
+    padding: 0;
+    text-align: right;
+  }
+
+  .order-page .order-metric dt {
+    color: #555;
+    font-size: 9.5px;
+    line-height: 1.15;
+  }
+
+  .order-page .order-metric dd {
+    font-size: 14px;
+    line-height: 1.15;
+    margin: 1px 0 0;
+  }
+
+  .order-page .order-layout {
+    align-items: stretch;
+    display: grid !important;
+    gap: 7px;
+    grid-template-columns: 1.45fr 1fr;
+    margin-top: 7px;
+  }
+
+  .order-page .order-col {
+    display: contents !important;
+  }
+
+  .order-page .order-area-items {
+    break-inside: auto;
+    grid-column: 1 / -1;
+    order: 1;
+  }
+
+  .order-page .order-area-buyer {
     break-inside: avoid;
-    margin-top: 12px;
+    grid-column: 1;
+    order: 2;
+  }
+
+  .order-page .order-area-accounting {
+    break-inside: avoid;
+    grid-column: 2;
+    order: 3;
+  }
+
+  .order-page .order-area-history {
+    break-inside: avoid;
+    grid-column: 1 / -1;
+    order: 4;
+  }
+
+  .order-page .order-card {
+    border: 1px solid #999;
+    border-radius: 0;
+    margin: 0;
     overflow: visible;
   }
 
-  .order-card-head {
-    background: #fff;
-    border-bottom-color: #999;
+  .order-page .order-card-head {
+    background: #f6f6f6;
+    border-bottom: 1px solid #999;
+    gap: 6px;
+    min-height: 0;
+    padding: 4px 8px;
+  }
+
+  .order-page .order-card-title {
+    color: #000;
+    font-size: 11px;
+    line-height: 1.2;
+  }
+
+  .order-page .order-card-title svg {
+    height: 13px;
+    width: 13px;
+  }
+
+  .order-page .order-card-meta {
+    color: #444;
+    font-size: 10px;
+  }
+
+  .order-page .order-card-body {
+    padding: 5px 8px;
   }
 
   .order-card-title::before,
@@ -91,19 +209,258 @@
     overflow: visible !important;
   }
 
+  .order-page .order-items-table {
+    display: table !important;
+    font-size: 10.5px;
+    line-height: 1.25;
+    width: 100%;
+  }
+
+  .order-page .order-items-table thead {
+    clip: auto !important;
+    display: table-header-group !important;
+    height: auto !important;
+    overflow: visible !important;
+    position: static !important;
+    width: auto !important;
+  }
+
+  .order-page .order-items-table tbody {
+    display: table-row-group !important;
+  }
+
+  .order-page .order-items-table tfoot {
+    display: table-footer-group !important;
+  }
+
+  .order-page .order-items-table tr {
+    break-inside: avoid;
+    display: table-row !important;
+    padding: 0 !important;
+  }
+
+  .order-page .order-items-table th,
+  .order-page .order-items-table td {
+    display: table-cell !important;
+    padding: 3px 6px !important;
+  }
+
+  .order-page .order-items-table .order-items-price {
+    display: table-cell !important;
+  }
+
+  .order-page .order-items-table .order-items-unit {
+    display: none !important;
+  }
+
+  .order-page .order-items-table thead th {
+    background: #fafafa !important;
+    color: #333;
+    font-size: 9.5px;
+  }
+
+  .order-page .order-items-table tbody tr:nth-child(odd) {
+    background: transparent !important;
+  }
+
+  .order-page .order-product {
+    gap: 6px;
+  }
+
+  .order-page .order-thumb {
+    border-radius: 3px;
+    flex: 0 0 24px;
+    height: 24px;
+    width: 24px;
+  }
+
+  .order-page .order-product-text {
+    gap: 0;
+  }
+
+  .order-page .order-product-name {
+    font-size: 10.5px;
+    line-height: 1.2;
+  }
+
+  .order-page .order-product-sku {
+    color: #555;
+    font-size: 9.5px;
+    line-height: 1.2;
+  }
+
+  .order-page .order-items-table tfoot .order-table-total th,
+  .order-page .order-items-table tfoot .order-table-total td {
+    font-size: 12px;
+    font-weight: 700;
+    padding-bottom: 5px !important;
+    padding-top: 5px !important;
+  }
+
+  .order-page .order-buyer-person {
+    border-bottom: 1px solid #ccc;
+    padding: 5px 8px;
+  }
+
+  .order-page .order-buyer-name {
+    font-size: 12px;
+    line-height: 1.2;
+    margin: 0 0 2px;
+  }
+
+  .order-page .order-buyer-tag--warn {
+    background: #fff;
+    border: 1px solid #333;
+    border-radius: 3px;
+    color: #000;
+    font-size: 9.5px;
+    margin: 0 0 3px;
+    padding: 1px 5px;
+  }
+
+  .order-page .order-buyer-contacts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 12px;
+  }
+
+  .order-page .order-buyer-contacts li {
+    align-items: center;
+    display: inline-flex;
+    gap: 4px;
+    min-height: 0;
+  }
+
+  .order-page .order-buyer-icon svg {
+    height: 12px;
+    width: 12px;
+  }
+
+  .order-page .order-buyer-contacts a {
+    font-size: 10.5px;
+    line-height: 1.25;
+  }
+
+  .order-page .order-buyer-facts {
+    gap: 4px;
+    padding: 5px 8px;
+  }
+
+  .order-page .order-buyer-facts > div {
+    gap: 6px;
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+
+  .order-page .order-buyer-facts dt {
+    color: #444;
+    font-size: 10px;
+    line-height: 1.3;
+  }
+
+  .order-page .order-buyer-facts dd {
+    font-size: 10.5px;
+    gap: 0;
+    line-height: 1.3;
+  }
+
+  .order-page .order-buyer-comment {
+    background: #fff;
+    border: 1px solid #999;
+    border-radius: 0;
+    margin: 0 8px 6px;
+    padding: 4px 8px;
+  }
+
+  .order-page .order-buyer-comment figcaption {
+    color: #333;
+    font-size: 9.5px;
+    margin-bottom: 1px;
+  }
+
+  .order-page .order-buyer-comment blockquote {
+    font-size: 10.5px;
+    line-height: 1.3;
+  }
+
+  .order-page .order-area-accounting .order-facts {
+    gap: 5px;
+  }
+
+  .order-page .order-area-accounting .order-facts > div {
+    gap: 1px;
+  }
+
+  .order-page .order-area-accounting .order-facts dt {
+    color: #444;
+    font-size: 9.5px;
+    line-height: 1.2;
+  }
+
+  .order-page .order-area-accounting .order-facts dd {
+    font-size: 10.5px;
+    line-height: 1.3;
+  }
+
+  .order-page .order-area-accounting p {
+    font-size: 10px;
+    line-height: 1.3;
+    margin: 4px 0 0;
+  }
+
+  .order-page .order-timeline {
+    padding: 0;
+  }
+
+  .order-page .order-timeline li {
+    align-items: baseline;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    padding: 2px 0 2px 12px;
+  }
+
+  .order-page .order-timeline li::before {
+    background: #666;
+    box-shadow: none;
+    height: 5px;
+    left: 2px;
+    top: 6px;
+    width: 5px;
+  }
+
+  .order-page .order-timeline li:first-child::before {
+    background: #000;
+    box-shadow: none;
+  }
+
+  .order-page .order-timeline li::after {
+    display: none;
+  }
+
+  .order-page .order-timeline strong {
+    font-size: 10px;
+    line-height: 1.3;
+  }
+
+  .order-page .order-timeline span,
+  .order-page .order-timeline q {
+    color: #444;
+    font-size: 9.5px;
+    line-height: 1.3;
+  }
+
   .order-page .app-table-chip {
     background: #fff !important;
     border-color: #333 !important;
     color: #000 !important;
+    font-size: 10px !important;
+    line-height: 1.3 !important;
+    min-height: 0 !important;
+    padding: 1px 6px !important;
   }
 
   .order-page a {
     color: #000 !important;
     text-decoration: none !important;
-  }
-
-  .order-timeline li:first-child::before {
-    background: #000;
-    box-shadow: none;
   }
 }
