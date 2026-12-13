@@ -1,6 +1,12 @@
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
+using PoliValko.Infrastructure.Persistence;
+using PoliValko.Catalog.Contracts;
 using PoliValko.Catalog.Domain;
 using PoliValko.Delivery.Features.Storefront;
 using PoliValko.Delivery.Contracts;
@@ -202,6 +208,138 @@ public sealed class CheckoutApiTests(ApiFactory api)
 
         response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
         (await response.Content.ReadFromJsonAsync<ProblemBody>(Ct))!.Code.ShouldBe("checkout.insufficient_stock");
+    }
+
+    [Fact]
+    public async Task Full_import_holds_the_checkout_stock_lock_for_a_product_missing_from_the_feed()
+    {
+        var omitted = await api.AddProductAsync("vse-dlia-polyvu", "Missing", 100m, stock: 1);
+        var kept = await api.AddProductAsync("vse-dlia-polyvu", "Present", 80m);
+        await using var scope = api.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PoliValkoDbContext>();
+        var importer = scope.ServiceProvider.GetRequiredService<ICatalogImporter>();
+        await using var transaction = await db.Database.BeginTransactionAsync(Ct);
+        // The tiny full feed omits other fixture rows too. Never commit this transaction.
+        var result = await importer.ImportProductsAsync([
+            new(kept.NavkoloId, kept.Sku, kept.Name, "Все для поливу", 80m, null, 2),
+        ], Ct, disableMissing: true);
+        result.Errors.ShouldBeEmpty();
+        (await db.Set<Product>().Where(p => p.Id == omitted.Id).Select(p => p.IsVisible).SingleAsync(Ct)).ShouldBeFalse();
+        async Task<bool> CanLockAsync() => await api.WithDbAsync(other => other.Database.SqlQuery<bool>($"""
+            SELECT EXISTS (
+                SELECT 1 FROM catalog.product_stock WHERE product_id = {omitted.Id} FOR UPDATE SKIP LOCKED
+            ) AS "Value"
+            """).SingleAsync(Ct));
+        (await CanLockAsync()).ShouldBeFalse();
+        await transaction.RollbackAsync(Ct);
+        (await CanLockAsync()).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(125, 1, false, "checkout.price_changed")]
+    [InlineData(100, 0, false, "checkout.insufficient_stock")]
+    [InlineData(100, 1, true, "checkout.insufficient_stock")]
+    public async Task Checkout_waits_for_catalog_import_then_uses_the_committed_offer(
+        int price, int stock, bool hidden, string expectedCode)
+    {
+        var product = await api.AddProductAsync("vse-dlia-polyvu", "Шланг", 100m, stock: 1);
+        var other = await api.AddProductAsync("vse-dlia-polyvu", "Лійка", 80m);
+        var key = Guid.NewGuid().ToString();
+        await using var scope = api.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PoliValkoDbContext>();
+        var importer = scope.ServiceProvider.GetRequiredService<ICatalogImporter>();
+        await using var transaction = await db.Database.BeginTransactionAsync(Ct);
+        var result = await importer.ImportProductsAsync([
+            new(other.NavkoloId, other.Sku, other.Name, "Все для поливу", 90m, null, 2),
+            new(product.NavkoloId, product.Sku, product.Name, hidden ? "Хлам" : "Все для поливу", price, null, stock),
+        ], Ct);
+        result.Errors.ShouldBeEmpty();
+        result.Updated.ShouldBe(2);
+
+        var checkout = PostOrderAsync(Order(product.Id, 1, "100.00", UniquePhone()), key);
+        // Observe a real wait on this transaction before committing. A scheduling delay
+        // alone could let a sequential checkout pass without testing the lock.
+        var wait = System.Diagnostics.Stopwatch.StartNew();
+        while (!await db.Database.SqlQuery<bool>($"""
+            SELECT EXISTS (
+                SELECT 1 FROM pg_locks
+                WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
+            ) AS "Value"
+            """).SingleAsync(Ct))
+        {
+            checkout.IsCompleted.ShouldBeFalse();
+            wait.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(15));
+            await Task.Delay(10, Ct);
+        }
+        await transaction.CommitAsync(Ct);
+
+        using var response = await checkout;
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var problem = await response.Content.ReadFromJsonAsync<PriceChangedProblem>(TestJson.Options, Ct);
+        problem!.Code.ShouldBe(expectedCode);
+        if (expectedCode == "checkout.price_changed") problem.Total.ShouldBe(MoneyDto.Hryvnia(price));
+        (await api.WithDbAsync(ctx => ctx.Set<Order>().AnyAsync(o => o.IdempotencyKey == key, Ct))).ShouldBeFalse();
+        (await api.WithDbAsync(ctx => ctx.Set<StockReservation>().AnyAsync(r => r.ProductId == product.Id, Ct))).ShouldBeFalse();
+        (await api.WithDbAsync(ctx => ctx.Set<ProductStock>().Where(s => s.ProductId == product.Id)
+            .Select(s => s.ReservedQuantity).SingleAsync(Ct))).ShouldBe(0m);
+    }
+
+    [Fact]
+    public async Task Two_buyers_competing_for_the_last_unit_create_one_order_and_one_reservation()
+    {
+        var product = await api.AddProductAsync("vse-dlia-roslyn", "Останній мішок для двох покупців", 100m, stock: 1);
+        var gate = new StockLockGate();
+        await using var host = api.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.ConfigureDbContext<PoliValkoDbContext>((_, options) => options.AddInterceptors(gate))));
+        using var first = host.CreateClient();
+        using var second = host.CreateClient();
+        var keys = new[] { Guid.NewGuid().ToString(), Guid.NewGuid().ToString() };
+        var phones = new[] { UniquePhone(), $"+38068{Random.Shared.Next(1_000_000, 9_999_999)}" };
+        var responses = await Task.WhenAll(
+            PostOrderAsync(Order(product.Id, 1, "100.00", phones[0]), keys[0], first),
+            PostOrderAsync(Order(product.Id, 1, "100.00", phones[1]), keys[1], second));
+
+        using var left = responses[0];
+        using var right = responses[1];
+        gate.BothArrived.ShouldBeTrue();
+        responses.Select(r => r.StatusCode).ShouldBe([HttpStatusCode.Created, HttpStatusCode.Conflict], ignoreOrder: true);
+        var winner = left.StatusCode == HttpStatusCode.Created ? 0 : 1;
+        var created = await responses[winner].ReadAsync<OrderCreatedDto>(HttpStatusCode.Created);
+        (await responses[1 - winner].Content.ReadFromJsonAsync<ProblemBody>(Ct))!.Code.ShouldBe("checkout.insufficient_stock");
+
+        var order = await api.WithDbAsync(db => db.Set<Order>().SingleAsync(o => keys.Contains(o.IdempotencyKey), Ct));
+        order.Number.ShouldBe(created.Number);
+        order.IdempotencyKey.ShouldBe(keys[winner]);
+        order.CustomerPhone.ShouldBe(phones[winner]);
+        var reservation = await api.WithDbAsync(db => db.Set<StockReservation>().SingleAsync(r => r.ProductId == product.Id, Ct));
+        reservation.OrderId.ShouldBe(order.Id);
+        reservation.Quantity.ShouldBe(1);
+        reservation.ShortageQuantity.ShouldBe(0);
+        reservation.Released.ShouldBeFalse();
+        (await api.WithDbAsync(db => db.Set<ProductStock>().Where(s => s.ProductId == product.Id)
+            .Select(s => s.ReservedQuantity).SingleAsync(Ct))).ShouldBe(1m);
+    }
+
+    // Synchronize both independent transactions just before PostgreSQL takes the row lock.
+    // Task.WhenAll alone can also pass when one checkout finishes before the other starts.
+    private sealed class StockLockGate : DbCommandInterceptor
+    {
+        private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _arrivals;
+        public bool BothArrived => _ready.Task.IsCompletedSuccessfully;
+
+        public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("catalog.product_stock", StringComparison.Ordinal)
+                && command.CommandText.Contains("FOR UPDATE", StringComparison.OrdinalIgnoreCase))
+            {
+                if (Interlocked.Increment(ref _arrivals) == 2) _ready.TrySetResult();
+                await _ready.Task.WaitAsync(TimeSpan.FromSeconds(15), cancellationToken);
+            }
+
+            return result;
+        }
     }
 
     [Fact]

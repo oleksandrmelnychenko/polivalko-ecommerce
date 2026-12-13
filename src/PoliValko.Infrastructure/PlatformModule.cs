@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using PoliValko.Infrastructure.Audit;
 using PoliValko.Infrastructure.Idempotency;
 using PoliValko.Infrastructure.Media;
+using PoliValko.Infrastructure.Organic;
 using PoliValko.Infrastructure.Outbox;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Settings;
@@ -53,6 +54,7 @@ public static class PlatformModule
     {
         services.AddHostedService<OutboxDispatcherService>();
         services.AddHostedService<IdempotencyCleanupService>();
+        OrganicWorker.Register(services);
         return services;
     }
 

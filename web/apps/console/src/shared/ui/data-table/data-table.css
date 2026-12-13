@@ -162,6 +162,21 @@
   justify-content: center;
 }
 
+@media (pointer: coarse) {
+  .data-table :is(.data-table-select-th, .data-table-select-cell) {
+    height: 44px;
+  }
+
+  .data-table :is(.data-table-select-th, .data-table-select-cell) .mantine-Checkbox-input::after {
+    content: "";
+    position: absolute;
+    inset: 50% auto auto 50%;
+    width: 44px;
+    height: 44px;
+    transform: translate(-50%, -50%);
+  }
+}
+
 .data-table .mantine-Checkbox-input:checked,
 .data-table .mantine-Checkbox-input[data-indeterminate] {
   background-color: var(--brand-accent);

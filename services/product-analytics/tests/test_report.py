@@ -31,6 +31,18 @@ def payload(source, start, end, rows, first, last, *, product=PRODUCT_ID, ignore
 
 
 class ProductAnalyticsReportTests(unittest.TestCase):
+    def test_stock_and_inventory_threshold_reject_non_finite_or_boolean_values(self):
+        day = date(2026, 12, 1)
+        for value in (True, "NaN", "Infinity", "-Infinity"):
+            for key in ("stock", "lowStockThreshold"):
+                data = payload("web", day, day, [sale(day)], day, day)
+                if key == "stock":
+                    data["catalog"][0][key] = value
+                else:
+                    data["inventory"] = dict(INVENTORY, lowStockThreshold=value)
+                with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                    build_report(data)
+
     def test_archive_partial_coverage_does_not_create_zeros_or_stock_advice(self):
         start = date(2026, 10, 2)
         end = start + timedelta(days=29)
@@ -107,3 +119,41 @@ class ProductAnalyticsReportTests(unittest.TestCase):
         self.assertEqual(report["selectedProduct"]["stock"], 1)
         self.assertIsNone(report["selectedProduct"]["stockDays"])
         self.assertEqual(report["products"]["items"], [report["selectedProduct"]])
+
+    def test_value_only_refund_is_visible_even_without_returned_units(self):
+        end = date(2026, 10, 31)
+        start = end - timedelta(days=29)
+        rows = [sale(end, units=0, value=0, refunds=Decimal("15.75"))]
+        report = build_report(payload("web", start, end, rows, start, end, product=None))
+        self.assertEqual(report["products"]["total"], 1)
+        self.assertEqual(report["products"]["items"][0]["netRevenue"], Decimal("-15.75"))
+
+    def test_unsorted_history_keeps_matching_product_separate_and_ignores_future_sales(self):
+        end = date(2026, 10, 31)
+        start = end - timedelta(days=29)
+        first = start - timedelta(days=30)
+        rows = [
+            sale(end, "SKU", 3, 30),
+            sale(end, "sku", 2, 20),
+            sale(first, "SKU", 4, 40),
+            sale(start, "SKU", 1, 10),
+            sale(end + timedelta(days=1), "sku", 9, 900),
+            sale(end, "SKU", 0, 0, 1, 10),
+        ]
+        report = build_report(payload("web", start, end, rows, first, end, product="Sku"))
+        self.assertEqual(report["selectedProduct"]["productKey"], "SKU")
+        self.assertEqual(report["metrics"]["previousNetRevenue"], 40)
+        self.assertEqual(report["metrics"]["netRevenue"], 30)
+        self.assertEqual(report["trend"][-1]["netRevenue"], 20)
+        self.assertEqual(report["trend"][-1]["returnedUnits"], 1)
+        self.assertEqual(report["products"]["total"], 2)
+
+    def test_stock_cover_counts_distinct_days_but_uses_every_sale_and_return(self):
+        end = date(2026, 10, 31)
+        start = end - timedelta(days=29)
+        rows = [sale(end) for _ in range(4)]
+        data = payload("web", start, end, rows, start, end)
+        self.assertIsNone(build_report(data)["selectedProduct"]["stockDays"])
+        rows.extend(sale(end - timedelta(days=n)) for n in (1, 2, 3, 4))
+        rows.append(sale(end, units=0, value=0, returned=2, refunds=20))
+        self.assertEqual(build_report(data)["selectedProduct"]["stockDays"], Decimal("2.0"))

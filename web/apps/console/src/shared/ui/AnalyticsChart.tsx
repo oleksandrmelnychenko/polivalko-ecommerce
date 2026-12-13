@@ -59,7 +59,7 @@ const AnalyticsChartTable = memo(function AnalyticsChartTable({
   )
 })
 
-export function AnalyticsChart({ label, points, format, variant, baseline, previousLabel = 'Рік тому' }: Props) {
+export const AnalyticsChart = memo(function AnalyticsChart({ label, points, format, variant, baseline, previousLabel = 'Рік тому' }: Props) {
   const [element, setElement] = useState<HTMLDivElement | null>(null)
   const [active, setActive] = useState<number | null>(null)
   const width = useElementClientWidth(element)
@@ -130,10 +130,53 @@ export function AnalyticsChart({ label, points, format, variant, baseline, previ
     return { paired, min, span, ticks, tickLabels, padLeft, plotWidth, band, zero, labelEvery, linePath, bandPoints, barWidth }
   }, [baseline, bottom, points, variant, width])
 
-  const { paired, min, span, ticks, tickLabels, padLeft, plotWidth, band, zero, labelEvery, linePath, bandPoints, barWidth } = geometry
-  const x = (i: number) => padLeft + (i + 0.5) * band
+  // Keep the axes and hit targets mounted when only the highlighted point changes.
+  const plot = useMemo(() => {
+    if (geometry.plotWidth <= 0) return null
+    const { paired, min, span, ticks, tickLabels, padLeft, band, zero, labelEvery, linePath, bandPoints, barWidth } = geometry
+    const x = (i: number) => padLeft + (i + 0.5) * band
+    const y = (value: number) => bottom - ((value - min) * (bottom - PAD.top)) / span
+    return (
+      <g aria-hidden="true">
+        {ticks.map((tick, tickIndex) => (
+          <g key={tick}>
+            <line className="pa-chart-grid" x1={padLeft} x2={width - PAD.right} y1={y(tick)} y2={y(tick)} />
+            <text className="pa-chart-axis" x={padLeft - 8} y={y(tick)} dy="0.32em" textAnchor="end">{tickLabels[tickIndex]}</text>
+          </g>
+        ))}
+        {baseline !== undefined ? (
+          <line className="pa-chart-reference" x1={padLeft} x2={width - PAD.right} y1={y(baseline)} y2={y(baseline)} />
+        ) : null}
+        {bandPoints ? (
+          <polygon className="pa-chart-band" points={bandPoints} />
+        ) : null}
+        {variant === 'forecast' ? <path className="pa-chart-line" d={linePath} /> : null}
+        {points.map((item, i) => {
+          const position = x(i)
+          const height = item.value === null ? 0 : Math.abs(zero - y(item.value))
+          return (
+            <g key={item.label}>
+              {variant === 'bars' && item.value !== null && height > 0 ? (
+                <rect className="pa-chart-bar" x={position - barWidth * (paired ? 1 : 0.5)} y={Math.min(zero, y(item.value))} width={barWidth} height={height} rx={Math.min(3, barWidth / 2)} />
+              ) : null}
+              {paired && item.previous != null && <rect fill="#8291a6" x={position} y={Math.min(zero, y(item.previous))} width={barWidth} height={Math.abs(zero - y(item.previous))} rx={2} />}
+              {i % labelEvery === 0 && (i === 0 || i < points.length - labelEvery / 2) ? (
+                <text className="pa-chart-axis" x={position} y={HEIGHT - 9} textAnchor="middle">{item.axisLabel}</text>
+              ) : null}
+              <rect className="pa-chart-hit" x={position - band / 2} y={PAD.top} width={band} height={bottom - PAD.top} onPointerEnter={() => setActive(i)} onPointerDown={() => setActive(i)} />
+            </g>
+          )
+        })}
+      </g>
+    )
+  }, [baseline, bottom, geometry, points, variant, width])
+
+  const { paired, min, span, padLeft, plotWidth, band, zero, barWidth } = geometry
   const y = (value: number) => bottom - ((value - min) * (bottom - PAD.top)) / span
   const point = active === null ? undefined : points[active]
+
+  const activeX = padLeft + ((active ?? 0) + 0.5) * band
+  const activeHeight = point?.value == null ? 0 : Math.abs(zero - y(point.value))
 
   function onKeyDown(event: KeyboardEvent<SVGSVGElement>) {
     const direction = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0
@@ -167,49 +210,22 @@ export function AnalyticsChart({ label, points, format, variant, baseline, previ
           onBlur={() => setActive(null)}
           onPointerLeave={() => setActive(null)}
         >
-          <g aria-hidden="true">
-            {ticks.map((tick, tickIndex) => (
-              <g key={tick}>
-                <line className="pa-chart-grid" x1={padLeft} x2={width - PAD.right} y1={y(tick)} y2={y(tick)} />
-                <text className="pa-chart-axis" x={padLeft - 8} y={y(tick)} dy="0.32em" textAnchor="end">{tickLabels[tickIndex]}</text>
-              </g>
-            ))}
-            {baseline !== undefined ? (
-              <line className="pa-chart-reference" x1={padLeft} x2={width - PAD.right} y1={y(baseline)} y2={y(baseline)} />
-            ) : null}
-            {bandPoints ? (
-              <polygon className="pa-chart-band" points={bandPoints} />
-            ) : null}
-            {variant === 'forecast' ? <path className="pa-chart-line" d={linePath} /> : null}
-            {points.map((item, i) => {
-              const position = x(i)
-              const height = item.value === null ? 0 : Math.abs(zero - y(item.value))
-              return (
-                <g key={item.label}>
-                  {variant === 'bars' && item.value !== null && height > 0 ? (
-                    <rect className="pa-chart-bar" data-active={i === active || undefined} x={position - barWidth * (paired ? 1 : 0.5)} y={Math.min(zero, y(item.value))} width={barWidth} height={height} rx={Math.min(3, barWidth / 2)} />
-                  ) : null}
-                  {paired && item.previous != null && <rect fill="#8291a6" x={position} y={Math.min(zero, y(item.previous))} width={barWidth} height={Math.abs(zero - y(item.previous))} rx={2} />}
-                  {i === active ? (
-                    <>
-                      <line className="pa-chart-cursor" x1={position} x2={position} y1={PAD.top} y2={bottom} />
-                      {item.value !== null && variant !== 'bars' ? <circle className="pa-chart-dot" cx={position} cy={y(item.value)} r={4} /> : null}
-                    </>
-                  ) : null}
-                  {i % labelEvery === 0 && (i === 0 || i < points.length - labelEvery / 2) ? (
-                    <text className="pa-chart-axis" x={position} y={HEIGHT - 9} textAnchor="middle">{item.axisLabel}</text>
-                  ) : null}
-                  <rect className="pa-chart-hit" x={position - band / 2} y={PAD.top} width={band} height={bottom - PAD.top} onPointerEnter={() => setActive(i)} onPointerDown={() => setActive(i)} />
-                </g>
-              )
-            })}
-          </g>
+          {plot}
+          {point && active !== null && (
+            <g aria-hidden="true" pointerEvents="none">
+              {variant === 'bars' && point.value !== null && activeHeight > 0 && (
+                <rect className="pa-chart-bar" data-active="true" x={activeX - barWidth * (paired ? 1 : 0.5)} y={Math.min(zero, y(point.value))} width={barWidth} height={activeHeight} rx={Math.min(3, barWidth / 2)} />
+              )}
+              <line className="pa-chart-cursor" x1={activeX} x2={activeX} y1={PAD.top} y2={bottom} />
+              {point.value !== null && variant !== 'bars' && <circle className="pa-chart-dot" cx={activeX} cy={y(point.value)} r={4} />}
+            </g>
+          )}
         </svg>
       ) : null}
       <AnalyticsChartTable points={points} paired={paired} previousLabel={previousLabel} variant={variant} format={format} />
     </div>
   )
-}
+})
 
 function tickStep(range: number) {
   if (range <= 0) return 1

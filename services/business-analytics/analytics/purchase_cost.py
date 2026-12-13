@@ -106,7 +106,7 @@ WITH needed AS (
     SELECT count(*) AS cnt, min(lower(id::text)) AS sole_id
     FROM catalog.products WHERE lower(navkolo_id)=substring(c.p from 4)
     HAVING count(*)>0
-  ) eo_id ON c.a<>n.a AND c.p LIKE 'id:%'
+  ) eo_id ON c.a<>n.a AND left(c.p, 3)='id:'
   LEFT JOIN LATERAL (
     SELECT count(*) AS cnt, min(lower(id::text)) AS sole_id
     FROM catalog.products WHERE lower(navkolo_id)='dntrade-code:'||c.external_code
@@ -173,7 +173,7 @@ WITH needed AS (
       SELECT count(*) AS cnt, min(lower(id::text)) AS sole_id
       FROM catalog.products WHERE lower(navkolo_id)=substring(c.p from 4)
       HAVING count(*)>0
-    ) eo_id ON c.a<>'polivalko-native' AND c.p LIKE 'id:%'
+    ) eo_id ON c.a<>'polivalko-native' AND left(c.p, 3)='id:'
     LEFT JOIN LATERAL (
       SELECT count(*) AS cnt, min(lower(id::text)) AS sole_id
       FROM catalog.products WHERE lower(navkolo_id)='dntrade-code:'||c.external_code
@@ -282,7 +282,7 @@ WITH needed AS (
     SELECT count(*) AS cnt, min(lower(id::text)) AS sole_id
     FROM catalog.products WHERE lower(navkolo_id)=substring(m.src_p from 4)
     HAVING count(*)>0
-  ) eo_id ON m.src_a<>m.a AND m.src_p LIKE 'id:%'
+  ) eo_id ON m.src_a<>m.a AND left(m.src_p, 3)='id:'
   LEFT JOIN LATERAL (
     SELECT count(*) AS cnt, min(lower(id::text)) AS sole_id
     FROM catalog.products WHERE lower(navkolo_id)='dntrade-code:'||m.external_code
@@ -367,7 +367,7 @@ WITH needed AS (
       SELECT count(*) AS cnt, min(lower(id::text)) AS sole_id
       FROM catalog.products WHERE lower(navkolo_id)=substring(c.p from 4)
       HAVING count(*)>0
-    ) eo_id ON c.a<>'polivalko-native' AND c.p LIKE 'id:%'
+    ) eo_id ON c.a<>'polivalko-native' AND left(c.p, 3)='id:'
     LEFT JOIN LATERAL (
       SELECT count(*) AS cnt, min(lower(id::text)) AS sole_id
       FROM catalog.products WHERE lower(navkolo_id)='dntrade-code:'||c.external_code

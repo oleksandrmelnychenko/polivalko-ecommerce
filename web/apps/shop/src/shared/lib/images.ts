@@ -11,6 +11,8 @@ const CATALOG_PHOTO = `https://${CATALOG_PHOTO_HOST}/catalog/`;
 
 export const isCatalogPhoto = (url: string) => url.startsWith(CATALOG_PHOTO);
 
+const canResize = (url: string) => isCatalogPhoto(url) || /^\/brand\/[\w-]+\.(?:webp|jpe?g)$/i.test(url);
+
 function optimized(url: string, width: number, sizes?: string): stock.Sized {
   const { props } = getImageProps({ src: url, alt: "", width, height: width, sizes });
   return { src: props.src, srcSet: props.srcSet, sizes: props.sizes };
@@ -30,7 +32,7 @@ function capped(image: stock.Sized, maxWidth: number): stock.Sized {
 }
 
 export function sized(url: string, sizes: string, fallbackWidth: 330 | 500 | 960 = 500): stock.Sized {
-  return isCatalogPhoto(url) ? capped(optimized(url, fallbackWidth, sizes), fallbackWidth * 2) : stock.sized(url, sizes, fallbackWidth);
+  return canResize(url) ? capped(optimized(url, fallbackWidth, sizes), fallbackWidth * 2) : stock.sized(url, sizes, fallbackWidth);
 }
 
 export function portrait(url: string, sizes: string): stock.Sized {
@@ -40,5 +42,5 @@ export function portrait(url: string, sizes: string): stock.Sized {
 /** One URL about `width` pixels wide: a 2x source for a thumbnail shown at half that size. */
 export function thumb(url: string, width: 120 | 250 = 250): string {
   // getImageProps puts the 2x candidate in src, so ask for half the width to get roughly `width`.
-  return isCatalogPhoto(url) ? optimized(url, Math.ceil(width / 2)).src : stock.thumb(url, width);
+  return canResize(url) ? optimized(url, Math.ceil(width / 2)).src : stock.thumb(url, width);
 }

@@ -66,12 +66,12 @@ internal sealed class CatalogReporting(PoliValkoDbContext db, CatalogSearchIndex
                 p.Stock.Quantity - p.Stock.ReservedQuantity))
             .ToListAsync(ct);
 
-    public async Task<IReadOnlyList<ProductSearchHit>> SearchProductsAsync(string term, int limit, CancellationToken ct)
+    public async Task<CatalogSearchHits> SearchCatalogAsync(string term, bool includeProducts, int limit, CancellationToken ct)
     {
-        var ids = await ConsoleProductSearch.FindRankedIdsAsync(db, searchIndex, term, archived: false, allowedProductIds: null, limit: limit, ct);
-        if (ids.Count == 0)
+        var (ids, categories) = await searchIndex.SearchConsoleAsync(db, term, includeProducts, Math.Clamp(limit, 1, 50), ct);
+        if (ids.Length == 0)
         {
-            return [];
+            return new CatalogSearchHits([], categories);
         }
 
         var products = await db.Set<Product>().AsNoTracking()
@@ -87,13 +87,11 @@ internal sealed class CatalogReporting(PoliValkoDbContext db, CatalogSearchIndex
             })
             .ToListAsync(ct);
         var byId = products.ToDictionary(p => p.Id);
-        return ids
+        var ordered = ids
             .Where(byId.ContainsKey)
             .Select(id => byId[id])
             .Select(p => new ProductSearchHit(p.Id, p.Name, p.Sku, p.ImageUrl, p.Price, p.IsVisible))
             .ToList();
+        return new CatalogSearchHits(ordered, categories);
     }
-
-    public Task<IReadOnlyList<CategorySearchHit>> SearchCategoriesAsync(string term, int limit, CancellationToken ct) =>
-        searchIndex.SearchConsoleCategoriesAsync(db, term, Math.Clamp(limit, 1, 50), ct);
 }

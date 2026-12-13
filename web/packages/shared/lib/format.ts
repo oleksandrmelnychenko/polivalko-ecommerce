@@ -1,11 +1,11 @@
 import type { Money } from "../api/types";
 
-const amount = (fractions: number) =>
-  new Intl.NumberFormat("uk-UA", { minimumFractionDigits: fractions, maximumFractionDigits: 2 });
+const wholePrice = new Intl.NumberFormat("uk-UA", { maximumFractionDigits: 2 });
+const fractionalPrice = new Intl.NumberFormat("uk-UA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export function formatPrice(value: string | number): string {
   const n = Number(value);
-  return `${amount(Number.isInteger(n) ? 0 : 2).format(n)} ₴`;
+  return `${(Number.isInteger(n) ? wholePrice : fractionalPrice).format(n)} ₴`;
 }
 
 export function formatMoney(money: Money): string {
@@ -45,16 +45,19 @@ export function plainText(html: string | null | undefined): string[] {
     .filter(Boolean);
 }
 
-const yearIn = (date: Date) => new Intl.DateTimeFormat("en-CA", { year: "numeric", timeZone: "Europe/Kyiv" }).format(date);
+const kyivYear = new Intl.DateTimeFormat("en-CA", { year: "numeric", timeZone: "Europe/Kyiv" });
+const dateOptions = {
+  day: "numeric",
+  month: "long",
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: "Europe/Kyiv",
+} as const;
+const shortDate = new Intl.DateTimeFormat("uk-UA", dateOptions);
+const fullDate = new Intl.DateTimeFormat("uk-UA", { ...dateOptions, year: "numeric" });
 
 export function formatDateTime(iso: string): string {
   const date = new Date(iso);
-  return new Intl.DateTimeFormat("uk-UA", {
-    day: "numeric",
-    month: "long",
-    year: yearIn(date) === yearIn(new Date()) ? undefined : "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone: "Europe/Kyiv",
-  }).format(date);
+  const sameYear = kyivYear.format(date) === kyivYear.format(new Date());
+  return (sameYear ? shortDate : fullDate).format(date);
 }

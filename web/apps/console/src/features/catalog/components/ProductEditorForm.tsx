@@ -4,7 +4,7 @@ import { SeoSnippetFields } from '@/shared/ui/site/SeoSnippetFields'
 import { htmlToSnippetText } from '@/shared/ui/site/seoSnippetText'
 import { ActionIcon, Alert, Badge, Button, Group, Loader, Modal, NumberInput, Select, SimpleGrid, Skeleton, Stack, Switch, Text, TextInput } from '@mantine/core'
 import { IconAlertCircle, IconBuildingStore, IconAlignLeft, IconSearch, IconBarcode, IconChartHistogram, IconExternalLink, IconPencil, IconPlus, IconPrinter, IconSparkles, IconTruckDelivery } from '@tabler/icons-react'
-import { lazy, Suspense, useCallback, useMemo, useState, type ReactNode, type FormEvent } from 'react'
+import { lazy, memo, Suspense, useCallback, useMemo, useState, type ReactNode, type FormEvent } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { isBarcodeAttribute } from '@polivalko/shared/lib/gtin'
 import { ukCompare } from '@polivalko/shared/lib/searchEngine'
@@ -104,10 +104,6 @@ function filledAttributes(attributes: AttributeRow[]) {
   return attributes.filter((a) => a.name.trim() || a.value.trim()).map(({ name, value }) => ({ name, value }))
 }
 
-function editorSnapshot(fields: Fields, description: string, attributes: AttributeRow[], labelIds: string[]): string {
-  return JSON.stringify({ fields, description, attributes: filledAttributes(attributes), labelIds })
-}
-
 export function ProductEditorForm({ gallery, formId, product, categories, categoryMeta, brands, labels, readOnly, disabled, onBusy, onDirty, onSaved }: ProductEditorFormProps) {
   const { can } = usePermissions()
   const [start] = useState(() => ({
@@ -136,8 +132,18 @@ export function ProductEditorForm({ gallery, formId, product, categories, catego
       : 'auto',
   )
   const [labelsOpen, setLabelsOpen] = useState(false)
-  const pristine = useMemo(() => editorSnapshot(start.fields, start.description, start.attributes, start.labelIds), [start])
-  const dirty = !readOnly && (accountChanged || editorSnapshot(fields, description, attributes, labelIds) !== pristine)
+  const descriptionSnippet = useMemo(() => htmlToSnippetText(description), [description])
+  const attributesChanged = useMemo(() => (
+    attributes !== start.attributes
+    && JSON.stringify(filledAttributes(attributes)) !== JSON.stringify(filledAttributes(start.attributes))
+  ), [attributes, start.attributes])
+  const dirty = !readOnly && (
+    accountChanged
+    || description !== start.description
+    || attributesChanged
+    || (fields !== start.fields && JSON.stringify(fields) !== JSON.stringify(start.fields))
+    || (labelIds !== start.labelIds && JSON.stringify(labelIds) !== JSON.stringify(start.labelIds))
+  )
   useReportDirty(dirty, onDirty)
 
   async function handleAvailabilityModeChange(nextMode: ProductAvailabilityMode) {
@@ -360,7 +366,7 @@ export function ProductEditorForm({ gallery, formId, product, categories, catego
               seoTitle={fields.seoTitle}
               seoDescription={fields.seoDescription}
               fallbackTitle={fields.displayName || account.name}
-              fallbackDescription={htmlToSnippetText(description)}
+              fallbackDescription={descriptionSnippet}
               errors={{ seoTitle: errors.seoTitle, seoDescription: errors.seoDescription }}
               onChange={(field, value) => set(field, value)}
             />
@@ -507,7 +513,7 @@ type ProductSupplierStockItem = {
 const supplierQtyFmt = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 3 })
 const supplierPriceFmt = new Intl.NumberFormat('uk-UA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
-function ProductSupplierStockCard({
+const ProductSupplierStockCard = memo(function ProductSupplierStockCard({
   productId,
   unit,
   enabled,
@@ -633,7 +639,7 @@ function ProductSupplierStockCard({
       )}
     </section>
   )
-}
+})
 
 function QuickProductSupplierOfferModal({
   productId,

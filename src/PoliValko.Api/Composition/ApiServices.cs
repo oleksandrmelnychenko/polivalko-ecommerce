@@ -41,6 +41,11 @@ public static class ApiServices
             .AddConsoleModule(configuration)
             .AddCustomersModule(configuration);
 
+        if (configuration.GetValue<bool>("Catalog:WarmStorefrontSearch"))
+        {
+            services.AddStorefrontSearchWarmup();
+        }
+
         services.AddApiProblemDetails();
         services.AddApiRateLimiting();
         services.AddApiCors(configuration);

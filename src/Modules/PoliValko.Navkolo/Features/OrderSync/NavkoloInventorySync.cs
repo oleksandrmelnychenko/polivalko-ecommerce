@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using PoliValko.Catalog.Contracts;
 using PoliValko.Infrastructure.Persistence;
-using PoliValko.Infrastructure.Storefront;
+using PoliValko.Infrastructure.Outbox;
 using PoliValko.Infrastructure.Sync;
 using PoliValko.Navkolo.Configuration;
 using PoliValko.Navkolo.Contracts;
@@ -16,7 +16,7 @@ internal sealed class NavkoloInventorySync(
     INavkoloSettings settings,
     INavkoloClient client,
     ICatalogImporter importer,
-    IStorefrontCache storefront,
+    IOutbox outbox,
     IOrderStateSync orders,
     NavkoloOrderGate gate)
 {
@@ -49,15 +49,11 @@ internal sealed class NavkoloInventorySync(
         }
 
         var records = catalog is null ? await client.GetPriceStockAsync(ct) : [];
-        var result = catalog is not null ? await importer.ImportProductsAsync(catalog, ct) : await importer.ApplyPriceStockAsync(records, ct);
+        var result = catalog is not null ? await importer.ImportProductsAsync(catalog, ct, disableMissing: true) : await importer.ApplyPriceStockAsync(records, ct);
         if (result.Errors.Count > 0)
         {
             throw new NavkoloUnavailableException($"Синхронізацію не застосовано, помилок даних каталогу: {result.Errors.Count}. {string.Join("; ", result.Errors.Take(5).Select(e => $"{e.Item}: {e.Message}"))}");
         }
-
-        var disabledMissing = catalog is not null
-            ? await importer.DisableMissingAsync(catalog.Select(p => p.NavkoloId!).ToArray(), ct)
-            : 0;
 
         var changed = 0;
         var syncErrors = new List<SyncError>();
@@ -71,20 +67,15 @@ internal sealed class NavkoloInventorySync(
             syncErrors.AddRange(applied.Errors);
         }
 
+        // Commit the invalidation with the import. A failed delivery must survive
+        // even when the next sync sees identical data and makes no changes.
+        if (result.Created + result.Updated > 0)
+        {
+            outbox.Enqueue(new StockAvailabilityChanged { PriceStockOnly = catalog is null });
+        }
+
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-
-        if (catalog is not null)
-        {
-            if (result.Created + result.Updated + disabledMissing > 0)
-            {
-                await storefront.InvalidateAsync([StorefrontTags.Catalog, StorefrontTags.Products, StorefrontTags.Collections], ct);
-            }
-        }
-        else if (result.Updated > 0)
-        {
-            await storefront.InvalidateAsync([StorefrontTags.Products, StorefrontTags.Collections], ct);
-        }
 
         return new SyncResult(
             $"Отримано {catalog?.Count ?? records.Count} записів. Змінено: {result.Updated}, без змін: {result.Unchanged}. Замовлень оновлено: {changed}.",

@@ -6,7 +6,10 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using PoliValko.Infrastructure.Organic;
+using PoliValko.Infrastructure.Settings;
 using PoliValko.Infrastructure.Security;
 using PoliValko.Infrastructure.Security.Permissions;
 
@@ -53,6 +56,19 @@ internal sealed class BusinessAnalyticsClient(HttpClient http)
             .Produces<OrderWaybillsDto>().Produces(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
         var group = console.MapGroup("/business-analytics").WithTags("Console").RequireStaff(PermissionKeys.ProductAnalyticsView);
+        group.MapGet("/organic", async Task<IResult> (IConfiguration config, ISettingsStore settings,
+            HttpContext context, CancellationToken ct) =>
+        {
+            context.Response.Headers.CacheControl = "private, no-store";
+            return Results.Json(await OrganicReport.ReadAsync(config, settings, ct));
+        })
+            .RequirePermission(PermissionKeys.ProductsView)
+            .RequirePermission(PermissionKeys.AccountingView)
+            .WithName("BusinessOrganicSearch")
+            .WithSummary("Google Search Console, індексація та органічний трафік GA4")
+            .Produces(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
         foreach (var (operation, name, summary) in new[]
         {
             ("status", "BusinessAnalyticsStatus", "Стан актуальності виробничого аналітичного знімка"),

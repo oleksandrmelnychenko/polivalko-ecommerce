@@ -22,8 +22,11 @@ internal sealed class CatalogImporter(
 {
     private const int BatchSize = 500;
 
-    public async Task<CatalogImportResult> ImportProductsAsync(IReadOnlyList<NavkoloProductRecord> records, CancellationToken ct)
+    public async Task<CatalogImportResult> ImportProductsAsync(
+        IReadOnlyList<NavkoloProductRecord> records, CancellationToken ct, bool disableMissing = false)
     {
+        if (disableMissing && (records.Count == 0 || db.Database.CurrentTransaction is null))
+            throw new InvalidOperationException("A full catalog sync requires a non-empty feed and an enclosing transaction.");
         await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         var errors = new List<SyncError>();
         var valid = ImportValidation.Validate(records, errors);
@@ -36,7 +39,14 @@ internal sealed class CatalogImporter(
                 .Where(p => ids.Contains(p.NavkoloId))
                 .Select(p => p.Id)
                 .ToArrayAsync(ct);
-        await reservations.LockAsync(affectedProductIds, ct);
+        // Lock incoming and disappearing products together in the checkout lock order.
+        // Only hide rows from this snapshot, never a product created during the import.
+        var missingIds = disableMissing && errors.Count == 0
+            ? await db.Set<Product>().Where(p => p.IsVisible && !p.NavkoloId.StartsWith("local:")
+                && !p.NavkoloId.StartsWith("dntrade-code:") && !ids.Contains(p.NavkoloId))
+                .Select(p => p.Id).ToArrayAsync(ct)
+            : Array.Empty<Guid>();
+        await reservations.LockAsync(missingIds.Length == 0 ? affectedProductIds : [.. affectedProductIds, .. missingIds], ct);
 
         var existing = affectedProductIds.Length == 0
             ? new Dictionary<string, Product>()
@@ -140,6 +150,14 @@ internal sealed class CatalogImporter(
             }
         }
 
+        if (missingIds.Length > 0 && errors.Count == 0)
+        {
+            updated += await db.Set<Product>()
+                .Where(p => missingIds.Contains(p.Id) && p.IsVisible && !p.NavkoloId.StartsWith("local:")
+                    && !p.NavkoloId.StartsWith("dntrade-code:") && !ids.Contains(p.NavkoloId))
+                .ExecuteUpdateAsync(s => s.SetProperty(p => p.IsVisible, false), ct);
+        }
+
         return new CatalogImportResult(created, updated, unchanged, errors);
     }
 
@@ -203,11 +221,6 @@ internal sealed class CatalogImporter(
 
         return new CatalogImportResult(0, updated, unchanged, errors);
     }
-
-    public Task<int> DisableMissingAsync(IReadOnlyCollection<string> ids, CancellationToken ct) =>
-        db.Set<Product>()
-            .Where(p => !p.NavkoloId.StartsWith("local:") && !p.NavkoloId.StartsWith("dntrade-code:") && !ids.Contains(p.NavkoloId) && p.IsVisible)
-            .ExecuteUpdateAsync(s => s.SetProperty(p => p.IsVisible, false), ct);
 
     private Product Create(NavkoloProductRecord record, Guid categoryId, string slug, bool visible, DateTimeOffset now)
     {

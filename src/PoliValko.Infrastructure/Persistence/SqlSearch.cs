@@ -43,6 +43,22 @@ public static class SqlSearch
             || (RequiredStems.Length == 0 && BarcodeCandidates.Length == 0 && PhoneDigits is null);
     }
 
+    // Only use trigram fallback for names. Keep phones, references, short
+    // abbreviations and mixed alphanumeric identifiers on the exact path.
+    public static string[] FuzzyNameWords(string term)
+    {
+        var words = SearchTextNormalizer.Normalize(term)
+            .Split([' ', ',', ';', '/'], StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length is 0 or > 6 || words.Any(static word =>
+            word.Length is < 4 or > 64 || !word.All(char.IsLetter)))
+        {
+            return [];
+        }
+
+        // Use the longest word to narrow candidates via the pg_trgm GIN index.
+        return words.Distinct(StringComparer.Ordinal).OrderByDescending(static word => word.Length).ToArray();
+    }
+
     public static SqlSearchTerms Build(string? rawQuery, SearchQueryOptions? options = null)
     {
         var analyzed = SearchQueryAnalyzer.Analyze(rawQuery, options);

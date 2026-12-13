@@ -5,6 +5,7 @@
   "sideEffects": ["**/*.css"],
   "scripts": {
     "lint": "eslint",
+    "test": "node --test \"lib/*.test.mjs\"",
     "typecheck": "tsc --noEmit",
     "api:types": "openapi-typescript ../../../openapi/polivalko-api.json -o api/schema.d.ts"
   },

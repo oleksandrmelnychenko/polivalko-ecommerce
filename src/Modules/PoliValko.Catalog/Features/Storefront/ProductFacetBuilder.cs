@@ -40,42 +40,18 @@ internal static class ProductFacetBuilder
             brandByNormalized.TryAdd(b.NormalizedName, b.Name);
         }
 
-        var rawRows = await baseScope
-            .Select(p => new
-            {
+        var rows = await baseScope
+            .Select(p => new FacetProductRow(
                 p.Id,
                 p.CategoryId,
                 p.Brand,
                 p.Price.Amount,
                 p.Price.OldAmount,
-                FreeStock = p.Stock.Quantity - p.Stock.ReservedQuantity,
+                p.Stock.Quantity - p.Stock.ReservedQuantity,
                 p.Stock.AvailabilityMode,
                 p.VariantGroup,
-                p.VariantLabel,
-            })
+                p.VariantLabel))
             .ToListAsync(ct);
-
-        var rows = new List<FacetProductRow>(rawRows.Count);
-        foreach (var p in rawRows)
-        {
-            string? canonicalBrand = null;
-            if (!string.IsNullOrWhiteSpace(p.Brand))
-            {
-                brandByNormalized.TryGetValue(Brand.Normalize(p.Brand), out canonicalBrand);
-            }
-
-            rows.Add(new FacetProductRow(
-                p.Id,
-                p.CategoryId,
-                p.Brand,
-                canonicalBrand,
-                p.Amount,
-                p.OldAmount,
-                p.FreeStock,
-                p.AvailabilityMode,
-                p.VariantGroup,
-                p.VariantLabel));
-        }
 
         if (rows.Count == 0)
         {
@@ -94,14 +70,14 @@ internal static class ProductFacetBuilder
         {
             var productIds = rows.Select(r => r.Id).ToArray();
             var neededLowerNames = neededAttrNames.Select(n => n.ToLowerInvariant()).ToArray();
-            var rawAttrs = await db.Database.SqlQuery<FacetAttrRow>($"""
+            var rawAttrs = db.Database.SqlQuery<FacetAttrRow>($"""
                 SELECT a.product_id, a.name, a.value
                 FROM catalog.product_attributes a
                 WHERE a.product_id = ANY({productIds})
                   AND lower(btrim(a.name)) = ANY({neededLowerNames})
-                """).ToListAsync(ct);
+                """);
 
-            foreach (var attr in rawAttrs)
+            await foreach (var attr in rawAttrs.AsAsyncEnumerable().WithCancellation(ct))
             {
                 var norm = AttributeDefinition.Normalize(attr.Name);
                 if (!neededAttrNames.Contains(norm))
@@ -224,7 +200,7 @@ internal static class ProductFacetBuilder
 
             if (!brandCards.TryGetValue(e.NormBrand, out var entry))
             {
-                var display = e.Row.CanonicalBrand ?? e.Row.Brand!.Trim();
+                var display = brandByNormalized.GetValueOrDefault(e.NormBrand) ?? e.Row.Brand!.Trim();
                 entry = (display, new HashSet<string>(StringComparer.Ordinal));
                 brandCards[e.NormBrand] = entry;
             }
@@ -445,7 +421,6 @@ internal static class ProductFacetBuilder
         Guid Id,
         Guid CategoryId,
         string? Brand,
-        string? CanonicalBrand,
         decimal Amount,
         decimal? OldAmount,
         decimal FreeStock,

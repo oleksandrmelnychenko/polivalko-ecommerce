@@ -1,6 +1,6 @@
 import { Button, CloseButton, Kbd, Modal } from '@mantine/core'
 import { IconSearch } from '@tabler/icons-react'
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
 import { useNavigation } from '@/features/navigation'
@@ -17,26 +17,13 @@ function isOverlayHref(href: string): boolean {
 }
 
 export function SearchPalette() {
-  const navigate = useNavigate()
   const location = useLocation()
-  const { can } = usePermissions()
-  const { sections, activeItem } = useNavigation()
   const [opened, setOpened] = useState(false)
-  const [q, setQ] = useState('')
-  const [result, setResult] = useState<{ q: string; data: SearchResult | null } | null>(null)
-  const [active, setActive] = useState(0)
-  const [attempt, setAttempt] = useState(0)
-  const inputRef = useRef<HTMLInputElement>(null)
-  const lastPointerRef = useRef<{ x: number; y: number } | null>(null)
-  const ignorePointerUntilMoveRef = useRef(false)
+  const [session, setSession] = useState(0)
 
   const open = useEffectEvent(() => {
     if (opened) return
-    setQ('')
-    setResult(null)
-    setActive(0)
-    lastPointerRef.current = null
-    ignorePointerUntilMoveRef.current = false
+    setSession(value => value + 1)
     setOpened(true)
   })
 
@@ -72,6 +59,37 @@ export function SearchPalette() {
     }
   }, [])
 
+  return (
+    <Modal
+      opened={opened}
+      onClose={() => setOpened(false)}
+      withCloseButton={false}
+      size={640}
+      padding={0}
+      radius={14}
+      yOffset="10vh"
+      classNames={{ content: 'palette', body: 'palette-body-root' }}
+      aria-label="Пошук у консолі"
+    >
+      <SearchContent key={session} opened={opened} onClose={() => setOpened(false)} />
+    </Modal>
+  )
+}
+
+// Mantine unmounts the content after the exit transition, releasing the last search results.
+function SearchContent({ opened, onClose }: { opened: boolean; onClose: () => void }) {
+  const navigate = useNavigate()
+  const location = useLocation()
+  const { can } = usePermissions()
+  const { sections, activeItem } = useNavigation()
+  const [q, setQ] = useState('')
+  const [result, setResult] = useState<{ q: string; data: SearchResult | null } | null>(null)
+  const [active, setActive] = useState(0)
+  const [attempt, setAttempt] = useState(0)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const lastPointerRef = useRef<{ x: number; y: number } | null>(null)
+  const ignorePointerUntilMoveRef = useRef(false)
+
   const term = q.trim()
 
   useEffect(() => {
@@ -87,7 +105,7 @@ export function SearchPalette() {
         .catch(() => {
           if (!controller.signal.aborted) setResult({ q: term, data: null })
         })
-    }, 180)
+    }, /^\d{8,}$/.test(term) ? 45 : 130)
     return () => {
       controller.abort()
       window.clearTimeout(timer)
@@ -95,18 +113,28 @@ export function SearchPalette() {
   }, [opened, term, attempt])
 
   const current = result && result.q === term ? result.data : null
-  const groups = paletteGroups(term, sections, current, {
-    canViewCustomers: can(PermissionKeys.Customers.View),
-    canViewOrders: can(PermissionKeys.Orders.View),
-    activeNavId: activeItem?.id ?? null,
-    currentPathname: location.pathname,
-  })
-  const items = groups.flatMap((group) => group.items)
+  const canViewCustomers = can(PermissionKeys.Customers.View)
+  const canViewOrders = can(PermissionKeys.Orders.View)
+  const activeNavId = activeItem?.id ?? null
+  const { groups, items, offsets } = useMemo(() => {
+    const groups = paletteGroups(term, sections, current, {
+      canViewCustomers,
+      canViewOrders,
+      activeNavId,
+      currentPathname: location.pathname,
+    })
+    const items: PaletteItem[] = []
+    const offsets = groups.map((group) => {
+      const start = items.length
+      items.push(...group.items)
+      return start
+    })
+    return { groups, items, offsets }
+  }, [term, sections, current, canViewCustomers, canViewOrders, activeNavId, location.pathname])
   const clampedActive = items.length > 0 ? Math.min(active, items.length - 1) : 0
   const searching = term.length >= MIN_TERM_LENGTH && result?.q !== term
   const failed = term.length >= MIN_TERM_LENGTH && result?.q === term && result.data === null
   const needsMoreChars = term.length > 0 && term.length < MIN_TERM_LENGTH && groups.length === 0
-  const offsets = groups.map((_, index) => groups.slice(0, index).reduce((sum, group) => sum + group.items.length, 0))
 
   const activeItemKey = items[clampedActive]?.key
   useEffect(() => {
@@ -116,7 +144,7 @@ export function SearchPalette() {
 
   function go(item: PaletteItem | undefined) {
     if (!item) return
-    setOpened(false)
+    onClose()
     if (interceptLeave(item.href)) return
     if (isOverlayHref(item.href)) {
       const currentIsOverlay = isOverlayHref(location.pathname)
@@ -131,17 +159,7 @@ export function SearchPalette() {
   }
 
   return (
-    <Modal
-      opened={opened}
-      onClose={() => setOpened(false)}
-      withCloseButton={false}
-      size={640}
-      padding={0}
-      radius={14}
-      yOffset="10vh"
-      classNames={{ content: 'palette', body: 'palette-body-root' }}
-      aria-label="Пошук у консолі"
-    >
+    <>
       <div className="palette-bar">
         <IconSearch size={18} stroke={1.8} aria-hidden="true" />
         <input
@@ -268,6 +286,6 @@ export function SearchPalette() {
           <Kbd size="xs">Ctrl K</Kbd> або <Kbd size="xs">/</Kbd> з будь-якої сторінки
         </span>
       </div>
-    </Modal>
+    </>
   )
 }

@@ -117,7 +117,7 @@ matched_raw AS (
       SELECT count(*) AS cnt, min(lower(id::text)) AS sole_id
       FROM catalog.products WHERE lower(navkolo_id)=substring(m.p from 4)
       HAVING count(*)>0
-    ) eo_id ON m.a<>'polivalko-native' AND m.p LIKE 'id:%'
+    ) eo_id ON m.a<>'polivalko-native' AND left(m.p, 3)='id:'
     LEFT JOIN LATERAL (
       SELECT count(*) AS cnt, min(lower(id::text)) AS sole_id
       FROM catalog.products WHERE lower(navkolo_id)='dntrade-code:'||m.external_code

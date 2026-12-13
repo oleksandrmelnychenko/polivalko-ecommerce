@@ -1905,6 +1905,14 @@
 }
 
 @media (max-width: 820px) {
+  .pos-cart-compact-bottom { flex-wrap: wrap; gap: 8px; }
+  .pos-cart-item-sku { overflow-wrap: anywhere; }
+  .pos-cart-remove-btn { width: 44px; height: 44px; }
+  .pos-qty-stepper { grid-template-columns: 44px 56px 44px; height: 46px; }
+  .pos-qty-input .mantine-NumberInput-input { font-size: 16px; }
+  .pos-price-input.pos-price-input-compact { width: 104px; }
+  .pos-price-input .mantine-NumberInput-input { height: 44px; font-size: 16px; }
+
   .pos-workspace {
     grid-template-columns: minmax(0, 1fr);
   }

@@ -91,10 +91,8 @@ public sealed class ConsoleDashboardValidationTests
             throw new InvalidOperationException("Should not query catalog on validation error.");
         public Task<IReadOnlyList<LowStockProduct>> GetLowStockAsync(int take, CancellationToken ct) =>
             throw new InvalidOperationException("Should not query low stock on validation error.");
-        public Task<IReadOnlyList<ProductSearchHit>> SearchProductsAsync(string term, int limit, CancellationToken ct) =>
-            throw new InvalidOperationException("Should not search products on validation error.");
-        public Task<IReadOnlyList<CategorySearchHit>> SearchCategoriesAsync(string term, int limit, CancellationToken ct) =>
-            throw new InvalidOperationException("Should not search categories on validation error.");
+        public Task<CatalogSearchHits> SearchCatalogAsync(string term, bool includeProducts, int limit, CancellationToken ct) =>
+            throw new InvalidOperationException("Unexpected catalog search.");
         public Task<IReadOnlyList<AnalyticsCatalogProduct>> GetAnalyticsProductsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
             throw new InvalidOperationException("Should not query analytics products on validation error.");
         public Task<AnalyticsCatalogInventory> GetAnalyticsInventoryAsync(CancellationToken ct) =>

@@ -199,28 +199,54 @@ internal sealed class OrderReporting(PoliValkoDbContext db) : IOrderReporting
                 .Distinct()
                 .ToListAsync(ct);
 
+    private IQueryable<Order> MatchingNames(string[] words)
+    {
+        var ids = db.Database.SqlQuery<Guid>($"""
+            SELECT id AS "Value" FROM ordering.orders
+            WHERE ({words[0]} <% customer_name AND customer_name %> ALL ({words}))
+               OR (recipient_name IS NOT NULL AND {words[0]} <% recipient_name AND recipient_name %> ALL ({words}))
+            """);
+        return db.Set<Order>().AsNoTracking().Where(o => ids.Contains(o.Id));
+    }
+
     public async Task<IReadOnlyList<OrderSearchHit>> SearchOrdersAsync(string term, int limit, CancellationToken ct)
     {
-        var orders = await db.Set<Order>().AsNoTracking()
-            .MatchingNumberPhoneOrName(term)
+        IQueryable<OrderSearchHit> TopOrders(IQueryable<Order> source) => source
             .OrderByRelevance(term)
             .Take(limit)
-            .Select(o => new { o.Number, o.CustomerName, o.CustomerPhone, o.Status, o.Total, o.CreatedAt })
-            .ToListAsync(ct);
-        return orders.Select(o => new OrderSearchHit(o.Number, o.CustomerName, o.CustomerPhone, o.Status, o.Total, o.CreatedAt)).ToList();
+            .Select(o => new OrderSearchHit(o.Number, o.CustomerName, o.CustomerPhone, o.Status, o.Total, o.CreatedAt));
+
+        var orders = await TopOrders(db.Set<Order>().AsNoTracking().MatchingNumberPhoneOrName(term)).ToListAsync(ct);
+        if (orders.Count == 0 && SqlSearch.FuzzyNameWords(term) is { Length: > 0 } words)
+        {
+            return await TopOrders(MatchingNames(words)).ToListAsync(ct);
+        }
+
+        return orders;
     }
+
+    private sealed record CustomerCandidate(string Phone, int Orders, DateTimeOffset LastOrderAt);
 
     public async Task<IReadOnlyList<CustomerSearchHit>> SearchCustomersAsync(string term, int limit, CancellationToken ct)
     {
         var take = Math.Clamp(limit, 1, 50);
-        var candidates = await db.Set<Order>().AsNoTracking()
-            .OfCustomersMatching(term)
+        Task<List<CustomerCandidate>> RecentCustomers(IQueryable<Order> source) => source
             .GroupBy(o => o.CustomerPhone)
             .Select(g => new { Phone = g.Key, Orders = g.Count(), LastOrderAt = g.Max(o => o.CreatedAt) })
             .OrderByDescending(c => c.LastOrderAt)
             .ThenBy(c => c.Phone)
             .Take(Math.Min(take * 4, 100))
+            .Select(c => new CustomerCandidate(c.Phone, c.Orders, c.LastOrderAt))
             .ToListAsync(ct);
+
+        var orders = db.Set<Order>().AsNoTracking();
+        var candidates = await RecentCustomers(orders.OfCustomersMatching(term));
+        if (candidates.Count == 0 && SqlSearch.FuzzyNameWords(term) is { Length: > 0 } words)
+        {
+            var phones = MatchingNames(words).Select(o => o.CustomerPhone);
+            candidates = await RecentCustomers(orders.Where(o => phones.Contains(o.CustomerPhone)));
+        }
+
         var contacts = await CustomerContacts.LoadContactsAsync(db, candidates.Select(c => c.Phone).ToList(), ct);
         var normalized = PoliValko.Infrastructure.Text.Search.SearchTextNormalizer.Normalize(term);
         var phoneDigits = PoliValko.Infrastructure.Text.Search.SearchTextNormalizer.ExtractPhoneSearchDigits(term);

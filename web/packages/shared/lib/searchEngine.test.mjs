@@ -221,3 +221,50 @@ test("searchCategoryTree matches ancestor paths, builds breadcrumbs, preserves a
   const res3 = searchCategoryTree(categories, "krapelnyy");
   assert.equal(res3.matches[0]?.item.id, "drip");
 });
+
+test("reordered typos, punctuation and units narrow results across fields", () => {
+  const rows = [
+    { id: 1, name: "Шланг поливальний 25 мм", brand: "Gardena" },
+    { id: 2, name: "Шланг поливальний 26 мм", brand: "Gardena" },
+    { id: 3, name: "Шланг поливальний 25 мм", brand: "Hunter" },
+    { id: 4, name: "Шланг поливальний 125 мм", brand: "Gardena" },
+  ];
+  const index = createSearchIndex(rows, [
+    { name: "name", value: row => row.name },
+    { name: "brand", value: row => row.brand },
+  ]);
+  for (const q of ["шлнаг,gardnea 25мм", "25 mm Gardena/шланг", "Gardena шлнаг 25 мм", "2,5см шланг Gardena"]) {
+    assert.deepEqual(index.search(q).map(hit => hit.item.id), [1], q);
+  }
+  assert.deepEqual(index.search("шланг,насос"), []);
+  assert.deepEqual(index.search("Hunter шланг").map(hit => hit.item.id), [3]);
+});
+
+test("a full SKU or barcode never fuzzy-matches a changed digit", () => {
+  const index = createSearchIndex(["PV-105221", "PV-105222", "4820001234567", "4820001234568"],
+    [{ name: "sku", value: s => s, isCode: true }]);
+  for (const q of ["PV-105221", "pv105221", "PV 105221"]) {
+    assert.deepEqual(index.search(q).map(hit => hit.item), ["PV-105221"]);
+  }
+  assert.deepEqual(index.search("4820001234567").map(hit => hit.item), ["4820001234567"]);
+  assert.deepEqual(index.search("4820001234569"), []);
+});
+
+test("separators keep mixed SKUs, fractions and flow rates intact", () => {
+  const index = createSearchIndex([
+    { id: 1, name: "Шланг Classic 25 мм", brand: "Gardena", sku: "PV-105221" },
+    { id: 2, name: "Шланг Comfort 125 мм", brand: "Gardena", sku: "PV-105222" },
+    { id: 3, name: "Крапельниця 4 л/год ½", brand: "Hunter", sku: "DV-1" },
+    { id: 4, name: "Ємність 4 л", brand: "Hunter", sku: "12" },
+  ], [
+    { name: "name", value: item => item.name },
+    { name: "brand", value: item => item.brand },
+    { name: "sku", value: item => item.sku, isCode: true },
+  ]);
+  for (const q of ["Classic,Gardena", "Gardena;Classic", "шланг25мм", "Gardena/PV-105221", "25мм/Gardena"]) {
+    assert.deepEqual(index.search(q).map(hit => hit.item.id), [1], q);
+  }
+  for (const q of ["4л/год/Hunter", "4 l/h", "1/2", "1/2/Hunter"]) {
+    assert.deepEqual(index.search(q).map(hit => hit.item.id), [3], q);
+  }
+});

@@ -1,5 +1,5 @@
 import { connection } from "next/server";
-import Link from "next/link";
+import Link from "@/shared/ui/idle-link";
 import { formatMoney } from "@polivalko/shared/lib/format";
 import { thumb } from "@/shared/lib/images";
 import { hasPrice, PRICE_ON_REQUEST } from "@/shared/lib/price";

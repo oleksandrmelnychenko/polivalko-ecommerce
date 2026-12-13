@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from "react";
 import { track } from "@/features/analytics";
 import { cartRows, useCart, useCartQuote } from "@/features/cart";
 import { withActiveSession, type CustomerAddress } from "@/features/customer";
 import { checkoutCart } from "@/features/cart";
 import type { Problem } from "@polivalko/shared/api/problem";
+import { revealCheckoutFeedback } from "../lib/field-props";
 import { orderRequest } from "../lib/order-request";
 import { validateOrder } from "../lib/validate-order";
 import type { CourierPrefill, Errors, Notice } from "../lib/types";
@@ -17,6 +18,7 @@ export function useCheckout(formRef: RefObject<HTMLFormElement | null>, phone: s
   const cartState = useCart();
   const { lines, setQuantity, remove } = cartState;
   const { items, quote, deliveryQuote, current: quoteCurrent, failed: quoteError, refresh: refreshQuote } = useCartQuote();
+  const rows = useMemo(() => cartRows(quote, lines), [quote, lines]);
   const [chosenDelivery, setDelivery] = useState("nova_poshta");
   const [payment, setPayment] = useState("");
   const [cardChoice, setCardProvider] = useState("");
@@ -27,7 +29,6 @@ export function useCheckout(formRef: RefObject<HTMLFormElement | null>, phone: s
   const [sending, setSending] = useState(false);
   const submitting = useRef(false);
   const redirected = useRef(false);
-  const focusInvalid = useRef(false);
   const deliveryMethods = deliveryQuote?.deliveryMethods ?? [];
   const deliveryOption = deliveryMethods.find((d) => d.code === chosenDelivery) ?? deliveryMethods[0];
   const delivery = deliveryOption?.code ?? chosenDelivery;
@@ -57,10 +58,8 @@ export function useCheckout(formRef: RefObject<HTMLFormElement | null>, phone: s
   const account = useCheckoutAccount(formRef, lines.length > 0, applyAddress);
 
   useEffect(() => {
-    if (!focusInvalid.current) return;
-    focusInvalid.current = false;
-    formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
-  }, [errors, formRef]);
+    if (notice && formRef.current) revealCheckoutFeedback(formRef.current, notice);
+  }, [notice, formRef]);
 
   const checkoutTracked = useRef(false);
   useEffect(() => {
@@ -73,7 +72,7 @@ export function useCheckout(formRef: RefObject<HTMLFormElement | null>, phone: s
     });
   }, [quote]);
 
-    const blocking = quote?.items.some((i) => i.issue) ?? false;
+  const blocking = quote?.items.some((i) => i.issue) ?? false;
   const canConfirm = quoteCurrent && !!quote && !!deliveryOption && !!effectivePayment && !blocking && !cartState.error;
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -90,7 +89,6 @@ export function useCheckout(formRef: RefObject<HTMLFormElement | null>, phone: s
     });
     const validation = validateOrder(request);
     if (Object.keys(validation).length) {
-      focusInvalid.current = true;
       setErrors(validation);
       setNotice({ kind: "error", title: "Перевірте дані замовлення", items: Object.values(validation) });
       return;
@@ -101,14 +99,6 @@ export function useCheckout(formRef: RefObject<HTMLFormElement | null>, phone: s
     setNotice(null);
 
     try {
-      const request = orderRequest(form, {
-        items,
-        quote,
-        delivery,
-        settlement: point.settlement,
-        warehouseRef: point.warehouseRef,
-        payment: effectivePayment,
-      });
       const { data, error, response } = await withActiveSession(async (assertActive) => {
         const serverCart = await cartState.settled();
         assertActive();
@@ -151,7 +141,6 @@ export function useCheckout(formRef: RefObject<HTMLFormElement | null>, phone: s
       const problem = (error ?? {}) as Problem;
       if (response.status === 400 && problem.errors) {
         const fieldErrors = Object.fromEntries(Object.entries(problem.errors).map(([k, v]) => [k, v[0]]));
-        focusInvalid.current = true;
         setErrors(fieldErrors);
         setNotice({ kind: "error", title: "Замовлення не оформлено. Виправте поля:", items: [...new Set(Object.values(fieldErrors))] });
         if (fieldErrors["delivery.method"] || fieldErrors["payment.method"]) await refreshQuote();
@@ -186,7 +175,7 @@ export function useCheckout(formRef: RefObject<HTMLFormElement | null>, phone: s
     refreshCart: cartState.refresh,
     recovering: !!recoveredOrder,
     lines,
-    rows: cartRows(quote, lines),
+    rows,
     setQuantity,
     remove,
     quote,

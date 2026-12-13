@@ -82,6 +82,121 @@ public sealed class SharedSearchEngineTests
         SearchFuzzyMatcher.TryMatchPrefixOrWhole("жжжффф", "секатор").ShouldBeNull();
     }
 
+    [Theory]
+    [InlineData(3)]
+    [InlineData(135)]
+    public void Reordered_typos_match_across_fields_even_when_typo_exists_elsewhere(int size)
+    {
+        var docs = Enumerable.Range(0, size).Select(i =>
+        {
+            var name = i switch { 0 => "Шланг", 1 => "Шлнаг", _ => "Кран" };
+            var brand = i == 1 ? "Вікінг" : "Gardena";
+            return new SearchDocumentInput<int>(i, name,
+                Fields: [new(SearchFieldKind.Name, name), new(SearchFieldKind.Brand, brand)]);
+        }).ToArray();
+        var index = SearchCorpus<int>.Build(docs);
+        foreach (var query in new[] { "Gardena шлнаг", "шлнаг gardnea", "шланг,Gardena" })
+        {
+            index.Search(query).Hits.ShouldHaveSingleItem().Key.ShouldBe(0);
+        }
+
+        index.Search("Gardena шлнаг", allowedKeys: new HashSet<int> { 0 }).Hits.ShouldHaveSingleItem().Key.ShouldBe(0);
+        index.Search("шлнаг").Hits.ShouldHaveSingleItem().Key.ShouldBe(1);
+    }
+
+    [Fact]
+    public void Repeated_brand_fields_preserve_weights_and_document_frequencies()
+    {
+        var corpus = SearchCorpus<int>.Build([
+            new(1, "Kit", Fields: [new(SearchFieldKind.Brand, "Gardena", 120)]),
+            new(2, "Kit", Fields: [new(SearchFieldKind.Brand, "Gardena", 300)]),
+            new(3, "Kit", Fields: [new(SearchFieldKind.Brand, "Gardena", 120)]),
+            new(4, "Kit", Fields: [new(SearchFieldKind.Brand, "Fiskars", 300)]),
+        ]);
+
+        var hits = corpus.Search("Gardena").Hits;
+        hits.Select(hit => hit.Key).ShouldBe([2, 1, 3]);
+        hits[0].Score.ShouldBeGreaterThan(hits[1].Score);
+        hits[1].Score.ShouldBe(hits[2].Score);
+        corpus.Search("Fiskars").Hits.ShouldHaveSingleItem().Key.ShouldBe(4);
+    }
+
+    [Fact]
+    public void Product_separators_preserve_layout_skus_fractions_and_flow_units()
+    {
+        var corpus = SearchCorpus<int>.Build([
+            new(1, "Шланг", "PV-105221", Fields: [new(SearchFieldKind.Name, "Шланг Classic 25 мм"), new(SearchFieldKind.Brand, "Gardena")]),
+            new(2, "Шланг", "PV-105222", Fields: [new(SearchFieldKind.Name, "Шланг Comfort 125 мм"), new(SearchFieldKind.Brand, "Gardena")]),
+            new(3, "Крапельниця", Fields: [new(SearchFieldKind.Name, "Hunter ½ 4 л/год")]),
+            new(4, "Граблі", "12", Fields: [new(SearchFieldKind.Name, "Граблі Fiskars")]),
+        ]);
+        foreach (var q in new[] { "Classic,Gardena", "Gardena;Classic", "25мм/Gardena", "Gardena/PV-105221", "шланг25мм" })
+        {
+            var hits = corpus.Search(q);
+            hits.Approximate.ShouldBeFalse();
+            hits.Hits.ShouldHaveSingleItem().Key.ShouldBe(1);
+        }
+
+        corpus.Search("uhf,ks Fiskars").Hits.ShouldHaveSingleItem().Key.ShouldBe(4);
+        corpus.Search("1/2").Hits.ShouldHaveSingleItem().Key.ShouldBe(3);
+        corpus.Search("4л/год/Hunter").Hits.ShouldHaveSingleItem().Key.ShouldBe(3);
+        corpus.Search("4 l/h").Hits.ShouldHaveSingleItem().Key.ShouldBe(3);
+    }
+
+    [Fact]
+    public void Limited_hits_preserve_full_ranking_with_filters_and_typos()
+    {
+        var docs = Enumerable.Range(0, 300).Select(i => new SearchDocumentInput<int>(i, $"Шланг {i % 19}",
+            Fields: [new(SearchFieldKind.Name, i % 3 == 0 ? "Шланг Gardena" : "Шланг"), new(SearchFieldKind.Brand, "Gardena")])).ToArray();
+        var corpus = SearchCorpus<int>.Build(docs, cacheTitleOrder: true);
+        var allowed = docs.Select(d => d.Key).Where(key => key % 4 != 0).ToHashSet();
+        foreach (var q in new[] { "шланг", "gardnea шлнаг", "Gardena" })
+        {
+            var analyzed = SearchQueryAnalyzer.Analyze(q);
+            var full = corpus.Search(q, allowedKeys: allowed).Hits;
+            foreach (var limit in new[] { 1, 5, 7, 50, 300 })
+            {
+                var top = corpus.SearchAnalyzed(analyzed, allowedKeys: allowed, limit: limit);
+                top.Hits.Select(h => h.Key).ShouldBe(full.Take(limit).Select(h => h.Key));
+            }
+        }
+    }
+
+    [Fact]
+    public void Cached_ranking_keeps_natural_order_and_id_ties_for_every_page()
+    {
+        var docs = Enumerable.Range(0, 135).Reverse().Select(i =>
+            new SearchDocumentInput<int>(i, $"Шланг {i % 20}", Fields: [new(SearchFieldKind.Name, "Шланг")])).ToArray();
+        var cached = SearchCorpus<int>.Build(docs, cacheTitleOrder: true);
+        var normal = SearchCorpus<int>.Build(docs);
+        foreach (var query in new[] { "шланг", "шлнаг" })
+        {
+            var ordered = normal.Search(query).Hits.Select(h => h.Key).ToArray();
+            cached.Search(query).Hits.Select(h => h.Key).ShouldBe(ordered);
+            cached.Search(query, limit: 7).Hits.Select(h => h.Key).ShouldBe(ordered[..7]);
+        }
+    }
+
+    [Fact]
+    public void Corrected_queries_keep_measurements_and_do_not_confuse_units()
+    {
+        var names = new[] { "Шланг 25 мм", "Шланг 25 м", "Шланг 125 мм", "Шланг 2.5 см" };
+        var index = SearchCorpus<int>.Build(names.Select((name, i) =>
+            new SearchDocumentInput<int>(i, name, Fields: [new(SearchFieldKind.Name, name)])).ToArray());
+        index.Search("шланг 25мм").Hits.Select(h => h.Key).ShouldBe([0, 3], ignoreOrder: true);
+        index.Search("25 mm шлнаг").Hits.Select(h => h.Key).ShouldBe([0, 3], ignoreOrder: true);
+        index.Search("шлнаг 99мм").Hits.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Bounded_prefix_match_handles_two_leading_insertions_and_exact_prefixes()
+    {
+        SearchFuzzyMatcher.TryMatchPrefixOrWhole("секатор", "абсекатор").ShouldBe(2);
+        SearchFuzzyMatcher.TryMatchPrefixOrWhole("секатор", "секатори").ShouldBe(0);
+        SearchFuzzyMatcher.Distance("abcdef", "badcfe", 2).ShouldBe(3);
+        SearchFuzzyMatcher.Distance("abcdef", "badcfe").ShouldBe(3);
+    }
+
     [Fact]
     public void Barcode_parser_handles_glued_scans_without_breaking_spaced_text_plus_code()
     {
@@ -198,6 +313,11 @@ public sealed class SharedSearchEngineTests
     {
         SqlLike.Contains("50%_\\test").ShouldBe("%50\\%\\_\\\\test%");
         SqlLike.StartsWith("100%").ShouldBe("100\\%%");
+
+        SqlSearch.FuzzyNameWords(" Олена,Тестова ").ShouldBe(["тестова", "олена"]);
+        SqlSearch.FuzzyNameWords("Олена 1234").ShouldBeEmpty();
+        SqlSearch.FuzzyNameWords("PV-105221").ShouldBeEmpty();
+        SqlSearch.FuzzyNameWords("0991234567").ShouldBeEmpty();
 
         var terms = SqlSearch.Build("добриво 20");
         terms.RequiredStems.ShouldBe(["добрив", "20"]);

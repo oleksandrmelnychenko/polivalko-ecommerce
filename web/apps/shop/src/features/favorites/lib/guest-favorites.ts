@@ -16,8 +16,35 @@ export function toggleGuestFavorite(id: string) {
   } catch {
     return false;
   }
+  notifyProduct(id);
   window.dispatchEvent(new Event(changeEvent));
   return true;
+}
+
+const byProduct = new Map<string, Set<() => void>>();
+
+function notifyProduct(id: string) {
+  byProduct.get(id)?.forEach(notify => notify());
+}
+
+function onProductStorage(event: StorageEvent) {
+  if (event.key === null) {
+    byProduct.forEach(listeners => listeners.forEach(notify => notify()));
+  } else if (event.key.startsWith(prefix)) {
+    notifyProduct(event.key.slice(prefix.length));
+  }
+}
+
+export function subscribeGuestProduct(id: string, notify: () => void) {
+  if (!byProduct.size) window.addEventListener("storage", onProductStorage);
+  const listeners = byProduct.get(id) ?? new Set<() => void>();
+  byProduct.set(id, listeners);
+  listeners.add(notify);
+  return () => {
+    listeners.delete(notify);
+    if (!listeners.size) byProduct.delete(id);
+    if (!byProduct.size) window.removeEventListener("storage", onProductStorage);
+  };
 }
 
 export function subscribeGuestFavorites(notify: () => void) {

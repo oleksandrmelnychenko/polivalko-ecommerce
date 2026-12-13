@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo } from "react";
 import { useHydrated } from "@/shared/hooks/use-hydrated";
 import { useCartQuote } from "../hooks/use-cart-quote";
 import { cartRows } from "../lib/cart-rows";
@@ -12,6 +13,7 @@ export function CartView() {
   const { ready, saving, error, refresh, lines, count, setQuantity, remove, clear } = useCart();
   const { quote, failed, refresh: refreshQuote } = useCartQuote();
   const hydrated = useHydrated();
+  const rows = useMemo(() => cartRows(quote, lines), [quote, lines]);
 
   if (!hydrated) return <div className="skeleton" style={{ height: "var(--space-4xl)" }} aria-busy="true" />;
 
@@ -20,7 +22,6 @@ export function CartView() {
   if (lines.length === 0) return <CartEmpty />;
 
   const blocking = quote?.items.some((i) => i.issue) ?? false;
-  const rows = cartRows(quote, lines);
 
   return (
     <div className="cart">

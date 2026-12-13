@@ -32,7 +32,7 @@ internal static class SearchProducts
         var errors = new Dictionary<string, string[]>();
 
         var requestedSort = string.IsNullOrWhiteSpace(query.Sort) ? null : query.Sort.Trim().ToLowerInvariant();
-        var setting = requestedSort is null || requestedSort == ProductSort.Relevance
+        var setting = requestedSort is null || (requestedSort == ProductSort.Relevance && string.IsNullOrWhiteSpace(query.Q))
             ? await StorefrontMode.ForListingAsync(settings, today, ct)
             : null;
         var sort = requestedSort ?? setting!.Mode;
@@ -120,7 +120,7 @@ internal static class SearchProducts
         IReadOnlyList<Guid[]>? relevance = null;
         Guid[]? about = null;
         IReadOnlyDictionary<Guid, double>? searchScores = null;
-        IReadOnlyDictionary<Guid, int>? searchOrderIndex = null;
+        Guid[]? searchOrder = null;
         IReadOnlyList<CategorySearchHitDto>? matchedCategories = null;
         IReadOnlyList<BrandSearchHitDto>? matchedBrands = null;
 
@@ -128,7 +128,7 @@ internal static class SearchProducts
         {
             // Keep category disjunctive during search so /search?q=...&category=... can still display and switch categories.
             IReadOnlySet<Guid>? allowedInScope = hasBrandPageScope
-                ? (await preCategoryScope.Select(p => p.Id).ToListAsync(ct)).ToHashSet()
+                ? await preCategoryScope.Select(p => p.Id).ToHashSetAsync(ct)
                 : null;
             var searchOutcome = await searchIndex.SearchStorefrontAsync(
                 db, trimmedQ, allowedInScope, MatchedCategoriesLimit, MatchedBrandsLimit, ct);
@@ -139,7 +139,7 @@ internal static class SearchProducts
             relevance = ranking.Better;
             about = ranking.About.ToArray();
             searchScores = ranking.Scores;
-            searchOrderIndex = ids.Select((id, idx) => (id, idx)).ToDictionary(x => x.id, x => x.idx);
+            searchOrder = ids;
 
             preCategoryScope = ids.Length == 0
                 ? preCategoryScope.Where(_ => false)
@@ -252,31 +252,16 @@ internal static class SearchProducts
                 .ToList();
             rows = await LoadOrderedRowsAsync(products, orderedIds, ct);
         }
-        else if (sort == ProductSort.Relevance && searchOrderIndex is not null)
+        else if (sort == ProductSort.Relevance && searchOrder is not null)
         {
-            var supplierSet = supplierEligibleIds.Length > 0 ? supplierEligibleIds.ToHashSet() : null;
-            var candidates = await products
-                .Select(p => new
-                {
-                    p.Id,
-                    p.DisplayName,
-                    p.Name,
-                    p.Price.Amount,
-                    Free = p.Stock.Quantity - p.Stock.ReservedQuantity,
-                    p.Stock.AvailabilityMode,
-                    HasImage = p.Images.Any(),
-                })
-                .ToListAsync(ct);
+            // The search index already provides a unique, deterministic rank for each ID.
+            // Only the IDs surviving filters and pack grouping are needed for pagination.
+            var candidates = await products.Select(p => p.Id).ToHashSetAsync(ct);
             total = candidates.Count;
-            var orderedIds = candidates
-                .OrderBy(c => searchOrderIndex.GetValueOrDefault(c.Id, int.MaxValue))
-                .ThenByDescending(c => ProductListing.IsPurchasable(c.Free, c.Amount, c.AvailabilityMode, supplierSet?.Contains(c.Id) == true))
-                .ThenByDescending(c => c.HasImage)
-                .ThenBy(c => UkrainianSort.EffectiveTitle(c.DisplayName, c.Name), UkrainianSort.NaturalIgnoreCase)
-                .ThenBy(c => c.Id)
+            var orderedIds = searchOrder
+                .Where(candidates.Contains)
                 .Skip(page.Skip)
                 .Take(page.PageSize)
-                .Select(c => c.Id)
                 .ToList();
             rows = await LoadOrderedRowsAsync(products, orderedIds, ct);
         }
@@ -348,8 +333,20 @@ internal static class SearchProducts
 
             // Support brand names that legitimately contain a comma if passed as a single repeated param,
             // while still splitting comma-joined lists like "?brand=Hunter,Cellfast".
-            knownBrands ??= (await db.Set<Brand>().AsNoTracking().Select(b => b.NormalizedName).ToListAsync(ct))
-                .ToHashSet(StringComparer.Ordinal);
+            if (knownBrands is null)
+            {
+                // Only comma-containing inputs are ambiguous. Query the indexed normalized names once.
+                var candidates = rawValues
+                    .Where(value => !string.IsNullOrWhiteSpace(value) && value.Contains(','))
+                    .Select(Brand.Normalize)
+                    .Distinct(StringComparer.Ordinal)
+                    .ToArray();
+                knownBrands = await db.Set<Brand>().AsNoTracking()
+                    .Where(b => candidates.Contains(b.NormalizedName))
+                    .Select(b => b.NormalizedName)
+                    .ToHashSetAsync(ct);
+            }
+
             var wholeNorm = Brand.Normalize(trimmed);
             if (knownBrands.Contains(wholeNorm))
             {

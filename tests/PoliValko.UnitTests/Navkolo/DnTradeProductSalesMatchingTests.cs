@@ -111,8 +111,8 @@ public sealed class DnTradeProductSalesMatchingTests
 
         public Task<IReadOnlyList<ProductCard>> GetProductCardsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<LowStockProduct>> GetLowStockAsync(int take, CancellationToken ct) => throw new NotSupportedException();
-        public Task<IReadOnlyList<ProductSearchHit>> SearchProductsAsync(string term, int limit, CancellationToken ct) => throw new NotSupportedException();
-        public Task<IReadOnlyList<CategorySearchHit>> SearchCategoriesAsync(string term, int limit, CancellationToken ct) => throw new NotSupportedException();
+        public Task<CatalogSearchHits> SearchCatalogAsync(string term, bool includeProducts, int limit, CancellationToken ct) =>
+            throw new InvalidOperationException("Unexpected catalog search.");
         public Task<AnalyticsCatalogInventory> GetAnalyticsInventoryAsync(CancellationToken ct) => throw new NotSupportedException();
     }
 }

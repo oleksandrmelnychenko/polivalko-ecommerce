@@ -5,6 +5,21 @@ import { loadShop } from "./helpers/load-ts.mjs";
 const { comparisonGroup, comparisonRows } = loadShop("features/compare/model.ts");
 const { orderRequest } = loadShop("features/checkout/lib/order-request.ts");
 const { validateOrder } = loadShop("features/checkout/lib/validate-order.ts");
+const { revealCheckoutFeedback } = loadShop("features/checkout/lib/field-props.tsx");
+
+test("checkout reveals server notices without overriding invalid-field focus", () => {
+  const events = [];
+  const field = { focus: () => events.push("focus") };
+  const alert = { scrollIntoView: ({ block }) => events.push(block) };
+  const form = { querySelector: selector => selector === "[data-checkout-notice]" ? alert : field };
+  revealCheckoutFeedback(form, { kind: "error", title: "Rate limited" });
+  revealCheckoutFeedback(form, { kind: "info", title: "Price changed" });
+  revealCheckoutFeedback(form, { kind: "error", title: "Invalid", items: ["Phone"] });
+  assert.deepEqual(events, ["nearest", "nearest", "focus"]);
+  const missingField = { querySelector: selector => selector === "[data-checkout-notice]" ? alert : null };
+  revealCheckoutFeedback(missingField, { kind: "error", title: "Invalid", items: ["Delivery"] });
+  assert.equal(events.at(-1), "nearest");
+});
 
 const product = (category, attributes = []) => ({ id: category, slug: category, name: category, sku: category, price: { value: "100.00", currency: "UAH" }, inStock: true, category: { slug: category, name: category }, attributes });
 test("separate categories and explicit types never share a comparison group", () => {
@@ -59,4 +74,13 @@ test("recipient and delivery errors block checkout before API submission", () =>
   const data = form(); data.set("otherRecipient", "on"); data.set("recipientName", ""); data.set("recipientPhone", "123");
   const errors = validateOrder(orderRequest(data, { ...context, delivery: "nova_poshta_courier" }));
   for (const field of ["recipient.name", "recipient.phone", "delivery.settlementRef", "delivery.address.street", "delivery.address.house"]) assert.ok(errors[field]);
+});
+
+test("settlement blur only accepts a unique exact name", () => {
+  const { uniqueSettlementMatch } = loadShop("features/checkout/lib/settlement-match.ts");
+  const first = { ref: "a", name: "Дубове", area: "Закарпатська" };
+  const second = { ref: "b", name: "Дубове", area: "Волинська" };
+  assert.equal(uniqueSettlementMatch("дубове", [first]), first);
+  assert.equal(uniqueSettlementMatch("Дуб", [first]), undefined);
+  assert.equal(uniqueSettlementMatch("Дубове", [first, second]), undefined);
 });

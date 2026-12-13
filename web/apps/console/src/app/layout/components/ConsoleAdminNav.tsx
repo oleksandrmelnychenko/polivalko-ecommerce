@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { Link } from 'react-router-dom'
-import { useNavigation } from '@/features/navigation'
+import { useNavigation, useNavigationBadge } from '@/features/navigation'
 import { NavBadge } from './NavBadge'
 
 export const ADMIN_SECTION_IDS = new Set(['site', 'settings', 'system'])
 
 export function ConsoleAdminNav() {
-  const { sections, activeItem, badgeOf } = useNavigation()
+  const { sections, activeItem } = useNavigation()
+  const badgeOf = useNavigationBadge()
   const currentId = activeItem?.id
   const activeLinkRef = useRef<HTMLAnchorElement>(null)
 

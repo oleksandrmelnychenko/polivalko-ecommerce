@@ -133,7 +133,7 @@ function catalogFeature(product: ProductListItem | undefined): HeroFeatured | un
   if (!product) return undefined;
   return {
     href: `/product/${product.slug}`, name: product.name, brand: product.brand ?? null,
-    image: product.imageUrl ? thumb(product.imageUrl, 250) : null,
+    image: product.imageUrl ? thumb(product.imageUrl, 120) : null,
     price: formatMoney(product.price), oldPrice: null, percent: null, note: "З нашого каталогу",
   };
 }

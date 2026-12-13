@@ -96,6 +96,9 @@ test("search route supports category filter and relevance sort label", () => {
   const parsed = parseListingParams({ q: "шланг", category: "Shlanhy", sort: "relevance" }, "/search");
   assert.equal(parsed.category, "shlanhy");
   assert.equal(parsed.sort, "recommended");
+  assert.equal(toQuery({ q: "шланг" }, parsed).sort, "relevance");
+  assert.equal(toQuery({ q: "шланг" }, { ...parsed, sort: "seasonal" }).sort, "seasonal");
+  assert.equal(toQuery({}, parsed).sort, undefined);
   assert.equal(toQuery({ q: "шланг" }, parsed).category, "shlanhy");
   assert.equal(hrefFor("/search", { q: "шланг" }, parsed, {}), `/search?q=${encodeURIComponent("шланг")}&category=shlanhy`);
   assert.equal(listingSorts("/search")[0].label, "За відповідністю");

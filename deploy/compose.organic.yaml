@@ -1,0 +1,23 @@
+# Optional overlay after compose.business-analytics.yaml.
+x-organic: &organic
+  SEO_GOOGLE_ENABLED: "1"
+  SEO_GA4_PROPERTY_ID: ${SEO_GA4_PROPERTY_ID:-}
+
+services:
+  api:
+    environment: *organic
+  worker:
+    environment:
+      <<: *organic
+      BUSINESS_ANALYTICS_URL: http://business-analytics:8080/
+      BUSINESS_ANALYTICS_AUTH_SECRET: ${BUSINESS_ANALYTICS_AUTH_SECRET:?Вкажіть спільний секрет бізнес-аналітики}
+    networks:
+      business-console:
+  business-analytics:
+    environment:
+      <<: *organic
+      SEO_GOOGLE_CREDENTIALS_FILE: /run/secrets/organic_google
+    secrets: [organic_google]
+secrets:
+  organic_google:
+    file: ${SEO_GOOGLE_CREDENTIALS_FILE:?Вкажіть шлях до закритого JSON поза репозиторієм}

@@ -1,3 +1,6 @@
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
+using Microsoft.Extensions.Logging;
 using Microsoft.EntityFrameworkCore;
 using PoliValko.Catalog.Contracts;
 using PoliValko.Catalog.Domain;
@@ -23,6 +26,22 @@ internal sealed class CatalogSearchIndex : IDisposable
 
     private static volatile bool _hasGenerationTable;
 
+    private readonly Histogram<double> _buildDuration;
+    private readonly Histogram<double> _lockWait;
+    private readonly ILogger<CatalogSearchIndex> _logger;
+    private volatile bool _building;
+
+    public CatalogSearchIndex(IMeterFactory meters, ILogger<CatalogSearchIndex> logger)
+    {
+        _logger = logger;
+        var meter = meters.Create("PoliValko.Catalog.Search");
+        _buildDuration = meter.CreateHistogram<double>("storefront.index.build.duration", "s");
+        _lockWait = meter.CreateHistogram<double>("storefront.index.lock.wait", "s");
+        // No database access during metric collection. A resident index may still need refreshing.
+        meter.CreateObservableGauge("storefront.index.resident", () => _storefrontSlot is null ? 0 : 1);
+        meter.CreateObservableGauge("storefront.index.building", () => _building ? 1 : 0);
+    }
+
     private sealed record CachedSlot<T>(string Fingerprint, T Value);
 
     private volatile CachedSlot<StorefrontSnapshot>? _storefrontSlot;
@@ -43,9 +62,10 @@ internal sealed class CatalogSearchIndex : IDisposable
         CancellationToken ct)
     {
         var snapshot = await LoadStorefrontAsync(db, ct);
-        var products = snapshot.Products.Search(query, allowedKeys: allowedProductIds);
-        var categories = MapCategoryHits(snapshot, snapshot.Categories.Search(query, limit: Math.Clamp(categoriesLimit, 1, 50)));
-        var brands = MapBrandHits(snapshot, snapshot.Brands.Search(query, limit: Math.Clamp(brandsLimit, 1, 50)));
+        var analyzed = SearchQueryAnalyzer.Analyze(query);
+        var products = snapshot.Products.SearchAnalyzed(analyzed, allowedKeys: allowedProductIds);
+        var categories = MapCategoryHits(snapshot, snapshot.Categories.SearchAnalyzed(analyzed, limit: Math.Clamp(categoriesLimit, 1, 50)));
+        var brands = MapBrandHits(snapshot, snapshot.Brands.SearchAnalyzed(analyzed, limit: Math.Clamp(brandsLimit, 1, 50)));
         return new StorefrontSearchOutcome(products, categories, brands);
     }
 
@@ -107,6 +127,18 @@ internal sealed class CatalogSearchIndex : IDisposable
         return snapshot.Products.Search(query, allowedKeys: allowedProductIds, limit: limit);
     }
 
+    public async Task<(Guid[] ProductIds, IReadOnlyList<CategorySearchHit> Categories)> SearchConsoleAsync(
+        PoliValkoDbContext db, string query, bool includeProducts, int limit, CancellationToken ct)
+    {
+        var snapshot = await LoadConsoleAsync(db, archived: false, ct);
+        var analyzed = SearchQueryAnalyzer.Analyze(query);
+        Guid[] ids = includeProducts
+            ? snapshot.Products.SearchAnalyzed(analyzed, limit: limit).Hits.Select(static h => h.Key).ToArray()
+            : [];
+        var categories = snapshot.Categories.SearchAnalyzed(analyzed, limit: limit);
+        return (ids, MapConsoleCategories(snapshot, categories));
+    }
+
     public async Task<IReadOnlyList<CategorySearchHit>> SearchConsoleCategoriesAsync(
         PoliValkoDbContext db,
         string query,
@@ -114,7 +146,11 @@ internal sealed class CatalogSearchIndex : IDisposable
         CancellationToken ct)
     {
         var snapshot = await LoadConsoleAsync(db, archived: false, ct);
-        var result = snapshot.Categories.Search(query, limit: limit);
+        return MapConsoleCategories(snapshot, snapshot.Categories.Search(query, limit: limit));
+    }
+
+    private static IReadOnlyList<CategorySearchHit> MapConsoleCategories(ConsoleSnapshot snapshot, SearchResult<Guid> result)
+    {
         if (result.Hits.Count == 0)
         {
             return [];
@@ -126,27 +162,99 @@ internal sealed class CatalogSearchIndex : IDisposable
             .ToList();
     }
 
-    private async Task<StorefrontSnapshot> LoadStorefrontAsync(PoliValkoDbContext db, CancellationToken ct)
+    // Keep the completed startup task free of references to the first snapshot.
+    internal async Task WarmStorefrontAsync(PoliValkoDbContext db, CancellationToken ct)
+    {
+        await LoadStorefrontAsync(db, ct, "startup");
+    }
+
+    private StorefrontSnapshot? CachedStorefront(string fingerprint) =>
+        _storefrontSlot is { } slot && slot.Fingerprint == fingerprint ? slot.Value : null;
+
+    // Poll only the cheap generation counter. Legacy databases keep on-demand fingerprinting.
+    // Wait for two matching observations so a multi-batch import can settle first.
+    internal async Task<string?> RefreshStorefrontAsync(PoliValkoDbContext db, string? pending, CancellationToken ct)
+    {
+        if (!_hasGenerationTable || !await _storefrontLock.WaitAsync(0, ct)) return null;
+
+        try
+        {
+            var generation = await ReadStorefrontGenerationAsync(db, ct);
+            if (generation is null || CachedStorefront(generation) is not null) return null;
+            if (generation != pending) return generation;
+
+            // Drop the obsolete corpus before allocating a new one. Readers already using
+            // it own their references and can finish independently.
+            var result = await RebuildStorefrontAsync(db, generation, "refresh", ct);
+            return result.Pending;
+        }
+        finally
+        {
+            _storefrontLock.Release();
+        }
+    }
+
+    private static Task<string?> ReadStorefrontGenerationAsync(PoliValkoDbContext db, CancellationToken ct) =>
+        db.Database.SqlQuery<string>($"""
+            SELECT generation::text AS "Value" FROM catalog.search_generation WHERE scope = 'storefront'
+            """).FirstOrDefaultAsync(ct);
+
+    // Called only under _storefrontLock. Keep the tags bounded and never log query text.
+    private async Task<(StorefrontSnapshot? Snapshot, string? Pending)> RebuildStorefrontAsync(
+        PoliValkoDbContext db, string generation, string trigger, CancellationToken ct)
+    {
+        var started = Stopwatch.GetTimestamp();
+        var outcome = "failed";
+        _building = true;
+        _storefrontSlot = null;
+        try
+        {
+            var snapshot = await BuildStorefrontSnapshotAsync(db, ct);
+            if (trigger == "refresh")
+            {
+                var latest = await ReadStorefrontGenerationAsync(db, ct);
+                if (latest != generation)
+                {
+                    outcome = "superseded";
+                    return (null, latest);
+                }
+            }
+
+            _storefrontSlot = new CachedSlot<StorefrontSnapshot>(generation, snapshot);
+            outcome = "published";
+            return (snapshot, null);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            outcome = "cancelled";
+            throw;
+        }
+        finally
+        {
+            _building = false;
+            var elapsed = Stopwatch.GetElapsedTime(started);
+            _buildDuration.Record(elapsed.TotalSeconds, new("trigger", trigger), new("outcome", outcome));
+            _logger.LogInformation("Storefront index {Trigger} {Outcome} in {ElapsedMs} ms",
+                trigger, outcome, elapsed.TotalMilliseconds);
+        }
+    }
+
+    private async Task<StorefrontSnapshot> LoadStorefrontAsync(PoliValkoDbContext db, CancellationToken ct, string trigger = "request")
     {
         var fingerprint = await ReadFingerprintAsync(db, includeInternal: false, archived: false, ct);
-        var current = _storefrontSlot;
-        if (current is not null && string.Equals(current.Fingerprint, fingerprint, StringComparison.Ordinal))
-        {
-            return current.Value;
-        }
+        if (CachedStorefront(fingerprint) is { } cached) return cached;
 
+        var waiting = Stopwatch.GetTimestamp();
         await _storefrontLock.WaitAsync(ct);
         try
         {
-            current = _storefrontSlot;
-            if (current is not null && string.Equals(current.Fingerprint, fingerprint, StringComparison.Ordinal))
-            {
-                return current.Value;
-            }
+            _lockWait.Record(Stopwatch.GetElapsedTime(waiting).TotalSeconds);
+            // An import may have committed while we waited for another builder.
+            fingerprint = await ReadFingerprintAsync(db, includeInternal: false, archived: false, ct);
+            if (CachedStorefront(fingerprint) is { } ready) return ready;
 
-            var snapshot = await BuildStorefrontSnapshotAsync(db, ct);
-            _storefrontSlot = new CachedSlot<StorefrontSnapshot>(fingerprint, snapshot);
-            return snapshot;
+            var result = await RebuildStorefrontAsync(db, fingerprint, trigger, ct);
+            return result.Snapshot!;
         }
         finally
         {
@@ -196,7 +304,7 @@ internal sealed class CatalogSearchIndex : IDisposable
     {
         var categories = await CatalogVisibility.CategoriesAsync(db, ct);
         var visibleCategoryIds = categories.Select(c => c.Id).ToArray();
-        var catById = categories.ToDictionary(c => c.Id);
+        var categoryPaths = BuildCategoryPaths(categories);
         var childrenLookup = categories.ToLookup(c => c.ParentId);
 
         var products = await db.Set<Product>().AsNoTracking()
@@ -226,7 +334,7 @@ internal sealed class CatalogSearchIndex : IDisposable
         var productDocs = new List<SearchDocumentInput<Guid>>(products.Count);
         foreach (var p in products)
         {
-            productDocs.Add(BuildProductDocument(p, catById, shared, includeInternal: false));
+            productDocs.Add(BuildProductDocument(p, categoryPaths, shared, includeInternal: false));
         }
 
         // Category documents & counts (visible products including descendants)
@@ -236,10 +344,7 @@ internal sealed class CatalogSearchIndex : IDisposable
 
         foreach (var cat in categories)
         {
-            var chain = BuildCategoryChain(cat.Id, catById);
-            var fullPath = string.Join(" / ", chain.Select(c => c.Name));
-            var ancestors = chain.Count > 1 ? string.Join(' ', chain.Take(chain.Count - 1).Select(c => c.Name)) : null;
-            var parentName = chain.Count > 1 ? chain[^2].Name : null;
+            var (_, _, fullPath, ancestors, parentName) = categoryPaths[cat.Id];
 
             var subtreeIds = ExpandSubtreeIds(cat.Id, childrenLookup);
             var totalProducts = subtreeIds.Sum(id => directCounts.GetValueOrDefault(id));
@@ -332,7 +437,7 @@ internal sealed class CatalogSearchIndex : IDisposable
         }
 
         return new StorefrontSnapshot(
-            SearchCorpus<Guid>.Build(productDocs),
+            SearchCorpus<Guid>.BuildCancellable(productDocs, cacheTitleOrder: true, cancellationToken: ct),
             SearchCorpus<Guid>.Build(categoryDocs),
             categoryMeta,
             SearchCorpus<Guid>.Build(brandDocs),
@@ -346,7 +451,7 @@ internal sealed class CatalogSearchIndex : IDisposable
             .ThenBy(c => c.Name, UkrainianSort.NaturalIgnoreCase)
             .ThenBy(c => c.Id)
             .ToList();
-        var catById = categories.ToDictionary(c => c.Id);
+        var categoryPaths = BuildCategoryPaths(categories);
         var childrenLookup = categories.ToLookup(c => c.ParentId);
 
         var products = await db.Set<Product>().AsNoTracking()
@@ -376,7 +481,7 @@ internal sealed class CatalogSearchIndex : IDisposable
         var productDocs = new List<SearchDocumentInput<Guid>>(products.Count);
         foreach (var p in products)
         {
-            productDocs.Add(BuildProductDocument(p, catById, shared, includeInternal: true));
+            productDocs.Add(BuildProductDocument(p, categoryPaths, shared, includeInternal: true));
         }
 
         // Category search corpus for Console (all categories, counting non-archived products including descendants)
@@ -389,10 +494,7 @@ internal sealed class CatalogSearchIndex : IDisposable
 
         foreach (var cat in categories)
         {
-            var chain = BuildCategoryChain(cat.Id, catById);
-            var fullPath = string.Join(" / ", chain.Select(c => c.Name));
-            var ancestors = chain.Count > 1 ? string.Join(' ', chain.Take(chain.Count - 1).Select(c => c.Name)) : null;
-            var parentName = chain.Count > 1 ? chain[^2].Name : null;
+            var (_, _, fullPath, ancestors, parentName) = categoryPaths[cat.Id];
             var subtreeIds = ExpandSubtreeIds(cat.Id, childrenLookup);
             var totalProducts = subtreeIds.Sum(id => activeCategoryCounts.GetValueOrDefault(id));
 
@@ -439,14 +541,14 @@ internal sealed class CatalogSearchIndex : IDisposable
         }
 
         return new ConsoleSnapshot(
-            SearchCorpus<Guid>.Build(productDocs),
+            SearchCorpus<Guid>.Build(productDocs, cacheTitleOrder: true),
             SearchCorpus<Guid>.Build(categoryDocs),
             categoryMeta);
     }
 
     private static SearchDocumentInput<Guid> BuildProductDocument(
         ProductRow p,
-        IReadOnlyDictionary<Guid, Category> catById,
+        IReadOnlyDictionary<Guid, CategoryPath> categoryPaths,
         ProductEnrichments enrich,
         bool includeInternal)
     {
@@ -475,20 +577,18 @@ internal sealed class CatalogSearchIndex : IDisposable
         }
 
         // Full category hierarchy (direct + every ancestor up to root!)
-        var chain = BuildCategoryChain(p.CategoryId, catById);
-        if (chain.Count > 0)
+        if (categoryPaths.TryGetValue(p.CategoryId, out var path))
         {
-            var direct = chain[^1];
+            var direct = path.Category;
             fields.Add(new SearchFieldInput(SearchFieldKind.CategoryDirect, direct.Name));
-            if (!string.IsNullOrWhiteSpace(direct.Slug))
+            if (path.SlugWords is not null)
             {
-                fields.Add(new SearchFieldInput(SearchFieldKind.CategoryDirect, direct.Slug.Replace('-', ' '), WeightOverride: 100.0));
+                fields.Add(new SearchFieldInput(SearchFieldKind.CategoryDirect, path.SlugWords, WeightOverride: 100.0));
             }
 
-            if (chain.Count > 1)
+            if (path.Ancestors is not null)
             {
-                var ancestorNames = string.Join(' ', chain.Take(chain.Count - 1).Select(c => c.Name));
-                fields.Add(new SearchFieldInput(SearchFieldKind.CategoryAncestors, ancestorNames));
+                fields.Add(new SearchFieldInput(SearchFieldKind.CategoryAncestors, path.Ancestors));
             }
 
             if (includeInternal && !string.IsNullOrWhiteSpace(direct.NavkoloRef))
@@ -841,6 +941,27 @@ internal sealed class CatalogSearchIndex : IDisposable
                         i.product_id::text || '|' || i.alt, 0)), 0)::text
                      FROM catalog.product_images i) AS "Value"
                 """).SingleAsync(ct));
+    }
+
+    private sealed record CategoryPath(Category Category, string? SlugWords, string FullPath, string? Ancestors, string? ParentName);
+
+    // Reuse the hierarchy text for every product in a category, scoped to this snapshot.
+    private static Dictionary<Guid, CategoryPath> BuildCategoryPaths(IReadOnlyList<Category> categories)
+    {
+        var byId = categories.ToDictionary(c => c.Id);
+        var paths = new Dictionary<Guid, CategoryPath>(categories.Count);
+        foreach (var cat in categories)
+        {
+            var chain = BuildCategoryChain(cat.Id, byId);
+            paths.Add(cat.Id, new CategoryPath(
+                cat,
+                string.IsNullOrWhiteSpace(cat.Slug) ? null : cat.Slug.Replace('-', ' '),
+                string.Join(" / ", chain.Select(c => c.Name)),
+                chain.Count > 1 ? string.Join(' ', chain.Take(chain.Count - 1).Select(c => c.Name)) : null,
+                chain.Count > 1 ? chain[^2].Name : null));
+        }
+
+        return paths;
     }
 
     private static List<Category> BuildCategoryChain(Guid categoryId, IReadOnlyDictionary<Guid, Category> byId)

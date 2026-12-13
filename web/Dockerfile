@@ -46,6 +46,7 @@ ENV NODE_ENV=production \
 COPY --from=build --chown=node:node /app/apps/shop/.next/standalone ./
 COPY --from=build --chown=node:node /app/apps/shop/.next/static ./apps/shop/.next/static
 COPY --from=build --chown=node:node /app/apps/shop/public ./apps/shop/public
+COPY --from=build --chown=node:node /app/apps/shop/src/app/fonts/OFL.txt ./apps/shop/public/fonts/OFL.txt
 WORKDIR /app/apps/shop
 USER node
 EXPOSE 3000

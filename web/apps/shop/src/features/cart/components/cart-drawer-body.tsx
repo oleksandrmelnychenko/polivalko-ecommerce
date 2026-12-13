@@ -1,17 +1,52 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useEffectEvent, useRef } from "react";
+import { memo, useEffect, useEffectEvent, useRef } from "react";
 import { formatPrice } from "@polivalko/shared/lib/format";
 import { thumb } from "@/shared/lib/images";
 import { CloseIcon } from "@polivalko/shared/ui/icons";
 import { CartEmpty } from "./cart-empty";
 import { RemoveCartItem } from "./remove-cart-item";
 import { QuantityStepper } from "@/shared/ui/quantity-stepper";
-import { useCart } from "./cart-provider";
+import type { CartLine } from "../lib/cart-store";
+import { useCart, useCartActions } from "./cart-provider";
+
+const DrawerLine = memo(function DrawerLine({ unavailable, deliveryNote, total, ...line }: CartLine & {
+  unavailable: boolean;
+  deliveryNote: string | null;
+  total: number;
+}) {
+  const { close, setQuantity, remove } = useCartActions();
+  return (
+    <li className="line">
+      <span className="line__photo">{line.imageUrl && <img src={thumb(line.imageUrl)} alt="" width={72} height={72} loading="lazy" />}</span>
+      <div>
+        <p className="line__name">
+          {line.slug ? <Link href={`/product/${line.slug}`} onClick={close}>
+            {line.name}
+          </Link> : line.name}
+        </p>
+        {line.sku && (
+          <p className="code line__sku" translate="no">
+            {line.sku}
+          </p>
+        )}
+        {deliveryNote && <p className="line__note">{deliveryNote}</p>}
+        {unavailable && (
+          <p className="line__issue" role="status">Немає в наявності</p>
+        )}
+        <div className="line__controls">
+          <QuantityStepper small disabled={unavailable} value={line.quantity} onChange={(q) => setQuantity(line.productId, q)} label={`Кількість: ${line.name}`} />
+          <RemoveCartItem name={line.name} onRemove={() => remove(line.productId)} />
+        </div>
+      </div>
+      <p className="line__total"><span className="money">{formatPrice(total)}</span></p>
+    </li>
+  );
+});
 
 export function CartDrawerBody() {
-  const { ready, saving, error, cart, lines, isOpen, close, setQuantity, remove, count, refresh } = useCart();
+  const { ready, saving, error, cart, lines, isOpen, close, count, refresh } = useCart();
   const panel = useRef<HTMLElement>(null);
   const quoted = new Map(cart?.items.map(item => [item.productId, item]));
   const amount = (line: typeof lines[number]) =>
@@ -95,32 +130,7 @@ export function CartDrawerBody() {
               const quotedItem = quoted.get(line.productId);
               const unavailable = quotedItem?.issue === "unavailable";
               const deliveryNote = !unavailable && quotedItem?.deliveryNote?.trim() ? quotedItem.deliveryNote.trim() : null;
-              return (
-                <li key={line.productId} className="line">
-                  <span className="line__photo">{line.imageUrl && <img src={thumb(line.imageUrl)} alt="" width={72} height={72} loading="lazy" />}</span>
-                  <div>
-                    <p className="line__name">
-                      {line.slug ? <Link href={`/product/${line.slug}`} onClick={close}>
-                        {line.name}
-                      </Link> : line.name}
-                    </p>
-                    {line.sku && (
-                      <p className="code line__sku" translate="no">
-                        {line.sku}
-                      </p>
-                    )}
-                    {deliveryNote && <p className="line__note">{deliveryNote}</p>}
-                    {unavailable && (
-                      <p className="line__issue" role="status">Немає в наявності</p>
-                    )}
-                    <div className="line__controls">
-                      <QuantityStepper small disabled={unavailable} value={line.quantity} onChange={(q) => setQuantity(line.productId, q)} label={`Кількість: ${line.name}`} />
-                      <RemoveCartItem name={line.name} onRemove={() => remove(line.productId)} />
-                    </div>
-                  </div>
-                  <p className="line__total"><span className="money">{formatPrice(amount(line))}</span></p>
-                </li>
-              );
+              return <DrawerLine key={line.productId} {...line} unavailable={unavailable} deliveryNote={deliveryNote} total={amount(line)} />;
             })}
           </ul>
         )}

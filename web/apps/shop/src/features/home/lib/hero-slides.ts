@@ -43,7 +43,9 @@ export type HeroSlide = {
   cta?: { href: string; label: string };
 };
 
-const HERO_SIZES = "(max-width: 40rem) 270px, (max-width: 60rem) 100vw, 1600px";
+// The phone layout stacks the photo above the title. Wider screens split the slide in two.
+const MOBILE_SIZES = "calc(100vw - 50px)";
+const HERO_SIZES = "(max-width: 40rem) " + MOBILE_SIZES + ", (max-width: 63.999rem) 40vw, 58vw";
 
 const DEALS_SHOWN = 3;
 
@@ -152,7 +154,7 @@ export function bestsellerFeature(response: Bestsellers | null): HeroFeatured | 
     href: `/product/${product.slug}`,
     name: product.name,
     brand: product.brand ?? null,
-    image: product.imageUrl ? thumb(product.imageUrl, 250) : null,
+    image: product.imageUrl ? thumb(product.imageUrl, 120) : null,
     price: formatMoney(product.price),
     oldPrice: percent !== null && product.oldPrice ? formatMoney(product.oldPrice) : null,
     percent,
@@ -206,7 +208,7 @@ export function firstHeroPhoto(banners: Banner[]): { image: Sized; mobileImage?:
   if (!banner) return { image: sized(pagePhotos.hero.url, HERO_SIZES, 960) };
   return {
     image: sized(banner.imageUrl, HERO_SIZES, 960),
-    mobileImage: banner.mobileImageUrl?.trim() ? sized(banner.mobileImageUrl.trim(), "100vw", 500) : undefined,
+    mobileImage: banner.mobileImageUrl?.trim() ? sized(banner.mobileImageUrl.trim(), MOBILE_SIZES, 500) : undefined,
   };
 }
 
@@ -223,7 +225,7 @@ export function bannerSlides(banners: Banner[], { deals, sections, featured, sto
     return {
       key: banner.id ?? `${i}-${banner.title}`,
       image: { ...sized(banner.imageUrl, HERO_SIZES, 960), alt: banner.title.trim() || pagePhotos.hero.alt },
-      mobileImage: banner.mobileImageUrl?.trim() ? sized(banner.mobileImageUrl.trim(), "100vw", 500) : undefined,
+      mobileImage: banner.mobileImageUrl?.trim() ? sized(banner.mobileImageUrl.trim(), MOBILE_SIZES, 500) : undefined,
       side,
       kicker: banner.kicker?.trim() || undefined,
       title: banner.title,

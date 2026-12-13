@@ -36,8 +36,14 @@ public sealed class OrderStockFlushTests(ApiFactory api)
         var storefront = new RecordingStorefront();
         var handler = new InvalidateStockAvailability(storefront);
 
-        await handler.HandleAsync(new StockAvailabilityChanged { OrdersOnly = true }, Ct);
+        // Existing order messages predate the optional price/stock flag.
+        var order = JsonSerializer.Deserialize<StockAvailabilityChanged>("""{"ordersOnly":true}""", JsonSerializerOptions.Web)!;
+        await handler.HandleAsync(order, Ct);
         storefront.Tags.ShouldBe(["stock"]);
+
+        storefront.Tags.Clear();
+        await handler.HandleAsync(new StockAvailabilityChanged { PriceStockOnly = true }, Ct);
+        storefront.Tags.ShouldBe(["products", "collections"], ignoreOrder: true);
 
         storefront.Tags.Clear();
         // A message saved before the field existed has none: it keeps the old, full flush.

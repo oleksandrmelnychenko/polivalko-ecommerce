@@ -20,6 +20,10 @@ internal static class ProductEndpoints
         products.MapGet(string.Empty, ListProducts.HandleAsync)
             .WithName("ConsoleListProducts")
             .WithSummary("Товари: повнотекстовий пошук за всіма полями (назва, артикул, штрихкод, бренд, категорія, опис, характеристики, постачальники) і фільтри");
+        products.MapGet("/organic", OrganicCatalog.HandleAsync)
+            .RequirePermission(PermissionKeys.ProductAnalyticsView)
+            .WithName("ConsoleOrganicCatalog")
+            .WithSummary("Семантичне ядро та якість видимих сторінок каталогу");
         products.MapPost("/visibility", SetProductsVisibility.HandleAsync)
             .RequirePermission(PermissionKeys.ProductsEdit)
             .WithName("ConsoleSetProductsVisibility")

@@ -25,6 +25,23 @@ public sealed class NavkoloReverseSyncTests(ApiFactory api)
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
     private sealed record TestOrder(Guid Id, Guid ProductId, string ProductRef, string Number);
 
+    [Fact]
+    public async Task Changed_price_feed_queues_one_durable_invalidation_even_if_feed_is_repeated()
+    {
+        var product = await api.AddProductAsync("vse-dlia-polyvu", "Feed", 100, 5);
+        var provider = new Provider { Stock = [new(product.NavkoloId, 110, null, 5)] };
+        await using var host = Host(provider, orderSyncEnabled: false);
+        Task<int> CountAsync() => api.WithDbAsync(db => db.Database.SqlQuery<int>($"""
+            SELECT count(*)::int AS "Value" FROM integration.outbox_messages
+            WHERE type = {StockAvailabilityChanged.Type} AND (payload ->> 'priceStockOnly')::boolean
+            """).SingleAsync(Ct));
+        var before = await CountAsync();
+        await Sync(host);
+        (await CountAsync()).ShouldBe(before + 1);
+        await Sync(host);
+        (await CountAsync()).ShouldBe(before + 1);
+    }
+
     private async Task<TestOrder> CreateAsync(bool paid = false, bool attempted = true)
     {
         var product = await api.AddProductAsync("vse-dlia-polyvu", "Зворотна синхронізація", 100, 5);

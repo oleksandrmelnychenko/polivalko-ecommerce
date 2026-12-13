@@ -60,7 +60,7 @@ from .register import KYIV
 from .reports import DOCUMENT_SORTS, FORECAST_SORTS, REPORT_SORTS, clear_cache as clear_reports_cache, documents, forecasts, policy_key, report
 from .source import hosted, read_register
 from .invoices import clear_cache as clear_years_cache, read_year, report_year, report_years
-from .dashboard import cached_dashboard, clear_cache as clear_dashboard_cache, dashboard, dashboard_range
+from .dashboard import cached_dashboard, clear_cache as clear_dashboard_cache, dashboard, dashboard_range, summary_only
 from .stock_turnover import (
     COVER_OPTIONS,
     DEFAULT_COVER_DAYS,
@@ -74,6 +74,7 @@ from .product_contribution import PROFIT_SORTS, clear_cache as clear_profit_cach
 from .turnover import clear_cache as clear_turnover_cache, forecast_months, history_for
 from .markets import MARKET_SORTS, clear_cache as clear_markets_cache, markets
 from .order_waybills import order_waybills
+from . import organic
 from .winter import clear_cache as clear_winter_cache, winter
 from .offer_statistics import clear_cache as clear_offer_stats_cache
 from .offers import generate
@@ -374,17 +375,22 @@ class Service:
             snapshot = self.snapshot
         if snapshot and models and not snapshot["modelsReady"]:
             with self.models_lock:
-                cur = self.snapshot
-                if cur and not cur["modelsReady"]:
+                # A register refresh can finish while fitting. Retry once against
+                # the latest data, but never replace it with an older forecast.
+                for _ in range(2):
+                    cur = self.snapshot
+                    if not cur or cur["modelsReady"]:
+                        return cur
                     try:
                         built = dict(cur, models=build_models(cur), modelsReady=True)
-                        self.snapshot = built
-                        snapshot = built
                     except Exception as exc:
                         logger.error("Production forecast models unavailable (%s)", type(exc).__name__)
-                        snapshot = cur
-                else:
-                    snapshot = cur
+                        return self.snapshot
+                    with self.compute_lock:
+                        if self.snapshot is cur:
+                            self.snapshot = built
+                            return built
+                return self.snapshot
         return snapshot
 
     def refresh(self):
@@ -481,6 +487,18 @@ def dispatch(env):
     auth_error = _check_internal_auth(env)
     if auth_error is not None:
         return auth_error
+    if route == ("POST", "/organic/collect"):
+        if not os.environ.get("BUSINESS_ANALYTICS_AUTH_SECRET", "").strip():
+            return 503, {"title": "Для SEO потрібна внутрішня автентифікація"}
+        if not organic.enabled():
+            return 503, {"title": "Синхронізація Google не налаштована"}
+        size = _strict_int(env.get("CONTENT_LENGTH"), 0, min_value=1, max_value=4 * 1024 * 1024)
+        if not size:
+            raise ValueError("Очікується тіло запиту")
+        body = env["wsgi.input"].read(size)
+        if len(body) != size:
+            raise ValueError("Неповне тіло запиту")
+        return 200, organic.collect(json.loads(body.decode("utf-8"), parse_constant=_reject_json_constant), now().date())
     if route[0] == "GET" and route[1].startswith("/order-waybills/"):
         q = _parse_query(env, max_fields=3)
         if set(q) - {"refresh"}:
@@ -754,7 +772,7 @@ def dispatch(env):
                         if not include_products and compare_mode == "previous" and not compare_products and not refresh and days in (7, 30, 90):
                             warm = cached_dashboard(today, days)
                             if warm is not None:
-                                return 200, warm
+                                return 200, summary_only(warm)
                         end_day = today
                         start_day = end_day - timedelta(days=days - 1)
                     if end_day > today + timedelta(days=1):

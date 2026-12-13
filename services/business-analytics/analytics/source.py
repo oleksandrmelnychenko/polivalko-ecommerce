@@ -188,42 +188,41 @@ def target():
 @contextmanager
 def production():
     settings = target()
-    if hosted():
+    is_hosted = hosted()
+    if is_hosted:
         from .neon import connect
         connection = connect(settings)
     else:
         connection = psycopg.connect(**settings, row_factory=dict_row)
     with connection as conn:
-        is_hosted = hosted()
         database = os.environ["PGDATABASE" if is_hosted else "PRODUCTION_ANALYTICS_DATABASE"]
         cluster = os.environ.get("PRODUCTION_ANALYTICS_CLUSTER_ID", "").strip()
-        if is_hosted and getattr(conn, "_session_verified_db", None) == database and not cluster:
-            has_pl = bool(getattr(conn, "_has_purchase_lines", False))
+        # Pool checkout starts a fresh transaction. A previous rollback also reverts SET,
+        # so verify the active transaction rather than trusting a cached session flag.
+        if not is_hosted:
+            set_json_loads(_loads_decimal, conn)
+        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        if is_hosted:
+            check = conn.execute(
+                "SELECT set_config('statement_timeout', '120s', true), "
+                "set_config('lock_timeout', '3s', true), "
+                "current_database() AS db, current_setting('transaction_read_only') AS ro, "
+                "(to_regclass('accounting.purchase_lines') IS NOT NULL) AS has_pl"
+            ).fetchone()
         else:
-            if not is_hosted:
-                set_json_loads(_loads_decimal, conn)
-            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-            if is_hosted:
-                check = conn.execute(
-                    "SELECT set_config('statement_timeout', '120s', true), "
-                    "set_config('lock_timeout', '3s', true), "
-                    "current_database() AS db, current_setting('transaction_read_only') AS ro, "
-                    "(to_regclass('accounting.purchase_lines') IS NOT NULL) AS has_pl"
-                ).fetchone()
-            else:
-                check = conn.execute(
-                    "SELECT current_database() AS db, current_setting('transaction_read_only') AS ro, "
-                    "(to_regclass('accounting.purchase_lines') IS NOT NULL) AS has_pl"
-                ).fetchone()
-            if check["db"] != database or check["ro"] != "on":
-                raise RuntimeError("Не вдалося підтвердити основне підключення")
-            if cluster:
-                identity = conn.execute(
-                    "SELECT system_identifier::text AS id FROM pg_catalog.pg_control_system()"
-                ).fetchone()
-                if identity["id"] != cluster:
-                    raise RuntimeError("Ідентифікатор основного кластера не збігається")
-            has_pl = bool(check.get("has_pl"))
+            check = conn.execute(
+                "SELECT current_database() AS db, current_setting('transaction_read_only') AS ro, "
+                "(to_regclass('accounting.purchase_lines') IS NOT NULL) AS has_pl"
+            ).fetchone()
+        if check["db"] != database or check["ro"] != "on":
+            raise RuntimeError("Не вдалося підтвердити основне підключення")
+        if cluster:
+            identity = conn.execute(
+                "SELECT system_identifier::text AS id FROM pg_catalog.pg_control_system()"
+            ).fetchone()
+            if identity["id"] != cluster:
+                raise RuntimeError("Ідентифікатор основного кластера не збігається")
+        has_pl = bool(check.get("has_pl"))
         conn_id = id(conn)
         if has_pl:
             with _purchase_lines_lock:

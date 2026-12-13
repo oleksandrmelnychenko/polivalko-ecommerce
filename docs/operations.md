@@ -64,6 +64,7 @@ Staging і production можуть працювати на одному серв
 | Змінна | За замовчуванням | Призначення | Секрет |
 |---|---|---|---|
 | `POSTGRES_PASSWORD` | `polivalko_dev` | Пароль БД; діє під час першої ініціалізації тому. Production: обов'язкова | так |
+| `POSTGRES_APP_POOL_SIZE` | `40` | Ліміт підключень на процес API або Worker. Один API та один Worker разом можуть зайняти 80 із 100 місць. Для кількох реплік врахуйте суму пулів і залиште запас для міграцій, аналітики та адміністрування. | ні |
 | `POSTGRES_BIND` | `127.0.0.1` | Адреса публікації порту БД локально й на staging | ні |
 | `POSTGRES_PORT` | `5432` (staging `5433`) | Порт БД на хості; на production не публікується | ні |
 
@@ -83,6 +84,7 @@ Staging і production можуть працювати на одному серв
 | `GA_MEASUREMENT_ID` | web (збірка) | порожньо | Зарезервовано; збір GA вимкнено до безпечної first-party інтеграції | ні |
 | `GSC_VERIFICATION` | web (збірка) | порожньо | Код верифікації Google Search Console; вбудовується під час збірки | ні |
 | `SEED_DEMO_DATA` | api | `true` (staging і production `false`) | Демо-товари під час старту API. На заглушку Navkolo не впливає: з `NAVKOLO_MODE=Stub` демо-товари з'являться й при `false` | ні |
+| `CATALOG_WARM_STOREFRONT_SEARCH` | api | `true` лише в production Compose | Кожен процес API прогріває пошук після старту й перевіряє версію каталогу кожні 5 с. Після двох послідовних перевірок з однаковою новою версією починається фонове оновлення. Пошуковий запит може почати побудову раніше або чекати її завершення. Щоб вимкнути обидві фонові задачі, задайте `false` й перестворіть контейнер API. | ні |
 | `EXPOSE_API_DOCS` | api | `true` (production `false`) | Опис OpenAPI й Scalar на `/api/docs` | ні |
 
 Змінні API й Worker передаються в .NET як `Розділ__Ключ` (див. `x-app-env` у `compose.yaml`):
@@ -393,6 +395,10 @@ docker compose exec backup bash /opt/backup/restore-test.sh <файл>      # к
 - **Перевірки стану API** (через Caddy):
   `GET /health/live` — процес API відповідає (без звернення до БД);
   `GET /health/ready` — API бачить базу: `200 Healthy` або `503 Unhealthy`.
+- **Пошук вітрини.** Лічильники .NET у `PoliValko.Catalog.Search` доступні через `dotnet-counters monitor --process-id <PID> --counters PoliValko.Catalog.Search` у середовищі з доступом до діагностики процесу.
+  `storefront.index.building` показує активну побудову, `storefront.index.resident` — наявність індексу в памʼяті. Актуальність даних перевіряється окремо за версією каталогу.
+  `storefront.index.build.duration` вимірює секунди за джерелом (`startup`, `request`, `refresh`) і результатом (`published`, `superseded`, `cancelled`, `failed`). `storefront.index.lock.wait` показує час очікування блокування в секундах при промаху кешу.
+  У журналах API шукайте `Storefront index`. Повторні `failed` або `superseded` разом із довгим очікуванням потребують перевірки імпорту та ресурсів API.
 - **Зовнішній монітор доступності** (UptimeRobot, Better Stack, Uptime Kuma на іншому сервері тощо) — ззовні,
   не з того самого сервера: `https://example.ua/health/ready` кожні 1–5 хв (очікувати `Healthy`), головна сторінка `/`
   (перевіряє Next.js разом з API), `https://console.example.ua/login` (консоль; це статичні файли, тож перевіряє лише
@@ -533,9 +539,9 @@ docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB
 `.github/workflows/ci.yml` на кожен push у `main` і pull request:
 
 - `backend` — збірка .NET, перевірка закоміченого контракту OpenAPI, юніт- та інтеграційні тести (PostgreSQL у Testcontainers);
-- `web` — по черзі: `npm ci`; `npm audit --omit=dev` (відома вразливість у робочих залежностях зупиняє завдання, і наступні кроки не виконуються); відповідність TS-типів контракту; lint; перевірка типів; тести вітрини на Node (`node --test apps/shop/tests/*.test.mjs`); збірка обох застосунків на Next.js: вітрини (standalone) і консолі (статичний експорт);
+- `web` — по черзі: `npm ci`; `npm audit --omit=dev` (відома вразливість у робочих залежностях зупиняє завдання, і наступні кроки не виконуються); відповідність TS-типів контракту; lint; перевірка типів; тести спільного пакета, вітрини й консолі (`npm test`) і локального POS-моста; збірка обох застосунків на Next.js: вітрини (standalone) і консолі (статичний експорт);
 - `deploy` — `bash -n`/`sh -n`, shellcheck і LF-закінчення скриптів `deploy/backup/`, `docker compose config` для
-  локальної, staging- і production-конфігурацій, `caddy validate` для `deploy/Caddyfile`, `k6 inspect` для сценарію
+  локальної, staging- і production-конфігурацій, зокрема варіантів з бізнес-аналітикою й органічним пошуком, `caddy validate` для `deploy/Caddyfile`, `k6 inspect` для сценарію
   навантаження й збірка всіх образів (`docker compose --profile app build`) без публікації.
 
 Після успішного завершення всіх трьох завдань CI викликає `.github/workflows/sync-production.yml`. Він переносить

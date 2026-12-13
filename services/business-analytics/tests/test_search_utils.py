@@ -18,6 +18,29 @@ from analytics.search_utils import (
 
 
 class BusinessSearchUtilsTests(unittest.TestCase):
+    def test_product_separators_and_repeated_sku_digits(self):
+        item = [("Шланг Classic 25 мм", 2), ("Gardena", 1), ("PV-105221", 3, True)]
+        for query in ("шланг25мм", "25мм/Gardena", "Gardena/PV-105221", "Classic,Gardena"):
+            self.assertGreater(score_record(query, item), 0, query)
+        for query in ("PV-105222", "Gardena PV-105222", "Gardena/PV-105222"):
+            self.assertEqual(score_record(query, item), 0, query)
+        self.assertGreater(score_record("4л/год/Hunter", [("Hunter 4 l/h", 2)]), 0)
+        self.assertEqual(score_record("4л/год", [("Hunter 4 л", 2)]), 0)
+        self.assertGreater(score_record("1/2/Hunter", [("Hunter ½", 2)]), 0)
+        self.assertEqual(score_record("1/2", [("12", 3, True)]), 0)
+
+    def test_reordered_typos_and_exact_measurements_and_codes(self):
+        def fields(size):
+            return [(f"Шланг {size}", 2), ("Gardena", 1), ("PV-105222", 1, True)]
+
+        for query in ("шлнаг,gardnea 25мм", "25 mm Gardena шлнаг", "шланг 2,5 см"):
+            for size in ("25 мм", "2,5 см"):
+                self.assertGreater(score_record(query, fields(size)), 0, (query, size))
+            for size in ("125 мм", "26 мм", "25 м", "250 мм"):
+                self.assertEqual(score_record(query, fields(size)), 0, (query, size))
+        self.assertEqual(score_record("PV-105221", fields("25 мм")), 0)
+        self.assertGreater(score_record("PV-105222", fields("25 мм")), 0)
+
     def test_normalize_text_comprehensive(self):
         self.assertEqual(normalize_text(None), "")
         self.assertEqual(normalize_text("  25 мм  "), "25mm")

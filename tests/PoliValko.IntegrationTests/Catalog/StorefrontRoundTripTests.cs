@@ -1,4 +1,8 @@
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using PoliValko.Catalog.Jobs;
 using PoliValko.Catalog.Domain;
 
 namespace PoliValko.IntegrationTests;
@@ -59,6 +63,26 @@ public sealed class StorefrontRoundTripTests(ApiFactory api)
         var lines = Environment.NewLine + string.Join(Environment.NewLine, report);
         TestContext.Current.TestOutputHelper?.WriteLine(lines);
         over.ShouldBeFalse(lines);
+    }
+
+    [Fact]
+    public async Task Warmup_populates_the_request_index_and_catalog_changes_still_invalidate_it()
+    {
+        api.Services.GetServices<IHostedService>().OfType<StorefrontSearchWarmup>().ShouldBeEmpty();
+        await using var host = api.WithWebHostBuilder(builder =>
+            builder.UseSetting("Catalog:WarmStorefrontSearch", "true"));
+        using var client = host.CreateClient();
+        var warmup = host.Services.GetServices<IHostedService>().OfType<StorefrontSearchWarmup>().Single();
+        await warmup.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+
+        // A warm category search reads only the generation, without reloading the catalog.
+        var token = $"warm{Guid.NewGuid():N}"[..12];
+        await SendAsync(client, "/api/v1/categories/search?q=garden", token);
+        SqlCommandCounter.Of(token).ShouldBe(1);
+
+        var added = await api.AddProductAsync("vse-dlia-roslyn", token, 100m);
+        var result = await client.GetStringAsync($"/api/v1/products?q={token}&includeFacets=false", Ct);
+        result.ShouldContain(added.Id.ToString());
     }
 
     private static async Task SendAsync(HttpClient client, string url, string key)

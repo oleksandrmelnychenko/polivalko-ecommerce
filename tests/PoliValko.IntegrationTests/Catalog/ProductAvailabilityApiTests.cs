@@ -1,4 +1,6 @@
 using System.Net;
+using Microsoft.EntityFrameworkCore;
+using PoliValko.Catalog.Domain;
 using PoliValko.Catalog.Features.Storefront;
 using PoliValko.Ordering.Features.Checkout;
 
@@ -34,6 +36,32 @@ public sealed class ProductAvailabilityApiTests(ApiFactory api)
         var after = (await client.ReadAsync<List<ProductAvailabilityDto>>(url)).ToDictionary(a => a.ProductId);
         after[last.Id].ShouldBe(new ProductAvailabilityDto(last.Id, false));
         after[plenty.Id].InStock.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Availability_requires_a_visible_path_to_the_root_and_deduplicates_ids()
+    {
+        var root = await api.AddCategoryAsync();
+        var parent = await api.AddCategoryAsync(root.Id);
+        var leaf = await api.AddCategoryAsync(parent.Id);
+        var first = await api.AddProductAsync(leaf.Slug, "Шланг", 100m, stock: 2);
+        var second = await api.AddProductAsync(leaf.Slug, "Насадка", 50m, stock: 3);
+        using var client = api.CreateClient();
+        var url = $"/api/v1/catalog/availability?ids={first.Id},{second.Id},{first.Id},{Guid.NewGuid()}";
+
+        await api.WithDbAsync(db => db.Set<Category>().Where(c => c.Id == leaf.Id || c.Id == parent.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.IsVisible, true), Ct));
+        (await client.ReadAsync<List<ProductAvailabilityDto>>(url)).ShouldBeEmpty();
+
+        await api.WithDbAsync(db => db.Set<Category>().Where(c => c.Id == root.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.IsVisible, true), Ct));
+        var available = await client.ReadAsync<List<ProductAvailabilityDto>>(url);
+        available.Select(item => item.ProductId).ShouldBe([first.Id, second.Id], ignoreOrder: true);
+        available.ShouldAllBe(item => item.InStock && item.DeliveryNote == null);
+
+        await api.WithDbAsync(db => db.Set<Category>().Where(c => c.Id == parent.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.IsVisible, false), Ct));
+        (await client.ReadAsync<List<ProductAvailabilityDto>>(url)).ShouldBeEmpty();
     }
 
     [Fact]

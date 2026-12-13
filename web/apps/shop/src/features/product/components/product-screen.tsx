@@ -1,3 +1,4 @@
+import { breadcrumbJsonLd, JsonLd } from "@/features/seo";
 import { Breadcrumbs } from "@/shared/ui/breadcrumbs";
 import { getCategoryTree } from "@/features/catalog/server";
 import { Suspense } from "react";
@@ -24,19 +25,31 @@ async function DeliverySection({ deliveryFacts }: { deliveryFacts: () => Promise
   );
 }
 
+function productParents(product: ProductDetails, ancestors: { name: string; slug: string }[] = []) {
+  return [
+    { name: "Каталог", path: "/catalog" },
+    ...ancestors.map(c => ({ name: c.name, path: `/catalog/${c.slug}` })),
+    { name: product.category.name, path: `/catalog/${product.category.slug}` },
+  ];
+}
+
+async function ProductBreadcrumbs({ product }: { product: ProductDetails }) {
+  const tree = await getCategoryTree().catch(() => []);
+  const parents = productParents(product, categoryAncestors(tree, product.category.slug) ?? []);
+  return (
+    <>
+      <JsonLd data={breadcrumbJsonLd([...parents, { name: product.name, path: `/product/${product.slug}` }])} />
+      <Breadcrumbs current={product.name} parents={parents} />
+    </>
+  );
+}
+
 /** The page resolves the product first (see requireProduct), so a missing one is a real 404. */
-export async function ProductScreen({ product, deliveryFacts, askPhone }: {
+export function ProductScreen({ product, deliveryFacts, askPhone }: {
   product: ProductDetails;
   deliveryFacts: () => Promise<DeliveryFacts | null>;
   askPhone: () => Promise<string | null>;
 }) {
-  // The header has already asked for the tree, so the breadcrumbs cost no request of their own.
-  const tree = await getCategoryTree().catch(() => []);
-  const parents = [
-    { name: "Каталог", path: "/catalog" },
-    ...(categoryAncestors(tree, product.category.slug) ?? []).map(c => ({ name: c.name, path: `/catalog/${c.slug}` })),
-    { name: product.category.name, path: `/catalog/${product.category.slug}` },
-  ];
   const discount = discountPercent(product.price, product.oldPrice);
   const overview = (
     <div className="product" data-sku={product.sku}>
@@ -68,9 +81,11 @@ export async function ProductScreen({ product, deliveryFacts, askPhone }: {
   );
   return (
     <div className="container product-page">
-      <ProductJsonLd product={product} parents={parents} />
+      <ProductJsonLd product={product} />
       <TrackViewItem item={{ item_id: product.sku, item_name: product.name, price: Number(product.price.value), quantity: 1 }} />
-      <Breadcrumbs current={product.name} parents={parents} />
+      <Suspense fallback={<Breadcrumbs current={product.name} parents={productParents(product)} />}>
+        <ProductBreadcrumbs product={product} />
+      </Suspense>
 
       {overview}
       <Suspense fallback={null}>

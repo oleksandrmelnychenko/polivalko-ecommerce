@@ -56,21 +56,25 @@ RECEIPTS_RANGE = FIELDS_RANGE + INDEPENDENT_RECEIPT_ROWS.replace(
 )
 DOCS_RANGE = HEADERS_RANGE + "\nUNION ALL\n" + RECEIPTS_RANGE
 
-FIELDS_SUMMARY_RANGE = f"""
-SELECT d.day, d.entity_type, d.source_account AS account, d.kind, d.status, d.currency, d.total,
-       {ORG} AS org, d.details->>'date' AS stamp, {PARENT_REF} AS parent, d.parent_kind,
+# Group only documents that the Python classifier treats identically. Validate the
+# per-document limit before summing so a large daily total is still valid.
+FIELDS_SUMMARY_RANGE = """
+SELECT d.day, d.entity_type, d.source_account AS account, d.kind, d.status, d.currency,
        d.details->>'type' AS raw_kind, d.details->>'status' AS raw_status, d.details->>'currency_iso' AS raw_currency,
-       NULL::jsonb AS lines
+       sum(abs(d.total)) FILTER (WHERE abs(d.total) <= 1e15) AS total,
+       count(*) FILTER (WHERE abs(d.total) <= 1e15) AS document_count,
+       count(*) FILTER (WHERE d.total IS NULL OR abs(d.total) > 1e15) AS invalid_count
 FROM accounting.documents d
 """
+_SUMMARY_GROUP = "\nGROUP BY 1,2,3,4,5,6,7,8,9"
 HEADERS_SUMMARY_RANGE = FIELDS_SUMMARY_RANGE + (
     f"WHERE d.entity_type IN ('invoice','customerReturn') AND {_NON_SALE_INVOICE} AND {_HEADER_NOT_INACTIVE} "
     "AND ((d.day >= %s AND d.day < %s) OR (d.day >= %s AND d.day < %s))"
-)
+) + _SUMMARY_GROUP
 RECEIPTS_SUMMARY_RANGE = FIELDS_SUMMARY_RANGE + INDEPENDENT_RECEIPT_ROWS.replace(
     "d.day >= %s AND d.day < %s",
     "((d.day >= %s AND d.day < %s) OR (d.day >= %s AND d.day < %s))",
-)
+) + _SUMMARY_GROUP
 DOCS_SUMMARY_RANGE = HEADERS_SUMMARY_RANGE + "\nUNION ALL\n" + RECEIPTS_SUMMARY_RANGE
 
 CATALOG_LINKS = """
@@ -205,16 +209,23 @@ def summarize_range(
         kind = "receipt" if entity_type == "receipt" else kind_of(row)
         if kind not in ("sale", "receipt", "return", "invalid") or (kind == "receipt" and entity_type != "receipt"):
             continue
-        amount = number(row["total"])
+        if not include_products and "document_count" in row:
+            count = row["document_count"]
+            amount = row["total"]
+            if in_current:
+                excluded += row["invalid_count"]
+        else:
+            count = 1
+            amount = number(row["total"])
         if kind == "invalid" or amount is None or not (body_in_hryvnia if kind == "receipt" else currency_valid)(row):
             if in_current:
-                excluded += 1
+                excluded += count
             continue
         amount = amount.copy_abs()
         refund = kind == "return"
         sign = -1 if refund else 1
         bucket_key = kind_bucket[kind]
-        row_lines = row["lines"] or ()
+        row_lines = (row["lines"] or ()) if include_products else ()
         account = row["account"]
         parsed_shared = None
 
@@ -222,12 +233,12 @@ def summarize_range(
             if compare_mode == "previous" and day <= through:
                 if latest_previous is None or day > latest_previous:
                     latest_previous = day
-            previous[bucket_key] += 1
+            previous[bucket_key] += count
             previous["returned" if refund else "gross"] += amount
             c_daily = compare_by_day[day]
             c_daily["net"] += -amount if refund else amount
             if not refund:
-                c_daily["purchases"] += 1
+                c_daily["purchases"] += count
             if include_products and include_compare_products:
                 parsed_cmp = [sale_line(line, refund) for line in row_lines]
                 parsed_shared = parsed_cmp
@@ -246,12 +257,12 @@ def summarize_range(
         if latest_current is None or day > latest_current:
             latest_current = day
 
-        current[bucket_key] += 1
+        current[bucket_key] += count
         current["returned" if refund else "gross"] += amount
         daily = by_day[day]
         daily["net"] += -amount if refund else amount
         if not refund:
-            daily["purchases"] += 1
+            daily["purchases"] += count
         if not include_products:
             continue
         parsed = parsed_shared if parsed_shared is not None else [sale_line(line, refund) for line in row_lines]
@@ -419,6 +430,11 @@ def _load_catalog_links(active_conn, *, use_cache=True):
         return indexed
 
 
+def summary_only(report):
+    """Match a cold summary response without modifying the full cached report."""
+    return dict(report, products=[], incompleteProducts=0, incompleteProductRefs=[])
+
+
 def cached_dashboard(through, days):
     with _lock:
         saved = _cache.get((days, through))
@@ -503,7 +519,7 @@ def _compute_range(
             links = catalog if catalog is not None else _load_catalog_links(active_conn, use_cache=(conn is None and not refresh))
         else:
             summary_bounds = (start, end_excl, compare_start, cmp_end_excl)
-            rows = list(active_conn.execute(DOCS_SUMMARY_RANGE, summary_bounds + summary_bounds))
+            rows = active_conn.execute(DOCS_SUMMARY_RANGE, summary_bounds + summary_bounds)
             links = None
         return summarize_range(
             rows,
@@ -642,11 +658,10 @@ def dashboard_range(
                 return saved[1]
         if not refresh and not inc_prod:
             # Reuse a warm full-product cache entry if already computed for the same bounds.
-            full = _cache.get(("range", start, through, c_start, c_through, mode, False, True)) or _cache.get(
-                ("range", start, through, c_start, c_through, mode, True, True)
-            )
-            if full and full[0] > now_mono:
-                return full[1]
+            for compare_products in (False, True):
+                full = _cache.get(("range", start, through, c_start, c_through, mode, compare_products, True))
+                if full and full[0] > now_mono:
+                    return summary_only(full[1])
         key_lock = _key_locks.setdefault(key, Lock())
     with key_lock:
         if not refresh:

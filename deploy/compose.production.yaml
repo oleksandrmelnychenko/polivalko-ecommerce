@@ -26,6 +26,7 @@ services:
       ASPNETCORE_ENVIRONMENT: Production
       Database__SeedDemoData: "false"
       Api__ExposeDocs: "false"
+      Catalog__WarmStorefrontSearch: "${CATALOG_WARM_STOREFRONT_SEARCH:-true}"
       Console__AllowedHosts: ${CONSOLE_ADDRESS:?Задайте CONSOLE_ADDRESS — домен консолі, напр. console.example.ua}
       ProductAnalytics__AuthSecret: ${PRODUCT_ANALYTICS_AUTH_SECRET:?Задайте PRODUCT_ANALYTICS_AUTH_SECRET — спільний секрет товарної аналітики}
 

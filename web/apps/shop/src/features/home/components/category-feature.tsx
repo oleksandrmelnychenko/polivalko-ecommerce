@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/shared/ui/idle-link";
 import type { CategoryNode, ProductListItem } from "@polivalko/shared/api/types";
 import { categoryPhotos, pagePhotos } from "@polivalko/shared/lib/stand-in-photos";
 import { ArrowRightIcon } from "@polivalko/shared/ui/icons";

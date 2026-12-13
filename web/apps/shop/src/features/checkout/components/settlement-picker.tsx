@@ -2,9 +2,9 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import type { Settlement } from "@polivalko/shared/api/types";
-import { normalizeSearchText } from "@polivalko/shared/lib/searchEngine";
 import { createTimedAbort } from "@/shared/lib/abort-timeout";
 import { HighlightText } from "@/shared/ui/highlight-text";
+import { uniqueSettlementMatch } from "../lib/settlement-match";
 import { getSettlements } from "../api/client";
 
 export function SettlementPicker({
@@ -90,7 +90,7 @@ export function SettlementPicker({
 
   const pick = (s: Settlement) => {
     setClearingByTyping(false);
-    onChange(s);
+    if (s.ref !== value?.ref) onChange(s);
     setText(s.name);
     setOpen(false);
   };
@@ -100,9 +100,8 @@ export function SettlementPicker({
       className="field combo"
       onBlur={(event) => {
         if (event.currentTarget.contains(event.relatedTarget)) return;
-        if (!value && trimmed && visibleOptions.length > 0) {
-          const norm = normalizeSearchText(trimmed);
-          const exact = visibleOptions.find((s) => normalizeSearchText(s.name) === norm);
+        if (open && !value && trimmed && visibleOptions.length > 0) {
+          const exact = uniqueSettlementMatch(trimmed, visibleOptions);
           if (exact) pick(exact);
         }
         setOpen(false);
@@ -136,6 +135,7 @@ export function SettlementPicker({
           }
         }}
         onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return;
           if (e.key === "ArrowDown") {
             e.preventDefault();
             if (!open) startSearch();
@@ -152,8 +152,8 @@ export function SettlementPicker({
               scrollActiveIntoView(prev);
             }
           } else if (e.key === "Enter" && open) {
+            e.preventDefault();
             if (safeActive >= 0 && visibleOptions[safeActive]) {
-              e.preventDefault();
               pick(visibleOptions[safeActive]);
             }
           } else if (e.key === "Escape") {
@@ -188,11 +188,9 @@ export function SettlementPicker({
               id={`${id}-${s.ref}`}
               role="option"
               aria-selected={i === safeActive}
-              onPointerEnter={() => setActive(i)}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                pick(s);
-              }}
+              onPointerEnter={(event) => { if (event.pointerType === "mouse") setActive(i); }}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => pick(s)}
             >
               <HighlightText text={s.name} query={trimmed} />
               <small>

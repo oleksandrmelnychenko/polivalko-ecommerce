@@ -91,6 +91,14 @@ public static partial class SearchQueryAnalyzer
     [GeneratedRegex(@"^[a-z0-9,.;'\[\]]+$")]
     private static partial Regex QwertyLayoutWordRegex();
 
+    // Preserve numeric fractions and flow units such as 4л/год while separating
+    // mixed input like Gardena/25мм, 1/2/Hunter and Gardena/PV-105221.
+    [GeneratedRegex(@"(?!(?<=л)/(?:год|ч)\b|(?<=l)/h\b|(?<=\d)/\d)/")]
+    private static partial Regex WordSlashRegex();
+
+    [GeneratedRegex(@"^(\p{L}{3,})(\d+(?:\.\d+)?)(\p{L}+)$")]
+    private static partial Regex GluedProductMeasureRegex();
+
     public static AnalyzedQuery Analyze(string? rawQuery, SearchQueryOptions? options = null)
     {
         var opts = options ?? DefaultOptions;
@@ -291,11 +299,11 @@ public static partial class SearchQueryAnalyzer
                 continue;
             }
 
-            // Preserve QWERTY-typed Cyrillic words that contain interior layout keys like ',' ('б'), '.' ('ю'), ';' ('ж'), '[' ('х'), ']' ('ї')
-            // e.g. "lj,hbdj Valagro" -> keep "lj,hbdj" intact for per-token layout flipping, while splitting normal punctuation like "шланг,лійка".
+            // A bracket can be a keyboard-layout letter. Commas and semicolons
+            // separate words here. Their layout interpretation is tried separately.
             if (QwertyLayoutWordRegex().IsMatch(rawPart)
                 && rawPart.Any(char.IsAsciiLetter)
-                && rawPart.Any(static c => c is ',' or ';' or '[' or ']'))
+                && rawPart.Any(static c => c is '[' or ']'))
             {
                 var trimmedQwerty = rawPart.Trim('(', ')', '{', '}', '!', '?', '"', '+', '*');
                 if (trimmedQwerty.Length >= 2)
@@ -330,10 +338,10 @@ public static partial class SearchQueryAnalyzer
                     continue;
                 }
 
-                // Handle slash-separated words (e.g. "секатори/ножиці", "сокири/пили") WITHOUT breaking numeric fractions ("1/2", "3/4", "4 л/год").
-                if (part.Contains('/') && !part.Any(char.IsAsciiDigit) && !SearchUnitNormalizer.IsUnitWord(part))
+                if (part.Contains('/') && !SearchUnitNormalizer.IsUnitWord(part)
+                    && WordSlashRegex().IsMatch(part))
                 {
-                    foreach (var sub in part.Split('/', StringSplitOptions.RemoveEmptyEntries))
+                    foreach (var sub in WordSlashRegex().Split(part))
                     {
                         var cleanSub = sub.Trim(TokenTrimEdges);
                         if (cleanSub.Length > 0)
@@ -343,6 +351,17 @@ public static partial class SearchQueryAnalyzer
                     }
 
                     continue;
+                }
+
+                if (part.Length >= 5 && char.IsLetter(part[0]) && char.IsLetter(part[^1]) && part.Any(char.IsAsciiDigit))
+                {
+                    var measure = GluedProductMeasureRegex().Match(part);
+                    if (measure.Success && SearchUnitNormalizer.IsUnitWord(measure.Groups[3].Value))
+                    {
+                        result.Add(measure.Groups[1].Value);
+                        result.Add(part[measure.Groups[2].Index..]);
+                        continue;
+                    }
                 }
 
                 // Handle hyphenated compound words ("чудо-лопата", "пістолет-розпилювач") while keeping code-like tokens ("GR-600") intact.

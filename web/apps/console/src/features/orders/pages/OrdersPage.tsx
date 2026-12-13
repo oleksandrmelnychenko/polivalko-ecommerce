@@ -1,4 +1,5 @@
 import { Button, Menu, Stack, Text, Tooltip } from '@mantine/core'
+import { useMediaQuery } from '@mantine/hooks'
 import { IconChevronDown, IconDots, IconDownload, IconPlus, IconShoppingCart, IconTruckDelivery } from '@tabler/icons-react'
 import { useCallback, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
@@ -24,7 +25,7 @@ import { OrdersBulkBar } from '../components/OrdersBulkBar'
 import { OpenCarts } from '../components/OpenCarts'
 import { useSalesRefresh } from '../lib/useSalesRefresh'
 import { OrdersBulkConfirm } from '../components/OrdersBulkConfirm'
-import { ordersColumns } from '../components/ordersColumns'
+import { mobileOrdersColumns, ordersColumns } from '../components/ordersColumns'
 import { OrdersFilters } from '../components/OrdersFilters'
 import { hasActiveFilters, orderHref, sortingToSort, sortToSorting, toApiFilters, toListQuery } from '../lib/orderFilters'
 import { statusProblemText } from '../lib/statusProblem'
@@ -37,6 +38,7 @@ const countFormat = new Intl.NumberFormat('uk-UA')
 const BULK_COMMENT = 'Масова зміна статусу'
 
 export function OrdersPage() {
+  const compactList = useMediaQuery('(max-width: 54em)')
   const location = useLocation()
   const navigate = useNavigate()
   const backTo = `/sales/orders${location.search}`
@@ -242,13 +244,13 @@ export function OrdersPage() {
       <ListPageBody>
         <DataTable
           ariaLabel="Замовлення"
-          columns={ordersColumns}
+          columns={compactList ? mobileOrdersColumns : ordersColumns}
           data={rows}
           getRowId={getRowId}
           isLoading={orders.isLoading}
           isFetching={orders.isFetching}
-          minWidth={860}
-          intrinsicColumns
+          minWidth={compactList ? 0 : 860}
+          intrinsicColumns={!compactList}
           height="100%"
           manualSorting
           sorting={sorting}

@@ -9,27 +9,37 @@ internal static class CatalogVisibility
 {
     public static async Task<List<Category>> CategoriesAsync(PoliValkoDbContext db, CancellationToken ct)
     {
-        var categories = (await db.Set<Category>().AsNoTracking().ToListAsync(ct))
+        var categories = await db.Set<Category>().AsNoTracking().Where(c => c.IsVisible).ToListAsync(ct);
+        var visible = ReachableIds(categories.ToLookup(c => c.ParentId, c => c.Id));
+        return categories.Where(c => visible.Contains(c.Id))
             .OrderBy(c => c.SortOrder)
             .ThenBy(c => c.Name, UkrainianSort.NaturalIgnoreCase)
             .ThenBy(c => c.Id)
             .ToList();
-        var children = categories.ToLookup(c => c.ParentId);
-        var visible = new HashSet<Guid>();
-        var pending = new Queue<Category>(children[null]);
-        while (pending.TryDequeue(out var category))
-        {
-            if (!category.IsVisible || !visible.Add(category.Id)) continue;
-            foreach (var child in children[category.Id]) pending.Enqueue(child);
-        }
-
-        return categories.Where(c => visible.Contains(c.Id)).ToList();
     }
 
     public static async Task<IQueryable<Product>> ProductsAsync(PoliValkoDbContext db, CancellationToken ct)
     {
-        var ids = (await CategoriesAsync(db, ct)).Select(c => c.Id).ToArray();
-        return Products(db, ids);
+        // Product-only queries need neither display order nor descriptions and SEO fields.
+        var paths = await db.Set<Category>().AsNoTracking()
+            .Where(c => c.IsVisible)
+            .Select(c => new { c.Id, c.ParentId })
+            .ToListAsync(ct);
+        var ids = ReachableIds(paths.ToLookup(c => c.ParentId, c => c.Id));
+        return Products(db, ids.ToArray());
+    }
+
+    private static HashSet<Guid> ReachableIds(ILookup<Guid?, Guid> children)
+    {
+        var visible = new HashSet<Guid>();
+        var pending = new Queue<Guid>(children[null]);
+        while (pending.TryDequeue(out var id))
+        {
+            if (!visible.Add(id)) continue;
+            foreach (var child in children[id]) pending.Enqueue(child);
+        }
+
+        return visible;
     }
 
     public static IQueryable<Product> Products(PoliValkoDbContext db, Guid[] categoryIds) =>

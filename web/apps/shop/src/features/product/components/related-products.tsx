@@ -9,7 +9,7 @@ export async function RelatedProducts({ category, exclude, name }: { category: s
   const kind = typeWord(name);
   const [sameKind, sameCategory] = await Promise.all([
     kind ? searchProducts({ category, q: kind, pageSize: 6, inStock: true, includeFacets: false }).catch(() => null) : null,
-    searchProducts({ category, pageSize: 6, inStock: true, includeFacets: false }),
+    searchProducts({ category, pageSize: 6, inStock: true, includeFacets: false }).catch(() => null),
   ]);
   const items = relatedItems(sameKindItems(sameKind), sameCategory?.items ?? [], exclude);
   if (items.length === 0) return null;

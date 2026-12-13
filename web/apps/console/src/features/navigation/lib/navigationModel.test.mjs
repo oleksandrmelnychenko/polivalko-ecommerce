@@ -198,7 +198,7 @@ test('exposes sales reports tab under analytics section gated by Dashboard.View'
   assert.ok(analytics)
   assert.deepEqual(
     analytics.items.map((i) => i.id),
-    ['reports', 'business-analytics', 'product-analytics'],
+    ['reports', 'organic', 'business-analytics', 'product-analytics'],
   )
   const reports = analytics.items[0]
   assert.equal(reports.label, 'Звіти')
@@ -208,6 +208,14 @@ test('exposes sales reports tab under analytics section gated by Dashboard.View'
   const active = findActive(NAV_SECTIONS, '/analytics/reports', '?preset=week')
   assert.equal(active?.section.id, 'analytics')
   assert.equal(active?.item?.id, 'reports')
+})
+
+test('organic search requires both catalog and analytics access', () => {
+  const item = NAV_SECTIONS.find(s => s.id === 'analytics').items.find(i => i.id === 'organic')
+  assert.equal(item.path, '/analytics/organic')
+  const keys = ['Analytics.ViewProducts', 'Catalog.ViewProducts']
+  for (const key of keys) assert.equal(isNavItemAllowed(item, value => value === key), false)
+  assert.equal(isNavItemAllowed(item, value => keys.includes(value)), true)
 })
 
 test('places Звірка цін right under prices in catalog navigation with expected permissions', () => {

@@ -1,4 +1,11 @@
-import type { Errors } from "./types";
+import type { Errors, Notice } from "./types";
+
+// Keep validation focused on the field. Server feedback can arrive after the shopper has scrolled away.
+export function revealCheckoutFeedback(form: HTMLFormElement, notice: Notice) {
+  const invalid = notice.items && form.querySelector<HTMLElement>('[aria-invalid="true"]:enabled');
+  if (invalid) invalid.focus();
+  else form.querySelector<HTMLElement>("[data-checkout-notice]")?.scrollIntoView({ block: "nearest" });
+}
 
 export function fieldProps(errors: Errors) {
   const field = (name: string) => ({

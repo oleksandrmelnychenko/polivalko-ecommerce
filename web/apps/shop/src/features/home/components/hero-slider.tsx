@@ -1,10 +1,11 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/shared/ui/idle-link";
 import { useEffect, useRef, useState } from "react";
 import { ArrowRightIcon, ChevronLeftIcon, ChevronRightIcon, ExternalIcon } from "@polivalko/shared/ui/icons";
 import type { HeroFeatured, HeroSlide } from "../lib/hero-slides";
 import { HeroPhoto } from "./hero-photo";
+import { thumb } from "@/shared/lib/images";
 import { categoryPhotos } from "@polivalko/shared/lib/stand-in-photos";
 
 const AUTOPLAY_MS = 9000;
@@ -12,20 +13,23 @@ const QUICK_CATEGORIES = [
   { slug: "vse-dlia-polyvu", label: "Для поливу" },
   { slug: "vse-dlia-roslyn", label: "Для рослин" },
   { slug: "ruchnyi-instrument", label: "Інструменти" },
-];
+].map(({ slug, label }) => ({
+  href: `/catalog/${slug}`, image: thumb(categoryPhotos[slug].url, 120), name: label,
+}));
 
 export function HeroSlider({ slides }: { slides: HeroSlide[] }) {
   const [index, setIndex] = useState(0);
   const [moved, setMoved] = useState(false);
   const [paused, setPaused] = useState(false);
-  const [loadRest, setLoadRest] = useState(false);
+  const [warmNext, setWarmNext] = useState(false);
   const trackRef = useRef<HTMLDivElement>(null);
   const count = slides.length;
 
   useEffect(() => {
-    const timer = setTimeout(() => setLoadRest(true), 2500);
+    if (count < 2 || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const timer = setTimeout(() => setWarmNext(true), 2500);
     return () => clearTimeout(timer);
-  }, []);
+  }, [count]);
 
   useEffect(() => {
     if (paused || count < 2 || matchMedia("(prefers-reduced-motion: reduce)").matches || matchMedia("(max-width: 63.999rem)").matches) return;
@@ -49,7 +53,7 @@ export function HeroSlider({ slides }: { slides: HeroSlide[] }) {
   function updateMobileSlide(rail: HTMLDivElement) {
     const [first, second] = rail.querySelectorAll<HTMLElement>(".hero-slide");
     if (!second) return;
-    setLoadRest(true);
+    setWarmNext(true);
     const step = second.offsetLeft - first.offsetLeft;
     if (step > 0) setIndex(Math.max(0, Math.min(count - 1, Math.round(rail.scrollLeft / step))));
   }
@@ -73,6 +77,7 @@ export function HeroSlider({ slides }: { slides: HeroSlide[] }) {
       >
         {slides.map((slide, i) => {
           const active = i === index;
+          const adjacent = warmNext && (i === (index + 1) % count || i === index - 1);
           return (
             <div
               key={slide.key}
@@ -109,7 +114,7 @@ export function HeroSlider({ slides }: { slides: HeroSlide[] }) {
                 <HeroShortcuts slide={slide} />
               </div>
               <div className="hero-slide__media">
-                {(i === 0 || loadRest || active) && <HeroPhoto slide={slide} first={i === 0} />}
+                {(i === 0 || adjacent || active) && <HeroPhoto slide={slide} first={i === 0} />}
                 {slide.featured && <HeroChip product={slide.featured} label={slide.kicker} />}
                 {count > 1 && <>
                   <button type="button" className="hero__arrow hero__arrow--prev" onClick={() => go(-1)} aria-label="Попередній слайд">
@@ -158,9 +163,7 @@ export function HeroSlider({ slides }: { slides: HeroSlide[] }) {
 
 function HeroShortcuts({ slide }: { slide: HeroSlide }) {
   if (!slide.subsections && slide.cta?.href !== "/catalog" && !slide.featured) return null;
-  const items = slide.subsections?.items.slice(0, 3) ?? QUICK_CATEGORIES.map(({ slug, label }) => ({
-    href: `/catalog/${slug}`, image: categoryPhotos[slug].url, name: label,
-  }));
+  const items = slide.subsections?.items.slice(0, 3) ?? QUICK_CATEGORIES;
   return <nav className="hero-shortcuts" aria-label={slide.subsections ? "Категорії колекції" : "Популярні категорії"}>
     {items.map(item => <Link key={item.href} href={item.href}>
       {item.image && <img src={item.image} alt="" aria-hidden="true" width={48} height={48} loading="lazy" decoding="async" />}

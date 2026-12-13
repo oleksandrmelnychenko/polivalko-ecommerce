@@ -15,7 +15,7 @@
 .dsel__search svg { position: absolute; left: 20px; top: 50%; width: 15px; height: 15px; color: var(--color-muted); transform: translateY(-50%); pointer-events: none; }
 .dsel .dsel__search input { border-radius: var(--radius); min-height: 0; width: 100%; height: 38px; padding: 0 12px 0 36px; border: var(--rule-hair) solid var(--color-rule); background: var(--color-paper); color: var(--color-ink); font: inherit; font-size: var(--text-sm); outline: 2px solid transparent; outline-offset: -2px; }
 .dsel .dsel__search input:focus-visible { outline-color: var(--color-focus); }
-.dsel__list { max-height: 320px; margin: 0; padding: 6px 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; }
+.dsel__list { overflow-anchor: none; max-height: 320px; margin: 0; padding: 6px 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; }
 .dsel__list li[role="option"] { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); padding: 10px 16px; color: var(--color-ink-2); font-size: var(--text-sm); line-height: 1.35; cursor: pointer; }
 .dsel__list li[data-active] { background: var(--color-paper-2); color: var(--color-ink); }
 .dsel__list li[aria-selected="true"] { color: var(--color-brand-strong); font-weight: 600; }
@@ -32,6 +32,11 @@
 .dsel--inline .dsel__list li[role="option"] { white-space: nowrap; }
 .toolbar__size .dsel__trigger { min-width: 132px; }
 .toolbar__size .dsel__popup { min-width: 100%; }
+
+@media (pointer: coarse) {
+  .dsel .dsel__search input { height: 44px; font-size: 16px; }
+  .dsel__list li[role="option"] { min-height: 44px; }
+}
 
 @keyframes dsel-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .dsel__popup { animation: none; } }

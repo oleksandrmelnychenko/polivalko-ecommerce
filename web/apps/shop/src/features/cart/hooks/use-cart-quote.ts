@@ -11,7 +11,7 @@ export function useCartQuote() {
   const latest = useRef<AbortController | null>(null);
 
   const items = useMemo(() => lines.map((l) => ({ productId: l.productId, quantity: l.quantity })), [lines]);
-  const key = JSON.stringify(items);
+  const key = useMemo(() => JSON.stringify(items), [items]);
 
   const refresh = useCallback(async () => {
     latest.current?.abort();

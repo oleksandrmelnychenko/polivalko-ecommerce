@@ -1,9 +1,9 @@
-import { memo, type CSSProperties } from 'react'
-import { Table } from '@mantine/core'
+import { memo, useCallback, useLayoutEffect, useRef, type CSSProperties } from 'react'
+import { Checkbox, Table } from '@mantine/core'
 import { flexRender, type Cell, type Column, type Row, type RowData, type Table as TableInstance } from '@tanstack/react-table'
 import type { DataTableFeatures } from './dataTableFeatures'
 import { hasTextSelectionWithin, isInteractiveTarget } from './dataTableRowInteraction'
-import type { DataTableColumnMeta } from './types'
+import type { DataTableColumnMeta, DataTableSelection } from './types'
 
 const SKELETON_ROW_COUNT = 10
 const SKELETON_LINE_WIDTHS = ['78%', '62%', '46%', '70%', '54%', '84%', '58%', '38%'] as const
@@ -13,7 +13,9 @@ type DataTableBodyProps<TData extends RowData> = {
   fillerColumnWidth: number
   fillColumnId?: string
   isLoading: boolean
-  selected?: ReadonlySet<string>
+  selectionDisabled: boolean
+  selection?: DataTableSelection
+  selectRowLabel: string
   table: TableInstance<DataTableFeatures, TData>
   onRowClick?: (row: TData) => void
   rowClassName?: (row: TData) => string | undefined
@@ -23,7 +25,10 @@ type DataTableBodyRowProps<TData extends RowData> = {
   columnWidths?: ReadonlyMap<string, number>
   fillerColumnWidth: number
   fillColumnId?: string
+  selectLabel: string
+  toggleRow: (id: string) => void
   isSelected: boolean
+  selectionDisabled: boolean
   row: Row<DataTableFeatures, TData>
   onRowClick?: (row: TData) => void
   rowClassName?: (row: TData) => string | undefined
@@ -45,12 +50,14 @@ function cellStyle<TData extends RowData>(column: Column<DataTableFeatures, TDat
   }
 }
 
-function DataTableBodyRowInner<TData extends RowData>({ columnWidths, fillerColumnWidth, fillColumnId, isSelected, row, onRowClick, rowClassName }: DataTableBodyRowProps<TData>) {
+function DataTableBodyRowInner<TData extends RowData>({ columnWidths, fillerColumnWidth, fillColumnId, isSelected, selectionDisabled, selectLabel, toggleRow, row, onRowClick, rowClassName }: DataTableBodyRowProps<TData>) {
   function renderCell(cell: Cell<DataTableFeatures, TData, unknown>) {
     const meta = cell.column.columnDef.meta as DataTableColumnMeta | undefined
     return (
       <Table.Td key={cell.id} className={cellClassName(meta)} style={cellStyle(cell.column, columnWidths?.get(cell.column.id), fillColumnId)}>
-        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+        {meta?.select ? (
+          <Checkbox aria-label={selectLabel} checked={isSelected} disabled={selectionDisabled} size="xs" onChange={() => toggleRow(row.id)} />
+        ) : flexRender(cell.column.columnDef.cell, cell.getContext())}
       </Table.Td>
     )
   }
@@ -80,7 +87,18 @@ function DataTableBodyRowInner<TData extends RowData>({ columnWidths, fillerColu
 
 const DataTableBodyRow = memo(DataTableBodyRowInner) as typeof DataTableBodyRowInner
 
-export function DataTableBody<TData extends RowData>({ columnWidths, fillerColumnWidth, fillColumnId, isLoading, selected, table, onRowClick, rowClassName }: DataTableBodyProps<TData>) {
+export function DataTableBody<TData extends RowData>({ columnWidths, fillerColumnWidth, fillColumnId, isLoading, selection, selectionDisabled, selectRowLabel, table, onRowClick, rowClassName }: DataTableBodyProps<TData>) {
+  // Keep row handlers stable while reading the latest committed selection on each click.
+  const selectionRef = useRef(selection)
+  useLayoutEffect(() => { selectionRef.current = selection }, [selection])
+  const toggleRow = useCallback((id: string) => {
+    const current = selectionRef.current
+    if (!current) return
+    const next = new Set(current.selected)
+    if (!next.delete(id)) next.add(id)
+    current.onChange(next)
+  }, [])
+
   if (isLoading) {
     const columns = table.getVisibleLeafColumns()
     return (
@@ -121,7 +139,10 @@ export function DataTableBody<TData extends RowData>({ columnWidths, fillerColum
           columnWidths={columnWidths}
           fillerColumnWidth={fillerColumnWidth}
           fillColumnId={fillColumnId}
-          isSelected={Boolean(selected?.has(row.id))}
+          isSelected={Boolean(selection?.selected.has(row.id))}
+          selectionDisabled={Boolean(selection && selectionDisabled)}
+          selectLabel={selection?.rowLabel?.(row.id) ?? selectRowLabel}
+          toggleRow={toggleRow}
           row={row}
           onRowClick={onRowClick}
           rowClassName={rowClassName}

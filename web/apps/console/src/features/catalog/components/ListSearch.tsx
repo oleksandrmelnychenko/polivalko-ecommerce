@@ -10,7 +10,7 @@ type ListSearchProps = {
 }
 
 export function ListSearch({ value, placeholder, onChange, hideLabel = false }: ListSearchProps) {
-  const { text, changeText, clear, flush } = useDebouncedSearch(value, onChange, 250)
+  const { text, changeText, clear, flush } = useDebouncedSearch(value, onChange, 150)
 
   return (
     <TextInput

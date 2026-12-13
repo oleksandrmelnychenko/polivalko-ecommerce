@@ -33,10 +33,33 @@ function read() {
   return snapshot;
 }
 
+const listeners = new Set<() => void>();
+
+function refresh() {
+  read();
+  listeners.forEach(listener => listener());
+}
+
+function onStorage(event: StorageEvent) {
+  if (event.key === KEY || event.key === null) refresh();
+}
+
 function subscribe(callback: () => void) {
-  window.addEventListener("storage", callback);
-  window.addEventListener(EVENT, callback);
-  return () => { window.removeEventListener("storage", callback); window.removeEventListener(EVENT, callback); };
+  if (!listeners.size) {
+    window.addEventListener("storage", onStorage);
+    window.addEventListener(EVENT, refresh);
+    window.addEventListener("pageshow", refresh);
+    read();
+  }
+  listeners.add(callback);
+  return () => {
+    listeners.delete(callback);
+    if (!listeners.size) {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener(EVENT, refresh);
+      window.removeEventListener("pageshow", refresh);
+    }
+  };
 }
 
 function save(products: CompareProduct[]) {
@@ -46,10 +69,10 @@ function save(products: CompareProduct[]) {
   window.dispatchEvent(new Event(EVENT));
 }
 
-export const useComparison = () => useSyncExternalStore(subscribe, read, () => EMPTY);
-export const useComparisonCount = () => useSyncExternalStore(subscribe, () => read().length, () => 0);
+export const useComparison = () => useSyncExternalStore(subscribe, () => snapshot, () => EMPTY);
+export const useComparisonCount = () => useSyncExternalStore(subscribe, () => snapshot.length, () => 0);
 export const useIsCompared = (id: string) =>
-  useSyncExternalStore(subscribe, () => read().some((p) => p.id === id), () => false);
+  useSyncExternalStore(subscribe, () => snapshot.some((p) => p.id === id), () => false);
 export function removeComparison(id: string) {
   const current = read();
   const product = current.find(p => p.id === id);

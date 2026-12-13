@@ -13,7 +13,7 @@ x-hardened: &hardened
     - ALL
   pids_limit: 256
 
-x-db-connection: &db Host=postgres;Port=5432;Database=polivalko;Username=${POSTGRES_APP_USER:-polivalko};Password=${POSTGRES_APP_PASSWORD:-${POSTGRES_PASSWORD:-polivalko_dev}};GSS Encryption Mode=Disable
+x-db-connection: &db Host=postgres;Port=5432;Database=polivalko;Username=${POSTGRES_APP_USER:-polivalko};Password=${POSTGRES_APP_PASSWORD:-${POSTGRES_PASSWORD:-polivalko_dev}};GSS Encryption Mode=Disable;Maximum Pool Size=${POSTGRES_APP_POOL_SIZE:-40}
 
 x-app-env: &app-env
   ConnectionStrings__PoliValko: *db

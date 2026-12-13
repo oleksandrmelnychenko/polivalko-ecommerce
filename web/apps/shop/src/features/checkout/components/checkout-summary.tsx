@@ -1,10 +1,46 @@
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { memo, type ReactNode } from "react";
 import type { Quote } from "@polivalko/shared/api/types";
 import { countProducts, formatMoney } from "@polivalko/shared/lib/format";
 import { thumb } from "@/shared/lib/images";
 import { QuantityStepper } from "@/shared/ui/quantity-stepper";
 import { RemoveCartItem, type CartRow } from "@/features/cart";
+
+const SummaryLine = memo(function SummaryLine({ setQuantity, remove, ...item }: Pick<CartRow,
+  "issue" | "deliveryNote" | "productId" | "imageUrl" | "slug" | "name" | "unit" | "quantity" | "total"
+> & {
+  setQuantity: (productId: string, quantity: number) => void;
+  remove: (productId: string) => void;
+}) {
+  const unavailable = item.issue === "unavailable";
+  const deliveryNote = !unavailable && item.deliveryNote?.trim() ? item.deliveryNote.trim() : null;
+  return (
+    <li className="line">
+      <span className="line__photo">{item.imageUrl && <img src={thumb(item.imageUrl)} alt="" width={56} height={56} loading="lazy" />}</span>
+      <div>
+        <p className="line__name">
+          {item.slug ? <Link href={`/product/${item.slug}`}>{item.name}</Link> : item.name}
+        </p>
+        <p className="co-summary__unit">
+          <span className="money">{item.unit}</span> за шт.
+        </p>
+        {deliveryNote && <p className="line__note">{deliveryNote}</p>}
+        <div className="line__controls">
+          <QuantityStepper
+            small
+            disabled={unavailable}
+            value={item.quantity}
+            onChange={(q) => setQuantity(item.productId, q)}
+            label={`Кількість: ${item.name}`}
+          />
+          <RemoveCartItem name={item.name} onRemove={() => remove(item.productId)} />
+        </div>
+        {unavailable && <p className="line__issue">Немає в наявності</p>}
+      </div>
+      <p className="line__total"><span className="money">{item.total}</span></p>
+    </li>
+  );
+});
 
 export function CheckoutSummary({
   quote,
@@ -60,36 +96,22 @@ export function CheckoutSummary({
         </p>
       ) : null}
       <ul className="co-summary__lines">
-        {rows.map((item) => {
-          const unavailable = item.issue === "unavailable";
-          const deliveryNote = !unavailable && item.deliveryNote?.trim() ? item.deliveryNote.trim() : null;
-          return (
-            <li key={item.productId} className="line">
-              <span className="line__photo">{item.imageUrl && <img src={thumb(item.imageUrl)} alt="" width={56} height={56} loading="lazy" />}</span>
-              <div>
-                <p className="line__name">
-                  {item.slug ? <Link href={`/product/${item.slug}`}>{item.name}</Link> : item.name}
-                </p>
-                <p className="co-summary__unit">
-                  <span className="money">{item.unit}</span> за шт.
-                </p>
-                {deliveryNote && <p className="line__note">{deliveryNote}</p>}
-                <div className="line__controls">
-                  <QuantityStepper
-                    small
-                    disabled={unavailable}
-                    value={item.quantity}
-                    onChange={(q) => setQuantity(item.productId, q)}
-                    label={`Кількість: ${item.name}`}
-                  />
-                  <RemoveCartItem name={item.name} onRemove={() => remove(item.productId)} />
-                </div>
-                {unavailable && <p className="line__issue">Немає в наявності</p>}
-              </div>
-              <p className="line__total"><span className="money">{item.total}</span></p>
-            </li>
-          );
-        })}
+        {rows.map((item) => (
+          <SummaryLine
+            key={item.productId}
+            issue={item.issue}
+            deliveryNote={item.deliveryNote}
+            productId={item.productId}
+            imageUrl={item.imageUrl}
+            slug={item.slug}
+            name={item.name}
+            unit={item.unit}
+            quantity={item.quantity}
+            total={item.total}
+            setQuantity={setQuantity}
+            remove={remove}
+          />
+        ))}
       </ul>
       {!quote && !quoteError && <p role="status" className="field__help">Уточнюємо суму замовлення…</p>}
       {quote && (

@@ -6,6 +6,7 @@ import { listingIndexState, type SearchParams } from "../lib/listing-params";
 import { CatalogListing } from "./catalog-listing";
 import { CategoryCards } from "./category-cards";
 import { ListingSkeleton } from "./listing-skeleton";
+import { ProductTilesSkeleton } from "./product-tiles-skeleton";
 
 export function CatalogScreen({ searchParams }: { searchParams: Promise<SearchParams> }) {
   return (
@@ -15,14 +16,15 @@ export function CatalogScreen({ searchParams }: { searchParams: Promise<SearchPa
       <header className="page-head">
         <h1>Каталог</h1>
       </header>
-      <Suspense fallback={<div className="skeleton" style={{ height: 320 }} />}>
+      {/* Start both requests together, but reserve the category area before showing interactive filters. */}
+      <Suspense fallback={<ProductTilesSkeleton count={8} />}>
         <CatalogCategories searchParams={searchParams} />
+        <section aria-label="Товари">
+          <Suspense fallback={<ListingSkeleton head={false} />}>
+            <CatalogProducts searchParams={searchParams} />
+          </Suspense>
+        </section>
       </Suspense>
-      <section aria-label="Товари">
-        <Suspense fallback={<ListingSkeleton head={false} />}>
-          <CatalogProducts searchParams={searchParams} />
-        </Suspense>
-      </section>
     </div>
   );
 }
@@ -30,7 +32,8 @@ export function CatalogScreen({ searchParams }: { searchParams: Promise<SearchPa
 async function CatalogCategories({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const { page, filtered } = listingIndexState(await searchParams, "/catalog");
   if (page > 1 || filtered) return null;
-  const categories = await getCategoryTree();
+  const categories = await getCategoryTree().catch(() => []);
+  if (!categories.length) return null;
   return <CategoryCards categories={categories} />;
 }
 

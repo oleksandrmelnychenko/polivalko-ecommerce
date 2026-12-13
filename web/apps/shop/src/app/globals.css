@@ -1,10 +1,4 @@
 @import "@fontsource-variable/onest";
-@import "@fontsource/oswald/cyrillic-400.css";
-@import "@fontsource/oswald/cyrillic-500.css";
-@import "@fontsource/oswald/cyrillic-600.css";
-@import "@fontsource/oswald/latin-400.css";
-@import "@fontsource/oswald/latin-500.css";
-@import "@fontsource/oswald/latin-600.css";
 @import url("../../../../packages/shared/styles/money.css");
 @import url("../../../../packages/shared/styles/tokens.css");
 @import url("../../../../packages/shared/styles/base.css");
@@ -93,10 +87,39 @@
 @import url("../shared/styles/storefront-pages.css");
 @import url("../features/catalog/styles/compact-listing.css");
 
+@font-face {
+  font-family: "PoliValko Store Digits";
+  src: url("./fonts/digits-400.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+0030-0039;
+}
+@font-face {
+  font-family: "PoliValko Store Digits";
+  src: url("./fonts/digits-500.woff2") format("woff2");
+  font-weight: 500;
+  font-display: swap;
+  unicode-range: U+0030-0039;
+}
+@font-face {
+  font-family: "PoliValko Store Digits";
+  src: url("./fonts/digits-600.woff2") format("woff2");
+  font-weight: 600;
+  font-display: swap;
+  unicode-range: U+0030-0039;
+}
+@font-face {
+  font-family: "PoliValko Store Digits";
+  src: url("./fonts/digits-700.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+  unicode-range: U+0030-0039;
+}
+
 :root {
   scrollbar-gutter: stable;
   --font-onest: "Onest Variable";
-  --font-oswald: "Oswald";
+  --font-digits: "PoliValko Store Digits";
 }
 
 @media screen {

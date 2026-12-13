@@ -2,7 +2,6 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using PoliValko.Catalog.Features.Pricing;
-using PoliValko.Catalog.Persistence;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Settings;
 
@@ -18,6 +17,8 @@ public sealed record ProductAvailabilityDto(Guid ProductId, bool InStock, string
 internal static class GetAvailability
 {
     public const int MaxProducts = 100;
+
+    private sealed record StockRow(Guid Id, decimal Amount, decimal Free, string AvailabilityMode);
 
     public static async Task<Results<Ok<List<ProductAvailabilityDto>>, ValidationProblem>> HandleAsync(
         string? ids,
@@ -47,25 +48,39 @@ internal static class GetAvailability
         response.Headers.CacheControl = "no-store";
         if (wanted.Length == 0) return TypedResults.Ok(new List<ProductAvailabilityDto>());
 
-        var rows = await (await CatalogVisibility.ProductsAsync(db, ct))
-            .Where(p => wanted.Contains(p.Id))
-            .Select(p => new
-            {
-                p.Id,
-                p.Price.Amount,
-                p.IsVisible,
-                Free = p.Stock.Quantity - p.Stock.ReservedQuantity,
-                p.Stock.AvailabilityMode,
-            })
-            .ToListAsync(ct);
+        // A visible leaf must reach a visible root. UNION also terminates a malformed cycle.
+        // Only follow the requested paths, using a primary-key lookup for each parent.
+        var rows = await db.Database.SqlQuery<StockRow>($"""
+            WITH RECURSIVE requested AS (
+                SELECT id, category_id FROM catalog.products
+                WHERE id = ANY({wanted}) AND is_visible AND NOT is_archived
+            ), ancestors(leaf, id) AS (
+                SELECT DISTINCT category_id, category_id FROM requested
+                UNION
+                SELECT a.leaf, c.parent_id
+                FROM ancestors a
+                CROSS JOIN LATERAL (
+                    SELECT parent_id FROM catalog.categories WHERE id = a.id AND is_visible LIMIT 1
+                ) c
+            )
+            SELECT p.id, pp.amount, s.quantity - s.reserved_quantity AS free, s.availability_mode
+            FROM requested p
+            JOIN catalog.product_prices pp ON pp.product_id = p.id
+            JOIN catalog.product_stock s ON s.product_id = p.id
+            WHERE EXISTS (SELECT 1 FROM ancestors a WHERE a.leaf = p.category_id AND a.id IS NULL)
+            """).ToListAsync(ct);
 
-        if (rows.Count == 0) return TypedResults.Ok(new List<ProductAvailabilityDto>());
-
-        var availabilitySettings = await SupplierAvailability.LoadSettingsAsync(settings, ct);
         var checkIds = rows
-            .Where(r => SupplierAvailability.NeedsStorefrontSupplierSummary(r.Amount, r.IsVisible, r.Free, r.AvailabilityMode))
+            .Where(r => SupplierAvailability.NeedsStorefrontSupplierSummary(r.Amount, true, r.Free, r.AvailabilityMode))
             .Select(r => r.Id)
             .ToArray();
+        if (checkIds.Length == 0)
+        {
+            return TypedResults.Ok(rows.Select(r => new ProductAvailabilityDto(
+                r.Id, ProductListing.IsPurchasable(r.Free, r.Amount, r.AvailabilityMode))).ToList());
+        }
+
+        var availabilitySettings = await SupplierAvailability.LoadSettingsAsync(settings, ct);
         var summaries = await SupplierAvailability.LoadProductSummariesAsync(
             db,
             checkIds,
@@ -79,7 +94,7 @@ internal static class GetAvailability
                 summaries.TryGetValue(r.Id, out var summary);
                 var effective = SupplierAvailability.Evaluate(
                     r.Amount,
-                    r.IsVisible,
+                    isVisible: true,
                     r.Free,
                     r.AvailabilityMode,
                     availabilitySettings,

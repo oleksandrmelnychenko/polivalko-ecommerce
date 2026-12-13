@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ServiceDirection } from "@polivalko/shared/api/types";
 import { ArrowRightIcon } from "@polivalko/shared/ui/icons";
+import { sized } from "@/shared/lib/images";
 import { DirectionRequestLink } from "./direction-request-link";
 
 type ServiceGroup = {
@@ -38,7 +39,7 @@ export function ServiceGallery({ groups }: { groups: ServiceGroup[] }) {
         </Link>
       </div>
       <div className="garden-plan">
-        <img className="garden-plan__image" src="/brand/garden-plan.webp" alt="План саду з газоном, квітниками й плодовими деревами" fetchPriority="high" width={1536} height={1024} />
+        <img className="garden-plan__image" {...sized("/brand/garden-plan.webp", "(max-width: 48rem) 100vw, 64vw", 960)} alt="План саду з газоном, квітниками й плодовими деревами" fetchPriority="high" width={1536} height={1024} />
         {groups.map(group => {
           const zone = planZones[group.key];
           return <a key={group.key} href={`#${group.key}`} className="garden-zone">
@@ -54,7 +55,7 @@ export function ServiceGallery({ groups }: { groups: ServiceGroup[] }) {
     <div className="garden-scenes">
       {groups.map(group => <section key={group.key} className={`garden-scene garden-scene--${group.key}`}
         id={group.key} aria-labelledby={`title-${group.key}`}>
-        <div className="garden-scene__photo"><img src={group.photo} alt={group.title} width={1080} height={740} loading="lazy" decoding="async" /></div>
+        <div className="garden-scene__photo"><img {...sized(group.photo, "(max-width: 48rem) 100vw, 50vw", 960)} alt={group.title} width={1080} height={740} loading="lazy" decoding="async" /></div>
         <div className="garden-scene__body">
           <h2 id={`title-${group.key}`}>{group.title}</h2>
           <ul className="garden-works">

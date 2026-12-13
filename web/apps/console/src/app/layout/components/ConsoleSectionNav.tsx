@@ -2,7 +2,7 @@ import { Tooltip } from '@mantine/core'
 import { IconChevronDown, IconChevronRight, IconSettings } from '@tabler/icons-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useNavigation, type NavSection } from '@/features/navigation'
+import { useNavigation, useNavigationBadge, type NavSection } from '@/features/navigation'
 import { ADMIN_SECTION_IDS } from './ConsoleAdminNav'
 import { NavBadge } from './NavBadge'
 
@@ -23,7 +23,8 @@ export function ConsoleSectionNav({
   onToggleAdminMenu,
   onSelectPrimary,
 }: ConsoleSectionNavProps) {
-  const { sections, activeSection, activeItem, badgeOf } = useNavigation()
+  const { sections, activeSection, activeItem } = useNavigation()
+  const badgeOf = useNavigationBadge()
   const currentId = activeItem?.id
   const activeLinkRef = useRef<HTMLAnchorElement>(null)
   const activeInAdmin = Boolean(activeSection && ADMIN_SECTION_IDS.has(activeSection.id))

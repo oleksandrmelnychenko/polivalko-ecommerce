@@ -41,7 +41,8 @@ internal static class ListProducts
             errors["priceMax"] = ["Максимальна ціна не може бути від'ємною."];
         }
 
-        var products = db.Set<Product>().AsNoTracking().Where(p => p.IsArchived == archived);
+        var catalog = db.Set<Product>().AsNoTracking().Where(p => p.IsArchived == archived);
+        var products = catalog;
         switch (query.Stock?.Trim().ToLowerInvariant())
         {
             case null or "":
@@ -73,15 +74,13 @@ internal static class ListProducts
                 break;
             case "below_cost":
             {
-                var belowCostIds = await db.Database.SqlQuery<Guid>($"""
+                var belowCostIds = db.Database.SqlQuery<Guid>($"""
                     SELECT pp.product_id AS "Value"
                     FROM catalog.product_prices pp
                     JOIN accounting.product_last_costs lc ON lc.product_id = pp.product_id
                     WHERE pp.amount > 0 AND pp.amount < lc.price
-                    """).ToListAsync(ct);
-                products = belowCostIds.Count == 0
-                    ? products.Where(_ => false)
-                    : products.Where(p => belowCostIds.Contains(p.Id));
+                    """);
+                products = products.Where(p => belowCostIds.Contains(p.Id));
                 break;
             }
             default:
@@ -89,7 +88,7 @@ internal static class ListProducts
                 break;
         }
 
-        if (await products.WithFillAsync(db, archived, query.Fill, ct) is { } filled)
+        if (products.WithFill(db, archived, query.Fill) is { } filled)
         {
             products = filled;
         }
@@ -203,8 +202,12 @@ internal static class ListProducts
 
         if (hasQuery)
         {
-            var allowedIds = (await products.Select(p => p.Id).ToListAsync(ct)).ToHashSet();
-            if (allowedIds.Count == 0)
+            // The search index already separates archived and active products. Only additional
+            // filters require a database allow-list. Every Where above creates a new query.
+            var allowedIds = ReferenceEquals(products, catalog)
+                ? null
+                : await products.Select(p => p.Id).ToHashSetAsync(ct);
+            if (allowedIds is { Count: 0 })
             {
                 return TypedResults.Ok(PagedResponse<ConsoleProductListItemDto>.Create([], page, 0));
             }

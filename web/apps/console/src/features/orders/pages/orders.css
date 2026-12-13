@@ -114,6 +114,26 @@
   .orders-total { justify-items: end; }
 }
 
+.orders-mobile-sort {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.orders-mobile { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; white-space: normal; overflow-wrap: anywhere; }
+.orders-mobile-head, .orders-mobile-total { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.orders-mobile-head { justify-content: space-between; }
+.orders-mobile .orders-date { font-size: 12px; color: var(--mantine-color-gray-7); }
+.orders-mobile .orders-number { max-width: 100%; }
+.orders-mobile .orders-number a { min-height: 44px; min-width: 44px; align-items: center; justify-content: center; }
+.orders-mobile .copy-text { margin: 0; min-width: 0; min-height: 44px; white-space: normal; overflow-wrap: anywhere; }
+.orders-mobile-total { margin-block: 3px; font-size: 16px; font-weight: 600; }
+
 .orders-bulk-bar {
   align-items: center;
   display: flex;

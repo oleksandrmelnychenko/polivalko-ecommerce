@@ -934,8 +934,11 @@ details.catalog-run[open] > .catalog-run-summary .catalog-run-chevron {
   }
 
   .catalog-attr-row {
-    grid-template-columns: minmax(0, 1fr) 36px;
+    grid-template-columns: minmax(0, 1fr) 44px;
   }
+
+  .catalog-attr-row .catalog-attr-remove { width: 44px; height: 44px; }
+  .catalog-attr-row input { min-height: 44px; font-size: 16px; }
 
   .catalog-attr-row > :nth-child(2) {
     grid-column: 1 / 2;

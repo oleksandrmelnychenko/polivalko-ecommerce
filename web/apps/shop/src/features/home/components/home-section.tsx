@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/shared/ui/idle-link";
 import type { ReactNode } from "react";
 import { ChevronRightIcon } from "@polivalko/shared/ui/icons";
 

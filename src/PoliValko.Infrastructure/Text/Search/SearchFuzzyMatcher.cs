@@ -31,53 +31,67 @@ public static class SearchFuzzyMatcher
             return lenA;
         }
 
-        var cols = lenB + 1;
-        var total = (lenA + 1) * cols;
-        var d = total <= 1024 ? stackalloc int[total] : new int[total];
+        return BestPrefixDistance(a, b, limit, lenB);
+    }
 
-        for (var i = 0; i <= lenA; i++)
+    // Only three rows are needed for adjacent transpositions. The final row
+    // contains the distances to every prefix, so evaluate all lengths at once.
+    private static int BestPrefixDistance(ReadOnlySpan<char> a, ReadOnlySpan<char> b, int limit, int minPrefix)
+    {
+        var cols = b.Length + 1;
+        Span<int> rows = cols <= 256 ? stackalloc int[3 * cols] : new int[3 * cols];
+        var previousPrevious = rows[..cols];
+        var previous = rows.Slice(cols, cols);
+        var current = rows[(2 * cols)..];
+        for (var j = 0; j < cols; j++)
         {
-            d[i * cols] = i;
+            previous[j] = j;
         }
 
-        for (var j = 0; j <= lenB; j++)
+        var band = Math.Min(limit, Math.Max(a.Length, b.Length));
+        var outside = band + 1;
+        for (var i = 1; i <= a.Length; i++)
         {
-            d[j] = j;
-        }
+            var first = Math.Max(1, i - band);
+            var last = Math.Min(b.Length, i + band);
+            current[first - 1] = first == 1 ? i : outside;
+            if (last < b.Length)
+            {
+                current[last + 1] = outside;
+            }
 
-        for (var i = 1; i <= lenA; i++)
-        {
-            var rowOffset = i * cols;
-            var prevRow = (i - 1) * cols;
-            var prevPrevRow = (i - 2) * cols;
-            var rowMin = int.MaxValue;
-
-            for (var j = 1; j <= lenB; j++)
+            var rowMin = outside;
+            for (var j = first; j <= last; j++)
             {
                 var cost = a[i - 1] == b[j - 1] ? 0 : 1;
-                var best = Math.Min(
-                    Math.Min(d[prevRow + j] + 1, d[rowOffset + j - 1] + 1),
-                    d[prevRow + j - 1] + cost);
-
+                var best = Math.Min(Math.Min(previous[j], current[j - 1]) + 1, previous[j - 1] + cost);
                 if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1])
                 {
-                    best = Math.Min(best, d[prevPrevRow + j - 2] + 1);
+                    best = Math.Min(best, previousPrevious[j - 2] + 1);
                 }
 
-                d[rowOffset + j] = best;
-                if (best < rowMin)
-                {
-                    rowMin = best;
-                }
+                current[j] = best;
+                rowMin = Math.Min(rowMin, best);
             }
 
-            if (rowMin > limit)
+            if (rowMin > band)
             {
-                return limit == int.MaxValue ? int.MaxValue : limit + 1;
+                return outside;
             }
+
+            var spare = previousPrevious;
+            previousPrevious = previous;
+            previous = current;
+            current = spare;
         }
 
-        return d[lenA * cols + lenB];
+        var result = outside;
+        for (var j = minPrefix; j < cols; j++)
+        {
+            result = Math.Min(result, previous[j]);
+        }
+
+        return result;
     }
 
     /// <summary>Adaptive edit distance budget: 0 for &lt;= 3 chars, 1 for 4..6 chars, 2 for 7+ chars.</summary>
@@ -101,35 +115,18 @@ public static class SearchFuzzyMatcher
             return null;
         }
 
-        // Fast rejection: at least one of the first 2 characters must appear in the first 3 chars of the candidate,
-        // OR (when allowed >= 2) share at least one character in the first 3 positions.
-        // This handles first-letter substitutions ("тпата" vs "лопата") and swaps ("ескатор" vs "секатор") while staying fast.
-        var firstOverlap =
-            candidateToken[0] == queryStem[0]
-            || (candidateToken.Length > 1 && (candidateToken[1] == queryStem[0] || candidateToken[0] == queryStem[1] || candidateToken[1] == queryStem[1]))
-            || (candidateToken.Length > 2 && queryStem.Length > 2 && (candidateToken[2] == queryStem[1] || candidateToken[1] == queryStem[2] || candidateToken[2] == queryStem[2]));
-        if (!firstOverlap)
+        // At least one of the first allowed + 1 characters survives within
+        // the first 2 * allowed + 1 positions, including two leading insertions.
+        var prefix = candidateToken[..Math.Min(candidateToken.Length, 2 * allowed + 1)];
+        if (prefix.IndexOfAny(queryStem[..(allowed + 1)]) < 0)
         {
             return null;
         }
 
         var minPrefix = Math.Max(MinFuzzyLength, queryStem.Length - allowed);
         var maxPrefix = Math.Min(candidateToken.Length, queryStem.Length + allowed);
-        int? best = null;
-        for (var len = minPrefix; len <= maxPrefix; len++)
-        {
-            var dist = Distance(queryStem, candidateToken[..len], allowed);
-            if (dist <= allowed && (best is null || dist < best.Value))
-            {
-                best = dist;
-                if (dist <= 1)
-                {
-                    break;
-                }
-            }
-        }
-
-        return best;
+        var best = BestPrefixDistance(queryStem, candidateToken[..maxPrefix], allowed, minPrefix);
+        return best <= allowed ? best : null;
     }
 
     /// <summary>Computes trigram Jaccard similarity (0.0 .. 1.0) matching PostgreSQL pg_trgm semantics.</summary>

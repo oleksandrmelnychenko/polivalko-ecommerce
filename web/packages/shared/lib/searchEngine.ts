@@ -228,6 +228,9 @@ const UNIT_CANONICAL: Record<string, string> = {
   "g": "g",
   "л": "l",
   "l": "l",
+  "л/год": "l/h",
+  "л/ч": "l/h",
+  "l/h": "l/h",
   "мл": "ml",
   "ml": "ml",
   "шт": "pcs",
@@ -355,7 +358,7 @@ export function foldHomoglyphs(input: string): string {
   return out;
 }
 
-const UNIT_EXTRACT_RE = /(\d+(?:\.\d+)?)\s*(мм|mm|см|cm|кг|kg|мл|ml|гр|шт|pcs|бар|bar|атм|квт|kw|вт|м|m|г|g|л|l|в|v|w)(?![a-z\u0400-\u04ff])/gi;
+const UNIT_EXTRACT_RE = /(\d+(?:\.\d+)?)\s*(л\/год|л\/ч|l\/h|мм|mm|см|cm|кг|kg|мл|ml|гр|шт|pcs|бар|bar|атм|квт|kw|вт|м|m|г|g|л|l|в|v|w)(?![a-z\u0400-\u04ff])/gi;
 const FRAC_EXTRACT_RE = /(\d+\/\d+)"?/g;
 const TOKEN_MATCH_RE = /[a-z0-9\u0400-\u04ff]+(?:[./][a-z0-9\u0400-\u04ff]+)*"?/gi;
 const TRIM_QUOTES_RE = /^"+|"+$/g;
@@ -383,7 +386,11 @@ export function normalizeUnits(normalizedText: string): string[] {
       // Cross-unit equivalence: 500ml <-> 0.5l, 1000g <-> 1kg
       const val = Number(num);
       if (Number.isFinite(val) && val > 0) {
-        if (canon === "ml" && val >= 100) extras.push(`${Number((val / 1000).toFixed(3))}l`);
+        if (canon === "mm") extras.push(`${val / 10}cm`);
+        else if (canon === "cm") {
+          extras.push(`${Number((val * 10).toFixed(6))}mm`, `${val / 100}m`);
+        } else if (canon === "m") extras.push(`${Number((val * 100).toFixed(6))}cm`);
+        else if (canon === "ml" && val >= 100) extras.push(`${Number((val / 1000).toFixed(3))}l`);
         else if (canon === "l" && val < 10) extras.push(`${Math.round(val * 1000)}ml`);
         else if (canon === "g" && val >= 100) extras.push(`${Number((val / 1000).toFixed(3))}kg`);
         else if (canon === "kg" && val < 10) extras.push(`${Math.round(val * 1000)}g`);
@@ -399,9 +406,23 @@ export function normalizeUnits(normalizedText: string): string[] {
   return extras;
 }
 
+// Split word separators without breaking 1/2, 4л/год or PV-105221.
+function separateProductTerms(text: string): string {
+  if (text.includes("/")) {
+    text = text.replace(/(?!(?<=л)\/(?:год|ч)(?![а-яіїєґ])|(?<=l)\/h\b|(?<=\d)\/\d)\//gi, " ");
+  }
+  if (/\d/.test(text)) {
+    text = text.replace(/(^|[\s,;])([a-zа-яіїєґ]{3,})(\d+(?:[.,]\d+)?)([a-zа-яіїєґ]+)(?=$|[\s,;])/gi,
+      (whole, sep, word, number, unit) => Object.hasOwn(UNIT_CANONICAL, unit.toLowerCase())
+        ? sep + word + " " + number + unit
+        : whole);
+  }
+  return text;
+}
+
 export function tokenizeSearch(normalizedText: string): string[] {
   if (!normalizedText) return [];
-  const raw = normalizedText.match(TOKEN_MATCH_RE) ?? [];
+  const raw = separateProductTerms(normalizedText).match(TOKEN_MATCH_RE) ?? [];
   const seen = new Set<string>();
   const tokens: string[] = [];
 
@@ -601,6 +622,9 @@ type PreparedQueryToken = {
   layoutVariants: string[];
   aliasVariants: string[];
   isNumeric: boolean;
+  measurement: boolean;
+  fuzzy: { text: string; edits: number }[];
+  sharedScores: Map<PreparedFieldValue, TokenMatchScore | null>;
 };
 
 type PreparedQuery = {
@@ -618,7 +642,7 @@ function prepareQuery(rawQuery: string): PreparedQuery {
   const fullLayoutVariants = flipKeyboardLayout(trimmed);
 
   // Preserve original raw whitespace chunks so layout flip sees punctuation like ',' and '.' in "uhf,ks"
-  const rawChunks = trimmed.split(/\s+/).filter(Boolean);
+  const rawChunks = separateProductTerms(trimmed).split(/\s+/).filter(Boolean);
   const tokenMap = new Map<string, PreparedQueryToken>();
 
   const registerToken = (rawChunk: string, normTok: string) => {
@@ -626,6 +650,19 @@ function prepareQuery(rawQuery: string): PreparedQuery {
     const variants = new Set<string>();
     const layoutVariants = new Set<string>();
     const aliasVariants = new Set<string>();
+
+    // Codes, dimensions and quantities must not be spell-corrected.
+    if (/\d/.test(normTok)) {
+      const units = normalizeUnits(normTok);
+      tokenMap.set(normTok, {
+        raw: rawChunk, norm: normTok, compact: compactCode(rawChunk),
+        measurement: units.length > 0,
+        variants: units.filter(v => v !== normTok),
+        layoutVariants: [], aliasVariants: [], isNumeric: true,
+        fuzzy: [], sharedScores: new Map(),
+      });
+      return;
+    }
 
     // Transliteration in both directions
     for (const v of cyrillicToLatin(normTok)) {
@@ -667,51 +704,52 @@ function prepareQuery(rawQuery: string): PreparedQuery {
       variants: Array.from(variants),
       layoutVariants: Array.from(layoutVariants),
       aliasVariants: Array.from(aliasVariants),
-      isNumeric: /^\d+(?:\.\d+)?$/.test(normTok),
+      isNumeric: false, measurement: false,
+      fuzzy: [],
+      sharedScores: new Map(),
     });
   };
 
-  for (const chunk of rawChunks) {
-    const chunkNorm = normalizeSearchText(chunk);
-    const subTokens = tokenizeSearch(chunkNorm);
-    if (subTokens.length === 0) {
-      // Pure punctuation like "][" might flip to Cyrillic letters!
-      const flipped = flipKeyboardLayout(chunk);
-      for (const f of flipped) {
-        for (const ft of tokenizeSearch(f)) {
-          registerToken(chunk, ft);
-        }
+  for (let i = 0; i < rawChunks.length; i++) {
+    const chunk = rawChunks[i];
+    const normalized = normalizeSearchText(chunk);
+    const next = rawChunks[i + 1]?.toLowerCase();
+    if (/^\d+(?:\.\d+)?$/.test(normalized) && Object.hasOwn(UNIT_CANONICAL, next)) {
+      registerToken(chunk + rawChunks[++i], normalized + UNIT_CANONICAL[next]);
+      continue;
+    }
+    // A hyphenated SKU is one code. Do not search for just its first letters.
+    if (/\d/.test(normalized) && /^[a-z0-9\u0400-\u04ff]+(?:[-_][a-z0-9\u0400-\u04ff]+)+$/i.test(normalized)) {
+      registerToken(chunk, compactCode(chunk));
+      continue;
+    }
+    // Split words before adding derived forms. Fractions and decimals stay together.
+    const parts = normalized.replace(/(?<=[a-z\u0400-\u04ff])\.|\.(?=[a-z\u0400-\u04ff])/gi, " ")
+      .match(TOKEN_MATCH_RE) ?? [];
+    if (parts.length === 0) {
+      for (const f of flipKeyboardLayout(chunk)) {
+        for (const ft of tokenizeSearch(f)) registerToken(chunk, ft);
       }
       continue;
     }
-    // Keep only the primary token per raw chunk unless it's a glued unit or fraction;
-    // avoid turning "25мм" into 3 mandatory tokens when user typed 1 token.
-    const primary = subTokens[0];
-    registerToken(chunk, primary);
-    // Attach any canonical unit equivalents (e.g. 25mm, 0.5l) as variants of the primary token
-    const entry = tokenMap.get(primary);
-    if (entry && subTokens.length > 1) {
-      for (let i = 1; i < subTokens.length; i++) {
-        const extra = subTokens[i];
-        if (extra && extra !== primary && !entry.variants.includes(extra)) {
-          // Only add full unit canonical forms like 25mm / 0.5l (not bare "m")
-          if (/\d/.test(extra) && /[a-z]/.test(extra)) {
-            entry.variants.push(extra);
-          }
+    for (const part of parts) {
+      registerToken(parts.length === 1 ? chunk : part, part);
+      // On a Ukrainian keyboard a comma can be a letter (uhf,ks -> граблі).
+      if (parts.length > 1 && /^[a-z,.;']+$/i.test(chunk)) {
+        const entry = tokenMap.get(part)!;
+        for (const flip of flipKeyboardLayout(chunk)) {
+          if (/^[а-яіїєґ]+$/i.test(flip)) entry.layoutVariants.push(flip);
         }
       }
     }
   }
 
-  // Merge adjacent number + unit tokens in query (e.g. "25 мм" -> also match "25mm")
   const tokens = Array.from(tokenMap.values());
-  for (let i = 0; i < tokens.length - 1; i++) {
-    const cur = tokens[i];
-    const nxt = tokens[i + 1];
-    if (cur.isNumeric && nxt.norm in UNIT_CANONICAL) {
-      const combined = `${cur.norm}${UNIT_CANONICAL[nxt.norm]}`;
-      if (!cur.variants.includes(combined)) cur.variants.push(combined);
-      if (!nxt.variants.includes(combined)) nxt.variants.push(combined);
+  for (const t of tokens) {
+    if (t.isNumeric) continue;
+    for (const text of new Set([t.norm, ...t.variants, ...t.layoutVariants])) {
+      const edits = maxFuzzyEdits(text.length);
+      if (edits) t.fuzzy.push({ text, edits });
     }
   }
 
@@ -732,6 +770,7 @@ type PreparedFieldValue = {
   compact: string;
   tokens: string[];
   latinTokens: string[] | null;
+  shared: boolean;
 };
 
 function getLatinTokens(field: PreparedFieldValue): string[] {
@@ -757,6 +796,13 @@ function scoreTokenAgainstField(
   field: PreparedFieldValue,
 ): TokenMatchScore | null {
   if (!field.norm) return null;
+
+  // Measurements match whole equivalent tokens only (25mm must not match 125mm).
+  if (qTok.measurement) {
+    if (field.tokens.includes(qTok.norm)) return { multiplier: 1, exact: true, approximate: false };
+    if (qTok.variants.some(v => field.tokens.includes(v))) return { multiplier: 0.88, exact: false, approximate: false };
+    return null;
+  }
 
   // 1. Exact code match (SKU, barcode, external code, warehouse number)
   if (field.isCode && qTok.compact.length >= 2) {
@@ -835,20 +881,23 @@ function scoreTokenAgainstField(
   }
 
   // 6. Bounded Damerau-Levenshtein fuzzy (including first-letter typos & prefix fuzzy)
-  const fuzzyCandidates = [qTok.norm, ...qTok.variants, ...qTok.layoutVariants];
+  if (qTok.fuzzy.length === 0 || field.isCode) return null;
   let bestFuzzy = 0;
 
-  for (const cand of fuzzyCandidates) {
-    const maxEdits = maxFuzzyEdits(cand.length);
-    if (maxEdits === 0) continue;
+  for (const { text: cand, edits: maxEdits } of qTok.fuzzy) {
 
     for (const ft of field.tokens) {
-      if (ft.length < 3) continue;
+      if (ft.length < Math.max(3, cand.length - maxEdits) || /\d/.test(ft)) continue;
+      // At least one of the first edits+1 characters survives, even after a swap.
+      if (ft.slice(0, 2 * maxEdits + 1).indexOf(cand[0]) < 0 &&
+          ft.slice(0, 2 * maxEdits + 1).indexOf(cand[1]) < 0 &&
+          (maxEdits === 1 || ft.slice(0, 5).indexOf(cand[2]) < 0)) continue;
       // Full-token edit distance
       if (Math.abs(ft.length - cand.length) <= maxEdits) {
         const d = damerauLevenshtein(cand, ft, maxEdits);
         if (d <= maxEdits) {
-          const mult = d === 1 ? 0.58 : 0.42;
+          if (d === 1) return { multiplier: 0.58, exact: false, approximate: true };
+          const mult = 0.42;
           if (mult > bestFuzzy) bestFuzzy = mult;
         }
       }
@@ -874,6 +923,7 @@ function scoreTokenAgainstField(
 function prepareFieldsForItem<T>(
   item: T,
   fields: readonly SearchField<T>[],
+  shared?: Map<SearchField<T>, Map<string, PreparedFieldValue>>,
 ): PreparedFieldValue[] {
   const prepared: PreparedFieldValue[] = [];
   for (const field of fields) {
@@ -887,6 +937,13 @@ function prepareFieldsForItem<T>(
     if (parts.length === 0) continue;
 
     const joined = parts.join(" ");
+    const pool = shared?.get(field);
+    const existing = pool?.get(joined);
+    if (existing) {
+      existing.shared = true;
+      prepared.push(existing);
+      continue;
+    }
     const norm = normalizeSearchText(joined);
     if (!norm) continue;
     const tokens = tokenizeSearch(norm);
@@ -899,7 +956,9 @@ function prepareFieldsForItem<T>(
       compact: foldHomoglyphs(norm).replace(NON_CODE_CHARS_RE, ""),
       tokens,
       latinTokens: null,
+      shared: false,
     });
+    if (pool && pool.size < 4096) pool.set(joined, prepared[prepared.length - 1]);
   }
   return prepared;
 }
@@ -958,7 +1017,11 @@ function evaluatePreparedItem<T>(
     let bestApprox = false;
 
     for (const field of preparedFields) {
-      const hit = scoreTokenAgainstField(qTok, field);
+      let hit = field.shared ? qTok.sharedScores.get(field) : undefined;
+      if (hit === undefined) {
+        hit = scoreTokenAgainstField(qTok, field);
+        if (field.shared) qTok.sharedScores.set(field, hit);
+      }
       if (!hit) continue;
       const weighted = field.weight * 10 * hit.multiplier;
       if (weighted > bestScore) {
@@ -1020,9 +1083,11 @@ export function createSearchIndex<T>(
   items: readonly T[],
   fields: readonly SearchField<T>[],
 ): SearchIndex<T> {
+  // Reuse identical values within a column. The per-query cache also remembers misses.
+  const shared = new Map(fields.map(field => [field, new Map<string, PreparedFieldValue>()] as const));
   const entries = items.map((item) => ({
     item,
-    fields: prepareFieldsForItem(item, fields),
+    fields: prepareFieldsForItem(item, fields, shared),
   }));
 
   return {
@@ -1034,14 +1099,14 @@ export function createSearchIndex<T>(
       const limit = options?.limit;
 
       if (pq.tokens.length === 0) {
-        const all = entries.map((e) => ({
+        const all = (limit === undefined ? entries : entries.slice(0, limit)).map((e) => ({
           item: e.item,
           score: 1,
           matchedFields: [] as string[],
           exact: true,
           approximate: false,
         }));
-        return limit !== undefined ? all.slice(0, limit) : all;
+        return all;
       }
 
       const run = (strict: boolean): SearchMatch<T>[] => {

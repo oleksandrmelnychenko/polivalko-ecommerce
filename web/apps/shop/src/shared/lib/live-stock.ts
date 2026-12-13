@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
+import { createTimedAbort } from "./abort-timeout";
 import { browserApi } from "@polivalko/shared/api/browser";
 
 /**
@@ -12,56 +13,89 @@ import { browserApi } from "@polivalko/shared/api/browser";
 export type LiveStock = { inStock: boolean; deliveryNote?: string | null } | null;
 
 const MAX_PER_REQUEST = 100;
+const MAX_INACTIVE = 300;
 const REFRESH_AFTER_MS = 15_000;
 
 const known = new Map<string, LiveStock>();
 const fetchedAt = new Map<string, number>();
-const watched = new Map<string, number>();
-const listeners = new Set<() => void>();
+const watched = new Map<string, Set<() => void>>();
+const inactive = new Set<string>();
+const pending = new Map<string, symbol>();
 let queued = new Set<string>();
 let scheduled = false;
 
-function notify() {
-  for (const listener of listeners) listener();
+function notify(ids: Iterable<string>) {
+  // A pack group can be watching several products in the same response.
+  const listeners = new Set<() => void>();
+  for (const id of ids) watched.get(id)?.forEach(listener => listeners.add(listener));
+  listeners.forEach(listener => listener());
 }
 
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
+// Only evict products that no visible card or pack still needs.
+function rememberInactive(id: string) {
+  if (watched.has(id) || !known.has(id)) return;
+  inactive.add(id);
+  if (inactive.size <= MAX_INACTIVE) return;
+  const oldest = inactive.values().next().value;
+  if (oldest === undefined) return;
+  inactive.delete(oldest);
+  known.delete(oldest);
+  fetchedAt.delete(oldest);
 }
 
-function setKnown(id: string, next: LiveStock, at: number) {
+function setKnown(id: string, next: LiveStock, at: number, changed: Set<string>) {
   fetchedAt.set(id, at);
   const prev = known.get(id);
+  if (prev === next) return;
   if (prev && next && prev.inStock === next.inStock && (prev.deliveryNote ?? null) === (next.deliveryNote ?? null)) {
     return;
   }
   known.set(id, next);
+  rememberInactive(id);
+  changed.add(id);
 }
 
 async function load(ids: string[]) {
+  const batch = Symbol();
+  for (const id of ids) pending.set(id, batch);
   for (let start = 0; start < ids.length; start += MAX_PER_REQUEST) {
-    const chunk = ids.slice(start, start + MAX_PER_REQUEST);
+    const chunk = ids.slice(start, start + MAX_PER_REQUEST).filter(id => {
+      if (pending.get(id) !== batch) return false;
+      if (start === 0 || watched.has(id)) return true;
+      pending.delete(id);
+      return false;
+    });
+    if (!chunk.length) continue;
+    const changed = new Set<string>();
+    const timed = createTimedAbort(10_000);
     const now = Date.now();
     try {
-      const { data } = await browserApi.GET("/api/v1/catalog/availability", { params: { query: { ids: chunk.join(",") } }, cache: "no-store" });
+      const { data } = await browserApi.GET("/api/v1/catalog/availability", { params: { query: { ids: chunk.join(",") } }, cache: "no-store", signal: timed.signal });
       if (!data) throw new Error("no answer");
       const answered = new Map(data.map((row) => [row.productId, row]));
       // A product the answer leaves out is hidden or gone: it cannot be bought.
       for (const id of chunk) {
+        if (pending.get(id) !== batch) continue;
         const row = answered.get(id);
-        setKnown(id, row ? { inStock: row.inStock, deliveryNote: row.deliveryNote ?? null } : { inStock: false, deliveryNote: null }, now);
+        setKnown(id, row ? { inStock: row.inStock, deliveryNote: row.deliveryNote ?? null } : { inStock: false, deliveryNote: null }, now, changed);
       }
     } catch {
-      for (const id of chunk) setKnown(id, null, now);
+      for (const id of chunk) {
+        if (pending.get(id) === batch) setKnown(id, null, now, changed);
+      }
+    } finally {
+      timed.cleanup();
+      for (const id of chunk) {
+        if (pending.get(id) === batch) pending.delete(id);
+      }
     }
+    notify(changed);
   }
-  notify();
 }
 
 function request(ids: Iterable<string>) {
   for (const id of ids) {
-    if (id) queued.add(id);
+    if (id && !pending.has(id)) queued.add(id);
   }
   if (scheduled || queued.size === 0) return;
   scheduled = true;
@@ -81,9 +115,12 @@ function isStale(id: string, now = Date.now()): boolean {
 
 /** Asks again for one product, after a failed check. */
 export function recheckStock(productId: string) {
+  // Explicit retries supersede any older response for this product.
+  pending.delete(productId);
+  inactive.delete(productId);
   known.delete(productId);
   fetchedAt.delete(productId);
-  notify();
+  notify([productId]);
   request([productId]);
 }
 
@@ -96,7 +133,10 @@ if (typeof window !== "undefined") {
   };
   document.addEventListener("visibilitychange", refresh);
   window.addEventListener("pageshow", (event) => {
-    if (event.persisted && watched.size > 0) request(watched.keys());
+    if (!event.persisted) return;
+    // A request started before the page was frozen can no longer establish freshness.
+    for (const id of watched.keys()) pending.delete(id);
+    request(watched.keys());
   });
 }
 
@@ -135,15 +175,18 @@ function resolveSnapshot(productId: string | null | undefined, packIds?: readonl
 export function useLiveStock(productId: string | null | undefined, packIds?: readonly string[] | null): LiveStock | undefined {
   const packKey = packIds && packIds.length > 1 ? packIds.join(",") : "";
 
-  useEffect(() => {
-    if (!productId) return;
+  const subscribe = useCallback((listener: () => void) => {
+    if (!productId) return () => {};
     const rawIds = packKey ? packKey.split(",") : [productId];
     const ids = rawIds.includes(productId) ? rawIds : [productId, ...rawIds];
     const now = Date.now();
     const toFetch: string[] = [];
 
     for (const id of ids) {
-      watched.set(id, (watched.get(id) ?? 0) + 1);
+      inactive.delete(id);
+      const listeners = watched.get(id) ?? new Set<() => void>();
+      listeners.add(listener);
+      watched.set(id, listeners);
       // A page reached by client navigation may show products already asked about: ask again once each product's answer is old.
       if (isStale(id, now)) toFetch.push(id);
     }
@@ -151,9 +194,13 @@ export function useLiveStock(productId: string | null | undefined, packIds?: rea
 
     return () => {
       for (const id of ids) {
-        const left = (watched.get(id) ?? 1) - 1;
-        if (left > 0) watched.set(id, left);
-        else watched.delete(id);
+        const listeners = watched.get(id);
+        listeners?.delete(listener);
+        if (!listeners?.size) {
+          watched.delete(id);
+          queued.delete(id);
+          rememberInactive(id);
+        }
       }
     };
   }, [productId, packKey]);

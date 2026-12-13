@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import Link from "@/shared/ui/idle-link";
-import { useRef, useState, type MouseEvent, type ToggleEvent } from "react";
+import { useRef, useState, type MouseEvent, type ReactNode, type ToggleEvent } from "react";
 import { usePathname } from "next/navigation";
 import { CategoryPicture, containsCategory } from "./mega-column";
 import type { MenuCategory } from "../lib/menu-category";
@@ -14,6 +14,26 @@ import type { NavLink, ServiceNavLink } from "../lib/nav-links";
 const CategoryLinks = dynamic(() => import("./category-links").then((m) => m.CategoryLinks), { ssr: false });
 const ServiceMenuLinks = dynamic(() => import("./service-menu-links").then((m) => m.ServiceMenuLinks), { ssr: false });
 
+function MenuSection({ className, current, heading, children }: {
+  className: string;
+  current: boolean;
+  heading: ReactNode;
+  children: ReactNode;
+}) {
+  const [expanded, setExpanded] = useState(current);
+  return (
+    <details
+      className={className}
+      name="mobile-catalog-section"
+      open={current}
+      onToggle={(event) => setExpanded(event.currentTarget.open)}
+    >
+      <summary>{heading}<ChevronDownIcon /></summary>
+      {expanded && children}
+    </details>
+  );
+}
+
 export function MobileMenu({ categories, pages, services }: { categories: MenuCategory[]; pages: NavLink[]; services: ServiceNavLink[] }) {
   const menu = useRef<HTMLDivElement>(null);
   const [opened, setOpened] = useState(false);
@@ -24,7 +44,7 @@ export function MobileMenu({ categories, pages, services }: { categories: MenuCa
   }
 
   function handleToggle(event: ToggleEvent<HTMLDivElement>) {
-    if (event.newState === "open") setOpened(true);
+    setOpened(event.newState === "open");
   }
 
   return (
@@ -38,11 +58,14 @@ export function MobileMenu({ categories, pages, services }: { categories: MenuCa
           </button>
         </div>
         {services.length > 0 && (
-          <details className="mobile-services" name="mobile-catalog-section" open={pathname.startsWith("/services")}>
-            <summary><GardenServicesIcon aria-hidden="true" stroke={1.75} />Послуги для саду <ChevronDownIcon /></summary>
+          <MenuSection
+            className="mobile-services"
+            current={pathname.startsWith("/services")}
+            heading={<><GardenServicesIcon aria-hidden="true" stroke={1.75} />Послуги для саду</>}
+          >
             <Link href="/services" className="mobile-services__all">Усі послуги <ArrowRightIcon /></Link>
             <ServiceMenuLinks services={services} pathname={pathname} />
-          </details>
+          </MenuSection>
         )}
         <nav aria-label="Розділи каталогу">
           <ul className="mega__grid">
@@ -56,16 +79,12 @@ export function MobileMenu({ categories, pages, services }: { categories: MenuCa
               return (
                 <li key={c.id}>
                   {c.children.length > 0 ? (
-                    <details className="mega__group" name="mobile-catalog-section" open={containsCategory(c, pathname)}>
-                      <summary>
-                        {head}
-                        <ChevronDownIcon />
-                      </summary>
+                    <MenuSection className="mega__group" current={containsCategory(c, pathname)} heading={head}>
                       <div className="mega__subs">
                         <Link href={`/catalog/${c.slug}`} aria-current={pathname === `/catalog/${c.slug}` ? "page" : undefined}>Усі товари розділу <ArrowRightIcon /></Link>
                         <CategoryLinks categories={c.children} pathname={pathname} />
                       </div>
-                    </details>
+                    </MenuSection>
                   ) : (
                     <Link href={`/catalog/${c.slug}`} aria-current={pathname === `/catalog/${c.slug}` ? "page" : undefined}>{head}</Link>
                   )}

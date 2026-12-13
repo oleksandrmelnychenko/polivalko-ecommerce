@@ -1,4 +1,3 @@
-using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Text.Search;
 
 namespace PoliValko.Console.Features.Pos;
@@ -63,8 +62,10 @@ internal static class PosSearchParser
         }
 
         var lower = analyzed.Normalized;
-        var layoutAlt = analyzed.IsBarcodeOnlyIntent ? null : analyzed.FullLayoutAlternatives.FirstOrDefault();
-        var compact = analyzed.CompactCode;
+        // Stripping punctuation from a measure would turn e.g. 1/2 into an exact SKU lookup for 12.
+        var measureOnly = analyzed.RequiredTokens.Count == 1 && analyzed.RequiredTokens[0].UnitAliases.Length > 0;
+        var layoutAlt = analyzed.IsBarcodeOnlyIntent || measureOnly ? null : analyzed.FullLayoutAlternatives.FirstOrDefault();
+        var compact = measureOnly ? string.Empty : analyzed.CompactCode;
         var altCompact = layoutAlt is not null ? SearchTextNormalizer.CompactAlphanumeric(layoutAlt) : null;
         if (string.IsNullOrEmpty(altCompact) || string.Equals(altCompact, compact, StringComparison.Ordinal))
         {
@@ -81,9 +82,13 @@ internal static class PosSearchParser
             altTokens = [];
         }
 
-        var translitTokens = analyzed.IsBarcodeOnlyIntent
-            ? []
-            : ExtractTranslitSqlTokens(analyzed.RequiredTokens, tokens, SqlSearch.Build(raw, PosOptions).TranslitStems);
+        var translitTokens = !analyzed.IsBarcodeOnlyIntent && analyzed.RequiredTokens.Any(static t => t.TranslitVariants.Length > 0)
+            ? ExtractSqlTokens(analyzed.RequiredTokens, transliterate: true)
+            : [];
+        if (translitTokens.SequenceEqual(tokens, StringComparer.Ordinal))
+        {
+            translitTokens = [];
+        }
 
         var homoglyphTokens = analyzed.IsBarcodeOnlyIntent
             ? []
@@ -92,11 +97,11 @@ internal static class PosSearchParser
                 .Distinct(StringComparer.Ordinal)
                 .ToArray();
 
-        // Keep fuzzy fallback disabled for barcode-only / URL-only scans so unknown barcodes report empty.
-        var fuzzyTerm = !analyzed.IsBarcodeOnlyIntent && !analyzed.IsProductUrl && lower.Length >= 3
-            ? lower
-            : string.Empty;
-        var altFuzzyTerm = !analyzed.IsBarcodeOnlyIntent && !analyzed.IsProductUrl
+        // Standalone codes and amounts should never turn into similar product names.
+        var allowFuzzy = !analyzed.IsBarcodeOnlyIntent && !analyzed.IsProductUrl
+            && analyzed.RequiredTokens.Any(static t => !t.IsNumericOrUnit && t.Normalized.Length >= 3);
+        var fuzzyTerm = allowFuzzy ? lower : string.Empty;
+        var altFuzzyTerm = allowFuzzy
             && layoutAlt is { Length: >= 3 }
             && !string.Equals(layoutAlt, lower, StringComparison.Ordinal)
             ? layoutAlt
@@ -107,7 +112,7 @@ internal static class PosSearchParser
             LayoutAltLower: layoutAlt,
             CompactCode: compact,
             AltCompactCode: altCompact,
-            HomoglyphCompactCode: analyzed.HomoglyphCompactCode,
+            HomoglyphCompactCode: measureOnly ? string.Empty : analyzed.HomoglyphCompactCode,
             BarcodeCandidates: analyzed.BarcodeCandidates,
             Tokens: tokens,
             AltTokens: altTokens,
@@ -130,7 +135,7 @@ internal static class PosSearchParser
     /// Converts analyzed tokens to raw-SQL strpos tokens so canonicalized units like "30m" / "25mm"
     /// still match un-normalized database text ("30 м", "25 мм") and dimensions like "20x25" split cleanly.
     /// </summary>
-    private static string[] ExtractSqlTokens(IReadOnlyList<AnalyzedToken> requiredTokens)
+    private static string[] ExtractSqlTokens(IReadOnlyList<AnalyzedToken> requiredTokens, bool transliterate = false)
     {
         var list = new List<string>(requiredTokens.Count + 2);
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -166,51 +171,10 @@ internal static class PosSearchParser
                 }
             }
 
-            TryAdd(token.Stem);
+            TryAdd(transliterate && token.TranslitVariants.Length > 0 ? token.TranslitVariants[0] : token.Stem);
         }
 
         return list.ToArray();
-    }
-
-    private static string[] ExtractTranslitSqlTokens(
-        IReadOnlyList<AnalyzedToken> requiredTokens,
-        string[] baseSqlTokens,
-        string[] defaultTranslitStems)
-    {
-        if (defaultTranslitStems.Length == 0)
-        {
-            return [];
-        }
-
-        var list = new List<string>(requiredTokens.Count + 2);
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-
-        void TryAdd(string value)
-        {
-            if (value.Length > 0 && seen.Add(value))
-            {
-                list.Add(value);
-            }
-        }
-
-        foreach (var token in requiredTokens)
-        {
-            if (token.TranslitVariants.Length > 0)
-            {
-                TryAdd(token.TranslitVariants[0]);
-            }
-            else if (token.IsNumericOrUnit && token.UnitAliases.Length > 0 && IsNumericLiteral(token.UnitAliases[0]))
-            {
-                TryAdd(token.UnitAliases[0]);
-            }
-            else
-            {
-                TryAdd(token.Stem);
-            }
-        }
-
-        var result = list.ToArray();
-        return result.SequenceEqual(baseSqlTokens, StringComparer.Ordinal) ? [] : result;
     }
 
     private static bool IsNumericLiteral(string value) =>

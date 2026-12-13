@@ -4,7 +4,7 @@ import { useAuth } from '@/features/auth'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { onConsoleEvent } from '@/shared/lib/events'
 import { getSummary } from './api/summaryApi'
-import { NavigationContext, type NavigationContextValue } from './NavigationContext'
+import { NavigationBadgeContext, NavigationContext, type NavigationContextValue } from './NavigationContext'
 import { findActive, isNavItemAllowed, NAV_SECTIONS, type NavItem, type NavSection } from './lib/navigationModel'
 
 const SUMMARY_REFRESH_MS = 60_000
@@ -12,7 +12,7 @@ const SUMMARY_REFRESH_MS = 60_000
 export function NavigationProvider({ children }: PropsWithChildren) {
   const { hasPermission, isAuthenticated } = useAuth()
   const { pathname, search } = useLocation()
-  const summaryQuery = useApiQuery('console-summary', () => getSummary(), { enabled: isAuthenticated, staleTime: 30_000 })
+  const summaryQuery = useApiQuery('console-summary', getSummary, { enabled: isAuthenticated, staleTime: 30_000 })
   const reloadSummary = summaryQuery.reload
 
   useEffect(() => {
@@ -47,11 +47,12 @@ export function NavigationProvider({ children }: PropsWithChildren) {
       activeItem: active?.item ?? null,
       activeSectionItems: visibleSection?.items ?? [],
       firstAllowedPath: sections[0]?.items[0]?.path ?? null,
-      summary,
-      badgeOf,
-      reloadSummary,
     }
-  }, [badgeOf, pathname, reloadSummary, search, sections, summary])
+  }, [pathname, search, sections])
 
-  return <NavigationContext value={value}>{children}</NavigationContext>
+  return (
+    <NavigationContext value={value}>
+      <NavigationBadgeContext value={badgeOf}>{children}</NavigationBadgeContext>
+    </NavigationContext>
+  )
 }

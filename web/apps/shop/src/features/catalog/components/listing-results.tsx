@@ -55,7 +55,7 @@ export function ListingResults({ queryKey, initial, query, path, compact, childr
         params: { query: paramsQuery },
         signal: timed.signal,
       });
-      timed.cleanup();
+      if (request.current !== timed) return;
       if (timed.isAbortedByCaller()) {
         setStatus("idle");
         return;
@@ -73,9 +73,9 @@ export function ListingResults({ queryKey, initial, query, path, compact, childr
       });
       setStatus("idle");
     } catch {
-      timed.cleanup();
-      setStatus(timed.isAbortedByCaller() ? "idle" : "error");
+      if (request.current === timed) setStatus(timed.isAbortedByCaller() ? "idle" : "error");
     } finally {
+      timed.cleanup();
       if (request.current === timed) request.current = null;
     }
   }
@@ -84,7 +84,10 @@ export function ListingResults({ queryKey, initial, query, path, compact, childr
     if (pending) request.current?.abort();
   }, [pending]);
 
-  useEffect(() => () => request.current?.abort(), [queryKey]);
+  useEffect(() => () => {
+    request.current?.abort();
+    request.current = null;
+  }, [queryKey, initial]);
 
   const loadOnScroll = useEffectEvent(loadMore);
   useEffect(() => {

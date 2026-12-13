@@ -1,6 +1,5 @@
 import { Alert, Button, Group, Loader, Stack, Text } from '@mantine/core'
 import { IconAlertCircle, IconCopy, IconDownload, IconShieldCheck } from '@tabler/icons-react'
-import QRCode from 'qrcode'
 import { useEffect, useState, type FormEvent } from 'react'
 import { forgetCsrf, withCsrf } from '@/shared/api/csrf'
 import { fieldErrors, NETWORK_ERROR, problemMessage } from '@/shared/api/problem'
@@ -11,7 +10,7 @@ import { useTwoFactorStatus } from '../useTwoFactorStatus'
 import { TwoFactorCodeInput } from './TwoFactorCodeInput'
 import './two-factor.css'
 
-type Step = { kind: 'overview' } | { kind: 'scan'; setup: TwoFactorSetup; qr: string | null } | { kind: 'codes'; codes: string[]; fresh: boolean }
+type Step = { kind: 'overview' } | { kind: 'scan'; setup: TwoFactorSetup; qr: string | null | false } | { kind: 'codes'; codes: string[]; fresh: boolean }
 
 type TwoFactorModalProps = { opened: boolean; onClose: () => void; onChanged?: () => void }
 
@@ -25,13 +24,17 @@ export function TwoFactorModal({ opened, onClose, onChanged }: TwoFactorModalPro
   const enabled = status.data?.enabled ?? false
 
   useEffect(() => {
-    if (step.kind !== 'scan' || step.qr) return undefined
+    if (step.kind !== 'scan' || step.qr !== null) return undefined
     let cancelled = false
-    QRCode.toDataURL(step.setup.authenticatorUri, { margin: 1, width: 368, errorCorrectionLevel: 'M' })
+    const setup = step.setup
+    void import('qrcode')
+      .then(({ default: QRCode }) => QRCode.toDataURL(setup.authenticatorUri, { margin: 1, width: 368, errorCorrectionLevel: 'M' }))
       .then((qr) => {
-        if (!cancelled) setStep((current) => (current.kind === 'scan' ? { ...current, qr } : current))
+        if (!cancelled) setStep({ kind: 'scan', setup, qr })
       })
-      .catch(() => undefined)
+      .catch(() => {
+        if (!cancelled) setStep({ kind: 'scan', setup, qr: false })
+      })
     return () => {
       cancelled = true
     }
@@ -169,7 +172,11 @@ export function TwoFactorModal({ opened, onClose, onChanged }: TwoFactorModalPro
               «+» → «Сканувати QR-код».
             </Text>
             <div className="two-factor-qr">
-              {step.qr ? <img src={step.qr} width={184} height={184} alt="QR-код для застосунку-автентифікатора" /> : <Loader size="sm" />}
+              {step.qr === false ? (
+                <Text size="sm" role="status">Не вдалося створити QR-код. Введіть ключ вручну.</Text>
+              ) : step.qr ? (
+                <img src={step.qr} width={184} height={184} alt="QR-код для застосунку-автентифікатора" />
+              ) : <Loader size="sm" />}
             </div>
             <Group justify="space-between" align="center" gap="xs">
               <Text size="sm" c="dimmed">

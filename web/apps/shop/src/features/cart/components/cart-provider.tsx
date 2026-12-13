@@ -2,12 +2,13 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { track } from "@/features/analytics";
-import { clamp, INITIAL, connect, flushQuantities, watchCart, refreshCart, settledCart, getSnapshot, subscribe, update, setQuantity, type CartLine, type CartProduct } from "../lib/cart-store";
+import { addLines, INITIAL, connect, flushQuantities, watchCart, refreshCart, settledCart, getItemQuantity, getSnapshot, subscribe, update, setQuantity, type CartLine, type CartProduct } from "../lib/cart-store";
 
 import { refreshSession, useCustomer } from "@/features/customer";
 
 type CartActionsValue = {
   settled: typeof settledCart;
+  addMany: (lines: readonly CartLine[]) => void;
   add: (product: CartProduct, quantity?: number) => void;
   setQuantity: (productId: string, quantity: number) => void;
   remove: (productId: string) => void;
@@ -51,21 +52,22 @@ export function CartProvider({ children }: { children: ReactNode }) {
   useEffect(watchCart, []);
   const [isOpen, setOpen] = useState(false);
 
-  const add = useCallback((product: CartProduct, quantity = 1) => {
-    update((current) => {
-      const existing = current.find((l) => l.productId === product.productId);
-      return existing
-        ? current.map((l) => (l === existing ? { ...l, ...product, quantity: clamp(l.quantity + quantity) } : l))
-        : [...current, { ...product, quantity: clamp(quantity) }];
-    });
-    const price = Number(product.price);
+  const addMany = useCallback((additions: readonly CartLine[]) => {
+    if (!additions.length) return;
+    addLines(additions);
     track("add_to_cart", {
       currency: "UAH",
-      value: price * quantity,
-      items: [{ item_id: product.sku, item_name: product.name, price, quantity }],
+      value: additions.reduce((sum, line) => sum + Number(line.price) * line.quantity, 0),
+      items: additions.map(line => ({
+        item_id: line.sku, item_name: line.name, price: Number(line.price), quantity: line.quantity,
+      })),
     });
     setOpen(true);
   }, []);
+
+  const add = useCallback((product: CartProduct, quantity = 1) => {
+    addMany([{ ...product, quantity }]);
+  }, [addMany]);
 
   const open = useCallback(() => {
     const currentOwner = ownerRef.current;
@@ -85,13 +87,14 @@ export function CartProvider({ children }: { children: ReactNode }) {
     () => ({
       settled: settledCart,
       add,
+      addMany,
       setQuantity,
       remove: removeProduct,
       clear: clearCart,
       open,
       close,
     }),
-    [add, open, close],
+    [add, addMany, open, close],
   );
 
   const value = useMemo<CartContextValue>(
@@ -135,12 +138,7 @@ export function useCartItemQuantity(productId: string): number {
   const owner = useContext(CartOwnerContext);
   return useSyncExternalStore(
     subscribe,
-    () => {
-      const current = getSnapshot();
-      if (current.owner !== owner) return 0;
-      const line = current.lines.find((item) => item.productId === productId);
-      return line ? line.quantity : 0;
-    },
+    () => getItemQuantity(owner, productId),
     () => 0,
   );
 }

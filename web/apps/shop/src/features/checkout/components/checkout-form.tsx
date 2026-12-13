@@ -43,7 +43,7 @@ function CheckoutFields({ mailDelivers, phone, pickupPoint }: CheckoutFormProps)
     <form ref={formRef} className="checkout" onSubmit={checkout.onSubmit} noValidate>
       <div className="checkout__form">
         {cartError}
-        {checkout.notice && <CheckoutNotice notice={checkout.notice} />}
+        {checkout.notice?.items && <CheckoutNotice notice={checkout.notice} />}
         <CheckoutContacts field={field} fieldError={fieldError} mailDelivers={mailDelivers} />
         <CheckoutDelivery
           quote={checkout.deliveryQuote}
@@ -113,6 +113,7 @@ function CheckoutFields({ mailDelivers, phone, pickupPoint }: CheckoutFormProps)
               </span>
             </label>
             {fieldError("acceptOffer")}
+            {checkout.notice && !checkout.notice.items && <CheckoutNotice notice={checkout.notice} />}
           </div>
         }
       />

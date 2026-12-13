@@ -12,4 +12,7 @@ public sealed record StockAvailabilityChanged : IOutboxMessage
     /// instead of rebuilding every catalog page at once. A message saved before this field existed reads as false.
     /// </summary>
     public bool OrdersOnly { get; init; }
+
+    /// <summary>A price/stock feed leaves the catalog tree intact.</summary>
+    public bool PriceStockOnly { get; init; }
 }

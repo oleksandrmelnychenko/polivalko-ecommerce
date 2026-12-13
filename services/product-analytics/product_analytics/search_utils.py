@@ -192,6 +192,9 @@ _UNIT_NORM_MAP: dict[str, str] = {
     "km": "km",
     "кг": "kg",
     "kg": "kg",
+    "л/год": "l/h",
+    "л/ч": "l/h",
+    "l/h": "l/h",
     "мл": "ml",
     "ml": "ml",
     "мг": "mg",
@@ -217,7 +220,7 @@ _UNIT_NORM_MAP: dict[str, str] = {
 # longer units before 1-letter units; м/m preserves м²/м³/м.п.)
 _UNIT_COMBINED_RE = re.compile(
     r"(?<!\d)(\d++(?:\.\d++)?)\s*+(?:"
-    r"(мм|mm|см|cm|км|km|кг|kg|мл|ml|мг|mg|гр|г|g|л|l|шт|pcs|бар|bar|атм|atm|вт|w)(?![a-zа-яіїєґ0-9])"
+    r"(л/год|л/ч|l/h|мм|mm|см|cm|км|km|кг|kg|мл|ml|мг|mg|гр|г|g|л|l|шт|pcs|бар|bar|атм|atm|вт|w)(?![a-zа-яіїєґ0-9])"
     r"|(м|m)(?![a-zа-яіїєґ0-9²³.])"
     r")"
 )
@@ -227,7 +230,7 @@ def _replace_unit(match: re.Match[str]) -> str:
     return match.group(1) + _UNIT_NORM_MAP[match.group(2) or match.group(3)]
 
 
-_UNIT_TOKEN_RE = re.compile(r"^(\d+(?:\.\d+)?)(mm|cm|m|km|mg|g|kg|ml|l|шт|bar|atm|w)$")
+_UNIT_TOKEN_RE = re.compile(r"^(\d+(?:\.\d+)?)(mm|cm|m|km|mg|g|kg|ml|l/h|l|шт|bar|atm|w)$")
 
 
 def normalize_text(s: Any) -> str:
@@ -895,9 +898,24 @@ STOP_WORDS: frozenset[str] = frozenset(
 )
 
 
+_WORD_SLASH = re.compile(r"(?!(?<=л)/(?:год|ч)\b|(?<=l)/h\b|(?<=\d)/\d)/", re.I)
+_GLUED_MEASURE = re.compile(r"(?<!\w)([a-zа-яіїєґ]{3,})(\d+(?:[.,]\d+)?)([a-zа-яіїєґ]+)\b", re.I)
+
+
+def _separate_product_terms(text: str) -> str:
+    """Keep fractional sizes, flow rates and SKU digits together."""
+    if "/" in text:
+        text = _WORD_SLASH.sub(" ", text)
+    if _HAS_DIGIT_RE.search(text):
+        text = _GLUED_MEASURE.sub(
+            lambda m: f"{m[1]} {m[2]}{m[3]}" if m[3].lower() in _UNIT_NORM_MAP else m[0], text
+        )
+    return text
+
+
 def _split_tokens(norm_text: str) -> list[str]:
     tokens: list[str] = []
-    for raw in _TOKEN_SPLIT_RE.split(norm_text):
+    for raw in _TOKEN_SPLIT_RE.split(_separate_product_terms(norm_text)):
         cleaned = raw.strip("'.-/")
         if not cleaned:
             continue
@@ -971,7 +989,10 @@ def _build_query_token(raw_chunk: str, norm: str, subtokens: tuple[QueryToken, .
     folded_stem = fold_cyrillic(stem)
     comp = compact_code(norm)
     homo = fold_homoglyphs(norm)
-    phon = phonetic_key(norm)
+    # Phonetic normalization collapses repeated letters. Applying it to
+    # codes would also collapse repeated digits (PV-105222 -> PV-1052).
+    has_digits = bool(_HAS_DIGIT_RE.search(norm))
+    phon = "" if has_digits else phonetic_key(norm)
     lat_c = cyr_to_lat(norm)
     cyr_l = lat_to_cyr(norm)
 
@@ -1000,7 +1021,7 @@ def _build_query_token(raw_chunk: str, norm: str, subtokens: tuple[QueryToken, .
     cyr_l_stem = fold_cyrillic(stem_token(cyr_l)) if cyr_l_folded else ""
 
     fuzzy_cands: list[tuple[str, float, int, bool, int]] = []
-    if not is_num:
+    if not has_digits:
         raw_cands: list[tuple[str, float, bool]] = [(folded, 1.0, False)]
         for lf in layout_folded:
             raw_cands.append((lf, 0.9, False))
@@ -1056,7 +1077,7 @@ def prepare_query(query: Any, *, max_len: int = 160) -> PreparedQuery | None:
 
     # First split raw text by whitespace so QWERTY->UK layout characters like
     # `,` (б), `.` (ю), `[` (х), `]` (ї), `;` (ж), `'` (є) stay attached inside the token!
-    raw_chunks = raw_text.split()
+    raw_chunks = _separate_product_terms(raw_text).split()
     # Apply unit gluing across adjacent whitespace tokens (e.g. "25 мм" -> "25mm", "0,5 л" -> "0.5l")
     merged_chunks: list[tuple[str, str]] = []
     idx = 0
@@ -1105,7 +1126,7 @@ def prepare_query(query: Any, *, max_len: int = 160) -> PreparedQuery | None:
             elif len(pieces) == 1:
                 piece = pieces[0]
                 subs = []
-                if ("-" in piece or "/" in piece) and not _PURE_NUMBER_RE.match(piece):
+                if ("-" in piece or "/" in piece) and not _PURE_NUMBER_RE.match(piece) and not _UNIT_TOKEN_RE.match(piece):
                     subs = [_build_query_token(s, s) for s in _SUBTOKEN_SPLIT_RE.split(piece) if s]
                 all_tokens.append(_build_query_token(raw_chunk, piece, tuple(subs)))
             else:
@@ -1323,6 +1344,17 @@ def _index_field(text: Any, weight: float, is_code: bool = False) -> _IndexedFie
 
 def _score_token_in_field(qtok: QueryToken, field: _IndexedFieldCore | _IndexedField, min_score: float = 0.0) -> float:
     """Compute best match score of one query token against one indexed field."""
+    # An explicit measurement is a constraint. Never match a different
+    # dimension via a shared substring, phonetic alias or fuzzy spelling.
+    if qtok.is_numeric and "/" in qtok.norm:
+        return 600.0 if qtok.norm in field.token_set else 0.0
+    if qtok.unit_equivs:
+        if qtok.norm == field.norm:
+            return 1000.0
+        if qtok.norm in field.token_set:
+            return 600.0
+        return 0.0 if qtok.unit_equivs.isdisjoint(field.unit_equiv_set) else 580.0
+
     # Tier 1: Exact code / compact code match (e.g. PV-123 == pv123, SKU-1 == sku1)
     q_compact = qtok.compact
     if q_compact and q_compact in field.codes:
@@ -1345,8 +1377,6 @@ def _score_token_in_field(qtok: QueryToken, field: _IndexedFieldCore | _IndexedF
     q_folded = qtok.folded
     if q_norm in field.token_set or q_folded in field.folded_set:
         return 600.0
-    if qtok.unit_equivs and not qtok.unit_equivs.isdisjoint(field.unit_equiv_set):
-        return 580.0
     if qtok.is_numeric and q_norm in field.bare_num_set:
         return 560.0
 
@@ -1431,7 +1461,7 @@ def _score_token_in_field(qtok: QueryToken, field: _IndexedFieldCore | _IndexedF
     if min_score >= 150.0:
         return 0.0
 
-    # Tier 10: Bounded Damerau-Levenshtein fuzzy match (NEVER on pure numeric tokens!)
+    # Tier 10: Bounded Damerau-Levenshtein for words only.
     fuzzy_cands = qtok.fuzzy_candidates
     if fuzzy_cands:
         best_fuzzy = 0.0
@@ -1474,6 +1504,11 @@ def _score_token_in_field(qtok: QueryToken, field: _IndexedFieldCore | _IndexedF
     return 0.0
 
 
+# A report may contain hundreds of thousands of distinct SKUs and names.
+# Bound per-query retention while still reusing common categories and brands.
+_MAX_QUERY_SCORES = 16384
+
+
 def _score_query_unit(
     qtok: QueryToken,
     fields: list[tuple[_IndexedFieldCore, float]],
@@ -1490,7 +1525,7 @@ def _score_query_unit(
         if s is None:
             floor = best / weight if best > 0.0 else 0.0
             s = _score_token_in_field(qtok, core, floor)
-            if floor == 0.0 or s > 0.0:
+            if len(score_cache) < _MAX_QUERY_SCORES and (floor == 0.0 or s > 0.0):
                 score_cache[ckey] = s
         if s > 0.0:
             weighted = s * weight
@@ -1513,7 +1548,7 @@ def _score_query_unit(
                 if s is None:
                     floor = sub_best / weight if sub_best > 0.0 else 0.0
                     s = _score_token_in_field(sub, core, floor)
-                    if floor == 0.0 or s > 0.0:
+                    if len(score_cache) < _MAX_QUERY_SCORES and (floor == 0.0 or s > 0.0):
                         score_cache[ckey] = s
                 if s > 0.0:
                     weighted = s * weight
@@ -1562,11 +1597,13 @@ def score_record(
 
     # Whole-query exact code shortcut bonus
     whole_bonus = 0.0
+    whole_code_match = False
     pq_compact = pq.compact
     pq_norm = pq.norm
     multi_req = len(pq.required) > 1
     for core, weight in indexed:
         if pq_compact and pq_compact in core.codes:
+            whole_code_match = True
             b = (1200.0 if core.is_code else 600.0) * weight
             if b > whole_bonus:
                 whole_bonus = b
@@ -1585,7 +1622,7 @@ def score_record(
         token_score = _score_query_unit(qtok, indexed, score_cache)
         if token_score <= 0.0:
             # Allow whole-query exact compact code match (e.g. "PV 123" matching "PV-123")
-            if whole_bonus >= 600.0:
+            if whole_code_match and not qtok.unit_equivs and "/" not in qtok.norm:
                 return whole_bonus
             return 0.0
         total += token_score

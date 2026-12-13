@@ -37,6 +37,22 @@ public static class SearchKeyboardLayout
 
         if (hasLatin)
         {
+            // Keep a correctly typed brand alongside a word such as "uhf,ks"
+            // (граблі). Numeric commas are decimal separators, never layout keys.
+            if (lower.Contains(',') || lower.Contains(';'))
+            {
+                var chunks = lower.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                foreach (var keyboard in new[] { LatinToUk, LatinToRu })
+                {
+                    var candidate = string.Join(' ', chunks.Select(word =>
+                        (word.Contains(',') || word.Contains(';')) && word.Any(char.IsAsciiLetter)
+                        && !word.Any(char.IsAsciiDigit) && !word.Any(SearchTextNormalizer.IsCyrillic)
+                            ? Flip(word, keyboard)
+                            : word));
+                    TryAddFlip(results, seen, candidate, expectCyrillic: true);
+                }
+            }
+
             TryAddFlip(results, seen, Flip(lower, LatinToUk), expectCyrillic: true);
             // Russian layout differs on s->ы, ]->ъ, '->э, `->ё; after normalization ы->и and э/ё->е
             var ruFlip = SearchTextNormalizer.Normalize(Flip(lower, LatinToRu));

@@ -10,7 +10,9 @@ from .search_utils import uk_sort_key
 
 
 # A receipt attached to a posted sales invoice describes the same sale.
-SALES = """
+_RETURN_KINDS = "('back','7','return','customerreturn','поверненнятовару','повернення товару')"
+_SIGN = f"CASE WHEN d.entity_type='customerReturn' OR lower(btrim(d.kind)) IN {_RETURN_KINDS} THEN -1 ELSE 1 END"
+SALES = f"""
     lower(btrim(d.status)) IN ('active','активна','активний','posted')
     AND lower(btrim(d.currency)) IN ('980','uah') AND BODY_ACTIVE AND BODY_IN_HRYVNIA
     AND ((d.entity_type='invoice' AND lower(btrim(d.kind)) IN ('out','3','sale','salesinvoice','outgoinginvoice','видаткова накладна','видаткованакладна')
@@ -23,8 +25,8 @@ SALES = """
                 AND lower(i.source_id)=lower(PARENT_REF) AND i.entity_type='invoice'
                 AND lower(btrim(i.kind)) IN ('out','3','sale','salesinvoice','outgoinginvoice','видаткова накладна','видаткованакладна')
                 AND lower(btrim(i.status)) IN ('active','активна','активний','posted') AND PARENT_BODY_ACTIVE)))
-      OR ((d.entity_type='customerReturn' AND lower(btrim(coalesce(d.kind,'back'))) IN ('back','7','return','customerreturn','поверненнятовару'))
-          OR (d.entity_type='invoice' AND lower(btrim(d.kind)) IN ('back','7','return','customerreturn','поверненнятовару'))))
+      OR ((d.entity_type='customerReturn' AND lower(btrim(coalesce(d.kind,'back'))) IN {_RETURN_KINDS})
+          OR (d.entity_type='invoice' AND lower(btrim(d.kind)) IN {_RETURN_KINDS})))
 """.replace("PARENT_REF", PARENT_REF).replace("PARENT_BODY_ACTIVE", PARENT_BODY_ACTIVE).replace("BODY_ACTIVE", BODY_ACTIVE).replace("BODY_IN_HRYVNIA", BODY_IN_HRYVNIA)
 _PERSONAL_DOCS = """
     WITH partner_refs AS MATERIALIZED (
@@ -35,14 +37,12 @@ _PERSONAL_DOCS = """
         HAVING count(*) = 1 AND (array_agg(coalesce(merged_into, id)))[1] = %s::uuid
     ), documents AS (
         SELECT d.id,d.source_account,d.details,d.day,true AS personal,
-               CASE WHEN d.entity_type='customerReturn' OR lower(d.kind) IN ('back','7','return','customerreturn')
-                    THEN -1 ELSE 1 END AS sign
+               """ + _SIGN + """ AS sign
         FROM accounting.documents d
         WHERE d.native_partner_id=%s::uuid AND d.day BETWEEN %s AND %s AND """ + SALES + """
         UNION ALL
         SELECT d.id,d.source_account,d.details,d.day,true AS personal,
-               CASE WHEN d.entity_type='customerReturn' OR lower(d.kind) IN ('back','7','return','customerreturn')
-                    THEN -1 ELSE 1 END AS sign
+               """ + _SIGN + """ AS sign
         FROM partner_refs pr
         JOIN accounting.documents d
           ON d.native_partner_id IS NULL AND d.source_account=pr.source_account AND lower(d.partner_ref)=pr.ref
@@ -75,8 +75,7 @@ FROM baskets WHERE nullif(ref,'') IS NOT NULL GROUP BY ref
 SEASONAL_HISTORY = """
 WITH documents AS (
     SELECT d.id,d.source_account,d.details,d.day,false AS personal,
-           CASE WHEN d.entity_type='customerReturn' OR lower(d.kind) IN ('back','7','return','customerreturn')
-                THEN -1 ELSE 1 END AS sign
+           """ + _SIGN + """ AS sign
     FROM accounting.documents d WHERE ((d.day >= %s AND d.day < %s) OR (d.day >= %s AND d.day < %s))
       AND """ + SALES + """
 )""" + _BASKETS_TAIL + """
@@ -87,8 +86,7 @@ FROM baskets WHERE nullif(ref,'') IS NOT NULL GROUP BY ref
 HISTORY = _PERSONAL_DOCS[:-5] + """
         UNION ALL
         SELECT d.id,d.source_account,d.details,d.day,false AS personal,
-               CASE WHEN d.entity_type='customerReturn' OR lower(d.kind) IN ('back','7','return','customerreturn')
-                    THEN -1 ELSE 1 END AS sign
+               """ + _SIGN + """ AS sign
         FROM accounting.documents d WHERE ((d.day >= %s AND d.day < %s) OR (d.day >= %s AND d.day < %s))
           AND """ + SALES + """
     )""" + _BASKETS_TAIL + """

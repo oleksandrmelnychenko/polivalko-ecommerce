@@ -43,4 +43,18 @@
 .header-search__price { text-align: right; white-space: nowrap; font-size: .8125rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 .header-search__status { font-size: .875rem; }
 .header-search__status:not(:has(.visually-hidden)) { padding: 6px 6px 4px; color: var(--color-ink-2); }
-@media (max-width: 63.999rem) { .header-search__results { width: 100%; max-width: 100%; } }
+@media (max-width: 63.999rem) {
+  .header-search__results {
+    width: 100%;
+    max-width: 100%;
+    max-height: var(--search-room, 65dvh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: max-content;
+    align-content: start;
+  }
+  .header-search__products { max-height: none; overflow: visible; }
+  .header-search__chip { min-height: 44px; max-width: 100%; align-items: center; overflow-wrap: anywhere; }
+  .header-search__meta { overflow-wrap: anywhere; }
+}

@@ -1,4 +1,4 @@
-import { memo } from 'react'
+import { memo, type ReactNode } from 'react'
 import { Table, UnstyledButton } from '@mantine/core'
 import { IconArrowsSort, IconChevronDown, IconChevronUp } from '@tabler/icons-react'
 import { flexRender, type Header, type RowData } from '@tanstack/react-table'
@@ -10,17 +10,18 @@ type DataTableHeaderCellProps<TData extends RowData> = {
   header: Header<DataTableFeatures, TData, unknown>
   isFillColumn: boolean
   labels: DataTableLabels
+  selectControl?: ReactNode
   sorted: false | 'asc' | 'desc'
 }
 
-function DataTableHeaderCellInner<TData extends RowData>({ columnWidth, header, isFillColumn, labels, sorted }: DataTableHeaderCellProps<TData>) {
+function DataTableHeaderCellInner<TData extends RowData>({ columnWidth, header, isFillColumn, labels, selectControl, sorted }: DataTableHeaderCellProps<TData>) {
   const meta = header.column.columnDef.meta as DataTableColumnMeta | undefined
   const align = meta?.align ?? 'left'
   const canSort = header.column.getCanSort()
   const willSortDesc = sorted === 'asc' || (sorted === false && Boolean(header.column.columnDef.sortDescFirst))
   const nextSortLabel = willSortDesc ? labels.sortDescending : labels.sortAscending
   const ariaSort = sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : canSort ? 'none' : undefined
-  const content = flexRender(header.column.columnDef.header, header.getContext())
+  const content = selectControl ?? flexRender(header.column.columnDef.header, header.getContext())
 
   return (
     <Table.Th

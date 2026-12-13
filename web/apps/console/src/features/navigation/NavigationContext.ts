@@ -1,5 +1,5 @@
 import { createContext } from 'react'
-import type { ConsoleSummary, NavItem, NavSection } from './lib/navigationModel'
+import type { NavItem, NavSection } from './lib/navigationModel'
 
 export type NavigationContextValue = {
   sections: NavSection[]
@@ -7,9 +7,8 @@ export type NavigationContextValue = {
   activeItem: NavItem | null
   activeSectionItems: NavItem[]
   firstAllowedPath: string | null
-  summary: ConsoleSummary | undefined
-  badgeOf: (item: NavItem) => number
-  reloadSummary: () => void
 }
 
 export const NavigationContext = createContext<NavigationContextValue | null>(null)
+
+export const NavigationBadgeContext = createContext<((item: NavItem) => number) | null>(null)

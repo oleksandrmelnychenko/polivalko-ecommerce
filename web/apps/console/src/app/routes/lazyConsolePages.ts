@@ -6,6 +6,7 @@ export const SuppliersPurchasingPage = lazy(() =>
   import('@/features/dashboard/pages/SuppliersPurchasingPage').then((m) => ({ default: m.SuppliersPurchasingPage })),
 )
 export const ProductAnalyticsPage = lazy(() => import('@/features/product-analytics/pages/ProductAnalyticsPage').then((m) => ({ default: m.ProductAnalyticsPage })))
+export const OrganicPage = lazy(() => import('@/features/organic/pages/OrganicPage').then((m) => ({ default: m.OrganicPage })))
 export const BusinessAnalyticsPage = lazy(() => import('@/features/product-analytics/pages/BusinessAnalyticsPage').then((m) => ({ default: m.BusinessAnalyticsPage })))
 export const ReportsPage = lazy(() => import('@/features/reports/pages/ReportsPage').then((m) => ({ default: m.ReportsPage })))
 export const OrdersPage = lazy(() => import('@/features/orders/pages/OrdersPage').then((m) => ({ default: m.OrdersPage })))

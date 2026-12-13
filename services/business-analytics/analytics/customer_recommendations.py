@@ -18,7 +18,7 @@ SIGNAL_PRIORITY = {"due": 0, "season": 1, "repeat": 2, "single": 3}
 _HEAD = """SELECT d.* FROM accounting.documents d """
 _SALES = _HEAD + f"""WHERE d.day >= %s AND d.day < %s AND d.entity_type IN ('invoice','customerReturn')
     AND {non_sale_invoice_filter('d')} AND {header_not_inactive_filter('d')}
-    AND d.kind NOT IN ('in','order') UNION ALL """ + _HEAD + INDEPENDENT_RECEIPTS
+    AND coalesce(d.kind,'') NOT IN ('in','order') UNION ALL """ + _HEAD + INDEPENDENT_RECEIPTS
 RETAIL_PLACEHOLDER = (r"(^| )(роздрібний покупець|роздрібні покупці|розничный покупатель|розничные покупатели)"
                       r"( *[(].*[)])?$")
 _RECEIPT_NO_DAY = INDEPENDENT_RECEIPTS.replace("WHERE d.entity_type='receipt'", "d.entity_type='receipt'").replace("  AND d.day >= %s AND d.day < %s", "")
@@ -47,7 +47,7 @@ WITH identities AS (
     WHERE d.day >= %s AND d.day < %s
       AND lower(btrim(coalesce(d.currency,''))) IN ('','0','uah','980')
       AND (
-        (d.entity_type IN ('invoice','customerReturn') AND {non_sale_invoice_filter('d')} AND {header_not_inactive_filter('d')} AND d.kind NOT IN ('in','order'))
+        (d.entity_type IN ('invoice','customerReturn') AND {non_sale_invoice_filter('d')} AND {header_not_inactive_filter('d')} AND coalesce(d.kind,'') NOT IN ('in','order'))
         OR ({_RECEIPT_NO_DAY})
       )
     UNION ALL
@@ -57,7 +57,7 @@ WITH identities AS (
     WHERE d.day >= %s AND d.day < %s
       AND lower(btrim(coalesce(d.currency,''))) IN ('','0','uah','980')
       AND (
-        (d.entity_type IN ('invoice','customerReturn') AND {non_sale_invoice_filter('d')} AND {header_not_inactive_filter('d')} AND d.kind NOT IN ('in','order'))
+        (d.entity_type IN ('invoice','customerReturn') AND {non_sale_invoice_filter('d')} AND {header_not_inactive_filter('d')} AND coalesce(d.kind,'') NOT IN ('in','order'))
         OR ({_RECEIPT_NO_DAY})
       )
 ), positions AS (

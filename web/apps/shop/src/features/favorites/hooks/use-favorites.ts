@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { useCustomer } from "@/features/customer";
 import { getFavorites, getServerFavorites, loadFavorites, resetFavorites, subscribeFavorites } from "../lib/favorites-store";
-import { isGuestFavorite, subscribeGuestFavorites } from "../lib/guest-favorites";
+import { isGuestFavorite, subscribeGuestProduct } from "../lib/guest-favorites";
 
 const NONE: ReadonlySet<string> = new Set();
 
@@ -40,9 +40,14 @@ export function useIsFavorite(productId: string) {
     },
     () => false,
   );
+  const guest = customer.status === "guest";
+  const subscribeGuest = useCallback(
+    (notify: () => void) => guest ? subscribeGuestProduct(productId, notify) : () => {},
+    [guest, productId],
+  );
   const guestOn = useSyncExternalStore(
-    subscribeGuestFavorites,
-    () => isGuestFavorite(productId),
+    subscribeGuest,
+    () => guest && isGuestFavorite(productId),
     () => false,
   );
 

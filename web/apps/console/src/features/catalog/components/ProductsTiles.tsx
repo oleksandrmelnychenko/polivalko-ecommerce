@@ -67,6 +67,7 @@ export function ProductsTiles({ rows, isLoading, isFetching, skeletons, emptyTex
             size="xs"
             label="Вибрати всі на сторінці"
             checked={allSelected}
+            disabled={isFetching}
             indeterminate={selectedOnPage > 0 && !allSelected}
             onChange={(event) => toggleAll(event.currentTarget.checked)}
           />
@@ -96,6 +97,7 @@ export function ProductsTiles({ rows, isLoading, isFetching, skeletons, emptyTex
               row={row}
               search={search}
               selected={selection?.selected.has(row.id) ?? false}
+              selectionDisabled={isFetching}
               onToggle={onToggleRow}
             />
           ))}
@@ -109,10 +111,11 @@ type ProductTileProps = {
   row: ProductRow
   search: string
   selected: boolean
+  selectionDisabled: boolean
   onToggle?: (id: string) => void
 }
 
-const ProductTile = memo(function ProductTile({ row, search, selected, onToggle }: ProductTileProps) {
+const ProductTile = memo(function ProductTile({ row, search, selected, selectionDisabled, onToggle }: ProductTileProps) {
   const name = productName(row)
   return (
     <li className="catalog-tile" data-selected={selected || undefined} data-hidden={!row.isVisible || undefined}>
@@ -134,7 +137,7 @@ const ProductTile = memo(function ProductTile({ row, search, selected, onToggle 
         ) : null}
         {onToggle ? (
           <span className="catalog-tile-check">
-            <Checkbox size="xs" aria-label={`Вибрати «${name}»`} checked={selected} onChange={() => onToggle(row.id)} />
+            <Checkbox size="xs" aria-label={`Вибрати «${name}»`} checked={selected} disabled={selectionDisabled} onChange={() => onToggle(row.id)} />
           </span>
         ) : null}
         <Tooltip label="На сайті">

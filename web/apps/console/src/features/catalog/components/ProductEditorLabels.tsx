@@ -1,7 +1,7 @@
 import { IconTags } from '@tabler/icons-react'
 import { CatalogSectionTitle } from './CatalogSectionTitle'
 import { MultiSelect, Text } from '@mantine/core'
-import { useMemo } from 'react'
+import { memo, useMemo } from 'react'
 import { smartOptionsFilter } from '@/shared/lib/smartSelect'
 import type { Product } from '../api/catalogApi'
 import type { ProductLabel } from '../api/dictionariesApi'
@@ -16,7 +16,7 @@ type ProductEditorLabelsProps = {
   error?: string
 }
 
-export function ProductEditorLabels({ product, labels, value, onChange, error }: ProductEditorLabelsProps) {
+export const ProductEditorLabels = memo(function ProductEditorLabels({ product, labels, value, onChange, error }: ProductEditorLabelsProps) {
   const options = useMemo(() => {
     const manual = manualLabelOptions(labels ?? [])
     const missing = value.filter((id) => !manual.some((option) => option.value === id))
@@ -57,4 +57,4 @@ export function ProductEditorLabels({ product, labels, value, onChange, error }:
       )}
     </section>
   )
-}
+})

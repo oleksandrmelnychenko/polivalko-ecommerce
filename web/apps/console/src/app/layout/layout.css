@@ -579,6 +579,10 @@
   border-radius: 0 var(--app-panel-radius) var(--app-panel-radius) 0;
 }
 
+.console-mobile-nav .console-mobile-link {
+  min-height: 44px;
+}
+
 .console-mobile-nav-body {
   padding: 4px 8px 16px;
 }

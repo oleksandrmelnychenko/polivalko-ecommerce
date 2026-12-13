@@ -45,6 +45,9 @@ public static class CatalogModule
     public static IEndpointRouteBuilder MapCatalogEndpoints(this IEndpointRouteBuilder api) =>
         CatalogEndpoints.Map(api);
 
+    public static IServiceCollection AddStorefrontSearchWarmup(this IServiceCollection services) =>
+        services.AddHostedService<StorefrontSearchWarmup>().AddHostedService<StorefrontSearchRefresh>();
+
     public static IServiceCollection AddCatalogJobs(this IServiceCollection services) =>
         services.AddHostedService<SupplierOfferFreshnessJob>();
 

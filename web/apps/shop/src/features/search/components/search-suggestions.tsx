@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { browserApi } from "@polivalko/shared/api/browser";
 import { formatMoney } from "@polivalko/shared/lib/format";
 import type { ExtendedProductSearch } from "@/features/catalog";
@@ -36,14 +36,33 @@ function writeCached(term: string, data: ExtendedProductSearch) {
 }
 
 export function SearchSuggestions({ term, onSelect }: { term: string; onSelect: () => void }) {
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = panel.current;
+    const viewport = window.visualViewport;
+    if (!element || !viewport) return;
+    // A mobile keyboard can shrink the visual viewport without changing CSS viewport units.
+    const resize = () => {
+      const room = viewport.height + viewport.offsetTop - element.getBoundingClientRect().top - 8;
+      element.style.setProperty("--search-room", Math.max(0, Math.floor(room)) + "px");
+    };
+    resize();
+    viewport.addEventListener("resize", resize);
+    viewport.addEventListener("scroll", resize);
+    return () => {
+      viewport.removeEventListener("resize", resize);
+      viewport.removeEventListener("scroll", resize);
+    };
+  }, []);
+
   const cached = readCached(term);
   const [response, setResponse] = useState<{ term: string; data: ExtendedProductSearch | null } | null>(
     cached ? { term, data: cached } : null,
   );
 
   const effective = cached ? { term, data: cached } : response;
-  const result = effective?.data ?? null;
   const pending = effective?.term !== term;
+  const result = pending ? null : effective?.data ?? null;
 
   useEffect(() => {
     if (readCached(term)) return;
@@ -52,7 +71,7 @@ export function SearchSuggestions({ term, onSelect }: { term: string; onSelect: 
       timed = createTimedAbort(10_000);
       try {
         const { data } = await browserApi.GET("/api/v1/products", {
-          params: { query: { q: term, pageSize: 6, includeFacets: false } },
+          params: { query: { q: term, sort: "relevance", pageSize: 6, includeFacets: false } },
           signal: timed.signal,
         });
         timed.cleanup();
@@ -65,7 +84,7 @@ export function SearchSuggestions({ term, onSelect }: { term: string; onSelect: 
         timed?.cleanup();
         if (!timed?.isAbortedByCaller()) setResponse({ term, data: null });
       }
-    }, 220);
+    }, /^\d{8,}$/.test(term) ? 45 : 130);
     return () => {
       clearTimeout(timer);
       timed?.abort();
@@ -79,7 +98,7 @@ export function SearchSuggestions({ term, onSelect }: { term: string; onSelect: 
   const highlightQuery = result?.correctedQuery?.trim() || term;
 
   return (
-    <div id="header-search-results" className="header-search__results" data-pending={pending ? "true" : undefined}>
+    <div ref={panel} id="header-search-results" className="header-search__results" data-pending={pending ? "true" : undefined}>
       <div role="status" className="header-search__status">
         {pending && !hasAnyHit ? (
           "Шукаємо товари…"

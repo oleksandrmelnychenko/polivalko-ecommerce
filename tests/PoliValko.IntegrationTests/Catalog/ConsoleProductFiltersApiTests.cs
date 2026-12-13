@@ -18,6 +18,26 @@ public sealed class ConsoleProductFiltersApiTests(ApiFactory api)
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
+    public async Task Below_cost_combines_with_description_and_search_filters()
+    {
+        var admin = await Staff.AdminAsync(api);
+        var product = await api.AddProductAsync("hospodarchi-tovary", "Щітка нижче собівартості", 80m);
+        await api.WithDbAsync(db => db.Database.ExecuteSqlAsync($"""
+            INSERT INTO accounting.product_last_costs (product_id, price, source_account)
+            VALUES ({product.Id}, 90, 'polivalko-native')
+            """, Ct));
+
+        var query = $"q={product.Sku}&price=below_cost";
+        (await ListAsync(admin, $"{query}&fill=missing-description")).Items.ShouldHaveSingleItem().Id.ShouldBe(product.Id);
+        (await ListAsync(admin, $"{query}&fill=short-description")).Items.ShouldBeEmpty();
+        (await ListAsync(admin, $"{query}&priceMin=81")).Items.ShouldBeEmpty();
+        await api.WithDbAsync(db => db.Database.ExecuteSqlAsync($"""
+            UPDATE accounting.product_last_costs SET price = 80 WHERE product_id = {product.Id}
+            """, Ct));
+        (await ListAsync(admin, query)).Items.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Fill_filters_find_products_missing_photo_description_or_attributes()
     {
         var admin = await Staff.AdminAsync(api);

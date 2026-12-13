@@ -81,18 +81,33 @@ public sealed class SearchCorpus<TKey>
 
     private readonly ParsedDocument[] _documents;
     private readonly Dictionary<string, double> _idf;
-    private readonly Dictionary<int, string[]> _vocabByLength;
+    private readonly Dictionary<int, VocabularyEntry[]> _vocabByLength;
     private readonly Dictionary<string, List<int>> _barcodeIndex;
     private readonly Dictionary<string, List<int>> _exactCodeIndex;
     private readonly Dictionary<string, int[]>? _prefix2Postings;
     private readonly Dictionary<string, int[]>? _trigramPostings;
+
+    private readonly record struct VocabularyEntry(string Word, ulong Letters);
+
+    // A substitution or deletion can remove at most one distinct letter.
+    // Collisions only admit extra candidates. The edit distance still decides.
+    private static ulong LetterMask(string word)
+    {
+        ulong mask = 0;
+        foreach (var ch in word)
+        {
+            mask |= 1UL << (ch & 63);
+        }
+
+        return mask;
+    }
 
     public int Count => _documents.Length;
 
     private SearchCorpus(
         ParsedDocument[] documents,
         Dictionary<string, double> idf,
-        Dictionary<int, string[]> vocabByLength,
+        Dictionary<int, VocabularyEntry[]> vocabByLength,
         Dictionary<string, List<int>> barcodeIndex,
         Dictionary<string, List<int>> exactCodeIndex,
         Dictionary<string, int[]>? prefix2Postings,
@@ -107,25 +122,35 @@ public sealed class SearchCorpus<TKey>
         _trigramPostings = trigramPostings;
     }
 
-    public static SearchCorpus<TKey> Build(IReadOnlyList<SearchDocumentInput<TKey>> inputs)
+    public static SearchCorpus<TKey> Build(IReadOnlyList<SearchDocumentInput<TKey>> inputs, bool cacheTitleOrder = false) =>
+        BuildCancellable(inputs, cacheTitleOrder, CancellationToken.None);
+
+    public static SearchCorpus<TKey> BuildCancellable(
+        IReadOnlyList<SearchDocumentInput<TKey>> inputs, bool cacheTitleOrder, CancellationToken cancellationToken)
     {
         var docs = new ParsedDocument[inputs.Count];
         var docFreq = new Dictionary<string, int>(Math.Max(64, inputs.Count * 4), StringComparer.Ordinal);
-        var vocabSet = new HashSet<string>(Math.Max(64, inputs.Count * 4), StringComparer.Ordinal);
+        // Prefixes, trigrams and words repeat across products. Bound the initial
+        // allocation and let each dictionary grow with actual vocabulary diversity.
+        var vocabSet = new HashSet<string>(Math.Clamp(inputs.Count, 64, 65536), StringComparer.Ordinal);
+        var sharedFields = new Dictionary<SearchFieldInput, ParsedField>();
+        var uniqueTokens = new HashSet<string>(StringComparer.Ordinal);
         var barcodeIndex = new Dictionary<string, List<int>>(StringComparer.Ordinal);
         var exactCodeIndex = new Dictionary<string, List<int>>(StringComparer.Ordinal);
         var buildPostings = inputs.Count >= InvertedIndexThreshold;
-        var prefix2Builder = buildPostings ? new Dictionary<string, List<int>>(Math.Max(256, inputs.Count * 2), StringComparer.Ordinal) : null;
-        var trigramBuilder = buildPostings ? new Dictionary<string, List<int>>(Math.Max(1024, inputs.Count * 8), StringComparer.Ordinal) : null;
+        var prefix2Builder = buildPostings ? new Dictionary<string, List<int>>(Math.Clamp(inputs.Count, 256, 4096), StringComparer.Ordinal) : null;
+        var trigramBuilder = buildPostings ? new Dictionary<string, List<int>>(Math.Clamp(inputs.Count, 1024, 65536), StringComparer.Ordinal) : null;
         var docPrefix2 = buildPostings ? new HashSet<string>(StringComparer.Ordinal) : null;
         var docTrigrams = buildPostings ? new HashSet<string>(StringComparer.Ordinal) : null;
 
         for (var i = 0; i < inputs.Count; i++)
         {
-            var doc = ParsedDocument.From(inputs[i]);
+            if ((i & 255) == 0) cancellationToken.ThrowIfCancellationRequested();
+            uniqueTokens.Clear();
+            var doc = ParsedDocument.From(inputs[i], sharedFields, uniqueTokens);
             docs[i] = doc;
 
-            foreach (var token in doc.AllUniqueTokens)
+            foreach (var token in uniqueTokens)
             {
                 docFreq.TryGetValue(token, out var existing);
                 docFreq[token] = existing + 1;
@@ -163,6 +188,19 @@ public sealed class SearchCorpus<TKey>
             }
         }
 
+        // Catalog snapshots are reused across requests. Precompute the same
+        // locale-aware tie-break once, without reordering document postings.
+        cancellationToken.ThrowIfCancellationRequested();
+        if (cacheTitleOrder && buildPostings)
+        {
+            var rank = 0;
+            foreach (var doc in docs.OrderBy(static d => d.SortTitle, UkrainianSort.NaturalIgnoreCase)
+                         .ThenBy(static d => d.Key))
+            {
+                doc.TitleOrder = rank++;
+            }
+        }
+
         var n = Math.Max(1, docs.Length);
         var idf = new Dictionary<string, double>(docFreq.Count, StringComparer.Ordinal);
         foreach (var (token, df) in docFreq)
@@ -173,7 +211,7 @@ public sealed class SearchCorpus<TKey>
 
         var vocabByLength = vocabSet
             .GroupBy(static w => w.Length)
-            .ToDictionary(static g => g.Key, static g => g.ToArray());
+            .ToDictionary(static g => g.Key, static g => g.Select(static word => new VocabularyEntry(word, LetterMask(word))).ToArray());
 
         Dictionary<string, int[]>? prefix2Postings = null;
         Dictionary<string, int[]>? trigramPostings = null;
@@ -224,6 +262,8 @@ public sealed class SearchCorpus<TKey>
             foreach (var t in field.Tokens)
             {
                 AddPrefix2(prefix2, t);
+                // Unit conversions and compact codes can exist only in Tokens.
+                AddTrigrams(trigrams, t);
             }
 
             foreach (var ht in field.HomoglyphTokens)
@@ -259,9 +299,15 @@ public sealed class SearchCorpus<TKey>
         string? rawQuery,
         SearchQueryOptions? options = null,
         IReadOnlySet<TKey>? allowedKeys = null,
+        int? limit = null) =>
+        SearchAnalyzed(SearchQueryAnalyzer.Analyze(rawQuery, options), options, allowedKeys, limit);
+
+    public SearchResult<TKey> SearchAnalyzed(
+        AnalyzedQuery analyzed,
+        SearchQueryOptions? options = null,
+        IReadOnlySet<TKey>? allowedKeys = null,
         int? limit = null)
     {
-        var analyzed = SearchQueryAnalyzer.Analyze(rawQuery, options);
         if (analyzed.IsEmpty || _documents.Length == 0)
         {
             return SearchResult<TKey>.Empty;
@@ -467,39 +513,7 @@ public sealed class SearchCorpus<TKey>
                 }
 
                 Array.Clear(tokenMask);
-                OrFormPostings(tokenMask, token.Normalized);
-                OrFormPostings(tokenMask, token.Stem);
-                foreach (var alias in token.UnitAliases)
-                {
-                    OrFormPostings(tokenMask, alias);
-                }
-
-                if (!string.Equals(token.Homoglyph, token.Stem, StringComparison.Ordinal) || token.IsLatin)
-                {
-                    OrFormPostings(tokenMask, token.Homoglyph);
-                }
-
-                foreach (var layout in token.LayoutVariants)
-                {
-                    OrFormPostings(tokenMask, layout);
-                }
-
-                foreach (var translit in token.TranslitVariants)
-                {
-                    OrFormPostings(tokenMask, translit);
-                }
-
-                foreach (var synonym in token.Synonyms)
-                {
-                    OrFormPostings(tokenMask, synonym);
-                }
-
-                if (token.Compact.Length >= 2)
-                {
-                    OrFormPostings(tokenMask, token.Compact);
-                    OrFormPostings(tokenMask, token.CompactHomoglyph);
-                }
-
+                OrTokenPostings(tokenMask, token);
                 narrowedByTokens = true;
                 for (var w = 0; w < wordCount; w++)
                 {
@@ -550,6 +564,52 @@ public sealed class SearchCorpus<TKey>
         }
 
         return candidateMask;
+    }
+
+    private void OrTokenPostings(ulong[] tokenMask, AnalyzedToken token)
+    {
+        OrFormPostings(tokenMask, token.Stem);
+        if (token.Normalized != token.Stem)
+        {
+            OrFormPostings(tokenMask, token.Normalized);
+        }
+        foreach (var alias in token.UnitAliases)
+        {
+            OrFormPostings(tokenMask, alias);
+        }
+
+        if (!string.Equals(token.Homoglyph, token.Stem, StringComparison.Ordinal) || token.IsLatin)
+        {
+            OrFormPostings(tokenMask, token.Homoglyph);
+        }
+
+        foreach (var layout in token.LayoutVariants)
+        {
+            OrFormPostings(tokenMask, layout);
+        }
+
+        foreach (var translit in token.TranslitVariants)
+        {
+            OrFormPostings(tokenMask, translit);
+        }
+
+        foreach (var synonym in token.Synonyms)
+        {
+            OrFormPostings(tokenMask, synonym);
+        }
+
+        if (token.Compact.Length >= 2)
+        {
+            if (token.Compact != token.Normalized && token.Compact != token.Stem)
+            {
+                OrFormPostings(tokenMask, token.Compact);
+            }
+
+            if (token.CompactHomoglyph != token.Compact && token.CompactHomoglyph != token.Homoglyph)
+            {
+                OrFormPostings(tokenMask, token.CompactHomoglyph);
+            }
+        }
     }
 
     private static bool CanFilterToken(AnalyzedToken token)
@@ -604,7 +664,27 @@ public sealed class SearchCorpus<TKey>
         int[]? postings;
         if (form.Length >= 3)
         {
-            if (!_trigramPostings!.TryGetValue(form[..3], out postings))
+            // Every exact, prefix or infix match contains every trigram of the
+            // form. A rare suffix often reduces an entire SKU family to one row.
+            postings = null;
+            for (var i = 0; i <= form.Length - 3; i++)
+            {
+                if (!_trigramPostings!.TryGetValue(form.Substring(i, 3), out var current))
+                {
+                    return;
+                }
+
+                if (postings is null || current.Length < postings.Length)
+                {
+                    postings = current;
+                    if (postings.Length == 1)
+                    {
+                        break;
+                    }
+                }
+            }
+
+            if (postings is null)
             {
                 return;
             }
@@ -733,36 +813,72 @@ public sealed class SearchCorpus<TKey>
             return [];
         }
 
-        // Resolve each token: keep directly matching tokens, or expand unmatched alphabetic tokens with fuzzy catalog words.
-        var resolved = new List<(AnalyzedToken Token, IReadOnlyList<(string Word, int Distance)>? FuzzyMatches)>(required.Count);
-        foreach (var token in required)
+        // A typo can be a real word elsewhere in the catalog. Keep both direct and
+        // corrected candidates until we know which words occur together.
+        var alternatives = new Dictionary<string, int>?[required.Count];
+        ulong[]?[] masks = new ulong[required.Count][];
+        var wordCount = (_documents.Length + 63) >> 6;
+        for (var t = 0; t < required.Count; t++)
         {
-            if (AnyDocumentMatches(token, allowedKeys))
+            var token = required[t];
+            if (query.AllowFuzzy && !token.IsNumericOrUnit && token.Stem.Length >= SearchFuzzyMatcher.MinFuzzyLength)
             {
-                resolved.Add((token, null));
+                alternatives[t] = FindFuzzyCatalogWords(token);
+            }
+
+            if (_prefix2Postings is null || _trigramPostings is null || !CanFilterToken(token))
+            {
                 continue;
             }
 
-            if (query.AllowFuzzy && !token.IsNumericOrUnit && token.Stem.Length >= SearchFuzzyMatcher.MinFuzzyLength)
+            var mask = new ulong[wordCount];
+            OrTokenPostings(mask, token);
+            if (alternatives[t] is { } words)
             {
-                var fuzzy = FindFuzzyCatalogWords(token);
-                if (fuzzy.Count > 0)
+                foreach (var word in words.Keys)
                 {
-                    resolved.Add((token, fuzzy));
+                    OrFormPostings(mask, word);
+                }
+            }
+
+            masks[t] = mask;
+        }
+
+        var hits = new List<ScoredDoc>();
+        var seen = new bool[required.Count];
+        var maxMatched = 0;
+        // Once a complete match exists partial results cannot survive ranking.
+        // Skip the rest of those documents using a word-wise intersection.
+        ulong[]? complete = null;
+        if (required.Count > 1 && _trigramPostings is not null)
+        {
+            foreach (var mask in masks)
+            {
+                if (mask is null)
+                {
+                    continue;
+                }
+
+                if (complete is null)
+                {
+                    complete = (ulong[])mask.Clone();
+                    continue;
+                }
+
+                for (var w = 0; w < wordCount; w++)
+                {
+                    complete[w] &= mask[w];
                 }
             }
         }
 
-        if (resolved.Count == 0)
-        {
-            return [];
-        }
-
-        var hits = new List<ScoredDoc>();
-        var maxMatched = 0;
-
         for (var i = 0; i < _documents.Length; i++)
         {
+            if (maxMatched == required.Count && complete is not null && (complete[i >> 6] & (1UL << (i & 63))) == 0)
+            {
+                continue;
+            }
+
             var doc = _documents[i];
             if (!IsAllowed(doc.Key, allowedKeys))
             {
@@ -772,68 +888,62 @@ public sealed class SearchCorpus<TKey>
             var matchedCount = 0;
             var score = 0.0;
             var minRank = int.MaxValue;
-
-            foreach (var (token, fuzzy) in resolved)
+            var isAbout = false;
+            var missingNumber = false;
+            for (var t = 0; t < required.Count; t++)
             {
-                var match = MatchToken(doc, token, fuzzy);
+                var token = required[t];
+                var candidate = masks[t] is not { } mask || (mask[i >> 6] & (1UL << (i & 63))) != 0;
+                var match = candidate ? MatchToken(doc, token, fuzzyOverrides: null) : null;
+                var direct = match is not null;
+                if (candidate && !direct && alternatives[t] is { Count: > 0 } fuzzy)
+                {
+                    match = MatchToken(doc, token, fuzzy);
+                }
+
                 if (match is null)
                 {
+                    if (token.IsNumericOrUnit)
+                    {
+                        missingNumber = true;
+                        break;
+                    }
+
                     continue;
                 }
 
+                if (matchedCount == 0)
+                {
+                    isAbout = IsAboutHead(doc, token, direct ? null : alternatives[t]);
+                }
+
+                seen[t] = true;
                 matchedCount++;
                 score += match.Value.Score * GetIdf(token.Stem);
-                if (match.Value.RankBand < minRank)
-                {
-                    minRank = match.Value.RankBand;
-                }
+                minRank = Math.Min(minRank, match.Value.RankBand);
             }
 
-            if (matchedCount == 0)
+            if (missingNumber || matchedCount == 0)
             {
                 continue;
             }
 
-            if (matchedCount > maxMatched)
-            {
-                maxMatched = matchedCount;
-            }
-
-            var isAbout = IsAboutHead(doc, resolved[0].Token, resolved[0].FuzzyMatches);
+            maxMatched = Math.Max(maxMatched, matchedCount);
             var coverageScore = matchedCount * 1_000.0 + score + (isAbout ? score * 0.20 : 0.0);
             var tier = matchedCount * 10 + Math.Clamp(minRank, 0, 3);
             hits.Add(new ScoredDoc(doc, coverageScore, tier, IsExactCode: false, IsAbout: isAbout, MatchedTokens: matchedCount));
         }
 
-        // If every surviving token meets together in at least one document, drop partial-coverage noise.
-        if (maxMatched == resolved.Count && resolved.Count > 1)
+        // Ignore completely unknown words, but prefer full coverage of all surviving terms.
+        if (maxMatched > 1 && maxMatched == seen.Count(static matched => matched))
         {
-            hits.RemoveAll(h => h.MatchedTokens < resolved.Count);
+            hits.RemoveAll(h => h.MatchedTokens < maxMatched);
         }
 
         return hits;
     }
 
-    private bool AnyDocumentMatches(AnalyzedToken token, IReadOnlySet<TKey>? allowedKeys)
-    {
-        for (var i = 0; i < _documents.Length; i++)
-        {
-            var doc = _documents[i];
-            if (!IsAllowed(doc.Key, allowedKeys))
-            {
-                continue;
-            }
-
-            if (MatchToken(doc, token, fuzzyOverrides: null) is not null)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private List<(string Word, int Distance)> FindFuzzyCatalogWords(AnalyzedToken token)
+    private Dictionary<string, int> FindFuzzyCatalogWords(AnalyzedToken token)
     {
         var forms = new List<string>(3) { token.Stem };
         foreach (var tr in token.TranslitVariants)
@@ -861,6 +971,7 @@ public sealed class SearchCorpus<TKey>
                 continue;
             }
 
+            var letters = LetterMask(form);
             // Candidate tokens can be longer than the stem (inflected catalog words), so scan lengths >= form.Length - allowed.
             foreach (var (wordLen, words) in _vocabByLength)
             {
@@ -869,8 +980,13 @@ public sealed class SearchCorpus<TKey>
                     continue;
                 }
 
-                foreach (var candidate in words)
+                foreach (var (candidate, candidateLetters) in words)
                 {
+                    if (BitOperations.PopCount(letters & ~candidateLetters) > allowed)
+                    {
+                        continue;
+                    }
+
                     var dist = SearchFuzzyMatcher.TryMatchPrefixOrWhole(form, candidate);
                     if (dist is { } d && (!bestByWord.TryGetValue(candidate, out var prev) || d < prev))
                     {
@@ -883,26 +999,33 @@ public sealed class SearchCorpus<TKey>
         return bestByWord
             .OrderBy(static kv => kv.Value)
             .ThenBy(static kv => kv.Key.Length)
+            .ThenBy(static kv => kv.Key, StringComparer.Ordinal)
             .Take(24)
-            .Select(static kv => (kv.Key, kv.Value))
-            .ToList();
+            .ToDictionary(static kv => kv.Key, static kv => kv.Value, StringComparer.Ordinal);
     }
 
     private static TokenMatch? MatchToken(
         ParsedDocument doc,
         AnalyzedToken token,
-        IReadOnlyList<(string Word, int Distance)>? fuzzyOverrides)
+        Dictionary<string, int>? fuzzyOverrides)
     {
         if (fuzzyOverrides is not null)
         {
             TokenMatch? bestFuzzy = null;
-            foreach (var (word, dist) in fuzzyOverrides)
+            foreach (var field in doc.Fields)
             {
-                var mult = dist <= 1 ? 0.55 : 0.38;
-                var candidate = MatchWholeTokenAcrossFields(doc, word, mult);
-                if (candidate is not null && (bestFuzzy is null || candidate.Value.Score > bestFuzzy.Value.Score))
+                foreach (var word in field.Tokens)
                 {
-                    bestFuzzy = candidate;
+                    if (!fuzzyOverrides.TryGetValue(word, out var distance))
+                    {
+                        continue;
+                    }
+
+                    var score = field.Weight * (distance <= 1 ? 0.55 : 0.38);
+                    if (bestFuzzy is null || score > bestFuzzy.Value.Score)
+                    {
+                        bestFuzzy = new TokenMatch(score, RankBandFor(field.Kind, exactOrWordForm: true));
+                    }
                 }
             }
 
@@ -919,14 +1042,25 @@ public sealed class SearchCorpus<TKey>
             }
         }
 
+        // A specified measure must match the entire token or an equivalent unit.
+        // Bare numbers are also indexed for queries without a unit, but a query
+        // for 25mm must not accept 25m, 125mm or a separate "25" in the SKU.
+        if (token.IsNumericOrUnit && token.UnitAliases.Length > 0)
+        {
+            Consider(MatchWholeTokenAcrossFields(doc, token.Normalized, multiplier: 1.0));
+            foreach (var alias in token.UnitAliases)
+            {
+                if (alias.Any(static ch => !char.IsAsciiDigit(ch) && ch != '.'))
+                {
+                    Consider(MatchWholeTokenAcrossFields(doc, alias, multiplier: 0.96));
+                }
+            }
+
+            return best;
+        }
+
         // 1. Primary stem & exact normalized token (highest multiplier 1.0 / 0.95 / 0.80 / 0.45)
         Consider(MatchStemAcrossFields(doc, token.Normalized, token.Stem, baseMultiplier: 1.0, allowInfix: true));
-
-        // 2. Unit aliases (e.g. "0.5kg" <-> "500g", "1/2" <-> "1/2\"")
-        foreach (var unitAlias in token.UnitAliases)
-        {
-            Consider(MatchWholeTokenAcrossFields(doc, unitAlias, multiplier: 0.96));
-        }
 
         // 3. Homoglyph folded stem (e.g. "мр" <-> "mp")
         if (!string.Equals(token.Homoglyph, token.Stem, StringComparison.Ordinal) || token.IsLatin)
@@ -1123,6 +1257,11 @@ public sealed class SearchCorpus<TKey>
             return 9_000.0;
         }
 
+        if (query.RequiredTokens.Count == 1 && query.RequiredTokens[0].UnitAliases.Length > 0)
+        {
+            return 0.0;
+        }
+
         if (query.CompactCode.Length >= 2)
         {
             foreach (var code in doc.CompactCodes)
@@ -1212,7 +1351,7 @@ public sealed class SearchCorpus<TKey>
     private static bool IsAboutHead(
         ParsedDocument doc,
         AnalyzedToken primaryToken,
-        IReadOnlyList<(string Word, int Distance)>? fuzzyOverrides)
+        Dictionary<string, int>? fuzzyOverrides)
     {
         if (doc.HeadTokens.Length == 0)
         {
@@ -1221,9 +1360,9 @@ public sealed class SearchCorpus<TKey>
 
         if (fuzzyOverrides is not null)
         {
-            foreach (var (word, _) in fuzzyOverrides)
+            foreach (var word in doc.HeadTokens)
             {
-                if (doc.HeadTokens.Contains(word, StringComparer.Ordinal))
+                if (fuzzyOverrides.ContainsKey(word))
                 {
                     return true;
                 }
@@ -1393,6 +1532,12 @@ public sealed class SearchCorpus<TKey>
         }
 
         Lookup(query.Normalized);
+        // Removing punctuation changes the value of fractions and decimal sizes.
+        if (query.RequiredTokens.Count == 1 && query.RequiredTokens[0].UnitAliases.Length > 0)
+        {
+            return found;
+        }
+
         Lookup(query.CompactCode);
         Lookup(query.HomoglyphCompactCode);
         Lookup(query.UrlSlugCandidate);
@@ -1422,27 +1567,60 @@ public sealed class SearchCorpus<TKey>
         string? correctedQuery,
         int? limit)
     {
-        hits.Sort(static (a, b) =>
-        {
-            var cmp = b.Tier.CompareTo(a.Tier);
-            if (cmp != 0) return cmp;
-            cmp = b.Score.CompareTo(a.Score);
-            if (cmp != 0) return cmp;
-            cmp = UkrainianSort.Compare(a.Doc.SortTitle, b.Doc.SortTitle);
-            if (cmp != 0) return cmp;
-            return Comparer<TKey>.Default.Compare(a.Doc.Key, b.Doc.Key);
-        });
-
         var count = limit is > 0 ? Math.Min(limit.Value, hits.Count) : hits.Count;
+        if (count > 0 && count <= 50 && hits.Count > Math.Max(64, count * 4))
+        {
+            // A palette usually needs five results. Keep the worst retained hit
+            // at the top, then drain backwards to preserve the full ranking.
+            var best = new PriorityQueue<int, ScoredDoc>(count, WorstFirst);
+            for (var i = 0; i < hits.Count; i++)
+            {
+                if (i < count)
+                {
+                    best.Enqueue(i, hits[i]);
+                }
+                else
+                {
+                    best.EnqueueDequeue(i, hits[i]);
+                }
+            }
+
+            var limited = new SearchHit<TKey>[count];
+            for (var i = count - 1; i >= 0; i--)
+            {
+                limited[i] = ToHit(hits[best.Dequeue()]);
+            }
+
+            return new SearchResult<TKey>(limited, approximate, correctedQuery);
+        }
+
+        hits.Sort(CompareHits);
         var resultHits = new SearchHit<TKey>[count];
         for (var i = 0; i < count; i++)
         {
-            var h = hits[i];
-            resultHits[i] = new SearchHit<TKey>(h.Doc.Key, h.Score, h.Tier, h.IsExactCode, h.IsAbout, h.MatchedTokens);
+            resultHits[i] = ToHit(hits[i]);
         }
 
         return new SearchResult<TKey>(resultHits, approximate, correctedQuery);
     }
+
+    private static readonly IComparer<ScoredDoc> WorstFirst =
+        Comparer<ScoredDoc>.Create(static (a, b) => CompareHits(b, a));
+
+    private static int CompareHits(ScoredDoc a, ScoredDoc b)
+    {
+        var cmp = b.Tier.CompareTo(a.Tier);
+        if (cmp != 0) return cmp;
+        cmp = b.Score.CompareTo(a.Score);
+        if (cmp != 0) return cmp;
+        cmp = a.Doc.TitleOrder.CompareTo(b.Doc.TitleOrder);
+        if (cmp != 0) return cmp;
+        cmp = UkrainianSort.Compare(a.Doc.SortTitle, b.Doc.SortTitle);
+        return cmp != 0 ? cmp : Comparer<TKey>.Default.Compare(a.Doc.Key, b.Doc.Key);
+    }
+
+    private static SearchHit<TKey> ToHit(ScoredDoc h) =>
+        new(h.Doc.Key, h.Score, h.Tier, h.IsExactCode, h.IsAbout, h.MatchedTokens);
 
     private static void AddToIndex(Dictionary<string, List<int>> index, string key, int docIndex)
     {
@@ -1505,19 +1683,21 @@ public sealed class SearchCorpus<TKey>
     {
         public required TKey Key { get; init; }
         public required string SortTitle { get; init; }
+        public int TitleOrder { get; set; }
         public required ParsedField[] Fields { get; init; }
         public required string[] TitleTokens { get; init; }
         public required string[] HeadTokens { get; init; }
-        public required string[] AllUniqueTokens { get; init; }
         public required string[] BarcodeKeys { get; init; }
         public required string[] ExactCodeKeys { get; init; }
         public required string[] CompactCodes { get; init; }
         public required string[] HomoglyphCompactCodes { get; init; }
 
-        public static ParsedDocument From(SearchDocumentInput<TKey> input)
+        public static ParsedDocument From(
+            SearchDocumentInput<TKey> input,
+            Dictionary<SearchFieldInput, ParsedField> sharedFields,
+            HashSet<string> uniqueTokens)
         {
             var fields = new List<ParsedField>();
-            var uniqueTokens = new HashSet<string>(StringComparer.Ordinal);
             string[]? primaryTitleTokens = null;
             string[]? headTokens = null;
 
@@ -1525,6 +1705,16 @@ public sealed class SearchCorpus<TKey>
             {
                 if (string.IsNullOrWhiteSpace(rawField.Text))
                 {
+                    continue;
+                }
+
+                // These immutable fields are independent of title/head selection.
+                // The key includes kind and weight, so a slug retains its own score.
+                var share = rawField.Kind is SearchFieldKind.Brand or SearchFieldKind.CategoryDirect or SearchFieldKind.CategoryAncestors;
+                if (share && sharedFields.TryGetValue(rawField, out var cached))
+                {
+                    fields.Add(cached);
+                    uniqueTokens.UnionWith(cached.Tokens);
                     continue;
                 }
 
@@ -1554,6 +1744,10 @@ public sealed class SearchCorpus<TKey>
                     Tokens = tokens,
                     HomoglyphTokens = homoglyphTokens,
                 });
+                if (share && sharedFields.Count < 32768)
+                {
+                    sharedFields.Add(rawField, fields[^1]);
+                }
 
                 foreach (var t in tokens)
                 {
@@ -1692,7 +1886,6 @@ public sealed class SearchCorpus<TKey>
                 Fields = fields.ToArray(),
                 TitleTokens = primaryTitleTokens ?? [],
                 HeadTokens = headTokens ?? [],
-                AllUniqueTokens = uniqueTokens.ToArray(),
                 BarcodeKeys = barcodeKeys.ToArray(),
                 ExactCodeKeys = exactCodeKeys.ToArray(),
                 CompactCodes = compactCodes.ToArray(),

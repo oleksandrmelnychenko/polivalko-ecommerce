@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { ean13CheckDigit, generateInternalEan13, isValidEan13, renderBarcodeSvg, buildNbuPaymentQrUrl } from './barcodes.ts'
+import { ean13CheckDigit, generateInternalEan13, isValidEan13, renderBarcodeSvg, buildNbuPaymentQrUrl, renderNbuPaymentQrSvg } from './barcodes.ts'
 import { uahInWords } from './moneyWordsUk.ts'
 
 test('ean13 check digit and validation match real Ukrainian product barcode', () => {
@@ -43,6 +43,12 @@ test('buildNbuPaymentQrUrl encodes valid NBU v002 link', () => {
   assert.equal(url.startsWith('https://bank.gov.ua/qr/'), true)
   const decoded = Buffer.from(url.replace('https://bank.gov.ua/qr/', ''), 'base64url').toString('utf8')
   assert.match(decoded, /^BCD\n002\n1\nUCT\n\nФОП Валко Анатолій Борисович\nUA583220010000026006380088785\nUAH1250\.50\n2386511720/)
+})
+
+test('payment QR loads its renderer on demand and skips incomplete details', async () => {
+  const sample = { recipientName: 'Тест', iban: 'UA000000000000000000000000000', amount: 1, purpose: 'Тест' }
+  assert.equal(await renderNbuPaymentQrSvg({ ...sample, iban: '' }), null)
+  assert.match(await renderNbuPaymentQrSvg(sample), /^<svg\b/)
 })
 
 test('uahInWords formats Ukrainian hryvnias and kopecks grammatically', () => {

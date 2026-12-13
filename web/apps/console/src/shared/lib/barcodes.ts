@@ -1,4 +1,3 @@
-import QRCode from 'qrcode'
 
 const EAN_L = ['0001101', '0011001', '0010011', '0111101', '0100011', '0110001', '0101111', '0111011', '0110111', '0001011']
 const EAN_G = ['0100111', '0110011', '0011011', '0100001', '0011101', '0111001', '0000101', '0010001', '0001001', '0010111']
@@ -210,6 +209,7 @@ export async function renderNbuPaymentQrSvg(params: {
 }): Promise<string | null> {
   const url = buildNbuPaymentQrUrl(params)
   if (!url) return null
+  const { default: QRCode } = await import('qrcode')
   return QRCode.toString(url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' })
 }
 

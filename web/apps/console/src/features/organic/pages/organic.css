@@ -1,0 +1,96 @@
+.organic, .organic-detail {
+  --organic-muted: #686970;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  color: var(--brand-ink);
+  font-size: 14px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  padding-bottom: 12px;
+}
+.organic-panel {
+  padding: 18px;
+  border: 1px solid var(--app-line);
+  background: white;
+  border-radius: 14px;
+  min-width: 0;
+}
+.organic-heading, .organic-sources, .organic-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+}
+.organic-heading { justify-content: space-between; }
+.organic h2, .organic-detail h2, .organic-detail h3 { font-size: 18px; margin: 0; line-height: 1.35; }
+.organic-detail h3 { font-size: 16px; }
+.organic small, .organic-detail small, .organic-sources { font-size: 12px; color: var(--organic-muted); }
+.organic-sources { margin-top: 10px; }
+.organic-sources b { color: #08634a; }
+.organic [role="alert"] { color: #a74616; font-size: 13px; }
+.organic-import {
+  position: relative;
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  border: 1px solid var(--app-line);
+  padding: 6px 12px;
+  border-radius: 20px;
+  font-weight: 600;
+  font-size: 12px;
+}
+.organic-import:focus-within { outline: 2px solid var(--brand-accent-hover); }
+.organic-import input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
+.organic-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+  border-block: 1px solid var(--app-line);
+  padding: 12px 0;
+  margin: 14px 0 8px;
+  gap: 10px;
+}
+.organic-stats strong { display: block; font-size: 21px; font-weight: 650; letter-spacing: -.02em; }
+.organic-search { flex: 1 1 280px; }
+.organic-filters { gap: 5px; margin: 14px 0; }
+.organic-filters button, .organic-link {
+  cursor: pointer;
+  font: inherit;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+}
+.organic-filters button { padding: 6px 12px; border-radius: 18px; font-size: 13px; }
+.organic-filters button:hover, .organic-import:hover { background: #f3f6f4; }
+.organic-filters button[aria-pressed="true"] { color: white; background: #185747; }
+.organic-scroll { overflow: auto; margin-bottom: 14px; }
+.organic table, .organic-detail table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.organic th, .organic td, .organic-detail th, .organic-detail td {
+  text-align: left;
+  vertical-align: top;
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--app-line);
+}
+.organic th, .organic-detail th { background: #f6f7f7; color: #55585e; font-size: 12px; font-weight: 600; }
+.organic td:nth-child(n+3), .organic th:nth-child(n+3) { text-align: right; white-space: nowrap; }
+.organic td:nth-child(1) { min-width: 220px; width: 32%; }
+.organic td:nth-child(2) { min-width: 230px; width: 30%; }
+.organic tbody tr:hover { background: #f7faf8; }
+.organic-link { display: block; text-align: left; color: #126247; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.organic-link:hover { text-decoration: underline; }
+.organic-action { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.organic-detail section { min-width: 0; overflow-wrap: anywhere; border-bottom: 1px solid var(--app-line); padding: 0 0 12px; }
+.organic-detail section:last-child { border: none; }
+.organic-detail p { margin: 8px 0; }
+.organic-brief { background: #f1f7f4; padding: 12px; border-radius: 10px; margin-bottom: 12px; }
+@media (max-width: 680px) {
+  .organic-panel { padding: 12px; }
+  .organic table, .organic tbody { display: block; }
+  .organic thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .organic tbody tr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; border-top: 1px solid var(--app-line); padding: 12px 0; }
+  .organic tbody tr td { padding: 0; border: none; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  .organic tbody td:nth-child(-n+2) { grid-column: 1 / -1; min-width: 0; width: auto; }
+  .organic td[data-label]::before { content: attr(data-label); display: block; font-size: 11px; color: var(--organic-muted); }
+  .organic-detail th, .organic-detail td { padding: 6px 4px; font-size: 12px; }
+}

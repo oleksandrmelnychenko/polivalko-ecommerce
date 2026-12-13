@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/shared/ui/idle-link";
 import { connection } from "next/server";
 import { getContacts, SpecialDays, type TextItem } from "@/features/content/server";
 import { ArrowRightIcon } from "@polivalko/shared/ui/icons";

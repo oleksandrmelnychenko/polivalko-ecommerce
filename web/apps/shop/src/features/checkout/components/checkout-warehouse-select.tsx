@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import type { Settlement, Warehouse } from "@polivalko/shared/api/types";
 import { DropdownSelect, type DropdownOption } from "@/shared/ui/dropdown-select";
 import type { FieldProps } from "../lib/field-props";
@@ -37,13 +38,15 @@ export function CheckoutWarehouseSelect({
   warehouseRef: string;
   setWarehouseRef: (ref: string) => void;
 }) {
-  const known = GROUPS.flatMap((group) =>
-    warehouses.filter((w) => w.type?.toLowerCase() === group.type).map((w) => toOption(w, group.label)),
-  );
-  const other = warehouses
-    .filter((w) => !KNOWN_TYPES.has((w.type ?? "").toLowerCase()))
-    .map((w) => toOption(w, "Інші пункти"));
-  const options = [...known, ...other];
+  const options = useMemo(() => {
+    const known = GROUPS.flatMap((group) =>
+      warehouses.filter((w) => w.type?.toLowerCase() === group.type).map((w) => toOption(w, group.label)),
+    );
+    const other = warehouses
+      .filter((w) => !KNOWN_TYPES.has((w.type ?? "").toLowerCase()))
+      .map((w) => toOption(w, "Інші пункти"));
+    return [...known, ...other];
+  }, [warehouses]);
 
   return (
     <div className="field">

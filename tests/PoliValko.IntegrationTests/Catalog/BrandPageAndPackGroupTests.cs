@@ -80,6 +80,23 @@ public sealed class BrandPageAndPackGroupTests(ApiFactory api)
         details!.BrandSlug.ShouldBeNull();
     }
 
+    [Fact]
+    public async Task Brand_filters_distinguish_registered_comma_names_from_comma_separated_lists()
+    {
+        var marker = Guid.NewGuid().ToString("N")[..8];
+        var name = $"Garden{marker}, Tools";
+        await AddBrandAsync(name, $"garden-{marker}", withPhoto: 0, withoutPhoto: 1);
+        await api.AddProductAsync("vse-dlia-polyvu", "Separate", 100m, brand: $"Garden{marker}");
+        await api.AddProductAsync("vse-dlia-polyvu", "First", 101m, brand: $"A{marker}");
+        await api.AddProductAsync("vse-dlia-polyvu", "Second", 102m, brand: $"B{marker}");
+
+        var result = await api.CreateClient().GetFromJsonAsync<ProductSearchResponse>(
+            $"/api/v1/products?brand=A{marker},B{marker}&brand={Uri.EscapeDataString(name.ToLowerInvariant())}&sort=price_asc&includeFacets=false",
+            TestJson.Options, Ct);
+
+        result!.Items.Select(i => i.Brand!).ShouldBe([name, $"A{marker}", $"B{marker}"]);
+    }
+
     private async Task<List<Product>> AddPackGroupAsync(string marker, params (string Label, decimal Price, decimal Stock)[] sizes)
     {
         var products = new List<Product>();

@@ -5,6 +5,39 @@ namespace PoliValko.UnitTests.Console;
 
 public sealed class PosSearchParserTests
 {
+    [Theory]
+    [InlineData("PV-105221")]
+    [InlineData("125")]
+    [InlineData("25 мм")]
+    [InlineData("20х25")]
+    [InlineData("1/2")]
+    public void Code_or_measurement_only_queries_skip_fuzzy_names(string query)
+    {
+        var parsed = PosSearchParser.Parse(query);
+        parsed.FuzzyTerm.ShouldBeEmpty();
+        parsed.AltFuzzyTerm.ShouldBeNull();
+    }
+
+    [Fact]
+    public void Fraction_does_not_emit_a_compact_sku()
+    {
+        var parsed = PosSearchParser.Parse("1/2");
+        parsed.Tokens.ShouldContain("1/2");
+        parsed.CompactCode.ShouldBeEmpty();
+        parsed.HomoglyphCompactCode.ShouldBeEmpty();
+        parsed.AltCompactCode.ShouldBeNull();
+        PosSearchParser.Parse("12").CompactCode.ShouldBe("12");
+    }
+
+    [Fact]
+    public void Transliterated_queries_require_both_dimensions()
+    {
+        var parsed = PosSearchParser.Parse("shlang 20х25");
+        parsed.TranslitTokens!.ShouldContain("шланг");
+        parsed.TranslitTokens!.ShouldContain("20");
+        parsed.TranslitTokens!.ShouldContain("25");
+    }
+
     [Fact]
     public void UpcA_generates_ean13_and_gtin14_box_indicator_variants_with_valid_mod10_check_digits()
     {

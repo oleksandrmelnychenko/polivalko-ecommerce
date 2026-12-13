@@ -8,12 +8,30 @@ function load(api) {
   const source = readFileSync(new URL("../src/features/cart/lib/cart-store.ts", import.meta.url), "utf8");
   const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const loaded = { exports: {} };
-  const require = (name) => name.includes("quantity") ? { MAX_QUANTITY: 999_999_999 } : name.includes("customer") ? {} : { ...api, CartWriteUnavailable };
+  const require = (name) => name.includes("quantity") ? { MAX_QUANTITY: 9999 } : name.includes("customer") ? {} : { ...api, CartWriteUnavailable };
   new Function("exports", "module", "require", js)(loaded.exports, loaded, require);
   return loaded.exports;
 }
 const empty = (id = "cart") => ({ id, revision: 0, items: [], lastOrder: null });
 const line = (quantity) => ({ productId: "p", quantity, name: "Product", slug: "product", sku: "P", unitPrice: { value: "100.00", currency: "UAH" } });
+
+test("product quantities follow optimistic changes and never leak across owners", async () => {
+  const store = load({
+    openCart: async owner => ({ ...empty(), items: owner ? [] : [line(2)] }),
+    saveCart: async cart => cart,
+  });
+  store.connect("guest");
+  await store.settledCart();
+  assert.equal(store.getItemQuantity("guest", "p"), 2);
+  assert.equal(store.getItemQuantity("guest", "missing"), 0);
+  assert.equal(store.getItemQuantity("other", "p"), 0);
+  store.setQuantity("p", 5);
+  assert.equal(store.getItemQuantity("guest", "p"), 5);
+  store.connect("other");
+  assert.equal(store.getItemQuantity("guest", "p"), 0);
+  await store.settledCart();
+  assert.equal(store.getItemQuantity("other", "p"), 0);
+});
 
 test("retry saves the failed absolute quantity, skips an acknowledged write and preserves a newer cart", async () => {
   for (const mode of ["unsaved", "applied", "changed"]) {
@@ -195,4 +213,87 @@ test("anonymous visitor with pv_cart_hint=1 or on /checkout opens the server car
     await store.settledCart();
     assert.equal(opens, 1);
   });
+});
+
+test("refresh cannot replay a debounced edit over another tab's newer revision or cart", async () => {
+  for (const changed of [{ revision: 2 }, { id: "replacement" }]) {
+    let server = { ...empty(), items: [line(1)] };
+    let puts = 0;
+    const store = load({
+      openCart: async () => server,
+      saveCart: async (_, items) => { puts++; return { ...server, items: [line(items[0].quantity)] }; },
+    });
+    store.connect("guest");
+    await store.settledCart();
+    store.setQuantity("p", 3);
+    server = { ...server, ...changed, items: [line(8)] };
+    await store.refreshCart();
+    await assert.rejects(store.settledCart());
+    assert.equal(store.getSnapshot().lines[0].quantity, 8);
+    assert.equal(puts, 0);
+    await store.refreshCart(true);
+    assert.equal((await store.settledCart()).items[0].quantity, 8);
+  }
+});
+
+test("same-revision refresh keeps edits, reverting before flush skips the write", async () => {
+  let server = { ...empty(), items: [line(1)] };
+  let puts = 0;
+  const store = load({
+    openCart: async () => server,
+    saveCart: async (cart, items) => {
+      puts++;
+      return server = { ...cart, revision: cart.revision + 1, items: [line(items[0].quantity)] };
+    },
+  });
+  store.connect("guest");
+  await store.settledCart();
+  store.setQuantity("p", 2);
+  await store.refreshCart();
+  assert.equal((await store.settledCart()).items[0].quantity, 2);
+  store.setQuantity("p", 5);
+  store.setQuantity("p", 2);
+  await store.settledCart();
+  assert.equal(puts, 1);
+  assert.equal(store.getSnapshot().saving, false);
+});
+
+test("one batch adds multiple products in one write and merges existing quantities", async () => {
+  const cart = { ...empty(), items: [line(2)] };
+  const writes = [];
+  const store = load({
+    openCart: async () => cart,
+    saveCart: async (current, items) => {
+      writes.push(items);
+      return { ...current, revision: 1, items: items.map(i => ({ ...line(i.quantity), productId: i.productId })) };
+    },
+  });
+  store.connect("guest");
+  await store.settledCart();
+  const product = store.getSnapshot().lines[0];
+  store.addLines([{ ...product, quantity: 3 }, { ...product, productId: "second", quantity: 4 }]);
+  await store.settledCart();
+  assert.deepEqual(writes, [[{ productId: "p", quantity: 5 }, { productId: "second", quantity: 4 }]]);
+});
+
+test("editing during retry wins over the snapshot from the failed save", async () => {
+  let server = { ...empty(), items: [line(1)] };
+  const quantities = [];
+  const store = load({
+    openCart: async () => server,
+    saveCart: async (cart, items) => {
+      quantities.push(items[0].quantity);
+      if (quantities.length === 1) throw new CartWriteUnavailable("offline");
+      return server = { ...cart, revision: cart.revision + 1, items: [line(items[0].quantity)] };
+    },
+  });
+  store.connect("guest");
+  await store.settledCart();
+  store.setQuantity("p", 2);
+  await assert.rejects(store.settledCart());
+  const retry = store.refreshCart(true);
+  store.setQuantity("p", 4);
+  await retry;
+  assert.equal((await store.settledCart()).items[0].quantity, 4);
+  assert.deepEqual(quantities, [2, 4]);
 });

@@ -40,6 +40,7 @@ public static partial class PosEndpoints
         var normTo = PosSearchParser.NormalizeTo;
         var barcodeCandidates = parsed.BarcodeCandidates;
         var tokens = parsed.Tokens;
+        var numericTokens = tokens.Where(static t => t.Any(char.IsAsciiDigit)).ToArray();
         var altTokens = parsed.AltTokens;
         var translitTokens = parsed.TranslitTokens ?? [];
         var homoglyphTokens = parsed.HomoglyphTokens;
@@ -444,6 +445,7 @@ public static partial class PosEndpoints
                             )
                         ) AS code_partial_match,
                         CASE WHEN NOT {needsTitleText} OR pr.exact_barcode OR pr.exact_sku THEN 0::real
+                        WHEN EXISTS (SELECT 1 FROM unnest({numericTokens}) AS num WHERE strpos(pr.search_text, num) = 0) THEN 0::real
                         ELSE GREATEST(
                             CASE WHEN {fuzzyTerm} <> '' THEN word_similarity({fuzzyTerm}, pr.title_text) ELSE 0::real END,
                             CASE WHEN {altFuzzyTerm} <> '' THEN word_similarity({altFuzzyTerm}, pr.title_text) ELSE 0::real END
@@ -705,6 +707,7 @@ public static partial class PosEndpoints
         var normTo = PosSearchParser.NormalizeTo;
         var barcodeCandidates = parsed.BarcodeCandidates;
         var tokens = parsed.Tokens;
+        var numericTokens = tokens.Where(static t => t.Any(char.IsAsciiDigit)).ToArray();
         var altTokens = parsed.AltTokens;
         var translitTokens = parsed.TranslitTokens ?? [];
         var homoglyphTokens = parsed.HomoglyphTokens;
@@ -1000,6 +1003,7 @@ public static partial class PosEndpoints
                                 )
                             ) AS code_partial_match,
                             CASE WHEN NOT {needsTitleText} OR pr.exact_barcode OR pr.exact_sku THEN 0::real
+                            WHEN EXISTS (SELECT 1 FROM unnest({numericTokens}) AS num WHERE strpos(pr.search_text, num) = 0) THEN 0::real
                             ELSE GREATEST(
                                 CASE WHEN {fuzzyTerm} <> '' THEN word_similarity({fuzzyTerm}, pr.title_text) ELSE 0::real END,
                                 CASE WHEN {altFuzzyTerm} <> '' THEN word_similarity({altFuzzyTerm}, pr.title_text) ELSE 0::real END

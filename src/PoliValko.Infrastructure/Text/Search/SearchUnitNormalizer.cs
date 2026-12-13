@@ -148,13 +148,13 @@ public static partial class SearchUnitNormalizer
         {
             switch (unit)
             {
-                case "kg":
+                case "kg" when value <= decimal.MaxValue / 1000m:
                     aliases.Add($"{FormatDecimal(value * 1000m)}g");
                     break;
                 case "g" when value >= 100m:
                     aliases.Add($"{FormatDecimal(value / 1000m)}kg");
                     break;
-                case "l":
+                case "l" when value <= decimal.MaxValue / 1000m:
                     aliases.Add($"{FormatDecimal(value * 1000m)}ml");
                     break;
                 case "ml" when value >= 100m:
@@ -163,11 +163,11 @@ public static partial class SearchUnitNormalizer
                 case "m" when value <= 20m:
                     aliases.Add($"{FormatDecimal(value * 100m)}cm");
                     break;
-                case "cm" when value >= 10m:
+                case "cm" when value <= decimal.MaxValue / 10m:
                     aliases.Add($"{FormatDecimal(value / 100m)}m");
                     aliases.Add($"{FormatDecimal(value * 10m)}mm");
                     break;
-                case "mm" when value >= 10m && value % 10m == 0m:
+                case "mm":
                     aliases.Add($"{FormatDecimal(value / 10m)}cm");
                     break;
             }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useState, useSyncExternalStore } from 'react'
+import { acquireQuery, cancelQueryRequests } from './queryRequests'
 import type { Problem } from '@polivalko/shared/api/problem'
 
 export type ApiResult<T> = { data?: T; error?: unknown; response: Response }
@@ -18,15 +19,8 @@ type CacheEntry<T> = {
   updatedAt: number
 }
 
-type InFlightEntry<T> = {
-  promise: Promise<ApiResult<T>>
-  controller: AbortController
-  subscribers: number
-}
-
 const MAX_CACHE_ENTRIES = 150
 const cache = new Map<string, CacheEntry<unknown>>()
-const inFlight = new Map<string, InFlightEntry<unknown>>()
 const cacheListeners = new Map<string, Set<() => void>>()
 const noopUnsubscribe = () => {}
 
@@ -62,8 +56,7 @@ function subscribeCache(key: string, listener: () => void): () => void {
 export function clearApiCache() {
   const keys = Array.from(cache.keys())
   cache.clear()
-  for (const entry of inFlight.values()) entry.controller.abort()
-  inFlight.clear()
+  cancelQueryRequests()
   for (const key of keys) notifyKey(key)
 }
 
@@ -137,33 +130,10 @@ export function useApiQuery<T>(
         }
       }
     }
-    const shareInFlight = nonce === 0
-    let entry: InFlightEntry<T> | undefined
-    let controller: AbortController
-
-    if (shareInFlight) {
-      const existing = inFlight.get(key) as InFlightEntry<T> | undefined
-      if (existing) {
-        entry = existing
-        existing.subscribers += 1
-        controller = existing.controller
-      } else {
-        controller = new AbortController()
-        const promise = fetchData(controller.signal)
-        entry = { promise, controller, subscribers: 1 }
-        inFlight.set(key, entry as InFlightEntry<unknown>)
-        void promise.finally(() => {
-          if (inFlight.get(key) === entry) inFlight.delete(key)
-        })
-      }
-    } else {
-      controller = new AbortController()
-      entry = { promise: fetchData(controller.signal), controller, subscribers: 1 }
-    }
-
-    entry.promise
+    const request = acquireQuery(key, (signal) => fetchData(signal), nonce !== 0)
+    request.promise
       .then(({ data, error, response }) => {
-        if (cancelled || controller.signal.aborted) return
+        if (cancelled || request.signal.aborted) return
         if (response.ok) {
           if (staleTime > 0 || cache.has(key)) {
             writeCache(key, data)
@@ -180,35 +150,23 @@ export function useApiQuery<T>(
         }))
       })
       .catch(() => {
-        if (cancelled || controller.signal.aborted) return
+        if (cancelled || request.signal.aborted) return
         setState((previous) => ({ attempt: current, key, status: 'error', data: previous.key === key ? previous.data : undefined }))
       })
 
     return () => {
       cancelled = true
-      if (shareInFlight && entry) {
-        entry.subscribers -= 1
-        if (entry.subscribers <= 0) {
-          if (inFlight.get(key) === entry) inFlight.delete(key)
-          controller.abort()
-        }
-      } else {
-        controller.abort()
-      }
+      request.release()
     }
   }, [current, enabled, key, nonce, staleTime])
 
   const settled = state.attempt === current
   const placeholder = keepPrevious && enabled && !settled
+  // Another subscriber (e.g. the navigation badge) may have refreshed this key.
   const cachedData = cachedEntry?.data
-  const data =
-    state.key === key
-      ? (state.data !== undefined ? state.data : cachedData)
-      : cachedData !== undefined
-        ? cachedData
-        : placeholder
-          ? state.data
-          : undefined
+  const useSharedData = enabled && cachedEntry && state.status === 'ready'
+  const localData = state.key === key && !useSharedData ? state.data : undefined
+  const data = localData !== undefined ? localData : cachedData !== undefined ? cachedData : placeholder ? state.data : undefined
   const status: ApiQueryStatus = settled ? state.status : data !== undefined ? 'ready' : 'loading'
   const reload = useCallback(
     () => setReloadState((prev) => ({ key, nonce: prev.key === key ? prev.nonce + 1 : 1 })),

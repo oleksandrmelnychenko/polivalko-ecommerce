@@ -6,9 +6,7 @@ public interface ICatalogReporting
 
     Task<IReadOnlyList<LowStockProduct>> GetLowStockAsync(int take, CancellationToken ct);
 
-    Task<IReadOnlyList<ProductSearchHit>> SearchProductsAsync(string term, int limit, CancellationToken ct);
-
-    Task<IReadOnlyList<CategorySearchHit>> SearchCategoriesAsync(string term, int limit, CancellationToken ct);
+    Task<CatalogSearchHits> SearchCatalogAsync(string term, bool includeProducts, int limit, CancellationToken ct);
 
     Task<IReadOnlyList<AnalyticsCatalogProduct>> GetAnalyticsProductsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct);
 
@@ -23,3 +21,5 @@ public sealed record AnalyticsCatalogProduct(Guid Id, string Name, string Sku, d
 public sealed record AnalyticsCatalogInventory(int HealthyProducts, int LowStockProducts, int OutOfStockProducts, decimal LowStockThreshold);
 
 public sealed record AnalyticsCatalogMatch(Guid Id, string ExternalId, string Name, string Sku);
+
+public sealed record CatalogSearchHits(IReadOnlyList<ProductSearchHit> Products, IReadOnlyList<CategorySearchHit> Categories);

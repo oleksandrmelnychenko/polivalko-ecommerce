@@ -66,7 +66,20 @@ function canSkipGuestCartBootstrap(): boolean {
   return typeof document !== "undefined" && !hasCartHint() && !isCartRoute();
 }
 
-function publish(next: typeof INITIAL) { snapshot = next; listeners.forEach((l) => l()); }
+// All product buttons read the same immutable lines during one store update.
+const quantities = new Map<string, number>();
+function publish(next: typeof INITIAL) {
+  if (snapshot.lines !== next.lines) {
+    quantities.clear();
+    for (const line of next.lines) quantities.set(line.productId, line.quantity);
+  }
+  snapshot = next;
+  listeners.forEach((l) => l());
+}
+
+export function getItemQuantity(owner: string | null, productId: string): number {
+  return snapshot.owner === owner ? quantities.get(productId) ?? 0 : 0;
+}
 function withDesired(lines: CartLine[]) {
   return desired.size === 0 ? lines : lines.map((l) => ({ ...l, quantity: desired.get(l.productId) ?? l.quantity }));
 }
@@ -107,8 +120,9 @@ function restoreQuantities(cart: ServerCart) {
   } catch { /* Ignore obsolete or malformed drafts. */ }
 }
 function sameQuantities(items: ServerCart["items"], lines: CartLine[]) {
-  return items.length === lines.length && lines.every(line =>
-    items.some(item => item.productId === line.productId && item.quantity === line.quantity));
+  if (items.length !== lines.length) return false;
+  const quantities = new Map(items.map(item => [item.productId, item.quantity]));
+  return lines.every(line => quantities.get(line.productId) === line.quantity);
 }
 function accept(cart: ServerCart) {
   if (failedWrite && (cart.id !== failedWrite.cartId || cart.revision !== failedWrite.revision)) {
@@ -160,9 +174,18 @@ export function refreshCart(retryWrite = false) {
     try {
       const cart = await openCart(snapshot.owner === "guest" ? null : snapshot.owner);
       if (current !== generation) return;
+      // Pending quantities belong to the revision the user saw, not a replacement from another tab.
+      const previous = snapshot.cart;
+      const conflict = desired.size > 0 && previous &&
+        (previous.id !== cart.id || previous.revision !== cart.revision);
+      if (conflict) dropPending();
       accept(cart);
+      if (conflict) {
+        publish({ ...snapshot, error: "Кошик змінився в іншій вкладці. Перевірте кількість товарів." });
+        return;
+      }
       const retry = failedWrite;
-      if (retryWrite && retry) run(() => retry.wanted, retry);
+      if (retryWrite && retry) run(() => withDesired(retry.wanted), retry);
     }
     catch { if (current === generation) publish({ ...snapshot, error: "Не вдалося оновити кошик. Перевірте з’єднання." }); }
   });
@@ -215,6 +238,12 @@ function run(change: Change | null, retry?: WriteAttempt) {
     const cart = snapshot.cart;
     if (!cart) throw new Error("Кошик недоступний.");
     if (retry && (cart.id !== retry.cartId || cart.revision !== retry.revision || failedWrite !== retry)) return;
+    if (!change && sameQuantities(cart.items, snapshot.lines)) {
+      dropPending();
+      rememberQuantities();
+      publish({ ...snapshot, saving: false });
+      return;
+    }
     failedWrite = null;
     const sent = new Map(desired);
     const lines = change ? change(snapshot.lines) : snapshot.lines;
@@ -245,9 +274,22 @@ export function update(change: Change) {
   if (!snapshot.owner) { early.push(change); return; }
   run(change);
 }
+export function addLines(additions: readonly CartLine[]) {
+  if (!additions.length) return;
+  update((current) => {
+    const byId = new Map(current.map(line => [line.productId, line]));
+    for (const line of additions) {
+      const existing = byId.get(line.productId);
+      byId.set(line.productId, { ...line, quantity: clamp((existing?.quantity ?? 0) + line.quantity) });
+    }
+    return [...byId.values()];
+  });
+}
 export function setQuantity(productId: string, quantity: number) {
-  if (!snapshot.lines.some((l) => l.productId === productId)) return;
-  desired.set(productId, clamp(quantity));
+  const line = snapshot.lines.find((l) => l.productId === productId);
+  const next = clamp(quantity);
+  if (!line || !Number.isFinite(next) || next === line.quantity) return;
+  desired.set(productId, next);
   rememberQuantities();
   publish({ ...snapshot, saving: true, error: null, lines: withDesired(snapshot.lines) });
   if (timer) clearTimeout(timer);

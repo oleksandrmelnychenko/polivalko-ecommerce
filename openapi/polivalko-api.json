@@ -14267,6 +14267,50 @@
         }
       }
     },
+    "/api/v1/console/business-analytics/organic": {
+      "get": {
+        "tags": [
+          "Console"
+        ],
+        "summary": "Google Search Console, індексація та органічний трафік GA4",
+        "operationId": "BusinessOrganicSearch",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/console/business-analytics/status": {
       "get": {
         "tags": [
@@ -17586,6 +17630,47 @@
         "responses": {
           "204": {
             "description": "No Content"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/console/catalog/products/organic": {
+      "get": {
+        "tags": [
+          "Console"
+        ],
+        "summary": "Семантичне ядро та якість видимих сторінок каталогу",
+        "operationId": "ConsoleOrganicCatalog",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganicCatalogDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Unauthorized",
@@ -35891,6 +35976,112 @@
             "items": {
               "$ref": "#/components/schemas/OrderWaybillDto"
             }
+          }
+        }
+      },
+      "OrganicCatalogDto": {
+        "required": [
+          "plan",
+          "categories",
+          "products"
+        ],
+        "type": "object",
+        "properties": {
+          "plan": {
+            "$ref": "#/components/schemas/JsonElement"
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrganicCategoryDto"
+            }
+          },
+          "products": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrganicProductDto"
+            }
+          }
+        }
+      },
+      "OrganicCategoryDto": {
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "seoTitle"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "seoTitle": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "OrganicProductDto": {
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "sku",
+          "category",
+          "brand",
+          "seoTitle",
+          "photo",
+          "attributes",
+          "description"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "brand": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "seoTitle": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "photo": {
+            "type": "boolean"
+          },
+          "attributes": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": "boolean"
           }
         }
       },

@@ -85,8 +85,7 @@ jobs:
         run: npm run api:types && git diff --exit-code -- packages/shared/api/schema.d.ts
       - run: npm run lint
       - run: npm run typecheck
-      - run: node --test apps/shop/tests/*.test.mjs
-      - run: npm test -w console
+      - run: npm test
       - name: Тести локального POS-моста
         working-directory: .
         run: node --test tools/terminal-bridge/drivers.test.mjs
@@ -138,9 +137,11 @@ jobs:
           PRODUCTION_ANALYTICS_HOST: analytics-db.example.internal
           PRODUCTION_ANALYTICS_DATABASE: prod_analytics
           PRODUCTION_ANALYTICS_DSN_FILE: /dev/null
+          SEO_GOOGLE_CREDENTIALS_FILE: /dev/null
         run: |
           docker compose -f compose.yaml -f deploy/compose.production.yaml --profile app --profile offsite config -q
           docker compose -f compose.yaml -f deploy/compose.production.yaml -f deploy/compose.business-analytics.yaml --profile app --profile offsite config -q
+          docker compose -f compose.yaml -f deploy/compose.production.yaml -f deploy/compose.business-analytics.yaml -f deploy/compose.organic.yaml --profile app --profile offsite config -q
 
       - name: Caddyfile
         run: |

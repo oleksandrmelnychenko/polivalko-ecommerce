@@ -1,7 +1,7 @@
-import { Fragment } from "react";
+import { Fragment, memo } from "react";
 import { getHighlightRanges } from "@polivalko/shared/lib/searchEngine";
 
-export function HighlightText({ text, query }: { text: string; query: string }) {
+export const HighlightText = memo(function HighlightText({ text, query }: { text: string; query: string }) {
   const trimmed = query.trim();
   if (!trimmed || !text) return <>{text}</>;
   const ranges = getHighlightRanges(text, trimmed);
@@ -31,4 +31,4 @@ export function HighlightText({ text, query }: { text: string; query: string }) 
       )}
     </>
   );
-}
+});

@@ -43,12 +43,11 @@ internal static class ConsoleProductFilter
     /// Applies fill-completeness filters using HTML-stripped plain-text checks for descriptions
     /// (so "&lt;p&gt;&amp;nbsp;&lt;/p&gt;" counts as missing and HTML tags do not inflate short-description length).
     /// </summary>
-    public static async Task<IQueryable<Product>?> WithFillAsync(
+    public static IQueryable<Product>? WithFill(
         this IQueryable<Product> products,
         PoliValkoDbContext db,
         bool archived,
-        string? fill,
-        CancellationToken ct)
+        string? fill)
     {
         switch (fill?.Trim().ToLowerInvariant())
         {
@@ -58,13 +57,13 @@ internal static class ConsoleProductFilter
                 return products.Where(p => !p.Images.Any());
             case ProductFillFilters.MissingDescription:
             {
-                var ids = await FindMissingDescriptionIdsAsync(db, archived, ct);
-                return ids.Length == 0 ? products.Where(_ => false) : products.Where(p => ids.Contains(p.Id));
+                var ids = MissingDescriptionIds(db, archived);
+                return products.Where(p => ids.Contains(p.Id));
             }
             case ProductFillFilters.ShortDescription:
             {
-                var ids = await FindShortDescriptionIdsAsync(db, archived, ct);
-                return ids.Length == 0 ? products.Where(_ => false) : products.Where(p => ids.Contains(p.Id));
+                var ids = ShortDescriptionIds(db, archived);
+                return products.Where(p => ids.Contains(p.Id));
             }
             case ProductFillFilters.MissingBrand:
                 return products.Where(p => p.Brand == null || p.Brand.Trim() == string.Empty);
@@ -72,7 +71,7 @@ internal static class ConsoleProductFilter
                 return products.Where(p => !p.Attributes.Any());
             case ProductFillFilters.AnyMissing:
             {
-                var missingDescIds = await FindMissingDescriptionIdsAsync(db, archived, ct);
+                var missingDescIds = MissingDescriptionIds(db, archived);
                 return products.Where(p => !p.Images.Any() || missingDescIds.Contains(p.Id) || !p.Attributes.Any());
             }
             default:
@@ -92,22 +91,23 @@ internal static class ConsoleProductFilter
               )
             """).SingleAsync(ct);
 
-    private static async Task<Guid[]> FindMissingDescriptionIdsAsync(PoliValkoDbContext db, bool archived, CancellationToken ct) =>
-        await db.Database.SqlQuery<Guid>($"""
+    // Keep these as composable scalar subqueries. The generated column is maintained by PostgreSQL.
+    private static IQueryable<Guid> MissingDescriptionIds(PoliValkoDbContext db, bool archived) =>
+        db.Database.SqlQuery<Guid>($"""
             SELECT p.id AS "Value"
             FROM catalog.products p
             WHERE p.is_archived = {archived}
               AND p.description_plain_length = 0
-            """).ToArrayAsync(ct);
+            """);
 
-    private static async Task<Guid[]> FindShortDescriptionIdsAsync(PoliValkoDbContext db, bool archived, CancellationToken ct) =>
-        await db.Database.SqlQuery<Guid>($"""
+    private static IQueryable<Guid> ShortDescriptionIds(PoliValkoDbContext db, bool archived) =>
+        db.Database.SqlQuery<Guid>($"""
             SELECT p.id AS "Value"
             FROM catalog.products p
             WHERE p.is_archived = {archived}
               AND p.description_plain_length
                   BETWEEN 1 AND {ProductFillFilters.ShortDescriptionLength - 1}
-            """).ToArrayAsync(ct);
+            """);
 
     /// <summary>Returns the selected category together with all its nested subcategories (cycle-safe).</summary>
     public static HashSet<Guid> ExpandCategoryIds(Guid rootId, IEnumerable<(Guid Id, Guid? ParentId)> categories)

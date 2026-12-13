@@ -313,6 +313,8 @@
   .header-search__toggle { display: grid; grid-column: 3; grid-row: 1; }
   .header-search__form { display: none; grid-column: 1 / -1; grid-row: 2; width: 100%; height: 48px; margin-top: 6px; border-color: #d6d6d6; }
   .header-search[data-open="true"] .header-search__form { display: flex; }
+  .header-search__form input { font-size: 16px; }
+  .header-search__clear { width: 44px; height: 44px; margin-right: -10px; }
   .hero { height: auto; margin-top: 16px; background: none; overflow: visible; border-radius: 0; }
   .hero > .hero-slide, .hero > .hero__arrow { display: none; }
   .hero-mobile { display: block; }
@@ -399,6 +401,19 @@
 .co-summary__confirm .btn { min-height: 44px; }
 @media (max-width: 63.999rem) {
   .checkout { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 30rem) {
+  .co-summary .line, .drawer .line { grid-template-columns: 48px minmax(0, 1fr); }
+  .drawer .line__photo { width: 48px; }
+  .co-summary .line__total, .drawer .line__total { grid-column: 2; text-align: start; }
+}
+@media (max-width: 40rem) and (pointer: coarse) {
+  .stepper--small { grid-template-columns: 44px minmax(38px, 46px) 44px; }
+  .stepper--small button, .stepper--small input { min-height: 44px; font-size: 16px; }
+  .line__controls .cart-line__remove { margin: 0; }
+}
+@media (max-width: 22rem) {
+  .cart-line { grid-template-areas: "photo info remove" "photo price price" "qty qty qty" "total total total"; }
 }
 .co-pickup-details { display: grid; gap: 4px; }
 .co-pickup-details p { margin: 0; }

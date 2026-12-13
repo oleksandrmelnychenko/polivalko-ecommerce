@@ -3,9 +3,8 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type MutableRefObject, type ReactNode } from "react";
 import { CircleCheckIcon, GridIcon, TagIcon, WalletIcon } from "@polivalko/shared/ui/icons";
 import { formatMoney } from "@polivalko/shared/lib/format";
-import { searchRecords } from "@polivalko/shared/lib/searchEngine";
+import { createSearchIndex } from "@polivalko/shared/lib/searchEngine";
 import { HighlightText } from "@/shared/ui/highlight-text";
-import * as Slider from "@radix-ui/react-slider";
 import { listingPageSizes, MAX_PRICE, parsePriceValue, priceOrder } from "../lib/listing-params";
 import type { ExtendedProductFacets } from "../lib/search-types";
 import { useListingNavigation } from "./listing-navigation";
@@ -28,12 +27,12 @@ function FacetGroup({ title, options, icon }: { title: string; options: Option[]
   const [expanded, setExpanded] = useState(false);
   const searchable = options.length >= SEARCH_FROM;
   const needle = searchable ? query.trim() : "";
-  const matching = useMemo(() => {
-    if (!needle) return options;
-    return searchRecords(options, needle, {
-      fields: [{ name: "label", weight: 8, value: (o) => o.label }],
-    }).map((hit) => hit.item);
-  }, [options, needle]);
+  // Only prepare a facet when someone searches it. Reuse the index while typing.
+  const searching = Boolean(needle);
+  const index = useMemo(() => searching
+    ? createSearchIndex(options, [{ name: "label", weight: 8, value: (o) => o.label }])
+    : null, [options, searching]);
+  const matching = useMemo(() => index ? index.search(needle).map((hit) => hit.item) : options, [index, needle, options]);
   const visible = expanded || needle ? matching : matching.filter((o, i) => i < LIST_LIMIT || o.checked);
   const hidden = matching.length - visible.length;
 
@@ -88,6 +87,53 @@ function FacetGroup({ title, options, icon }: { title: string; options: Option[]
         </button>
       )}
     </fieldset>
+  );
+}
+
+function PriceSlider({ min, max, value, onValueChange, onValueCommit }: {
+  min: number;
+  max: number;
+  value: [number, number];
+  onValueChange: (values: number[]) => void;
+  onValueCommit: (values: number[]) => void;
+}) {
+  const placeholder = useRef<HTMLDivElement>(null);
+  const [Slider, setSlider] = useState<typeof import("@radix-ui/react-slider") | null>(null);
+
+  useEffect(() => {
+    const element = placeholder.current;
+    if (!element) return;
+    let cancelled = false;
+    // Mobile filters start hidden. Keep numeric inputs usable even if the slider chunk fails.
+    const load = () => {
+      void import("@radix-ui/react-slider").then(module => {
+        if (!cancelled) setSlider(module);
+      }).catch(() => {});
+    };
+    if (element.offsetWidth || typeof ResizeObserver === "undefined") {
+      load();
+    } else {
+      const observer = new ResizeObserver(([entry]) => {
+        if (!entry.contentRect.width) return;
+        observer.disconnect();
+        load();
+      });
+      observer.observe(element);
+      return () => {
+        cancelled = true;
+        observer.disconnect();
+      };
+    }
+    return () => { cancelled = true; };
+  }, []);
+
+  if (!Slider) return <div ref={placeholder} className="price-slider" aria-hidden="true" />;
+  return (
+    <Slider.Root className="price-slider" min={min} max={max} value={value} onValueChange={onValueChange} onValueCommit={onValueCommit}>
+      <Slider.Track className="price-slider__track"><Slider.Range className="price-slider__fill" /></Slider.Track>
+      <Slider.Thumb className="price-slider__thumb" aria-label="Мінімальна ціна, грн" />
+      <Slider.Thumb className="price-slider__thumb" aria-label="Максимальна ціна, грн" />
+    </Slider.Root>
   );
 }
 
@@ -195,8 +241,7 @@ function PriceFilter({
         />
       </div>
       {hasRange && (
-        <Slider.Root
-          className="price-slider"
+        <PriceSlider
           min={low}
           max={high}
           value={sliderBounds}
@@ -206,11 +251,7 @@ function PriceFilter({
             setPriceMax(bounds.priceMax?.toString() ?? "");
           }}
           onValueCommit={(values) => apply(sliderPrices(values))}
-        >
-          <Slider.Track className="price-slider__track"><Slider.Range className="price-slider__fill" /></Slider.Track>
-          <Slider.Thumb className="price-slider__thumb" aria-label="Мінімальна ціна, грн" />
-          <Slider.Thumb className="price-slider__thumb" aria-label="Максимальна ціна, грн" />
-        </Slider.Root>
+        />
       )}
       {!compact && facets.priceMin && facets.priceMax && Number(facets.priceMax.value) > 0 && (
         <p className="fw__hint">

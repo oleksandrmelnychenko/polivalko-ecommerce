@@ -54,7 +54,7 @@ import {
   IconWallet,
   IconX,
 } from '@tabler/icons-react'
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
 import { withCsrf } from '@/shared/api/csrf'
@@ -258,6 +258,145 @@ function pickupOrderBlockReason(order: PosPickupOrder): string | null {
   }
   return null
 }
+
+const PosLookupRow = memo(function PosLookupRow({ item, index, active, onHighlight, onAdd }: {
+  item: PosLookupItem
+  index: number
+  active: boolean
+  onHighlight: (index: number) => void
+  onAdd: (item: PosLookupItem) => void
+}) {
+  return (
+    <button
+      type="button"
+      role="option"
+      aria-selected={active}
+      data-active={active}
+      className="pos-lookup-row"
+      onPointerEnter={(event) => { if (event.pointerType === 'mouse') onHighlight(index) }}
+      onClick={() => onAdd(item)}
+    >
+      {item.imageUrl ? (
+        <img src={item.imageUrl} alt="" className="pos-lookup-thumb" />
+      ) : (
+        <div className="pos-lookup-thumb">
+          <IconPackage size={18} />
+        </div>
+      )}
+      <div style={{ minWidth: 0 }}>
+        <div className="pos-lookup-name">{item.name}</div>
+        <div className="pos-lookup-meta">
+          <span>Артикул: {item.sku}</span>
+          {item.barcode ? <span>Штрихкод: {item.barcode}</span> : null}
+        </div>
+      </div>
+      <div className="pos-lookup-right">
+        <div className="pos-lookup-price">{formatMoney(item.price)} ₴</div>
+        <div className="pos-lookup-stock" data-empty={item.stock <= 0}>
+          Залишок: {formatQty(item.stock)} {item.unit}
+        </div>
+      </div>
+    </button>
+  )
+})
+
+const PosCartRow = memo(function PosCartRow({ item, normalizedDiscount, updateCartQty, updateCartPrice, removeCartItem }: {
+  item: CartItem
+  normalizedDiscount: number
+  updateCartQty: (productId: string, quantity: number) => void
+  updateCartPrice: (productId: string, price: number) => void
+  removeCartItem: (productId: string) => void
+}) {
+  const netPrice = discountedUnitPrice(item.price, normalizedDiscount)
+  const lineTotal = computeLineTotal(item.quantity, netPrice)
+  const exceedsStock = item.quantity > item.stock
+  return (
+    <div className="pos-cart-row pos-cart-row-compact">
+      <div className="pos-cart-compact-top">
+        <div style={{ minWidth: 0 }}>
+          <div className="pos-cart-item-title">{item.name}</div>
+          <div className="pos-cart-item-sub">
+            <span className="pos-cart-item-sku">{item.sku}</span>
+            {' · '}
+            <span className={exceedsStock ? 'pos-cart-item-warn' : undefined}>
+              На складі: {formatQty(item.stock)} {item.unit}
+            </span>
+            {normalizedDiscount > 0 ? (
+              <span className="pos-cart-item-discount">−{normalizedDiscount}%</span>
+            ) : null}
+          </div>
+        </div>
+        <button
+          type="button"
+          className="pos-cart-remove-btn"
+          aria-label={`Прибрати ${item.name}`}
+          title="Прибрати з чека"
+          onClick={() => removeCartItem(item.productId)}
+        >
+          <IconTrash size={14} />
+        </button>
+      </div>
+
+      <div className="pos-cart-compact-bottom">
+        <div className="pos-qty-stepper">
+          <button
+            type="button"
+            className="pos-qty-btn"
+            aria-label={`Зменшити кількість ${item.name}`}
+            onClick={() =>
+              item.quantity <= 1
+                ? removeCartItem(item.productId)
+                : updateCartQty(item.productId, roundQty(item.quantity - 1))
+            }
+          >
+            <IconMinus size={12} stroke={2.1} />
+          </button>
+          <NumberInput
+            size="xs"
+            hideControls
+            min={0.001}
+            decimalScale={3}
+            value={item.quantity}
+            onChange={(val) => {
+              const parsed = parsePosNumberInput(val)
+              if (typeof parsed === 'number' && parsed > 0) updateCartQty(item.productId, parsed)
+            }}
+            className="pos-qty-input"
+            aria-label={`Кількість ${item.name}`}
+          />
+          <button
+            type="button"
+            className="pos-qty-btn"
+            aria-label={`Збільшити кількість ${item.name}`}
+            onClick={() => updateCartQty(item.productId, roundQty(item.quantity + 1))}
+          >
+            <IconPlus size={12} stroke={2.1} />
+          </button>
+        </div>
+
+        <div className="pos-cart-price-wrap">
+          <span className="pos-cart-times" aria-hidden="true">×</span>
+          <NumberInput
+            size="xs"
+            hideControls
+            min={0.01}
+            decimalScale={2}
+            suffix=" ₴"
+            value={item.price}
+            onChange={(val) => {
+              const parsed = parsePosNumberInput(val)
+              if (typeof parsed === 'number' && parsed > 0) updateCartPrice(item.productId, parsed)
+            }}
+            className="pos-price-input pos-price-input-compact"
+            aria-label={`Ціна ${item.name}`}
+          />
+        </div>
+
+        <div className="pos-line-sum">{formatMoney(lineTotal)} ₴</div>
+      </div>
+    </div>
+  )
+})
 
 export function PosPage() {
   const { can } = usePermissions()
@@ -1175,23 +1314,23 @@ export function PosPage() {
     [addItemToCart, bindBusyId, showScanFeedback, soundEnabled, unmatchedBarcode],
   )
 
-  const updateCartQty = (productId: string, nextQty: number) => {
+  const updateCartQty = useCallback((productId: string, nextQty: number) => {
     if (!Number.isFinite(nextQty) || nextQty <= 0) return
     setCart((prev) =>
       prev.map((item) => (item.productId === productId ? { ...item, quantity: roundQty(nextQty) } : item)),
     )
-  }
+  }, [])
 
-  const updateCartPrice = (productId: string, nextPrice: number) => {
+  const updateCartPrice = useCallback((productId: string, nextPrice: number) => {
     if (!Number.isFinite(nextPrice) || nextPrice < 0) return
     setCart((prev) =>
       prev.map((item) => (item.productId === productId ? { ...item, price: roundMoney(nextPrice) } : item)),
     )
-  }
+  }, [])
 
-  const removeCartItem = (productId: string) => {
+  const removeCartItem = useCallback((productId: string) => {
     setCart((prev) => prev.filter((item) => item.productId !== productId))
-  }
+  }, [])
 
   const handleSelectClient = useCallback(
     (client: PosClient | null) => {
@@ -2212,37 +2351,14 @@ export function PosPage() {
                         </Text>
                       ) : (
                         lookupResults.map((item, idx) => (
-                          <button
+                          <PosLookupRow
                             key={item.id}
-                            type="button"
-                            role="option"
-                            aria-selected={idx === highlightedIdx}
-                            data-active={idx === highlightedIdx}
-                            className="pos-lookup-row"
-                            onMouseEnter={() => setHighlightedIdx(idx)}
-                            onClick={() => addItemToCart(item)}
-                          >
-                            {item.imageUrl ? (
-                              <img src={item.imageUrl} alt="" className="pos-lookup-thumb" />
-                            ) : (
-                              <div className="pos-lookup-thumb">
-                                <IconPackage size={18} />
-                              </div>
-                            )}
-                            <div style={{ minWidth: 0 }}>
-                              <div className="pos-lookup-name">{item.name}</div>
-                              <div className="pos-lookup-meta">
-                                <span>Артикул: {item.sku}</span>
-                                {item.barcode ? <span>Штрихкод: {item.barcode}</span> : null}
-                              </div>
-                            </div>
-                            <div className="pos-lookup-right">
-                              <div className="pos-lookup-price">{formatMoney(item.price)} ₴</div>
-                              <div className="pos-lookup-stock" data-empty={item.stock <= 0}>
-                                Залишок: {formatQty(item.stock)} {item.unit}
-                              </div>
-                            </div>
-                          </button>
+                            item={item}
+                            index={idx}
+                            active={idx === highlightedIdx}
+                            onHighlight={setHighlightedIdx}
+                            onAdd={addItemToCart}
+                          />
                         ))
                       )}
                     </div>
@@ -2904,97 +3020,16 @@ export function PosPage() {
               ) : (
                 <>
                   <div className="pos-cart-list pos-cart-list-scroll">
-                    {cart.map((item) => {
-                      const netPrice = discountedUnitPrice(item.price, normalizedDiscount)
-                      const lineTotal = computeLineTotal(item.quantity, netPrice)
-                      const exceedsStock = item.quantity > item.stock
-                      return (
-                        <div key={item.productId} className="pos-cart-row pos-cart-row-compact">
-                          <div className="pos-cart-compact-top">
-                            <div style={{ minWidth: 0 }}>
-                              <div className="pos-cart-item-title">{item.name}</div>
-                              <div className="pos-cart-item-sub">
-                                <span className="pos-cart-item-sku">{item.sku}</span>
-                                {' · '}
-                                <span className={exceedsStock ? 'pos-cart-item-warn' : undefined}>
-                                  На складі: {formatQty(item.stock)} {item.unit}
-                                </span>
-                                {normalizedDiscount > 0 ? (
-                                  <span className="pos-cart-item-discount">−{normalizedDiscount}%</span>
-                                ) : null}
-                              </div>
-                            </div>
-                            <button
-                              type="button"
-                              className="pos-cart-remove-btn"
-                              aria-label={`Прибрати ${item.name}`}
-                              title="Прибрати з чека"
-                              onClick={() => removeCartItem(item.productId)}
-                            >
-                              <IconTrash size={14} />
-                            </button>
-                          </div>
-
-                          <div className="pos-cart-compact-bottom">
-                            <div className="pos-qty-stepper">
-                              <button
-                                type="button"
-                                className="pos-qty-btn"
-                                aria-label={`Зменшити кількість ${item.name}`}
-                                onClick={() =>
-                                  item.quantity <= 1
-                                    ? removeCartItem(item.productId)
-                                    : updateCartQty(item.productId, roundQty(item.quantity - 1))
-                                }
-                              >
-                                <IconMinus size={12} stroke={2.1} />
-                              </button>
-                              <NumberInput
-                                size="xs"
-                                hideControls
-                                min={0.001}
-                                decimalScale={3}
-                                value={item.quantity}
-                                onChange={(val) => {
-                                  const parsed = parsePosNumberInput(val)
-                                  if (typeof parsed === 'number' && parsed > 0) updateCartQty(item.productId, parsed)
-                                }}
-                                className="pos-qty-input"
-                                aria-label={`Кількість ${item.name}`}
-                              />
-                              <button
-                                type="button"
-                                className="pos-qty-btn"
-                                aria-label={`Збільшити кількість ${item.name}`}
-                                onClick={() => updateCartQty(item.productId, roundQty(item.quantity + 1))}
-                              >
-                                <IconPlus size={12} stroke={2.1} />
-                              </button>
-                            </div>
-
-                            <div className="pos-cart-price-wrap">
-                              <span className="pos-cart-times" aria-hidden="true">×</span>
-                              <NumberInput
-                                size="xs"
-                                hideControls
-                                min={0.01}
-                                decimalScale={2}
-                                suffix=" ₴"
-                                value={item.price}
-                                onChange={(val) => {
-                                  const parsed = parsePosNumberInput(val)
-                                  if (typeof parsed === 'number' && parsed > 0) updateCartPrice(item.productId, parsed)
-                                }}
-                                className="pos-price-input pos-price-input-compact"
-                                aria-label={`Ціна ${item.name}`}
-                              />
-                            </div>
-
-                            <div className="pos-line-sum">{formatMoney(lineTotal)} ₴</div>
-                          </div>
-                        </div>
-                      )
-                    })}
+                    {cart.map((item) => (
+                      <PosCartRow
+                        key={item.productId}
+                        item={item}
+                        normalizedDiscount={normalizedDiscount}
+                        updateCartQty={updateCartQty}
+                        updateCartPrice={updateCartPrice}
+                        removeCartItem={removeCartItem}
+                      />
+                    ))}
                   </div>
 
                   <div className="pos-cart-footer pos-cart-footer-compact">

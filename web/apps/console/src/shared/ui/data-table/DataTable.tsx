@@ -55,10 +55,11 @@ export function DataTable<TData extends RowData>({
   const viewportWidth = useElementClientWidth(scrollNode)
   const pageRowIds = useMemo(() => data.map((row, index) => getRowId(row, index)), [data, getRowId])
 
+  const selectable = Boolean(selection)
   const tableColumns = useMemo<ColumnDef<DataTableFeatures, TData, unknown>[]>(() => {
     const regular = columns.map((column) => toColumnDef(column, labels, manualSorting))
-    return selection ? [createSelectColumn<TData>(selection, pageRowIds, labels), ...regular] : regular
-  }, [columns, labels, manualSorting, pageRowIds, selection])
+    return selectable ? [createSelectColumn<TData>(), ...regular] : regular
+  }, [columns, labels, manualSorting, selectable])
 
   const handleSortingChange: OnChangeFn<SortingState> = (updater) => {
     const next = typeof updater === 'function' ? updater(sorting) : updater
@@ -120,6 +121,9 @@ export function DataTable<TData extends RowData>({
                     key={header.id}
                     columnWidth={columnWidths?.get(header.column.id)}
                     header={header}
+                    selectControl={header.column.id === SELECT_COLUMN_ID && selection
+                      ? <SelectAll selection={selection} pageRowIds={pageRowIds} labels={labels} disabled={isFetching} />
+                      : undefined}
                     isFillColumn={header.column.id === fillColumnId}
                     labels={labels}
                     sorted={header.column.getIsSorted()}
@@ -134,7 +138,9 @@ export function DataTable<TData extends RowData>({
             fillerColumnWidth={fillerColumnWidth}
             fillColumnId={fillColumnId}
             isLoading={isLoading && (!fillAvailableWidth || viewportWidth > 0)}
-            selected={selection?.selected}
+            selectionDisabled={isFetching}
+            selection={selection}
+            selectRowLabel={labels.selectRow}
             table={table}
             onRowClick={onRowClick}
             rowClassName={rowClassName}
@@ -178,7 +184,7 @@ function toColumnDef<TData extends RowData>(
   }
 }
 
-function createSelectColumn<TData extends RowData>(selection: DataTableSelection, pageRowIds: string[], labels: DataTableLabels): ColumnDef<DataTableFeatures, TData, unknown> {
+function SelectAll({ selection, pageRowIds, labels, disabled }: { selection: DataTableSelection; pageRowIds: string[]; labels: DataTableLabels; disabled: boolean }) {
   const selectedOnPage = pageRowIds.filter((id) => selection.selected.has(id)).length
   const allSelected = pageRowIds.length > 0 && selectedOnPage === pageRowIds.length
 
@@ -191,13 +197,19 @@ function createSelectColumn<TData extends RowData>(selection: DataTableSelection
     selection.onChange(next)
   }
 
-  function toggleRow(id: string) {
-    const next = new Set(selection.selected)
-    if (next.has(id)) next.delete(id)
-    else next.add(id)
-    selection.onChange(next)
-  }
+  return (
+    <Checkbox
+      aria-label={labels.selectAll}
+      checked={allSelected}
+      disabled={disabled || pageRowIds.length === 0}
+      indeterminate={selectedOnPage > 0 && !allSelected}
+      size="xs"
+      onChange={(event) => toggleAll(event.currentTarget.checked)}
+    />
+  )
+}
 
+function createSelectColumn<TData extends RowData>(): ColumnDef<DataTableFeatures, TData, unknown> {
   const meta: DataTableColumnMeta = { align: 'center', select: true }
   return {
     id: SELECT_COLUMN_ID,
@@ -206,24 +218,6 @@ function createSelectColumn<TData extends RowData>(selection: DataTableSelection
     maxSize: SELECT_COLUMN_WIDTH,
     enableSorting: false,
     meta,
-    header: () => (
-      <Checkbox
-        aria-label={labels.selectAll}
-        checked={allSelected}
-        disabled={pageRowIds.length === 0}
-        indeterminate={selectedOnPage > 0 && !allSelected}
-        size="xs"
-        onChange={(event) => toggleAll(event.currentTarget.checked)}
-      />
-    ),
-    cell: (context) => (
-      <Checkbox
-        aria-label={selection.rowLabel?.(context.row.id) ?? labels.selectRow}
-        checked={selection.selected.has(context.row.id)}
-        size="xs"
-        onChange={() => toggleRow(context.row.id)}
-      />
-    ),
   }
 }
 

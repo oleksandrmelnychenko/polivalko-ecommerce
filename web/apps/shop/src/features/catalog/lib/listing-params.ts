@@ -183,7 +183,7 @@ export function toQuery(base: ProductQuery, p: Parsed): ProductQuery {
     onSale: p.onSale || base.onSale || undefined,
     priceMin,
     priceMax,
-    sort: p.sort === "recommended" ? undefined : p.sort,
+    sort: p.sort === "recommended" ? (base.q?.trim() ? "relevance" : undefined) : p.sort,
     page: p.page,
     pageSize: p.pageSize,
   };

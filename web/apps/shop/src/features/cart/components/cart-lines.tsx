@@ -1,9 +1,54 @@
+import { memo } from "react";
 import Link from "next/link";
 import type { Quote } from "@polivalko/shared/api/types";
 import { thumb } from "@/shared/lib/images";
 import { RemoveCartItem } from "./remove-cart-item";
 import { QuantityStepper } from "@/shared/ui/quantity-stepper";
 import type { CartRow } from "../lib/cart-rows";
+
+const CartLineItem = memo(function CartLineItem({ setQuantity, remove, ...row }: Pick<CartRow,
+  "issue" | "deliveryNote" | "productId" | "slug" | "imageUrl" | "name" | "sku" | "unit" | "quantity" | "total"
+> & {
+  setQuantity: (productId: string, quantity: number) => void;
+  remove: (productId: string) => void;
+}) {
+  const unavailable = row.issue === "unavailable";
+  const deliveryNote = !unavailable && row.deliveryNote?.trim() ? row.deliveryNote.trim() : null;
+  return (
+    <li className="cart-line">
+      {row.slug ? (
+        <Link href={`/product/${row.slug}`} className="cart-line__photo" tabIndex={-1} aria-hidden="true">
+          {row.imageUrl && <img src={thumb(row.imageUrl)} alt="" width={96} height={96} loading="lazy" />}
+        </Link>
+      ) : (
+        <span className="cart-line__photo" aria-hidden="true">
+          {row.imageUrl && <img src={thumb(row.imageUrl)} alt="" width={96} height={96} loading="lazy" />}
+        </span>
+      )}
+      <div className="cart-line__info">
+        <p className="line__name">
+          {row.slug ? <Link href={`/product/${row.slug}`}>{row.name}</Link> : row.name}
+        </p>
+        {row.sku && (
+          <p className="code line__sku" translate="no">
+            {row.sku}
+          </p>
+        )}
+        {deliveryNote && <p className="line__note">{deliveryNote}</p>}
+        {unavailable && <p className="line__issue">Немає в наявності</p>}
+      </div>
+      <p className="cart-line__price">
+        <span className="cart-line__label">Ціна: </span>
+        <span className="money">{row.unit}</span>
+      </p>
+      <div className="cart-line__qty">
+        <QuantityStepper small disabled={unavailable} value={row.quantity} onChange={(q) => setQuantity(row.productId, q)} label={`Кількість: ${row.name}`} />
+      </div>
+      <p className="line__total"><span className="money">{row.total}</span></p>
+      <RemoveCartItem name={row.name} onRemove={() => remove(row.productId)} />
+    </li>
+  );
+});
 
 export function CartLines({
   rows,
@@ -49,44 +94,23 @@ export function CartLines({
         <span>Сума</span>
       </div>
       <ul className="cart__lines">
-        {rows.map((row) => {
-          const unavailable = row.issue === "unavailable";
-          const deliveryNote = !unavailable && row.deliveryNote?.trim() ? row.deliveryNote.trim() : null;
-          return (
-            <li key={row.productId} className="cart-line">
-              {row.slug ? (
-                <Link href={`/product/${row.slug}`} className="cart-line__photo" tabIndex={-1} aria-hidden="true">
-                  {row.imageUrl && <img src={thumb(row.imageUrl)} alt="" width={96} height={96} loading="lazy" />}
-                </Link>
-              ) : (
-                <span className="cart-line__photo" aria-hidden="true">
-                  {row.imageUrl && <img src={thumb(row.imageUrl)} alt="" width={96} height={96} loading="lazy" />}
-                </span>
-              )}
-              <div className="cart-line__info">
-                <p className="line__name">
-                  {row.slug ? <Link href={`/product/${row.slug}`}>{row.name}</Link> : row.name}
-                </p>
-                {row.sku && (
-                  <p className="code line__sku" translate="no">
-                    {row.sku}
-                  </p>
-                )}
-                {deliveryNote && <p className="line__note">{deliveryNote}</p>}
-                {unavailable && <p className="line__issue">Немає в наявності</p>}
-              </div>
-              <p className="cart-line__price">
-                <span className="cart-line__label">Ціна: </span>
-                <span className="money">{row.unit}</span>
-              </p>
-              <div className="cart-line__qty">
-                <QuantityStepper small disabled={unavailable} value={row.quantity} onChange={(q) => setQuantity(row.productId, q)} label={`Кількість: ${row.name}`} />
-              </div>
-              <p className="line__total"><span className="money">{row.total}</span></p>
-              <RemoveCartItem name={row.name} onRemove={() => remove(row.productId)} />
-            </li>
-          );
-        })}
+        {rows.map((row) => (
+          <CartLineItem
+            key={row.productId}
+            issue={row.issue}
+            deliveryNote={row.deliveryNote}
+            productId={row.productId}
+            slug={row.slug}
+            imageUrl={row.imageUrl}
+            name={row.name}
+            sku={row.sku}
+            unit={row.unit}
+            quantity={row.quantity}
+            total={row.total}
+            setQuantity={setQuantity}
+            remove={remove}
+          />
+        ))}
       </ul>
       <div className="cart__after">
         <Link href="/catalog" className="btn btn--quiet">

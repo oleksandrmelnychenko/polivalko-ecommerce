@@ -19,3 +19,20 @@ test("a full cart line is distinguished from an unavailable product", () => {
   assert.match(full.text, /уже в кошику: Короткий/);
   assert.equal(repeatStatus(0, 1, ["Довгий"], [], []).kind, "error");
 });
+
+test("repeat order fills only free slots but still tops up existing products", () => {
+  const { planRepeat } = loadShop("features/account/lib/repeat-result.ts");
+  const quantities = new Map(Array.from({ length: 49 }, (_, index) => [String(index), 1]));
+  quantities.set("0", 9998);
+  const item = (id, inStock = true) => ({ productId: id, name: id, inStock, quantity: 4, unitPrice: { value: "20" } });
+  const items = [item("missing", false), item("first"), item("second"), item("0")];
+  const plan = planRepeat(items, [{ productId: "second", name: "Шланг" }], quantities);
+  assert.deepEqual(plan.additions.map(l => [l.productId, l.quantity]), [["first", 4], ["0", 1]]);
+  assert.match(plan.status.text, /Не додано: Шланг/);
+  assert.match(plan.status.text, /Немає в наявності: missing/);
+  assert.match(plan.status.text, /Додано частково/);
+  quantities.set("first", 4);
+  const full = planRepeat([item("third")], [], quantities);
+  assert.equal(full.additions.length, 0);
+  assert.match(full.status.text, /максимум 50/);
+});

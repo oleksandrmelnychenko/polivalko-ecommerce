@@ -20,7 +20,7 @@ def month(day, offset=0):
 # Aggregate headers by the exact inputs used by the annual reconciliation.
 # This keeps invoice identifiers, product lines and customer data inside PostgreSQL.
 HEADER_MONTHS = f"""
-SELECT date_trunc('month',day)::date AS month, source_account AS account, kind, status, currency,
+SELECT date_trunc('month',day)::date AS month, source_account AS account, entity_type, kind, status, currency,
        details->>'type' AS raw_kind, details->>'status' AS raw_status, details->>'currency_iso' AS raw_currency,
        max(day) AS last_day, sum(abs(total)) AS amount,
        count(*) FILTER (WHERE total IS NULL OR abs(total)>1e15) AS invalid
@@ -28,7 +28,7 @@ FROM accounting.documents
 WHERE entity_type IN ('invoice','customerReturn')
   AND {non_sale_invoice_filter()} AND {header_not_inactive_filter()}
   AND day >= %s AND day < %s
-GROUP BY 1,2,3,4,5,6,7,8
+GROUP BY 1,2,3,4,5,6,7,8,9
 """
 RECEIPT_MONTHS = """
 SELECT date_trunc('month',d.day)::date AS month, max(d.day) AS last_day, sum(abs(d.total)) AS amount,
