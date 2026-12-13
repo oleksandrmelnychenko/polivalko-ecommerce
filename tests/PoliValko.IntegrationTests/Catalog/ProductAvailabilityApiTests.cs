@@ -49,19 +49,29 @@ public sealed class ProductAvailabilityApiTests(ApiFactory api)
         using var client = api.CreateClient();
         var url = $"/api/v1/catalog/availability?ids={first.Id},{second.Id},{first.Id},{Guid.NewGuid()}";
 
-        await api.WithDbAsync(db => db.Set<Category>().Where(c => c.Id == leaf.Id || c.Id == parent.Id)
-            .ExecuteUpdateAsync(s => s.SetProperty(c => c.IsVisible, true), Ct));
-        (await client.ReadAsync<List<ProductAvailabilityDto>>(url)).ShouldBeEmpty();
+        try
+        {
+            await api.WithDbAsync(db => db.Set<Category>().Where(c => c.Id == leaf.Id || c.Id == parent.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.IsVisible, true), Ct));
+            (await client.ReadAsync<List<ProductAvailabilityDto>>(url)).ShouldBeEmpty();
 
-        await api.WithDbAsync(db => db.Set<Category>().Where(c => c.Id == root.Id)
-            .ExecuteUpdateAsync(s => s.SetProperty(c => c.IsVisible, true), Ct));
-        var available = await client.ReadAsync<List<ProductAvailabilityDto>>(url);
-        available.Select(item => item.ProductId).ShouldBe([first.Id, second.Id], ignoreOrder: true);
-        available.ShouldAllBe(item => item.InStock && item.DeliveryNote == null);
+            await api.WithDbAsync(db => db.Set<Category>().Where(c => c.Id == root.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.IsVisible, true), Ct));
+            var available = await client.ReadAsync<List<ProductAvailabilityDto>>(url);
+            available.Select(item => item.ProductId).ShouldBe([first.Id, second.Id], ignoreOrder: true);
+            available.ShouldAllBe(item => item.InStock && item.DeliveryNote == null);
 
-        await api.WithDbAsync(db => db.Set<Category>().Where(c => c.Id == parent.Id)
-            .ExecuteUpdateAsync(s => s.SetProperty(c => c.IsVisible, false), Ct));
-        (await client.ReadAsync<List<ProductAvailabilityDto>>(url)).ShouldBeEmpty();
+            await api.WithDbAsync(db => db.Set<Category>().Where(c => c.Id == parent.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.IsVisible, false), Ct));
+            (await client.ReadAsync<List<ProductAvailabilityDto>>(url)).ShouldBeEmpty();
+        }
+        finally
+        {
+            // Other tests read the same storefront tree, even if an assertion above fails.
+            await api.WithDbAsync(db => db.Set<Category>()
+                .Where(c => c.Id == root.Id || c.Id == parent.Id || c.Id == leaf.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.IsVisible, false), CancellationToken.None));
+        }
     }
 
     [Fact]
