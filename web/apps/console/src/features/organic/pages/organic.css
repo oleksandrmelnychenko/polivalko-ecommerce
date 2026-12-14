@@ -96,15 +96,16 @@
   padding-inline-end: var(--app-card-inset-inline);
 }
 .organic-table th {
-  background: var(--app-ground);
+  background: #fafafa;
   color: var(--mantine-color-gray-7);
-  font-size: 12px;
+  height: 30px;
+  font-size: 11.5px;
   font-weight: 600;
   white-space: nowrap;
   border-bottom: 1px solid var(--app-line);
 }
 .organic-table td {
-  border-bottom: 1px dashed var(--app-line);
+  border-bottom: 1px solid var(--app-line);
 }
 .organic-table tbody tr:last-child td {
   border-bottom: 0;
@@ -200,14 +201,15 @@
 }
 .organic-detail th, .organic-detail td {
   text-align: left;
-  vertical-align: top;
-  padding: 10px 8px;
+  vertical-align: middle;
+  padding: 5px 10px;
+  font-size: 12px;
   border-bottom: 1px solid var(--app-line);
 }
 .organic-detail th {
-  background: var(--app-ground);
+  background: #fafafa;
   color: var(--mantine-color-gray-7);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
 }
 .organic-detail section { min-width: 0; overflow-wrap: anywhere; border-bottom: 1px solid var(--app-line); padding: 0 0 12px; }

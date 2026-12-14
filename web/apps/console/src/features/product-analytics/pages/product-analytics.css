@@ -332,22 +332,62 @@
 
 .pa-table th,
 .pa-table td {
-  border-bottom: 1px solid #edf0eb;
-  padding: 8px 12px;
+  border-bottom: 1px solid var(--app-line);
+  padding: 5px 10px;
   text-align: left;
   vertical-align: middle;
   white-space: nowrap;
 }
 
 .pa-table thead th {
-  color: var(--pa-muted);
+  color: var(--mantine-color-gray-7);
+  height: 30px;
+  padding: 4px 10px;
+  font-size: 11.5px;
   font-weight: 600;
-  background: #f7f9f6;
+  background: #fafafa;
 }
 
-.pa-table tbody tr:hover,
+.pa-table .ba-sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.pa-table .ba-sort-btn:hover {
+  color: var(--brand-ink);
+}
+
+.pa-table .ba-sort-btn svg {
+  flex: none;
+}
+
+.pa-table tbody tr:hover {
+  background: #fafbfc;
+}
+
 .pa-table tbody tr[data-selected] {
-  background: #f2f8f3;
+  background: var(--app-ground);
+}
+
+.pa-table .app-table-chip {
+  font-size: 11px;
+  min-height: 20px;
+  padding: 1px 7px;
+}
+
+.pa-sku-cell {
+  color: var(--mantine-color-gray-6);
+  font-family: var(--font-mono);
+  font-size: 12px;
 }
 
 .pa-products-table th:first-child {

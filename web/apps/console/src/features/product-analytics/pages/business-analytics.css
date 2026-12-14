@@ -230,9 +230,9 @@
 .ba-page[data-report-content] .pa-card > :is(p, .ba-controls, .mantine-Button-root, .mantine-SegmentedControl-root, .ba-detail) { margin: 10px 14px; }
 .ba-page[data-report-content] .pa-card > .mantine-SegmentedControl-root { max-width: calc(100% - 28px); }
 .ba-page[data-report-content] .ba-table { overscroll-behavior-x: contain; }
-.ba-page[data-report-content] .ba-table th { background: var(--app-ground); font-size: 12px; }
-.ba-page[data-report-content] .ba-table td { border-bottom-style: dashed; }
-.ba-page[data-report-content] .ba-table tr:hover td { background: var(--app-ground); }
+.ba-page[data-report-content] .ba-table th { background: #fafafa; font-size: 11.5px; }
+.ba-page[data-report-content] .ba-table td { border-bottom-style: solid; }
+.ba-page[data-report-content] .ba-table tr:hover td { background: #fafbfc; }
 .ba-page[data-report-content] .ba-pair .ba-table td:not(:first-child),
 .ba-page[data-report-content] .pa-chart-axis,
 .ba-page[data-report-content] .pa-chart-readout strong { font-family: var(--font-mono); }
@@ -314,7 +314,7 @@
 .winter-sales .pa-card-header p { margin: 4px 0 0 40px; }
 .winter-sales .ba-table { margin: 0; overscroll-behavior-x: contain; }
 .winter-sales table { min-width: 660px; }
-.winter-sales thead th { background: var(--app-ground); }
+.winter-sales thead th { background: #fafafa; font-size: 11.5px; }
 .winter-sales tbody th { position: static; }
 .winter-sales td, .winter-sales thead th:not(:first-child) { text-align: right; }
 .winter-sales td { font-family: var(--font-mono); white-space: nowrap; }

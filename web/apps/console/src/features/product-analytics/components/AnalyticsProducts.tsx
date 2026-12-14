@@ -1,5 +1,5 @@
 import { CloseButton, Group, Select, TextInput } from '@mantine/core'
-import { IconArrowDown, IconArrowsSort, IconArrowUp, IconArrowUpRight, IconSearch } from '@tabler/icons-react'
+import { IconArrowDown, IconArrowsSort, IconArrowUp, IconSearch } from '@tabler/icons-react'
 import type { FormEvent } from 'react'
 import { smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
@@ -103,6 +103,9 @@ export function AnalyticsProducts({ products, search, sort, productKey, returnsA
                 <th scope="col" aria-sort={sort === 'name_asc' ? 'ascending' : sort === 'name_desc' ? 'descending' : 'none'}>
                   {renderSortButton('Товар', 'name_asc', 'name_desc', 'asc')}
                 </th>
+                <th scope="col" aria-sort={sort === 'sku_asc' ? 'ascending' : sort === 'sku_desc' ? 'descending' : 'none'}>
+                  {renderSortButton('Артикул', 'sku_asc', 'sku_desc', 'asc')}
+                </th>
                 <th scope="col" aria-sort={sort === 'units_asc' ? 'ascending' : sort === 'units_desc' ? 'descending' : 'none'}>
                   {renderSortButton('Продано, од.', 'units_asc', 'units_desc', 'desc')}
                 </th>
@@ -135,10 +138,10 @@ export function AnalyticsProducts({ products, search, sort, productKey, returnsA
                 <tr key={row.productKey} data-selected={row.productKey === productKey || undefined}>
                   <th scope="row">
                     <button type="button" className="pa-product-link" onClick={() => onSelect(row.productKey)} aria-current={row.productKey === productKey || undefined}>
-                      <span><strong>{row.name}</strong><small>{row.sku || 'Без артикула'}</small></span>
-                      <IconArrowUpRight size={15} stroke={1.8} aria-hidden="true" />
+                      <strong>{row.name}</strong>
                     </button>
                   </th>
+                  <td className="pa-sku-cell">{row.sku || '—'}</td>
                   <td>{formatUnits(row.soldUnits)}</td>
                   <td>{formatPrice(row.netRevenue)}</td>
                   <td><DemandChange current={row.soldUnits} previous={row.previousSoldUnits} /></td>
