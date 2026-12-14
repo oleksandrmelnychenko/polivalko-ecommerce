@@ -88,19 +88,15 @@
 }
 
 .catalog-products-page .data-table-th {
-  background: var(--app-ground);
+  background: #fafafa;
   border-color: var(--app-line);
   color: var(--mantine-color-gray-7);
   font-weight: 600;
 }
 
 .catalog-products-page .data-table-cell {
-  border-bottom: 1px dashed var(--app-line);
-  padding-block: 3px;
-}
-
-.catalog-products-page .data-table-row:nth-child(even) {
-  --data-table-cell-bg: white;
+  border-bottom: 1px solid var(--app-line);
+  padding-block: 4px;
 }
 
 .catalog-row-identity,

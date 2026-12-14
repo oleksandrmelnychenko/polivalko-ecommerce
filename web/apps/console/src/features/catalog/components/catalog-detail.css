@@ -188,9 +188,8 @@
 .category-results, .category-child-count { font: 500 13px/1.3 var(--font-mono); }
 .category-results { color: var(--mantine-color-gray-7); }
 
-.catalog-categories-page .data-table-th { background: white; }
-.catalog-categories-page .data-table-cell { border-bottom: 1px dashed var(--app-line); }
-.catalog-categories-page .data-table-row:nth-child(even) { --data-table-cell-bg: white; }
+.catalog-categories-page .data-table-th { background: #fafafa; }
+.catalog-categories-page .data-table-cell { border-bottom: 1px solid var(--app-line); }
 .category-pick {
   background: transparent;
   border: none;
@@ -346,9 +345,8 @@
   height: 32px;
   width: 32px;
 }
-.catalog-dictionary-page .data-table-th { background: white; }
-.catalog-dictionary-page .data-table-cell { border-bottom: 1px dashed var(--app-line); }
-.catalog-dictionary-page .data-table-row:nth-child(even) { --data-table-cell-bg: white; }
+.catalog-dictionary-page .data-table-th { background: #fafafa; }
+.catalog-dictionary-page .data-table-cell { border-bottom: 1px solid var(--app-line); }
 .catalog-dictionary-page .app-split-item-count { font-family: var(--font-mono); }
 .dictionary-link {
   color: inherit;
