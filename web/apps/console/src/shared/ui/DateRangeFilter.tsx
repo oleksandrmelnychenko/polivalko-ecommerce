@@ -100,6 +100,7 @@ export function DateRangeFilter({ from, to, min, max, label = 'Період', hi
               label="Від"
               min={min || undefined}
               max={draft.to || max || undefined}
+              popoverProps={{ withinPortal: false }}
               value={draft.from}
               onChange={(value) => setDraft({ ...draft, from: value })}
             />
@@ -107,6 +108,7 @@ export function DateRangeFilter({ from, to, min, max, label = 'Період', hi
               label="До"
               min={draft.from || min || undefined}
               max={max || undefined}
+              popoverProps={{ withinPortal: false }}
               value={draft.to}
               onChange={(value) => setDraft({ ...draft, to: value })}
             />
