@@ -10,7 +10,7 @@ import { siteUrl } from '@/shared/lib/siteUrl'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
 import { getImportRuns, importCatalog, type ImportRun } from '../api/catalogApi'
-import { ImportRunReport } from '../components/ImportRunReport'
+import { ImportRunReport, ImportRunsTable } from '../components/ImportRunReport'
 import { StockImportForm } from '../components/StockImportForm'
 import { ImportFilePicker } from '../components/ImportFilePicker'
 import { CatalogEditorModal } from '../components/CatalogEditorModal'
@@ -135,35 +135,17 @@ export function ImportPage() {
         ) : null}
 
         <section className="catalog-card catalog-runs" aria-labelledby="runs-title">
-          <div className="catalog-card-head">
+          <div className="catalog-card-head import-runs-head">
             <h2 id="runs-title" className="import-heading">
               <IconHistory aria-hidden="true" />Попередні імпорти
             </h2>
-            {canViewRuns ? (
-              <Button size="xs" variant="subtle" color="gray" leftSection={<IconRefresh size={14} />} loading={runs.isFetching} onClick={runs.reload}>
-                Оновити
-              </Button>
-            ) : null}
-          </div>
-          {!canViewRuns ? (
-            <Text size="sm" c="dimmed">
-              Історія імпортів доступна з правом «{PERMISSION_LABELS[PermissionKeys.Integration.ViewStatus]}».
-            </Text>
-          ) : runs.status === 'loading' ? (
-            <PageState kind="loading" />
-          ) : runs.status === 'error' || runs.status === 'forbidden' ? (
-            <PageState kind={runs.status} description={problemMessage(runs.problem, 'Не вдалося завантажити історію імпортів.')} onRetry={runs.reload} />
-          ) : (runs.data ?? []).length === 0 ? (
-            <Text size="sm" c="dimmed">
-              Імпортів ще не було.
-            </Text>
-          ) : (
-            <>
-              {(runs.data ?? []).length > 3 ? (
-                <Group gap="xs" mb="sm" wrap="wrap" align="center">
+            <Group gap="xs" wrap="wrap" align="center" className="import-runs-controls">
+              {canViewRuns && (runs.data ?? []).length > 3 ? (
+                <>
                   <TextInput
                     size="xs"
-                    style={{ flex: '1 1 220px', maxWidth: 320 }}
+                    radius="xl"
+                    className="import-runs-search"
                     aria-label="Пошук у попередніх імпортах"
                     placeholder="Файл, автор або текст помилки…"
                     leftSection={<IconSearch size={14} stroke={1.7} />}
@@ -177,6 +159,7 @@ export function ImportPage() {
                   />
                   <SegmentedControl
                     size="xs"
+                    radius="xl"
                     value={runStatus}
                     onChange={(value) => setRunStatus(value as 'all' | 'ok' | 'issues')}
                     data={[
@@ -185,20 +168,33 @@ export function ImportPage() {
                       { value: 'issues', label: 'З помилками' },
                     ]}
                   />
-                </Group>
+                </>
               ) : null}
-              {filteredRuns.length === 0 ? (
-                <Text size="sm" c="dimmed">
-                  За вашим фільтром імпортів не знайдено.
-                </Text>
-              ) : (
-                <div className="catalog-run-list">
-                  {filteredRuns.map((run) => (
-                    <ImportRunReport key={run.id} run={run} />
-                  ))}
-                </div>
-              )}
-            </>
+              {canViewRuns ? (
+                <Button size="xs" variant="subtle" color="gray" leftSection={<IconRefresh size={14} />} loading={runs.isFetching} onClick={runs.reload}>
+                  Оновити
+                </Button>
+              ) : null}
+            </Group>
+          </div>
+          {!canViewRuns ? (
+            <Text size="sm" c="dimmed">
+              Історія імпортів доступна з правом «{PERMISSION_LABELS[PermissionKeys.Integration.ViewStatus]}».
+            </Text>
+          ) : runs.status === 'loading' ? (
+            <PageState kind="loading" />
+          ) : runs.status === 'error' || runs.status === 'forbidden' ? (
+            <PageState kind={runs.status} description={problemMessage(runs.problem, 'Не вдалося завантажити історію імпортів.')} onRetry={runs.reload} />
+          ) : (runs.data ?? []).length === 0 ? (
+            <Text size="sm" c="dimmed">
+              Імпортів ще не було.
+            </Text>
+          ) : filteredRuns.length === 0 ? (
+            <Text size="sm" c="dimmed">
+              За вашим фільтром імпортів не знайдено.
+            </Text>
+          ) : (
+            <ImportRunsTable runs={filteredRuns} />
           )}
         </section>
       </div>
