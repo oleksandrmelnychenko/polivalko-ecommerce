@@ -33,6 +33,7 @@ public static class ConsoleModule
     public static IServiceCollection AddConsoleModule(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddMemoryCache().AddSingleton<ProductAnalyticsSourceCache>();
+        services.AddScoped<PoliValko.Ordering.Contracts.IWaybillRegistry>(sp => sp.GetRequiredService<BusinessAnalyticsClient>());
         services.AddHttpClient<BusinessAnalyticsClient>(http =>
         {
             if (Uri.TryCreate(configuration["BusinessAnalytics:BaseUrl"], UriKind.Absolute, out var uri) &&

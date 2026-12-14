@@ -58,7 +58,7 @@ export function OrderBuyerCard({ order }: { order: ConsoleOrder }) {
             </dd>
           </div>
           {(order.deliveryMethod === 'nova_poshta' || order.deliveryMethod === 'nova_poshta_courier') &&
-            <OrderWaybills number={order.number} />}
+            <OrderWaybills key={order.number} order={order} />}
           <div>
             <dt>Оплата</dt>
             <dd>

@@ -113,11 +113,14 @@ function ManualPaymentsCard({
   const [busyReverse, setBusyReverse] = useState(false)
   const [reverseError, setReverseError] = useState('')
 
-  const paidTotal = rows.reduce((sum, r) => sum + (Number(r.amount) || 0), 0)
+  const manualTotal = rows.reduce((sum, r) => sum + (Number(r.amount) || 0), 0)
+  const paidTotal = order.receivedPayments ? Number(order.receivedPayments.value) : manualTotal
+  const online = paidTotal - manualTotal
+  const locked = Boolean(order.localWaybill && ['new', 'confirmed', 'paid'].includes(order.status))
   const orderTotal = Number(order.total.value) || 0
   const remaining = Math.max(0, Number((orderTotal - paidTotal).toFixed(2)))
-  const canRecord = can(PermissionKeys.Accounting.Pay) && order.status !== 'cancelled' && remaining > 0
-  const canReverse = can(PermissionKeys.Accounting.Post) && order.refunds.every((r) => r.status === 'failed')
+  const canRecord = !locked && can(PermissionKeys.Accounting.Pay) && order.status !== 'cancelled' && remaining > 0
+  const canReverse = !locked && can(PermissionKeys.Accounting.Post) && order.refunds.every((r) => r.status === 'failed')
 
   async function confirmReverse() {
     if (!reversing || busyReverse) return
@@ -159,6 +162,9 @@ function ManualPaymentsCard({
           </>
         }
       >
+        {payments.status === 'ready' && online > 0 && (
+          <Text size="sm" mb="xs">Онлайн зараховано {uah(online)}.</Text>
+        )}
         {order.codPrepayment && (
           <Alert mb="sm" color={order.codPrepayment.isDue ? 'orange' : 'green'}>
             {order.codPrepayment.isDue
@@ -171,7 +177,7 @@ function ManualPaymentsCard({
           state={payments}
           empty={
             payments.status === 'ready' && rows.length === 0
-              ? 'Оплат ще не зафіксовано. Після отримання коштів натисніть «Зафіксувати оплату», щоб зарахувати суму в касу або на рахунок.'
+              ? online > 0 ? 'Ручних платежів немає.' : 'Оплат ще не зафіксовано. Після отримання коштів натисніть «Зафіксувати оплату», щоб зарахувати суму в касу або на рахунок.'
               : undefined
           }
         >

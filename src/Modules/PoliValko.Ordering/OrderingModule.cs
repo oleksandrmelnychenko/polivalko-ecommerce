@@ -26,6 +26,11 @@ public static class OrderingModule
 {
     public static IServiceCollection AddOrderingModule(this IServiceCollection services, IConfiguration configuration)
     {
+        services.AddHttpClient<NovaWaybillClient>(http =>
+        {
+            http.BaseAddress = new Uri("https://api.novaposhta.ua/v2.0/json/");
+            http.Timeout = TimeSpan.FromSeconds(20);
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         services.Configure<SellerOptions>(configuration.GetSection("Seller"));
         services.Configure<OrderingOptions>(configuration.GetSection("Ordering"));
         return services

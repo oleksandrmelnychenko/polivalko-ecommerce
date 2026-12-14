@@ -22,7 +22,7 @@ export function OrderPaymentDetails({ order }: { order: Order }) {
           <h2>{waiting ? "Умови оплати" : plan.isDue ? "До відправлення" : "Передоплату отримано"}</h2>
           {Number(plan.received.value) > 0 && <p>Отримано {formatMoney(plan.received)}.</p>}
           {plan.isDue && <p>{waiting ? "Після підтвердження замовлення потрібно буде сплатити" : "Потрібно сплатити"} <strong>{formatMoney(plan.due)}</strong>.</p>}
-          {plan.isDue && !waiting && !order.bankTransfer && <p>Менеджер надасть реквізити для оплати.</p>}
+          {plan.isDue && !waiting && !order.canPay && !order.bankTransfer && <p>Менеджер надасть реквізити для оплати.</p>}
           <p>При отриманні за товари — <strong>{formatMoney(plan.onDelivery)}</strong>. Доставка оплачується окремо.</p>
         </section>
       )}

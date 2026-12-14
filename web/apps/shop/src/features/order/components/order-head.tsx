@@ -23,7 +23,7 @@ export function OrderHead({ order, heading, mailDelivers }: { order: Order; head
             Замовлення <span className="order-hero__number">{order.number}</span> від {formatDateTime(order.createdAt)}
           </p>
         </div>
-        <span className="order-payment-status" data-status={order.paymentStatus}>{paymentStatusLabel[order.paymentStatus]}</span>
+        <span className="order-payment-status" data-status={order.paymentStatus}>{order.codPrepayment?.isDue && !waiting ? "Очікує передоплати" : order.codPrepayment && !order.codPrepayment.isDue && order.paymentStatus !== "succeeded" ? "Передоплату отримано" : paymentStatusLabel[order.paymentStatus]}</span>
       </div>
       {waiting && (
         <p className="notice order-hero__notice">

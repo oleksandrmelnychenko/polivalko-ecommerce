@@ -103,6 +103,9 @@ internal static class OrderManualPayments
         await db.Database.ExecuteSqlAsync($"SELECT 1 FROM ordering.orders WHERE number = {number} FOR UPDATE", ct);
         var order = await OrderLoader.LoadAsync(db, number, tracking: true, ct);
         if (order is null) return ConsoleOrderMapping.NotFound(number);
+        if (order.Status is OrderStatus.New or OrderStatus.Confirmed or OrderStatus.Paid
+            && await CreateWaybill.ExistingAsync(db, order.Id, ct) != null)
+            return Conflict("ТТН уже оформлюється або створена. Не змінюйте суму післяплати до відправлення.");
 
         if (order.PaymentMethod == PaymentMethod.Card)
             return Conflict("Для замовлень з онлайн-оплатою карткою оплата фіксується автоматично від банку.");
@@ -142,11 +145,13 @@ internal static class OrderManualPayments
         if (request.AccountId is not Guid linkedAccountId)
             return Results.BadRequest(new { title = "Оберіть активну касу або банківський рахунок для оплати." });
 
-        var alreadyPaid = await db.Database.SqlQuery<decimal>($"""
-            SELECT coalesce(sum(amount), 0) AS "Value"
-            FROM ordering.order_manual_payments
-            WHERE order_id = {order.Id}
-            """).SingleAsync(ct);
+        if (DeliveryPrepayment.Applies(order) && await db.Database.SqlQuery<int>($"""
+            SELECT 1 AS "Value" FROM payments.payments WHERE order_id={order.Id}
+            AND status IN ('Created','Processing') AND expires_at > {time.GetUtcNow()}
+            """).AnyAsync(ct))
+            return Conflict("Відкрито онлайн-рахунок. Дочекайтеся результату оплати або завершення строку дії рахунку.");
+
+        var alreadyPaid = await DeliveryPrepayment.ReceivedAsync(db, order.Id, ct);
         var remaining = order.Total - alreadyPaid;
         if (request.Amount > remaining)
             return Conflict($"Сума перевищує залишок до сплати за замовленням ({remaining.ToString("N2", CultureInfo.GetCultureInfo("uk-UA"))} грн).");
@@ -213,6 +218,9 @@ internal static class OrderManualPayments
         await db.Database.ExecuteSqlAsync($"SELECT 1 FROM ordering.orders WHERE number = {number} FOR UPDATE", ct);
         var order = await OrderLoader.LoadAsync(db, number, tracking: true, ct);
         if (order is null) return ConsoleOrderMapping.NotFound(number);
+        if (order.Status is OrderStatus.New or OrderStatus.Confirmed or OrderStatus.Paid
+            && await CreateWaybill.ExistingAsync(db, order.Id, ct) != null)
+            return Conflict("ТТН уже оформлюється або створена. Не змінюйте суму післяплати до відправлення.");
 
         if (order.Refunds.Any(r => r.Status != RefundStatus.Failed))
             return Conflict("За замовленням уже оформлено повернення коштів — сторнувати оплату не можна.");
@@ -228,11 +236,7 @@ internal static class OrderManualPayments
             WHERE order_payment_id = {paymentId}
             """, ct);
 
-        var remainingPaid = await db.Database.SqlQuery<decimal>($"""
-            SELECT coalesce(sum(amount), 0) AS "Value"
-            FROM ordering.order_manual_payments
-            WHERE order_id = {order.Id}
-            """).SingleAsync(ct);
+        var remainingPaid = await DeliveryPrepayment.ReceivedAsync(db, order.Id, ct);
         order.RevertManualPaymentIfUnpaid(remainingPaid, time.GetUtcNow(), http.User.StaffName());
 
         audit.Record("order.manual_payment_deleted", "Order", order.Number, new { paymentId, remainingPaid });

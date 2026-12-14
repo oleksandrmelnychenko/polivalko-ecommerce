@@ -25,6 +25,12 @@ function OrderRowLink({ number }: { number: string }) {
   )
 }
 
+function OrderPayment({ row }: { row: OrderRow }) {
+  return row.awaitingPrepayment
+    ? <TableChip tone="warning" value="Очікує передоплати" />
+    : <PaymentStatusChip status={row.paymentStatus} />
+}
+
 function OrderStatuses({ row }: { row: OrderRow }) {
   return (
     <Group gap={4} wrap="wrap">
@@ -83,7 +89,7 @@ export const mobileOrdersColumns: DataTableColumn<OrderRow>[] = [
         </div>
         <Group gap={4}>
           <OrderStatuses row={row} />
-          <PaymentStatusChip status={row.paymentStatus} />
+          <OrderPayment row={row} />
         </Group>
         <span>{deliveryMethodLabel[row.deliveryMethod] ?? row.deliveryMethod}</span>
       </div>
@@ -150,7 +156,7 @@ export const ordersColumns: DataTableColumn<OrderRow>[] = [
     header: 'Статус',
     cell: (row) => <OrderStatuses row={row} />,
   },
-  { id: 'paymentStatus', header: 'Оплата', cell: (row) => <PaymentStatusChip status={row.paymentStatus} /> },
+  { id: 'paymentStatus', header: 'Оплата', cell: (row) => <OrderPayment row={row} /> },
   {
     id: 'delivery',
     header: 'Отримання',

@@ -50,6 +50,11 @@ internal static class CreateRefund
             return ConsoleOrderMapping.NotFound(number);
         }
 
+        if (order.Status is OrderStatus.Confirmed or OrderStatus.Paid
+            && await CreateWaybill.ExistingAsync(db, order.Id, ct) != null)
+            return Problems.Create(409, "ordering.waybill_check", "Перевірте ТТН",
+                "Повернення до відправлення змінить суму оформленої ТТН.");
+
         var available = await ConsoleOrderMapping.RefundLimitAsync(db, order, ct);
         if (ConsoleOrderMapping.RefundMethodFor(order, available) is not { } method)
         {
@@ -160,7 +165,7 @@ internal static class CreateRefund
             // An order can have receipts for several owners. A backdated payout must
             // leave enough of this owner's receipts to cover any later booked refunds.
             if (await db.Database.SqlQuery<int>($"""
-                SELECT 1 AS "Value" FROM ordering.order_manual_payments WHERE order_id={order.Id}
+                SELECT 1 AS "Value" FROM ordering.order_receipts WHERE order_id={order.Id}
                 """).AnyAsync(ct))
             {
                 var orgId = owners.Single();

@@ -40,6 +40,10 @@ export async function getOrderPaymentAccounts() {
   return api.GET('/api/v1/console/orders/payment-accounts')
 }
 
+export function createWaybill(headers: CsrfHeaders, number: string, body: components['schemas']['WaybillRequest']) {
+  return api.POST('/api/v1/console/orders/{number}/waybills', { headers, params: { path: { number } }, body })
+}
+
 export function getOrderWaybills(number: string, refresh: boolean) {
   return api.GET('/api/v1/console/orders/{number}/waybills', {
     params: { path: { number }, query: refresh ? { refresh: 'true' } : undefined }, cache: 'no-store',

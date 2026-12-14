@@ -40,8 +40,9 @@ export function CheckoutPayment({
   const cardTiming = requiresConfirmation ? "Після підтвердження менеджером" : "Одразу після оформлення";
   const bankTiming = requiresConfirmation ? "Після підтвердження менеджером" : "Переказ на рахунок IBAN після оформлення";
   const full = prepayment && Number(prepayment.onDelivery.value) === 0;
+  const canPrepayOnline = paymentOptions.some((p) => p.code === "card");
   const codTiming = prepayment
-    ? `${formatMoney(prepayment.required)} до відправлення${full ? "" : `, ${formatMoney(prepayment.onDelivery)} при отриманні`}. ${requiresConfirmation ? "Оплата після підтвердження менеджером." : "Доставка оплачується окремо."}`
+    ? `${formatMoney(prepayment.required)}${canPrepayOnline ? " онлайн" : ""} до відправлення${full ? "" : `, ${formatMoney(prepayment.onDelivery)} при отриманні`}. ${requiresConfirmation ? "Оплата після підтвердження менеджером." : "Доставка оплачується окремо."}`
     : "До 200 грн включно — повна оплата, понад 200 грн — передоплата 200 грн.";
   // With more than one bank, online payment opens as one row per bank.
   const options: CheckoutOption[] = paymentOptions.flatMap((p): CheckoutOption[] =>

@@ -151,11 +151,13 @@ internal static class ConsoleOrderMapping
             order.RecipientName,
             order.RecipientPhone,
             order.NoCallback,
-            CanEditItems(order),
+            CanEditItems(order) && (order.PaymentMethod != PaymentMethod.CashOnDelivery || received == 0),
             MoneyDto.Hryvnia(method is null ? 0 : available),
             totalShortage > 0,
             totalShortage,
-            prepayment);
+            prepayment,
+            order.PaymentMethod == PaymentMethod.CashOnDelivery ? MoneyDto.Hryvnia(received) : null,
+            order.DeliveryMethod == DeliveryMethod.NovaPoshta ? await CreateWaybill.ExistingAsync(db, order.Id, ct) : null);
     }
 
     public static ProblemHttpResult NotFound(string number) =>

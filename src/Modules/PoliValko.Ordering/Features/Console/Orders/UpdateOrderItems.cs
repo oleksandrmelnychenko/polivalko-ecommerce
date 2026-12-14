@@ -44,7 +44,7 @@ internal static class UpdateOrderItems
         if (order is null) return ConsoleOrderMapping.NotFound(number);
 
         var hasManualPayments = await db.Database.SqlQuery<int>($"""
-            SELECT 1 AS "Value" FROM ordering.order_manual_payments WHERE order_id = {order.Id}
+            SELECT 1 AS "Value" FROM ordering.order_receipts WHERE order_id = {order.Id}
             """).AnyAsync(ct);
         if (!ConsoleOrderMapping.CanEditItems(order) || hasManualPayments)
         {

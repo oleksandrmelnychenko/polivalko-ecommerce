@@ -25,29 +25,64 @@ internal sealed class OrderPayments(
             return null;
         }
 
-        return ToPayable(order);
+        return await ToPayableAsync(order, ct);
     }
 
     public async Task<PayableOrder?> FindPayableForCustomerAsync(string number, Guid customerId, CancellationToken ct)
     {
         var order = await db.Set<Order>().AsNoTracking().Include(o => o.Items).FirstOrDefaultAsync(o => o.Number == number, ct);
-        return order is null || order.CustomerId != customerId ? null : ToPayable(order);
+        return order is null || order.CustomerId != customerId ? null : await ToPayableAsync(order, ct);
     }
 
     public async Task<PayableOrder> LockPayableAsync(Guid orderId, CancellationToken ct)
     {
         await LockOrderAsync(orderId, ct);
         var order = await db.Set<Order>().Include(o => o.Items).SingleAsync(o => o.Id == orderId, ct);
-        return ToPayable(order);
+        return await ToPayableAsync(order, ct);
     }
 
-    private static PayableOrder ToPayable(Order order) => new(
-        order.Id,
-        order.Number,
-        order.Total,
-        order.PaymentMethod,
-        OrderMapping.CanPay(order),
-        order.Items.Select(i => new PayableOrderLine(i.Name, i.Sku, i.Quantity, i.UnitPrice)).ToList());
+    private async Task<PayableOrder> ToPayableAsync(Order order, CancellationToken ct)
+    {
+        if (order.PaymentMethod == PaymentMethod.CashOnDelivery)
+        {
+            var due = await DepositAsync(order, ct);
+            return new(order.Id, order.Number, due, order.PaymentMethod, due > 0,
+                [new PayableOrderLine($"Передоплата за замовлення {order.Number}", "DEPOSIT", 1, due)]);
+        }
+
+        return new(
+            order.Id,
+            order.Number,
+            order.Total,
+            order.PaymentMethod,
+            OrderMapping.CanPay(order),
+            order.Items.Select(i => new PayableOrderLine(i.Name, i.Sku, i.Quantity, i.UnitPrice)).ToList());
+    }
+
+    private async Task<decimal> DepositAsync(Order order, CancellationToken ct)
+    {
+        if (!DeliveryPrepayment.Eligible(order)) return 0;
+        var received = await DeliveryPrepayment.ReceivedAsync(db, order.Id, ct);
+        return DeliveryPrepayment.Outstanding(order.Total, received);
+    }
+
+    public async Task<decimal> SetDepositAsync(Guid orderId, Guid paymentId, decimal amount, DateTimeOffset now, CancellationToken ct)
+    {
+        // The caller holds the order lock. A provider may send cumulative partial reversals.
+        var previous = await db.Database.SqlQuery<decimal?>($"""
+            SELECT amount AS "Value" FROM ordering.card_deposits WHERE payment_id={paymentId} AND order_id={orderId}
+            """).SingleOrDefaultAsync(ct);
+        if (previous.HasValue && amount >= previous.Value) return 0;
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO ordering.card_deposits(payment_id, order_id, amount) VALUES ({paymentId}, {orderId}, {amount})
+            ON CONFLICT (payment_id) DO UPDATE SET amount = excluded.amount
+            """, ct);
+        var order = await TrackedAsync(orderId, ct);
+        var total = await DeliveryPrepayment.ReceivedAsync(db, orderId, ct);
+        if (total >= order.Total) order.MarkPaid(now, "Онлайн-передоплата");
+        else if (DeliveryPrepayment.Applies(order)) order.RevertManualPaymentIfUnpaid(total, now, "Онлайн-передоплата");
+        return amount - (previous ?? 0m);
+    }
 
     public async Task MarkPaymentRetryAsync(Guid orderId, CancellationToken ct) =>
         (await TrackedAsync(orderId, ct)).MarkPaymentRetry();
@@ -56,6 +91,11 @@ internal sealed class OrderPayments(
     {
         await LockOrderAsync(orderId, ct);
         var order = await db.Set<Order>().FirstAsync(o => o.Id == orderId, ct);
+        if (order.PaymentMethod == PaymentMethod.CashOnDelivery)
+        {
+            var due = await DepositAsync(order, ct);
+            return new(order.Id, order.Number, due, true);
+        }
         return new OrderPaymentTarget(order.Id, order.Number, order.Total);
     }
 

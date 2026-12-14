@@ -67,7 +67,8 @@ internal sealed class PaymentProcessor(PoliValkoDbContext db, IOrderPayments ord
 
         switch (status.State)
         {
-            case ProviderPaymentState.Succeeded when payment.Status != PaymentAttemptStatus.Succeeded:
+            case ProviderPaymentState.Succeeded when payment.Status != PaymentAttemptStatus.Succeeded
+                && !(order.Deposit && payment.Status == PaymentAttemptStatus.Reversed):
                 if (status.Amount is { } amount && amount != payment.Amount)
                 {
                     var mismatch = $"Сума від платіжного сервісу {amount:0.00} не збігається з {payment.Amount:0.00}";
@@ -86,25 +87,30 @@ internal sealed class PaymentProcessor(PoliValkoDbContext db, IOrderPayments ord
                     payment.FailureReason = OrderAmountMismatchNote;
                     outbox.Enqueue(new IntegrationAlert(
                         $"Розбіжність суми оплати {order.Number}",
-                        $"Рахунок {payment.ProviderPaymentId} оплачено на {paidAmount:0.00} ₴, але поточна сума замовлення становить {order.Total:0.00} ₴. "
+                        $"Рахунок {payment.ProviderPaymentId} оплачено на {paidAmount:0.00} ₴, але поточна сума до сплати становить {order.Total:0.00} ₴. "
                         + $"Замовлення не позначено оплаченим — звірте розрахунки або поверніть кошти в кабінеті {PaymentProviderNames.Display(provider)}."));
                     break;
                 }
 
                 payment.Status = PaymentAttemptStatus.Succeeded;
                 payment.FailureReason = null;
-                var paid = await orders.MarkPaidAsync(order.Id, now, ct);
+                if (order.Deposit)
+                    await orders.SetDepositAsync(order.Id, payment.Id, payment.Amount, now, ct);
+                var paid = order.Deposit ? new PaidOrderResult(true, false) : await orders.MarkPaidAsync(order.Id, now, ct);
                 if (paid.Changed)
                 {
-                    outbox.Enqueue(new PaymentSucceeded(order.Id));
-                    outbox.Enqueue(new FiscalReceiptRequested(order.Id, FiscalTrigger.Payment));
+                    if (!order.Deposit)
+                    {
+                        outbox.Enqueue(new PaymentSucceeded(order.Id));
+                        outbox.Enqueue(new FiscalReceiptRequested(order.Id, FiscalTrigger.Payment));
+                    }
                     if (paid.IsCancelled)
                     {
                         outbox.Enqueue(new OrderPaidAfterCancel(order.Id));
                     }
 
                     await CardMoneyLedger.RecordAsync(db, order.Id, order.Number, payment.Id, null, payment.Amount,
-                        "Онлайн-оплата замовлення", PaymentProviderNames.Display(provider), now, (await gateways.LoadAsync(ct)).SettlementAccountId, ct);
+                        order.Deposit ? "Онлайн-передоплата" : "Онлайн-оплата замовлення", PaymentProviderNames.Display(provider), now, (await gateways.LoadAsync(ct)).SettlementAccountId, ct);
                 }
                 else
                 {
@@ -174,6 +180,20 @@ internal sealed class PaymentProcessor(PoliValkoDbContext db, IOrderPayments ord
 
         // A full reversal may not say what remains on the invoice; then all of it was returned.
         var returned = payment.Amount - Math.Clamp(status.RemainingAmount ?? 0m, 0m, payment.Amount);
+        if (order.Deposit)
+        {
+            var remaining = payment.Amount - returned;
+            if (remaining > 0) payment.Status = PaymentAttemptStatus.Succeeded;
+            returned = -await orders.SetDepositAsync(order.Id, payment.Id, remaining, now, ct);
+            if (returned > 0)
+            {
+                await CardMoneyLedger.RecordAsync(db, order.Id, order.Number, null, Guid.CreateVersion7(now), -returned,
+                    "Повернення передоплати", provider, now, null, ct);
+                outbox.Enqueue(new IntegrationAlert($"Повернення передоплати {order.Number}",
+                    $"Банк повернув {returned:0.00} ₴. Перевірте відправлення та суму післяплати."));
+            }
+            return;
+        }
         var unaccounted = returned - await orders.SumProviderRefundsAsync(order.Id, ct);
         if (unaccounted <= 0)
         {

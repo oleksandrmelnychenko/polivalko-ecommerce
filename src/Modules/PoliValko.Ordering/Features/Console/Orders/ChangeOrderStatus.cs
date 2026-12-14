@@ -26,6 +26,7 @@ internal static class ChangeOrderStatus
         IOutbox outbox,
         ICatalogReservations reservations,
         IExternalOrderSyncStatus orderSync,
+        IWaybillRegistry registry,
         IAuditLog audit,
         TimeProvider time,
         CancellationToken ct)
@@ -73,6 +74,19 @@ internal static class ChangeOrderStatus
         {
             return Problems.Create(StatusCodes.Status409Conflict, "ordering.prepayment_required",
                 "Потрібна передоплата", $"До відправлення зафіксуйте ще {plan.Due.Value} грн передоплати.");
+        }
+
+        if (target == OrderStatus.Shipped && order.DeliveryMethod == DeliveryMethod.NovaPoshta)
+        {
+            await CreateWaybill.ReconcileAsync(db, registry, order, ct);
+            var cod = order.PaymentMethod == PaymentMethod.CashOnDelivery
+                ? Math.Max(0, order.Total - await DeliveryPrepayment.ReceivedAsync(db, order.Id, ct)) : 0m;
+            if (await db.Database.SqlQuery<int>($"""
+                SELECT 1 AS "Value" FROM ordering.waybill_requests WHERE order_id={order.Id}
+                    AND (cod <> {cod} OR number IS NULL)
+                """).AnyAsync(ct))
+                return Problems.Create(409, "ordering.waybill_check", "Перевірте ТТН",
+                    "Створення ТТН ще не підтверджено або сума післяплати змінилася.");
         }
 
         var from = order.Status;

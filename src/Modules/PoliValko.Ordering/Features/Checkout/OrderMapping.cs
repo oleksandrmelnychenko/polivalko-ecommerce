@@ -38,7 +38,7 @@ internal static class OrderMapping
         i.Quantity,
         MoneyDto.Hryvnia(i.LineTotal));
 
-    public static async Task<OrderDto> CustomerViewAsync(PoliValkoDbContext db, Order order, CancellationToken ct)
+    public static async Task<OrderDto> CustomerViewAsync(PoliValkoDbContext db, Order order, ICardPayments cards, CancellationToken ct)
     {
         var isCod = order.PaymentMethod == PaymentMethod.CashOnDelivery;
         var received = isCod ? await DeliveryPrepayment.ReceivedAsync(db, order.Id, ct) : 0m;
@@ -55,7 +55,12 @@ internal static class OrderMapping
 
         var hasManualPayments = CanCustomerCancel(order)
             && (isCod ? received > 0 : await CancelCustomerOrder.HasManualPaymentsAsync(db, order.Id, ct));
-        return ToDto(order, bankTransfer, hasManualPayments) with { CodPrepayment = plan };
+        return ToDto(order, bankTransfer, hasManualPayments) with
+        {
+            CodPrepayment = plan,
+            CanPay = CanPay(order) || (plan?.IsDue == true && DeliveryPrepayment.Eligible(order)
+                && (await cards.GetOptionsAsync(ct)).Count > 0),
+        };
     }
 
     public static OrderDto ToDto(Order order, BankTransferDetailsDto? bankTransfer = null, bool hasManualPayments = false) => new(

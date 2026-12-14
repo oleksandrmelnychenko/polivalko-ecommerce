@@ -5,6 +5,7 @@ using PoliValko.Catalog.Contracts;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Ordering.Contracts;
 using PoliValko.Ordering.Domain;
+using PoliValko.Ordering.Features.Checkout;
 using PoliValko.SharedKernel;
 
 namespace PoliValko.Ordering.Features.Console.Orders;
@@ -53,6 +54,9 @@ internal static class ListOrders
                 o.CustomerName,
                 o.CustomerPhone,
                 o.Total,
+                o.PaymentMethod,
+                o.NavkoloShippedAt,
+                o.RefundedAmount,
                 o.Status,
                 o.PaymentStatus,
                 o.DeliveryMethod,
@@ -68,6 +72,11 @@ internal static class ListOrders
             ? new Dictionary<Guid, IReadOnlyList<OrderProductReservationDto>>()
             : await reservations.GetOrdersReservationsAsync(activeOrderIds, ct);
 
+        var codIds = rows.Where(r => r.PaymentMethod == PaymentMethod.CashOnDelivery
+                && r.DeliveryMethod != DeliveryMethod.Pickup && r.NavkoloShippedAt == null
+                && r.Status is OrderStatus.New or OrderStatus.Confirmed)
+            .Select(r => r.Id).ToArray();
+        var received = await DeliveryPrepayment.ReceivedByOrderAsync(db, codIds, ct);
         var items = rows.Select(r =>
             {
                 var shortageQty = r.Status is OrderStatus.Cancelled or OrderStatus.Shipped or OrderStatus.Completed
@@ -85,7 +94,9 @@ internal static class ListOrders
                     DeliveryCodes.From(r.DeliveryMethod),
                     r.ItemsCount,
                     shortageQty > 0,
-                    shortageQty);
+                    shortageQty,
+                    codIds.Contains(r.Id) && DeliveryPrepayment.Outstanding(r.Total,
+                        received.GetValueOrDefault(r.Id) - r.RefundedAmount) > 0);
             })
             .ToList();
 

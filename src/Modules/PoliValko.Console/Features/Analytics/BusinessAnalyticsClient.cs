@@ -18,8 +18,25 @@ namespace PoliValko.Console.Features.Analytics;
 internal sealed record OrderWaybillDto(string Number, DateOnly Date);
 internal sealed record OrderWaybillsDto(string Status, IReadOnlyList<OrderWaybillDto>? Waybills);
 
-internal sealed class BusinessAnalyticsClient(HttpClient http)
+internal sealed class BusinessAnalyticsClient(HttpClient http) : PoliValko.Ordering.Contracts.IWaybillRegistry
 {
+    public async Task<string[]?> FindAsync(string number, CancellationToken ct)
+    {
+        if (http.BaseAddress is null) return null;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(12));
+        try
+        {
+            var result = await http.GetFromJsonAsync<OrderWaybillsDto>(
+                "order-waybills/" + Uri.EscapeDataString(number) + "?refresh=true", timeout.Token);
+            return result is { Status: "complete", Waybills: { } bills } ? bills.Select(b => b.Number).ToArray() : null;
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
     internal const long MaxResponseBytes = 10 * 1024 * 1024;
 
     internal sealed record OfferItem(Guid Id, DateOnly Last, decimal Quantity, string Unit, decimal Price, Guid? OfferId);

@@ -61,7 +61,7 @@ internal static class CancelCustomerOrder
 
     public static Task<bool> HasManualPaymentsAsync(PoliValkoDbContext db, Guid orderId, CancellationToken ct) =>
         db.Database.SqlQuery<int>($"""
-            SELECT 1 AS "Value" FROM ordering.order_manual_payments WHERE order_id = {orderId} LIMIT 1
+            SELECT 1 AS "Value" FROM ordering.order_receipts WHERE order_id = {orderId} LIMIT 1
             """).AnyAsync(ct);
 
     private static async Task<Results<Ok<OrderDto>, ValidationProblem, ProblemHttpResult>> CancelAsync(

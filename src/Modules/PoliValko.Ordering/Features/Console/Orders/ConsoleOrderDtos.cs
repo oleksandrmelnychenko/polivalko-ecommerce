@@ -16,7 +16,8 @@ public sealed record ConsoleOrderListItemDto(
     string DeliveryMethod,
     int ItemsCount,
     bool HasShortage = false,
-    int ShortageQuantity = 0);
+    int ShortageQuantity = 0,
+    bool AwaitingPrepayment = false);
 
 public sealed record ConsoleOrderItemDto(
     Guid ProductId,
@@ -90,7 +91,9 @@ public sealed record ConsoleOrderDto(
     MoneyDto? RefundLimit = null,
     bool HasShortage = false,
     int ShortageQuantity = 0,
-    DeliveryPrepaymentDto? CodPrepayment = null);
+    DeliveryPrepaymentDto? CodPrepayment = null,
+    MoneyDto? ReceivedPayments = null,
+    string? LocalWaybill = null);
 
 public sealed record ChangeOrderStatusRequest(OrderStatus? Status, string? Reason, bool ReturnToStock = true);
 

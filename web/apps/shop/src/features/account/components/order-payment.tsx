@@ -21,10 +21,10 @@ export function OrderPayment({ owner, order, returned, reload }: { owner: string
     <PayButton
       number={order.number}
       failed={order.paymentStatus === "failed"}
-      amount={formatMoney(order.total)}
+      amount={formatMoney(order.codPrepayment?.due ?? order.total)}
       start={(_key, method) => withAccountCsrf((h) => postOrderPayment(h, order.number, method), owner)}
     />
   );
-  if (returned && order.paymentStatus === "pending") return <PaymentPending onRefresh={reload}>{payButton}</PaymentPending>;
+  if (returned && (order.paymentStatus === "pending" || order.codPrepayment?.isDue)) return <PaymentPending onRefresh={reload}>{payButton}</PaymentPending>;
   return payButton;
 }

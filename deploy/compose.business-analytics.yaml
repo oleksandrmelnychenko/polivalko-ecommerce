@@ -8,6 +8,12 @@ services:
 
   api:
     environment:
+      NovaSender__Key: ${NOVAPOSHTA_SENDER_API_KEY:-}
+      NovaSender__City: ${NP_SENDER_CITY_REF:-}
+      NovaSender__Warehouse: ${NP_SENDER_WAREHOUSE_REF:-}
+      NovaSender__Party: ${NP_SENDER_REF:-}
+      NovaSender__Contact: ${NP_SENDER_CONTACT_REF:-}
+      NovaSender__Phone: ${NP_SENDER_PHONE:-}
       BusinessAnalytics__BaseUrl: http://business-analytics:8080/
       BusinessAnalytics__AuthSecret: ${BUSINESS_ANALYTICS_AUTH_SECRET:?Вкажіть BUSINESS_ANALYTICS_AUTH_SECRET — спільний секрет бізнес-аналітики}
     networks:

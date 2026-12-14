@@ -14,6 +14,7 @@ internal static class GetAccountOrder
         string number,
         HttpContext http,
         PoliValkoDbContext db,
+        ICardPayments cards,
         CancellationToken ct)
     {
         http.Response.Headers.CacheControl = "no-store";
@@ -28,6 +29,6 @@ internal static class GetAccountOrder
             return OrderProblems.NotFound();
         }
 
-        return TypedResults.Ok(await OrderMapping.CustomerViewAsync(db, order, ct));
+        return TypedResults.Ok(await OrderMapping.CustomerViewAsync(db, order, cards, ct));
     }
 }

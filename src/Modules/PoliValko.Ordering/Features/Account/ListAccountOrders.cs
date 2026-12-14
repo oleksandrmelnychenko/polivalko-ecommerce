@@ -21,6 +21,7 @@ internal static class ListAccountOrders
         string? status,
         HttpContext http,
         PoliValkoDbContext db,
+        ICardPayments cards,
         CancellationToken ct)
     {
         if (!QueryEnum.TryParse<OrderStatus>(status, out var parsedStatus))
@@ -66,6 +67,7 @@ internal static class ListAccountOrders
                 o.PaymentStatus,
                 o.DeliveryMethod,
                 o.Total,
+                o.RefundedAmount,
                 o.NavkoloShippedAt,
                 ItemCount = o.Items.Count,
                 Main = o.Items
@@ -81,11 +83,14 @@ internal static class ListAccountOrders
             .Where(r => OrderMapping.CanCustomerCancel(r.Status, r.PaymentStatus, r.NavkoloShippedAt is not null))
             .Select(r => r.Id)
             .ToArray();
-        var manualPaidIds = cancellableIds.Length == 0
-            ? new HashSet<Guid>()
-            : (await db.Database.SqlQuery<Guid>($"""
-                SELECT DISTINCT order_id AS "Value" FROM ordering.order_manual_payments WHERE order_id = ANY({cancellableIds})
-                """).ToListAsync(ct)).ToHashSet();
+        var received = await DeliveryPrepayment.ReceivedByOrderAsync(db, cancellableIds, ct);
+        var due = rows.Where(r => r.PaymentMethod == PaymentMethod.CashOnDelivery
+                && r.DeliveryMethod != DeliveryMethod.Pickup && r.NavkoloShippedAt == null
+                && r.PaymentStatus == PaymentStatus.NotRequired && r.RefundedAmount == 0
+                && r.Status is OrderStatus.New or OrderStatus.Confirmed
+                && DeliveryPrepayment.Outstanding(r.Total, received.GetValueOrDefault(r.Id)) > 0)
+            .Select(r => r.Id).ToHashSet();
+        var online = due.Count > 0 && (await cards.GetOptionsAsync(ct)).Count > 0;
 
         var items = rows
             .Select(r => new AccountOrderListItemDto(
@@ -99,8 +104,8 @@ internal static class ListAccountOrders
                 r.ItemCount,
                 r.Main?.Name ?? string.Empty,
                 r.Main?.ImageUrl,
-                OrderMapping.CanPay(r.PaymentMethod, r.Status, r.PaymentStatus),
-                OrderMapping.CanCustomerCancel(r.Status, r.PaymentStatus, r.NavkoloShippedAt is not null, manualPaidIds.Contains(r.Id))))
+                OrderMapping.CanPay(r.PaymentMethod, r.Status, r.PaymentStatus) || (online && due.Contains(r.Id)),
+                OrderMapping.CanCustomerCancel(r.Status, r.PaymentStatus, r.NavkoloShippedAt is not null, received.ContainsKey(r.Id))))
             .ToList();
         return TypedResults.Ok(PagedResponse<AccountOrderListItemDto>.Create(items, request, total));
     }

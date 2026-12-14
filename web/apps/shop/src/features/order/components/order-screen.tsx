@@ -44,7 +44,7 @@ export async function OrderScreen({ params, searchParams, mailDelivers, getPicku
   const where = orderWhere(order);
   const points = order.deliveryMethod === "pickup" ? await getPickupPoints().catch(() => []) : [];
   const paid = isOrderPaid(order);
-  const payButton = <PayButton number={order.number} token={token} failed={order.paymentStatus === "failed"} amount={formatMoney(order.total)} />;
+  const payButton = <PayButton number={order.number} token={token} failed={order.paymentStatus === "failed"} amount={formatMoney(order.codPrepayment?.due ?? order.total)} />;
 
   return (
     <div className="container order-page">
@@ -59,7 +59,7 @@ export async function OrderScreen({ params, searchParams, mailDelivers, getPicku
 
       <div className="order-body">
         <div className="order-body__main">
-          {order.canPay && (returnedFromPayment && order.paymentStatus === "pending" ? <PaymentPending>{payButton}</PaymentPending> : payButton)}
+          {order.canPay && (returnedFromPayment && (order.paymentStatus === "pending" || order.codPrepayment?.isDue) ? <PaymentPending>{payButton}</PaymentPending> : payButton)}
           <OrderPaymentDetails order={order} />
           <OrderItems order={order} />
 

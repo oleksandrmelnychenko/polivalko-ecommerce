@@ -18,6 +18,8 @@ public interface IOrderPayments
 
     Task<PaidOrderResult> MarkPaidAsync(Guid orderId, DateTimeOffset at, CancellationToken ct);
 
+    Task<decimal> SetDepositAsync(Guid orderId, Guid paymentId, decimal amount, DateTimeOffset now, CancellationToken ct);
+
     Task MarkPaymentFailedAsync(Guid orderId, CancellationToken ct);
 
     Task<RefundToProcess> LoadRefundAsync(Guid orderId, Guid refundId, CancellationToken ct);

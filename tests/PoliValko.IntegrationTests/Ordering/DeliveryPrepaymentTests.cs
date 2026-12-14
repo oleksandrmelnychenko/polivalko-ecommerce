@@ -1,4 +1,9 @@
 using System.Net;
+using Microsoft.Extensions.DependencyInjection;
+using PoliValko.Payments.Features.Checkout;
+using PoliValko.Payments.Features.Processing;
+using PoliValko.Payments.Integrations.Providers;
+using PoliValko.SharedKernel;
 using System.Net.Http.Json;
 using PoliValko.Ordering.Contracts;
 using PoliValko.Ordering.Features.Checkout;
@@ -6,9 +11,54 @@ using PoliValko.Ordering.Features.Console.Orders;
 
 namespace PoliValko.IntegrationTests;
 
+[Collection("Payment settings")]
 public sealed class DeliveryPrepaymentTests(ApiFactory api)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Theory]
+    [InlineData(165, 0, "165.00", "0.00")]
+    [InlineData(200, 0, "200.00", "0.00")]
+    [InlineData(501, 150, "200.00", "301.00")]
+    [InlineData(501, 0, "200.00", "301.00")]
+    public async Task Online_deposit_covers_only_the_balance_once(int total, int manual, string paid, string balance)
+    {
+        using var admin = await Staff.AdminAsync(api);
+        using var guest = api.CreateClient();
+        var product = await api.AddProductAsync("vse-dlia-roslyn", "Онлайн-передоплата", total, 5);
+        var order = await TestOrders.PlaceAsync(api, product.Id, 1, total, CheckoutApiTests.UniquePhone());
+        var path = $"/api/v1/orders/{order.Number}";
+        var url = $"{path}?token={Uri.EscapeDataString(order.AccessToken)}";
+        if (manual > 0) await TestOrders.PayAsync(admin, order.Number, manual);
+        async Task<bool> Waiting() => (await admin.ReadAsync<PagedResponse<ConsoleOrderListItemDto>>(
+            $"/api/v1/console/orders?q={order.Number}")).Items.Single().AwaitingPrepayment;
+        (await Waiting()).ShouldBeTrue();
+        (await guest.ReadAsync<OrderDto>(url)).CanPay.ShouldBeTrue();
+        Task<HttpResponseMessage> Start() => guest.PostWithKeyAsync(path + "/payments", new StartPaymentRequest(order.AccessToken));
+        var start = await (await Start()).ReadAsync<StartPaymentDto>();
+        (await (await Start()).ReadAsync<StartPaymentDto>()).PaymentId.ShouldBe(start.PaymentId);
+        var invoice = start.PageUrl.Split('/')[^1];
+        (await guest.PostAsJsonAsync($"/api/v1/payments/sandbox/{invoice}/complete",
+            new CompleteSandboxPaymentRequest("success", null), Ct)).EnsureSuccessStatusCode();
+        var after = await guest.ReadAsync<OrderDto>(url);
+        after.CanPay.ShouldBeFalse();
+        after.CodPrepayment!.Received.Value.ShouldBe(paid);
+        after.CodPrepayment.OnDelivery.Value.ShouldBe(balance);
+        after.PaymentStatus.ShouldBe(total <= 200 ? PaymentStatus.Succeeded : PaymentStatus.NotRequired);
+        (await Waiting()).ShouldBeFalse();
+        (await Start()).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var now = DateTimeOffset.UtcNow.AddMinutes(1);
+        foreach (var (held, seconds) in new[] { (10m, 1), (10m, 2), (0m, 3) })
+        {
+            var status = new ProviderPaymentStatus(invoice, ProviderPaymentState.Reversed, null,
+                now.AddSeconds(seconds), null) { RemainingAmount = held };
+            await api.WithScopeAsync(s => s.GetRequiredService<PaymentProcessor>().ApplyAsync("sandbox", status, "test", null, Ct));
+            var reversed = await guest.ReadAsync<OrderDto>(url);
+            reversed.CodPrepayment!.Received.Value.ShouldBe((held + manual).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture));
+            reversed.CanPay.ShouldBeTrue();
+        }
+        (await Waiting()).ShouldBeTrue();
+    }
 
     [Theory]
     [InlineData(165, "165.00", "0.00")]

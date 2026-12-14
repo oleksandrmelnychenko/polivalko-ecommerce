@@ -74,11 +74,20 @@ public sealed class AccountOrderApiTests(ApiFactory api)
         item.Total.ShouldBe(new MoneyDto("1200.00", "UAH"));
         item.ItemCount.ShouldBe(2);
         item.MainItemName.ShouldBe("Шланг для кабінету");
-        item.CanPay.ShouldBeFalse();
+        item.CanPay.ShouldBeTrue();
 
         var order = await client.ReadAsync<OrderDto>($"{Orders}/{created.Number}");
         order.Number.ShouldBe(created.Number);
         order.Items.Count.ShouldBe(2);
+        order.CodPrepayment!.Due.Value.ShouldBe("200.00");
+        order.CodPrepayment.OnDelivery.Value.ShouldBe("1000.00");
+        var start = await (await client.PostAsync($"{Orders}/{created.Number}/payments", null, Ct)).ReadAsync<StartPaymentDto>();
+        var invoice = start.PageUrl.Split('/')[^1];
+        (await client.PostAsJsonAsync($"/api/v1/payments/sandbox/{invoice}/complete",
+            new CompleteSandboxPaymentRequest("success", null), Ct)).EnsureSuccessStatusCode();
+        var updated = (await client.ReadAsync<PagedResponse<AccountOrderListItemDto>>(Orders)).Items.ShouldHaveSingleItem();
+        updated.CanPay.ShouldBeFalse();
+        updated.CanCancel.ShouldBeFalse();
         order.Delivery.SettlementName.ShouldBe("Буча");
         (await client.ReadAsync<List<ReceiptDto>>($"{Orders}/{created.Number}/receipts")).ShouldBeEmpty();
 

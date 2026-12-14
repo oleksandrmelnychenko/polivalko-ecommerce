@@ -23,7 +23,7 @@ internal static class OrderCancellationEffects
             outbox.Enqueue(new OrderCancellationRequested(order.Id));
         }
 
-        if (order.PaymentMethod == PaymentMethod.Card)
+        if (order.PaymentMethod is PaymentMethod.Card or PaymentMethod.CashOnDelivery)
         {
             outbox.Enqueue(new PaymentCancellationRequested(order.Id));
         }

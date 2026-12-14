@@ -1,9 +1,11 @@
 import { Button, CopyButton } from '@mantine/core'
 import { useRef } from 'react'
 import { useApiQuery } from '@/shared/api/useApiQuery'
-import { getOrderWaybills } from '../api/orderDetailApi'
+import { CreateWaybill } from './CreateWaybill'
+import { getOrderWaybills, type ConsoleOrder } from '../api/orderDetailApi'
 
-export function OrderWaybills({ number }: { number: string }) {
+export function OrderWaybills({ order }: { order: ConsoleOrder }) {
+  const { number } = order
   const refresh = useRef(false)
   const query = useApiQuery(`order-waybills:${number}`, () => {
     const force = refresh.current
@@ -18,11 +20,13 @@ export function OrderWaybills({ number }: { number: string }) {
   else if (result?.status === 'rate_limited') message = 'Нова пошта обмежила частоту запитів. Спробуйте пізніше.'
   else if (result?.status === 'not_configured') message = 'Для перевірки потрібен ключ кабінету відправника.'
   else if (query.status === 'error' || !bills) message = 'Не вдалося перевірити реєстр Нової пошти.'
-  else if (!bills.length) message = `ТТН ще не знайдено. У кабінеті Нової пошти вкажіть ${number} як номер замовлення клієнта.`
+  else if (!bills.length && !order.localWaybill) message = 'ТТН у реєстрі ще немає.'
 
   return <div>
     <dt>ТТН Нової пошти</dt>
     <dd>
+      {order.deliveryMethod === 'nova_poshta' && !bills?.length &&
+        <CreateWaybill order={order} checked={!!bills && !query.isFetching} />}
       {message && <span role="status">{message}</span>}
       {bills?.map(bill => <div key={bill.number}>
         <strong>{bill.number}</strong>{' · '}<time dateTime={bill.date}>{bill.date.split('-').reverse().join('.')}</time>{' '}

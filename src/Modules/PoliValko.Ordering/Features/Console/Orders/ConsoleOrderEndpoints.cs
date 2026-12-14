@@ -89,6 +89,11 @@ internal static class ConsoleOrderEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
 
+        group.MapPost("/{number}/waybills", CreateWaybill.HandleAsync)
+            .RequirePermission(PermissionKeys.OrdersStatusChange)
+            .WithName("ConsoleCreateWaybill")
+            .Produces<CreatedWaybill>().ProducesProblem(409).ProducesProblem(503);
+
         group.MapPost("/{number}/status", ChangeOrderStatus.HandleAsync)
             .RequirePermission(PermissionKeys.OrdersStatusChange)
             .WithName("ConsoleChangeOrderStatus")

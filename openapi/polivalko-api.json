@@ -14265,6 +14265,84 @@
             }
           }
         }
+      },
+      "post": {
+        "tags": [
+          "Console"
+        ],
+        "operationId": "ConsoleCreateWaybill",
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WaybillRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedWaybill"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/console/business-analytics/organic": {
@@ -29165,6 +29243,22 @@
                 "$ref": "#/components/schemas/DeliveryPrepaymentDto"
               }
             ]
+          },
+          "receivedPayments": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MoneyDto"
+              }
+            ]
+          },
+          "localWaybill": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -29311,6 +29405,10 @@
             "type": "integer",
             "format": "int32",
             "default": 0
+          },
+          "awaitingPrepayment": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -30853,6 +30951,17 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "CreatedWaybill": {
+        "required": [
+          "number"
+        ],
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "string"
           }
         }
       },
@@ -48973,6 +49082,65 @@
           "branch",
           "postomat"
         ]
+      },
+      "WaybillRequest": {
+        "required": [
+          "confirmed",
+          "expectedCod",
+          "expectedTotal",
+          "weight",
+          "length",
+          "width",
+          "height",
+          "description",
+          "firstName",
+          "lastName"
+        ],
+        "type": "object",
+        "properties": {
+          "confirmed": {
+            "type": "boolean"
+          },
+          "expectedCod": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "expectedTotal": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "weight": {
+            "type": "number",
+            "format": "double"
+          },
+          "length": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "width": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "height": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "description": {
+            "type": "string"
+          },
+          "firstName": {
+            "type": "string"
+          },
+          "lastName": {
+            "type": "string"
+          }
+        }
       },
       "WorkCounts": {
         "required": [

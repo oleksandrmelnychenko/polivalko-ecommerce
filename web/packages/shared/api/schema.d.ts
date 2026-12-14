@@ -3491,7 +3491,7 @@ export interface paths {
         /** ТТН з реєстру відправника за номером замовлення магазину */
         get: operations["ConsoleOrderWaybills"];
         put?: never;
-        post?: never;
+        post: operations["ConsoleCreateWaybill"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6793,6 +6793,8 @@ export interface components {
              */
             shortageQuantity: number;
             codPrepayment?: null | components["schemas"]["DeliveryPrepaymentDto"];
+            receivedPayments?: null | components["schemas"]["MoneyDto"];
+            localWaybill?: null | string;
         };
         ConsoleOrderHistoryDto: {
             from: null | components["schemas"]["OrderStatus"];
@@ -6843,6 +6845,8 @@ export interface components {
              * @default 0
              */
             shortageQuantity: number;
+            /** @default false */
+            awaitingPrepayment: boolean;
         };
         ConsolePageListItemDto: {
             slug: string;
@@ -7247,6 +7251,9 @@ export interface components {
             orgId: null | string;
             reference: null | string;
             note: null | string;
+        };
+        CreatedWaybill: {
+            number: string;
         };
         CreateMoneyAccountRequest: {
             /** Format: uuid */
@@ -11966,6 +11973,24 @@ export interface components {
         };
         /** @enum {unknown} */
         WarehouseType: "branch" | "postomat";
+        WaybillRequest: {
+            confirmed: boolean;
+            /** Format: double */
+            expectedCod: null | number;
+            /** Format: double */
+            expectedTotal: null | number;
+            /** Format: double */
+            weight: number;
+            /** Format: int32 */
+            length: number;
+            /** Format: int32 */
+            width: number;
+            /** Format: int32 */
+            height: number;
+            description: string;
+            firstName: string;
+            lastName: string;
+        };
         WorkCounts: {
             /** Format: int32 */
             drafts: number;
@@ -22252,6 +22277,68 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleCreateWaybill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                number: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WaybillRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedWaybill"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
             };
             /** @description Service Unavailable */
             503: {
