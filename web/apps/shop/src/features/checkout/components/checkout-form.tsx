@@ -77,6 +77,7 @@ function CheckoutFields({ mailDelivers, phone, pickupPoint }: CheckoutFormProps)
           unavailable={!!checkout.deliveryOption && checkout.paymentOptions.length === 0}
           requiresConfirmation={Boolean(checkout.quote?.requiresConfirmation)}
           paymentOptions={checkout.paymentOptions}
+          prepayment={checkout.quote?.codPrepayment}
           effectivePayment={checkout.effectivePayment}
           setPayment={checkout.setPayment}
           cardProvider={checkout.cardProvider}

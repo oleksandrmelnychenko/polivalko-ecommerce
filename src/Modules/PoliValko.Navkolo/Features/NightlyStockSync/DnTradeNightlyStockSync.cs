@@ -40,6 +40,7 @@ internal sealed class DnTradeNightlyStockSync(
     private static readonly string[] InvoiceStatuses = ["active", "deactivated", "deleted"];
 
     private sealed record DnTradeItem(
+        string? ProductId,
         string Code,
         string Sku,
         string Title,
@@ -138,7 +139,12 @@ internal sealed class DnTradeNightlyStockSync(
         var openingRef = $"Нічна синхронізація DNTrade на {kyivToday:yyyy-MM-dd}";
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({"navkolo.inventory-sync"}, 0))", ct);
+        var exclusions = await ProductImportExclusions.LoadAsync(db, ct);
+        foreach (var item in pulled.Values.ToArray())
+        {
+            if (exclusions.Contains(item.ProductId, item.Code, item.Sku, nightly: true))
+                pulled.Remove(item.Code);
+        }
 
         var existingRows = await db.Database.SqlQuery<ExistingProductRow>($"""
             SELECT p.id, p.navkolo_id, p.slug, p.category_id, coalesce(ps.quantity, 0) AS stock
@@ -612,7 +618,7 @@ internal sealed class DnTradeNightlyStockSync(
                 var qty = Math.Max(0m, Math.Round(balance - booked, 3, MidpointRounding.AwayFromZero));
                 var price = Math.Max(0m, Math.Round(ReadDecimal(p, "price"), 2, MidpointRounding.AwayFromZero));
 
-                byCode[code] = new DnTradeItem(code, sku, title, catId, catTitle, qty, price);
+                byCode[code] = new DnTradeItem(ReadString(p, "product_id"), code, sku, title, catId, catTitle, qty, price);
             }
 
             if (batchCount < limit)

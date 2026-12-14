@@ -39,6 +39,7 @@ internal static class QuoteCheckout
             CheckoutCalculator.DeliveryOptions(await cards.GetOptionsAsync(ct), await delivery.GetAsync(ct), bankTransferReady),
             fresh,
             requiresConfirmation,
-            "Доставку оплачуєте за тарифами перевізника"));
+            "Доставку оплачуєте за тарифами перевізника",
+            DeliveryPrepayment.Calculate(subtotal)));
     }
 }

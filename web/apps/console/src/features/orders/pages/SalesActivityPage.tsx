@@ -281,6 +281,21 @@ export function SalesActivityPage() {
     return topSort.desc ? <IconArrowDown size={13} stroke={2} aria-hidden="true" /> : <IconArrowUp size={13} stroke={2} aria-hidden="true" />
   }
 
+  const feedPager = (
+    <Paginator
+      page={page}
+      pageSize={pageSize}
+      totalPages={eventsPage?.totalPages}
+      isLoading={activity.isFetching}
+      onPageChange={(next) => updateParams({ page: next })}
+      onPageSizeChange={(next) => updateParams({ pageSize: next, page: 1 })}
+      onRefresh={() => {
+        setNowMs(Date.now())
+        activity.reload()
+      }}
+    />
+  )
+
   return (
     <ListPage className="sales-list-page sales-activity-page">
       <PageHeader
@@ -379,18 +394,7 @@ export function SalesActivityPage() {
             tab === 'feed' ? (
               <>
                 {eventsPage ? <span className="app-filter-summary">Подій: {countFormat.format(eventsPage.totalItems)}</span> : null}
-                <Paginator
-                  page={page}
-                  pageSize={pageSize}
-                  totalPages={eventsPage?.totalPages}
-                  isLoading={activity.isFetching}
-                  onPageChange={(next) => updateParams({ page: next })}
-                  onPageSizeChange={(next) => updateParams({ pageSize: next, page: 1 })}
-                  onRefresh={() => {
-                    setNowMs(Date.now())
-                    activity.reload()
-                  }}
-                />
+                {feedPager}
               </>
             ) : tab === 'top' && topProducts.length > 0 ? (
               <span className="app-filter-summary">
@@ -501,6 +505,9 @@ export function SalesActivityPage() {
                   </table>
                 </div>
               )}
+              {eventsPage && eventsPage.totalPages > 1 ? (
+                <div className="activity-bottom-pager">{feedPager}</div>
+              ) : null}
             </ListPageBody>
         )}
 

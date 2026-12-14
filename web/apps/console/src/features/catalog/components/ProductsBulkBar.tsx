@@ -1,5 +1,5 @@
 import { Button } from '@mantine/core'
-import { IconCategory, IconCheck, IconEditOff, IconEye, IconEyeOff, IconPrinter, IconTag, IconTagOff, IconTrademark, IconTruckDelivery, IconX } from '@tabler/icons-react'
+import { IconArchive, IconTrash, IconCategory, IconCheck, IconEditOff, IconEye, IconEyeOff, IconPrinter, IconTag, IconTagOff, IconTrademark, IconTruckDelivery, IconX } from '@tabler/icons-react'
 import { ListPageFooter } from '@/shared/ui/ListPage'
 import type { BulkAction } from './ProductsBulkDialog'
 import './catalog.css'
@@ -10,6 +10,8 @@ type ProductsBulkBarProps = {
   count: number
   pending: BulkQuickAction | null
   canEdit: boolean
+  canDelete: boolean
+  onRemove: (action: 'archive' | 'delete') => void
   canBrand: boolean
   canLabels: boolean
   onPrintLabels: () => void
@@ -23,6 +25,8 @@ export function ProductsBulkBar({
   count,
   pending,
   canEdit,
+  canDelete,
+  onRemove,
   canBrand,
   canLabels,
   onPrintLabels,
@@ -98,6 +102,16 @@ export function ProductsBulkBar({
               </>
             ) : null}
           </>
+        ) : null}
+        {canEdit ? (
+          <Button size="sm" variant="default" leftSection={<IconArchive size={16} />} disabled={busy} onClick={() => onRemove('archive')}>
+            В архів
+          </Button>
+        ) : null}
+        {canDelete ? (
+          <Button size="sm" variant="light" color="red" leftSection={<IconTrash size={16} />} disabled={busy} onClick={() => onRemove('delete')}>
+            Видалити назавжди
+          </Button>
         ) : null}
         <Button size="sm" variant="subtle" color="gray" leftSection={<IconX size={15} />} disabled={busy} onClick={onClear}>
           Зняти вибір

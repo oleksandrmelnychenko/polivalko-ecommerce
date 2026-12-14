@@ -159,6 +159,14 @@ function ManualPaymentsCard({
           </>
         }
       >
+        {order.codPrepayment && (
+          <Alert mb="sm" color={order.codPrepayment.isDue ? 'orange' : 'green'}>
+            {order.codPrepayment.isDue
+              ? `До відправлення потрібно отримати ще ${formatMoney(order.codPrepayment.due)}.`
+              : 'Передоплату отримано.'}
+            {' '}Післяплата за товари — {formatMoney(order.codPrepayment.onDelivery)}.
+          </Alert>
+        )}
         <OrderLoadState
           state={payments}
           empty={
@@ -264,7 +272,7 @@ function RecordManualPaymentModal({
 }) {
   const [id] = useState(() => crypto.randomUUID())
   const [day, setDay] = useState(todayKyiv)
-  const [amount, setAmount] = useState(remaining.toFixed(2))
+  const [amount, setAmount] = useState(order.codPrepayment?.isDue ? order.codPrepayment.due.value : remaining.toFixed(2))
   const [method, setMethod] = useState(order.paymentMethod === 'pay_on_pickup' ? 'cash' : 'bank')
   const [orgId, setOrgId] = useState<string | null>(null)
   const [accountId, setAccountId] = useState<string | null>(null)
@@ -272,7 +280,7 @@ function RecordManualPaymentModal({
     order.paymentMethod === 'bank_transfer'
       ? `Оплата IBAN за №${order.number}`
       : order.paymentMethod === 'cash_on_delivery'
-        ? `Післяплата Нова пошта №${order.number}`
+        ? `${order.codPrepayment?.isDue ? 'Передоплата' : 'Післяплата'} Нова пошта №${order.number}`
         : `Оплата під час самовивозу № ${order.number}`,
   )
   const [busy, setBusy] = useState(false)

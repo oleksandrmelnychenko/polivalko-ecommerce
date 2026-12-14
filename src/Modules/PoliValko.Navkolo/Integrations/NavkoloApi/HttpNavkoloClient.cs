@@ -133,7 +133,7 @@ internal sealed class HttpNavkoloClient(HttpClient http, IOptions<NavkoloOptions
                 result.Add(new NavkoloProductRecord(id.ToLowerInvariant(), Text(p, "sku") ?? Text(p, "code"), Required(p, "title"),
                     Required(category, "category_id"), Number(p, "price"), null, Math.Max(0, Number(p, "balance") - Number(p, "booked")),
                     VariantGroup: Text(p, "parent_id"), VariantLabel: Text(p, "parent_id") is null ? null : Text(p, "title"),
-                    Description: Text(p, "description"), ImageUrls: images.Distinct().ToArray(), GroupName: Required(category, "title")));
+                    Description: Text(p, "description"), ImageUrls: images.Distinct().ToArray(), GroupName: Required(category, "title"), SourceCode: Text(p, "code")));
             }
             if (rows.Count < 100) return result;
         }

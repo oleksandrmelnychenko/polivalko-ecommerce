@@ -3,7 +3,7 @@
 import Link from "next/link";
 import type { PickupPoint } from "@polivalko/shared/api/types";
 import { useParams, useSearchParams } from "next/navigation";
-import { CancelOrder, OrderBankTransfer, OrderFacts, OrderItems, OrderProgress, OrderReceipts, awaitingConfirmationNote, isAwaitingConfirmation, orderHeading, orderWhere, type BankTransferDetails } from "@/features/order";
+import { CancelOrder, OrderPaymentDetails, OrderFacts, OrderItems, OrderProgress, OrderReceipts, awaitingConfirmationNote, isAwaitingConfirmation, orderHeading, orderWhere } from "@/features/order";
 import { withAccountCsrf } from "@/features/customer";
 import { formatDateTime } from "@polivalko/shared/lib/format";
 import { getOrder, postAccountCancelOrder } from "../api/client";
@@ -60,12 +60,7 @@ export function OrderDetail({ pickupPoints }: { pickupPoints: PickupPoint[] }) {
             </p>
           )}
           <OrderPayment owner={owner} order={order} returned={returned} reload={reload} />
-          {(order as typeof order & { bankTransfer?: BankTransferDetails | null }).bankTransfer && (
-            <OrderBankTransfer
-              details={(order as typeof order & { bankTransfer?: BankTransferDetails | null }).bankTransfer!}
-              total={order.total}
-            />
-          )}
+          <OrderPaymentDetails order={order} />
           <OrderItems order={order} />
           {receipts.length > 0 && <OrderReceipts receipts={receipts} />}
         </div>

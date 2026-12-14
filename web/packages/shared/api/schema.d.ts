@@ -4228,6 +4228,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/console/catalog/products/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ConsoleArchiveProducts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/catalog/products/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ConsoleDeleteProducts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/console/catalog/products/organic": {
         parameters: {
             query?: never;
@@ -6760,6 +6792,7 @@ export interface components {
              * @default 0
              */
             shortageQuantity: number;
+            codPrepayment?: null | components["schemas"]["DeliveryPrepaymentDto"];
         };
         ConsoleOrderHistoryDto: {
             from: null | components["schemas"]["OrderStatus"];
@@ -7603,6 +7636,13 @@ export interface components {
             paymentMethods: components["schemas"]["PaymentMethodOptionDto"][];
             description?: null | string;
             priceNote?: null | string;
+        };
+        DeliveryPrepaymentDto: {
+            required: components["schemas"]["MoneyDto"];
+            received: components["schemas"]["MoneyDto"];
+            due: components["schemas"]["MoneyDto"];
+            onDelivery: components["schemas"]["MoneyDto"];
+            isDue: boolean;
         };
         DeliveryRequest: {
             method: null | string;
@@ -8525,6 +8565,7 @@ export interface components {
             bankTransfer?: null | components["schemas"]["BankTransferDetailsDto"];
             /** @default false */
             canCancel: boolean;
+            codPrepayment?: null | components["schemas"]["DeliveryPrepaymentDto"];
         };
         OrderHistoryEntryDto: {
             status: components["schemas"]["OrderStatus"];
@@ -10289,6 +10330,7 @@ export interface components {
             /** @default false */
             requiresConfirmation: boolean;
             deliveryNote?: null | string;
+            codPrepayment?: null | components["schemas"]["DeliveryPrepaymentDto"];
         };
         QuoteLineDto: {
             /** Format: uuid */
@@ -10485,6 +10527,20 @@ export interface components {
         RegisterReference: {
             id: string;
             title: string;
+        };
+        RemovalConflict: {
+            /** Format: uuid */
+            id: string;
+            sku: string;
+            reason: string;
+        };
+        RemoveProductsRequest: {
+            productIds: null | string[];
+        };
+        RemoveProductsResult: {
+            /** Format: int32 */
+            updated: number;
+            skipped: components["schemas"]["RemovalConflict"][];
         };
         RenameReferenceRequest: {
             title: string;
@@ -24683,6 +24739,108 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleArchiveProducts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RemoveProductsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemoveProductsResult"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleDeleteProducts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RemoveProductsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemoveProductsResult"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
             };
             /** @description Unauthorized */
             401: {

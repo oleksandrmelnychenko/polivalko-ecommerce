@@ -17,6 +17,12 @@ internal static class ProductEndpoints
         products.MapPut("/{id:guid}/archive", ProductLifecycle.SetArchiveAsync)
             .RequirePermission(PermissionKeys.ProductsEdit)
             .WithName("ConsoleSetProductArchive");
+        products.MapPost("/archive", BulkProductRemoval.ArchiveAsync)
+            .RequirePermission(PermissionKeys.ProductsEdit)
+            .WithName("ConsoleArchiveProducts");
+        products.MapPost("/delete", BulkProductRemoval.DeleteAsync)
+            .RequirePermission(PermissionKeys.ProductsDelete)
+            .WithName("ConsoleDeleteProducts");
         products.MapGet(string.Empty, ListProducts.HandleAsync)
             .WithName("ConsoleListProducts")
             .WithSummary("Товари: повнотекстовий пошук за всіма полями (назва, артикул, штрихкод, бренд, категорія, опис, характеристики, постачальники) і фільтри");

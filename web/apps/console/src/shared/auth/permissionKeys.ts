@@ -38,6 +38,7 @@ export const PermissionKeys = {
   Catalog: {
     ViewProducts: 'catalog.products.view',
     EditProducts: 'catalog.products.edit',
+    DeleteProducts: 'catalog.products.delete',
     ManageCollections: 'catalog.collections.manage',
     ManageCategories: 'catalog.categories.manage',
     ManageRedirects: 'catalog.redirects.manage',
@@ -108,6 +109,7 @@ export const PERMISSION_LABELS: Record<PermissionKey, string> = {
   'requests.page.view': 'Заявки на послуги: перегляд',
   'requests.status.change': 'Зміна статусу заявки',
   'catalog.products.view': 'Товари: перегляд',
+  'catalog.products.delete': 'Товари: остаточне видалення',
   'catalog.products.edit': 'Товари: редагування, фото, видимість',
   'catalog.collections.manage': 'Добірки головної',
   'catalog.categories.manage': 'Категорії каталогу',

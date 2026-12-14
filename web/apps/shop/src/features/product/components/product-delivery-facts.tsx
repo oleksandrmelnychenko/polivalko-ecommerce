@@ -4,7 +4,7 @@ import { ChevronRightIcon, StoreIcon, TruckIcon } from "@polivalko/shared/ui/ico
 
 const PAYMENT_WORDS: Record<string, string> = {
   card: "карткою онлайн",
-  cash_on_delivery: "післяплатою у відділенні чи кур’єру",
+  cash_on_delivery: "з передоплатою 200 грн (до 200 грн включно — повна оплата)",
   pay_on_pickup: "під час самовивозу",
 };
 

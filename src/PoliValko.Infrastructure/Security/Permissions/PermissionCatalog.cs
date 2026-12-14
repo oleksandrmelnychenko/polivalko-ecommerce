@@ -34,6 +34,7 @@ public static class PermissionCatalog
         new(PermissionKeys.RequestsStatusChange, "Зміна статусу заявки", "Взяти в роботу, завершити, скасувати.", "requests", "Заявки", PermissionRisk.Low),
 
         new(PermissionKeys.ProductsView, "Товари: перегляд", "Список товарів, залишки й картка товару.", "catalog", "Каталог", PermissionRisk.Low),
+        new(PermissionKeys.ProductsDelete, "Товари: остаточне видалення", "Безповоротне видалення товарів без залишків та облікової історії, зокрема масово.", "catalog", "Каталог", PermissionRisk.High),
         new(PermissionKeys.ProductsEdit, "Товари: редагування, фото, видимість", "Назва для вітрини, опис, характеристики, бренд, мітки, SEO, фото, показ на сайті, також масово.", "catalog", "Каталог", PermissionRisk.Medium),
         new(PermissionKeys.CollectionsManage, "Добірки головної", "Склад і порядок добірок на головній сторінці.", "catalog", "Каталог", PermissionRisk.Low),
         new(PermissionKeys.CategoriesManage, "Категорії каталогу", "Створення, зміна й видалення категорій і підкатегорій, фото, опис, фільтри, групи Навколо.", "catalog", "Каталог", PermissionRisk.Medium),

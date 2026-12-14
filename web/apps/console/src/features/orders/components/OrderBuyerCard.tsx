@@ -33,7 +33,7 @@ export function OrderBuyerCard({ order }: { order: ConsoleOrder }) {
       <div className="order-buyer">
         <div className="order-buyer-person">
           <p className="order-buyer-name">{order.customerName}</p>
-          {order.noCallback ? <span className="order-buyer-tag order-buyer-tag--warn">Просить не передзвонювати</span> : null}
+          {order.noCallback ? <span className="order-buyer-tag order-buyer-tag--warn">Просить не передзвонювати</span> : <span className="order-buyer-tag">Можна телефонувати</span>}
           <ul className="order-buyer-contacts">
             <BuyerContact icon={<IconPhone size={15} stroke={1.8} />} href={`tel:${order.phone}`} copy={order.phone} label="телефон">
               {formatPhone(order.phone)}
@@ -62,7 +62,7 @@ export function OrderBuyerCard({ order }: { order: ConsoleOrder }) {
           <div>
             <dt>Оплата</dt>
             <dd>
-              <strong>{paymentMethodLabel[order.paymentMethod] ?? order.paymentMethod}</strong>
+              <strong>{order.codPrepayment && Number(order.codPrepayment.onDelivery.value) === 0 ? 'Повна передоплата' : paymentMethodLabel[order.paymentMethod] ?? order.paymentMethod}</strong>
             </dd>
           </div>
         </dl>

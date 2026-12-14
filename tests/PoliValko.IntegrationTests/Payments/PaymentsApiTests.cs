@@ -214,6 +214,7 @@ public sealed class PaymentsApiTests(ApiFactory api)
         var notYet = await admin.PostWithKeyAsync($"/api/v1/console/orders/{created.Number}/refunds", new CreateRefundRequest([new RefundLineRequest(product.Id, 1)], "Рано"));
         notYet.StatusCode.ShouldBe(HttpStatusCode.Conflict);
 
+        var paidAccount = await TestOrders.PayAsync(admin, created.Number, 320m);
         foreach (var status in new[] { "confirmed", "shipped", "completed" })
         {
             (await admin.PostAsJsonAsync($"/api/v1/console/orders/{created.Number}/status", new { status }, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -221,11 +222,11 @@ public sealed class PaymentsApiTests(ApiFactory api)
 
         var refund = await (await admin.PostWithKeyAsync(
                 $"/api/v1/console/orders/{created.Number}/refunds",
-                new CreateRefundRequest([new RefundLineRequest(product.Id, 1)], "Повернення в магазині", AccountId: await TestMoneyAccounts.CreateAsync(admin))))
+                new CreateRefundRequest([new RefundLineRequest(product.Id, 1)], "Повернення в магазині", AccountId: paidAccount)))
             .ReadAsync<ConsoleOrderDto>();
         refund.Refunds.ShouldHaveSingleItem().Method.ShouldBe(RefundMethod.Manual);
         refund.Refunds[0].Status.ShouldBe(RefundStatus.Succeeded);
-        refund.PaymentStatus.ShouldBe(PaymentStatus.NotRequired);
+        refund.PaymentStatus.ShouldBe(PaymentStatus.Refunded);
 
         var orderId = await api.WithDbAsync(db => db.Set<Order>().Where(o => o.Number == created.Number).Select(o => o.Id).SingleAsync(Ct));
         await api.WithScopeAsync(async services =>

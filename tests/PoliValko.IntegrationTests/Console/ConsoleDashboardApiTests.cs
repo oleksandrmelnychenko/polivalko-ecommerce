@@ -141,6 +141,8 @@ public sealed class ConsoleDashboardApiTests(ApiFactory api)
         var returned = await api.AddProductAsync("ruchnyi-instrument", "Мотоблок повернений", 48000m, stock: 9);
         var first = await TestOrders.PlaceAsync(api, kept.Id, 3, 49000m, CheckoutApiTests.UniquePhone());
         var second = await TestOrders.PlaceAsync(api, returned.Id, 1, 48000m, CheckoutApiTests.UniquePhone());
+        var cashAccount = await TestOrders.PayAsync(admin, first.Number, 147000m);
+        await TestOrders.PayAsync(admin, second.Number, 48000m, cashAccount);
         foreach (var number in new[] { first.Number, second.Number })
         {
             foreach (var status in new[] { "confirmed", "shipped", "completed" })
@@ -149,7 +151,6 @@ public sealed class ConsoleDashboardApiTests(ApiFactory api)
             }
         }
 
-        var cashAccount = await TestMoneyAccounts.CreateAsync(admin);
         await (await admin.PostWithKeyAsync($"/api/v1/console/orders/{first.Number}/refunds",
             new CreateRefundRequest([new RefundLineRequest(kept.Id, 2)], "Повернули два з трьох", AccountId: cashAccount))).ReadAsync<ConsoleOrderDto>();
         await (await admin.PostWithKeyAsync($"/api/v1/console/orders/{second.Number}/refunds",
@@ -216,12 +217,11 @@ public sealed class ConsoleDashboardApiTests(ApiFactory api)
         var placed = await TestOrders.PlaceAsync(api, product.Id, 2, 650m, CheckoutApiTests.UniquePhone());
 
         (await admin.PostAsJsonAsync($"/api/v1/console/orders/{placed.Number}/status", new { status = "confirmed" }, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        var cashAccount = await TestOrders.PayAsync(admin, placed.Number, 200m);
         (await admin.PostAsJsonAsync($"/api/v1/console/orders/{placed.Number}/status", new { status = "shipped" }, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
-
-        var cashAccount = await TestMoneyAccounts.CreateAsync(admin);
         (await admin.PostAsJsonAsync(
             $"/api/v1/console/orders/{placed.Number}/manual-payments",
-            new RecordOrderManualPaymentRequest(Guid.NewGuid(), KyivToday, 1300m, "cash", cashAccount, null, "Оплата COD"),
+            new RecordOrderManualPaymentRequest(Guid.NewGuid(), KyivToday, 1100m, "cash", cashAccount, null, "Оплата COD"),
             Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
 
         await (await admin.PostWithKeyAsync(

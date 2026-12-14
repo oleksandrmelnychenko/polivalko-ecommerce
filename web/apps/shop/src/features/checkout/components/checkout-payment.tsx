@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { formatMoney } from "@polivalko/shared/lib/format";
 import type { Quote } from "@polivalko/shared/api/types";
 import { PhoneIcon, StoreIcon, TruckIcon, WalletIcon } from "@polivalko/shared/ui/icons";
 import type { FieldProps } from "../lib/field-props";
@@ -20,6 +21,7 @@ export function CheckoutPayment({
   unavailable,
   requiresConfirmation = false,
   paymentOptions,
+  prepayment,
   effectivePayment,
   setPayment,
   cardProvider,
@@ -29,6 +31,7 @@ export function CheckoutPayment({
   unavailable: boolean;
   requiresConfirmation?: boolean;
   paymentOptions: PaymentOption[];
+  prepayment?: Quote["codPrepayment"];
   effectivePayment: string;
   setPayment: (code: string) => void;
   cardProvider: string | null;
@@ -36,7 +39,11 @@ export function CheckoutPayment({
 }) {
   const cardTiming = requiresConfirmation ? "Після підтвердження менеджером" : "Одразу після оформлення";
   const bankTiming = requiresConfirmation ? "Після підтвердження менеджером" : "Переказ на рахунок IBAN після оформлення";
-  // With more than one bank, online payment opens as one row per bank: monobank, PrivatBank, Apple Pay / Google Pay.
+  const full = prepayment && Number(prepayment.onDelivery.value) === 0;
+  const codTiming = prepayment
+    ? `${formatMoney(prepayment.required)} до відправлення${full ? "" : `, ${formatMoney(prepayment.onDelivery)} при отриманні`}. ${requiresConfirmation ? "Оплата після підтвердження менеджером." : "Доставка оплачується окремо."}`
+    : "До 200 грн включно — повна оплата, понад 200 грн — передоплата 200 грн.";
+  // With more than one bank, online payment opens as one row per bank.
   const options: CheckoutOption[] = paymentOptions.flatMap((p): CheckoutOption[] =>
     p.code === "card" && (p.providers?.length ?? 0) > 1
       ? (p.providers ?? []).map((provider) => ({
@@ -47,9 +54,9 @@ export function CheckoutPayment({
         }))
       : [{
           code: p.code,
-          title: p.name,
+          title: p.code === "cash_on_delivery" && full ? "Повна оплата до відправлення" : p.name,
           icon: PAYMENT[p.code]?.icon ?? <WalletIcon />,
-          notes: [p.code === "card" ? cardTiming : p.code === "bank_transfer" ? bankTiming : (PAYMENT[p.code]?.note ?? "")],
+          notes: [p.code === "card" ? cardTiming : p.code === "bank_transfer" ? bankTiming : p.code === "cash_on_delivery" ? codTiming : (PAYMENT[p.code]?.note ?? "")],
         }],
   );
   const value = effectivePayment === "card" && cardProvider && options.some((o) => o.code === `${CARD_PREFIX}${cardProvider}`) ? `${CARD_PREFIX}${cardProvider}` : effectivePayment;

@@ -65,7 +65,10 @@ public sealed class ConsoleOrderApiTests(ApiFactory api)
         order.Phone.ShouldBe(phone);
         order.History.Last().By.ShouldBe("Адмін Тестовий");
         order.History.Last().Reason.ShouldBe("Підтвердили наявність телефоном");
-        order.AllowedTransitions.ShouldBe([OrderStatus.Shipped, OrderStatus.Cancelled]);
+        order.AllowedTransitions.ShouldBe([OrderStatus.Cancelled]);
+        order.CodPrepayment!.Due.Value.ShouldBe("200.00");
+        var blocked = await admin.PostAsJsonAsync($"/api/v1/console/orders/{created.Number}/status", new { status = "shipped" }, Ct);
+        (await blocked.ProblemCodeAsync()).ShouldBe("ordering.prepayment_required");
 
         var skipped = await admin.PostAsJsonAsync($"/api/v1/console/orders/{created.Number}/status", new { status = "completed" }, Ct);
         skipped.StatusCode.ShouldBe(HttpStatusCode.Conflict);

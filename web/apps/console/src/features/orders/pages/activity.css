@@ -82,6 +82,14 @@
   margin-left: auto;
 }
 
+.activity-bottom-pager {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: safe flex-end;
+  padding: 12px 8px;
+  overflow-x: auto;
+}
+
 .activity-table-wrap {
   width: 100%;
   overflow-x: auto;

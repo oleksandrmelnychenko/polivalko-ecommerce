@@ -11,6 +11,7 @@ using PoliValko.Infrastructure.Web;
 using PoliValko.Ordering.Contracts;
 using PoliValko.Ordering.Domain;
 using PoliValko.Ordering.Features.Cancellation;
+using PoliValko.Ordering.Features.Checkout;
 using PoliValko.Ordering.Persistence;
 
 namespace PoliValko.Ordering.Features.Console.Orders;
@@ -66,6 +67,12 @@ internal static class ChangeOrderStatus
                 "ordering.shortage_unfulfilled",
                 "Непокритий дефіцит на дозакупівлю",
                 "Замовлення має непокритий дефіцит товарів на дозакупівлю. Спершу оприбуткуйте поставку на склад і закрийте дефіцит.");
+        }
+
+        if (target == OrderStatus.Shipped && await DeliveryPrepayment.ReadAsync(db, order, ct) is { IsDue: true } plan)
+        {
+            return Problems.Create(StatusCodes.Status409Conflict, "ordering.prepayment_required",
+                "Потрібна передоплата", $"До відправлення зафіксуйте ще {plan.Due.Value} грн передоплати.");
         }
 
         var from = order.Status;

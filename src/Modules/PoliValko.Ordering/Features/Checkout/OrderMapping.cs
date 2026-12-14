@@ -1,3 +1,4 @@
+using PoliValko.Infrastructure.Persistence;
 using PoliValko.Ordering.Contracts;
 using PoliValko.Ordering.Domain;
 using PoliValko.Ordering.Features.Shop;
@@ -36,6 +37,26 @@ internal static class OrderMapping
         MoneyDto.Hryvnia(i.UnitPrice),
         i.Quantity,
         MoneyDto.Hryvnia(i.LineTotal));
+
+    public static async Task<OrderDto> CustomerViewAsync(PoliValkoDbContext db, Order order, CancellationToken ct)
+    {
+        var isCod = order.PaymentMethod == PaymentMethod.CashOnDelivery;
+        var received = isCod ? await DeliveryPrepayment.ReceivedAsync(db, order.Id, ct) : 0m;
+        var plan = DeliveryPrepayment.FromReceived(order, received);
+        BankTransferDetailsDto? bankTransfer = null;
+        if (order.Status is not (OrderStatus.Cancelled or OrderStatus.AwaitingConfirmation)
+            && ((order.PaymentMethod == PaymentMethod.BankTransfer && order.PaymentStatus is PaymentStatus.Pending or PaymentStatus.Failed)
+                || plan is { IsDue: true }))
+        {
+            var settings = await BankTransferSettingsStore.LoadAsync(db, ct);
+            if (plan == null || BankTransferSettingsStore.IsReady(settings))
+                bankTransfer = BankTransferSettingsStore.BuildDetails(settings, order.Number);
+        }
+
+        var hasManualPayments = CanCustomerCancel(order)
+            && (isCod ? received > 0 : await CancelCustomerOrder.HasManualPaymentsAsync(db, order.Id, ct));
+        return ToDto(order, bankTransfer, hasManualPayments) with { CodPrepayment = plan };
+    }
 
     public static OrderDto ToDto(Order order, BankTransferDetailsDto? bankTransfer = null, bool hasManualPayments = false) => new(
         order.Number,

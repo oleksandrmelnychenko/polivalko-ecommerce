@@ -9,6 +9,7 @@ using PoliValko.Catalog.Persistence;
 using PoliValko.Infrastructure.Audit;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Storefront;
+using PoliValko.Infrastructure.Sync;
 using PoliValko.Infrastructure.Text;
 using PoliValko.Infrastructure.Web;
 using PoliValko.SharedKernel;
@@ -241,6 +242,7 @@ internal static class ProductLifecycle
     {
         var now = time.GetUtcNow();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await ProductImportExclusions.LockAsync(db, ct);
         if (input.Archived)
         {
             await reservations.LockAsync([id], ct);

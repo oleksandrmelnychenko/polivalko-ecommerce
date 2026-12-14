@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { formatMoney } from "@polivalko/shared/lib/format";
-import type { Money } from "@polivalko/shared/api/types";
+import type { Money, Order } from "@polivalko/shared/api/types";
 
 export type BankTransferDetails = {
   recipientName: string;
@@ -11,6 +11,25 @@ export type BankTransferDetails = {
   bankName?: string | null;
   purpose: string;
 };
+
+export function OrderPaymentDetails({ order }: { order: Order }) {
+  const plan = order.codPrepayment;
+  const waiting = order.status === "awaitingConfirmation";
+  return (
+    <>
+      {plan && (
+        <section className="order-card">
+          <h2>{waiting ? "Умови оплати" : plan.isDue ? "До відправлення" : "Передоплату отримано"}</h2>
+          {Number(plan.received.value) > 0 && <p>Отримано {formatMoney(plan.received)}.</p>}
+          {plan.isDue && <p>{waiting ? "Після підтвердження замовлення потрібно буде сплатити" : "Потрібно сплатити"} <strong>{formatMoney(plan.due)}</strong>.</p>}
+          {plan.isDue && !waiting && !order.bankTransfer && <p>Менеджер надасть реквізити для оплати.</p>}
+          <p>При отриманні за товари — <strong>{formatMoney(plan.onDelivery)}</strong>. Доставка оплачується окремо.</p>
+        </section>
+      )}
+      {order.bankTransfer && <OrderBankTransfer details={order.bankTransfer} total={plan?.due ?? order.total} />}
+    </>
+  );
+}
 
 export function OrderBankTransfer({ details, total }: { details: BankTransferDetails; total: Money }) {
   const [copied, setCopied] = useState<string | null>(null);

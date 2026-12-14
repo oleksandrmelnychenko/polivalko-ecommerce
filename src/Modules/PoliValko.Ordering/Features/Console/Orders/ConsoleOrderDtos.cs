@@ -89,7 +89,8 @@ public sealed record ConsoleOrderDto(
     bool CanEditItems = false,
     MoneyDto? RefundLimit = null,
     bool HasShortage = false,
-    int ShortageQuantity = 0);
+    int ShortageQuantity = 0,
+    DeliveryPrepaymentDto? CodPrepayment = null);
 
 public sealed record ChangeOrderStatusRequest(OrderStatus? Status, string? Reason, bool ReturnToStock = true);
 

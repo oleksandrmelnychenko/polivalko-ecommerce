@@ -11,6 +11,7 @@ using PoliValko.Infrastructure.Security.Permissions;
 using PoliValko.Infrastructure.Web;
 using PoliValko.Ordering.Contracts;
 using PoliValko.Ordering.Domain;
+using PoliValko.Ordering.Features.Checkout;
 using PoliValko.Ordering.Persistence;
 
 namespace PoliValko.Ordering.Features.Console.Orders;
@@ -162,6 +163,7 @@ internal static class OrderManualPayments
         var category = order.PaymentMethod switch
         {
             PaymentMethod.BankTransfer => "Оплата замовлення (IBAN)",
+            PaymentMethod.CashOnDelivery when DeliveryPrepayment.Applies(order) => "Передоплата за замовлення",
             PaymentMethod.CashOnDelivery => "Післяплата за замовлення",
             _ => "Оплата замовлення (самовивіз)",
         };

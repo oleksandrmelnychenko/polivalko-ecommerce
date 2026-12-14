@@ -46,7 +46,8 @@ public sealed record QuoteDto(
     IReadOnlyList<DeliveryMethodOptionDto> DeliveryMethods,
     bool DataFresh,
     bool RequiresConfirmation = false,
-    string? DeliveryNote = null);
+    string? DeliveryNote = null,
+    DeliveryPrepaymentDto? CodPrepayment = null);
 
 public sealed record CustomerRequest(string? Name, string? Phone, string? Email);
 public sealed record RecipientRequest(string? Name, string? Phone);
@@ -109,7 +110,8 @@ public sealed record OrderDto(
     MoneyDto RefundedAmount,
     string SellerName,
     BankTransferDetailsDto? BankTransfer = null,
-    bool CanCancel = false);
+    bool CanCancel = false,
+    DeliveryPrepaymentDto? CodPrepayment = null);
 
 public sealed record CancelGuestOrderRequest(string? Token, string? Reason = null);
 

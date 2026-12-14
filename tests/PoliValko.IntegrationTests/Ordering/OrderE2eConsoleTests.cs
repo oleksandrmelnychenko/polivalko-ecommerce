@@ -83,6 +83,12 @@ public sealed class OrderE2eConsoleTests(ApiFactory api)
             var methods = await client.ReadAsync<List<DeliveryMethodOptionDto>>("/api/v1/checkout/delivery-methods");
             methods.ShouldContain(m => m.PaymentMethods.Any(p => p.Code == PaymentCodes.BankTransfer));
 
+            var cod = await TestOrders.PlaceAsync(api, prod.Id, 2, 250m, CheckoutApiTests.UniquePhone());
+            var codGuest = await client.ReadAsync<OrderDto>($"/api/v1/orders/{cod.Number}?token={Uri.EscapeDataString(cod.AccessToken)}");
+            codGuest.BankTransfer!.Purpose.ShouldBe($"Оплата №{cod.Number}");
+            codGuest.CodPrepayment!.Due.Value.ShouldBe("200.00");
+            codGuest.CodPrepayment.OnDelivery.Value.ShouldBe("300.00");
+
             // 3. Place IBAN order from storefront.
             var phone = CheckoutApiTests.UniquePhone();
             var orderReq = CheckoutApiTests.Order(prod.Id, 2, "500.00", phone) with { Payment = new PaymentRequest(PaymentCodes.BankTransfer) };

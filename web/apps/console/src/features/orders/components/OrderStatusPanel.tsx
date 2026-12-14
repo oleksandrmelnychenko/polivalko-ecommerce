@@ -208,6 +208,11 @@ export function OrderStatusPanel({ order, status, onOrderChange }: { order: Cons
   return (
     <OrderCard icon={IconClipboardCheck} className="order-area-status order-status-panel order-no-print" title="Статус замовлення">
       <OrderCardBody>
+        {order.codPrepayment?.isDue && order.status === 'confirmed' ? (
+          <Alert mb="sm" color="orange">
+            Щоб відправити замовлення, зафіксуйте передоплату {formatMoney(order.codPrepayment.due)} у блоці оплати.
+          </Alert>
+        ) : null}
         <Group gap={8} mb="sm">
           <Text size="sm" c="dimmed">
             Зараз:

@@ -106,6 +106,7 @@ public sealed class OrderCancellationApiTests(ApiFactory api)
         // Shipped order cannot be cancelled by guest.
         var shipped = await TestOrders.PlaceAsync(api, product.Id, 1, 250m, CheckoutApiTests.UniquePhone());
         var admin = await Staff.AdminAsync(api);
+        await TestOrders.PayAsync(admin, shipped.Number, 200m);
         (await admin.PostAsJsonAsync($"/api/v1/console/orders/{shipped.Number}/status", new { status = "confirmed" }, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
         (await admin.PostAsJsonAsync($"/api/v1/console/orders/{shipped.Number}/status", new { status = "shipped" }, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
         var shippedView = await _client.GetFromJsonAsync<OrderDto>(

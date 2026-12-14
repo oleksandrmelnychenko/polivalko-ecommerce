@@ -11,6 +11,7 @@ const require = createRequire(import.meta.url)
 const { MantineProvider } = require('@mantine/core')
 const { MemoryRouter } = require('react-router-dom')
 const dependencies = {
+  '@/shared/ui/ListPage': { ListPageFooter: ({ children }) => children },
   '@polivalko/shared/lib/searchEngine': {},
   '@polivalko/shared/lib/format': {},
   '@polivalko/shared/lib/images': {},
@@ -36,6 +37,17 @@ function load(url) {
   })
   return result
 }
+
+test('archive and permanent deletion have independent permissions', () => {
+  const { ProductsBulkBar } = load(new URL('./ProductsBulkBar.tsx', import.meta.url))
+  for (const canEdit of [false, true]) {
+    for (const canDelete of [false, true]) {
+      const html = renderToStaticMarkup(h(MantineProvider, null, h(ProductsBulkBar, { count: 2, pending: null, canEdit, canDelete })))
+      assert.equal(html.includes('В архів'), canEdit)
+      assert.equal(html.includes('Видалити назавжди'), canDelete)
+    }
+  }
+})
 
 const { DataTable } = load(new URL('../../../shared/ui/data-table/DataTable.tsx', import.meta.url))
 const { ProductsTiles } = load(new URL('./ProductsTiles.tsx', import.meta.url))

@@ -58,6 +58,7 @@ public sealed class WarehouseShopTests(ApiFactory api)
         (await admin.PostAsJsonAsync(Root+"/drafts",draft,Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
         var revision=(await admin.ReadAsync<InvoiceState>(doc+"/operations")).Revision;
         (await admin.PostAsJsonAsync(doc+"/post",new PostInvoice(revision),Ct)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        await TestOrders.PayAsync(admin, order.Number, 200m);
         var orderUrl="/api/v1/console/orders/"+order.Number+"/status";
         foreach (var status in new[]{"confirmed","shipped","completed"})
             (await admin.PostAsJsonAsync(orderUrl,new {status},Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);

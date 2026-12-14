@@ -19,6 +19,7 @@ import { bulkUpdateProducts, getCategories, getProductCounts, getProducts, setPr
 import { getBrands, getLabels } from '../api/dictionariesApi'
 import { listEmptyText } from '../components/ListEmpty'
 import { ProductsBulkBar, type BulkQuickAction } from '../components/ProductsBulkBar'
+import type { RemovalAction } from '../api/catalogApi'
 import type { BulkAction } from '../components/ProductsBulkDialog'
 import { mobileProductsColumns, productsColumns } from '../components/productsColumns'
 import { ProductsFilters } from '../components/ProductsFilters'
@@ -37,6 +38,8 @@ const CreateProductModal = lazy(() =>
 const LabelPrintModal = lazy(() =>
   import('@/shared/ui/LabelPrintModal').then((m) => ({ default: m.LabelPrintModal })),
 )
+const ProductRemovalDialog = lazy(() => import('../components/ProductRemovalDialog'))
+
 const ProductsBulkDialog = lazy(() =>
   import('../components/ProductsBulkDialog').then((m) => ({ default: m.ProductsBulkDialog })),
 )
@@ -113,7 +116,9 @@ export function ProductsPage() {
 
   const onRowClick = useCallback((row: ProductRow) => navigate({ pathname: productHref(row.id), search }, { state: { fromProductList: true } }), [navigate, search])
   const rowLabels = useMemo(() => new Map(rows.map((row) => [row.id, productName(row)])), [rows])
-  const canSelect = !state.archived
+  const canDelete = can(PermissionKeys.Catalog.DeleteProducts)
+  const canSelect = !state.archived || canDelete
+  const [removal, setRemoval] = useState<{ action: RemovalAction; items: { id: string; label: string }[] } | null>(null)
   const tableSelection = useMemo(
     () =>
       canSelect
@@ -345,6 +350,11 @@ export function ProductsPage() {
           count={selected.size}
           pending={pending}
           canEdit={canEdit}
+          canDelete={canDelete}
+          onRemove={(action) => setRemoval({
+            action,
+            items: rows.filter(row => selected.has(row.id)).map(row => ({ id: row.id, label: `${row.sku} · ${productName(row)}` })),
+          })}
           canBrand={brandOptions !== null}
           canLabels={manualLabels !== null}
           onPrintLabels={() => setLabelsOpen(true)}
@@ -353,6 +363,22 @@ export function ProductsPage() {
           onAction={openBulk}
           onClear={clearSelection}
         />
+      ) : null}
+
+      {removal ? (
+        <Suspense fallback={null}>
+          <ProductRemovalDialog
+            {...removal}
+            onClose={() => setRemoval(null)}
+            onDone={(updated) => {
+              clearSelection()
+              if (updated === rows.length && state.page > 1 && state.page === page?.totalPages) {
+                update({ page: state.page - 1 })
+                counts.reload()
+              } else reloadAll()
+            }}
+          />
+        </Suspense>
       ) : null}
 
       {labelsOpen && selectedLabelItems.length > 0 ? (

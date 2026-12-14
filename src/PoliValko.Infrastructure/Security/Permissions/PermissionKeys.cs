@@ -37,6 +37,7 @@ public static class PermissionKeys
 
     public const string ProductsView = "catalog.products.view";
 
+    public const string ProductsDelete = "catalog.products.delete";
     public const string ProductsEdit = "catalog.products.edit";
 
     public const string CollectionsManage = "catalog.collections.manage";

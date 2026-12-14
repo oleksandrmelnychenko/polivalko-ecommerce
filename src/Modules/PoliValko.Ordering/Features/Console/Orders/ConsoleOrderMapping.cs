@@ -4,6 +4,7 @@ using PoliValko.Catalog.Contracts;
 using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Web;
 using PoliValko.Ordering.Contracts;
+using PoliValko.Ordering.Features.Checkout;
 using PoliValko.Ordering.Domain;
 using PoliValko.SharedKernel;
 
@@ -11,13 +12,19 @@ namespace PoliValko.Ordering.Features.Console.Orders;
 
 internal static class ConsoleOrderMapping
 {
-    public static async Task<decimal> RefundLimitAsync(PoliValkoDbContext db, Order order, CancellationToken ct)
+    public static async Task<decimal> RefundLimitAsync(PoliValkoDbContext db, Order order, CancellationToken ct) =>
+        RefundLimit(order, await ReceivedAsync(db, order, ct));
+
+    private static Task<decimal> ReceivedAsync(PoliValkoDbContext db, Order order, CancellationToken ct) =>
+        order.PaymentMethod is PaymentMethod.BankTransfer or PaymentMethod.CashOnDelivery
+            ? DeliveryPrepayment.ReceivedAsync(db, order.Id, ct)
+            : Task.FromResult(order.Total);
+
+    private static decimal RefundLimit(Order order, decimal received)
     {
-        var received = order.PaymentMethod == PaymentMethod.BankTransfer
-            ? await db.Database.SqlQuery<decimal>($"""
-                SELECT coalesce(sum(amount),0) AS "Value" FROM ordering.order_manual_payments WHERE order_id={order.Id}
-                """).SingleAsync(ct)
-            : order.Total;
+        // Historical completed COD sales may not have individual payment records.
+        if (order.PaymentMethod == PaymentMethod.CashOnDelivery && received == 0 && order.Status == OrderStatus.Completed)
+            received = order.Total;
         var completed = Math.Max(order.RefundedAmount, order.Refunds.Where(r => r.Status == RefundStatus.Succeeded).Sum(r => r.Amount));
         var pending = order.Refunds.Where(r => r.Status == RefundStatus.Pending).Sum(r => r.Amount);
         return Math.Max(0m, Math.Min(order.Total, received) - completed - pending);
@@ -28,6 +35,7 @@ internal static class ConsoleOrderMapping
         { PaymentMethod: PaymentMethod.Card, PaymentStatus: PaymentStatus.Succeeded or PaymentStatus.PartiallyRefunded } => RefundMethod.Provider,
         // For IBAN orders, available is the amount actually received less previous refunds.
         { PaymentMethod: PaymentMethod.BankTransfer } => RefundMethod.Manual,
+        _ when DeliveryPrepayment.Applies(order) => RefundMethod.Manual,
         { PaymentMethod: PaymentMethod.CashOnDelivery or PaymentMethod.PayOnPickup, PaymentStatus: PaymentStatus.Succeeded or PaymentStatus.PartiallyRefunded } => RefundMethod.Manual,
         { PaymentMethod: PaymentMethod.BankTransfer or PaymentMethod.CashOnDelivery or PaymentMethod.PayOnPickup, Status: OrderStatus.Completed } => RefundMethod.Manual,
         _ => null,
@@ -59,7 +67,8 @@ internal static class ConsoleOrderMapping
         CancellationToken ct)
     {
         var items = order.Items.ToDictionary(i => i.Id);
-        var available = await RefundLimitAsync(db, order, ct);
+        var received = await ReceivedAsync(db, order, ct);
+        var available = RefundLimit(order, received);
         var method = RefundMethodFor(order, available);
         var orderReservations = await reservations.GetOrderReservationsAsync(order.Id, ct);
         var activeByProduct = orderReservations
@@ -84,6 +93,11 @@ internal static class ConsoleOrderMapping
             ? 0
             : activeByProduct.Values.Sum(r => r.ShortageQuantity);
 
+        var prepayment = DeliveryPrepayment.FromReceived(order, received);
+        var allowed = OrderTransitions.Allowed(order);
+        if (prepayment is { IsDue: true })
+            allowed = allowed.Where(status => status != OrderStatus.Shipped).ToArray();
+
         return new ConsoleOrderDto(
             order.Number,
             order.CreatedAt,
@@ -102,7 +116,7 @@ internal static class ConsoleOrderMapping
             MoneyDto.Hryvnia(order.Subtotal),
             MoneyDto.Hryvnia(order.Total),
             order.History.OrderBy(h => h.At).Select(h => new ConsoleOrderHistoryDto(h.From, h.To, h.At, h.By, h.Reason)).ToList(),
-            OrderTransitions.Allowed(order),
+            allowed,
             order.DeliveryAddress,
             order.SellerName,
             order.SellerTaxId,
@@ -140,7 +154,8 @@ internal static class ConsoleOrderMapping
             CanEditItems(order),
             MoneyDto.Hryvnia(method is null ? 0 : available),
             totalShortage > 0,
-            totalShortage);
+            totalShortage,
+            prepayment);
     }
 
     public static ProblemHttpResult NotFound(string number) =>

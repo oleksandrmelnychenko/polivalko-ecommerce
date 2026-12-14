@@ -34,8 +34,8 @@ export function OrderFacts({ order, where, pickupPoints }: { order: Order; where
     {
       label: "Оплата",
       icon: <WalletIcon />,
-      value: paymentMethodLabel[order.paymentMethod] ?? order.paymentMethod,
-      sub: paymentStatusLabel[order.paymentStatus],
+      value: order.codPrepayment && Number(order.codPrepayment.onDelivery.value) === 0 ? "Повна передоплата" : paymentMethodLabel[order.paymentMethod] ?? order.paymentMethod,
+      sub: order.codPrepayment ? (order.codPrepayment.isDue ? "Очікуємо передоплату" : "Передоплату отримано") : paymentStatusLabel[order.paymentStatus],
     },
     { label: "Покупець", icon: <UserIcon />, value: order.customer.name, sub: [order.customer.phone, order.customer.email].filter(Boolean).join(" · ") },
   ];

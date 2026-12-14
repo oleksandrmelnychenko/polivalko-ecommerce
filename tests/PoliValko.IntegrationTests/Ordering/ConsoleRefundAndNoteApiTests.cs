@@ -22,6 +22,7 @@ public sealed class ConsoleRefundAndNoteApiTests(ApiFactory api)
         var product = await api.AddProductAsync("hospodarchi-tovary", "Таз для повернення", 260m, stock: 5);
         var created = await TestOrders.PlaceAsync(api, product.Id, 1, 260m, CheckoutApiTests.UniquePhone());
         var admin = await Staff.AdminAsync(api);
+        var paidAccount = await TestOrders.PayAsync(admin, created.Number, 260m);
         foreach (var status in new[] { "confirmed", "shipped", "completed" })
         {
             (await admin.PostAsJsonAsync($"/api/v1/console/orders/{created.Number}/status", new { status }, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -29,7 +30,7 @@ public sealed class ConsoleRefundAndNoteApiTests(ApiFactory api)
 
         await (await admin.PostWithKeyAsync(
                 $"/api/v1/console/orders/{created.Number}/refunds",
-                new CreateRefundRequest([new RefundLineRequest(product.Id, 1)], "Покупець повернув таз", AccountId: await TestMoneyAccounts.CreateAsync(admin))))
+                new CreateRefundRequest([new RefundLineRequest(product.Id, 1)], "Покупець повернув таз", AccountId: paidAccount)))
             .ReadAsync<ConsoleOrderDto>();
 
         var manager = await Staff.ManagerAsync(api);

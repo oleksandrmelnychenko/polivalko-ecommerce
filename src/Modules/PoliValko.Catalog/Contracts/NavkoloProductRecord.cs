@@ -14,4 +14,5 @@ public sealed record NavkoloProductRecord(
     string? Description = null,
     IReadOnlyList<ProductAttributeDto>? Attributes = null,
     IReadOnlyList<string>? ImageUrls = null,
-    string? GroupName = null);
+    string? GroupName = null,
+    string? SourceCode = null);

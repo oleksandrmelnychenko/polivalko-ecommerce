@@ -17654,6 +17654,126 @@
         }
       }
     },
+    "/api/v1/console/catalog/products/archive": {
+      "post": {
+        "tags": [
+          "Console"
+        ],
+        "operationId": "ConsoleArchiveProducts",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveProductsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoveProductsResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/console/catalog/products/delete": {
+      "post": {
+        "tags": [
+          "Console"
+        ],
+        "operationId": "ConsoleDeleteProducts",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveProductsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoveProductsResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/console/catalog/products/organic": {
       "get": {
         "tags": [
@@ -29035,6 +29155,16 @@
             "type": "integer",
             "format": "int32",
             "default": 0
+          },
+          "codPrepayment": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DeliveryPrepaymentDto"
+              }
+            ]
           }
         }
       },
@@ -32209,6 +32339,33 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "DeliveryPrepaymentDto": {
+        "required": [
+          "required",
+          "received",
+          "due",
+          "onDelivery",
+          "isDue"
+        ],
+        "type": "object",
+        "properties": {
+          "required": {
+            "$ref": "#/components/schemas/MoneyDto"
+          },
+          "received": {
+            "$ref": "#/components/schemas/MoneyDto"
+          },
+          "due": {
+            "$ref": "#/components/schemas/MoneyDto"
+          },
+          "onDelivery": {
+            "$ref": "#/components/schemas/MoneyDto"
+          },
+          "isDue": {
+            "type": "boolean"
           }
         }
       },
@@ -35765,6 +35922,16 @@
           "canCancel": {
             "type": "boolean",
             "default": false
+          },
+          "codPrepayment": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DeliveryPrepaymentDto"
+              }
+            ]
           }
         }
       },
@@ -42234,6 +42401,16 @@
               "null",
               "string"
             ]
+          },
+          "codPrepayment": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DeliveryPrepaymentDto"
+              }
+            ]
           }
         }
       },
@@ -42970,6 +43147,63 @@
           },
           "title": {
             "type": "string"
+          }
+        }
+      },
+      "RemovalConflict": {
+        "required": [
+          "id",
+          "sku",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "RemoveProductsRequest": {
+        "required": [
+          "productIds"
+        ],
+        "type": "object",
+        "properties": {
+          "productIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
+      "RemoveProductsResult": {
+        "required": [
+          "updated",
+          "skipped"
+        ],
+        "type": "object",
+        "properties": {
+          "updated": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RemovalConflict"
+            }
           }
         }
       },

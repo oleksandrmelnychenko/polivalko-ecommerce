@@ -95,6 +95,16 @@ export function setProductArchive(headers: CsrfHeaders, id: string, archived: bo
   return api.PUT('/api/v1/console/catalog/products/{id}/archive', { params: { path: { id } }, headers, body: { archived } })
 }
 
+export type RemovalAction = 'archive' | 'delete'
+export type RemovalResult = S['RemoveProductsResult']
+
+export function removeProducts(headers: CsrfHeaders, action: RemovalAction, productIds: string[]) {
+  const options = { headers, body: { productIds } }
+  return action === 'archive'
+    ? api.POST('/api/v1/console/catalog/products/archive', options)
+    : api.POST('/api/v1/console/catalog/products/delete', options)
+}
+
 export function bulkUpdateProducts(headers: CsrfHeaders, body: BulkProductsRequest) {
   return api.POST('/api/v1/console/catalog/products/bulk', { headers, body })
 }

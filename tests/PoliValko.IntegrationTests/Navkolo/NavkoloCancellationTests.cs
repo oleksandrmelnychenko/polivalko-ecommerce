@@ -27,9 +27,9 @@ public sealed class NavkoloCancellationTests(ApiFactory api)
 
     private async Task<TestOrder> CreateAsync()
     {
-        var product = await api.AddProductAsync("vse-dlia-polyvu", "Перевірка скасування Навколо", 100, 5);
+        var product = await api.AddProductAsync("vse-dlia-polyvu", "Перевірка скасування Навколо", 150, 5);
         using var client = api.CreateClient();
-        var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/orders") { Content = JsonContent.Create(CheckoutApiTests.Order(product.Id, 2, "200.00", CheckoutApiTests.UniquePhone()), options: TestJson.Options) };
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/orders") { Content = JsonContent.Create(CheckoutApiTests.Order(product.Id, 2, "300.00", CheckoutApiTests.UniquePhone()), options: TestJson.Options) };
         request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
         var created = await (await client.SendAsync(request, Ct)).ReadAsync<OrderCreatedDto>(HttpStatusCode.Created);
         var id = await api.WithDbAsync(db => db.Set<Order>().Where(o => o.Number == created.Number).Select(o => o.Id).SingleAsync(Ct));
@@ -181,6 +181,7 @@ public sealed class NavkoloCancellationTests(ApiFactory api)
         var order = await CreateAsync(); var provider = new Provider(); await using var host = Host(provider);
         await Export(host, order);
         using var admin = await AdminAsync(host);
+        await TestOrders.PayAsync(admin, order.Number, 200m);
         foreach (var status in new[] { OrderStatus.Confirmed, OrderStatus.Shipped })
             (await admin.PostJsonAsync($"/api/v1/console/orders/{order.Number}/status", new ChangeOrderStatusRequest(status, "Тест"))).StatusCode.ShouldBe(HttpStatusCode.OK);
         await Cancel(host, order); await SyncCancellation(host, order);

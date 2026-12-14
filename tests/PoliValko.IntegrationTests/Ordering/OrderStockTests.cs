@@ -25,6 +25,7 @@ public sealed class OrderStockTests(ApiFactory api)
         var product = await api.AddProductAsync("vse-dlia-polyvu", "Лійка для списання", 100m, stock: 10);
         var order = await TestOrders.PlaceAsync(api, product.Id, 3, 100m, CheckoutApiTests.UniquePhone());
         (await StockAsync(product.Id)).ShouldBe((10m, 3m));
+        await PrepayAsync(order.Number, 200m);
 
         await MoveAsync(order.Number, OrderStatus.Confirmed, OrderStatus.Shipped);
         (await StockAsync(product.Id)).ShouldBe((7m, 0m));
@@ -37,8 +38,9 @@ public sealed class OrderStockTests(ApiFactory api)
     [Fact]
     public async Task Cancelling_a_shipped_order_restores_stock_once_and_leaves_no_reserve_behind()
     {
-        var product = await api.AddProductAsync("vse-dlia-polyvu", "Шланг для скасування", 100m, stock: 10);
-        var order = await TestOrders.PlaceAsync(api, product.Id, 2, 100m, CheckoutApiTests.UniquePhone());
+        var product = await api.AddProductAsync("vse-dlia-polyvu", "Шланг для скасування", 150m, stock: 10);
+        var order = await TestOrders.PlaceAsync(api, product.Id, 2, 150m, CheckoutApiTests.UniquePhone());
+        await PrepayAsync(order.Number, 200m);
 
         await MoveAsync(order.Number, OrderStatus.Confirmed, OrderStatus.Shipped);
         (await StockAsync(product.Id)).ShouldBe((8m, 0m));
@@ -115,11 +117,11 @@ public sealed class OrderStockTests(ApiFactory api)
     {
         var product = await api.AddProductAsync("vse-dlia-polyvu", "Обприскувач повернення", 100m, stock: 10);
         var order = await TestOrders.PlaceAsync(api, product.Id, 3, 100m, CheckoutApiTests.UniquePhone());
+        var cashAccount = await PrepayAsync(order.Number, 300m);
         await MoveAsync(order.Number, OrderStatus.Confirmed, OrderStatus.Shipped, OrderStatus.Completed);
         (await StockAsync(product.Id)).ShouldBe((7m, 0m));
 
         using var admin = await Staff.AdminAsync(api);
-        var cashAccount = await TestMoneyAccounts.CreateAsync(admin);
         await (await admin.PostWithKeyAsync(
                 $"/api/v1/console/orders/{order.Number}/refunds",
                 new CreateRefundRequest([new RefundLineRequest(product.Id, 1)], "Повернули неушкоджений", ReturnToStock: true, AccountId: cashAccount)))
@@ -142,7 +144,7 @@ public sealed class OrderStockTests(ApiFactory api)
     [Fact]
     public async Task Warehouse_shortage_on_shipment_returns_409_and_shipped_cancel_restores_warehouse_stock()
     {
-        var product = await api.AddProductAsync("vse-dlia-polyvu", "Товар зі складу для відвантаження", 100m, stock: 5);
+        var product = await api.AddProductAsync("vse-dlia-polyvu", "Товар зі складу для відвантаження", 150m, stock: 5);
         var orgId = Guid.NewGuid();
         var storeId = Guid.NewGuid();
         var account = $"stock-test-{Guid.NewGuid():N}";
@@ -166,7 +168,8 @@ public sealed class OrderStockTests(ApiFactory api)
             return 0;
         });
 
-        var order = await TestOrders.PlaceAsync(api, product.Id, 2, 100m, CheckoutApiTests.UniquePhone());
+        var order = await TestOrders.PlaceAsync(api, product.Id, 2, 150m, CheckoutApiTests.UniquePhone());
+        await PrepayAsync(order.Number, 200m);
         await MoveAsync(order.Number, OrderStatus.Confirmed);
 
         // Simulate warehouse stock dropping below required shipment quantity.
@@ -205,8 +208,9 @@ public sealed class OrderStockTests(ApiFactory api)
     [Fact]
     public async Task Cancelling_a_shipped_order_with_return_to_stock_false_keeps_stock_written_off()
     {
-        var product = await api.AddProductAsync("vse-dlia-polyvu", "Товар без повернення на склад", 100m, stock: 10);
-        var order = await TestOrders.PlaceAsync(api, product.Id, 2, 100m, CheckoutApiTests.UniquePhone());
+        var product = await api.AddProductAsync("vse-dlia-polyvu", "Товар без повернення на склад", 150m, stock: 10);
+        var order = await TestOrders.PlaceAsync(api, product.Id, 2, 150m, CheckoutApiTests.UniquePhone());
+        await PrepayAsync(order.Number, 200m);
         await MoveAsync(order.Number, OrderStatus.Confirmed, OrderStatus.Shipped);
         (await StockAsync(product.Id)).ShouldBe((8m, 0m));
 
@@ -223,6 +227,7 @@ public sealed class OrderStockTests(ApiFactory api)
     {
         var product = await api.AddProductAsync("vse-dlia-polyvu", "Товар прив'язаний після відвантаження", 100m, stock: 10);
         var order = await TestOrders.PlaceAsync(api, product.Id, 2, 100m, CheckoutApiTests.UniquePhone());
+        var cashAccount = await PrepayAsync(order.Number, 200m);
         await MoveAsync(order.Number, OrderStatus.Confirmed, OrderStatus.Shipped, OrderStatus.Completed);
         (await StockAsync(product.Id)).ShouldBe((8m, 0m));
 
@@ -250,7 +255,7 @@ public sealed class OrderStockTests(ApiFactory api)
         using var admin = await Staff.AdminAsync(api);
         await (await admin.PostWithKeyAsync(
                 $"/api/v1/console/orders/{order.Number}/refunds",
-                new CreateRefundRequest([new RefundLineRequest(product.Id, 2)], "Повернення старого замовлення", ReturnToStock: true, AccountId: await TestMoneyAccounts.CreateAsync(admin))))
+                new CreateRefundRequest([new RefundLineRequest(product.Id, 2)], "Повернення старого замовлення", ReturnToStock: true, AccountId: cashAccount)))
             .ReadAsync<ConsoleOrderDto>();
 
         var warehouseQty = await api.WithDbAsync(db => db.Database.SqlQuery<decimal>($"""
@@ -266,6 +271,7 @@ public sealed class OrderStockTests(ApiFactory api)
     {
         var product = await api.AddProductAsync("vse-dlia-polyvu", "Лійка після інвентаризації", 100m, stock: 10);
         var order = await TestOrders.PlaceAsync(api, product.Id, 3, 100m, CheckoutApiTests.UniquePhone());
+        await PrepayAsync(order.Number, 200m);
         // A count in the shop found only one left while the order waited.
         await api.WithDbAsync(db => db.Set<ProductStock>().Where(s => s.ProductId == product.Id)
             .ExecuteUpdateAsync(s => s.SetProperty(p => p.Quantity, 1m), Ct));
@@ -273,6 +279,12 @@ public sealed class OrderStockTests(ApiFactory api)
         await MoveAsync(order.Number, OrderStatus.Confirmed, OrderStatus.Shipped);
 
         (await StockAsync(product.Id)).ShouldBe((0m, 0m));
+    }
+
+    private async Task<Guid> PrepayAsync(string number, decimal amount)
+    {
+        using var admin = await Staff.AdminAsync(api);
+        return await TestOrders.PayAsync(admin, number, amount);
     }
 
     private async Task MoveAsync(string number, params OrderStatus[] statuses)

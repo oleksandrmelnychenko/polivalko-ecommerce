@@ -29,7 +29,9 @@ internal sealed class CatalogImporter(
             throw new InvalidOperationException("A full catalog sync requires a non-empty feed and an enclosing transaction.");
         await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         var errors = new List<SyncError>();
-        var valid = ImportValidation.Validate(records, errors);
+        var exclusions = await ProductImportExclusions.LoadAsync(db, ct);
+        var incoming = records.Where(r => !exclusions.Contains(r.NavkoloId, r.SourceCode, r.Sku)).ToArray();
+        var valid = ImportValidation.Validate(incoming, errors);
 
         var ids = valid.Select(r => r.NavkoloId!).Distinct().ToList();
         var affectedProductIds = ids.Count == 0
@@ -93,7 +95,7 @@ internal sealed class CatalogImporter(
         var hidden = options.Value.HiddenNavkoloGroups.ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         var now = time.GetUtcNow();
-        int created = 0, updated = 0, unchanged = 0, pending = 0;
+        int created = 0, updated = 0, unchanged = records.Count - incoming.Length, pending = 0;
 
         foreach (var record in valid)
         {
@@ -165,6 +167,7 @@ internal sealed class CatalogImporter(
     {
         await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         var errors = new List<SyncError>();
+        var exclusions = await ProductImportExclusions.LoadAsync(db, ct);
         var ids = records.Select(r => r.NavkoloId).Distinct().ToList();
         var affectedProductIds = ids.Count == 0
             ? Array.Empty<Guid>()
@@ -186,6 +189,11 @@ internal sealed class CatalogImporter(
         int updated = 0, unchanged = 0;
         foreach (var record in records)
         {
+            if (exclusions.Contains(record.NavkoloId))
+            {
+                unchanged++;
+                continue;
+            }
             if (record.Price < 0 || record.Stock < 0)
             {
                 errors.Add(new SyncError(record.NavkoloId, "Від'ємна ціна або залишок."));
