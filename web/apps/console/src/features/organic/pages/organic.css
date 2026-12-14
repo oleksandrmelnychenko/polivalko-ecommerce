@@ -58,18 +58,17 @@
   gap: 10px;
 }
 .organic-stats strong { display: block; font-size: 21px; font-weight: 650; letter-spacing: -.02em; }
-.organic-filter-panel,
 .organic-table-panel {
   padding: 0;
   overflow: hidden;
 }
-.organic-filter-panel .app-filter-bar {
-  border-bottom: 0;
+.organic-table-panel .app-filter-bar {
+  border-bottom: 1px solid var(--app-line);
 }
-.organic-filter-panel .app-filter-bar .mantine-Input-input {
+.organic-table-panel .app-filter-bar .mantine-Input-input {
   border-radius: 999px;
 }
-.organic-filter-panel .app-filter-fields > .organic-type-select {
+.organic-table-panel .app-filter-fields > .organic-type-select {
   flex: 0 1 200px;
 }
 .organic-scroll {
@@ -85,7 +84,8 @@
 .organic-table td {
   text-align: left;
   vertical-align: middle;
-  padding: 10px 12px;
+  padding: 4px 8px;
+  font-size: 12px;
 }
 .organic-table th:first-child,
 .organic-table td:first-child {

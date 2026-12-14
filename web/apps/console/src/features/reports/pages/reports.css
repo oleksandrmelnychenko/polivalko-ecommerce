@@ -511,14 +511,14 @@
 
 .rep-table {
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: 12.5px;
   width: 100%;
 }
 
 .rep-table th,
 .rep-table td {
   border-bottom: 1px solid var(--rep-line);
-  padding: 8px 10px;
+  padding: 5px 10px;
   text-align: left;
   vertical-align: middle;
   white-space: nowrap;
@@ -541,7 +541,7 @@
 .rep-table thead th {
   background: #fafafa;
   color: var(--mantine-color-gray-7);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
 }
 

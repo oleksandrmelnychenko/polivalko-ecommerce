@@ -95,6 +95,7 @@ const SingleDaySummaryTable = memo(function SingleDaySummaryTable({
                 <th scope="col" className="is-num">Обраний день</th>
                 {comparing ? <th scope="col" className="is-num">{priorLabel}</th> : null}
                 {comparing ? <th scope="col" className="is-num">Різниця</th> : null}
+                {comparing ? <th scope="col" className="is-num">%</th> : null}
               </tr>
             </thead>
             <tbody>
@@ -112,20 +113,22 @@ const SingleDaySummaryTable = memo(function SingleDaySummaryTable({
                     ) : null}
                     {comparing ? (
                       <td className="is-num">
-                        <div className="rep-cell-delta">
-                          {diff != null ? (
-                            <span className="rep-cell-diff">
-                              {row.kind === 'money' ? formatSignedMoney(diff) : formatSignedCount(diff)}
-                            </span>
-                          ) : null}
-                          <ReportDelta
-                            current={row.current}
-                            previous={row.previous}
-                            inverse={row.inverse}
-                            kind={row.kind}
-                            compact
-                          />
-                        </div>
+                        {diff != null ? (
+                          <span className="rep-cell-diff">
+                            {row.kind === 'money' ? formatSignedMoney(diff) : formatSignedCount(diff)}
+                          </span>
+                        ) : '—'}
+                      </td>
+                    ) : null}
+                    {comparing ? (
+                      <td className="is-num">
+                        <ReportDelta
+                          current={row.current}
+                          previous={row.previous}
+                          inverse={row.inverse}
+                          kind={row.kind}
+                          compact
+                        />
                       </td>
                     ) : null}
                   </tr>

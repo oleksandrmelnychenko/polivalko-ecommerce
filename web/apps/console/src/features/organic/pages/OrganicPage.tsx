@@ -177,7 +177,7 @@ function Workspace({ catalog, report, status }: { catalog: Catalog; report?: Rep
         </div>
         <small>Суми за вибраними адресами. Прочерк означає відсутність даних. {ga && 'GA4 відображає події для google / organic. Оплату слід звіряти з обліком.'}</small>
       </div>
-      <div className="organic-panel organic-filter-panel">
+      <div className="organic-panel organic-table-panel">
         <FilterBar
           label="Фільтри сторінок SEO"
           search={
@@ -210,8 +210,6 @@ function Workspace({ catalog, report, status }: { catalog: Catalog; report?: Rep
             </>
           }
         />
-      </div>
-      <div className="organic-panel organic-table-panel">
         {result.length ? <>
           <div className="organic-scroll">
             <table className="organic-table">
