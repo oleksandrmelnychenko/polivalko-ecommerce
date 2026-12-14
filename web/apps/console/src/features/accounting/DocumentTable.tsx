@@ -1,7 +1,7 @@
 import { Table } from '@mantine/core'
 import { IconArrowBackUp, IconArrowsExchange, IconFileInvoice, IconListCheck, IconPackageExport, IconPackageImport, IconReceipt, IconTransferIn, IconTrashX } from '@tabler/icons-react'
 import { DocumentLink, PartnerDetailLink } from '@/shared/ui/DocumentLink'
-import { TableChip } from '@/shared/ui/TableChip'
+import { TableChip, type TableChipTone } from '@/shared/ui/TableChip'
 import { Grid } from './RegisterTable'
 import { kindName, money, paymentNames, statusNames, type Doc } from './api'
 
@@ -13,8 +13,23 @@ export function PartnerLink({ doc, chip = false }: { doc: Doc; chip?: boolean })
     : <>{content}</>
 }
 
+function statusTone(status: string | null | undefined): TableChipTone {
+  if (status === 'posted' || status === 'active') return 'success'
+  if (status === 'draft') return 'warning'
+  if (status === 'deleted' || status === 'cancelled') return 'danger'
+  return 'neutral'
+}
+
+function paymentTone(status: string | null | undefined): TableChipTone {
+  if (status === 'settled' || status === 'paid') return 'success'
+  if (status === 'partial') return 'warning'
+  return 'neutral'
+}
+
 export function DocumentStatus({ doc }: { doc: Doc }) {
-  return <span className="doc-status" data-status={doc.status}>{statusNames[doc.status ?? ''] ?? doc.status ?? '—'}</span>
+  const label = statusNames[doc.status ?? ''] ?? doc.status ?? '—'
+  if (label === '—') return <span>—</span>
+  return <TableChip tone={statusTone(doc.status)} dot value={label} />
 }
 
 export function documentIcon(doc: Doc) {
@@ -65,7 +80,11 @@ export function DocTable({ rows, direction, balanceLabel, separateNumber = direc
             <Table.Td data-label="Дата" className="ledger-number">{d.day ?? '—'}</Table.Td>
             <Table.Td data-label="Стан документа"><DocumentStatus doc={d} /></Table.Td>
             <Table.Td data-label="Сума" className="register-money">{money(d.amount, d.currency)}</Table.Td>
-            <Table.Td data-label="Оплата"><span data-payment={showIcons ? d.paymentStatus : undefined}>{paymentNames[d.paymentStatus ?? ''] ?? d.paymentStatus ?? '—'}</span></Table.Td>
+            <Table.Td data-label="Оплата">
+              {d.paymentStatus
+                ? <TableChip tone={paymentTone(d.paymentStatus)} value={paymentNames[d.paymentStatus] ?? d.paymentStatus} />
+                : '—'}
+            </Table.Td>
             {(direction || balanceLabel) && <Table.Td data-label={dueLabel} className="register-money">{money(d.due ?? null, d.currency)}</Table.Td>}
           </Table.Tr>
         })}

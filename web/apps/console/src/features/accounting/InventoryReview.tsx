@@ -26,6 +26,7 @@ import { smartOptionsFilter } from '@/shared/lib/smartSelect'
 import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
+import { TableChip } from '@/shared/ui/TableChip'
 import { Grid } from './RegisterTable'
 import { InactiveProductCards } from './InactiveProductCards'
 import { compareDirectional } from './lib/accountingSearch'
@@ -406,7 +407,12 @@ function InventoryRows({
                   {r.quantityText ?? '—'} {r.unit}
                 </Table.Td>
                 <Table.Td className="inventory-number" data-label="Резерв у джерелі">{r.booked ?? '—'}</Table.Td>
-                <Table.Td data-label="Стан"><span className="inventory-status" data-status={r.status}>{descriptions[r.status] ?? r.status}</span></Table.Td>
+                <Table.Td data-label="Стан">
+                  <TableChip
+                    tone={r.status === 'ready' || r.status === 'confirmed' ? 'success' : r.status === 'reference' ? 'neutral' : 'warning'}
+                    value={descriptions[r.status] ?? r.status}
+                  />
+                </Table.Td>
               </Table.Tr>
             ))}
           </Grid>

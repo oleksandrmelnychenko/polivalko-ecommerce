@@ -95,10 +95,10 @@ type BillLineDraft = {
   price: string
 }
 
-const STATUS_META: Record<BillStatus, { label: string; tone: 'document' | 'success' | 'neutral' | 'danger' }> = {
+const STATUS_META: Record<BillStatus, { label: string; tone: 'document' | 'success' | 'product' | 'danger' }> = {
   issued: { label: 'Виставлено', tone: 'document' },
   paid: { label: 'Оплачено', tone: 'success' },
-  shipped: { label: 'Відвантажено', tone: 'neutral' },
+  shipped: { label: 'Відвантажено', tone: 'product' },
   cancelled: { label: 'Скасовано', tone: 'danger' },
 }
 
@@ -326,10 +326,9 @@ export function PaymentBillsPage() {
 
         {data ? (
           data.items.length > 0 ? (
-            <Grid columns={['Номер', 'Дата', 'Платник', 'ЄДРПОУ / Телефон', 'Організація (ФОП)', 'Позицій', 'Сума', 'Статус', '']}>
+            <Grid columns={['Номер', 'Дата', 'Платник', 'ЄДРПОУ', 'Телефон', 'Організація (ФОП)', 'Позицій', 'Сума', 'Статус', '']}>
               {data.items.map((row) => {
                 const st = STATUS_META[row.status] ?? { label: row.status, tone: 'neutral' as const }
-                const buyerMeta = [row.buyerTaxId ? `ЄДРПОУ ${row.buyerTaxId}` : null, row.buyerPhone].filter(Boolean).join(' · ')
                 return (
                   <Table.Tr key={row.id} style={{ cursor: 'pointer' }} onClick={() => setOpenedId(row.id)}>
                     <Table.Td data-label="Номер" fw={600}>
@@ -339,10 +338,11 @@ export function PaymentBillsPage() {
                     <Table.Td data-label="Платник">
                       <strong>{row.buyerName}</strong>
                     </Table.Td>
-                    <Table.Td data-label="ЄДРПОУ / Телефон">
-                      <Text size="xs" c={buyerMeta ? undefined : 'dimmed'} style={{ whiteSpace: 'nowrap' }}>
-                        {buyerMeta || '—'}
-                      </Text>
+                    <Table.Td data-label="ЄДРПОУ" className="ledger-number">
+                      {row.buyerTaxId || '—'}
+                    </Table.Td>
+                    <Table.Td data-label="Телефон" className="ledger-number">
+                      {row.buyerPhone || '—'}
                     </Table.Td>
                     <Table.Td data-label="Організація (ФОП)">{row.organization}</Table.Td>
                     <Table.Td data-label="Позицій" className="ledger-number">

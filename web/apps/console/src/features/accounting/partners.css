@@ -3,17 +3,16 @@
 .partners-workspace .app-filter-bar input { border-radius: 999px; }
 .partners-workspace .app-filter-summary, .partner-code, .partner-id code { font-family: var(--font-mono); }
 .partner-return { width: fit-content; }
-.partner-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-.partner-table :is(th, td) { padding: 4px 8px; text-align: start; }
+.partner-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.partner-table :is(th, td) { padding: 5px 10px; text-align: start; }
 @media (min-width: 701px) {
   .partner-table :is(th, td):first-child { padding-inline-start: var(--app-card-inset-inline); }
   .partner-table :is(th, td):last-child { padding-inline-end: var(--app-card-inset-inline); }
 }
-.partner-table th { color: var(--mantine-color-gray-7); background: var(--app-ground); font-size: 12px; font-weight: 600; }
+.partner-table th { color: var(--mantine-color-gray-7); background: #fafafa; font-size: 11.5px; font-weight: 600; }
 .partner-table tr + tr td { border-top: 1px solid var(--app-line); }
-.partner-table tbody tr:nth-child(odd) { background: var(--mantine-color-gray-0); }
-.partner-table .partner-code { overflow-wrap: anywhere; font-size: .8125rem; }
-.partner-table tbody tr:is(:hover,:focus-within) { background: var(--app-ground); }
+.partner-table .partner-code { overflow-wrap: anywhere; font-size: 12px; }
+.partner-table tbody tr:is(:hover,:focus-within) { background: #fafbfc; }
 .partner-person { display: flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; overflow-wrap: anywhere; }
 .partner-person:is(:hover,:focus-visible) strong { text-decoration: underline; }
 .partner-mark { display: inline-grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: 50%; background: var(--app-ground); }
