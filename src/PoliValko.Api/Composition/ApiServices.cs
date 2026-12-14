@@ -35,6 +35,7 @@ public static class ApiServices
             .AddOrderingHttp()
             .AddPaymentsModule(configuration)
             .AddFiscalModule(configuration)
+            .AddStoreShiftDiagnostics()
             .AddNavkoloModule(configuration)
             .AddIdentityModule(configuration)
             .AddNotificationsModule(configuration)

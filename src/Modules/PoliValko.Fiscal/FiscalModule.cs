@@ -44,6 +44,9 @@ public static class FiscalModule
             .AddOutboxHandler<FiscalReceiptRequested, IssueReceiptOnRequest>();
     }
 
+    public static IServiceCollection AddStoreShiftDiagnostics(this IServiceCollection services) =>
+        services.AddHostedService<Jobs.StoreShiftDiagnostics>();
+
     public static IServiceCollection AddFiscalJobs(this IServiceCollection services) =>
         services.AddHostedService<Jobs.StoreShiftWorker>();
 

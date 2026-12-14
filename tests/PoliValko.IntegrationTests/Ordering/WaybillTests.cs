@@ -78,12 +78,13 @@ public sealed class WaybillTests(ApiFactory api)
     }
 
     [Theory]
-    [InlineData("380671112233", false, true)]
-    [InlineData("380671112234", false, false)]
-    [InlineData("380671112233", true, false)]
-    public async Task Verify_sender_with_read_only_requests(string phone, bool duplicate, bool expected)
+    [InlineData("380671112233", false, true, true)]
+    [InlineData("380671112233", false, false, false)]
+    [InlineData("380671112234", false, false, true)]
+    [InlineData("380671112233", true, false, true)]
+    public async Task Verify_sender_with_read_only_requests(string phone, bool duplicate, bool expected, bool control)
     {
-        using var handler = new DirectoryHandler(phone, duplicate);
+        using var handler = new DirectoryHandler(phone, duplicate, control);
         using var http = new HttpClient(handler) { BaseAddress = new Uri("https://example.invalid/") };
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -101,7 +102,7 @@ public sealed class WaybillTests(ApiFactory api)
         else await Should.ThrowAsync<InvalidDataException>(() => client.ResolveAsync(Ct, fingerprint));
     }
 
-    private sealed class DirectoryHandler(string phone, bool duplicate) : HttpMessageHandler
+    private sealed class DirectoryHandler(string phone, bool duplicate, bool control) : HttpMessageHandler
     {
         public string Party { get; } = Guid.NewGuid().ToString();
 
@@ -115,6 +116,7 @@ public sealed class WaybillTests(ApiFactory api)
                 "getWarehouses" => [new { Ref = Guid.NewGuid(), CityRef = Guid.NewGuid(), CityDescription = "Буча",
                     Number = "1", Description = "Відділення №1" }],
                 "getCounterparties" => [new { Ref = Party, Description = "ТЕСТОВИЙ ІВАН ІВАНОВИЧ ФОП", CounterpartyType = "Organization" }],
+                "getCounterpartyOptions" => [new { CanAfterpaymentOnGoodsCost = control }],
                 "getCounterpartyContactPersons" => duplicate ? [Contact(), Contact()] : [Contact()],
                 _ => throw new InvalidOperationException("Unexpected write request"),
             };

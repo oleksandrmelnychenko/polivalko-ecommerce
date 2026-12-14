@@ -65,19 +65,32 @@ internal sealed partial class NovaWaybillClient
         if (selected.Length != 1) throw new InvalidDataException("warehouse-match");
         var office = selected[0];
 
-        var parties = await QueryAsync("Counterparty", "getCounterparties",
+        var parties = await QueryAsync("CounterpartyGeneral", "getCounterparties",
             new { CounterpartyProperty = "Sender", Page = "1" }, ct) ?? throw new InvalidDataException("senders-request");
         var matches = new HashSet<NovaSender>();
+        if (parties.GetArrayLength() == 0) throw new InvalidDataException("empty-sender-list");
+        if (parties.GetArrayLength() > 10) throw new InvalidDataException("sender-limit");
         var businesses = 0;
+        var enabled = 0;
+        var privateOnly = true;
         var names = 0;
         foreach (var party in parties.EnumerateArray())
         {
             var name = PersonName(party);
-            if (name.Length == 0 || Field(party, "CounterpartyType") == "PrivatePerson") continue;
-            if (Letters(Field(party, "Description")) == name && Field(party, "CounterpartyType") != "Organization") continue;
+            var type = Field(party, "CounterpartyType");
+            var form = Letters(Field(party, "OwnershipFormDescription"));
+            var business = form is "ФОП" or "ФІЗИЧНАОСОБАПІДПРИЄМЕЦЬ" || Letters(Field(party, "Description")) != name
+                && Field(party, "Description").Length > 0 || type == "Organization";
+            if (type != "PrivatePerson") privateOnly = false;
+            if (name.Length == 0) continue;
             var partyRef = Reference(party);
-            if (++businesses > 10) throw new InvalidDataException("sender-limit");
-            var contacts = await QueryAsync("Counterparty", "getCounterpartyContactPersons",
+            var options = await CallAsync("CounterpartyGeneral", "getCounterpartyOptions", new { Ref = partyRef }, ct)
+                ?? throw new InvalidDataException("options-request");
+            if (business) businesses++;
+            if (Field(options, "CanAfterpaymentOnGoodsCost").ToLowerInvariant() is not ("true" or "1")) continue;
+            if (!business) throw new InvalidDataException("unverified-ownership");
+            enabled++;
+            var contacts = await QueryAsync("CounterpartyGeneral", "getCounterpartyContactPersons",
                 new { Ref = partyRef, Page = "1" }, ct) ?? throw new InvalidDataException("contacts-request");
             foreach (var contact in contacts.EnumerateArray())
             {
@@ -89,7 +102,8 @@ internal sealed partial class NovaWaybillClient
             }
         }
         if (matches.Count != 1)
-            throw new InvalidDataException(businesses == 0 ? "business" : names == 0 ? "name" : matches.Count == 0 ? "phone" : "ambiguous");
+            throw new InvalidDataException(businesses == 0 ? (privateOnly ? "private-profile-only" : "business")
+                : enabled == 0 ? "control-disabled" : names == 0 ? "name" : matches.Count == 0 ? "phone" : "ambiguous");
         return matches.Single();
     }
 }
@@ -105,7 +119,7 @@ internal sealed class NovaSenderCheck(NovaWaybillClient carrier, ILogger<NovaSen
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(45));
             await carrier.ResolveAsync(timeout.Token);
-            logger.LogInformation("NovaSenderCheck verified branch, business and contact");
+            logger.LogInformation("NovaSenderCheck verified branch, business, payment control and contact");
         }
         catch (Exception ex)
         {

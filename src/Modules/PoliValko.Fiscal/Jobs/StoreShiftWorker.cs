@@ -12,6 +12,30 @@ using PoliValko.SharedKernel;
 
 namespace PoliValko.Fiscal.Jobs;
 
+// The API and the daemon have separate logs. Check the binding only, without calling Checkbox.
+internal sealed class StoreShiftDiagnostics(IServiceScopeFactory scopes, ILogger<StoreShiftDiagnostics> logger) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            var pos = scope.ServiceProvider.GetRequiredService<IFiscalPosService>();
+            var all = await pos.ListPosRegistersAsync(stoppingToken);
+            var owner = all.Where(r => r.OrgId == StoreShiftWorker.StoreOwner).ToList();
+            if (StoreShiftWorker.SelectRegister(all) is not null)
+                logger.LogInformation("StoreShift matched one active retail register with credentials");
+            else
+                logger.LogWarning("StoreShift skipped: owner rows {Count}, site {Site}, active retail {Active}",
+                    owner.Count, owner.Count(r => r.IsEcommerce), owner.Count(r => r.Enabled && r.ActiveInPos && !r.IsEcommerce));
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning("StoreShift check failed ({Failure})", ex.GetType().Name);
+        }
+    }
+}
+
 internal sealed class StoreShiftWorker(IServiceScopeFactory scopes, TimeProvider time,
     ILogger<StoreShiftWorker> logger) : BackgroundService
 {
