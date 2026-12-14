@@ -1,4 +1,4 @@
-import { Badge, Button, Drawer, Group as Flex, Pagination, Select, TextInput } from '@mantine/core'
+import { Badge, Button, CloseButton, Drawer, Group as Flex, Pagination, Select, TextInput } from '@mantine/core'
 import { IconArrowUpRight, IconRefresh, IconSearch, IconUpload } from '@tabler/icons-react'
 import { useDeferredValue, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -7,12 +7,14 @@ import { api } from '@/shared/api/client'
 import { readBusiness } from '@/shared/api/readBusiness'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
+import { FilterBar } from '@/shared/ui/FilterBar'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
+import { TableChip } from '@/shared/ui/TableChip'
 import { buildRows, importSearch, matches, site, type Catalog, type Report, type Row, type Search } from './organic'
 import './organic.css'
 
-const title = 'SEO та органічне зростання'
+const title = 'SEO'
 const number = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 2 })
 const fmt = (value?: number) => value == null ? '—' : number.format(value)
 const date = (iso: string) => iso.split('-').reverse().join('.')
@@ -175,46 +177,117 @@ function Workspace({ catalog, report, status }: { catalog: Catalog; report?: Rep
         </div>
         <small>Суми за вибраними адресами. Прочерк означає відсутність даних. {ga && 'GA4 відображає події для google / organic. Оплату слід звіряти з обліком.'}</small>
       </div>
-      <div className="organic-panel">
-        <Flex gap="sm">
-          <TextInput className="organic-search" size="sm" leftSection={<IconSearch size={16} />} value={query}
-            aria-label="Пошук" placeholder="Запит, сторінка, артикул або бренд" onChange={e => { setQuery(e.target.value); setPage(1) }} />
-          <Select aria-label="Тип сторінки" data={types} value={kind} allowDeselect={false}
-            onChange={v => { setKind(v ?? 'Усі типи'); setPage(1) }} />
-        </Flex>
-        <div className="organic-filters">
-          {(Object.keys(filters) as Filter[]).map(key => <button key={key} type="button" aria-pressed={filter === key}
-            onClick={() => { setFilter(key); setPage(1) }}>{key}</button>)}
-        </div>
+      <div className="organic-panel organic-filter-panel">
+        <FilterBar
+          label="Фільтри сторінок SEO"
+          search={
+            <>
+              <Select
+                className="app-status-select"
+                aria-label="Вибірка сторінок"
+                allowDeselect={false}
+                data={Object.keys(filters)}
+                value={filter}
+                onChange={v => { setFilter((v as Filter) ?? 'Усі сторінки'); setPage(1) }}
+              />
+              <TextInput
+                className="app-filter-wide"
+                leftSection={<IconSearch size={16} />}
+                rightSection={query ? <CloseButton size="sm" aria-label="Очистити пошук" onClick={() => { setQuery(''); setPage(1) }} /> : undefined}
+                value={query}
+                aria-label="Пошук"
+                placeholder="Запит, сторінка, артикул або бренд"
+                onChange={e => { setQuery(e.target.value); setPage(1) }}
+              />
+              <Select
+                className="organic-type-select"
+                aria-label="Тип сторінки"
+                data={types}
+                value={kind}
+                allowDeselect={false}
+                onChange={v => { setKind(v ?? 'Усі типи'); setPage(1) }}
+              />
+            </>
+          }
+        />
+      </div>
+      <div className="organic-panel organic-table-panel">
         {result.length ? <>
           <div className="organic-scroll">
-            <table>
+            <table className="organic-table">
               <thead><tr>
-                <th>Сторінка та запит</th><th>Що зробити</th>
-                <th>Покази</th><th>Кліки</th><th>CTR</th><th>Позиція</th>
-                {ga && <><th>Сеанси</th><th>Кошик</th><th>Покупки</th><th>Дохід, ₴</th></>}
+                <th>Сторінка</th>
+                <th>Тип</th>
+                <th>Цільовий запит</th>
+                <th>Що зробити</th>
+                <th className="organic-num">Покази</th>
+                <th className="organic-num">Кліки</th>
+                <th className="organic-num">CTR</th>
+                <th className="organic-num">Позиція</th>
+                {ga && <>
+                  <th className="organic-num">Сеанси</th>
+                  <th className="organic-num">Кошик</th>
+                  <th className="organic-num">Покупки</th>
+                  <th className="organic-num">Дохід, ₴</th>
+                </>}
               </tr></thead>
-              <tbody>{result.slice((current - 1) * pageSize, current * pageSize).map(row => (
-                <tr key={row.path}>
-                  <td>
-                    <small>{row.kind}{row.product && ' · ' + row.product.sku} {row.groups.some(g => g.prio === 'P1') && ' · P1'}</small>
-                    <button className="organic-link" onClick={() => setSelected(row.path)}>{row.label}</button>
-                    {normalizeLabel(row.label) !== normalizeLabel(row.target) && <span>{row.target}</span>}
-                  </td>
-                  <td>
-                    {row.index && <Badge color={row.index.verdict === 'PASS' ? 'teal' : 'orange'} size="xs">{row.index.coverage || row.index.verdict}</Badge>}
-                    {row.queries.some(q => q[4]) && <Badge size="xs">Новий запит</Badge>}
-                    <div className="organic-action">{row.issues[0] ?? row.opportunities[0] ?? row.groups[0]?.note ?? 'Звірте цільовий запит із попитом у Google.'}</div>
-                  </td>
-                  <td data-label="Покази">{fmt(row.search?.[1])}</td><td data-label="Кліки">{fmt(row.search?.[0])}</td>
-                  <td data-label="CTR">{row.search?.[1] ? fmt(row.search[0] * 100 / row.search[1]) + '%' : '—'}</td>
-                  <td data-label="Позиція">{fmt(row.search?.[2])}</td>
-                  {ga && <><td data-label="Сеанси">{fmt(row.ga?.[0])}</td><td data-label="Кошик">{fmt(row.ga?.[1])}</td><td data-label="Покупки">{fmt(row.ga?.[3])}</td><td data-label="Дохід, ₴">{fmt(row.ga?.[4])}</td></>}
-                </tr>
-              ))}</tbody>
+              <tbody>{result.slice((current - 1) * pageSize, current * pageSize).map(row => {
+                const isP1 = row.groups.some(g => g.prio === 'P1')
+                const hasFresh = row.queries.some(q => q[4])
+                const ctr = row.search?.[1] ? fmt(row.search[0] * 100 / row.search[1]) + '%' : '—'
+                return (
+                  <tr key={row.path} className="organic-row" onClick={() => setSelected(row.path)}>
+                    <td className="organic-cell-page" data-label="Сторінка">
+                      <button
+                        type="button"
+                        className="organic-link"
+                        onClick={e => { e.stopPropagation(); setSelected(row.path) }}
+                      >
+                        {row.label}
+                      </button>
+                      {row.product?.sku && <span className="organic-sku">Арт. {row.product.sku}</span>}
+                    </td>
+                    <td className="organic-cell-kind" data-label="Тип">
+                      <div className="organic-kind-wrap">
+                        <TableChip tone="neutral" value={row.kind} />
+                        {isP1 && <TableChip tone="warning" value="P1" />}
+                      </div>
+                    </td>
+                    <td className="organic-cell-query" data-label="Цільовий запит">
+                      {row.target || '—'}
+                    </td>
+                    <td className="organic-cell-action" data-label="Що зробити">
+                      {(row.index || hasFresh) && (
+                        <div className="organic-badges">
+                          {row.index && <TableChip tone={row.index.verdict === 'PASS' ? 'success' : 'warning'} value={row.index.coverage || row.index.verdict} />}
+                          {hasFresh && <TableChip tone="document" value="Новий запит" />}
+                        </div>
+                      )}
+                      <div className="organic-action">{row.issues[0] ?? row.opportunities[0] ?? row.groups[0]?.note ?? 'Звірте цільовий запит із попитом у Google.'}</div>
+                    </td>
+                    <td className="organic-num" data-empty={row.search?.[1] == null || undefined} data-label="Покази">{fmt(row.search?.[1])}</td>
+                    <td className="organic-num" data-empty={row.search?.[0] == null || undefined} data-label="Кліки">{fmt(row.search?.[0])}</td>
+                    <td className="organic-num" data-empty={!row.search?.[1] || undefined} data-label="CTR">{ctr}</td>
+                    <td className="organic-num" data-empty={row.search?.[2] == null || undefined} data-label="Позиція">{fmt(row.search?.[2])}</td>
+                    {ga && <>
+                      <td className="organic-num" data-empty={row.ga?.[0] == null || undefined} data-label="Сеанси">{fmt(row.ga?.[0])}</td>
+                      <td className="organic-num" data-empty={row.ga?.[1] == null || undefined} data-label="Кошик">{fmt(row.ga?.[1])}</td>
+                      <td className="organic-num" data-empty={row.ga?.[3] == null || undefined} data-label="Покупки">{fmt(row.ga?.[3])}</td>
+                      <td className="organic-num" data-empty={row.ga?.[4] == null || undefined} data-label="Дохід, ₴">{fmt(row.ga?.[4])}</td>
+                    </>}
+                  </tr>
+                )
+              })}</tbody>
             </table>
           </div>
-          {pages > 1 && <Pagination size="sm" total={pages} value={current} onChange={setPage} siblings={1} />}
+          {pages > 1 && (
+            <div className="organic-footer">
+              <span className="organic-footer-summary">
+                Показано {(current - 1) * pageSize + 1}–{Math.min(current * pageSize, result.length)} з {fmt(result.length)}
+              </span>
+              <Pagination size="sm" total={pages} value={current} onChange={setPage} siblings={1} />
+            </div>
+          )}
         </> : <PageState kind="empty" title="Немає сторінок за цими умовами"
           action={<Button variant="default" onClick={reset}>Скинути фільтри</Button>} />}
       </div>
@@ -223,10 +296,6 @@ function Workspace({ catalog, report, status }: { catalog: Catalog; report?: Rep
       </Drawer>
     </div>
   )
-}
-
-function normalizeLabel(text: string) {
-  return text.trim().toLowerCase()
 }
 
 export function OrganicPage() {

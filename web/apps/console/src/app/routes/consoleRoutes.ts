@@ -60,7 +60,7 @@ export const consoleRoutes: readonly ConsoleRoute[] = [
   { path: '/sales/activity', title: 'На сайті', permissionKey: PermissionKeys.Orders.View, page: Pages.SalesActivityPage },
   { path: '/analytics/reports', title: 'Звіти', permissionKey: PermissionKeys.Dashboard.View, page: Pages.ReportsPage },
   { path: '/analytics/products', title: 'Аналітика товарів', permissionKey: PermissionKeys.Analytics.ViewProducts, page: Pages.ProductAnalyticsPage },
-  { path: '/analytics/organic', title: 'SEO та органічне зростання', permissionKey: PermissionKeys.Analytics.ViewProducts, requiredPermissions: [PermissionKeys.Catalog.ViewProducts], page: Pages.OrganicPage },
+  { path: '/analytics/organic', title: 'SEO', permissionKey: PermissionKeys.Analytics.ViewProducts, requiredPermissions: [PermissionKeys.Catalog.ViewProducts], page: Pages.OrganicPage },
   { path: '/analytics/business', title: 'Бізнес-аналітика', permissionKey: PermissionKeys.Analytics.ViewProducts, page: Pages.BusinessAnalyticsPage },
   { path: '/sales/requests', title: 'Заявки на послуги', permissionKey: PermissionKeys.Requests.View, page: Pages.RequestsPage },
   { path: '/sales/returns', title: 'Повернення покупців', permissionKey: PermissionKeys.Orders.View, alsoAllowedBy: [PermissionKeys.Accounting.View], page: Pages.ReturnsPage },

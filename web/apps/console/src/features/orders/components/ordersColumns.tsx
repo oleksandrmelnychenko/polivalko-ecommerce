@@ -122,9 +122,13 @@ export const ordersColumns: DataTableColumn<OrderRow>[] = [
     cell: (row) => (
       <div className="orders-customer">
         <span className="app-cell-title" title={row.customerName}>{row.customerName}</span>
-        <span className="app-number">{row.phone}</span>
       </div>
     ),
+  },
+  {
+    id: 'phone',
+    header: 'Телефон',
+    cell: (row) => <span className="app-number" style={{ whiteSpace: 'nowrap' }}>{row.phone || '—'}</span>,
   },
   {
     id: SORT_COLUMN.total,

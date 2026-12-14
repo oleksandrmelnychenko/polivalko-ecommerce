@@ -138,7 +138,7 @@ export const NAV_SECTIONS: readonly NavSection[] = [
     prefix: '/analytics',
     items: [
       { id: 'reports', label: 'Звіти', path: '/analytics/reports', permissionKey: PermissionKeys.Dashboard.View, icon: IconReportAnalytics },
-      { id: 'organic', label: 'SEO та органічне зростання', path: '/analytics/organic', permissionKey: PermissionKeys.Analytics.ViewProducts, requiredPermissions: [PermissionKeys.Catalog.ViewProducts], icon: IconZoomQuestion },
+      { id: 'organic', label: 'SEO', path: '/analytics/organic', permissionKey: PermissionKeys.Analytics.ViewProducts, requiredPermissions: [PermissionKeys.Catalog.ViewProducts], icon: IconZoomQuestion },
       { id: 'business-analytics', label: 'Бізнес-аналітика', path: '/analytics/business', permissionKey: PermissionKeys.Analytics.ViewProducts, icon: IconChartLine },
       { id: 'product-analytics', label: 'Аналітика товарів', path: '/analytics/products', permissionKey: PermissionKeys.Analytics.ViewProducts, icon: IconChartHistogram },
     ],
