@@ -70,11 +70,8 @@ export function OrdersFilters({ state, counts, filtered, update, reset, actions 
     reset()
   }
 
-  const activeCount = [state.paymentStatus, state.delivery, state.from, state.to].filter(Boolean).length
-
   return (
     <FilterBar
-      activeCount={activeCount}
       search={
         <>
           <Select
@@ -109,6 +106,31 @@ export function OrdersFilters({ state, counts, filtered, update, reset, actions 
               if (event.key === 'Enter') flush()
             }}
           />
+          <Select
+            className="orders-filter-select"
+            aria-label="Оплата"
+            placeholder="Оплата"
+            data={PAYMENT_OPTIONS}
+            value={state.paymentStatus || null}
+            clearable
+            onChange={(value) => updateWithSearch({ paymentStatus: value })}
+          />
+          <Select
+            className="orders-filter-select"
+            aria-label="Отримання"
+            placeholder="Отримання"
+            data={DELIVERY_OPTIONS}
+            value={state.delivery || null}
+            clearable
+            onChange={(value) => updateWithSearch({ delivery: value })}
+          />
+          <DateRangeFilter
+            hideLabel
+            className="orders-filter-range"
+            from={state.from}
+            to={state.to}
+            onChange={(range) => updateWithSearch(range)}
+          />
         </>
       }
       actions={
@@ -123,24 +145,6 @@ export function OrdersFilters({ state, counts, filtered, update, reset, actions 
           {actions}
         </>
       }
-    >
-      <Select
-        label="Оплата"
-        placeholder="Будь-яка"
-        data={PAYMENT_OPTIONS}
-        value={state.paymentStatus || null}
-        clearable
-        onChange={(value) => updateWithSearch({ paymentStatus: value })}
-      />
-      <Select
-        label="Отримання"
-        placeholder="Будь-яке"
-        data={DELIVERY_OPTIONS}
-        value={state.delivery || null}
-        clearable
-        onChange={(value) => updateWithSearch({ delivery: value })}
-      />
-      <DateRangeFilter className="app-filter-range" from={state.from} to={state.to} onChange={(range) => updateWithSearch(range)} />
-    </FilterBar>
+    />
   )
 }

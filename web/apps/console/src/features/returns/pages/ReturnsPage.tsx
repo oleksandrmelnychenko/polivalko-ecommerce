@@ -9,6 +9,7 @@ import type { DataTableSortingState } from '@/shared/ui/data-table/types'
 import { ListPage, ListPageBody } from '@/shared/ui/ListPage'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
+import { SalesRegister } from '@/shared/sales/SalesRegister'
 import { getRefunds, type RefundRow } from '../api/returnsApi'
 import { ReturnDetailPane } from '../components/ReturnDetailPane'
 import { ReturnsFilters } from '../components/ReturnsFilters'
@@ -72,44 +73,46 @@ export function ReturnsPage() {
     <ListPage className="sales-list-page returns-list-page">
       <PageHeader title="Повернення сайту" />
 
-      <ReturnsFilters
-        state={state}
-        filtered={filtered}
-        update={update}
-        reset={reset}
-        actions={
-          <>
-            {page && !failed ? <span className="app-filter-summary">Знайдено: {countFormat.format(page.totalItems)}</span> : null}
-            <Paginator
-              page={state.page}
-              pageSize={state.pageSize}
-              totalPages={page?.totalPages}
-              isLoading={refunds.isFetching}
-              onPageChange={(next) => update({ page: next })}
-              onPageSizeChange={(size) => update({ pageSize: size })}
-              onRefresh={refunds.reload}
-            />
-          </>
-        }
-      />
-
-      <ListPageBody>
-        <DataTable
-          ariaLabel="Повернення"
-          columns={columns}
-          data={rows}
-          getRowId={getRowId}
-          isLoading={refunds.isLoading}
-          isFetching={refunds.isFetching}
-          minWidth={compact ? 250 : 650}
-          height="100%"
-          manualSorting
-          sorting={sorting}
-          onSortingChange={onSortingChange}
-          onRowClick={select}
-          emptyText={emptyText}
+      <SalesRegister ariaLabel="Повернення сайту">
+        <ReturnsFilters
+          state={state}
+          filtered={filtered}
+          update={update}
+          reset={reset}
+          actions={
+            <>
+              {page && !failed ? <span className="app-filter-summary">Знайдено: {countFormat.format(page.totalItems)}</span> : null}
+              <Paginator
+                page={state.page}
+                pageSize={state.pageSize}
+                totalPages={page?.totalPages}
+                isLoading={refunds.isFetching}
+                onPageChange={(next) => update({ page: next })}
+                onPageSizeChange={(size) => update({ pageSize: size })}
+                onRefresh={refunds.reload}
+              />
+            </>
+          }
         />
-      </ListPageBody>
+
+        <ListPageBody>
+          <DataTable
+            ariaLabel="Повернення"
+            columns={columns}
+            data={rows}
+            getRowId={getRowId}
+            isLoading={refunds.isLoading}
+            isFetching={refunds.isFetching}
+            minWidth={compact ? 250 : 650}
+            height="100%"
+            manualSorting
+            sorting={sorting}
+            onSortingChange={onSortingChange}
+            onRowClick={select}
+            emptyText={emptyText}
+          />
+        </ListPageBody>
+      </SalesRegister>
       {detail && !failed && <ReturnDetailPane refund={detail} opened={Boolean(selected)} onClose={close} />}
     </ListPage>
   )

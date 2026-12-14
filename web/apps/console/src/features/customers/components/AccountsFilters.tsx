@@ -29,26 +29,48 @@ export function AccountsFilters({ state, update, actions }: AccountsFiltersProps
   }
 
   const filtered = Boolean(state.q || state.status !== 'all' || state.sort !== DEFAULT_ACCOUNT_SORT)
-  const activeCount = (state.status === 'all' ? 0 : 1) + (state.sort === DEFAULT_ACCOUNT_SORT ? 0 : 1)
 
   return (
     <FilterBar
-      activeCount={activeCount}
       search={
-        <TextInput
-          className="app-filter-wide"
-          label="Пошук"
-          placeholder="Ім’я, ел. пошта, телефон або адреса…"
-          value={text}
-          leftSection={<IconSearch size={16} stroke={1.7} />}
-          rightSection={text ? <CloseButton size="sm" aria-label="Очистити пошук" onClick={clear} /> : null}
-          autoComplete="off"
-          spellCheck={false}
-          onChange={(event) => changeText(event.currentTarget.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') flush()
-          }}
-        />
+        <>
+          <Select
+            className="app-status-select"
+            aria-label="Стан"
+            data={ACCOUNT_STATUS_OPTIONS}
+            value={state.status}
+            allowDeselect={false}
+            onChange={(value) => {
+              flush()
+              update({ status: isAccountStatus(value) ? value : null })
+            }}
+          />
+          <TextInput
+            className="app-filter-wide"
+            aria-label="Пошук кабінетів"
+            placeholder="Пошук: ім’я, ел. пошта, телефон або адреса…"
+            value={text}
+            leftSection={<IconSearch size={16} stroke={1.7} />}
+            rightSection={text ? <CloseButton size="sm" aria-label="Очистити пошук" onClick={clear} /> : null}
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(event) => changeText(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') flush()
+            }}
+          />
+          <Select
+            className="customers-filter-sort"
+            aria-label="Порядок"
+            data={ACCOUNT_SORT_OPTIONS}
+            value={state.sort}
+            allowDeselect={false}
+            onChange={(value) => {
+              flush()
+              update({ sort: isAccountSort(value) ? value : DEFAULT_ACCOUNT_SORT })
+            }}
+          />
+        </>
       }
       actions={
         <>
@@ -62,27 +84,6 @@ export function AccountsFilters({ state, update, actions }: AccountsFiltersProps
           {actions}
         </>
       }
-    >
-      <Select
-        label="Стан"
-        data={ACCOUNT_STATUS_OPTIONS}
-        value={state.status}
-        allowDeselect={false}
-        onChange={(value) => {
-          flush()
-          update({ status: isAccountStatus(value) ? value : null })
-        }}
-      />
-      <Select
-        label="Порядок"
-        data={ACCOUNT_SORT_OPTIONS}
-        value={state.sort}
-        allowDeselect={false}
-        onChange={(value) => {
-          flush()
-          update({ sort: isAccountSort(value) ? value : DEFAULT_ACCOUNT_SORT })
-        }}
-      />
-    </FilterBar>
+    />
   )
 }

@@ -70,6 +70,16 @@ export function ReturnsFilters({ state, filtered, update, reset, actions }: Retu
               if (event.key === 'Enter') flush()
             }}
           />
+          <Select
+            className="app-filter-date"
+            aria-label="Спосіб"
+            placeholder="Спосіб"
+            data={CHANNEL_OPTIONS}
+            value={state.channel || null}
+            clearable
+            onChange={(value) => updateWithSearch({ channel: value })}
+          />
+          <DateRangeFilter hideLabel className="app-filter-range" from={state.from} to={state.to} onChange={(range) => updateWithSearch(range)} />
         </>
       }
       actions={
@@ -84,16 +94,6 @@ export function ReturnsFilters({ state, filtered, update, reset, actions }: Retu
           {actions}
         </>
       }
-    >
-      <Select
-        label="Спосіб"
-        placeholder="Будь-який"
-        data={CHANNEL_OPTIONS}
-        value={state.channel || null}
-        clearable
-        onChange={(value) => updateWithSearch({ channel: value })}
-      />
-      <DateRangeFilter className="app-filter-range" from={state.from} to={state.to} onChange={(range) => updateWithSearch(range)} />
-    </FilterBar>
+    />
   )
 }

@@ -27,22 +27,34 @@ export function CustomersFilters({ state, update, actions }: CustomersFiltersPro
 
   return (
     <FilterBar
-      activeCount={state.sort === DEFAULT_SORT ? 0 : 1}
       search={
-        <TextInput
-          className="app-filter-wide"
-          label="Пошук"
-          placeholder="Ім’я, телефон, ел. пошта або номер замовлення…"
-          value={text}
-          leftSection={<IconSearch size={16} stroke={1.7} />}
-          rightSection={text ? <CloseButton size="sm" aria-label="Очистити пошук" onClick={clear} /> : null}
-          autoComplete="off"
-          spellCheck={false}
-          onChange={(event) => changeText(event.currentTarget.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') flush()
-          }}
-        />
+        <>
+          <TextInput
+            className="app-filter-wide"
+            aria-label="Пошук покупців"
+            placeholder="Пошук: ім’я, телефон, ел. пошта або номер замовлення…"
+            value={text}
+            leftSection={<IconSearch size={16} stroke={1.7} />}
+            rightSection={text ? <CloseButton size="sm" aria-label="Очистити пошук" onClick={clear} /> : null}
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(event) => changeText(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') flush()
+            }}
+          />
+          <Select
+            className="customers-filter-sort"
+            aria-label="Порядок"
+            data={SORT_OPTIONS}
+            value={state.sort}
+            allowDeselect={false}
+            onChange={(value) => {
+              flush()
+              update({ sort: isCustomerSort(value) ? value : DEFAULT_SORT })
+            }}
+          />
+        </>
       }
       actions={
         <>
@@ -56,17 +68,6 @@ export function CustomersFilters({ state, update, actions }: CustomersFiltersPro
           {actions}
         </>
       }
-    >
-      <Select
-        label="Порядок"
-        data={SORT_OPTIONS}
-        value={state.sort}
-        allowDeselect={false}
-        onChange={(value) => {
-          flush()
-          update({ sort: isCustomerSort(value) ? value : DEFAULT_SORT })
-        }}
-      />
-    </FilterBar>
+    />
   )
 }

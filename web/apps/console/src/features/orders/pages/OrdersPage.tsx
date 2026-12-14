@@ -246,6 +246,7 @@ export function OrdersPage() {
           ariaLabel="Замовлення"
           columns={compactList ? mobileOrdersColumns : ordersColumns}
           data={rows}
+          density={compactList ? 'normal' : 'compact'}
           getRowId={getRowId}
           isLoading={orders.isLoading}
           isFetching={orders.isFetching}

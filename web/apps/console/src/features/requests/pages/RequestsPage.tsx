@@ -245,6 +245,7 @@ export function RequestsPage() {
           }
         >
           <DateRangeFilter
+            hideLabel
             className="app-filter-range"
             from={state.from}
             to={state.to}
