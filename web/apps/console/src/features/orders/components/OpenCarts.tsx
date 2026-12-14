@@ -10,6 +10,7 @@ import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { PageState } from '@/shared/ui/PageState'
+import { TableChip } from '@/shared/ui/TableChip'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { getOpenCarts, type OpenCartRow } from '../api/activityApi'
 import { useSalesRefresh } from '../lib/useSalesRefresh'
@@ -130,9 +131,7 @@ export function OpenCartsTable({ items, onNavigate }: { items: OpenCartRow[]; on
                                   </td>
                                   <td className="activity-product-meta open-cart-items-sku">{line.sku || line.productId}</td>
                                   <td className="open-cart-items-stock">
-                                    <span className={ext.inStock === false ? 'open-cart-stock-pill open-cart-stock-pill--out' : 'open-cart-stock-pill open-cart-stock-pill--ok'}>
-                                      {stockLabel}
-                                    </span>
+                                    <TableChip tone={ext.inStock === false ? 'danger' : 'success'} value={stockLabel} />
                                   </td>
                                   <td className="open-cart-items-qty">{line.quantity} шт.</td>
                                   <td className="open-cart-items-price">{formatMoney(line.unitPrice)}</td>

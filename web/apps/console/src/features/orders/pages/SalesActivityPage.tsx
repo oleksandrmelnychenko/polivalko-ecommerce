@@ -3,18 +3,13 @@ import {
   IconArrowDown,
   IconArrowsSort,
   IconArrowUp,
-  IconDeviceDesktop,
-  IconDeviceMobile,
-  IconHeart,
-  IconHeartOff,
+  IconPhoto,
   IconPlayerPause,
   IconPlayerPlay,
-  IconScale,
   IconSearch,
-  IconShoppingCartOff,
-  IconShoppingCartPlus,
 } from '@tabler/icons-react'
 import { formatDateTime, formatMoney } from '@polivalko/shared/lib/format'
+import { thumb } from '@polivalko/shared/lib/images'
 import { searchRecords, ukCompare } from '@polivalko/shared/lib/searchEngine'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -26,6 +21,7 @@ import { FilterBar } from '@/shared/ui/FilterBar'
 import { ListPage, ListPageBody } from '@/shared/ui/ListPage'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
+import { TableChip } from '@/shared/ui/TableChip'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { normalizePageSize } from '@/shared/ui/paginator/pageSize'
 import { SalesRegister } from '@/shared/sales/SalesRegister'
@@ -63,52 +59,38 @@ function formatRelative(iso: string, nowMs: number): string {
   return `${days} дн. тому`
 }
 
+function ActivityThumb({ url }: { url: string | null | undefined }) {
+  const [failed, setFailed] = useState(false)
+  if (!url || failed) {
+    return (
+      <span className="activity-thumb is-empty" aria-hidden="true">
+        <IconPhoto size={13} stroke={1.6} />
+      </span>
+    )
+  }
+  return (
+    <span className="activity-thumb">
+      <img src={thumb(url, 120)} alt="" loading="lazy" onError={() => setFailed(true)} />
+    </span>
+  )
+}
+
 function ActionBadge({ item }: { item: ShopActivityItem }) {
   switch (item.kind) {
     case 'cart_add':
-      return (
-        <span className="activity-badge activity-badge--cart-add">
-          <IconShoppingCartPlus size={14} stroke={2} />
-          У кошик{item.quantity > 1 ? ` +${item.quantity}` : ''}
-        </span>
-      )
+      return <TableChip tone="success" value={`У кошик${item.quantity > 1 ? ` +${item.quantity}` : ''}`} />
     case 'cart_remove':
-      return (
-        <span className="activity-badge activity-badge--muted">
-          <IconShoppingCartOff size={14} stroke={1.8} />
-          З кошика{item.quantity > 1 ? ` −${item.quantity}` : ''}
-        </span>
-      )
+      return <TableChip tone="neutral" value={`З кошика${item.quantity > 1 ? ` −${item.quantity}` : ''}`} />
     case 'compare_add':
-      return (
-        <span className="activity-badge activity-badge--compare">
-          <IconScale size={14} stroke={2} />
-          Порівняння
-        </span>
-      )
+      return <TableChip tone="document" value="Порівняння" />
     case 'compare_remove':
-      return (
-        <span className="activity-badge activity-badge--muted">
-          <IconScale size={14} stroke={1.8} />
-          Прибрав із порівняння
-        </span>
-      )
+      return <TableChip tone="neutral" value="З порівняння" />
     case 'favorite_add':
-      return (
-        <span className="activity-badge activity-badge--favorite">
-          <IconHeart size={14} stroke={2} />
-          Додав до обраного
-        </span>
-      )
+      return <TableChip tone="danger" value="В обране" />
     case 'favorite_remove':
-      return (
-        <span className="activity-badge activity-badge--muted">
-          <IconHeartOff size={14} stroke={1.8} />
-          Прибрав з обраного
-        </span>
-      )
+      return <TableChip tone="neutral" value="З обраного" />
     default:
-      return <span className="activity-badge activity-badge--muted">{item.kind}</span>
+      return <TableChip tone="neutral" value={item.kind} />
   }
 }
 
@@ -354,7 +336,8 @@ export function SalesActivityPage() {
                   Стрічка
                 </button>
                 <button type="button" role="tab" aria-selected={tab === 'carts'} onClick={() => updateParams({ tab: 'carts' })}>
-                  Відкриті кошики {summary ? <span>{summary.openCartsCount}</span> : null}
+                  <span>Відкриті кошики</span>
+                  {summary ? <span className="activity-tab-badge">{summary.openCartsCount}</span> : null}
                 </button>
                 <button type="button" role="tab" aria-selected={tab === 'top'} onClick={() => updateParams({ tab: 'top' })}>
                   Популярні (7 дн.)
@@ -479,15 +462,15 @@ export function SalesActivityPage() {
                   <table className="activity-table">
                     <thead>
                       <tr>
-                        <th>Коли</th>
-                        <th>Дата й час</th>
-                        <th>Дія</th>
+                        <th className="activity-col-rel">Коли</th>
+                        <th className="activity-col-abs">Дата й час</th>
+                        <th className="activity-col-action">Дія</th>
                         <th>Товар</th>
-                        <th>Артикул</th>
-                        <th className="activity-num-col">Ціна</th>
-                        <th>Хто</th>
+                        <th className="activity-col-sku">Артикул</th>
+                        <th className="activity-price-col">Ціна</th>
+                        <th className="activity-col-who">Хто</th>
                         <th>Контакти</th>
-                        <th>Пристрій</th>
+                        <th className="activity-col-device">Пристрій</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -497,20 +480,18 @@ export function SalesActivityPage() {
                           : ''
                         return (
                           <tr key={item.id} className={freshIds.has(item.id) ? 'activity-row activity-row--fresh' : 'activity-row'}>
-                            <td className="activity-cell-time">
+                            <td className="activity-col-rel">
                               <span className="activity-rel">{formatRelative(item.occurredAt, nowMs)}</span>
                             </td>
-                            <td className="activity-cell-time">
+                            <td className="activity-col-abs">
                               <span className="activity-abs">{formatDateTime(item.occurredAt)}</span>
                             </td>
-                            <td className="activity-cell-action">
+                            <td className="activity-col-action">
                               <ActionBadge item={item} />
                             </td>
                             <td className="activity-cell-product">
                               <div className="activity-product">
-                                <span className="activity-thumb">
-                                  {item.productImageUrl ? <img src={item.productImageUrl} alt="" loading="lazy" /> : null}
-                                </span>
+                                <ActivityThumb url={item.productImageUrl} />
                                 {canViewProducts ? (
                                   <Link className="activity-product-name" to={`/catalog/products/${item.productId}`}>
                                     {item.productName}
@@ -520,13 +501,13 @@ export function SalesActivityPage() {
                                 )}
                               </div>
                             </td>
-                            <td className="activity-product-meta" style={{ whiteSpace: 'nowrap' }}>
+                            <td className="activity-product-meta activity-col-sku">
                               {item.productSku || '—'}
                             </td>
-                            <td className="activity-num-col" style={{ whiteSpace: 'nowrap' }}>
+                            <td className="activity-price-col">
                               {formatMoney(item.productPrice)}
                             </td>
-                            <td className="activity-cell-who">
+                            <td className="activity-col-who">
                               {item.customerId ? (
                                 canViewCustomers ? (
                                   <Link className="activity-customer-link" to={`/sales/customers/accounts/${item.customerId}`}>
@@ -551,9 +532,8 @@ export function SalesActivityPage() {
                             <td className="activity-who-meta">
                               {whoContact || '—'}
                             </td>
-                            <td>
+                            <td className="activity-col-device">
                               <span className="activity-device" title={item.device === 'mobile' ? 'Мобільний пристрій' : 'Комп’ютер'}>
-                                {item.device === 'mobile' ? <IconDeviceMobile size={13} /> : <IconDeviceDesktop size={13} />}
                                 {item.device === 'mobile' ? 'Телефон' : 'ПК'}
                               </span>
                             </td>
@@ -611,8 +591,8 @@ export function SalesActivityPage() {
                             {topSortIcon('name')}
                           </button>
                         </th>
-                        <th>Артикул</th>
-                        <th className="activity-num-col">Ціна</th>
+                        <th className="activity-col-sku">Артикул</th>
+                        <th className="activity-price-col">Ціна</th>
                         <th className="activity-num-col">
                           <button
                             type="button"
@@ -659,9 +639,7 @@ export function SalesActivityPage() {
                           <tr key={product.productId} className="activity-row">
                             <td className="activity-cell-product">
                               <div className="activity-product">
-                                <span className="activity-thumb">
-                                  {product.imageUrl ? <img src={product.imageUrl} alt="" loading="lazy" /> : null}
-                                </span>
+                                <ActivityThumb url={product.imageUrl} />
                                 {canViewProducts ? (
                                   <Link className="activity-product-name" to={`/catalog/products/${product.productId}`}>
                                     {product.name}
@@ -671,20 +649,20 @@ export function SalesActivityPage() {
                                 )}
                               </div>
                             </td>
-                            <td className="activity-product-meta" style={{ whiteSpace: 'nowrap' }}>
+                            <td className="activity-product-meta activity-col-sku">
                               {product.sku || '—'}
                             </td>
-                            <td className="activity-num-col" style={{ whiteSpace: 'nowrap' }}>
+                            <td className="activity-price-col">
                               {formatMoney(product.price)}
                             </td>
                             <td className="activity-num-col">
-                              <span className="activity-badge activity-badge--cart-add">{product.cartAdds}</span>
+                              <TableChip tone="success" value={product.cartAdds} />
                             </td>
                             <td className="activity-num-col">
-                              <span className="activity-badge activity-badge--compare">{product.compareAdds}</span>
+                              <TableChip tone="document" value={product.compareAdds} />
                             </td>
                             <td className="activity-num-col">
-                              <span className="activity-badge activity-badge--favorite">{product.favoriteAdds}</span>
+                              <TableChip tone="danger" value={product.favoriteAdds} />
                             </td>
                           </tr>
                         ))

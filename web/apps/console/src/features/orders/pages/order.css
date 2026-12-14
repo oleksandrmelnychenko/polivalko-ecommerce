@@ -182,18 +182,19 @@
 }
 
 .order-table thead th {
-  background: var(--app-ground);
+  background: #fafafa;
   color: var(--mantine-color-gray-7);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
   white-space: nowrap;
 }
 
 .order-table td {
   color: var(--mantine-color-gray-8);
+  font-size: 12px;
   vertical-align: middle;
 }
-.order-table tbody tr:nth-child(odd) { background: var(--mantine-color-gray-0); }
+.order-table tbody tr:hover td { background: #fafbfc; }
 .order-page .mantine-Button-root { border-radius: 999px; }
 
 .order-table .is-num {
