@@ -24,6 +24,7 @@ internal static class CountOrders
         }
 
         var orders = filter.Apply(db.Set<Order>().AsNoTracking(), byStatus: false);
+        if (query.InvoicePending == true) orders = InvoiceTask.Pending(orders);
         if (query.Shortage == true)
         {
             var candidateIds = await orders
@@ -36,9 +37,10 @@ internal static class CountOrders
 
         var counts = await orders
             .GroupBy(o => o.Status)
-            .Select(g => new { Status = g.Key, Count = g.Count() })
+            .Select(g => new { Status = g.Key, Count = g.Count(),
+                Pending = g.Count(o => o.InvoiceRequested && o.InvoiceSentAt == null && o.Status != OrderStatus.Cancelled) })
             .ToListAsync(ct);
 
-        return TypedResults.Ok(new ConsoleOrderCountsDto(counts.Sum(c => c.Count), OrderStatusCounts.From(counts.Select(c => (c.Status, c.Count)))));
+        return TypedResults.Ok(new ConsoleOrderCountsDto(counts.Sum(c => c.Count), OrderStatusCounts.From(counts.Select(c => (c.Status, c.Count))), counts.Sum(c => c.Pending)));
     }
 }

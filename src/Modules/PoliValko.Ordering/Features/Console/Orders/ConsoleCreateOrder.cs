@@ -33,7 +33,8 @@ public sealed record ConsoleCreateOrderRequest(
     string? Comment = null,
     string? InternalNote = null,
     RecipientRequest? Recipient = null,
-    bool NoCallback = false);
+    bool NoCallback = false,
+    bool InvoiceRequested = false);
 
 internal static class ConsoleCreateOrder
 {
@@ -223,6 +224,7 @@ internal static class ConsoleCreateOrder
             PickupAddress = pickup is null ? null : $"{pickup.Name}, {pickup.Address}",
             Comment = comment,
             NoCallback = request.NoCallback,
+            InvoiceRequested = request.InvoiceRequested,
             SellerName = seller.Name,
             SellerTaxId = seller.TaxId,
             CreatedAt = now,

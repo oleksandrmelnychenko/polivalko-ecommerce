@@ -17,6 +17,12 @@ export function OrderPaymentDetails({ order }: { order: Order }) {
   const waiting = order.status === "awaitingConfirmation";
   return (
     <>
+      {order.invoiceRequested && order.status !== "cancelled" && (
+        <section className="order-card">
+          <h2>Рахунок на оплату</h2>
+          <p>{order.invoiceSentAt ? "Менеджер надіслав рахунок." : "Запит отримано. Менеджер підготує та надішле рахунок."}</p>
+        </section>
+      )}
       {plan && (
         <section className="order-card">
           <h2>{waiting ? "Умови оплати" : plan.isDue ? "До відправлення" : "Передоплату отримано"}</h2>

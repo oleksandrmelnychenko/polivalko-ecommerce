@@ -26,6 +26,7 @@ internal static class ExportOrders
         }
 
         var orders = filter.Apply(db.Set<Order>().AsNoTracking());
+        if (query.InvoicePending == true) orders = InvoiceTask.Pending(orders);
         if (query.Shortage == true)
         {
             var candidateIds = await orders

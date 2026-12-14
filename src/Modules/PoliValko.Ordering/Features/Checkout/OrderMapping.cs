@@ -80,7 +80,9 @@ internal static class OrderMapping
         MoneyDto.Hryvnia(order.RefundedAmount),
         order.SellerName,
         bankTransfer,
-        CanCustomerCancel(order, hasManualPayments));
+        CanCustomerCancel(order, hasManualPayments),
+        InvoiceRequested: order.InvoiceRequested,
+        InvoiceSentAt: order.InvoiceSentAt);
 
     public static string? MaskEmail(string? email)
     {

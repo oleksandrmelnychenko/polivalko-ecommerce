@@ -48,6 +48,8 @@ public sealed class Order
 
     /// <summary>The buyer asked not to be called about the order.</summary>
     public bool NoCallback { get; init; }
+    public bool InvoiceRequested { get; set; }
+    public DateTimeOffset? InvoiceSentAt { get; set; }
 
     public string? InternalNote { get; private set; }
 

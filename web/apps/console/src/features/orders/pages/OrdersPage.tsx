@@ -160,6 +160,15 @@ export function OrdersPage() {
         title="Замовлення"
         actions={
           <>
+            <Button
+              variant={state.invoicePending === 'true' ? 'filled' : 'default'}
+              color="orange"
+              radius="xl"
+              aria-pressed={state.invoicePending === 'true'}
+              onClick={() => update({ invoicePending: state.invoicePending === 'true' ? null : 'true', status: null })}
+            >
+              Надіслати рахунок{counts.data?.invoicePending ? ` · ${countFormat.format(counts.data.invoicePending)}` : ''}
+            </Button>
             <Tooltip label="Показати замовлення, що потребують дозакупівлі">
               <Button
                 variant={state.shortage === 'true' ? 'filled' : 'default'}

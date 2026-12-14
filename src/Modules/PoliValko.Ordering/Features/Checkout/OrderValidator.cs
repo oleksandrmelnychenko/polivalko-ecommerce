@@ -123,7 +123,7 @@ internal static class OrderValidator
             return (errors, null);
         }
 
-        return (errors, new ValidatedOrder(name!, phone, email, delivery!.Value, settlement, warehouse, address, payment!.Value, decimal.Round(expectedTotal, 2), comment, recipientName, recipientPhone, request.NoCallback));
+        return (errors, new ValidatedOrder(name!, phone, email, delivery!.Value, settlement, warehouse, address, payment!.Value, decimal.Round(expectedTotal, 2), comment, recipientName, recipientPhone, request.NoCallback, request.InvoiceRequested));
     }
 
     private static bool HasControl(string? value, bool multiline = false) =>
@@ -170,5 +170,6 @@ internal static class OrderValidator
         string? Comment,
         string? RecipientName,
         string? RecipientPhone,
-        bool NoCallback);
+        bool NoCallback,
+        bool InvoiceRequested);
 }

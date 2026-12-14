@@ -47,6 +47,7 @@ export function orderRequest(
     payment: { method: payment },
     comment: String(form.get("comment") ?? "").trim() || null,
     acceptOffer: form.get("acceptOffer") === "on",
+    invoiceRequested: form.get("invoiceRequested") === "on",
     noCallback: form.get("noCallback") === "on",
   };
 }

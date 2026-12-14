@@ -3,7 +3,7 @@ import { deliveryMethodLabel, orderStatusLabel, paymentStatusLabel } from '@poli
 import type { DataTableSortingState } from '@/shared/ui/data-table/types'
 import { DEFAULT_PAGE_SIZE, normalizePageSize } from '@/shared/ui/paginator/pageSize'
 
-export const FILTER_KEYS = ['q', 'status', 'paymentStatus', 'delivery', 'from', 'to', 'shortage'] as const
+export const FILTER_KEYS = ['q', 'status', 'paymentStatus', 'delivery', 'from', 'to', 'shortage', 'invoicePending'] as const
 
 export type FilterKey = (typeof FILTER_KEYS)[number]
 export type OrderSort =
@@ -57,6 +57,7 @@ export function readOrdersState(params: URLSearchParams): OrdersState {
     delivery: DELIVERY_METHODS.includes(delivery) ? delivery : '',
     from,
     to,
+    invoicePending: value('invoicePending') === 'true' ? 'true' : '',
     shortage: value('shortage') === 'true' ? 'true' : '',
     sort: sort && SORTS.includes(sort) ? sort : 'newest',
     page: Math.max(Number(params.get('page')) || 1, 1),
@@ -75,6 +76,7 @@ export function toApiFilters(state: OrdersState) {
     delivery: state.delivery || undefined,
     from: state.from || undefined,
     to: state.to || undefined,
+    invoicePending: state.invoicePending === 'true' ? true : undefined,
     shortage: state.shortage === 'true' ? true : undefined,
   }
 }

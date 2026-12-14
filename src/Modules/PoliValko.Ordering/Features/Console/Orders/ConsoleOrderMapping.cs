@@ -157,7 +157,9 @@ internal static class ConsoleOrderMapping
             totalShortage,
             prepayment,
             order.PaymentMethod == PaymentMethod.CashOnDelivery ? MoneyDto.Hryvnia(received) : null,
-            order.DeliveryMethod == DeliveryMethod.NovaPoshta ? await CreateWaybill.ExistingAsync(db, order.Id, ct) : null);
+            order.DeliveryMethod == DeliveryMethod.NovaPoshta ? await CreateWaybill.ExistingAsync(db, order.Id, ct) : null,
+            order.InvoiceRequested,
+            order.InvoiceSentAt);
     }
 
     public static ProblemHttpResult NotFound(string number) =>

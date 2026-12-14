@@ -17,7 +17,8 @@ public sealed record ConsoleOrderListItemDto(
     int ItemsCount,
     bool HasShortage = false,
     int ShortageQuantity = 0,
-    bool AwaitingPrepayment = false);
+    bool AwaitingPrepayment = false,
+    bool InvoicePending = false);
 
 public sealed record ConsoleOrderItemDto(
     Guid ProductId,
@@ -93,7 +94,11 @@ public sealed record ConsoleOrderDto(
     int ShortageQuantity = 0,
     DeliveryPrepaymentDto? CodPrepayment = null,
     MoneyDto? ReceivedPayments = null,
-    string? LocalWaybill = null);
+    string? LocalWaybill = null,
+    bool InvoiceRequested = false,
+    DateTimeOffset? InvoiceSentAt = null);
+
+public sealed record InvoiceTaskRequest(bool Sent);
 
 public sealed record ChangeOrderStatusRequest(OrderStatus? Status, string? Reason, bool ReturnToStock = true);
 
@@ -115,7 +120,8 @@ public sealed record ConsoleOrderQuery(
     [FromQuery(Name = "page")] int? Page,
     [FromQuery(Name = "pageSize")] int? PageSize,
     [FromQuery(Name = "shortage")] bool? Shortage = null,
-    [FromQuery(Name = "paymentMethod")] string? PaymentMethod = null);
+    [FromQuery(Name = "paymentMethod")] string? PaymentMethod = null,
+    [FromQuery(Name = "invoicePending")] bool? InvoicePending = null);
 
 public sealed record ConsoleOrderCountsQuery(
     [FromQuery(Name = "q")] string? Q,
@@ -124,7 +130,8 @@ public sealed record ConsoleOrderCountsQuery(
     [FromQuery(Name = "from")] DateOnly? From,
     [FromQuery(Name = "to")] DateOnly? To,
     [FromQuery(Name = "shortage")] bool? Shortage = null,
-    [FromQuery(Name = "paymentMethod")] string? PaymentMethod = null);
+    [FromQuery(Name = "paymentMethod")] string? PaymentMethod = null,
+    [FromQuery(Name = "invoicePending")] bool? InvoicePending = null);
 
 public sealed record ConsoleOrderExportQuery(
     [FromQuery(Name = "q")] string? Q,
@@ -135,6 +142,7 @@ public sealed record ConsoleOrderExportQuery(
     [FromQuery(Name = "to")] DateOnly? To,
     [FromQuery(Name = "sort")] string? Sort,
     [FromQuery(Name = "shortage")] bool? Shortage = null,
-    [FromQuery(Name = "paymentMethod")] string? PaymentMethod = null);
+    [FromQuery(Name = "paymentMethod")] string? PaymentMethod = null,
+    [FromQuery(Name = "invoicePending")] bool? InvoicePending = null);
 
-public sealed record ConsoleOrderCountsDto(int All, IReadOnlyList<OrderStatusCountDto> ByStatus);
+public sealed record ConsoleOrderCountsDto(int All, IReadOnlyList<OrderStatusCountDto> ByStatus, int InvoicePending = 0);

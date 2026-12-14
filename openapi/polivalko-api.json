@@ -15442,6 +15442,13 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "invoicePending",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -15627,6 +15634,13 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "invoicePending",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -15744,6 +15758,13 @@
             "in": "query",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "invoicePending",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -16156,6 +16177,86 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleOrderDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/console/orders/{number}/invoice-task": {
+      "post": {
+        "tags": [
+          "Console"
+        ],
+        "operationId": "ConsoleOrderInvoiceTask",
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvoiceTaskRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "OK",
@@ -28764,6 +28865,10 @@
           "noCallback": {
             "type": "boolean",
             "default": false
+          },
+          "invoiceRequested": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -28985,6 +29090,11 @@
             "items": {
               "$ref": "#/components/schemas/OrderStatusCountDto"
             }
+          },
+          "invoicePending": {
+            "type": "integer",
+            "format": "int32",
+            "default": 0
           }
         }
       },
@@ -29259,6 +29369,17 @@
               "null",
               "string"
             ]
+          },
+          "invoiceRequested": {
+            "type": "boolean",
+            "default": false
+          },
+          "invoiceSentAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -29407,6 +29528,10 @@
             "default": 0
           },
           "awaitingPrepayment": {
+            "type": "boolean",
+            "default": false
+          },
+          "invoicePending": {
             "type": "boolean",
             "default": false
           }
@@ -31197,6 +31322,10 @@
             ]
           },
           "noCallback": {
+            "type": "boolean",
+            "default": false
+          },
+          "invoiceRequested": {
             "type": "boolean",
             "default": false
           }
@@ -34490,6 +34619,17 @@
           }
         }
       },
+      "InvoiceTaskRequest": {
+        "required": [
+          "sent"
+        ],
+        "type": "object",
+        "properties": {
+          "sent": {
+            "type": "boolean"
+          }
+        }
+      },
       "IssuedOffer": {
         "required": [
           "partnerId",
@@ -36041,6 +36181,17 @@
                 "$ref": "#/components/schemas/DeliveryPrepaymentDto"
               }
             ]
+          },
+          "invoiceRequested": {
+            "type": "boolean",
+            "default": false
+          },
+          "invoiceSentAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },

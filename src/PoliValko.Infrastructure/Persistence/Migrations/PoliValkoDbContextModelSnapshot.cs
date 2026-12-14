@@ -2728,6 +2728,14 @@ namespace PoliValko.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("navkolo_shipped_at");
 
+                    b.Property<bool>("InvoiceRequested")
+                        .HasColumnType("boolean")
+                        .HasColumnName("invoice_requested");
+
+                    b.Property<DateTimeOffset?>("InvoiceSentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("invoice_sent_at");
+
                     b.Property<bool>("NoCallback")
                         .HasColumnType("boolean")
                         .HasColumnName("no_callback");

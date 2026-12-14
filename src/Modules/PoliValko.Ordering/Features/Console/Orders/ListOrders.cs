@@ -26,6 +26,7 @@ internal static class ListOrders
         }
 
         var orders = filter.Apply(db.Set<Order>().AsNoTracking());
+        if (query.InvoicePending == true) orders = InvoiceTask.Pending(orders);
         if (query.Shortage == true)
         {
             var candidateIds = await orders
@@ -50,6 +51,8 @@ internal static class ListOrders
             {
                 o.Id,
                 o.Number,
+                o.InvoiceRequested,
+                o.InvoiceSentAt,
                 o.CreatedAt,
                 o.CustomerName,
                 o.CustomerPhone,
@@ -96,7 +99,8 @@ internal static class ListOrders
                     shortageQty > 0,
                     shortageQty,
                     codIds.Contains(r.Id) && DeliveryPrepayment.Outstanding(r.Total,
-                        received.GetValueOrDefault(r.Id) - r.RefundedAmount) > 0);
+                        received.GetValueOrDefault(r.Id) - r.RefundedAmount) > 0,
+                    r.InvoiceRequested && r.InvoiceSentAt == null && r.Status != OrderStatus.Cancelled);
             })
             .ToList();
 

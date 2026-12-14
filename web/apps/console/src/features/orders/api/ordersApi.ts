@@ -60,6 +60,7 @@ export type ConsoleCreateOrderRequest = {
   comment?: string | null
   internalNote?: string | null
   noCallback?: boolean
+  invoiceRequested?: boolean
 }
 
 export async function createConsoleOrder(

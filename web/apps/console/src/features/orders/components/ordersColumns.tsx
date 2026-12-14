@@ -35,6 +35,7 @@ function OrderStatuses({ row }: { row: OrderRow }) {
   return (
     <Group gap={4} wrap="wrap">
       <OrderStatusChip status={row.status} />
+      {row.invoicePending && <TableChip tone="warning" value="Надіслати рахунок" />}
       {row.hasShortage && (
         <TableChip
           tone="warning"

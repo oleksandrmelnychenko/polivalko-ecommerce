@@ -94,6 +94,11 @@ internal static class ConsoleOrderEndpoints
             .WithName("ConsoleCreateWaybill")
             .Produces<CreatedWaybill>().ProducesProblem(409).ProducesProblem(503);
 
+        group.MapPost("/{number}/invoice-task", InvoiceTask.HandleAsync)
+            .RequirePermission(PermissionKeys.OrdersStatusChange)
+            .WithName("ConsoleOrderInvoiceTask")
+            .Produces<ConsoleOrderDto>().ProducesProblem(409).ProducesProblem(404);
+
         group.MapPost("/{number}/status", ChangeOrderStatus.HandleAsync)
             .RequirePermission(PermissionKeys.OrdersStatusChange)
             .WithName("ConsoleChangeOrderStatus")

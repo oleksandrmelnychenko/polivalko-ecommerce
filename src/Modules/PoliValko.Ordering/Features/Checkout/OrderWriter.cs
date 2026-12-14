@@ -137,6 +137,7 @@ internal sealed class OrderWriter(
             PickupAddress = pickup is null ? null : $"{pickup.Name}, {pickup.Address}",
             Comment = valid.Comment,
             NoCallback = valid.NoCallback,
+            InvoiceRequested = valid.InvoiceRequested,
             SellerName = seller.Name,
             SellerTaxId = seller.TaxId,
             Subtotal = subtotal,

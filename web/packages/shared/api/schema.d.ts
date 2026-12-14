@@ -3937,6 +3937,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/console/orders/{number}/invoice-task": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ConsoleOrderInvoiceTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/console/orders/{number}/status": {
         parameters: {
             query?: never;
@@ -6680,6 +6696,8 @@ export interface components {
             recipient?: null | components["schemas"]["RecipientRequest"];
             /** @default false */
             noCallback: boolean;
+            /** @default false */
+            invoiceRequested: boolean;
         };
         ConsoleCustomerDto: {
             phone: string;
@@ -6736,6 +6754,11 @@ export interface components {
             /** Format: int32 */
             all: number;
             byStatus: components["schemas"]["OrderStatusCountDto"][];
+            /**
+             * Format: int32
+             * @default 0
+             */
+            invoicePending: number;
         };
         ConsoleOrderDto: {
             number: string;
@@ -6795,6 +6818,10 @@ export interface components {
             codPrepayment?: null | components["schemas"]["DeliveryPrepaymentDto"];
             receivedPayments?: null | components["schemas"]["MoneyDto"];
             localWaybill?: null | string;
+            /** @default false */
+            invoiceRequested: boolean;
+            /** Format: date-time */
+            invoiceSentAt?: null | string;
         };
         ConsoleOrderHistoryDto: {
             from: null | components["schemas"]["OrderStatus"];
@@ -6847,6 +6874,8 @@ export interface components {
             shortageQuantity: number;
             /** @default false */
             awaitingPrepayment: boolean;
+            /** @default false */
+            invoicePending: boolean;
         };
         ConsolePageListItemDto: {
             slug: string;
@@ -7309,6 +7338,8 @@ export interface components {
             recipient?: null | components["schemas"]["RecipientRequest"];
             /** @default false */
             noCallback: boolean;
+            /** @default false */
+            invoiceRequested: boolean;
         };
         CreatePosCashOperationRequest: {
             /** Format: uuid */
@@ -8169,6 +8200,9 @@ export interface components {
             hasPostedCustomerReturns: boolean;
             pairedDropshipOutgoingNumber?: null | string;
         };
+        InvoiceTaskRequest: {
+            sent: boolean;
+        };
         IssuedOffer: {
             /** Format: uuid */
             partnerId: string;
@@ -8573,6 +8607,10 @@ export interface components {
             /** @default false */
             canCancel: boolean;
             codPrepayment?: null | components["schemas"]["DeliveryPrepaymentDto"];
+            /** @default false */
+            invoiceRequested: boolean;
+            /** Format: date-time */
+            invoiceSentAt?: null | string;
         };
         OrderHistoryEntryDto: {
             status: components["schemas"]["OrderStatus"];
@@ -23173,6 +23211,7 @@ export interface operations {
                 pageSize?: number;
                 shortage?: boolean;
                 paymentMethod?: string;
+                invoicePending?: boolean;
             };
             header?: never;
             path?: never;
@@ -23291,6 +23330,7 @@ export interface operations {
                 to?: string;
                 shortage?: boolean;
                 paymentMethod?: string;
+                invoicePending?: boolean;
             };
             header?: never;
             path?: never;
@@ -23348,6 +23388,7 @@ export interface operations {
                 sort?: string;
                 shortage?: boolean;
                 paymentMethod?: string;
+                invoicePending?: boolean;
             };
             header?: never;
             path?: never;
@@ -23673,6 +23714,68 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsoleOrderDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConsoleOrderInvoiceTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                number: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvoiceTaskRequest"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {

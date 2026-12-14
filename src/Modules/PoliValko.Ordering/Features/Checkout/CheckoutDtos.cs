@@ -67,7 +67,8 @@ public sealed record CreateOrderRequest(
     string? Comment,
     bool AcceptOffer,
     RecipientRequest? Recipient = null,
-    bool NoCallback = false);
+    bool NoCallback = false,
+    bool InvoiceRequested = false);
 
 public sealed record OrderCreatedDto(
     string Number,
@@ -111,7 +112,9 @@ public sealed record OrderDto(
     string SellerName,
     BankTransferDetailsDto? BankTransfer = null,
     bool CanCancel = false,
-    DeliveryPrepaymentDto? CodPrepayment = null);
+    DeliveryPrepaymentDto? CodPrepayment = null,
+    bool InvoiceRequested = false,
+    DateTimeOffset? InvoiceSentAt = null);
 
 public sealed record CancelGuestOrderRequest(string? Token, string? Reason = null);
 

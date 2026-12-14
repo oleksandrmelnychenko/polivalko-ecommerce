@@ -27,6 +27,10 @@ export function CheckoutContacts({ field, fieldError, mailDelivers }: FieldProps
       </div>
       <div className="co-recipient">
         <label className="consent co-recipient__toggle">
+          <input type="checkbox" name="invoiceRequested" />
+          <span>Потрібен рахунок на оплату</span>
+        </label>
+        <label className="consent co-recipient__toggle">
           <input type="checkbox" name="noCallback" />
           <span>Не телефонуйте мені для підтвердження замовлення</span>
         </label>

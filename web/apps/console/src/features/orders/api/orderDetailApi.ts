@@ -40,6 +40,12 @@ export async function getOrderPaymentAccounts() {
   return api.GET('/api/v1/console/orders/payment-accounts')
 }
 
+export function updateInvoiceTask(headers: CsrfHeaders, number: string, sent: boolean) {
+  return api.POST('/api/v1/console/orders/{number}/invoice-task', {
+    headers, params: { path: { number } }, body: { sent },
+  })
+}
+
 export function createWaybill(headers: CsrfHeaders, number: string, body: components['schemas']['WaybillRequest']) {
   return api.POST('/api/v1/console/orders/{number}/waybills', { headers, params: { path: { number } }, body })
 }

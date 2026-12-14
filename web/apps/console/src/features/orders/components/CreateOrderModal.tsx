@@ -61,6 +61,7 @@ export function CreateOrderModal({
   const [customerName, setCustomerName] = useState('')
   const [customerPhone, setCustomerPhone] = useState('+380')
   const [customerEmail, setCustomerEmail] = useState('')
+  const [invoiceRequested, setInvoiceRequested] = useState(false)
   const [noCallback, setNoCallback] = useState(false)
 
   const [deliveryMethod, setDeliveryMethod] = useState<'pickup' | 'nova_poshta' | 'nova_poshta_courier'>('pickup')
@@ -201,6 +202,7 @@ export function CreateOrderModal({
           comment: comment.trim() || null,
           internalNote: internalNote.trim() || null,
           noCallback,
+          invoiceRequested,
         }),
       )
       if (!result.data) {
@@ -423,6 +425,7 @@ export function CreateOrderModal({
           )}
 
           <Group justify="space-between" wrap="wrap">
+            <Checkbox label="Потрібен рахунок на оплату" checked={invoiceRequested} onChange={(e) => setInvoiceRequested(e.currentTarget.checked)} />
             <Checkbox label="Не передзвонювати покупцю" checked={noCallback} onChange={(e) => setNoCallback(e.currentTarget.checked)} />
             <Text size="sm">
               Разом: <strong>{uah(total)}</strong>
