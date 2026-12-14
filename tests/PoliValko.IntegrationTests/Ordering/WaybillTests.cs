@@ -58,8 +58,10 @@ public sealed class WaybillTests(ApiFactory api)
         handler.Document.GetProperty("InfoRegClientBarcodes").GetString().ShouldBe(order.Number);
         handler.Document.GetProperty("RecipientAddress").GetString().ShouldBe(warehouse);
         handler.Document.GetProperty("OptionsSeat")[0].GetProperty("volumetricWidth").GetInt32().ShouldBe(15);
-        if (balance == 0) handler.Document.TryGetProperty("BackwardDeliveryData", out _).ShouldBeFalse();
-        else handler.Document.GetProperty("BackwardDeliveryData")[0].GetProperty("RedeliveryString").GetString().ShouldBe("301");
+        handler.Document.GetProperty("PayerType").GetString().ShouldBe("Recipient");
+        handler.Document.TryGetProperty("BackwardDeliveryData", out _).ShouldBeFalse();
+        if (balance == 0) handler.Document.TryGetProperty("AfterpaymentOnGoodsCost", out _).ShouldBeFalse();
+        else handler.Document.GetProperty("AfterpaymentOnGoodsCost").GetString().ShouldBe("301");
         (await admin.ReadAsync<ConsoleOrderDto>(path)).LocalWaybill.ShouldBe(loseResponse ? "pending" : handler.Number);
         if (loseResponse)
         {
@@ -73,6 +75,51 @@ public sealed class WaybillTests(ApiFactory api)
             (await admin.ReadAsync<ConsoleOrderDto>(path)).LocalWaybill.ShouldBe(handler.Number);
         }
         (await admin.PostAsJsonAsync(path + "/status", new { status = "shipped" }, Ct)).EnsureSuccessStatusCode();
+    }
+
+    [Theory]
+    [InlineData("380671112233", false, true)]
+    [InlineData("380671112234", false, false)]
+    [InlineData("380671112233", true, false)]
+    public async Task Verify_sender_with_read_only_requests(string phone, bool duplicate, bool expected)
+    {
+        using var handler = new DirectoryHandler(phone, duplicate);
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://example.invalid/") };
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["NOVAPOSHTA_SENDER_API_KEY"] = "test",
+        }).Build();
+        var client = new NovaWaybillClient(http, config, TimeProvider.System);
+        client.Ready.ShouldBeTrue();
+        var fingerprint = NovaWaybillClient.Fingerprint("Тестовий Іван Іванович", "380671112233");
+        if (expected)
+        {
+            var result = await client.ResolveAsync(Ct, fingerprint);
+            result.Phone.ShouldBe(phone);
+            result.Party.ShouldBe(handler.Party);
+        }
+        else await Should.ThrowAsync<InvalidDataException>(() => client.ResolveAsync(Ct, fingerprint));
+    }
+
+    private sealed class DirectoryHandler(string phone, bool duplicate) : HttpMessageHandler
+    {
+        public string Party { get; } = Guid.NewGuid().ToString();
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var body = await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken);
+            body.GetProperty("apiKey").GetString().ShouldBe("test");
+            object Contact() => new { Ref = Guid.NewGuid(), Description = "Тестовий Іван Іванович", Phones = phone };
+            object[] data = body.GetProperty("calledMethod").GetString() switch
+            {
+                "getWarehouses" => [new { Ref = Guid.NewGuid(), CityRef = Guid.NewGuid(), CityDescription = "Буча",
+                    Number = "1", Description = "Відділення №1" }],
+                "getCounterparties" => [new { Ref = Party, Description = "ТЕСТОВИЙ ІВАН ІВАНОВИЧ ФОП", CounterpartyType = "Organization" }],
+                "getCounterpartyContactPersons" => duplicate ? [Contact(), Contact()] : [Contact()],
+                _ => throw new InvalidOperationException("Unexpected write request"),
+            };
+            return new HttpResponseMessage { Content = JsonContent.Create(new { success = true, data }, options: new JsonSerializerOptions()) };
+        }
     }
 
     private sealed class Carrier(string warehouse, bool lost) : HttpMessageHandler, IWaybillRegistry

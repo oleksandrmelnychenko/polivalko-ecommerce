@@ -57,6 +57,7 @@ public static class OrderingModule
         services.AddHostedService<Jobs.UnpaidOrderExpiryJob>();
 
     public static IServiceCollection AddOrderingHttp(this IServiceCollection services) => services
+        .AddHostedService<NovaSenderCheck>()
         .AddScoped<OrderWriter>()
         .AddScoped<OrderMail>()
         .AddScoped<Features.Cart.ServerCartStore>();
