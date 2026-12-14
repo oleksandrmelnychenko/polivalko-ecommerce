@@ -28,5 +28,6 @@ public static class WorkerServices
             .AddDeliveryJobs()
             .AddOrderingJobs()
             .AddPaymentsJobs()
+            .AddFiscalJobs()
             .AddNavkoloJobs();
 }

@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Options;
 using PoliValko.Fiscal.Configuration;
 using PoliValko.Fiscal.Contracts;
+using PoliValko.Fiscal.Jobs;
 using PoliValko.Fiscal.Features.Settings;
 using PoliValko.Fiscal.Integrations.Checkbox;
 using PoliValko.Fiscal.Integrations.Providers;
@@ -43,9 +44,9 @@ public sealed class CheckboxFiscalProviderTests
     private static ReceiptDraft Draft(bool isReturn = false) =>
         new(ReceiptId, "PV-100", isReturn, [new ReceiptGood("SKU-1", "Секатор", 50.25m, 2)], "CASHLESS", 100.50m);
 
-    private static CheckboxFiscalProvider Provider(ScriptedHandler handler) =>
+    private static CheckboxFiscalProvider Provider(ScriptedHandler handler, DateTimeOffset? clock = null) =>
         new(new HttpClient(handler), Options.Create(new FiscalOptions()),
-            new FixedCheckboxCredentials(new CheckboxKeys("license", "cashier", "password")), new FixedClock(Now))
+            new FixedCheckboxCredentials(new CheckboxKeys("license", "cashier", "password")), new FixedClock(clock ?? Now))
         {
             Pause = (_, _) => Task.CompletedTask,
         };
@@ -222,6 +223,62 @@ public sealed class CheckboxFiscalProviderTests
         payments[0].GetProperty("value").GetInt64().ShouldBe(20000);
         payments[2].GetProperty("label").GetString().ShouldBe("Подарунковий сертифікат");
         payments[3].GetProperty("label").GetString().ShouldBe("Післяплата (борг)");
+    }
+
+    [Theory]
+    [InlineData("2026-12-13T23:59:00Z", "None")]
+    [InlineData("2026-12-14T00:00:00Z", "Close")]
+    [InlineData("2026-12-14T02:59:00Z", "Close")]
+    [InlineData("2026-12-14T03:00:00Z", "Open")]
+    [InlineData("2026-12-14T04:00:00Z", "None")]
+    [InlineData("2026-07-10T23:00:00Z", "Close")]
+    [InlineData("2026-07-11T02:00:00Z", "Open")]
+    public void Store_shift_uses_Kyiv_time_and_persisted_progress(string utc, string expected)
+    {
+        var now = DateTimeOffset.Parse(utc, System.Globalization.CultureInfo.InvariantCulture);
+        var today = PoliValko.SharedKernel.KyivTime.DateOf(now);
+        StoreShiftWorker.Due(now, null).ToString().ShouldBe(expected);
+        StoreShiftWorker.Due(now, new(today, true)).ShouldBe(StoreShiftWorker.Operation.None);
+        StoreShiftWorker.Due(now, new(today, false)).ToString().ShouldBe(expected == "Open" ? "Open" : "None");
+    }
+
+    [Fact]
+    public void Only_the_owners_unique_active_retail_register_is_selected()
+    {
+        var target = new PosRegisterInfo(Guid.NewGuid(), StoreShiftWorker.StoreOwner, null, "Магазин", false, true, true, true, null);
+        var site = target with { Id = Guid.NewGuid(), IsEcommerce = true };
+        var other = target with { Id = Guid.NewGuid(), OrgId = Guid.NewGuid() };
+        StoreShiftWorker.SelectRegister([site, other, target]).ShouldBe(target);
+        StoreShiftWorker.SelectRegister([site, other]).ShouldBeNull();
+        StoreShiftWorker.SelectRegister([target, target with { Id = Guid.NewGuid() }]).ShouldBeNull();
+        StoreShiftWorker.SelectRegister([target with { ActiveInPos = false }]).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Nightly_close_and_open_are_separate_and_a_new_shift_is_not_closed()
+    {
+        var cutoff = new DateTimeOffset(2026, 12, 14, 0, 0, 0, TimeSpan.Zero);
+        var morning = cutoff.AddHours(3);
+        var close = new ScriptedHandler().On(SignIn, Token)
+            .On(CurrentShift, (HttpStatusCode.OK, Shift(ShiftId, "OPENED", cutoff.AddHours(-21))))
+            .On(CloseShift, (HttpStatusCode.Accepted, Shift(ShiftId, "CLOSING")))
+            .On(ShiftState(ShiftId), (HttpStatusCode.OK, Shift(ShiftId, "CLOSED")));
+        (await Provider(close, cutoff).ScheduleShiftAsync(cutoff, false, Ct)).Status.ShouldBe("CLOSED");
+        close.Requests.ShouldBe([SignIn, CurrentShift, CloseShift, ShiftState(ShiftId)]);
+
+        var open = new ScriptedHandler().On(SignIn, Token).On(CurrentShift, (HttpStatusCode.NotFound, ""))
+            .On(OpenShift, (HttpStatusCode.Accepted, Shift(NewShiftId, "OPENED", morning)));
+        (await Provider(open, morning).ScheduleShiftAsync(cutoff, true, Ct)).ShiftId.ShouldBe(NewShiftId);
+        open.Requests.ShouldBe([SignIn, CurrentShift, OpenShift]);
+
+        foreach (var opening in new[] { false, true })
+        {
+            var retry = new ScriptedHandler().On(SignIn, Token)
+                .On(CurrentShift, (HttpStatusCode.OK, Shift(NewShiftId, "OPENED", cutoff.AddMinutes(1))));
+            (await Provider(retry, opening ? morning : cutoff.AddMinutes(3)).ScheduleShiftAsync(cutoff, opening, Ct))
+                .ShiftId.ShouldBe(NewShiftId);
+            retry.Requests.ShouldBe([SignIn, CurrentShift]);
+        }
     }
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider

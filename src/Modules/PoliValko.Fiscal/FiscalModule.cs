@@ -39,9 +39,13 @@ public static class FiscalModule
             .AddScoped<FiscalGateway>()
             .AddScoped<ICheckboxCredentials>(sp => sp.GetRequiredService<FiscalGateway>())
             .AddScoped<IFiscalSettings, FiscalSettings>()
-            .AddScoped<IFiscalPosService, FiscalPosService>()
+            .AddScoped<FiscalPosService>()
+            .AddScoped<IFiscalPosService>(sp => sp.GetRequiredService<FiscalPosService>())
             .AddOutboxHandler<FiscalReceiptRequested, IssueReceiptOnRequest>();
     }
+
+    public static IServiceCollection AddFiscalJobs(this IServiceCollection services) =>
+        services.AddHostedService<Jobs.StoreShiftWorker>();
 
     public static IEndpointRouteBuilder MapReceiptEndpoints(this IEndpointRouteBuilder api) =>
         ReceiptEndpoints.Map(api);

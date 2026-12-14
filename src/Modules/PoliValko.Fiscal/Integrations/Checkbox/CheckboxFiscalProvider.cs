@@ -207,6 +207,41 @@ internal sealed class CheckboxFiscalProvider(HttpClient http, IOptions<FiscalOpt
             shift?.Balance?.Balance is { } bal ? bal / 100m : null);
     }
 
+    internal async Task<ShiftStatusResult> ScheduleShiftAsync(DateTimeOffset cutoff, bool opening, CancellationToken ct)
+    {
+        var token = await SignInAsync(ct);
+        var shift = await CurrentShiftAsync(token, ct);
+        if (shift is { Status: "OPENING" or "CREATED" })
+            shift = await WaitForShiftAsync(token, shift, "OPENED", ct);
+        if (shift is { Status: "CLOSING" })
+            shift = await WaitForShiftAsync(token, shift, "CLOSED", ct);
+
+        var now = _clock.GetUtcNow();
+        var local = PoliValko.SharedKernel.KyivTime.ToLocal(now);
+        if (now < cutoff || PoliValko.SharedKernel.KyivTime.DateOf(cutoff) != PoliValko.SharedKernel.KyivTime.DateOf(now)
+            || (opening ? local.Hour != 5 : local.Hour >= 5))
+            throw new InvalidOperationException("Час операції минув.");
+
+        if (shift is { Status: "OPENED" })
+        {
+            if (shift.OpenedAt is null || shift.OpenedAt > now)
+                throw new InvalidOperationException("Не вдалося підтвердити час відкриття.");
+            // A sale or another worker may already have opened today's shift.
+            if (shift.OpenedAt >= cutoff) return new("OPENED", shift.Id, shift.OpenedAt);
+            if (opening) throw new InvalidOperationException("Попередню зміну не закрито.");
+            using (await SendAsync(HttpMethod.Post, "/api/v1/shifts/close", token, new { }, ct, ConflictOrNotFound)) { }
+            shift = await WaitForShiftAsync(token, shift, "CLOSED", ct);
+        }
+        if (shift is not null && shift.Status != "CLOSED")
+            throw new InvalidOperationException("Невідомий стан зміни.");
+        if (!opening) return new("CLOSED", shift?.Id, shift?.OpenedAt);
+
+        var opened = await OpenShiftInternalAsync(token, ct);
+        if (opened is not { Status: "OPENED", OpenedAt: { } at } || at < cutoff)
+            throw new InvalidOperationException("Checkbox не підтвердив нову зміну.");
+        return new("OPENED", opened.Id, at);
+    }
+
     public async Task<ShiftStatusResult> CloseShiftAsync(CancellationToken ct)
     {
         var token = await SignInAsync(ct);

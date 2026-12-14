@@ -140,6 +140,14 @@ internal sealed class FiscalPosService(
         return new PosShiftStatus(register.Id, status.Status, status.ShiftId, status.OpenedAt, IsStub: false, status.CashBalance);
     }
 
+    internal async Task<CheckboxFiscalProvider.ShiftStatusResult> RunStoreShiftAsync(
+        Guid registerId, DateTimeOffset cutoff, bool opening, CancellationToken ct)
+    {
+        var (_, keys, stub) = await ResolveAsync(registerId, ct);
+        if (stub || keys is null) throw new InvalidOperationException("Для автоматичної зміни потрібна каса Checkbox.");
+        return await CreateProvider(keys).ScheduleShiftAsync(cutoff, opening, ct);
+    }
+
     private async Task<(StoredFiscalRegister Register, CheckboxKeys? Keys, bool UseStub)> ResolveAsync(Guid registerId, CancellationToken ct)
     {
         var (_, registers) = await FiscalRegistersEndpoints.LoadOrBootstrapAsync(db, gateway, ct);
