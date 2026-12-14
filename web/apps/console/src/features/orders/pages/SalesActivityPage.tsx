@@ -5,7 +5,6 @@ import {
   IconArrowUp,
   IconDeviceDesktop,
   IconDeviceMobile,
-  IconFlame,
   IconHeart,
   IconHeartOff,
   IconPlayerPause,
@@ -30,9 +29,10 @@ import { PageState } from '@/shared/ui/PageState'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { normalizePageSize } from '@/shared/ui/paginator/pageSize'
 import { SalesRegister } from '@/shared/sales/SalesRegister'
-import { getShopActivity, type ShopActivityItem } from '../api/activityApi'
-import { OpenCartsList } from '../components/OpenCarts'
+import { getOpenCarts, getShopActivity, type ShopActivityItem } from '../api/activityApi'
+import { OpenCartsTable } from '../components/OpenCarts'
 import { useActivityStream } from '../lib/useActivityStream'
+import { useSalesRefresh } from '../lib/useSalesRefresh'
 import '@/shared/sales/sales-list.css'
 import './orders.css'
 import './activity.css'
@@ -127,6 +127,18 @@ export function SalesActivityPage() {
 
   const [topQuery, setTopQuery] = useState('')
   const [topSort, setTopSort] = useState<{ key: TopSortKey; desc: boolean }>({ key: 'cartAdds', desc: true })
+  const [cartsPage, setCartsPage] = useState(1)
+  const [cartsPageSize, setCartsPageSize] = useState(20)
+  const [cartsQ, setCartsQ] = useState('')
+  const commitCartsQ = useCallback((next: string) => {
+    setCartsQ(next.trim())
+    setCartsPage(1)
+  }, [])
+  const { text: cartsSearchInput, changeText: setCartsSearchInput, clear: clearCartsSearch, flush: flushCartsSearch } = useDebouncedSearch(
+    cartsQ,
+    commitCartsQ,
+    250,
+  )
   const [paused, setPaused] = useState(false)
   const [nowMs, setNowMs] = useState(() => Date.now())
 
@@ -193,6 +205,19 @@ export function SalesActivityPage() {
     (signal) => getShopActivity(query, signal),
     { keepPrevious: true },
   )
+
+  const cartsQuery = useMemo(
+    () => ({ page: cartsPage, pageSize: cartsPageSize, q: cartsQ || undefined }),
+    [cartsPage, cartsPageSize, cartsQ],
+  )
+  const openCarts = useApiQuery(
+    `open-carts:${JSON.stringify(cartsQuery)}`,
+    (signal) => getOpenCarts(cartsQuery, signal),
+    { enabled: tab === 'carts', keepPrevious: true },
+  )
+  useSalesRefresh(() => {
+    if (tab === 'carts' && !openCarts.isFetching) openCarts.reload()
+  })
 
   const streamMode = useActivityStream(paused, () => {
     if (!activity.isFetching) {
@@ -332,7 +357,7 @@ export function SalesActivityPage() {
                   Відкриті кошики {summary ? <span>{summary.openCartsCount}</span> : null}
                 </button>
                 <button type="button" role="tab" aria-selected={tab === 'top'} onClick={() => updateParams({ tab: 'top' })}>
-                  <IconFlame size={14} /> Популярні (7 дн.)
+                  Популярні (7 дн.)
                 </button>
               </div>
               {tab === 'feed' ? (
@@ -373,6 +398,24 @@ export function SalesActivityPage() {
                   />
                 </>
               ) : null}
+              {tab === 'carts' ? (
+                <TextInput
+                  className="app-filter-wide"
+                  aria-label="Пошук відкритих кошиків"
+                  leftSection={<IconSearch size={16} stroke={1.7} />}
+                  rightSection={
+                    cartsSearchInput ? <CloseButton size="sm" aria-label="Очистити пошук" onClick={clearCartsSearch} /> : null
+                  }
+                  placeholder="Покупець, телефон, гість або товар…"
+                  value={cartsSearchInput}
+                  autoComplete="off"
+                  spellCheck={false}
+                  onChange={(e) => setCartsSearchInput(e.currentTarget.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') flushCartsSearch()
+                  }}
+                />
+              ) : null}
               {tab === 'top' && topProducts.length > 0 ? (
                 <TextInput
                   className="app-filter-wide"
@@ -395,6 +438,22 @@ export function SalesActivityPage() {
               <>
                 {eventsPage ? <span className="app-filter-summary">Подій: {countFormat.format(eventsPage.totalItems)}</span> : null}
                 {feedPager}
+              </>
+            ) : tab === 'carts' ? (
+              <>
+                {openCarts.data ? <span className="app-filter-summary">Кошиків: {countFormat.format(openCarts.data.totalItems)}</span> : null}
+                <Paginator
+                  page={cartsPage}
+                  pageSize={cartsPageSize}
+                  totalPages={openCarts.data?.totalPages}
+                  isLoading={openCarts.isFetching}
+                  onPageChange={setCartsPage}
+                  onPageSizeChange={(next) => {
+                    setCartsPageSize(next)
+                    setCartsPage(1)
+                  }}
+                  onRefresh={openCarts.reload}
+                />
               </>
             ) : tab === 'top' && topProducts.length > 0 ? (
               <span className="app-filter-summary">
@@ -512,9 +571,22 @@ export function SalesActivityPage() {
         )}
 
         {tab === 'carts' && (
-          <div className="activity-inline-carts">
-            <OpenCartsList />
-          </div>
+          <ListPageBody>
+            {openCarts.status !== 'ready' && !openCarts.data ? (
+              <PageState kind={openCarts.status} onRetry={openCarts.reload} />
+            ) : !openCarts.data?.items.length ? (
+              <div className="activity-empty">
+                <Text fw={500}>
+                  {cartsQ ? 'За цим запитом відкритих кошиків не знайдено' : 'Відкритих кошиків поки немає'}
+                </Text>
+                <Text size="sm" c="dimmed">
+                  {cartsQ ? 'Спробуйте змінити пошуковий запит.' : 'Коли покупці додадуть товари в кошик на сайті, вони з’являться тут.'}
+                </Text>
+              </div>
+            ) : (
+              <OpenCartsTable items={openCarts.data.items} />
+            )}
+          </ListPageBody>
         )}
 
         {tab === 'top' && (

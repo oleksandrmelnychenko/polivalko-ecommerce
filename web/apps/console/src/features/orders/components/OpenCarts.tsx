@@ -1,7 +1,7 @@
-import { Accordion, CloseButton, Group, Stack, Text, TextInput } from '@mantine/core'
-import { IconSearch, IconShoppingCart } from '@tabler/icons-react'
+import { CloseButton, Group, Stack, Text, TextInput } from '@mantine/core'
+import { IconChevronDown, IconChevronRight, IconSearch, IconShoppingCart } from '@tabler/icons-react'
 import { formatDateTime, formatMoney } from '@polivalko/shared/lib/format'
-import { useCallback, useMemo, useState } from 'react'
+import { Fragment, useCallback, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
 import { useApiQuery } from '@/shared/api/useApiQuery'
@@ -11,13 +11,156 @@ import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { PageState } from '@/shared/ui/PageState'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
-import { getOpenCarts } from '../api/activityApi'
+import { getOpenCarts, type OpenCartRow } from '../api/activityApi'
 import { useSalesRefresh } from '../lib/useSalesRefresh'
+import '../pages/activity.css'
 
-export function OpenCartsList({ onNavigate }: { onNavigate?: () => void }) {
+export function OpenCartsTable({ items, onNavigate }: { items: OpenCartRow[]; onNavigate?: () => void }) {
   const { can } = usePermissions()
   const canViewCustomers = can(PermissionKeys.Customers.View)
   const canViewProducts = can(PermissionKeys.Catalog.ViewProducts)
+  const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set())
+
+  function toggleRow(id: string) {
+    setExpandedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  return (
+    <div className="activity-table-wrap">
+      <table className="activity-table open-carts-table">
+        <thead>
+          <tr>
+            <th className="open-carts-chevron-col" aria-label="Деталі" />
+            <th>Покупець</th>
+            <th>Контакти</th>
+            <th>Оновлено</th>
+            <th className="activity-num-col">Позицій</th>
+            <th className="open-carts-sum-col">Сума</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((cart) => {
+            const expanded = expandedIds.has(cart.id)
+            const ownerTitle = cart.isGuest
+              ? `Гість · #${cart.visitorTag || cart.id.slice(-6).toUpperCase()}`
+              : (cart.customerName || 'Зареєстрований покупець')
+            const contact = [cart.customerPhone, cart.customerEmail].filter(Boolean).join(' · ')
+
+            return (
+              <Fragment key={cart.id}>
+                <tr
+                  className={expanded ? 'activity-row open-cart-row is-expanded' : 'activity-row open-cart-row'}
+                  onClick={() => toggleRow(cart.id)}
+                >
+                  <td className="open-carts-chevron-col">
+                    <button
+                      type="button"
+                      className="open-carts-toggle"
+                      aria-expanded={expanded}
+                      aria-label={expanded ? 'Згорнути кошик' : 'Розгорнути кошик'}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        toggleRow(cart.id)
+                      }}
+                    >
+                      {expanded ? <IconChevronDown size={14} stroke={1.9} /> : <IconChevronRight size={14} stroke={1.9} />}
+                    </button>
+                  </td>
+                  <td className="activity-cell-who">
+                    {cart.customerId && canViewCustomers ? (
+                      <Link
+                        className="activity-customer-link"
+                        to={`/sales/customers/accounts/${cart.customerId}`}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          onNavigate?.()
+                        }}
+                      >
+                        {ownerTitle}
+                      </Link>
+                    ) : (
+                      <span className={cart.isGuest ? 'open-cart-guest' : 'activity-customer-link'}>{ownerTitle}</span>
+                    )}
+                  </td>
+                  <td className="activity-who-meta">{contact || '—'}</td>
+                  <td className="activity-cell-time">
+                    <span className="activity-abs">{formatDateTime(cart.updatedAt)}</span>
+                  </td>
+                  <td className="activity-num-col">{cart.items.length}</td>
+                  <td className="open-carts-sum-col">{formatMoney(cart.subtotal)}</td>
+                </tr>
+                {expanded && (
+                  <tr className="open-cart-details-row">
+                    <td colSpan={6}>
+                      <div className="open-cart-details-inner">
+                        <table className="open-cart-items-table">
+                          <thead>
+                            <tr>
+                              <th>Товар</th>
+                              <th className="open-cart-items-sku">Артикул</th>
+                              <th className="open-cart-items-stock">Наявність</th>
+                              <th className="open-cart-items-qty">К-сть</th>
+                              <th className="open-cart-items-price">Ціна</th>
+                              <th className="open-cart-items-price">Сума</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {cart.items.map((line) => {
+                              const ext = line as typeof line & { inStock?: boolean; deliveryNote?: string | null }
+                              const stockLabel = ext.inStock === false
+                                ? 'Немає в наявності'
+                                : ext.deliveryNote
+                                  ? `У наявності (${ext.deliveryNote})`
+                                  : 'У наявності'
+                              return (
+                                <tr key={line.productId}>
+                                  <td>
+                                    {canViewProducts ? (
+                                      <Link className="activity-product-name" to={`/catalog/products/${line.productId}`} onClick={onNavigate}>
+                                        {line.name}
+                                      </Link>
+                                    ) : (
+                                      <span className="activity-product-name">{line.name}</span>
+                                    )}
+                                  </td>
+                                  <td className="activity-product-meta open-cart-items-sku">{line.sku || line.productId}</td>
+                                  <td className="open-cart-items-stock">
+                                    <span className={ext.inStock === false ? 'open-cart-stock-pill open-cart-stock-pill--out' : 'open-cart-stock-pill open-cart-stock-pill--ok'}>
+                                      {stockLabel}
+                                    </span>
+                                  </td>
+                                  <td className="open-cart-items-qty">{line.quantity} шт.</td>
+                                  <td className="open-cart-items-price">{formatMoney(line.unitPrice)}</td>
+                                  <td className="open-cart-items-price">
+                                    {formatMoney({
+                                      value: String(Number(line.unitPrice.value) * line.quantity),
+                                      currency: line.unitPrice.currency,
+                                    })}
+                                  </td>
+                                </tr>
+                              )
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+export function OpenCartsList({ onNavigate }: { onNavigate?: () => void }) {
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   const [q, setQ] = useState('')
@@ -70,65 +213,11 @@ export function OpenCartsList({ onNavigate }: { onNavigate?: () => void }) {
           onRefresh={carts.reload}
         />
       </Group>
-      {carts.status !== 'ready' ? <PageState kind={carts.status} onRetry={carts.reload} /> :
+      {carts.status !== 'ready' && !data ? <PageState kind={carts.status} onRetry={carts.reload} /> :
         !data?.items.length ? <Text className="orders-carts-empty" size="sm">{q ? 'За цим запитом відкритих кошиків не знайдено.' : page === 1 ? 'Відкритих кошиків поки немає.' : 'На цій сторінці вже немає кошиків.'}</Text> :
-        <Accordion variant="separated">
-          {data.items.map(cart => {
-            const ownerTitle = cart.isGuest
-              ? `Гість · #${cart.visitorTag || cart.id.slice(-6).toUpperCase()}`
-              : (cart.customerName || 'Зареєстрований покупець')
-            const contact = [cart.customerPhone, cart.customerEmail].filter(Boolean).join(' · ')
-            return (
-              <Accordion.Item key={cart.id} value={cart.id}>
-                <Accordion.Control>
-                  <Group justify="space-between" mr="xs">
-                    <Stack gap={2}>
-                      <Text fw={600}>{ownerTitle}</Text>
-                      <Text size="sm" c="dimmed">
-                        {contact ? `${contact} · ` : ''}Оновлено {formatDateTime(cart.updatedAt)} · Позицій {cart.items.length}
-                      </Text>
-                    </Stack>
-                    <Text fw={600}>{formatMoney(cart.subtotal)}</Text>
-                  </Group>
-                </Accordion.Control>
-                <Accordion.Panel>
-                  <Stack gap="xs">
-                    {cart.customerId && canViewCustomers && (
-                      <Text size="xs">
-                        <Link to={`/sales/customers/accounts/${cart.customerId}`} onClick={onNavigate}>
-                          Відкрити кабінет покупця →
-                        </Link>
-                      </Text>
-                    )}
-                    {cart.items.map(line => {
-                      const ext = line as typeof line & { inStock?: boolean; deliveryNote?: string | null }
-                      const stockLabel = ext.inStock === false
-                        ? 'Немає в наявності'
-                        : ext.deliveryNote
-                          ? `У наявності (${ext.deliveryNote})`
-                          : 'У наявності'
-                      return (
-                        <Group key={line.productId} justify="space-between" className="orders-cart-product">
-                          <Stack gap={0}>
-                            <Text size="sm" fw={500}>
-                              {canViewProducts ? (
-                                <Link to={`/catalog/products/${line.productId}`} onClick={onNavigate}>{line.name}</Link>
-                              ) : (
-                                line.name
-                              )}
-                            </Text>
-                            <Text size="xs" c="dimmed">{line.sku || line.productId} · {stockLabel}</Text>
-                          </Stack>
-                          <Text size="sm">{line.quantity} шт. × {formatMoney(line.unitPrice)}</Text>
-                        </Group>
-                      )
-                    })}
-                  </Stack>
-                </Accordion.Panel>
-              </Accordion.Item>
-            )
-          })}
-        </Accordion>}
+        <div className="orders-carts-card">
+          <OpenCartsTable items={data.items} onNavigate={onNavigate} />
+        </div>}
     </Stack>
   )
 }
