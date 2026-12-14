@@ -88,15 +88,15 @@
 }
 
 .catalog-products-page .data-table-th {
-  background: white;
+  background: var(--app-ground);
   border-color: var(--app-line);
   color: var(--mantine-color-gray-7);
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .catalog-products-page .data-table-cell {
   border-bottom: 1px dashed var(--app-line);
-  padding-block: 10px;
+  padding-block: 3px;
 }
 
 .catalog-products-page .data-table-row:nth-child(even) {
@@ -107,13 +107,13 @@
 .catalog-row-foot {
   align-items: center;
   display: flex;
-  gap: 12px;
+  gap: 8px;
 }
 
 .catalog-row-identity .catalog-thumb {
   background: var(--app-ground);
   border: 0;
-  border-radius: 12px;
+  border-radius: 6px;
   object-fit: cover;
 }
 
@@ -1315,6 +1315,45 @@ details.catalog-run[open] > .catalog-run-summary .catalog-run-chevron {
   gap: 6px;
 }
 
+.products-register {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+.products-register[data-view='table'] {
+  background: white;
+  border: 1px solid var(--app-line);
+  border-radius: var(--app-panel-radius);
+  box-shadow: var(--app-card-shadow);
+  overflow: hidden;
+}
+
+.products-register[data-view='table'] .products-toolbar {
+  border: 0;
+  border-bottom: 1px solid var(--app-line);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.products-register[data-view='table'] .console-list-body > .data-table {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.products-register[data-view='tiles'] {
+  gap: 12px;
+}
+
+.products-register[data-view='tiles'] .products-toolbar {
+  border: 1px solid var(--app-line);
+  border-radius: var(--app-panel-radius);
+  box-shadow: var(--app-card-shadow);
+}
+
 .products-toolbar {
   background: white;
   border-bottom: 1px solid var(--mantine-color-gray-2);
@@ -1372,7 +1411,7 @@ details.catalog-run[open] > .catalog-run-summary .catalog-run-chevron {
 .products-toolbar .mantine-Input-input {
   background: white;
   border-color: var(--mantine-color-gray-3);
-  border-radius: 12px;
+  border-radius: 999px;
   font-size: 13px;
   height: 36px;
   min-height: 36px;

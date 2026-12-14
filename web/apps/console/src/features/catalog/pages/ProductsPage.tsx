@@ -286,64 +286,67 @@ export function ProductsPage() {
         </Suspense>
       ) : null}
 
-      <ProductsFilters
-        state={state}
-        tab={tab}
-        counts={counts.status === 'ready' ? counts.data : undefined}
-        onTabChange={changeTab}
-        categories={categories}
-        categoryMeta={categoryMeta}
-        brands={brandOptions}
-        labels={labelFilterOptions}
-        filtered={filtered}
-        update={update}
-        reset={reset}
-        actions={
-          <>
-            <ProductsViewToggle value={view} onChange={setView} />
-            {page ? <span className="app-filter-summary">Знайдено: {countFormat.format(page.totalItems)}</span> : null}
-            <Paginator
-              page={state.page}
-              pageSize={state.pageSize}
-              totalPages={page?.totalPages}
-              isLoading={products.isFetching}
-              onPageChange={(next) => update({ page: next })}
-              onPageSizeChange={(size) => update({ pageSize: size })}
-              onRefresh={reloadAll}
-            />
-          </>
-        }
-      />
+      <div className="products-register" data-view={view}>
+        <ProductsFilters
+          state={state}
+          tab={tab}
+          counts={counts.status === 'ready' ? counts.data : undefined}
+          onTabChange={changeTab}
+          categories={categories}
+          categoryMeta={categoryMeta}
+          brands={brandOptions}
+          labels={labelFilterOptions}
+          filtered={filtered}
+          update={update}
+          reset={reset}
+          actions={
+            <>
+              <ProductsViewToggle value={view} onChange={setView} />
+              {page ? <span className="app-filter-summary">Знайдено: {countFormat.format(page.totalItems)}</span> : null}
+              <Paginator
+                page={state.page}
+                pageSize={state.pageSize}
+                totalPages={page?.totalPages}
+                isLoading={products.isFetching}
+                onPageChange={(next) => update({ page: next })}
+                onPageSizeChange={(size) => update({ pageSize: size })}
+                onRefresh={reloadAll}
+              />
+            </>
+          }
+        />
 
-      <ListPageBody>
-        {view === 'tiles' ? (
-          <ProductsTiles
-            rows={rows}
-            isLoading={products.isLoading}
-            isFetching={products.isFetching}
-            skeletons={state.pageSize}
-            emptyText={emptyText}
-            selection={tableSelection}
-          />
-        ) : (
-          <DataTable
-            ariaLabel="Товари"
-            columns={compactList ? mobileProductsColumns : productsColumns}
-            data={rows}
-            getRowId={getRowId}
-            isLoading={products.isLoading}
-            isFetching={products.isFetching}
-            minWidth={0}
-            height="100%"
-            manualSorting
-            sorting={sorting}
-            onSortingChange={(next) => update({ sort: sortingToProductSort(next) })}
-            onRowClick={onRowClick}
-            selection={tableSelection}
-            emptyText={emptyText}
-          />
-        )}
-      </ListPageBody>
+        <ListPageBody>
+          {view === 'tiles' ? (
+            <ProductsTiles
+              rows={rows}
+              isLoading={products.isLoading}
+              isFetching={products.isFetching}
+              skeletons={state.pageSize}
+              emptyText={emptyText}
+              selection={tableSelection}
+            />
+          ) : (
+            <DataTable
+              ariaLabel="Товари"
+              columns={compactList ? mobileProductsColumns : productsColumns}
+              data={rows}
+              density={compactList ? 'normal' : 'compact'}
+              getRowId={getRowId}
+              isLoading={products.isLoading}
+              isFetching={products.isFetching}
+              minWidth={0}
+              height="100%"
+              manualSorting
+              sorting={sorting}
+              onSortingChange={(next) => update({ sort: sortingToProductSort(next) })}
+              onRowClick={onRowClick}
+              selection={tableSelection}
+              emptyText={emptyText}
+            />
+          )}
+        </ListPageBody>
+      </div>
 
       {selected.size > 0 ? (
         <ProductsBulkBar

@@ -369,11 +369,7 @@
   border-bottom-color: transparent;
 }
 [data-section='catalog'] .app-split-list .app-split-row-active .data-table-cell:first-child {
-  border-radius: 12px 0 0 12px;
   box-shadow: none;
-}
-[data-section='catalog'] .app-split-list .app-split-row-active .data-table-cell:last-child {
-  border-radius: 0 12px 12px 0;
 }
 .dictionary-link:focus-visible {
   border-radius: 8px;

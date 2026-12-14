@@ -17,7 +17,7 @@ function ProductIdentity({ row }: { row: ProductRow }) {
   const name = productName(row)
   return (
     <div className="catalog-row-identity">
-      <ProductThumb url={row.imageUrl} size={44} />
+      <ProductThumb url={row.imageUrl} size={26} />
       <Link className="catalog-product-name" to={{ pathname: productHref(row.id), search }} state={{ fromProductList: true }} title={name}>{name}</Link>
     </div>
   )

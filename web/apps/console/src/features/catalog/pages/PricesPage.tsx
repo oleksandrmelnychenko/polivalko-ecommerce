@@ -286,7 +286,7 @@ const PriceTableRow = memo(function PriceTableRow({
       </td>
       <td>
         <div className="prices-product-row">
-          <ProductThumb url={snapshot.imageUrl} size={38} />
+          <ProductThumb url={snapshot.imageUrl} size={26} />
           <div className="prices-product-cell">
             <Link to={productHref(row.id)} className="prices-product-link">
               {productName(snapshot)}
@@ -1118,222 +1118,237 @@ export function PricesPage() {
         }
       />
 
-      <FilterBar
-        activeCount={activeFilterCount + (sort ? 1 : 0)}
-        search={
-          <TextInput
-            className="app-filter-wide"
-            label="Пошук"
-            placeholder={showChangedOnly ? 'Пошук серед змінених товарів…' : 'Назва, артикул, бренд або штрихкод…'}
-            leftSection={<IconSearch size={16} stroke={1.7} />}
-            value={searchInput}
-            autoComplete="off"
-            spellCheck={false}
-            onChange={(e) => handleSearchChange(e.currentTarget.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') commitSearch.flush()
-            }}
-            rightSection={
-              searchInput ? (
-                <CloseButton size="sm" aria-label="Очистити пошук" onClick={clearSearch} />
-              ) : null
-            }
-          />
-        }
-        actions={
-          <>
-            {hasFilters ? (
-              <Tooltip label="Скинути фільтри">
-                <ActionIcon variant="default" aria-label="Скинути фільтри" onClick={resetFilters}>
-                  <IconFilterOff size={17} stroke={1.7} />
-                </ActionIcon>
-              </Tooltip>
-            ) : null}
-            {page && !showChangedOnly ? (
-              <span className="app-filter-summary">Товарів: {countFormat.format(page.totalItems)}</span>
-            ) : showChangedOnly ? (
-              <span className="app-filter-summary">
-                У чернетці: {countFormat.format(displayedRows.length)}
-                {displayedRows.length !== totalDirtyCount ? ` з ${countFormat.format(totalDirtyCount)}` : ''}
-              </span>
-            ) : null}
-            {!showChangedOnly ? (
-              <Paginator
-                page={pageNum}
-                pageSize={pageSize}
-                totalPages={page?.totalPages}
-                isLoading={productsQuery.isFetching}
-                onPageChange={(next) => changeFilter({ page: next })}
-                onPageSizeChange={(size) => changeFilter({ pageSize: size, page: 1 })}
-                onRefresh={productsQuery.reload}
+      <div className="prices-register">
+        <FilterBar
+          activeCount={activeFilterCount + (sort ? 1 : 0)}
+          search={
+            <>
+              <TextInput
+                className="app-filter-wide"
+                aria-label="Пошук"
+                placeholder={showChangedOnly ? 'Пошук серед змінених товарів…' : 'Пошук: назва, артикул, бренд або штрихкод…'}
+                leftSection={<IconSearch size={16} stroke={1.7} />}
+                value={searchInput}
+                autoComplete="off"
+                spellCheck={false}
+                onChange={(e) => handleSearchChange(e.currentTarget.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') commitSearch.flush()
+                }}
+                rightSection={
+                  searchInput ? (
+                    <CloseButton size="sm" aria-label="Очистити пошук" onClick={clearSearch} />
+                  ) : null
+                }
               />
-            ) : null}
-          </>
-        }
-      >
-        <Select
-          label="Категорія"
-          placeholder="Усі категорії"
-          data={withCurrentOption(categoryOptions, categoryId, 'Поточна категорія')}
-          value={categoryId || null}
-          searchable
-          clearable
-          filter={categoryFilter}
-          nothingFoundMessage="Нічого не знайдено"
-          onChange={(val) => changeFilter({ categoryId: val, page: 1 })}
+              <Select
+                className="prices-filter-select"
+                aria-label="Категорія"
+                placeholder="Усі категорії"
+                data={withCurrentOption(categoryOptions, categoryId, 'Поточна категорія')}
+                value={categoryId || null}
+                searchable
+                clearable
+                filter={categoryFilter}
+                nothingFoundMessage="Нічого не знайдено"
+                onChange={(val) => changeFilter({ categoryId: val, page: 1 })}
+              />
+              <Select
+                className="prices-filter-select"
+                aria-label="Бренд"
+                placeholder="Усі бренди"
+                data={withCurrentOption(brandOptions, brand, brand)}
+                value={brand || null}
+                searchable
+                clearable
+                filter={smartOptionsFilter}
+                nothingFoundMessage="Нічого не знайдено"
+                onChange={(val) => changeFilter({ brand: val, page: 1 })}
+              />
+              <Select
+                className="prices-filter-select"
+                aria-label="Наявність"
+                data={PRICES_STOCK_OPTIONS}
+                value={stockFilter}
+                allowDeselect={false}
+                onChange={(val) => changeFilter({ stock: val ?? 'all', page: 1 })}
+              />
+              <Select
+                className="prices-filter-select"
+                aria-label="Ціна"
+                data={PRICES_PRICE_FILTER_OPTIONS}
+                value={priceFilter}
+                allowDeselect={false}
+                onChange={(val) => changeFilter({ price: val ?? 'all', page: 1 })}
+              />
+              <Select
+                className="prices-filter-select"
+                aria-label="Сортування"
+                data={PRICES_SORT_OPTIONS}
+                value={sort}
+                allowDeselect={false}
+                onChange={(val) => changeFilter({ sort: val || null, page: 1 })}
+              />
+            </>
+          }
+          actions={
+            <>
+              {hasFilters ? (
+                <Tooltip label="Скинути фільтри">
+                  <ActionIcon variant="default" aria-label="Скинути фільтри" onClick={resetFilters}>
+                    <IconFilterOff size={17} stroke={1.7} />
+                  </ActionIcon>
+                </Tooltip>
+              ) : null}
+              {page && !showChangedOnly ? (
+                <span className="app-filter-summary">Товарів: {countFormat.format(page.totalItems)}</span>
+              ) : showChangedOnly ? (
+                <span className="app-filter-summary">
+                  У чернетці: {countFormat.format(displayedRows.length)}
+                  {displayedRows.length !== totalDirtyCount ? ` з ${countFormat.format(totalDirtyCount)}` : ''}
+                </span>
+              ) : null}
+              {!showChangedOnly ? (
+                <Paginator
+                  page={pageNum}
+                  pageSize={pageSize}
+                  totalPages={page?.totalPages}
+                  isLoading={productsQuery.isFetching}
+                  onPageChange={(next) => changeFilter({ page: next })}
+                  onPageSizeChange={(size) => changeFilter({ pageSize: size, page: 1 })}
+                  onRefresh={productsQuery.reload}
+                />
+              ) : null}
+            </>
+          }
         />
-        <Select
-          label="Бренд"
-          placeholder="Усі бренди"
-          data={withCurrentOption(brandOptions, brand, brand)}
-          value={brand || null}
-          searchable
-          clearable
-          filter={smartOptionsFilter}
-          nothingFoundMessage="Нічого не знайдено"
-          onChange={(val) => changeFilter({ brand: val, page: 1 })}
-        />
-        <Select
-          label="Наявність"
-          data={PRICES_STOCK_OPTIONS}
-          value={stockFilter}
-          allowDeselect={false}
-          onChange={(val) => changeFilter({ stock: val ?? 'all', page: 1 })}
-        />
-        <Select
-          label="Ціна"
-          data={PRICES_PRICE_FILTER_OPTIONS}
-          value={priceFilter}
-          allowDeselect={false}
-          onChange={(val) => changeFilter({ price: val ?? 'all', page: 1 })}
-        />
-        <Select
-          label="Сортування"
-          data={PRICES_SORT_OPTIONS}
-          value={sort}
-          allowDeselect={false}
-          onChange={(val) => changeFilter({ sort: val || null, page: 1 })}
-        />
-      </FilterBar>
 
-      <div className="prices-formula-bar" role="region" aria-label="Масове коригування цін">
-        <span className="prices-formula-target">
-          {visibleSelectedCount > 0
-            ? `Вибрано: ${visibleSelectedCount}`
-            : showChangedOnly
-              ? `Усі змінені: ${displayedRows.length}`
-              : `Уся сторінка: ${displayedRows.length}`}
-        </span>
-        <Select
-          label="Дія"
-          size="xs"
-          w={195}
-          allowDeselect={false}
-          data={BULK_MODE_OPTIONS}
-          value={bulkMode}
-          onChange={(v) => setBulkMode((v as BulkPriceMode) ?? 'percent')}
-        />
-        <TextInput
-          label={
-            bulkMode === 'percent'
-              ? 'Відсоток (напр. 10 або -15)'
-              : bulkMode === 'delta'
-                ? 'Сума, грн (напр. 25 або -10)'
-                : bulkMode === 'markup_cost'
-                  ? 'Націнка до закупівельної ціни, %'
-                  : bulkMode === 'margin_cost'
-                    ? 'Цільова маржа, % (0–98)'
-                    : 'Нова ціна, грн'
-          }
-          size="xs"
-          w={195}
-          inputMode="decimal"
-          error={bulkValueInvalid}
-          placeholder={
-            bulkMode === 'percent'
-              ? '+10'
-              : bulkMode === 'markup_cost'
-                ? '40'
-                : bulkMode === 'margin_cost'
-                  ? '30'
-                  : '100'
-          }
-          value={bulkValue}
-          onChange={(e) => setBulkValue(e.currentTarget.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && canApplyFormula && !saving) {
-              e.preventDefault()
-              applyFormula()
+        <div className="prices-formula-bar" role="region" aria-label="Масове коригування цін">
+          <span className="prices-formula-target">
+            {visibleSelectedCount > 0
+              ? `Вибрано: ${visibleSelectedCount}`
+              : showChangedOnly
+                ? `Усі змінені: ${displayedRows.length}`
+                : `Уся сторінка: ${displayedRows.length}`}
+          </span>
+          <Select
+            aria-label="Дія"
+            size="xs"
+            radius="xl"
+            w={185}
+            allowDeselect={false}
+            data={BULK_MODE_OPTIONS}
+            value={bulkMode}
+            onChange={(v) => setBulkMode((v as BulkPriceMode) ?? 'percent')}
+          />
+          <TextInput
+            aria-label={
+              bulkMode === 'percent'
+                ? 'Відсоток (напр. 10 або -15)'
+                : bulkMode === 'delta'
+                  ? 'Сума, грн (напр. 25 або -10)'
+                  : bulkMode === 'markup_cost'
+                    ? 'Націнка до закупівельної ціни, %'
+                    : bulkMode === 'margin_cost'
+                      ? 'Цільова маржа, % (0–98)'
+                      : 'Нова ціна, грн'
             }
-          }}
-        />
-        <Select
-          label="Округлення"
-          size="xs"
-          w={165}
-          allowDeselect={false}
-          data={ROUNDING_OPTIONS}
-          value={rounding}
-          onChange={(v) => setRounding((v as PriceRoundingMode) ?? 'none')}
-        />
-        <Select
-          label="Перекреслена ціна"
-          size="xs"
-          w={215}
-          allowDeselect={false}
-          data={COMPARE_OPTIONS}
-          value={compareAction}
-          onChange={(v) => setCompareAction((v as ComparePriceAction) ?? 'keep')}
-        />
-        <Button
-          size="xs"
-          h={30}
-          variant="light"
-          leftSection={<IconPercentage size={14} />}
-          disabled={!canApplyFormula || saving}
-          onClick={applyFormula}
-        >
-          Застосувати в таблицю
-        </Button>
-        {undoSnapshot ? (
+            size="xs"
+            radius="xl"
+            w={150}
+            inputMode="decimal"
+            error={bulkValueInvalid}
+            placeholder={
+              bulkMode === 'percent'
+                ? 'Відсоток, напр. +10'
+                : bulkMode === 'delta'
+                  ? 'Сума, грн (+25)'
+                  : bulkMode === 'markup_cost'
+                    ? 'Націнка, % (40)'
+                    : bulkMode === 'margin_cost'
+                      ? 'Маржа, % (30)'
+                      : 'Нова ціна, грн'
+            }
+            value={bulkValue}
+            onChange={(e) => setBulkValue(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && canApplyFormula && !saving) {
+                e.preventDefault()
+                applyFormula()
+              }
+            }}
+          />
+          <Select
+            aria-label="Округлення"
+            size="xs"
+            radius="xl"
+            w={160}
+            allowDeselect={false}
+            data={ROUNDING_OPTIONS}
+            value={rounding}
+            onChange={(v) => setRounding((v as PriceRoundingMode) ?? 'none')}
+          />
+          <Select
+            aria-label="Перекреслена ціна"
+            size="xs"
+            radius="xl"
+            w={205}
+            allowDeselect={false}
+            data={COMPARE_OPTIONS}
+            value={compareAction}
+            onChange={(v) => setCompareAction((v as ComparePriceAction) ?? 'keep')}
+          />
           <Button
             size="xs"
+            radius="xl"
             h={30}
-            variant="subtle"
-            color="gray"
-            leftSection={<IconArrowBackUp size={14} />}
-            disabled={saving}
-            onClick={undoLastFormula}
+            variant="light"
+            leftSection={<IconPercentage size={14} />}
+            disabled={!canApplyFormula || saving}
+            onClick={applyFormula}
           >
-            Скасувати формулу
+            Застосувати в таблицю
           </Button>
+          {undoSnapshot ? (
+            <Button
+              size="xs"
+              radius="xl"
+              h={30}
+              variant="subtle"
+              color="gray"
+              leftSection={<IconArrowBackUp size={14} />}
+              disabled={saving}
+              onClick={undoLastFormula}
+            >
+              Скасувати формулу
+            </Button>
+          ) : null}
+        </div>
+
+        {saveProgress && saveProgress.total > 1 ? (
+          <Stack gap={4} px="md" py="xs">
+            <Text size="xs" c="dimmed">
+              Збереження пакета {saveProgress.done + 1} з {saveProgress.total}…
+            </Text>
+            <Progress value={((saveProgress.done + 1) / saveProgress.total) * 100} size="sm" />
+          </Stack>
         ) : null}
-      </div>
 
-      {saveProgress && saveProgress.total > 1 ? (
-        <Stack gap={4}>
-          <Text size="xs" c="dimmed">
-            Збереження пакета {saveProgress.done + 1} з {saveProgress.total}…
-          </Text>
-          <Progress value={((saveProgress.done + 1) / saveProgress.total) * 100} size="sm" />
-        </Stack>
-      ) : null}
+        {saveError ? (
+          <Alert color="red" role="alert" withCloseButton onClose={() => setSaveError(null)} mx="md" my="xs">
+            <Group justify="space-between" align="center" wrap="wrap" gap="xs">
+              <span>{saveError}</span>
+              {conflictCount > 0 ? (
+                <Button size="xs" variant="white" color="red" onClick={resolveConflictsAndReload}>
+                  Скинути конфліктні ({conflictCount}) й оновити
+                </Button>
+              ) : null}
+            </Group>
+          </Alert>
+        ) : null}
 
-      {saveError ? (
-        <Alert color="red" role="alert" withCloseButton onClose={() => setSaveError(null)}>
-          <Group justify="space-between" align="center" wrap="wrap" gap="xs">
-            <span>{saveError}</span>
-            {conflictCount > 0 ? (
-              <Button size="xs" variant="white" color="red" onClick={resolveConflictsAndReload}>
-                Скинути конфліктні ({conflictCount}) й оновити
-              </Button>
-            ) : null}
-          </Group>
-        </Alert>
-      ) : null}
-
-      <ListPageBody>
-        <div className="prices-table-wrap">
+        <ListPageBody>
+          <div className="prices-table-wrap">
           <table className="prices-table" aria-label="Таблиця коригування цін">
             <thead>
               <tr>
@@ -1429,7 +1444,8 @@ export function PricesPage() {
             </tbody>
           </table>
         </div>
-      </ListPageBody>
+        </ListPageBody>
+      </div>
 
       {riskModalItems ? (
         <AppModal
