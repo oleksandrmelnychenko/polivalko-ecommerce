@@ -13,7 +13,7 @@
 }
 .register-scroll td,
 .register-scroll th {
-  padding: 9px 12px;
+  padding: 4px 8px;
   vertical-align: top;
 }
 .register-money {
@@ -181,7 +181,10 @@
 .ledger-card-head + .app-filter-bar { padding: 6px var(--app-card-inset-inline) 12px; }
 .doc-register .app-filter-bar:not([data-expanded]) .app-filter-more { display: none; }
 .doc-register .app-filter-bar[data-expanded] .app-filter-more { display: flex; flex-wrap: wrap; flex: 1 1 100%; gap: 10px; }
-.doc-register .app-filter-bar input { border-radius: 999px; }
+.doc-register .app-filter-bar .mantine-Input-input { border-radius: 999px; }
+.doc-register .app-filter-fields > .doc-filter-select { flex: 0 1 155px; min-width: 120px; }
+.doc-register .app-filter-fields > .doc-filter-range { flex: 0 1 190px; min-width: 150px; }
+.doc-register .app-filter-fields > .doc-filter-sort { flex: 0 1 215px; min-width: 170px; }
 .doc-register input[type=date], .doc-name span, .doc-code, .doc-meta time { font-family: var(--font-mono); }
 .doc-name small { display: block; margin-top: 2px; color: var(--mantine-color-gray-7); }
 .doc-list:not([data-separate-number]) th:nth-child(6), .doc-list[data-separate-number] th:nth-child(7), .doc-lines th:nth-last-child(-n+3), .doc-lines td:nth-last-child(-n+3) { text-align: end; }

@@ -21,6 +21,7 @@ import { serverPassthroughFilter, smartOptionsFilter } from '@/shared/lib/smartS
 import { useDebouncedSearch } from '@/shared/lib/useDebouncedSearch'
 import { AppDateInput } from '@/shared/ui/AppDateInput'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
+import { DateRangeFilter } from '@/shared/ui/DateRangeFilter'
 import { FilterBar } from '@/shared/ui/FilterBar'
 import { MetricLabel } from '@/shared/ui/MetricCard'
 import { notifyError, notifySuccess } from '@/shared/ui/notify'
@@ -28,7 +29,7 @@ import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
 import { TableChip } from '@/shared/ui/TableChip'
-import { applyDateRangeChange, normalizeDateRange, useAccountingAsyncSelect } from './lib/accountingSearch'
+import { normalizeDateRange, useAccountingAsyncSelect } from './lib/accountingSearch'
 import { BarcodeScannerBar, formatPriceInput, incrementLineQuantity, searchAccountingProducts, type AccountingProductLookup, type ScanOutcome } from './BarcodeScannerBar'
 import type { OrganizationRequisitesRow } from './OrganizationsPage'
 import { Grid } from './RegisterTable'
@@ -180,12 +181,6 @@ export function PaymentBillsPage() {
   const commitSearch = useCallback((nextQ: string) => updateParams({ q: nextQ.trim() || null }), [updateParams])
   const searchInput = useDebouncedSearch(params.get('q') ?? '', commitSearch, 300)
 
-  function changeDate(field: 'from' | 'to', value: string) {
-    searchInput.flush()
-    const nextRange = applyDateRangeChange(dateRange.from, dateRange.to, field, value)
-    updateParams({ from: nextRange.from || null, to: nextRange.to || null })
-  }
-
   const orgRequisitesIndex = useMemo(() => {
     const byId = new Map<string, OrganizationRequisitesRow>()
     const byTitle = new Map<string, OrganizationRequisitesRow>()
@@ -241,49 +236,65 @@ export function PaymentBillsPage() {
         }
       />
 
-      <Group gap={6} wrap="wrap">
-        {[
-          { value: '', label: 'Усі', count: data?.allCount },
-          { value: 'issued', label: 'Виставлено', count: data?.issuedCount },
-          { value: 'paid', label: 'Оплачено', count: data?.paidCount },
-          { value: 'shipped', label: 'Відвантажено', count: data?.shippedCount },
-          { value: 'cancelled', label: 'Скасовано', count: data?.cancelledCount },
-        ].map((pill) => {
-          const active = statusFilter === pill.value
-          return (
-            <Button
-              key={pill.value || 'all'}
-              size="compact-sm"
-              radius="xl"
-              variant={active ? 'filled' : 'default'}
-              aria-pressed={active}
-              onClick={() => updateParams({ status: pill.value || null })}
-            >
-              {pill.label}
-              {pill.count != null ? ` · ${pill.count.toLocaleString('uk-UA')}` : ''}
-            </Button>
-          )
-        })}
-      </Group>
-
       <section className="ledger-card" aria-label="Рахунки на оплату">
         <FilterBar
           label="Фільтри рахунків"
-          activeCount={[dateRange.from, dateRange.to, statusFilter].filter(Boolean).length}
           search={
-            <TextInput
-              aria-label="Пошук рахунків"
-              maxLength={160}
-              className="app-filter-wide"
-              leftSection={<IconSearch size={16} />}
-              rightSection={searchInput.text ? <CloseButton size="sm" aria-label="Очистити пошук" onClick={searchInput.clear} /> : undefined}
-              placeholder="Номер рахунку, платник, ЄДРПОУ, телефон…"
-              value={searchInput.text}
-              onChange={(e) => searchInput.changeText(e.currentTarget.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') searchInput.flush()
-              }}
-            />
+            <>
+              <Select
+                className="app-status-select"
+                aria-label="Статус рахунку"
+                allowDeselect={false}
+                value={statusFilter}
+                data={[
+                  { value: '', label: data?.allCount != null ? `Усі (${data.allCount.toLocaleString('uk-UA')})` : 'Усі' },
+                  { value: 'issued', label: data?.issuedCount != null ? `Виставлено (${data.issuedCount.toLocaleString('uk-UA')})` : 'Виставлено' },
+                  { value: 'paid', label: data?.paidCount != null ? `Оплачено (${data.paidCount.toLocaleString('uk-UA')})` : 'Оплачено' },
+                  { value: 'shipped', label: data?.shippedCount != null ? `Відвантажено (${data.shippedCount.toLocaleString('uk-UA')})` : 'Відвантажено' },
+                  { value: 'cancelled', label: data?.cancelledCount != null ? `Скасовано (${data.cancelledCount.toLocaleString('uk-UA')})` : 'Скасовано' },
+                ]}
+                onChange={(v) => updateParams({ status: v || null })}
+                renderOption={({ option }) => {
+                  const map: Record<string, { label: string; count?: number }> = {
+                    '': { label: 'Усі', count: data?.allCount },
+                    issued: { label: 'Виставлено', count: data?.issuedCount },
+                    paid: { label: 'Оплачено', count: data?.paidCount },
+                    shipped: { label: 'Відвантажено', count: data?.shippedCount },
+                    cancelled: { label: 'Скасовано', count: data?.cancelledCount },
+                  }
+                  const item = map[option.value]
+                  return (
+                    <div className="app-status-option">
+                      <span>{item?.label ?? option.label}</span>
+                      {item?.count != null ? <span className="app-status-option-count">{item.count.toLocaleString('uk-UA')}</span> : null}
+                    </div>
+                  )
+                }}
+              />
+              <TextInput
+                aria-label="Пошук рахунків"
+                maxLength={160}
+                className="app-filter-wide"
+                leftSection={<IconSearch size={16} />}
+                rightSection={searchInput.text ? <CloseButton size="sm" aria-label="Очистити пошук" onClick={searchInput.clear} /> : undefined}
+                placeholder="Номер рахунку, платник, ЄДРПОУ, телефон…"
+                value={searchInput.text}
+                onChange={(e) => searchInput.changeText(e.currentTarget.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') searchInput.flush()
+                }}
+              />
+              <DateRangeFilter
+                hideLabel
+                className="doc-filter-range"
+                from={dateRange.from}
+                to={dateRange.to}
+                onChange={({ from: nextFrom, to: nextTo }) => {
+                  searchInput.flush()
+                  updateParams({ from: nextFrom || null, to: nextTo || null })
+                }}
+              />
+            </>
           }
           actions={
             <>
@@ -311,20 +322,7 @@ export function PaymentBillsPage() {
               />
             </>
           }
-        >
-          <AppDateInput
-            label="З дати"
-            value={dateRange.from}
-            max={dateRange.to || undefined}
-            onChange={(value) => changeDate('from', value)}
-          />
-          <AppDateInput
-            label="До дати"
-            value={dateRange.to}
-            min={dateRange.from || undefined}
-            onChange={(value) => changeDate('to', value)}
-          />
-        </FilterBar>
+        />
 
         {data ? (
           data.items.length > 0 ? (

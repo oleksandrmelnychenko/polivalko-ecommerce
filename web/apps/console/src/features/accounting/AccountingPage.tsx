@@ -1,6 +1,6 @@
 import { DocTable, DocumentStatus, PartnerLink, documentIcon } from './DocumentTable'
 import { TableChip } from '@/shared/ui/TableChip'
-import { AppDateInput } from '@/shared/ui/AppDateInput'
+import { DateRangeFilter } from '@/shared/ui/DateRangeFilter'
 import { AppEditorModal } from '@/shared/ui/AppEditorModal'
 import { Button, CloseButton, Group, Menu, Select, Stack, Table, Text, TextInput } from '@mantine/core'
 import { IconArrowsSort, IconBarcode, IconBox, IconChevronDown, IconFileInvoice, IconFilePencil, IconFilterOff, IconLink, IconPlus, IconPrinter, IconQrcode, IconSearch } from '@tabler/icons-react'
@@ -16,7 +16,7 @@ import { useOverlayDocumentTitle } from '@/shared/lib/useDocumentTitle'
 import { useRouteModal } from '@/shared/lib/useRouteModal'
 import { PageHeader } from '@/shared/ui/PageHeader'
 import { PageState } from '@/shared/ui/PageState'
-import { applyDateRangeChange, normalizeDateRange } from './lib/accountingSearch'
+import { normalizeDateRange } from './lib/accountingSearch'
 import { Grid } from './RegisterTable'
 import { DOCUMENTS_PATH, OverlayRouteContext } from '@/shared/ui/DocumentLink'
 import type { OrganizationRequisitesRow } from './OrganizationsPage'
@@ -441,11 +441,6 @@ function Register({ section }: { section: string }) {
     if (key !== 'page') searchInput.flush()
     updateParams({ [key]: value || null }, key !== 'page')
   }
-  function changeDate(field: 'from' | 'to', value: string) {
-    searchInput.flush()
-    const nextRange = applyDateRangeChange(dateRange.from, dateRange.to, field, value)
-    updateParams({ from: nextRange.from || null, to: nextRange.to || null })
-  }
   const hasFilters = Boolean(searchInput.text.trim() || params.get('q') || dateRange.from || dateRange.to || params.get('status') || typeValue || sortValue !== 'day_desc')
   const createLabel = supplier ? 'Повернення постачальнику' : returns ? 'Оформити повернення' : direction === 'in' ? 'Прийняти товар' : 'Оформити продаж'
   return (
@@ -466,7 +461,7 @@ function Register({ section }: { section: string }) {
         </Group>
       ) : undefined} />
       <section className={section === 'documents' ? 'ledger-card document-register-list' : 'ledger-card'} aria-label={title}>
-        <FilterBar label="Фільтри документів" activeCount={[dateRange.from, dateRange.to, params.get('status'), typeValue].filter(Boolean).length}
+        <FilterBar label="Фільтри документів"
           actions={
             <>
               {hasFilters && (
@@ -511,9 +506,39 @@ function Register({ section }: { section: string }) {
                   if (e.key === 'Enter') searchInput.flush()
                 }}
               />
+              {section === 'documents' && (
+                <Select
+                  className="doc-filter-select"
+                  aria-label="Тип документа"
+                  clearable
+                  placeholder="Тип документа"
+                  data={documentTypeOptions}
+                  value={typeValue || null}
+                  onChange={(v) => change('type', v ?? '')}
+                />
+              )}
               <Select
+                className="doc-filter-select"
+                aria-label="Статус"
+                clearable
+                placeholder="Статус"
+                data={allDocumentStatusOptions}
+                value={params.get('status')}
+                onChange={(v) => change('status', v ?? '')}
+              />
+              <DateRangeFilter
+                hideLabel
+                className="doc-filter-range"
+                from={dateRange.from}
+                to={dateRange.to}
+                onChange={({ from: nextFrom, to: nextTo }) => {
+                  searchInput.flush()
+                  updateParams({ from: nextFrom || null, to: nextTo || null })
+                }}
+              />
+              <Select
+                className="doc-filter-sort"
                 aria-label="Сортування"
-                w={215}
                 leftSection={<IconArrowsSort size={15} />}
                 allowDeselect={false}
                 data={registerSortOptions}
@@ -522,38 +547,7 @@ function Register({ section }: { section: string }) {
               />
             </>
           }
-        >
-          <AppDateInput
-            label="З дати"
-            value={dateRange.from}
-            max={dateRange.to || undefined}
-            onChange={(value) => changeDate('from', value)}
-          />
-          <AppDateInput
-            label="До дати"
-            value={dateRange.to}
-            min={dateRange.from || undefined}
-            onChange={(value) => changeDate('to', value)}
-          />
-          {section === 'documents' && (
-            <Select
-              label="Тип документа"
-              clearable
-              placeholder="Усі"
-              data={documentTypeOptions}
-              value={typeValue || null}
-              onChange={(v) => change('type', v ?? '')}
-            />
-          )}
-          <Select
-            label="Статус"
-            clearable
-            placeholder="Усі"
-            data={allDocumentStatusOptions}
-            value={params.get('status')}
-            onChange={(v) => change('status', v ?? '')}
-          />
-        </FilterBar>
+        />
         {query.data ? (
           query.data.total
             ? <DocTable rows={query.data.items} direction={supplier ? 'in' : direction} balanceLabel={supplier ? 'До отримання' : undefined} separateNumber />

@@ -3,8 +3,8 @@
 .partners-workspace .app-filter-bar input { border-radius: 999px; }
 .partners-workspace .app-filter-summary, .partner-code, .partner-id code { font-family: var(--font-mono); }
 .partner-return { width: fit-content; }
-.partner-table { width: 100%; border-collapse: collapse; font-size: 14px; }
-.partner-table :is(th, td) { padding: 9px 12px; text-align: start; }
+.partner-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.partner-table :is(th, td) { padding: 4px 8px; text-align: start; }
 @media (min-width: 701px) {
   .partner-table :is(th, td):first-child { padding-inline-start: var(--app-card-inset-inline); }
   .partner-table :is(th, td):last-child { padding-inline-end: var(--app-card-inset-inline); }
