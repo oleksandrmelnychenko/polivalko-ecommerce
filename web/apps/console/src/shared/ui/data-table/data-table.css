@@ -193,6 +193,7 @@
 
 .data-table-numeric-cell,
 .data-table-numeric-cell :where(*) {
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -255,8 +256,13 @@
 }
 
 .data-table-footer {
+  align-items: center;
   background: var(--mantine-color-white);
-  border-top: 1px solid var(--mantine-color-gray-2);
+  border-top: 1px solid var(--app-line);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
   padding: 8px 12px;
 }
 

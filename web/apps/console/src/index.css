@@ -94,6 +94,7 @@ select {
 .app-money,
 .app-number {
   font-family: var(--font-mono);
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -101,6 +102,18 @@ select {
 .app-money {
   color: var(--mantine-color-gray-9);
   font-weight: 600;
+}
+
+.app-number {
+  font-weight: 500;
+}
+
+.app-row-clickable {
+  cursor: pointer;
+}
+
+.app-row-clickable:hover td {
+  background: #fafbfc !important;
 }
 
 .app-cell-stack {
@@ -121,12 +134,13 @@ select {
 
 .app-cell-title {
   color: var(--mantine-color-gray-9);
+  font-size: 13px;
   font-weight: 600 !important;
 }
 
 .app-cell-sub {
   color: var(--mantine-color-gray-7);
-  font-size: 12px;
+  font-size: 11px;
 }
 
 .app-cell-code {

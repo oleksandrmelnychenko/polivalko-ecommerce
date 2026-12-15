@@ -1,34 +1,36 @@
 .metric-tile {
   background: white;
   border: 1px solid var(--dash-line, #e9e9ed);
-  border-radius: var(--app-panel-radius);
+  border-radius: 14px;
   box-shadow: var(--app-card-shadow);
   container-type: inline-size;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 6px;
   min-width: 0;
-  padding: var(--app-metric-inset);
+  padding: 11px 14px;
 }
 
 .metric-label {
   align-items: center;
-  color: var(--brand-ink);
+  color: var(--mantine-color-gray-7);
   display: flex;
-  font-size: 14px;
+  font-size: 12px;
   font-weight: 550;
-  gap: 8px;
-  line-height: 1.3;
+  gap: 6px;
+  line-height: 1.25;
 }
 
 .metric-label > svg {
-  align-self: flex-start;
+  align-self: center;
   background: var(--app-ground);
   border-radius: 50%;
   box-sizing: content-box;
   color: var(--brand-ink);
   flex: none;
-  padding: 8px;
+  height: 14px;
+  padding: 5px;
+  width: 14px;
 }
 
 .metric-label-text {

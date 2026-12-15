@@ -92,3 +92,14 @@
   padding: 0 4px;
   white-space: nowrap;
 }
+
+.app-table-bottom-pager {
+  align-items: center;
+  background: var(--mantine-color-white);
+  border-top: 1px solid var(--app-line);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+  padding: 8px 12px;
+}
