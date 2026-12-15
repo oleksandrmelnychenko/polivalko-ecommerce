@@ -103,7 +103,7 @@ import {
   type PosShiftStatus,
   type PosStoreShiftState,
 } from './posApi'
-import { parseBarcodeScan } from './barcodeScanner'
+import { parseBarcodeScan, uniqueScanMatch } from './barcodeScanner'
 import {
   formatPosDateTime,
   formatPosMoney,
@@ -428,6 +428,7 @@ export function PosPage() {
   const [lookupResults, setLookupResults] = useState<PosLookupItem[]>([])
   const [lookupOpen, setLookupOpen] = useState(false)
   const [lookupLoading, setLookupLoading] = useState(false)
+  const keyboardChoice = useRef<string | null>(null)
   const [highlightedIdx, setHighlightedIdx] = useState(0)
 
   const [cart, setCart] = useState<CartItem[]>([])
@@ -1057,6 +1058,7 @@ export function PosPage() {
       try {
         const res = await lookupPosProducts(trimmed, effectiveStoreId, effectiveOrgId, controller.signal)
         if (!controller.signal.aborted && res.data) {
+          keyboardChoice.current = null
           setLookupResults(res.data)
           setHighlightedIdx(0)
           setLookupOpen(true)
@@ -1149,7 +1151,7 @@ export function PosPage() {
         const qtyBadge = matchedQty === 1 ? '+1' : `+${formatQty(matchedQty)}`
 
         const exactMatches = items.filter((item) => item.exactMatch)
-        const exact = exactMatches.length === 1 ? exactMatches[0] : undefined
+        const exact = uniqueScanMatch(items, parsed.rescuedFromPrefix)
         if (exact) {
           setUnmatchedBarcode(null)
           addItemToCart(exact, { keepSearch: fromHardwareScanner && !parsed.rescuedFromPrefix, quantity: matchedQty })
@@ -1157,14 +1159,14 @@ export function PosPage() {
           showScanFeedback('ok', `${qtyBadge} ${exact.name}`, `${formatTag}${exact.barcode ?? exact.sku}`)
           return
         }
-        if (items.length === 1) {
+        if (!fromHardwareScanner && !parsed.rescuedFromPrefix && items.length === 1) {
           setUnmatchedBarcode(null)
           addItemToCart(items[0], { keepSearch: fromHardwareScanner && !parsed.rescuedFromPrefix, quantity: matchedQty })
           if (soundEnabled) playScanSuccess()
           showScanFeedback('ok', `${qtyBadge} ${items[0].name}`, `${formatTag}${items[0].barcode ?? items[0].sku}`)
           return
         }
-        if (!fromHardwareScanner && exactMatches.length === 0 && items.length > 0 && lookupOpen && highlightedIdx < items.length) {
+        if (!fromHardwareScanner && !parsed.rescuedFromPrefix && exactMatches.length === 0 && items.length > 0 && lookupOpen && highlightedIdx < items.length) {
           const chosen = items[highlightedIdx]
           setUnmatchedBarcode(null)
           addItemToCart(chosen)
@@ -1173,8 +1175,9 @@ export function PosPage() {
           return
         }
 
-        if ((fromHardwareScanner || exactMatches.length > 1) && items.length > 1) {
+        if (((fromHardwareScanner || parsed.rescuedFromPrefix) && items.length > 0) || exactMatches.length > 1) {
           setUnmatchedBarcode(null)
+          keyboardChoice.current = null
           setQuery(displayCode)
           setCenterTab('catalog')
           setLookupResults(items)
@@ -1182,7 +1185,8 @@ export function PosPage() {
           setLookupOpen(true)
           scannerRef.current?.focus()
           if (soundEnabled) playScanError()
-          showScanFeedback('err', `Знайдено кілька товарів (${items.length}) — оберіть зі списку`, `${formatTag}${displayCode}`)
+          const message = items.length === 1 ? 'Підтвердьте товар вручну' : `Знайдено кілька товарів (${items.length}) — оберіть зі списку`
+          showScanFeedback('err', message, `${formatTag}${displayCode}`)
           return
         }
 
@@ -1210,7 +1214,17 @@ export function PosPage() {
     ],
   )
 
-  const handleScannerEnter = () => resolveBarcodeMatch(query, false)
+  const handleScannerEnter = () => {
+    const selected = lookupResults[highlightedIdx]
+    if (lookupOpen && selected && keyboardChoice.current === query) {
+      keyboardChoice.current = null
+      setUnmatchedBarcode(null)
+      addItemToCart(selected)
+      if (soundEnabled) playScanSuccess()
+      return
+    }
+    return resolveBarcodeMatch(query, false)
+  }
 
   const handleHardwareBarcodeScan = useCallback(
     (code: string) => {
@@ -2305,6 +2319,7 @@ export function PosPage() {
                     value={query}
                     onChange={(e) => {
                       const next = e.currentTarget.value
+                      keyboardChoice.current = null
                       setQuery(next)
                       setCenterTab('catalog')
                       if (!next.trim()) {
@@ -2320,11 +2335,14 @@ export function PosPage() {
                       if (handleScannerInputBurstKeyDown(e)) return
                       if (e.key === 'ArrowDown' && lookupOpen && lookupResults.length > 0) {
                         e.preventDefault()
+                        keyboardChoice.current = query
                         setHighlightedIdx((prev) => (prev + 1) % lookupResults.length)
                       } else if (e.key === 'ArrowUp' && lookupOpen && lookupResults.length > 0) {
                         e.preventDefault()
+                        keyboardChoice.current = query
                         setHighlightedIdx((prev) => (prev - 1 + lookupResults.length) % lookupResults.length)
                       } else if (e.key === 'Escape') {
+                        keyboardChoice.current = null
                         setLookupOpen(false)
                       } else if (e.key === 'Enter') {
                         e.preventDefault()

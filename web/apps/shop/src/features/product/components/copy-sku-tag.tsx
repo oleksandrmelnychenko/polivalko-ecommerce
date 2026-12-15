@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { CircleCheckIcon, ClipboardIcon } from "@polivalko/shared/ui/icons";
 
-export function CopySkuTag({ sku }: { sku: string }) {
+export function CopySkuTag({ sku, label }: { sku: string; label: string }) {
   const [notice, setNotice] = useState("");
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -20,8 +20,8 @@ export function CopySkuTag({ sku }: { sku: string }) {
   }
 
   return (
-    <button type="button" className="product-meta-tag" onClick={copy} aria-label={`Скопіювати артикул ${sku}`} title="Скопіювати артикул">
-      Артикул <strong translate="no">{sku}</strong>
+    <button type="button" className="product-meta-tag" onClick={copy} aria-label={`Скопіювати ${label.toLowerCase()} ${sku}`} title={`Скопіювати ${label.toLowerCase()}`}>
+      {label} <strong translate="no">{sku}</strong>
       {notice === "Скопійовано" ? <CircleCheckIcon /> : <ClipboardIcon />}
       <span role="status" className={notice === "Не вдалося скопіювати" ? "product-meta-tag__notice" : "visually-hidden"}>{notice}</span>
     </button>

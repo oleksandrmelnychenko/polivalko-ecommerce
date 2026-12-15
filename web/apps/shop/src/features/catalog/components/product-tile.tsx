@@ -1,3 +1,4 @@
+import { ProductCodes } from "@/shared/ui/product-codes";
 import Link from "@/shared/ui/idle-link";
 import { AddToCart } from "@/features/cart";
 import { FavoriteButton } from "@/features/favorites";
@@ -50,7 +51,7 @@ export function ProductTile({ product, priority }: { product: ProductListItem; p
       </figure>
       <div className="tile__body">
         <div className="tile__info-row">
-          {product.sku && <span className="tile__sku" translate="no"><span className="visually-hidden">Артикул </span>{product.sku}</span>}
+          {product.sku && <span className="tile__sku" translate="no"><ProductCodes product={product} /></span>}
           <LiveAvailability productId={product.id} packIds={product.packIds} inStock={product.inStock} deliveryNote={product.deliveryNote} className="tile__availability" />
         </div>
         <p className="tile__name">

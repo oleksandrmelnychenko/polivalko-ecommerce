@@ -32,6 +32,8 @@ internal static class GetProduct
                 p.Id,
                 p.Slug,
                 p.Sku,
+                p.NavkoloId,
+                p.SourceCode,
                 Name = p.DisplayName != null && p.DisplayName.Trim() != "" ? p.DisplayName : p.Name,
                 p.Brand,
                 p.DescriptionHtml,
@@ -46,7 +48,7 @@ internal static class GetProduct
                 p.CreatedAt,
                 Category = new CategoryRefDto(c.Id, c.Slug, c.Name),
                 Images = p.Images.OrderBy(i => i.SortOrder).Select(i => new ProductImageDto(i.Url, i.Alt)).ToList(),
-                Attributes = p.Attributes.OrderBy(a => a.SortOrder).Select(a => new ProductAttributeDto(a.Name, a.Value)).ToList(),
+                Attributes = p.Attributes.OrderBy(a => a.SortOrder).ThenBy(a => a.Id).Select(a => new ProductAttributeDto(a.Name, a.Value)).ToList(),
             })
             .FirstOrDefaultAsync(ct);
 
@@ -124,6 +126,9 @@ internal static class GetProduct
             string.IsNullOrWhiteSpace(row.SeoDescription) ? SeoTemplates.DescriptionSnippet(row.DescriptionHtml) : row.SeoDescription,
             new SeoTemplates.Values(row.Name, SeoTemplates.Price(row.Amount), row.Category.Name, row.Brand));
 
+        var codes = ProductIdentifiers.Resolve(row.Id, row.NavkoloId, row.SourceCode, row.Sku,
+            row.Attributes.FirstOrDefault(a => a.Name.Trim().Equals("Артикул DNTrade", StringComparison.OrdinalIgnoreCase)
+                && !string.IsNullOrWhiteSpace(a.Value))?.Value);
         return TypedResults.Ok(new ProductDetailsDto(
             row.Id,
             row.Slug,
@@ -142,6 +147,6 @@ internal static class GetProduct
             seoDescription,
             ProductListing.Badges(labels.For(row.Id, row.Amount, row.OldAmount, row.CreatedAt)),
             await BrandPages.SlugForAsync(db, visibleProducts, row.Brand, ct),
-            mainAvailability.DeliveryNote));
+            mainAvailability.DeliveryNote, codes.Code, codes.Article));
     }
 }

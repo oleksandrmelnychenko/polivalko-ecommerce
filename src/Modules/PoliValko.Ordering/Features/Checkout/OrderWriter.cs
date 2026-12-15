@@ -149,6 +149,8 @@ internal sealed class OrderWriter(
                 OrderId = orderId,
                 ProductId = l.ProductId,
                 Sku = l.Product!.Sku,
+                InternalCode = l.Product!.InternalCode,
+                SupplierSku = l.Product!.SupplierSku,
                 Name = l.Product.Name,
                 Slug = l.Product.Slug,
                 ImageUrl = l.Product.ImageUrl,

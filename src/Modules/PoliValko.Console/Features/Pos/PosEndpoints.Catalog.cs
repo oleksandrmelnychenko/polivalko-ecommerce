@@ -63,7 +63,9 @@ public static partial class PosEndpoints
                 WITH exact_candidates AS MATERIALIZED (
                     SELECT a.product_id AS id, true AS exact_barcode, false AS exact_sku
                     FROM catalog.product_attributes a
-                    WHERE lower(btrim(a.name)) IN (
+                    JOIN catalog.products p ON p.id = a.product_id
+                    WHERE (lower(btrim(a.name)) <> 'артикул dntrade' OR p.sku = p.source_code OR p.navkolo_id = 'dntrade-code:' || p.sku)
+                      AND lower(btrim(a.name)) IN (
                               'штрихкод', 'штрих-код', 'штрих код', 'barcode', 'ean', 'ean-13', 'ean13', 'ean-8', 'gtin', 'gtin-13', 'gtin13', 'upc',
                               'артикул виробника', 'артикул dntrade', 'артикул', 'код виробника', 'код товару', 'manufacturer_sku', 'mpn', 'sku'
                           )
@@ -185,6 +187,7 @@ public static partial class PosEndpoints
                                 SELECT 1 FROM catalog.product_attributes a
                                 WHERE a.product_id = p.id
                                   AND lower(btrim(a.name)) IN ('артикул виробника', 'артикул dntrade', 'артикул', 'код виробника', 'код товару', 'manufacturer_sku', 'mpn', 'sku')
+                                  AND (lower(btrim(a.name)) <> 'артикул dntrade' OR p.sku = p.source_code OR p.navkolo_id = 'dntrade-code:' || p.sku)
                                   AND (
                                       replace(lower(btrim(a.value)), ' ', '') = ANY({barcodeCandidates})
                                       OR ({compactCode} <> '' AND regexp_replace(lower(a.value), '[^a-zа-яіїєґ0-9]+', '', 'g') = {compactCode})
@@ -356,6 +359,7 @@ public static partial class PosEndpoints
                                 SELECT 1 FROM catalog.product_attributes a
                                 WHERE a.product_id = p.id
                                   AND lower(btrim(a.name)) IN ('артикул виробника', 'артикул dntrade', 'артикул', 'код виробника', 'код товару', 'manufacturer_sku', 'mpn', 'sku')
+                                  AND (lower(btrim(a.name)) <> 'артикул dntrade' OR p.sku = p.source_code OR p.navkolo_id = 'dntrade-code:' || p.sku)
                                   AND (
                                       replace(lower(btrim(a.value)), ' ', '') = ANY({barcodeCandidates})
                                       OR ({compactCode} <> '' AND regexp_replace(lower(a.value), '[^a-zа-яіїєґ0-9]+', '', 'g') = {compactCode})
@@ -903,6 +907,7 @@ public static partial class PosEndpoints
                                     SELECT 1 FROM catalog.product_attributes a
                                     WHERE a.product_id = p.id
                                       AND lower(btrim(a.name)) IN ('артикул виробника', 'артикул dntrade', 'артикул', 'код виробника', 'код товару', 'manufacturer_sku', 'mpn', 'sku')
+                                      AND (lower(btrim(a.name)) <> 'артикул dntrade' OR p.sku = p.source_code OR p.navkolo_id = 'dntrade-code:' || p.sku)
                                       AND (
                                           replace(lower(btrim(a.value)), ' ', '') = ANY({barcodeCandidates})
                                           OR ({compactCode} <> '' AND regexp_replace(lower(a.value), '[^a-zа-яіїєґ0-9]+', '', 'g') = {compactCode})

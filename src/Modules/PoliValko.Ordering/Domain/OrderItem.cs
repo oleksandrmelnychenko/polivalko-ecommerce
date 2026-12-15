@@ -8,6 +8,10 @@ public sealed class OrderItem
 
     public Guid ProductId { get; init; }
 
+    public string? InternalCode { get; init; }
+
+    public string? SupplierSku { get; init; }
+
     public required string Sku { get; init; }
 
     public required string Name { get; init; }

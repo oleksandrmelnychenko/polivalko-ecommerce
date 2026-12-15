@@ -46,6 +46,10 @@ internal sealed class CatalogPricing(PoliValkoDbContext db, ISettingsStore setti
                 p.Id,
                 p.Slug,
                 p.Sku,
+                Codes = ProductIdentifiers.Resolve(p.Id, p.NavkoloId, p.SourceCode, p.Sku,
+                    p.Attributes.Where(a => a.Name.Trim().ToLower() == "артикул dntrade" && a.Value.Trim() != "")
+                        .OrderBy(a => a.SortOrder).ThenBy(a => a.Id)
+                        .Select(a => a.Value).FirstOrDefault()),
                 Name = p.DisplayName ?? p.Name,
                 ImageUrl = p.Images.OrderBy(i => i.SortOrder).Select(i => i.Url).FirstOrDefault(),
                 p.Price.Amount,
@@ -100,7 +104,7 @@ internal sealed class CatalogPricing(PoliValkoDbContext db, ISettingsStore setti
                     effective.SupplierAvailableQuantity,
                     effective.InStock,
                     effective.DeliveryNote,
-                    effective.AvailabilityMode);
+                    effective.AvailabilityMode, r.Codes.Code, r.Codes.Article);
             });
     }
 }

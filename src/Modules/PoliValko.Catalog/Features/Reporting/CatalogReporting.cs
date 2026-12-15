@@ -16,7 +16,8 @@ internal sealed class CatalogReporting(PoliValkoDbContext db, CatalogSearchIndex
                 p.Id,
                 p.DisplayName != null && p.DisplayName.Trim() != "" ? p.DisplayName : p.Name,
                 p.Sku,
-                Math.Max(0m, p.Stock.Quantity - p.Stock.ReservedQuantity)))
+                Math.Max(0m, p.Stock.Quantity - p.Stock.ReservedQuantity),
+                ProductIdentifiers.Resolve(p.Id, p.NavkoloId, p.SourceCode, p.Sku, null).Code))
             .ToListAsync(ct);
 
     public async Task<AnalyticsCatalogInventory> GetAnalyticsInventoryAsync(CancellationToken ct)

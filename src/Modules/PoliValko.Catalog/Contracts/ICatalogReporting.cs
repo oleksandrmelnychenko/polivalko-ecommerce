@@ -16,7 +16,7 @@ public interface ICatalogReporting
         IReadOnlyCollection<string> skus, CancellationToken ct);
 }
 
-public sealed record AnalyticsCatalogProduct(Guid Id, string Name, string Sku, decimal Stock);
+public sealed record AnalyticsCatalogProduct(Guid Id, string Name, string Sku, decimal Stock, string? Code = null);
 
 public sealed record AnalyticsCatalogInventory(int HealthyProducts, int LowStockProducts, int OutOfStockProducts, decimal LowStockThreshold);
 

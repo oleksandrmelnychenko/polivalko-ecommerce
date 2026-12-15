@@ -163,6 +163,7 @@ internal static class InventoryReview
                            lower(trim(coalesce(r.code, ''))) AS code_norm,
                            lower(trim(coalesce(p.sku, ''))) AS sku_norm,
                            translate(lower(coalesce(nullif(p.display_name, ''), r.product_name, r.title, '')), {normFrom}, {normTo}) AS sort_title_norm,
+                           lower(coalesce(nullif(p.source_code, ''), CASE WHEN p.navkolo_id LIKE 'dntrade-code:%' THEN substr(p.navkolo_id, 14) END, '')) AS internal_code,
                            regexp_replace(lower(concat_ws(' ', coalesce(r.code, ''), coalesce(p.sku, ''))), '[^a-zа-яіїєґ0-9]+', '', 'g') AS codes_compact,
                            (r.product_id IS NOT NULL AND EXISTS (
                                SELECT 1 FROM catalog.product_attributes a
@@ -198,6 +199,7 @@ internal static class InventoryReview
                                        SELECT 1 FROM catalog.product_attributes a
                                        WHERE a.product_id = p.id
                                          AND lower(trim(a.name)) = ANY({codeAttrNames})
+                                         AND (lower(btrim(a.name)) <> 'артикул dntrade' OR p.sku = p.source_code OR p.navkolo_id = 'dntrade-code:' || p.sku)
                                          AND (
                                              replace(lower(trim(a.value)), ' ', '') = ANY({barcodeCandidates})
                                              OR ({compactCode} <> '' AND regexp_replace(lower(a.value), '[^a-zа-яіїєґ0-9]+', '', 'g') = {compactCode})
@@ -226,6 +228,7 @@ internal static class InventoryReview
                                coalesce(p.display_name, ''),
                                coalesce(p.sku, ''),
                                coalesce(p.brand, ''),
+                               p.source_code,
                                coalesce(p.navkolo_id, ''),
                                coalesce(cp.path_text, cat.name, ''),
                                coalesce((SELECT string_agg(a.name || ' ' || a.value, ' ') FROM catalog.product_attributes a WHERE a.product_id = r.product_id), '')
@@ -262,6 +265,7 @@ internal static class InventoryReview
                            ({hasTranslitTokens} AND NOT EXISTS (SELECT 1 FROM unnest({translitTokens}) AS tok WHERE strpos(pr.full_text, tok) = 0)) AS translit_tokens_match,
                            (
                                ({compactCode} <> '' AND length({compactCode}) >= 2 AND strpos(pr.codes_compact, {compactCode}) > 0)
+                               OR (length({lower}) >= 2 AND strpos(pr.internal_code, {lower}) = 1)
                                OR ({altCompactCode} <> '' AND length({altCompactCode}) >= 2 AND strpos(pr.codes_compact, {altCompactCode}) > 0)
                                OR ({homoglyphCompact} <> '' AND length({homoglyphCompact}) >= 2 AND strpos(translate(pr.codes_compact, {homoglyphFrom}, {homoglyphTo}), {homoglyphCompact}) > 0)
                                OR (pr.product_id IS NOT NULL AND EXISTS (

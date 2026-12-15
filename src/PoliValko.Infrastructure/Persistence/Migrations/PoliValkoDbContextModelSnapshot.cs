@@ -2863,6 +2863,14 @@ namespace PoliValko.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("PoliValko.Ordering.Domain.OrderItem", b =>
                 {
+                    b.Property<string>("InternalCode")
+                        .HasColumnType("text")
+                        .HasColumnName("internal_code");
+
+                    b.Property<string>("SupplierSku")
+                        .HasColumnType("text")
+                        .HasColumnName("supplier_sku");
+
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
                         .HasColumnName("id");

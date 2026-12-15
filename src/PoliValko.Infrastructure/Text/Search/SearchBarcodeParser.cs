@@ -98,7 +98,9 @@ public static partial class SearchBarcodeParser
         {
             var prefixChar = cleanedLower[trailingMatch.Index - 1];
             var digits = trailingMatch.Groups[1].Value;
-            if (char.IsLetter(prefixChar))
+            if (digits.Length >= 12 && trailingMatch.Index >= 3
+                && cleanedLower[..trailingMatch.Index].All(char.IsLetter)
+                && cleanedLower[..trailingMatch.Index].Any(c => !char.IsAscii(c)))
             {
                 rescuedGlued = true;
                 barcodeSet.Clear();

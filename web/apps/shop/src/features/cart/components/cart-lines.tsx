@@ -1,3 +1,4 @@
+import { ProductCodes } from "@/shared/ui/product-codes";
 import { memo } from "react";
 import Link from "next/link";
 import type { Quote } from "@polivalko/shared/api/types";
@@ -7,7 +8,7 @@ import { QuantityStepper } from "@/shared/ui/quantity-stepper";
 import type { CartRow } from "../lib/cart-rows";
 
 const CartLineItem = memo(function CartLineItem({ setQuantity, remove, ...row }: Pick<CartRow,
-  "issue" | "deliveryNote" | "productId" | "slug" | "imageUrl" | "name" | "sku" | "unit" | "quantity" | "total"
+  "issue" | "deliveryNote" | "productId" | "slug" | "imageUrl" | "name" | "sku" | "internalCode" | "supplierSku" | "unit" | "quantity" | "total"
 > & {
   setQuantity: (productId: string, quantity: number) => void;
   remove: (productId: string) => void;
@@ -31,7 +32,7 @@ const CartLineItem = memo(function CartLineItem({ setQuantity, remove, ...row }:
         </p>
         {row.sku && (
           <p className="code line__sku" translate="no">
-            {row.sku}
+            <ProductCodes product={row} />
           </p>
         )}
         {deliveryNote && <p className="line__note">{deliveryNote}</p>}
@@ -104,6 +105,8 @@ export function CartLines({
             imageUrl={row.imageUrl}
             name={row.name}
             sku={row.sku}
+            internalCode={row.internalCode}
+            supplierSku={row.supplierSku}
             unit={row.unit}
             quantity={row.quantity}
             total={row.total}

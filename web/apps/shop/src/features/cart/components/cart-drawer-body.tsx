@@ -1,5 +1,6 @@
 "use client";
 
+import { ProductCodes } from "@/shared/ui/product-codes";
 import Link from "next/link";
 import { memo, useEffect, useEffectEvent, useRef } from "react";
 import { formatPrice } from "@polivalko/shared/lib/format";
@@ -28,7 +29,7 @@ const DrawerLine = memo(function DrawerLine({ unavailable, deliveryNote, total, 
         </p>
         {line.sku && (
           <p className="code line__sku" translate="no">
-            {line.sku}
+            <ProductCodes product={line} />
           </p>
         )}
         {deliveryNote && <p className="line__note">{deliveryNote}</p>}

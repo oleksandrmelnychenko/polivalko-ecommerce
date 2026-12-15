@@ -13,4 +13,6 @@ public sealed record ProductPricing(
     int SupplierAvailableQuantity = 0,
     bool InStock = false,
     string? DeliveryNote = null,
-    string AvailabilityMode = ProductAvailabilityModes.Auto);
+    string AvailabilityMode = ProductAvailabilityModes.Auto,
+    string? InternalCode = null,
+    string? SupplierSku = null);

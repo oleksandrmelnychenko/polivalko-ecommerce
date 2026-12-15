@@ -52,6 +52,14 @@ public sealed class ConsoleProductFiltersApiTests(ApiFactory api)
         updated.InternalCode.ShouldBe(code);
         updated.SupplierSku.ShouldBe(fresh);
         updated.Sku.ShouldBe(fresh);
+        using var guest = api.CreateClient();
+        var tile = (await guest.ReadAsync<PoliValko.Catalog.Features.Storefront.ProductSearchResponse>(
+            $"/api/v1/products?q={code}")).Items.First();
+        tile.InternalCode.ShouldBe(code);
+        tile.SupplierSku.ShouldBe(fresh);
+        var details = await guest.ReadAsync<PoliValko.Catalog.Features.Storefront.ProductDetailsDto>($"/api/v1/products/{tile.Slug}");
+        details.InternalCode.ShouldBe(code);
+        details.SupplierSku.ShouldBe(fresh);
     }
 
     [Fact]

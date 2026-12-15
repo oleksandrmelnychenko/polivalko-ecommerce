@@ -8630,6 +8630,8 @@ export interface components {
             /** Format: int32 */
             quantity: number;
             lineTotal: components["schemas"]["MoneyDto"];
+            internalCode?: null | string;
+            supplierSku?: null | string;
         };
         OrderManualPaymentDto: {
             /** Format: uuid */
@@ -10221,6 +10223,8 @@ export interface components {
             /** @description Адреса сторінки бренду; null, якщо в бренду немає своєї сторінки */
             brandSlug?: null | string;
             deliveryNote?: null | string;
+            internalCode?: null | string;
+            supplierSku?: null | string;
         };
         ProductFacets: {
             brands: components["schemas"]["BrandFacet"][];
@@ -10273,6 +10277,8 @@ export interface components {
             priceFrom?: null | components["schemas"]["MoneyDto"];
             deliveryNote?: null | string;
             packIds?: null | string[];
+            internalCode?: null | string;
+            supplierSku?: null | string;
         };
         ProductMovement: {
             /** Format: uuid */
@@ -10393,6 +10399,8 @@ export interface components {
             lineTotal: components["schemas"]["MoneyDto"];
             issue: null | string;
             deliveryNote?: null | string;
+            internalCode?: null | string;
+            supplierSku?: null | string;
         };
         QuoteRequest: {
             items: null | components["schemas"]["CartLineRequest"][];

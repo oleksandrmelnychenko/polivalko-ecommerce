@@ -531,6 +531,7 @@ internal static class PriceBenchmarkEndpoints
                 purchaseCosts.TryGetValue(p.ProductId, out var cost);
                 var productLinks = linksByProduct.GetValueOrDefault(p.ProductId) ?? [];
                 var secondaryCodes = new List<string>();
+                if (!string.IsNullOrWhiteSpace(p.InternalCode)) secondaryCodes.Add(p.InternalCode);
                 if (!string.IsNullOrWhiteSpace(p.NavkoloId))
                 {
                     secondaryCodes.Add(p.NavkoloId);

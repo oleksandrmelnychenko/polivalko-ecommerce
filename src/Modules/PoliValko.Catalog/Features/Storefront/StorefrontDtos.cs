@@ -38,7 +38,9 @@ public sealed record ProductListItemDto(
     [property: Description("Скільки фасувань у групі товару; 0, якщо товар не в групі")] int PackSizes = 0,
     [property: Description("Найнижча ціна серед фасувань, якщо вони коштують по-різному")] MoneyDto? PriceFrom = null,
     string? DeliveryNote = null,
-    IReadOnlyList<Guid>? PackIds = null);
+    IReadOnlyList<Guid>? PackIds = null,
+    string? InternalCode = null,
+    string? SupplierSku = null);
 
 public sealed record ProductImageDto(string Url, string Alt);
 
@@ -68,7 +70,9 @@ public sealed record ProductDetailsDto(
     string? SeoDescription,
     IReadOnlyList<ProductLabelBadgeDto> Labels,
     [property: Description("Адреса сторінки бренду; null, якщо в бренду немає своєї сторінки")] string? BrandSlug = null,
-    string? DeliveryNote = null);
+    string? DeliveryNote = null,
+    string? InternalCode = null,
+    string? SupplierSku = null);
 
 public sealed record BrandFacet(string Name, int Count);
 

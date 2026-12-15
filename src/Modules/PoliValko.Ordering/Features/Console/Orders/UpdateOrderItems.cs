@@ -92,6 +92,8 @@ internal static class UpdateOrderItems
                 OrderId = order.Id,
                 ProductId = line.ProductId,
                 Sku = hasOld ? oldItem!.Sku : catalog!.Sku,
+                InternalCode = hasOld ? oldItem!.InternalCode : catalog!.InternalCode,
+                SupplierSku = hasOld ? oldItem!.SupplierSku : catalog!.SupplierSku,
                 Name = hasOld ? oldItem!.Name : catalog!.Name,
                 Slug = hasOld ? oldItem!.Slug : catalog!.Slug,
                 ImageUrl = hasOld ? oldItem!.ImageUrl : catalog!.ImageUrl,

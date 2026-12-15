@@ -295,7 +295,7 @@ export function parseBarcodeScan(raw: string): ParsedBarcodeScan {
   } else {
     // 2. Glued stale text + trailing 8..15 digit barcode (e.g. "газоно611698159668")
     const glued = cleaned.match(/^([^\d].*?)(\d{8,15})$/)
-    if (glued) {
+    if (glued && glued[2].length >= 12 && /^[а-яіїєґ]{3,}$/iu.test(glued[1])) {
       code = glued[2]
       rescuedFromPrefix = true
       addNumericVariants(candidates, code)
@@ -352,4 +352,11 @@ export function isEditableEventTarget(target: EventTarget | null): boolean {
   if (el.isContentEditable) return true
   const tag = el.tagName?.toUpperCase()
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
+}
+
+// Partial matches and inferred numeric suffixes require a cashier's choice.
+export function uniqueScanMatch<T extends { exactMatch: boolean }>(items: T[], rescued: boolean): T | undefined {
+  if (rescued) return undefined
+  const exact = items.filter(item => item.exactMatch)
+  return exact.length === 1 ? exact[0] : undefined
 }

@@ -648,6 +648,11 @@ internal sealed class CatalogSearchIndex : IDisposable
             {
                 var trimmedName = attr.Name.Trim();
                 var trimmedValue = attr.Value.Trim();
+                if (trimmedName.Equals("Артикул DNTrade", StringComparison.OrdinalIgnoreCase)
+                    && ProductIdentifiers.Resolve(p.Id, p.NavkoloId, p.SourceCode, p.Sku, null).Article is not null)
+                {
+                    continue;
+                }
                 if (trimmedValue.Length == 0)
                 {
                     continue;

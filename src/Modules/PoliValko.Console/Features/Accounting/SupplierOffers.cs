@@ -530,6 +530,7 @@ internal static class SupplierOffers
                            (ss.freshness_days IS NOT NULL AND o.updated_at < {now} - make_interval(days => ss.freshness_days)) AS is_stale,
                            translate(lower(coalesce(nullif(p.display_name, ''), p.name)), {normFrom}, {normTo}) AS name_norm,
                            lower(btrim(p.sku)) AS sku_lower,
+                           lower(coalesce(nullif(p.source_code, ''), CASE WHEN p.navkolo_id LIKE 'dntrade-code:%' THEN substr(p.navkolo_id, 14) END, '')) AS internal_code,
                            regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g') AS sku_compact,
                            regexp_replace(lower(coalesce(o.supplier_sku, '')), '[^a-zа-яіїєґ0-9]+', '', 'g') AS sup_sku_compact,
                            EXISTS (
@@ -568,6 +569,7 @@ internal static class SupplierOffers
                                    SELECT 1 FROM catalog.product_attributes a
                                    WHERE a.product_id = p.id
                                      AND lower(trim(a.name)) = ANY({codeAttrNames})
+                                     AND (lower(btrim(a.name)) <> 'артикул dntrade' OR p.sku = p.source_code OR p.navkolo_id = 'dntrade-code:' || p.sku)
                                      AND (
                                          replace(lower(trim(a.value)), ' ', '') = ANY({barcodeCandidates})
                                          OR ({compactCode} <> '' AND regexp_replace(lower(a.value), '[^a-zа-яіїєґ0-9]+', '', 'g') = {compactCode})
@@ -590,6 +592,7 @@ internal static class SupplierOffers
                                coalesce(p.display_name, ''),
                                p.sku,
                                coalesce(p.brand, ''),
+                               p.source_code,
                                p.navkolo_id,
                                p.slug,
                                coalesce(p.variant_group, ''),
@@ -633,6 +636,7 @@ internal static class SupplierOffers
                            ({hasTranslitTokens} AND NOT EXISTS (SELECT 1 FROM unnest({translitTokens}) AS tok WHERE strpos(pr.full_text, tok) = 0)) AS translit_tokens_match,
                            (
                                ({compactCode} <> '' AND length({compactCode}) >= 2 AND (strpos(pr.sku_compact, {compactCode}) > 0 OR strpos(pr.sup_sku_compact, {compactCode}) > 0))
+                               OR (length({lower}) >= 2 AND strpos(pr.internal_code, {lower}) = 1)
                                OR ({altCompactCode} <> '' AND length({altCompactCode}) >= 2 AND (strpos(pr.sku_compact, {altCompactCode}) > 0 OR strpos(pr.sup_sku_compact, {altCompactCode}) > 0))
                                OR ({homoglyphCompact} <> '' AND length({homoglyphCompact}) >= 2 AND (strpos(translate(pr.sku_compact, {homoglyphFrom}, {homoglyphTo}), {homoglyphCompact}) > 0 OR strpos(translate(pr.sup_sku_compact, {homoglyphFrom}, {homoglyphTo}), {homoglyphCompact}) > 0))
                                OR EXISTS (

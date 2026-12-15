@@ -66,6 +66,8 @@ internal static class OrderSearch
                 || (o.InternalNote != null && (o.InternalNote.Contains(compactDigits) || EF.Functions.ILike(o.InternalNote, rawPattern, SqlLike.Escape)))
                 || o.Items.Any(i =>
                     EF.Functions.ILike(i.Sku, digitsPattern, SqlLike.Escape)
+                    || (i.InternalCode != null && EF.Functions.ILike(i.InternalCode, digitsPattern, SqlLike.Escape))
+                    || (i.SupplierSku != null && EF.Functions.ILike(i.SupplierSku, digitsPattern, SqlLike.Escape))
                     || EF.Functions.ILike(i.Name, rawPattern, SqlLike.Escape)));
         }
 
@@ -337,6 +339,8 @@ internal static class OrderSearch
     private static Expression<Func<OrderItem, bool>> MatchOrderItemPattern(string pattern) =>
         i => EF.Functions.ILike(i.Name, pattern, SqlLike.Escape)
             || EF.Functions.ILike(i.Sku, pattern, SqlLike.Escape)
+            || (i.InternalCode != null && EF.Functions.ILike(i.InternalCode, pattern, SqlLike.Escape))
+            || (i.SupplierSku != null && EF.Functions.ILike(i.SupplierSku, pattern, SqlLike.Escape))
             || EF.Functions.ILike(i.Slug, pattern, SqlLike.Escape);
 
     private static Expression<Func<Order, bool>> MatchCustomerOrderPattern(string pattern) =>

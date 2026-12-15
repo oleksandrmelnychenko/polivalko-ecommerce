@@ -36264,6 +36264,18 @@
           },
           "lineTotal": {
             "$ref": "#/components/schemas/MoneyDto"
+          },
+          "internalCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "supplierSku": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -42132,6 +42144,18 @@
               "null",
               "string"
             ]
+          },
+          "internalCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "supplierSku": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -42253,6 +42277,18 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          "internalCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "supplierSku": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -42903,6 +42939,18 @@
             ]
           },
           "phone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "internalCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "supplierSku": {
             "type": [
               "null",
               "string"

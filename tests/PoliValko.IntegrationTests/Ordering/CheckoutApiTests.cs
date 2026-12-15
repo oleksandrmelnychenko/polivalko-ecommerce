@@ -96,6 +96,9 @@ public sealed class CheckoutApiTests(ApiFactory api)
     {
         var product = await api.AddProductAsync("ruchnyi-instrument", "Секатор для замовлення", 1189m, stock: 5);
 
+        await api.WithDbAsync(db => db.Database.ExecuteSqlAsync($"""
+            UPDATE catalog.products SET source_code = '004411' WHERE id = {product.Id}
+            """, Ct));
         var response = await PostOrderAsync(Order(product.Id, 2, "2378.00", UniquePhone()), Guid.NewGuid().ToString());
 
         response.StatusCode.ShouldBe(HttpStatusCode.Created);
@@ -111,6 +114,8 @@ public sealed class CheckoutApiTests(ApiFactory api)
             TestJson.Options,
             Ct);
         view!.Items.ShouldHaveSingleItem().Quantity.ShouldBe(2);
+        view.Items[0].InternalCode.ShouldBe("004411");
+        view.Items[0].SupplierSku.ShouldBe(product.Sku);
         view.Customer.Phone.ShouldStartWith("+380 67 *** **");
         view.Delivery.SettlementName.ShouldBe("Буча");
         view.Delivery.WarehouseName!.ShouldStartWith("Відділення №1");

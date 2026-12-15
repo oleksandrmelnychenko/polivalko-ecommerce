@@ -28,7 +28,8 @@ public sealed record CatalogBenchmarkProductRow(
     decimal Price,
     decimal? OldPrice,
     DateTimeOffset PriceUpdatedAt,
-    IReadOnlyList<string> Barcodes);
+    IReadOnlyList<string> Barcodes,
+    string? InternalCode = null);
 
 public interface ICatalogBenchmarkProducts
 {

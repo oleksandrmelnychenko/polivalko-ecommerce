@@ -111,6 +111,7 @@ public static partial class AccountingRegisters
                     translate(lower(coalesce(nullif(p.display_name, ''), p.name)), {normFrom}, {normTo}) AS name_norm,
                     p.sku,
                     lower(btrim(p.sku)) AS sku_lower,
+                    lower(coalesce(nullif(p.source_code, ''), CASE WHEN p.navkolo_id LIKE 'dntrade-code:%' THEN substr(p.navkolo_id, 14) END, '')) AS internal_code,
                     regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g') AS sku_compact,
                     EXISTS (
                         SELECT 1 FROM catalog.product_attributes a
@@ -144,6 +145,7 @@ public static partial class AccountingRegisters
                             SELECT 1 FROM catalog.product_attributes a
                             WHERE a.product_id = p.id
                               AND lower(btrim(a.name)) = ANY({codeAttrNames})
+                              AND (lower(btrim(a.name)) <> 'артикул dntrade' OR p.sku = p.source_code OR p.navkolo_id = 'dntrade-code:' || p.sku)
                               AND (
                                   replace(lower(btrim(a.value)), ' ', '') = ANY({barcodeCandidates})
                                   OR ({compactCode} <> '' AND regexp_replace(lower(a.value), '[^a-zа-яіїєґ0-9]+', '', 'g') = {compactCode})
@@ -178,6 +180,7 @@ public static partial class AccountingRegisters
                         p.sku,
                         coalesce(p.brand, ''),
                         coalesce(cp.path_text, cat.name, ''),
+                        p.source_code,
                         p.navkolo_id,
                         p.slug,
                         coalesce(p.variant_group, ''),
@@ -234,6 +237,7 @@ public static partial class AccountingRegisters
                     )) AS translit_tokens_match,
                     (
                         ({compactCode} <> '' AND length({compactCode}) >= 2 AND strpos(pr.sku_compact, {compactCode}) > 0)
+                        OR (length({lower}) >= 2 AND strpos(pr.internal_code, {lower}) = 1)
                         OR ({altCompactCode} <> '' AND length({altCompactCode}) >= 2 AND strpos(pr.sku_compact, {altCompactCode}) > 0)
                         OR ({homoglyphCompact} <> '' AND length({homoglyphCompact}) >= 2 AND strpos(translate(pr.sku_compact, {homoglyphFrom}, {homoglyphTo}), {homoglyphCompact}) > 0)
                         OR EXISTS (

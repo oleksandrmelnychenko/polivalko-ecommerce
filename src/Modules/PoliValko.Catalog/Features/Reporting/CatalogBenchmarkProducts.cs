@@ -172,6 +172,7 @@ internal sealed class CatalogBenchmarkProducts(PoliValkoDbContext db, CatalogSea
                 p.Id,
                 p.Sku,
                 p.NavkoloId,
+                p.SourceCode,
                 p.Name,
                 p.DisplayName,
                 p.Slug,
@@ -254,7 +255,8 @@ internal sealed class CatalogBenchmarkProducts(PoliValkoDbContext db, CatalogSea
                 item.Price,
                 item.OldPrice,
                 item.PriceUpdatedAt,
-                barcodes));
+                barcodes,
+                ProductIdentifiers.Resolve(item.Id, item.NavkoloId, item.SourceCode, item.Sku, null).Code));
         }
 
         return rows
@@ -359,6 +361,7 @@ internal sealed class CatalogBenchmarkProducts(PoliValkoDbContext db, CatalogSea
         Guid Id,
         string Sku,
         string NavkoloId,
+        string? SourceCode,
         string Name,
         string? DisplayName,
         string Slug,

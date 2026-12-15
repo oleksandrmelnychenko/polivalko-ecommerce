@@ -25,24 +25,11 @@ internal static class ConsoleProductQueries
 
     // Archive imports encode the store code in NavkoloId. API imports use a UUID
     // and supply the store code independently. Sku may be a legacy code fallback.
-    internal sealed record Identifiers(Guid Id, string? Code, string? Article);
-
-    internal static Task<List<Identifiers>> LoadIdentifiersAsync(IQueryable<Product> products, CancellationToken ct) =>
-        products.Select(p => ResolveIdentifiers(p.Id, p.NavkoloId, p.SourceCode, p.Sku,
+    internal static Task<List<ProductIdentifiers>> LoadIdentifiersAsync(IQueryable<Product> products, CancellationToken ct) =>
+        products.Select(p => ProductIdentifiers.Resolve(p.Id, p.NavkoloId, p.SourceCode, p.Sku,
             p.Attributes.Where(a => a.Name.Trim().ToLower() == "артикул dntrade" && a.Value.Trim() != "")
                 .OrderBy(a => a.SortOrder).ThenBy(a => a.Id)
                 .Select(a => a.Value).FirstOrDefault())).ToListAsync(ct);
-
-    private static Identifiers ResolveIdentifiers(Guid id, string externalId, string? sourceCode, string sku, string? archiveArticle)
-    {
-        const string prefix = "dntrade-code:";
-        var code = externalId.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
-            ? externalId[prefix.Length..].Trim() : sourceCode?.Trim();
-        var article = sku.Trim();
-        if (article.Length == 0 || article == code) article = archiveArticle?.Trim() ?? "";
-        return new(id, string.IsNullOrEmpty(code) ? null : code,
-            string.IsNullOrEmpty(article) || article == code ? null : article);
-    }
 
     public static async Task<List<ConsoleProductListItemDto>> ProjectListItemsAsync(PoliValkoDbContext db, IQueryable<Product> products, DateTimeOffset now, CancellationToken ct)
     {
@@ -68,7 +55,7 @@ internal static class ConsoleProductQueries
                 p.CreatedAt,
                 p.EditedAt,
                 p.EditedBy,
-                ResolveIdentifiers(p.Id, p.NavkoloId, p.SourceCode, p.Sku,
+                ProductIdentifiers.Resolve(p.Id, p.NavkoloId, p.SourceCode, p.Sku,
                     p.Attributes.Where(a => a.Name.Trim().ToLower() == "артикул dntrade" && a.Value.Trim() != "")
                         .OrderBy(a => a.SortOrder).ThenBy(a => a.Id)
                         .Select(a => a.Value).FirstOrDefault())))
@@ -236,7 +223,7 @@ internal static class ConsoleProductQueries
         DateTimeOffset CreatedAt,
         DateTimeOffset? EditedAt,
         string? EditedBy,
-        Identifiers Codes)
+        ProductIdentifiers Codes)
     {
         public ConsoleProductListItemDto ToDto(
             IReadOnlyList<ConsoleProductLabelDto> labels,

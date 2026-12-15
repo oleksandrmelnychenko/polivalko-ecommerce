@@ -25,7 +25,9 @@ public sealed record QuoteLineDto(
     bool InStock,
     MoneyDto LineTotal,
     string? Issue,
-    string? DeliveryNote = null);
+    string? DeliveryNote = null,
+    string? InternalCode = null,
+    string? SupplierSku = null);
 
 public sealed record PaymentMethodOptionDto(string Code, string Name, IReadOnlyList<CardPaymentOptionDto>? Providers = null);
 
@@ -86,7 +88,9 @@ public sealed record OrderItemDto(
     string? ImageUrl,
     MoneyDto UnitPrice,
     int Quantity,
-    MoneyDto LineTotal);
+    MoneyDto LineTotal,
+    string? InternalCode = null,
+    string? SupplierSku = null);
 
 public sealed record OrderDeliveryDto(string? SettlementName, string? WarehouseName, string? PickupAddress, string? Address, string? RecipientName = null, string? RecipientPhone = null);
 

@@ -1,3 +1,4 @@
+import { ProductCodes } from "@/shared/ui/product-codes";
 import Link from "next/link";
 import type { Order } from "@polivalko/shared/api/types";
 import { countProducts, formatMoney } from "@polivalko/shared/lib/format";
@@ -21,7 +22,7 @@ export function OrderItems({ order }: { order: Order }) {
               </p>
               <p className="order-items__meta">
                 <span className="code" translate="no">
-                  {item.sku}
+                  <ProductCodes product={item} />
                 </span>
                 <span>
                   {item.quantity} шт. × <span className="money">{formatMoney(item.unitPrice)}</span>

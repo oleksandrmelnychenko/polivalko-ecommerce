@@ -23,7 +23,8 @@ internal static class ProductListing
         string AvailabilityMode,
         bool IsVisible,
         string? ImageUrl,
-        DateTimeOffset CreatedAt);
+        DateTimeOffset CreatedAt,
+        ProductIdentifiers Codes);
 
     /// <summary>
     /// «В наявності» на вітрині з урахуванням режиму товару та активних прайсів постачальників.
@@ -64,7 +65,11 @@ internal static class ProductListing
             p.Stock.AvailabilityMode,
             p.IsVisible,
             p.Images.OrderBy(i => i.SortOrder).Select(i => i.Url).FirstOrDefault(),
-            p.CreatedAt));
+            p.CreatedAt,
+            ProductIdentifiers.Resolve(p.Id, p.NavkoloId, p.SourceCode, p.Sku,
+                p.Attributes.Where(a => a.Name.Trim().ToLower() == "артикул dntrade" && a.Value.Trim() != "")
+                    .OrderBy(a => a.SortOrder).ThenBy(a => a.Id)
+                    .Select(a => a.Value).FirstOrDefault())));
 
     /// <param name="visibleProducts">
     /// The visible catalog the caller already has (<see cref="CatalogVisibility.Products"/>): the pack sizes of a card
@@ -132,7 +137,7 @@ internal static class ProductListing
         sizes.Count,
         sizes.PriceFrom is { } from ? MoneyDto.Hryvnia(from) : null,
         deliveryNote,
-        sizes.PackIds);
+        sizes.PackIds, r.Codes.Code, r.Codes.Article);
 
     public static IReadOnlyList<ProductLabelBadgeDto> Badges(IReadOnlyList<ProductLabel> labels) =>
         labels.Select(l => new ProductLabelBadgeDto(l.Name, l.Tone, l.Kind)).ToList();

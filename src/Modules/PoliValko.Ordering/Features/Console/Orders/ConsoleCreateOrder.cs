@@ -236,6 +236,8 @@ internal static class ConsoleCreateOrder
                 OrderId = orderId,
                 ProductId = p.Line.ProductId,
                 Sku = p.Product.Sku,
+                InternalCode = p.Product.InternalCode,
+                SupplierSku = p.Product.SupplierSku,
                 Name = p.Product.Name,
                 Slug = p.Product.Slug,
                 ImageUrl = p.Product.ImageUrl,

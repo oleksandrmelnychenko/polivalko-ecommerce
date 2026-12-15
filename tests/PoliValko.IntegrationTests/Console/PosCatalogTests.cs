@@ -13,6 +13,31 @@ public sealed class PosCatalogTests(ApiFactory api)
     private const string AccountingRoot = "/api/v1/console/accounting";
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    [Fact]
+    public async Task A_partial_code_or_retired_article_must_not_auto_select_a_product()
+    {
+        using var admin = await Staff.AdminAsync(api);
+        var product = await api.AddProductAsync("hospodarchi-tovary", "Контроль пошуку товару", 80m);
+        await api.WithDbAsync(db => db.Database.ExecuteSqlAsync($"""
+            UPDATE catalog.products SET source_code = '004427', sku = 'NEW12345' WHERE id = {product.Id};
+            INSERT INTO catalog.product_attributes(id, product_id, name, value, sort_order) VALUES
+                ({Guid.NewGuid()}, {product.Id}, 'Штрихкод', '12785640', 0),
+                ({Guid.NewGuid()}, {product.Id}, 'Артикул DNTrade', 'OLD12485', 1)
+            """, Ct));
+        foreach (var q in new[] { "00442", "X12785640", "OLD12485" })
+        {
+            var lookup = await admin.ReadAsync<List<PosLookupItemDto>>($"{PosRoot}/lookup?q={q}");
+            var accounting = await admin.ReadAsync<List<AccountingProductLookupDto>>($"{AccountingRoot}/products?search={q}");
+            lookup.ShouldNotContain(x => x.Id == product.Id && x.ExactMatch, q);
+            accounting.ShouldNotContain(x => x.Id == product.Id && x.ExactMatch, q);
+            if (q == "00442")
+            {
+                lookup.ShouldContain(x => x.Id == product.Id);
+                accounting.ShouldContain(x => x.Id == product.Id);
+            }
+        }
+    }
+
     [Theory]
     [InlineData("00587", false)]
     [InlineData("78235412", false)]

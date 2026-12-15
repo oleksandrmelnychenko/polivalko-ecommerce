@@ -8,6 +8,7 @@ import {
   parseBarcodeScan,
   physicalKeyFromCode,
   sanitizeBarcode,
+  uniqueScanMatch,
 } from './barcodeScanner.ts'
 
 test('sanitizeBarcode strips control prefixes/suffixes and trims', () => {
@@ -91,4 +92,21 @@ test('isEditableEventTarget detects form inputs and contentEditable', () => {
   assert.equal(isEditableEventTarget({ tagName: 'DIV', isContentEditable: true }), true)
   assert.equal(isEditableEventTarget({ tagName: 'BUTTON' }), false)
   assert.equal(isEditableEventTarget(null), false)
+})
+
+test('letter-prefixed SKUs never turn into a numeric scan', () => {
+  for (const sku of ['X12785640', 'T02227834', 'T-02227834', 'ABC123456789012']) {
+    const parsed = parseBarcodeScan(sku)
+    assert.equal(parsed.code, sku)
+    assert.equal(parsed.rescuedFromPrefix, false)
+  }
+})
+
+test('scanner never selects a partial, ambiguous or prefix-only hit automatically', () => {
+  const hit = { exactMatch: true }
+  const partial = { exactMatch: false }
+  assert.equal(uniqueScanMatch([partial], false), undefined)
+  assert.equal(uniqueScanMatch([hit, hit], false), undefined)
+  assert.equal(uniqueScanMatch([hit], true), undefined)
+  assert.equal(uniqueScanMatch([partial, hit], false), hit)
 })
