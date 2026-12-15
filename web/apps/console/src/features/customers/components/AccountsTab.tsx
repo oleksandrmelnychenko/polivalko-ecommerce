@@ -68,6 +68,18 @@ export function AccountsTab() {
     'На сайті ще ніхто не зареєструвався.'
   )
 
+  const pager = (
+    <Paginator
+      page={state.page}
+      pageSize={state.pageSize}
+      totalPages={page?.totalPages}
+      isLoading={accounts.isFetching}
+      onPageChange={(next) => update({ page: next })}
+      onPageSizeChange={(size) => update({ pageSize: size })}
+      onRefresh={accounts.reload}
+    />
+  )
+
   return (
     <>
       <SalesRegister ariaLabel="Кабінети покупців">
@@ -77,15 +89,7 @@ export function AccountsTab() {
           actions={
             <>
               {page ? <span className="app-filter-summary">Знайдено: {countFormat.format(page.totalItems)}</span> : null}
-              <Paginator
-                page={state.page}
-                pageSize={state.pageSize}
-                totalPages={page?.totalPages}
-                isLoading={accounts.isFetching}
-                onPageChange={(next) => update({ page: next })}
-                onPageSizeChange={(size) => update({ pageSize: size })}
-                onRefresh={accounts.reload}
-              />
+              {pager}
             </>
           }
         />
@@ -105,6 +109,7 @@ export function AccountsTab() {
             onSortingChange={onSortingChange}
             onRowClick={select}
             emptyText={emptyText}
+            footer={pager}
           />
         </ListPageBody>
       </SalesRegister>

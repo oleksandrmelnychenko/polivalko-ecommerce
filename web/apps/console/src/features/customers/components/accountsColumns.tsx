@@ -33,7 +33,9 @@ export function accountsColumns(select: (row: AccountRow) => void, compact: bool
     {
       id: 'email',
       header: 'Email',
-      width: 230,
+      fill: true,
+      width: 300,
+      minWidth: 220,
       accessor: (row) => row.email,
       enableSorting: true,
       cell: (row) => <span className="app-split-item-meta">{row.email || '—'}</span>,
@@ -58,7 +60,7 @@ export function accountsColumns(select: (row: AccountRow) => void, compact: bool
       accessor: (row) => row.createdAt,
       enableSorting: true,
       sortDescFirst: true,
-      width: 150,
+      width: 195,
       cell: (row) => <span className="app-split-item-meta">{shortWhen(row.createdAt)}</span>,
     },
   ]

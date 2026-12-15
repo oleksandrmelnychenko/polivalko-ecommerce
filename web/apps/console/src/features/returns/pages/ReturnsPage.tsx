@@ -69,6 +69,18 @@ export function ReturnsPage() {
     'Повернень ще не було. Оформити повернення можна в картці замовлення.'
   )
 
+  const pager = (
+    <Paginator
+      page={state.page}
+      pageSize={state.pageSize}
+      totalPages={page?.totalPages}
+      isLoading={refunds.isFetching}
+      onPageChange={(next) => update({ page: next })}
+      onPageSizeChange={(size) => update({ pageSize: size })}
+      onRefresh={refunds.reload}
+    />
+  )
+
   return (
     <ListPage className="sales-list-page returns-list-page">
       <PageHeader title="Повернення сайту" />
@@ -82,15 +94,7 @@ export function ReturnsPage() {
           actions={
             <>
               {page && !failed ? <span className="app-filter-summary">Знайдено: {countFormat.format(page.totalItems)}</span> : null}
-              <Paginator
-                page={state.page}
-                pageSize={state.pageSize}
-                totalPages={page?.totalPages}
-                isLoading={refunds.isFetching}
-                onPageChange={(next) => update({ page: next })}
-                onPageSizeChange={(size) => update({ pageSize: size })}
-                onRefresh={refunds.reload}
-              />
+              {pager}
             </>
           }
         />
@@ -110,6 +114,7 @@ export function ReturnsPage() {
             onSortingChange={onSortingChange}
             onRowClick={select}
             emptyText={emptyText}
+            footer={pager}
           />
         </ListPageBody>
       </SalesRegister>

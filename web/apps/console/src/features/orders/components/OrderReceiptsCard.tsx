@@ -24,10 +24,10 @@ export function OrderReceiptsCard({ number, version }: { number: string; version
             <Table.Thead>
               <Table.Tr>
                 <Table.Th scope="col">Чек</Table.Th>
-                <Table.Th scope="col">Фіскальний номер</Table.Th>
                 <Table.Th scope="col" className="is-num">
                   Сума
                 </Table.Th>
+                <Table.Th scope="col">Фіскальний номер</Table.Th>
                 <Table.Th scope="col">Стан</Table.Th>
               </Table.Tr>
             </Table.Thead>
@@ -42,6 +42,7 @@ export function OrderReceiptsCard({ number, version }: { number: string; version
                       </span>
                     </span>
                   </Table.Td>
+                  <Table.Td className="is-num is-strong"><span className="money">{formatMoney(row.amount)}</span></Table.Td>
                   <Table.Td>
                     {row.fiscalCode ? (
                       safeHttpUrl(row.url) ? (
@@ -55,7 +56,6 @@ export function OrderReceiptsCard({ number, version }: { number: string; version
                       'ще немає'
                     )}
                   </Table.Td>
-                  <Table.Td className="is-num is-strong"><span className="money">{formatMoney(row.amount)}</span></Table.Td>
                   <Table.Td>
                     <span className="order-wrap-stack">
                       <span>

@@ -99,7 +99,12 @@
   border-bottom: 1px solid var(--app-line);
   background: white;
   vertical-align: middle;
-  font-size: 12px;
+  font-size: 12.5px;
+}
+
+.prices-table td.num {
+  font-size: 13px;
+  font-weight: 500;
 }
 
 .prices-table tbody tr:hover td {
@@ -131,21 +136,21 @@
   background: var(--app-ground);
   border: 0;
   border-radius: 5px;
-  height: 22px;
+  height: 26px;
   object-fit: cover;
-  width: 22px;
+  width: 26px;
 }
 
 .prices-sku-cell {
   color: var(--mantine-color-gray-7);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 11px;
   white-space: nowrap;
 }
 
 .prices-cat-cell {
   color: var(--mantine-color-gray-7);
-  font-size: 12px;
+  font-size: 11px;
   max-width: 220px;
   white-space: nowrap;
   overflow: hidden;
@@ -162,6 +167,7 @@
 
 .prices-product-link {
   color: var(--mantine-color-gray-9);
+  font-size: 13px;
   font-weight: 600;
   text-decoration: none;
   line-height: 1.25;
@@ -176,18 +182,18 @@
 }
 
 .prices-product-meta {
-  font-size: 12px;
+  font-size: 11px;
   color: var(--mantine-color-gray-7);
 }
 
 .prices-row-conflict {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--mantine-color-red-7);
 }
 
 .prices-row-risk {
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--mantine-color-orange-8);
 }
@@ -201,15 +207,21 @@
   white-space: nowrap;
 }
 
+.prices-current-cell > span:first-child {
+  color: var(--mantine-color-gray-9);
+  font-size: 13px;
+  font-weight: 600;
+}
+
 .prices-input .mantine-Input-input {
-  height: 24px;
-  min-height: 24px;
-  font-size: 12px;
+  height: 26px;
+  min-height: 26px;
+  font-size: 13px;
   padding-inline: 6px;
 }
 
 .prices-current-old {
-  font-size: 11.5px;
+  font-size: 11px;
   color: var(--mantine-color-gray-6);
   text-decoration: line-through;
 }

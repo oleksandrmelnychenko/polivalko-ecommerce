@@ -38,10 +38,10 @@ export function OpenCartsTable({ items, onNavigate }: { items: OpenCartRow[]; on
           <tr>
             <th className="open-carts-chevron-col" aria-label="Деталі" />
             <th>Покупець</th>
+            <th className="open-carts-sum-col">Сума</th>
             <th>Контакти</th>
             <th>Оновлено</th>
             <th className="activity-num-col">Позицій</th>
-            <th className="open-carts-sum-col">Сума</th>
           </tr>
         </thead>
         <tbody>
@@ -88,12 +88,12 @@ export function OpenCartsTable({ items, onNavigate }: { items: OpenCartRow[]; on
                       <span className={cart.isGuest ? 'open-cart-guest' : 'activity-customer-link'}>{ownerTitle}</span>
                     )}
                   </td>
+                  <td className="open-carts-sum-col">{formatMoney(cart.subtotal)}</td>
                   <td className="activity-who-meta">{contact || '—'}</td>
                   <td className="activity-cell-time">
                     <span className="activity-abs">{formatDateTime(cart.updatedAt)}</span>
                   </td>
                   <td className="activity-num-col">{cart.items.length}</td>
-                  <td className="open-carts-sum-col">{formatMoney(cart.subtotal)}</td>
                 </tr>
                 {expanded && (
                   <tr className="open-cart-details-row">
@@ -177,6 +177,21 @@ export function OpenCartsList({ onNavigate }: { onNavigate?: () => void }) {
   useSalesRefresh(() => { if (!carts.isFetching) carts.reload() })
   const data = carts.data
 
+  const pager = (
+    <Paginator
+      page={page}
+      pageSize={pageSize}
+      totalPages={data?.totalPages}
+      isLoading={carts.isFetching}
+      onPageChange={setPage}
+      onPageSizeChange={(next) => {
+        setPageSize(next)
+        setPage(1)
+      }}
+      onRefresh={carts.reload}
+    />
+  )
+
   return (
     <Stack gap="sm">
       <Group justify="space-between" wrap="wrap" gap="xs" className="orders-carts-toolbar">
@@ -199,23 +214,13 @@ export function OpenCartsList({ onNavigate }: { onNavigate?: () => void }) {
           />
           <Text size="sm">{data ? `Кошиків: ${data.totalItems}` : 'Завантаження…'}</Text>
         </Group>
-        <Paginator
-          page={page}
-          pageSize={pageSize}
-          totalPages={data?.totalPages}
-          isLoading={carts.isFetching}
-          onPageChange={setPage}
-          onPageSizeChange={(next) => {
-            setPageSize(next)
-            setPage(1)
-          }}
-          onRefresh={carts.reload}
-        />
+        {pager}
       </Group>
       {carts.status !== 'ready' && !data ? <PageState kind={carts.status} onRetry={carts.reload} /> :
         !data?.items.length ? <Text className="orders-carts-empty" size="sm">{q ? 'За цим запитом відкритих кошиків не знайдено.' : page === 1 ? 'Відкритих кошиків поки немає.' : 'На цій сторінці вже немає кошиків.'}</Text> :
         <div className="orders-carts-card">
           <OpenCartsTable items={data.items} onNavigate={onNavigate} />
+          <div className="app-table-bottom-pager">{pager}</div>
         </div>}
     </Stack>
   )

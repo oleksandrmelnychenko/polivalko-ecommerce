@@ -56,11 +56,11 @@ function OnlinePaymentsCard({ number, version }: { number: string; version: stri
             <Table.Thead>
               <Table.Tr>
                 <Table.Th scope="col">Створено</Table.Th>
-                <Table.Th scope="col">Платіжний сервіс</Table.Th>
-                <Table.Th scope="col">Стан</Table.Th>
                 <Table.Th scope="col" className="is-num">
                   Сума
                 </Table.Th>
+                <Table.Th scope="col">Платіжний сервіс</Table.Th>
+                <Table.Th scope="col">Стан</Table.Th>
                 <Table.Th scope="col" className="is-num">
                   Повідомлень
                 </Table.Th>
@@ -70,6 +70,7 @@ function OnlinePaymentsCard({ number, version }: { number: string; version: stri
               {rows.map((row) => (
                 <Table.Tr key={row.id}>
                   <Table.Td className="is-nowrap">{formatDateTime(row.createdAt)}</Table.Td>
+                  <Table.Td className="is-num is-strong"><span className="money">{formatMoney(row.amount)}</span></Table.Td>
                   <Table.Td>
                     <span className="app-cell-stack">
                       <span>{row.provider}</span>
@@ -84,7 +85,6 @@ function OnlinePaymentsCard({ number, version }: { number: string; version: stri
                       {row.failureReason ? <span className="order-muted">{row.failureReason}</span> : null}
                     </span>
                   </Table.Td>
-                  <Table.Td className="is-num is-strong"><span className="money">{formatMoney(row.amount)}</span></Table.Td>
                   <Table.Td className="is-num">{row.eventsCount}</Table.Td>
                 </Table.Tr>
               ))}
@@ -186,10 +186,10 @@ function ManualPaymentsCard({
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th scope="col">Дата</Table.Th>
+                  <Table.Th scope="col" className="is-num">Сума</Table.Th>
                   <Table.Th scope="col">Спосіб</Table.Th>
                   <Table.Th scope="col">Каса / рахунок</Table.Th>
                   <Table.Th scope="col">Підстава</Table.Th>
-                  <Table.Th scope="col" className="is-num">Сума</Table.Th>
                   {canReverse && <Table.Th scope="col" />}
                 </Table.Tr>
               </Table.Thead>
@@ -197,6 +197,7 @@ function ManualPaymentsCard({
                 {rows.map((row) => (
                   <Table.Tr key={row.id}>
                     <Table.Td className="is-nowrap">{row.day}</Table.Td>
+                    <Table.Td className="is-num is-strong"><span className="money">{uah(Number(row.amount))}</span></Table.Td>
                     <Table.Td>{row.method === 'bank' ? 'Банк' : 'Готівка'}</Table.Td>
                     <Table.Td>
                       <span>{row.organization ? row.organization + ' · ' : ''}{row.accountTitle}</span>
@@ -204,7 +205,6 @@ function ManualPaymentsCard({
                       <Text size="xs" c="dimmed">{row.recordedBy}</Text>
                     </Table.Td>
                     <Table.Td>{row.reference}</Table.Td>
-                    <Table.Td className="is-num is-strong"><span className="money">{uah(Number(row.amount))}</span></Table.Td>
                     {canReverse && (
                       <Table.Td>
                         <Button

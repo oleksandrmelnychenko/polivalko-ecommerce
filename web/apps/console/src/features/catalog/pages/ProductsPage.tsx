@@ -230,6 +230,18 @@ export function ProductsPage() {
 
   const emptyText = listEmptyText(products, 'Не вдалося завантажити товари.', 'Товарів за цими умовами немає.')
 
+  const pager = (
+    <Paginator
+      page={state.page}
+      pageSize={state.pageSize}
+      totalPages={page?.totalPages}
+      isLoading={products.isFetching}
+      onPageChange={(next) => update({ page: next })}
+      onPageSizeChange={(size) => update({ pageSize: size })}
+      onRefresh={reloadAll}
+    />
+  )
+
   return (
     <ListPage className="catalog-products-page">
       <PageHeader
@@ -303,15 +315,7 @@ export function ProductsPage() {
             <>
               <ProductsViewToggle value={view} onChange={setView} />
               {page ? <span className="app-filter-summary">Знайдено: {countFormat.format(page.totalItems)}</span> : null}
-              <Paginator
-                page={state.page}
-                pageSize={state.pageSize}
-                totalPages={page?.totalPages}
-                isLoading={products.isFetching}
-                onPageChange={(next) => update({ page: next })}
-                onPageSizeChange={(size) => update({ pageSize: size })}
-                onRefresh={reloadAll}
-              />
+              {pager}
             </>
           }
         />
@@ -343,6 +347,7 @@ export function ProductsPage() {
               onRowClick={onRowClick}
               selection={tableSelection}
               emptyText={emptyText}
+              footer={pager}
             />
           )}
         </ListPageBody>

@@ -64,6 +64,18 @@ export function OrderCustomersTab({ onOpenAccount }: { onOpenAccount: (account: 
     'Покупців ще немає.'
   )
 
+  const pager = (
+    <Paginator
+      page={state.page}
+      pageSize={state.pageSize}
+      totalPages={page?.totalPages}
+      isLoading={customers.isFetching}
+      onPageChange={(next) => update({ page: next })}
+      onPageSizeChange={(size) => update({ pageSize: size })}
+      onRefresh={customers.reload}
+    />
+  )
+
   return (
     <>
       <SalesRegister ariaLabel="Покупці за замовленнями">
@@ -73,15 +85,7 @@ export function OrderCustomersTab({ onOpenAccount }: { onOpenAccount: (account: 
           actions={
             <>
               {page ? <span className="app-filter-summary">Знайдено: {countFormat.format(page.totalItems)}</span> : null}
-              <Paginator
-                page={state.page}
-                pageSize={state.pageSize}
-                totalPages={page?.totalPages}
-                isLoading={customers.isFetching}
-                onPageChange={(next) => update({ page: next })}
-                onPageSizeChange={(size) => update({ pageSize: size })}
-                onRefresh={customers.reload}
-              />
+              {pager}
             </>
           }
         />
@@ -101,6 +105,7 @@ export function OrderCustomersTab({ onOpenAccount }: { onOpenAccount: (account: 
             onSortingChange={onSortingChange}
             onRowClick={select}
             emptyText={emptyText}
+            footer={pager}
           />
         </ListPageBody>
       </SalesRegister>

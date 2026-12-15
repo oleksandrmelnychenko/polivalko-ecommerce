@@ -1084,6 +1084,18 @@ export function PricesPage() {
     }
   }
 
+  const pager = !showChangedOnly ? (
+    <Paginator
+      page={pageNum}
+      pageSize={pageSize}
+      totalPages={page?.totalPages}
+      isLoading={productsQuery.isFetching}
+      onPageChange={(next) => changeFilter({ page: next })}
+      onPageSizeChange={(size) => changeFilter({ pageSize: size, page: 1 })}
+      onRefresh={productsQuery.reload}
+    />
+  ) : null
+
   return (
     <ListPage className="catalog-products-page">
       <LeaveGuard when={totalDirtyCount > 0} message="Зміни цін не збережено. Піти зі сторінки без збереження?" />
@@ -1208,17 +1220,7 @@ export function PricesPage() {
                   {displayedRows.length !== totalDirtyCount ? ` з ${countFormat.format(totalDirtyCount)}` : ''}
                 </span>
               ) : null}
-              {!showChangedOnly ? (
-                <Paginator
-                  page={pageNum}
-                  pageSize={pageSize}
-                  totalPages={page?.totalPages}
-                  isLoading={productsQuery.isFetching}
-                  onPageChange={(next) => changeFilter({ page: next })}
-                  onPageSizeChange={(size) => changeFilter({ pageSize: size, page: 1 })}
-                  onRefresh={productsQuery.reload}
-                />
-              ) : null}
+              {pager}
             </>
           }
         />
@@ -1444,6 +1446,7 @@ export function PricesPage() {
             </tbody>
           </table>
         </div>
+        {pager ? <div className="app-table-bottom-pager">{pager}</div> : null}
         </ListPageBody>
       </div>
 

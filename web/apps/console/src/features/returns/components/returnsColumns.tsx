@@ -24,19 +24,17 @@ export function returnsColumns(select: (row: RefundRow) => void, compact: boolea
       ),
     },
   ]
-  if (!compact) columns.push(
-    {
+  if (!compact) {
+    columns.push({
       id: 'created',
       header: 'Оформлено',
-      width: 178,
+      width: 195,
       accessor: (row) => row.createdAt,
       enableSorting: true,
       sortDescFirst: true,
       cell: (row) => <span className="return-number">{shortWhen(row.createdAt)}</span>,
-    },
-    { id: 'method', header: 'Спосіб', width: 136, cell: (row) => methodLabel(row.method) },
-    { id: 'status', header: 'Стан', width: 142, cell: statusChip },
-  )
+    })
+  }
   columns.push({
     id: 'amount',
     header: 'Сума',
@@ -47,5 +45,11 @@ export function returnsColumns(select: (row: RefundRow) => void, compact: boolea
     sortDescFirst: true,
     cell: (row) => <span className="return-amount"><Money value={row.amount} />{compact && statusChip(row)}</span>,
   })
+  if (!compact) {
+    columns.push(
+      { id: 'method', header: 'Спосіб', width: 136, cell: (row) => methodLabel(row.method) },
+      { id: 'status', header: 'Стан', width: 142, cell: statusChip },
+    )
+  }
   return columns
 }

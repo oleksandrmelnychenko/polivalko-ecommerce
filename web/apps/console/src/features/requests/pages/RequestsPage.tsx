@@ -168,6 +168,18 @@ export function RequestsPage() {
     [counts.data, counts.status, statusCounts],
   )
 
+  const pager = (
+    <Paginator
+      page={state.page}
+      pageSize={state.pageSize}
+      totalPages={page?.totalPages}
+      isLoading={requests.isFetching}
+      onPageChange={(next) => update({ page: next })}
+      onPageSizeChange={(size) => update({ pageSize: size })}
+      onRefresh={reloadAll}
+    />
+  )
+
   return (
     <ListPage className="sales-list-page requests-list-page">
       <PageHeader title="Заявки на послуги" />
@@ -232,15 +244,7 @@ export function RequestsPage() {
                 </Tooltip>
               ) : null}
               {page ? <span className="app-filter-summary">Знайдено: {countFormat.format(page.totalItems)}</span> : null}
-              <Paginator
-                page={state.page}
-                pageSize={state.pageSize}
-                totalPages={page?.totalPages}
-                isLoading={requests.isFetching}
-                onPageChange={(next) => update({ page: next })}
-                onPageSizeChange={(size) => update({ pageSize: size })}
-                onRefresh={reloadAll}
-              />
+              {pager}
             </>
           }
         >
@@ -271,6 +275,7 @@ export function RequestsPage() {
             onSortingChange={onSortingChange}
             onRowClick={select}
             emptyText={emptyText}
+            footer={pager}
           />
         </ListPageBody>
       </SalesRegister>

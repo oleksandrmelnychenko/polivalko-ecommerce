@@ -95,15 +95,16 @@
 .orders-list-page .data-table-density-compact { --data-table-row-height: 29px; }
 .orders-list-page :is(.data-table-select-th, .data-table-select-cell) { width: 32px; }
 .orders-list-page .data-table-cell { white-space: nowrap; }
+.orders-list-page .orders-number { font-size: 13px; font-weight: 600; }
 .orders-list-page .orders-number svg { padding: 2px; }
-.orders-date { font-variant-numeric: tabular-nums; }
+.orders-date { color: var(--mantine-color-gray-7); font-size: 11px; font-variant-numeric: tabular-nums; }
 .orders-customer,
 .orders-total { display: flex; align-items: baseline; gap: 6px; }
 .orders-customer .app-cell-title { max-width: max(30ch, 30cqi); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.orders-customer .app-number { color: var(--mantine-color-gray-7); font-size: 12px; }
+.orders-customer .app-number { color: var(--mantine-color-gray-7); font-size: 11px; }
 .orders-total { justify-content: flex-end; }
 .orders-total-count { color: var(--mantine-color-gray-7); font-size: 11px; line-height: 1.2; }
-.orders-delivery { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.orders-delivery { color: var(--mantine-color-gray-7); display: block; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .orders-list-page .data-table-density-compact .data-table-th {
   font-size: 11.5px;
   height: 28px;

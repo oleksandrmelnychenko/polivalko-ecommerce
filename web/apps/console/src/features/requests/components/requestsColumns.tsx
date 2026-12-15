@@ -41,7 +41,7 @@ export function requestsColumns(open: (request: ServiceRequest) => void, compact
     {
       id: 'created',
       header: 'Отримано',
-      width: 160,
+      width: 195,
       accessor: (row) => row.createdAt,
       enableSorting: true,
       sortDescFirst: true,

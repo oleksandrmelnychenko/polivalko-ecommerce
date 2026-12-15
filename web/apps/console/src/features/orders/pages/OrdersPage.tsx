@@ -154,6 +154,18 @@ export function OrdersPage() {
     'Замовлень ще немає.'
   )
 
+  const pager = (
+    <Paginator
+      page={state.page}
+      pageSize={state.pageSize}
+      totalPages={page?.totalPages}
+      isLoading={orders.isFetching}
+      onPageChange={(next) => update({ page: next })}
+      onPageSizeChange={(size) => update({ pageSize: size })}
+      onRefresh={reloadAll}
+    />
+  )
+
   return (
     <ListPage className="sales-list-page orders-list-page">
       <PageHeader
@@ -237,15 +249,7 @@ export function OrdersPage() {
         actions={
           <>
             {page ? <span className="app-filter-summary">Знайдено: {countFormat.format(page.totalItems)}</span> : null}
-            <Paginator
-              page={state.page}
-              pageSize={state.pageSize}
-              totalPages={page?.totalPages}
-              isLoading={orders.isFetching}
-              onPageChange={(next) => update({ page: next })}
-              onPageSizeChange={(size) => update({ pageSize: size })}
-              onRefresh={reloadAll}
-            />
+            {pager}
           </>
         }
       />
@@ -268,6 +272,7 @@ export function OrdersPage() {
           onRowClick={onRowClick}
           selection={tableSelection}
           emptyText={emptyText}
+          footer={pager}
         />
       </ListPageBody>
 

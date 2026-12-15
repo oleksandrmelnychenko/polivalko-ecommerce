@@ -122,6 +122,21 @@ export const ordersColumns: DataTableColumn<OrderRow>[] = [
     cell: (row) => <time className="orders-date" dateTime={row.createdAt}>{formatDateTime(row.createdAt)}</time>,
   },
   {
+    id: SORT_COLUMN.total,
+    header: 'Сума',
+    accessor: (row) => Number(row.total.value),
+    enableSorting: true,
+    sortDescFirst: true,
+    align: 'right',
+    numeric: true,
+    cell: (row) => (
+      <div className="orders-total">
+        <Money value={row.total} />
+        <span className="orders-total-count"><NumberValue value={row.itemsCount} /> поз.</span>
+      </div>
+    ),
+  },
+  {
     id: SORT_COLUMN.customer,
     header: 'Покупець',
     accessor: (row) => row.customerName,
@@ -136,21 +151,6 @@ export const ordersColumns: DataTableColumn<OrderRow>[] = [
     id: 'phone',
     header: 'Телефон',
     cell: (row) => <span className="app-number" style={{ whiteSpace: 'nowrap' }}>{row.phone || '—'}</span>,
-  },
-  {
-    id: SORT_COLUMN.total,
-    header: 'Сума',
-    accessor: (row) => Number(row.total.value),
-    enableSorting: true,
-    sortDescFirst: true,
-    align: 'right',
-    numeric: true,
-    cell: (row) => (
-      <div className="orders-total">
-        <Money value={row.total} />
-        <span className="orders-total-count"><NumberValue value={row.itemsCount} /> поз.</span>
-      </div>
-    ),
   },
   {
     id: 'status',

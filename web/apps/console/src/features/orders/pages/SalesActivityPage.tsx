@@ -11,8 +11,8 @@ import {
 import { formatDateTime, formatMoney } from '@polivalko/shared/lib/format'
 import { thumb } from '@polivalko/shared/lib/images'
 import { searchRecords, ukCompare } from '@polivalko/shared/lib/searchEngine'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { usePermissions } from '@/features/auth'
 import { useApiQuery } from '@/shared/api/useApiQuery'
 import { PermissionKeys } from '@/shared/auth/permissionKeys'
@@ -95,6 +95,7 @@ function ActionBadge({ item }: { item: ShopActivityItem }) {
 }
 
 export function SalesActivityPage() {
+  const navigate = useNavigate()
   const { can } = usePermissions()
   const canViewProducts = can(PermissionKeys.Catalog.ViewProducts)
   const canViewCustomers = can(PermissionKeys.Customers.View)
@@ -303,6 +304,30 @@ export function SalesActivityPage() {
     />
   )
 
+  const cartsPager = (
+    <Paginator
+      page={cartsPage}
+      pageSize={cartsPageSize}
+      totalPages={openCarts.data?.totalPages}
+      isLoading={openCarts.isFetching}
+      onPageChange={setCartsPage}
+      onPageSizeChange={(next) => {
+        setCartsPageSize(next)
+        setCartsPage(1)
+      }}
+      onRefresh={openCarts.reload}
+    />
+  )
+
+  const handleProductRowClick = useCallback(
+    (event: MouseEvent<HTMLTableRowElement>, productId: string | null | undefined) => {
+      if (!canViewProducts || !productId) return
+      if ((event.target as HTMLElement).closest('a, button, input')) return
+      navigate(`/catalog/products/${productId}`)
+    },
+    [canViewProducts, navigate],
+  )
+
   return (
     <ListPage className="sales-list-page sales-activity-page">
       <PageHeader
@@ -425,18 +450,7 @@ export function SalesActivityPage() {
             ) : tab === 'carts' ? (
               <>
                 {openCarts.data ? <span className="app-filter-summary">Кошиків: {countFormat.format(openCarts.data.totalItems)}</span> : null}
-                <Paginator
-                  page={cartsPage}
-                  pageSize={cartsPageSize}
-                  totalPages={openCarts.data?.totalPages}
-                  isLoading={openCarts.isFetching}
-                  onPageChange={setCartsPage}
-                  onPageSizeChange={(next) => {
-                    setCartsPageSize(next)
-                    setCartsPage(1)
-                  }}
-                  onRefresh={openCarts.reload}
-                />
+                {cartsPager}
               </>
             ) : tab === 'top' && topProducts.length > 0 ? (
               <span className="app-filter-summary">
@@ -478,8 +492,16 @@ export function SalesActivityPage() {
                         const whoContact = item.customerId
                           ? [item.customerPhone, item.customerEmail].filter(Boolean).join(' · ')
                           : ''
+                        const canNavigateProduct = canViewProducts && Boolean(item.productId)
                         return (
-                          <tr key={item.id} className={freshIds.has(item.id) ? 'activity-row activity-row--fresh' : 'activity-row'}>
+                          <tr
+                            key={item.id}
+                            className={[
+                              freshIds.has(item.id) ? 'activity-row activity-row--fresh' : 'activity-row',
+                              canNavigateProduct ? 'app-row-clickable' : '',
+                            ].filter(Boolean).join(' ')}
+                            onClick={canNavigateProduct ? (e) => handleProductRowClick(e, item.productId) : undefined}
+                          >
                             <td className="activity-col-rel">
                               <span className="activity-rel">{formatRelative(item.occurredAt, nowMs)}</span>
                             </td>
@@ -544,8 +566,8 @@ export function SalesActivityPage() {
                   </table>
                 </div>
               )}
-              {eventsPage && eventsPage.totalPages > 1 ? (
-                <div className="activity-bottom-pager">{feedPager}</div>
+              {eventsPage ? (
+                <div className="app-table-bottom-pager">{feedPager}</div>
               ) : null}
             </ListPageBody>
         )}
@@ -566,6 +588,9 @@ export function SalesActivityPage() {
             ) : (
               <OpenCartsTable items={openCarts.data.items} />
             )}
+            {openCarts.data ? (
+              <div className="app-table-bottom-pager">{cartsPager}</div>
+            ) : null}
           </ListPageBody>
         )}
 
@@ -635,8 +660,14 @@ export function SalesActivityPage() {
                           </td>
                         </tr>
                       ) : (
-                        visibleTopProducts.map((product) => (
-                          <tr key={product.productId} className="activity-row">
+                        visibleTopProducts.map((product) => {
+                          const canNavigateProduct = canViewProducts && Boolean(product.productId)
+                          return (
+                          <tr
+                            key={product.productId}
+                            className={canNavigateProduct ? 'activity-row app-row-clickable' : 'activity-row'}
+                            onClick={canNavigateProduct ? (e) => handleProductRowClick(e, product.productId) : undefined}
+                          >
                             <td className="activity-cell-product">
                               <div className="activity-product">
                                 <ActivityThumb url={product.imageUrl} />
@@ -665,7 +696,8 @@ export function SalesActivityPage() {
                               <TableChip tone="danger" value={product.favoriteAdds} />
                             </td>
                           </tr>
-                        ))
+                          )
+                        })
                       )}
                     </tbody>
                   </table>
