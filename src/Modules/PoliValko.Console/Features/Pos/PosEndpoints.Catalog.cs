@@ -79,6 +79,11 @@ public static partial class PosEndpoints
                     WHERE NOT p.is_archived
                       AND ({altCompactCode} <> '' AND {altCompactCode} <> {compactCode}
                            AND regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g') = {altCompactCode})
+                    UNION ALL
+                    SELECT p.id, false, true
+                    FROM catalog.products p
+                    WHERE NOT p.is_archived AND {lower} <> ''
+                      AND (lower(p.source_code) = {lower} OR p.navkolo_id = 'dntrade-code:' || {lower})
                 ),
                 grouped AS (
                     SELECT ec.id, bool_or(ec.exact_barcode) AS exact_barcode, bool_or(ec.exact_sku) AS exact_sku
@@ -173,6 +178,8 @@ public static partial class PosEndpoints
                             OR ({compactCode} <> '' AND regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g') = {compactCode})
                             OR ({altCompactCode} <> '' AND regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g') = {altCompactCode})
                             OR ({homoglyphCompact} <> '' AND translate(regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g'), {homoglyphFrom}, {homoglyphTo}) = {homoglyphCompact})
+                            OR ({lower} <> '' AND lower(coalesce(p.source_code, '')) = {lower})
+                            OR lower(p.navkolo_id) = 'dntrade-code:' || {lower}
                             OR ({compactCode} <> '' AND regexp_replace(lower(coalesce(p.navkolo_id, '')), '[^a-zа-яіїєґ0-9]+', '', 'g') = {compactCode})
                             OR EXISTS (
                                 SELECT 1 FROM catalog.product_attributes a
@@ -342,6 +349,8 @@ public static partial class PosEndpoints
                             OR ({compactCode} <> '' AND regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g') = {compactCode})
                             OR ({altCompactCode} <> '' AND regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g') = {altCompactCode})
                             OR ({homoglyphCompact} <> '' AND translate(regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g'), {homoglyphFrom}, {homoglyphTo}) = {homoglyphCompact})
+                            OR ({lower} <> '' AND lower(coalesce(p.source_code, '')) = {lower})
+                            OR lower(p.navkolo_id) = 'dntrade-code:' || {lower}
                             OR ({compactCode} <> '' AND regexp_replace(lower(coalesce(p.navkolo_id, '')), '[^a-zа-яіїєґ0-9]+', '', 'g') = {compactCode})
                             OR EXISTS (
                                 SELECT 1 FROM catalog.product_attributes a
@@ -369,6 +378,7 @@ public static partial class PosEndpoints
                             p.name,
                             coalesce(p.display_name, ''),
                             p.sku,
+                            coalesce(p.source_code, ''),
                             coalesce(p.navkolo_id, ''),
                             coalesce(p.slug, ''),
                             coalesce(p.brand, ''),
@@ -886,6 +896,8 @@ public static partial class PosEndpoints
                                 OR ({compactCode} <> '' AND regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g') = {compactCode})
                                 OR ({altCompactCode} <> '' AND regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g') = {altCompactCode})
                                 OR ({homoglyphCompact} <> '' AND translate(regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g'), {homoglyphFrom}, {homoglyphTo}) = {homoglyphCompact})
+                                OR ({lower} <> '' AND lower(coalesce(p.source_code, '')) = {lower})
+                                OR lower(p.navkolo_id) = 'dntrade-code:' || {lower}
                                 OR ({compactCode} <> '' AND regexp_replace(lower(coalesce(p.navkolo_id, '')), '[^a-zа-яіїєґ0-9]+', '', 'g') = {compactCode})
                                 OR EXISTS (
                                     SELECT 1 FROM catalog.product_attributes a
@@ -913,6 +925,7 @@ public static partial class PosEndpoints
                                 p.name,
                                 coalesce(p.display_name, ''),
                                 p.sku,
+                                coalesce(p.source_code, ''),
                                 coalesce(p.navkolo_id, ''),
                                 coalesce(p.slug, ''),
                                 coalesce(p.brand, ''),

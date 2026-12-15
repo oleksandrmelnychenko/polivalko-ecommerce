@@ -133,6 +133,7 @@ public static partial class AccountingRegisters
                     (
                         lower(btrim(p.sku)) = {lower}
                         OR lower(btrim(p.sku)) = ANY({barcodeCandidates})
+                        OR lower(btrim(coalesce(p.source_code, ''))) = {lower}
                         OR lower(btrim(p.navkolo_id)) = {lower}
                         OR lower(btrim(p.navkolo_id)) = 'dntrade-code:' || {lower}
                         OR lower(p.slug) = {lower}

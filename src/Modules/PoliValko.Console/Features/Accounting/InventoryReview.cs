@@ -188,6 +188,7 @@ internal static class InventoryReview
                                OR (p.id IS NOT NULL AND (
                                    lower(trim(p.sku)) = {lower}
                                    OR lower(trim(p.sku)) = ANY({barcodeCandidates})
+                                   OR lower(trim(coalesce(p.source_code, ''))) = {lower}
                                    OR lower(trim(p.navkolo_id)) = {lower}
                                    OR lower(trim(p.navkolo_id)) = 'dntrade-code:' || {lower}
                                    OR ({compactCode} <> '' AND regexp_replace(lower(p.sku), '[^a-zа-яіїєґ0-9]+', '', 'g') = {compactCode})

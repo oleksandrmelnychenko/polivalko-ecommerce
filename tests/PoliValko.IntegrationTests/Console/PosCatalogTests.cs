@@ -13,6 +13,33 @@ public sealed class PosCatalogTests(ApiFactory api)
     private const string AccountingRoot = "/api/v1/console/accounting";
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    [Theory]
+    [InlineData("00587", false)]
+    [InlineData("78235412", false)]
+    [InlineData("74245813", true)]
+    [InlineData("12161", true)]
+    public async Task Internal_codes_are_exact_matches_in_pos_and_accounting(string code, bool archive)
+    {
+        using var admin = await Staff.AdminAsync(api);
+        var product = await api.AddProductAsync("hospodarchi-tovary", "Тест коду каси", 80m);
+        var external = archive ? "dntrade-code:" + code : product.NavkoloId;
+        string? source = archive ? null : code;
+        var sku = code == "00587" ? "T-02227834" : "T-" + code.PadLeft(8, '0');
+        await api.WithDbAsync(db => db.Database.ExecuteSqlAsync($"""
+            UPDATE catalog.products SET navkolo_id = {external}, source_code = {source}, sku = {sku}
+            WHERE id = {product.Id}
+            """, Ct));
+        foreach (var q in new[] { code, sku, sku.Replace("-", "", StringComparison.Ordinal) })
+        {
+            var lookup = await admin.ReadAsync<List<PosLookupItemDto>>($"{PosRoot}/lookup?q={q}");
+            lookup.ShouldContain(x => x.Id == product.Id && x.ExactMatch);
+            var page = await admin.ReadAsync<PosCatalogPageDto>($"{PosRoot}/catalog?q={q}");
+            page.Items.ShouldContain(x => x.Id == product.Id);
+            var accounting = await admin.ReadAsync<List<AccountingProductLookupDto>>($"{AccountingRoot}/products?search={q}");
+            accounting.ShouldContain(x => x.Id == product.Id && x.ExactMatch, q);
+        }
+    }
+
     [Fact]
     public async Task Pos_categories_and_catalog_filter_recursively_by_category_search_and_live_stock()
     {

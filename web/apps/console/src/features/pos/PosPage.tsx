@@ -1120,7 +1120,7 @@ export function PosPage() {
       const parsed = parseBarcodeScan(rawCode)
       if (!parsed.code) return
 
-      const displayCode = parsed.code
+      const displayCode = parsed.rescuedFromPrefix ? rawCode.trim() : parsed.code
       const formatTag = parsed.format === 'SCALE' ? 'Ваговий · ' : ''
 
       // Clear glued stale prefix like "газоно611698159668" immediately so the next scan starts clean.
@@ -1128,16 +1128,6 @@ export function PosPage() {
         setQuery('')
         setLookupResults([])
         setLookupOpen(false)
-      }
-
-      if (!fromHardwareScanner && !parsed.rescuedFromPrefix) {
-        const exactLocal = lookupResults.find((item) => item.exactMatch)
-        if (exactLocal) {
-          addItemToCart(exactLocal)
-          if (soundEnabled) playScanSuccess()
-          showScanFeedback('ok', `+1 ${exactLocal.name}`, `${formatTag}${exactLocal.barcode ?? exactLocal.sku}`)
-          return
-        }
       }
 
       setLookupLoading(true)
@@ -1158,7 +1148,8 @@ export function PosPage() {
 
         const qtyBadge = matchedQty === 1 ? '+1' : `+${formatQty(matchedQty)}`
 
-        const exact = items.find((item) => item.exactMatch)
+        const exactMatches = items.filter((item) => item.exactMatch)
+        const exact = exactMatches.length === 1 ? exactMatches[0] : undefined
         if (exact) {
           setUnmatchedBarcode(null)
           addItemToCart(exact, { keepSearch: fromHardwareScanner && !parsed.rescuedFromPrefix, quantity: matchedQty })
@@ -1173,7 +1164,7 @@ export function PosPage() {
           showScanFeedback('ok', `${qtyBadge} ${items[0].name}`, `${formatTag}${items[0].barcode ?? items[0].sku}`)
           return
         }
-        if (!fromHardwareScanner && items.length > 0 && lookupOpen && highlightedIdx < items.length) {
+        if (!fromHardwareScanner && exactMatches.length === 0 && items.length > 0 && lookupOpen && highlightedIdx < items.length) {
           const chosen = items[highlightedIdx]
           setUnmatchedBarcode(null)
           addItemToCart(chosen)
@@ -1182,7 +1173,7 @@ export function PosPage() {
           return
         }
 
-        if (fromHardwareScanner && items.length > 1) {
+        if ((fromHardwareScanner || exactMatches.length > 1) && items.length > 1) {
           setUnmatchedBarcode(null)
           setQuery(displayCode)
           setCenterTab('catalog')
@@ -1214,7 +1205,6 @@ export function PosPage() {
       effectiveStoreId,
       highlightedIdx,
       lookupOpen,
-      lookupResults,
       showScanFeedback,
       soundEnabled,
     ],

@@ -553,6 +553,7 @@ internal static class SupplierOffers
                            (
                                lower(trim(p.sku)) = {lower}
                                OR lower(trim(p.sku)) = ANY({barcodeCandidates})
+                               OR lower(trim(coalesce(p.source_code, ''))) = {lower}
                                OR lower(trim(p.navkolo_id)) = {lower}
                                OR lower(trim(p.navkolo_id)) = 'dntrade-code:' || {lower}
                                OR lower(trim(coalesce(o.supplier_sku, ''))) = {lower}

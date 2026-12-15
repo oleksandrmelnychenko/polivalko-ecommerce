@@ -127,7 +127,9 @@ public static partial class SearchQueryAnalyzer
             ? barcode.UrlSlugCandidate
             : normalized;
 
-        var compactCode = barcode.IsBarcodeOnlyIntent
+        // Keep the complete SKU (e.g. T02227834) alongside a possible scanner
+        // suffix. BarcodeCandidates still covers a scan appended to stale text.
+        var compactCode = barcode.IsBarcodeOnlyIntent && !barcode.RescuedGluedPrefix
             ? (barcode.BarcodeCandidates.FirstOrDefault() ?? string.Empty)
             : SearchTextNormalizer.CompactAlphanumeric(workingText);
         var homoglyphCompact = barcode.IsBarcodeOnlyIntent

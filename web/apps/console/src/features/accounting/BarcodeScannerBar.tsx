@@ -137,7 +137,12 @@ export function BarcodeScannerBar({
           showFeedback({ tone: 'error', text: `Не вдалося знайти «${trimmed}». Повторіть сканування.` })
           return
         }
-        const exact = res.data.find((item) => item.exactMatch)
+        const matches = res.data.filter((item) => item.exactMatch)
+        if (matches.length > 1) {
+          showFeedback({ tone: 'error', text: `Код «${trimmed}» мають кілька товарів. Оберіть товар вручну.` })
+          return
+        }
+        const exact = matches[0]
         if (!exact) {
           showFeedback({ tone: 'error', text: `Товар зі штрихкодом «${trimmed}» не знайдено` })
           return
