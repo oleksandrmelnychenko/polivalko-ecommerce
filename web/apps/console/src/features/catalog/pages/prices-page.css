@@ -309,12 +309,45 @@
   margin-bottom: 4px;
 }
 .prices-mobile-meta { display: none; }
-@media (max-width: 44em) {
-  .prices-mobile-meta { display: block; }
-  .prices-table .prices-sku-cell { display: none; }
-  .prices-product-row {
-    min-width: 0;
-    width: min(360px, calc(100vw - 120px));
+@media (max-width: 48em) {
+  .prices-register { overflow-y: auto; }
+  .prices-register .app-filter-fields > .prices-filter-select { flex: 1 1 172px; }
+  .prices-register .prices-table-wrap { flex: none; overflow: visible; }
+  .prices-register .prices-formula-bar { flex: none; flex-wrap: wrap; }
+  .prices-table, .prices-table thead, .prices-table tbody { display: block; }
+  .prices-table thead tr { display: flex; flex-wrap: wrap; align-items: center; }
+  .prices-table thead th { position: static; padding: 6px; }
+  .prices-table thead th:not(:first-child, [aria-sort]) { display: none; }
+  .prices-table tbody tr {
+    display: grid;
+    grid-template-columns: 32px minmax(0, 1fr);
+    border-top: 6px solid var(--app-ground);
+    padding: 8px;
   }
-  .prices-product-link { white-space: normal; overflow-wrap: anywhere; }
+  .prices-table tbody td {
+    min-width: 0;
+    padding: 6px 4px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .prices-table tbody td:not(:first-child, :nth-child(2)), .prices-table td[colspan] { grid-column: 1 / -1; }
+  .prices-table td[data-label] {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .prices-table td[data-label]::before {
+    content: attr(data-label);
+    color: var(--mantine-color-gray-7);
+    font-size: 12px;
+  }
+  .prices-table :is(.prices-current-cell, .prices-cost-cell) { flex-wrap: wrap; white-space: normal; }
+  .prices-table .prices-product-row { width: 100%; min-width: 0; }
+  .prices-table .prices-product-link { white-space: normal; }
+  .prices-table .prices-mobile-meta { display: block; }
+  .prices-table .prices-sku-cell { display: none; }
+  .prices-table .prices-cat-cell { max-width: none; }
+  .prices-table .prices-input input { min-height: 40px; font-size: 16px; }
 }

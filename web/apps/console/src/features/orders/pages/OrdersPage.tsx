@@ -173,6 +173,7 @@ export function OrdersPage() {
         actions={
           <>
             <Button
+              className="orders-invoice-filter"
               variant={state.invoicePending === 'true' ? 'filled' : 'default'}
               color="orange"
               radius="xl"

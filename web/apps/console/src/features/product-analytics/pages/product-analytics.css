@@ -591,15 +591,15 @@
 .pa-product-workspace .pa-chart-bar[data-active] { fill: var(--pa-green); }
 
 @media (max-width: 600px) {
-  .pa-product-workspace .pa-filters > * { flex: 1 1 140px; }
   .pa-product-workspace .pa-filters .mantine-SegmentedControl-root { max-width: 100%; }
   .pa-product-workspace .pa-metric { gap: 4px; }
   .pa-product-workspace .pa-metric .metric-label { align-items: flex-start; }
   .pa-product-workspace .pa-metric .metric-label svg { padding: 5px; }
   .pa-product-workspace .pa-selection { flex-wrap: wrap; }
   .pa-product-workspace .pa-card-actions { min-width: 0; }
-}
-
-@media (max-width: 400px) {
   .pa-product-workspace .pa-filters { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .pa-product-workspace .pa-period-options .mantine-SegmentedControl-label {
+    padding-inline: 3px;
+    font-size: 12px;
+  }
 }

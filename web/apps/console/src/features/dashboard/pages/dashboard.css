@@ -1839,3 +1839,11 @@ a.dash-queue-item:focus-visible {
   justify-content: space-between;
   padding: 8px 10px 2px;
 }
+
+@media (max-width: 28em) {
+  .dash-mobile-period.mantine-SegmentedControl-root {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .dash-mobile-period .mantine-SegmentedControl-label { padding-inline: 2px; }
+}

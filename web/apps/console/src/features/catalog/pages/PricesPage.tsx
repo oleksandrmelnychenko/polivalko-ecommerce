@@ -302,8 +302,8 @@ const PriceTableRow = memo(function PriceTableRow({
       </td>
       <td className="prices-sku-cell"><ProductCode code={snapshot.internalCode} />{snapshot.supplierSku || '—'}</td>
       <td className="prices-cat-cell">{snapshot.categoryName || '—'}</td>
-      <td className="num">{qtyFormat.format(snapshot.availableQuantity ?? snapshot.stock)}</td>
-      <td className="num">
+      <td className="num" data-label="Залишок">{qtyFormat.format(snapshot.availableQuantity ?? snapshot.stock)}</td>
+      <td className="num" data-label="Закупівля">
         {snapshot.lastPurchasePrice && lastCost !== null ? (
           <Tooltip
             label={
@@ -320,7 +320,7 @@ const PriceTableRow = memo(function PriceTableRow({
           <span className="prices-delta neutral">—</span>
         )}
       </td>
-      <td className="num">
+      <td className="num" data-label="Націнка">
         {margin && effectivePrice > 0 ? (
           <span className={`prices-margin-tag ${marginTone}`}>
             {signedPctFormat.format(margin.markupPct)}%
@@ -329,7 +329,7 @@ const PriceTableRow = memo(function PriceTableRow({
           <span className="prices-delta neutral">—</span>
         )}
       </td>
-      <td className="num">
+      <td className="num" data-label="Маржа">
         {margin && effectivePrice > 0 && margin.marginPct !== null ? (
           <span className={`prices-margin-tag ${marginTone}`}>
             {Math.round(margin.marginPct)}%
@@ -338,7 +338,7 @@ const PriceTableRow = memo(function PriceTableRow({
           <span className="prices-delta neutral">—</span>
         )}
       </td>
-      <td className="num">
+      <td className="num" data-label="Поточна ціна">
         <div className="prices-current-cell">
           <span>{formatMoney(snapshot.price)}</span>
           {snapshot.oldPrice && currentOld !== null && currentOld > current ? (
@@ -346,7 +346,7 @@ const PriceTableRow = memo(function PriceTableRow({
           ) : null}
         </div>
       </td>
-      <td className="num">
+      <td className="num" data-label="Нова ціна, грн">
         <Group justify="flex-end" gap={4} wrap="nowrap">
           <TextInput
             ref={(el) => onRegisterInputRef(row.id, el)}
@@ -362,7 +362,7 @@ const PriceTableRow = memo(function PriceTableRow({
           />
         </Group>
       </td>
-      <td className="num">
+      <td className="num" data-label="Стара, грн">
         <Group justify="flex-end" gap={4} wrap="nowrap">
           {draft?.oldPriceMode === 'clear' ? (
             <span className="prices-old-clear-tag">Прибрати стару ціну</span>
@@ -407,7 +407,7 @@ const PriceTableRow = memo(function PriceTableRow({
           </Tooltip>
         </Group>
       </td>
-      <td className="num">
+      <td className="num" data-label="Зміна">
         <Group justify="flex-end" gap={4} wrap="nowrap">
           {risks.length > 0 ? (
             <Tooltip label={risks.map((r) => r.message).join(' · ')}>

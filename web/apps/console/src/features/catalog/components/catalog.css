@@ -1793,3 +1793,19 @@ details.catalog-run[open] > .catalog-run-summary .catalog-run-chevron {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.products-filters-popover {
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+@media (max-width: 40em) {
+  .products-filters-popover.mantine-Popover-dropdown {
+    position: fixed !important;
+    inset: auto 8px 8px !important;
+    width: auto !important;
+    max-width: none;
+    max-height: calc(100dvh - 24px - env(safe-area-inset-bottom));
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
+  }
+}

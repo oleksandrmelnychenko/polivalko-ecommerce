@@ -77,7 +77,7 @@
   padding: 10px 12px;
 }
 
-@media (width >= 64em) {
+@media (width >= 80em) {
   [data-pos-workspace='true'] .console-frame {
     overflow: hidden;
   }
@@ -1235,4 +1235,45 @@
   [data-section='system']:not([data-site-workspace]) .integration-tile-sub {
     white-space: normal;
   }
+}
+
+/* Give multi-action pages a dedicated row instead of squeezing the controls between tools. */
+@media (max-width: 48em) {
+  .mantine-AppShell-root:has(.console-header-page-actions :is(.mantine-SegmentedControl-root, .pos-header-actions, .orders-invoice-filter)) {
+    --app-shell-header-height: 106px;
+    --app-shell-header-offset: 106px;
+  }
+  .console-header-main:has(.console-header-page-actions :is(.mantine-SegmentedControl-root, .pos-header-actions, .orders-invoice-filter)) {
+    height: 58px;
+  }
+  .console-header-main .console-header-page-actions:has(:is(.mantine-SegmentedControl-root, .pos-header-actions, .orders-invoice-filter)) {
+    position: absolute;
+    inset: 58px 8px auto;
+    width: auto;
+    max-width: none;
+    height: 42px;
+    padding: 0;
+    justify-content: safe center;
+  }
+  .console-header-page-actions .mantine-SegmentedControl-root .mantine-SegmentedControl-label {
+    height: auto;
+    line-height: 1.15;
+    padding-inline: 4px;
+  }
+  .console-header-page-actions .mantine-SegmentedControl-root .mantine-SegmentedControl-innerLabel {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .console-header-main .console-header-page-actions:has(:is(.mantine-SegmentedControl-root, .pos-header-actions, .orders-invoice-filter)) > :first-child {
+    margin-inline-start: 0;
+  }
+  .console-header-main .console-header-page-actions:has(:is(.mantine-SegmentedControl-root, .pos-header-actions, .orders-invoice-filter)) ~ .console-header-tools {
+    margin-inline-start: auto;
+  }
+  .console-header-main .console-header-page-actions :is(.mantine-SegmentedControl-root, .mantine-Group-root:has(.page-mode-switch)) {
+    flex: 1 1 auto;
+    width: 100%;
+  }
+  .console-header-main .console-header-page-actions .mantine-SegmentedControl-control { flex: 1 1 auto; }
+  .console-header-page-actions .orders-invoice-filter { padding-inline: 8px; font-size: 12px; }
 }

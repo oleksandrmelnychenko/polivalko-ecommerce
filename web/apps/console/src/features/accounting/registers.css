@@ -320,3 +320,11 @@
   .doc-invoice-number { grid-column: 1 / -1; display: flex; align-items: center; }
   .doc-row-icon { inset-inline-start: 0; }
 }
+
+@media (max-width: 32em) {
+  .invoice-editor .ledger-form-block.draft-details { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 24em) {
+  .app-filter-bar .app-filter-fields > .stock-operation-sort { flex: 1 0 100%; }
+}

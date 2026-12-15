@@ -237,3 +237,14 @@
     display: none;
   }
 }
+
+@media (max-width: 48em) {
+  .app-filter-bar .app-filter-fields > .app-filter-wide {
+    flex: 1 0 100%;
+    width: 100%;
+    min-width: 0;
+  }
+  .app-filter-fields:has(> .app-filter-wide) > .mantine-Select-root:not(.app-status-select) {
+    flex-grow: 1;
+  }
+}

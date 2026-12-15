@@ -438,6 +438,12 @@ export function PosPage() {
   const keyboardChoice = useRef<string | null>(null)
   const [highlightedIdx, setHighlightedIdx] = useState(0)
 
+  const [mobilePanel, setMobilePanel] = useState<'products' | 'cart' | 'payment'>('products')
+  const mobileNav = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const nav = mobileNav.current
+    if (nav?.offsetHeight && nav.parentElement) nav.parentElement.scrollTop = 0
+  }, [mobilePanel])
   const [cart, setCart] = useState<CartItem[]>([])
   const [saleId, setSaleId] = useState<string>(() => newOperationId())
   const [selectedClient, setSelectedClient] = useState<PosClient | null>(null)
@@ -948,6 +954,7 @@ export function PosPage() {
           }
         })
         setCart(baseItems)
+        setMobilePanel('cart')
 
         // Enrich barcode/unit/live stock in background without overwriting order price/quantity.
         // Deduplicate SKUs and cap concurrency to avoid request storms on large orders.
@@ -1635,6 +1642,7 @@ export function PosPage() {
   const startNewSale = useCallback(() => {
     setCompletedSale(null)
     setCart([])
+    setMobilePanel('products')
     setSaleId(newOperationId())
     setSelectedClient(null)
     setDiscountPercent(0)
@@ -1673,6 +1681,10 @@ export function PosPage() {
       }
       if (event.key === 'F9') {
         event.preventDefault()
+        if (mobileNav.current?.offsetHeight && mobilePanel !== 'payment') {
+          setMobilePanel('payment')
+          return
+        }
         if (!completedSale && canCheckout) {
           void handleCheckout()
         }
@@ -1688,6 +1700,7 @@ export function PosPage() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [
     completedSale,
+    mobilePanel,
     canCheckout,
     handleCheckout,
     retryingFiscal,
@@ -2143,7 +2156,15 @@ export function PosPage() {
       {contextQuery.status !== 'ready' || !context ? (
         <PageState kind={contextQuery.status === 'ready' ? 'empty' : contextQuery.status} onRetry={reloadContext} />
       ) : (
-        <div className="pos-workspace">
+        <>
+          <div className="pos-mobile-nav" role="group" aria-label="Етап продажу" ref={mobileNav}>
+            {(['products', 'cart', 'payment'] as const).map(panel => (
+              <button key={panel} type="button" aria-pressed={mobilePanel === panel} onClick={() => setMobilePanel(panel)}>
+                {panel === 'products' ? 'Товари' : panel === 'cart' ? 'Чек (' + cart.length + ')' : 'Оплата'}
+              </button>
+            ))}
+          </div>
+        <div className="pos-workspace" data-panel={mobilePanel}>
           {/* Left column: Product Categories Tree */}
           <PosCategoriesSidebar
             categories={categories}
@@ -3262,7 +3283,7 @@ export function PosPage() {
                         ) : null}
                       </Stack>
                     ) : (
-                      <Group justify="space-between" align="center" gap={6} wrap="nowrap">
+                      <Group justify="space-between" align="center" gap={6} wrap="wrap">
                         <button
                           type="button"
                           className="pos-cert-trigger"
@@ -3713,6 +3734,7 @@ export function PosPage() {
             </section>
           </div>
         </div>
+        </>
       )}
 
       {/* Completed Sale Modal */}

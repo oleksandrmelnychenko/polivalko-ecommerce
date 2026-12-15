@@ -265,6 +265,7 @@ export function StockOperationRegister({ kind, headerPrefix }: { kind: StockKind
               />
               <Select
                 aria-label="Сортування"
+                className="stock-operation-sort"
                 w={215}
                 leftSection={<IconArrowsSort size={15} />}
                 allowDeselect={false}
