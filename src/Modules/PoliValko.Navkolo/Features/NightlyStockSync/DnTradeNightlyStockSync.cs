@@ -80,6 +80,8 @@ internal sealed class DnTradeNightlyStockSync(
     private sealed record ExistingProductRow(
         Guid Id,
         string NavkoloId,
+        string? SourceCode,
+        string Sku,
         string Slug,
         Guid CategoryId,
         decimal Stock);
@@ -147,7 +149,7 @@ internal sealed class DnTradeNightlyStockSync(
         }
 
         var existingRows = await db.Database.SqlQuery<ExistingProductRow>($"""
-            SELECT p.id, p.navkolo_id, p.slug, p.category_id, coalesce(ps.quantity, 0) AS stock
+            SELECT p.id, p.navkolo_id, p.source_code, p.sku, p.slug, p.category_id, coalesce(ps.quantity, 0) AS stock
             FROM catalog.products p
             LEFT JOIN catalog.product_stock ps ON ps.product_id = p.id
             """).ToListAsync(ct);
@@ -202,6 +204,17 @@ internal sealed class DnTradeNightlyStockSync(
         {
             if (existingByCode.TryGetValue(item.Code, out var existing))
             {
+                if (!string.Equals(existing.SourceCode, item.Code, StringComparison.Ordinal)
+                    || !string.Equals(existing.Sku, item.Sku, StringComparison.Ordinal))
+                {
+                    await db.Database.ExecuteSqlAsync($"""
+                        UPDATE catalog.products
+                        SET source_code = {item.Code},
+                            sku = {item.Sku}
+                        WHERE id = {existing.Id}
+                        """, ct);
+                }
+
                 if (existing.Stock == item.Quantity)
                 {
                     continue;
@@ -250,10 +263,10 @@ internal sealed class DnTradeNightlyStockSync(
                 // FK-safe order: products -> prices -> warehouse_stock -> stock_openings -> product_stock
                 await db.Database.ExecuteSqlAsync($"""
                     INSERT INTO catalog.products (
-                        id, navkolo_id, sku, name, slug, category_id,
+                        id, navkolo_id, source_code, sku, name, slug, category_id,
                         is_visible, created_at, navkolo_group_ref, updated_at, is_archived)
                     VALUES (
-                        {productId}, {navkoloId}, {item.Sku}, {item.Title}, {slug}, {catId},
+                        {productId}, {navkoloId}, {item.Code}, {item.Sku}, {item.Title}, {slug}, {catId},
                         FALSE, {now}, {groupRef}, {now}, FALSE)
                     """, ct);
 
