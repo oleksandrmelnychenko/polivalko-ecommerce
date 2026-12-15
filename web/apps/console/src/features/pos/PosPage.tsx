@@ -1,3 +1,4 @@
+import { ProductCode } from '@/shared/ui/ProductCode'
 import {
   ActionIcon,
   Alert,
@@ -286,7 +287,7 @@ const PosLookupRow = memo(function PosLookupRow({ item, index, active, onHighlig
       <div style={{ minWidth: 0 }}>
         <div className="pos-lookup-name">{item.name}</div>
         <div className="pos-lookup-meta">
-          <span>Артикул: {item.sku}</span>
+          <ProductCode id={item.id} /><span>Артикул: {item.sku}</span>
           {item.barcode ? <span>Штрихкод: {item.barcode}</span> : null}
         </div>
       </div>
@@ -316,7 +317,7 @@ const PosCartRow = memo(function PosCartRow({ item, normalizedDiscount, updateCa
         <div style={{ minWidth: 0 }}>
           <div className="pos-cart-item-title">{item.name}</div>
           <div className="pos-cart-item-sub">
-            <span className="pos-cart-item-sku">{item.sku}</span>
+            <ProductCode id={item.productId} /><span className="pos-cart-item-sku">{item.sku}</span>
             {' · '}
             <span className={exceedsStock ? 'pos-cart-item-warn' : undefined}>
               На складі: {formatQty(item.stock)} {item.unit}
@@ -2765,7 +2766,7 @@ export function PosPage() {
                               {sale.lines.map((line) => (
                                 <div key={`${sale.documentId}-${line.productId}`} className="pos-recent-item-line">
                                   <span>
-                                    {line.name} ({formatQty(line.quantity)} × {formatMoney(line.price)} ₴)
+                                    <ProductCode id={line.productId} />{line.name} ({formatQty(line.quantity)} × {formatMoney(line.price)} ₴)
                                     {line.returnedQuantity > 0
                                       ? ` · повернено ${formatQty(line.returnedQuantity)}`
                                       : ''}
@@ -4004,7 +4005,7 @@ export function PosPage() {
                   <div style={{ minWidth: 0 }}>
                     <div className="pos-cart-item-title">{line.name}</div>
                     <div className="pos-cart-item-sub">
-                      Артикул: {line.sku} · Ціна: {formatMoney(line.price)} ₴ · Можна повернути:{' '}
+                      <ProductCode id={line.productId} />Артикул: {line.sku} · Ціна: {formatMoney(line.price)} ₴ · Можна повернути:{' '}
                       <strong>{formatQty(line.remainingQuantity)}</strong> з {formatQty(line.quantity)}
                     </div>
                   </div>
@@ -4432,7 +4433,7 @@ export function PosPage() {
                     <div style={{ minWidth: 0 }}>
                       <div className="pos-lookup-name">{item.name}</div>
                       <div className="pos-lookup-meta">
-                        <span>Артикул: {item.sku}</span>
+                        <ProductCode id={item.id} /><span>Артикул: {item.sku}</span>
                         {item.barcode ? <span>Зараз штрихкод: {item.barcode}</span> : null}
                       </div>
                     </div>

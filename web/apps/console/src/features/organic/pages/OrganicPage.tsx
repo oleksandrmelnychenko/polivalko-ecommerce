@@ -1,3 +1,4 @@
+import { ProductCode } from '@/shared/ui/ProductCode'
 import { Badge, Button, CloseButton, Drawer, Group as Flex, Pagination, Select, TextInput } from '@mantine/core'
 import { IconArrowUpRight, IconRefresh, IconSearch, IconUpload } from '@tabler/icons-react'
 import { useDeferredValue, useMemo, useState } from 'react'
@@ -251,7 +252,7 @@ function Workspace({ catalog, report, status }: { catalog: Catalog; report?: Rep
                       >
                         {row.label}
                       </button>
-                      {row.product?.sku && <span className="organic-sku">Арт. {row.product.sku}</span>}
+                      <ProductCode id={row.product?.id} />{row.product?.sku && <span className="organic-sku">Арт. {row.product.sku}</span>}
                     </td>
                     <td className="organic-cell-kind" data-label="Тип">
                       <div className="organic-kind-wrap">

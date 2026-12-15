@@ -159,7 +159,9 @@ const ProductTile = memo(function ProductTile({ row, search, selected, selection
           {name}
         </Link>
         <span className="catalog-tile-meta">
-          <span className="catalog-code">{row.sku}</span> · {row.categoryName}
+          {row.internalCode && <span className="catalog-code">Код {row.internalCode} · </span>}
+          {row.supplierSku && <span className="catalog-code">Арт. {row.supplierSku} · </span>}
+          {row.categoryName}
         </span>
         <div className="catalog-tile-price">
           <Money value={row.price} />

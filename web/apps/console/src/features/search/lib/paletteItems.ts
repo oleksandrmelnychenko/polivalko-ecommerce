@@ -11,6 +11,7 @@ export type SearchDocumentHit = components['schemas']['SearchDocumentHitDto']
 export type SearchResult = components['schemas']['ConsoleSearchDto']
 
 export type PaletteItem = {
+  productId?: string
   key: string
   href: string
   icon: Icon
@@ -130,6 +131,7 @@ export function paletteGroups(
         title: 'Товари',
         items: result.products.map((product) => ({
           key: `p-${product.id}`,
+          productId: product.id,
           href: `/catalog/products/${product.id}`,
           icon: IconPackage,
           image: product.imageUrl,

@@ -1,3 +1,4 @@
+import { ProductCode } from '@/shared/ui/ProductCode'
 import { CloseButton, Group, Stack, Text, TextInput } from '@mantine/core'
 import { IconChevronDown, IconChevronRight, IconSearch, IconShoppingCart } from '@tabler/icons-react'
 import { formatDateTime, formatMoney } from '@polivalko/shared/lib/format'
@@ -129,7 +130,7 @@ export function OpenCartsTable({ items, onNavigate }: { items: OpenCartRow[]; on
                                       <span className="activity-product-name">{line.name}</span>
                                     )}
                                   </td>
-                                  <td className="activity-product-meta open-cart-items-sku">{line.sku || line.productId}</td>
+                                  <td className="activity-product-meta open-cart-items-sku"><ProductCode id={line.productId} />{line.sku || line.productId}</td>
                                   <td className="open-cart-items-stock">
                                     <TableChip tone={ext.inStock === false ? 'danger' : 'success'} value={stockLabel} />
                                   </td>

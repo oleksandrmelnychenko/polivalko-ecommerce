@@ -117,7 +117,7 @@ internal sealed class CheckoutCalculator(ICatalogPricing pricing)
     public static QuoteLineDto ToDto(PricedLine line) => new(
         line.ProductId,
         line.Product?.Slug ?? string.Empty,
-        line.Product?.Sku ?? string.Empty,
+        line.Product?.SupplierSku ?? string.Empty,
         line.Product?.Name ?? "Товар недоступний",
         line.Product?.ImageUrl,
         MoneyDto.Hryvnia(line.UnitPrice),
@@ -125,7 +125,7 @@ internal sealed class CheckoutCalculator(ICatalogPricing pricing)
         line.InStock,
         MoneyDto.Hryvnia(line.LineTotal),
         line.Issue,
-        line.DeliveryNote, line.Product?.InternalCode, line.Product?.SupplierSku);
+        line.DeliveryNote, null, line.Product?.SupplierSku);
 
     /// <summary>Online payment, with the banks and wallets the buyer picks from when they are known.</summary>
     private static PaymentMethodOptionDto CardOption(IReadOnlyList<CardPaymentOption>? options) => new(

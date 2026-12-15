@@ -1,3 +1,4 @@
+import { ProductCode } from '@/shared/ui/ProductCode'
 import { safeHttpUrl } from '@polivalko/shared/lib/safe-url'
 import {
   ActionIcon,
@@ -130,7 +131,7 @@ function ProductAssignPopover({
                     <div className="pb-candidate-option-main">
                       <strong>{cand.name}</strong>
                       <span>
-                        Арт. {cand.sku} · {formatMoneyCompact(cand.currentPrice)} · {cand.matchReason}
+                        <ProductCode id={cand.productId} />Арт. {cand.sku} · {formatMoneyCompact(cand.currentPrice)} · {cand.matchReason}
                       </span>
                     </div>
                     <Badge size="xs" color={cand.confidence >= 0.75 ? 'brand' : 'yellow'}>
@@ -170,7 +171,7 @@ function ProductAssignPopover({
                     <div className="pb-candidate-option-main">
                       <strong>{hitTitle}</strong>
                       <span>
-                        Арт. {hit.sku} · {formatMoneyCompact(hitPrice)}
+                        <ProductCode id={hit.id} />Арт. {hit.sku} · {formatMoneyCompact(hitPrice)}
                       </span>
                     </div>
                   </button>
@@ -685,7 +686,7 @@ export function BulkMatcherModal({
                                 </span>
                               </Group>
                               <Text size="xs" fw={600} mt={2} lineClamp={1}>
-                                {assigned.name} <span className="pb-discover-sub">({assigned.sku})</span>
+                                <ProductCode id={assigned.productId} />{assigned.name} <span className="pb-discover-sub">({assigned.sku})</span>
                               </Text>
                             </div>
                           ) : (

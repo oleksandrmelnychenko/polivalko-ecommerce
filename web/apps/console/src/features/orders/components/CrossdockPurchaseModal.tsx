@@ -1,3 +1,4 @@
+import { ProductCode } from '@/shared/ui/ProductCode'
 import {
   Alert,
   Badge,
@@ -387,7 +388,7 @@ export function CrossdockPurchaseModal({
                         <Table.Td>
                           <Text size="xs" fw={600}>{line.name}</Text>
                           <Text size="xs" c="dimmed">
-                            {line.sku} · Дефіцит: <strong>{line.shortageQty} шт.</strong> · Роздріб: {priceFmt.format(line.unitPrice)} ₴
+                            <ProductCode id={line.productId} />{line.sku} · Дефіцит: <strong>{line.shortageQty} шт.</strong> · Роздріб: {priceFmt.format(line.unitPrice)} ₴
                           </Text>
                         </Table.Td>
                         <Table.Td style={{ minWidth: 220 }}>

@@ -1,3 +1,4 @@
+import { ProductCode } from '@/shared/ui/ProductCode'
 import { Alert, Button, CloseButton, Group, Modal, Stack, Table, Text, Textarea, TextInput } from '@mantine/core'
 import { IconSearch } from '@tabler/icons-react'
 import { useCallback, useRef, useState, type FormEvent } from 'react'
@@ -151,7 +152,7 @@ export function SupplierReturnEditor({ receiptId, draft, onClose, onSaved }: {
           {source.lines.map(l => {
             const qty = selection.selected.find(s => s.position === l.position)?.quantity ?? 0
             return <Table.Tr key={l.position}>
-              <Table.Td>№ {l.position} · {l.title}<small>{l.sku}{l.archived && ' · Архівний товар'}</small></Table.Td>
+              <Table.Td>№ {l.position} · {l.title}<ProductCode id={l.productId} /><small>{l.sku}{l.archived && ' · Архівний товар'}</small></Table.Td>
               <Table.Td>{currency(l.price)}</Table.Td><Table.Td>{quantity(l.quantity)}</Table.Td><Table.Td>{quantity(l.returnedQuantity)}</Table.Td>
               <Table.Td>{quantity(l.remainingQuantity)}</Table.Td><Table.Td>{quantity(Math.round((l.warehouseQuantity - l.reservedQuantity) * 1000) / 1000)}</Table.Td>
               <Table.Td><TextInput aria-label={`Кількість до повернення, позиція ${l.position}`} type="number" min="0" max={l.remainingQuantity} step="0.001" placeholder="0"

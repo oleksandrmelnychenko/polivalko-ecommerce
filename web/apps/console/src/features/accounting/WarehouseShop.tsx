@@ -1,3 +1,4 @@
+import { ProductCode } from '@/shared/ui/ProductCode'
 import { DocumentLink, DocumentOverlayContext } from '@/shared/ui/DocumentLink'
 import { Alert, Button, Checkbox, Group, Select, Stack, Table, Text, TextInput } from '@mantine/core'
 import { useContext, useState } from 'react'
@@ -77,7 +78,7 @@ export function ShopSourceForm({ row, close }: { row: WarehouseRow; close: () =>
         <section className="ledger-form-block">
           <MetricLabel icon={IconPackage}>{row.product}</MetricLabel>
           <dl className="wh-facts">
-            <div><dt>Артикул</dt><dd className="ledger-number">{row.sku}</dd></div>
+            <div><dt>Артикул</dt><dd className="ledger-number"><ProductCode id={row.productId} />{row.sku}</dd></div>
             <div><dt>Поточне джерело</dt><dd>{row.sourceStore ? [row.sourceOrganization, row.sourceStore].filter(Boolean).join(' / ') : 'Залишок у каталозі'}</dd></div>
             <div><dt>Вибраний склад</dt><dd>{row.organization} / {row.store}</dd></div>
           </dl>
@@ -149,7 +150,7 @@ export function MovementHistory({ row, close, onRefresh }: { row: WarehouseRow; 
         <section className="ledger-form-block wh-history-summary">
           <h3><MetricLabel icon={IconPackage}>{row.product}</MetricLabel></h3>
           <dl>
-            <div><dt>Артикул</dt><dd className="ledger-number">{row.sku}</dd></div>
+            <div><dt>Артикул</dt><dd className="ledger-number"><ProductCode id={row.productId} />{row.sku}</dd></div>
             <div><dt>Склад</dt><dd>{row.store}</dd></div>
             <div><dt>Організація</dt><dd>{row.organization}</dd></div>
             <div><dt>На початок</dt><dd className="ledger-number">{count(row.opening)}</dd></div>

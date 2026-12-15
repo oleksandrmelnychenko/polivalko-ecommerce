@@ -1,3 +1,4 @@
+import { ProductCode } from '@/shared/ui/ProductCode'
 import { Alert, Button, Checkbox, Group, Modal, Select, Stack, Table, Text, TextInput, Title } from '@mantine/core'
 import { IconCopy, IconRotateClockwise, IconTrash, IconTruckDelivery } from '@tabler/icons-react'
 import { lazy, Suspense, useContext, useMemo, useState, type FormEvent } from 'react'
@@ -763,7 +764,7 @@ function Impact({ state }: { state: State }) {
         const belowReserve = conflictsWithShopReservation(l)
         return (
           <Table.Tr key={l.productId}>
-            <Table.Td>{l.title}</Table.Td>
+            <Table.Td><ProductCode id={l.productId} />{l.title}</Table.Td>
             <Table.Td>{qtyFmt.format(l.before)}</Table.Td>
             <Table.Td>
               {l.change > 0 ? '+' : ''}

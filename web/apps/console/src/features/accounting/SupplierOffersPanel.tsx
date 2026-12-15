@@ -1,3 +1,4 @@
+import { ProductCode } from '@/shared/ui/ProductCode'
 import {
   ActionIcon,
   Alert,
@@ -484,7 +485,7 @@ export function SupplierOffersPanel({
                         <span style={{ fontWeight: 500 }}>{row.productName}</span>
                       )}
                       <Text size="xs" c="dimmed">
-                        Арт.: {row.sku}
+                        <ProductCode id={row.productId} />Арт.: {row.sku}
                         {row.supplierSku ? ` · Код пост.: ${row.supplierSku}` : ''}
                         {row.note ? ` · ${row.note}` : ''}
                       </Text>
@@ -1120,7 +1121,7 @@ function OfferImportModal({
                     {preview.matchedPreview.slice(0, 15).map((m) => (
                       <Table.Tr key={`${m.rowNumber}-${m.productId}`}>
                         <Table.Td>
-                          {m.productName} <Text span c="dimmed">({m.sku})</Text>
+                          <ProductCode id={m.productId} />{m.productName} <Text span c="dimmed">({m.sku})</Text>
                         </Table.Td>
                         <Table.Td>
                           <Badge size="xs" variant="light" color={m.isNew ? 'blue' : 'teal'}>

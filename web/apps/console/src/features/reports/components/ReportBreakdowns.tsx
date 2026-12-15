@@ -1,3 +1,4 @@
+import { ProductCode } from '@/shared/ui/ProductCode'
 import { CloseButton, TextInput } from '@mantine/core'
 import {
   IconArrowDown,
@@ -213,7 +214,7 @@ const TopProductsCard = memo(function TopProductsCard({
                               ) : (
                                 <span className="rep-product-name">{product.name}</span>
                               )}
-                              {product.sku ? <span className="rep-product-sku">{product.sku}</span> : null}
+                              <ProductCode id={product.productId} />{product.sku ? <span className="rep-product-sku">{product.sku}</span> : null}
                             </div>
                           </td>
                           <td className="is-num is-strong app-money">{formatPrice(revenue)}</td>

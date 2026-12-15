@@ -1,3 +1,4 @@
+import { ProductCode } from '@/shared/ui/ProductCode'
 import { Button } from '@mantine/core'
 import { IconChevronDown, IconDownload, IconTrash } from '@tabler/icons-react'
 import { useEffect, useState } from 'react'
@@ -170,7 +171,7 @@ export function SupplierBasket({ basket, groups, days, cover, through, seasonal 
                     {item.name}
                   </Link>
                   <div className="dash-compact-meta">
-                    {item.sku && <span>Арт. {item.sku}</span>}
+                    <ProductCode id={item.id} />{item.sku && <span>Арт. {item.sku}</span>}
                     <TableChip tone="storage" value={`Рек. ${numberFormat.format(item.quantity)} ${item.unit}`} />
                     <PurchaseInvoice id={item.receiptId} day={item.priceDay} />
                     {seasonal && <SeasonIndicator season={item.season} />}
@@ -235,7 +236,7 @@ export function SupplierBasket({ basket, groups, days, cover, through, seasonal 
                 <tr key={item.id}>
                   <td>
                     <Link className="dash-budget-product" to={'/catalog/products/' + encodeURIComponent(item.id)}>
-                      {item.name}
+                      <ProductCode id={item.id} />{item.name}
                     </Link>
                     <div className="dash-compact-meta">
                       <PurchaseInvoice id={item.receiptId} day={item.priceDay} />

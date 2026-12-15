@@ -1,3 +1,4 @@
+import { ProductCode } from '@/shared/ui/ProductCode'
 import { Button, SegmentedControl } from '@mantine/core'
 import { IconArrowUpRight, IconChartLine, IconPackage, IconReceiptRefund, IconWallet } from '@tabler/icons-react'
 import { useState } from 'react'
@@ -54,7 +55,7 @@ export function AnalyticsReport({ report, canOpenProduct, onSelectProduct }: Pro
         <div className="pa-selection">
           <div>
             <h2>{selectedProduct.name}</h2>
-            <p>{selectedProduct.sku || 'Без артикула'}</p>
+            <ProductCode id={selectedProduct.catalogProductId} /><p>{selectedProduct.sku || 'Без артикула'}</p>
             {!report.trend.length && selectedProduct.stock != null ? <p>Залишок на сайті: {formatUnits(selectedProduct.stock)}</p> : null}
           </div>
           {selectedProduct.catalogProductId && canOpenProduct ? (

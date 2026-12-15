@@ -1,3 +1,4 @@
+import { ProductCode } from '@/shared/ui/ProductCode'
 import { Button, Loader } from '@mantine/core'
 import {
   IconAlertTriangle,
@@ -454,7 +455,7 @@ const ProductRowItem = memo(function ProductRowItem({
               <span className="yoy-product-title">{cleanName}</span>
             </button>
             <div className="yoy-product-sub">
-              {product.sku ? <span className="yoy-sku">{product.sku}</span> : null}
+              <ProductCode id={product.id} />{product.sku ? <span className="yoy-sku">{product.sku}</span> : null}
               {product.brand ? <span className="yoy-brand-tag">{product.brand}</span> : null}
               {product.stock !== null ? (
                 <span className="yoy-stock-pill" data-empty={product.stock <= 0 || undefined}>

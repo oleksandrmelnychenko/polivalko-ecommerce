@@ -27,7 +27,7 @@ const DrawerLine = memo(function DrawerLine({ unavailable, deliveryNote, total, 
             {line.name}
           </Link> : line.name}
         </p>
-        {line.sku && (
+        {line.supplierSku && (
           <p className="code line__sku" translate="no">
             <ProductCodes product={line} />
           </p>

@@ -1,3 +1,4 @@
+import { ProductCode } from '@/shared/ui/ProductCode'
 import { Alert, Button } from '@mantine/core'
 import { IconReceiptRefund } from '@tabler/icons-react'
 import { useState } from 'react'
@@ -109,7 +110,7 @@ function RefundRow({ row }: { row: OrderRefund }) {
       <ul className="order-refund-lines">
         {row.lines.map((line) => (
           <li key={line.productId}>
-            <span className="order-refund-line-name">{line.name}</span>
+            <ProductCode id={line.productId} /><span className="order-refund-line-name">{line.name}</span>
             <span className="order-refund-line-qty">× {line.quantity}</span>
             <span className="order-refund-line-sum money">{formatMoney(line.amount)}</span>
           </li>

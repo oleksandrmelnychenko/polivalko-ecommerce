@@ -1,3 +1,4 @@
+import { ProductCode } from '@/shared/ui/ProductCode'
 import { SegmentedControl } from '@mantine/core'
 import { IconArrowDown, IconArrowsSort, IconArrowUp, IconBox, IconCalendarStats, IconCoins, IconFileInvoice, IconReceiptRefund } from '@tabler/icons-react'
 import { useMemo, useState, type ReactNode } from 'react'
@@ -155,7 +156,7 @@ export function AssortmentReport({ report, loading, selectedProduct, selectProdu
             }}
           >
             <th scope="row"><button type="button" onClick={() => selectProduct(p.id)}>{cleanProductName(p.name)}</button></th>
-            <td className="assortment-sku">{p.sku || '—'}</td>
+            <td className="assortment-sku"><ProductCode id={p.id} />{p.sku || '—'}</td>
             <td className="assortment-net app-money">{fmt(p.net)}</td>
             <td className="app-money">{fmt(p.profit)}</td>
             <td>{formatUnitLabel(p.unit)}</td>

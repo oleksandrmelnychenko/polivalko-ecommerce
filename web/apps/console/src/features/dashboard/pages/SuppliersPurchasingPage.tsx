@@ -1,3 +1,4 @@
+import { ProductCode } from '@/shared/ui/ProductCode'
 import { ActionIcon, Button, CloseButton, Group, SegmentedControl, Select, Stack, TextInput, Tooltip } from '@mantine/core'
 import {
   IconBuildingWarehouse,
@@ -435,7 +436,7 @@ function SuppliersWorkspace({ account }: { account: string }) {
                                       {item.name}
                                     </Link>
                                     <div className="sup-product-meta">
-                                      {item.sku && <span>Арт. {item.sku}</span>}
+                                      <ProductCode id={item.id} />{item.sku && <span>Арт. {item.sku}</span>}
                                       {item.lastPurchase?.documentId && (
                                         <PurchaseInvoice
                                           id={item.lastPurchase.documentId}

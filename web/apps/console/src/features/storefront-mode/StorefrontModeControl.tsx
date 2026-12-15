@@ -1,3 +1,4 @@
+import { ProductCode } from '@/shared/ui/ProductCode'
 import { ActionIcon, Alert, Button, CloseButton, Group, SegmentedControl, Select, Text, TextInput, Tooltip } from '@mantine/core'
 import { useDebouncedValue } from '@mantine/hooks'
 import { IconArrowDown, IconArrowUp, IconBuildingStore, IconChevronDown, IconGripVertical, IconInfoCircle, IconPackage, IconPlus, IconSearch, IconX } from '@tabler/icons-react'
@@ -49,7 +50,7 @@ function ProductInfo({ product }: { product: Product }) {
     <span className="storefront-product-image">{product.imageUrl
       ? <img src={thumb(product.imageUrl, 120)} alt="" width={36} height={36} />
       : <IconPackage size={18} aria-hidden="true" />}</span>
-    <span className="storefront-product-info"><strong>{product.name}</strong><small>{product.sku} · {formatMoney(product.price)}
+    <span className="storefront-product-info"><strong>{product.name}</strong><ProductCode id={product.id} /><small>{product.sku} · {formatMoney(product.price)}
       {!product.inStock && ' · Немає в наявності'}</small></span>
   </>
 }

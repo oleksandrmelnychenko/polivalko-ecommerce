@@ -1,3 +1,4 @@
+import { ProductCode } from '@/shared/ui/ProductCode'
 import { DocTable, DocumentStatus, PartnerLink, documentIcon } from './DocumentTable'
 import { TableChip } from '@/shared/ui/TableChip'
 import { DateRangeFilter } from '@/shared/ui/DateRangeFilter'
@@ -321,7 +322,7 @@ function DocumentDetails({
                   ) : (
                     l.product || l.productRef || '—'
                   )}
-                  <Text c="dimmed" size="xs" className="doc-line-catalog">
+                  <ProductCode id={l.catalogId} code={l.catalogId ? null : l.productRef} /><Text c="dimmed" size="xs" className="doc-line-catalog">
                     {l.catalogId ? (
                       canOpenCatalogProduct ? (
                         <Link to={'/catalog/products/' + l.catalogId}>Картка в каталозі</Link>

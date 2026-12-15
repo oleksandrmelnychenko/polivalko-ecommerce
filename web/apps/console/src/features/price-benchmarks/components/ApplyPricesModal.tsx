@@ -1,3 +1,4 @@
+import { ProductCode } from '@/shared/ui/ProductCode'
 import {
   Alert,
   Badge,
@@ -310,7 +311,7 @@ export function ApplyPricesModal({
                     <Text size="xs" fw={600} lineClamp={1}>
                       {item.row.name}
                     </Text>
-                    <span className="pb-discover-sub">Арт. {item.row.sku}</span>
+                    <ProductCode id={item.row.productId} /><span className="pb-discover-sub">Арт. {item.row.sku}</span>
                   </td>
                   <td style={{ textAlign: 'right' }}>
                     <span className="app-money">{formatMoneyCompact(item.row.purchaseCost)}</span>

@@ -1,3 +1,4 @@
+import { ProductCode } from '@/shared/ui/ProductCode'
 import { CloseButton, Group, Select, TextInput } from '@mantine/core'
 import { IconArrowDown, IconArrowsSort, IconArrowUp, IconSearch } from '@tabler/icons-react'
 import type { FormEvent } from 'react'
@@ -161,7 +162,7 @@ export function AnalyticsProducts({ products, search, sort, productKey, returnsA
                       <strong>{row.name}</strong>
                     </button>
                   </th>
-                  <td className="pa-sku-cell">{row.sku || '—'}</td>
+                  <td className="pa-sku-cell"><ProductCode id={row.catalogProductId} />{row.sku || '—'}</td>
                   <td className="app-number">{formatUnits(row.soldUnits)}</td>
                   <td className="app-money">{formatPrice(row.netRevenue)}</td>
                   <td><DemandChange current={row.soldUnits} previous={row.previousSoldUnits} /></td>

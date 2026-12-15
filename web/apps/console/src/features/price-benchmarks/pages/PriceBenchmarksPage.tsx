@@ -1,3 +1,4 @@
+import { ProductCode } from '@/shared/ui/ProductCode'
 import {
   ActionIcon,
   Alert,
@@ -1918,7 +1919,7 @@ export function PriceBenchmarksPage() {
                                                   {row.name}
                                                 </Link>
                                                 <div className="pb-prod-sub">
-                                                  <span className="pb-sku-code">Арт. {row.sku}</span>
+                                                  <ProductCode id={row.productId} /><span className="pb-sku-code">Арт. {row.sku}</span>
                                                   <span
                                                     className={`pb-stock-pill ${row.availableStock > 0 ? 'is-in' : 'is-out'}`}
                                                   >

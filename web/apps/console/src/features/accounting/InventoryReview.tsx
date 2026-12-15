@@ -1,3 +1,4 @@
+import { ProductCode } from '@/shared/ui/ProductCode'
 import {
   Alert,
   Button,
@@ -400,7 +401,7 @@ function InventoryRows({
                       r.position
                     )}
                   </Table.Td>
-                  <Table.Td className="ledger-number" data-label="Код">{r.code}</Table.Td>
+                  <Table.Td className="ledger-number" data-label="Код">{r.code || <ProductCode id={r.productId} />}</Table.Td>
                   <Table.Td className="inventory-product" data-label="Товар у джерелі">{r.title}</Table.Td>
                   <Table.Td data-label="Товар каталогу">
                     {r.productId ? (
@@ -457,7 +458,7 @@ function InventoryRows({
               {chosen.map((r) => (
                 <Table.Tr key={r.position}>
                   <Table.Td className="ledger-number">{r.position}</Table.Td>
-                  <Table.Td>{r.productName}</Table.Td>
+                  <Table.Td><ProductCode id={r.productId} code={r.code} />{r.productName}</Table.Td>
                   <Table.Td className="inventory-number">
                     {r.quantityText} {r.unit}
                   </Table.Td>

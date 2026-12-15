@@ -114,7 +114,7 @@ public sealed class CheckoutApiTests(ApiFactory api)
             TestJson.Options,
             Ct);
         view!.Items.ShouldHaveSingleItem().Quantity.ShouldBe(2);
-        view.Items[0].InternalCode.ShouldBe("004411");
+        view.Items[0].InternalCode.ShouldBeNull();
         view.Items[0].SupplierSku.ShouldBe(product.Sku);
         view.Customer.Phone.ShouldStartWith("+380 67 *** **");
         view.Delivery.SettlementName.ShouldBe("Буча");

@@ -1,3 +1,4 @@
+import { ProductCode } from '@/shared/ui/ProductCode'
 import { Button, Group, SegmentedControl, Select } from '@mantine/core'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -66,7 +67,7 @@ export function RecommendationRankings({ period, options, onChange }: {
             ) : (
               <Link to={'/catalog/products/' + row.id}>{row.name}</Link>
             )}
-            {row.sku && <small>{row.sku}</small>}</th>
+            <ProductCode id={row.id} />{row.sku && <small>{row.sku}</small>}</th>
           <td>{row.conversionRate === null ? '—' : formatPercent(row.conversionRate)}
             <small>{row.offered ? row.sold + ' із ' + row.offered : 'Без нових пропозицій'}</small></td>
           <td>{formatPrice(row.turnover)}<small>{row.invoices} накл.{row.earlierInvoices ? ` · з них за давнішими пропозиціями ${row.earlierInvoices}` : ''}</small></td>

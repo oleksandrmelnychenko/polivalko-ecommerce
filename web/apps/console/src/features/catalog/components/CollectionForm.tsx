@@ -1,3 +1,4 @@
+import { ProductCode } from '@/shared/ui/ProductCode'
 import { ActionIcon, Alert, Button, CloseButton, Group, NumberInput, SimpleGrid, Switch, Text, TextInput, Tooltip } from '@mantine/core'
 import { IconAdjustmentsHorizontal, IconAlertCircle, IconArrowDown, IconArrowUp, IconPackages, IconPlus, IconSearch, IconX } from '@tabler/icons-react'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
@@ -300,7 +301,7 @@ export function CollectionForm({ formId, collection, error, onBusy, onSaved, onD
                   <span className="app-cell-stack catalog-pick-main">
                     <span className="app-cell-title">{productName(item)}</span>
                     <span className="app-cell-sub catalog-code">
-                      {item.sku}
+                      <ProductCode id={item.id} />{item.sku}
                       {item.isVisible ? '' : ' · прихований'}
                     </span>
                   </span>

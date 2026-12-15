@@ -1,3 +1,4 @@
+import { ProductCode } from '@/shared/ui/ProductCode'
 import { DocTable } from './DocumentTable'
 import { FilterBar } from '@/shared/ui/FilterBar'
 import { Paginator } from '@/shared/ui/paginator/Paginator'
@@ -449,7 +450,7 @@ export function WarehouseBalances() {
           {r.sku || '—'}
         </Table.Td>
         <Table.Td className="wh-name">
-          {canViewCatalog ? (
+          <ProductCode id={r.productId} />{canViewCatalog ? (
             <Link to={'/catalog/products/' + r.productId}>{r.product}</Link>
           ) : (
             <span>{r.product}</span>

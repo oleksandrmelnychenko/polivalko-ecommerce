@@ -1,3 +1,4 @@
+import { ProductCode } from '@/shared/ui/ProductCode'
 import { ActionIcon, Alert, Button, CloseButton, Group, Loader, Modal, Select, Stack, Table, Text, TextInput, Tooltip } from '@mantine/core'
 import {
   IconCheck,
@@ -638,7 +639,7 @@ function PaymentBillDetailModal({
               {detail.lines.map((l) => (
                 <Table.Tr key={l.position}>
                   <Table.Td className="ledger-number">{l.position}</Table.Td>
-                  <Table.Td className="ledger-number">{l.sku || '—'}</Table.Td>
+                  <Table.Td className="ledger-number"><ProductCode id={l.productId} />{l.sku || '—'}</Table.Td>
                   <Table.Td>{l.title}</Table.Td>
                   <Table.Td>{l.unit}</Table.Td>
                   <Table.Td className="ledger-number">{l.quantity.toLocaleString('uk-UA', { maximumFractionDigits: 3 })}</Table.Td>
@@ -1182,7 +1183,7 @@ function PaymentBillEditorModal({
                         <>
                           <strong>{line.title}</strong>
                           <Text size="xs" c="dimmed">
-                            Арт.: {line.sku || '—'} · {line.unit}
+                            <ProductCode id={line.productId} />Арт.: {line.sku || '—'} · {line.unit}
                           </Text>
                         </>
                       ) : (

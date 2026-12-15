@@ -1,3 +1,4 @@
+import { ProductCode } from '@/shared/ui/ProductCode'
 import { ActionIcon, Alert, Button, Group, Loader, NumberInput, Select, Stack, Table, Text, TextInput } from '@mantine/core'
 import { IconPackage, IconPlus, IconTrash } from '@tabler/icons-react'
 import { useCallback, useMemo, useState, type FormEvent } from 'react'
@@ -188,7 +189,7 @@ export function EditOrderItemsModal({
                 <Table.Tr key={line.productId}>
                   <Table.Td>
                     <Text size="sm" fw={500}>{line.name}</Text>
-                    <Text size="xs" c="dimmed">{line.sku}</Text>
+                    <ProductCode id={line.productId} /><Text size="xs" c="dimmed">{line.sku}</Text>
                   </Table.Td>
                   <Table.Td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{uah(line.unitPrice)}</Table.Td>
                   <Table.Td>

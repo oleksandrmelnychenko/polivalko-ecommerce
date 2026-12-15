@@ -8,7 +8,7 @@ import { QuantityStepper } from "@/shared/ui/quantity-stepper";
 import type { CartRow } from "../lib/cart-rows";
 
 const CartLineItem = memo(function CartLineItem({ setQuantity, remove, ...row }: Pick<CartRow,
-  "issue" | "deliveryNote" | "productId" | "slug" | "imageUrl" | "name" | "sku" | "internalCode" | "supplierSku" | "unit" | "quantity" | "total"
+  "issue" | "deliveryNote" | "productId" | "slug" | "imageUrl" | "name" | "sku" | "supplierSku" | "unit" | "quantity" | "total"
 > & {
   setQuantity: (productId: string, quantity: number) => void;
   remove: (productId: string) => void;
@@ -30,7 +30,7 @@ const CartLineItem = memo(function CartLineItem({ setQuantity, remove, ...row }:
         <p className="line__name">
           {row.slug ? <Link href={`/product/${row.slug}`}>{row.name}</Link> : row.name}
         </p>
-        {row.sku && (
+        {row.supplierSku && (
           <p className="code line__sku" translate="no">
             <ProductCodes product={row} />
           </p>
@@ -105,7 +105,6 @@ export function CartLines({
             imageUrl={row.imageUrl}
             name={row.name}
             sku={row.sku}
-            internalCode={row.internalCode}
             supplierSku={row.supplierSku}
             unit={row.unit}
             quantity={row.quantity}

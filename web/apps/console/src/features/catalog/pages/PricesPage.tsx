@@ -1,3 +1,4 @@
+import { ProductCode } from '@/shared/ui/ProductCode'
 import {
   ActionIcon,
   Alert,
@@ -298,7 +299,7 @@ const PriceTableRow = memo(function PriceTableRow({
           </div>
         </div>
       </td>
-      <td className="prices-sku-cell">{snapshot.sku || '—'}</td>
+      <td className="prices-sku-cell"><ProductCode id={snapshot.id} />{snapshot.sku || '—'}</td>
       <td className="prices-cat-cell">{snapshot.categoryName || '—'}</td>
       <td className="num">{qtyFormat.format(snapshot.availableQuantity ?? snapshot.stock)}</td>
       <td className="num">

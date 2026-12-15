@@ -1,3 +1,4 @@
+import { ProductCode } from '@/shared/ui/ProductCode'
 import { ActionIcon, Alert, Button, Checkbox, CloseButton, Group, Loader, Menu, Modal, Select, Stack, Table, Text, TextInput, Textarea, Title, Tooltip } from '@mantine/core'
 import { IconArrowsSort, IconChevronDown, IconFileInvoice, IconFilePencil, IconFilterOff, IconPackage, IconPlus, IconRotateClockwise, IconSearch, IconTrash } from '@tabler/icons-react'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
@@ -606,7 +607,7 @@ function StockOperationForm({ kind, initial, onClose, onSaved }: { kind: StockKi
                     : undefined
                 return (
                 <li key={line.productId} data-scan-flash={flashMode}>
-                  <strong className="draft-product-name">{line.title}</strong>
+                  <ProductCode id={line.productId} /><strong className="draft-product-name">{line.title}</strong>
                   <TextInput label={text.amount} aria-label={text.amount + ' ' + line.title} type="number" required
                     min={kind === 'recount' ? '0' : '0.001'} max="1000000" step="0.001" value={line.quantity}
                     onChange={(e) => update(index, 'quantity', e.currentTarget.value)} />
@@ -943,7 +944,7 @@ function Movement({ state }: { state: State }) {
         const belowReserve = conflictsWithShopReservation(l)
         return (
           <Table.Tr key={l.productId}>
-            <Table.Td>{l.title}<Text size="xs" c="dimmed">{l.sku}</Text></Table.Td>
+            <Table.Td><ProductCode id={l.productId} />{l.title}<Text size="xs" c="dimmed">{l.sku}</Text></Table.Td>
             {recount && <Table.Td className="ledger-number">{l.book == null ? '—' : quantity(l.book)}</Table.Td>}
             <Table.Td className="ledger-number">{quantity(l.quantity)}</Table.Td>
             {income && <Table.Td className="register-money">{money(l.price == null ? null : l.price.toFixed(2), 'UAH')}</Table.Td>}

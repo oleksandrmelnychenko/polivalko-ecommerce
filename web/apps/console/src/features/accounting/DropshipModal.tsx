@@ -1,3 +1,4 @@
+import { ProductCode } from '@/shared/ui/ProductCode'
 import {
   Alert,
   Badge,
@@ -435,7 +436,7 @@ function DropshipModalForm({
                     <Table.Td>
                       <Text size="sm" fw={500}>{line.title}</Text>
                       <Text size="xs" c="dimmed">
-                        Арт.: {line.sku} · Продаж: {money(line.salePrice.toFixed(2), 'UAH')}
+                        <ProductCode id={line.productId} />Арт.: {line.sku} · Продаж: {money(line.salePrice.toFixed(2), 'UAH')}
                       </Text>
                       {draft.dropshipQty > 0 && (
                         <Text size="xs" c="teal">

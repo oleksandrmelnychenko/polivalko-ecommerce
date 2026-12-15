@@ -1,3 +1,4 @@
+import { ProductCode } from '@/shared/ui/ProductCode'
 import { ActionIcon, Alert, Button, Checkbox, Group, Loader, NumberInput, SegmentedControl, Select, Stack, Text, TextInput, Tooltip } from '@mantine/core'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
@@ -614,7 +615,7 @@ export function EditRegister({ kind, initial, template, provisional = false, onC
                   return (
                     <li key={index} data-scan-flash={flashMode}>
                       <div className="draft-product-name">
-                        <strong>{line.title}</strong>
+                        <ProductCode id={line.productId} /><strong>{line.title}</strong>
                         {outgoing && whQty != null && (
                           <Text size="xs" c={shortageQty > 0 ? 'red' : 'dimmed'}>
                             На складі: {qtyFmt.format(whQty)} {unitLabel}

@@ -1,6 +1,9 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+using PoliValko.Catalog.Domain;
+using PoliValko.Infrastructure.Persistence;
 using PoliValko.Infrastructure.Security;
 using PoliValko.Infrastructure.Security.Permissions;
 
@@ -10,6 +13,12 @@ internal static class ProductEndpoints
 {
     public static RouteGroupBuilder Map(RouteGroupBuilder catalog)
     {
+        catalog.MapGroup("/product-codes")
+            .RequireStaff(PermissionKeys.ProductsView, PermissionKeys.AccountingView, PermissionKeys.OrdersView,
+                PermissionKeys.ProductAnalyticsView, PermissionKeys.DashboardView, PermissionKeys.CollectionsManage)
+            .MapGet(string.Empty, ProductCodesAsync)
+            .WithName("ConsoleProductCodes");
+
         var products = catalog.MapGroup("/products").RequireStaff(PermissionKeys.ProductsView);
         products.MapPost(string.Empty, ProductLifecycle.CreateAsync)
             .RequirePermission(PermissionKeys.ProductsEdit)
@@ -94,5 +103,16 @@ internal static class ProductEndpoints
             .WithSummary("Змінити роздрібні ціни із перевіркою поточної ціни та збереженням стану акції");
 
         return catalog;
+    }
+    private static async Task<Dictionary<Guid, string?>> ProductCodesAsync(
+        Guid[] ids, PoliValkoDbContext db, CancellationToken ct)
+    {
+        var requested = ids.Distinct().Take(100).ToArray();
+        var rows = await db.Set<Product>().AsNoTracking()
+            .Where(p => requested.Contains(p.Id))
+            .Select(p => new { p.Id, p.NavkoloId, p.SourceCode, p.Sku })
+            .ToListAsync(ct);
+        return rows.ToDictionary(p => p.Id,
+            p => ProductIdentifiers.Resolve(p.Id, p.NavkoloId, p.SourceCode, p.Sku, null).Code);
     }
 }

@@ -1,3 +1,4 @@
+import { ProductCode } from '@/shared/ui/ProductCode'
 import { Link, useNavigate } from 'react-router-dom'
 import { formatMoney } from '@polivalko/shared/lib/format'
 import { thumb } from '@polivalko/shared/lib/images'
@@ -60,7 +61,7 @@ export function TopProducts({ data, canOpen }: { data: Dashboard; canOpen: boole
                       )}
                       <div className="app-cell-stack">
                         <ProductName id={product.productId} name={product.name} canOpen={canOpen} />
-                        {product.sku && <span className="app-cell-sub">{product.sku}</span>}
+                        <ProductCode id={product.productId} />{product.sku && <span className="app-cell-sub">{product.sku}</span>}
                       </div>
                     </div>
                   </td>
@@ -115,7 +116,7 @@ export function LowStock({ data, canOpen }: { data: Dashboard; canOpen: boolean 
                   <td>
                     <div className="app-cell-stack">
                       <ProductName id={item.id} name={item.name} canOpen={canOpen} />
-                      {item.sku && <span className="app-cell-sub">{item.sku}</span>}
+                      <ProductCode id={item.id} />{item.sku && <span className="app-cell-sub">{item.sku}</span>}
                     </div>
                   </td>
                   <td className="is-num is-tight">

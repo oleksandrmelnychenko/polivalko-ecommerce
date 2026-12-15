@@ -1,3 +1,4 @@
+import { ProductCode } from '@/shared/ui/ProductCode'
 import { DocumentLink } from '@/shared/ui/DocumentLink'
 import { ActionIcon, Button, CloseButton, Group, Loader, Select, Stack, Table, Text, TextInput, Title, Tooltip } from '@mantine/core'
 import { IconArrowLeft, IconArrowsSort, IconFilterOff, IconSearch } from '@tabler/icons-react'
@@ -267,7 +268,7 @@ export function ProductHistory() {
         <header className="ledger-card-head">
           <Title order={2}>{result.items[0]?.title || 'Історія товару'}</Title>
           <Text size="sm" c="dimmed">
-            Код товару · {params.get('productRef')} · Записів · {result.total.toLocaleString('uk-UA')}
+            <ProductCode id={productRef} code={account === 'polivalko-native' ? null : productRef} />Історія товару · Записів · {result.total.toLocaleString('uk-UA')}
           </Text>
         </header>
         <FilterBar
@@ -372,7 +373,7 @@ export function ProductHistory() {
                   <Table.Td className="ledger-number" style={{ textAlign: 'right' }}>{money(r.price)}</Table.Td>
                   <Table.Td>{statusNames[r.status ?? ''] ?? r.status ?? '—'}</Table.Td>
                   <Table.Td>
-                    {r.title} {r.sku}
+                    <ProductCode id={productRef} code={account === 'polivalko-native' ? null : productRef} />{r.title} {r.sku}
                   </Table.Td>
                   <Table.Td>{r.store ?? '—'}</Table.Td>
                 </Table.Tr>

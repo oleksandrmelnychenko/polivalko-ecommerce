@@ -31,12 +31,12 @@ internal static class OrderMapping
     public static OrderItemDto ToDto(OrderItem i) => new(
         i.ProductId,
         i.Slug,
-        i.Sku,
+        i.SupplierSku ?? string.Empty,
         i.Name,
         i.ImageUrl,
         MoneyDto.Hryvnia(i.UnitPrice),
         i.Quantity,
-        MoneyDto.Hryvnia(i.LineTotal), i.InternalCode, i.SupplierSku);
+        MoneyDto.Hryvnia(i.LineTotal), null, i.SupplierSku);
 
     public static async Task<OrderDto> CustomerViewAsync(PoliValkoDbContext db, Order order, ICardPayments cards, CancellationToken ct)
     {

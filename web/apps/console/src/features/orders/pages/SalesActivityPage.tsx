@@ -1,3 +1,4 @@
+import { ProductCode } from '@/shared/ui/ProductCode'
 import { Button, CloseButton, Select, Text, TextInput } from '@mantine/core'
 import {
   IconArrowDown,
@@ -524,7 +525,7 @@ export function SalesActivityPage() {
                               </div>
                             </td>
                             <td className="activity-product-meta activity-col-sku">
-                              {item.productSku || '—'}
+                              <ProductCode id={item.productId} />{item.productSku || '—'}
                             </td>
                             <td className="activity-price-col">
                               {formatMoney(item.productPrice)}
@@ -681,7 +682,7 @@ export function SalesActivityPage() {
                               </div>
                             </td>
                             <td className="activity-product-meta activity-col-sku">
-                              {product.sku || '—'}
+                              <ProductCode id={product.productId} />{product.sku || '—'}
                             </td>
                             <td className="activity-price-col">
                               {formatMoney(product.price)}

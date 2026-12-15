@@ -126,7 +126,7 @@ internal static class ProductListing
         r.Id,
         r.CategoryId,
         r.Slug,
-        r.Sku,
+        r.Codes.Article ?? string.Empty,
         r.Name,
         r.Brand,
         MoneyDto.Hryvnia(r.Amount),
@@ -137,7 +137,7 @@ internal static class ProductListing
         sizes.Count,
         sizes.PriceFrom is { } from ? MoneyDto.Hryvnia(from) : null,
         deliveryNote,
-        sizes.PackIds, r.Codes.Code, r.Codes.Article);
+        sizes.PackIds, null, r.Codes.Article);
 
     public static IReadOnlyList<ProductLabelBadgeDto> Badges(IReadOnlyList<ProductLabel> labels) =>
         labels.Select(l => new ProductLabelBadgeDto(l.Name, l.Tone, l.Kind)).ToList();

@@ -1,3 +1,4 @@
+import { ProductCode } from '@/shared/ui/ProductCode'
 import { Button, CloseButton, Select, TextInput } from '@mantine/core'
 import { IconChevronDown, IconAdjustmentsHorizontal, IconSearch, IconShoppingCart } from '@tabler/icons-react'
 import { Fragment, memo, useCallback, useContext, useEffect, useId, useMemo, useState } from 'react'
@@ -234,7 +235,7 @@ function StockReport({ days, account, purchasesOpen, openPurchases, closePurchas
                             {item.name}
                           </Link>
                           <div className="dash-compact-meta">
-                            {item.sku && <span>Арт. {item.sku}</span>}
+                            <ProductCode id={item.id} />{item.sku && <span>Арт. {item.sku}</span>}
                             {item.stockDays != null && item.season && item.season.factor !== 1 && (
                               <TableChip tone="success" value="Сезон" />
                             )}

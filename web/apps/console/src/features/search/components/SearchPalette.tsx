@@ -1,3 +1,4 @@
+import { ProductCode } from '@/shared/ui/ProductCode'
 import { Button, CloseButton, Kbd, Modal } from '@mantine/core'
 import { IconSearch } from '@tabler/icons-react'
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
@@ -249,6 +250,7 @@ function SearchContent({ opened, onClose }: { opened: boolean; onClose: () => vo
                     )}
                     <span className="palette-main">
                       <strong>{item.title}</strong>
+                      {item.productId && <ProductCode id={item.productId} />}
                       <span>{item.sub}</span>
                     </span>
                     {item.side ? (

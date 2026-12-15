@@ -1,3 +1,4 @@
+import { ProductCode } from '@/shared/ui/ProductCode'
 import { Alert, Button, Checkbox, Select, Text, Textarea } from '@mantine/core'
 import { IconAlertTriangle, IconInfoCircle, IconMinus, IconPlus, IconReceiptRefund } from '@tabler/icons-react'
 import { formatMoney } from '@polivalko/shared/lib/format'
@@ -58,7 +59,7 @@ export function OrderRefundForm({ order, refund, onCancel }: { order: ConsoleOrd
             return (
               <li key={item.productId} data-picked={qty > 0 || undefined}>
                 <span className="order-refund-pick-text">
-                  <span className="order-refund-pick-name">{item.name}</span>
+                  <ProductCode id={item.productId} /><span className="order-refund-pick-name">{item.name}</span>
                   <span className="order-refund-pick-sub">
                     <span className="money">{formatMoney(item.unitPrice)}</span> за шт. · {refund.awaitingConfirmation ? `у запиті ${qty}` : `можна до ${max}`} шт.
                   </span>

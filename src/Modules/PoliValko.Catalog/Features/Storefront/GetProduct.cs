@@ -132,7 +132,7 @@ internal static class GetProduct
         return TypedResults.Ok(new ProductDetailsDto(
             row.Id,
             row.Slug,
-            row.Sku,
+            codes.Article ?? string.Empty,
             row.Name,
             row.Brand,
             row.DescriptionHtml,
@@ -141,12 +141,13 @@ internal static class GetProduct
             mainAvailability.InStock,
             row.Category,
             row.Images,
-            row.Attributes,
+            row.Attributes.Where(a => a.Name.Trim().ToLowerInvariant() is not
+                ("код товару" or "внутрішній код" or "код dntrade" or "артикул dntrade")).ToList(),
             variants.Count > 1 ? variants : [],
             seoTitle,
             seoDescription,
             ProductListing.Badges(labels.For(row.Id, row.Amount, row.OldAmount, row.CreatedAt)),
             await BrandPages.SlugForAsync(db, visibleProducts, row.Brand, ct),
-            mainAvailability.DeliveryNote, codes.Code, codes.Article));
+            mainAvailability.DeliveryNote, null, codes.Article));
     }
 }

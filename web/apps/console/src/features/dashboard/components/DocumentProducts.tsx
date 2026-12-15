@@ -1,3 +1,4 @@
+import { ProductCode } from '@/shared/ui/ProductCode'
 import { Button, CloseButton, SegmentedControl, Select, TextInput } from '@mantine/core'
 import { IconChartBar, IconChevronDown, IconSearch } from '@tabler/icons-react'
 import { Fragment, lazy, memo, Suspense, useCallback, useDeferredValue, useMemo, useState } from 'react'
@@ -239,7 +240,7 @@ const PeriodProducts = memo(function PeriodProducts({ data, open }: { data: Docu
                         <span className="app-cell-title">{p.name}</span>
                       )}
                       <div className="dash-compact-meta">
-                        {p.sku && <span>Арт. {p.sku}</span>}
+                        <ProductCode code={p.code} />{p.sku && <span>Арт. {p.sku}</span>}
                         {p.abc && <span title={`Група ABC (${p.abc}): внесок товару в оборот`}>ABC: {p.abc}</span>}
                         {p.share != null && <TableChip tone="product" value={share(p.share)} />}
                       </div>

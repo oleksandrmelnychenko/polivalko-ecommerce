@@ -1,3 +1,4 @@
+import { ProductCode } from '@/shared/ui/ProductCode'
 import { Button, CloseButton, Group, SegmentedControl, Select, TextInput } from '@mantine/core'
 import { IconChevronDown, IconFileText, IconRefresh, IconSearch, IconUsers } from '@tabler/icons-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -107,7 +108,7 @@ function SharedStock({ clients, actions }: { clients: SuggestedClient[] } & Acti
       const allocated = buyers.reduce((total, b) => total + b.item.quantity, 0)
       const requested = buyers.reduce((total, b) => total + b.item.requested, 0)
       return <details className="client-rec-stock" key={product.id} open={index === 0}>
-        <summary><span><strong>{product.name}</strong><small>{product.sku && <>Арт. {product.sku} · </>}Покупців у черзі {buyers.length}</small></span>
+        <summary><span><strong>{product.name}</strong><ProductCode id={product.id} /><small>{product.sku && <>Арт. {product.sku} · </>}Покупців у черзі {buyers.length}</small></span>
           {shortage && <TableChip value="Бракує запасу" tone="warning" />}
           <IconChevronDown size={16} aria-hidden="true" /></summary>
         <div className="client-rec-stock-body">
@@ -140,7 +141,7 @@ function Suggestion({ item, children }: { item: ClientSuggestion; children: Reac
       <Link to={'/catalog/products/' + item.id}>{item.name}</Link>
       <TableChip tone={item.signal === 'due' || item.signal === 'season' ? 'success' : 'neutral'} value={signals[item.signal]} />
     </div>
-    <small>{item.sku && <>Арт. {item.sku} · </>}Остання покупка {dateLabel(item.last)}</small>
+    <ProductCode id={item.id} /><small>{item.sku && <>Арт. {item.sku} · </>}Остання покупка {dateLabel(item.last)}</small>
     <div className="client-rec-facts">
       <TableChip tone="document" value={'Документів продажу · ' + item.purchases} />
       {item.interval != null && <TableChip value={`Звичний інтервал · ${item.interval} дн.`} />}

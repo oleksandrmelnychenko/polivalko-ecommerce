@@ -51,7 +51,7 @@ test('archive and permanent deletion have independent permissions', () => {
 
 const { DataTable } = load(new URL('../../../shared/ui/data-table/DataTable.tsx', import.meta.url))
 const { ProductsTiles } = load(new URL('./ProductsTiles.tsx', import.meta.url))
-const rows = [{ id: 'p1', name: 'Кран', sku: 'PV-1', stock: 5, labels: [], hasDescription: true }]
+const rows = [{ id: 'p1', name: 'Кран', sku: 'PV-1', internalCode: '004411', supplierSku: 'PV-1', stock: 5, labels: [], hasDescription: true }]
 const selection = { selected: new Set(), onChange() {} }
 
 for (const [view, render] of [
@@ -61,6 +61,10 @@ for (const [view, render] of [
   test(`${view} disables select-all and individual rows while the preceding page is shown`, () => {
     for (const isFetching of [false, true]) {
       const html = renderToStaticMarkup(h(MantineProvider, null, h(MemoryRouter, null, render(isFetching))))
+      if (view === 'tiles') {
+        assert.match(html, /Код 004411/)
+        assert.match(html, /Арт. PV-1/)
+      }
       const boxes = html.match(/<input[^>]+type="checkbox"[^>]*>/g) ?? []
       assert.equal(boxes.length, 2)
       for (const box of boxes) assert.equal(/\sdisabled=/.test(box), isFetching)

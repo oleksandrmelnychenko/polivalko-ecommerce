@@ -17,7 +17,6 @@ export function ProductBuybox({ product, discount }: { product: ProductDetails; 
     name: product.name,
     slug: product.slug,
     sku: product.sku,
-    internalCode: product.internalCode,
     supplierSku: product.supplierSku,
     price: product.price.value,
     imageUrl: product.images[0]?.url ?? null,
@@ -33,11 +32,9 @@ export function ProductBuybox({ product, discount }: { product: ProductDetails; 
 
   return (
     <div className="buybox">
-      {(product.sku || product.brand) && (
+      {(product.supplierSku || product.brand) && (
         <div className="buybox__meta">
-          {product.internalCode && <CopySkuTag key={product.internalCode} sku={product.internalCode} label="Код" />}
           {product.supplierSku && <CopySkuTag key={product.supplierSku} sku={product.supplierSku} label="Артикул" />}
-          {!product.internalCode && !product.supplierSku && product.sku && <CopySkuTag sku={product.sku} label="SKU" />}
           {product.brand && (
             <Link href={brandHref(product)} className="product-meta-tag" title={`Усі товари бренду ${product.brand}`}>
               Бренд <strong translate="no">{product.brand}</strong><ChevronRightIcon />
