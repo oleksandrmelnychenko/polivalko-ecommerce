@@ -260,11 +260,16 @@ internal sealed class CatalogImporter(
     private bool ApplyNavkoloFields(Product product, NavkoloProductRecord record, bool hidden, DateTimeOffset now)
     {
         var changed = false;
+        var hadCodeFallback = product.Sku == product.SourceCode;
         if (!string.IsNullOrWhiteSpace(record.SourceCode))
         {
             changed |= ProductFieldWriter.Set(product.SourceCode, record.SourceCode.Trim(), v => product.SourceCode = v);
         }
-        changed |= ProductFieldWriter.Set(product.Sku, record.Sku!, v => product.Sku = v);
+        // A missing supplier SKU is represented by the store code on insert only.
+        if (record.Sku != record.SourceCode || hadCodeFallback)
+        {
+            changed |= ProductFieldWriter.Set(product.Sku, record.Sku!, v => product.Sku = v);
+        }
         changed |= ProductFieldWriter.Set(product.Name, record.Name!, v => product.Name = v);
         changed |= ProductFieldWriter.Set(product.NavkoloGroupRef, record.GroupRef, v => product.NavkoloGroupRef = v);
         changed |= ProductFieldWriter.Set(product.VariantGroup, ProductFieldWriter.Clip(record.VariantGroup, 100), v => product.VariantGroup = v);

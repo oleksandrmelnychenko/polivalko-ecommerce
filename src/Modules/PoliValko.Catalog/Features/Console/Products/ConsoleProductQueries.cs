@@ -38,9 +38,10 @@ internal static class ConsoleProductQueries
         const string prefix = "dntrade-code:";
         var code = externalId.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
             ? externalId[prefix.Length..].Trim() : sourceCode?.Trim();
-        var article = archiveArticle?.Trim() ?? sku.Trim();
+        var article = sku.Trim();
+        if (article.Length == 0 || article == code) article = archiveArticle?.Trim() ?? "";
         return new(id, string.IsNullOrEmpty(code) ? null : code,
-            string.IsNullOrEmpty(article) || (archiveArticle is null && article == code) ? null : article);
+            string.IsNullOrEmpty(article) || article == code ? null : article);
     }
 
     public static async Task<List<ConsoleProductListItemDto>> ProjectListItemsAsync(PoliValkoDbContext db, IQueryable<Product> products, DateTimeOffset now, CancellationToken ct)

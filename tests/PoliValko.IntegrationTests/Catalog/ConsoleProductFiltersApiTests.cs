@@ -8,6 +8,7 @@ using PoliValko.Catalog.Domain;
 using PoliValko.Catalog.Features.Console.Categories;
 using PoliValko.Catalog.Features.Console.Products;
 using PoliValko.Infrastructure.Audit;
+using PoliValko.Navkolo.Features.NightlyStockSync;
 using PoliValko.SharedKernel;
 
 namespace PoliValko.IntegrationTests;
@@ -38,6 +39,19 @@ public sealed class ConsoleProductFiltersApiTests(ApiFactory api)
             VALUES ({Guid.NewGuid()}, {product.Id}, 'Артикул DNTrade', {article}, 0)
             """, Ct));
         (await ListAsync(admin, $"q={code}")).Items.First().SupplierSku.ShouldBe(article);
+
+        Task<int> Sync(string? sku) =>
+            api.WithDbAsync(db => DnTradeNightlyStockSync.UpdateIdentifiersAsync(db, [(code, sku)], Ct));
+        var fresh = $"NEW{tag}";
+        (await Sync(fresh)).ShouldBe(1);
+        (await Sync(fresh)).ShouldBe(0);
+        (await Sync("  ")).ShouldBe(0);
+        (await Sync(null)).ShouldBe(0);
+        var updated = (await ListAsync(admin, $"q={fresh}")).Items.First();
+        updated.Id.ShouldBe(product.Id);
+        updated.InternalCode.ShouldBe(code);
+        updated.SupplierSku.ShouldBe(fresh);
+        updated.Sku.ShouldBe(fresh);
     }
 
     [Fact]
@@ -49,7 +63,7 @@ public sealed class ConsoleProductFiltersApiTests(ApiFactory api)
         var second = await api.AddProductAsync("hospodarchi-tovary", $"Інвентар {tag}", 80m);
         var row = new NavkoloProductRecord(first.NavkoloId, $"ART{tag}9", first.Name, "Все для поливу", 80, null, 7, SourceCode: $"00{tag}2");
         var other = row with { NavkoloId = second.NavkoloId, Sku = $"ART{tag}1", SourceCode = $"00{tag}8" };
-        foreach (var record in new[] { row, row with { SourceCode = null } })
+        foreach (var record in new[] { row, row with { SourceCode = null }, row with { Sku = null } })
         {
             var sync = await api.WithScopeAsync(s => s.GetRequiredService<ICatalogImporter>().ImportProductsAsync([record, other], Ct));
             sync.Errors.ShouldBeEmpty();

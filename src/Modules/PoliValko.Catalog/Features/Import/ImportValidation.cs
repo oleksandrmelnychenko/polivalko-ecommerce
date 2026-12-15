@@ -16,7 +16,8 @@ internal static class ImportValidation
             var r = records[i] with
             {
                 NavkoloId = TrimOrNull(records[i].NavkoloId),
-                Sku = TrimOrNull(records[i].Sku),
+                SourceCode = TrimOrNull(records[i].SourceCode),
+                Sku = TrimOrNull(records[i].Sku) ?? TrimOrNull(records[i].SourceCode),
                 Name = TrimOrNull(records[i].Name),
                 GroupRef = TrimOrNull(records[i].GroupRef),
             };

@@ -868,7 +868,7 @@ internal sealed class CatalogSearchIndex : IDisposable
             ? db.Database.SqlQuery<string>($"""
                 SELECT
                     (SELECT count(*)::text || ':' || coalesce(sum(hashtextextended(
-                        p.id::text || '|' || p.sku || '|' || p.navkolo_id || '|' || p.name || '|' || coalesce(p.display_name,'')
+                        p.id::text || '|' || p.sku || '|' || coalesce(p.source_code,'') || '|' || p.navkolo_id || '|' || p.name || '|' || coalesce(p.display_name,'')
                         || '|' || p.slug || '|' || p.category_id::text || '|' || coalesce(p.brand,'')
                         || '|' || coalesce(p.variant_group,'') || '|' || coalesce(p.variant_label,'')
                         || '|' || coalesce(p.seo_title,'') || '|' || coalesce(p.seo_description,'')
@@ -915,7 +915,7 @@ internal sealed class CatalogSearchIndex : IDisposable
             : db.Database.SqlQuery<string>($"""
                 SELECT
                     (SELECT count(*)::text || ':' || coalesce(sum(hashtextextended(
-                        p.id::text || '|' || p.sku || '|' || p.navkolo_id || '|' || p.name || '|' || coalesce(p.display_name,'')
+                        p.id::text || '|' || p.sku || '|' || coalesce(p.source_code,'') || '|' || p.navkolo_id || '|' || p.name || '|' || coalesce(p.display_name,'')
                         || '|' || p.slug || '|' || p.category_id::text || '|' || coalesce(p.brand,'')
                         || '|' || coalesce(p.variant_group,'') || '|' || coalesce(p.variant_label,'')
                         || '|' || coalesce(p.seo_title,'') || '|' || coalesce(p.seo_description,'')

@@ -14,7 +14,7 @@ namespace PoliValko.Navkolo.Features.NightlyStockSync;
 
 /// <summary>
 /// Temporary, strictly non-destructive nightly sync from DNTrade (while migrating off DNTrade).
-/// Existing products: updates ONLY stock quantity across product_stock, warehouse_stock, and stock_openings.
+/// Existing products: refreshes identifiers and stock quantity without changing editorial fields.
 /// NEVER modifies existing product names, display_name, descriptions, images, attributes, categories, prices,
 /// visibility, edited_at, or availability_mode.
 /// New products (when ImportNewProducts is enabled): inserted as hidden (is_visible = false) with initial price &amp; stock.
@@ -42,7 +42,7 @@ internal sealed class DnTradeNightlyStockSync(
     private sealed record DnTradeItem(
         string? ProductId,
         string Code,
-        string Sku,
+        string? Sku,
         string Title,
         string? CategoryId,
         string? CategoryTitle,
@@ -80,8 +80,6 @@ internal sealed class DnTradeNightlyStockSync(
     private sealed record ExistingProductRow(
         Guid Id,
         string NavkoloId,
-        string? SourceCode,
-        string Sku,
         string Slug,
         Guid CategoryId,
         decimal Stock);
@@ -149,7 +147,7 @@ internal sealed class DnTradeNightlyStockSync(
         }
 
         var existingRows = await db.Database.SqlQuery<ExistingProductRow>($"""
-            SELECT p.id, p.navkolo_id, p.source_code, p.sku, p.slug, p.category_id, coalesce(ps.quantity, 0) AS stock
+            SELECT p.id, p.navkolo_id, p.slug, p.category_id, coalesce(ps.quantity, 0) AS stock
             FROM catalog.products p
             LEFT JOIN catalog.product_stock ps ON ps.product_id = p.id
             """).ToListAsync(ct);
@@ -194,6 +192,9 @@ internal sealed class DnTradeNightlyStockSync(
             if (foundCat != Guid.Empty) fallbackCategoryId = foundCat;
         }
 
+        var identifiersUpdated = await UpdateIdentifiersAsync(db,
+            pulled.Values.Where(item => existingByCode.ContainsKey(item.Code))
+                .Select(item => (item.Code, item.Sku)).ToArray(), ct);
         var stockUpdated = 0;
         var stockIncreased = 0;
         var stockDecreased = 0;
@@ -204,17 +205,6 @@ internal sealed class DnTradeNightlyStockSync(
         {
             if (existingByCode.TryGetValue(item.Code, out var existing))
             {
-                if (!string.Equals(existing.SourceCode, item.Code, StringComparison.Ordinal)
-                    || !string.Equals(existing.Sku, item.Sku, StringComparison.Ordinal))
-                {
-                    await db.Database.ExecuteSqlAsync($"""
-                        UPDATE catalog.products
-                        SET source_code = {item.Code},
-                            sku = {item.Sku}
-                        WHERE id = {existing.Id}
-                        """, ct);
-                }
-
                 if (existing.Stock == item.Quantity)
                 {
                     continue;
@@ -224,7 +214,7 @@ internal sealed class DnTradeNightlyStockSync(
                 else stockDecreased++;
 
                 // SURGICAL: update ONLY quantity across the 3 synchronized stock tables.
-                // NEVER touch catalog.products, product_prices, product_images, product_attributes, edited_at, or availability_mode.
+                // Never touch product_prices, product_images, product_attributes, edited_at, or availability_mode.
                 await db.Database.ExecuteSqlAsync($"""
                     INSERT INTO accounting.warehouse_stock (org_id, store_id, product_id, quantity)
                     VALUES ({config.WarehouseOrgId}, {config.WarehouseStoreId}, {existing.Id}, {item.Quantity})
@@ -266,7 +256,7 @@ internal sealed class DnTradeNightlyStockSync(
                         id, navkolo_id, source_code, sku, name, slug, category_id,
                         is_visible, created_at, navkolo_group_ref, updated_at, is_archived)
                     VALUES (
-                        {productId}, {navkoloId}, {item.Code}, {item.Sku}, {item.Title}, {slug}, {catId},
+                        {productId}, {navkoloId}, {item.Code}, {item.Sku ?? item.Code}, {item.Title}, {slug}, {catId},
                         FALSE, {now}, {groupRef}, {now}, FALSE)
                     """, ct);
 
@@ -315,7 +305,7 @@ internal sealed class DnTradeNightlyStockSync(
 
         await tx.CommitAsync(ct);
 
-        if (stockUpdated + newCreated > 0)
+        if (identifiersUpdated + stockUpdated + newCreated > 0)
         {
             await storefront.InvalidateAsync([StorefrontTags.Catalog, StorefrontTags.Products, StorefrontTags.Collections, StorefrontTags.Stock], ct);
         }
@@ -329,8 +319,28 @@ internal sealed class DnTradeNightlyStockSync(
             : $"операції (14 дн.): +{opsStats.DocsInserted} нових / {opsStats.DocsUpdated} оновлено, контрагентів: +{opsStats.PartnersCreated}, кас/рахунків скориговано: {opsStats.MoneyAccountsAdjusted}";
 
         return new SyncResult(
-            $"DNTrade: товарів {pulled.Count}, залишків оновлено {stockUpdated} (+{stockIncreased}/-{stockDecreased}), {newSummary}; {opsSummary}. Контент і ціни існуючих не змінювались.",
+            $"DNTrade: товарів {pulled.Count}, оновлено кодів або артикулів {identifiersUpdated}, залишків оновлено {stockUpdated} (+{stockIncreased}/-{stockDecreased}), {newSummary}; {opsSummary}. Контент і ціни існуючих не змінювались.",
             []);
+    }
+
+    // Only archive rows are owned by this feed. Preserve the current SKU in the
+    // database when DNTrade omits it, including edits made during the download.
+    internal static Task<int> UpdateIdentifiersAsync(PoliValkoDbContext db,
+        (string Code, string? Sku)[] items, CancellationToken ct)
+    {
+        if (items.Length == 0) return Task.FromResult(0);
+        var codes = items.Select(i => i.Code).ToArray();
+        var articles = items.Select(i => i.Sku?.Trim() ?? "").ToArray();
+        return db.Database.ExecuteSqlAsync($"""
+            UPDATE catalog.products AS p
+            SET source_code = feed.code,
+                sku = coalesce(nullif(feed.article, ''), p.sku),
+                updated_at = now()
+            FROM unnest({codes}::text[], {articles}::text[]) AS feed(code, article)
+            WHERE p.navkolo_id = 'dntrade-code:' || feed.code
+              AND (p.source_code IS DISTINCT FROM feed.code
+                   OR (feed.article <> '' AND p.sku IS DISTINCT FROM feed.article))
+            """, ct);
     }
 
     public async Task<SyncResult> RunOperationsOnlyAsync(int lookbackDays = DaytimeOperationsLookbackDays, CancellationToken ct = default)
@@ -607,7 +617,7 @@ internal sealed class DnTradeNightlyStockSync(
             foreach (var p in productsEl.EnumerateArray())
             {
                 batchCount++;
-                var code = ReadString(p, "code");
+                var code = ReadString(p, "code")?.Trim();
                 if (string.IsNullOrWhiteSpace(code)) continue;
 
                 var titleRaw = ReadString(p, "title") ?? $"Товар {code}";
@@ -615,8 +625,8 @@ internal sealed class DnTradeNightlyStockSync(
                 if (title.Length > 500) title = title[..500];
 
                 var skuRaw = ReadString(p, "sku");
-                var sku = string.IsNullOrWhiteSpace(skuRaw) ? code : skuRaw.Trim();
-                if (sku.Length > 100) sku = sku[..100];
+                var sku = string.IsNullOrWhiteSpace(skuRaw) ? null : skuRaw.Trim();
+                if (sku is { Length: > 100 }) sku = sku[..100];
 
                 string? catId = null;
                 string? catTitle = null;
